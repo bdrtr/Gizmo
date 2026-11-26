@@ -62,6 +62,8 @@ editor_prefs.toml
 # …except the games' own models: small (3.6 MB in all), CC0, and embedded with `include_bytes!`,
 # so the build needs them. Each folder has its LICENSE.txt.
 !games/assets/**/*.glb
+# …and the tests' own fixtures: tiny, generated (see each test), and needed by the test.
+!crates/*/tests/fixtures/*.glb
 assets/*.crdownload
 
 # Environment variables

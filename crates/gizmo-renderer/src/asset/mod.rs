@@ -847,8 +847,8 @@ impl AssetManager {
             let (file, _) = gizmo_core::component::MeshSource::split_gltf_key(key)?;
             let path = self.resolve_path_from_meta_source(file).ok()?;
             let (document, buffers, _) = match self.embedded_assets.get(&path) {
-                Some(data) => gltf::import_slice(data.as_ref()).ok()?,
-                None => gltf::import(&path).ok()?,
+                Some(data) => loaders::gltf_compat::import_slice(data.as_ref()).ok()?,
+                None => loaders::gltf_compat::import(&path).ok()?,
             };
             // The import's own walk (`load_gltf_from_import`, `parse_gltf_node`): each node once,
             // depth first in scene order. Two nodes of one name share a key, and the import's cache

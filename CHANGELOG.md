@@ -50,6 +50,20 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **glTF files compressed by gltfpack or gltf-transform load: `EXT_meshopt_compression` and
+  `KHR_mesh_quantization`.** Both tools write them by default, and the `gltf` crate refuses a file
+  that requires them, so such a model did not load at all — found porting a game whose every
+  building and tree is one. The loader now rewrites such a file into a plain GLB before importing
+  it (`asset::loaders::gltf_compat::normalize`, public, bytes in and bytes out): every compressed
+  buffer view decoded, every quantized `POSITION`/`NORMAL`/`TANGENT`/`TEXCOORD_n` widened to floats
+  (min/max too), all buffers merged and a `.gltf`'s external images moved in. A file that requires
+  neither loads as before. The decoders are meshoptimizer 0.25's in plain Rust
+  (`asset::loaders::meshopt`: vertex codec v0 and v1, triangle and index-sequence codecs, the
+  octahedral, quaternion, exponential and colour filters) — on every target, the browser's
+  included, where the native-only `meshopt` crate the LOD code uses is not built. Checked against
+  the reference library itself: `tools/meshopt-fixtures/gen.cpp` has meshoptimizer encode and decode
+  126 vertex streams, 14 index streams and 7 filtered ones, and the Rust decoders give its bytes
+  (`tests/meshopt_codec.rs`), with a gltfpack-shaped cube loading end to end.
 - **`zar`, five dice thrown into a walled tray.** They tumble off each other and the walls, come to
   rest on a face and fall asleep; the faces up are the throw's score, and the next throw comes a
   second later (or on Space). `--test` throws sixty times: every die asleep within six seconds,

@@ -15,7 +15,9 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 mod animation;
+pub mod gltf_compat;
 mod images;
+pub mod meshopt;
 mod material;
 pub use material::{gltf_image_key, split_gltf_image_key};
 mod mesh;
@@ -114,9 +116,9 @@ impl super::AssetManager {
             .unwrap_or_else(|| file_path.clone());
 
         let import_result = if let Some(data) = self.embedded_assets.get(&file_path) {
-            gltf::import_slice(data.as_ref())
+            gltf_compat::import_slice(data.as_ref())
         } else {
-            gltf::import(&file_path)
+            gltf_compat::import(&file_path)
         };
 
         let (document, buffers, images) =

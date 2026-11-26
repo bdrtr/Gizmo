@@ -184,7 +184,7 @@ impl AsyncAssetLoader {
                                 let _ = worker_result_tx.send(WorkerMsg::Obj { path, result });
                             }
                             Job::Gltf { path } => {
-                                let result = gltf::import(&path).map_err(|source| {
+                                let result = crate::asset::loaders::gltf_compat::import(&path).map_err(|source| {
                                     AssetError::GltfImport {
                                         path: std::path::PathBuf::from(&path),
                                         source,
@@ -480,7 +480,7 @@ async fn fetch_and_parse_gltf_wasm(
 > {
     let bytes = native_fetch_bytes(path).await?;
 
-    gltf::import_slice(&bytes).map_err(|source| AssetError::GltfImport {
+    crate::asset::loaders::gltf_compat::import_slice(&bytes).map_err(|source| AssetError::GltfImport {
         path: std::path::PathBuf::from(path),
         source,
     })
