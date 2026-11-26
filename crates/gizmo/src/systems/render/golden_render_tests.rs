@@ -19433,6 +19433,57 @@ fn a_screen_sprite_keeps_its_authored_colour() {
     });
 }
 
+/// A screen sprite on a `gizmo-ui` node is the node's image: it fills the node's box wherever it
+/// was authored, shows the pixels `update_sprite_rgba` wrote on the next frame, and is not drawn
+/// while the node is hidden. (Aevum's HUD: an icon on every command button, a minimap repainted a
+/// few times a second.)
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_sprite_on_a_ui_node_fills_its_box_and_takes_new_pixels() {
+    use gizmo_math::Vec2;
+    use gizmo_renderer::components::Sprite;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 0.0, 6.0),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            primary: true,
+            ..Default::default()
+        });
+        let image = renderer.load_sprite_rgba(&[255, 0, 0, 255], 1, 1, gizmo_renderer::sprite::SpriteFilter::Nearest).unwrap();
+        // Authored as a 4 px sprite at the corner; the node says 64 px in the middle.
+        let node = crate::ui::Node { position: Vec2::new(32.0, 32.0), size: Vec2::new(64.0, 64.0), ..Default::default() };
+        let id = world.spawn_bundle((Sprite::screen(image, Vec2::splat(4.0), Vec2::ZERO), node));
+        let px = |f: &[u8], x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i], f[i + 1], f[i + 2]] };
+        let frame = render_world(&mut renderer, &mut world).await;
+        assert!(px(&frame, 64, 64)[0] >= 250 && px(&frame, 64, 64)[1] <= 5, "the node's middle should be the red image, read {:?}", px(&frame, 64, 64));
+        assert!(px(&frame, 34, 34)[0] >= 250, "the node's corner should be inside the image, read {:?}", px(&frame, 34, 34));
+        assert!(px(&frame, 2, 2)[0] < 250, "the authored corner position should be ignored, read {:?}", px(&frame, 2, 2));
+        renderer.update_sprite_rgba(image, &[0, 255, 0, 255]).unwrap();
+        let frame = render_world(&mut renderer, &mut world).await;
+        assert!(px(&frame, 64, 64)[1] >= 250 && px(&frame, 64, 64)[0] <= 5, "after update_sprite_rgba the image should be green, read {:?}", px(&frame, 64, 64));
+        assert!(renderer.update_sprite_rgba(image, &[0; 8]).is_err(), "pixels of another size are refused");
+        // From the world, as a game's update writes them: applied by the frame, the list left empty.
+        world.insert_resource(gizmo_renderer::sprite_sync::SpriteImageWrites(vec![(image, vec![0, 0, 255, 255])]));
+        let frame = render_world(&mut renderer, &mut world).await;
+        assert!(px(&frame, 64, 64)[2] >= 250 && px(&frame, 64, 64)[1] <= 5, "a SpriteImageWrites entry should paint the image blue, read {:?}", px(&frame, 64, 64));
+        assert!(world.get_resource::<gizmo_renderer::sprite_sync::SpriteImageWrites>().unwrap().0.is_empty(), "the writes are applied once");
+        world.query_mut::<&mut crate::ui::Node>().get_mut(id).unwrap().visible = false;
+        let frame = render_world(&mut renderer, &mut world).await;
+        assert!(px(&frame, 64, 64)[1] < 250, "a hidden node's image should not be drawn, read {:?}", px(&frame, 64, 64));
+    });
+}
+
 /// A HUD removed from the world leaves the screen on the next frame — sprite and text both.
 ///
 /// The overlay is drawn from what each renderer last *uploaded*, and `record_text` returns

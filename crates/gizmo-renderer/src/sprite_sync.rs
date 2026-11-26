@@ -90,3 +90,25 @@ pub fn sync_sprite_images(world: &mut World, renderer: &mut crate::Renderer) {
         }
     }
 }
+
+/// Pixels a game wants written into its loaded images before the next frame is drawn — a minimap, a
+/// canvas painted at runtime — from code that has no [`Renderer`](crate::Renderer), as a game's update
+/// has not. Push `(image, rgba)`, as many bytes as the image was loaded with; the frame's preparation
+/// applies them in order ([`apply_sprite_image_writes`]) and leaves the list empty. The engine's
+/// `Assets<Image>` mutation, in Bevy's terms: the world says what changed, the render side uploads it.
+#[derive(Debug, Default, Clone)]
+pub struct SpriteImageWrites(pub Vec<(SpriteImageId, Vec<u8>)>);
+
+/// Applies and clears [`SpriteImageWrites`]: each one through
+/// [`Renderer::update_sprite_rgba`](crate::Renderer::update_sprite_rgba). A write the renderer refuses
+/// (an unknown image, pixels of another size) is logged and dropped; the rest still land.
+pub fn apply_sprite_image_writes(world: &mut World, renderer: &mut crate::Renderer) {
+    let Some(mut writes) = world.get_resource_mut::<SpriteImageWrites>() else { return };
+    let list = std::mem::take(&mut writes.0);
+    drop(writes);
+    for (image, rgba) in list {
+        if let Err(error) = renderer.update_sprite_rgba(image, &rgba) {
+            tracing::warn!(?image, %error, "[Sprite] an image write was refused");
+        }
+    }
+}

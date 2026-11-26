@@ -29,6 +29,19 @@ use crate::renderer::Renderer;
 /// An entity hidden by `IsHidden` — on itself or on an ancestor — is skipped, exactly as a mesh
 /// is. A world sprite with no `GlobalTransform` is skipped too: at the origin it would look placed
 /// and be wrong.
+///
+/// # What a `Node` on the same entity does
+///
+/// A screen sprite beside a `gizmo-ui` [`Node`](crate::ui::Node) is the node's **image**, as a
+/// `Text` there is its label: it fills the box inside the node's padding and border, whatever
+/// position and size it authored, and is not drawn while the node is hidden (`Node::visible`). An
+/// icon on a button, a portrait in a panel, a minimap — laid out with the rest of the UI, the size
+/// the layout gives it. Its anchor still says which point of the quad is that box's matching point,
+/// so the default centre and a top-left anchor both fill the box exactly. Screen sprites are painted
+/// over layer 0's backgrounds and under its labels ([`TextRenderer::set_layer`]), so an icon sits on
+/// its button and under the button's hotkey letter.
+///
+/// [`TextRenderer::set_layer`]: gizmo_renderer::text::TextRenderer::set_layer
 pub fn record_sprites(
     encoder: &mut wgpu::CommandEncoder,
     renderer: &mut Renderer,
@@ -79,6 +92,15 @@ pub fn record_sprites(
         if hidden.contains(&entity) {
             continue;
         }
+        if let Some((at, size)) = ui_image_box(world, entity, sprite) {
+            if size.x > 0.0 && size.y > 0.0 {
+                let mut placed = sprite.clone();
+                placed.size = size;
+                placed.space = crate::renderer::components::SpriteSpace::Screen { position: at + size * placed.anchor };
+                state.queue(&placed, Mat4::IDENTITY, view_proj, screen);
+            }
+            continue;
+        }
         let model = if sprite.space.needs_world_transform() {
             let Some(t) = transforms.get(entity) else { continue };
             t.matrix
@@ -127,4 +149,23 @@ pub fn record_sprites(
         multiview_mask: None,
     });
     state.render(&mut pass);
+}
+
+/// The box a screen sprite on a UI node fills — the node's content box — or `None` when it is not
+/// on a node (or is a world sprite, which a node does not place). A hidden node gives an empty box.
+#[cfg(feature = "ui")]
+fn ui_image_box(world: &World, entity: Entity, sprite: &Sprite) -> Option<(Vec2, Vec2)> {
+    if sprite.space.needs_world_transform() {
+        return None;
+    }
+    let node = world.query::<&crate::ui::Node>().get(entity).copied()?;
+    if !node.visible {
+        return Some((Vec2::ZERO, Vec2::ZERO));
+    }
+    Some((node.content_position(), node.content_size()))
+}
+
+#[cfg(not(feature = "ui"))]
+fn ui_image_box(_world: &World, _entity: Entity, _sprite: &Sprite) -> Option<(Vec2, Vec2)> {
+    None
 }

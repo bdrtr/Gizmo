@@ -838,6 +838,20 @@ impl Renderer {
         sprites.load_rgba(&self.device, &self.queue, rgba, width, height, filter)
     }
 
+    /// Replaces a loaded image's pixels (the same size): see
+    /// [`SpriteRenderer::update_rgba`](crate::sprite::SpriteRenderer::update_rgba).
+    ///
+    /// # Errors
+    ///
+    /// As there, and [`SpriteError::Invalid`](crate::sprite::SpriteError::Invalid) before the sprite
+    /// pass exists.
+    pub fn update_sprite_rgba(&mut self, image: crate::sprite::SpriteImageId, rgba: &[u8]) -> Result<(), crate::sprite::SpriteError> {
+        let Some(sprites) = self.sprites.as_mut() else {
+            return Err(crate::sprite::SpriteError::Invalid);
+        };
+        sprites.update_rgba(&self.queue, image, rgba)
+    }
+
     /// Packs images into one texture, so sprites drawn from them share a draw call: see
     /// [`SpriteRenderer::load_atlas`](crate::sprite::SpriteRenderer::load_atlas).
     ///

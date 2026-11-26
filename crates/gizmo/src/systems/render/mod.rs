@@ -1245,6 +1245,8 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     crate::renderer::text_sync::sync_text_fonts(world, renderer);
     // And every sprite and tilemap its image (`sprite_sync`).
     crate::renderer::sprite_sync::sync_sprite_images(world, renderer);
+    // And the pixels a game wrote for its images from its update (`SpriteImageWrites`).
+    crate::renderer::sprite_sync::apply_sprite_image_writes(world, renderer);
     // And every decal its description, the texture by name (`sync_decals`).
     crate::renderer::components::sync_decals(world, renderer);
     // And every LOD group its description, its meshes by key (`sync_lod_groups`).

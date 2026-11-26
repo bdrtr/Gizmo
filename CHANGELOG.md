@@ -50,6 +50,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A screen `Sprite` on a `gizmo-ui` node is the node's image, and images can be repainted at
+  runtime.** Beside a `Node` a screen sprite fills the node's content box (as a `Text` there is
+  placed in it) and is not drawn while the node is hidden — an icon on a button, a minimap, laid out
+  with the rest of the UI; Bevy's `ImageNode`. `Renderer::update_sprite_rgba` writes new pixels into
+  a loaded image (same size; its id, sampling and normal map stay), and a game's update, which has
+  no renderer, pushes them through the `SpriteImageWrites` resource, applied by the frame's
+  preparation. Found replacing a game's egui HUD with the engine's own UI. GPU test:
+  `a_sprite_on_a_ui_node_fills_its_box_and_takes_new_pixels`.
 - **glTF files compressed by gltfpack or gltf-transform load: `EXT_meshopt_compression` and
   `KHR_mesh_quantization`.** Both tools write them by default, and the `gltf` crate refuses a file
   that requires them, so such a model did not load at all — found porting a game whose every

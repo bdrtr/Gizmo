@@ -576,6 +576,42 @@ impl SpriteRenderer {
         Ok(SpriteImageId(id))
     }
 
+    /// Replaces the pixels of a loaded image with as many RGBA8 pixels as it was loaded with (sRGB,
+    /// straight alpha, top row first) — a minimap, a canvas painted at runtime. Its id, sampling and
+    /// normal map stay, so every sprite drawn from it shows the new pixels from the next frame on,
+    /// at the cost of one texture write: no texture, view or bind group is made.
+    ///
+    /// # Errors
+    ///
+    /// [`SpriteError::Empty`] for an id this renderer did not hand out, [`SpriteError::WrongLength`]
+    /// when `rgba` is not the image's own size.
+    pub fn update_rgba(&mut self, queue: &wgpu::Queue, image: SpriteImageId, rgba: &[u8]) -> Result<(), SpriteError> {
+        let Some(img) = self.images.get(image.0 as usize) else { return Err(SpriteError::Empty) };
+        let [width, height] = img.size;
+        let expected = width as usize * height as usize * 4;
+        if rgba.len() != expected {
+            return Err(SpriteError::WrongLength { expected, actual: rgba.len() });
+        }
+        let levels = match img.filter {
+            SpriteFilter::Linear => mip_chain(rgba, width, height),
+            SpriteFilter::Nearest => Vec::new(),
+        };
+        let texture = img.view.texture();
+        let write = |level: u32, data: &[u8], w: u32, h: u32| {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture, mip_level: level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                data,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+        };
+        write(0, rgba, width, height);
+        for (i, level) in levels.iter().enumerate() {
+            write(i as u32 + 1, &level.rgba, level.width, level.height);
+        }
+        Ok(())
+    }
+
     /// Uploads `width × height` RGBA8 pixels as a texture of `format`, its mips made where `filter`
     /// samples between them.
     fn upload_texture(
