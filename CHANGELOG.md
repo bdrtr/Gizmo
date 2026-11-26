@@ -1243,6 +1243,19 @@ asking the compiler, and by reading the list of public items the workspace never
 
 ### Fixed
 
+- **A contact warm-starts from its nearest old point, not the first one within 2 cm.** The
+  warm start carried each new contact the impulse of the first point of the last substep within
+  its 2 cm tolerance. A box's corners are further apart than that; a coin's four points are 17 mm
+  apart, and whenever the narrow phase listed them in another order a point took its neighbour's
+  impulse. The torque left over grew every step: a square stack of three coins rocked at
+  0.16 rad/s, five at 0.3, and none slept. Now they sleep in 14 frames, and of twenty random stacks
+  of five 20 stand at 240 Hz (9 asleep, none before) and 7 at 60 Hz (none before).
+- **A body deep in a contact sleeps once it stops moving.** A contact more than a millimetre past
+  the slop kept its bodies awake as still being pushed out (`DIGGING`, earlier the same day). At the
+  bottom of a pile of 64 boxes one box stood still 8 mm into the box above it, the soft contact's
+  sag under their weight, and kept its whole island awake for good. Such a body now counts as
+  pushed out only while it moves — by its velocity, or by what the solve's position correction
+  moves it — faster than a millimetre a second.
 - **A coin lies on a coin along a patch, and a stack of them stands.** Two round shapes had no
   face between them: the narrow phase clipped a patch only to a box's or a hull's face, and two
   cylinders (or a cylinder and a cone or a capsule) touched at EPA's one point, in the middle of

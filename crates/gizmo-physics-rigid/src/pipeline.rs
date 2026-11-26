@@ -877,9 +877,18 @@ impl PhysicsWorld {
                 // 240 Hz, and a piece rocking on its edge makes new ones — neither starts afresh.
                 let pair_sliding = old_manifold.contacts.iter().any(|o| o.sliding);
                 for (k, contact) in contacts.iter_mut().enumerate() {
-                    if let Some(old) = old_manifold.contacts.iter().find(|o| {
-                        (o.point - contact.point).length_squared() < ws_tol_sq
-                    }) {
+                    // The nearest within the tolerance, not the first: a coin's four points are 17 mm
+                    // apart, inside the 2 cm, and when the narrow phase listed them in another order a
+                    // point took its neighbour's impulse. The torque that left rocked a stack of three
+                    // coins, more every step, and it never slept (2026-11-26).
+                    let nearest = old_manifold
+                        .contacts
+                        .iter()
+                        .map(|o| (o, (o.point - contact.point).length_squared()))
+                        .filter(|&(_, d)| d < ws_tol_sq)
+                        .min_by(|x, y| x.1.total_cmp(&y.1))
+                        .map(|(o, _)| o);
+                    if let Some(old) = nearest {
                         contact.normal_impulse = old.normal_impulse;
                         contact.tangent_impulse = old.tangent_impulse;
                         contact.sliding = old.sliding;
@@ -1170,6 +1179,11 @@ impl PhysicsWorld {
                 }
             }
         }
+        // Where each of them stands before the solve: what the solve moves it by, its position
+        // correction included, is how it is pushed out — the soft contact pushes by position as much
+        // as by velocity.
+        let dug_from: Vec<(usize, Vec3, gizmo_math::Quat)> =
+            digging.iter().enumerate().filter(|&(_, &d)| d).map(|(i, _)| (i, self.transforms[i].position, self.transforms[i].rotation)).collect();
 
         // The joints' pass opens before the contacts: a joint whose body is in a contact island is
         // solved there, in the island's own sweeps (`solve_island_contacts`); `coupled` marks those.
@@ -1219,6 +1233,20 @@ impl PhysicsWorld {
         // is 0.041 at 240 Hz under Earth's gravity and passed only by that margin — under the
         // −15 m/s² of `platformer` (0.0625) or a world at 120 Hz (0.082) nothing ever slept.
         let required = self.sleep_steps();
+        // Deep and still moving — by its velocity, or by what the solve moved it: being pushed out.
+        // Deep and not moving is a contact that sags under a load past the slop — the bottom of a
+        // pile — and that is at rest.
+        let still = DIGGING_SPEED * dt;
+        for (i, position, rotation) in dug_from {
+            let (t, v) = (&self.transforms[i], &self.velocities[i]);
+            let reach = bounding_radius(&self.colliders[i]);
+            let turned = (t.rotation * rotation.inverse()).to_axis_angle().1.abs().min(std::f32::consts::TAU);
+            let moved = (t.position - position).length() + turned * reach;
+            let moving = (v.linear.length() + v.angular.length() * reach) * dt;
+            if moved.max(moving) <= still {
+                digging[i] = false;
+            }
+        }
         for ((rb, vel), &dig) in self.rigid_bodies.iter_mut().zip(&self.velocities).zip(&digging) {
             if rb.is_dynamic() && !rb.is_sleeping {
                 rb.advance_sleep_counter(vel, required);
@@ -2373,6 +2401,13 @@ const SLOP_SHARE: f32 = 0.25;
 /// of it, and not at rest (`constraint_solve_step`): a millimetre, so a pile whose contacts settle at
 /// the slop, give or take the solve's last fraction, is let sleep.
 const DIGGING: f32 = 1e-3;
+
+/// How fast a body with a contact past `DIGGING` must move — its centre, or a point of it turning,
+/// by its velocity or by what the solve moved it — to count as still being pushed out: a millimetre
+/// a second. A box at the bottom of a pile of 64,
+/// 8 mm into the one above it under their weight, stood still and kept its whole island awake
+/// for good (2026-11-26).
+const DIGGING_SPEED: f32 = 1e-3;
 
 /// How far short of what it reached a body is held (`PhysicsWorld::hold_set_going`): a millimetre,
 /// ten times the gap at which the path's look (`Gjk::conservative_advancement`) calls a pair

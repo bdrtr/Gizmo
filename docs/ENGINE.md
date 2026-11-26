@@ -258,7 +258,15 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    to under half their height; and of the twenty not one falls asleep, its coins rocking at the
 >    sleep threshold. A soft contact sags with its load, and the lowest of a stack carries every coin
 >    above it on one coin's effective mass. Found writing a coin pusher (`para itme`) — its 300 coins
->    on a table, 1.7 mm into it under the pile. The fix is in the solve, not the contacts.
+>    on a table, 1.7 mm into it under the pile. **Update, same day:** the never-sleeping was the warm
+>    start carrying a neighbour's impulse (fixed: the nearest old point); a square stack now sleeps in
+>    14 frames, and 20 of the 20 random stacks stand at 240 Hz (9 asleep), 7 at 60 Hz (1 asleep). What is left
+>    at 60 Hz starts in the first substep: two bodies falling together close nothing on each other,
+>    so a pair touching but not overlapping gets no contact, the lower is stopped and the upper falls
+>    its `g·dt²` (2.7 mm) into it. A speculative contact for any pair within either body's own reach
+>    this substep (`within_reach`, measured and taken out again) stood 14 of the 20 at 60 Hz, but cost
+>    the pile 7–25 % and the spheres 12–18 % at both rates, an extra GJK distance per near pair: it
+>    wants a cheaper test before it goes in.
 >
 > **Closed in the same sweep, each where it stands:** the irradiance volume "connected to nothing"
 > (it is drawn); no default font (`bundled-font`); no EQ or compressor (`gizmo_audio::{equalizer,
