@@ -154,8 +154,8 @@ struct BoxStyle {
     border: Option<Vec4>,
     border_width: f32,
     radius: f32,
-    /// From, to, and whether it runs left to right.
-    gradient: Option<(Vec4, Vec4, bool)>,
+    /// From, to, and which way it runs.
+    gradient: Option<(Vec4, Vec4, crate::renderer::text::GradientAxis)>,
     shadow: Option<(Vec4, Vec2, f32, f32)>,
     /// The backdrop blur's deviation, in window pixels (0: none).
     backdrop: f32,
@@ -189,7 +189,13 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
         out.entry(e).or_insert_with(|| new(e)).radius = r.0 * scale(e);
     }
     for (e, g) in gradients.iter() {
-        out.entry(e).or_insert_with(|| new(e)).gradient = Some((g.from, g.to, g.horizontal));
+        use crate::renderer::text::GradientAxis;
+        let axis = match g.radial {
+            Some(at) => GradientAxis::Radial(at),
+            None if g.horizontal => GradientAxis::Horizontal,
+            None => GradientAxis::Vertical,
+        };
+        out.entry(e).or_insert_with(|| new(e)).gradient = Some((g.from, g.to, axis));
     }
     for (e, s) in shadows.iter() {
         let k = scale(e);
@@ -747,7 +753,9 @@ pub fn record_text(
     let fade = world
         .get_resource::<crate::renderer::screen_fade::ScreenFade>()
         .and_then(|f| f.overlay());
-    if texts.is_empty() && boxes.iter().all(|(_, _, _, bg)| bg.is_none()) && fade.is_none() {
+    // (a node with only a gradient, a border or a shadow is something to draw too)
+    let styles = ui_box_styles(world);
+    if texts.is_empty() && boxes.iter().all(|(_, _, _, bg)| bg.is_none()) && styles.is_none() && fade.is_none() {
         // Nothing to draw — but the overlay draws from what was last uploaded, so forget it, or
         // a HUD removed this frame would stay on screen.
         if let Some(text) = renderer.text.as_mut() {
@@ -767,7 +775,6 @@ pub fn record_text(
 
     text.begin_frame();
     let lookups = TextLookups::new(world);
-    let styles = ui_box_styles(world);
     // Backgrounds first in the source too, though the renderer keeps them under the glyphs
     // whatever order they arrive in — `TextRenderer::queue_rect` says so.
     let mut styled_done: Option<Entity> = None;
@@ -791,7 +798,7 @@ pub fn record_text(
                 Some((f, t, h)) => (fade(f), fade(t), h),
                 None => {
                     let c = background.unwrap_or(Vec4::ZERO);
-                    (c, c, false)
+                    (c, c, crate::renderer::text::GradientAxis::Vertical)
                 }
             };
             // A frosted box fades as a whole (its colours unfaded, its opacity beside them).

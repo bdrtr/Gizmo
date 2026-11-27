@@ -52,6 +52,19 @@ struct GlyphInstance {
     clip: [f32; 4],
 }
 
+/// Which way a styled box's gradient runs ([`TextRenderer::queue_box`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum GradientAxis {
+    /// Top to bottom — CSS's `linear-gradient(180deg, …)`.
+    Vertical,
+    /// Left to right — `linear-gradient(90deg, …)`.
+    Horizontal,
+    /// Out from a point of the box (fractions of its size, `(0.5, 0.5)` its centre) to its farthest corner,
+    /// in an ellipse of the box's shape — CSS's `radial-gradient(ellipse at x y, …)`.
+    Radial(Vec2),
+}
+
 /// No clip: the whole window and far past it.
 const NO_CLIP: [f32; 4] = [-1.0e9, -1.0e9, 1.0e9, 1.0e9];
 
@@ -632,15 +645,15 @@ impl TextRenderer {
     }
 
     /// Adds a styled screen box — CSS's `background`, `border` and `border-radius` in one quad: `fill`
-    /// at the top edge blending to `fill_end` at the bottom — or, `horizontal`, from the left edge to the
-    /// right — (the same colour for a flat fill), a
+    /// blending to `fill_end` along `axis` — top to bottom, left to right, or out from a point to the farthest
+    /// corner ([`GradientAxis`]) — (the same colour for a flat fill), a
     /// `border_width`-pixel border of `border` painted over it inside the box (as CSS's border-box
     /// background does), corners rounded by `radius` pixels, the edges antialiased. In the same
     /// layer order as [`queue_rect`](Self::queue_rect), which a box with no border and no radius
     /// draws the same as. Not clipped.
     #[allow(clippy::too_many_arguments)]
-    pub fn queue_box(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, horizontal: bool, border: Vec4, border_width: f32, radius: f32, screen_size: Vec2) {
-        self.queue_box_over(top_left, size, fill, fill_end, horizontal, border, border_width, radius, None, screen_size);
+    pub fn queue_box(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, axis: GradientAxis, border: Vec4, border_width: f32, radius: f32, screen_size: Vec2) {
+        self.queue_box_over(top_left, size, fill, fill_end, axis, border, border_width, radius, None, screen_size);
     }
 
     /// [`queue_box`](Self::queue_box) over the frame behind it blurred — CSS's `backdrop-filter: blur(…)`,
@@ -649,7 +662,7 @@ impl TextRenderer {
     /// The backdrop is the scene the overlay is drawn over, blurred once a frame by the largest deviation
     /// asked for.
     #[allow(clippy::too_many_arguments)]
-    pub fn queue_box_over(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, horizontal: bool, border: Vec4, border_width: f32, radius: f32, backdrop: Option<(f32, f32)>, screen_size: Vec2) {
+    pub fn queue_box_over(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, axis: GradientAxis, border: Vec4, border_width: f32, radius: f32, backdrop: Option<(f32, f32)>, screen_size: Vec2) {
         let backdrop = backdrop.filter(|b| b.0 > 0.0 && b.1 > 0.0);
         if size.x <= 0.0 || size.y <= 0.0 || (backdrop.is_none() && fill.w <= 0.0 && fill_end.w <= 0.0 && (border.w <= 0.0 || border_width <= 0.0)) {
             return;
@@ -663,11 +676,17 @@ impl TextRenderer {
         }
         let (a, b) = (Self::ndc(top_left, screen_size), Self::ndc(top_left + size, screen_size));
         self.rect_layers.push(self.layer);
+        // (a box reads no glyph: a radial gradient's centre rides in its texture coordinates)
+        let (axis_id, uv) = match axis {
+            GradientAxis::Vertical => (0.0, self.atlas.solid_uv()),
+            GradientAxis::Horizontal => (1.0, self.atlas.solid_uv()),
+            GradientAxis::Radial(at) => (2.0, [at.x, at.y, at.x, at.y]),
+        };
         self.rects.push(GlyphInstance {
             rect: [a.x, a.y, b.x, b.y],
-            uv: self.atlas.solid_uv(),
+            uv,
             color: fill.to_array(),
-            origin: [1.0, if horizontal { 1.0 } else { 0.0 }, backdrop.map_or(0.0, |b| b.1), -1.0],
+            origin: [1.0, axis_id, backdrop.map_or(0.0, |b| b.1), -1.0],
             style: [size.x, size.y, radius.min(size.x.min(size.y) * 0.5).max(0.0), border_width.max(0.0)],
             border: border.to_array(),
             color2: fill_end.to_array(),

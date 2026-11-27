@@ -1159,29 +1159,40 @@ pub struct BorderRadius(pub f32);
 
 /// A gradient in place of the flat [`BackgroundColor`]: `from` at the top edge to `to` at the bottom
 /// — CSS's `linear-gradient(180deg, from, to)` — or, [`horizontal`](Self::horizontal), from the left
-/// edge to the right one — `linear-gradient(90deg, from, to)`, a health bar's fill. Mixed in the display
-/// encoding, as a page mixes it.
+/// edge to the right one — `linear-gradient(90deg, from, to)`, a health bar's fill — or,
+/// [`radial`](Self::radial), out from a point to the farthest corner — `radial-gradient(ellipse at x y, from,
+/// to)`, a menu's vignette. Mixed in the display encoding with the colours premultiplied, as a page mixes it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BackgroundGradient {
-    /// The colour at the top (or left) edge.
+    /// The colour at the top (or left) edge, or at the centre.
     pub from: Vec4,
-    /// The colour at the bottom (or right) edge.
+    /// The colour at the bottom (or right) edge, or at the farthest corner.
     pub to: Vec4,
     /// Left to right instead of top to bottom.
     pub horizontal: bool,
+    /// Out from this point (fractions of the box: `(0.5, 0.3)` is centred, 30 % down) instead.
+    #[serde(default)]
+    pub radial: Option<Vec2>,
 }
 
 impl BackgroundGradient {
     /// `top` at the top edge to `bottom` at the bottom.
     #[must_use]
     pub fn vertical(top: Vec4, bottom: Vec4) -> Self {
-        Self { from: top, to: bottom, horizontal: false }
+        Self { from: top, to: bottom, horizontal: false, radial: None }
+    }
+
+    /// `centre` at `at` (fractions of the box) to `edge` at the farthest corner, in an ellipse of the box's
+    /// shape.
+    #[must_use]
+    pub fn radial(at: Vec2, centre: Vec4, edge: Vec4) -> Self {
+        Self { from: centre, to: edge, horizontal: false, radial: Some(at) }
     }
 
     /// `left` at the left edge to `right` at the right.
     #[must_use]
     pub fn horizontal(left: Vec4, right: Vec4) -> Self {
-        Self { from: left, to: right, horizontal: true }
+        Self { from: left, to: right, horizontal: true, radial: None }
     }
 }
 

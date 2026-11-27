@@ -50,7 +50,7 @@ pub mod synthetic;
 #[cfg(feature = "bundled-font")]
 pub mod bundled;
 
-pub use render::TextRenderer;
+pub use render::{GradientAxis, TextRenderer};
 
 /// A face loaded into a [`FontLibrary`].
 ///

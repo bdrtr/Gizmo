@@ -19869,6 +19869,45 @@ fn a_scaled_node_draws_its_box_and_label_scaled() {
     });
 }
 
+/// **A radial gradient, and gradients mixed premultiplied, as a page mixes them.** White at the centre of a
+/// 128 × 128 box to black at its corners: the centre is white, a corner black, half way along the diagonal
+/// 128. And opaque red over a white page fading to transparent blue: half way it is still red, half covering
+/// — 255, 128, 128 — where mixing the colours apart from their alpha gives a purple 191, 128, 191.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_radial_gradient_and_a_fade_to_transparent_mix_as_a_page_does() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.bloom_intensity = 0.0;
+        let node = |x: f32, y: f32, w: f32, h: f32| crate::ui::Node { position: gizmo_math::Vec2::new(x, y), size: gizmo_math::Vec2::new(w, h), visible: true, ..Default::default() };
+        let px = |f: &[u8], x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i] as i32, f[i + 1] as i32, f[i + 2] as i32] };
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        world.spawn_bundle((node(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundGradient::radial(gizmo_math::Vec2::splat(0.5), Vec4::ONE, Vec4::new(0.0, 0.0, 0.0, 1.0))));
+        let f = render_world(&mut renderer, &mut world).await;
+        assert!(px(&f, 64, 64)[0] >= 250, "white at the centre: {:?}", px(&f, 64, 64));
+        assert!(px(&f, 0, 0)[0] <= 6, "black at the corner: {:?}", px(&f, 0, 0));
+        let half = px(&f, 32, 32)[0];
+        assert!((120..=136).contains(&half), "half way to the corner is the encoded mix, 128: {half}");
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        world.spawn_bundle((node(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundColor(Vec4::ONE)));
+        world.spawn_bundle((node(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundGradient::vertical(Vec4::new(1.0, 0.0, 0.0, 1.0), Vec4::new(0.0, 0.0, 1.0, 0.0)), crate::ui::ZIndex(1)));
+        let f = render_world(&mut renderer, &mut world).await;
+        let mid = px(&f, 64, 64);
+        assert!(mid[0] >= 248 && (120..=136).contains(&mid[1]) && (120..=136).contains(&mid[2]), "half way, red half covering the page: {mid:?}");
+    });
+}
+
 /// **The UI blends in display space, as a browser composites a page.** Half-transparent black over white
 /// reads 128 in Chrome — `0.5 × 255`, the encoded values mixed — and read 188 here while the overlay blended
 /// in linear light (`0.5` linear, encoded), which is why a glass panel ported from a web UI came out lighter

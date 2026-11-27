@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Radial UI gradients**: `BackgroundGradient::radial(at, centre, edge)` — CSS's `radial-gradient(ellipse at x y,
+  …)`: out from a point of the box to its farthest corner, in an ellipse of the box's shape (a menu's vignette).
+  `TextRenderer::queue_box` / `queue_box_over` take a `GradientAxis` (vertical, horizontal, radial) in place of
+  the `horizontal` flag. Every box gradient now mixes its colours premultiplied by their alpha, as a page does:
+  opaque red fading to transparent blue is half-covering red half way (255, 128, 128 over white), not purple.
+- **A UI node with only a gradient, a border or a shadow is drawn** when nothing else in the UI has a flat
+  background or a label: the draw returned early, counting backgrounds and labels only.
 - **`UiTransform::scale`** — CSS's `transform: scale(…)`: the node and everything in it grows or shrinks about
   its centre after layout (a child's scale on top of its parent's), hit-tested where it is drawn, nothing around
   it reflowing. The layout writes the scaled box, padding and border and the scale itself (`Node::scale`); the

@@ -52,7 +52,7 @@ struct VertexOutput {
     @location(4) @interpolate(flat) border: vec4<f32>,
     @location(5) @interpolate(flat) color2: vec4<f32>,
     @location(6) @interpolate(flat) kind: f32,
-    // A styled box's gradient runs left to right (1) or top to bottom (0).
+    // A styled box's gradient runs top to bottom (0), left to right (1) or out from a point (2).
     @location(7) @interpolate(flat) axis: f32,
     // Its opacity when it shows the blurred backdrop under its fill (0: it does not), and where on the
     // screen it is (0..1, y down).
@@ -84,6 +84,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: GlyphInstance) -> VertexOutput 
     out.color2 = inst.color2;
     out.kind = select(0.0, inst.origin.x, inst.origin.w < 0.0);
     out.axis = select(0.0, inst.origin.y, inst.origin.w < 0.0);
+    // (a radial gradient's centre is in `uv`, which the vertex above spread over the quad unchanged)
     out.clip_rect = inst.clip_rect;
     out.frosted = select(0.0, inst.origin.z, inst.origin.w < 0.0 && inst.origin.x > 0.5 && inst.origin.x < 1.5);
     let p = mix(inst.rect.xy, inst.rect.zw, c);
@@ -124,9 +125,19 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
     let size = in.style.xy;
     let d = sd_round_box((in.local - vec2<f32>(0.5)) * size, size * 0.5, in.style.z);
     let coverage = clamp(0.5 - d, 0.0, 1.0);
-    // (the gradient mixed in the display encoding, as a page mixes it)
-    let along = select(in.local.y, in.local.x, in.axis > 0.5);
-    var fill = vec4<f32>(srgb_to_linear(mix(linear_to_srgb(in.color.rgb), linear_to_srgb(in.color2.rgb), along)), mix(in.color.a, in.color2.a, along));
+    // Down, across, or (`axis` 2) out from a point (`uv`, fractions of the box) to the farthest corner, in an
+    // ellipse of the box's shape — CSS's `radial-gradient(ellipse at …)`, whose farthest-corner ellipse has
+    // the farthest side's proportions, grown by √2 to reach the corner.
+    var along = select(in.local.y, in.local.x, in.axis > 0.5 && in.axis < 1.5);
+    if (in.axis > 1.5) {
+        let c = in.uv * size;
+        let far = max(max(c, size - c), vec2<f32>(1e-3)) * 1.41421356;
+        along = clamp(length((in.local * size - c) / far), 0.0, 1.0);
+    }
+    // (mixed as a page mixes a gradient: in the display encoding, the colours premultiplied by their alpha)
+    let a = mix(in.color.a, in.color2.a, along);
+    let pre = mix(linear_to_srgb(in.color.rgb) * in.color.a, linear_to_srgb(in.color2.rgb) * in.color2.a, along);
+    var fill = vec4<f32>(srgb_to_linear(pre / max(a, 1e-5)), a);
     // Frosted: the blurred frame first, the fill over it — the box is then opaque inside its edge.
     // With no backdrop this frame (the stand-in's texel is transparent: an output that cannot be copied
     // from) it is drawn as a plain box.
