@@ -1,12 +1,12 @@
 //! The UI's frosted glass: what is behind a box that asks for it (`gizmo_ui::BackdropBlur`, CSS's
 //! `backdrop-filter: blur(…)`), blurred, under the box's own fill.
 //!
-//! Before the overlay is drawn, the finished frame is copied out of the output and blurred — a separable
-//! Gaussian at half resolution, its standard deviation the largest asked for this frame, in output
-//! pixels as CSS's is — and the overlay's styled boxes that asked sample it where they stand. The
-//! backdrop is the scene, not the UI layers under the box: a panel over another panel blurs the scene
-//! behind both. An output that cannot be copied from (no `COPY_SRC`) gets no blur: its boxes are drawn
-//! as plain ones.
+//! Before each overlay layer that holds a frosted box, what is on the output so far — the scene and the
+//! layers already drawn, as a page's `backdrop-filter` sees everything painted before the element — is
+//! copied out and blurred — a separable Gaussian at half resolution, its standard deviation the largest
+//! asked for this frame, in output pixels as CSS's is — and that layer's frosted boxes sample it where
+//! they stand. An output that cannot be copied from (no `COPY_SRC`) gets no blur: its boxes are drawn as
+//! plain ones.
 
 /// The blur pass's shader: one direction per pass, weights worked out per pixel from `sigma`.
 const SHADER: &str = r#"

@@ -86,8 +86,10 @@ pub struct TextRenderer {
     backdrop_layout: wgpu::BindGroupLayout,
     backdrop_none: wgpu::BindGroup,
     backdrop_group: Option<wgpu::BindGroup>,
-    /// The largest backdrop blur asked for this frame, in output pixels (0: none).
+    /// The largest backdrop blur asked for this frame, in output pixels (0: none), and the layers with a
+    /// frosted box: the overlay blurs what is drawn so far before each of them.
     backdrop_sigma: f32,
+    frosted_layers: Vec<i32>,
     /// The clip the styled boxes and shadows queued next are cut to ([`set_clip`](Self::set_clip)).
     box_clip: [f32; 4],
     /// Shared with whatever measures text away from the renderer ([`shared_library`](Self::shared_library));
@@ -243,6 +245,7 @@ impl TextRenderer {
             backdrop_none,
             backdrop_group: None,
             backdrop_sigma: 0.0,
+            frosted_layers: Vec::new(),
             box_clip: NO_CLIP,
             library: std::sync::Arc::new(FontLibrary::new()),
             atlas,
@@ -455,6 +458,7 @@ impl TextRenderer {
         self.uploaded_rects = 0;
         self.uploaded_screen = 0;
         self.backdrop_sigma = 0.0;
+        self.frosted_layers.clear();
         self.backdrop_group = None;
         self.box_clip = NO_CLIP;
     }
@@ -502,6 +506,11 @@ impl TextRenderer {
     /// The largest backdrop blur this frame's boxes asked for, in output pixels; 0 for none.
     pub(crate) fn backdrop_sigma(&self) -> f32 {
         self.backdrop_sigma
+    }
+
+    /// The overlay layers that hold a frosted box this frame.
+    pub(crate) fn frosted_layers(&self) -> Vec<i32> {
+        self.frosted_layers.clone()
     }
 
     /// The blurred frame the boxes that asked for a backdrop sample this frame.
@@ -606,6 +615,9 @@ impl TextRenderer {
         }
         if let Some((blur, _)) = backdrop {
             self.backdrop_sigma = self.backdrop_sigma.max(blur);
+            if !self.frosted_layers.contains(&self.layer) {
+                self.frosted_layers.push(self.layer);
+            }
         }
         let (a, b) = (Self::ndc(top_left, screen_size), Self::ndc(top_left + size, screen_size));
         self.rect_layers.push(self.layer);

@@ -2749,6 +2749,17 @@ fn a_frosted_box_shows_the_scene_behind_it_blurred() {
         assert!(bl + 20 < wl && br > wr + 20, "inside the frosted box the line is soft: {bl} {br} (sharp {wl} {wr})");
         let (hl, hr) = (g(l, 65), g(r, 65));
         assert!(hl > bl + 5 && hl + 5 < wl && hr + 5 < br && hr > wr + 5, "at half opacity, half way: {hl} {hr} (blurred {bl} {br}, sharp {wl} {wr})");
+        // A veil on a layer under a frosted box is in its backdrop, as a dialog's veil is under a page's glass:
+        // the frosted box over half-black on white reads the dimmed white, not the white.
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 0.0, -6.0), yaw: std::f32::consts::FRAC_PI_2, pitch: 0.0, primary: true, ..Default::default() });
+        let at = |x: f32, y: f32, w: f32, h: f32| crate::ui::Node { position: gizmo_math::Vec2::new(x, y), size: gizmo_math::Vec2::new(w, h), visible: true, ..Default::default() };
+        world.spawn_bundle((at(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundColor(Vec4::ONE), crate::ui::ZIndex(1)));
+        world.spawn_bundle((at(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 0.5)), crate::ui::ZIndex(2)));
+        world.spawn_bundle((at(32.0, 32.0, 64.0, 64.0), crate::ui::BackgroundColor(Vec4::ZERO), crate::ui::BackdropBlur(4.0), crate::ui::ZIndex(3)));
+        let f = render_world(&mut renderer, &mut world).await;
+        let veiled = f[(64 * 128 + 64) * 4 + 1];
+        assert!((115..=140).contains(&veiled), "the frosted box shows the veiled page under it (128), not the bare one: {veiled}");
     });
 }
 

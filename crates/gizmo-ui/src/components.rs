@@ -1195,8 +1195,9 @@ pub struct BoxShadow {
 
 /// Blurs what is behind a node by this many pixels (a Gaussian's standard deviation) and shows it under the
 /// node's background — CSS's `backdrop-filter: blur(…)`, the frosted glass of a translucent panel. The
-/// backdrop is the scene the UI is drawn over (not the UI layers under the node), blurred once a frame by the
-/// largest radius any node asks for; where the output cannot be copied from, the node draws as without it.
+/// backdrop is everything drawn before the node's layer (the scene, and the UI layers under it — a dialog's
+/// veil included), blurred by the largest radius any node asks for this frame; where the output cannot be
+/// copied from, the node draws as without it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BackdropBlur(pub f32);
 

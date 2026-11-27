@@ -111,10 +111,10 @@ impl std::fmt::Debug for OverlayPipelines {
 /// then screen text — so an icon sits on its panel and a label on both.
 ///
 /// A no-op when nothing screen-space was queued, so a frame without a HUD costs no pass.
-pub(crate) fn record(renderer: &crate::Renderer, encoder: &mut wgpu::CommandEncoder, output: &wgpu::TextureView) {
-    let text = renderer.text.as_ref().filter(|t| t.has_overlay());
-    let sprites = renderer.sprites.as_ref().filter(|s| s.has_overlay());
-    if text.is_none() && sprites.is_none() {
+pub(crate) fn record(renderer: &mut crate::Renderer, encoder: &mut wgpu::CommandEncoder, output: &wgpu::TextureView) {
+    let has_text = renderer.text.as_ref().is_some_and(|t| t.has_overlay());
+    let has_sprites = renderer.sprites.as_ref().is_some_and(|s| s.has_overlay());
+    if !has_text && !has_sprites {
         return;
     }
     // The UI blends in display space: an sRGB output is drawn through its non-sRGB twin, so the
@@ -126,42 +126,58 @@ pub(crate) fn record(renderer: &crate::Renderer, encoder: &mut wgpu::CommandEnco
     let twin = texture.format().remove_srgb_suffix();
     let encoded = (texture.format().is_srgb() && texture.format() == renderer.config.format && renderer.config.view_formats.contains(&twin))
         .then(|| texture.create_view(&wgpu::TextureViewDescriptor { label: Some("overlay (display space)"), format: Some(twin), ..Default::default() }));
-    let output = encoded.as_ref().unwrap_or(output);
-    let format = output.texture().format();
-    let format = if encoded.is_some() { twin } else { format };
-    let device = &renderer.device;
-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("Overlay Pass"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: output,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
-    let globals = renderer.scene.view_bind_group();
+    let target = encoded.as_ref().unwrap_or(output);
+    let format = if encoded.is_some() { twin } else { texture.format() };
     // Layer by layer, low to high: a layer's backgrounds, its screen sprites (a UI node's image is
     // in its node's layer, a sprite on no node in layer 0), then its glyphs — so an icon sits on its
     // button whatever layer the button's panel is raised to, and a layer above covers it.
-    let mut layers = text.map(|t| t.overlay_layers()).unwrap_or_default();
-    if let Some(s) = sprites {
+    let mut layers = renderer.text.as_ref().filter(|_| has_text).map(|t| t.overlay_layers()).unwrap_or_default();
+    if let Some(s) = renderer.sprites.as_ref().filter(|_| has_sprites) {
         layers.extend(s.overlay_layers());
     }
     layers.sort_unstable();
     layers.dedup();
-    for layer in layers {
-        if let Some(t) = text {
-            t.render_overlay_rects(&mut pass, device, format, globals, layer);
+    // A layer with a frosted box blurs what is drawn so far — the scene and the layers under it, as a
+    // page's `backdrop-filter` sees everything painted before the element — so the pass breaks there.
+    let frosted = renderer.text.as_ref().map(|t| t.frosted_layers()).unwrap_or_default();
+    let mut i = 0;
+    while i < layers.len() {
+        if frosted.contains(&layers[i]) {
+            renderer.blur_backdrop(encoder, texture);
         }
-        if let Some(s) = sprites {
-            s.render_overlay(&mut pass, device, format, layer);
+        // The layers up to the next frosted one, in one pass.
+        let mut end = i + 1;
+        while end < layers.len() && !frosted.contains(&layers[end]) {
+            end += 1;
         }
-        if let Some(t) = text {
-            t.render_overlay_glyphs(&mut pass, device, format, globals, layer);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Overlay Pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        let device = &renderer.device;
+        let globals = renderer.scene.view_bind_group();
+        let text = renderer.text.as_ref().filter(|_| has_text);
+        let sprites = renderer.sprites.as_ref().filter(|_| has_sprites);
+        for &layer in &layers[i..end] {
+            if let Some(t) = text {
+                t.render_overlay_rects(&mut pass, device, format, globals, layer);
+            }
+            if let Some(s) = sprites {
+                s.render_overlay(&mut pass, device, format, layer);
+            }
+            if let Some(t) = text {
+                t.render_overlay_glyphs(&mut pass, device, format, globals, layer);
+            }
         }
+        i = end;
     }
 }

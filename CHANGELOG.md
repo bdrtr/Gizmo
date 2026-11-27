@@ -57,8 +57,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Frosted UI boxes**: `gizmo_ui::BackdropBlur(px)` — CSS's `backdrop-filter: blur(…)`. Before the overlay the
   finished frame is copied out of the output and blurred (a separable Gaussian at half resolution, the largest
   deviation asked for this frame), and a box with a backdrop shows it under its fill, mixed as a page mixes it
-  (display encoding); a frosted box fades as a whole with its opacity. The backdrop is the scene, not the UI
-  layers under the box; an output that cannot be copied from (no `COPY_SRC`) draws the box as a plain one.
+  (display encoding); a frosted box fades as a whole with its opacity. The backdrop is what is drawn before the
+  box's layer — the scene and the UI layers under it (a dialog's veil): the overlay breaks its pass and blurs
+  anew before each layer that holds a frosted box. An output that cannot be copied from (no `COPY_SRC`) draws
+  the box as a plain one.
   `TextRenderer::queue_box_over` takes the blur and the opacity; `Renderer::record_overlay` now takes `&mut self`.
 - **An unlit surface takes its vertex colour's alpha**, as three.js's `MeshBasicMaterial` with vertex colours
   does: `unlit.wgsl` read only the RGB, so a soft-edged glow pad built as a mesh (Aevum's selected building)
