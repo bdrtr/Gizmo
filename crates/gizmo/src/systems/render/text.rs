@@ -161,6 +161,9 @@ struct BoxStyle {
     shadow: Option<(Vec4, Vec2, f32, f32)>,
     /// The backdrop blur's deviation, in window pixels (0: none).
     backdrop: f32,
+    /// The node's own `BackgroundColor`, unfaded: a frosted box fades as a whole, its colours apart from
+    /// its opacity (the box list's colours are already faded).
+    fill: Option<Vec4>,
 }
 
 /// Every node that styles its box ([`BorderColor`](crate::ui::BorderColor),
@@ -175,7 +178,8 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     let backdrops = world.query::<(Entity, &crate::ui::BackdropBlur)>();
     let nodes = world.query::<&crate::ui::Node>();
     let mut out: std::collections::HashMap<Entity, BoxStyle> = std::collections::HashMap::new();
-    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(Vec4::ZERO, |n| n.border), radius: Vec4::ZERO, gradient: None, shadow: None, backdrop: 0.0 };
+    let fills = world.query::<&crate::ui::BackgroundColor>();
+    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(Vec4::ZERO, |n| n.border), radius: Vec4::ZERO, gradient: None, shadow: None, backdrop: 0.0, fill: fills.get(e).map(|c| c.0) };
     // (a UI pixel is this many window pixels, times what the node is scaled by: `UiTransform::scale`)
     let ui = ui_text_scale(world).unwrap_or(1.0);
     let scale = |e: Entity| ui * nodes.get(e).map_or(1.0, |n| n.scale);
@@ -805,7 +809,7 @@ pub fn record_text(
             };
             // A frosted box fades as a whole (its colours unfaded, its opacity beside them).
             let (from, to, border, backdrop) = if st.backdrop > 0.0 {
-                let (f, t) = match st.gradient { Some((f, t, _)) => (f, t), None => { let c = background.unwrap_or(Vec4::ZERO); (c, c) } };
+                let (f, t) = match st.gradient { Some((f, t, _)) => (f, t), None => { let c = st.fill.unwrap_or(Vec4::ZERO); (c, c) } };
                 (f, t, st.border.unwrap_or(Vec4::ZERO), Some((st.backdrop, alpha)))
             } else {
                 (from, to, fade(st.border.unwrap_or(Vec4::ZERO)), None)

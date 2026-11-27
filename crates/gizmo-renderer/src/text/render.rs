@@ -672,6 +672,11 @@ impl TextRenderer {
     /// asked for.
     #[allow(clippy::too_many_arguments)]
     pub fn queue_box_over(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, axis: GradientAxis, border: Vec4, borders: Vec4, radii: Vec4, backdrop: Option<(f32, f32)>, screen_size: Vec2) {
+        // A frosted box's colours come unfaded, its opacity beside them: a box faded out is not drawn at all (it
+        // would come out at full strength with its backdrop dropped).
+        if backdrop.is_some_and(|b| b.1 <= 0.0) {
+            return;
+        }
         let backdrop = backdrop.filter(|b| b.0 > 0.0 && b.1 > 0.0);
         let borders = borders.max(Vec4::ZERO);
         if size.x <= 0.0 || size.y <= 0.0 || (backdrop.is_none() && fill.w <= 0.0 && fill_end.w <= 0.0 && (border.w <= 0.0 || borders.max_element() <= 0.0)) {

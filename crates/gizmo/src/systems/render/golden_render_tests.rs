@@ -2749,6 +2749,23 @@ fn a_frosted_box_shows_the_scene_behind_it_blurred() {
         assert!(bl + 20 < wl && br > wr + 20, "inside the frosted box the line is soft: {bl} {br} (sharp {wl} {wr})");
         let (hl, hr) = (g(l, 65), g(r, 65));
         assert!(hl > bl + 5 && hl + 5 < wl && hr + 5 < br && hr > wr + 5, "at half opacity, half way: {hl} {hr} (blurred {bl} {br}, sharp {wl} {wr})");
+        // Faded right out, a frosted box is gone: it was drawn at full strength, its backdrop dropped (Aevum's
+        // selection panel, faded when nothing is selected, left its frame and its dark glass on the screen).
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 0.0, -6.0), yaw: std::f32::consts::FRAC_PI_2, pitch: 0.0, primary: true, ..Default::default() });
+        let page = crate::ui::Node { position: gizmo_math::Vec2::ZERO, size: gizmo_math::Vec2::splat(128.0), visible: true, ..Default::default() };
+        world.spawn_bundle((page, crate::ui::BackgroundColor(Vec4::ONE)));
+        let glass = crate::ui::Node { position: gizmo_math::Vec2::splat(32.0), size: gizmo_math::Vec2::splat(64.0), visible: true, border: Vec4::splat(4.0), ..Default::default() };
+        let pane = world.spawn_bundle((glass, crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 0.8)), crate::ui::BorderColor(Vec4::new(1.0, 0.0, 0.0, 1.0)), crate::ui::BackdropBlur(4.0), crate::ui::UiTransform { opacity: 0.0, ..Default::default() }, crate::ui::ZIndex(1)));
+        let f = render_world(&mut renderer, &mut world).await;
+        let at = |f: &[u8], x: usize, y: usize| [f[(y * 128 + x) * 4], f[(y * 128 + x) * 4 + 1], f[(y * 128 + x) * 4 + 2]];
+        assert!(at(&f, 64, 64).iter().all(|&c| c >= 250) && at(&f, 34, 64).iter().all(|&c| c >= 250), "a frosted box at opacity 0 draws nothing, its border neither: {:?} {:?}", at(&f, 64, 64), at(&f, 34, 64));
+        // At half opacity it is half way to the page — once: 80 % black over the white backdrop is 51, half way to
+        // the page 153 (its fill was faded twice, 204).
+        world.query_mut::<&mut crate::ui::UiTransform>().get_mut(pane).unwrap().opacity = 0.5;
+        let f = render_world(&mut renderer, &mut world).await;
+        let half = at(&f, 64, 64)[1];
+        assert!((145..=161).contains(&half), "a half-faded frosted box: 153, read {half}");
         // A veil on a layer under a frosted box is in its backdrop, as a dialog's veil is under a page's glass:
         // the frosted box over half-black on white reads the dimmed white, not the white.
         let mut world = World::new();

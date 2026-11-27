@@ -48,6 +48,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A frosted UI box fades once, and is gone at opacity 0.** Its fill came from the box list, already faded by
+  the node's opacity, and the shader faded it again (a frosted panel at half opacity read 204 over white where
+  a page reads 153); at opacity 0 its border, never faded on that path, was drawn at full strength with the
+  glass under it (Aevum's selection panel, hidden by fading, left its frame on the screen). The frosted path
+  takes the node's own `BackgroundColor` now, and a frosted box faded right out is not drawn.
+
 ### Changed
 
 - **Each corner and each side of a UI box its own** — CSS's `border-radius: 0 0 8px 8px` and `border-top: 0`.
