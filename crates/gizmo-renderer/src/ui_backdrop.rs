@@ -1,8 +1,9 @@
 //! The UI's frosted glass: what is behind a box that asks for it (`gizmo_ui::BackdropBlur`, CSS's
 //! `backdrop-filter: blur(…)`), blurred, under the box's own fill.
 //!
-//! Before each overlay layer that holds a frosted box, what is on the output so far — the scene and the
-//! layers already drawn, as a page's `backdrop-filter` sees everything painted before the element — is
+//! Right before the first frosted box of each overlay layer, what is on the output so far — the scene, the
+//! layers already drawn and the backgrounds before it in its layer, as a page's `backdrop-filter` sees
+//! everything painted before the element — is
 //! copied out and blurred — a separable Gaussian at half resolution, its standard deviation the largest
 //! asked for this frame, in output pixels as CSS's is — and that layer's frosted boxes sample it where
 //! they stand. An output that cannot be copied from (no `COPY_SRC`) gets no blur: its boxes are drawn as

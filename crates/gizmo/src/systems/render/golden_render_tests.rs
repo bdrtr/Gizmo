@@ -2760,6 +2760,17 @@ fn a_frosted_box_shows_the_scene_behind_it_blurred() {
         let f = render_world(&mut renderer, &mut world).await;
         let veiled = f[(64 * 128 + 64) * 4 + 1];
         assert!((115..=140).contains(&veiled), "the frosted box shows the veiled page under it (128), not the bare one: {veiled}");
+        // And in the same layer, the veil before the box (a dialog's veil is its parent): the same.
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 0.0, -6.0), yaw: std::f32::consts::FRAC_PI_2, pitch: 0.0, primary: true, ..Default::default() });
+        world.spawn_bundle((at(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundColor(Vec4::ONE), crate::ui::ZIndex(1)));
+        let veil = world.spawn_bundle((at(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 0.5)), crate::ui::ZIndex(2)));
+        let glass = world.spawn_bundle((at(32.0, 32.0, 64.0, 64.0), crate::ui::BackgroundColor(Vec4::ZERO), crate::ui::BackdropBlur(4.0)));
+        world.add_component(glass, gizmo_core::component::Parent(veil));
+        world.add_component(veil, gizmo_core::component::Children(vec![glass]));
+        let f = render_world(&mut renderer, &mut world).await;
+        let veiled = f[(64 * 128 + 64) * 4 + 1];
+        assert!((115..=140).contains(&veiled), "a frosted box over its own layer's veil shows it too (128): {veiled}");
     });
 }
 

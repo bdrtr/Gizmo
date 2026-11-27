@@ -86,10 +86,12 @@ pub struct TextRenderer {
     backdrop_layout: wgpu::BindGroupLayout,
     backdrop_none: wgpu::BindGroup,
     backdrop_group: Option<wgpu::BindGroup>,
-    /// The largest backdrop blur asked for this frame, in output pixels (0: none), and the layers with a
-    /// frosted box: the overlay blurs what is drawn so far before each of them.
+    /// The largest backdrop blur asked for this frame, in output pixels (0: none), and per layer with a
+    /// frosted box, where its first one is among that layer's backgrounds: the overlay blurs what is drawn
+    /// so far right before it — the layers under it and the backgrounds queued before it in its own layer (a
+    /// dialog's veil, its parent).
     backdrop_sigma: f32,
-    frosted_layers: Vec<i32>,
+    frosted_layers: Vec<(i32, u32)>,
     /// The clip the styled boxes and shadows queued next are cut to ([`set_clip`](Self::set_clip)).
     box_clip: [f32; 4],
     /// Shared with whatever measures text away from the renderer ([`shared_library`](Self::shared_library));
@@ -508,9 +510,27 @@ impl TextRenderer {
         self.backdrop_sigma
     }
 
-    /// The overlay layers that hold a frosted box this frame.
-    pub(crate) fn frosted_layers(&self) -> Vec<i32> {
+    /// The overlay layers that hold a frosted box this frame, each with how many of its backgrounds come
+    /// before its first one.
+    pub(crate) fn frosted_layers(&self) -> Vec<(i32, u32)> {
         self.frosted_layers.clone()
+    }
+
+    /// Part of one layer's UI backgrounds: those from `part.start` to `part.end` in its queue order.
+    pub(crate) fn render_overlay_rects_part(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        global_bind_group: &wgpu::BindGroup,
+        layer: i32,
+        part: std::ops::Range<u32>,
+    ) {
+        if let Some((_, r, _)) = self.overlay_runs.iter().find(|(l, _, _)| *l == layer) {
+            let start = (r.start + part.start).min(r.end);
+            let end = r.start.saturating_add(part.end).min(r.end);
+            self.draw_overlay(pass, device, format, global_bind_group, start..end);
+        }
     }
 
     /// The blurred frame the boxes that asked for a backdrop sample this frame.
@@ -615,8 +635,9 @@ impl TextRenderer {
         }
         if let Some((blur, _)) = backdrop {
             self.backdrop_sigma = self.backdrop_sigma.max(blur);
-            if !self.frosted_layers.contains(&self.layer) {
-                self.frosted_layers.push(self.layer);
+            if !self.frosted_layers.iter().any(|f| f.0 == self.layer) {
+                let before = self.rect_layers.iter().filter(|l| **l == self.layer).count() as u32;
+                self.frosted_layers.push((self.layer, before));
             }
         }
         let (a, b) = (Self::ndc(top_left, screen_size), Self::ndc(top_left + size, screen_size));
@@ -839,20 +860,6 @@ impl TextRenderer {
     /// The overlay's layers, low to high, as uploaded this frame.
     pub(crate) fn overlay_layers(&self) -> Vec<i32> {
         self.overlay_runs.iter().map(|(l, _, _)| *l).collect()
-    }
-
-    /// One layer's UI backgrounds.
-    pub(crate) fn render_overlay_rects(
-        &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        global_bind_group: &wgpu::BindGroup,
-        layer: i32,
-    ) {
-        if let Some((_, r, _)) = self.overlay_runs.iter().find(|(l, _, _)| *l == layer) {
-            self.draw_overlay(pass, device, format, global_bind_group, r.clone());
-        }
     }
 
     /// One layer's screen glyphs.

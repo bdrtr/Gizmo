@@ -137,20 +137,13 @@ pub(crate) fn record(renderer: &mut crate::Renderer, encoder: &mut wgpu::Command
     }
     layers.sort_unstable();
     layers.dedup();
-    // A layer with a frosted box blurs what is drawn so far — the scene and the layers under it, as a
-    // page's `backdrop-filter` sees everything painted before the element — so the pass breaks there.
+    // A layer with a frosted box blurs what is drawn so far — the scene, the layers under it and its own
+    // backgrounds queued before that box (a dialog's veil) — as a page's `backdrop-filter` sees everything
+    // painted before the element: the pass breaks right there, the frame is blurred, and the box and the
+    // rest of the layer are drawn in a new pass.
     let frosted = renderer.text.as_ref().map(|t| t.frosted_layers()).unwrap_or_default();
-    let mut i = 0;
-    while i < layers.len() {
-        if frosted.contains(&layers[i]) {
-            renderer.blur_backdrop(encoder, texture);
-        }
-        // The layers up to the next frosted one, in one pass.
-        let mut end = i + 1;
-        while end < layers.len() && !frosted.contains(&layers[end]) {
-            end += 1;
-        }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    let begin = |encoder: &mut wgpu::CommandEncoder| {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Overlay Pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target,
@@ -162,22 +155,30 @@ pub(crate) fn record(renderer: &mut crate::Renderer, encoder: &mut wgpu::Command
             timestamp_writes: None,
             occlusion_query_set: None,
             multiview_mask: None,
-        });
+        })
+        .forget_lifetime()
+    };
+    let mut pass = begin(encoder);
+    for layer in layers {
+        let split = frosted.iter().find(|f| f.0 == layer).map(|f| f.1);
+        if let Some(k) = split {
+            if let Some(t) = renderer.text.as_ref().filter(|_| has_text) {
+                t.render_overlay_rects_part(&mut pass, &renderer.device, format, renderer.scene.view_bind_group(), layer, 0..k);
+            }
+            drop(pass);
+            renderer.blur_backdrop(encoder, texture);
+            pass = begin(encoder);
+        }
         let device = &renderer.device;
         let globals = renderer.scene.view_bind_group();
-        let text = renderer.text.as_ref().filter(|_| has_text);
-        let sprites = renderer.sprites.as_ref().filter(|_| has_sprites);
-        for &layer in &layers[i..end] {
-            if let Some(t) = text {
-                t.render_overlay_rects(&mut pass, device, format, globals, layer);
-            }
-            if let Some(s) = sprites {
-                s.render_overlay(&mut pass, device, format, layer);
-            }
-            if let Some(t) = text {
-                t.render_overlay_glyphs(&mut pass, device, format, globals, layer);
-            }
+        if let Some(t) = renderer.text.as_ref().filter(|_| has_text) {
+            t.render_overlay_rects_part(&mut pass, device, format, globals, layer, split.unwrap_or(0)..u32::MAX);
         }
-        i = end;
+        if let Some(s) = renderer.sprites.as_ref().filter(|_| has_sprites) {
+            s.render_overlay(&mut pass, device, format, layer);
+        }
+        if let Some(t) = renderer.text.as_ref().filter(|_| has_text) {
+            t.render_overlay_glyphs(&mut pass, device, format, globals, layer);
+        }
     }
 }
