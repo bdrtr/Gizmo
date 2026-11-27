@@ -164,6 +164,8 @@ struct BoxStyle {
     /// From, to, and whether it runs left to right.
     gradient: Option<(Vec4, Vec4, bool)>,
     shadow: Option<(Vec4, Vec2, f32, f32)>,
+    /// The backdrop blur's deviation, in window pixels (0: none).
+    backdrop: f32,
 }
 
 /// Every node that styles its box ([`BorderColor`](crate::ui::BorderColor),
@@ -175,9 +177,17 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     let radii = world.query::<(Entity, &crate::ui::BorderRadius)>();
     let gradients = world.query::<(Entity, &crate::ui::BackgroundGradient)>();
     let shadows = world.query::<(Entity, &crate::ui::BoxShadow)>();
+    let backdrops = world.query::<(Entity, &crate::ui::BackdropBlur)>();
     let nodes = world.query::<&crate::ui::Node>();
     let mut out: std::collections::HashMap<Entity, BoxStyle> = std::collections::HashMap::new();
-    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(0.0, |n| n.border), radius: 0.0, gradient: None, shadow: None };
+    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(0.0, |n| n.border), radius: 0.0, gradient: None, shadow: None, backdrop: 0.0 };
+    // (a UI pixel is this many window pixels)
+    let k = ui_text_scale(world).unwrap_or(1.0);
+    for (e, b) in backdrops.iter() {
+        if b.0 > 0.0 {
+            out.entry(e).or_insert_with(|| new(e)).backdrop = b.0 * k;
+        }
+    }
     for (e, b) in borders.iter() {
         out.entry(e).or_insert_with(|| new(e)).border = Some(b.0);
     }
@@ -770,7 +780,14 @@ pub fn record_text(
                     (c, c, false)
                 }
             };
-            text.queue_box(*position, *size, from, to, horizontal, fade(st.border.unwrap_or(Vec4::ZERO)), if st.border.is_some() { st.border_width } else { 0.0 }, st.radius, screen);
+            // A frosted box fades as a whole (its colours unfaded, its opacity beside them).
+            let (from, to, border, backdrop) = if st.backdrop > 0.0 {
+                let (f, t) = match st.gradient { Some((f, t, _)) => (f, t), None => { let c = background.unwrap_or(Vec4::ZERO); (c, c) } };
+                (f, t, st.border.unwrap_or(Vec4::ZERO), Some((st.backdrop, alpha)))
+            } else {
+                (from, to, fade(st.border.unwrap_or(Vec4::ZERO)), None)
+            };
+            text.queue_box_over(*position, *size, from, to, horizontal, border, if st.border.is_some() { st.border_width } else { 0.0 }, st.radius, backdrop, screen);
             continue;
         }
         if let Some(color) = background {

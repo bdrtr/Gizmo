@@ -16,6 +16,12 @@ var atlas: texture_2d<f32>;
 @group(1) @binding(1)
 var atlas_sampler: sampler;
 
+// The frame behind the overlay, blurred, for a styled box with a backdrop (`crate::ui_backdrop`).
+@group(2) @binding(0)
+var backdrop: texture_2d<f32>;
+@group(2) @binding(1)
+var backdrop_sampler: sampler;
+
 struct GlyphInstance {
     // Screen: the quad in NDC. World: the quad in world units, relative to `origin`, y up.
     @location(0) rect: vec4<f32>,
@@ -24,7 +30,8 @@ struct GlyphInstance {
     @location(2) color: vec4<f32>,
     // World: xyz = the anchor in world space, w >= 0. Screen: w < 0, and x = 1 for a styled box, 2 for
     // a box's shadow (`TextRenderer::queue_box` / `queue_shadow`); a styled box's y is 1 when its
-    // gradient runs left to right.
+    // gradient runs left to right, its z its opacity when it shows the blurred backdrop under its fill
+    // (0 when it does not).
     @location(3) origin: vec4<f32>,
     // A styled box: size in pixels, corner radius, border width. A shadow: quad size, radius, blur.
     @location(4) style: vec4<f32>,
@@ -45,6 +52,10 @@ struct VertexOutput {
     @location(6) @interpolate(flat) kind: f32,
     // A styled box's gradient runs left to right (1) or top to bottom (0).
     @location(7) @interpolate(flat) axis: f32,
+    // Its opacity when it shows the blurred backdrop under its fill (0: it does not), and where on the
+    // screen it is (0..1, y down).
+    @location(8) @interpolate(flat) frosted: f32,
+    @location(9) screen_uv: vec2<f32>,
 };
 
 @vertex
@@ -70,8 +81,10 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: GlyphInstance) -> VertexOutput 
     out.color2 = inst.color2;
     out.kind = select(0.0, inst.origin.x, inst.origin.w < 0.0);
     out.axis = select(0.0, inst.origin.y, inst.origin.w < 0.0);
+    out.frosted = select(0.0, inst.origin.z, inst.origin.w < 0.0 && inst.origin.x > 0.5 && inst.origin.x < 1.5);
     let p = mix(inst.rect.xy, inst.rect.zw, c);
 
+    out.screen_uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
     if (inst.origin.w < 0.0) {
         out.clip = vec4<f32>(p, 0.0, 1.0);
     } else {
@@ -107,13 +120,28 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
     let size = in.style.xy;
     let d = sd_round_box((in.local - vec2<f32>(0.5)) * size, size * 0.5, in.style.z);
     let coverage = clamp(0.5 - d, 0.0, 1.0);
-    let fill = mix(in.color, in.color2, select(in.local.y, in.local.x, in.axis > 0.5));
+    var fill = mix(in.color, in.color2, select(in.local.y, in.local.x, in.axis > 0.5));
+    // Frosted: the blurred frame first, the fill over it — the box is then opaque inside its edge.
+    // With no backdrop this frame (the stand-in's texel is transparent: an output that cannot be copied
+    // from) it is drawn as a plain box.
+    if (in.frosted > 0.0) {
+        let behind = textureSampleLevel(backdrop, backdrop_sampler, in.screen_uv, 0.0);
+        if (behind.a > 0.5) {
+            // (mixed as the page mixes it, in the display encoding)
+            let enc = mix(linear_to_srgb(behind.rgb), linear_to_srgb(fill.rgb), fill.a);
+            fill = vec4<f32>(srgb_to_linear(enc), 1.0);
+        }
+    }
     var c = fill;
     if (in.style.w > 0.0) {
         let in_border = clamp(d + in.style.w + 0.5, 0.0, 1.0) * in.border.a;
         let a = in_border + fill.a * (1.0 - in_border);
         let rgb = (in.border.rgb * in_border + fill.rgb * fill.a * (1.0 - in_border)) / max(a, 1e-5);
         c = vec4<f32>(rgb, a);
+    }
+    // A frosted box fades as a whole, its border with it.
+    if (in.frosted > 0.0) {
+        c.a = c.a * in.frosted;
     }
     return vec4<f32>(c.rgb, c.a * coverage);
 }
@@ -151,6 +179,12 @@ fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
     let lo = c * 12.92;
     let hi = 1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
     return select(hi, lo, c <= vec3<f32>(0.0031308));
+}
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    let lo = c / 12.92;
+    let hi = pow((max(c, vec3<f32>(0.0)) + 0.055) / 1.055, vec3<f32>(2.4));
+    return select(hi, lo, c <= vec3<f32>(0.04045));
 }
 
 @fragment

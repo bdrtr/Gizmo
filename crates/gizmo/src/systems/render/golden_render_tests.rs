@@ -2653,6 +2653,67 @@ fn a_baked_surface_draws_the_same_picture_on_each_of_its_routes() {
     });
 }
 
+/// **A frosted box shows the scene behind it blurred** (`BackdropBlur`, CSS's `backdrop-filter: blur`). The scene
+/// is white on the frame's left half and black on its right; a transparent frosted box straddles the line. Inside
+/// the box the line is soft — a few pixels either side of it are grey — and outside it the line stays sharp. A
+/// frosted box at half opacity is half way between the sharp scene and the blurred one.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_frosted_box_shows_the_scene_behind_it_blurred() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.fxaa = None;
+        renderer.vignette_intensity = 0.0;
+        renderer.film_grain_intensity = 0.0;
+        renderer.bloom_intensity = 0.0;
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let white = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        // +x is the frame's left for a camera looking along +z.
+        for (x, colour) in [(5.0, Vec4::ONE), (-5.0, Vec4::new(0.0, 0.0, 0.0, 1.0))] {
+            let pane: Vec<crate::renderer::gpu_types::Vertex> = cube_vertices()
+                .into_iter()
+                .map(|mut v| {
+                    v.position = (Vec3::from(v.position) * Vec3::new(5.0, 8.0, 0.02) + Vec3::new(x, 0.0, 0.0)).to_array();
+                    v
+                })
+                .collect();
+            let e = world.spawn();
+            world.add_component(e, Transform::new(Vec3::ZERO));
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, renderer.mesh_arena.triangle_list(&pane, "pane"));
+            world.add_component(e, Material::new(white.clone()).with_unlit(colour));
+            world.add_component(e, MeshRenderer::new());
+        }
+        world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 0.0, -6.0), yaw: std::f32::consts::FRAC_PI_2, pitch: 0.0, primary: true, ..Default::default() });
+        let node = |y: f32| crate::ui::Node { position: gizmo_math::Vec2::new(40.0, y), size: gizmo_math::Vec2::new(48.0, 30.0), visible: true, ..Default::default() };
+        world.spawn_bundle((node(10.0), crate::ui::BackgroundColor(Vec4::ZERO), crate::ui::BackdropBlur(6.0)));
+        world.spawn_bundle((node(50.0), crate::ui::BackgroundColor(Vec4::ZERO), crate::ui::BackdropBlur(6.0), crate::ui::UiTransform { opacity: 0.5, ..Default::default() }));
+        super::batching::clear_render_cache();
+        let f = render_world(&mut renderer, &mut world).await;
+        super::batching::clear_render_cache();
+        let g = |x: usize, y: usize| f[(y * 128 + x) * 4 + 1];
+        // Where the line is, on a row no box covers.
+        let edge = (1..127).find(|&x| g(x, 100) < 128).expect("the line");
+        let (l, r) = (edge - 4, edge + 3);
+        let (wl, wr) = (g(l, 100), g(r, 100));
+        assert!(wl >= 200 && wl == g(edge - 8, 100) && wr <= 5, "outside the boxes the line is sharp: {wl} {wr}");
+        let (bl, br) = (g(l, 25), g(r, 25));
+        assert!(bl + 20 < wl && br > wr + 20, "inside the frosted box the line is soft: {bl} {br} (sharp {wl} {wr})");
+        let (hl, hr) = (g(l, 65), g(r, 65));
+        assert!(hl > bl + 5 && hl + 5 < wl && hr + 5 < br && hr > wr + 5, "at half opacity, half way: {hl} {hr} (blurred {bl} {br}, sharp {wl} {wr})");
+    });
+}
+
 /// **An unlit surface takes its vertex colour's alpha.** A red unlit transparent pane in front of a white one,
 /// its vertex alpha 0 on its upper half and 1 on its lower: the upper half shows the white behind it, the
 /// lower is red. (A glow pad built as a mesh — Aevum's selected building — came out a solid square while

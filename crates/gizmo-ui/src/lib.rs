@@ -190,6 +190,7 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
     world.register_component_type::<BackgroundGradient>();
     world.register_component_type::<BoxShadow>();
     world.register_component_type::<ContentSize>();
+    world.register_component_type::<BackdropBlur>();
     world.register_component_type::<UiRoot>();
 
     world.insert_resource(UiContext::new());

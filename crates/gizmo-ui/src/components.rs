@@ -1193,6 +1193,13 @@ pub struct BoxShadow {
     pub spread: f32,
 }
 
+/// Blurs what is behind a node by this many pixels (a Gaussian's standard deviation) and shows it under the
+/// node's background — CSS's `backdrop-filter: blur(…)`, the frosted glass of a translucent panel. The
+/// backdrop is the scene the UI is drawn over (not the UI layers under the node), blurred once a frame by the
+/// largest radius any node asks for; where the output cannot be copied from, the node draws as without it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BackdropBlur(pub f32);
+
 /// The size of what a node holds that layout cannot see — its label — as CSS sizes a box to its
 /// text: a node with no children takes it as its content box wherever its `width` or `height` is
 /// `Auto` (padding and border come on top, as ever). A row of an icon and a number then sits as
@@ -1425,7 +1432,7 @@ impl Scroll {
 /// Marker component for the root of a UI tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UiRoot;
-gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize);
+gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur);
 
 #[cfg(test)]
 mod tests {

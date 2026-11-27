@@ -300,6 +300,8 @@ pub struct Renderer {
     /// profile: it is built after the pipelines, because it needs their global bind group layout.
     /// A renderer with no font loaded still has one; it simply draws nothing.
     pub text: Option<crate::text::TextRenderer>,
+    /// The blurred frame behind the UI's frosted boxes, made the first time one asks (`crate::ui_backdrop`).
+    pub(crate) ui_backdrop: Option<crate::ui_backdrop::Backdrop>,
 
     // === SPRITE ===
     /// Loaded sprite images and the sprite pipelines — see [`crate::sprite`]. `Option` for the
@@ -1585,7 +1587,24 @@ impl Renderer {
         // After the whole post chain, FXAA included: a HUD is pixels, not radiance, and an edge
         // filter run over a glyph only blurs it. See `crate::overlay`.
         if overlay {
+            self.prepare_backdrop(encoder, output_view);
             crate::overlay::record(self, encoder, output_view);
+        }
+    }
+
+    /// Blurs the frame behind the overlay when a UI box asked for a backdrop (`crate::ui_backdrop`) and
+    /// hands it to the text renderer, which draws those boxes over it.
+    fn prepare_backdrop(&mut self, encoder: &mut wgpu::CommandEncoder, output_view: &wgpu::TextureView) {
+        let sigma = self.text.as_ref().map_or(0.0, |t| t.backdrop_sigma());
+        if sigma <= 0.0 {
+            return;
+        }
+        let backdrop = self.ui_backdrop.get_or_insert_with(|| crate::ui_backdrop::Backdrop::new(&self.device));
+        if !backdrop.record(&self.device, &self.queue, encoder, output_view.texture(), sigma) {
+            return;
+        }
+        if let (Some(text), Some(view)) = (self.text.as_mut(), backdrop.blurred()) {
+            text.set_backdrop(&self.device, view, backdrop.sampler());
         }
     }
 
@@ -1593,7 +1612,8 @@ impl Renderer {
     ///
     /// [`run_post_processing`](Self::run_post_processing) already does this; it is separate for a
     /// split screen, which composes several views with the overlay left out and then draws it once.
-    pub fn record_overlay(&self, encoder: &mut wgpu::CommandEncoder, output_view: &wgpu::TextureView) {
+    pub fn record_overlay(&mut self, encoder: &mut wgpu::CommandEncoder, output_view: &wgpu::TextureView) {
+        self.prepare_backdrop(encoder, output_view);
         crate::overlay::record(self, encoder, output_view);
     }
 

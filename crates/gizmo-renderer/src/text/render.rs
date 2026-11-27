@@ -73,6 +73,13 @@ impl GlyphInstance {
 
 /// Fonts, the glyph atlas, and the pipelines that draw them.
 pub struct TextRenderer {
+    /// Group 2: the blurred frame a styled box with a backdrop samples (`crate::ui_backdrop`), and the
+    /// one-texel stand-in bound while there is none.
+    backdrop_layout: wgpu::BindGroupLayout,
+    backdrop_none: wgpu::BindGroup,
+    backdrop_group: Option<wgpu::BindGroup>,
+    /// The largest backdrop blur asked for this frame, in output pixels (0: none).
+    backdrop_sigma: f32,
     /// Shared with whatever measures text away from the renderer ([`shared_library`](Self::shared_library));
     /// a face loaded afterwards copies the list (`Arc::make_mut`) rather than change theirs under them.
     library: std::sync::Arc<FontLibrary>,
@@ -203,10 +210,13 @@ impl TextRenderer {
         depth_format: wgpu::TextureFormat,
     ) -> Self {
         let atlas = GlyphAtlas::new(device, queue, ATLAS_SIZE);
+        let backdrop_layout = Self::backdrop_layout(device);
+        let backdrop_none = Self::backdrop_stand_in(device, queue, &backdrop_layout);
         let (pipeline_world, overlay) = Self::build_pipelines(
             device,
             global_bind_group_layout,
             atlas.bind_group_layout(),
+            &backdrop_layout,
             color_format,
             depth_format,
         );
@@ -219,6 +229,10 @@ impl TextRenderer {
         });
 
         Self {
+            backdrop_layout,
+            backdrop_none,
+            backdrop_group: None,
+            backdrop_sigma: 0.0,
             library: std::sync::Arc::new(FontLibrary::new()),
             atlas,
             pipeline_world,
@@ -247,6 +261,7 @@ impl TextRenderer {
         device: &wgpu::Device,
         global_bind_group_layout: &wgpu::BindGroupLayout,
         atlas_layout: &wgpu::BindGroupLayout,
+        backdrop_layout: &wgpu::BindGroupLayout,
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> (wgpu::RenderPipeline, crate::overlay::OverlayPipelines) {
@@ -266,7 +281,7 @@ impl TextRenderer {
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Text Pipeline Layout"),
-            bind_group_layouts: &[Some(global_bind_group_layout), Some(atlas_layout)],
+            bind_group_layouts: &[Some(global_bind_group_layout), Some(atlas_layout), Some(backdrop_layout)],
             immediate_size: 0,
         });
 
@@ -342,6 +357,7 @@ impl TextRenderer {
             device,
             global_bind_group_layout,
             self.atlas.bind_group_layout(),
+            &self.backdrop_layout,
             color_format,
             depth_format,
         );
@@ -427,6 +443,54 @@ impl TextRenderer {
         self.uploaded_world = 0;
         self.uploaded_rects = 0;
         self.uploaded_screen = 0;
+        self.backdrop_sigma = 0.0;
+        self.backdrop_group = None;
+    }
+
+    fn backdrop_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Text Backdrop Layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
+                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+            ],
+        })
+    }
+
+    /// A transparent texel and a sampler: group 2 while no backdrop is blurred.
+    fn backdrop_stand_in(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout) -> wgpu::BindGroup {
+        let t = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Text Backdrop (none)"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(t.as_image_copy(), &[0, 0, 0, 0], wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: None }, wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 });
+        let v = t.create_view(&wgpu::TextureViewDescriptor::default());
+        let s = device.create_sampler(&wgpu::SamplerDescriptor::default());
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Text Backdrop (none)"),
+            layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&v) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&s) }],
+        })
+    }
+
+    /// The largest backdrop blur this frame's boxes asked for, in output pixels; 0 for none.
+    pub(crate) fn backdrop_sigma(&self) -> f32 {
+        self.backdrop_sigma
+    }
+
+    /// The blurred frame the boxes that asked for a backdrop sample this frame.
+    pub(crate) fn set_backdrop(&mut self, device: &wgpu::Device, view: &wgpu::TextureView, sampler: &wgpu::Sampler) {
+        self.backdrop_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Text Backdrop"),
+            layout: &self.backdrop_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) }],
+        }));
     }
 
     /// The overlay layer the quads queued from now on go to — a UI node's `ZIndex`.
@@ -505,8 +569,22 @@ impl TextRenderer {
     /// draws the same as. Not clipped.
     #[allow(clippy::too_many_arguments)]
     pub fn queue_box(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, horizontal: bool, border: Vec4, border_width: f32, radius: f32, screen_size: Vec2) {
-        if size.x <= 0.0 || size.y <= 0.0 || (fill.w <= 0.0 && fill_end.w <= 0.0 && (border.w <= 0.0 || border_width <= 0.0)) {
+        self.queue_box_over(top_left, size, fill, fill_end, horizontal, border, border_width, radius, None, screen_size);
+    }
+
+    /// [`queue_box`](Self::queue_box) over the frame behind it blurred — CSS's `backdrop-filter: blur(…)`,
+    /// the frosted glass of a translucent panel: `backdrop` is the blur's deviation in pixels and the box's
+    /// opacity, which fades the frosted box as a whole (the fill and border colours are then given unfaded).
+    /// The backdrop is the scene the overlay is drawn over, blurred once a frame by the largest deviation
+    /// asked for.
+    #[allow(clippy::too_many_arguments)]
+    pub fn queue_box_over(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, horizontal: bool, border: Vec4, border_width: f32, radius: f32, backdrop: Option<(f32, f32)>, screen_size: Vec2) {
+        let backdrop = backdrop.filter(|b| b.0 > 0.0 && b.1 > 0.0);
+        if size.x <= 0.0 || size.y <= 0.0 || (backdrop.is_none() && fill.w <= 0.0 && fill_end.w <= 0.0 && (border.w <= 0.0 || border_width <= 0.0)) {
             return;
+        }
+        if let Some((blur, _)) = backdrop {
+            self.backdrop_sigma = self.backdrop_sigma.max(blur);
         }
         let (a, b) = (Self::ndc(top_left, screen_size), Self::ndc(top_left + size, screen_size));
         self.rect_layers.push(self.layer);
@@ -514,7 +592,7 @@ impl TextRenderer {
             rect: [a.x, a.y, b.x, b.y],
             uv: self.atlas.solid_uv(),
             color: fill.to_array(),
-            origin: [1.0, if horizontal { 1.0 } else { 0.0 }, 0.0, -1.0],
+            origin: [1.0, if horizontal { 1.0 } else { 0.0 }, backdrop.map_or(0.0, |b| b.1), -1.0],
             style: [size.x, size.y, radius.min(size.x.min(size.y) * 0.5).max(0.0), border_width.max(0.0)],
             border: border.to_array(),
             color2: fill_end.to_array(),
@@ -712,6 +790,7 @@ impl TextRenderer {
         }
         pass.set_bind_group(0, global_bind_group, &[]);
         pass.set_bind_group(1, self.atlas.bind_group(), &[]);
+        pass.set_bind_group(2, &self.backdrop_none, &[]);
         pass.set_vertex_buffer(0, self.buffer.slice(..));
         pass.set_pipeline(&self.pipeline_world);
         pass.draw(0..6, 0..self.uploaded_world);
@@ -769,6 +848,7 @@ impl TextRenderer {
         pass.set_pipeline(&self.overlay.get(device, format));
         pass.set_bind_group(0, global_bind_group, &[]);
         pass.set_bind_group(1, self.atlas.bind_group(), &[]);
+        pass.set_bind_group(2, self.backdrop_group.as_ref().unwrap_or(&self.backdrop_none), &[]);
         pass.set_vertex_buffer(0, self.buffer.slice(..));
         pass.draw(0..6, range);
     }

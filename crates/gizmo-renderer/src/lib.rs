@@ -224,6 +224,8 @@ pub mod sprite;
 pub mod screen_fade;
 /// The post-tonemap overlay: screen sprites, UI backgrounds and screen text on the final image.
 mod overlay;
+/// The UI's frosted glass: the frame behind a box, blurred (`gizmo_ui::BackdropBlur`).
+mod ui_backdrop;
 #[cfg(test)]
 mod shader_contract;
 #[cfg(test)]
