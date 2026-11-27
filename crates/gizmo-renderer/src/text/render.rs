@@ -168,8 +168,8 @@ struct LayoutKey {
     wrap: Option<u32>,
     runs: Vec<(u32, crate::text::FontId, u32)>,
     content: String,
-    /// `Text::letter_spacing` and `Text::line_height`, as bits.
-    spacing: (u32, Option<u32>),
+    /// `Text::letter_spacing`, `Text::line_height` (as bits) and `Text::max_lines`.
+    spacing: (u32, Option<u32>, Option<u32>),
 }
 
 impl LayoutCache {
@@ -179,7 +179,7 @@ impl LayoutCache {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (mode, text.font, text.size_px.to_bits(), wrap.map(f32::to_bits), text.content.as_str()).hash(&mut h);
-        (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits)).hash(&mut h);
+        (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits), text.max_lines).hash(&mut h);
         for r in runs {
             (r.start, r.font, r.px.to_bits()).hash(&mut h);
         }
@@ -192,7 +192,7 @@ impl LayoutCache {
             && key.px == text.size_px.to_bits()
             && key.wrap == wrap.map(f32::to_bits)
             && key.content == text.content
-            && key.spacing == (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits))
+            && key.spacing == (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits), text.max_lines)
             && key.runs.len() == runs.len()
             && key.runs.iter().zip(runs).all(|(k, r)| *k == (r.start, r.font, r.px.to_bits()))
     }
@@ -787,7 +787,7 @@ impl TextRenderer {
                         wrap: wrap.map(f32::to_bits),
                         runs: runs.iter().map(|r| (r.start, r.font, r.px.to_bits())).collect(),
                         content: text.content.clone(),
-                        spacing: (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits)),
+                        spacing: (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits), text.max_lines),
                     };
                     self.layouts.entries.insert(hash, (key, layout.clone()));
                 }
@@ -1198,7 +1198,7 @@ mod layout_cache_tests {
     fn a_kept_layout_matches_only_its_own_text() {
         let font = crate::text::FontId(0);
         let text = Text::screen("Kristal 3/15", font, 22.0, Vec2::ZERO);
-        let key = LayoutKey { mode: 0, font, px: 22.0f32.to_bits(), wrap: None, runs: Vec::new(), content: text.content.clone(), spacing: (0, None) };
+        let key = LayoutKey { mode: 0, font, px: 22.0f32.to_bits(), wrap: None, runs: Vec::new(), content: text.content.clone(), spacing: (0, None, None) };
         assert!(LayoutCache::matches(&key, 0, &text, None, &[]));
         assert!(!LayoutCache::matches(&key, 0, &Text::screen("Kristal 4/15", font, 22.0, Vec2::ZERO), None, &[]), "another string");
         assert!(!LayoutCache::matches(&key, 0, &Text::screen("Kristal 3/15", font, 24.0, Vec2::ZERO), None, &[]), "another size");

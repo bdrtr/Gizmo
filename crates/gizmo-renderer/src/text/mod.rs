@@ -239,7 +239,7 @@ pub struct FontLibrary {
 
 /// Face, size, wrap width and the runs of another style, as bits: what a layout depends on, next to its
 /// text.
-type LayoutKey = (u32, u32, Option<u32>, Vec<(u32, u32, u32)>, u8, u32, Option<u32>);
+type LayoutKey = (u32, u32, Option<u32>, Vec<(u32, u32, u32)>, u8, u32, Option<u32>, Option<u32>);
 
 /// A stretch of a text in another face or size, from byte `start` of it to the next run. Whatever comes
 /// before the first run is in the text's own.
@@ -275,11 +275,13 @@ struct Styles<'a> {
     /// Room after every character (`Text::letter_spacing`) and the line's height if set (`Text::line_height`).
     spacing: f32,
     line_height: Option<f32>,
+    /// At most this many lines, the last ending in an ellipsis (`Text::max_lines`).
+    max_lines: Option<u32>,
 }
 
 impl<'a> Styles<'a> {
     fn single(faces: Faces<'a>, px: f32) -> Self {
-        Self { faces: vec![faces], px: vec![px], starts: vec![0], vertical: false, upright: false, spacing: 0.0, line_height: None }
+        Self { faces: vec![faces], px: vec![px], starts: vec![0], vertical: false, upright: false, spacing: 0.0, line_height: None, max_lines: None }
     }
 
     /// Adds `runs`, kept to byte offsets that are in `text`, on a character and in order. One that names
@@ -539,7 +541,7 @@ impl FontLibrary {
     pub fn layout_text(&self, text: &crate::components::Text, wrap: Option<f32>) -> Option<TextLayout> {
         let runs = text.style_runs();
         let orientation = u8::from(text.vertical) + u8::from(text.vertical && text.upright);
-        self.laid_out(text.font, text.size_px, &text.content, wrap, &runs, orientation, Spacing { letter: text.letter_spacing, line: text.line_height })
+        self.laid_out(text.font, text.size_px, &text.content, wrap, &runs, orientation, Spacing { letter: text.letter_spacing, line: text.line_height, lines: text.max_lines })
     }
 
     /// Text in columns, as Chinese, Japanese and Korean can be set: each line top to bottom, breaking past
@@ -589,7 +591,7 @@ impl FontLibrary {
         let max_width = max_width.filter(|w| w.is_finite() && *w > 0.0);
         let bits = runs.iter().map(|r| (r.start, r.font.0, r.px.to_bits())).collect();
         let line = spacing.line.filter(|l| l.is_finite() && *l >= 0.0);
-        let key = (font.0, px.to_bits(), max_width.map(f32::to_bits), bits, orientation, spacing.letter.to_bits(), line.map(f32::to_bits));
+        let key = (font.0, px.to_bits(), max_width.map(f32::to_bits), bits, orientation, spacing.letter.to_bits(), line.map(f32::to_bits), spacing.lines);
         let mut recent = self.recent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let same_style = recent.entry(key).or_default();
         if let Some(found) = same_style.get(text) {
@@ -600,6 +602,7 @@ impl FontLibrary {
         styles.upright = orientation == 2;
         styles.spacing = if spacing.letter.is_finite() { spacing.letter } else { 0.0 };
         styles.line_height = line;
+        styles.max_lines = spacing.lines.filter(|n| *n > 0);
         let laid_out = layout(&styles, text, max_width);
         if same_style.len() >= RECENT_LAYOUTS {
             same_style.clear();
@@ -614,6 +617,7 @@ impl FontLibrary {
 struct Spacing {
     letter: f32,
     line: Option<f32>,
+    lines: Option<u32>,
 }
 
 /// A text's face and the library's fallback chain: which face draws each character.
@@ -766,6 +770,26 @@ fn layout(styles: &Styles<'_>, text: &str, max_width: Option<f32>) -> TextLayout
             }
         }
         paragraph_start += paragraph.len() + 1;
+    }
+    // At most `max_lines`: the last shown is as much of the rest of its paragraph as fits before "…".
+    if let Some(n) = styles.max_lines.map(|n| n as usize) {
+        if lines.len() > n {
+            lines.truncate(n);
+            if let (Some(max), Some((line, _, start))) = (max_width, lines.last_mut()) {
+                let end = text[*start..].find('\n').map_or(text.len(), |i| *start + i);
+                let rest = &text[*start..end];
+                let mut cut = 0;
+                for (i, c) in rest.char_indices() {
+                    let next = i + c.len_utf8();
+                    if measure(styles, &format!("{}…", rest[..next].trim_end()), *start) <= max {
+                        cut = next;
+                    } else {
+                        break;
+                    }
+                }
+                *line = std::borrow::Cow::Owned(format!("{}…", rest[..cut].trim_end()));
+            }
+        }
     }
     let mut top = 0.0;
     // Columns are laid out from the right, so the box's width comes first.
@@ -1580,6 +1604,30 @@ fn letter_spacing_widens_after_each_character_and_line_height_centres_the_line()
     let lead = (30.0 - (m.ascent - m.descent)) / 2.0;
     assert!((tall.glyphs[0].y - (lead + m.ascent)).abs() < 1e-4, "{} vs {}", tall.glyphs[0].y, lead + m.ascent);
     assert!((tall.glyphs[1].y - tall.glyphs[0].y - 30.0).abs() < 1e-4);
+}
+
+/// **`max_lines` is CSS's line clamp.** "AA AA AA" wrapped two words a line and clamped to one line is the first
+/// line filled with as much of the rest as fits before "…" (cut inside a word, as Chrome cuts "Türkç…"); a
+/// text that fits keeps all of itself and no ellipsis.
+#[test]
+fn max_lines_clamps_with_an_ellipsis_filling_the_last_line() {
+    use crate::components::Text;
+    let (lib, id) = library();
+    let adv = lib.layout(id, 20.0, "A").unwrap().width;
+    let t = Text::screen("AA AA AA", id, 20.0, gizmo_math::Vec2::ZERO).with_max_width(adv * 5.5);
+    let free = lib.layout_text(&t, t.max_width).unwrap();
+    assert_eq!(free.lines, 2);
+    let mut one = t.clone();
+    one.max_lines = Some(1);
+    let l = lib.layout_text(&one, one.max_width).unwrap();
+    assert_eq!(l.lines, 1, "one line");
+    assert!(l.width <= adv * 5.5 + 1e-3, "inside the width: {} vs {}", l.width, adv * 5.5);
+    // "AA AA" is 5 advances; with "…" (one more: the synthetic face's fallback advance) it would be 6 > 5.5, so
+    // "AA A…" (5): the cut is inside the second word.
+    assert_eq!(l.glyphs.iter().filter(|g| g.cluster < 5).count(), 3, "AA A, then the ellipsis");
+    let mut two = t.clone();
+    two.max_lines = Some(2);
+    assert_eq!(lib.layout_text(&two, two.max_width).unwrap(), free, "it fits: nothing cut");
 }
 
 /// Each line is as tall as its own tallest thing, and a line below a tall one starts below it.

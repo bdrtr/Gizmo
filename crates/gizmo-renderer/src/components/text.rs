@@ -80,6 +80,11 @@ pub struct Text {
     /// glyphs sit in the middle of it (half the leading above, half below). `None` is the face's own.
     #[serde(default)]
     pub line_height: Option<f32>,
+    /// At most this many lines: the last one shown is filled with as much of the rest as fits before an
+    /// ellipsis ("…") — CSS's `-webkit-line-clamp`, and with one line `text-overflow: ellipsis`. Needs
+    /// [`max_width`](Self::max_width) to cut at; without it the lines past this are dropped.
+    #[serde(default)]
+    pub max_lines: Option<u32>,
 }
 
 /// A [`Text`]'s fill from the top of its box to the bottom: `top` at 0, `bottom` at 1 and, if set, one more
@@ -225,6 +230,7 @@ impl Text {
             shadows: Vec::new(),
             letter_spacing: 0.0,
             line_height: None,
+            max_lines: None,
         }
     }
 
@@ -252,6 +258,7 @@ impl Text {
             shadows: Vec::new(),
             letter_spacing: 0.0,
             line_height: None,
+            max_lines: None,
         }
     }
 
@@ -281,6 +288,7 @@ impl Text {
             shadows: Vec::new(),
             letter_spacing: 0.0,
             line_height: None,
+            max_lines: None,
         }
     }
 
@@ -310,6 +318,7 @@ impl Text {
             shadows: Vec::new(),
             letter_spacing: 0.0,
             line_height: None,
+            max_lines: None,
         }
     }
 

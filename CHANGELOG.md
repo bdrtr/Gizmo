@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`Text::max_lines`** — CSS's `-webkit-line-clamp`, and with one line `text-overflow: ellipsis`: past that many
+  lines the text is cut, its last line shown filled with as much of the rest of its paragraph as fits before
+  "…" (inside a word, as Chrome cuts it). Needs `max_width` to cut at.
 - **Radial UI gradients**: `BackgroundGradient::radial(at, centre, edge)` — CSS's `radial-gradient(ellipse at x y,
   …)`: out from a point of the box to its farthest corner, in an ellipse of the box's shape (a menu's vignette).
   `TextRenderer::queue_box` / `queue_box_over` take a `GradientAxis` (vertical, horizontal, radial) in place of
