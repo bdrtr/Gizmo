@@ -37,9 +37,11 @@ use crate::renderer::Renderer;
 /// position and size it authored, and is not drawn while the node is hidden (`Node::visible`). An
 /// icon on a button, a portrait in a panel, a minimap — laid out with the rest of the UI, the size
 /// the layout gives it. Its anchor still says which point of the quad is that box's matching point,
-/// so the default centre and a top-left anchor both fill the box exactly. Screen sprites are painted
-/// over layer 0's backgrounds and under its labels ([`TextRenderer::set_layer`]), so an icon sits on
-/// its button and under the button's hotkey letter.
+/// so the default centre and a top-left anchor both fill the box exactly. It is painted in its
+/// node's layer (`ZIndex`), over that layer's backgrounds and under its labels
+/// ([`TextRenderer::set_layer`]), so an icon sits on its button and under the button's hotkey letter
+/// however high the button's panel is raised; and it fades with the node's `UiTransform` opacity. A
+/// screen sprite on no node is in layer 0.
 ///
 /// [`TextRenderer::set_layer`]: gizmo_renderer::text::TextRenderer::set_layer
 pub fn record_sprites(
@@ -88,6 +90,7 @@ pub fn record_sprites(
     state.set_lighting(device, queue, scene.view_uniform_buffer(), ambient, &occluders);
 
     state.begin_frame();
+    let lookups = super::text::TextLookups::new(world);
     for (entity, sprite) in world.query::<(Entity, &Sprite)>().iter() {
         if hidden.contains(&entity) {
             continue;
@@ -97,7 +100,11 @@ pub fn record_sprites(
                 let mut placed = sprite.clone();
                 placed.size = size;
                 placed.space = crate::renderer::components::SpriteSpace::Screen { position: at + size * placed.anchor };
+                // In its node's layer, and faded with it, as the node's label is.
+                placed.color.w *= lookups.opacity(entity);
+                state.set_overlay_layer(lookups.layer(entity));
                 state.queue(&placed, Mat4::IDENTITY, view_proj, screen);
+                state.set_overlay_layer(0);
             }
             continue;
         }

@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A UI node's image is drawn in its node's layer, and fades with it.** Every screen sprite was drawn once,
+  over layer 0's backgrounds — so an icon on a button of a panel raised with `ZIndex` sat *under* that panel's
+  own background (Aevum's top bar showed its buttons' icons through its glass), and a node faded with
+  `UiTransform::opacity` kept its icon at full strength. `SpriteRenderer::set_overlay_layer` puts the screen
+  sprites queued next in an overlay layer; the overlay draws each layer's backgrounds, its sprites, then its
+  labels; `gizmo` puts a node's image in its node's layer and multiplies in the node's inherited opacity. A
+  screen sprite on no node stays in layer 0.
 - **UI labels size their boxes**: a `gizmo_ui` node with no children takes its `ContentSize` wherever its width or
   height is `Auto`, as CSS sizes a box to its text, and `gizmo` measures every UI node's `Text` into it — face,
   size, spans, columns and `max_width`, with the faces the renderer loaded — through a `ContentMeasure` hook that

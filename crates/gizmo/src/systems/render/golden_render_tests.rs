@@ -19572,6 +19572,51 @@ fn a_sprite_on_a_ui_node_fills_its_box_and_takes_new_pixels() {
     });
 }
 
+/// **A node's image is drawn in its node's layer, and fades with it.** An opaque white panel raised to
+/// `ZIndex(5)` holds two icons: the red one must show over the panel (an icon was drawn in layer 0,
+/// under every raised background — Aevum's top bar, at `ZIndex(6)`, showed its buttons' icons through
+/// its own glass), and the one on a node at half opacity must be half way to the white behind it.
+/// A raised panel over a layer-0 icon still covers it.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn an_icon_is_drawn_in_its_nodes_layer_and_fades_with_it() {
+    use gizmo_math::Vec2;
+    use gizmo_renderer::components::Sprite;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        let red = renderer.load_sprite_rgba(&[255, 0, 0, 255], 1, 1, gizmo_renderer::sprite::SpriteFilter::Nearest).unwrap();
+        let node = |x: f32, y: f32, w: f32, h: f32| crate::ui::Node { position: Vec2::new(x, y), size: Vec2::new(w, h), visible: true, ..Default::default() };
+        let panel = world.spawn_bundle((node(0.0, 0.0, 128.0, 64.0), crate::ui::BackgroundColor(Vec4::ONE), crate::ui::ZIndex(5)));
+        let icon = world.spawn_bundle((node(16.0, 16.0, 32.0, 32.0), Sprite::screen(red, Vec2::ONE, Vec2::ZERO)));
+        let faded = world.spawn_bundle((node(80.0, 16.0, 32.0, 32.0), Sprite::screen(red, Vec2::ONE, Vec2::ZERO), crate::ui::UiTransform { opacity: 0.5, ..Default::default() }));
+        for c in [icon, faded] {
+            world.add_component(c, gizmo_core::component::Parent(panel));
+        }
+        world.add_component(panel, gizmo_core::component::Children(vec![icon, faded]));
+        // A layer-0 icon under the panel's lower half: the raised panel covers it.
+        world.spawn_bundle((node(16.0, 40.0, 16.0, 16.0), Sprite::screen(red, Vec2::ONE, Vec2::ZERO)));
+        let f = render_world(&mut renderer, &mut world).await;
+        let px = |x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i], f[i + 1], f[i + 2]] };
+        let on = px(32, 32);
+        assert!(on[0] >= 250 && on[1] <= 5, "the icon shows over its raised panel: {on:?}");
+        let half = px(96, 32);
+        assert!(half[0] >= 250 && half[1] > 60 && half[1] < 230, "the half-faded icon is half way to the white panel: {half:?}");
+        let under = px(24, 52);
+        assert!(under.iter().all(|&c| c >= 250), "the raised panel covers a layer-0 icon: {under:?}");
+    });
+}
+
 /// A HUD removed from the world leaves the screen on the next frame — sprite and text both.
 ///
 /// The overlay is drawn from what each renderer last *uploaded*, and `record_text` returns

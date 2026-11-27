@@ -541,7 +541,7 @@ fn dropdown_lists(_world: &World) -> Vec<(Entity, Vec<(Vec2, Vec2, Vec4, String)
 /// and building a query walks every archetype of the world. In `dunya` (58 labels, 130 archetypes)
 /// that was 3.4 ms a view, twice a frame with its minimap (measured 2026-11-16). The answers are
 /// the same; the queries are built once.
-struct TextLookups<'w> {
+pub(super) struct TextLookups<'w> {
     #[cfg(feature = "ui")]
     world: &'w World,
     #[cfg(feature = "ui")]
@@ -564,7 +564,7 @@ struct UiLookups<'w> {
 }
 
 impl<'w> TextLookups<'w> {
-    fn new(world: &'w World) -> Self {
+    pub(super) fn new(world: &'w World) -> Self {
         Self {
             #[cfg(feature = "ui")]
             world,
@@ -629,7 +629,7 @@ impl<'w> TextLookups<'w> {
         }
     }
 
-        fn opacity(&self, entity: Entity) -> f32 {
+    pub(super) fn opacity(&self, entity: Entity) -> f32 {
         #[cfg(feature = "ui")]
         {
             if self.ui.transforms.is_empty() {
@@ -653,7 +653,7 @@ impl<'w> TextLookups<'w> {
         }
     }
 
-        fn layer(&self, entity: Entity) -> i32 {
+    pub(super) fn layer(&self, entity: Entity) -> i32 {
         #[cfg(feature = "ui")]
         return crate::ui::layer_with(entity, |id| self.ui.layers.get(id).map(|z| z.0), |id| self.parent(id));
         #[cfg(not(feature = "ui"))]

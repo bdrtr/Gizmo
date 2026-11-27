@@ -107,8 +107,8 @@ impl std::fmt::Debug for OverlayPipelines {
     }
 }
 
-/// Draws this frame's overlay onto `output`: UI backgrounds, then screen sprites, then screen
-/// text — so an icon sits on its panel and a label on both.
+/// Draws this frame's overlay onto `output`, layer by layer: UI backgrounds, then screen sprites,
+/// then screen text — so an icon sits on its panel and a label on both.
 ///
 /// A no-op when nothing screen-space was queued, so a frame without a HUD costs no pass.
 pub(crate) fn record(renderer: &crate::Renderer, encoder: &mut wgpu::CommandEncoder, output: &wgpu::TextureView) {
@@ -133,33 +133,24 @@ pub(crate) fn record(renderer: &crate::Renderer, encoder: &mut wgpu::CommandEnco
         multiview_mask: None,
     });
     let globals = renderer.scene.view_bind_group();
-    // Layer by layer, low to high: a layer's backgrounds, then its glyphs. Screen sprites go where
-    // they always went — after layer 0's backgrounds, before its glyphs — so a frame with every
-    // quad on layer 0 is drawn exactly as before layers existed; a layer above 0 covers them.
-    let layers = text.map(|t| t.overlay_layers()).unwrap_or_default();
-    let mut sprites_drawn = false;
-    let draw_sprites = |pass: &mut wgpu::RenderPass<'_>| {
-        if let Some(s) = sprites {
-            s.render_overlay(pass, device, format);
-        }
-    };
+    // Layer by layer, low to high: a layer's backgrounds, its screen sprites (a UI node's image is
+    // in its node's layer, a sprite on no node in layer 0), then its glyphs — so an icon sits on its
+    // button whatever layer the button's panel is raised to, and a layer above covers it.
+    let mut layers = text.map(|t| t.overlay_layers()).unwrap_or_default();
+    if let Some(s) = sprites {
+        layers.extend(s.overlay_layers());
+    }
+    layers.sort_unstable();
+    layers.dedup();
     for layer in layers {
-        if layer > 0 && !sprites_drawn {
-            draw_sprites(&mut pass);
-            sprites_drawn = true;
-        }
         if let Some(t) = text {
             t.render_overlay_rects(&mut pass, device, format, globals, layer);
         }
-        if layer == 0 && !sprites_drawn {
-            draw_sprites(&mut pass);
-            sprites_drawn = true;
+        if let Some(s) = sprites {
+            s.render_overlay(&mut pass, device, format, layer);
         }
         if let Some(t) = text {
             t.render_overlay_glyphs(&mut pass, device, format, globals, layer);
         }
-    }
-    if !sprites_drawn {
-        draw_sprites(&mut pass);
     }
 }

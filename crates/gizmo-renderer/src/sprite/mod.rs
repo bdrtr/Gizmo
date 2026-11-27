@@ -171,6 +171,9 @@ impl SpriteInstance {
 struct Queued {
     image: u32,
     layer: i32,
+    /// A screen sprite's overlay layer — the UI layer (`ZIndex`) of the node it is the image of, 0
+    /// for one on no node ([`SpriteRenderer::set_overlay_layer`]).
+    overlay: i32,
     /// Clip-space depth of the anchor; larger is farther. Zero for screen sprites.
     depth: f32,
     /// Queue order — the last tie-break, so equal keys keep the order the world gave them.
@@ -182,6 +185,8 @@ struct Queued {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Run {
     image: u32,
+    /// The overlay layer its sprites are drawn in (screen runs; 0 for world ones).
+    overlay: i32,
     start: u32,
     end: u32,
 }
@@ -297,6 +302,8 @@ pub struct SpriteRenderer {
     screen: Vec<Queued>,
     runs_world: Vec<Run>,
     runs_screen: Vec<Run>,
+    /// The overlay layer the next screen sprites are queued in.
+    overlay_layer: i32,
 }
 
 impl std::fmt::Debug for SpriteRenderer {
@@ -425,6 +432,7 @@ impl SpriteRenderer {
             screen: Vec::new(),
             runs_world: Vec::new(),
             runs_screen: Vec::new(),
+            overlay_layer: 0,
         }
     }
 
@@ -840,6 +848,15 @@ impl SpriteRenderer {
         self.screen.clear();
         self.runs_world.clear();
         self.runs_screen.clear();
+        self.overlay_layer = 0;
+    }
+
+    /// The overlay layer the screen sprites queued next are drawn in: a UI node's layer (its
+    /// `ZIndex`) for the image of a node, which then sits over that layer's backgrounds and under
+    /// its labels — an icon on a button of a raised panel, not under the panel. 0, the default, is
+    /// where a screen sprite on no node always went. [`begin_frame`](Self::begin_frame) resets it.
+    pub fn set_overlay_layer(&mut self, layer: i32) {
+        self.overlay_layer = layer;
     }
 
     /// Adds one sprite to this frame.
@@ -859,7 +876,8 @@ impl SpriteRenderer {
         let world = sprite.space.needs_world_transform();
         let list = if world { &mut self.world } else { &mut self.screen };
         let seq = list.len() as u32;
-        list.push(Queued { image: sprite.image.0, layer: sprite.layer, depth, seq, instance });
+        let overlay = if world { 0 } else { self.overlay_layer };
+        list.push(Queued { image: sprite.image.0, layer: sprite.layer, overlay, depth, seq, instance });
     }
 
     /// Sorts this frame's quads, uploads them, and groups them into draws.
@@ -949,19 +967,29 @@ impl SpriteRenderer {
         !self.runs_screen.is_empty()
     }
 
-    /// Draws this frame's screen sprites onto the final image — [`crate::overlay`]'s middle step.
+    /// The overlay layers this frame's screen sprites are in, ascending.
+    pub(crate) fn overlay_layers(&self) -> Vec<i32> {
+        let mut out: Vec<i32> = self.runs_screen.iter().map(|r| r.overlay).collect();
+        out.dedup();
+        out
+    }
+
+    /// Draws one overlay layer's screen sprites onto the final image — [`crate::overlay`]'s middle
+    /// step of that layer.
     pub(crate) fn render_overlay(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        layer: i32,
     ) {
-        if self.runs_screen.is_empty() {
+        let runs: Vec<Run> = self.runs_screen.iter().filter(|r| r.overlay == layer).cloned().collect();
+        if runs.is_empty() {
             return;
         }
         pass.set_pipeline(&self.overlay.get(device, format));
         pass.set_vertex_buffer(0, self.buffer.slice(..));
-        self.draw_runs(pass, &self.runs_screen);
+        self.draw_runs(pass, &runs);
     }
 
     /// This frame's quad counts, `(world, screen)`.
@@ -1044,7 +1072,7 @@ fn sort_world(list: &mut [Queued]) {
 
 /// Layer, then queue order.
 fn sort_screen(list: &mut [Queued]) {
-    list.sort_by(|a, b| a.layer.cmp(&b.layer).then(a.seq.cmp(&b.seq)));
+    list.sort_by(|a, b| a.overlay.cmp(&b.overlay).then(a.layer.cmp(&b.layer)).then(a.seq.cmp(&b.seq)));
 }
 
 /// Consecutive same-image stretches of a sorted list, offset by `base` into the buffer.
@@ -1053,8 +1081,8 @@ fn runs(list: &[Queued], base: u32) -> Vec<Run> {
     for (i, q) in list.iter().enumerate() {
         let i = base + i as u32;
         match out.last_mut() {
-            Some(run) if run.image == q.image => run.end = i + 1,
-            _ => out.push(Run { image: q.image, start: i, end: i + 1 }),
+            Some(run) if run.image == q.image && run.overlay == q.overlay => run.end = i + 1,
+            _ => out.push(Run { image: q.image, overlay: q.overlay, start: i, end: i + 1 }),
         }
     }
     out
@@ -1413,7 +1441,7 @@ mod tests {
     }
 
     fn q(image: u32, layer: i32, depth: f32, seq: u32) -> Queued {
-        Queued { image, layer, depth, seq, instance: SpriteInstance::default_zeroed() }
+        Queued { image, layer, overlay: 0, depth, seq, instance: SpriteInstance::default_zeroed() }
     }
 
     impl SpriteInstance {
@@ -1447,9 +1475,9 @@ mod tests {
         assert_eq!(
             runs(&list, 10),
             vec![
-                Run { image: 5, start: 10, end: 12 },
-                Run { image: 7, start: 12, end: 13 },
-                Run { image: 5, start: 13, end: 14 },
+                Run { image: 5, overlay: 0, start: 10, end: 12 },
+                Run { image: 7, overlay: 0, start: 12, end: 13 },
+                Run { image: 5, overlay: 0, start: 13, end: 14 },
             ]
         );
         assert!(runs(&[], 0).is_empty());
