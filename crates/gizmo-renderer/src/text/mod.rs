@@ -183,6 +183,8 @@ pub struct TextLayout {
     pub line_widths: Vec<f32>,
     /// Whether each line runs right to left, in order: `line_rtl.len() == lines`.
     pub line_rtl: Vec<bool>,
+    /// The boxes of the runs drawn in one ([`StyleRun::boxed`]), a piece per line they are on.
+    pub boxes: Vec<LaidBox>,
 }
 
 impl TextLayout {
@@ -197,6 +199,11 @@ impl TextLayout {
             let line_width = self.line_widths.get(g.line as usize).copied().unwrap_or(self.width);
             g.x += (self.width - line_width) * factor;
         }
+        for b in &mut self.boxes {
+            let d = (self.width - self.line_widths.get(b.line as usize).copied().unwrap_or(self.width)) * factor;
+            b.x0 += d;
+            b.x1 += d;
+        }
     }
 
     /// Moves each line to the side its text starts on: right-to-left lines flush right, the rest
@@ -206,6 +213,13 @@ impl TextLayout {
             if self.line_rtl.get(g.line as usize).copied().unwrap_or(false) {
                 let line_width = self.line_widths.get(g.line as usize).copied().unwrap_or(self.width);
                 g.x += self.width - line_width;
+            }
+        }
+        for b in &mut self.boxes {
+            if self.line_rtl.get(b.line as usize).copied().unwrap_or(false) {
+                let d = self.width - self.line_widths.get(b.line as usize).copied().unwrap_or(self.width);
+                b.x0 += d;
+                b.x1 += d;
             }
         }
     }
@@ -239,7 +253,7 @@ pub struct FontLibrary {
 
 /// Face, size, wrap width and the runs of another style, as bits: what a layout depends on, next to its
 /// text.
-type LayoutKey = (u32, u32, Option<u32>, Vec<(u32, u32, u32)>, u8, u32, Option<u32>, Option<u32>);
+type LayoutKey = (u32, u32, Option<u32>, Vec<(u32, u32, u32, u32, u32)>, u8, u32, Option<u32>, Option<u32>);
 
 /// A stretch of a text in another face or size, from byte `start` of it to the next run. Whatever comes
 /// before the first run is in the text's own.
@@ -252,20 +266,58 @@ pub struct StyleRun {
     pub font: FontId,
     /// The run's size, in the same pixels as the text's.
     pub px: f32,
+    /// Drawn in a box in the line ([`InlineBox`](crate::components::InlineBox)): room outside the box and
+    /// inside it on each side, `(margin, inset)`. `None` for a run with no box.
+    pub boxed: Option<(f32, f32)>,
 }
 
 impl StyleRun {
     /// A run of `font` at `px` from byte `start`.
     #[must_use]
     pub fn new(start: u32, font: FontId, px: f32) -> Self {
-        Self { start, font, px }
+        Self { start, font, px, boxed: None }
     }
+
+    /// In a box in the line: `margin` outside it and `inset` (padding and border) inside it, on each side.
+    #[must_use]
+    pub fn boxed(mut self, margin: f32, inset: f32) -> Self {
+        self.boxed = Some((margin.max(0.0), inset.max(0.0)));
+        self
+    }
+
+    /// What a laid-out text depends on of this run, as bits.
+    pub(crate) fn key(&self) -> (u32, u32, u32, u32, u32) {
+        let (m, i) = self.boxed.unwrap_or((-1.0, -1.0));
+        (self.start, self.font.0, self.px.to_bits(), m.to_bits(), i.to_bits())
+    }
+}
+
+/// Where a boxed run ([`StyleRun::boxed`]) sits on one line, in text-local pixels as the glyphs are: from
+/// `x0` to `x1` across (the border's outer edges, the margins outside), from `top` to `bottom` down (the
+/// face's ascent and descent at the baseline; the box's own vertical padding is the drawer's to add).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct LaidBox {
+    /// The byte its run starts at: which span it is.
+    pub start: u32,
+    /// The line it is on.
+    pub line: u32,
+    /// The box's left edge.
+    pub x0: f32,
+    /// The box's right edge.
+    pub x1: f32,
+    /// The run's face's ascent above the line's baseline.
+    pub top: f32,
+    /// The run's face's descent below it.
+    pub bottom: f32,
 }
 
 /// Which faces and size each byte of a text is in: style 0 is the text's own.
 struct Styles<'a> {
     faces: Vec<Faces<'a>>,
     px: Vec<f32>,
+    /// Each style's box in the line, `(margin, inset)` ([`StyleRun::boxed`]).
+    boxed: Vec<Option<(f32, f32)>>,
     /// Where each style starts, ascending; the first is 0.
     starts: Vec<usize>,
     /// Lines are columns, read top to bottom, the first on the right.
@@ -281,7 +333,7 @@ struct Styles<'a> {
 
 impl<'a> Styles<'a> {
     fn single(faces: Faces<'a>, px: f32) -> Self {
-        Self { faces: vec![faces], px: vec![px], starts: vec![0], vertical: false, upright: false, spacing: 0.0, line_height: None, max_lines: None }
+        Self { faces: vec![faces], px: vec![px], boxed: vec![None], starts: vec![0], vertical: false, upright: false, spacing: 0.0, line_height: None, max_lines: None }
     }
 
     /// Adds `runs`, kept to byte offsets that are in `text`, on a character and in order. One that names
@@ -298,13 +350,20 @@ impl<'a> Styles<'a> {
                 let last = self.faces.len() - 1;
                 self.faces[last] = faces;
                 self.px[last] = run.px;
+                self.boxed[last] = run.boxed;
             } else {
                 self.faces.push(faces);
                 self.px.push(run.px);
+                self.boxed.push(run.boxed);
                 self.starts.push(start);
             }
         }
         self
+    }
+
+    /// Where style `style` runs in the text, `start..end`.
+    fn span_of(&self, style: usize, text_len: usize) -> std::ops::Range<usize> {
+        self.starts[style]..self.starts.get(style + 1).copied().unwrap_or(text_len)
     }
 
     /// The style of byte `at`.
@@ -589,7 +648,7 @@ impl FontLibrary {
     ) -> Option<TextLayout> {
         let faces = Faces::new(self, font)?;
         let max_width = max_width.filter(|w| w.is_finite() && *w > 0.0);
-        let bits = runs.iter().map(|r| (r.start, r.font.0, r.px.to_bits())).collect();
+        let bits = runs.iter().map(StyleRun::key).collect();
         let line = spacing.line.filter(|l| l.is_finite() && *l >= 0.0);
         let key = (font.0, px.to_bits(), max_width.map(f32::to_bits), bits, orientation, spacing.letter.to_bits(), line.map(f32::to_bits), spacing.lines);
         let mut recent = self.recent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -830,6 +889,10 @@ fn layout(styles: &Styles<'_>, text: &str, max_width: Option<f32>) -> TextLayout
                     sideways: g.sideways,
                 });
             }
+        }
+        for &(style, x0, x1) in &shaped.boxes {
+            let m = styles.metrics(styles.span_of(style, text.len()));
+            out.boxes.push(LaidBox { start: styles.starts[style] as u32, line: line_index as u32, x0: pen_x + x0, x1: pen_x + x1, top: pen_y - m.ascent, bottom: pen_y - m.descent });
         }
         widest = widest.max(shaped.width);
         // `align` moves a line by what it lacks of the box's width, and a column lacks nothing.
@@ -1475,6 +1538,46 @@ mod tests {
 
     /// The face every test here uses — see [`super::synthetic`] for why it is built rather than
     /// shipped.
+    /// A boxed part (`InlineBox`) takes room for its box on each side — margin and inset — so the text after
+    /// it moves aside, and its box spans its glyphs and its inset; wrapped across two lines, it is cut in two
+    /// with no room at the cut.
+    #[test]
+    fn a_boxed_part_takes_room_and_is_cut_at_a_line_break() {
+        let mut lib = FontLibrary::new();
+        let font = lib.load(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf").to_vec()).expect("Noto Sans");
+        let text = "Press Ctrl now";
+        let at = text.find("Ctrl").unwrap() as u32;
+        let end = at + 4;
+        let plain = lib.layout_styled(font, 20.0, text, None, &[]).unwrap();
+        let runs = [StyleRun::new(at, font, 20.0).boxed(2.0, 7.0), StyleRun::new(end, font, 20.0)];
+        let boxed = lib.layout_styled(font, 20.0, text, None, &runs).unwrap();
+        assert!((boxed.width - plain.width - 18.0).abs() < 0.01, "{} → {}", plain.width, boxed.width);
+        assert_eq!(boxed.boxes.len(), 1);
+        let b = boxed.boxes[0];
+        let pre = lib.layout_styled(font, 20.0, "Press ", None, &[]).unwrap().width;
+        let ctrl = lib.layout_styled(font, 20.0, "Ctrl", None, &[]).unwrap().width;
+        assert!((b.x0 - (pre + 2.0)).abs() < 0.01 && (b.x1 - b.x0 - (ctrl + 14.0)).abs() < 0.01, "{b:?}");
+        // (down from the text's top, as the glyphs: the face's ascent above the baseline, its descent below)
+        let base = boxed.glyphs[0].y;
+        assert!(b.top < base && b.bottom > base && b.start == at, "{b:?}");
+        // the glyphs after it moved by the whole room
+        let first_after = |l: &TextLayout| l.glyphs.iter().find(|g| g.cluster > end).unwrap().x;
+        assert!((first_after(&boxed) - first_after(&plain) - 18.0).abs() < 0.01);
+
+        // a part that wraps: two pieces, the room only at its outer ends
+        let long = "aa bbbb cccc dd";
+        let (s, e) = (long.find("bbbb").unwrap() as u32, long.find(" dd").unwrap() as u32);
+        let runs = [StyleRun::new(s, font, 20.0).boxed(0.0, 10.0), StyleRun::new(e, font, 20.0)];
+        let w = lib.layout_styled(font, 20.0, "aa bbbb", None, &[]).unwrap().width + 12.0;
+        let wrapped = lib.layout_styled(font, 20.0, long, Some(w), &runs).unwrap();
+        assert!(wrapped.lines >= 2 && wrapped.boxes.len() == 2, "{:?}", wrapped.boxes);
+        let (b0, b1) = (wrapped.boxes[0], wrapped.boxes[1]);
+        let bbbb = lib.layout_styled(font, 20.0, "bbbb", None, &[]).unwrap().width;
+        let cccc = lib.layout_styled(font, 20.0, "cccc", None, &[]).unwrap().width;
+        assert!((b0.x1 - b0.x0 - (10.0 + bbbb)).abs() < 1.0, "first piece: inset on the left only: {b0:?}");
+        assert!((b1.x0).abs() < 0.01 && (b1.x1 - (cccc + 10.0)).abs() < 0.01, "second piece starts the line, inset on the right: {b1:?}");
+    }
+
     fn library() -> (FontLibrary, FontId) {
         let mut lib = FontLibrary::new();
         let id = lib.load(synthetic_face()).expect("the synthetic face must parse");

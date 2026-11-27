@@ -172,7 +172,7 @@ struct LayoutKey {
     font: crate::text::FontId,
     px: u32,
     wrap: Option<u32>,
-    runs: Vec<(u32, crate::text::FontId, u32)>,
+    runs: Vec<(u32, u32, u32, u32, u32)>,
     content: String,
     /// `Text::letter_spacing`, `Text::line_height` (as bits) and `Text::max_lines`.
     spacing: (u32, Option<u32>, Option<u32>),
@@ -187,7 +187,7 @@ impl LayoutCache {
         (mode, text.font, text.size_px.to_bits(), wrap.map(f32::to_bits), text.content.as_str()).hash(&mut h);
         (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits), text.max_lines).hash(&mut h);
         for r in runs {
-            (r.start, r.font, r.px.to_bits()).hash(&mut h);
+            r.key().hash(&mut h);
         }
         h.finish()
     }
@@ -200,7 +200,7 @@ impl LayoutCache {
             && key.content == text.content
             && key.spacing == (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits), text.max_lines)
             && key.runs.len() == runs.len()
-            && key.runs.iter().zip(runs).all(|(k, r)| *k == (r.start, r.font, r.px.to_bits()))
+            && key.runs.iter().zip(runs).all(|(k, r)| *k == r.key())
     }
 }
 
@@ -805,7 +805,7 @@ impl TextRenderer {
                         font: text.font,
                         px: text.size_px.to_bits(),
                         wrap: wrap.map(f32::to_bits),
-                        runs: runs.iter().map(|r| (r.start, r.font, r.px.to_bits())).collect(),
+                        runs: runs.iter().map(crate::text::StyleRun::key).collect(),
                         content: text.content.clone(),
                         spacing: (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits), text.max_lines),
                     };
@@ -851,6 +851,25 @@ impl TextRenderer {
                 let added = self.shadows.len() - before;
                 self.shadow_keys.extend(std::iter::repeat_n((self.layer, rank as u32, shadow.blur), added));
             }
+        }
+        // The boxes of its boxed parts (`InlineBox`), under its glyphs: the overlay paints a layer's backgrounds
+        // before its glyphs. On the screen only: a world label's parts are drawn unboxed.
+        if !layout.boxes.is_empty() && !text.space.needs_world_position() {
+            let at = screen_anchor.or_else(|| text.space.screen_point(screen_size)).unwrap_or_default();
+            let origin = at - text.anchor.factors() * Vec2::new(layout.width, layout.height);
+            let kept = self.box_clip;
+            if let Some([lo, hi]) = clip {
+                self.box_clip = [lo.x, lo.y, hi.x, hi.y];
+            }
+            for b in &layout.boxes {
+                let Some(ib) = text.spans.iter().find(|s| s.start == b.start).and_then(|s| s.boxed) else { continue };
+                let alpha = Vec4::new(1.0, 1.0, 1.0, text.color.w);
+                let grow = ib.pad.y + ib.border_width;
+                let top_left = origin + Vec2::new(b.x0, b.top - grow);
+                let size = Vec2::new(b.x1 - b.x0, b.bottom - b.top + 2.0 * grow);
+                self.queue_box(top_left, size, ib.fill * alpha, ib.fill * alpha, GradientAxis::Vertical, ib.border * alpha, Vec4::splat(ib.border_width), Vec4::splat(ib.radius), screen_size);
+            }
+            self.box_clip = kept;
         }
         let before = self.screen.len();
         let Self { atlas, library, world, screen, .. } = self;
@@ -1279,6 +1298,7 @@ mod tests {
             lines: 1,
             line_widths: vec![10.0],
             line_rtl: vec![false],
+            boxes: Vec::new(),
         }
     }
 
@@ -1316,6 +1336,7 @@ mod tests {
             lines: 1,
             line_widths: vec![30.0],
             line_rtl: vec![false],
+            boxes: Vec::new(),
         };
         let (mut w, mut s) = (Vec::new(), Vec::new());
         place(&layout, &t, Vec3::ZERO, None, Vec2::new(100.0, 100.0), &mut w, &mut s, |_| Some(entry([0.0, 0.0])));
@@ -1510,6 +1531,7 @@ mod tests {
             lines: 1,
             line_widths: vec![0.0],
             line_rtl: vec![false],
+            boxes: Vec::new(),
         };
         // 4 wide and 10 tall, with its top 10 above the baseline and starting 1 right of the pen. Pixels
         // here equal NDC scale, so the box can be read off the instance: a window of 2 by 2 would flip y.
@@ -1565,6 +1587,7 @@ mod tests {
             lines: 1,
             line_widths: vec![30.0],
             line_rtl: vec![false],
+            boxes: Vec::new(),
         };
         let t = text(TextSpace::Screen { position: Vec2::ZERO }, TextAnchor::TopLeft);
         let (mut w, mut s) = (Vec::new(), Vec::new());
@@ -1612,6 +1635,7 @@ mod tests {
             lines: 1,
             line_widths: vec![30.0],
             line_rtl: vec![false],
+            boxes: Vec::new(),
         };
         let t = text(TextSpace::Screen { position: Vec2::ZERO }, TextAnchor::TopLeft);
         let (mut w, mut s) = (Vec::new(), Vec::new());

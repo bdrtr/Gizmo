@@ -138,21 +138,97 @@ impl TextShadow {
     }
 }
 
+/// A box drawn around a part of a text, in the line with it — CSS's styling of an inline element: a key in
+/// `<kbd>`, a `@name` in a pill. The part takes room for its box: `margin` outside it and `pad.x` plus
+/// `border_width` inside it on each side, so the words around it move aside. The box covers the part's own
+/// glyphs from their face's ascent to its descent, grown by `pad.y` and the border, as CSS's inline
+/// background covers its content area; a line break inside the part cuts the box with no room at the cut
+/// (CSS's `box-decoration-break: slice`). In a line of screen text: a world label and text set in columns
+/// draw the part as they would without its box.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub struct InlineBox {
+    /// The box's background.
+    pub fill: Vec4,
+    /// Its border's colour; invisible at alpha 0.
+    pub border: Vec4,
+    /// Its border's width, in the text's pixels (CSS's `border-width`).
+    pub border_width: f32,
+    /// Its corners' radius (CSS's `border-radius`).
+    pub radius: f32,
+    /// Room between the border and the glyphs: `x` on the left and right, `y` above and below (CSS's
+    /// `padding`). Only `x` takes room on the line; `y` only grows the box.
+    pub pad: Vec2,
+    /// Room outside the box on the left and right (CSS's horizontal `margin`).
+    pub margin: f32,
+}
+
+impl InlineBox {
+    /// A box of `fill` with no border, no rounding, no padding and no margin.
+    #[must_use]
+    pub fn new(fill: Vec4) -> Self {
+        Self { fill, border: Vec4::ZERO, border_width: 0.0, radius: 0.0, pad: Vec2::ZERO, margin: 0.0 }
+    }
+
+    /// With a border of `width` in `color`.
+    #[must_use]
+    pub fn border(mut self, width: f32, color: Vec4) -> Self {
+        self.border_width = width.max(0.0);
+        self.border = color;
+        self
+    }
+
+    /// With its corners rounded by `radius`.
+    #[must_use]
+    pub fn radius(mut self, radius: f32) -> Self {
+        self.radius = radius.max(0.0);
+        self
+    }
+
+    /// With `x` of padding left and right and `y` above and below.
+    #[must_use]
+    pub fn pad(mut self, x: f32, y: f32) -> Self {
+        self.pad = Vec2::new(x.max(0.0), y.max(0.0));
+        self
+    }
+
+    /// With `margin` of room outside it, left and right.
+    #[must_use]
+    pub fn margin(mut self, margin: f32) -> Self {
+        self.margin = margin.max(0.0);
+        self
+    }
+
+    /// The room inside the box on each side: the padding and the border.
+    #[must_use]
+    pub fn inset(&self) -> f32 {
+        self.pad.x + self.border_width
+    }
+}
+
 /// One part of a [`Text::rich`]: `("Can: ", WHITE)`, or for more than a colour
-/// `Span::new("5").color(RED).size(32.0).font(bold)`.
+/// `Span::new("5").color(RED).size(32.0).font(bold)`, or `Span::new("Ctrl").boxed(key)` for a key cap.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Span {
     text: String,
     color: Vec4,
     font: Option<FontId>,
     size_px: Option<f32>,
+    boxed: Option<InlineBox>,
 }
 
 impl Span {
     /// White text in the look of the [`Text`] around it.
     #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
-        Self { text: text.into(), color: Vec4::ONE, font: None, size_px: None }
+        Self { text: text.into(), color: Vec4::ONE, font: None, size_px: None, boxed: None }
+    }
+
+    /// Drawn in a box of its own, in the line ([`InlineBox`]).
+    #[must_use]
+    pub fn boxed(mut self, b: InlineBox) -> Self {
+        self.boxed = Some(b);
+        self
     }
 
     /// Its colour, multiplied by the text's.
@@ -198,6 +274,9 @@ pub struct TextSpan {
     pub size_px: Option<f32>,
     /// [`font`](Self::font)'s name, as [`Text::font_name`] is the text's.
     pub font_name: Option<String>,
+    /// A box around it in the line, if it has one ([`InlineBox`]).
+    #[serde(default)]
+    pub boxed: Option<InlineBox>,
 }
 
 impl TextSpan {
@@ -205,7 +284,7 @@ impl TextSpan {
     /// face and its size.
     #[must_use]
     pub fn new(start: u32) -> Self {
-        Self { start, color: Vec4::ONE, font: None, size_px: None, font_name: None }
+        Self { start, color: Vec4::ONE, font: None, size_px: None, font_name: None, boxed: None }
     }
 }
 
@@ -339,6 +418,7 @@ impl Text {
                 font: part.font,
                 size_px: part.size_px,
                 font_name: None,
+                boxed: part.boxed,
             });
             self.content.push_str(&part.text);
         }
@@ -349,13 +429,17 @@ impl Text {
     /// Empty, and no allocation, for a text in one.
     #[must_use]
     pub fn style_runs(&self) -> Vec<crate::text::StyleRun> {
-        if self.spans.iter().all(|s| s.font.is_none() && s.size_px.is_none()) {
+        if self.spans.iter().all(|s| s.font.is_none() && s.size_px.is_none() && s.boxed.is_none()) {
             return Vec::new();
         }
         self.spans
             .iter()
             .map(|s| {
-                crate::text::StyleRun::new(s.start, s.font.unwrap_or(self.font), s.size_px.unwrap_or(self.size_px))
+                let run = crate::text::StyleRun::new(s.start, s.font.unwrap_or(self.font), s.size_px.unwrap_or(self.size_px));
+                match s.boxed {
+                    Some(b) => run.boxed(b.margin, b.inset()),
+                    None => run,
+                }
             })
             .collect()
     }

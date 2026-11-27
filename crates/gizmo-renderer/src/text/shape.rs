@@ -70,6 +70,9 @@ pub(super) struct ShapedGlyph {
 pub(super) struct ShapedLine {
     pub(super) glyphs: Vec<ShapedGlyph>,
     pub(super) width: f32,
+    /// The boxed runs on the line (`StyleRun::boxed`): style, and the box's outer left and right edges from
+    /// the start of the line.
+    pub(super) boxes: Vec<(usize, f32, f32)>,
     /// Whether the line's base direction is right to left.
     pub(super) rtl: bool,
 }
@@ -109,8 +112,29 @@ pub(super) fn shape_line(styles: &Styles<'_>, line: &str, line_start: usize, lev
             if rtl {
                 items.reverse();
             }
-            for item in &items {
+            for (i, item) in items.iter().enumerate() {
+                // A boxed run takes its room at its own ends, which on the screen are its left and right
+                // edges: the start and end of the run as written, swapped in right-to-left text. Where the
+                // line cuts the run, the box is cut with no room (`box-decoration-break: slice`).
+                let boxed = styles.boxed[item.style];
+                let span = styles.span_of(item.style, usize::MAX);
+                let (at_start, at_end) = (line_start + item.range.start == span.start, line_start + item.range.end == span.end);
+                let (left_edge, right_edge) = if rtl { (at_end, at_start) } else { (at_start, at_end) };
+                let opens = boxed.is_some() && items.get(i.wrapping_sub(1)).is_none_or(|p| p.style != item.style);
+                let closes = boxed.is_some() && items.get(i + 1).is_none_or(|n| n.style != item.style);
+                if let (true, Some((margin, inset))) = (opens, boxed) {
+                    let x0 = out.width + if left_edge { margin } else { 0.0 };
+                    out.width = x0 + if left_edge { inset } else { 0.0 };
+                    out.boxes.push((item.style, x0, x0));
+                }
                 shape_item(styles, line, item, rtl, &mut out);
+                if let (true, Some((margin, inset))) = (closes, boxed) {
+                    let x1 = out.width + if right_edge { inset } else { 0.0 };
+                    if let Some(b) = out.boxes.last_mut() {
+                        b.2 = x1;
+                    }
+                    out.width = x1 + if right_edge { margin } else { 0.0 };
+                }
             }
         }
     }

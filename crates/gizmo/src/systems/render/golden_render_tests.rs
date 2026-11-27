@@ -10905,6 +10905,54 @@ fn the_fluid_surface_is_where_the_water_is_and_stands_in_the_fog() {
     });
 }
 
+/// **A boxed part of a text is drawn in its box, under its glyphs** (`InlineBox`, CSS's `<kbd>`): a red box
+/// with a green border, white glyphs over it. Left of the part's glyphs, inside its padding, is the box's red;
+/// its border is green; the glyphs are white over it; outside, the background — and the text after it starts
+/// further right by the box's room.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_boxed_part_of_a_text_is_drawn_in_its_box() {
+    use crate::renderer::components::{InlineBox, Span, Text};
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.vignette_intensity = 0.0;
+        renderer.film_grain_intensity = 0.0;
+        let font = renderer.load_font(include_bytes!("../../../../gizmo-renderer/assets/fonts/NotoSans-Regular.ttf").to_vec()).expect("Noto Sans");
+        let key = InlineBox::new(Vec4::new(1.0, 0.0, 0.0, 1.0)).border(2.0, Vec4::new(0.0, 1.0, 0.0, 1.0)).pad(10.0, 3.0).margin(4.0);
+        let text = Text::screen("", font, 20.0, gizmo_math::Vec2::new(10.0, 20.0)).rich([Span::new("a "), Span::new("Ctrl").boxed(key), Span::new(" b")]);
+        let layout = renderer.text.as_ref().expect("text").library().layout_text(&text, None).expect("laid out");
+        let b = layout.boxes[0];
+        let mut world = World::new();
+        let e = world.spawn();
+        world.add_component(e, text);
+        world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 0.0, 6.0), primary: true, ..Default::default() });
+        let frame = render_world(&mut renderer, &mut world).await;
+        let px = |x: f32, y: f32| {
+            let i = ((y as usize) * 128 + x as usize) * 4;
+            [frame[i], frame[i + 1], frame[i + 2]]
+        };
+        let mid = 20.0 + (b.top + b.bottom) / 2.0;
+        let inside = px(10.0 + b.x0 + 2.0 + 4.0, mid);
+        assert!(inside[0] > 200 && inside[1] < 60 && inside[2] < 60, "inside the padding is the box's red: {inside:?}");
+        let border = px(10.0 + b.x0 + 0.5, mid);
+        assert!(border[1] > 150 && border[0] < 120, "its left edge is the border's green: {border:?}");
+        let outside = px(10.0 + b.x0 - 2.0, mid);
+        assert!(outside[0] < 100 && outside[1] < 100, "the margin outside the box is the background: {outside:?}");
+        // (antialiased strokes 20 pixels tall: white mixed over the red, where green and blue rise together)
+        let white = (b.x0 as usize + 12..b.x1 as usize - 12).filter(|x| { let p = px(10.0 + *x as f32, mid); p[1] > 120 && p[2] > 120 }).count();
+        assert!(white >= 3, "the glyphs are drawn white over the box: {white} pixels");
+    });
+}
+
 /// **A fallback glyph reaches the atlas at the size its layout chose.** The same Arabic letter
 /// covers as many pixels as a fallback in a Latin text as it does in its own face at that size;
 /// rasterised at the text's size it would cover about twice as many.
