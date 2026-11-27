@@ -1,5 +1,5 @@
 // One quad per glyph, from an instance buffer. No vertex buffer: the six corners are a constant
-// table indexed by `vertex_index`, so a glyph costs 128 bytes of instance and nothing else (the last four
+// table indexed by `vertex_index`, so a glyph costs 160 bytes of instance and nothing else (the last six
 // `vec4`s carry a styled UI box: its size, radius, border, border colour, gradient and clip).
 //
 // The two spaces share this shader and are told apart by `origin.w`: negative means the rect is
@@ -40,6 +40,10 @@ struct GlyphInstance {
     @location(6) color2: vec4<f32>,
     // A styled box's or shadow's clip in window pixels (x0, y0, x1, y1).
     @location(7) clip_rect: vec4<f32>,
+    // A styled box's or shadow's corner radii (top left, top right, bottom right, bottom left) and a box's
+    // border widths (left, top, right, bottom), pixels.
+    @location(8) radii: vec4<f32>,
+    @location(9) borders: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -59,6 +63,8 @@ struct VertexOutput {
     @location(8) @interpolate(flat) frosted: f32,
     @location(9) screen_uv: vec2<f32>,
     @location(10) @interpolate(flat) clip_rect: vec4<f32>,
+    @location(11) @interpolate(flat) radii: vec4<f32>,
+    @location(12) @interpolate(flat) borders: vec4<f32>,
 };
 
 @vertex
@@ -86,6 +92,8 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: GlyphInstance) -> VertexOutput 
     out.axis = select(0.0, inst.origin.y, inst.origin.w < 0.0);
     // (a radial gradient's centre is in `uv`, which the vertex above spread over the quad unchanged)
     out.clip_rect = inst.clip_rect;
+    out.radii = inst.radii;
+    out.borders = inst.borders;
     out.frosted = select(0.0, inst.origin.z, inst.origin.w < 0.0 && inst.origin.x > 0.5 && inst.origin.x < 1.5);
     let p = mix(inst.rect.xy, inst.rect.zw, c);
 
@@ -112,9 +120,10 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: GlyphInstance) -> VertexOutput 
     return out;
 }
 
-// Signed distance from `p` to a box of half-size `b` centred on the origin, corners rounded by `r`:
-// negative inside.
-fn sd_round_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+// Signed distance from `p` (y down) to a box of half-size `b` centred on the origin, each corner rounded by
+// its own radius — `r` top left, top right, bottom right, bottom left: negative inside.
+fn sd_round_box(p: vec2<f32>, b: vec2<f32>, r4: vec4<f32>) -> f32 {
+    let r = select(select(r4.w, r4.z, p.x > 0.0), select(r4.x, r4.y, p.x > 0.0), p.y < 0.0);
     let q = abs(p) - b + vec2<f32>(r);
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
@@ -123,7 +132,8 @@ fn sd_round_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
 // corners, antialiased over a pixel.
 fn styled_box(in: VertexOutput) -> vec4<f32> {
     let size = in.style.xy;
-    let d = sd_round_box((in.local - vec2<f32>(0.5)) * size, size * 0.5, in.style.z);
+    let p = (in.local - vec2<f32>(0.5)) * size;
+    let d = sd_round_box(p, size * 0.5, in.radii);
     let coverage = clamp(0.5 - d, 0.0, 1.0);
     // Down, across, or (`axis` 2) out from a point (`uv`, fractions of the box) to the farthest corner, in an
     // ellipse of the box's shape — CSS's `radial-gradient(ellipse at …)`, whose farthest-corner ellipse has
@@ -150,8 +160,15 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
         }
     }
     var c = fill;
-    if (in.style.w > 0.0) {
-        let in_border = clamp(d + in.style.w + 0.5, 0.0, 1.0) * in.border.a;
+    // The border: what is outside the inner edge — the box less each side's width, its corners rounded by what
+    // is left of the outer ones past the wider of their two sides (CSS's inner border edge).
+    let w = in.borders;
+    if (max(max(w.x, w.y), max(w.z, w.w)) > 0.0) {
+        let inner_half = max((size - vec2<f32>(w.x + w.z, w.y + w.w)) * 0.5, vec2<f32>(0.0));
+        let inner_centre = vec2<f32>(w.x - w.z, w.y - w.w) * 0.5;
+        let inner_r = max(in.radii - vec4<f32>(max(w.x, w.y), max(w.z, w.y), max(w.z, w.w), max(w.x, w.w)), vec4<f32>(0.0));
+        let d_in = sd_round_box(p - inner_centre, inner_half, inner_r);
+        let in_border = clamp(d_in + 0.5, 0.0, 1.0) * in.border.a;
         let a = in_border + fill.a * (1.0 - in_border);
         let rgb = (in.border.rgb * in_border + fill.rgb * fill.a * (1.0 - in_border)) / max(a, 1e-5);
         c = vec4<f32>(rgb, a);
@@ -167,7 +184,7 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
 fn box_shadow(in: VertexOutput) -> vec4<f32> {
     let size = in.style.xy;
     let blur = in.style.w;
-    let d = sd_round_box((in.local - vec2<f32>(0.5)) * size, size * 0.5 - vec2<f32>(blur), in.style.z);
+    let d = sd_round_box((in.local - vec2<f32>(0.5)) * size, size * 0.5 - vec2<f32>(blur), in.radii);
     return vec4<f32>(in.color.rgb, in.color.a * (1.0 - smoothstep(-blur, blur, d)));
 }
 

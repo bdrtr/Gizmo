@@ -50,6 +50,10 @@ struct GlyphInstance {
     /// node that clips it (`ClipContent`, a `Scroll`). Glyphs and plain rects are trimmed on the CPU and
     /// carry [`NO_CLIP`].
     clip: [f32; 4],
+    /// A styled box's (or shadow's) corner radii, pixels: top left, top right, bottom right, bottom left.
+    radii: [f32; 4],
+    /// A styled box's border widths, pixels: left, top, right, bottom.
+    borders: [f32; 4],
 }
 
 /// Which way a styled box's gradient runs ([`TextRenderer::queue_box`]).
@@ -72,7 +76,7 @@ impl GlyphInstance {
     /// The four `vec4`s, at the locations `shaders/text.wgsl` declares. Written out rather than
     /// through `vertex_attr_array!`, whose expansion is a temporary that cannot outlive the
     /// function returning the layout.
-    const ATTRS: [wgpu::VertexAttribute; 8] = [
+    const ATTRS: [wgpu::VertexAttribute; 10] = [
         wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 16, shader_location: 1, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 32, shader_location: 2, format: wgpu::VertexFormat::Float32x4 },
@@ -81,6 +85,8 @@ impl GlyphInstance {
         wgpu::VertexAttribute { offset: 80, shader_location: 5, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 96, shader_location: 6, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 112, shader_location: 7, format: wgpu::VertexFormat::Float32x4 },
+        wgpu::VertexAttribute { offset: 128, shader_location: 8, format: wgpu::VertexFormat::Float32x4 },
+        wgpu::VertexAttribute { offset: 144, shader_location: 9, format: wgpu::VertexFormat::Float32x4 },
     ];
 
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -641,19 +647,22 @@ impl TextRenderer {
             border: [0.0; 4],
             color2: [0.0; 4],
             clip: NO_CLIP,
+            radii: [0.0; 4],
+            borders: [0.0; 4],
         });
     }
 
     /// Adds a styled screen box — CSS's `background`, `border` and `border-radius` in one quad: `fill`
     /// blending to `fill_end` along `axis` — top to bottom, left to right, or out from a point to the farthest
-    /// corner ([`GradientAxis`]) — (the same colour for a flat fill), a
-    /// `border_width`-pixel border of `border` painted over it inside the box (as CSS's border-box
-    /// background does), corners rounded by `radius` pixels, the edges antialiased. In the same
+    /// corner ([`GradientAxis`]) — (the same colour for a flat fill), a border of `border` as wide as
+    /// `borders` says on each side (left, top, right, bottom; CSS's `border-width`) painted over it inside the
+    /// box (as CSS's border-box background does), each corner rounded by its own of `radii` (top left, top
+    /// right, bottom right, bottom left; CSS's `border-radius`), the edges antialiased. In the same
     /// layer order as [`queue_rect`](Self::queue_rect), which a box with no border and no radius
     /// draws the same as. Not clipped.
     #[allow(clippy::too_many_arguments)]
-    pub fn queue_box(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, axis: GradientAxis, border: Vec4, border_width: f32, radius: f32, screen_size: Vec2) {
-        self.queue_box_over(top_left, size, fill, fill_end, axis, border, border_width, radius, None, screen_size);
+    pub fn queue_box(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, axis: GradientAxis, border: Vec4, borders: Vec4, radii: Vec4, screen_size: Vec2) {
+        self.queue_box_over(top_left, size, fill, fill_end, axis, border, borders, radii, None, screen_size);
     }
 
     /// [`queue_box`](Self::queue_box) over the frame behind it blurred — CSS's `backdrop-filter: blur(…)`,
@@ -662,9 +671,10 @@ impl TextRenderer {
     /// The backdrop is the scene the overlay is drawn over, blurred once a frame by the largest deviation
     /// asked for.
     #[allow(clippy::too_many_arguments)]
-    pub fn queue_box_over(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, axis: GradientAxis, border: Vec4, border_width: f32, radius: f32, backdrop: Option<(f32, f32)>, screen_size: Vec2) {
+    pub fn queue_box_over(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, axis: GradientAxis, border: Vec4, borders: Vec4, radii: Vec4, backdrop: Option<(f32, f32)>, screen_size: Vec2) {
         let backdrop = backdrop.filter(|b| b.0 > 0.0 && b.1 > 0.0);
-        if size.x <= 0.0 || size.y <= 0.0 || (backdrop.is_none() && fill.w <= 0.0 && fill_end.w <= 0.0 && (border.w <= 0.0 || border_width <= 0.0)) {
+        let borders = borders.max(Vec4::ZERO);
+        if size.x <= 0.0 || size.y <= 0.0 || (backdrop.is_none() && fill.w <= 0.0 && fill_end.w <= 0.0 && (border.w <= 0.0 || borders.max_element() <= 0.0)) {
             return;
         }
         if let Some((blur, _)) = backdrop {
@@ -687,18 +697,21 @@ impl TextRenderer {
             uv,
             color: fill.to_array(),
             origin: [1.0, axis_id, backdrop.map_or(0.0, |b| b.1), -1.0],
-            style: [size.x, size.y, radius.min(size.x.min(size.y) * 0.5).max(0.0), border_width.max(0.0)],
+            style: [size.x, size.y, 0.0, 0.0],
             border: border.to_array(),
             color2: fill_end.to_array(),
             clip: self.box_clip,
+            radii: radii.clamp(Vec4::ZERO, Vec4::splat(size.x.min(size.y) * 0.5)).to_array(),
+            borders: borders.to_array(),
         });
     }
 
     /// Adds a box's soft shadow — CSS's `box-shadow` without `inset`: the box at `top_left` / `size`
-    /// with corners rounded by `radius`, moved by `offset`, grown by `spread`, its edge blurred over
+    /// with its corners rounded by `radii` (top left, top right, bottom right, bottom left), moved by `offset`,
+    /// grown by `spread`, its edge blurred over
     /// `blur` pixels, in `color`. Queue it before the box it belongs to.
     #[allow(clippy::too_many_arguments)]
-    pub fn queue_shadow(&mut self, top_left: Vec2, size: Vec2, radius: f32, color: Vec4, offset: Vec2, blur: f32, spread: f32, screen_size: Vec2) {
+    pub fn queue_shadow(&mut self, top_left: Vec2, size: Vec2, radii: Vec4, color: Vec4, offset: Vec2, blur: f32, spread: f32, screen_size: Vec2) {
         let blur = blur.max(0.5);
         let at = top_left + offset - Vec2::splat(spread + blur);
         let quad = size + Vec2::splat(2.0 * (spread + blur));
@@ -712,10 +725,12 @@ impl TextRenderer {
             uv: self.atlas.solid_uv(),
             color: color.to_array(),
             origin: [2.0, 0.0, 0.0, -1.0],
-            style: [quad.x, quad.y, (radius + spread).max(0.0), blur],
+            style: [quad.x, quad.y, 0.0, blur],
             border: [0.0; 4],
             color2: [0.0; 4],
             clip: self.box_clip,
+            radii: (radii + Vec4::splat(spread)).max(Vec4::ZERO).to_array(),
+            borders: [0.0; 4],
         });
     }
 
@@ -1166,6 +1181,8 @@ fn place_clipped(
                     border,
                     color2,
                     clip: NO_CLIP,
+                    radii: [0.0; 4],
+                    borders: [0.0; 4],
                 });
             }
             TextSpace::World { px_per_unit } => {
@@ -1181,6 +1198,8 @@ fn place_clipped(
                     border: [0.0; 4],
                     color2: [0.0; 4],
                     clip: NO_CLIP,
+                    radii: [0.0; 4],
+                    borders: [0.0; 4],
                 });
             }
         }
@@ -1464,7 +1483,7 @@ mod tests {
     /// layer's entries exactly once, low to high.
     #[test]
     fn layers_sort_stably_and_group_into_runs() {
-        let quad = |x: f32| GlyphInstance { rect: [x, 0.0, 0.0, 0.0], uv: [0.0; 4], color: [0.0; 4], origin: [0.0; 4], style: [0.0; 4], border: [0.0; 4], color2: [0.0; 4], clip: NO_CLIP };
+        let quad = |x: f32| GlyphInstance { rect: [x, 0.0, 0.0, 0.0], uv: [0.0; 4], color: [0.0; 4], origin: [0.0; 4], style: [0.0; 4], border: [0.0; 4], color2: [0.0; 4], clip: NO_CLIP, radii: [0.0; 4], borders: [0.0; 4] };
         let items = [quad(0.0), quad(1.0), quad(2.0), quad(3.0), quad(4.0)];
         let (sorted, layers) = sort_by_layer(&items, &[1, 0, 1, -2, 0]);
         assert_eq!(layers, vec![-2, 0, 0, 1, 1]);

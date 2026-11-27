@@ -364,9 +364,9 @@ impl UiContext {
         )
     }
 
-    /// The top border width of `entity` from the last layout.
-    pub(crate) fn border_top(&self, entity: Entity) -> f32 {
-        self.entity_to_node.get(&entity).and_then(|&n| self.taffy.layout(n).ok()).map_or(0.0, |l| l.border.top)
+    /// The border widths of `entity` from the last layout: left, top, right, bottom.
+    pub(crate) fn borders(&self, entity: Entity) -> gizmo_math::Vec4 {
+        self.entity_to_node.get(&entity).and_then(|&n| self.taffy.layout(n).ok()).map_or(gizmo_math::Vec4::ZERO, |l| gizmo_math::Vec4::new(l.border.left, l.border.top, l.border.right, l.border.bottom))
     }
 
     /// The right and bottom padding plus border of `entity` from the last layout — the room a

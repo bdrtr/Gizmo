@@ -65,6 +65,10 @@ taffy = { version = "0.16.0", default-features = false, features = [
     "detailed_layout_info",
 ] }
 
+[dev-dependencies]
+# (a `BorderRadius` written by an older scene still reads)
+serde_json = "1.0.149"
+
 [features]
 default = []
 app = ["dep:gizmo-app"]

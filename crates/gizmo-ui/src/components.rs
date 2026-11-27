@@ -494,9 +494,9 @@ pub struct Node {
     /// its children are. Added 2026-11-24: a label could only sit on its box's very edge (`sabir`'s
     /// cards).
     pub inset: gizmo_math::Vec4,
-    /// The border's width at the top, in window pixels ([`Style::border`]): how wide a
-    /// [`BorderColor`] is drawn.
-    pub border: f32,
+    /// The border's widths, in window pixels ([`Style::border`]): `x` left, `y` top, `z` right, `w`
+    /// bottom — how wide a [`BorderColor`] is drawn on each side.
+    pub border: gizmo_math::Vec4,
     /// How much it is scaled, its own [`UiTransform::scale`](crate::UiTransform) and its ancestors' together
     /// (`size`, `position`, `inset` and `border` already are): what its text, corners and shadow are scaled
     /// by where they are drawn.
@@ -524,7 +524,7 @@ impl Default for Node {
             position: Vec2::ZERO,
             visible: true,
             inset: gizmo_math::Vec4::ZERO,
-            border: 0.0,
+            border: gizmo_math::Vec4::ZERO,
             scale: 1.0,
         }
     }
@@ -1147,15 +1147,75 @@ impl Default for BackgroundColor {
 }
 
 /// The colour of a node's border, painted over its background inside its box — CSS's `border-color`.
-/// How wide is the node's [`Style::border`] (its top side, in pixels); a node with no border width
-/// draws no border. Bevy's `BorderColor`.
+/// How wide is the node's [`Style::border`], side by side; a node with no border width draws no border.
+/// Bevy's `BorderColor`.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BorderColor(pub Vec4);
 
-/// How far a node's corners are rounded, in pixels — CSS's `border-radius` with one value; its
-/// background, border and shadow all follow it. Bevy's `BorderRadius`, all four corners alike.
+/// How far each of a node's corners is rounded, in pixels — CSS's `border-radius`; its background, border
+/// and shadow all follow it. Bevy's `BorderRadius`. [`all`](Self::all) rounds the four alike (`border-radius:
+/// 8px`); a tab hanging under a bar is `BorderRadius::new(0.0, 0.0, 8.0, 8.0)` (`border-radius: 0 0 8px 8px`).
+/// A scene may hold one number, as it did before the corners were apart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct BorderRadius(pub f32);
+#[serde(from = "RadiusRepr", into = "RadiusRepr")]
+pub struct BorderRadius {
+    /// The top left corner's radius, pixels.
+    pub top_left: f32,
+    /// The top right corner's.
+    pub top_right: f32,
+    /// The bottom right corner's.
+    pub bottom_right: f32,
+    /// The bottom left corner's.
+    pub bottom_left: f32,
+}
+
+impl BorderRadius {
+    /// Every corner by `r`.
+    #[must_use]
+    pub const fn all(r: f32) -> Self {
+        Self { top_left: r, top_right: r, bottom_right: r, bottom_left: r }
+    }
+
+    /// Each corner its own, in CSS's order: top left, top right, bottom right, bottom left.
+    #[must_use]
+    pub const fn new(top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32) -> Self {
+        Self { top_left, top_right, bottom_right, bottom_left }
+    }
+
+    /// The four, in that order (`x` top left … `w` bottom left).
+    #[must_use]
+    pub fn to_vec4(self) -> Vec4 {
+        Vec4::new(self.top_left, self.top_right, self.bottom_right, self.bottom_left)
+    }
+}
+
+/// How a scene writes a [`BorderRadius`]: one number when the corners are alike (as every scene did before
+/// they were apart), else the four.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum RadiusRepr {
+    All(f32),
+    Corners { top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32 },
+}
+
+impl From<RadiusRepr> for BorderRadius {
+    fn from(r: RadiusRepr) -> Self {
+        match r {
+            RadiusRepr::All(v) => Self::all(v),
+            RadiusRepr::Corners { top_left, top_right, bottom_right, bottom_left } => Self::new(top_left, top_right, bottom_right, bottom_left),
+        }
+    }
+}
+
+impl From<BorderRadius> for RadiusRepr {
+    fn from(r: BorderRadius) -> Self {
+        if r.top_left == r.top_right && r.top_left == r.bottom_right && r.top_left == r.bottom_left {
+            RadiusRepr::All(r.top_left)
+        } else {
+            RadiusRepr::Corners { top_left: r.top_left, top_right: r.top_right, bottom_right: r.bottom_right, bottom_left: r.bottom_left }
+        }
+    }
+}
 
 /// A gradient in place of the flat [`BackgroundColor`]: `from` at the top edge to `to` at the bottom
 /// — CSS's `linear-gradient(180deg, from, to)` — or, [`horizontal`](Self::horizontal), from the left
@@ -1529,5 +1589,21 @@ mod tests {
             UiRect::axes(Val::Px(4.0), Val::Percent(10.0)),
             UiRect::new(Val::Px(4.0), Val::Px(4.0), Val::Percent(10.0), Val::Percent(10.0))
         );
+    }
+}
+
+#[cfg(test)]
+mod radius_tests {
+    use super::BorderRadius;
+
+    /// A scene keeps a `BorderRadius` with its corners alike as the one number every scene held before they
+    /// were apart, reads that number back as four, and keeps four that differ as four.
+    #[test]
+    fn a_border_radius_reads_one_number_or_four_corners() {
+        assert_eq!(serde_json::to_string(&BorderRadius::all(8.0)).unwrap(), "8.0");
+        assert_eq!(serde_json::from_str::<BorderRadius>("8.0").unwrap(), BorderRadius::all(8.0));
+        let tab = BorderRadius::new(0.0, 0.0, 8.0, 8.0);
+        let json = serde_json::to_string(&tab).unwrap();
+        assert_eq!(serde_json::from_str::<BorderRadius>(&json).unwrap(), tab);
     }
 }

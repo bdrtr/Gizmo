@@ -3101,6 +3101,7 @@ dependencies = [
  "gizmo-core",
  "gizmo-math",
  "serde",
+ "serde_json",
  "taffy",
 ]
 

@@ -50,6 +50,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Each corner and each side of a UI box its own** — CSS's `border-radius: 0 0 8px 8px` and `border-top: 0`.
+  `BorderRadius` is four corners now (`BorderRadius::all(r)`, `BorderRadius::new(tl, tr, br, bl)`; a scene's
+  single number still reads, and corners alike are still written as one) and `Node::border` is the four
+  widths (left, top, right, bottom) where it was the top one; the box's inner edge is the box less each
+  side, its corners rounded by what is left of the outer ones. `TextRenderer::queue_box` / `queue_box_over`
+  take the widths and radii as `Vec4`s, `queue_shadow` the radii; a glyph instance is 160 bytes.
 - **taffy 0.13 → 0.16.** In 0.13 a grid with an `fr` or `auto` column gave an item whose height comes from its
   children nothing for its row: a label column (an icon over a name) beside an `fr` column was laid out at the
   height of the other cells, or at 0 alone (Aevum's tech tree: its empty category rows 5 px short). 0.14 fixed

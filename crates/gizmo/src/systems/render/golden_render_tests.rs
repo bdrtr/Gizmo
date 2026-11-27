@@ -2678,7 +2678,7 @@ fn a_styled_box_is_cut_to_the_node_that_clips_it() {
         let child = world.spawn_bundle((
             node(16.0, 32.0, 96.0, 48.0),
             crate::ui::BackgroundColor(Vec4::new(1.0, 0.0, 0.0, 1.0)),
-            crate::ui::BorderRadius(8.0),
+            crate::ui::BorderRadius::all(8.0),
             crate::ui::ZIndex(2),
         ));
         world.add_component(child, gizmo_core::component::Parent(clip));
@@ -19845,7 +19845,7 @@ fn a_scaled_node_draws_its_box_and_label_scaled() {
             let k = scale;
             let mut boxed = node(64.0 - 20.0 * k, 64.0 - 10.0 * k, 40.0 * k, 20.0 * k);
             boxed.scale = k;
-            let b = world.spawn_bundle((boxed, crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 1.0)), crate::ui::BorderRadius(4.0), crate::ui::ZIndex(1)));
+            let b = world.spawn_bundle((boxed, crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 1.0)), crate::ui::BorderRadius::all(4.0), crate::ui::ZIndex(1)));
             let label = Text::screen("AA", font, 16.0, gizmo_math::Vec2::ZERO).with_color(Vec4::new(1.0, 0.0, 0.0, 1.0));
             world.add_component(b, label);
             world
@@ -19905,6 +19905,48 @@ fn a_radial_gradient_and_a_fade_to_transparent_mix_as_a_page_does() {
         let f = render_world(&mut renderer, &mut world).await;
         let mid = px(&f, 64, 64);
         assert!(mid[0] >= 248 && (120..=136).contains(&mid[1]) && (120..=136).contains(&mid[2]), "half way, red half covering the page: {mid:?}");
+    });
+}
+
+/// **Each corner and each side its own** — `border-radius: 0 0 16px 16px` and `border-top: 0` with 4 px red on
+/// the other sides, a tab hanging under a bar. The top corners are square and the bottom ones cut; the left
+/// side is red and the top edge is the fill, no border.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_box_rounds_each_corner_and_borders_each_side_on_its_own() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.bloom_intensity = 0.0;
+        let node = |x: f32, y: f32, w: f32, h: f32| crate::ui::Node { position: gizmo_math::Vec2::new(x, y), size: gizmo_math::Vec2::new(w, h), visible: true, ..Default::default() };
+        let px = |f: &[u8], x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i] as i32, f[i + 1] as i32, f[i + 2] as i32] };
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        world.spawn_bundle((node(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundColor(Vec4::ONE)));
+        let mut tab = node(16.0, 16.0, 96.0, 64.0);
+        tab.border = Vec4::new(4.0, 0.0, 4.0, 4.0);
+        world.spawn_bundle((tab, crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 1.0)), crate::ui::BorderColor(Vec4::new(1.0, 0.0, 0.0, 1.0)), crate::ui::BorderRadius::new(0.0, 0.0, 16.0, 16.0), crate::ui::ZIndex(1)));
+        let f = render_world(&mut renderer, &mut world).await;
+        let tl = px(&f, 16, 16);
+        assert!(tl[0] >= 200 && tl[1] <= 40, "the top left corner is square, the red side up to it: {tl:?}");
+        let bl = px(&f, 17, 78);
+        assert!(bl.iter().all(|&c| c >= 240), "the bottom left corner is cut, the page shows: {bl:?}");
+        let top = px(&f, 64, 16);
+        assert!(top.iter().all(|&c| c <= 12), "no border on top: the fill: {top:?}");
+        let left = px(&f, 17, 40);
+        assert!(left[0] >= 240 && left[1] <= 12, "the left side is red: {left:?}");
+        let bottom = px(&f, 64, 78);
+        assert!(bottom[0] >= 240 && bottom[1] <= 12, "and the bottom: {bottom:?}");
+        let inside = px(&f, 64, 40);
+        assert!(inside.iter().all(|&c| c <= 12), "black inside: {inside:?}");
     });
 }
 
@@ -20619,11 +20661,11 @@ fn a_ui_box_rounds_its_corners_and_draws_its_border_gradient_and_shadow() {
             crate::ui::ZIndex(1000),
         ));
         world.spawn_bundle((
-            crate::ui::Node { position: gizmo_math::Vec2::splat(24.0), size: gizmo_math::Vec2::splat(80.0), visible: true, border: 4.0, ..Default::default() },
+            crate::ui::Node { position: gizmo_math::Vec2::splat(24.0), size: gizmo_math::Vec2::splat(80.0), visible: true, border: Vec4::splat(4.0), ..Default::default() },
             crate::ui::BackgroundColor(Vec4::ONE),
             crate::ui::BackgroundGradient::vertical(Vec4::new(0.0, 1.0, 0.0, 1.0), Vec4::new(0.0, 0.0, 1.0, 1.0)),
             crate::ui::BorderColor(Vec4::new(1.0, 0.0, 0.0, 1.0)),
-            crate::ui::BorderRadius(20.0),
+            crate::ui::BorderRadius::all(20.0),
             crate::ui::BoxShadow { color: Vec4::new(0.0, 0.0, 0.0, 1.0), offset: gizmo_math::Vec2::ZERO, blur: 8.0, spread: 0.0 },
             crate::ui::ZIndex(1001),
         ));

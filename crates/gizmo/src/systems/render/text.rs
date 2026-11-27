@@ -152,8 +152,10 @@ fn ui_boxes(world: &World) -> Vec<UiBox> {
 /// shadow (colour, offset, blur, spread).
 struct BoxStyle {
     border: Option<Vec4>,
-    border_width: f32,
-    radius: f32,
+    /// Left, top, right, bottom.
+    border_width: Vec4,
+    /// Top left, top right, bottom right, bottom left.
+    radius: Vec4,
     /// From, to, and which way it runs.
     gradient: Option<(Vec4, Vec4, crate::renderer::text::GradientAxis)>,
     shadow: Option<(Vec4, Vec2, f32, f32)>,
@@ -173,7 +175,7 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     let backdrops = world.query::<(Entity, &crate::ui::BackdropBlur)>();
     let nodes = world.query::<&crate::ui::Node>();
     let mut out: std::collections::HashMap<Entity, BoxStyle> = std::collections::HashMap::new();
-    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(0.0, |n| n.border), radius: 0.0, gradient: None, shadow: None, backdrop: 0.0 };
+    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(Vec4::ZERO, |n| n.border), radius: Vec4::ZERO, gradient: None, shadow: None, backdrop: 0.0 };
     // (a UI pixel is this many window pixels, times what the node is scaled by: `UiTransform::scale`)
     let ui = ui_text_scale(world).unwrap_or(1.0);
     let scale = |e: Entity| ui * nodes.get(e).map_or(1.0, |n| n.scale);
@@ -186,7 +188,7 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
         out.entry(e).or_insert_with(|| new(e)).border = Some(b.0);
     }
     for (e, r) in radii.iter() {
-        out.entry(e).or_insert_with(|| new(e)).radius = r.0 * scale(e);
+        out.entry(e).or_insert_with(|| new(e)).radius = r.to_vec4() * scale(e);
     }
     for (e, g) in gradients.iter() {
         use crate::renderer::text::GradientAxis;
@@ -808,7 +810,7 @@ pub fn record_text(
             } else {
                 (from, to, fade(st.border.unwrap_or(Vec4::ZERO)), None)
             };
-            text.queue_box_over(*position, *size, from, to, horizontal, border, if st.border.is_some() { st.border_width } else { 0.0 }, st.radius, backdrop, screen);
+            text.queue_box_over(*position, *size, from, to, horizontal, border, if st.border.is_some() { st.border_width } else { Vec4::ZERO }, st.radius, backdrop, screen);
             text.set_clip(None);
             continue;
         }

@@ -289,7 +289,7 @@ pub fn ui_layout_system(
             if node.inset != inset {
                 node.inset = inset;
             }
-            let border = ctx.border_top(entity) * (k * s);
+            let border = ctx.borders(entity) * (k * s);
             if node.border != border {
                 node.border = border;
             }
