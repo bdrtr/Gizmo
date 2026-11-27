@@ -224,7 +224,7 @@ fn render_scene(albedo: Vec4) -> Option<Frame> {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = renderer
@@ -460,7 +460,7 @@ fn the_editor_casts_a_shadow_onto_the_ground() {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut enc = renderer
@@ -622,7 +622,7 @@ fn render_with_world(
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
+                view_formats: &if format.is_srgb() { vec![format.remove_srgb_suffix()] } else { Vec::new() },
             });
             let v = t.create_view(&wgpu::TextureViewDescriptor::default());
             (t, v)
@@ -1075,7 +1075,7 @@ fn render_grid_scene(show_grid: bool) -> Option<Vec<u8>> {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut enc = renderer
@@ -1350,7 +1350,7 @@ fn viewport_frame(world: &mut World, renderer: &mut Renderer, cam: Entity, size:
         dimension: wgpu::TextureDimension::D2,
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
+        view_formats: renderer.output_view_formats(),
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     let mut enc = renderer
@@ -1774,7 +1774,7 @@ fn render_decal_frame(with_decal: bool) -> Option<Vec<u8>> {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = renderer
@@ -1982,7 +1982,7 @@ fn render_water_frame(water: bool, elapsed: f32) -> Option<Vec<u8>> {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = renderer
@@ -2299,7 +2299,7 @@ fn render_pane_frame_with(
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = renderer
@@ -2433,7 +2433,7 @@ fn render_one_light_frame(spawn: impl FnOnce(&mut World, &Renderer, &std::sync::
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = renderer
@@ -2586,7 +2586,7 @@ fn the_editor_viewport_reflects_a_probe_captured_without_furniture() {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
@@ -2737,7 +2737,7 @@ fn blend_scene(mode: Option<gizmo::renderer::components::BlendMode>) -> Option<V
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut enc = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
@@ -2834,7 +2834,7 @@ fn render_gpu_body_frame(with_body: bool) -> Option<Vec<u8>> {
             dimension: wgpu::TextureDimension::D2,
             format: renderer.config.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
@@ -3010,7 +3010,7 @@ fn render_cube_frame(
             dimension: wgpu::TextureDimension::D2,
             format: renderer.config.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
@@ -3198,7 +3198,7 @@ fn a_game_plays_in_a_world_of_its_own() {
             dimension: wgpu::TextureDimension::D2,
             format: renderer.config.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let frame = |world: &mut World, state: &mut StudioState, renderer: &mut Renderer| {

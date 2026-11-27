@@ -1202,6 +1202,19 @@ impl Renderer {
         }
     }
 
+    /// The view formats a texture this renderer draws a frame into must be created with
+    /// (`TextureDescriptor::view_formats`): the output format's non-sRGB twin, where the platform
+    /// allows one. The overlay draws the UI through that view, so the UI blends in display space — as a
+    /// browser composites a page, and as a UI designed for one expects. Every output the engine makes
+    /// has them (the window's surface, a camera's `RenderTarget`, the editor's viewports); a host that
+    /// makes its own output in the [`config`](Self::config)'s format makes it with these. Empty where
+    /// the platform cannot view a texture in another format (GL, WebGL, Android's Vulkan surfaces):
+    /// there the UI blends in linear light, as it did before.
+    #[must_use]
+    pub fn output_view_formats(&self) -> &[wgpu::TextureFormat] {
+        &self.config.view_formats
+    }
+
     /// SMAA at `quality` in FXAA's place, from the next frame, or back to FXAA with `None`. Built the first
     /// time it is asked for and dropped with `None`, so a game that never uses it pays nothing.
     pub fn set_smaa(&mut self, quality: Option<crate::smaa::SmaaQuality>) {

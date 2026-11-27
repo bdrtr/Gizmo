@@ -50,6 +50,18 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The fog of war on the forward-only path** (the browser's and a phone's frame): its reduced composite never
+  applied it — the desktop's composite did, from the depth — so a game's unseen ground was lit in the browser.
+  The fog-of-war function and its two textures (the scene's depth, the cells) moved to `post_common.wgsl`, the
+  forward-only composite binds them and applies it the same way.
+- **The UI blends in display space, as a browser composites a page.** The overlay drew onto the sRGB output,
+  so its alpha blending mixed linear light: half-transparent black over white read 188, where Chrome reads 128,
+  and a glass panel ported from a web UI came out lighter over a bright scene (Aevum's selection panel over
+  snow: 78 against the original's 55). The renderer now configures its outputs with their non-sRGB twin as an
+  allowed view format (`Renderer::output_view_formats`, `GpuContext::output_view_formats`; the window's surface,
+  a camera's `RenderTarget`, the editor's viewports, the test targets) and the overlay draws through that view
+  with its encoding shader entry, so the UI's backgrounds, images and glyph edges mix the encoded values. Where
+  the platform cannot view a texture in another format (GL, WebGL, Android's Vulkan surfaces) the old blend stays.
 - **A UI node's image is drawn in its node's layer, and fades with it.** Every screen sprite was drawn once,
   over layer 0's backgrounds — so an icon on a button of a panel raised with `ZIndex` sat *under* that panel's
   own background (Aevum's top bar showed its buttons' icons through its glass), and a node faded with

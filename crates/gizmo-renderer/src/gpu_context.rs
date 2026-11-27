@@ -29,6 +29,7 @@ pub struct GpuContext {
     texture_bind_group_layout: wgpu::BindGroupLayout,
     asset_manager: Arc<RwLock<AssetManager>>,
     output_format: wgpu::TextureFormat,
+    output_view_formats: Vec<wgpu::TextureFormat>,
 }
 
 impl std::fmt::Debug for GpuContext {
@@ -49,6 +50,13 @@ impl GpuContext {
     #[must_use]
     pub fn output_format(&self) -> wgpu::TextureFormat {
         self.output_format
+    }
+
+    /// The view formats a texture the renderer draws into must allow — see
+    /// [`Renderer::output_view_formats`](crate::Renderer::output_view_formats).
+    #[must_use]
+    pub fn output_view_formats(&self) -> &[wgpu::TextureFormat] {
+        &self.output_view_formats
     }
 
     /// The layout a material's texture bind group is made against.
@@ -112,6 +120,7 @@ impl crate::Renderer {
             texture_bind_group_layout: self.scene.texture_bind_group_layout.clone(),
             asset_manager: Arc::clone(&self.asset_manager),
             output_format: self.config.format,
+            output_view_formats: self.config.view_formats.clone(),
         }
     }
 }

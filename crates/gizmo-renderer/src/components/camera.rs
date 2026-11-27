@@ -532,7 +532,7 @@ impl CameraTarget {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: gpu.output_view_formats(),
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Self { texture: std::sync::Arc::new(texture), view: std::sync::Arc::new(view) }

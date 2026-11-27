@@ -117,7 +117,18 @@ pub(crate) fn record(renderer: &crate::Renderer, encoder: &mut wgpu::CommandEnco
     if text.is_none() && sprites.is_none() {
         return;
     }
+    // The UI blends in display space: an sRGB output is drawn through its non-sRGB twin, so the
+    // blend mixes the encoded values a browser mixes, and the shader encodes (`fs_main_encoded`). A
+    // glass panel over a snowfield is then as dark as the page it was designed in, not a linear-light
+    // mix that reads lighter (Aevum's selection panel: 55 in Chrome, 78 blended in linear light).
+    // Only for an output the engine promises allows that view (`Renderer::output_view_formats`).
+    let texture = output.texture();
+    let twin = texture.format().remove_srgb_suffix();
+    let encoded = (texture.format().is_srgb() && texture.format() == renderer.config.format && renderer.config.view_formats.contains(&twin))
+        .then(|| texture.create_view(&wgpu::TextureViewDescriptor { label: Some("overlay (display space)"), format: Some(twin), ..Default::default() }));
+    let output = encoded.as_ref().unwrap_or(output);
     let format = output.texture().format();
+    let format = if encoded.is_some() { twin } else { format };
     let device = &renderer.device;
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("Overlay Pass"),

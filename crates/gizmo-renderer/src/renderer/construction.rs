@@ -347,7 +347,10 @@ impl Renderer {
             // must not change: picking Srgb or a wide-gamut space here would be a rendering
             // decision smuggled in under a dependency bump.
             color_space: wgpu::SurfaceColorSpace::Auto,
-            view_formats: vec![],
+            // The surface's encoded twin, where the platform lets a frame be viewed that way: the
+            // overlay draws the UI through it, so the UI blends in display space, as a browser
+            // composites (`crate::overlay`).
+            view_formats: encoded_twin(surface_format, adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS)),
             desired_maximum_frame_latency: 2,
         };
         surface.configure(&device, &config);
@@ -492,7 +495,8 @@ impl Renderer {
             // behaviour, and a dependency bump is the wrong place to change how colour reaches
             // the screen — least of all in the headless path the golden tests read.
             color_space: wgpu::SurfaceColorSpace::Auto,
-            view_formats: vec![],
+            // The targets an off-screen renderer draws into are made with these (`output_view_formats`).
+            view_formats: encoded_twin(format.unwrap_or(wgpu::TextureFormat::Rgba8UnormSrgb), device.adapter_info().backend != wgpu::Backend::Gl),
             desired_maximum_frame_latency: 2,
         };
 
@@ -825,5 +829,16 @@ mod start_tests {
         fn send<T: Send>() {}
         send::<super::RendererGpu>();
         send::<crate::Renderer>();
+    }
+}
+
+/// An sRGB output format's non-sRGB twin, as the only allowed view format, when `allowed` (the platform
+/// can view a texture in another format: not GL, WebGL, or Vulkan's surfaces on Android); nothing for a
+/// format that is not sRGB, whose bytes are already the encoded ones.
+fn encoded_twin(format: wgpu::TextureFormat, allowed: bool) -> Vec<wgpu::TextureFormat> {
+    if allowed && format.is_srgb() {
+        vec![format.remove_srgb_suffix()]
+    } else {
+        Vec::new()
     }
 }

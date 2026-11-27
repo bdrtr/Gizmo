@@ -861,7 +861,7 @@ fn default_render_pass_advances_skeletal_animation() {
             dimension: wgpu::TextureDimension::D2,
             format: renderer.config.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = renderer
@@ -954,7 +954,7 @@ fn default_render_pass_draws_a_cube_distinct_from_background() {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = renderer
@@ -1488,7 +1488,7 @@ fn a_static_city_frame_full_cpu_cost() {
             dimension: wgpu::TextureDimension::D2,
             format: renderer.config.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
+            view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         super::batching::clear_render_cache();
@@ -2262,7 +2262,7 @@ async fn render_world(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
         dimension: wgpu::TextureDimension::D2,
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
+        view_formats: renderer.output_view_formats(),
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     let mut encoder = renderer
@@ -14203,9 +14203,10 @@ fn a_split_screen_frame_draws_the_hud_and_steps_animation_once() {
         }
         let frame = render_world(&mut renderer, &mut world).await;
         let hud = frame[(102 * 128 + 52) * 4];
+        // The overlay blends in display space: half white over black is 128 drawn once, 191 drawn twice.
         assert!(
-            (170..=205).contains(&hud),
-            "the HUD reads {hud} over black: linear 0.5 is sRGB ~188 drawn once (measured 241 drawn once per view)",
+            (120..=136).contains(&hud),
+            "the HUD reads {hud} over black: 0.5 is 128 drawn once (191 drawn once per view)",
         );
         assert_eq!(frame[(120 * 128 + 10) * 4], 0, "the part of the target no view covers is not black");
         let step = world
@@ -14397,7 +14398,7 @@ fn mk_target(renderer: &Renderer, w: u32) -> (wgpu::Texture, wgpu::TextureView) 
         dimension: wgpu::TextureDimension::D2,
         format: renderer.config.format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
+        view_formats: renderer.output_view_formats(),
     });
     let v = t.create_view(&wgpu::TextureViewDescriptor::default());
     (t, v)
@@ -19569,6 +19570,39 @@ fn a_sprite_on_a_ui_node_fills_its_box_and_takes_new_pixels() {
         world.query_mut::<&mut crate::ui::Node>().get_mut(id).unwrap().visible = false;
         let frame = render_world(&mut renderer, &mut world).await;
         assert!(px(&frame, 64, 64)[1] < 250, "a hidden node's image should not be drawn, read {:?}", px(&frame, 64, 64));
+    });
+}
+
+/// **The UI blends in display space, as a browser composites a page.** Half-transparent black over white
+/// reads 128 in Chrome — `0.5 × 255`, the encoded values mixed — and read 188 here while the overlay blended
+/// in linear light (`0.5` linear, encoded), which is why a glass panel ported from a web UI came out lighter
+/// over a bright scene. A label's antialiased edge mixes the same way. (Where the platform cannot view the
+/// output in its encoded twin — GL — the old blend stays; this GPU runs Vulkan.)
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn the_ui_blends_in_display_space_as_a_browser_does() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        assert!(!renderer.output_view_formats().is_empty(), "a Vulkan renderer offers its output's encoded twin");
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        let node = |x: f32, y: f32, w: f32, h: f32| crate::ui::Node { position: gizmo_math::Vec2::new(x, y), size: gizmo_math::Vec2::new(w, h), visible: true, ..Default::default() };
+        world.spawn_bundle((node(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundColor(Vec4::ONE), crate::ui::ZIndex(1)));
+        world.spawn_bundle((node(32.0, 32.0, 64.0, 64.0), crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 0.5)), crate::ui::ZIndex(2)));
+        let f = render_world(&mut renderer, &mut world).await;
+        let px = |x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i], f[i + 1], f[i + 2]] };
+        let mid = px(64, 64);
+        assert!(mid.iter().all(|&c| (125..=131).contains(&c)), "half black over white is 128, as a browser draws it: {mid:?}");
+        assert!(px(8, 8).iter().all(|&c| c >= 250), "the white page stays white: {:?}", px(8, 8));
     });
 }
 

@@ -113,7 +113,7 @@ fn frame_bytes(
         dimension: wgpu::TextureDimension::D2,
         format: renderer.config.format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
+        view_formats: renderer.output_view_formats(),
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
