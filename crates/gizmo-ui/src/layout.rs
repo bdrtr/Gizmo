@@ -208,12 +208,12 @@ impl UiContext {
                 height: to_dimension(style.height),
             },
             min_size: TaffySize {
-                width: to_dimension(style.min_width),
-                height: to_dimension(style.min_height),
+                width: to_length_percentage_auto(style.min_width),
+                height: to_length_percentage_auto(style.min_height),
             },
             max_size: TaffySize {
-                width: to_dimension(style.max_width),
-                height: to_dimension(style.max_height),
+                width: to_length_percentage_auto(style.max_width),
+                height: to_length_percentage_auto(style.max_height),
             },
             aspect_ratio: style.aspect_ratio,
 
@@ -221,10 +221,11 @@ impl UiContext {
             padding: rect_length_percentage(style.padding),
             border: rect_length_percentage(style.border),
 
-            align_items: style.align_items.map(to_align_items),
+            // (unset: the layout mode's own default, CSS's `normal`)
+            align_items: style.align_items.map_or(TaffyAlignItems::NORMAL, to_align_items),
             align_self: style.align_self.map(to_align_items),
-            align_content: style.align_content.map(to_align_content),
-            justify_content: style.justify_content.map(to_align_content),
+            align_content: style.align_content.map_or(TaffyAlignContent::NORMAL, to_align_content),
+            justify_content: style.justify_content.map_or(TaffyAlignContent::NORMAL, to_align_content),
 
             flex_direction: match style.flex_direction {
                 FlexDirection::Row => TaffyFlexDirection::Row,
@@ -329,9 +330,9 @@ impl UiContext {
         };
         // A leaf with a content size is as big as it on every side the style leaves `Auto`; one
         // without measures zero, as a taffy leaf with no measure does.
-        let _ = self.taffy.compute_layout_with_measure(node_id, available_space, |known, _available, _node, content, _style| {
+        let _ = self.taffy.compute_layout_with_measure(node_id, available_space, |inputs, _node, content, style| {
             let c = content.map_or(Vec2::ZERO, |c| *c);
-            TaffySize { width: known.width.unwrap_or(c.x), height: known.height.unwrap_or(c.y) }
+            taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, _available| TaffySize { width: known.width.unwrap_or(c.x), height: known.height.unwrap_or(c.y) })
         });
     }
 
@@ -447,7 +448,9 @@ mod tests {
     /// unmodelled field left to `..TaffyStyle::DEFAULT`.
     #[test]
     fn default_pod_style_converts_to_taffy_default() {
-        assert_eq!(UiContext::to_taffy_style(&Style::DEFAULT), TaffyStyle::DEFAULT);
+        // (but `relative`: taffy 0.16's default is CSS's `static`, which is no containing block — our absolute
+        // children are placed in their parent, as they always were)
+        assert_eq!(UiContext::to_taffy_style(&Style::DEFAULT), TaffyStyle { position: TaffyPosition::Relative, ..TaffyStyle::DEFAULT });
     }
 
     /// Pins the auto / percent / px distinction across all three taffy length

@@ -261,8 +261,10 @@ pub fn ui_layout_system(
     let mut stack: Vec<(Entity, gizmo_math::Vec2, bool, (f32, gizmo_math::Vec2))> = roots
         .iter()
         .map(|&e| {
+            // (`root_origin` places a root, whatever offset taffy gives it: taffy 0.16 moves an absolute
+            // root by its near insets itself, which counted twice)
             let origin = match (styles.get(e), ctx.relative_layout(e)) {
-                (Some((_, style)), Some((size, _))) => root_origin(style, size, window_size),
+                (Some((_, style)), Some((size, local))) => root_origin(style, size, window_size) - local,
                 _ => gizmo_math::Vec2::ZERO,
             };
             (e, origin, true, (1.0, gizmo_math::Vec2::ZERO))
@@ -978,6 +980,45 @@ mod tests {
         schedule.run(&mut world, 0.016);
         assert_vec2(node_of(&world, card).size, 100.0, 100.0);
         assert_vec2(node_of(&world, card).position, 0.0, 0.0);
+    }
+
+    /// **A grid row is as tall as what its items hold.** A label column — an icon's 30 px line over a 15 px
+    /// name, 4 px apart — beside an `fr` column whose cell asks for at least 44: the row is 49, the label's.
+    /// Taffy 0.13 sized it from the cell alone (and to 0 with the cell gone) whenever the grid had an `fr` or
+    /// `auto` column: an item whose height comes from its children contributed nothing (Aevum's tech tree, its
+    /// empty category rows 5 px short). Taffy 0.14 fixed it.
+    #[test]
+    fn a_grid_row_is_as_tall_as_an_items_content_beside_an_fr_column() {
+        use crate::components::{Display, FlexDirection, GridTrack, GridTracks};
+        let (mut world, mut schedule) = make_world();
+        let grid = world.spawn();
+        world.add_component(grid, Style { display: Display::Grid, width: Val::Px(300.0), grid_template_columns: GridTracks::new(&[GridTrack::Px(84.0), GridTrack::Fr(1.0)]), ..Default::default() });
+        world.add_component(grid, Node::default());
+        let label = world.spawn();
+        world.add_component(label, Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..Default::default() });
+        world.add_component(label, Node::default());
+        world.add_component(label, Parent(grid));
+        let icon = world.spawn();
+        world.add_component(icon, Style { height: Val::Px(30.0), flex_shrink: 0.0, ..Default::default() });
+        world.add_component(icon, Node::default());
+        world.add_component(icon, Parent(label));
+        let name = world.spawn();
+        world.add_component(name, sized_style(20.0, 15.0));
+        world.add_component(name, Node::default());
+        world.add_component(name, Parent(label));
+        world.add_component(label, Children(vec![icon, name]));
+        let cell = world.spawn();
+        world.add_component(cell, Style { min_height: Val::Px(44.0), ..Default::default() });
+        world.add_component(cell, Node::default());
+        world.add_component(cell, Parent(grid));
+        world.add_component(grid, Children(vec![label, cell]));
+        schedule.run(&mut world, 0.016);
+        assert_eq!(node_of(&world, label).size.y, 49.0, "the label's content");
+        assert_eq!(node_of(&world, cell).size.y, 49.0, "the row is the label's");
+        world.add_component(grid, Children(vec![label]));
+        world.despawn(cell);
+        schedule.run(&mut world, 0.016);
+        assert_eq!(node_of(&world, label).size.y, 49.0, "alone in the grid too");
     }
 
     /// A `Children` cycle must not reach the layout engine.

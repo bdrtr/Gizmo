@@ -261,6 +261,11 @@ pub fn draw_text_section(ui: &mut egui::Ui, world: &World, entity_id: gizmo_core
             ui.add(egui::Slider::new(&mut text.size_px, 4.0..=256.0));
         });
         ui.horizontal_wrapped(|ui| {
+            key.diamond(ui, "letter_spacing");
+            ui.label("Letter spacing (px):");
+            ui.add(egui::DragValue::new(&mut text.letter_spacing).speed(0.1).range(-20.0..=60.0));
+        });
+        ui.horizontal_wrapped(|ui| {
             key.diamond(ui, "color");
             ui.label("Color:");
             rgba(ui, &mut text.color);

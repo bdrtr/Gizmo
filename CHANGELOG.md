@@ -48,6 +48,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **taffy 0.13 → 0.16.** In 0.13 a grid with an `fr` or `auto` column gave an item whose height comes from its
+  children nothing for its row: a label column (an icon over a name) beside an `fr` column was laid out at the
+  height of the other cells, or at 0 alone (Aevum's tech tree: its empty category rows 5 px short). 0.14 fixed
+  it. The conversion follows 0.16: unset alignments are taffy's `normal`, min/max sizes take `auto`, the measure
+  goes through `compute_leaf_layout`; every node stays `relative` (0.16's default is `static`, no containing
+  block for absolute children), and an absolute root is placed by its insets once (0.16 also moves it).
+
 ### Added
 
 - **`Text::max_lines`** — CSS's `-webkit-line-clamp`, and with one line `text-overflow: ellipsis`: past that many

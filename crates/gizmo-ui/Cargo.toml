@@ -54,7 +54,7 @@ serde = { version = "1", features = ["derive"] }
 #
 # `grid`: `Style` onu 2026-11-03'ten beri modelliyor — `Display::Grid`, `GridTracks`,
 # `GridPlacement` (modellenmeyenler Style dokümanındaki "Not modelled" listesinde).
-taffy = { version = "0.13.0", default-features = false, features = [
+taffy = { version = "0.16.0", default-features = false, features = [
     "std",
     "taffy_tree",
     "flexbox",
