@@ -40,7 +40,8 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // instead of none: a still scene shimmered along every edge (`taa_settles_on_a_still_scene`).
     let current_uv = uv + params.jitter * vec2<f32>(0.5, -0.5);
     // In the space the resolve filters in (`compress`): see below.
-    let current = compress(textureSample(t_current, s_linear, current_uv).rgb);
+    let current_sample = textureSample(t_current, s_linear, current_uv);
+    let current = compress(current_sample.rgb);
 
     // ── Reproject: where this pixel's surface was last frame ──────────────────
     // The velocity is that of the surface the jittered raster found here, between two unjittered
@@ -61,7 +62,7 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
             let at = clamp(iuv + vec2(vx, vy), vec2<i32>(0), last_px);
             let p = textureLoad(t_position_rel_camera, at, 0);
             let d = dot(p.xyz, p.xyz);
-            if (p.w >= 0.5 && d < nearest) {
+            if (abs(p.w) >= 0.5 && d < nearest) {
                 nearest = d;
                 history_uv = uv - textureLoad(t_velocity, at, 0).xy;
             }
@@ -69,7 +70,8 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     }
 
     // ── Sample history ────────────────────────────────────────────────────────
-    var history = compress(textureSample(t_history, s_linear, history_uv).rgb);
+    let history_sample = textureSample(t_history, s_linear, history_uv);
+    var history = compress(history_sample.rgb);
 
     // ── Neighbourhood AABB clamp (prevents ghosting from disoccluded regions) ─
     // Clamped and blended with each colour over one plus its brightness (Karis 2014, `compress`), and
@@ -79,17 +81,22 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // bright lights blinked as the camera moved (`nfsu2-gizmo`'s night city, MOTOR-NOTLARI #27;
     // `taa_holds_small_bright_lights_steady_under_a_moving_camera`).
     let last = vec2<i32>(textureDimensions(t_current)) - vec2<i32>(1);
-    var c_min = current;
-    var c_max = current;
+    // The alpha — the fog of war's weight (`with_fog_weight`), which the composite reads after this — is
+    // resolved as the colour is, so that the edge between a surface the fog darkens and one it leaves alone
+    // does not flicker with the jitter.
+    var c_min = vec4<f32>(current, current_sample.a);
+    var c_max = c_min;
     for (var dx = -1; dx <= 1; dx++) {
         for (var dy = -1; dy <= 1; dy++) {
             // Clamped: a load past the edge reads zero, which would keep black in range here.
-            let n = compress(textureLoad(t_current, clamp(iuv + vec2(dx, dy), vec2<i32>(0), last), 0).rgb);
+            let s = textureLoad(t_current, clamp(iuv + vec2(dx, dy), vec2<i32>(0), last), 0);
+            let n = vec4<f32>(compress(s.rgb), s.a);
             c_min = min(c_min, n);
             c_max = max(c_max, n);
         }
     }
-    history = clamp(history, c_min, c_max);
+    history = clamp(history, c_min.rgb, c_max.rgb);
+    let history_alpha = clamp(history_sample.a, c_min.a, c_max.a);
 
     // ── Temporal blend ────────────────────────────────────────────────────────
     // How much of this frame goes in follows how far the point moved: a still pixel keeps more of its
@@ -99,7 +106,7 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     let moved = length((history_uv - uv) * dims);
     let weight = select(mix(0.05, 0.2, clamp(moved * 0.5, 0.0, 1.0)), 1.0, params.alpha >= 1.0);
     let resolved = expand(mix(history, current, weight));
-    return vec4(resolved, 1.0);
+    return vec4(resolved, mix(history_alpha, current_sample.a, weight));
 }
 
 // A colour over one plus its brightest channel, and back: what the resolve clamps and blends in, so that a

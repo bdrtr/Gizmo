@@ -1,12 +1,22 @@
 //! **Fog of war**: a map over the ground plane of how much of the world a player sees, which darkens
-//! whatever stands on it — terrain, units, trees, buildings — in one place, at the end of the frame.
+//! what stands on it — terrain, trees, and whatever else the game does not exempt — in one place, at the
+//! end of the frame.
 //!
 //! A strategy game keeps a grid: unexplored, explored, in sight. [`FogOfWar`] is that grid as the frame
 //! reads it — one byte a cell, 255 in full sight, over a rectangle of the XZ plane — and the composite
 //! pass, which has the depth buffer, finds the ground position of every pixel and multiplies its colour by
-//! `mix(floor, 1, sight)`, the cell's value filtered between cells. Nothing is drawn differently and no
-//! material changes: the darkening is a property of where a surface is, not of what it is, so a building
-//! placed a second ago is darkened exactly as the ground under it.
+//! `mix(floor, 1, sight)`, the cell's value filtered between cells. How dark is a property of where a surface
+//! is, so a building placed a second ago is darkened exactly as the ground under it.
+//!
+//! # What it leaves alone
+//!
+//! Whether it is darkened at all is the object's: [`MeshRenderer::fog_of_war`](crate::components::MeshRenderer::fog_of_war),
+//! `true` by default. A three.js strategy game darkens the materials it patches — the ground, what grows on
+//! it — and leaves its water, buildings, units and resources as lit as they are; an object with the flag off
+//! is that. The flag reaches the composite as the HDR target's alpha, the pixel's **weight**: the lighting
+//! pass writes 1 or 0 from the G-buffer (RT2's `.w` is negative under an exempt surface), every forward draw
+//! blends its own in by the blend constant (`with_fog_weight`), what adds light keeps it, and TAA resolves it
+//! with the colour. A pane that blends over the ground is exempt over the share of the pixel it covers.
 //!
 //! # Applied as a three.js material patch is
 //!
@@ -22,8 +32,8 @@
 //! ([`sync_fog_of_war`]) sends its texels to the GPU when its [`version`](FogOfWar::version) moved and its
 //! shape every frame. No resource, no fog of war.
 //!
-//! The desktop's composite draws it. The forward-only composite — every browser's and phone's frame — has
-//! no depth buffer to find a pixel's ground position with, and does not.
+//! Both composites draw it: the desktop's and the forward-only one — every browser's and phone's frame —
+//! which reads the same depth buffer.
 
 use gizmo_core::World;
 

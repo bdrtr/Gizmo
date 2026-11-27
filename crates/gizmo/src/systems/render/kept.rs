@@ -122,7 +122,8 @@ pub(super) fn prepare(
     .with_lit_extras_of(mat)
     .with_texture_of(mat)
     .with_shadow_receiving(mesh_renderer.receives_shadows)
-    .with_clip(mesh_renderer.clip_above);
+    .with_clip(mesh_renderer.clip_above)
+    .with_fog_of_war(mesh_renderer.fog_of_war);
     // How much a mirror reflects, for its shader alone: no other pipeline draws this batch while it
     // has a capture, and the plain one ignores `ambient`.
     if let Some(reflection) = reflection {

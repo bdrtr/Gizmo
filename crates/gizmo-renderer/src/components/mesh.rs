@@ -653,6 +653,14 @@ pub struct MeshRenderer {
     /// Honoured by the engine's lit, unlit and baked-lit surfaces and a game's `SurfaceMaterial`; a game's own
     /// pipeline (`CustomMaterial`) reads it from the instance's `texture.zw` itself.
     pub clip_above: Option<f32>,
+    /// Darkened by the [fog of war](crate::fog_of_war) where it stands. `false` keeps the object as lit as it
+    /// is wherever the player's sight does not reach: what a three.js strategy game leaves unpatched — its
+    /// water, its buildings, units and resources, its markers — while the ground and what grows on it are
+    /// darkened. `true` by default, so a world without exemptions is darkened as a whole.
+    ///
+    /// Honoured by every surface the engine draws and a game's `SurfaceMaterial` and `CustomMaterial`; a
+    /// blended draw is exempt over the share of the pixel it covers.
+    pub fog_of_war: bool,
 }
 
 /// What an object contributes to the shadow maps and to the picture.
@@ -686,7 +694,7 @@ impl ShadowCasting {
 impl MeshRenderer {
     /// The default render settings: no LOD bias, casting and receiving shadows.
     pub fn new() -> Self {
-        Self { lod_bias: 1.0, shadows: ShadowCasting::On, receives_shadows: true, render_order: 0, clip_above: None }
+        Self { lod_bias: 1.0, shadows: ShadowCasting::On, receives_shadows: true, render_order: 0, clip_above: None, fog_of_war: true }
     }
 
     /// Builder form: `MeshRenderer::new().with_lod_bias(2.0)`.
@@ -704,6 +712,12 @@ impl MeshRenderer {
     /// Builder form: `MeshRenderer::new().with_render_order(1)` — see [`render_order`](Self::render_order).
     pub fn with_render_order(mut self, order: i32) -> Self {
         self.render_order = order;
+        self
+    }
+
+    /// Builder form: `MeshRenderer::new().with_fog_of_war(false)` — see [`fog_of_war`](Self::fog_of_war).
+    pub fn with_fog_of_war(mut self, darkened: bool) -> Self {
+        self.fog_of_war = darkened;
         self
     }
 

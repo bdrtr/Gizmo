@@ -63,7 +63,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let pos_sample = textureLoad(t_position_rel_camera, iuv, 0);
 
     // Skip unwritten pixels or rough surfaces
-    if (pos_sample.w < 0.5 || normal_roughness.w > params.roughness_cutoff) {
+    if (abs(pos_sample.w) < 0.5 || normal_roughness.w > params.roughness_cutoff) {
         return vec4(0.0);
     }
 

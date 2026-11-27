@@ -51,7 +51,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     // Skip sky/unwritten pixels, lightmapped ones (a negative roughness, `gbuffer.wgsl`) and baked-lit
     // ones (`.w` above 150, `common.wgsl`'s `BAKED_SURFACE`): their bounced light is baked, and
     // gathering it again here would count it twice.
-    if (pos_sample.w < 0.5 || pos_sample.w > 150.0 || normal_roughness.w < 0.0) {
+    if (abs(pos_sample.w) < 0.5 || abs(pos_sample.w) > 150.0 || normal_roughness.w < 0.0) {
         return vec4(0.0);
     }
 
@@ -112,7 +112,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
             // top of this shader is `< 0.5` and therefore already agrees with the encoder; only
             // this inner test disagreed, which is why the pass looked alive and contributed
             // nothing (0 of 65536 bytes moved with the pass on vs. off, on every ground tried).
-            if (scene_pos.w >= 0.5) {
+            if (abs(scene_pos.w) >= 0.5) {
                 // Already camera-relative, so its length IS the camera distance.
                 let scene_z = length(scene_pos.xyz);
                 let current_z = length(current_pos - scene.camera_pos.xyz);

@@ -8,7 +8,7 @@
 
 // The scene block is the one `common.wgsl` declares, all of it: a partial copy here stopped at
 // `num_lights`, and the scene's rain (`wetness`) lies past it.
-#import gizmo::common::{SceneUniforms, instance_keeps, dielectric_f0, BAKED_SURFACE}
+#import gizmo::common::{SceneUniforms, instance_keeps, dielectric_f0, BAKED_SURFACE, fog_exempt}
 #ifdef RAIN_MAP
 #import gizmo::common::{rain_exposure}
 #endif
@@ -94,7 +94,9 @@ struct VertexOutput {
     @location(13) inst_tint: vec3<f32>,
     // x: where the base colour is (`InstanceRaw::texture.x`, `gizmo::material::base_colour`); y: the height it
     // is cut above, bit-cast (`MeshRenderer::clip_above`, `clip_height`) — no location is left for it.
-    @location(14) @interpolate(flat) base_layer: vec2<u32>,
+    // x = the texture layer, y = the bits of the height it is cut above, z = 1 when the fog of war leaves it
+    // alone (RT2's `.w` negative, `common.wgsl`'s `fog_exempt`).
+    @location(14) @interpolate(flat) base_layer: vec3<u32>,
 };
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
@@ -189,7 +191,7 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     out.inst_emissive = inst.emissive;
     out.inst_coat_keep = vec3<f32>(inst.ambient.zw, 1.0 - inst.texture.y);
     out.inst_tint = vec3<f32>(1.0) - inst.optics.xyz;
-    out.base_layer = vec2<u32>(u32(inst.texture.x), bitcast<u32>(clip_height(inst.texture)));
+    out.base_layer = vec3<u32>(u32(inst.texture.x), bitcast<u32>(clip_height(inst.texture)), u32(fog_exempt(inst.texture)));
     out.route_extra = select(vec4<f32>(input.position, 0.0), vec4<f32>(inst.ambient.rgb, input.color.a), inst.pbr.z > 0.5);
     out.clip_position = scene.view_proj * world_pos;
     out.motion_now    = motion.view_proj * world_pos;
@@ -322,7 +324,7 @@ fn fs_baked(in: VertexOutput, @builtin(front_facing) front: bool) -> GBufferOut 
     var out: GBufferOut;
     out.albedo_metallic  = vec4<f32>(base, 0.0);
     out.normal_roughness = vec4<f32>(N, wet_roughness(in.inst_pbr.x, rain, ripples));
-    out.world_position   = vec4<f32>(in.world_position - scene.camera_pos.xyz, BAKED_SURFACE);
+    out.world_position   = vec4<f32>(in.world_position - scene.camera_pos.xyz, select(BAKED_SURFACE, -BAKED_SURFACE, in.base_layer.z != 0u));
     // `w`: how much water lies on it, which the lighting pass lights with the sun and the frame's lights.
     out.world_tangent    = vec4<f32>(baked, max(rain.x, rain.y));
     out.velocity         = vec4<f32>((now_ndc - before_ndc) * vec2<f32>(0.5, -0.5), 0.0, 0.0);
@@ -410,7 +412,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> GBufferOut {
     // resolution the `/100` decode was always going to quantise away anyway, and makes the
     // fraction mean only what it is supposed to.
     let packed_ss_aniso = (0.5 + 0.49 * anisotropy_raw) + floor(100.0 * subsurface_raw);
-    out.world_position   = vec4<f32>(in.world_position - scene.camera_pos.xyz, packed_ss_aniso);
+    out.world_position   = vec4<f32>(in.world_position - scene.camera_pos.xyz, select(packed_ss_aniso, -packed_ss_aniso, in.base_layer.z != 0u));
     out.world_tangent    = vec4<f32>(T, packed_tangent_w);
     let now_ndc    = in.motion_now.xy / in.motion_now.w;
     let before_ndc = in.motion_before.xy / in.motion_before.w;

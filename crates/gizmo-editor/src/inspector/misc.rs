@@ -915,6 +915,8 @@ pub fn draw_mesh_renderer_section(
             });
             ui.checkbox(&mut renderer.receives_shadows, "Receive shadows")
                 .on_hover_text("Kapalıyken bu nesneye gölge düşmez (güneş, yerel ışıklar, temas gölgesi).");
+            ui.checkbox(&mut renderer.fog_of_war, "Fog of war")
+                .on_hover_text("Kapalıyken savaş sisi bu nesneyi karartmaz (bir strateji oyununun suyu, binaları, birimleri).");
             ui.horizontal(|ui| {
                 let mut on = renderer.clip_above.is_some();
                 if ui.checkbox(&mut on, "Clip above:").on_hover_text("Bu dünya yüksekliğinin üstü çizilmez (gölgesi de); kesikten görünen iç yüzler yukarı bakan bir yüzey gibi aydınlanır.").changed() {

@@ -42,7 +42,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // because the clear value is exactly representable, and it would pass anything in (0, 0.5)
     // straight through. The strict `> 0.5` spelling of the same test is what left SSR and SSGI
     // contributing nothing at all; see their hit tests.
-    if (world_pos_val.w < 0.5) {
+    if (abs(world_pos_val.w) < 0.5) {
         discard;
     }
     

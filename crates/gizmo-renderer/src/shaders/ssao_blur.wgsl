@@ -40,7 +40,7 @@ fn position_at(h: vec2<i32>) -> vec4<f32> {
 fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let iuv = vec2<i32>(i32(frag_coord.x), i32(frag_coord.y));
     let centre = position_at(iuv);
-    if (centre.w < 0.5) {
+    if (abs(centre.w) < 0.5) {
         return vec4(1.0);
     }
     let full_last = vec2<i32>(textureDimensions(t_normal)) - vec2<i32>(1);
@@ -56,7 +56,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
         for (var y = -2; y <= 2; y++) {
             let h = clamp(iuv + vec2(x, y), vec2<i32>(0), last);
             let p = position_at(h);
-            if (p.w < 0.5 || abs(dot(p.xyz - centre.xyz, normal)) > tolerance || length(p.xyz - centre.xyz) > reach) {
+            if (abs(p.w) < 0.5 || abs(dot(p.xyz - centre.xyz, normal)) > tolerance || length(p.xyz - centre.xyz) > reach) {
                 continue;
             }
             sum += textureLoad(t_ao, h, 0).r;

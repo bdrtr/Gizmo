@@ -473,7 +473,8 @@ fn lattice(i: vec2<i32>) -> f32 {
 // or a value no world height passes when nothing is cut. Carried bit-cast in a flat integer varying, which
 // the lit and G-buffer shaders have room for where they have no location left.
 fn clip_height(texture: vec4<f32>) -> f32 {
-    return select(3.0e38, texture.z, texture.w > 0.5);
+    // `texture.w`'s flags: 1 cut (`INSTANCE_CLIPPED`), 2 exempt from the fog of war.
+    return select(3.0e38, texture.z, (u32(texture.w) & 1u) != 0u);
 }
 
 // Whether a fragment at `world_y` is cut away.

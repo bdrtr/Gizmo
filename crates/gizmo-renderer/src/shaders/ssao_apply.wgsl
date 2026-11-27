@@ -48,7 +48,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Nothing drawn here, or a baked-lit surface (`.w` above 150: `common.wgsl`'s `BAKED_SURFACE`,
     // written out because this shader is not composed): its baked light has its occlusion in it, and
     // darkening it again would draw the corners twice.
-    if (here.w < 0.5 || here.w > 150.0) {
+    if (abs(here.w) < 0.5 || abs(here.w) > 150.0) {
         return vec4(1.0);
     }
     let normal = normalize(textureLoad(t_normal, clamp(pixel, vec2<i32>(0), full_last), 0).xyz);
@@ -70,12 +70,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let p = textureLoad(t_position_rel_camera, clamp(h * 2, vec2<i32>(0), full_last), 0);
         let ao = textureLoad(t_ao, h, 0).r;
         let apart = length(p.xyz - here.xyz);
-        let gap = select(1e30, apart, p.w >= 0.5);
+        let gap = select(1e30, apart, abs(p.w) >= 0.5);
         if (gap < nearest_gap) {
             nearest_gap = gap;
             nearest_ao = ao;
         }
-        if (p.w >= 0.5 && abs(dot(p.xyz - here.xyz, normal)) <= tolerance && apart <= reach) {
+        if (abs(p.w) >= 0.5 && abs(dot(p.xyz - here.xyz, normal)) <= tolerance && apart <= reach) {
             let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
             sum += ao * w;
             weight += w;

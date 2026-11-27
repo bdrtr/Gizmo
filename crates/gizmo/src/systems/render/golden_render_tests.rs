@@ -5692,6 +5692,86 @@ fn the_fog_of_war_darkens_what_stands_on_unseen_ground() {
     });
 }
 
+/// **An object the fog of war leaves alone keeps its colour on unseen ground** (`MeshRenderer::fog_of_war`
+/// false), on every route a draw takes to the frame: a lit cube through the G-buffer, an unlit one drawn
+/// forward and opaque, and a pane blended over the darkened wall, which is left alone over the share of the
+/// pixel it covers: a thin box at alpha 0.5, both of whose faces blend, covers three quarters, so the wall's
+/// weight of 1 is left a quarter and its pixel is the frame without fog times `0.75 + 0.25 × 0.05`. The same
+/// lit cube with the flag on is darkened like the wall behind it.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn the_fog_of_war_leaves_an_exempt_object_alone() {
+    use gizmo_renderer::fog_of_war::FogOfWar;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    #[derive(Clone, Copy)]
+    enum Front {
+        Lit,
+        Unlit,
+        Pane,
+    }
+    async fn scene(fog: bool, front: Front, darkened: bool) -> [u8; 3] {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.vignette_intensity = 0.0;
+        renderer.film_grain_intensity = 0.0;
+        let mut asset_manager = AssetManager::new();
+        let mut world = World::new();
+        let tex = asset_manager.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        let wall = world.spawn();
+        world.add_component(wall, Transform::new(Vec3::new(0.0, 0.0, -3.0)).with_scale(Vec3::new(20.0, 20.0, 0.2)));
+        world.add_component(wall, GlobalTransform::default());
+        world.add_component(wall, AssetManager::create_cube(&renderer.device));
+        world.add_component(wall, Material::new(tex.clone()).with_unlit(Vec4::new(0.8, 0.1, 0.05, 1.0)));
+        world.add_component(wall, MeshRenderer::new());
+        // In front of the wall's unseen half, over the pixel read.
+        let it = world.spawn();
+        world.add_component(it, Transform::new(Vec3::new(-0.9, 0.0, -2.5)).with_scale(Vec3::new(0.7, 0.7, 0.05)));
+        world.add_component(it, GlobalTransform::default());
+        world.add_component(it, AssetManager::create_cube(&renderer.device));
+        let material = match front {
+            Front::Lit => Material::new(tex).with_pbr(Vec4::new(0.2, 0.6, 0.9, 1.0), 0.6, 0.0),
+            Front::Unlit => Material::new(tex).with_unlit(Vec4::new(0.2, 0.6, 0.9, 1.0)),
+            Front::Pane => Material::new(tex).with_unlit(Vec4::new(0.2, 0.6, 0.9, 0.5)).with_transparent(true),
+        };
+        world.add_component(it, material);
+        world.add_component(it, MeshRenderer::new().with_fog_of_war(darkened));
+        world.spawn_bundle(CameraBundle { position: Vec3::ZERO, yaw: -std::f32::consts::FRAC_PI_2, primary: true, ..Default::default() });
+        if fog {
+            let mut f = FogOfWar::new([-10.0, -10.0], [20.0, 20.0], 20, 1);
+            for (i, t) in f.texels.iter_mut().enumerate() {
+                *t = if i < 10 { 0 } else { 255 };
+            }
+            world.insert_resource(f);
+        }
+        let f = render_world(&mut renderer, &mut world).await;
+        let i = (64 * 128 + 16) * 4;
+        [f[i], f[i + 1], f[i + 2]]
+    }
+    let near = |a: [u8; 3], b: [u8; 3], tol: u8| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= tol);
+    let times = |a: [u8; 3], k: f32| a.map(|v| (f32::from(v) * k).round() as u8);
+    pollster::block_on(async {
+        for (front, name) in [(Front::Lit, "a lit cube"), (Front::Unlit, "an unlit cube"), (Front::Pane, "a pane")] {
+            let clear = scene(false, front, false).await;
+            assert!(clear[2] > 60, "{name} is not over the pixel read: {clear:?}");
+            let exempt = scene(true, front, false).await;
+            let want = match front {
+                Front::Pane => times(clear, 0.75 + 0.25 * 0.05),
+                _ => clear,
+            };
+            assert!(near(exempt, want, 3), "{name} left alone on unseen ground is {exempt:?}, not {want:?}");
+        }
+        let clear = scene(false, Front::Lit, true).await;
+        let darkened = scene(true, Front::Lit, true).await;
+        assert!(near(darkened, times(clear, 0.05), 2), "the lit cube the fog darkens is {darkened:?}, not {:?}", times(clear, 0.05));
+    });
+}
+
 /// **`AcesFitted` is three.js's `ACESFilmicToneMapping`.** The unlit red wall is HDR (0.8, 0.1, 0.05)
 /// straight; three.js maps that, at exposure 1, to linear (0.816, 0.132, 0.055) — Hill's input matrix,
 /// RRT/ODT fit and output matrix after its `/ 0.6` — which is (233, 102, 66) in sRGB bytes. The engine's

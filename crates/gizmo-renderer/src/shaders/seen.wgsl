@@ -22,7 +22,7 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
 fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let pixel = vec2<i32>(frag.xy);
     let surface = textureLoad(t_position_rel_camera, pixel, 0);
-    if (surface.w < 0.5) {
+    if (abs(surface.w) < 0.5) {
         return vec4<f32>(0.0);
     }
     let d = textureLoad(t_depth, pixel, 0);

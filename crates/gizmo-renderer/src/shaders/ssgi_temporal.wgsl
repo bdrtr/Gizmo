@@ -59,7 +59,7 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // samples to run in uniform control flow. Track validity in a flag instead and fold
     // it into the blend weight at the end.
     var history_uv = frag_coord.xy / half_dims;   // fallback: same pixel
-    var history_valid = pos_samp.w >= 0.5;        // sky / unwritten → no GI history
+    var history_valid = abs(pos_samp.w) >= 0.5;        // sky / unwritten → no GI history
     let camera_pos = vec3<f32>(params.camera_x, params.camera_y, params.camera_z);
     let prev_clip = params.prev_view_proj * vec4(pos_samp.xyz + camera_pos, 1.0);
     if (prev_clip.w > 0.001) {

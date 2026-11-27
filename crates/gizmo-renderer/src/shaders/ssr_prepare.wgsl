@@ -25,7 +25,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let full = vec2<i32>(frag_coord.xy) * 2;
     let position = textureLoad(t_position_rel_camera, full, 0);
     // `>= 0.5`: a written pixel of an ordinary material carries exactly 0.5 (see `gbuffer.wgsl`).
-    if (position.w < 0.5) {
+    if (abs(position.w) < 0.5) {
         return vec4<f32>(0.0);
     }
     let normal = normalize(textureLoad(t_normal_roughness, full, 0).xyz);

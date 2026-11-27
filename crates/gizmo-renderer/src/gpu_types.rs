@@ -560,6 +560,11 @@ impl From<&crate::local_shadows::LocalShadowLayer> for LocalShadowLayerRaw {
     }
 }
 
+/// `InstanceRaw::texture.w`'s flag for an object cut above a height ([`InstanceRaw::with_clip`]).
+pub const INSTANCE_CLIPPED: u32 = 1;
+/// `InstanceRaw::texture.w`'s flag for an object the fog of war leaves alone ([`InstanceRaw::with_fog_of_war`]).
+pub const INSTANCE_FOG_EXEMPT: u32 = 2;
+
 /// One draw's per-instance record: its transform and the material values that do not live in a
 /// bind group.
 ///
@@ -618,8 +623,11 @@ pub struct InstanceRaw {
     /// [`TexturePool`](crate::texture_pool::TexturePool) — see [`InstanceRaw::with_texture_of`].
     /// y = `1 −` [`Material::porosity`](crate::components::Material::porosity), what of the rain it sheds,
     /// so that zero is the porous default ([`InstanceRaw::with_lit_extras_of`]). z = the world height it is cut
-    /// above and w = 1 when it is cut ([`MeshRenderer::clip_above`](crate::components::MeshRenderer::clip_above),
-    /// [`InstanceRaw::with_clip`]); zero, nothing cut, by default.
+    /// above. w = flags, a small whole number: 1 when it is cut
+    /// ([`MeshRenderer::clip_above`](crate::components::MeshRenderer::clip_above), [`InstanceRaw::with_clip`]),
+    /// 2 when the fog of war leaves it alone
+    /// ([`MeshRenderer::fog_of_war`](crate::components::MeshRenderer::fog_of_war),
+    /// [`InstanceRaw::with_fog_of_war`]); zero, nothing cut and darkened like the rest, by default.
     ///
     /// Per instance because materials from one pool share one bind group, and with it one batch:
     /// which of the array's pictures an object shows is the one thing about its material the bind
@@ -696,10 +704,22 @@ impl InstanceRaw {
     #[must_use]
     #[inline]
     pub fn with_clip(mut self, above: Option<f32>) -> Self {
+        let flags = self.texture[3] as u32 & !INSTANCE_CLIPPED;
         (self.texture[2], self.texture[3]) = match above {
-            Some(h) => (h, 1.0),
-            None => (0.0, 0.0),
+            Some(h) => (h, (flags | INSTANCE_CLIPPED) as f32),
+            None => (0.0, flags as f32),
         };
+        self
+    }
+
+    /// Carry [`MeshRenderer::fog_of_war`](crate::components::MeshRenderer::fog_of_war) in `texture.w`'s flags:
+    /// `false` sets [`INSTANCE_FOG_EXEMPT`], which the G-buffer turns into a negative RT2 `.w` for the lighting
+    /// pass to read.
+    #[must_use]
+    #[inline]
+    pub fn with_fog_of_war(mut self, darkened: bool) -> Self {
+        let flags = self.texture[3] as u32 & !INSTANCE_FOG_EXEMPT;
+        self.texture[3] = (if darkened { flags } else { flags | INSTANCE_FOG_EXEMPT }) as f32;
         self
     }
 
@@ -1098,6 +1118,18 @@ mod tests {
     /// that it lands in the padding slot rather than disturbing the ambient colour, and that it
     /// is clamped — a threshold above 1.0 would discard every texel and blank the surface, which
     /// looks exactly like the mesh not being drawn.
+    /// `texture.w` holds two flags, and setting either keeps the other: a cut object left alone by the fog of
+    /// war is 3, and taking its cut away leaves 2.
+    #[test]
+    fn the_clip_and_fog_flags_share_texture_w_without_clearing_each_other() {
+        let base = InstanceRaw::new([[0.0; 4]; 4], [1.0; 4], 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, [0.0; 3], [0.0; 3]);
+        assert_eq!(base.texture[3], 0.0, "nothing cut, darkened, by default");
+        let both = base.with_fog_of_war(false).with_clip(Some(2.5));
+        assert_eq!((both.texture[2], both.texture[3]), (2.5, (INSTANCE_CLIPPED | INSTANCE_FOG_EXEMPT) as f32));
+        assert_eq!(both.with_clip(None).texture[3], INSTANCE_FOG_EXEMPT as f32);
+        assert_eq!(both.with_fog_of_war(true).texture[3], INSTANCE_CLIPPED as f32);
+    }
+
     #[test]
     fn an_alpha_cutoff_rides_in_the_ambient_padding_and_is_clamped() {
         let base = InstanceRaw::new(

@@ -24,6 +24,9 @@ enum Cmd<'a> {
     BindGroup(u32, &'a wgpu::BindGroup),
     Vertex(&'a wgpu::Buffer),
     Index(&'a wgpu::Buffer, wgpu::IndexFormat),
+    /// The blend constant, every channel this value: the fog of war's weight a forward draw blends into the
+    /// HDR target's alpha (`gizmo_renderer`'s `with_fog_weight`).
+    BlendConstant(f64),
     Draw { vertices: Range<u32>, instances: Range<u32> },
     DrawIndexed { indices: Range<u32>, base_vertex: i32, instances: Range<u32> },
 }
@@ -39,6 +42,7 @@ pub(crate) struct PassPlan<'a> {
     groups: [Option<*const wgpu::BindGroup>; GROUPS],
     vertex: Option<*const wgpu::Buffer>,
     index: Option<(*const wgpu::Buffer, wgpu::IndexFormat)>,
+    fog_weight: Option<bool>,
 }
 
 /// What [`PassPlan::replay`] did, for tests and for the frame's statistics.
@@ -81,6 +85,16 @@ impl<'a> PassPlan<'a> {
         if self.index != Some(at) {
             self.index = Some(at);
             self.cmds.push(Cmd::Index(buffer, format));
+        }
+    }
+
+    /// How the fog of war treats what is drawn next (`MeshRenderer::fog_of_war`): the blend constant a forward
+    /// pipeline weighs the HDR target's alpha with — 1 darkened, 0 left alone. A pass starts with 0, so every
+    /// pass that draws forward pipelines sets it before its first draw.
+    pub(crate) fn set_fog_weight(&mut self, darkened: bool) {
+        if self.fog_weight != Some(darkened) {
+            self.fog_weight = Some(darkened);
+            self.cmds.push(Cmd::BlendConstant(if darkened { 1.0 } else { 0.0 }));
         }
     }
 
@@ -186,6 +200,7 @@ impl<'a> PassPlan<'a> {
                 Cmd::BindGroup(index, group) => pass.set_bind_group(*index, *group, &[]),
                 Cmd::Vertex(buffer) => pass.set_vertex_buffer(0, buffer.slice(..)),
                 Cmd::Index(buffer, format) => pass.set_index_buffer(buffer.slice(..), *format),
+                Cmd::BlendConstant(v) => pass.set_blend_constant(wgpu::Color { r: *v, g: *v, b: *v, a: *v }),
                 Cmd::Draw { vertices, instances } => {
                     pass.draw(vertices.clone(), instances.clone());
                     replayed.draws += 1;
@@ -248,6 +263,11 @@ mod tests {
         plan.draw_indexed(6..9, 20, 6..8);
         plan.draw(0..3, 8..9); // a change of kind ends it too
         plan.draw(0..0, 0..1); // empty: not a draw
+        plan.set_fog_weight(true);
+        plan.set_fog_weight(true); // the same: nothing recorded
+        plan.draw(0..3, 9..10);
+        plan.set_fog_weight(false); // another weight ends a run, as anything set does
+        plan.draw(0..3, 10..11);
         let kinds: Vec<&str> = plan
             .cmds
             .iter()
@@ -256,13 +276,14 @@ mod tests {
                 Cmd::BindGroup(..) => "group",
                 Cmd::Vertex(_) => "vertex",
                 Cmd::Index(..) => "index",
+                Cmd::BlendConstant(_) => "blend",
                 Cmd::Draw { .. } => "draw",
                 Cmd::DrawIndexed { .. } => "indexed",
             })
             .collect();
         assert_eq!(
             kinds,
-            ["group", "vertex", "draw", "draw", "draw", "group", "draw", "vertex", "index", "indexed", "indexed", "draw"],
+            ["group", "vertex", "draw", "draw", "draw", "group", "draw", "vertex", "index", "indexed", "indexed", "draw", "blend", "draw", "blend", "draw"],
         );
         let (args, runs) = plan.runs(true);
         assert_eq!(runs[2], Some((0, 3)), "three draws, one run");

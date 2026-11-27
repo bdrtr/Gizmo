@@ -355,6 +355,7 @@ fn redraw_under_decals(
         render_pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
         let mut plan = super::plan::PassPlan::default();
         plan.set_pipeline(redraw.pipeline(item.lobes, item.details, item.is_double_sided));
+        plan.set_fog_weight(item.fog_of_war);
         plan.set_bind_group(1, &item.bind_group);
         plan.set_bind_group(BG_SKELETON, item.skeleton_bind_group.as_deref().unwrap_or(&*renderer.scene.dummy_skeleton_bind_group));
         item.plan_draw(&mut plan, instances);
@@ -580,6 +581,7 @@ fn draw_forward_items(
 
             if let Some(pipeline) = pipeline {
                 plan.set_pipeline(pipeline);
+                plan.set_fog_weight(item.fog_of_war);
                 plan.set_bind_group(1, mirror.unwrap_or(&*item.bind_group));
                 plan.set_bind_group(BG_SKELETON, skel_bg.as_ref());
                 item.plan_draw(&mut plan, inst_start..inst_end);
@@ -588,6 +590,7 @@ fn draw_forward_items(
 
         if let Some(wire) = wire {
             plan.set_pipeline(&renderer.scene.core.wireframe);
+            plan.set_fog_weight(item.fog_of_war);
             plan.set_bind_group(1, &item.bind_group);
             plan.set_bind_group(BG_SKELETON, skel_bg.as_ref());
             // Group 5 is this colour for the lines, and the probes again for whatever comes next.

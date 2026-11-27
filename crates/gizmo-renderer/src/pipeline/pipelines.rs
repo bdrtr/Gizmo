@@ -166,6 +166,27 @@ pub(crate) fn forward_pipeline(
     forward_pipeline_against(device, layout, module, entry, label, depth_write, cull, blend, polygon_mode, wgpu::CompareFunction::LessEqual)
 }
 
+/// A forward draw's blend, with what it does to the HDR target's alpha: there, the alpha is how much the fog of
+/// war darkens the pixel ([`crate::fog_of_war`], applied in the composite), and each draw blends its own in.
+/// Its own is the **blend constant's alpha**, set per draw (1 where the fog darkens the object, 0 where
+/// [`MeshRenderer::fog_of_war`](crate::components::MeshRenderer::fog_of_war) leaves it alone), times the alpha
+/// the draw writes: an opaque draw sets it, one that blends by its alpha mixes it in by that alpha, and one that
+/// adds or multiplies light covers nothing and keeps what is there. The colour is blended as `blend` says.
+pub(crate) fn with_fog_weight(blend: Option<wgpu::BlendState>) -> Option<wgpu::BlendState> {
+    use wgpu::{BlendComponent, BlendFactor, BlendOperation};
+    let weighted = |dst_factor| BlendComponent { src_factor: BlendFactor::Constant, dst_factor, operation: BlendOperation::Add };
+    Some(match blend {
+        None => wgpu::BlendState { color: BlendComponent::REPLACE, alpha: weighted(BlendFactor::Zero) },
+        Some(b) if b.color.dst_factor == BlendFactor::OneMinusSrcAlpha => {
+            wgpu::BlendState { color: b.color, alpha: weighted(BlendFactor::OneMinusSrcAlpha) }
+        }
+        Some(b) => wgpu::BlendState {
+            color: b.color,
+            alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
+        },
+    })
+}
+
 /// [`forward_pipeline`] with its depth test `compare`: `Equal` for a [`DecalRedraw`].
 #[allow(clippy::too_many_arguments)]
 fn forward_pipeline_against(
@@ -195,7 +216,7 @@ fn forward_pipeline_against(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: wgpu::TextureFormat::Rgba16Float,
-                blend,
+                blend: with_fog_weight(blend),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),

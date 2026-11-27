@@ -287,9 +287,10 @@ impl CustomMaterial {
                 entry_point: Some(options.fragment_entry),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
-                    // The forward pass draws into the HDR target, not the surface.
+                    // The forward pass draws into the HDR target, not the surface; its alpha is the fog of
+                    // war's weight (`with_fog_weight`).
                     format: wgpu::TextureFormat::Rgba16Float,
-                    blend: options.blend,
+                    blend: crate::pipeline::with_fog_weight(options.blend),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),

@@ -10,7 +10,7 @@
 // It samples the shadow group the forward pass already binds at slot 2, so it needs no plumbing of
 // its own. On the web schema that group does not exist (the 4-bind-group limit), and there the
 // shadow term is 1.0 — the same reduction the rest of the web pipeline already makes.
-#import gizmo::common::{SceneUniforms, height_fog, instance_keeps, BAKED_SUN_SHARE}
+#import gizmo::common::{SceneUniforms, height_fog, instance_keeps, BAKED_SUN_SHARE, fog_exempt}
 #import gizmo::surface::{clip_height, clipped_away, rain_on, rain_ripples, ripple_footprint, water_normal, wet_darkening, wet_roughness, WATER_F0}
 #import gizmo::common::{compute_direct_lighting, dielectric_f0}
 #ifdef RAIN_MAP
@@ -183,6 +183,8 @@ struct VertexOutput {
     // Where it is and where it was, in clip space, for its velocity.
     @location(10) motion_now: vec4<f32>,
     @location(11) motion_before: vec4<f32>,
+    // 1 when the fog of war leaves it alone (`fog_exempt`): RT2's `.w` negative, the HDR alpha 0.
+    @location(13) @interpolate(flat) fog_left_alone: f32,
 #endif
 #ifdef SUN_SHADOWS
 #ifdef SUN_SHADOW_PER_VERTEX
@@ -215,6 +217,7 @@ fn vs_main(input: VertexInput, @builtin(instance_index) i: u32) -> VertexOutput 
         before_model = previous_models[i];
     }
     out.motion_before = motion.prev_view_proj * (before_model * vec4<f32>(input.position, 1.0));
+    out.fog_left_alone = select(0.0, 1.0, fog_exempt(inst.texture));
 #endif
     out.color = input.color;
     out.tex_coords = vec4<f32>(input.tex_coords, input.lightmap_uv);
@@ -330,7 +333,10 @@ fn fs_reflective(in: VertexOutput, @builtin(front_facing) front: bool) -> Reflec
         water_normal(n, rain, ripples),
         wet_roughness(in.inst_cutoff_roughness.y, rain, ripples),
     );
-    out.position_rel_camera = vec4<f32>(in.world_pos - scene.camera_pos.xyz, BAKED_SURFACE);
+    let exempt = in.fog_left_alone > 0.5;
+    out.position_rel_camera = vec4<f32>(in.world_pos - scene.camera_pos.xyz, select(BAKED_SURFACE, -BAKED_SURFACE, exempt));
+    // The HDR target's alpha is the fog of war's weight here (`deferred_lighting.wgsl`'s).
+    out.colour.a = select(1.0, 0.0, exempt);
     let f0 = dielectric_f0(in.inst_emissive.w);
     out.reflectance = vec4<f32>(0.0, 0.0, 0.0, select(f0, -f0, in.inst_emissive.w < 0.0));
     // As `gbuffer.wgsl`'s `fs_motion` writes it: the motion in `xy`, nothing of a specular tint in `zw`.

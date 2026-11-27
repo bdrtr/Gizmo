@@ -407,7 +407,16 @@ const BAKED_SURFACE: f32 = 200.5;
 
 // Whether RT2's `.w` says a baked-lit surface (`BAKED_SURFACE`).
 fn is_baked_surface(position_w: f32) -> bool {
-    return position_w > 150.0;
+    return abs(position_w) > 150.0;
+}
+
+// **RT2's `.w` is negative where the fog of war leaves the surface alone** (`MeshRenderer::fog_of_war`
+// false, `fog_exempt`): the sign is the one bit of it nothing else used. Every reader of what `.w` packs
+// — written or not, baked-lit, subsurface and anisotropy — reads its magnitude; the lighting pass reads
+// the sign, and hands it on as the HDR target's alpha (`fog_weight`).
+fn fog_exempt(texture: vec4<f32>) -> bool {
+    // `InstanceRaw::texture.w`'s flags: 1 cut, 2 exempt from the fog of war (`INSTANCE_FOG_EXEMPT`).
+    return (u32(texture.w) & 2u) != 0u;
 }
 
 // Mirror of `csm::SHADOW_FADE_FRACTION` / `csm::shadow_distance_fade`. Past the last cascade there is

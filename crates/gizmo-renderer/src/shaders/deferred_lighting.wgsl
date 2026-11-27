@@ -385,9 +385,13 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     // Unwritten pixels (skipped geometry, unlit objects): the background — the camera's, or the
     // one default every path draws (`frame_uniforms::DEFAULT_BACKGROUND`) — rather than whatever the
     // G-buffer happened to still hold from the previous frame.
-    if (pos_sample.w < 0.5) {
+    // (RT2's `.w` is negative where the fog of war leaves a surface alone: `common.wgsl`'s `fog_exempt`)
+    if (abs(pos_sample.w) < 0.5) {
         return vec4<f32>(scene.clear_color, 1.0);
     }
+    // The HDR target's alpha is how much the fog of war darkens this pixel (`fog_of_war`, in the composite):
+    // 1, or 0 where it leaves the surface alone. What draws over it later blends its own in.
+    let fog_weight = select(1.0, 0.0, pos_sample.w < 0.0);
 
     // A baked-lit surface (`gbuffer.wgsl`'s `fs_baked`): finished as `baked_lit.wgsl` draws it — its
     // baked light (RT3) times its base (RT0), the sun's share of that darkened by the sun's shadow,
@@ -447,7 +451,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
             );
         }
         let fog = compute_height_fog(baked_pos, scene.camera_pos.xyz);
-        return vec4<f32>(mix(colour, fog.rgb, fog.a), 1.0);
+        return vec4<f32>(mix(colour, fog.rgb, fog.a), fog_weight);
     }
 
     let albedo    = albedo_metallic.rgb;
@@ -485,7 +489,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
 
     let B = normalize(cross(N, T) * bitangent_sign);
 
-    let w_val = pos_sample.w;
+    let w_val = abs(pos_sample.w);
     let subsurface = floor(w_val) / 100.0;
     let anisotropy = clamp((w_val - floor(w_val) - 0.5) / 0.49, 0.0, 1.0);
 
@@ -640,5 +644,5 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
         return vec4<f32>(vec3<f32>(clear_coat), 1.0);
     }
 
-    return vec4<f32>(final_color, 1.0);
+    return vec4<f32>(final_color, fog_weight);
 }

@@ -18,7 +18,7 @@ pub use shaders::{load_shader_composed_web, load_shader_composed_web_with};
 use layouts::{build_layouts, LayoutRefs};
 use pipelines::{build_core_pipelines, build_shadow_pipelines};
 pub use pipelines::{CorePipelines, DecalRedraw};
-pub(crate) use pipelines::{forward_pipeline, lit_set, shadow_pipeline};
+pub(crate) use pipelines::{forward_pipeline, lit_set, shadow_pipeline, with_fog_weight};
 use uniforms::{build_global_uniforms, build_shadow_resources};
 
 use crate::gpu_types::ShadowVsUniform;

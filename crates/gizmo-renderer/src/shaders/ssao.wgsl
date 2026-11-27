@@ -36,7 +36,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     // Sky or unlit: fully lit. A baked-lit surface (`.w` above 150, `common.wgsl`'s `BAKED_SURFACE`)
     // too — the apply leaves it alone, its baked light has its occlusion — so its texels cost nothing
     // here; it still occludes the surfaces round it.
-    if (pos_samp.w < 0.5 || pos_samp.w > 150.0) { return vec4(1.0); }
+    if (abs(pos_samp.w) < 0.5 || abs(pos_samp.w) > 150.0) { return vec4(1.0); }
 
     // The G-buffer stores position relative to the camera (see gbuffer.wgsl). Everything below
     // — the kernel offset, the `view_proj` projection, the distance comparisons — is world-space
@@ -79,7 +79,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
         // Look up the actual geometry at that screen position
         let siuv     = vec2<i32>(i32(suv.x * dims.x), i32(suv.y * dims.y));
         let occ_samp = textureLoad(t_position_rel_camera, siuv, 0);
-        if (occ_samp.w < 0.5) { continue; }
+        if (abs(occ_samp.w) < 0.5) { continue; }
         taken += 1.0;
 
         // Compare camera distances to detect occlusion. `occ_samp` is camera-relative, so its

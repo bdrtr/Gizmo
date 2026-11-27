@@ -428,6 +428,9 @@ pub struct DrawItem {
     pub(super) on_top: bool,
     /// `MeshRenderer::render_order`, a blended draw's; 0 for every opaque one.
     pub(super) render_order: i32,
+    /// Darkened by the fog of war (`MeshRenderer::fog_of_war`): a forward draw's blend constant
+    /// (`PassPlan::set_fog_weight`); the G-buffer reads it from the instance.
+    pub(super) fog_of_war: bool,
     /// Start of this batch's CAMERA-visible instances in region A of the instance buffer.
     pub(super) first_instance: u32,
     /// Number of camera-visible instances (== the old camera-culled set). Main/geometry
@@ -560,6 +563,8 @@ pub(crate) struct BatchKey {
     /// Another place in the blended draws' order (`MeshRenderer::render_order`; 0 when opaque, so it splits
     /// no opaque batch).
     render_order: i32,
+    /// Another blend constant for a forward draw (`MeshRenderer::fog_of_war`).
+    fog_of_war: bool,
     unlit: bool,
     baked_lit: bool,
     is_skybox: bool,
@@ -1266,6 +1271,7 @@ impl Walk<'_> {
             blend_mode,
             on_top,
             render_order: if is_transparent { mesh_renderer.render_order } else { 0 },
+            fog_of_war: mesh_renderer.fog_of_war,
             unlit,
             baked_lit,
             is_skybox,
@@ -1590,6 +1596,7 @@ fn build_draw_items(cache: &RenderCache, region_b: usize, cam_pos: Vec3, shadows
             layer: draw_layer(batch.key.is_backdrop, batch.key.is_transmissive, batch.key.is_transparent, batch.key.on_top),
             on_top: batch.key.on_top,
             render_order: batch.key.render_order,
+            fog_of_war: batch.key.fog_of_war,
             first_instance,
             camera_count,
             shadow_chunks: {
@@ -1733,6 +1740,7 @@ mod batch_key_tests {
             blend_mode: Default::default(),
             on_top: false,
             render_order: 0,
+            fog_of_war: true,
             unlit: false,
             baked_lit: false,
             is_skybox: false,
@@ -1770,6 +1778,7 @@ mod batch_key_tests {
             blend_mode: Default::default(),
             on_top: false,
             render_order: 0,
+            fog_of_war: true,
             unlit: false,
             baked_lit: false,
             is_skybox: false,

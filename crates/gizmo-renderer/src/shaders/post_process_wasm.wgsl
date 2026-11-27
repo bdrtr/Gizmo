@@ -49,7 +49,8 @@ override ENCODE_SRGB: bool = false;
 
 @fragment
 fn fs_composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    let hdr_color = textureSample(t_source, s_source, in.uv).rgb;
+    let hdr = textureSample(t_source, s_source, in.uv);
+    let hdr_color = hdr.rgb;
     var color = display_mapping(
         hdr_color * params.exposure, COLOR_LUT, params.bloom_and_lut.z, params.bloom_and_lut.w, TONEMAP_CURVE,
         params.tonemap.y,
@@ -58,7 +59,7 @@ fn fs_composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     if (params.fog_of_war[1].w > 0.5) {
         let dims = textureDimensions(t_depth, 0);
         let depth = textureLoad(t_depth, min(vec2<i32>(in.uv * vec2<f32>(dims)), vec2<i32>(dims) - vec2<i32>(1)), 0);
-        color = fog_of_war(color, in.uv, depth);
+        color = fog_of_war(color, in.uv, depth, hdr.a);
     }
     if (VIGNETTE) {
         color *= vignette(in.uv, params.vignette_intensity);

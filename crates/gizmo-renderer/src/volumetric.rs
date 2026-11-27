@@ -621,7 +621,8 @@ impl VolumetricState {
                         },
                         alpha: wgpu::BlendComponent::REPLACE,
                     }),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    // Colour only: the HDR target's alpha is the fog of war's weight (`fog_of_war`), which this keeps.
+                    write_mask: wgpu::ColorWrites::COLOR,
                 })],
             }),
             primitive: wgpu::PrimitiveState {

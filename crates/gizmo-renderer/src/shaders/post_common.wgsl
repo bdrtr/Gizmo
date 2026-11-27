@@ -234,9 +234,14 @@ fn display_mapping(hdr: vec3<f32>, lut_mode: f32, min_ev: f32, max_ev: f32, curv
 // buffer holds at `uv`, its cell's sight eased to full past the grid's edge, the scenery out there faded
 // toward the haze, and the colour multiplied by `mix(floor, 1, sight)` — in the display encoding, where a
 // three.js material patch multiplies `gl_FragColor`. Nothing drawn (`depth` 1) is left as it is.
-fn fog_of_war(color: vec3<f32>, uv: vec2<f32>, depth: f32) -> vec3<f32> {
+//
+// `weight` is how much of the pixel the fog darkens — the HDR target's alpha, which every draw blended its own
+// into (`MeshRenderer::fog_of_war`: 0 for a surface it leaves alone, as a three.js game leaves a material it
+// did not patch). The result is the colour mixed toward its darkened self by it.
+fn fog_of_war(color: vec3<f32>, uv: vec2<f32>, depth: f32, weight: f32) -> vec3<f32> {
     let fw = params.fog_of_war;
-    if (fw[1].w < 0.5 || depth >= 1.0) {
+    let w = clamp(weight, 0.0, 1.0);
+    if (fw[1].w < 0.5 || depth >= 1.0 || w <= 0.0) {
         return color;
     }
     let h = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
@@ -247,7 +252,7 @@ fn fog_of_war(color: vec3<f32>, uv: vec2<f32>, depth: f32) -> vec3<f32> {
     let beyond = max(max(out.x, out.y), 0.0);
     sight = mix(sight, 1.0, smoothstep(fw[1].y, fw[1].z, beyond));
     var encoded = linear_to_srgb(max(color, vec3<f32>(0.0)));
-    encoded = mix(encoded, fw[2].rgb, fw[2].a * smoothstep(fw[3].x, fw[3].y, beyond));
-    encoded *= mix(fw[1].x, 1.0, sight);
-    return srgb_to_linear(encoded);
+    var fogged = mix(encoded, fw[2].rgb, fw[2].a * smoothstep(fw[3].x, fw[3].y, beyond));
+    fogged *= mix(fw[1].x, 1.0, sight);
+    return srgb_to_linear(mix(encoded, fogged, w));
 }

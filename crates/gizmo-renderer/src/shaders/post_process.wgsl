@@ -522,7 +522,7 @@ fn fs_composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         final_color = mix(final_color, params.fog.rgb, fog_amount);
     }
 
-    final_color = fog_of_war(final_color, in.uv, depth_val);
+    final_color = fog_of_war(final_color, in.uv, depth_val, textureSample(t_source, s_source, in.uv).a);
     
     // 5. Vignette
     final_color *= vignette(in.uv, params.vignette_intensity);
