@@ -392,33 +392,8 @@ fn fs_lens_flare(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 // Pass 3: Composite + Tone Mapping
 // ============================
 @group(1) @binding(0) var t_bloom: texture_2d<f32>;
-@group(1) @binding(2) var t_depth: texture_depth_2d;
 // The lens flare (`fs_lens_flare`), its strength already in it: black while there is none.
 @group(1) @binding(4) var t_flare: texture_2d<f32>;
-// The fog of war's cells (`crate::fog_of_war`), 1 in full sight; read only while it is on.
-@group(1) @binding(5) var t_fow: texture_2d<f32>;
-
-// The fog of war over a display-encoded colour (`crate::fog_of_war`): the ground position the depth
-// buffer holds at `uv`, its cell's sight eased to full past the grid's edge, the scenery out there faded
-// toward the haze, and the colour multiplied by `mix(floor, 1, sight)` — in the display encoding, where a
-// three.js material patch multiplies `gl_FragColor`. Nothing drawn (`depth` 1) is left as it is.
-fn fog_of_war(color: vec3<f32>, uv: vec2<f32>, depth: f32) -> vec3<f32> {
-    let fw = params.fog_of_war;
-    if (fw[1].w < 0.5 || depth >= 1.0) {
-        return color;
-    }
-    let h = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
-    let ground = h.xz / h.w;
-    let cell = (ground - fw[0].xy) * fw[0].zw;
-    var sight = textureSampleLevel(t_fow, s_bloom, clamp(cell, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r;
-    let out = max(-cell, cell - 1.0) / fw[0].zw;
-    let beyond = max(max(out.x, out.y), 0.0);
-    sight = mix(sight, 1.0, smoothstep(fw[1].y, fw[1].z, beyond));
-    var encoded = linear_to_srgb(max(color, vec3<f32>(0.0)));
-    encoded = mix(encoded, fw[2].rgb, fw[2].a * smoothstep(fw[3].x, fw[3].y, beyond));
-    encoded *= mix(fw[1].x, 1.0, sight);
-    return srgb_to_linear(encoded);
-}
 
 @fragment
 fn fs_composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {

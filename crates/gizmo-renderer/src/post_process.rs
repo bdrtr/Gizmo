@@ -560,8 +560,8 @@ struct PostLayouts {
 impl PostLayouts {
     /// The composite reads the HDR image and its sampler (0, 1), the scene depth (2), the colour
     /// look-up table through binding 1's sampler (3, `crate::color_lut`) and the lens flare (4,
-    /// `BloomChain::flare`), and the fog of war's cells (5, `crate::fog_of_war`). The forward-only path's has no depth or flare: it reads its depth with
-    /// `textureLoad` elsewhere, and has no bloom.
+    /// `BloomChain::flare`), and the fog of war's cells (5, `crate::fog_of_war`). The forward-only path's has no
+    /// flare and no bloom; its depth and the fog of war's cells are there for the fog of war.
     fn new(device: &wgpu::Device) -> Self {
         use crate::descriptors::{buffer_entry, fragment_sampler, fragment_texture};
         use wgpu::{TextureSampleType as Sample, TextureViewDimension as Dim};
@@ -572,12 +572,10 @@ impl PostLayouts {
         let image = [fragment_texture(0, Dim::D2, filtered), fragment_sampler(1, wgpu::SamplerBindingType::Filtering)];
         #[allow(unused_mut)] // The desktop adds to it.
         let mut composite = image.to_vec();
-        #[cfg(not(gizmo_forward_only))]
         composite.push(fragment_texture(2, Dim::D2, Sample::Depth));
         composite.push(fragment_texture(3, Dim::D3, filtered));
         #[cfg(not(gizmo_forward_only))]
         composite.push(fragment_texture(4, Dim::D2, filtered));
-        #[cfg(not(gizmo_forward_only))]
         composite.push(fragment_texture(5, Dim::D2, filtered));
         let uniform = [buffer_entry(0, wgpu::ShaderStages::FRAGMENT, wgpu::BufferBindingType::Uniform)];
         Self {
@@ -1131,32 +1129,26 @@ pub(crate) fn fow_texture(device: &wgpu::Device, width: u32, height: u32) -> (wg
     (texture, view)
 }
 
-/// The composite's group 1: the bloom, its sampler, the depth (the desktop's, for depth of field), the
-/// colour look-up table, the lens flare and the fog of war (the desktop's). Built on a resize and when a table is set.
+/// The composite's group 1: the bloom, its sampler, the depth (depth of field on the desktop, the fog of
+/// war on both), the colour look-up table, the lens flare (the desktop's) and the fog of war's cells. Built on a resize and when a table is set.
 pub(crate) fn composite_bloom_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     bloom: &BloomChain,
     sampler: &wgpu::Sampler,
-    #[cfg_attr(gizmo_forward_only, allow(unused_variables))] depth: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
     lut: &wgpu::TextureView,
-    #[cfg_attr(gizmo_forward_only, allow(unused_variables))] fow: &wgpu::TextureView,
+    fow: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     let shared = [
         wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&bloom.view) },
         wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(depth) },
         wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(lut) },
+        wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(fow) },
     ];
     #[cfg(not(gizmo_forward_only))]
-    let entries = [
-        &shared[..],
-        &[
-            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(depth) },
-            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&bloom.flare) },
-            wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(fow) },
-        ],
-    ]
-    .concat();
+    let entries = [&shared[..], &[wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&bloom.flare) }]].concat();
     #[cfg(gizmo_forward_only)]
     let entries = shared.to_vec();
     device.create_bind_group(&wgpu::BindGroupDescriptor {

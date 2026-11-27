@@ -24,7 +24,7 @@ fn vs_fullscreen(@builtin(vertex_index) vertex_index: u32) -> FullscreenVertexOu
 // `post_common.wgsl`, which `post_process::post_shader_source` puts in front of this file, so this
 // composite gives a pixel the colour the desktop's does. What it leaves out needs a pass or a texture
 // this path does not have: bloom, depth of field, motion blur, chromatic aberration, the underwater fog,
-// auto exposure.
+// auto exposure. The fog of war it applies, from the scene's depth.
 
 /// `Renderer::tonemap_curve`, `Renderer::deband_dither`, and whether there is any vignette or film grain
 /// at all, set when the pipeline is built and built again when they change
@@ -54,6 +54,12 @@ fn fs_composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         hdr_color * params.exposure, COLOR_LUT, params.bloom_and_lut.z, params.bloom_and_lut.w, TONEMAP_CURVE,
         params.tonemap.y,
     );
+    // The fog of war, as the desktop's composite applies it: where the depth says the ground is.
+    if (params.fog_of_war[1].w > 0.5) {
+        let dims = textureDimensions(t_depth, 0);
+        let depth = textureLoad(t_depth, min(vec2<i32>(in.uv * vec2<f32>(dims)), vec2<i32>(dims) - vec2<i32>(1)), 0);
+        color = fog_of_war(color, in.uv, depth);
+    }
     if (VIGNETTE) {
         color *= vignette(in.uv, params.vignette_intensity);
     }
