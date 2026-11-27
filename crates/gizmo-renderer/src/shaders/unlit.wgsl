@@ -58,7 +58,9 @@ var<storage, read> instances: array<InstanceRaw>;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
-    @location(1) color: vec3<f32>,
+    // RGBA: an unlit surface takes the vertex colour's alpha too (a soft-edged glow pad, a fading
+    // trail), as three.js's `MeshBasicMaterial` with vertex colours does.
+    @location(1) color: vec4<f32>,
     @location(2) normal: vec3<f32>,
     @location(3) tex_coords: vec2<f32>,
     @location(4) joint_indices: vec4<u32>,
@@ -67,7 +69,7 @@ struct VertexInput {
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
-    @location(0) color: vec3<f32>,
+    @location(0) color: vec4<f32>,
     @location(1) tex_coords: vec2<f32>,
     @location(2) inst_albedo: vec4<f32>,
     // Where the base colour is (`InstanceRaw::texture.x`, `base_colour`).
@@ -130,10 +132,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let base_color = in.inst_albedo.rgb * tex_color.rgb;
     
     var v_color = in.color;
-    if (length(v_color) < 0.0001) {
-        v_color = vec3<f32>(1.0, 1.0, 1.0);
+    // No colour at all (all zeros) is white and opaque; black RGB is white as it always was here.
+    if (length(v_color.rgb) < 0.0001) {
+        v_color = vec4<f32>(1.0, 1.0, 1.0, select(v_color.a, 1.0, v_color.a < 0.0001));
     }
     // Düz rengini doğrudan döndür (Işıklandırma devre dışı)
-    let final_color = v_color * base_color;
-    return vec4<f32>(final_color, in.inst_albedo.a * tex_color.a);
+    let final_color = v_color.rgb * base_color;
+    return vec4<f32>(final_color, in.inst_albedo.a * tex_color.a * v_color.a);
 }

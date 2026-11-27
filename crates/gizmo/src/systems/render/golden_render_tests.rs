@@ -2653,6 +2653,57 @@ fn a_baked_surface_draws_the_same_picture_on_each_of_its_routes() {
     });
 }
 
+/// **An unlit surface takes its vertex colour's alpha.** A red unlit transparent pane in front of a white one,
+/// its vertex alpha 0 on its upper half and 1 on its lower: the upper half shows the white behind it, the
+/// lower is red. (A glow pad built as a mesh — Aevum's selected building — came out a solid square while
+/// `unlit.wgsl` read only the vertex colour's RGB.)
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn an_unlit_surface_takes_its_vertex_alpha() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let white = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        let pane = |x: f32, z: f32, w: f32, alpha: f32| -> Vec<crate::renderer::gpu_types::Vertex> {
+            cube_vertices()
+                .into_iter()
+                .map(|mut v| {
+                    v.color = [1.0, 1.0, 1.0, alpha];
+                    v.position = (Vec3::from(v.position) * Vec3::new(w, 3.0, 0.02) + Vec3::new(x, 0.0, z)).to_array();
+                    v
+                })
+                .collect()
+        };
+        // White behind; in front, a red pane whose vertex alpha is 0 (on the frame's right half) and one
+        // whose vertex alpha is 1 (on its left: +x is the left of a camera looking along +z).
+        for (x, z, w, alpha, colour) in [(0.0, 2.0, 3.0, 1.0, Vec4::ONE), (-1.5, 0.0, 1.4, 0.0, Vec4::new(1.0, 0.0, 0.0, 0.999)), (1.5, 0.0, 1.4, 1.0, Vec4::new(1.0, 0.0, 0.0, 0.999))] {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(Vec3::ZERO));
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, renderer.mesh_arena.triangle_list(&pane(x, z, w, alpha), "pane"));
+            world.add_component(e, Material::new(white.clone()).with_unlit(colour));
+            world.add_component(e, MeshRenderer::new());
+        }
+        world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 0.0, -6.0), yaw: std::f32::consts::FRAC_PI_2, pitch: 0.0, primary: true, ..Default::default() });
+        super::batching::clear_render_cache();
+        let f = render_world(&mut renderer, &mut world).await;
+        super::batching::clear_render_cache();
+        let px = |x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i], f[i + 1], f[i + 2]] };
+        let (clear, solid) = (px(84, 64), px(44, 64));
+        assert!(solid[0] > 150 && solid[1] < 60, "the pane with vertex alpha 1 is red: {solid:?}");
+        assert!(clear[1] > 150 && clear[2] > 150 && clear[0].abs_diff(clear[1]) < 12, "the one with vertex alpha 0 shows the white behind it: {clear:?}");
+    });
+}
+
 /// **A solid baked-lit wall keeps the G-buffer from what stands behind it; a cut-out does not.** The
 /// z-prepass lays a solid baked-lit surface's depth (`CorePipelines::baked_lit_depth`), so the
 /// forward pass shades only what is in front of it, and the G-buffer pass, which follows the prepass,

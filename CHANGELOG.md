@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **An unlit surface takes its vertex colour's alpha**, as three.js's `MeshBasicMaterial` with vertex colours
+  does: `unlit.wgsl` read only the RGB, so a soft-edged glow pad built as a mesh (Aevum's selected building)
+  came out a solid square. Black RGB still falls back to white, and no colour at all to opaque white.
 - **The fog of war on the forward-only path** (the browser's and a phone's frame): its reduced composite never
   applied it — the desktop's composite did, from the depth — so a game's unseen ground was lit in the browser.
   The fog-of-war function and its two textures (the scene's depth, the cells) moved to `post_common.wgsl`, the
