@@ -2653,6 +2653,44 @@ fn a_baked_surface_draws_the_same_picture_on_each_of_its_routes() {
     });
 }
 
+/// **A styled box is cut to the node that clips it.** A red bordered, rounded box twice as wide as its
+/// `ClipContent` parent: inside the parent it is drawn, outside it the white page shows — a styled box in a
+/// scrolled list was drawn whole, past the list's edge, while its labels were trimmed.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_styled_box_is_cut_to_the_node_that_clips_it() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        let node = |x: f32, y: f32, w: f32, h: f32| crate::ui::Node { position: gizmo_math::Vec2::new(x, y), size: gizmo_math::Vec2::new(w, h), visible: true, ..Default::default() };
+        world.spawn_bundle((node(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundColor(Vec4::ONE), crate::ui::ZIndex(1)));
+        let clip = world.spawn_bundle((node(16.0, 16.0, 48.0, 96.0), crate::ui::ClipContent, crate::ui::ZIndex(2)));
+        let child = world.spawn_bundle((
+            node(16.0, 32.0, 96.0, 48.0),
+            crate::ui::BackgroundColor(Vec4::new(1.0, 0.0, 0.0, 1.0)),
+            crate::ui::BorderRadius(8.0),
+            crate::ui::ZIndex(2),
+        ));
+        world.add_component(child, gizmo_core::component::Parent(clip));
+        world.add_component(clip, gizmo_core::component::Children(vec![child]));
+        let f = render_world(&mut renderer, &mut world).await;
+        let px = |x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i], f[i + 1], f[i + 2]] };
+        let (inside, outside) = (px(40, 56), px(90, 56));
+        assert!(inside[0] > 200 && inside[1] < 60, "inside its clip the box is drawn: {inside:?}");
+        assert!(outside.iter().all(|&c| c > 240), "past the clip the page shows: {outside:?}");
+    });
+}
+
 /// **A frosted box shows the scene behind it blurred** (`BackdropBlur`, CSS's `backdrop-filter: blur`). The scene
 /// is white on the frame's left half and black on its right; a transparent frosted box straddles the line. Inside
 /// the box the line is soft — a few pixels either side of it are grey — and outside it the line stays sharp. A

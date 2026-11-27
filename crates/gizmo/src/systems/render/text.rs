@@ -765,6 +765,8 @@ pub fn record_text(
         if let Some(st) = styles.as_ref().and_then(|s| s.get(id)).filter(|_| styled_done != Some(*id)) {
             styled_done = Some(*id);
             text.set_layer(lookups.layer(*id));
+            // Cut to the node that clips it (a scrolled list, `ClipContent`), shadow and all.
+            text.set_clip(lookups.clip(*id));
             let alpha = lookups.opacity(*id);
             let fade = |mut c: Vec4| {
                 c.w *= alpha;
@@ -788,6 +790,7 @@ pub fn record_text(
                 (from, to, fade(st.border.unwrap_or(Vec4::ZERO)), None)
             };
             text.queue_box_over(*position, *size, from, to, horizontal, border, if st.border.is_some() { st.border_width } else { 0.0 }, st.radius, backdrop, screen);
+            text.set_clip(None);
             continue;
         }
         if let Some(color) = background {

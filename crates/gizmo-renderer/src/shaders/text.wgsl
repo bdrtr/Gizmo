@@ -1,6 +1,6 @@
 // One quad per glyph, from an instance buffer. No vertex buffer: the six corners are a constant
-// table indexed by `vertex_index`, so a glyph costs 112 bytes of instance and nothing else (the last three
-// `vec4`s carry a styled UI box: its size, radius, border, border colour and gradient).
+// table indexed by `vertex_index`, so a glyph costs 128 bytes of instance and nothing else (the last four
+// `vec4`s carry a styled UI box: its size, radius, border, border colour, gradient and clip).
 //
 // The two spaces share this shader and are told apart by `origin.w`: negative means the rect is
 // already in clip space (screen text, positioned on the CPU where the window size is known), and
@@ -38,6 +38,8 @@ struct GlyphInstance {
     @location(5) border: vec4<f32>,
     // A styled box's fill at the bottom (or right) edge; `color` is the top (or left).
     @location(6) color2: vec4<f32>,
+    // A styled box's or shadow's clip in window pixels (x0, y0, x1, y1).
+    @location(7) clip_rect: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -56,6 +58,7 @@ struct VertexOutput {
     // screen it is (0..1, y down).
     @location(8) @interpolate(flat) frosted: f32,
     @location(9) screen_uv: vec2<f32>,
+    @location(10) @interpolate(flat) clip_rect: vec4<f32>,
 };
 
 @vertex
@@ -81,6 +84,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: GlyphInstance) -> VertexOutput 
     out.color2 = inst.color2;
     out.kind = select(0.0, inst.origin.x, inst.origin.w < 0.0);
     out.axis = select(0.0, inst.origin.y, inst.origin.w < 0.0);
+    out.clip_rect = inst.clip_rect;
     out.frosted = select(0.0, inst.origin.z, inst.origin.w < 0.0 && inst.origin.x > 0.5 && inst.origin.x < 1.5);
     let p = mix(inst.rect.xy, inst.rect.zw, c);
 
@@ -155,6 +159,10 @@ fn box_shadow(in: VertexOutput) -> vec4<f32> {
 }
 
 fn shade(in: VertexOutput) -> vec4<f32> {
+    // Cut to the clipping node's box (`TextRenderer::set_clip`).
+    if (in.kind > 0.5 && (in.clip.x < in.clip_rect.x || in.clip.y < in.clip_rect.y || in.clip.x >= in.clip_rect.z || in.clip.y >= in.clip_rect.w)) {
+        discard;
+    }
     if (in.kind > 1.5) {
         return box_shadow(in);
     }

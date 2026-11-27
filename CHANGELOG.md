@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A styled UI box is cut to the node that clips it** (`ClipContent`, a `Scroll` list): its corners, border,
+  gradient, shadow and backdrop are kept and the box is cut where it is drawn (a clip rectangle on the box's
+  instance, `TextRenderer::set_clip`), as glyphs and plain rects were already trimmed — a bordered row of a
+  scrolled list was drawn whole, past the list's edge.
 - **Frosted UI boxes**: `gizmo_ui::BackdropBlur(px)` — CSS's `backdrop-filter: blur(…)`. Before the overlay the
   finished frame is copied out of the output and blurred (a separable Gaussian at half resolution, the largest
   deviation asked for this frame), and a box with a backdrop shows it under its fill, mixed as a page mixes it

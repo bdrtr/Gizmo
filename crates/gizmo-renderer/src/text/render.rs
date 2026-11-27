@@ -46,13 +46,20 @@ struct GlyphInstance {
     border: [f32; 4],
     /// A styled box's fill at its bottom edge (`color` is the top): a vertical gradient.
     color2: [f32; 4],
+    /// A styled box's (or shadow's) clip, in window pixels `[x0, y0, x1, y1]`: the box of the nearest
+    /// node that clips it (`ClipContent`, a `Scroll`). Glyphs and plain rects are trimmed on the CPU and
+    /// carry [`NO_CLIP`].
+    clip: [f32; 4],
 }
+
+/// No clip: the whole window and far past it.
+const NO_CLIP: [f32; 4] = [-1.0e9, -1.0e9, 1.0e9, 1.0e9];
 
 impl GlyphInstance {
     /// The four `vec4`s, at the locations `shaders/text.wgsl` declares. Written out rather than
     /// through `vertex_attr_array!`, whose expansion is a temporary that cannot outlive the
     /// function returning the layout.
-    const ATTRS: [wgpu::VertexAttribute; 7] = [
+    const ATTRS: [wgpu::VertexAttribute; 8] = [
         wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 16, shader_location: 1, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 32, shader_location: 2, format: wgpu::VertexFormat::Float32x4 },
@@ -60,6 +67,7 @@ impl GlyphInstance {
         wgpu::VertexAttribute { offset: 64, shader_location: 4, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 80, shader_location: 5, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 96, shader_location: 6, format: wgpu::VertexFormat::Float32x4 },
+        wgpu::VertexAttribute { offset: 112, shader_location: 7, format: wgpu::VertexFormat::Float32x4 },
     ];
 
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -80,6 +88,8 @@ pub struct TextRenderer {
     backdrop_group: Option<wgpu::BindGroup>,
     /// The largest backdrop blur asked for this frame, in output pixels (0: none).
     backdrop_sigma: f32,
+    /// The clip the styled boxes and shadows queued next are cut to ([`set_clip`](Self::set_clip)).
+    box_clip: [f32; 4],
     /// Shared with whatever measures text away from the renderer ([`shared_library`](Self::shared_library));
     /// a face loaded afterwards copies the list (`Arc::make_mut`) rather than change theirs under them.
     library: std::sync::Arc<FontLibrary>,
@@ -233,6 +243,7 @@ impl TextRenderer {
             backdrop_none,
             backdrop_group: None,
             backdrop_sigma: 0.0,
+            box_clip: NO_CLIP,
             library: std::sync::Arc::new(FontLibrary::new()),
             atlas,
             pipeline_world,
@@ -445,6 +456,15 @@ impl TextRenderer {
         self.uploaded_screen = 0;
         self.backdrop_sigma = 0.0;
         self.backdrop_group = None;
+        self.box_clip = NO_CLIP;
+    }
+
+    /// The window-pixel rectangle `[min, max]` the styled boxes and shadows queued next are cut to — the box
+    /// of the node that clips them (`ClipContent`, a scrolled list) — or `None` for no cut. Unlike a glyph or a
+    /// plain rect, which are trimmed on the CPU, a styled box keeps its shape (corners, border, shadow) and is
+    /// cut where it is drawn.
+    pub fn set_clip(&mut self, clip: Option<[Vec2; 2]>) {
+        self.box_clip = clip.map_or(NO_CLIP, |[lo, hi]| [lo.x, lo.y, hi.x, hi.y]);
     }
 
     fn backdrop_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
@@ -557,6 +577,7 @@ impl TextRenderer {
             style: [0.0; 4],
             border: [0.0; 4],
             color2: [0.0; 4],
+            clip: NO_CLIP,
         });
     }
 
@@ -596,6 +617,7 @@ impl TextRenderer {
             style: [size.x, size.y, radius.min(size.x.min(size.y) * 0.5).max(0.0), border_width.max(0.0)],
             border: border.to_array(),
             color2: fill_end.to_array(),
+            clip: self.box_clip,
         });
     }
 
@@ -620,6 +642,7 @@ impl TextRenderer {
             style: [quad.x, quad.y, (radius + spread).max(0.0), blur],
             border: [0.0; 4],
             color2: [0.0; 4],
+            clip: self.box_clip,
         });
     }
 
@@ -1013,6 +1036,7 @@ fn place_clipped(
                     style: [0.0; 4],
                     border: [0.0; 4],
                     color2: [0.0; 4],
+                    clip: NO_CLIP,
                 });
             }
             TextSpace::World { px_per_unit } => {
@@ -1027,6 +1051,7 @@ fn place_clipped(
                     style: [0.0; 4],
                     border: [0.0; 4],
                     color2: [0.0; 4],
+                    clip: NO_CLIP,
                 });
             }
         }
@@ -1310,7 +1335,7 @@ mod tests {
     /// layer's entries exactly once, low to high.
     #[test]
     fn layers_sort_stably_and_group_into_runs() {
-        let quad = |x: f32| GlyphInstance { rect: [x, 0.0, 0.0, 0.0], uv: [0.0; 4], color: [0.0; 4], origin: [0.0; 4], style: [0.0; 4], border: [0.0; 4], color2: [0.0; 4] };
+        let quad = |x: f32| GlyphInstance { rect: [x, 0.0, 0.0, 0.0], uv: [0.0; 4], color: [0.0; 4], origin: [0.0; 4], style: [0.0; 4], border: [0.0; 4], color2: [0.0; 4], clip: NO_CLIP };
         let items = [quad(0.0), quad(1.0), quad(2.0), quad(3.0), quad(4.0)];
         let (sorted, layers) = sort_by_layer(&items, &[1, 0, 1, -2, 0]);
         assert_eq!(layers, vec![-2, 0, 0, 1, 1]);
