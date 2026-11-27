@@ -275,6 +275,8 @@ pub struct Renderer {
     /// The scene's height fog, by hand — see [`Fog`](crate::frame_uniforms::Fog). `None` (the
     /// default) keeps the environment preset's.
     pub fog: Option<crate::frame_uniforms::Fog>,
+    /// The fog of war the world last sent ([`crate::fog_of_war::sync_fog_of_war`]); `None` is none.
+    pub fog_of_war: Option<crate::fog_of_war::FogOfWarState>,
     /// The sky that lights the scene — ambient light and reflections — by hand; see
     /// [`Sky`](crate::frame_uniforms::Sky). `None` (the default) keeps the environment preset's.
     pub sky: Option<crate::frame_uniforms::Sky>,
@@ -1245,6 +1247,39 @@ impl Renderer {
             &sampler,
             &self.depth_texture_view,
             &self.post.lut_view,
+            &self.post.fow_view,
+        );
+    }
+
+    /// The fog of war's cells (`crate::fog_of_war`), `width × height` bytes: a new texture when the size
+    /// changed, the same one written over when it did not.
+    pub fn set_fog_of_war_texels(&mut self, width: u32, height: u32, texels: &[u8]) {
+        let (width, height) = (width.max(1), height.max(1));
+        if texels.len() < (width * height) as usize {
+            tracing::warn!("fog of war: {} texels for a {width}x{height} grid; not sent", texels.len());
+            return;
+        }
+        if self.post.fow_size != (width, height) {
+            let (texture, view) = crate::post_process::fow_texture(&self.device, width, height);
+            self.post.fow_texture = texture;
+            self.post.fow_view = view;
+            self.post.fow_size = (width, height);
+            let sampler = crate::post_process::create_post_sampler(&self.device);
+            self.post.composite_bloom_bind_group = crate::post_process::composite_bloom_group(
+                &self.device,
+                &self.post.composite_bloom_bind_group_layout,
+                &self.post.bloom,
+                &sampler,
+                &self.depth_texture_view,
+                &self.post.lut_view,
+                &self.post.fow_view,
+            );
+        }
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &self.post.fow_texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            &texels[..(width * height) as usize],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width), rows_per_image: Some(height) },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         );
     }
 
@@ -1356,6 +1391,7 @@ impl Renderer {
             height,
             &self.depth_texture_view,
             &self.post.lut_view,
+            &self.post.fow_view,
         );
         self.post.hdr_texture = hdr_t;
         self.post.hdr_texture_view = hdr_tv;
@@ -1841,7 +1877,8 @@ mod tests {
         // so that the *next* field also has to be a deliberate change to this line.
         // 160 since 2026-11-01: camera motion blur, a vec4 (shutter, max, pad) and the reprojection
         // matrix. 176 since 2026-11-07: bloom's composite mode.
-        assert_eq!(std::mem::size_of::<crate::gpu_types::PostProcessUniforms>(), 192, "PostProcessUniforms is 192 bytes since the bokeh shape (`dof_shape`) joined it");
+        // 320 since 2026-11-27: the inverse view-projection and the fog of war (`crate::fog_of_war`).
+        assert_eq!(std::mem::size_of::<crate::gpu_types::PostProcessUniforms>(), 320, "PostProcessUniforms is 320 bytes since the fog of war joined it");
         // 144 since 2026-11-08: `optics`, the specular tint and the glass volume. 160 since 2026-11-18:
         // `texture`, the base colour's layer in a texture pool.
         assert_eq!(std::mem::size_of::<crate::gpu_types::InstanceRaw>(), 160, "InstanceRaw size shifted from target 160 bytes!");

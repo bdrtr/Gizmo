@@ -5111,6 +5111,7 @@ fn the_tonemap_curves_differ_and_aces_is_unchanged() {
         let agx = render_bright_scene(TonemapCurve::AgX).await;
         let neutral = render_bright_scene(TonemapCurve::PbrNeutral).await;
         let luminance = render_bright_scene(TonemapCurve::ReinhardLuminance).await;
+        let fitted = render_bright_scene(TonemapCurve::AcesFitted).await;
 
         // Every pair must differ, or a curve is selecting nothing.
         for (an, a) in [
@@ -5120,6 +5121,7 @@ fn the_tonemap_curves_differ_and_aces_is_unchanged() {
             ("AgX", &agx),
             ("PbrNeutral", &neutral),
             ("ReinhardLuminance", &luminance),
+            ("AcesFitted", &fitted),
         ] {
             let (changed, total) = changed_pixels(&aces, a, 128);
             assert!(
@@ -5436,6 +5438,92 @@ fn a_colour_table_grades_the_frame_or_replaces_the_curve() {
 
         let gone = centre(&render_red_wall(Some(&swap), TonemapCurve::Aces, true).await);
         assert_eq!(gone, p, "taken away, the table leaves the frame as it was");
+    });
+}
+
+/// **The fog of war darkens where the ground is unseen, by the cell under each pixel.** The red wall
+/// stands across `x` at `z = -3`; a grid of 20 cells over `x` from −10 to 10 has its left half unseen.
+/// A pixel on the left is multiplied by the floor in the display encoding — 225 × 0.05 is 11, 225 × 0.5
+/// is 112 — and one on the right is left as it was; with no `FogOfWar` in the world both halves are.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn the_fog_of_war_darkens_what_stands_on_unseen_ground() {
+    use gizmo_renderer::fog_of_war::FogOfWar;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    async fn wall(fog: Option<FogOfWar>) -> Vec<u8> {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.vignette_intensity = 0.0;
+        renderer.film_grain_intensity = 0.0;
+        let mut asset_manager = AssetManager::new();
+        let mut world = World::new();
+        let tex = asset_manager.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        let wall = world.spawn();
+        world.add_component(wall, Transform::new(Vec3::new(0.0, 0.0, -3.0)).with_scale(Vec3::new(20.0, 20.0, 0.2)));
+        world.add_component(wall, GlobalTransform::default());
+        world.add_component(wall, AssetManager::create_cube(&renderer.device));
+        world.add_component(wall, Material::new(tex).with_unlit(Vec4::new(0.8, 0.1, 0.05, 1.0)));
+        world.add_component(wall, MeshRenderer::new());
+        world.spawn_bundle(CameraBundle { position: Vec3::ZERO, yaw: -std::f32::consts::FRAC_PI_2, primary: true, ..Default::default() });
+        if let Some(fog) = fog {
+            world.insert_resource(fog);
+        }
+        render_world(&mut renderer, &mut world).await
+    }
+    let at = |f: &[u8], x: usize| {
+        let i = (64 * 128 + x) * 4;
+        [f[i], f[i + 1], f[i + 2]]
+    };
+    let grid = |floor: f32| {
+        let mut f = FogOfWar::new([-10.0, -10.0], [20.0, 20.0], 20, 1);
+        for (i, t) in f.texels.iter_mut().enumerate() {
+            *t = if i < 10 { 0 } else { 255 };
+        }
+        f.floor = floor;
+        f
+    };
+    pollster::block_on(async {
+        let clear = wall(None).await;
+        let (l, r) = (at(&clear, 16), at(&clear, 112));
+        assert!(l[0] > 200 && l.iter().zip(r).all(|(a, b)| a.abs_diff(b) <= 2), "without a fog of war both halves are the wall: {l:?} {r:?}");
+        let fogged = wall(Some(grid(0.05))).await;
+        let (fl, fr) = (at(&fogged, 16), at(&fogged, 112));
+        assert!(fr.iter().zip(r).all(|(a, b)| a.abs_diff(b) <= 2), "the seen half moved: {r:?} -> {fr:?}");
+        let want = l.map(|v| (f32::from(v) * 0.05).round() as u8);
+        assert!(fl.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2), "the unseen half is {fl:?}, not the wall times 0.05 ({want:?})");
+        let half = at(&wall(Some(grid(0.5))).await, 16);
+        let want = l.map(|v| (f32::from(v) * 0.5).round() as u8);
+        assert!(half.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2), "with a floor of 0.5 the unseen half is {half:?}, not {want:?}");
+    });
+}
+
+/// **`AcesFitted` is three.js's `ACESFilmicToneMapping`.** The unlit red wall is HDR (0.8, 0.1, 0.05)
+/// straight; three.js maps that, at exposure 1, to linear (0.816, 0.132, 0.055) — Hill's input matrix,
+/// RRT/ODT fit and output matrix after its `/ 0.6` — which is (233, 102, 66) in sRGB bytes. The engine's
+/// own ACES, Narkowicz's curve, draws the same wall (225, 99, 59).
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn the_fitted_aces_curve_draws_what_threejs_draws() {
+    use gizmo_renderer::gpu_types::TonemapCurve;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let f = render_red_wall(None, TonemapCurve::AcesFitted, false).await;
+        let i = (32 * 64 + 32) * 4;
+        let got = [f[i], f[i + 1], f[i + 2]];
+        let want = [233u8, 102, 66];
+        assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2), "three.js draws {want:?}, the curve drew {got:?}");
     });
 }
 

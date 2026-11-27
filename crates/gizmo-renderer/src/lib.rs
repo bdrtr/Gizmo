@@ -123,6 +123,7 @@ pub mod mesh_arena;
 pub mod texture_pool;
 pub mod text_sync;
 pub mod sprite_sync;
+pub mod fog_of_war;
 /// Clustered light culling — which lights can reach which part of the frame.
 pub mod clustered;
 /// Loading, decoding and uploading meshes, textures and glTF scenes.

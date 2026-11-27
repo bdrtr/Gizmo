@@ -141,7 +141,7 @@ fn draw_camera_view_with(
     };
     renderer.update_post_process(
         &renderer.queue,
-        post.with_camera(&camera).with_underwater(underwater),
+        post.with_camera(&camera).with_underwater(underwater).with_fog_of_war(renderer.fog_of_war.as_ref(), view_proj),
     );
 
     // Elapsed time drives fluid caustics/wave animation in fluid_composite.wgsl

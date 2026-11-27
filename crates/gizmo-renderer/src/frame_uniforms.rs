@@ -601,6 +601,9 @@ impl Default for PostProcessUniforms {
             color_lut: [0.0; 3],
             // A round bokeh: what depth of field always drew.
             dof_shape: [0.0; 4],
+            inv_view_proj: gizmo_math::Mat4::IDENTITY.to_cols_array_2d(),
+            // No fog of war.
+            fog_of_war: [[0.0; 4]; 4],
         }
     }
 }
@@ -619,6 +622,15 @@ impl PostProcessUniforms {
     pub fn with_camera(mut self, camera: &CameraFrame) -> Self {
         self.cam_near = camera.near;
         self.cam_far = camera.far;
+        self
+    }
+
+    /// The fog of war the renderer was sent (`crate::fog_of_war`), seen through `view_proj` — the matrix the
+    /// frame's depth buffer was drawn with; `None` = none.
+    #[must_use]
+    pub fn with_fog_of_war(mut self, fog: Option<&crate::fog_of_war::FogOfWarState>, view_proj: gizmo_math::Mat4) -> Self {
+        self.inv_view_proj = view_proj.inverse().to_cols_array_2d();
+        self.fog_of_war = fog.map_or([[0.0; 4]; 4], |f| f.uniforms);
         self
     }
 

@@ -94,6 +94,21 @@ pub struct Input {
     /// "no fingers").
     #[serde(default)]
     touches: touch::Touches,
+
+    /// Whether the cursor is over the window: set by any cursor position, cleared when it leaves
+    /// ([`Input::on_cursor_left`]). `false` until the cursor first moves, so a position of
+    /// `(0, 0)` that nothing has reported yet is not mistaken for the cursor in the corner — which
+    /// is what an RTS's edge scrolling would act on.
+    #[serde(default)]
+    cursor_inside: bool,
+
+    /// Whether the window has the keyboard focus. `true` until the platform says otherwise.
+    #[serde(default = "focused_by_default")]
+    focused: bool,
+}
+
+fn focused_by_default() -> bool {
+    true
 }
 
 impl Input {
@@ -120,6 +135,8 @@ impl Input {
             rumble_queue: Vec::new(),
             typed: String::new(),
             touches: touch::Touches::default(),
+            cursor_inside: false,
+            focused: true,
         }
     }
 
@@ -444,6 +461,7 @@ impl Input {
         self.mouse_delta.0 += x - self.mouse_position.0;
         self.mouse_delta.1 += y - self.mouse_position.1;
         self.mouse_position = (x, y);
+        self.cursor_inside = true;
     }
 
     /// Updates the mouse screen position — DOES NOT ACCUMULATE a delta.
@@ -452,6 +470,31 @@ impl Input {
     /// otherwise the two of them together count the delta TWICE (2× mouse-look sensitivity).
     pub fn set_mouse_position(&mut self, x: f32, y: f32) {
         self.mouse_position = (x, y);
+        self.cursor_inside = true;
+    }
+
+    /// The cursor left the window: [`Input::cursor_inside`] is `false` until it comes back (any
+    /// position reported brings it back).
+    pub fn on_cursor_left(&mut self) {
+        self.cursor_inside = false;
+    }
+
+    /// Whether the cursor is over the window — see the field's docs. The browser's
+    /// `mouseenter`/`mouseleave`, winit's `CursorEntered`/`CursorLeft`.
+    #[inline]
+    pub fn cursor_inside(&self) -> bool {
+        self.cursor_inside
+    }
+
+    /// The window gained (`true`) or lost the keyboard focus.
+    pub fn on_focus(&mut self, focused: bool) {
+        self.focused = focused;
+    }
+
+    /// Whether the window has the keyboard focus (`document.hasFocus()`).
+    #[inline]
+    pub fn is_focused(&self) -> bool {
+        self.focused
     }
 
     /// Mouse delta movement (DeviceEvent::MouseMotion).
@@ -815,6 +858,21 @@ mod tests {
     /// the frame where the window was lost. Moreover, while `just_pressed == true` it left
     /// `pressed == false` — a state no other path could produce (in the fast-tap deferral the
     /// key STAYS in `keys_pressed`, see the test above).
+    #[test]
+    fn the_cursor_is_outside_until_it_reports_a_position_and_after_it_leaves() {
+        let mut input = Input::new();
+        assert!(!input.cursor_inside(), "(0, 0) before any report is not the cursor in the corner");
+        assert!(input.is_focused(), "a window is focused until told otherwise");
+        input.set_mouse_position(5.0, 7.0);
+        assert!(input.cursor_inside());
+        input.on_cursor_left();
+        assert!(!input.cursor_inside());
+        input.on_mouse_moved(9.0, 9.0);
+        assert!(input.cursor_inside(), "a move brings it back");
+        input.on_focus(false);
+        assert!(!input.is_focused());
+    }
+
     #[test]
     fn release_all_cancels_pending_just_pressed_edges() {
         let mut input = Input::new();

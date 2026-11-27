@@ -32,6 +32,11 @@ struct PostProcessParams {
     // How an out-of-focus point spreads (`DofBlur`): x 0 = a bokeh of y blades (0 = round) turned by z
     // radians, 1 = a gaussian.
     dof_shape: vec4<f32>,
+    // Clip space → world, jittered as the depth was drawn (the fog of war's ground position).
+    inv_view_proj: mat4x4<f32>,
+    // The fog of war (`crate::fog_of_war`): [0] origin.xz, 1/size.xz; [1] floor, edge start, edge end,
+    // on; [2] haze rgb, strength; [3] haze start, end.
+    fog_of_war: mat4x4<f32>,
 };
 
 @group(2) @binding(0)
@@ -58,6 +63,26 @@ fn aces_tonemap(x: vec3<f32>) -> vec3<f32> {
     let d = 0.59;
     let e = 0.14;
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// The ACES fit three.js ships as `ACESFilmicToneMapping` (Stephen Hill's), its `exposure / 0.6`
+// included. The matrices are GLSL's `mat3(col, col, col)` as three writes them, so WGSL takes them as
+// they are.
+fn aces_fitted_tonemap(x: vec3<f32>) -> vec3<f32> {
+    let input = mat3x3<f32>(
+        vec3<f32>(0.59719, 0.07600, 0.02840),
+        vec3<f32>(0.35458, 0.90834, 0.13383),
+        vec3<f32>(0.04823, 0.01566, 0.83777),
+    );
+    let output = mat3x3<f32>(
+        vec3<f32>(1.60475, -0.10208, -0.00327),
+        vec3<f32>(-0.53108, 1.10813, -0.07276),
+        vec3<f32>(-0.07367, -0.00605, 1.07602),
+    );
+    let v = input * (x / 0.6);
+    let a = v * (v + 0.0245786) - 0.000090537;
+    let b = v * (0.983729 * v + 0.4329510) + 0.238081;
+    return clamp(output * (a / b), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 // AgX's sigmoid, as a sixth-order polynomial on the log-encoded value (Wrensch's fit, mean error
@@ -139,6 +164,9 @@ fn tonemap_curve(x: vec3<f32>, curve: f32, white_point: f32) -> vec3<f32> {
     }
     if (curve < 5.5) {
         return clamp(pbr_neutral_tonemap(x), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    if (curve > 6.5) {
+        return aces_fitted_tonemap(x);
     }
     // Reinhard on luminance. The hue holds, so a channel can pass 1 and clip where the others have not.
     let luminance = dot(x, vec3<f32>(0.2126, 0.7152, 0.0722));

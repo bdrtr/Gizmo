@@ -325,6 +325,12 @@ pub struct PostProcessUniforms {
     /// How an out-of-focus point spreads (`PostProcess::dof_blur`, [`crate::components::DofBlur`]): `x` 0 a
     /// bokeh of `y` blades (0 = round) turned by `z` radians, 1 a gaussian. `w` unused.
     pub dof_shape: [f32; 4],
+    /// The frame's clip space → world, jittered as its depth buffer was drawn: what the composite finds
+    /// a pixel's ground position with for the fog of war.
+    pub inv_view_proj: [[f32; 4]; 4],
+    /// The fog of war (`crate::fog_of_war::FogOfWar::uniforms`): rect, shape (`w` 1 = on), haze, haze
+    /// range. All zero, the default, is none.
+    pub fog_of_war: [[f32; 4]; 4],
 }
 
 /// Which curve maps HDR to the display range.
@@ -360,6 +366,12 @@ pub enum TonemapCurve {
     /// Reinhard on luminance, the colour scaled to match: bright saturated light keeps its hue, where
     /// [`Self::Reinhard`] channel by channel washes it towards white.
     ReinhardLuminance = 6,
+    /// The ACES fit three.js draws as `ACESFilmicToneMapping` (Stephen Hill's: an input matrix, a
+    /// rational RRT/ODT fit, an output matrix), with its `exposure / 0.6` inside: a frame lit as a
+    /// three.js scene is, at the same [`Camera::exposure`](crate::components::Camera::exposure) as
+    /// its `toneMappingExposure`, comes out as three.js shows it. Less contrasty and less saturated
+    /// in the highlights than [`Self::Aces`], Krzysztof Narkowicz's single-curve fit.
+    AcesFitted = 7,
 }
 
 impl TonemapCurve {
@@ -931,8 +943,10 @@ mod tonemap_default_tests {
     #[test]
     fn the_block_is_still_a_whole_number_of_vec4s() {
         assert_eq!(std::mem::size_of::<PostProcessUniforms>() % 16, 0);
-        assert_eq!(std::mem::size_of::<PostProcessUniforms>(), 192);
+        assert_eq!(std::mem::size_of::<PostProcessUniforms>(), 320);
         assert_eq!(std::mem::offset_of!(PostProcessUniforms, reproject), 96, "the matrix must start on a vec4 boundary");
+        assert_eq!(std::mem::offset_of!(PostProcessUniforms, inv_view_proj), 192);
+        assert_eq!(std::mem::offset_of!(PostProcessUniforms, fog_of_war), 256);
     }
 }
 

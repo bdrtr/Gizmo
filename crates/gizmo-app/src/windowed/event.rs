@@ -442,6 +442,10 @@ impl<State: 'static> App<State> {
             // sonsuza dek "basılı" kalıp kamerayı kaydırır.
             WindowEvent::Focused(false) => {
                 self.input.release_all();
+                self.input.on_focus(false);
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.input.on_cursor_left();
             }
             // Gamepads are read straight from the device, so unlike the
             // keyboard they never stopped sending while focus was away and
@@ -450,6 +454,7 @@ impl<State: 'static> App<State> {
             // player holding the throttle across an Alt-Tab comes back to a
             // dead pad until they let go.
             WindowEvent::Focused(true) => {
+                self.input.on_focus(true);
                 #[cfg(feature = "gamepad")]
                 if let Some(backend) = self.gamepad_backend.as_mut() {
                     backend.resync(&mut self.input);

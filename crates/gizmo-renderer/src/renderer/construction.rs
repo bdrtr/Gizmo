@@ -606,6 +606,7 @@ impl Renderer {
             skeletons_seen: Default::default(),
             scene_extent: Default::default(),
             fog: None,
+            fog_of_war: None,
             sky: None,
             wetness: None,
             rainfall: None,

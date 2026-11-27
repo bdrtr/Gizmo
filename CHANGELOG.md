@@ -50,6 +50,17 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Fog of war** (`gizmo_renderer::fog_of_war::FogOfWar`, a world resource): a grid of how much of the
+  ground a player sees, one byte a cell over a rectangle of the XZ plane. The desktop's composite finds
+  every pixel's ground position from the depth buffer and multiplies its display-encoded colour by
+  `mix(floor, 1, sight)` — terrain, units and buildings alike, with no material changed — easing to full
+  sight past the grid's edge and optionally hazing the scenery out there. A game ported from three.js gets
+  the shade its patched `gl_FragColor` had. The forward-only composite has no depth and does not draw it.
+- **`TonemapCurve::AcesFitted`**: the ACES fit three.js draws as `ACESFilmicToneMapping` (Hill's matrices
+  and RRT/ODT fit, its `exposure / 0.6` inside), measured against three's numbers on the GPU.
+- **`Input::cursor_inside` and `Input::is_focused`**: whether the cursor is over the window (false until a
+  position is first reported, and after `CursorLeft`) and whether the window has the keyboard focus. An
+  RTS's edge scrolling no longer reads the unreported `(0, 0)` as the cursor in the corner.
 - **A screen `Sprite` on a `gizmo-ui` node is the node's image, and images can be repainted at
   runtime.** Beside a `Node` a screen sprite fills the node's content box (as a `Text` there is
   placed in it) and is not drawn while the node is hidden — an icon on a button, a minimap, laid out
