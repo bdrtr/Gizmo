@@ -584,7 +584,7 @@ fn update_panel(world: &mut World, game: &mut Game, toggle: bool) {
             if drag.just_started() {
                 world.add_component(view, ZIndex(50));
             }
-            world.add_component(view, UiTransform { translation: drag.delta(), opacity: 1.0 });
+            world.add_component(view, UiTransform { translation: drag.delta(), opacity: 1.0, ..Default::default() });
         }
         let (colour, label) = match bag.slot(i) {
             Some(stack) => (item_colour(&stack.item), format!("{}\n×{}", game.catalog.name(&stack.item), stack.count)),

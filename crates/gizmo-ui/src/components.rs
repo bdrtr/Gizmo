@@ -497,6 +497,10 @@ pub struct Node {
     /// The border's width at the top, in window pixels ([`Style::border`]): how wide a
     /// [`BorderColor`] is drawn.
     pub border: f32,
+    /// How much it is scaled, its own [`UiTransform::scale`](crate::UiTransform) and its ancestors' together
+    /// (`size`, `position`, `inset` and `border` already are): what its text, corners and shadow are scaled
+    /// by where they are drawn.
+    pub scale: f32,
 }
 
 impl Node {
@@ -521,6 +525,7 @@ impl Default for Node {
             visible: true,
             inset: gizmo_math::Vec4::ZERO,
             border: 0.0,
+            scale: 1.0,
         }
     }
 }

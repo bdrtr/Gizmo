@@ -192,7 +192,7 @@ fn build_menu(world: &mut World) {
     world.add_component(fire, VirtualButton::default());
 
     let card = spawn(world, "card", Some(root), row(40.0));
-    world.add_component(card, UiTransform { translation: Vec2::new(12.0, -4.0), opacity: 0.8 });
+    world.add_component(card, UiTransform { translation: Vec2::new(12.0, -4.0), opacity: 0.8, ..Default::default() });
     let toast = spawn(world, "toast", Some(root), row(40.0));
     world.add_component(toast, UiTween::translation(Vec2::new(0.0, 60.0), 0.5).and_opacity(0.0).with_ease(Ease::OutCubic).with_delay(0.05));
 }

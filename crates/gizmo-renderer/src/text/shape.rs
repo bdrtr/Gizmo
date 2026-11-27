@@ -251,7 +251,8 @@ fn shape_item(styles: &Styles<'_>, text: &str, item: &Item, rtl: bool, out: &mut
     // A quarter turn clockwise puts a glyph's ascender to the right of its baseline, so the baseline goes
     // this far left of the column's middle for the face's height to sit centred on it.
     let turned_baseline = -(scaled.ascent() + scaled.descent()) / 2.0;
-    for (info, position) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+    let infos = shaped.glyph_infos();
+    for (n, (info, position)) in infos.iter().zip(shaped.glyph_positions()).enumerate() {
         // In a column the pen runs down `y` and `width` is how far it went; a shaper's `y` grows up.
         let (x, y) = if item.sideways {
             (turned_baseline + position.y_offset as f32 * scale, out.width + position.x_offset as f32 * scale)
@@ -274,5 +275,9 @@ fn shape_item(styles: &Styles<'_>, text: &str, item: &Item, rtl: bool, out: &mut
         } else {
             position.x_advance as f32 * scale
         };
+        // Letter spacing after each character: after the last glyph of each cluster.
+        if styles.spacing != 0.0 && infos.get(n + 1).is_none_or(|next| next.cluster != info.cluster) {
+            out.width += styles.spacing;
+        }
     }
 }

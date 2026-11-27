@@ -257,33 +257,42 @@ pub fn ui_layout_system(
     // which taffy does not lay out (its boxes keep whatever they held, the window's corner for
     // one never shown), and `Node::visible` is how the draw and the hit tests know.
     let shown = |e: Entity| styles.get(e).is_none_or(|(_, style)| style.display != crate::components::Display::None);
-    let mut stack: Vec<(Entity, gizmo_math::Vec2, bool)> = roots
+    // Each entry also carries what its ancestors' `UiTransform::scale`s do to a layout point: `k * p + t`.
+    let mut stack: Vec<(Entity, gizmo_math::Vec2, bool, (f32, gizmo_math::Vec2))> = roots
         .iter()
         .map(|&e| {
             let origin = match (styles.get(e), ctx.relative_layout(e)) {
                 (Some((_, style)), Some((size, _))) => root_origin(style, size, window_size),
                 _ => gizmo_math::Vec2::ZERO,
             };
-            (e, origin, true)
+            (e, origin, true, (1.0, gizmo_math::Vec2::ZERO))
         })
         .collect();
-    while let Some((entity, parent_origin, parent_visible)) = stack.pop() {
+    while let Some((entity, parent_origin, parent_visible, (pk, pt))) = stack.pop() {
         let visible = parent_visible && shown(entity);
         let Some((size, local)) = ctx.relative_layout(entity) else {
             continue;
         };
-        // A `UiTransform` moves the box after layout, and its children with it.
-        let abs = parent_origin + local + moved.get(entity).map_or(gizmo_math::Vec2::ZERO, |t| t.translation);
+        // A `UiTransform` moves the box after layout, and its children with it; its scale grows them all
+        // about the box's centre, on top of what its ancestors' do.
+        let own = moved.get(entity);
+        let abs = parent_origin + local + own.map_or(gizmo_math::Vec2::ZERO, |t| t.translation);
+        let ko = own.map_or(1.0, |t| if t.scale.is_finite() { t.scale.max(0.0) } else { 1.0 });
+        let centre = abs + size * 0.5;
+        let (k, t) = (pk * ko, pt + centre * (pk * (1.0 - ko)));
         if let Some(mut node) = nodes.get_mut(entity) {
-            node.size = size * s;
-            node.position = abs * s;
-            let inset = ctx.insets(entity) * s;
+            node.size = size * (k * s);
+            node.position = (abs * k + t) * s;
+            let inset = ctx.insets(entity) * (k * s);
             if node.inset != inset {
                 node.inset = inset;
             }
-            let border = ctx.border_top(entity) * s;
+            let border = ctx.border_top(entity) * (k * s);
             if node.border != border {
                 node.border = border;
+            }
+            if node.scale != k {
+                node.scale = k;
             }
             if node.visible != visible {
                 node.visible = visible;
@@ -313,7 +322,7 @@ pub fn ui_layout_system(
                 origin = abs - scroll.offset / s;
             }
             for &child_id in kids {
-                stack.push((child_id, origin, visible));
+                stack.push((child_id, origin, visible, (k, t)));
             }
         }
     }
@@ -890,7 +899,7 @@ mod tests {
         world.add_component(next, Parent(root));
         world.add_component(root, Children(vec![card, next]));
 
-        world.add_component(card, UiTransform { translation: Vec2::new(40.0, 5.0), opacity: 1.0 });
+        world.add_component(card, UiTransform { translation: Vec2::new(40.0, 5.0), opacity: 1.0, ..Default::default() });
         schedule.run(&mut world, 0.016);
         assert_vec2(node_of(&world, card).position, 40.0, 5.0);
         assert_vec2(node_of(&world, label).position, 50.0, 15.0);
@@ -913,6 +922,62 @@ mod tests {
         schedule.run(&mut world, 0.016);
         assert_vec2(node_of(&world, next).position, 100.0, 100.0);
         assert!(world.query::<&UiTween>().get(next).unwrap().is_finished());
+    }
+
+    /// **`UiTransform::scale` is CSS's `transform: scale`.** A 100 × 100 card with 10 px of padding, scaled
+    /// by 2, grows about its centre to 200 × 200 at (-50, -50) — its padding and its child with it, the child
+    /// 20 × 20 → 40 × 40 at 20 px in — while its sibling stays where the layout put it. A child's own scale is
+    /// on top of its parent's, about its own centre; a tween drives it.
+    #[test]
+    fn a_ui_transform_scales_the_box_and_its_children_about_its_centre() {
+        use crate::animate::{UiTransform, UiTween};
+        let (mut world, mut schedule) = make_world();
+        let root = world.spawn();
+        world.add_component(root, column_style(300.0, 300.0));
+        world.add_component(root, Node::default());
+        let card = world.spawn();
+        world.add_component(card, padded_style(100.0, 100.0, 10.0, 10.0));
+        world.add_component(card, Node::default());
+        world.add_component(card, Parent(root));
+        let label = world.spawn();
+        world.add_component(label, sized_style(20.0, 20.0));
+        world.add_component(label, Node::default());
+        world.add_component(label, Parent(card));
+        world.add_component(card, Children(vec![label]));
+        let next = world.spawn();
+        world.add_component(next, sized_style(100.0, 50.0));
+        world.add_component(next, Node::default());
+        world.add_component(next, Parent(root));
+        world.add_component(root, Children(vec![card, next]));
+
+        world.add_component(card, UiTransform { scale: 2.0, ..Default::default() });
+        schedule.run(&mut world, 0.016);
+        let n = node_of(&world, card);
+        assert_vec2(n.position, -50.0, -50.0);
+        assert_vec2(n.size, 200.0, 200.0);
+        assert_eq!((n.scale, n.inset.x), (2.0, 20.0));
+        assert_vec2(node_of(&world, label).position, -30.0, -30.0);
+        assert_vec2(node_of(&world, label).size, 40.0, 40.0);
+        assert_eq!(node_of(&world, label).scale, 2.0);
+        assert_vec2(node_of(&world, next).position, 0.0, 100.0);
+        assert_eq!(node_of(&world, next).scale, 1.0);
+
+        // The label at half its own size, about its own centre (-10, -10 in the card's frame, -10 × 2 … ).
+        world.add_component(label, UiTransform { scale: 0.5, ..Default::default() });
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, label).position, -20.0, -20.0);
+        assert_vec2(node_of(&world, label).size, 20.0, 20.0);
+        assert_eq!(node_of(&world, label).scale, 1.0);
+
+        let mut time = gizmo_core::time::Time::default();
+        time.update(0.25);
+        world.insert_resource(time);
+        world.add_component(card, UiTween::scale(1.0, 0.5));
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, card).size, 150.0, 150.0);
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, card).size, 100.0, 100.0);
+        assert_vec2(node_of(&world, card).position, 0.0, 0.0);
     }
 
     /// A `Children` cycle must not reach the layout engine.

@@ -42,14 +42,7 @@ pub fn text_content_measure(fonts: std::sync::Arc<crate::renderer::text::FontLib
         if matches!(t.space, crate::renderer::components::TextSpace::World { .. }) {
             return None;
         }
-        let runs = t.style_runs();
-        let laid = if t.vertical && t.upright {
-            fonts.layout_vertical_upright(t.font, t.size_px, &t.content, t.max_width, &runs)
-        } else if t.vertical {
-            fonts.layout_vertical(t.font, t.size_px, &t.content, t.max_width, &runs)
-        } else {
-            fonts.layout_styled(t.font, t.size_px, &t.content, t.max_width, &runs)
-        }?;
+        let laid = fonts.layout_text(t, t.max_width)?;
         Some(Vec2::new(laid.width, laid.height))
     }))
 }
@@ -181,24 +174,26 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     let nodes = world.query::<&crate::ui::Node>();
     let mut out: std::collections::HashMap<Entity, BoxStyle> = std::collections::HashMap::new();
     let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(0.0, |n| n.border), radius: 0.0, gradient: None, shadow: None, backdrop: 0.0 };
-    // (a UI pixel is this many window pixels)
-    let k = ui_text_scale(world).unwrap_or(1.0);
+    // (a UI pixel is this many window pixels, times what the node is scaled by: `UiTransform::scale`)
+    let ui = ui_text_scale(world).unwrap_or(1.0);
+    let scale = |e: Entity| ui * nodes.get(e).map_or(1.0, |n| n.scale);
     for (e, b) in backdrops.iter() {
         if b.0 > 0.0 {
-            out.entry(e).or_insert_with(|| new(e)).backdrop = b.0 * k;
+            out.entry(e).or_insert_with(|| new(e)).backdrop = b.0 * scale(e);
         }
     }
     for (e, b) in borders.iter() {
         out.entry(e).or_insert_with(|| new(e)).border = Some(b.0);
     }
     for (e, r) in radii.iter() {
-        out.entry(e).or_insert_with(|| new(e)).radius = r.0;
+        out.entry(e).or_insert_with(|| new(e)).radius = r.0 * scale(e);
     }
     for (e, g) in gradients.iter() {
         out.entry(e).or_insert_with(|| new(e)).gradient = Some((g.from, g.to, g.horizontal));
     }
     for (e, s) in shadows.iter() {
-        out.entry(e).or_insert_with(|| new(e)).shadow = Some((s.color, s.offset, s.blur, s.spread));
+        let k = scale(e);
+        out.entry(e).or_insert_with(|| new(e)).shadow = Some((s.color, s.offset * k, s.blur * k, s.spread * k));
     }
     (!out.is_empty()).then_some(out)
 }
@@ -285,6 +280,8 @@ fn scale_text(item: &Text, k: f32) -> Text {
     t.size_px *= k;
     t.max_width = t.max_width.map(|w| w * k);
     t.space = t.space.with_scaled_margin(k);
+    t.letter_spacing *= k;
+    t.line_height = t.line_height.map(|l| l * k);
     for s in &mut t.shadows {
         s.offset *= k;
         s.blur *= k;
@@ -643,6 +640,17 @@ impl<'w> TextLookups<'w> {
         }
     }
 
+    /// What a UI node is scaled by (`Node::scale`); 1 for none.
+    pub(super) fn node_scale(&self, entity: Entity) -> f32 {
+        #[cfg(feature = "ui")]
+        return self.ui.nodes.get(entity).map_or(1.0, |n| n.scale);
+        #[cfg(not(feature = "ui"))]
+        {
+            let _ = entity;
+            1.0
+        }
+    }
+
     pub(super) fn opacity(&self, entity: Entity) -> f32 {
         #[cfg(feature = "ui")]
         {
@@ -858,6 +866,9 @@ pub fn record_text(
         let scaled;
         let alpha = lookups.opacity(id);
         let k = text_scale(world, anchor.is_some(), item.space.needs_world_position());
+        // A label on a scaled node (`UiTransform::scale`, its own or an ancestor's) is drawn at that scale.
+        let ns = if anchor.is_some() { lookups.node_scale(id) } else { 1.0 };
+        let k = if ns == 1.0 { k } else { Some(k.unwrap_or(1.0) * ns) };
         let item = match (k, alpha < 1.0) {
             (None, false) => item,
             (k, _) => {
@@ -1016,13 +1027,13 @@ mod clip_tests {
         let card = world.spawn_bundle((
             node(0.0, 0.0, 50.0, 50.0),
             crate::ui::BackgroundColor(Vec4::new(1.0, 0.0, 0.0, 1.0)),
-            crate::ui::UiTransform { translation: Vec2::ZERO, opacity: 0.5 },
+            crate::ui::UiTransform { translation: Vec2::ZERO, opacity: 0.5, ..Default::default() },
         ));
         let face = world.spawn_bundle((
             node(5.0, 5.0, 40.0, 40.0),
             crate::ui::BackgroundColor(Vec4::new(0.0, 1.0, 0.0, 0.8)),
             crate::ui::ProgressBar { value: 1.0, fill: Vec4::ONE },
-            crate::ui::UiTransform { translation: Vec2::ZERO, opacity: 0.5 },
+            crate::ui::UiTransform { translation: Vec2::ZERO, opacity: 0.5, ..Default::default() },
         ));
         world.add_child(card, face);
         assert_eq!(TextLookups::new(&world).opacity(face), 0.25);

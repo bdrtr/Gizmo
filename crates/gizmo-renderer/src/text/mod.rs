@@ -239,7 +239,7 @@ pub struct FontLibrary {
 
 /// Face, size, wrap width and the runs of another style, as bits: what a layout depends on, next to its
 /// text.
-type LayoutKey = (u32, u32, Option<u32>, Vec<(u32, u32, u32)>, u8);
+type LayoutKey = (u32, u32, Option<u32>, Vec<(u32, u32, u32)>, u8, u32, Option<u32>);
 
 /// A stretch of a text in another face or size, from byte `start` of it to the next run. Whatever comes
 /// before the first run is in the text's own.
@@ -272,11 +272,14 @@ struct Styles<'a> {
     vertical: bool,
     /// And everything in them stands, Latin included.
     upright: bool,
+    /// Room after every character (`Text::letter_spacing`) and the line's height if set (`Text::line_height`).
+    spacing: f32,
+    line_height: Option<f32>,
 }
 
 impl<'a> Styles<'a> {
     fn single(faces: Faces<'a>, px: f32) -> Self {
-        Self { faces: vec![faces], px: vec![px], starts: vec![0], vertical: false, upright: false }
+        Self { faces: vec![faces], px: vec![px], starts: vec![0], vertical: false, upright: false, spacing: 0.0, line_height: None }
     }
 
     /// Adds `runs`, kept to byte offsets that are in `text`, on a character and in order. One that names
@@ -526,7 +529,17 @@ impl FontLibrary {
         max_width: Option<f32>,
         runs: &[StyleRun],
     ) -> Option<TextLayout> {
-        self.laid_out(font, px, text, max_width, runs, 0)
+        self.laid_out(font, px, text, max_width, runs, 0, Spacing::default())
+    }
+
+    /// `text` as it is drawn: in lines or columns as it asks, in its runs' faces and sizes, with its
+    /// [`letter_spacing`](crate::components::Text::letter_spacing) and
+    /// [`line_height`](crate::components::Text::line_height), lines broken past `wrap`.
+    #[must_use]
+    pub fn layout_text(&self, text: &crate::components::Text, wrap: Option<f32>) -> Option<TextLayout> {
+        let runs = text.style_runs();
+        let orientation = u8::from(text.vertical) + u8::from(text.vertical && text.upright);
+        self.laid_out(text.font, text.size_px, &text.content, wrap, &runs, orientation, Spacing { letter: text.letter_spacing, line: text.line_height })
     }
 
     /// Text in columns, as Chinese, Japanese and Korean can be set: each line top to bottom, breaking past
@@ -545,7 +558,7 @@ impl FontLibrary {
         max_height: Option<f32>,
         runs: &[StyleRun],
     ) -> Option<TextLayout> {
-        self.laid_out(font, px, text, max_height, runs, 1)
+        self.laid_out(font, px, text, max_height, runs, 1, Spacing::default())
     }
 
     /// [`layout_vertical`](Self::layout_vertical) with every character standing, one below the other.
@@ -558,7 +571,7 @@ impl FontLibrary {
         max_height: Option<f32>,
         runs: &[StyleRun],
     ) -> Option<TextLayout> {
-        self.laid_out(font, px, text, max_height, runs, 2)
+        self.laid_out(font, px, text, max_height, runs, 2, Spacing::default())
     }
 
     fn laid_out(
@@ -570,11 +583,13 @@ impl FontLibrary {
         runs: &[StyleRun],
         // 0 in lines, 1 in columns, 2 in columns with everything standing.
         orientation: u8,
+        spacing: Spacing,
     ) -> Option<TextLayout> {
         let faces = Faces::new(self, font)?;
         let max_width = max_width.filter(|w| w.is_finite() && *w > 0.0);
         let bits = runs.iter().map(|r| (r.start, r.font.0, r.px.to_bits())).collect();
-        let key = (font.0, px.to_bits(), max_width.map(f32::to_bits), bits, orientation);
+        let line = spacing.line.filter(|l| l.is_finite() && *l >= 0.0);
+        let key = (font.0, px.to_bits(), max_width.map(f32::to_bits), bits, orientation, spacing.letter.to_bits(), line.map(f32::to_bits));
         let mut recent = self.recent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let same_style = recent.entry(key).or_default();
         if let Some(found) = same_style.get(text) {
@@ -583,6 +598,8 @@ impl FontLibrary {
         let mut styles = Styles::single(faces, px).with_runs(self, text, runs);
         styles.vertical = orientation != 0;
         styles.upright = orientation == 2;
+        styles.spacing = if spacing.letter.is_finite() { spacing.letter } else { 0.0 };
+        styles.line_height = line;
         let laid_out = layout(&styles, text, max_width);
         if same_style.len() >= RECENT_LAYOUTS {
             same_style.clear();
@@ -590,6 +607,13 @@ impl FontLibrary {
         same_style.insert(text.to_string(), laid_out.clone());
         Some(laid_out)
     }
+}
+
+/// A text's letter spacing and line height, for [`FontLibrary::layout_text`].
+#[derive(Clone, Copy, Debug, Default)]
+struct Spacing {
+    letter: f32,
+    line: Option<f32>,
 }
 
 /// A text's face and the library's fallback chain: which face draws each character.
@@ -745,20 +769,25 @@ fn layout(styles: &Styles<'_>, text: &str, max_width: Option<f32>) -> TextLayout
     }
     let mut top = 0.0;
     // Columns are laid out from the right, so the box's width comes first.
+    // A set line height is the line's; the glyphs keep their ascent and descent, centred in it (CSS's
+    // half-leading).
+    let line_height = |m: LineMetrics| styles.line_height.unwrap_or(m.line_height());
     let columns: f32 = if styles.vertical {
-        lines.iter().map(|(line, _, at)| styles.metrics(*at..at + line.len()).line_height()).sum()
+        lines.iter().map(|(line, _, at)| line_height(styles.metrics(*at..at + line.len()))).sum()
     } else {
         0.0
     };
     for (line_index, (line, level, line_start)) in lines.iter().enumerate() {
         // Line height is the faces' the text asked for, whatever a fallback glyph would want.
         let metrics = styles.metrics(*line_start..line_start + line.len());
+        let height = line_height(metrics);
+        let lead = if styles.line_height.is_some() { (height - (metrics.ascent - metrics.descent)) / 2.0 } else { 0.0 };
         let (pen_x, pen_y) = if styles.vertical {
-            (columns - top - metrics.line_height() / 2.0, 0.0)
+            (columns - top - height / 2.0, 0.0)
         } else {
-            (0.0, top + metrics.ascent)
+            (0.0, top + lead + metrics.ascent)
         };
-        top += metrics.line_height();
+        top += height;
         let shaped = shape::shape_line(styles, line, *line_start, *level);
         for g in shaped.glyphs {
             // A glyph with no outline — a space, or a codepoint this face does not cover — still
@@ -1524,6 +1553,33 @@ fn a_run_in_another_size_scales_its_glyphs_and_makes_its_line_taller() {
         mixed.glyphs.iter().map(|g| g.y).collect::<Vec<_>>()
     );
     assert_eq!(mixed.glyphs[2].y, big.glyphs[0].y, "at the large part's ascent");
+}
+
+/// **CSS's `letter-spacing` and `line-height`.** Spacing is added after every character, the last one
+/// too (a browser's inline box keeps it), so "AAA" with 5 px is 15 px wider and its glyphs step 5 px
+/// further each; a wrap measures with it. A set line height is the line's, the glyphs centred in it:
+/// half of what it adds to the face's ascent and descent above the baseline.
+#[test]
+fn letter_spacing_widens_after_each_character_and_line_height_centres_the_line() {
+    use crate::components::Text;
+    let (lib, id) = library();
+    let plain = lib.layout_text(&Text::screen("AAA", id, 20.0, gizmo_math::Vec2::ZERO), None).unwrap();
+    let spaced = lib.layout_text(&Text::screen("AAA", id, 20.0, gizmo_math::Vec2::ZERO).with_letter_spacing(5.0), None).unwrap();
+    assert_eq!(spaced.width, plain.width + 15.0, "after each of three characters");
+    for (i, (a, b)) in plain.glyphs.iter().zip(&spaced.glyphs).enumerate() {
+        assert_eq!(b.x, a.x + 5.0 * i as f32, "glyph {i}");
+    }
+    // "AA AA" wraps between the words once the spacing makes the line too wide.
+    let one = lib.layout_text(&Text::screen("AA AA", id, 20.0, gizmo_math::Vec2::ZERO), Some(plain.width * 2.0)).unwrap();
+    let two = lib.layout_text(&Text::screen("AA AA", id, 20.0, gizmo_math::Vec2::ZERO).with_letter_spacing(10.0), Some(plain.width * 2.0)).unwrap();
+    assert_eq!((one.lines, two.lines), (1, 2), "the wrap measures with the spacing");
+    // Line height: two lines 30 px apart, the baseline half the leading lower.
+    let m = lib.metrics(id, 20.0).unwrap();
+    let tall = lib.layout_text(&Text::screen("A\nA", id, 20.0, gizmo_math::Vec2::ZERO).with_line_height(30.0), None).unwrap();
+    assert_eq!(tall.height, 60.0);
+    let lead = (30.0 - (m.ascent - m.descent)) / 2.0;
+    assert!((tall.glyphs[0].y - (lead + m.ascent)).abs() < 1e-4, "{} vs {}", tall.glyphs[0].y, lead + m.ascent);
+    assert!((tall.glyphs[1].y - tall.glyphs[0].y - 30.0).abs() < 1e-4);
 }
 
 /// Each line is as tall as its own tallest thing, and a line below a tall one starts below it.

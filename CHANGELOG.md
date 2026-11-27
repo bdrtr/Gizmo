@@ -50,6 +50,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`UiTransform::scale`** — CSS's `transform: scale(…)`: the node and everything in it grows or shrinks about
+  its centre after layout (a child's scale on top of its parent's), hit-tested where it is drawn, nothing around
+  it reflowing. The layout writes the scaled box, padding and border and the scale itself (`Node::scale`); the
+  draw scales the node's text, corner radius, shadow and backdrop blur by it. `UiTween::scale` /
+  `and_scale` animate it. A box's corner radius and shadow now also follow the `UiScale`, as its border did.
+- **CSS's `letter-spacing` and `line-height`**: `Text::letter_spacing` adds room after every character (the
+  last one too, as a browser's inline box keeps it; wrapping measures with it) and `Text::line_height` sets a
+  line's height with the glyphs centred in it (half the leading above). `FontLibrary::layout_text` lays out a
+  `Text` with all of it — lines or columns, runs, spacing — and is what the draw and the UI's content
+  measure use.
 - **A text's gradient and its shadows**: `Text::gradient` (`TextGradient::vertical(top, bottom)`, an optional
   stop between — CSS's `linear-gradient(180deg, …)` with `background-clip: text`) fills screen glyphs down the
   text's box, mixed in the display encoding; `Text::shadows` (`TextShadow::new(offset, blur, color)` — CSS's

@@ -114,6 +114,7 @@ pub fn engine_properties(reg: &mut PropertyRegistry) -> Vec<PropertyError> {
     taken.extend(reg.register_lanes::<Sprite, Vec4>("Sprite.uv_rect", |s| Vec4::from_array(s.uv_rect), |s, v| s.uv_rect = v.to_array()).err());
     taken.extend(reg.register_lanes::<Text, Vec4>("Text.color", |t| t.color, |t, v| t.color = v).err());
     taken.extend(reg.register::<Text, f32>("Text.size_px", |t| t.size_px, |t, v| t.size_px = v).err());
+    taken.extend(reg.register::<Text, f32>("Text.letter_spacing", |t| t.letter_spacing, |t, v| t.letter_spacing = v).err());
 
     // ── Post-processing: its uniforms are written from the component every frame.
     taken.extend(reg.register::<PostProcess, f32>("PostProcess.bloom_intensity", |p| p.bloom_intensity, |p, v| p.bloom_intensity = v).err());

@@ -19815,6 +19815,60 @@ fn a_text_takes_a_gradient_and_a_soft_shadow() {
     });
 }
 
+/// **A scaled node is drawn scaled, its label with it** — CSS's `transform: scale(2)`. A 40 × 20 black box
+/// in the middle of a white page, holding a red label, drawn at twice its size about its centre: it covers
+/// 24..104 across, and its label's glyphs are twice as wide (each glyph's box and the room between them).
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_scaled_node_draws_its_box_and_label_scaled() {
+    use gizmo_renderer::components::Text;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.bloom_intensity = 0.0;
+        let font = renderer.load_font(gizmo_renderer::text::synthetic::synthetic_face()).unwrap();
+        let px = |f: &[u8], x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i] as i32, f[i + 1] as i32, f[i + 2] as i32] };
+        let draw = |scale: f32| {
+            let mut world = World::new();
+            world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+            let node = |x: f32, y: f32, w: f32, h: f32| crate::ui::Node { position: gizmo_math::Vec2::new(x, y), size: gizmo_math::Vec2::new(w, h), visible: true, ..Default::default() };
+            world.spawn_bundle((node(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundColor(Vec4::ONE)));
+            // (the layout writes a scaled node's box and scale; this is what it writes for a 40 × 20 box at 44, 54)
+            let k = scale;
+            let mut boxed = node(64.0 - 20.0 * k, 64.0 - 10.0 * k, 40.0 * k, 20.0 * k);
+            boxed.scale = k;
+            let b = world.spawn_bundle((boxed, crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 1.0)), crate::ui::BorderRadius(4.0), crate::ui::ZIndex(1)));
+            let label = Text::screen("AA", font, 16.0, gizmo_math::Vec2::ZERO).with_color(Vec4::new(1.0, 0.0, 0.0, 1.0));
+            world.add_component(b, label);
+            world
+        };
+        let mut plain = draw(1.0);
+        let one = render_world(&mut renderer, &mut plain).await;
+        let mut big = draw(2.0);
+        let two = render_world(&mut renderer, &mut big).await;
+        assert!(px(&one, 30, 81)[0] >= 250, "unscaled, the box ends at 44: {:?}", px(&one, 30, 81));
+        assert!(px(&two, 30, 81)[0] <= 8, "scaled by 2 it reaches 24: {:?}", px(&two, 30, 81));
+        // Its corners are rounded by 8 now: the very corner pixel shows the page.
+        assert!(px(&two, 25, 45)[0] >= 200, "the corner is cut by twice the radius: {:?}", px(&two, 25, 45));
+        let red_span = |f: &[u8]| {
+            let xs: Vec<usize> = (0..128).filter(|&x| (0..128).any(|y| { let p = px(f, x, y); p[0] > 150 && p[1] < 80 })).collect();
+            (xs[0], *xs.last().unwrap())
+        };
+        let (a0, a1) = red_span(&one);
+        let (b0, b1) = red_span(&two);
+        let (w1, w2) = ((a1 - a0 + 1) as f32, (b1 - b0 + 1) as f32);
+        assert!((w2 / w1 - 2.0).abs() < 0.15, "the label is twice as wide: {w1} → {w2}");
+    });
+}
+
 /// **The UI blends in display space, as a browser composites a page.** Half-transparent black over white
 /// reads 128 in Chrome — `0.5 × 255`, the encoded values mixed — and read 188 here while the overlay blended
 /// in linear light (`0.5` linear, encoded), which is why a glass panel ported from a web UI came out lighter
@@ -20743,7 +20797,7 @@ fn a_ui_draws_the_same_after_a_save_and_reopen() {
         let bar = spawn(&mut world, Some(panel), px(100.0, 10.0), Vec4::new(0.15, 0.15, 0.15, 1.0));
         world.add_component(bar, ProgressBar::new(0.4));
         let card = spawn(&mut world, Some(panel), px(50.0, 20.0), Vec4::new(0.9, 0.2, 0.6, 1.0));
-        world.add_component(card, UiTransform { translation: gizmo_math::Vec2::new(30.0, 0.0), opacity: 0.5 });
+        world.add_component(card, UiTransform { translation: gizmo_math::Vec2::new(30.0, 0.0), opacity: 0.5, ..Default::default() });
         schedule.run(&mut world, 0.0);
         let drawn = render_world(&mut renderer, &mut world).await;
         crate::scene::SceneData::save(&world, &scene_path, &crate::full_scene_registry()).expect("saves");

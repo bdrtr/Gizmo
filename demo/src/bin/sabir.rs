@@ -457,7 +457,7 @@ fn lay_out(world: &mut World, game: &mut Game, slide: bool) {
         world.add_component(e, ZIndex(layer));
         if slide && before != at {
             let from = before - at;
-            world.add_component(e, UiTransform { translation: from, opacity: 1.0 });
+            world.add_component(e, UiTransform { translation: from, opacity: 1.0, ..Default::default() });
             world.add_component(e, UiTween::translation(Vec2::ZERO, 0.18).with_ease(Ease::OutCubic));
         }
         game.shown[usize::from(c)] = at;
@@ -768,7 +768,7 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
                     let e = game.views[usize::from(c)];
                     world.remove_component::<UiTween>(e);
                     world.add_component(e, ZIndex(200 + j as i32));
-                    world.add_component(e, UiTransform { translation: drag.delta() / k, opacity: 1.0 });
+                    world.add_component(e, UiTransform { translation: drag.delta() / k, opacity: 1.0, ..Default::default() });
                 }
             }
         }

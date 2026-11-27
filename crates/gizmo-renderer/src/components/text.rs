@@ -72,6 +72,14 @@ pub struct Text {
     /// text, which is the same picture). Screen text only.
     #[serde(default)]
     pub shadows: Vec<TextShadow>,
+    /// Extra room after every character, in glyph pixels — CSS's `letter-spacing` (after the last one too,
+    /// as a browser leaves it). Negative draws them closer.
+    #[serde(default)]
+    pub letter_spacing: f32,
+    /// The distance from one line's top to the next one's, in glyph pixels — CSS's `line-height`; the
+    /// glyphs sit in the middle of it (half the leading above, half below). `None` is the face's own.
+    #[serde(default)]
+    pub line_height: Option<f32>,
 }
 
 /// A [`Text`]'s fill from the top of its box to the bottom: `top` at 0, `bottom` at 1 and, if set, one more
@@ -215,6 +223,8 @@ impl Text {
             font_name: None,
             gradient: None,
             shadows: Vec::new(),
+            letter_spacing: 0.0,
+            line_height: None,
         }
     }
 
@@ -240,6 +250,8 @@ impl Text {
             font_name: None,
             gradient: None,
             shadows: Vec::new(),
+            letter_spacing: 0.0,
+            line_height: None,
         }
     }
 
@@ -267,6 +279,8 @@ impl Text {
             font_name: None,
             gradient: None,
             shadows: Vec::new(),
+            letter_spacing: 0.0,
+            line_height: None,
         }
     }
 
@@ -294,6 +308,8 @@ impl Text {
             font_name: None,
             gradient: None,
             shadows: Vec::new(),
+            letter_spacing: 0.0,
+            line_height: None,
         }
     }
 
@@ -392,6 +408,20 @@ impl Text {
     #[must_use]
     pub fn with_gradient(mut self, gradient: TextGradient) -> Self {
         self.gradient = Some(gradient);
+        self
+    }
+
+    /// Sets the room after every character — see [`letter_spacing`](Self::letter_spacing).
+    #[must_use]
+    pub fn with_letter_spacing(mut self, px: f32) -> Self {
+        self.letter_spacing = px;
+        self
+    }
+
+    /// Sets the line's height — see [`line_height`](Self::line_height).
+    #[must_use]
+    pub fn with_line_height(mut self, px: f32) -> Self {
+        self.line_height = Some(px);
         self
     }
 

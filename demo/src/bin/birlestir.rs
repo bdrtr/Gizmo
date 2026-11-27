@@ -563,7 +563,7 @@ fn draw(world: &mut World, game: &Game) {
                     world.add_component(e, ZIndex(50));
                     world.remove_component::<UiTween>(e);
                 }
-                world.add_component(e, UiTransform { translation: drag.delta() / k, opacity: 1.0 });
+                world.add_component(e, UiTransform { translation: drag.delta() / k, opacity: 1.0, ..Default::default() });
             }
         }
         let colour = if tier == 0 { Vec4::ZERO } else { COLOURS[tier as usize - 1] };
