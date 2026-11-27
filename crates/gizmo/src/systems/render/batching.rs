@@ -149,6 +149,9 @@ pub(crate) enum DrawLayer {
     Transmissive,
     /// Blended geometry, sorted back-to-front among itself.
     Transparent,
+    /// Drawn over all of it ([`Material::on_top`](crate::renderer::components::Material::on_top)):
+    /// no depth test, so nothing drawn after it may cover it. Back to front among itself.
+    Overlay,
 }
 
 /// Whether a material's draw goes into the blended bucket rather than the opaque one.
@@ -186,8 +189,10 @@ pub fn draws_blended(is_transparent: bool, alpha: f32, alpha_cutoff: f32) -> boo
 /// sub-1.0 albedo alpha (a haze pass over the skyline), and `is_transparent` is inferred from
 /// that alpha — but a backdrop that sorted into the transparent bucket would be painted over
 /// the world it is behind, which is the exact failure the layer exists to prevent.
-pub(crate) fn draw_layer(is_backdrop: bool, is_transmissive: bool, is_transparent: bool) -> DrawLayer {
-    if is_backdrop {
+pub(crate) fn draw_layer(is_backdrop: bool, is_transmissive: bool, is_transparent: bool, on_top: bool) -> DrawLayer {
+    if on_top {
+        DrawLayer::Overlay
+    } else if is_backdrop {
         DrawLayer::Backdrop
     } else if is_transmissive {
         DrawLayer::Transmissive
@@ -230,7 +235,7 @@ pub(crate) fn cmp_draw_order(a: (DrawLayer, f32), b: (DrawLayer, f32)) -> std::c
         // are composited by paint order alone → farther one first (descending depth).
         Ordering::Equal => match a.0 {
             DrawLayer::Opaque => Ordering::Equal,
-            DrawLayer::Backdrop | DrawLayer::Transmissive | DrawLayer::Transparent => {
+            DrawLayer::Backdrop | DrawLayer::Transmissive | DrawLayer::Transparent | DrawLayer::Overlay => {
                 b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal)
             }
         },
@@ -410,6 +415,8 @@ pub struct DrawItem {
     pub(super) blend_mode: crate::renderer::components::BlendMode,
     /// This batch's slot in the frame's paint order — see [`draw_layer`].
     pub(super) layer: DrawLayer,
+    /// Drawn without a depth test, last (`Material::on_top`); an unlit draw's alone.
+    pub(super) on_top: bool,
     /// Start of this batch's CAMERA-visible instances in region A of the instance buffer.
     pub(super) first_instance: u32,
     /// Number of camera-visible instances (== the old camera-culled set). Main/geometry
@@ -537,6 +544,8 @@ pub(crate) struct BatchKey {
     /// The blend is baked into the pipeline, so — like every flag here — two materials that
     /// differ only in it must not share a batch.
     blend_mode: crate::renderer::components::BlendMode,
+    /// Another pipeline and another layer.
+    on_top: bool,
     unlit: bool,
     baked_lit: bool,
     is_skybox: bool,
@@ -1192,7 +1201,9 @@ impl Walk<'_> {
         // Which forward pipeline, once `unlit` has said "not the deferred one".
         let is_water = routing.is_water;
         let is_grid = routing.is_grid;
-        let is_transparent = draws_blended(obj.mat.is_transparent, obj.mat.albedo.w, obj.mat.alpha_cutoff);
+        // Over everything (`Material::on_top`): an unlit draw's, and blended whatever its alpha says.
+        let on_top = obj.mat.on_top && routing.unlit_material && routing.custom.is_none();
+        let is_transparent = draws_blended(obj.mat.is_transparent, obj.mat.albedo.w, obj.mat.alpha_cutoff) || on_top;
         // Only a blended draw blends; an opaque one's mode is moot and must not split it
         // from its opaque neighbours.
         let is_transmissive = obj.mat.is_transmissive();
@@ -1237,6 +1248,7 @@ impl Walk<'_> {
             wire: wire.as_ref().map(|w| std::sync::Arc::as_ptr(w) as usize),
             discards,
             blend_mode,
+            on_top,
             unlit,
             baked_lit,
             is_skybox,
@@ -1558,7 +1570,8 @@ fn build_draw_items(cache: &RenderCache, region_b: usize, cam_pos: Vec3, shadows
             is_transparent: batch.key.is_transparent,
             is_transmissive: batch.key.is_transmissive,
             blend_mode: batch.key.blend_mode,
-            layer: draw_layer(batch.key.is_backdrop, batch.key.is_transmissive, batch.key.is_transparent),
+            layer: draw_layer(batch.key.is_backdrop, batch.key.is_transmissive, batch.key.is_transparent, batch.key.on_top),
+            on_top: batch.key.on_top,
             first_instance,
             camera_count,
             shadow_chunks: {
@@ -1699,6 +1712,7 @@ mod batch_key_tests {
             wire: None,
             discards: false,
             blend_mode: Default::default(),
+            on_top: false,
             unlit: false,
             baked_lit: false,
             is_skybox: false,
@@ -1734,6 +1748,7 @@ mod batch_key_tests {
             wire: None,
             discards: false,
             blend_mode: Default::default(),
+            on_top: false,
             unlit: false,
             baked_lit: false,
             is_skybox: false,
@@ -1753,6 +1768,7 @@ mod batch_key_tests {
         let transparent = BatchKey {
             is_transparent: true,
             blend_mode: Default::default(),
+            on_top: false,
             ..base.clone()
         };
         let unlit = BatchKey {
@@ -1837,7 +1853,7 @@ mod transparent_order_tests {
     use crate::renderer::gpu_types::InstanceRaw;
     use bytemuck::Zeroable;
 
-    use DrawLayer::{Backdrop, Opaque, Transmissive, Transparent};
+    use DrawLayer::{Backdrop, Opaque, Overlay, Transmissive, Transparent};
 
     fn inst_at(x: f32, y: f32, z: f32) -> InstanceRaw {
         let mut i = InstanceRaw::zeroed();
@@ -1952,12 +1968,23 @@ mod transparent_order_tests {
     // transparent bucket and be painted over the world instead of behind it.
     #[test]
     fn a_transparent_backdrop_is_still_a_backdrop() {
-        assert_eq!(draw_layer(true, false, true), Backdrop);
-        assert_eq!(draw_layer(true, false, false), Backdrop);
-        assert_eq!(draw_layer(false, false, true), Transparent);
-        assert_eq!(draw_layer(false, false, false), Opaque);
-        assert_eq!(draw_layer(false, true, true), Transmissive, "glass is is_transparent too, and is not blended");
+        assert_eq!(draw_layer(true, false, true, false), Backdrop);
+        assert_eq!(draw_layer(true, false, false, false), Backdrop);
+        assert_eq!(draw_layer(false, false, true, false), Transparent);
+        assert_eq!(draw_layer(false, false, false, false), Opaque);
+        assert_eq!(draw_layer(false, true, true, false), Transmissive, "glass is is_transparent too, and is not blended");
         assert!(Opaque < Transmissive && Transmissive < Transparent, "the frame is copied after the world");
+    }
+
+    /// An on-top draw is last, after everything blended: nothing drawn later may cover it, since it
+    /// tests no depth. Back to front among itself.
+    #[test]
+    fn an_on_top_draw_is_last() {
+        assert_eq!(draw_layer(false, false, true, true), Overlay);
+        assert!(Transparent < Overlay);
+        let mut a = [(Overlay, 5.0), (Transparent, 1.0), (Overlay, 50.0), (Opaque, 9.0)];
+        a.sort_by(|x, y| cmp_draw_order(*x, *y));
+        assert_eq!(a, [(Opaque, 9.0), (Transparent, 1.0), (Overlay, 50.0), (Overlay, 5.0)]);
     }
 
     // A camera-locked batch's instance translations are offsets FROM THE VIEWER, so the

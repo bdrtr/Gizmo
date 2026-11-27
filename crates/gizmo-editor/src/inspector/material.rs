@@ -145,6 +145,18 @@ pub fn draw_material_section(
                             ui.checkbox(&mut mat.is_transparent, "Transparent").on_hover_text("Alpha blending etkinleştirir.");
                             ui.checkbox(&mut mat.is_double_sided, "Double Sided").on_hover_text("Backface culling'i kapatır.");
                         });
+                        ui.horizontal(|ui| {
+                            // `Material::on_top`: unlit bir malzemenin; açmak saydam da yapar (`with_on_top`).
+                            let unlit = mat.material_type == gizmo_renderer::components::MaterialType::Unlit;
+                            if ui
+                                .add_enabled(unlit, egui::Checkbox::new(&mut mat.on_top, "On Top"))
+                                .on_hover_text("Derinlik testi yok: önündeki her şeyin üstünde, en son çizilir — bir binanın içinden görünen zemin işareti. Yalnız Unlit malzemede.")
+                                .changed()
+                                && mat.on_top
+                            {
+                                mat.is_transparent = true;
+                            }
+                        });
 
                         // --- Blend Mode --- Alpha dışındaki her kip malzemeyi saydam yapar
                         // (`Material::with_blend_mode` ile aynı kural).

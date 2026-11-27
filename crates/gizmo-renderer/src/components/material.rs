@@ -272,6 +272,13 @@ pub struct Material {
     /// A car painted 0 is not darkened like the road it drives on, nor a puddle slid across its roof
     /// with the world (Lagarde, "Water drop 2b", 2013: darkening is the pores').
     pub porosity: f32,
+    /// Drawn over everything already in the frame: no depth test, no depth write, blended, after
+    /// every other blended draw (three.js's `depthTest: false` with a high `renderOrder`). A ground
+    /// marker that has to show through the building it rings, a target outline seen through a wall.
+    /// Sorted back to front among themselves. Set it with [`with_on_top`](Self::with_on_top).
+    ///
+    /// An unlit material's ([`MaterialType::Unlit`]): a lit one draws as it would without it.
+    pub on_top: bool,
     /// The maps [`bind_group`](Self::bind_group) was built from. Set by whatever builds it: a
     /// description, the glTF loader ([`Self::mark_maps_bound`]); [`Material::new`] takes it as none.
     /// When [`maps`](Self::maps) differs from it the first time `material_sync` sees the material,
@@ -626,6 +633,9 @@ pub struct MaterialDesc {
     /// See [`Material::porosity`]. A scene saved before it had one is porous, as it was drawn then.
     #[serde(default = "default_porosity")]
     pub porosity: f32,
+    /// See [`Material::on_top`]. `#[serde(default)]`: scenes saved before it read as depth-tested.
+    #[serde(default)]
+    pub on_top: bool,
 }
 
 fn default_attenuation_color() -> gizmo_math::Vec3 {
@@ -678,6 +688,7 @@ impl From<&Material> for MaterialDesc {
             attenuation_distance,
             specular_tint,
             porosity,
+            on_top,
         } = m;
         Self {
             albedo: *albedo,
@@ -703,6 +714,7 @@ impl From<&Material> for MaterialDesc {
             attenuation_distance: *attenuation_distance,
             specular_tint: *specular_tint,
             porosity: *porosity,
+            on_top: *on_top,
         }
     }
 }
@@ -738,6 +750,7 @@ impl MaterialDesc {
             attenuation_distance: self.attenuation_distance,
             specular_tint: self.specular_tint,
             porosity: self.porosity,
+            on_top: self.on_top,
         }
     }
 }
@@ -772,6 +785,7 @@ impl Default for MaterialDesc {
             attenuation_distance: 0.0,
             specular_tint: gizmo_math::Vec3::ONE,
             porosity: 1.0,
+            on_top: false,
         }
     }
 }
@@ -923,6 +937,17 @@ macro_rules! material_builders {
     pub fn with_blend_mode(mut self, mode: BlendMode) -> Self {
         self.blend_mode = mode;
         if mode != BlendMode::Alpha {
+            self.is_transparent = true;
+        }
+        self
+    }
+
+    /// Draws this over everything already in the frame — see [`Self::on_top`]. Also makes it
+    /// transparent: it blends, and writes no depth.
+    #[must_use]
+    pub fn with_on_top(mut self, on_top: bool) -> Self {
+        self.on_top = on_top;
+        if on_top {
             self.is_transparent = true;
         }
         self

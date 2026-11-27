@@ -212,6 +212,8 @@ fn a_material_description_survives_the_file() {
             specular_tint: gizmo::math::Vec3::new(1.0, 0.8, 0.6),
             // Not the porous default, so that a scene that lost it would fail here.
             porosity: 0.25,
+            // Not the default either.
+            on_top: true,
         },
     );
 

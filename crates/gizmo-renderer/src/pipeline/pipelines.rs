@@ -107,6 +107,9 @@ pub struct CorePipelines {
     /// The unlit pipeline under each of them — and, unlike `unlit`, not writing depth: a blended
     /// draw is sorted, and a glow writing depth would hide the glow behind it.
     pub blend_unlit: [wgpu::RenderPipeline; 3],
+    /// The unlit pipeline over everything (`Material::on_top`): no depth test, no depth write, culling
+    /// nothing. Alpha first, then each of `BlendMode::VARIANTS`.
+    pub on_top_unlit: [wgpu::RenderPipeline; 4],
     /// The forward-only path's decals ([`DecalRedraw`]): built while a frame draws one, `None` else
     /// and on the desktop, which paints its decals over the G-buffer.
     pub decal_redraw: Option<DecalRedraw>,
@@ -340,6 +343,7 @@ pub(super) fn build_core_pipelines(
         unlit_blended,
         unlit_keeps,
         blend_unlit,
+        on_top_unlit,
         baked_lit,
         baked_lit_double_sided,
         baked_lit_transparent,
@@ -371,6 +375,7 @@ pub(super) fn build_core_pipelines(
         unlit_keeps,
         transmissive,
         blend_unlit,
+        on_top_unlit,
         decal_redraw,
     }
 }
@@ -520,6 +525,14 @@ fn filled(
     forward_pipeline(device, layout, module, "fs_main", label, depth_write, cull, blend, wgpu::PolygonMode::Fill)
 }
 
+/// The order of [`CorePipelines::on_top_unlit`].
+/// (`VARIANTS` has a fixed length: a mode added there fails to compile here rather than falling back.)
+pub(crate) const ON_TOP_MODES: [crate::components::BlendMode; 4] = {
+    use crate::components::BlendMode;
+    let [a, b, c] = BlendMode::VARIANTS;
+    [BlendMode::Alpha, a, b, c]
+};
+
 const LIT_WGSL: &str = include_str!("../shaders/shader.wgsl");
 const UNLIT_WGSL: &str = include_str!("../shaders/unlit.wgsl");
 
@@ -637,6 +650,7 @@ struct UnlitPipelines {
     unlit_blended: wgpu::RenderPipeline,
     unlit_keeps: Option<wgpu::RenderPipeline>,
     blend_unlit: [wgpu::RenderPipeline; 3],
+    on_top_unlit: [wgpu::RenderPipeline; 4],
     baked_lit: wgpu::RenderPipeline,
     baked_lit_double_sided: wgpu::RenderPipeline,
     baked_lit_transparent: wgpu::RenderPipeline,
@@ -678,6 +692,20 @@ fn unlit_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, scene: 
         unlit_keeps,
         blend_unlit: crate::components::BlendMode::VARIANTS
             .map(|mode| filled(device, layout, keeps, &format!("Unlit Pipeline ({mode:?})"), false, None, Some(mode.state()))),
+        on_top_unlit: ON_TOP_MODES.map(|mode| {
+            forward_pipeline_against(
+                device,
+                layout,
+                keeps,
+                "fs_main",
+                &format!("Unlit On-Top Pipeline ({mode:?})"),
+                false,
+                None,
+                Some(mode.state()),
+                wgpu::PolygonMode::Fill,
+                wgpu::CompareFunction::Always,
+            )
+        }),
         // Backface-culled and opaque, unlike `unlit`. Baked-lit geometry is a solid world rather
         // than a decal or a billboard, so both halves of that are free wins: no blend, and no
         // second pass over every triangle facing away.

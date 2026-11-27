@@ -21497,3 +21497,61 @@ fn a_wire_view_draws_edges_and_not_faces() {
         assert!(!renderer.wire_only, "the renderer is still drawing lines only");
     });
 }
+
+/// `Material::on_top`: a green unlit panel standing behind an opaque red box shows through it at the
+/// centre of the frame when it is on top, and is hidden by the box when it is not — as is a later blended
+/// panel in front of the box (an on-top draw comes after everything blended, so nothing covers it).
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn an_on_top_draw_shows_through_what_stands_in_front_of_it() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    async fn centre(on_top: bool) -> [f32; 3] {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.ssr = None;
+        renderer.volumetric = None;
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        let mut put = |z: f32, scale: Vec3, material: Material| {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(Vec3::new(0.0, 0.0, z)).with_scale(scale));
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, AssetManager::create_cube(&renderer.device));
+            world.add_component(e, material);
+            world.add_component(e, MeshRenderer::new());
+        };
+        // The wall, the green panel, the red box in front of it, and a faint grey pane in front of that.
+        put(-8.0, Vec3::new(20.0, 20.0, 0.1), Material::new(tex.clone()).with_unlit(Vec4::new(0.2, 0.2, 0.6, 1.0)));
+        put(-5.0, Vec3::new(1.0, 1.0, 0.05), Material::new(tex.clone()).with_unlit(Vec4::new(0.1, 0.9, 0.1, 1.0)).with_on_top(on_top));
+        put(-3.0, Vec3::new(1.5, 1.5, 0.3), Material::new(tex.clone()).with_unlit(Vec4::new(0.9, 0.1, 0.1, 1.0)));
+        put(-2.0, Vec3::new(1.5, 1.5, 0.05), Material::new(tex).with_unlit(Vec4::new(0.5, 0.5, 0.5, 0.3)));
+        world.spawn_bundle(CameraBundle { position: Vec3::ZERO, yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, primary: true, ..Default::default() });
+        let frame = render_world(&mut renderer, &mut world).await;
+        let mut sum = [0.0f32; 3];
+        for y in 60..68 {
+            for x in 60..68 {
+                let p = &frame[(y * 128 + x) * 4..];
+                for c in 0..3 {
+                    sum[c] += p[c] as f32 / 64.0;
+                }
+            }
+        }
+        sum
+    }
+    pollster::block_on(async {
+        let hidden = centre(false).await;
+        let shown = centre(true).await;
+        // Measured: hidden 220.0 177.6 177.6 (the red box under the grey pane) · on top 102.0 229.7 102.0
+        // (the green panel, untouched by the pane drawn before it).
+        assert!(hidden[0] > hidden[1] + 25.0 && hidden[1] == hidden[2], "without it the red box covers the panel: {hidden:?}");
+        assert!(shown[1] > shown[0] + 80.0 && shown[0] == shown[2], "on top, the green panel shows through the box and the pane: {shown:?}");
+    });
+}

@@ -370,6 +370,12 @@ impl SceneState {
         Some(if unlit { &self.core.blend_unlit[i] } else { &self.core.blend_lit[i] })
     }
 
+    /// The pipeline an unlit draw over everything (`Material::on_top`) blending with `mode` uses.
+    pub fn on_top_unlit(&self, mode: crate::components::BlendMode) -> &wgpu::RenderPipeline {
+        let i = pipelines::ON_TOP_MODES.iter().position(|m| *m == mode).unwrap_or(0);
+        &self.core.on_top_unlit[i]
+    }
+
     /// The wireframe pipeline's group 5 for this colour (`None`: the frame's, or the lit colour).
     pub fn wire_color_group(&mut self, device: &wgpu::Device, color: Option<[f32; 3]>) -> std::sync::Arc<wgpu::BindGroup> {
         let key = color.map(|c| c.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8));

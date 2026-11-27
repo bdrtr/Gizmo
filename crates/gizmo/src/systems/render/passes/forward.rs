@@ -283,8 +283,10 @@ fn record_veil_depth(
 
 /// Whether `item`, drawn after the opaque world, is drawn into the volumetric veil: seen, some of it in
 /// view, and not additive (see [`record_veil_depth`]).
+/// An on-top draw is not: it is over the air as it is over everything else.
 fn veils(item: &DrawItem, uploaded_instances: u32) -> bool {
     item.visible_in_camera
+        && !item.on_top
         && item.blend_mode != crate::renderer::components::BlendMode::Additive
         && !item.camera_instance_range(uploaded_instances).is_empty()
 }
@@ -525,6 +527,10 @@ fn draw_forward_items(
                 } else {
                     &renderer.scene.core.baked_lit
                 }
+            } else if item.on_top {
+                // Over everything, with no depth test (`Material::on_top`): last in the list, so
+                // nothing after it covers it.
+                renderer.scene.on_top_unlit(item.blend_mode)
             } else if item.unlit {
                 // A transparent unlit draw blending other than by alpha — a glow, a spark —
                 // takes that mode's variant, which also does not write depth.
