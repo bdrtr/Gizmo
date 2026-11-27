@@ -243,6 +243,15 @@ pub(crate) fn cmp_draw_order(a: (DrawLayer, f32), b: (DrawLayer, f32)) -> std::c
     }
 }
 
+/// Within a blended layer, the lower `MeshRenderer::render_order` first (three.js's `renderOrder`); the
+/// distance sort only orders draws of one order. Opaque and glass draws are not ordered by it.
+pub(crate) fn cmp_render_order(layer: DrawLayer, a: i32, b: i32) -> std::cmp::Ordering {
+    match layer {
+        DrawLayer::Transparent | DrawLayer::Overlay => a.cmp(&b),
+        _ => std::cmp::Ordering::Equal,
+    }
+}
+
 /// Puts `items` in the order `order` names: `order` lists, position by position, the index of the
 /// item that goes there. Each item moves once along the permutation's cycles, rather than once per
 /// comparison as in a sort.
@@ -417,6 +426,8 @@ pub struct DrawItem {
     pub(super) layer: DrawLayer,
     /// Drawn without a depth test, last (`Material::on_top`); an unlit draw's alone.
     pub(super) on_top: bool,
+    /// `MeshRenderer::render_order`, a blended draw's; 0 for every opaque one.
+    pub(super) render_order: i32,
     /// Start of this batch's CAMERA-visible instances in region A of the instance buffer.
     pub(super) first_instance: u32,
     /// Number of camera-visible instances (== the old camera-culled set). Main/geometry
@@ -546,6 +557,9 @@ pub(crate) struct BatchKey {
     blend_mode: crate::renderer::components::BlendMode,
     /// Another pipeline and another layer.
     on_top: bool,
+    /// Another place in the blended draws' order (`MeshRenderer::render_order`; 0 when opaque, so it splits
+    /// no opaque batch).
+    render_order: i32,
     unlit: bool,
     baked_lit: bool,
     is_skybox: bool,
@@ -1249,6 +1263,7 @@ impl Walk<'_> {
             discards,
             blend_mode,
             on_top,
+            render_order: if is_transparent { mesh_renderer.render_order } else { 0 },
             unlit,
             baked_lit,
             is_skybox,
@@ -1572,6 +1587,7 @@ fn build_draw_items(cache: &RenderCache, region_b: usize, cam_pos: Vec3, shadows
             blend_mode: batch.key.blend_mode,
             layer: draw_layer(batch.key.is_backdrop, batch.key.is_transmissive, batch.key.is_transparent, batch.key.on_top),
             on_top: batch.key.on_top,
+            render_order: batch.key.render_order,
             first_instance,
             camera_count,
             shadow_chunks: {
@@ -1614,12 +1630,13 @@ fn build_draw_items(cache: &RenderCache, region_b: usize, cam_pos: Vec3, shadows
     // The keys are sorted, not the items: a `DrawItem` is some 200 bytes, and a sort moves what it
     // sorts O(n log n) times — in the static city measurement the sort was a sixth of the
     // collection, most of it `memmove`. The items then move once, into their places.
-    let mut keys: Vec<(DrawLayer, f32, u128, u32)> =
-        local_draw_items.iter().enumerate().map(|(i, item)| (item.layer, item.sort_depth, item.order, i as u32)).collect();
+    let mut keys: Vec<(DrawLayer, f32, u128, u32, i32)> =
+        local_draw_items.iter().enumerate().map(|(i, item)| (item.layer, item.sort_depth, item.order, i as u32, item.render_order)).collect();
     keys.sort_by(|a, b| {
-        cmp_draw_order((a.0, a.1), (b.0, b.1)).then_with(|| {
-            if a.0 == DrawLayer::Opaque { a.2.cmp(&b.2) } else { std::cmp::Ordering::Equal }
-        })
+        a.0.cmp(&b.0)
+            .then_with(|| cmp_render_order(a.0, a.4, b.4))
+            .then_with(|| cmp_draw_order((a.0, a.1), (b.0, b.1)))
+            .then_with(|| if a.0 == DrawLayer::Opaque { a.2.cmp(&b.2) } else { std::cmp::Ordering::Equal })
     });
     permute_into_order(&mut local_draw_items, keys.iter().map(|k| k.3 as usize));
     local_draw_items
@@ -1713,6 +1730,7 @@ mod batch_key_tests {
             discards: false,
             blend_mode: Default::default(),
             on_top: false,
+            render_order: 0,
             unlit: false,
             baked_lit: false,
             is_skybox: false,
@@ -1749,6 +1767,7 @@ mod batch_key_tests {
             discards: false,
             blend_mode: Default::default(),
             on_top: false,
+            render_order: 0,
             unlit: false,
             baked_lit: false,
             is_skybox: false,
@@ -1769,6 +1788,7 @@ mod batch_key_tests {
             is_transparent: true,
             blend_mode: Default::default(),
             on_top: false,
+            render_order: 0,
             ..base.clone()
         };
         let unlit = BatchKey {
@@ -1974,6 +1994,22 @@ mod transparent_order_tests {
         assert_eq!(draw_layer(false, false, false, false), Opaque);
         assert_eq!(draw_layer(false, true, true, false), Transmissive, "glass is is_transparent too, and is not blended");
         assert!(Opaque < Transmissive && Transmissive < Transparent, "the frame is copied after the world");
+    }
+
+    /// A blended draw with a higher render order is painted after a lower one however near the lower one
+    /// is (a water plane after the ripples on it); one order is sorted back to front; opaque ignores it.
+    #[test]
+    fn a_higher_render_order_paints_later() {
+        use super::cmp_render_order;
+        use std::cmp::Ordering;
+        assert_eq!(cmp_render_order(Transparent, 1, 0), Ordering::Greater);
+        assert_eq!(cmp_render_order(Overlay, -1, 0), Ordering::Less);
+        assert_eq!(cmp_render_order(Opaque, 5, 0), Ordering::Equal);
+        assert_eq!(cmp_render_order(Transmissive, 5, 0), Ordering::Equal);
+        // (layer, order, depth): the far water plane (order 1) after the near ripple (order 0).
+        let mut a = [(Transparent, 1, 500.0f32), (Transparent, 0, 10.0), (Transparent, 0, 40.0)];
+        a.sort_by(|x, y| x.0.cmp(&y.0).then_with(|| cmp_render_order(x.0, x.1, y.1)).then_with(|| cmp_draw_order((x.0, x.2), (y.0, y.2))));
+        assert_eq!(a, [(Transparent, 0, 40.0), (Transparent, 0, 10.0), (Transparent, 1, 500.0)]);
     }
 
     /// An on-top draw is last, after everything blended: nothing drawn later may cover it, since it

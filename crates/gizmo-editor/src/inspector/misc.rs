@@ -915,6 +915,11 @@ pub fn draw_mesh_renderer_section(
             });
             ui.checkbox(&mut renderer.receives_shadows, "Receive shadows")
                 .on_hover_text("Kapalıyken bu nesneye gölge düşmez (güneş, yerel ışıklar, temas gölgesi).");
+            ui.horizontal(|ui| {
+                ui.label("Render order:");
+                ui.add(egui::DragValue::new(&mut renderer.render_order).speed(0.1))
+                    .on_hover_text("Saydam çizimlerin sırası (three.js'in renderOrder'ı): küçük olan önce çizilir, aynı sıradakiler arkadan öne.");
+            });
         });
     ui.separator();
 }

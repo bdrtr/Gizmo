@@ -687,8 +687,11 @@ fn unlit_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, scene: 
     UnlitPipelines {
         unlit: filled(device, layout, &unlit, "Unlit Pipeline", true, None, OPAQUE),
         // A transparent unlit draw blending by alpha, which the opaque `unlit` drew until 2026-11-11
-        // (see `OPAQUE`). It may discard, and it writes depth, as that pipeline did for it.
-        unlit_blended: filled(device, layout, keeps, "Unlit Pipeline (blended)", true, None, alpha),
+        // (see `OPAQUE`). It may discard. It writes no depth, as no blended pipeline does: it is sorted,
+        // and a pane that wrote depth hid whatever blended draw came after it from behind — a water
+        // surface painted after the ripples on it (`MeshRenderer::render_order`) was cut out around them.
+        // It wrote depth until 2026-11-27, kept from the opaque pipeline it came out of.
+        unlit_blended: filled(device, layout, keeps, "Unlit Pipeline (blended)", false, None, alpha),
         unlit_keeps,
         blend_unlit: crate::components::BlendMode::VARIANTS
             .map(|mode| filled(device, layout, keeps, &format!("Unlit Pipeline ({mode:?})"), false, None, Some(mode.state()))),

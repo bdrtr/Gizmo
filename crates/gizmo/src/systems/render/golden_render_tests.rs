@@ -21594,3 +21594,59 @@ fn an_on_top_draw_shows_through_what_stands_in_front_of_it() {
         assert!(shown[1] > shown[0] + 80.0 && shown[0] == shown[2], "on top, the green panel shows through the box and the pane: {shown:?}");
     });
 }
+
+/// `MeshRenderer::render_order`: two half-transparent panes in front of a wall, a red one near and a green
+/// one far. Sorted by distance alone the near red is painted last and leads at the centre; with the far
+/// green given a higher order it is painted last and leads — three.js's `renderOrder`.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_higher_render_order_paints_a_far_pane_over_a_near_one() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    async fn centre(green_order: i32) -> [f32; 3] {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.ssr = None;
+        renderer.volumetric = None;
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        let mut put = |z: f32, scale: Vec3, material: Material, order: i32| {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(Vec3::new(0.0, 0.0, z)).with_scale(scale));
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, AssetManager::create_cube(&renderer.device));
+            world.add_component(e, material);
+            world.add_component(e, MeshRenderer::new().with_render_order(order));
+        };
+        put(-8.0, Vec3::new(20.0, 20.0, 0.1), Material::new(tex.clone()).with_unlit(Vec4::new(0.1, 0.1, 0.1, 1.0)), 0);
+        put(-5.0, Vec3::new(1.0, 1.0, 0.05), Material::new(tex.clone()).with_unlit(Vec4::new(0.0, 0.9, 0.0, 0.6)), green_order);
+        put(-3.0, Vec3::new(1.0, 1.0, 0.05), Material::new(tex).with_unlit(Vec4::new(0.9, 0.0, 0.0, 0.6)), 0);
+        world.spawn_bundle(CameraBundle { position: Vec3::ZERO, yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, primary: true, ..Default::default() });
+        let frame = render_world(&mut renderer, &mut world).await;
+        let mut sum = [0.0f32; 3];
+        for y in 60..68 {
+            for x in 60..68 {
+                let p = &frame[(y * 128 + x) * 4..];
+                for c in 0..3 {
+                    sum[c] += p[c] as f32 / 64.0;
+                }
+            }
+        }
+        sum
+    }
+    pollster::block_on(async {
+        let by_distance = centre(0).await;
+        let ordered = centre(1).await;
+        // Measured: by distance 223, 114, 2 · ordered 114, 223, 2 — the two panes' places swapped exactly (the
+        // red pane wrote depth until 2026-11-27, and the green one behind it was not drawn at all: 224, 21, 21).
+        assert!(by_distance[0] > by_distance[1] + 20.0, "the near red pane last: {by_distance:?}");
+        assert!(ordered[1] > ordered[0] + 20.0, "the far green pane, ordered later, last: {ordered:?}");
+    });
+}

@@ -637,6 +637,13 @@ pub struct MeshRenderer {
     /// character that must stay readable, a HUD-like object placed in the world. The sun's
     /// cascades, the point-light cube and contact shadows all skip it. `true` by default.
     pub receives_shadows: bool,
+    /// Where a blended draw goes among the other blended draws — three.js's `Object3D.renderOrder`. The
+    /// transparent (and the [`on_top`](crate::components::Material::on_top)) draws are painted lowest order
+    /// first and, within one order, back to front; 0 by default, so an object that does not set it is
+    /// sorted by distance alone, as before. A water surface drawn after the ripples floating on it (which a
+    /// distance sort cannot promise: the plane's centre is the map's) is the use. An opaque draw ignores
+    /// it: the depth buffer decides.
+    pub render_order: i32,
 }
 
 /// What an object contributes to the shadow maps and to the picture.
@@ -670,7 +677,7 @@ impl ShadowCasting {
 impl MeshRenderer {
     /// The default render settings: no LOD bias, casting and receiving shadows.
     pub fn new() -> Self {
-        Self { lod_bias: 1.0, shadows: ShadowCasting::On, receives_shadows: true }
+        Self { lod_bias: 1.0, shadows: ShadowCasting::On, receives_shadows: true, render_order: 0 }
     }
 
     /// Builder form: `MeshRenderer::new().with_lod_bias(2.0)`.
@@ -682,6 +689,12 @@ impl MeshRenderer {
     /// Builder form: `MeshRenderer::new().with_shadows(ShadowCasting::Only)`.
     pub fn with_shadows(mut self, shadows: ShadowCasting) -> Self {
         self.shadows = shadows;
+        self
+    }
+
+    /// Builder form: `MeshRenderer::new().with_render_order(1)` — see [`render_order`](Self::render_order).
+    pub fn with_render_order(mut self, order: i32) -> Self {
+        self.render_order = order;
         self
     }
 
