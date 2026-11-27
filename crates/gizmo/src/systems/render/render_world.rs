@@ -370,6 +370,7 @@ mod render_world_tests {
         ("RigidBody", "the mass the fluid's lift is worked out from, read by `fluid_scene_system`"),
         ("FluidSceneState", "that pass's own memory of where each interactor was"),
         ("FluidState", "the water's link to the solver, kept by `fluid_scene_system` for a save to read; the draw reads the solver"),
+        ("MeasuredFonts", "the faces `publish_text_measure` last installed the UI's text measure over, read on the game world after the draw"),
     ];
 
     /// Every `.rs` file under `dir`, the files that are test modules as a whole left out, each other

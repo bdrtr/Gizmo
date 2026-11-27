@@ -189,6 +189,7 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
     world.register_component_type::<BorderRadius>();
     world.register_component_type::<BackgroundGradient>();
     world.register_component_type::<BoxShadow>();
+    world.register_component_type::<ContentSize>();
     world.register_component_type::<UiRoot>();
 
     world.insert_resource(UiContext::new());
@@ -200,6 +201,7 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
     let _ = world.get_resource_mut_or_default::<gizmo_core::window::WindowInfo>();
 
     schedule.add_di_system(interaction::ui_scroll_system.into_config().label("ui_scroll"));
+    schedule.add_di_system(system::ui_content_system.into_config().label("ui_content").before("ui_layout"));
     schedule.add_di_system(animate::ui_tween_system.into_config().label("ui_tween").before("ui_layout"));
     schedule.add_di_system(
         system::ui_layout_system

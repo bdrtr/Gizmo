@@ -57,6 +57,42 @@ fn stretched_root(style: &Style, window: gizmo_math::Vec2) -> Style {
     }
 }
 
+/// The nodes [`ui_content_system`] last measured, so one it stops measuring loses its size.
+#[derive(Default)]
+pub(crate) struct MeasuredContent(std::collections::HashSet<Entity>);
+
+/// Asks the world's [`ContentMeasure`](crate::ContentMeasure), if any, about every node with a
+/// [`Style`] and writes the answers as [`ContentSize`](crate::ContentSize) — just before
+/// [`ui_layout_system`], in the same frame. Writes only what changed.
+pub fn ui_content_system(world: &mut gizmo_core::World) {
+    use crate::components::{ContentMeasure, ContentSize};
+    let Some(measure) = world.get_resource::<ContentMeasure>().map(|m| m.0.clone()) else {
+        return;
+    };
+    let nodes: Vec<Entity> = world.query::<(Entity, &Style)>().iter().map(|(e, _)| e).collect();
+    let mut measured = world.remove_resource::<MeasuredContent>().unwrap_or_default();
+    let mut now = std::collections::HashSet::new();
+    let mut writes = Vec::new();
+    for e in nodes {
+        if let Some(size) = measure(world, e) {
+            now.insert(e);
+            if world.query::<&ContentSize>().get(e).map(|c| c.0) != Some(size) {
+                writes.push((e, size));
+            }
+        }
+    }
+    for &gone in measured.0.difference(&now) {
+        if world.is_alive(gone) && world.query::<&ContentSize>().get(gone).is_some() {
+            world.remove_component::<ContentSize>(gone);
+        }
+    }
+    for (e, size) in writes {
+        world.add_component(e, ContentSize(size));
+    }
+    measured.0 = now;
+    world.insert_resource(measured);
+}
+
 /// System that syncs UI entities into the layout tree, computes layout for each
 /// root, and writes the results back into the [`Node`] components.
 ///
@@ -70,6 +106,7 @@ pub fn ui_layout_system(
     children: Query<&Children>,
     mut nodes: Query<&mut Node>,
     mut scrolls: Query<&mut crate::components::Scroll>,
+    contents: Query<&crate::components::ContentSize>,
     scale: Option<ResMut<crate::scale::UiScale>>,
     moved: Query<&crate::animate::UiTransform>,
     display: Option<Res<gizmo_core::window::DisplayScale>>,
@@ -115,6 +152,10 @@ pub fn ui_layout_system(
         } else {
             ctx.sync_style(entity, style);
         }
+    }
+
+    for (entity, _) in styles.iter() {
+        ctx.sync_content(entity, contents.get(entity).map(|c| c.0));
     }
 
     // 2. Reclaim the layout nodes of entities that lost their Style (or died).
@@ -714,6 +755,55 @@ mod tests {
         schedule.run(&mut world, 0.016);
         assert_vec2(world.query::<&Scroll>().get(list).unwrap().max_offset(), 20.0, 120.0);
         assert_vec2(node_of(&world, rows[4]).position, 10.0, 50.0);
+    }
+
+    /// A node sized by its content: a `ContentMeasure` answers for it, the answer becomes its
+    /// `ContentSize` before layout in the same frame, an `Auto` side takes it (padding on top), a
+    /// set side keeps its own length (the other stretched to the row), a row of such nodes is as wide
+    /// as they are; when the measure
+    /// stops answering, the size goes.
+    #[test]
+    fn a_node_with_auto_sides_takes_the_size_its_content_measures() {
+        use crate::components::{ContentMeasure, ContentSize, UiRect};
+        let (mut world, mut schedule) = make_world();
+        set_window(&mut world, 800.0, 600.0);
+        let row = world.spawn();
+        world.add_component(row, Style { column_gap: Val::Px(6.0), ..Default::default() });
+        world.add_component(row, Node::default());
+        let icon = world.spawn();
+        world.add_component(icon, sized_style(20.0, 20.0));
+        world.add_component(icon, Node::default());
+        let label = world.spawn();
+        world.add_component(label, Style { padding: UiRect::all(Val::Px(4.0)), ..Default::default() });
+        world.add_component(label, Node::default());
+        let fixed = world.spawn();
+        world.add_component(fixed, Style { width: Val::Px(50.0), ..Default::default() });
+        world.add_component(fixed, Node::default());
+        for c in [icon, label, fixed] {
+            world.add_component(c, Parent(row));
+        }
+        world.add_component(row, Children(vec![icon, label, fixed]));
+        let wide = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(70));
+        let w = wide.clone();
+        world.insert_resource(ContentMeasure(std::sync::Arc::new(move |_world: &World, e: Entity| {
+            let x = w.load(std::sync::atomic::Ordering::Relaxed) as f32;
+            (e == label || e == fixed).then_some(gizmo_math::Vec2::new(x, 18.0)).filter(|_| x > 0.0)
+        })));
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, label).size, 78.0, 26.0);
+        // (stretched to the row, as CSS's `align-items: normal` does)
+        assert_vec2(node_of(&world, fixed).size, 50.0, 26.0);
+        assert_vec2(node_of(&world, label).position, 26.0, 0.0);
+        assert_vec2(node_of(&world, row).size, 20.0 + 6.0 + 78.0 + 6.0 + 50.0, 26.0);
+        // The label grows in this frame's layout, not the next one's.
+        wide.store(120, std::sync::atomic::Ordering::Relaxed);
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, label).size, 128.0, 26.0);
+        // No answer: the size it gave goes with it.
+        wide.store(0, std::sync::atomic::Ordering::Relaxed);
+        schedule.run(&mut world, 0.016);
+        assert!(world.query::<&ContentSize>().get(label).is_none());
+        assert_vec2(node_of(&world, label).size, 8.0, 20.0);
     }
 
     /// A `UiScale` multiplies every layout pixel — sizes, padding, position — and a `fit` scale

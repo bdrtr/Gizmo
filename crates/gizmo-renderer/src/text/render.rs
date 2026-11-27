@@ -73,7 +73,9 @@ impl GlyphInstance {
 
 /// Fonts, the glyph atlas, and the pipelines that draw them.
 pub struct TextRenderer {
-    library: FontLibrary,
+    /// Shared with whatever measures text away from the renderer ([`shared_library`](Self::shared_library));
+    /// a face loaded afterwards copies the list (`Arc::make_mut`) rather than change theirs under them.
+    library: std::sync::Arc<FontLibrary>,
     atlas: GlyphAtlas,
     /// Depth-tested, for world labels: a label behind a wall is behind the wall.
     pipeline_world: wgpu::RenderPipeline,
@@ -217,7 +219,7 @@ impl TextRenderer {
         });
 
         Self {
-            library: FontLibrary::new(),
+            library: std::sync::Arc::new(FontLibrary::new()),
             atlas,
             pipeline_world,
             overlay,
@@ -356,7 +358,7 @@ impl TextRenderer {
         // Any change to the faces may change how kept text lays out (a fallback that now covers a
         // glyph): the kept layouts go.
         self.layouts.entries.clear();
-        self.library.load(bytes)
+        std::sync::Arc::make_mut(&mut self.library).load(bytes)
     }
 
     /// Loads a face from a file.
@@ -366,12 +368,12 @@ impl TextRenderer {
     /// See [`FontLibrary::load_file`].
     pub fn load_font_file(&mut self, path: impl AsRef<std::path::Path>) -> Result<FontId, FontError> {
         self.layouts.entries.clear();
-        self.library.load_file(path)
+        std::sync::Arc::make_mut(&mut self.library).load_file(path)
     }
 
     /// Gives a face the name a scene saves it by — see [`FontLibrary::rename`].
     pub fn rename_font(&mut self, font: FontId, name: &str) {
-        self.library.rename(font, name);
+        std::sync::Arc::make_mut(&mut self.library).rename(font, name);
     }
 
     /// Loads a face under a name — see [`FontLibrary::load_named`].
@@ -381,19 +383,26 @@ impl TextRenderer {
     /// See [`FontLibrary::load`].
     pub fn load_font_named(&mut self, name: &str, bytes: Vec<u8>) -> Result<FontId, FontError> {
         self.layouts.entries.clear();
-        self.library.load_named(name, bytes)
+        std::sync::Arc::make_mut(&mut self.library).load_named(name, bytes)
     }
 
     /// Adds a face to the fallback chain — see [`FontLibrary::add_fallback`].
     pub fn add_font_fallback(&mut self, font: FontId) {
         self.layouts.entries.clear();
-        self.library.add_fallback(font);
+        std::sync::Arc::make_mut(&mut self.library).add_fallback(font);
     }
 
     /// The loaded faces, for measuring a string before drawing it.
     #[must_use]
     pub fn library(&self) -> &FontLibrary {
         &self.library
+    }
+
+    /// The loaded faces as a handle to keep: the same faces, for laying text out away from the
+    /// renderer. A face loaded later is not in it — ask again (the handle changes when the faces do).
+    #[must_use]
+    pub fn shared_library(&self) -> std::sync::Arc<FontLibrary> {
+        self.library.clone()
     }
 
     /// The glyph atlas.
@@ -488,14 +497,15 @@ impl TextRenderer {
     }
 
     /// Adds a styled screen box — CSS's `background`, `border` and `border-radius` in one quad: `fill`
-    /// at the top edge blending to `fill_bottom` at the bottom (the same colour for a flat fill), a
+    /// at the top edge blending to `fill_end` at the bottom — or, `horizontal`, from the left edge to the
+    /// right — (the same colour for a flat fill), a
     /// `border_width`-pixel border of `border` painted over it inside the box (as CSS's border-box
     /// background does), corners rounded by `radius` pixels, the edges antialiased. In the same
     /// layer order as [`queue_rect`](Self::queue_rect), which a box with no border and no radius
     /// draws the same as. Not clipped.
     #[allow(clippy::too_many_arguments)]
-    pub fn queue_box(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_bottom: Vec4, border: Vec4, border_width: f32, radius: f32, screen_size: Vec2) {
-        if size.x <= 0.0 || size.y <= 0.0 || (fill.w <= 0.0 && fill_bottom.w <= 0.0 && (border.w <= 0.0 || border_width <= 0.0)) {
+    pub fn queue_box(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, horizontal: bool, border: Vec4, border_width: f32, radius: f32, screen_size: Vec2) {
+        if size.x <= 0.0 || size.y <= 0.0 || (fill.w <= 0.0 && fill_end.w <= 0.0 && (border.w <= 0.0 || border_width <= 0.0)) {
             return;
         }
         let (a, b) = (Self::ndc(top_left, screen_size), Self::ndc(top_left + size, screen_size));
@@ -504,10 +514,10 @@ impl TextRenderer {
             rect: [a.x, a.y, b.x, b.y],
             uv: self.atlas.solid_uv(),
             color: fill.to_array(),
-            origin: [1.0, 0.0, 0.0, -1.0],
+            origin: [1.0, if horizontal { 1.0 } else { 0.0 }, 0.0, -1.0],
             style: [size.x, size.y, radius.min(size.x.min(size.y) * 0.5).max(0.0), border_width.max(0.0)],
             border: border.to_array(),
-            color2: fill_bottom.to_array(),
+            color2: fill_end.to_array(),
         });
     }
 

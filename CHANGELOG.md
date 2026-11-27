@@ -50,9 +50,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **UI labels size their boxes**: a `gizmo_ui` node with no children takes its `ContentSize` wherever its width or
+  height is `Auto`, as CSS sizes a box to its text, and `gizmo` measures every UI node's `Text` into it — face,
+  size, spans, columns and `max_width`, with the faces the renderer loaded — through a `ContentMeasure` hook that
+  `ui_content_system` runs just before layout, so a label changed in this frame's update is laid out at its new
+  size in this frame's draw. A row of an icon and a number is as wide as the number; a toast as tall as its lines.
+  `FontLibrary` is cheap to clone (its faces shared) and `TextRenderer::shared_library` hands one out;
+  `gizmo::systems::render::text_content_measure` builds the measure over any library, for a test without a GPU.
 - **Styled UI boxes**: `gizmo_ui::BorderColor`, `BorderRadius`, `BackgroundGradient` and `BoxShadow` — CSS's
-  `border-color` (as wide as `Style::border`, now on `Node::border`), `border-radius`, a vertical
-  `linear-gradient` and an outer `box-shadow` — drawn as one antialiased rounded-rectangle SDF per box in the
+  `border-color` (as wide as `Style::border`, now on `Node::border`), `border-radius`, a vertical or
+  horizontal `linear-gradient` (`BackgroundGradient::vertical` / `horizontal`) and an outer `box-shadow` — drawn as one antialiased rounded-rectangle SDF per box in the
   overlay's text pipeline, so their layering is the plain backgrounds' (ZIndex, then tree order). A panel ported
   from a web UI keeps its rounded corners, thin border and soft shadow.
 - **Fog of war** (`gizmo_renderer::fog_of_war::FogOfWar`, a world resource): a grid of how much of the

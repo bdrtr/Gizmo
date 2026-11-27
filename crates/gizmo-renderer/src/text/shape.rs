@@ -27,9 +27,17 @@ use super::{Faces, FontId, Styles};
 /// tables and a plan compiles its lookups: both are far too slow to redo per string.
 #[derive(Default)]
 pub(super) struct Shaping {
-    /// One per loaded face, index for index with the library's fonts.
-    data: Vec<ShaperData>,
+    /// One per loaded face, index for index with the library's fonts. Shared, so a copy of the
+    /// library (see `FontLibrary`'s `Clone`) costs a pointer per face.
+    data: Vec<Arc<ShaperData>>,
     plans: Mutex<HashMap<PlanKey, Arc<ShapePlan>>>,
+}
+
+impl Clone for Shaping {
+    /// The same faces; the compiled plans are the copy's own to make again.
+    fn clone(&self) -> Self {
+        Self { data: self.data.clone(), plans: Mutex::default() }
+    }
 }
 
 /// A face, a script and the direction it runs in: all a plan depends on.
@@ -39,7 +47,7 @@ impl Shaping {
     /// Registers a face, or says it cannot be shaped.
     pub(super) fn add_face(&mut self, bytes: &[u8]) -> bool {
         let Ok(font) = FontRef::from_index(bytes, 0) else { return false };
-        self.data.push(ShaperData::new(&font));
+        self.data.push(Arc::new(ShaperData::new(&font)));
         true
     }
 }

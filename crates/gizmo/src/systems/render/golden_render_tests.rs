@@ -20181,7 +20181,8 @@ fn a_screen_fade_covers_everything_including_the_ui() {
 /// **A styled box: rounded corners, a border over the fill, a vertical gradient, a soft shadow.** The
 /// box is 80 px at (24, 24) on a white page: its corner pixel (25, 25) is outside the 20 px rounding
 /// and shows the page; the 4 px red border is on its edge; the fill is green at the top and blue at the
-/// bottom; and a black shadow darkens the page just outside it.
+/// bottom; and a black shadow darkens the page just outside it. Under it a bar's gradient runs the other
+/// way, red at its left end to blue at its right.
 #[test]
 #[ignore = "requires a GPU adapter"]
 #[cfg(feature = "ui")]
@@ -20206,10 +20207,16 @@ fn a_ui_box_rounds_its_corners_and_draws_its_border_gradient_and_shadow() {
         world.spawn_bundle((
             crate::ui::Node { position: gizmo_math::Vec2::splat(24.0), size: gizmo_math::Vec2::splat(80.0), visible: true, border: 4.0, ..Default::default() },
             crate::ui::BackgroundColor(Vec4::ONE),
-            crate::ui::BackgroundGradient { top: Vec4::new(0.0, 1.0, 0.0, 1.0), bottom: Vec4::new(0.0, 0.0, 1.0, 1.0) },
+            crate::ui::BackgroundGradient::vertical(Vec4::new(0.0, 1.0, 0.0, 1.0), Vec4::new(0.0, 0.0, 1.0, 1.0)),
             crate::ui::BorderColor(Vec4::new(1.0, 0.0, 0.0, 1.0)),
             crate::ui::BorderRadius(20.0),
             crate::ui::BoxShadow { color: Vec4::new(0.0, 0.0, 0.0, 1.0), offset: gizmo_math::Vec2::ZERO, blur: 8.0, spread: 0.0 },
+            crate::ui::ZIndex(1001),
+        ));
+        // A bar below it whose gradient runs left to right, a health bar's fill.
+        world.spawn_bundle((
+            crate::ui::Node { position: gizmo_math::Vec2::new(14.0, 114.0), size: gizmo_math::Vec2::new(100.0, 10.0), visible: true, ..Default::default() },
+            crate::ui::BackgroundGradient::horizontal(Vec4::new(1.0, 0.0, 0.0, 1.0), Vec4::new(0.0, 0.0, 1.0, 1.0)),
             crate::ui::ZIndex(1001),
         ));
         let f = render_world(&mut renderer, &mut world).await;
@@ -20229,6 +20236,8 @@ fn a_ui_box_rounds_its_corners_and_draws_its_border_gradient_and_shadow() {
         // (measured: 232 four pixels out, under a page of 255)
         let shade = px(20, 64);
         assert!(shade[0] + 10 < page[0], "the shadow darkens the page beside the box: {shade:?} against {page:?}");
+        let (left, right) = (px(18, 119), px(110, 119));
+        assert!(left[0] > left[2] + 100 && right[2] > right[0] + 100, "the bar runs red to blue, left to right: {left:?} … {right:?}");
     });
 }
 

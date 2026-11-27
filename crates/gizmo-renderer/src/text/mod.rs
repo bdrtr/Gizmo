@@ -216,9 +216,13 @@ impl TextLayout {
 /// Faces are never unloaded: a [`FontId`] handed out stays valid for the library's lifetime. That
 /// is a deliberate first cut and it is the same choice [`GlyphAtlas`] makes about glyphs — the
 /// eviction policy is the interesting part of both, and a wrong one is worse than none.
+///
+/// A clone is cheap — the faces are shared, the layouts it keeps are its own — which is how the
+/// faces a renderer loaded reach a layout that measures text away from it (`gizmo`'s UI text
+/// measurement).
 #[derive(Default)]
 pub struct FontLibrary {
-    fonts: Vec<ab_glyph::FontVec>,
+    fonts: Vec<std::sync::Arc<ab_glyph::FontVec>>,
     /// Each face's name, by its index: the path it was read from, the name it was loaded under
     /// ([`load_named`](Self::load_named)), or `None` for bytes given without one. What a scene saves
     /// a `Text`'s face as.
@@ -346,6 +350,19 @@ impl std::fmt::Debug for FontLibrary {
     }
 }
 
+impl Clone for FontLibrary {
+    fn clone(&self) -> Self {
+        Self {
+            fonts: self.fonts.clone(),
+            names: self.names.clone(),
+            aliases: self.aliases.clone(),
+            fallbacks: self.fallbacks.clone(),
+            shaping: self.shaping.clone(),
+            recent: std::sync::Mutex::default(),
+        }
+    }
+}
+
 impl FontLibrary {
     /// An empty library.
     #[must_use]
@@ -375,7 +392,7 @@ impl FontLibrary {
         if !self.shaping.add_face(font.as_slice()) {
             return Err(FontError::Invalid);
         }
-        self.fonts.push(font);
+        self.fonts.push(std::sync::Arc::new(font));
         self.names.push(None);
         // `len` is bounded by how many fonts a process loads; the cast is unreachable in practice
         // and saturating is the honest answer rather than a panic in a renderer.
@@ -443,7 +460,7 @@ impl FontLibrary {
 
     /// The face behind an id, or `None` if the id came from another library.
     fn face(&self, font: FontId) -> Option<&ab_glyph::FontVec> {
-        self.fonts.get(font.0 as usize)
+        self.fonts.get(font.0 as usize).map(|f| &**f)
     }
 
     /// Adds `font` to the end of the fallback chain: a character that a text's own face has no

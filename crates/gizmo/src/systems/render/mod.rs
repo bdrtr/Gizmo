@@ -246,11 +246,15 @@ fn record_render_stats(renderer: &mut Renderer, items: &[batching::DrawItem], el
 /// [`RenderStats`](crate::renderer::components::RenderStats) resource. The draw cannot do it — it
 /// takes the world it draws read-only — so the caller that owns the world does, after the draw:
 /// [`default_render_pass`] and [`render_viewports`] call it. Nothing is published before a view
-/// has been drawn.
+/// has been drawn. It also installs the measure the UI's labels are laid out at
+/// ([`text_content_measure`], over the renderer's faces).
 pub fn publish_render_stats(world: &mut World, renderer: &Renderer) {
     if let Some(stats) = renderer.render_stats {
         world.insert_resource(stats);
     }
+    // And the faces the UI's labels are measured with (`gizmo_ui::ContentSize`).
+    #[cfg(feature = "ui")]
+    text::publish_text_measure(world, renderer);
 }
 
 /// A batteries-included render path, serving only to light the models and put them on screen
@@ -1647,6 +1651,8 @@ pub mod water;
 pub use water::WaterVolumes;
 
 mod text;
+#[cfg(feature = "ui")]
+pub use text::text_content_measure;
 pub use text::{record_text, resolve_localized_texts, typewriter_system, LocalizedLabel, Typewriter};
 
 mod hidden;

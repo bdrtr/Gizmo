@@ -26,6 +26,54 @@ use crate::core::World;
 use crate::renderer::components::Text;
 use crate::renderer::Renderer;
 
+/// What a UI node's label measures, for layout ([`ContentSize`](crate::ui::ContentSize)): laid out
+/// with `fonts` as the draw lays it out — its face, size, spans, columns and `max_width` (a label
+/// on a box wraps there and nowhere else) — in the layout pixels its `size_px` is in; the draw
+/// scales both by the same `UiScale`. A world label is not on a box and measures nothing.
+///
+/// [`publish_render_stats`](super::publish_render_stats) installs one over the renderer's faces;
+/// a test without a renderer installs one over a library of its own.
+#[cfg(feature = "ui")]
+#[must_use]
+pub fn text_content_measure(fonts: std::sync::Arc<crate::renderer::text::FontLibrary>) -> crate::ui::ContentMeasure {
+    crate::ui::ContentMeasure(std::sync::Arc::new(move |world: &World, e: Entity| {
+        let texts = world.query::<&Text>();
+        let t = texts.get(e)?;
+        if matches!(t.space, crate::renderer::components::TextSpace::World { .. }) {
+            return None;
+        }
+        let runs = t.style_runs();
+        let laid = if t.vertical && t.upright {
+            fonts.layout_vertical_upright(t.font, t.size_px, &t.content, t.max_width, &runs)
+        } else if t.vertical {
+            fonts.layout_vertical(t.font, t.size_px, &t.content, t.max_width, &runs)
+        } else {
+            fonts.layout_styled(t.font, t.size_px, &t.content, t.max_width, &runs)
+        }?;
+        Some(Vec2::new(laid.width, laid.height))
+    }))
+}
+
+/// The faces the installed [`text_content_measure`] lays out with, to see when the renderer's change.
+#[cfg(feature = "ui")]
+struct MeasuredFonts(std::sync::Arc<crate::renderer::text::FontLibrary>);
+
+/// Installs [`text_content_measure`] over the renderer's faces in the game world, and again whenever
+/// they change (a face loaded later). Before the first frame's draw there is none, so that frame's
+/// labels lay out at no size; every frame after measures them.
+#[cfg(feature = "ui")]
+pub(crate) fn publish_text_measure(world: &mut World, renderer: &Renderer) {
+    let Some(text) = renderer.text.as_ref() else {
+        return;
+    };
+    let fonts = text.shared_library();
+    if world.get_resource::<MeasuredFonts>().is_some_and(|m| std::sync::Arc::ptr_eq(&m.0, &fonts)) {
+        return;
+    }
+    world.insert_resource(text_content_measure(fonts.clone()));
+    world.insert_resource(MeasuredFonts(fonts));
+}
+
 /// One laid-out UI box: `(entity, top-left, size, background)`.
 ///
 /// Deliberately carries no `gizmo-ui` type. Everything past [`ui_boxes`] is the same code whether
@@ -107,13 +155,14 @@ fn ui_boxes(world: &World) -> Vec<UiBox> {
 
 
 
-/// A UI node's box beyond a flat fill: its border colour and width, corner radius, vertical gradient and
+/// A UI node's box beyond a flat fill: its border colour and width, corner radius, gradient and
 /// shadow (colour, offset, blur, spread).
 struct BoxStyle {
     border: Option<Vec4>,
     border_width: f32,
     radius: f32,
-    gradient: Option<(Vec4, Vec4)>,
+    /// From, to, and whether it runs left to right.
+    gradient: Option<(Vec4, Vec4, bool)>,
     shadow: Option<(Vec4, Vec2, f32, f32)>,
 }
 
@@ -136,7 +185,7 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
         out.entry(e).or_insert_with(|| new(e)).radius = r.0;
     }
     for (e, g) in gradients.iter() {
-        out.entry(e).or_insert_with(|| new(e)).gradient = Some((g.top, g.bottom));
+        out.entry(e).or_insert_with(|| new(e)).gradient = Some((g.from, g.to, g.horizontal));
     }
     for (e, s) in shadows.iter() {
         out.entry(e).or_insert_with(|| new(e)).shadow = Some((s.color, s.offset, s.blur, s.spread));
@@ -714,14 +763,14 @@ pub fn record_text(
             if let Some(sh) = st.shadow {
                 text.queue_shadow(*position, *size, st.radius, fade(sh.0), sh.1, sh.2, sh.3, screen);
             }
-            let (top, bottom) = match st.gradient {
-                Some((t, b)) => (fade(t), fade(b)),
+            let (from, to, horizontal) = match st.gradient {
+                Some((f, t, h)) => (fade(f), fade(t), h),
                 None => {
                     let c = background.unwrap_or(Vec4::ZERO);
-                    (c, c)
+                    (c, c, false)
                 }
             };
-            text.queue_box(*position, *size, top, bottom, fade(st.border.unwrap_or(Vec4::ZERO)), if st.border.is_some() { st.border_width } else { 0.0 }, st.radius, screen);
+            text.queue_box(*position, *size, from, to, horizontal, fade(st.border.unwrap_or(Vec4::ZERO)), if st.border.is_some() { st.border_width } else { 0.0 }, st.radius, screen);
             continue;
         }
         if let Some(color) = background {
@@ -989,6 +1038,56 @@ mod clip_tests {
         assert_eq!(pinned.space.screen_point(Vec2::new(800.0, 600.0)), Some(Vec2::splat(32.0)));
         let placed = scale_text(&Text::screen("x", font, 22.0, Vec2::splat(16.0)), 2.0);
         assert_eq!(placed.space.screen_point(Vec2::new(800.0, 600.0)), Some(Vec2::splat(16.0)));
+    }
+
+    /// A label on a UI box sizes its box: an icon and a number in a row are as wide as the number
+    /// is in the face it is drawn in (the synthetic face: every glyph one known advance), a wrapped paragraph as tall as its lines — measured with the
+    /// same library the draw lays it out with, in the layout pass of the frame that changed it.
+    #[test]
+    #[cfg(feature = "ui")]
+    fn a_label_on_a_ui_box_sizes_the_box() {
+        use crate::renderer::components::Span;
+        use crate::ui::{AlignItems, Node, Style, UiRect, Val};
+        let mut lib = crate::renderer::text::FontLibrary::default();
+        let font = lib.load(crate::renderer::text::synthetic::synthetic_face()).expect("the synthetic face parses");
+        let fonts = std::sync::Arc::new(lib);
+        let mut world = World::new();
+        world.insert_resource(crate::core::window::WindowInfo { width: 800.0, height: 600.0 });
+        world.insert_resource(crate::core::input::Input::new());
+        let mut schedule = crate::core::system::Schedule::new();
+        crate::ui::register(&mut world, &mut schedule);
+        schedule.build();
+        world.insert_resource(text_content_measure(fonts.clone()));
+        let row = world.spawn_bundle((Style { column_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(6.0)), align_items: Some(AlignItems::FlexStart), ..Default::default() }, Node::default()));
+        let icon = world.spawn_bundle((Style { width: Val::Px(20.0), height: Val::Px(20.0), ..Default::default() }, Node::default()));
+        let count = world.spawn_bundle((Style::default(), Node::default(), Text::screen("1250", font, 15.0, Vec2::ZERO)));
+        let para = "Bir köylü odun toplar, taş taşır ve evler kurar; uzun bir açıklama satırlara bölünür.";
+        let desc = world.spawn_bundle((Style::default(), Node::default(), Text::screen(para, font, 12.0, Vec2::ZERO).with_max_width(160.0)));
+        for c in [icon, count, desc] {
+            world.add_child(row, c);
+        }
+        schedule.run(&mut world, 0.016);
+        let node = |w: &World, e| *w.query::<&Node>().get(e).unwrap();
+        // (layout rounds to whole pixels, as taffy does)
+        let near = |a: Vec2, b: Vec2| assert!((a - b).abs().max_element() <= 1.0, "{a} is not {b}");
+        let one = fonts.layout_styled(font, 15.0, "1250", None, &[]).unwrap();
+        assert!(one.width > 20.0, "four digits at 15 px are wider than 20 px: {}", one.width);
+        near(node(&world, count).size, Vec2::new(one.width, one.height));
+        let wrapped = fonts.layout_styled(font, 12.0, para, Some(160.0), &[]).unwrap();
+        assert!(wrapped.lines > 1);
+        near(node(&world, desc).size, Vec2::new(wrapped.width, wrapped.height));
+        near(node(&world, row).size, Vec2::new(6.0 + 20.0 + 4.0 + one.width + 4.0 + wrapped.width + 6.0, 6.0 + wrapped.height + 6.0));
+        // Changed and laid out in the same frame; a bolder span is measured in its own size.
+        world.query_mut::<&mut Text>().get_mut(count).unwrap().content = "125000".into();
+        schedule.run(&mut world, 0.016);
+        let six = fonts.layout_styled(font, 15.0, "125000", None, &[]).unwrap();
+        near(node(&world, count).size, Vec2::new(six.width, six.height));
+        *world.query_mut::<&mut Text>().get_mut(count).unwrap() = Text::screen("", font, 15.0, Vec2::ZERO).rich([Span::new("Can "), Span::new("2400").size(22.0)]);
+        schedule.run(&mut world, 0.016);
+        let rich = world.query::<&Text>().get(count).unwrap().clone();
+        let laid = fonts.layout_styled(font, 15.0, &rich.content, None, &rich.style_runs()).unwrap();
+        near(node(&world, count).size, Vec2::new(laid.width, laid.height));
+        assert!(laid.height > one.height, "the 22 px run makes the line taller");
     }
 
     /// A label on a UI box is drawn at the `UiScale` factor: its font and its wrap width, and

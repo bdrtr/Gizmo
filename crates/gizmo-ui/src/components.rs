@@ -1152,14 +1152,31 @@ pub struct BorderColor(pub Vec4);
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BorderRadius(pub f32);
 
-/// A vertical gradient in place of the flat [`BackgroundColor`]: `top` at the top edge to `bottom` at
-/// the bottom — CSS's `linear-gradient(180deg, top, bottom)`.
+/// A gradient in place of the flat [`BackgroundColor`]: `from` at the top edge to `to` at the bottom
+/// — CSS's `linear-gradient(180deg, from, to)` — or, [`horizontal`](Self::horizontal), from the left
+/// edge to the right one — `linear-gradient(90deg, from, to)`, a health bar's fill.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BackgroundGradient {
-    /// The colour at the top edge.
-    pub top: Vec4,
-    /// The colour at the bottom edge.
-    pub bottom: Vec4,
+    /// The colour at the top (or left) edge.
+    pub from: Vec4,
+    /// The colour at the bottom (or right) edge.
+    pub to: Vec4,
+    /// Left to right instead of top to bottom.
+    pub horizontal: bool,
+}
+
+impl BackgroundGradient {
+    /// `top` at the top edge to `bottom` at the bottom.
+    #[must_use]
+    pub fn vertical(top: Vec4, bottom: Vec4) -> Self {
+        Self { from: top, to: bottom, horizontal: false }
+    }
+
+    /// `left` at the left edge to `right` at the right.
+    #[must_use]
+    pub fn horizontal(left: Vec4, right: Vec4) -> Self {
+        Self { from: left, to: right, horizontal: true }
+    }
 }
 
 /// A soft shadow under a node — CSS's `box-shadow` (outer): the node's box moved by `offset`, grown by
@@ -1174,6 +1191,34 @@ pub struct BoxShadow {
     pub blur: f32,
     /// How much bigger than the box it is, in pixels on each side.
     pub spread: f32,
+}
+
+/// The size of what a node holds that layout cannot see — its label — as CSS sizes a box to its
+/// text: a node with no children takes it as its content box wherever its `width` or `height` is
+/// `Auto` (padding and border come on top, as ever). A row of an icon and a number then sits as
+/// wide as the number is, and a toast as tall as its lines.
+///
+/// The facade (`gizmo`) writes it on every UI node that carries a `Text`, measured with the faces
+/// the renderer loaded, through a [`ContentMeasure`]; set it yourself for content of your own. In
+/// layout pixels, as [`Val::Px`] is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ContentSize(pub Vec2);
+
+/// Measures nodes' content for layout. `ui_content_system` asks it about every node with a
+/// [`Style`] just before the layout runs, in the same frame — so a label changed in this frame's
+/// update is laid out at its new size in this frame's draw — and writes each answer as the node's
+/// [`ContentSize`]; a node it stops answering for loses the one it gave.
+///
+/// `gizmo` installs one that lays a node's `Text` out (its face, size, spans and `max_width`, where
+/// the draw wraps it) once the renderer has faces; a test without a renderer installs one over a
+/// `FontLibrary` of its own.
+#[derive(Clone)]
+pub struct ContentMeasure(pub std::sync::Arc<dyn Fn(&gizmo_core::World, gizmo_core::Entity) -> Option<Vec2> + Send + Sync>);
+
+impl std::fmt::Debug for ContentMeasure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ContentMeasure(..)")
+    }
 }
 
 /// Clips what is drawn inside this node to its box: its own label, and every descendant's
@@ -1380,7 +1425,7 @@ impl Scroll {
 /// Marker component for the root of a UI tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UiRoot;
-gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow);
+gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize);
 
 #[cfg(test)]
 mod tests {

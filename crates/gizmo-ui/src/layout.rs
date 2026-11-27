@@ -27,8 +27,8 @@ use taffy::style_helpers::{auto, fr, length, line, percent, span};
 /// Read the results through [`UiContext::relative_layout`], or — for absolute
 /// window coordinates — through the `Node` component the layout system writes.
 pub struct UiContext {
-    /// The taffy layout tree backing all UI nodes.
-    taffy: TaffyTree,
+    /// The taffy layout tree backing all UI nodes; a leaf's context is its [`ContentSize`](crate::ContentSize).
+    taffy: TaffyTree<Vec2>,
     /// Mapping from entity id to its corresponding taffy node.
     entity_to_node: HashMap<Entity, NodeId>,
     /// Size of the window, used as available space for root layout.
@@ -279,6 +279,17 @@ impl UiContext {
         }
     }
 
+    /// Gives `entity`'s layout node the size of its content ([`ContentSize`](crate::ContentSize)), or
+    /// takes it away; only a change reaches the tree.
+    pub(crate) fn sync_content(&mut self, entity: Entity, content: Option<Vec2>) {
+        let Some(&node_id) = self.entity_to_node.get(&entity) else {
+            return;
+        };
+        if self.taffy.get_node_context(node_id).copied() != content {
+            let _ = self.taffy.set_node_context(node_id, content);
+        }
+    }
+
     /// Drops the layout nodes of every tracked entity that is not in `keep`.
     pub(crate) fn retain_entities(&mut self, keep: &HashSet<Entity>) {
         let stale: Vec<(Entity, NodeId)> = self
@@ -316,7 +327,12 @@ impl UiContext {
             width: AvailableSpace::Definite(self.window_size.x),
             height: AvailableSpace::Definite(self.window_size.y),
         };
-        let _ = self.taffy.compute_layout(node_id, available_space);
+        // A leaf with a content size is as big as it on every side the style leaves `Auto`; one
+        // without measures zero, as a taffy leaf with no measure does.
+        let _ = self.taffy.compute_layout_with_measure(node_id, available_space, |known, _available, _node, content, _style| {
+            let c = content.map_or(Vec2::ZERO, |c| *c);
+            TaffySize { width: known.width.unwrap_or(c.x), height: known.height.unwrap_or(c.y) }
+        });
     }
 
     /// The last computed `(size, position)` of `entity`, in pixels.
