@@ -466,3 +466,33 @@ fn lattice(i: vec2<i32>) -> f32 {
     v = v ^ (v >> vec2<u32>(16u));
     return f32(v.x) * (1.0 / 4294967296.0);
 }
+
+// ── Clipping (`MeshRenderer::clip_above`) ────────────────────────────────────────────────────────
+//
+// The instance's `texture.zw` (the height, 1 when cut) as the one number a fragment stage needs: the height,
+// or a value no world height passes when nothing is cut. Carried bit-cast in a flat integer varying, which
+// the lit and G-buffer shaders have room for where they have no location left.
+fn clip_height(texture: vec4<f32>) -> f32 {
+    return select(3.0e38, texture.z, texture.w > 0.5);
+}
+
+// Whether a fragment at `world_y` is cut away.
+fn clipped_away(world_y: f32, clip: f32) -> bool {
+    return world_y > clip;
+}
+
+// What shows through a clipped object's open top — the inside of its walls, its back faces — is lit as a
+// surface facing up, a fifth darker, glowing faintly in its own colour, so that a cut wall does not show a
+// black hole (three.js's construction cap: `diffuseColor *= .8`, `totalEmissiveRadiance += diffuseColor · .45`).
+// The normal is given pointing down: the caller turns a back face's normal round.
+fn clip_cap(s: Surface, front: bool, clip: f32) -> Surface {
+    if (front || clip > 1.0e38) {
+        return s;
+    }
+    var c = s;
+    c.N = vec3<f32>(0.0, -1.0, 0.0);
+    c.base_color = s.base_color * 0.8;
+    c.albedo = s.albedo * 0.8;
+    c.emissive = s.emissive + c.albedo * 0.45;
+    return c;
+}

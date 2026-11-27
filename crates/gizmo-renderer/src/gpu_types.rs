@@ -617,7 +617,9 @@ pub struct InstanceRaw {
     /// more than its layer in the texture pool's array (binding 8) for a material made from a
     /// [`TexturePool`](crate::texture_pool::TexturePool) — see [`InstanceRaw::with_texture_of`].
     /// y = `1 −` [`Material::porosity`](crate::components::Material::porosity), what of the rain it sheds,
-    /// so that zero is the porous default ([`InstanceRaw::with_lit_extras_of`]). zw unused, zero.
+    /// so that zero is the porous default ([`InstanceRaw::with_lit_extras_of`]). z = the world height it is cut
+    /// above and w = 1 when it is cut ([`MeshRenderer::clip_above`](crate::components::MeshRenderer::clip_above),
+    /// [`InstanceRaw::with_clip`]); zero, nothing cut, by default.
     ///
     /// Per instance because materials from one pool share one bind group, and with it one batch:
     /// which of the array's pictures an object shows is the one thing about its material the bind
@@ -686,6 +688,18 @@ impl InstanceRaw {
     #[inline]
     pub fn with_texture_of(mut self, material: &crate::components::Material) -> Self {
         self.texture[0] = material.pool.as_ref().map_or(0.0, |slot| (slot.layer() + 1) as f32);
+        self
+    }
+
+    /// Cut the instance away above a world height (`texture.zw`) — see
+    /// [`MeshRenderer::clip_above`](crate::components::MeshRenderer::clip_above). `None` leaves it whole.
+    #[must_use]
+    #[inline]
+    pub fn with_clip(mut self, above: Option<f32>) -> Self {
+        (self.texture[2], self.texture[3]) = match above {
+            Some(h) => (h, 1.0),
+            None => (0.0, 0.0),
+        };
         self
     }
 

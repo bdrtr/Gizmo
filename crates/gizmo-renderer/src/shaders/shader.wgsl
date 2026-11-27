@@ -61,7 +61,7 @@
 #ifdef LOBES
 #import gizmo::pbr_ext::{compute_direct_lighting_anisotropic, subsurface_ambient, anisotropic_reflection, coat_env_attenuation, coat_env_specular, layer_clear_coat, subsurface_light}
 #endif
-#import gizmo::surface::{Surface, tangent_frame, rain_on, rain_ripples, ripple_footprint, wet_surface, Beads, bead_density, rain_beads, beaded}
+#import gizmo::surface::{Surface, tangent_frame, clip_height, clipped_away, clip_cap, rain_on, rain_ripples, ripple_footprint, wet_surface, Beads, bead_density, rain_beads, beaded}
 #ifdef CUSTOM_SURFACE
 #import gizmo::surface::{SurfaceInput}
 #import gizmo::custom_surface::{material_surface}
@@ -282,9 +282,10 @@ struct VertexOutput {
     // Flat, for integers an interpolated float would not hold: x = `Material::volume_transmittance`,
     // packed in `optics.w` (read by the glass tier alone, zero elsewhere); y = where the base colour
     // is (`InstanceRaw::texture.x`, `gizmo::material::base_colour`); z = what of the rain it sheds,
-    // `1 − Material::porosity` in 255ths (`texture.y`). One location for all three — the glass tier
-    // uses every other one there is, and WebGL2 allows fifteen.
-    @location(12) @interpolate(flat) inst_flat: vec3<u32>,
+    // `1 − Material::porosity` in 255ths (`texture.y`); w = the height it is cut above, bit-cast
+    // (`MeshRenderer::clip_above`, `clip_height`). One location for all four — the glass tier uses every
+    // other one there is, and WebGL2 allows fifteen.
+    @location(12) @interpolate(flat) inst_flat: vec4<u32>,
 #ifdef LOBES
     @location(11) inst_coat_roughness: f32,  // Material::clear_coat_roughness
 #endif
@@ -372,9 +373,9 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     out.inst_emissive = inst.emissive;
 #ifdef TRANSMISSION
     out.inst_glass = inst.ambient.xy;
-    out.inst_flat = vec3<u32>(0xFFFFFFu - u32(inst.optics.w), u32(inst.texture.x), u32(round(clamp(inst.texture.y, 0.0, 1.0) * 255.0)));
+    out.inst_flat = vec4<u32>(0xFFFFFFu - u32(inst.optics.w), u32(inst.texture.x), u32(round(clamp(inst.texture.y, 0.0, 1.0) * 255.0)), bitcast<u32>(clip_height(inst.texture)));
 #else
-    out.inst_flat = vec3<u32>(0u, u32(inst.texture.x), u32(round(clamp(inst.texture.y, 0.0, 1.0) * 255.0)));
+    out.inst_flat = vec4<u32>(0u, u32(inst.texture.x), u32(round(clamp(inst.texture.y, 0.0, 1.0) * 255.0)), bitcast<u32>(clip_height(inst.texture)));
 #endif
 #ifdef LOBES
     out.inst_coat_roughness = inst.ambient.z;
@@ -547,7 +548,13 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     let rain = rain_here(in);
     let ripples = rain_ripples(scene.wetness, in.world_position, scene.cascade_params.z, ripple_px, rain);
 #ifdef DETAILS
-    let wet = wet_surface(fragment_surface(in, front), rain, ripples);
+    // Cut away above `MeshRenderer::clip_above`, the inside of the cut capped (`clip_cap`). A clipped draw is
+    // double-sided, so it is always on this tier.
+    let clip = bitcast<f32>(in.inst_flat.w);
+    if (clipped_away(in.world_position.y, clip)) {
+        discard;
+    }
+    let wet = wet_surface(clip_cap(fragment_surface(in, front), front, clip), rain, ripples);
 #else
     // The plain tier draws front faces only. A game's surface is never built on it: only its own code
     // knows whether it cuts (`SurfaceMaterial`).

@@ -6,6 +6,7 @@
 // discard costs a phone's depth optimisations whether or not it does.
 #ifdef KEEPS
 #import gizmo::common::{instance_keeps}
+#import gizmo::surface::{clip_height, clipped_away}
 #endif
 
 @group(0) @binding(0)
@@ -76,6 +77,9 @@ struct VertexOutput {
     @location(4) @interpolate(flat) base_layer: u32,
 #ifdef KEEPS
     @location(3) inst_keep: f32,
+    // The fragment's height and the height it is cut above (`MeshRenderer::clip_above`).
+    @location(5) world_y: f32,
+    @location(6) @interpolate(flat) clip: f32,
 #endif
 };
 
@@ -116,6 +120,8 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     out.clip_position = scene.view_proj * world_pos;
 #ifdef KEEPS
     out.inst_keep = inst.ambient.w;
+    out.world_y = world_pos.y;
+    out.clip = clip_height(inst.texture);
 #endif
     
     return out;
@@ -126,6 +132,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let tex_color = base_colour(in.tex_coords, in.base_layer);
 #ifdef KEEPS
     if (!instance_keeps(in.inst_keep, tex_color.a * in.inst_albedo.a, in.clip_position.xy)) {
+        discard;
+    }
+    if (clipped_away(in.world_y, in.clip)) {
         discard;
     }
 #endif

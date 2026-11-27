@@ -644,6 +644,15 @@ pub struct MeshRenderer {
     /// distance sort cannot promise: the plane's centre is the map's) is the use. An opaque draw ignores
     /// it: the depth buffer decides.
     pub render_order: i32,
+    /// Cut away above this world height: the part of the object above it is not drawn, nor its shadow
+    /// (three.js's `material.clippingPlanes` with a downward plane and `clipShadows`). What shows through the
+    /// open top — the inside of its walls — is lit as a surface facing up, a little darker, glowing faintly
+    /// (Aevum's construction sites, whose walls rise course by course, cap it so). A clipped object is drawn
+    /// double-sided and through the discarding passes. `None`, the default, cuts nothing.
+    ///
+    /// Honoured by the engine's lit, unlit and baked-lit surfaces and a game's `SurfaceMaterial`; a game's own
+    /// pipeline (`CustomMaterial`) reads it from the instance's `texture.zw` itself.
+    pub clip_above: Option<f32>,
 }
 
 /// What an object contributes to the shadow maps and to the picture.
@@ -677,7 +686,7 @@ impl ShadowCasting {
 impl MeshRenderer {
     /// The default render settings: no LOD bias, casting and receiving shadows.
     pub fn new() -> Self {
-        Self { lod_bias: 1.0, shadows: ShadowCasting::On, receives_shadows: true, render_order: 0 }
+        Self { lod_bias: 1.0, shadows: ShadowCasting::On, receives_shadows: true, render_order: 0, clip_above: None }
     }
 
     /// Builder form: `MeshRenderer::new().with_lod_bias(2.0)`.
@@ -695,6 +704,12 @@ impl MeshRenderer {
     /// Builder form: `MeshRenderer::new().with_render_order(1)` — see [`render_order`](Self::render_order).
     pub fn with_render_order(mut self, order: i32) -> Self {
         self.render_order = order;
+        self
+    }
+
+    /// Builder form: `MeshRenderer::new().with_clip_above(Some(2.0))` — see [`clip_above`](Self::clip_above).
+    pub fn with_clip_above(mut self, height: Option<f32>) -> Self {
+        self.clip_above = height;
         self
     }
 

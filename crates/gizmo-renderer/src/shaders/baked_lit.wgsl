@@ -11,7 +11,7 @@
 // its own. On the web schema that group does not exist (the 4-bind-group limit), and there the
 // shadow term is 1.0 — the same reduction the rest of the web pipeline already makes.
 #import gizmo::common::{SceneUniforms, height_fog, instance_keeps, BAKED_SUN_SHARE}
-#import gizmo::surface::{rain_on, rain_ripples, ripple_footprint, water_normal, wet_darkening, wet_roughness, WATER_F0}
+#import gizmo::surface::{clip_height, clipped_away, rain_on, rain_ripples, ripple_footprint, water_normal, wet_darkening, wet_roughness, WATER_F0}
 #import gizmo::common::{compute_direct_lighting, dielectric_f0}
 #ifdef RAIN_MAP
 #import gizmo::common::{rain_exposure}
@@ -177,6 +177,8 @@ struct VertexOutput {
     @location(7) inst_cutoff_roughness: vec3<f32>,
     // Where the base colour is (`InstanceRaw::texture.x`, `base_colour`).
     @location(9) @interpolate(flat) base_layer: u32,
+    // The height it is cut above (`MeshRenderer::clip_above`, `clip_height`).
+    @location(12) @interpolate(flat) clip: f32,
 #ifdef REFLECTION_INPUTS
     // Where it is and where it was, in clip space, for its velocity.
     @location(10) motion_now: vec4<f32>,
@@ -221,6 +223,7 @@ fn vs_main(input: VertexInput, @builtin(instance_index) i: u32) -> VertexOutput 
     out.inst_emissive = inst.emissive;
     out.inst_cutoff_roughness = vec3<f32>(inst.ambient.w, inst.pbr.x, 1.0 - inst.texture.y);
     out.base_layer = u32(inst.texture.x);
+    out.clip = clip_height(inst.texture);
     // Only for the shadow's normal offset — nothing here shades with it.
     out.world_normal = normalize((model * vec4<f32>(input.normal, 0.0)).xyz);
 #ifdef SUN_SHADOWS
@@ -508,6 +511,9 @@ fn shade(in: VertexOutput, rain: vec3<f32>, ripples: vec3<f32>, front: bool) -> 
     // same test as `gbuffer.wgsl`; zero disables it, which is every material that does not ask.
     let final_alpha = in.color.a * in.inst_albedo.a * tex.a;
     if (!instance_keeps(in.inst_cutoff_roughness.x, final_alpha, in.clip_position.xy)) {
+        discard;
+    }
+    if (clipped_away(in.world_pos.y, in.clip)) {
         discard;
     }
 

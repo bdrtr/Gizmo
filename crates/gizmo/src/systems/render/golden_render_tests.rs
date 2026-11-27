@@ -21650,3 +21650,76 @@ fn a_higher_render_order_paints_a_far_pane_over_a_near_one() {
         assert!(ordered[1] > ordered[0] + 20.0, "the far green pane, ordered later, last: {ordered:?}");
     });
 }
+
+/// `MeshRenderer::clip_above`: a red lit box (0.5..2.5 high, clear of the green floor) in front of a green wall,
+/// cut at 2. From the side, the box shows below the cut and the wall above it, where it showed the box before. From above, the open
+/// top shows the inside of the box — its back faces, capped as a surface facing up and glowing faintly in
+/// its own colour (`clip_cap`) — where the closed box showed its lid (measured: lid 217, 64, 66; open 188, 38, 40).
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_clipped_object_is_cut_above_its_height_and_capped_inside() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    // (the frame, the camera at `eye` looking along yaw, pitch)
+    async fn frame(clip: Option<f32>, eye: Vec3, yaw: f32, pitch: f32) -> Vec<u8> {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.ssr = None;
+        renderer.volumetric = None;
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        let wall = world.spawn();
+        world.add_component(wall, Transform::new(Vec3::new(0.0, 0.0, -6.0)).with_scale(Vec3::new(30.0, 30.0, 0.1)));
+        world.add_component(wall, GlobalTransform::default());
+        world.add_component(wall, AssetManager::create_cube(&renderer.device));
+        world.add_component(wall, Material::new(tex.clone()).with_unlit(Vec4::new(0.1, 0.8, 0.1, 1.0)));
+        world.add_component(wall, MeshRenderer::new());
+        let floor = world.spawn();
+        world.add_component(floor, Transform::new(Vec3::new(0.0, -0.05, 0.0)).with_scale(Vec3::new(30.0, 0.05, 30.0)));
+        world.add_component(floor, GlobalTransform::default());
+        world.add_component(floor, AssetManager::create_cube(&renderer.device));
+        world.add_component(floor, Material::new(tex.clone()).with_unlit(Vec4::new(0.1, 0.8, 0.1, 1.0)));
+        world.add_component(floor, MeshRenderer::new());
+        let b = world.spawn();
+        world.add_component(b, Transform::new(Vec3::new(0.0, 1.5, 0.0)));
+        world.add_component(b, GlobalTransform::default());
+        world.add_component(b, AssetManager::create_cube(&renderer.device));
+        world.add_component(b, Material::new(tex).with_pbr(Vec4::new(0.9, 0.05, 0.05, 1.0), 0.8, 0.0));
+        world.add_component(b, MeshRenderer::new().with_clip_above(clip));
+        world.spawn_bundle(DirectionalLightBundle::default());
+        world.spawn_bundle(CameraBundle { position: eye, yaw, pitch, primary: true, ..Default::default() });
+        render_world(&mut renderer, &mut world).await
+    }
+    let px = |f: &[u8], x: usize, y: usize| {
+        let i = (y * 128 + x) * 4;
+        [f[i] as i32, f[i + 1] as i32, f[i + 2] as i32]
+    };
+    pollster::block_on(async {
+        // From the side, level with the cut: a pixel high on the box (y ≈ 1.6) and one low on it (y ≈ 0.4).
+        let side = |clip| frame(clip, Vec3::new(0.0, 2.0, 5.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let whole = side(None).await;
+        let cut = side(Some(2.0)).await;
+        let rows = |f: &[u8]| (0..128).filter(|&y| { let p = px(f, 64, y); p[0] > p[1] + 30 }).collect::<Vec<_>>();
+        let (rw, rc) = (rows(&whole), rows(&cut));
+        eprintln!("red rows: whole {}..{} ({}), cut {}..{} ({})", rw[0], rw[rw.len() - 1], rw.len(), rc[0], rc[rc.len() - 1], rc.len());
+        // (measured: 56 rows whole, 42 cut — three quarters of it, 0.5..2 of 0.5..2.5)
+        assert!((rc.len() as f32 / rw.len() as f32 - 0.75).abs() < 0.04, "three quarters of the box are drawn: {} rows of {}", rc.len(), rw.len());
+        assert_eq!(rc[rc.len() - 1], rw[rw.len() - 1], "its lower half, where it was");
+        let top = px(&cut, 64, rw[0] + 2);
+        assert!(top[1] > top[0] + 30, "above the cut, the green wall behind it: {top:?}");
+        // From above, into the open top: the inside, capped — red, not the floor's green under it.
+        let above = |clip| frame(clip, Vec3::new(0.0, 8.0, 0.01), -std::f32::consts::FRAC_PI_2, -1.55);
+        let lid = above(None).await;
+        let open = above(Some(2.0)).await;
+        let (l, o) = (px(&lid, 64, 64), px(&open, 64, 64));
+        eprintln!("from above: lid {l:?} · open {o:?}");
+        assert!(o[0] > o[1] + 20, "the inside is drawn, capped in the box's colour: {o:?}");
+    });
+}

@@ -10,7 +10,7 @@
 
 #ifdef CUT_OUT
 #import gizmo::common::{instance_keeps}
-#import gizmo::surface::{Surface, tangent_frame}
+#import gizmo::surface::{Surface, tangent_frame, clip_height, clipped_away}
 #ifdef CUSTOM_SURFACE
 #import gizmo::surface::{SurfaceInput}
 #import gizmo::custom_surface::{material_surface}
@@ -78,6 +78,8 @@ struct VertexOutput {
     @location(9) inst_keep: f32,
     // Where the base colour is (`InstanceRaw::texture.x`, `gizmo::material::base_colour`).
     @location(10) @interpolate(flat) base_layer: u32,
+    // The height it is cut above (`MeshRenderer::clip_above`, `clip_height`): no shadow from what is not drawn.
+    @location(11) @interpolate(flat) clip: f32,
 #endif
 };
 
@@ -133,6 +135,7 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     out.inst_emissive = inst.emissive.xyz;
     out.inst_keep = inst.ambient.w;
     out.base_layer = u32(inst.texture.x);
+    out.clip = clip_height(inst.texture);
 #endif
     return out;
 }
@@ -169,6 +172,7 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
 
 @fragment
 fn fs_cut_out(in: VertexOutput, @builtin(front_facing) front: bool) {
+    if (clipped_away(in.world_position.y, in.clip)) { discard; }
     let surface = fragment_surface(in, front);
     if (surface.alpha_cutoff > 0.0 && surface.alpha < surface.alpha_cutoff) { discard; }
     if (!instance_keeps(in.inst_keep, surface.alpha, in.clip_position.xy)) { discard; }

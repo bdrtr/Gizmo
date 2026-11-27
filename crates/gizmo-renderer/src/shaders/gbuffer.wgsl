@@ -12,7 +12,7 @@
 #ifdef RAIN_MAP
 #import gizmo::common::{rain_exposure}
 #endif
-#import gizmo::surface::{Surface, tangent_frame, surface_lobes, rain_on, rain_ripples, ripple_footprint, water_normal, wet_surface, wet_darkening, wet_roughness, Beads, bead_density, rain_beads, bead_normal, bead_roughness, beaded}
+#import gizmo::surface::{Surface, tangent_frame, surface_lobes, clip_height, clipped_away, clip_cap, rain_on, rain_ripples, ripple_footprint, water_normal, wet_surface, wet_darkening, wet_roughness, Beads, bead_density, rain_beads, bead_normal, bead_roughness, beaded}
 #ifdef CUSTOM_SURFACE
 #import gizmo::surface::{SurfaceInput}
 #import gizmo::custom_surface::{material_surface}
@@ -92,8 +92,9 @@ struct VertexOutput {
     @location(12) route_extra: vec4<f32>,
     // `Material::specular_tint`, from `1 − optics.xyz`.
     @location(13) inst_tint: vec3<f32>,
-    // Where the base colour is (`InstanceRaw::texture.x`, `gizmo::material::base_colour`).
-    @location(14) @interpolate(flat) base_layer: u32,
+    // x: where the base colour is (`InstanceRaw::texture.x`, `gizmo::material::base_colour`); y: the height it
+    // is cut above, bit-cast (`MeshRenderer::clip_above`, `clip_height`) — no location is left for it.
+    @location(14) @interpolate(flat) base_layer: vec2<u32>,
 };
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
@@ -188,7 +189,7 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     out.inst_emissive = inst.emissive;
     out.inst_coat_keep = vec3<f32>(inst.ambient.zw, 1.0 - inst.texture.y);
     out.inst_tint = vec3<f32>(1.0) - inst.optics.xyz;
-    out.base_layer = u32(inst.texture.x);
+    out.base_layer = vec2<u32>(u32(inst.texture.x), bitcast<u32>(clip_height(inst.texture)));
     out.route_extra = select(vec4<f32>(input.position, 0.0), vec4<f32>(inst.ambient.rgb, input.color.a), inst.pbr.z > 0.5);
     out.clip_position = scene.view_proj * world_pos;
     out.motion_now    = motion.view_proj * world_pos;
@@ -238,7 +239,7 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
     input.metallic = in.inst_pbr.y;
     input.emissive = in.inst_emissive.xyz;
     input.front_facing = front;
-    input.base_layer = in.base_layer;
+    input.base_layer = in.base_layer.x;
     input.frag_coord = in.clip_position;
     input.time = scene.cascade_params.z;
     input.camera_position = scene.camera_pos.xyz;
@@ -246,7 +247,7 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
     return material_surface(input);
 #else
     return evaluate_surface(
-        in.tex_coords.xy, in.base_layer, in.normal, in.world_tangent.xyz, in.bitangent, in.color, in.inst_albedo, in.inst_pbr, in.inst_emissive.xyz,
+        in.tex_coords.xy, in.base_layer.x, in.normal, in.world_tangent.xyz, in.bitangent, in.color, in.inst_albedo, in.inst_pbr, in.inst_emissive.xyz,
     );
 #endif
 }
@@ -257,6 +258,7 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
 // takes this one, since only its own code knows whether it cuts.
 @fragment
 fn fs_prepass(in: VertexOutput, @builtin(front_facing) front: bool) {
+    if (clipped_away(in.world_position.y, bitcast<f32>(in.base_layer.y))) { discard; }
     let surface = fragment_surface(in, front);
     if (surface.alpha_cutoff > 0.0 && surface.alpha < surface.alpha_cutoff) { discard; }
     if (!instance_keeps(in.inst_coat_keep.y, surface.alpha, in.clip_position.xy)) { discard; }
@@ -268,6 +270,7 @@ fn fs_prepass(in: VertexOutput, @builtin(front_facing) front: bool) {
 // it and motion blur smears along it; without it both read the motion of what stands behind.
 @fragment
 fn fs_motion(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    if (clipped_away(in.world_position.y, bitcast<f32>(in.base_layer.y))) { discard; }
     let surface = fragment_surface(in, front);
     if (surface.alpha_cutoff > 0.0 && surface.alpha < surface.alpha_cutoff) { discard; }
     if (!instance_keeps(in.inst_coat_keep.y, surface.alpha, in.clip_position.xy)) { discard; }
@@ -294,11 +297,12 @@ fn fs_motion(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(
 fn fs_baked(in: VertexOutput, @builtin(front_facing) front: bool) -> GBufferOut {
     // How wide a pixel is on the ground, for the rain's rings — taken before any pixel of the quad discards.
     let ripple_px = ripple_footprint(dpdx(in.world_position), dpdy(in.world_position));
-    let tex = base_colour(in.tex_coords.xy, in.base_layer);
+    let tex = base_colour(in.tex_coords.xy, in.base_layer.x);
     let final_alpha = in.route_extra.w * in.inst_albedo.a * tex.a;
     if (!instance_keeps(in.inst_coat_keep.y, final_alpha, in.clip_position.xy)) {
         discard;
     }
+    if (clipped_away(in.world_position.y, bitcast<f32>(in.base_layer.y))) { discard; }
     // The scene's rain (`Renderer::wetness`): darker, smoother, and flat in a puddle but for the rings the
     // rain falling leaves on it.
     let rain = rain_at(in.world_position, in.normal, in.inst_coat_keep.z);
@@ -343,7 +347,9 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> GBufferOut {
     let rain = rain_at(in.world_position, in.normal, in.inst_coat_keep.z);
     let ripples = rain_ripples(scene.wetness, in.world_position, scene.cascade_params.z, ripple_px, rain);
     let beads = rain_beads(in.route_extra.xyz, bead_density(scene.wetness, normalize(in.normal).y, rain.z), max(length(world_dx), length(world_dy)));
-    let surface = beaded(wet_surface(fragment_surface(in, front), rain, ripples), beads, local_dx, local_dy, world_dx, world_dy);
+    let clip = bitcast<f32>(in.base_layer.y);
+    if (clipped_away(in.world_position.y, clip)) { discard; }
+    let surface = clip_cap(beaded(wet_surface(fragment_surface(in, front), rain, ripples), beads, local_dx, local_dy, world_dx, world_dy), front, clip);
     // glTF AlphaMode::Mask cutout: hard per-texel discard at alphaCutoff.
     // cutoff == 0 → no cutout (Opaque / Blend materials), so this is a no-op for them.
     if (surface.alpha_cutoff > 0.0 && surface.alpha < surface.alpha_cutoff) { discard; }

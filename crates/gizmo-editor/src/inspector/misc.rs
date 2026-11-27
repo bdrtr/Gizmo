@@ -916,6 +916,15 @@ pub fn draw_mesh_renderer_section(
             ui.checkbox(&mut renderer.receives_shadows, "Receive shadows")
                 .on_hover_text("Kapalıyken bu nesneye gölge düşmez (güneş, yerel ışıklar, temas gölgesi).");
             ui.horizontal(|ui| {
+                let mut on = renderer.clip_above.is_some();
+                if ui.checkbox(&mut on, "Clip above:").on_hover_text("Bu dünya yüksekliğinin üstü çizilmez (gölgesi de); kesikten görünen iç yüzler yukarı bakan bir yüzey gibi aydınlanır.").changed() {
+                    renderer.clip_above = on.then_some(1.0);
+                }
+                if let Some(h) = renderer.clip_above.as_mut() {
+                    ui.add(egui::DragValue::new(h).speed(0.02));
+                }
+            });
+            ui.horizontal(|ui| {
                 ui.label("Render order:");
                 ui.add(egui::DragValue::new(&mut renderer.render_order).speed(0.1))
                     .on_hover_text("Saydam çizimlerin sırası (three.js'in renderOrder'ı): küçük olan önce çizilir, aynı sıradakiler arkadan öne.");

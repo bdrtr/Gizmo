@@ -1226,7 +1226,9 @@ impl Walk<'_> {
         // public all along and only the editor acted on it, so a cloth or a leaf authored
         // double-sided showed both faces in the viewport and lost its back faces in the
         // game.
-        let is_double_sided = obj.mat.is_double_sided;
+        // A clipped object (`MeshRenderer::clip_above`) shows the inside of its walls through the cut.
+        let clipped = mesh_renderer.clip_above.is_some();
+        let is_double_sided = obj.mat.is_double_sided || clipped;
         let lobes = cfg!(gizmo_forward_only)
             && (obj.mat.anisotropy > 0.0 || obj.mat.clear_coat > 0.0 || obj.mat.subsurface > 0.0);
         // Honoured by BOTH paths from the start, unlike `is_double_sided` above — a flag
@@ -1242,7 +1244,7 @@ impl Walk<'_> {
             renderer.scene.wire_color_group(&renderer.device, color)
         });
 
-        let discards = obj.mat.alpha_cutoff > 0.0 || obj.fade.is_some();
+        let discards = obj.mat.alpha_cutoff > 0.0 || obj.fade.is_some() || clipped;
         let details = cfg!(gizmo_forward_only)
             && crate::renderer::routing::needs_details(
                 obj.mat.alpha_cutoff,
