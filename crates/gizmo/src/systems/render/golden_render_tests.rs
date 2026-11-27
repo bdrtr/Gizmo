@@ -19967,6 +19967,45 @@ fn a_box_rounds_each_corner_and_borders_each_side_on_its_own() {
     });
 }
 
+/// **A half-transparent border is mixed over its box's fill in the display encoding**, as a page paints it.
+/// `border: 8px solid rgba(207, 201, 187, .3)` over a `#1e1e1e` fill reads `.3 × 207 + .7 × 30` = 83 in Chrome; mixed
+/// in linear light it read 123, every glass panel's edge too bright.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_translucent_border_mixes_over_its_fill_as_a_page_does() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.bloom_intensity = 0.0;
+        let lin = |v: f32| {
+            let c = v / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        let mut node = crate::ui::Node { position: gizmo_math::Vec2::new(16.0, 16.0), size: gizmo_math::Vec2::new(96.0, 96.0), visible: true, ..Default::default() };
+        node.border = Vec4::splat(8.0);
+        let fill = Vec4::new(lin(30.0), lin(30.0), lin(30.0), 1.0);
+        let border = Vec4::new(lin(207.0), lin(201.0), lin(187.0), 0.3);
+        world.spawn_bundle((node, crate::ui::BackgroundColor(fill), crate::ui::BorderColor(border)));
+        let f = render_world(&mut renderer, &mut world).await;
+        let i = (64 * 128 + 20) * 4;
+        let edge = [f[i] as i32, f[i + 1] as i32, f[i + 2] as i32];
+        let want = [83, 81, 77];
+        assert!(edge.iter().zip(want).all(|(a, b)| (a - b).abs() <= 2), "the border over the fill: {edge:?}, a page's {want:?}");
+        let j = (64 * 128 + 64) * 4;
+        assert!((f[j] as i32 - 30).abs() <= 1, "the fill inside: {}", f[j]);
+    });
+}
+
 /// **The UI blends in display space, as a browser composites a page.** Half-transparent black over white
 /// reads 128 in Chrome — `0.5 × 255`, the encoded values mixed — and read 188 here while the overlay blended
 /// in linear light (`0.5` linear, encoded), which is why a glass panel ported from a web UI came out lighter

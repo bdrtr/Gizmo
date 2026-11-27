@@ -170,8 +170,9 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
         let d_in = sd_round_box(p - inner_centre, inner_half, inner_r);
         let in_border = clamp(d_in + 0.5, 0.0, 1.0) * in.border.a;
         let a = in_border + fill.a * (1.0 - in_border);
-        let rgb = (in.border.rgb * in_border + fill.rgb * fill.a * (1.0 - in_border)) / max(a, 1e-5);
-        c = vec4<f32>(rgb, a);
+        // (over the fill as the page paints it: in the display encoding, premultiplied)
+        let enc = (linear_to_srgb(in.border.rgb) * in_border + linear_to_srgb(fill.rgb) * fill.a * (1.0 - in_border)) / max(a, 1e-5);
+        c = vec4<f32>(srgb_to_linear(enc), a);
     }
     // A frosted box fades as a whole, its border with it.
     if (in.frosted > 0.0) {
