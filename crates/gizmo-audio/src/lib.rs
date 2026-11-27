@@ -41,6 +41,7 @@ pub mod equalizer;
 pub mod limiter;
 mod bus;
 mod looping;
+mod pan;
 mod mixer;
 mod playing;
 /// Reverb — [`Reverb`](reverb::Reverb) and the stage every sound is wrapped in.
@@ -234,11 +235,16 @@ pub struct PlayOptions {
     /// For a 3D sound, the distance at which it has faded out, in metres. See
     /// [`AudioSource::max_distance`].
     pub max_distance: f32,
+    /// Where a global sound sits between the speakers, −1 (left) … 1 (right), as Web Audio's
+    /// `StereoPannerNode` places it: a mono sound by the equal-power law, a stereo one by moving one
+    /// channel into the other. 0, the default, is not panned at all — played as it is, as a sound with
+    /// no panner node is. A 3D sound is placed by its ears instead, and ignores it.
+    pub pan: f32,
 }
 
 impl Default for PlayOptions {
     fn default() -> Self {
-        Self { bus: default_bus(), looped: false, volume: 1.0, pitch: 1.0, max_distance: DEFAULT_MAX_DISTANCE }
+        Self { bus: default_bus(), looped: false, volume: 1.0, pitch: 1.0, max_distance: DEFAULT_MAX_DISTANCE, pan: 0.0 }
     }
 }
 
@@ -269,6 +275,12 @@ impl PlayOptions {
     /// Sets a 3D sound's reach, returning the options.
     pub fn max_distance(mut self, max_distance: f32) -> Self {
         self.max_distance = max_distance;
+        self
+    }
+
+    /// Sets a global sound's place between the speakers ([`pan`](Self::pan)), returning the options.
+    pub fn pan(mut self, pan: f32) -> Self {
+        self.pan = pan;
         self
     }
 }
@@ -892,10 +904,13 @@ impl AudioManager {
         // the chain before `append` and read its own parameter afterwards. Priced first, appended
         // before it is connected, connected last (`playing`). Not `repeat_infinite` for a loop: its
         // buffer cannot seek (see `looping`).
-        let source: Box<dyn rodio::Source + Send> = if options.looped {
-            Box::new(wrap(Looping::new(Arc::clone(bytes), decoder), reverb, &env))
-        } else {
-            Box::new(wrap(decoder, reverb, &env))
+        // Panned ahead of the rest (`pan::Panned`), so the reverb hears it where it is.
+        let pan = (spatial.is_none() && options.pan != 0.0 && options.pan.is_finite()).then_some(options.pan);
+        let source: Box<dyn rodio::Source + Send> = match (options.looped, pan) {
+            (true, None) => Box::new(wrap(Looping::new(Arc::clone(bytes), decoder), reverb, &env)),
+            (true, Some(p)) => Box::new(wrap(pan::Panned::new(Looping::new(Arc::clone(bytes), decoder), p), reverb, &env)),
+            (false, None) => Box::new(wrap(decoder, reverb, &env)),
+            (false, Some(p)) => Box::new(wrap(pan::Panned::new(decoder, p), reverb, &env)),
         };
         let price = |player: &Player| {
             player.set_volume(volume);
