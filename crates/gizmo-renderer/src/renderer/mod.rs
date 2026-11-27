@@ -302,6 +302,10 @@ pub struct Renderer {
     pub text: Option<crate::text::TextRenderer>,
     /// The blurred frame behind the UI's frosted boxes, made the first time one asks (`crate::ui_backdrop`).
     pub(crate) ui_backdrop: Option<crate::ui_backdrop::Backdrop>,
+    /// The blur the UI's effects share, and the targets of the texts' soft shadows (`crate::ui_shadow`);
+    /// made the first time one asks.
+    pub(crate) ui_blur: Option<crate::ui_blur::Blur>,
+    pub(crate) ui_shadow: Option<crate::ui_shadow::Shadows>,
 
     // === SPRITE ===
     /// Loaded sprite images and the sprite pipelines — see [`crate::sprite`]. `Option` for the
@@ -1599,12 +1603,46 @@ impl Renderer {
         if sigma <= 0.0 {
             return;
         }
-        let backdrop = self.ui_backdrop.get_or_insert_with(|| crate::ui_backdrop::Backdrop::new(&self.device));
-        if !backdrop.record(&self.device, &self.queue, encoder, output, sigma) {
+        let backdrop = self.ui_backdrop.get_or_insert_with(crate::ui_backdrop::Backdrop::new);
+        let blur = self.ui_blur.get_or_insert_with(|| crate::ui_blur::Blur::new(&self.device));
+        if !backdrop.record(&self.device, &self.queue, encoder, blur, output, sigma) {
             return;
         }
         if let (Some(text), Some(view)) = (self.text.as_mut(), backdrop.blurred()) {
-            text.set_backdrop(&self.device, view, backdrop.sampler());
+            text.set_backdrop(&self.device, view, blur.sampler());
+        }
+    }
+
+    /// Lays this frame's text shadows of `layer` onto `target` (`format`, `size` pixels), batch by batch: each
+    /// drawn offscreen, blurred and laid on (`crate::ui_shadow`). Before the layer's glyphs.
+    pub(crate) fn draw_text_shadows(&mut self, encoder: &mut wgpu::CommandEncoder, layer: i32, target: &wgpu::TextureView, format: wgpu::TextureFormat, size: [u32; 2]) {
+        let Some(text) = self.text.as_ref() else { return };
+        let runs = text.shadow_runs(layer);
+        if runs.is_empty() {
+            return;
+        }
+        let blur = self.ui_blur.get_or_insert_with(|| crate::ui_blur::Blur::new(&self.device));
+        let shadows = self.ui_shadow.get_or_insert_with(|| crate::ui_shadow::Shadows::new(&self.device));
+        let globals = self.scene.view_bind_group();
+        for run in &runs {
+            let canvas = shadows.canvas(&self.device, size).clone();
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("Text Shadow Glyphs"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &canvas,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                text.render_shadow_glyphs(&mut pass, &self.device, globals, run.range.clone());
+            }
+            shadows.finish(&self.device, &self.queue, encoder, blur, run, target, format);
         }
     }
 

@@ -226,6 +226,10 @@ pub mod screen_fade;
 mod overlay;
 /// The UI's frosted glass: the frame behind a box, blurred (`gizmo_ui::BackdropBlur`).
 mod ui_backdrop;
+/// The Gaussian blur the UI's effects share.
+mod ui_blur;
+/// A text's soft shadow (`components::TextShadow`).
+mod ui_shadow;
 #[cfg(test)]
 mod shader_contract;
 #[cfg(test)]

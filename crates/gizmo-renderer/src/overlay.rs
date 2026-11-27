@@ -142,6 +142,9 @@ pub(crate) fn record(renderer: &mut crate::Renderer, encoder: &mut wgpu::Command
     // painted before the element: the pass breaks right there, the frame is blurred, and the box and the
     // rest of the layer are drawn in a new pass.
     let frosted = renderer.text.as_ref().map(|t| t.frosted_layers()).unwrap_or_default();
+    if let Some(blur) = renderer.ui_blur.as_mut() {
+        blur.begin_frame();
+    }
     let begin = |encoder: &mut wgpu::CommandEncoder| {
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Overlay Pass"),
@@ -177,6 +180,15 @@ pub(crate) fn record(renderer: &mut crate::Renderer, encoder: &mut wgpu::Command
         if let Some(s) = renderer.sprites.as_ref().filter(|_| has_sprites) {
             s.render_overlay(&mut pass, device, format, layer);
         }
+        // The layer's text shadows, under its glyphs: each batch drawn offscreen and blurred, so the pass
+        // breaks around them.
+        if renderer.text.as_ref().is_some_and(|t| has_text && !t.shadow_runs(layer).is_empty()) {
+            drop(pass);
+            renderer.draw_text_shadows(encoder, layer, target, format, [texture.width(), texture.height()]);
+            pass = begin(encoder);
+        }
+        let device = &renderer.device;
+        let globals = renderer.scene.view_bind_group();
         if let Some(t) = renderer.text.as_ref().filter(|_| has_text) {
             t.render_overlay_glyphs(&mut pass, device, format, globals, layer);
         }

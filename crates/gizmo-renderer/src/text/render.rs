@@ -124,6 +124,13 @@ pub struct TextRenderer {
     /// The uploaded overlay, per layer, low to high: `(layer, rect range, glyph range)` in buffer
     /// instance indices.
     overlay_runs: Vec<(i32, std::ops::Range<u32>, std::ops::Range<u32>)>,
+    /// Screen text's shadow glyphs (`crate::ui_shadow`), each with its batch — `(layer, place in its text's
+    /// shadow list, blur)` — and its window-pixel box; uploaded after the glyphs, batch by batch.
+    shadows: Vec<GlyphInstance>,
+    shadow_keys: Vec<(i32, u32, f32)>,
+    shadow_boxes: Vec<[f32; 4]>,
+    uploaded_shadows: u32,
+    shadow_runs: Vec<(i32, crate::ui_shadow::ShadowRun)>,
     /// Laid-out text kept from frame to frame ([`LayoutCache`]).
     layouts: LayoutCache,
 }
@@ -262,6 +269,11 @@ impl TextRenderer {
             screen_layers: Vec::new(),
             layer: 0,
             overlay_runs: Vec::new(),
+            shadows: Vec::new(),
+            shadow_keys: Vec::new(),
+            shadow_boxes: Vec::new(),
+            uploaded_shadows: 0,
+            shadow_runs: Vec::new(),
             layouts: LayoutCache::default(),
             uploaded_world: 0,
             uploaded_rects: 0,
@@ -456,6 +468,11 @@ impl TextRenderer {
         self.screen_layers.clear();
         self.layer = 0;
         self.overlay_runs.clear();
+        self.shadows.clear();
+        self.shadow_keys.clear();
+        self.shadow_boxes.clear();
+        self.uploaded_shadows = 0;
+        self.shadow_runs.clear();
         self.uploaded_world = 0;
         self.uploaded_rects = 0;
         self.uploaded_screen = 0;
@@ -771,6 +788,32 @@ impl TextRenderer {
         // arithmetic over glyph entries, and it is where the anchor, the y flip and the pixels →
         // NDC conversion live — i.e. where the bugs are. The closure is what keeps the atlas
         // (which needs a queue and a `&mut self`) out of it.
+        // The shadows first, each a copy of the glyphs in its colour, moved by its offset; the overlay draws
+        // them under the layer's glyphs (`crate::ui_shadow`).
+        if !text.shadows.is_empty() && !text.space.needs_world_position() {
+            let at = screen_anchor.or_else(|| text.space.screen_point(screen_size)).unwrap_or_default();
+            let mut shadow_text = text.clone();
+            shadow_text.gradient = None;
+            for span in &mut shadow_text.spans {
+                span.color = Vec4::ONE;
+            }
+            let mut dropped = Vec::new();
+            for (rank, shadow) in text.shadows.iter().enumerate() {
+                shadow_text.color = shadow.color * Vec4::new(1.0, 1.0, 1.0, text.color.w);
+                let before = self.shadows.len();
+                let Self { atlas, library, shadows, .. } = self;
+                place_clipped(&layout, &shadow_text, world_origin, Some(at + shadow.offset), screen_size, clip, &mut dropped, shadows, |g| {
+                    atlas.glyph(queue, library, g.font, g.glyph, g.px)
+                });
+                for g in &self.shadows[before..] {
+                    let px = |x: f32, y: f32| Vec2::new((x + 1.0) * 0.5 * screen_size.x, (1.0 - y) * 0.5 * screen_size.y);
+                    let (a, b) = (px(g.rect[0], g.rect[1]), px(g.rect[2], g.rect[3]));
+                    self.shadow_boxes.push([a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)]);
+                }
+                let added = self.shadows.len() - before;
+                self.shadow_keys.extend(std::iter::repeat_n((self.layer, rank as u32, shadow.blur), added));
+            }
+        }
         let before = self.screen.len();
         let Self { atlas, library, world, screen, .. } = self;
         place_clipped(&layout, text, world_origin, screen_anchor, screen_size, clip, world, screen, |g| {
@@ -782,7 +825,7 @@ impl TextRenderer {
 
     /// Uploads this frame's quads, growing the buffer if it has to.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        let needed = (self.world.len() + self.rects.len() + self.screen.len()) as u32;
+        let needed = (self.world.len() + self.rects.len() + self.screen.len() + self.shadows.len()) as u32;
         self.uploaded_world = 0;
         self.uploaded_rects = 0;
         self.uploaded_screen = 0;
@@ -807,14 +850,41 @@ impl TextRenderer {
         // layer's backgrounds and its glyphs are each one contiguous range.
         let (rects, rect_layers) = sort_by_layer(&self.rects, &self.rect_layers);
         let (screen, screen_layers) = sort_by_layer(&self.screen, &self.screen_layers);
+        // The shadows by batch: layer, then the last in a shadow list first (CSS stacks the first on top),
+        // then the blur.
+        let mut order: Vec<usize> = (0..self.shadows.len()).collect();
+        order.sort_by(|&a, &b| {
+            let (ka, kb) = (self.shadow_keys[a], self.shadow_keys[b]);
+            ka.0.cmp(&kb.0).then(kb.1.cmp(&ka.1)).then(ka.2.total_cmp(&kb.2))
+        });
+        let shadows: Vec<GlyphInstance> = order.iter().map(|&i| self.shadows[i]).collect();
         let mut offset = 0u64;
-        for chunk in [&self.world, &rects, &screen] {
+        for chunk in [&self.world, &rects, &screen, &shadows] {
             queue.write_buffer(&self.buffer, offset, bytemuck::cast_slice(chunk));
             offset += std::mem::size_of_val(chunk.as_slice()) as u64;
         }
         self.uploaded_world = self.world.len() as u32;
         self.uploaded_rects = rects.len() as u32;
         self.uploaded_screen = screen.len() as u32;
+        self.uploaded_shadows = shadows.len() as u32;
+        let shadow_base = (self.world.len() + rects.len() + screen.len()) as u32;
+        self.shadow_runs.clear();
+        for (n, &i) in order.iter().enumerate() {
+            let (layer, rank, blur) = self.shadow_keys[i];
+            let b = self.shadow_boxes[i];
+            let at = shadow_base + n as u32;
+            let same = n > 0 && {
+                let (l, r, bl) = self.shadow_keys[order[n - 1]];
+                (l, r, bl.to_bits()) == (layer, rank, blur.to_bits())
+            };
+            match self.shadow_runs.last_mut() {
+                Some((_, run)) if same => {
+                    run.range.end = at + 1;
+                    run.bbox = [run.bbox[0].min(b[0]), run.bbox[1].min(b[1]), run.bbox[2].max(b[2]), run.bbox[3].max(b[3])];
+                }
+                _ => self.shadow_runs.push((layer, crate::ui_shadow::ShadowRun { range: at..at + 1, blur, bbox: b })),
+            }
+        }
 
         // Per layer: where its backgrounds and its glyphs are in the buffer.
         let rect_base = self.uploaded_world as usize;
@@ -860,6 +930,16 @@ impl TextRenderer {
     /// The overlay's layers, low to high, as uploaded this frame.
     pub(crate) fn overlay_layers(&self) -> Vec<i32> {
         self.overlay_runs.iter().map(|(l, _, _)| *l).collect()
+    }
+
+    /// One layer's shadow batches, in the order they are laid down (`crate::ui_shadow`).
+    pub(crate) fn shadow_runs(&self, layer: i32) -> Vec<crate::ui_shadow::ShadowRun> {
+        self.shadow_runs.iter().filter(|(l, _)| *l == layer).map(|(_, r)| r.clone()).collect()
+    }
+
+    /// A shadow batch's glyphs, into the shadow canvas (`Rgba16Float`).
+    pub(crate) fn render_shadow_glyphs(&self, pass: &mut wgpu::RenderPass<'_>, device: &wgpu::Device, global_bind_group: &wgpu::BindGroup, range: std::ops::Range<u32>) {
+        self.draw_overlay(pass, device, wgpu::TextureFormat::Rgba16Float, global_bind_group, range);
     }
 
     /// One layer's screen glyphs.
@@ -1047,14 +1127,26 @@ fn place_clipped(
                 };
                 let a = to_ndc(lo);
                 let b = to_ndc(hi);
+                // A gradient fill: its stops, and the text's box in window pixels down which it runs — the
+                // shader mixes by where the pixel is (`origin.x` = 3).
+                let (kind, color, border, color2, style) = match text.gradient {
+                    Some(gr) => {
+                        let alpha = color[3];
+                        let fade = |c: Vec4| (c * Vec4::new(1.0, 1.0, 1.0, alpha)).to_array();
+                        let (at, mid) = gr.middle.unwrap_or((0.5, gr.top.lerp(gr.bottom, 0.5)));
+                        let top = position.y + box_offset.y;
+                        (3.0, fade(gr.top), fade(mid), fade(gr.bottom), [top, top + layout.height, at, f32::from(u8::from(gr.middle.is_some()))])
+                    }
+                    None => (0.0, color, [0.0; 4], [0.0; 4], [0.0; 4]),
+                };
                 screen.push(GlyphInstance {
                     rect: [a.x, a.y, b.x, b.y],
                     uv,
                     color,
-                    origin: [0.0, 0.0, 0.0, -turn],
-                    style: [0.0; 4],
-                    border: [0.0; 4],
-                    color2: [0.0; 4],
+                    origin: [kind, 0.0, 0.0, -turn],
+                    style,
+                    border,
+                    color2,
                     clip: NO_CLIP,
                 });
             }

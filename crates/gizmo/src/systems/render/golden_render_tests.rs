@@ -19745,6 +19745,76 @@ fn a_sprite_on_a_ui_node_fills_its_box_and_takes_new_pixels() {
     });
 }
 
+/// **A text's gradient and its soft shadow, as a page draws them.** A glyph filled with
+/// `linear-gradient(180deg, red, blue)` is, on each row, the two mixed in the display encoding by where
+/// the row is down the text's box (half way is 128, 0, 128 — not the 188, 0, 188 of a linear-light mix);
+/// a black shadow moved 20 px right is a sharp copy under the white glyph, and with CSS's blur of 8 px (a
+/// Gaussian of 4) its edge spreads: one deviation outside it is 16 % dark, 214 on white.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_text_takes_a_gradient_and_a_soft_shadow() {
+    use gizmo_renderer::components::{Text, TextGradient, TextShadow};
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.bloom_intensity = 0.0;
+        let font = renderer.load_font(gizmo_renderer::text::synthetic::synthetic_face()).unwrap();
+        let page = |world: &mut World| {
+            world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+            let node = crate::ui::Node { position: gizmo_math::Vec2::ZERO, size: gizmo_math::Vec2::splat(128.0), visible: true, ..Default::default() };
+            world.spawn_bundle((node, crate::ui::BackgroundColor(Vec4::ONE)));
+        };
+        let px = |f: &[u8], x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i] as i32, f[i + 1] as i32, f[i + 2] as i32] };
+
+        // The gradient, row by row down the glyph.
+        let mut world = World::new();
+        page(&mut world);
+        let at = gizmo_math::Vec2::new(14.0, 14.0);
+        world.spawn_bundle((Text::screen("A", font, 100.0, at).with_gradient(TextGradient::vertical(Vec4::new(1.0, 0.0, 0.0, 1.0), Vec4::new(0.0, 0.0, 1.0, 1.0))),));
+        let f = render_world(&mut renderer, &mut world).await;
+        let h = renderer.text.as_ref().unwrap().library().layout_styled(font, 100.0, "A", None, &[]).unwrap().height;
+        let col = (0..128).find(|&x| (0..128).any(|y| px(&f, x, y)[1] < 100)).expect("the glyph is drawn") + 6;
+        let rows: Vec<usize> = (0..128).filter(|&y| px(&f, col, y)[1] < 8).collect();
+        assert!(rows.len() > 20, "the glyph's solid rows: {rows:?}");
+        for &y in &rows {
+            let t = ((y as f32 + 0.5 - at.y) / h).clamp(0.0, 1.0);
+            let [r, _, b] = px(&f, col, y);
+            let (er, eb) = ((255.0 * (1.0 - t)).round() as i32, (255.0 * t).round() as i32);
+            assert!((r - er).abs() <= 4 && (b - eb).abs() <= 4, "row {y} (t {t:.2}): {r}, {b}, not the display-space mix {er}, {eb}");
+        }
+
+        // The shadow: sharp, then blurred.
+        let shadowed = |blur: f32| {
+            let mut world = World::new();
+            page(&mut world);
+            world.spawn_bundle((Text::screen("A", font, 60.0, gizmo_math::Vec2::new(20.0, 30.0)).with_shadow(TextShadow::new(gizmo_math::Vec2::new(20.0, 0.0), blur, Vec4::new(0.0, 0.0, 0.0, 1.0))),));
+            world
+        };
+        let mut world = shadowed(0.0);
+        let sharp = render_world(&mut renderer, &mut world).await;
+        let y = (0..128).find(|&y| (0..128).any(|x| px(&sharp, x, y)[0] < 100)).expect("the shadow is drawn") + 8;
+        let dark: Vec<usize> = (0..128).filter(|&x| px(&sharp, x, y)[0] < 100).collect();
+        let (first, last) = (dark[0], *dark.last().unwrap());
+        assert!(last - first > 12, "the shadow shows right of the glyph: {first}..={last}");
+        assert!(px(&sharp, first - 2, y)[0] >= 250, "the white glyph covers its own shadow");
+        assert!(px(&sharp, last + 3, y)[0] >= 250, "a sharp shadow ends at its edge");
+        let mut world = shadowed(8.0);
+        let soft = render_world(&mut renderer, &mut world).await;
+        let out = px(&soft, last + 1 + 4, y)[0];
+        assert!((204..=224).contains(&out), "one deviation outside the edge, 16 % of the black: 214, read {out}");
+        let inner = px(&soft, last - 6, y)[0];
+        assert!(inner < 40, "well inside the shadow it is near black: {inner}");
+    });
+}
+
 /// **The UI blends in display space, as a browser composites a page.** Half-transparent black over white
 /// reads 128 in Chrome — `0.5 × 255`, the encoded values mixed — and read 188 here while the overlay blended
 /// in linear light (`0.5` linear, encoded), which is why a glass panel ported from a web UI came out lighter
@@ -20489,6 +20559,10 @@ fn a_ui_box_rounds_its_corners_and_draws_its_border_gradient_and_shadow() {
         assert!(shade[0] + 10 < page[0], "the shadow darkens the page beside the box: {shade:?} against {page:?}");
         let (left, right) = (px(18, 119), px(110, 119));
         assert!(left[0] > left[2] + 100 && right[2] > right[0] + 100, "the bar runs red to blue, left to right: {left:?} … {right:?}");
+        // Mixed in the display encoding, as a page mixes a gradient: half way is 126, 0, 129 (a linear-light
+        // mix read 186, 0, 188).
+        let mid = px(64, 119);
+        assert!((118..=136).contains(&mid[0]) && (120..=138).contains(&mid[2]), "half way along the bar is the encoded mix: {mid:?}");
     });
 }
 

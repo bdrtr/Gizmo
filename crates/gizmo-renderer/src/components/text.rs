@@ -63,6 +63,66 @@ pub struct Text {
     /// (`text_sync`): set the face, and the name follows; read from a file, the face is found by it.
     /// `None` for a face loaded from bytes with no name, which a scene cannot hold.
     pub font_name: Option<String>,
+    /// A gradient that fills the glyphs in place of [`color`](Self::color) — CSS's `background:
+    /// linear-gradient(180deg, …)` with `background-clip: text`. Screen text only; `color`'s alpha (a UI
+    /// node's opacity) still applies.
+    #[serde(default)]
+    pub gradient: Option<TextGradient>,
+    /// Shadows under the glyphs, the first on top — CSS's `text-shadow` (and a `filter: drop-shadow` on a
+    /// text, which is the same picture). Screen text only.
+    #[serde(default)]
+    pub shadows: Vec<TextShadow>,
+}
+
+/// A [`Text`]'s fill from the top of its box to the bottom: `top` at 0, `bottom` at 1 and, if set, one more
+/// stop between. Mixed in the display encoding, as a page mixes a gradient.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub struct TextGradient {
+    /// The colour at the top of the box.
+    pub top: Vec4,
+    /// A stop between: where (0..1 down the box) and its colour.
+    pub middle: Option<(f32, Vec4)>,
+    /// The colour at the bottom of the box.
+    pub bottom: Vec4,
+}
+
+impl TextGradient {
+    /// From `top` to `bottom`.
+    #[must_use]
+    pub fn vertical(top: Vec4, bottom: Vec4) -> Self {
+        Self { top, middle: None, bottom }
+    }
+
+    /// With a stop `at` (0..1 down the box) in `color`: CSS's `linear-gradient(180deg, top, color 50%, bottom)`
+    /// is `vertical(top, bottom).with_stop(0.5, color)`.
+    #[must_use]
+    pub fn with_stop(mut self, at: f32, color: Vec4) -> Self {
+        self.middle = Some((at.clamp(0.0, 1.0), color));
+        self
+    }
+}
+
+/// One shadow of a [`Text`]: its glyphs in `color`, moved by `offset` window pixels (y down) and blurred
+/// by `blur`, CSS's blur radius (the Gaussian's standard deviation is half of it). `text-shadow: 0 1px 2px
+/// #000` is `TextShadow::new(Vec2::new(0.0, 1.0), 2.0, BLACK)`.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub struct TextShadow {
+    /// How far the shadow is moved, window pixels, y down.
+    pub offset: Vec2,
+    /// CSS's blur radius, pixels: 0 for a sharp shadow.
+    pub blur: f32,
+    /// Its colour; the text's own alpha (a node's opacity) multiplies in.
+    pub color: Vec4,
+}
+
+impl TextShadow {
+    /// A shadow moved by `offset`, blurred by `blur` (CSS's radius), in `color`.
+    #[must_use]
+    pub fn new(offset: Vec2, blur: f32, color: Vec4) -> Self {
+        Self { offset, blur: blur.max(0.0), color }
+    }
 }
 
 /// One part of a [`Text::rich`]: `("Can: ", WHITE)`, or for more than a colour
@@ -153,6 +213,8 @@ impl Text {
             vertical: false,
             upright: false,
             font_name: None,
+            gradient: None,
+            shadows: Vec::new(),
         }
     }
 
@@ -176,6 +238,8 @@ impl Text {
             vertical: false,
             upright: false,
             font_name: None,
+            gradient: None,
+            shadows: Vec::new(),
         }
     }
 
@@ -201,6 +265,8 @@ impl Text {
             vertical: false,
             upright: false,
             font_name: None,
+            gradient: None,
+            shadows: Vec::new(),
         }
     }
 
@@ -226,6 +292,8 @@ impl Text {
             vertical: false,
             upright: false,
             font_name: None,
+            gradient: None,
+            shadows: Vec::new(),
         }
     }
 
@@ -317,6 +385,20 @@ impl Text {
     #[must_use]
     pub fn with_max_width(mut self, max_width: f32) -> Self {
         self.max_width = Some(max_width);
+        self
+    }
+
+    /// Fills the glyphs with `gradient` — see [`gradient`](Self::gradient).
+    #[must_use]
+    pub fn with_gradient(mut self, gradient: TextGradient) -> Self {
+        self.gradient = Some(gradient);
+        self
+    }
+
+    /// Adds a shadow under the ones already there — see [`shadows`](Self::shadows).
+    #[must_use]
+    pub fn with_shadow(mut self, shadow: TextShadow) -> Self {
+        self.shadows.push(shadow);
         self
     }
 }

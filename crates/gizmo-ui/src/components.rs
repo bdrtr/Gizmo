@@ -1154,7 +1154,8 @@ pub struct BorderRadius(pub f32);
 
 /// A gradient in place of the flat [`BackgroundColor`]: `from` at the top edge to `to` at the bottom
 /// — CSS's `linear-gradient(180deg, from, to)` — or, [`horizontal`](Self::horizontal), from the left
-/// edge to the right one — `linear-gradient(90deg, from, to)`, a health bar's fill.
+/// edge to the right one — `linear-gradient(90deg, from, to)`, a health bar's fill. Mixed in the display
+/// encoding, as a page mixes it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BackgroundGradient {
     /// The colour at the top (or left) edge.

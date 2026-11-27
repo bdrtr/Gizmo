@@ -623,6 +623,8 @@ impl Renderer {
             debug_renderer,
             text,
             ui_backdrop: None,
+            ui_blur: None,
+            ui_shadow: None,
             sprites,
             named_atlases: std::collections::HashMap::new(),
             asset_manager: std::sync::Arc::new(std::sync::RwLock::new(crate::asset::AssetManager::new())),

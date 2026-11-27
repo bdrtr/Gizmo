@@ -29,7 +29,7 @@ struct GlyphInstance {
     @location(1) uv: vec4<f32>,
     @location(2) color: vec4<f32>,
     // World: xyz = the anchor in world space, w >= 0. Screen: w < 0, and x = 1 for a styled box, 2 for
-    // a box's shadow (`TextRenderer::queue_box` / `queue_shadow`); a styled box's y is 1 when its
+    // a box's shadow (`TextRenderer::queue_box` / `queue_shadow`), 3 for a glyph filled with a gradient; a styled box's y is 1 when its
     // gradient runs left to right, its z its opacity when it shows the blurred backdrop under its fill
     // (0 when it does not).
     @location(3) origin: vec4<f32>,
@@ -124,7 +124,9 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
     let size = in.style.xy;
     let d = sd_round_box((in.local - vec2<f32>(0.5)) * size, size * 0.5, in.style.z);
     let coverage = clamp(0.5 - d, 0.0, 1.0);
-    var fill = mix(in.color, in.color2, select(in.local.y, in.local.x, in.axis > 0.5));
+    // (the gradient mixed in the display encoding, as a page mixes it)
+    let along = select(in.local.y, in.local.x, in.axis > 0.5);
+    var fill = vec4<f32>(srgb_to_linear(mix(linear_to_srgb(in.color.rgb), linear_to_srgb(in.color2.rgb), along)), mix(in.color.a, in.color2.a, along));
     // Frosted: the blurred frame first, the fill over it — the box is then opaque inside its edge.
     // With no backdrop this frame (the stand-in's texel is transparent: an output that cannot be copied
     // from) it is drawn as a plain box.
@@ -158,7 +160,33 @@ fn box_shadow(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>(in.color.rgb, in.color.a * (1.0 - smoothstep(-blur, blur, d)));
 }
 
+// A glyph filled with a gradient down its text's box (`Text::gradient`): `color` at the top, `color2` at the
+// bottom and, when `style.w` is set, `border` at `style.z` between; the box is `style.xy`, window pixels.
+// Mixed in the display encoding, as a page mixes a gradient.
+fn gradient_glyph(in: VertexOutput) -> vec4<f32> {
+    let coverage = textureSampleLevel(atlas, atlas_sampler, in.uv, 0.0).r;
+    let t = clamp((in.clip.y - in.style.x) / max(in.style.y - in.style.x, 1e-3), 0.0, 1.0);
+    var a = in.color;
+    var b = in.color2;
+    var u = t;
+    if (in.style.w > 0.5) {
+        let m = in.style.z;
+        if (t < m) {
+            b = in.border;
+            u = t / max(m, 1e-5);
+        } else {
+            a = in.border;
+            u = (t - m) / max(1.0 - m, 1e-5);
+        }
+    }
+    let rgb = srgb_to_linear(mix(linear_to_srgb(a.rgb), linear_to_srgb(b.rgb), u));
+    return vec4<f32>(rgb, mix(a.a, b.a, u) * coverage);
+}
+
 fn shade(in: VertexOutput) -> vec4<f32> {
+    if (in.kind > 2.5) {
+        return gradient_glyph(in);
+    }
     // Cut to the clipping node's box (`TextRenderer::set_clip`).
     if (in.kind > 0.5 && (in.clip.x < in.clip_rect.x || in.clip.y < in.clip_rect.y || in.clip.x >= in.clip_rect.z || in.clip.y >= in.clip_rect.w)) {
         discard;

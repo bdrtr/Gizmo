@@ -285,6 +285,10 @@ fn scale_text(item: &Text, k: f32) -> Text {
     t.size_px *= k;
     t.max_width = t.max_width.map(|w| w * k);
     t.space = t.space.with_scaled_margin(k);
+    for s in &mut t.shadows {
+        s.offset *= k;
+        s.blur *= k;
+    }
     t
 }
 

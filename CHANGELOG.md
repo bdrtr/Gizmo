@@ -50,10 +50,20 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A text's gradient and its shadows**: `Text::gradient` (`TextGradient::vertical(top, bottom)`, an optional
+  stop between — CSS's `linear-gradient(180deg, …)` with `background-clip: text`) fills screen glyphs down the
+  text's box, mixed in the display encoding; `Text::shadows` (`TextShadow::new(offset, blur, color)` — CSS's
+  `text-shadow`, and a text's `drop-shadow`, the first on top) draws the glyphs again in the shadow's colour,
+  moved, and blurred by a Gaussian of half the CSS radius: each layer's shadows that share a blur are drawn
+  offscreen, blurred inside the box they cover and laid under that layer's glyphs (`ui_shadow`, over the blur
+  the frosted boxes now share, `ui_blur`). A label scaled with the UI scales its shadows. Screen text only; a
+  clipped text's shadow is cut before its blur.
 - **A styled UI box is cut to the node that clips it** (`ClipContent`, a `Scroll` list): its corners, border,
   gradient, shadow and backdrop are kept and the box is cut where it is drawn (a clip rectangle on the box's
   instance, `TextRenderer::set_clip`), as glyphs and plain rects were already trimmed — a bordered row of a
   scrolled list was drawn whole, past the list's edge.
+- **A UI box's gradient is mixed in the display encoding**, as a page mixes `linear-gradient`: half way from red
+  to blue is 126, 0, 129, where it was 187, 0, 188 mixed in linear light.
 - **Frosted UI boxes**: `gizmo_ui::BackdropBlur(px)` — CSS's `backdrop-filter: blur(…)`. Before the overlay the
   finished frame is copied out of the output and blurred (a separable Gaussian at half resolution, the largest
   deviation asked for this frame), and a box with a backdrop shows it under its fill, mixed as a page mixes it
