@@ -107,6 +107,48 @@ fn ui_boxes(world: &World) -> Vec<UiBox> {
 
 
 
+/// A UI node's box beyond a flat fill: its border colour and width, corner radius, vertical gradient and
+/// shadow (colour, offset, blur, spread).
+struct BoxStyle {
+    border: Option<Vec4>,
+    border_width: f32,
+    radius: f32,
+    gradient: Option<(Vec4, Vec4)>,
+    shadow: Option<(Vec4, Vec2, f32, f32)>,
+}
+
+/// Every node that styles its box ([`BorderColor`](crate::ui::BorderColor),
+/// [`BorderRadius`](crate::ui::BorderRadius), [`BackgroundGradient`](crate::ui::BackgroundGradient),
+/// [`BoxShadow`](crate::ui::BoxShadow)); `None` when none does.
+#[cfg(feature = "ui")]
+fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxStyle>> {
+    let borders = world.query::<(Entity, &crate::ui::BorderColor)>();
+    let radii = world.query::<(Entity, &crate::ui::BorderRadius)>();
+    let gradients = world.query::<(Entity, &crate::ui::BackgroundGradient)>();
+    let shadows = world.query::<(Entity, &crate::ui::BoxShadow)>();
+    let nodes = world.query::<&crate::ui::Node>();
+    let mut out: std::collections::HashMap<Entity, BoxStyle> = std::collections::HashMap::new();
+    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(0.0, |n| n.border), radius: 0.0, gradient: None, shadow: None };
+    for (e, b) in borders.iter() {
+        out.entry(e).or_insert_with(|| new(e)).border = Some(b.0);
+    }
+    for (e, r) in radii.iter() {
+        out.entry(e).or_insert_with(|| new(e)).radius = r.0;
+    }
+    for (e, g) in gradients.iter() {
+        out.entry(e).or_insert_with(|| new(e)).gradient = Some((g.top, g.bottom));
+    }
+    for (e, s) in shadows.iter() {
+        out.entry(e).or_insert_with(|| new(e)).shadow = Some((s.color, s.offset, s.blur, s.spread));
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+#[cfg(not(feature = "ui"))]
+fn ui_box_styles(_world: &World) -> Option<std::collections::HashMap<Entity, BoxStyle>> {
+    None
+}
+
 /// Every UI node in painting order: a parent before its children, earlier siblings (in
 /// `Children` order) before later ones and everything under them — depth first, as a page is
 /// painted. The renderer keeps the queue order within a layer, so this is what puts an item over
@@ -654,9 +696,34 @@ pub fn record_text(
 
     text.begin_frame();
     let lookups = TextLookups::new(world);
+    let styles = ui_box_styles(world);
     // Backgrounds first in the source too, though the renderer keeps them under the glyphs
     // whatever order they arrive in — `TextRenderer::queue_rect` says so.
+    let mut styled_done: Option<Entity> = None;
     for (id, position, size, background) in &boxes {
+        // A node's own box with a border, rounded corners, a gradient or a shadow (the first box queued
+        // for it: a slider's or a bar's fill after it stays a plain rect).
+        if let Some(st) = styles.as_ref().and_then(|s| s.get(id)).filter(|_| styled_done != Some(*id)) {
+            styled_done = Some(*id);
+            text.set_layer(lookups.layer(*id));
+            let alpha = lookups.opacity(*id);
+            let fade = |mut c: Vec4| {
+                c.w *= alpha;
+                c
+            };
+            if let Some(sh) = st.shadow {
+                text.queue_shadow(*position, *size, st.radius, fade(sh.0), sh.1, sh.2, sh.3, screen);
+            }
+            let (top, bottom) = match st.gradient {
+                Some((t, b)) => (fade(t), fade(b)),
+                None => {
+                    let c = background.unwrap_or(Vec4::ZERO);
+                    (c, c)
+                }
+            };
+            text.queue_box(*position, *size, top, bottom, fade(st.border.unwrap_or(Vec4::ZERO)), if st.border.is_some() { st.border_width } else { 0.0 }, st.radius, screen);
+            continue;
+        }
         if let Some(color) = background {
             text.set_layer(lookups.layer(*id));
             text.queue_rect_clipped(*position, *size, *color, screen, lookups.clip(*id));

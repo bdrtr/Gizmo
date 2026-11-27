@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Styled UI boxes**: `gizmo_ui::BorderColor`, `BorderRadius`, `BackgroundGradient` and `BoxShadow` — CSS's
+  `border-color` (as wide as `Style::border`, now on `Node::border`), `border-radius`, a vertical
+  `linear-gradient` and an outer `box-shadow` — drawn as one antialiased rounded-rectangle SDF per box in the
+  overlay's text pipeline, so their layering is the plain backgrounds' (ZIndex, then tree order). A panel ported
+  from a web UI keeps its rounded corners, thin border and soft shadow.
 - **Fog of war** (`gizmo_renderer::fog_of_war::FogOfWar`, a world resource): a grid of how much of the
   ground a player sees, one byte a cell over a rectangle of the XZ plane. The desktop's composite finds
   every pixel's ground position from the depth buffer and multiplies its display-encoded colour by

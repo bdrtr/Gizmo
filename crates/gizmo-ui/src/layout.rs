@@ -347,6 +347,11 @@ impl UiContext {
         )
     }
 
+    /// The top border width of `entity` from the last layout.
+    pub(crate) fn border_top(&self, entity: Entity) -> f32 {
+        self.entity_to_node.get(&entity).and_then(|&n| self.taffy.layout(n).ok()).map_or(0.0, |l| l.border.top)
+    }
+
     /// The right and bottom padding plus border of `entity` from the last layout — the room a
     /// scrolled-to-the-end list keeps below its last row, as it keeps above its first.
     pub(crate) fn inner_end(&self, entity: Entity) -> Vec2 {

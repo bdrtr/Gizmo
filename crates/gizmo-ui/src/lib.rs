@@ -185,6 +185,10 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
     world.register_component_type::<VirtualButton>();
     world.register_component_type::<text_input::TextInput>();
     world.register_component_type::<BackgroundColor>();
+    world.register_component_type::<BorderColor>();
+    world.register_component_type::<BorderRadius>();
+    world.register_component_type::<BackgroundGradient>();
+    world.register_component_type::<BoxShadow>();
     world.register_component_type::<UiRoot>();
 
     world.insert_resource(UiContext::new());

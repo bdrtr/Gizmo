@@ -20178,6 +20178,60 @@ fn a_screen_fade_covers_everything_including_the_ui() {
     });
 }
 
+/// **A styled box: rounded corners, a border over the fill, a vertical gradient, a soft shadow.** The
+/// box is 80 px at (24, 24) on a white page: its corner pixel (25, 25) is outside the 20 px rounding
+/// and shows the page; the 4 px red border is on its edge; the fill is green at the top and blue at the
+/// bottom; and a black shadow darkens the page just outside it.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_ui_box_rounds_its_corners_and_draws_its_border_gradient_and_shadow() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        world.spawn_bundle((
+            crate::ui::Node { position: gizmo_math::Vec2::ZERO, size: gizmo_math::Vec2::splat(128.0), visible: true, ..Default::default() },
+            crate::ui::BackgroundColor(Vec4::ONE),
+            crate::ui::ZIndex(1000),
+        ));
+        world.spawn_bundle((
+            crate::ui::Node { position: gizmo_math::Vec2::splat(24.0), size: gizmo_math::Vec2::splat(80.0), visible: true, border: 4.0, ..Default::default() },
+            crate::ui::BackgroundColor(Vec4::ONE),
+            crate::ui::BackgroundGradient { top: Vec4::new(0.0, 1.0, 0.0, 1.0), bottom: Vec4::new(0.0, 0.0, 1.0, 1.0) },
+            crate::ui::BorderColor(Vec4::new(1.0, 0.0, 0.0, 1.0)),
+            crate::ui::BorderRadius(20.0),
+            crate::ui::BoxShadow { color: Vec4::new(0.0, 0.0, 0.0, 1.0), offset: gizmo_math::Vec2::ZERO, blur: 8.0, spread: 0.0 },
+            crate::ui::ZIndex(1001),
+        ));
+        let f = render_world(&mut renderer, &mut world).await;
+        let px = |x: usize, y: usize| {
+            let i = (y * 128 + x) * 4;
+            [f[i], f[i + 1], f[i + 2]]
+        };
+        let page = px(4, 4);
+        assert!(page.iter().all(|&c| c > 240), "the page is white: {page:?}");
+        let corner = px(26, 26);
+        assert!(corner.iter().all(|&c| c > 120) && corner[0] < 250, "the rounded-off corner shows the page, shadowed: {corner:?}");
+        let border = px(25, 64);
+        assert!(border[0] > 200 && border[1] < 40 && border[2] < 40, "the left border is red: {border:?}");
+        let (top, bottom) = (px(64, 32), px(64, 96));
+        assert!(top[1] > top[2] + 100, "the fill is green at the top: {top:?}");
+        assert!(bottom[2] > bottom[1] + 100, "and blue at the bottom: {bottom:?}");
+        // (measured: 232 four pixels out, under a page of 255)
+        let shade = px(20, 64);
+        assert!(shade[0] + 10 < page[0], "the shadow darkens the page beside the box: {shade:?} against {page:?}");
+    });
+}
+
 /// A tooltip that is up is drawn: a dark box beside the pointer with light glyphs in it, in
 /// its element's font — and with an empty text nothing changes.
 #[test]

@@ -1,5 +1,6 @@
 // One quad per glyph, from an instance buffer. No vertex buffer: the six corners are a constant
-// table indexed by `vertex_index`, so a glyph costs 64 bytes of instance and nothing else.
+// table indexed by `vertex_index`, so a glyph costs 112 bytes of instance and nothing else (the last three
+// `vec4`s carry a styled UI box: its size, radius, border, border colour and gradient).
 //
 // The two spaces share this shader and are told apart by `origin.w`: negative means the rect is
 // already in clip space (screen text, positioned on the CPU where the window size is known), and
@@ -21,14 +22,26 @@ struct GlyphInstance {
     // The glyph's box in the atlas: (u0, v0, u1, v1).
     @location(1) uv: vec4<f32>,
     @location(2) color: vec4<f32>,
-    // World: xyz = the anchor in world space, w >= 0. Screen: w < 0.
+    // World: xyz = the anchor in world space, w >= 0. Screen: w < 0, and x = 1 for a styled box, 2 for
+    // a box's shadow (`TextRenderer::queue_box` / `queue_shadow`).
     @location(3) origin: vec4<f32>,
+    // A styled box: size in pixels, corner radius, border width. A shadow: quad size, radius, blur.
+    @location(4) style: vec4<f32>,
+    @location(5) border: vec4<f32>,
+    // A styled box's fill at the bottom edge; `color` is the top.
+    @location(6) color2: vec4<f32>,
 };
 
 struct VertexOutput {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
+    // Where in the quad, 0..1 from the top-left; and the box's style, mode in `kind`.
+    @location(2) local: vec2<f32>,
+    @location(3) @interpolate(flat) style: vec4<f32>,
+    @location(4) @interpolate(flat) border: vec4<f32>,
+    @location(5) @interpolate(flat) color2: vec4<f32>,
+    @location(6) @interpolate(flat) kind: f32,
 };
 
 @vertex
@@ -48,6 +61,11 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: GlyphInstance) -> VertexOutput 
     let turned = abs(inst.origin.w) > 1.5;
     out.uv = select(mix(inst.uv.xy, inst.uv.zw, c), mix(inst.uv.xy, inst.uv.zw, c.yx), turned);
     out.color = inst.color;
+    out.local = c;
+    out.style = inst.style;
+    out.border = inst.border;
+    out.color2 = inst.color2;
+    out.kind = select(0.0, inst.origin.x, inst.origin.w < 0.0);
     let p = mix(inst.rect.xy, inst.rect.zw, c);
 
     if (inst.origin.w < 0.0) {
@@ -72,7 +90,45 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: GlyphInstance) -> VertexOutput 
     return out;
 }
 
+// Signed distance from `p` to a box of half-size `b` centred on the origin, corners rounded by `r`:
+// negative inside.
+fn sd_round_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    let q = abs(p) - b + vec2<f32>(r);
+    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// A styled box: the fill's vertical gradient, the border painted over it inside the edge, rounded
+// corners, antialiased over a pixel.
+fn styled_box(in: VertexOutput) -> vec4<f32> {
+    let size = in.style.xy;
+    let d = sd_round_box((in.local - vec2<f32>(0.5)) * size, size * 0.5, in.style.z);
+    let coverage = clamp(0.5 - d, 0.0, 1.0);
+    let fill = mix(in.color, in.color2, in.local.y);
+    var c = fill;
+    if (in.style.w > 0.0) {
+        let in_border = clamp(d + in.style.w + 0.5, 0.0, 1.0) * in.border.a;
+        let a = in_border + fill.a * (1.0 - in_border);
+        let rgb = (in.border.rgb * in_border + fill.rgb * fill.a * (1.0 - in_border)) / max(a, 1e-5);
+        c = vec4<f32>(rgb, a);
+    }
+    return vec4<f32>(c.rgb, c.a * coverage);
+}
+
+// A box's shadow: the rounded box (the quad less the blur all round), its edge faded over the blur.
+fn box_shadow(in: VertexOutput) -> vec4<f32> {
+    let size = in.style.xy;
+    let blur = in.style.w;
+    let d = sd_round_box((in.local - vec2<f32>(0.5)) * size, size * 0.5 - vec2<f32>(blur), in.style.z);
+    return vec4<f32>(in.color.rgb, in.color.a * (1.0 - smoothstep(-blur, blur, d)));
+}
+
 fn shade(in: VertexOutput) -> vec4<f32> {
+    if (in.kind > 1.5) {
+        return box_shadow(in);
+    }
+    if (in.kind > 0.5) {
+        return styled_box(in);
+    }
     // The atlas is single-channel coverage, not colour: it says how much of this pixel the glyph
     // covers, and the text's own colour says what to paint there.
     let coverage = textureSample(atlas, atlas_sampler, in.uv).r;

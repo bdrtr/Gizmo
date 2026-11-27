@@ -36,19 +36,30 @@ struct GlyphInstance {
     /// The glyph's box in the atlas.
     uv: [f32; 4],
     color: [f32; 4],
-    /// World: `xyz` = the anchor, `w` = 1. Screen: `w` = −1.
+    /// World: `xyz` = the anchor, `w` = 1. Screen: `w` = −1; `x` = 1 for a styled box, 2 for a box's
+    /// shadow ([`TextRenderer::queue_box`]).
     origin: [f32; 4],
+    /// A styled box: its size in pixels, corner radius and border width (a shadow: the quad's size,
+    /// the radius and the blur). Zero for a glyph or a plain rect.
+    style: [f32; 4],
+    /// A styled box's border colour.
+    border: [f32; 4],
+    /// A styled box's fill at its bottom edge (`color` is the top): a vertical gradient.
+    color2: [f32; 4],
 }
 
 impl GlyphInstance {
     /// The four `vec4`s, at the locations `shaders/text.wgsl` declares. Written out rather than
     /// through `vertex_attr_array!`, whose expansion is a temporary that cannot outlive the
     /// function returning the layout.
-    const ATTRS: [wgpu::VertexAttribute; 4] = [
+    const ATTRS: [wgpu::VertexAttribute; 7] = [
         wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 16, shader_location: 1, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 32, shader_location: 2, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 48, shader_location: 3, format: wgpu::VertexFormat::Float32x4 },
+        wgpu::VertexAttribute { offset: 64, shader_location: 4, format: wgpu::VertexFormat::Float32x4 },
+        wgpu::VertexAttribute { offset: 80, shader_location: 5, format: wgpu::VertexFormat::Float32x4 },
+        wgpu::VertexAttribute { offset: 96, shader_location: 6, format: wgpu::VertexFormat::Float32x4 },
     ];
 
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -470,7 +481,62 @@ impl TextRenderer {
             uv: self.atlas.solid_uv(),
             color: color.to_array(),
             origin: [0.0, 0.0, 0.0, -1.0],
+            style: [0.0; 4],
+            border: [0.0; 4],
+            color2: [0.0; 4],
         });
+    }
+
+    /// Adds a styled screen box — CSS's `background`, `border` and `border-radius` in one quad: `fill`
+    /// at the top edge blending to `fill_bottom` at the bottom (the same colour for a flat fill), a
+    /// `border_width`-pixel border of `border` painted over it inside the box (as CSS's border-box
+    /// background does), corners rounded by `radius` pixels, the edges antialiased. In the same
+    /// layer order as [`queue_rect`](Self::queue_rect), which a box with no border and no radius
+    /// draws the same as. Not clipped.
+    #[allow(clippy::too_many_arguments)]
+    pub fn queue_box(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_bottom: Vec4, border: Vec4, border_width: f32, radius: f32, screen_size: Vec2) {
+        if size.x <= 0.0 || size.y <= 0.0 || (fill.w <= 0.0 && fill_bottom.w <= 0.0 && (border.w <= 0.0 || border_width <= 0.0)) {
+            return;
+        }
+        let (a, b) = (Self::ndc(top_left, screen_size), Self::ndc(top_left + size, screen_size));
+        self.rect_layers.push(self.layer);
+        self.rects.push(GlyphInstance {
+            rect: [a.x, a.y, b.x, b.y],
+            uv: self.atlas.solid_uv(),
+            color: fill.to_array(),
+            origin: [1.0, 0.0, 0.0, -1.0],
+            style: [size.x, size.y, radius.min(size.x.min(size.y) * 0.5).max(0.0), border_width.max(0.0)],
+            border: border.to_array(),
+            color2: fill_bottom.to_array(),
+        });
+    }
+
+    /// Adds a box's soft shadow — CSS's `box-shadow` without `inset`: the box at `top_left` / `size`
+    /// with corners rounded by `radius`, moved by `offset`, grown by `spread`, its edge blurred over
+    /// `blur` pixels, in `color`. Queue it before the box it belongs to.
+    #[allow(clippy::too_many_arguments)]
+    pub fn queue_shadow(&mut self, top_left: Vec2, size: Vec2, radius: f32, color: Vec4, offset: Vec2, blur: f32, spread: f32, screen_size: Vec2) {
+        let blur = blur.max(0.5);
+        let at = top_left + offset - Vec2::splat(spread + blur);
+        let quad = size + Vec2::splat(2.0 * (spread + blur));
+        if quad.x <= 0.0 || quad.y <= 0.0 || color.w <= 0.0 {
+            return;
+        }
+        let (a, b) = (Self::ndc(at, screen_size), Self::ndc(at + quad, screen_size));
+        self.rect_layers.push(self.layer);
+        self.rects.push(GlyphInstance {
+            rect: [a.x, a.y, b.x, b.y],
+            uv: self.atlas.solid_uv(),
+            color: color.to_array(),
+            origin: [2.0, 0.0, 0.0, -1.0],
+            style: [quad.x, quad.y, (radius + spread).max(0.0), blur],
+            border: [0.0; 4],
+            color2: [0.0; 4],
+        });
+    }
+
+    fn ndc(p: Vec2, screen_size: Vec2) -> Vec2 {
+        Vec2::new(p.x / screen_size.x.max(1.0) * 2.0 - 1.0, 1.0 - p.y / screen_size.y.max(1.0) * 2.0)
     }
 
     /// Adds one `Text` to this frame, rasterising any glyph the atlas has not seen.
@@ -854,6 +920,9 @@ fn place_clipped(
                     uv,
                     color,
                     origin: [0.0, 0.0, 0.0, -turn],
+                    style: [0.0; 4],
+                    border: [0.0; 4],
+                    color2: [0.0; 4],
                 });
             }
             TextSpace::World { px_per_unit } => {
@@ -865,6 +934,9 @@ fn place_clipped(
                     uv: if g.sideways { turned } else { entry.uv },
                     color,
                     origin: [world_origin.x, world_origin.y, world_origin.z, turn],
+                    style: [0.0; 4],
+                    border: [0.0; 4],
+                    color2: [0.0; 4],
                 });
             }
         }
@@ -1148,7 +1220,7 @@ mod tests {
     /// layer's entries exactly once, low to high.
     #[test]
     fn layers_sort_stably_and_group_into_runs() {
-        let quad = |x: f32| GlyphInstance { rect: [x, 0.0, 0.0, 0.0], uv: [0.0; 4], color: [0.0; 4], origin: [0.0; 4] };
+        let quad = |x: f32| GlyphInstance { rect: [x, 0.0, 0.0, 0.0], uv: [0.0; 4], color: [0.0; 4], origin: [0.0; 4], style: [0.0; 4], border: [0.0; 4], color2: [0.0; 4] };
         let items = [quad(0.0), quad(1.0), quad(2.0), quad(3.0), quad(4.0)];
         let (sorted, layers) = sort_by_layer(&items, &[1, 0, 1, -2, 0]);
         assert_eq!(layers, vec![-2, 0, 0, 1, 1]);

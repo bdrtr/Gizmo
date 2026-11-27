@@ -240,6 +240,10 @@ pub fn ui_layout_system(
             if node.inset != inset {
                 node.inset = inset;
             }
+            let border = ctx.border_top(entity) * s;
+            if node.border != border {
+                node.border = border;
+            }
             if node.visible != visible {
                 node.visible = visible;
             }

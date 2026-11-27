@@ -494,6 +494,9 @@ pub struct Node {
     /// its children are. Added 2026-11-24: a label could only sit on its box's very edge (`sabir`'s
     /// cards).
     pub inset: gizmo_math::Vec4,
+    /// The border's width at the top, in window pixels ([`Style::border`]): how wide a
+    /// [`BorderColor`] is drawn.
+    pub border: f32,
 }
 
 impl Node {
@@ -517,6 +520,7 @@ impl Default for Node {
             position: Vec2::ZERO,
             visible: true,
             inset: gizmo_math::Vec4::ZERO,
+            border: 0.0,
         }
     }
 }
@@ -1137,6 +1141,41 @@ impl Default for BackgroundColor {
     }
 }
 
+/// The colour of a node's border, painted over its background inside its box — CSS's `border-color`.
+/// How wide is the node's [`Style::border`] (its top side, in pixels); a node with no border width
+/// draws no border. Bevy's `BorderColor`.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BorderColor(pub Vec4);
+
+/// How far a node's corners are rounded, in pixels — CSS's `border-radius` with one value; its
+/// background, border and shadow all follow it. Bevy's `BorderRadius`, all four corners alike.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BorderRadius(pub f32);
+
+/// A vertical gradient in place of the flat [`BackgroundColor`]: `top` at the top edge to `bottom` at
+/// the bottom — CSS's `linear-gradient(180deg, top, bottom)`.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BackgroundGradient {
+    /// The colour at the top edge.
+    pub top: Vec4,
+    /// The colour at the bottom edge.
+    pub bottom: Vec4,
+}
+
+/// A soft shadow under a node — CSS's `box-shadow` (outer): the node's box moved by `offset`, grown by
+/// `spread`, its edge blurred over `blur` pixels, in `color`. Bevy's `BoxShadow`, one shadow.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BoxShadow {
+    /// The shadow's colour; its alpha is how dark it is.
+    pub color: Vec4,
+    /// Where it falls, in pixels from the box (`y` down).
+    pub offset: Vec2,
+    /// How far the edge is blurred, in pixels.
+    pub blur: f32,
+    /// How much bigger than the box it is, in pixels on each side.
+    pub spread: f32,
+}
+
 /// Clips what is drawn inside this node to its box: its own label, and every descendant's
 /// background and label (a nested clipper narrows it further — the intersection).
 ///
@@ -1341,7 +1380,7 @@ impl Scroll {
 /// Marker component for the root of a UI tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UiRoot;
-gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip);
+gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow);
 
 #[cfg(test)]
 mod tests {
