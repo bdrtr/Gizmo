@@ -54,6 +54,10 @@ struct GlyphInstance {
     radii: [f32; 4],
     /// A styled box's border widths, pixels: left, top, right, bottom.
     borders: [f32; 4],
+    /// The corner radii of the clip ([`TextRenderer::set_round_clip`]): top left, top right, bottom right, bottom
+    /// left, pixels; `clip` is then the rectangle they round. Zero, no rounding, for anything not under a rounded
+    /// clipper. Applied to every kind of quad, glyphs too, by the shader.
+    clip_radii: [f32; 4],
 }
 
 /// Which way a styled box's gradient runs ([`TextRenderer::queue_box`]).
@@ -76,7 +80,7 @@ impl GlyphInstance {
     /// The four `vec4`s, at the locations `shaders/text.wgsl` declares. Written out rather than
     /// through `vertex_attr_array!`, whose expansion is a temporary that cannot outlive the
     /// function returning the layout.
-    const ATTRS: [wgpu::VertexAttribute; 10] = [
+    const ATTRS: [wgpu::VertexAttribute; 11] = [
         wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 16, shader_location: 1, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 32, shader_location: 2, format: wgpu::VertexFormat::Float32x4 },
@@ -87,6 +91,7 @@ impl GlyphInstance {
         wgpu::VertexAttribute { offset: 112, shader_location: 7, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 128, shader_location: 8, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 144, shader_location: 9, format: wgpu::VertexFormat::Float32x4 },
+        wgpu::VertexAttribute { offset: 160, shader_location: 10, format: wgpu::VertexFormat::Float32x4 },
     ];
 
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -113,6 +118,8 @@ pub struct TextRenderer {
     frosted_layers: Vec<(i32, u32)>,
     /// The clip the styled boxes and shadows queued next are cut to ([`set_clip`](Self::set_clip)).
     box_clip: [f32; 4],
+    /// A rounded clip for everything queued next — rect and corner radii ([`set_round_clip`](Self::set_round_clip)).
+    round_clip: Option<([f32; 4], [f32; 4])>,
     /// Shared with whatever measures text away from the renderer ([`shared_library`](Self::shared_library));
     /// a face loaded afterwards copies the list (`Arc::make_mut`) rather than change theirs under them.
     library: std::sync::Arc<FontLibrary>,
@@ -279,6 +286,7 @@ impl TextRenderer {
             backdrop_sigma: 0.0,
             frosted_layers: Vec::new(),
             box_clip: NO_CLIP,
+            round_clip: None,
             library: std::sync::Arc::new(FontLibrary::new()),
             atlas,
             pipeline_world,
@@ -503,6 +511,7 @@ impl TextRenderer {
         self.frosted_layers.clear();
         self.backdrop_group = None;
         self.box_clip = NO_CLIP;
+        self.round_clip = None;
     }
 
     /// The window-pixel rectangle `[min, max]` the styled boxes and shadows queued next are cut to — the box
@@ -511,6 +520,26 @@ impl TextRenderer {
     /// cut where it is drawn.
     pub fn set_clip(&mut self, clip: Option<[Vec2; 2]>) {
         self.box_clip = clip.map_or(NO_CLIP, |[lo, hi]| [lo.x, lo.y, hi.x, hi.y]);
+    }
+
+    /// A clip with rounded corners for everything queued next — glyphs, plain rects, styled boxes and shadows:
+    /// the rectangle `[min, max]` in window pixels with its corners rounded by `radii` (top left, top right, bottom
+    /// right, bottom left) — CSS's `overflow: hidden` on a box with a `border-radius`. Cut where it is drawn, the
+    /// edge antialiased; the rectangular trimming [`set_clip`](Self::set_clip) and `queue_clipped` do on the CPU
+    /// still applies. `None`, or radii all zero, rounds nothing.
+    pub fn set_round_clip(&mut self, clip: Option<([Vec2; 2], Vec4)>) {
+        self.round_clip = clip.filter(|(_, r)| r.max_element() > 0.0).map(|([lo, hi], r)| ([lo.x, lo.y, hi.x, hi.y], r.max(Vec4::ZERO).to_array()));
+    }
+
+    /// Gives the quads `from..` of `list` the rounded clip, if one is set.
+    fn round_from(round: Option<([f32; 4], [f32; 4])>, list: &mut [GlyphInstance], from: usize) {
+        if let Some((rect, radii)) = round {
+            for q in &mut list[from..] {
+                // (the rectangle of the rounded clip, intersected with any it had)
+                q.clip = [q.clip[0].max(rect[0]), q.clip[1].max(rect[1]), q.clip[2].min(rect[2]), q.clip[3].min(rect[3])];
+                q.clip_radii = radii;
+            }
+        }
     }
 
     fn backdrop_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
@@ -638,6 +667,7 @@ impl TextRenderer {
         let a = to_ndc(top_left);
         let b = to_ndc(top_left + size);
         self.rect_layers.push(self.layer);
+        let at = self.rects.len();
         self.rects.push(GlyphInstance {
             rect: [a.x, a.y, b.x, b.y],
             uv: self.atlas.solid_uv(),
@@ -649,7 +679,9 @@ impl TextRenderer {
             clip: NO_CLIP,
             radii: [0.0; 4],
             borders: [0.0; 4],
+            clip_radii: [0.0; 4],
         });
+        Self::round_from(self.round_clip, &mut self.rects, at);
     }
 
     /// Adds a styled screen box — CSS's `background`, `border` and `border-radius` in one quad: `fill`
@@ -697,6 +729,7 @@ impl TextRenderer {
             GradientAxis::Horizontal => (1.0, self.atlas.solid_uv()),
             GradientAxis::Radial(at) => (2.0, [at.x, at.y, at.x, at.y]),
         };
+        let at = self.rects.len();
         self.rects.push(GlyphInstance {
             rect: [a.x, a.y, b.x, b.y],
             uv,
@@ -708,7 +741,9 @@ impl TextRenderer {
             clip: self.box_clip,
             radii: radii.clamp(Vec4::ZERO, Vec4::splat(size.x.min(size.y) * 0.5)).to_array(),
             borders: borders.to_array(),
+            clip_radii: [0.0; 4],
         });
+        Self::round_from(self.round_clip, &mut self.rects, at);
     }
 
     /// Adds a box's soft shadow — CSS's `box-shadow` without `inset`: the box at `top_left` / `size`
@@ -725,6 +760,7 @@ impl TextRenderer {
         }
         let (a, b) = (Self::ndc(at, screen_size), Self::ndc(at + quad, screen_size));
         self.rect_layers.push(self.layer);
+        let at = self.rects.len();
         self.rects.push(GlyphInstance {
             rect: [a.x, a.y, b.x, b.y],
             uv: self.atlas.solid_uv(),
@@ -736,7 +772,9 @@ impl TextRenderer {
             clip: self.box_clip,
             radii: (radii + Vec4::splat(spread)).max(Vec4::ZERO).to_array(),
             borders: [0.0; 4],
+            clip_radii: [0.0; 4],
         });
+        Self::round_from(self.round_clip, &mut self.rects, at);
     }
 
     fn ndc(p: Vec2, screen_size: Vec2) -> Vec2 {
@@ -843,6 +881,7 @@ impl TextRenderer {
                 place_clipped(&layout, &shadow_text, world_origin, Some(at + shadow.offset), screen_size, clip, &mut dropped, shadows, |g| {
                     atlas.glyph(queue, library, g.font, g.glyph, g.px)
                 });
+                Self::round_from(self.round_clip, &mut self.shadows, before);
                 for g in &self.shadows[before..] {
                     let px = |x: f32, y: f32| Vec2::new((x + 1.0) * 0.5 * screen_size.x, (1.0 - y) * 0.5 * screen_size.y);
                     let (a, b) = (px(g.rect[0], g.rect[1]), px(g.rect[2], g.rect[3]));
@@ -876,6 +915,7 @@ impl TextRenderer {
         place_clipped(&layout, text, world_origin, screen_anchor, screen_size, clip, world, screen, |g| {
             atlas.glyph(queue, library, g.font, g.glyph, g.px)
         });
+        Self::round_from(self.round_clip, &mut self.screen, before);
         let added = self.screen.len() - before;
         self.screen_layers.extend(std::iter::repeat_n(self.layer, added));
     }
@@ -1207,6 +1247,7 @@ fn place_clipped(
                     clip: NO_CLIP,
                     radii: [0.0; 4],
                     borders: [0.0; 4],
+                    clip_radii: [0.0; 4],
                 });
             }
             TextSpace::World { px_per_unit } => {
@@ -1224,6 +1265,7 @@ fn place_clipped(
                     clip: NO_CLIP,
                     radii: [0.0; 4],
                     borders: [0.0; 4],
+                    clip_radii: [0.0; 4],
                 });
             }
         }
@@ -1509,7 +1551,7 @@ mod tests {
     /// layer's entries exactly once, low to high.
     #[test]
     fn layers_sort_stably_and_group_into_runs() {
-        let quad = |x: f32| GlyphInstance { rect: [x, 0.0, 0.0, 0.0], uv: [0.0; 4], color: [0.0; 4], origin: [0.0; 4], style: [0.0; 4], border: [0.0; 4], color2: [0.0; 4], clip: NO_CLIP, radii: [0.0; 4], borders: [0.0; 4] };
+        let quad = |x: f32| GlyphInstance { rect: [x, 0.0, 0.0, 0.0], uv: [0.0; 4], color: [0.0; 4], origin: [0.0; 4], style: [0.0; 4], border: [0.0; 4], color2: [0.0; 4], clip: NO_CLIP, radii: [0.0; 4], borders: [0.0; 4], clip_radii: [0.0; 4] };
         let items = [quad(0.0), quad(1.0), quad(2.0), quad(3.0), quad(4.0)];
         let (sorted, layers) = sort_by_layer(&items, &[1, 0, 1, -2, 0]);
         assert_eq!(layers, vec![-2, 0, 0, 1, 1]);

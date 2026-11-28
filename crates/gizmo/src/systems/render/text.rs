@@ -584,6 +584,9 @@ struct UiLookups<'w> {
     inputs: gizmo_core::query::Query<'w, &'w crate::ui::TextInput>,
     dropdowns: gizmo_core::query::Query<'w, &'w crate::ui::Dropdown>,
     layers: gizmo_core::query::Query<'w, &'w crate::ui::ZIndex>,
+    radii: gizmo_core::query::Query<'w, &'w crate::ui::BorderRadius>,
+    /// A UI pixel in window pixels (`ui_text_scale`), for a clipper's corner radii.
+    scale: f32,
 }
 
 impl<'w> TextLookups<'w> {
@@ -604,6 +607,8 @@ impl<'w> TextLookups<'w> {
                 inputs: world.query::<&crate::ui::TextInput>(),
                 dropdowns: world.query::<&crate::ui::Dropdown>(),
                 layers: world.query::<&crate::ui::ZIndex>(),
+                radii: world.query::<&crate::ui::BorderRadius>(),
+                scale: ui_text_scale(world).unwrap_or(1.0),
             },
         }
     }
@@ -624,26 +629,54 @@ impl<'w> TextLookups<'w> {
     }
 
         fn clip(&self, entity: Entity) -> Option<[Vec2; 2]> {
+        self.clip_shape(entity).map(|(r, _)| r)
+    }
+
+    /// What a node's own box (its background, border, shadow) is cut to: what its parent's content is — a node's
+    /// `overflow: hidden` cuts what is inside it, never its own box.
+    pub(super) fn box_clip_shape(&self, entity: Entity) -> Option<([Vec2; 2], Vec4)> {
+        #[cfg(feature = "ui")]
+        return self.parent(entity).and_then(|p| self.clip_shape(p));
+        #[cfg(not(feature = "ui"))]
+        {
+            let _ = entity;
+            None
+        }
+    }
+
+    /// What `entity` is cut to: the boxes of the nodes above it (and it) that clip (`ClipContent`, a `Scroll`),
+    /// intersected — each one's padding box, inside its border, as CSS's `overflow: hidden` cuts — and the corner
+    /// radii of the nearest of them, its `BorderRadius` less its border (CSS's inner border radius; zero for a
+    /// square one). `None` when nothing clips it.
+    pub(super) fn clip_shape(&self, entity: Entity) -> Option<([Vec2; 2], Vec4)> {
         #[cfg(feature = "ui")]
         {
             let ui = &self.ui;
             let mut out: Option<[Vec2; 2]> = None;
+            let mut radii: Option<Vec4> = None;
             let mut at = Some(entity);
             // Bounded: a hierarchy cycle (which the core prevents) must not hang a frame.
             for _ in 0..256 {
                 let Some(id) = at else { break };
                 if ui.clips.get(id).is_some() || ui.scrolls.get(id).is_some() {
                     if let Some(n) = ui.nodes.get(id) {
-                        let r = [n.position, n.position + n.size];
+                        let b = n.border;
+                        let r = [n.position + Vec2::new(b.x, b.y), n.position + n.size - Vec2::new(b.z, b.w)];
                         out = Some(match out {
                             Some([lo, hi]) => [lo.max(r[0]), hi.min(r[1])],
                             None => r,
                         });
+                        if radii.is_none() {
+                            let outer = ui.radii.get(id).map_or(Vec4::ZERO, |r| r.to_vec4() * ui.scale * n.scale);
+                            // (each corner less the wider of the two borders it joins)
+                            let inner = outer - Vec4::new(b.x.max(b.y), b.z.max(b.y), b.z.max(b.w), b.x.max(b.w));
+                            radii = Some(inner.max(Vec4::ZERO));
+                        }
                     }
                 }
                 at = self.parent(id);
             }
-            out
+            out.map(|r| (r, radii.unwrap_or(Vec4::ZERO)))
         }
         #[cfg(not(feature = "ui"))]
         {
@@ -790,8 +823,11 @@ pub fn record_text(
         if let Some(st) = styles.as_ref().and_then(|s| s.get(id)).filter(|_| styled_done != Some(*id)) {
             styled_done = Some(*id);
             text.set_layer(lookups.layer(*id));
-            // Cut to the node that clips it (a scrolled list, `ClipContent`), shadow and all.
-            text.set_clip(lookups.clip(*id));
+            // Cut to the node that clips it (a scrolled list, `ClipContent`), shadow and all — its corners
+            // rounded when the clipper's are (`overflow: hidden` on a rounded box).
+            let shape = lookups.box_clip_shape(*id);
+            text.set_clip(shape.map(|s| s.0));
+            text.set_round_clip(shape);
             let alpha = lookups.opacity(*id);
             let fade = |mut c: Vec4| {
                 c.w *= alpha;
@@ -816,11 +852,15 @@ pub fn record_text(
             };
             text.queue_box_over(*position, *size, from, to, horizontal, border, if st.border.is_some() { st.border_width } else { Vec4::ZERO }, st.radius, backdrop, screen);
             text.set_clip(None);
+            text.set_round_clip(None);
             continue;
         }
         if let Some(color) = background {
             text.set_layer(lookups.layer(*id));
-            text.queue_rect_clipped(*position, *size, *color, screen, lookups.clip(*id));
+            let shape = lookups.box_clip_shape(*id);
+            text.set_round_clip(shape);
+            text.queue_rect_clipped(*position, *size, *color, screen, shape.map(|s| s.0));
+            text.set_round_clip(None);
         }
     }
 
@@ -891,7 +931,10 @@ pub fn record_text(
                 &scaled
             }
         };
+        let round = if item.space.needs_world_position() { None } else { lookups.clip_shape(id) };
+        text.set_round_clip(round);
         text.queue_clipped(queue, item, origin, anchor, screen, clip);
+        text.set_round_clip(None);
     }
     // Tooltips above every UI layer, under an open list: light text on a dark box beside the
     // pointer, in the element's own font and size, kept inside the window.

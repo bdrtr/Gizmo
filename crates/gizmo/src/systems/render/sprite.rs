@@ -103,7 +103,10 @@ pub fn record_sprites(
                 // In its node's layer, and faded with it, as the node's label is.
                 placed.color.w *= lookups.opacity(entity);
                 state.set_overlay_layer(lookups.layer(entity));
+                // Cut to the node that clips it — a scrolled list, a rounded box (`overflow: hidden`).
+                state.set_clip(lookups.clip_shape(entity));
                 state.queue(&placed, Mat4::IDENTITY, view_proj, screen);
+                state.set_clip(None);
                 state.set_overlay_layer(0);
             }
             continue;

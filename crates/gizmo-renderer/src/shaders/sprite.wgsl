@@ -105,6 +105,9 @@ struct SpriteInstance {
     @location(6) world_origin: vec4<f32>,
     @location(7) world_u: vec4<f32>,
     @location(8) world_v: vec4<f32>,
+    // A screen sprite's clip, window pixels (x0, y0, x1, y1), and its corner radii: the UI node that clips it.
+    @location(9) clip_rect: vec4<f32>,
+    @location(10) clip_radii: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -117,6 +120,8 @@ struct VertexOutput {
     // The picture's right and up in the world, a flip already folded in: the normal map's frame.
     @location(5) tangent: vec3<f32>,
     @location(6) bitangent: vec3<f32>,
+    @location(7) @interpolate(flat) clip_rect: vec4<f32>,
+    @location(8) @interpolate(flat) clip_radii: vec4<f32>,
 };
 
 @vertex
@@ -138,6 +143,8 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: SpriteInstance) -> VertexOutput
     // `world_u` runs right along the image and `world_v` down it; a flipped sprite has its uv
     // reversed, and its normal map's right or up with it.
     let flip = vec2<f32>(select(1.0, -1.0, inst.uv.z < inst.uv.x), select(1.0, -1.0, inst.uv.w < inst.uv.y));
+    out.clip_rect = inst.clip_rect;
+    out.clip_radii = inst.clip_radii;
     out.tangent = inst.world_u.xyz * flip.x;
     out.bitangent = -inst.world_v.xyz * flip.y;
     return out;
@@ -200,7 +207,29 @@ fn fs_lit(in: VertexOutput) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return textureSample(image, image_sampler, in.uv) * in.color;
+    let c = textureSample(image, image_sampler, in.uv) * in.color;
+    return vec4<f32>(c.rgb, c.a * clipped(in));
+}
+
+// How much of this pixel the clip lets through (`SpriteRenderer::set_clip`): 0 outside its rectangle, and
+// with radii, its corners rounded and their edge antialiased — CSS's `overflow: hidden` with `border-radius`.
+fn clipped(in: VertexOutput) -> f32 {
+    let p = in.clip.xy;
+    let lo = in.clip_rect.xy;
+    let hi = in.clip_rect.zw;
+    if (p.x < lo.x || p.y < lo.y || p.x >= hi.x || p.y >= hi.y) {
+        return 0.0;
+    }
+    let r4 = in.clip_radii;
+    if (max(max(r4.x, r4.y), max(r4.z, r4.w)) <= 0.0) {
+        return 1.0;
+    }
+    let half = (hi - lo) * 0.5;
+    let q = p - (lo + hi) * 0.5;
+    let r = min(select(select(r4.w, r4.z, q.x > 0.0), select(r4.x, r4.y, q.x > 0.0), q.y < 0.0), min(half.x, half.y));
+    let d2 = abs(q) - half + vec2<f32>(r);
+    let d = length(max(d2, vec2<f32>(0.0))) + min(max(d2.x, d2.y), 0.0) - r;
+    return clamp(0.5 - d, 0.0, 1.0);
 }
 
 // The overlay's entry for a target that is NOT sRGB: the post chain's output there is already
@@ -215,5 +244,5 @@ fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_main_encoded(in: VertexOutput) -> @location(0) vec4<f32> {
     let c = textureSample(image, image_sampler, in.uv) * in.color;
-    return vec4<f32>(linear_to_srgb(c.rgb), c.a);
+    return vec4<f32>(linear_to_srgb(c.rgb), c.a * clipped(in));
 }

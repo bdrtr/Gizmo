@@ -128,6 +128,9 @@ impl std::error::Error for SpriteError {
     }
 }
 
+/// No clip: the whole window and far past it.
+const NO_CLIP: [f32; 4] = [-1.0e9, -1.0e9, 1.0e9, 1.0e9];
+
 /// One sprite quad, as the shader reads it. Mirrors `SpriteInstance` in `shaders/sprite.wgsl`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -142,10 +145,15 @@ struct SpriteInstance {
     world_origin: [f32; 4],
     world_u: [f32; 4],
     world_v: [f32; 4],
+    /// A screen sprite's clip, window pixels `[x0, y0, x1, y1]` — the box of the UI node that clips it
+    /// ([`SpriteRenderer::set_clip`]) — and its corner radii (top left, top right, bottom right, bottom left).
+    /// No clip: far past the window, radii zero.
+    clip_rect: [f32; 4],
+    clip_radii: [f32; 4],
 }
 
 impl SpriteInstance {
-    const ATTRS: [wgpu::VertexAttribute; 9] = [
+    const ATTRS: [wgpu::VertexAttribute; 11] = [
         wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 16, shader_location: 1, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 32, shader_location: 2, format: wgpu::VertexFormat::Float32x4 },
@@ -155,6 +163,8 @@ impl SpriteInstance {
         wgpu::VertexAttribute { offset: 96, shader_location: 6, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 112, shader_location: 7, format: wgpu::VertexFormat::Float32x4 },
         wgpu::VertexAttribute { offset: 128, shader_location: 8, format: wgpu::VertexFormat::Float32x4 },
+        wgpu::VertexAttribute { offset: 144, shader_location: 9, format: wgpu::VertexFormat::Float32x4 },
+        wgpu::VertexAttribute { offset: 160, shader_location: 10, format: wgpu::VertexFormat::Float32x4 },
     ];
 
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -304,6 +314,8 @@ pub struct SpriteRenderer {
     runs_screen: Vec<Run>,
     /// The overlay layer the next screen sprites are queued in.
     overlay_layer: i32,
+    /// The clip the screen sprites queued next are cut to ([`set_clip`](SpriteRenderer::set_clip)).
+    clip: Option<([f32; 4], [f32; 4])>,
 }
 
 impl std::fmt::Debug for SpriteRenderer {
@@ -433,6 +445,7 @@ impl SpriteRenderer {
             runs_world: Vec::new(),
             runs_screen: Vec::new(),
             overlay_layer: 0,
+            clip: None,
         }
     }
 
@@ -849,6 +862,15 @@ impl SpriteRenderer {
         self.runs_world.clear();
         self.runs_screen.clear();
         self.overlay_layer = 0;
+        self.clip = None;
+    }
+
+    /// What the screen sprites queued next are cut to: the rectangle `[min, max]` in window pixels with its
+    /// corners rounded by `radii` (top left, top right, bottom right, bottom left; zero for square) — a UI
+    /// node's image inside a node that clips (`ClipContent`, a scrolled list), with CSS's `border-radius` when
+    /// it has one. `None` cuts nothing. World sprites ignore it. [`begin_frame`](Self::begin_frame) resets it.
+    pub fn set_clip(&mut self, clip: Option<([Vec2; 2], Vec4)>) {
+        self.clip = clip.map(|([lo, hi], r)| ([lo.x, lo.y, hi.x, hi.y], r.max(Vec4::ZERO).to_array()));
     }
 
     /// The overlay layer the screen sprites queued next are drawn in: a UI node's layer (its
@@ -870,10 +892,14 @@ impl SpriteRenderer {
         if self.images.get(sprite.image.0 as usize).is_none() {
             return;
         }
-        let Some((instance, depth)) = place(sprite, model, view_proj, screen_size) else {
+        let Some((mut instance, depth)) = place(sprite, model, view_proj, screen_size) else {
             return;
         };
         let world = sprite.space.needs_world_transform();
+        if let (false, Some((rect, radii))) = (world, self.clip) {
+            instance.clip_rect = rect;
+            instance.clip_radii = radii;
+        }
         let list = if world { &mut self.world } else { &mut self.screen };
         let seq = list.len() as u32;
         let overlay = if world { 0 } else { self.overlay_layer };
@@ -1060,7 +1086,7 @@ fn place(sprite: &Sprite, model: Mat4, view_proj: Mat4, screen_size: Vec2) -> Op
         std::mem::swap(&mut v0, &mut v1);
     }
     let [world_origin, world_u, world_v] = plane;
-    Some((SpriteInstance { corners, uv: [u0, v0, u1, v1], color: sprite.color.to_array(), world_origin, world_u, world_v }, depth))
+    Some((SpriteInstance { corners, uv: [u0, v0, u1, v1], color: sprite.color.to_array(), world_origin, world_u, world_v, clip_rect: NO_CLIP, clip_radii: [0.0; 4] }, depth))
 }
 
 /// Layer, then far to near, then queue order.
@@ -1495,13 +1521,15 @@ mod tests {
     }
 
     #[test]
-    fn the_instance_is_the_nine_vec4s_the_shader_reads() {
-        assert_eq!(std::mem::size_of::<SpriteInstance>(), 144);
+    fn the_instance_is_the_eleven_vec4s_the_shader_reads() {
+        assert_eq!(std::mem::size_of::<SpriteInstance>(), 176);
         assert_eq!(std::mem::offset_of!(SpriteInstance, uv), 64);
         assert_eq!(std::mem::offset_of!(SpriteInstance, color), 80);
         assert_eq!(std::mem::offset_of!(SpriteInstance, world_origin), 96);
         assert_eq!(std::mem::offset_of!(SpriteInstance, world_u), 112);
         assert_eq!(std::mem::offset_of!(SpriteInstance, world_v), 128);
+        assert_eq!(std::mem::offset_of!(SpriteInstance, clip_rect), 144);
+        assert_eq!(std::mem::offset_of!(SpriteInstance, clip_radii), 160);
         // The vertex layout says the same, attribute by attribute.
         for (i, attr) in SpriteInstance::ATTRS.iter().enumerate() {
             assert_eq!((attr.offset, attr.shader_location), (16 * i as u64, i as u32));

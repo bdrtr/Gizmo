@@ -44,6 +44,9 @@ struct GlyphInstance {
     // border widths (left, top, right, bottom), pixels.
     @location(8) radii: vec4<f32>,
     @location(9) borders: vec4<f32>,
+    // The clip's corner radii (top left, top right, bottom right, bottom left), pixels: a rounded clip —
+    // `clip_rect` the rectangle they round — for every kind of quad, glyphs too. Zero: no rounding.
+    @location(10) clip_radii: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -55,12 +58,12 @@ struct VertexOutput {
     @location(3) @interpolate(flat) style: vec4<f32>,
     @location(4) @interpolate(flat) border: vec4<f32>,
     @location(5) @interpolate(flat) color2: vec4<f32>,
-    @location(6) @interpolate(flat) kind: f32,
-    // A styled box's gradient runs top to bottom (0), left to right (1) or out from a point (2).
-    @location(7) @interpolate(flat) axis: f32,
-    // Its opacity when it shows the blurred backdrop under its fill (0: it does not), and where on the
-    // screen it is (0..1, y down).
-    @location(8) @interpolate(flat) frosted: f32,
+    // x = the mode (`kind`); y = which way a styled box's gradient runs (`axis`: top to bottom 0, left to
+    // right 1, out from a point 2); z = its opacity when it shows the blurred backdrop under its fill
+    // (`frosted`, 0: it does not). One location for the three: WebGL2 counts them.
+    @location(6) @interpolate(flat) modes: vec3<f32>,
+    @location(7) @interpolate(flat) clip_radii: vec4<f32>,
+    // Where on the screen it is (0..1, y down).
     @location(9) screen_uv: vec2<f32>,
     @location(10) @interpolate(flat) clip_rect: vec4<f32>,
     @location(11) @interpolate(flat) radii: vec4<f32>,
@@ -88,13 +91,14 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: GlyphInstance) -> VertexOutput 
     out.style = inst.style;
     out.border = inst.border;
     out.color2 = inst.color2;
-    out.kind = select(0.0, inst.origin.x, inst.origin.w < 0.0);
-    out.axis = select(0.0, inst.origin.y, inst.origin.w < 0.0);
+    out.modes.x = select(0.0, inst.origin.x, inst.origin.w < 0.0);
+    out.modes.y = select(0.0, inst.origin.y, inst.origin.w < 0.0);
+    out.clip_radii = inst.clip_radii;
     // (a radial gradient's centre is in `uv`, which the vertex above spread over the quad unchanged)
     out.clip_rect = inst.clip_rect;
     out.radii = inst.radii;
     out.borders = inst.borders;
-    out.frosted = select(0.0, inst.origin.z, inst.origin.w < 0.0 && inst.origin.x > 0.5 && inst.origin.x < 1.5);
+    out.modes.z = select(0.0, inst.origin.z, inst.origin.w < 0.0 && inst.origin.x > 0.5 && inst.origin.x < 1.5);
     let p = mix(inst.rect.xy, inst.rect.zw, c);
 
     out.screen_uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
@@ -138,8 +142,8 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
     // Down, across, or (`axis` 2) out from a point (`uv`, fractions of the box) to the farthest corner, in an
     // ellipse of the box's shape — CSS's `radial-gradient(ellipse at …)`, whose farthest-corner ellipse has
     // the farthest side's proportions, grown by √2 to reach the corner.
-    var along = select(in.local.y, in.local.x, in.axis > 0.5 && in.axis < 1.5);
-    if (in.axis > 1.5) {
+    var along = select(in.local.y, in.local.x, in.modes.y > 0.5 && in.modes.y < 1.5);
+    if (in.modes.y > 1.5) {
         let c = in.uv * size;
         let far = max(max(c, size - c), vec2<f32>(1e-3)) * 1.41421356;
         along = clamp(length((in.local * size - c) / far), 0.0, 1.0);
@@ -151,7 +155,7 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
     // Frosted: the blurred frame first, the fill over it — the box is then opaque inside its edge.
     // With no backdrop this frame (the stand-in's texel is transparent: an output that cannot be copied
     // from) it is drawn as a plain box.
-    if (in.frosted > 0.0) {
+    if (in.modes.z > 0.0) {
         let behind = textureSampleLevel(backdrop, backdrop_sampler, in.screen_uv, 0.0);
         if (behind.a > 0.5) {
             // (mixed as the page mixes it, in the display encoding)
@@ -175,8 +179,8 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
         c = vec4<f32>(srgb_to_linear(enc), a);
     }
     // A frosted box fades as a whole, its border with it.
-    if (in.frosted > 0.0) {
-        c.a = c.a * in.frosted;
+    if (in.modes.z > 0.0) {
+        c.a = c.a * in.modes.z;
     }
     return vec4<f32>(c.rgb, c.a * coverage);
 }
@@ -212,18 +216,37 @@ fn gradient_glyph(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>(rgb, mix(a.a, b.a, u) * coverage);
 }
 
+// How much of this pixel the rounded clip lets through (`TextRenderer::set_round_clip`): 1 inside, 0 outside,
+// antialiased over the edge; 1 when there is none.
+fn round_clip(in: VertexOutput) -> f32 {
+    if (max(max(in.clip_radii.x, in.clip_radii.y), max(in.clip_radii.z, in.clip_radii.w)) <= 0.0) {
+        return 1.0;
+    }
+    let lo = in.clip_rect.xy;
+    let hi = in.clip_rect.zw;
+    let half = max((hi - lo) * 0.5, vec2<f32>(0.0));
+    let r = min(in.clip_radii, vec4<f32>(min(half.x, half.y)));
+    let d = sd_round_box(in.clip.xy - (lo + hi) * 0.5, half, r);
+    return clamp(0.5 - d, 0.0, 1.0);
+}
+
 fn shade(in: VertexOutput) -> vec4<f32> {
-    if (in.kind > 2.5) {
+    let c = shade_unclipped(in);
+    return vec4<f32>(c.rgb, c.a * round_clip(in));
+}
+
+fn shade_unclipped(in: VertexOutput) -> vec4<f32> {
+    if (in.modes.x > 2.5) {
         return gradient_glyph(in);
     }
     // Cut to the clipping node's box (`TextRenderer::set_clip`).
-    if (in.kind > 0.5 && (in.clip.x < in.clip_rect.x || in.clip.y < in.clip_rect.y || in.clip.x >= in.clip_rect.z || in.clip.y >= in.clip_rect.w)) {
+    if (in.modes.x > 0.5 && (in.clip.x < in.clip_rect.x || in.clip.y < in.clip_rect.y || in.clip.x >= in.clip_rect.z || in.clip.y >= in.clip_rect.w)) {
         discard;
     }
-    if (in.kind > 1.5) {
+    if (in.modes.x > 1.5) {
         return box_shadow(in);
     }
-    if (in.kind > 0.5) {
+    if (in.modes.x > 0.5) {
         return styled_box(in);
     }
     // The atlas is single-channel coverage, not colour: it says how much of this pixel the glyph

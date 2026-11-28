@@ -2691,6 +2691,62 @@ fn a_styled_box_is_cut_to_the_node_that_clips_it() {
     });
 }
 
+/// **A rounded clipper cuts what is inside it to its rounded corners** — CSS's `overflow: hidden` on a box with a
+/// `border-radius`. A 96 px box rounded by 32, with a 2 px border, clips a red background and a green image that
+/// both fill it: near its corner the white page shows; at its middle and along its straight edges, inside the
+/// border, they are drawn. The clipper's own border is not cut by its own clip.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_rounded_clipper_cuts_its_content_to_its_corners() {
+    use crate::renderer::components::Sprite;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let green = {
+            let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 255, 0, 255]));
+            let mut png = Vec::new();
+            image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).expect("png");
+            renderer.load_sprite_image(&png, crate::renderer::sprite::SpriteFilter::Nearest).expect("the image loads")
+        };
+        for image_child in [false, true] {
+            let mut world = World::new();
+            world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+            let node = |x: f32, y: f32, w: f32, h: f32| crate::ui::Node { position: gizmo_math::Vec2::new(x, y), size: gizmo_math::Vec2::new(w, h), visible: true, ..Default::default() };
+            world.spawn_bundle((node(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundColor(Vec4::ONE), crate::ui::ZIndex(1)));
+            let mut clip_node = node(16.0, 16.0, 96.0, 96.0);
+            clip_node.border = Vec4::splat(2.0);
+            let clip = world.spawn_bundle((clip_node, crate::ui::ClipContent, crate::ui::BorderRadius::all(32.0), crate::ui::BorderColor(Vec4::new(0.0, 0.0, 1.0, 1.0)), crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 0.0)), crate::ui::ZIndex(2)));
+            let child = world.spawn_bundle((node(16.0, 16.0, 96.0, 96.0), crate::ui::ZIndex(2)));
+            if image_child {
+                world.add_component(child, Sprite::screen(green, gizmo_math::Vec2::ONE, gizmo_math::Vec2::ZERO));
+            } else {
+                world.add_component(child, crate::ui::BackgroundColor(Vec4::new(1.0, 0.0, 0.0, 1.0)));
+            }
+            world.add_component(child, gizmo_core::component::Parent(clip));
+            world.add_component(clip, gizmo_core::component::Children(vec![child]));
+            let f = render_world(&mut renderer, &mut world).await;
+            let px = |x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i], f[i + 1], f[i + 2]] };
+            let what = if image_child { "the image" } else { "the background" };
+            let drawn = |p: [u8; 3]| if image_child { p[1] > 200 && p[0] < 60 } else { p[0] > 200 && p[1] < 60 };
+            for (x, y) in [(64, 64), (20, 64), (64, 20), (107, 64)] {
+                assert!(drawn(px(x, y)), "{what} is drawn inside the clip at ({x}, {y}): {:?}", px(x, y));
+            }
+            let corner = px(22, 22);
+            assert!(corner.iter().all(|&c| c > 200), "{what} is cut at the rounded corner: {corner:?}");
+            let border = px(16, 64);
+            assert!(border[2] > 200 && border[0] < 60 && border[1] < 60, "the clipper's own border stays: {border:?}");
+        }
+    });
+}
+
 /// **A frosted box shows the scene behind it blurred** (`BackdropBlur`, CSS's `backdrop-filter: blur`). The scene
 /// is white on the frame's left half and black on its right; a transparent frosted box straddles the line. Inside
 /// the box the line is soft — a few pixels either side of it are grey — and outside it the line stays sharp. A
