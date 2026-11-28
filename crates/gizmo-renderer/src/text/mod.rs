@@ -859,8 +859,10 @@ fn split_lines<'t>(styles: &Styles<'_>, text: &'t str, max_width: Option<f32>) -
         if lines.len() > n {
             lines.truncate(n);
             if let (Some(max), Some((line, _, start))) = (max_width, lines.last_mut()) {
+                // One line (`text-overflow: ellipsis`): as much of the paragraph as fits, inside a word. More
+                // (`-webkit-line-clamp`): the line as it wrapped, then the "…", shortened only if it must be.
                 let end = text[*start..].find('\n').map_or(text.len(), |i| *start + i);
-                let rest = &text[*start..end];
+                let rest = if n == 1 { &text[*start..end] } else { &text[*start..*start + line.len()] };
                 let mut cut = 0;
                 for (i, c) in rest.char_indices() {
                     let next = i + c.len_utf8();
@@ -1822,8 +1824,9 @@ fn letter_spacing_widens_after_each_character_and_line_height_centres_the_line()
 }
 
 /// **`max_lines` is CSS's line clamp.** "AA AA AA" wrapped two words a line and clamped to one line is the first
-/// line filled with as much of the rest as fits before "…" (cut inside a word, as Chrome cuts "Türkç…"); a
-/// text that fits keeps all of itself and no ellipsis.
+/// line filled with as much of the rest as fits before "…" (`text-overflow: ellipsis`, cut inside a word, as
+/// Chrome cuts "Türkç…"); clamped to more lines the last stays as it wrapped (`-webkit-line-clamp`); a text that
+/// fits keeps all of itself and no ellipsis.
 #[test]
 fn max_lines_clamps_with_an_ellipsis_filling_the_last_line() {
     use crate::components::Text;
@@ -1843,6 +1846,15 @@ fn max_lines_clamps_with_an_ellipsis_filling_the_last_line() {
     let mut two = t.clone();
     two.max_lines = Some(2);
     assert_eq!(lib.layout_text(&two, two.max_width).unwrap(), free, "it fits: nothing cut");
+    // More than one line (`-webkit-line-clamp`, as Chrome draws it): the last line stays as it wrapped, then
+    // "…" — "AAAA…", not "AAAA A…" though that would fit too. (The synthetic face draws no "…": the A's count.)
+    let t = Text::screen("AAAAAA AAAA AAAA", id, 20.0, gizmo_math::Vec2::ZERO).with_max_width(adv * 7.5);
+    assert_eq!(lib.layout_text(&t, t.max_width).unwrap().lines, 3);
+    let mut clamp = t.clone();
+    clamp.max_lines = Some(2);
+    let l = lib.layout_text(&clamp, clamp.max_width).unwrap();
+    assert_eq!(l.lines, 2);
+    assert_eq!(l.glyphs.iter().filter(|g| g.line == 1).count(), 4, "the wrapped line, then the ellipsis");
 }
 
 /// Each line is as tall as its own tallest thing, and a line below a tall one starts below it.

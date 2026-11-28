@@ -80,9 +80,11 @@ pub struct Text {
     /// glyphs sit in the middle of it (half the leading above, half below). `None` is the face's own.
     #[serde(default)]
     pub line_height: Option<f32>,
-    /// At most this many lines: the last one shown is filled with as much of the rest as fits before an
-    /// ellipsis ("…") — CSS's `-webkit-line-clamp`, and with one line `text-overflow: ellipsis`. Needs
-    /// [`max_width`](Self::max_width) to cut at; without it the lines past this are dropped.
+    /// At most this many lines, with an ellipsis ("…") where the text goes on. With one line it is CSS's
+    /// `white-space: nowrap; text-overflow: ellipsis`: the line takes as much of its paragraph as fits before
+    /// the "…", cut inside a word. With more it is `-webkit-line-clamp`, as Chrome draws it: the last line
+    /// shown stays as it wrapped and the "…" goes after it — taking characters off its end only when it would
+    /// not fit. Needs [`max_width`](Self::max_width) to cut at; without it the lines past this are dropped.
     #[serde(default)]
     pub max_lines: Option<u32>,
 }
