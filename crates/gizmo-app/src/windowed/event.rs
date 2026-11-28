@@ -411,11 +411,16 @@ impl<State: 'static> App<State> {
                 // Scroll was documented public API (Input::mouse_scroll)
                 // but never wired — no MouseWheel arm existed, so it
                 // always read 0.0.
-                let scroll = match delta {
-                    winit::event::MouseScrollDelta::LineDelta(_, y) => *y,
-                    winit::event::MouseScrollDelta::PixelDelta(pos) => pos.y as f32,
-                };
-                self.input.on_mouse_scroll(scroll);
+                // Lines (a wheel's notches) and pixels (a touchpad) kept apart: mixed into one number, a
+                // touchpad's pixels were read as lines.
+                match delta {
+                    winit::event::MouseScrollDelta::LineDelta(x, y) => self.input.on_mouse_scroll_lines(*x, *y),
+                    winit::event::MouseScrollDelta::PixelDelta(pos) => {
+                        let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
+                        let p = pos.to_logical::<f64>(scale);
+                        self.input.on_mouse_scroll_pixels(p.x as f32, p.y as f32);
+                    }
+                }
             }
             // Fingers. Dropped until 2026-11-02, so on a phone (the web build
             // runs on one) or a touchscreen nothing could be pressed: the first

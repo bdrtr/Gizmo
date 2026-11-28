@@ -24,6 +24,10 @@ pub use keys::{code_from_name, NAMED_KEYS};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+/// The logical pixels a wheel's line (notch) counts as ([`Input::mouse_scroll_pixels`]): what Chrome reports
+/// as `deltaY` for one notch of a mouse wheel.
+pub const SCROLL_LINE_PX: f32 = 100.0;
+
 /// Ergonomic input abstraction layer.
 ///
 /// Usage:
@@ -68,8 +72,15 @@ pub struct Input {
     mouse_position: (f32, f32),
     mouse_delta: (f32, f32),
 
-    // Fare tekerlek (scroll) deltası
+    // Fare tekerlek (scroll) deltası: satır, dikey (bir fare tekerleğinin çentiği)
     mouse_scroll_delta: f32,
+    /// The wheel's horizontal lines this frame (a tilting wheel). Default for replays recorded before it.
+    #[serde(default)]
+    mouse_scroll_x: f32,
+    /// What a touchpad or a precise wheel scrolled this frame, in logical pixels, `(x, y)` — which the platform
+    /// reports as pixels rather than lines ([`on_mouse_scroll_pixels`](Self::on_mouse_scroll_pixels)).
+    #[serde(default)]
+    mouse_scroll_px: (f32, f32),
 
     /// Connected gamepads and their button/axis state.
     ///
@@ -131,6 +142,8 @@ impl Input {
             mouse_position: (0.0, 0.0),
             mouse_delta: (0.0, 0.0),
             mouse_scroll_delta: 0.0,
+            mouse_scroll_x: 0.0,
+            mouse_scroll_px: (0.0, 0.0),
             gamepads: Gamepads::new(),
             rumble_queue: Vec::new(),
             typed: String::new(),
@@ -165,6 +178,8 @@ impl Input {
         self.mouse_buttons_just_released.clear();
         self.mouse_delta = (0.0, 0.0);
         self.mouse_scroll_delta = 0.0;
+        self.mouse_scroll_x = 0.0;
+        self.mouse_scroll_px = (0.0, 0.0);
         self.typed.clear();
         self.touches.begin_frame();
         // Gamepad buttons roll the same way; axes additionally keep this frame's values as
@@ -373,6 +388,8 @@ impl Input {
         self.mouse_buttons_just_pressed.clear();
         self.mouse_delta = (0.0, 0.0);
         self.mouse_scroll_delta = 0.0;
+        self.mouse_scroll_x = 0.0;
+        self.mouse_scroll_px = (0.0, 0.0);
         // Gamepads too, and here the OS is not the reason — a driver reading the device
         // directly (evdev, XInput) keeps delivering events to an unfocused window, so without
         // this an Alt-Tabbed game would keep driving. The pads themselves stay in the list:
@@ -520,17 +537,39 @@ impl Input {
 
     // ==================== FARE TEKERLEK (SCROLL) ====================
 
-    /// Call when the mouse wheel moves.
+    /// Call when the mouse wheel moves by `delta` lines (notches), vertically.
     /// Positive = up/forward, negative = down/back.
     pub fn on_mouse_scroll(&mut self, delta: f32) {
         self.mouse_scroll_delta += delta;
     }
 
-    /// The mouse wheel delta on this frame.
-    /// Positive = up/forward, negative = down/back.
+    /// Call when the wheel moves by lines: `x` right, `y` up/forward — a mouse wheel's notches.
+    pub fn on_mouse_scroll_lines(&mut self, x: f32, y: f32) {
+        self.mouse_scroll_x += x;
+        self.mouse_scroll_delta += y;
+    }
+
+    /// Call when the platform reports the scroll in pixels — a touchpad, a precise wheel: `x` right, `y`
+    /// up/forward, logical pixels. Until 2026-11-28 the window passed these on as lines, so a touchpad's two
+    /// fingers moved a game's zoom about a hundred times as far as a wheel's notch.
+    pub fn on_mouse_scroll_pixels(&mut self, x: f32, y: f32) {
+        self.mouse_scroll_px.0 += x;
+        self.mouse_scroll_px.1 += y;
+    }
+
+    /// The vertical scroll on this frame, in lines (a mouse wheel's notches); pixels count as
+    /// [`SCROLL_LINE_PX`] to the line. Positive = up/forward, negative = down/back.
     #[inline]
     pub fn mouse_scroll(&self) -> f32 {
-        self.mouse_scroll_delta
+        self.mouse_scroll_delta + self.mouse_scroll_px.1 / SCROLL_LINE_PX
+    }
+
+    /// The scroll on this frame in logical pixels, `(x right, y up/forward)`; a line counts as [`SCROLL_LINE_PX`].
+    /// What a page reads as `deltaX` / `deltaY` (with `y` the other way round): a touchpad's two fingers pan by
+    /// it, a pinch's zoom is graded by it.
+    #[inline]
+    pub fn mouse_scroll_pixels(&self) -> (f32, f32) {
+        (self.mouse_scroll_px.0 + self.mouse_scroll_x * SCROLL_LINE_PX, self.mouse_scroll_px.1 + self.mouse_scroll_delta * SCROLL_LINE_PX)
     }
 
     // ==================== GAMEPAD ====================

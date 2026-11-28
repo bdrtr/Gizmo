@@ -1248,6 +1248,19 @@ mod tests {
     /// `gamepads` field at all, and must still load — that is what `#[serde(default)]` on the
     /// field buys, and it is worth a test because the failure mode is every old replay in the
     /// project becoming unreadable.
+    /// A wheel's lines and a touchpad's pixels are kept apart and read either way: lines as lines and a hundred
+    /// pixels each, pixels as pixels and a line per hundred; the frame forgets both.
+    #[test]
+    fn wheel_lines_and_touchpad_pixels_are_read_in_their_own_units() {
+        let mut i = Input::new();
+        i.on_mouse_scroll_lines(0.0, 2.0);
+        i.on_mouse_scroll_pixels(30.0, -50.0);
+        assert_eq!(i.mouse_scroll(), 2.0 - 0.5);
+        assert_eq!(i.mouse_scroll_pixels(), (30.0, 200.0 - 50.0));
+        i.begin_frame();
+        assert_eq!((i.mouse_scroll(), i.mouse_scroll_pixels()), (0.0, (0.0, 0.0)));
+    }
+
     #[test]
     fn a_replay_recorded_before_gamepads_still_loads() {
         let old = "(keys_pressed:[17],keys_just_pressed:[],keys_just_released:[],\
