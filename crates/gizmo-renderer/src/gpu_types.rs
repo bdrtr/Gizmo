@@ -527,8 +527,12 @@ pub struct SceneUniforms {
     /// gives it: 0 = none, else its first layer + 1, with `LOCAL_SHADOW_CUBE` set for six layers.
     /// Four slots to a row — a uniform array's elements sit 16 bytes apart.
     pub light_shadows: [[u32; 4]; crate::frame_uniforms::MAX_LIGHTS / 4],
-    // Total: 3 312 + 68·MAX_LIGHTS bytes (20 720 at MAX_LIGHTS = 256). The 64 KiB uniform floor
-    // caps this layout at 916 lights — checked by `frame_uniforms`'s
+    /// Fog in the display encoding (`Fog::in_display_space`, `common.wgsl`'s `apply_fog`): x = 1 when on, y = the
+    /// composite's tone-mapping curve, z = its white point, w = its exposure; zeros = the fog is in the scene's
+    /// light. Appended at the tail.
+    pub display_fog: [f32; 4],
+    // Total: 3 328 + 68·MAX_LIGHTS bytes (20 720 at MAX_LIGHTS = 256). The 64 KiB uniform floor
+    // caps this layout at 914 lights — checked by `frame_uniforms`'s
     // `the_scene_block_fits_the_uniform_binding_floor_…`.
 }
 
@@ -1007,7 +1011,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 160, "InstanceRaw");
         assert_eq!(std::mem::size_of::<MaterialParams>(), 48, "MaterialParams = 3×vec4");
         assert_eq!(std::mem::size_of::<LocalShadowLayerRaw>(), 80, "LocalShadowLayerRaw = mat4 + vec4");
-        // The fixed part is 3 312 bytes (560 until `fog` / `fog_shape` and `shadow_bias` were
+        // The fixed part is 3 328 bytes (3 312 until `display_fog`, 2026-11-28; 560 until `fog` / `fog_shape` and `shadow_bias` were
         // appended, 2026-11-02; 608 until the three `sky_*` rows, 2026-11-03; 656 until the local
         // shadow layers, 2026-11-11; 3 216 until `wetness`, 3 232 until the rain map, 2026-11-19); each light slot is 64 bytes of `LightData` and 4 of
         // `light_shadows`. Expressed against MAX_LIGHTS so raising the light ceiling does not
@@ -1015,7 +1019,7 @@ mod tests {
         // layout drifts).
         assert_eq!(
             std::mem::size_of::<SceneUniforms>(),
-            3312 + crate::frame_uniforms::MAX_LIGHTS * 68,
+            3328 + crate::frame_uniforms::MAX_LIGHTS * 68,
             "SceneUniforms total"
         );
     }

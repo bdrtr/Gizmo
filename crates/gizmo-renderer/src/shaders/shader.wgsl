@@ -20,7 +20,7 @@
 #import gizmo::common::{rain_exposure}
 #endif
 #endif
-#import gizmo::common::{SceneUniforms, compute_direct_lighting, scene_environment, height_fog}
+#import gizmo::common::{SceneUniforms, compute_direct_lighting, scene_environment, height_fog, apply_fog}
 // The local lights, in tiers on the forward-only path as the material is (`LightShape`): their loop only
 // while a scene has one, a sized source's and a rectangle's lighting only while it has one of those. Not
 // taken is not free there: on an Adreno 618 the rectangle's, tube's and sphere's branches cost a lit floor
@@ -971,10 +971,10 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     } else if (fog_kind == FOG_PREMULTIPLIED) {
         final_color = final_color * (1.0 - fog.a) + fog.rgb * fog.a * alpha;
     } else {
-        final_color = mix(final_color, fog.rgb, fog.a);
+        final_color = apply_fog(final_color, fog, scene.display_fog);
     }
 #else
-    final_color = mix(final_color, fog.rgb, fog.a);
+    final_color = apply_fog(final_color, fog, scene.display_fog);
 #endif
 
 #ifdef TRANSMISSION

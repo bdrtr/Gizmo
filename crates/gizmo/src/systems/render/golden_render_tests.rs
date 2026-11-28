@@ -10723,6 +10723,61 @@ async fn fog_centre(
     [centre_mean(&frame, format, 0), centre_mean(&frame, format, 1), centre_mean(&frame, format, 2)]
 }
 
+/// The centre of a frame: a dark green lit cube 5 m away (its face), under `fog` (none: `None`).
+async fn fog_display_centre(renderer: &mut Renderer, fog: Option<gizmo_renderer::frame_uniforms::Fog>) -> [f32; 3] {
+    renderer.taa = None;
+    renderer.ssgi = None;
+    renderer.ssr = None;
+    renderer.ssao = None;
+    renderer.volumetric = None;
+    renderer.fog = Some(fog.unwrap_or_else(|| gizmo_renderer::frame_uniforms::Fog::new([0.0; 3], 0.0)));
+    let format = renderer.config.format;
+    let mut world = World::new();
+    let mut assets = AssetManager::new();
+    let tex = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+    let cube = world.spawn();
+    world.add_component(cube, Transform::new(Vec3::ZERO).with_scale(Vec3::new(4.0, 4.0, 1.0)));
+    world.add_component(cube, GlobalTransform::default());
+    world.add_component(cube, AssetManager::create_cube(&renderer.device));
+    world.add_component(cube, Material::new(tex).with_pbr(Vec4::new(0.05, 0.2, 0.05, 1.0), 0.9, 0.0));
+    world.add_component(cube, MeshRenderer::new());
+    world.spawn_bundle(DirectionalLightBundle { intensity: 3.0, ..Default::default() });
+    world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 0.0, 6.0), yaw: -std::f32::consts::FRAC_PI_2, primary: true, ..Default::default() });
+    let frame = render_world(renderer, &mut world).await;
+    [centre_mean(&frame, format, 0), centre_mean(&frame, format, 1), centre_mean(&frame, format, 2)]
+}
+
+/// **`Fog::in_display_space` is three.js's fog**: the shown colour is the unfogged one, in the display
+/// encoding, mixed toward the fog colour's linear value by `1 − e^−(d·D)²` — not the mix in the scene's light,
+/// which turns a dark surface far paler.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_display_space_fog_mixes_the_shown_colour_as_three_does() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        use gizmo_renderer::frame_uniforms::Fog;
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        let clear = fog_display_centre(&mut renderer, None).await;
+        let (colour, density, dist) = ([0.7f32, 0.75, 0.8], 0.15f32, 5.0f32);
+        let fog = Fog::new(colour, density).squared().with_height(0.0, 0.0);
+        let shown = fog_display_centre(&mut renderer, Some(fog.in_display_space())).await;
+        let light = fog_display_centre(&mut renderer, Some(fog)).await;
+        let f = 1.0 - (-(density * dist).powi(2)).exp();
+        for c in 0..3 {
+            let want = clear[c] + (colour[c] * 255.0 - clear[c]) * f;
+            assert!((shown[c] - want).abs() < 4.0, "channel {c}: {} — unfogged {:?}, want {want} (f {f})", shown[c], clear);
+        }
+        // (the same fog in the scene's light lifts the dark green much further)
+        assert!(light[1] > shown[1] + 8.0, "scene light {light:?} against display {shown:?}");
+    });
+}
+
 /// **Fog covers a surface whichever path draws it, and means what its blend needs.** At this
 /// density nothing 6 m away is left of the surface. Everything lit becomes the fog's colour. An
 /// additive or a multiplied cube becomes nothing at all, because adding the fog's colour would

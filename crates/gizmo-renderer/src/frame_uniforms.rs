@@ -72,7 +72,7 @@ use gizmo_math::{Mat4, Vec3};
 /// many lights are actually in view.
 ///
 /// Why not more: the light array lives in the *uniform* block, 64 bytes a light and 4 more for its
-/// shadow's entry, so the hard ceiling is `(65536 - 3312) / 68` = 915 lights, and past a few hundred
+/// shadow's entry, so the hard ceiling is `(65536 - 3328) / 68` = 914 lights, and past a few hundred
 /// the honest move is to put the array in a storage buffer rather than to inch this number toward a
 /// cliff. 256 is a round number well inside the limit that no hand-lit scene is going to reach.
 pub const MAX_LIGHTS: usize = 256;
@@ -96,6 +96,11 @@ pub struct CameraFrame {
     pub far: f32,
     /// The single exposure knob, applied once over the composited HDR in the post pass.
     pub exposure: f32,
+    /// How the composite maps this view to the display, for a fog in the display encoding
+    /// ([`Fog::in_display_space`]): x = 1 when a draw can undo it (a curve `common.wgsl`'s `fog_untonemap` knows,
+    /// no colour look-up, no automatic or local exposure), y = the curve, z = its white point, w = the exposure.
+    /// Zeros: it cannot, and such a fog stays in the scene's light.
+    pub tonemap: [f32; 4],
 }
 
 impl Default for CameraFrame {
@@ -109,6 +114,7 @@ impl Default for CameraFrame {
             near: 0.1,
             far: 2000.0,
             exposure: 1.0,
+            tonemap: [0.0; 4],
         }
     }
 }
@@ -297,13 +303,16 @@ pub struct Fog {
     pub height_falloff: f32,
     /// The height (metres) `density` is measured at.
     pub base_height: f32,
+    /// Mixed in the display encoding, after the tone mapping, as three.js fogs a material
+    /// ([`in_display_space`](Self::in_display_space)); `false`, the default: in the scene's light, before it.
+    pub display: bool,
 }
 
 impl Fog {
     /// Fog of `color` and `density`, thinning by 0.05 per metre above −5 m (the default preset's
     /// shape).
     pub fn new(color: [f32; 3], density: f32) -> Self {
-        Self { color, mode: FogMode::Exponential, density: density.max(0.0), height_falloff: 0.05, base_height: -5.0 }
+        Self { color, mode: FogMode::Exponential, density: density.max(0.0), height_falloff: 0.05, base_height: -5.0, display: false }
     }
 
     /// A fog with no height to it, clear out to `start` metres and solid from `end`.
@@ -316,6 +325,19 @@ impl Fog {
     /// keeps its meaning.
     pub fn squared(mut self) -> Self {
         self.mode = FogMode::ExponentialSquared;
+        self
+    }
+
+    /// The same fog, mixed as three.js mixes its `Fog` / `FogExp2`: after the tone mapping and the display encoding,
+    /// toward the fog colour's linear value (`fog_fragment` follows `colorspace_fragment`). Far geometry keeps its own
+    /// darkness much longer than a fog in the scene's light lets it — a dark forest at the horizon stays dark green
+    /// where the light-space mix turns it a pale grey-green. Each draw maps its colour as the composite will, mixes
+    /// there and maps back, so the composite shows exactly that mix. It needs a curve that can be undone — none,
+    /// Reinhard, ACES or three.js's ACES fit — and no colour look-up or automatic / local exposure; otherwise
+    /// the fog stays in the scene's light.
+    #[must_use]
+    pub fn in_display_space(mut self) -> Self {
+        self.display = true;
         self
     }
 
@@ -505,6 +527,7 @@ impl SceneUniforms {
                 // lighting pass's `contact_shadow`.
                 [scale, bias, sun.contact_shadow_length.max(0.0), 0.0]
             },
+            display_fog: if environment.fog.is_some_and(|f| f.display) && camera.tonemap[0] > 0.5 { camera.tonemap } else { [0.0; 4] },
             fog,
             fog_shape,
             shadow_bias: [shadows.bias_scale[0], shadows.bias_scale[1], 0.0, 0.0],
@@ -698,6 +721,7 @@ mod tests {
             near: 0.25,
             far: 900.0,
             exposure: 1.4,
+            tonemap: [0.0; 4],
         }
     }
 
@@ -760,7 +784,7 @@ mod tests {
         const LIGHT_BYTES: usize = std::mem::size_of::<LightData>(); // 4 × vec4 = 64
         assert_eq!(LIGHT_BYTES, 64);
         // And 4 bytes a light of `light_shadows`.
-        assert_eq!(std::mem::size_of::<SceneUniforms>(), 3312 + MAX_LIGHTS * (LIGHT_BYTES + 4));
+        assert_eq!(std::mem::size_of::<SceneUniforms>(), 3328 + MAX_LIGHTS * (LIGHT_BYTES + 4));
         assert_eq!(
             std::mem::offset_of!(SceneUniforms, inv_view_proj),
             464 + MAX_LIGHTS * LIGHT_BYTES
@@ -772,7 +796,7 @@ mod tests {
     ///
     /// `maxUniformBufferBindingSize` is **64 KiB** everywhere WebGPU runs — that is the
     /// guaranteed floor, and the number `MAX_LIGHTS` has always been argued against. The argument
-    /// lived in prose: docs/ENGINE.md works out `(65536 − 3312) / 68 = 915` lights as the hard
+    /// lived in prose: docs/ENGINE.md works out `(65536 − 3328) / 68 = 914` lights as the hard
     /// ceiling. Nothing computed it, so raising `MAX_LIGHTS` past it would have compiled, passed
     /// every test, and then failed at **run time** on the first machine that enforces the floor —
     /// as a bind-group validation error, which is the least informative place to learn about an
@@ -801,12 +825,12 @@ mod tests {
         // …and the ceiling the documentation argues from is the one this layout actually has.
         let fixed = block - MAX_LIGHTS * per_light;
         assert_eq!(
-            fixed, 3312,
-            "the block's fixed part (560 before the fog override, 592 before the shadow bias, 608 \
+            fixed, 3328,
+            "the block's fixed part (3312 before the display fog, 560 before the fog override, 592 before the shadow bias, 608 \
              before the sky, 656 before the local shadow layers, 3216 before the wetness, 3232 before \
              the rain map)"
         );
-        assert_eq!((UNIFORM_FLOOR - fixed) / per_light, 915, "the light ceiling docs/ENGINE.md quotes");
+        assert_eq!((UNIFORM_FLOOR - fixed) / per_light, 914, "the light ceiling docs/ENGINE.md quotes");
     }
 
     /// The block carries the frame's local shadows as planned: each light's entry in its slot, each

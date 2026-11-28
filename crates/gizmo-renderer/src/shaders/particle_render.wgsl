@@ -1,5 +1,5 @@
 // SceneUniforms shared from gizmo::common (composed by load_shader_composed).
-#import gizmo::common::{SceneUniforms, LightData, height_fog, light_falloff, rotate_by_quat, spot_cone, spot_cookie_uv, gizmo_cluster_index, scene_environment}
+#import gizmo::common::{SceneUniforms, LightData, height_fog, apply_fog, light_falloff, rotate_by_quat, spot_cone, spot_cookie_uv, gizmo_cluster_index, scene_environment}
 
 @group(0) @binding(0)
 var<uniform> scene: SceneUniforms;
@@ -237,5 +237,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let soft_depth = smoothstep(0.0, SOFT_FADE, d_scene - d_frag);
 
     let fog = height_fog(in.world_pos, scene.camera_pos.xyz, scene.fog, scene.fog_shape);
-    return vec4<f32>(mix(in.color.rgb * base_rgb, fog.rgb, fog.a), in.color.a * base_alpha * soft_depth);
+    return vec4<f32>(apply_fog(in.color.rgb * base_rgb, fog, scene.display_fog), in.color.a * base_alpha * soft_depth);
 }

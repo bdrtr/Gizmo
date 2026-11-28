@@ -764,6 +764,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 near: view.near,
                 far: view.far,
                 exposure: 1.0,
+                tonemap: [0.0; 4],
             },
             sun: SunFrame { direction: Vec3::NEG_Y, color: [0.0; 4], present: false, angular_radius: 0.0, contact_shadow_length: 0.0 },
             lights: [LightData::default(); crate::frame_uniforms::MAX_LIGHTS],

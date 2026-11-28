@@ -93,6 +93,9 @@ struct SceneUniforms {
     // `local_shadow_layer` reads an entry. See `gizmo_renderer::local_shadows`.
     local_shadow_layers: array<LocalShadowLayer, 32>,
     light_shadows: array<vec4<u32>, 64>,
+    // Fog in the display encoding (`Fog::in_display_space`): x 1 when on, y the camera's tone-mapping curve (one
+    // `display_fog` can invert), z its white point, w its exposure. See `display_fog`.
+    display_fog: vec4<f32>,
 };
 
 // Depth bias in METRES, for every shadow lookup that is a surface's: the cascades' and the local
@@ -748,6 +751,83 @@ fn height_fog(world_pos: vec3<f32>, camera_pos: vec3<f32>, fog: vec4<f32>, fog_s
     let exponential = 1.0 - clamp(exp(-thickness * mix(1.0, thickness, squared)), 0.0, 1.0);
     let ramp = clamp((dist - fog_shape.w) / max(density - fog_shape.w, 0.001), 0.0, 1.0);
     return vec4<f32>(fog.rgb, mix(exponential, ramp, linear));
+}
+
+// ── Fog in the display encoding ──────────────────────────────────────────────
+//
+// three.js fogs a material after its tone mapping and its output encoding (`fog_fragment` follows
+// `colorspace_fragment`), mixing the encoded colour toward the fog colour's linear value. The engine lights in
+// HDR and maps once, in the composite; so a draw that wants three's fog maps its colour the way the composite
+// will, mixes there, and maps the result back: the composite then shows exactly three's mix. The curves this can
+// invert are the plain ones the composite has (none, Reinhard, ACES, three's ACES fit); with another curve the fog
+// stays in the scene's light (`display.x` is 0 then).
+
+fn fog_encode(c: vec3<f32>) -> vec3<f32> {
+    let lo = c * 12.92;
+    let hi = 1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
+    return select(hi, lo, c <= vec3<f32>(0.0031308));
+}
+
+fn fog_decode(c: vec3<f32>) -> vec3<f32> {
+    let lo = c / 12.92;
+    let hi = pow((max(c, vec3<f32>(0.0)) + 0.055) / 1.055, vec3<f32>(2.4));
+    return select(hi, lo, c <= vec3<f32>(0.04045));
+}
+
+// The composite's curves (`post_common.wgsl`'s `tonemap_curve`) this can undo.
+fn fog_tonemap(x: vec3<f32>, curve: f32) -> vec3<f32> {
+    if (curve < 0.5) {
+        return clamp(x, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    if (curve < 1.5) {
+        return x / (1.0 + x);
+    }
+    if (curve < 3.5) {
+        return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    let input = mat3x3<f32>(vec3<f32>(0.59719, 0.07600, 0.02840), vec3<f32>(0.35458, 0.90834, 0.13383), vec3<f32>(0.04823, 0.01566, 0.83777));
+    let output = mat3x3<f32>(vec3<f32>(1.60475, -0.10208, -0.00327), vec3<f32>(-0.53108, 1.10813, -0.07276), vec3<f32>(-0.07367, -0.00605, 1.07602));
+    let v = input * (x / 0.6);
+    let a = v * (v + 0.0245786) - 0.000090537;
+    let b = v * (0.983729 * v + 0.4329510) + 0.238081;
+    return clamp(output * (a / b), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn fog_untonemap(y_in: vec3<f32>, curve: f32) -> vec3<f32> {
+    let y = clamp(y_in, vec3<f32>(0.0), vec3<f32>(0.999));
+    if (curve < 0.5) {
+        return y;
+    }
+    if (curve < 1.5) {
+        return y / (1.0 - y);
+    }
+    if (curve < 3.5) {
+        // (2.51 - 2.43y)x² + (0.03 - 0.59y)x - 0.14y = 0, the positive root
+        let qa = 2.51 - 2.43 * y;
+        let qb = 0.03 - 0.59 * y;
+        return (-qb + sqrt(qb * qb + 4.0 * qa * 0.14 * y)) / (2.0 * qa);
+    }
+    let input_inv = mat3x3<f32>(vec3<f32>(1.76474097, -0.14702785, -0.03633683), vec3<f32>(-0.67577768, 1.16025151, -0.16243644), vec3<f32>(-0.08896329, -0.01322366, 1.19877327));
+    let output_inv = mat3x3<f32>(vec3<f32>(0.64303825, 0.05926869, 0.00596190), vec3<f32>(0.31118675, 0.93143649, 0.06392902), vec3<f32>(0.04577546, 0.00929492, 0.93011838));
+    let w = clamp(output_inv * y, vec3<f32>(0.0), vec3<f32>(1.0));
+    // (0.983729w - 1)v² + (0.4329510w - 0.0245786)v + (0.238081w + 0.000090537) = 0, the positive root
+    let qa = 0.983729 * w - 1.0;
+    let qb = 0.4329510 * w - 0.0245786;
+    let qc = 0.238081 * w + 0.000090537;
+    let v = (-qb - sqrt(max(qb * qb - 4.0 * qa * qc, vec3<f32>(0.0)))) / (2.0 * qa);
+    return 0.6 * (input_inv * v);
+}
+
+// The fog over a lit colour: in the scene's light (`mix`), or — `display.x` 1 — as three.js puts it, in the display
+// encoding after the tone mapping (`display` is `SceneUniforms::display_fog`).
+fn apply_fog(color: vec3<f32>, fog: vec4<f32>, display: vec4<f32>) -> vec3<f32> {
+    if (display.x < 0.5 || fog.a <= 0.0) {
+        return mix(color, fog.rgb, fog.a);
+    }
+    let exposure = max(display.w, 1e-6);
+    let shown = fog_encode(fog_tonemap(max(color, vec3<f32>(0.0)) * exposure, display.y));
+    let fogged = mix(shown, fog.rgb, fog.a);
+    return fog_untonemap(fog_decode(fogged), display.y) / exposure;
 }
 
 // ── Clustered light lookup ───────────────────────────────────────────────────

@@ -123,6 +123,13 @@ fn draw_camera_view_with(
     } else {
         camera.and_then(|c| world.query::<&Camera>().get(c).and_then(|cam| cam.clear_color)).map(|c| c.to_array())
     };
+    let post = post_uniforms(renderer, grade, cam_exposure, cam_fov);
+    // (what a fog in the display encoding needs to undo the composite's mapping: a curve `common.wgsl` inverts,
+    // nothing the mapping depends on but the pixel — no look-up, no automatic or local exposure)
+    let invertible = [0.0, 1.0, 3.0, 7.0].contains(&post.tonemap_curve)
+        && post.color_lut[0] < 0.5
+        && !renderer.auto_exposure.as_ref().is_some_and(|e| e.enabled)
+        && !renderer.local_exposure.as_ref().is_some_and(|e| e.enabled);
     let camera = crate::renderer::CameraFrame {
         view_proj,
         position: cam_pos,
@@ -130,9 +137,8 @@ fn draw_camera_view_with(
         near: cam_near,
         far: cam_far,
         exposure: cam_exposure,
+        tonemap: if invertible { [1.0, post.tonemap_curve, post.tonemap_white_point, post.exposure] } else { [0.0; 4] },
     };
-
-    let post = post_uniforms(renderer, grade, cam_exposure, cam_fov);
     let (reproject, velocity_read) = motion_history(renderer, unjittered_view_proj, &post);
     let baked = baked_route(world, renderer);
     let post = crate::renderer::PostProcessUniforms {

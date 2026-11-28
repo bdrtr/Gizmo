@@ -868,7 +868,7 @@ mod tests {
             * gizmo_math::Mat4::look_at_rh(eye, eye + forward, Vec3::Y);
         let table = crate::math::Aabb::new(Vec3::new(-0.7, -0.1, -1.3), Vec3::new(0.7, 0.15, 1.3));
         let inputs = |fit: bool, scene_extent: Option<crate::math::Aabb>| SceneSetupInputs {
-            camera: crate::renderer::CameraFrame { view_proj, position: eye, forward, near: 0.1, far: 2000.0, exposure: 1.0 },
+            camera: crate::renderer::CameraFrame { view_proj, position: eye, forward, near: 0.1, far: 2000.0, exposure: 1.0, tonemap: [0.0; 4] },
             aspect: 0.45,
             cam_fov: std::f32::consts::FRAC_PI_4,
             environment: Default::default(),
@@ -908,6 +908,7 @@ mod tests {
                 near: 0.1,
                 far: 20_000.0,
                 exposure: 1.0,
+                tonemap: [0.0; 4],
             },
             aspect: 1.0,
             cam_fov: std::f32::consts::FRAC_PI_2,

@@ -147,6 +147,7 @@ fn scene_layout() -> Vec<(&'static str, u32)> {
         ("rain_params", offset_of!(SceneUniforms, rain_params) as u32),
         ("local_shadow_layers", offset_of!(SceneUniforms, local_shadow_layers) as u32),
         ("light_shadows", offset_of!(SceneUniforms, light_shadows) as u32),
+        ("display_fog", offset_of!(SceneUniforms, display_fog) as u32),
     ]
 }
 

@@ -7,7 +7,7 @@
 // fullscreen pass, the procedural environment/IBL and contact shadows. The shadow lookups — the
 // sun's and the local lights' — are common.wgsl's, handed the textures, so the forward shader takes
 // the same ones.
-#import gizmo::common::{SceneUniforms, LightData, dielectric_f0, light_falloff, compute_direct_lighting, compute_sphere_lighting, compute_tube_lighting, compute_rect_lighting, rotate_by_quat, spot_cone, spot_cookie_uv, light_contact_length, gizmo_cluster_index, scene_environment, height_fog, local_shadow_layer, local_shadow_visibility, light_source_radius, receiver_axes, sun_shadow_visibility, shadow_distance_fade, BAKED_SUN_SHARE, is_baked_surface, ReceiverAxes}
+#import gizmo::common::{SceneUniforms, LightData, dielectric_f0, light_falloff, compute_direct_lighting, compute_sphere_lighting, compute_tube_lighting, compute_rect_lighting, rotate_by_quat, spot_cone, spot_cookie_uv, light_contact_length, gizmo_cluster_index, scene_environment, height_fog, apply_fog, local_shadow_layer, local_shadow_visibility, light_source_radius, receiver_axes, sun_shadow_visibility, shadow_distance_fade, BAKED_SUN_SHARE, is_baked_surface, ReceiverAxes}
 #import gizmo::surface::{WATER_F0}
 #import gizmo::pbr_ext::{approximate_env_brdf, compute_direct_lighting_anisotropic, subsurface_ambient, anisotropic_reflection, coat_env_attenuation, coat_env_specular, layer_clear_coat, subsurface_light}
 
@@ -451,7 +451,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
             );
         }
         let fog = compute_height_fog(baked_pos, scene.camera_pos.xyz);
-        return vec4<f32>(mix(colour, fog.rgb, fog.a), fog_weight);
+        return vec4<f32>(apply_fog(colour, fog, scene.display_fog), fog_weight);
     }
 
     let albedo    = albedo_metallic.rgb;
@@ -621,7 +621,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
 
     // Apply volumetric analytical height fog
     let fog = compute_height_fog(world_pos, scene.camera_pos.xyz);
-    final_color = mix(final_color, fog.rgb, fog.a);
+    final_color = apply_fog(final_color, fog, scene.display_fog);
 
     // Shading Mode overrides
     if (scene.shading_mode == 1u) {

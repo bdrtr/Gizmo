@@ -1,4 +1,4 @@
-#import gizmo::common::{SceneUniforms, height_fog}
+#import gizmo::common::{SceneUniforms, height_fog, apply_fog}
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
 
@@ -196,7 +196,7 @@ fn fs_main(in: VertexOutput) -> CompositeOut {
     
     let fog = height_fog(surface_pos, scene.camera_pos.xyz, scene.fog, scene.fog_shape);
     var out: CompositeOut;
-    out.color = vec4<f32>(mix(lit_color, fog.rgb, fog.a), alpha);
+    out.color = vec4<f32>(apply_fog(lit_color, fog, scene.display_fog), alpha);
     out.depth = depth;
     return out;
 }
