@@ -71,6 +71,10 @@ pub enum GradientAxis {
     /// Out from a point of the box (fractions of its size, `(0.5, 0.5)` its centre) to its farthest corner,
     /// in an ellipse of the box's shape — CSS's `radial-gradient(ellipse at x y, …)`.
     Radial(Vec2),
+    /// Along an angle in degrees, as CSS's `linear-gradient(<angle>, …)`: 0 upwards, 90 to the right, 180
+    /// downwards; the gradient line runs through the box's centre and is as long as the box measured across it
+    /// (`|w sin a| + |h cos a|`), so the corners get the end colours.
+    Angle(f32),
 }
 
 /// No clip: the whole window and far past it.
@@ -737,6 +741,10 @@ impl TextRenderer {
             GradientAxis::Vertical => (0.0, self.atlas.solid_uv()),
             GradientAxis::Horizontal => (1.0, self.atlas.solid_uv()),
             GradientAxis::Radial(at) => (2.0, [at.x, at.y, at.x, at.y]),
+            GradientAxis::Angle(deg) => {
+                let r = deg.to_radians();
+                (3.0, [r, r, r, r])
+            }
         };
         let at = self.rects.len();
         self.rects.push(GlyphInstance {

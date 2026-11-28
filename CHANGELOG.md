@@ -73,6 +73,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Angled UI gradients**: `BackgroundGradient::linear(deg, from, to)` — CSS's `linear-gradient(<angle>, …)`:
+  0° upwards, 90° to the right; the gradient line through the box's centre as long as the box across it
+  (`|w sin a| + |h cos a|`), so the corners it points from and to get the end colours and the others fall
+  where Chrome puts them. GPU test: `an_angled_gradient_runs_corner_to_corner_as_css_does`.
 - **Text fields scroll, and use the clipboard.** A field's text no longer spills out of its box: one line
   shows in its content box and scrolls across to keep the caret in view, a textarea shows in its padding box
   and scrolls down (to the caret's line, as Chrome: short of the last line's leading), the wheel scrolls it;

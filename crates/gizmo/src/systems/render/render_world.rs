@@ -493,6 +493,27 @@ mod render_world_tests {
         }
     }
 
+    /// A text field typed into on the game's side shows in the copy: its value and its focus, each frame.
+    #[test]
+    #[cfg(feature = "ui")]
+    fn a_text_fields_state_reaches_the_copy() {
+        let mut game = World::new();
+        let mut copy = World::new();
+        let mut extractor = render_extractor();
+        let field = game.spawn();
+        game.add_component(field, crate::ui::Node::default());
+        let mut input = crate::ui::TextInput::new(0);
+        input.value = "deneme".into();
+        input.set_focused(true);
+        game.add_component(field, input);
+        extractor.run(&mut game, &mut copy);
+        let got = copy.get::<crate::ui::TextInput>(field).map(|f| (f.value.clone(), f.is_focused()));
+        assert_eq!(got, Some(("deneme".into(), true)));
+        game.query_mut::<&mut crate::ui::TextInput>().get_mut(field).unwrap().value.push('!');
+        extractor.run(&mut game, &mut copy);
+        assert_eq!(copy.get::<crate::ui::TextInput>(field).map(|f| f.value.clone()), Some("deneme!".into()));
+    }
+
     /// **The copy holds every type the draw reads.** The draw path's source (`systems/render`,
     /// tests left out) is read for the types named in its `query` / `get` / `get_resource` calls;
     /// each must be copied by [`render_extractor`] or be one the preparation hands over in another

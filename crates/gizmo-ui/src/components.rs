@@ -1233,26 +1233,37 @@ pub struct BackgroundGradient {
     /// Out from this point (fractions of the box: `(0.5, 0.3)` is centred, 30 % down) instead.
     #[serde(default)]
     pub radial: Option<Vec2>,
+    /// Along this angle in degrees instead — CSS's `linear-gradient(<angle>, …)` (0 up, 90 right, 135 to the
+    /// bottom right).
+    #[serde(default)]
+    pub angle: Option<f32>,
 }
 
 impl BackgroundGradient {
     /// `top` at the top edge to `bottom` at the bottom.
     #[must_use]
     pub fn vertical(top: Vec4, bottom: Vec4) -> Self {
-        Self { from: top, to: bottom, horizontal: false, radial: None }
+        Self { from: top, to: bottom, horizontal: false, radial: None, angle: None }
     }
 
     /// `centre` at `at` (fractions of the box) to `edge` at the farthest corner, in an ellipse of the box's
     /// shape.
     #[must_use]
     pub fn radial(at: Vec2, centre: Vec4, edge: Vec4) -> Self {
-        Self { from: centre, to: edge, horizontal: false, radial: Some(at) }
+        Self { from: centre, to: edge, horizontal: false, radial: Some(at), angle: None }
     }
 
     /// `left` at the left edge to `right` at the right.
     #[must_use]
     pub fn horizontal(left: Vec4, right: Vec4) -> Self {
-        Self { from: left, to: right, horizontal: true, radial: None }
+        Self { from: left, to: right, horizontal: true, radial: None, angle: None }
+    }
+
+    /// `from` to `to` along `deg` degrees — CSS's `linear-gradient(<deg>deg, from, to)`: 0 upwards, 90 to the
+    /// right, 180 downwards; the corners the line points away from and to get the end colours.
+    #[must_use]
+    pub fn linear(deg: f32, from: Vec4, to: Vec4) -> Self {
+        Self { from, to, horizontal: false, radial: None, angle: Some(deg) }
     }
 }
 

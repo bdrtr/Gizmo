@@ -20166,6 +20166,42 @@ fn a_scaled_node_draws_its_box_and_label_scaled() {
     });
 }
 
+/// **An angled linear gradient is CSS's `linear-gradient(<angle>)`**: at 135° on a 128 × 64 box white starts in
+/// the top-left corner and black ends in the bottom-right (the gradient line, through the centre, is as long as
+/// the box across it: `128 sin 45° + 64 cos 45°`), the centre half way; the other corners are not — at a third
+/// and two thirds of the line (85 and 170 in the encoding), as Chrome draws them. At 90° it is the horizontal one.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn an_angled_gradient_runs_corner_to_corner_as_css_does() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.bloom_intensity = 0.0;
+        let node = |x: f32, y: f32, w: f32, h: f32| crate::ui::Node { position: gizmo_math::Vec2::new(x, y), size: gizmo_math::Vec2::new(w, h), visible: true, ..Default::default() };
+        let px = |f: &[u8], x: usize, y: usize| { let i = (y * 128 + x) * 4; f[i] as i32 };
+        let (w, k) = (Vec4::ONE, Vec4::new(0.0, 0.0, 0.0, 1.0));
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        world.spawn_bundle((node(0.0, 0.0, 128.0, 64.0), crate::ui::BackgroundGradient::linear(135.0, w, k)));
+        world.spawn_bundle((node(0.0, 64.0, 128.0, 64.0), crate::ui::BackgroundGradient::linear(90.0, w, k)));
+        let f = render_world(&mut renderer, &mut world).await;
+        assert!(px(&f, 0, 0) >= 245 && px(&f, 127, 63) <= 10, "corner to corner: {} {}", px(&f, 0, 0), px(&f, 127, 63));
+        for (x, y, want) in [(127, 0, 85), (0, 63, 170), (64, 32, 128)] {
+            assert!((px(&f, x, y) - want).abs() <= 8, "({x}, {y}): {} for {want}", px(&f, x, y));
+        }
+        // (90°: left to right, the same down the column)
+        assert!(px(&f, 1, 70) >= 245 && px(&f, 126, 120) <= 10 && (px(&f, 64, 70) - px(&f, 64, 120)).abs() <= 1, "90° is across");
+    });
+}
+
 /// **A radial gradient, and gradients mixed premultiplied, as a page mixes them.** White at the centre of a
 /// 128 × 128 box to black at its corners: the centre is white, a corner black, half way along the diagonal
 /// 128. And opaque red over a white page fading to transparent blue: half way it is still red, half covering

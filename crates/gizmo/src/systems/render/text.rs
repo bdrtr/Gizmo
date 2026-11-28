@@ -285,10 +285,11 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     }
     for (e, g) in gradients.iter() {
         use crate::renderer::text::GradientAxis;
-        let axis = match g.radial {
-            Some(at) => GradientAxis::Radial(at),
-            None if g.horizontal => GradientAxis::Horizontal,
-            None => GradientAxis::Vertical,
+        let axis = match (g.radial, g.angle) {
+            (Some(at), _) => GradientAxis::Radial(at),
+            (None, Some(deg)) => GradientAxis::Angle(deg),
+            (None, None) if g.horizontal => GradientAxis::Horizontal,
+            (None, None) => GradientAxis::Vertical,
         };
         out.entry(e).or_insert_with(|| new(e)).gradient = Some((g.from, g.to, axis));
     }

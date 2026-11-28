@@ -212,7 +212,13 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
     // ellipse of the box's shape — CSS's `radial-gradient(ellipse at …)`, whose farthest-corner ellipse has
     // the farthest side's proportions, grown by √2 to reach the corner.
     var along = select(in.local.y, in.local.x, in.modes.y > 0.5 && in.modes.y < 1.5);
-    if (in.modes.y > 1.5) {
+    // (`axis` 3: along an angle — CSS's `linear-gradient(<angle>)`, y down: the direction is (sin a, -cos a),
+    // the gradient line as long as the box across it, `uv.x` the angle in radians)
+    if (in.modes.y > 2.5) {
+        let dir = vec2<f32>(sin(in.uv.x), -cos(in.uv.x));
+        let len = max(abs(size.x * dir.x) + abs(size.y * dir.y), 1e-3);
+        along = clamp(dot(p, dir) / len + 0.5, 0.0, 1.0);
+    } else if (in.modes.y > 1.5) {
         let c = in.uv * size;
         let far = max(max(c, size - c), vec2<f32>(1e-3)) * 1.41421356;
         along = clamp(length((in.local * size - c) / far), 0.0, 1.0);
