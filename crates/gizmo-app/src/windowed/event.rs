@@ -514,6 +514,10 @@ impl<State: 'static> App<State> {
             WindowEvent::CursorLeft { .. } => {
                 self.input.on_cursor_left();
             }
+            // Behind another window, minimized, a background tab — or seen again.
+            WindowEvent::Occluded(hidden) => {
+                self.world.insert_resource(gizmo_core::window::WindowVisibility::new(*hidden));
+            }
             // Back in the window, `egui_winit` re-sets its cursor on the next frame: the app sets its
             // own after it (`apply_cursor`).
             WindowEvent::CursorEntered { .. } => {

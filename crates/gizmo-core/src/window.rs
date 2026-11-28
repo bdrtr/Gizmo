@@ -127,6 +127,33 @@ pub struct SafeArea {
     pub bottom: f32,
 }
 
+/// Whether the window can be seen at all, as an ECS resource — a browser page's `document.hidden`.
+///
+/// Hidden is not unfocused: a window behind another, minimized, on another workspace, or a browser tab
+/// in the background is hidden; a visible window that only lost the keyboard is not (that is
+/// `Input::is_focused`). What a game does with it is what a page does on `visibilitychange`: play only
+/// the sounds that must be heard from the background (a battle running behind another window must not
+/// fill the speakers), save, pause.
+///
+/// The windowed app writes it from the platform: the window's occlusion (`WindowEvent::Occluded`, which
+/// a browser gives from the tab's visibility) and, on Android, the app going to the background and
+/// coming back. A platform that never reports occlusion leaves it visible. No resource reads as
+/// visible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct WindowVisibility {
+    /// The window cannot be seen.
+    pub hidden: bool,
+}
+
+impl WindowVisibility {
+    /// Visible (`hidden` false) or not.
+    #[must_use]
+    pub const fn new(hidden: bool) -> Self {
+        Self { hidden }
+    }
+}
+
 /// How the mouse cursor behaves over the window — what a game asks of it, as an ECS resource.
 ///
 /// A first-person or third-person game turns the camera with the mouse and must keep the cursor

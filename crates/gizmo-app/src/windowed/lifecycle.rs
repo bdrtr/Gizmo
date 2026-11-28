@@ -392,6 +392,7 @@ impl<State: 'static> App<State> {
 
 impl<State: 'static> ApplicationHandler for App<State> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.world.insert_resource(gizmo_core::window::WindowVisibility::new(false));
         // Back while the renderer is being built: it is given a new surface when it is done.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(pending) = self.pending_init.as_mut() {
@@ -470,6 +471,8 @@ impl<State: 'static> ApplicationHandler for App<State> {
     /// Off the screen: Android is about to destroy the native window, and the surface must not
     /// outlive it. Nothing is drawn until `resumed` makes another.
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        // (Android: in the background — the game can no longer be seen)
+        self.world.insert_resource(gizmo_core::window::WindowVisibility::new(true));
         // Gone while the renderer is being built: its surface goes now, which the build never touches.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(pending) = self.pending_init.as_mut() {
