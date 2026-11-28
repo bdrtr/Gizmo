@@ -154,7 +154,7 @@ pub use interaction::{
     layer_with, pointer_over_ui, ui_cursor_system, ui_double_click_system, ui_drag_system, ui_drop_system, ui_dropdown_system, ui_tooltip_system, ui_layer, ui_scroll_system, ui_slider_system, ui_toggle_system,
     UiNavigation,
 };
-pub use text_input::{text_input_lines_system, text_input_pointer_system, text_input_scroll_system, text_input_system, CaretHit, EditKeys, FieldLayout, FieldMetrics, FieldScrollbar, TextCaretClock, TextInput};
+pub use text_input::{text_input_lines_system, text_input_pointer_system, text_input_scroll_system, text_input_system, CaretHit, EditKeys, FieldLayout, FieldMetrics, TextCaretClock, TextInput};
 pub use touch_controls::{touch_controls_system, VirtualButton, VirtualStick};
 
 /// Registers the UI components + [`UiContext`] resource and schedules the layout

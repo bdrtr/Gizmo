@@ -93,6 +93,14 @@ pub fn ui_content_system(world: &mut gizmo_core::World) {
     world.insert_resource(measured);
 }
 
+/// Whether `entity`'s laid-out children, `kids`, reach past the bottom of its padding box — what a
+/// classic scrollbar shows for. Layout pixels.
+fn overflows_y(ctx: &UiContext, entity: Entity, kids: &[Entity]) -> bool {
+    let Some((size, _)) = ctx.relative_layout(entity) else { return false };
+    let reach = kids.iter().filter_map(|&k| ctx.margin_end(k)).fold(0.0f32, |m, e| m.max(e.y));
+    reach + ctx.inner_end(entity).y - size.y > 0.01
+}
+
 /// System that syncs UI entities into the layout tree, computes layout for each
 /// root, and writes the results back into the [`Node`] components.
 ///
@@ -156,6 +164,16 @@ pub fn ui_layout_system(
 
     for (entity, _) in styles.iter() {
         ctx.sync_content(entity, contents.get(entity).map(|c| c.0));
+    }
+    // A classic scrollbar takes its room while it shows (as the last layout decided; step 4 decides
+    // again).
+    for (entity, _) in styles.iter() {
+        // (`get_mut` only to read: see step 1)
+        if let Some(scroll) = scrolls.get_mut(entity) {
+            if let Some(bar) = scroll.bar {
+                ctx.sync_scrollbar(entity, Some(if scroll.bar_shown() { bar.width } else { 0.0 }));
+            }
+        }
     }
 
     // 2. Reclaim the layout nodes of entities that lost their Style (or died).
@@ -232,6 +250,39 @@ pub fn ui_layout_system(
     // 4. Compute layout for roots.
     for &root in &roots {
         ctx.compute_root_layout(root);
+    }
+    // A classic scrollbar shows when its content overflows, as a browser's `overflow: auto` decides:
+    // laid out without the bar, and again with it if the content overflows — and kept when the
+    // content, narrower beside it, then fits (taking it away would overflow again). At most two
+    // more passes; each only when a bar appears or goes.
+    let mut decided: std::collections::HashSet<Entity> = std::collections::HashSet::new();
+    for _ in 0..2 {
+        let mut changed = false;
+        for (&entity, kids) in &mirrored_children {
+            let Some(mut scroll) = scrolls.get_mut(entity) else { continue };
+            let Some(bar) = scroll.bar else { continue };
+            let overflows = overflows_y(&ctx, entity, kids);
+            let shown = scroll.bar_shown();
+            // Overflowing without it: it shows (also when that is putting it back). Fitting beside it, and
+            // not decided this frame: it goes, to be tried without.
+            let want = if !shown && overflows {
+                true
+            } else if shown && !overflows && !decided.contains(&entity) {
+                false
+            } else {
+                continue;
+            };
+            decided.insert(entity);
+            scroll.set_bar(want);
+            ctx.sync_scrollbar(entity, Some(if want { bar.width } else { 0.0 }));
+            changed = true;
+        }
+        if !changed {
+            break;
+        }
+        for &root in &roots {
+            ctx.compute_root_layout(root);
+        }
     }
 
     // 5. Write back ABSOLUTE layout positions. The layout engine's location is
@@ -310,10 +361,8 @@ pub fn ui_layout_system(
             // far they reach past its box.
             let mut origin = abs;
             if let Some(mut scroll) = scrolls.get_mut(entity) {
-                let reach = kids
-                    .iter()
-                    .filter_map(|&k| ctx.relative_layout(k))
-                    .fold(gizmo_math::Vec2::ZERO, |m, (s, l)| m.max(l + s));
+                // (to each child's margin box: a last row's bottom margin stays below it at the end)
+                let reach = kids.iter().filter_map(|&k| ctx.margin_end(k)).fold(gizmo_math::Vec2::ZERO, |m, e| m.max(e));
                 // The offset is in window pixels (it is moved by wheels, fingers and thumbs, which
                 // live there); the layout is in layout pixels.
                 let max = (reach + ctx.inner_end(entity) - size).max(gizmo_math::Vec2::ZERO) * s;
@@ -322,6 +371,11 @@ pub fn ui_layout_system(
                     scroll.fit(max);
                 }
                 origin = abs - scroll.offset / s;
+                // (the shown classic bar's width, in window pixels: what its thumb is drawn and dragged by)
+                let px = scroll.bar.filter(|_| scroll.bar_shown()).map_or(0.0, |b| b.width * k * s);
+                if scroll.bar_px() != px {
+                    scroll.set_bar_px(px);
+                }
             }
             for &child_id in kids {
                 stack.push((child_id, origin, visible, (k, t)));
@@ -721,6 +775,94 @@ mod tests {
 
     /// A [`Scroll`](crate::components::Scroll) node moves its children up by its offset, clamped
     /// to how far they reach past its box — and its own box stays put.
+    #[test]
+    fn a_classic_scrollbar_takes_its_room_only_while_the_content_overflows() {
+        use crate::components::{Scroll, Scrollbar};
+        let (mut world, mut schedule) = make_world();
+        let list = world.spawn();
+        // 200 × 100 with a 2 px border, rows stretched across it: Chrome's `overflow: auto` list.
+        let mut style = column_style(200.0, 100.0);
+        style.border = UiRect::all(Val::Px(2.0));
+        world.add_component(list, style);
+        world.add_component(list, Node::default());
+        world.add_component(list, Scroll::default().with_bar(Scrollbar::new(8.0, gizmo_math::Vec4::ONE, 4.0)));
+        let row = |world: &mut World| {
+            let r = world.spawn();
+            world.add_component(r, Style { height: Val::Px(40.0), ..Default::default() });
+            world.add_component(r, Node::default());
+            world.add_component(r, Parent(list));
+            r
+        };
+        let rows: Vec<Entity> = (0..2).map(|_| row(&mut world)).collect();
+        world.add_component(list, Children(rows.clone()));
+
+        // Two rows fit: no bar, the rows as wide as the inside (196), no thumb.
+        schedule.run(&mut world, 0.016);
+        let sc = *world.query::<&Scroll>().get(list).unwrap();
+        assert!(!sc.bar_shown());
+        assert_eq!(node_of(&world, rows[0]).size.x, 196.0);
+        assert!(sc.thumb(&node_of(&world, list)).is_none());
+
+        // Five overflow (200 in 96): the bar shows in the SAME frame, the rows 8 narrower beside it, and its
+        // thumb fills the strip inside the right border, along the padding box (96 × 96 / 200 long).
+        let more: Vec<Entity> = (0..3).map(|_| row(&mut world)).collect();
+        let all: Vec<Entity> = rows.iter().chain(&more).copied().collect();
+        world.add_component(list, Children(all.clone()));
+        schedule.run(&mut world, 0.016);
+        let sc = *world.query::<&Scroll>().get(list).unwrap();
+        assert!(sc.bar_shown());
+        assert_eq!(node_of(&world, all[0]).size.x, 188.0);
+        assert_vec2(sc.max_offset(), 0.0, 104.0);
+        let (at, size) = sc.thumb(&node_of(&world, list)).expect("it overflows");
+        assert_vec2(at, 190.0, 2.0);
+        assert_vec2(size, 8.0, 96.0 * 96.0 / 200.0);
+        // Dragging it to the bottom of its track scrolls to the end.
+        let mut s2 = sc;
+        let node = node_of(&world, list);
+        s2.drag_thumb(&node, true, true, Vec2::new(194.0, 2.0 + size.y * 0.5));
+        s2.drag_thumb(&node, false, true, Vec2::new(194.0, 500.0));
+        assert_eq!(s2.offset.y, 104.0);
+        // The strip is the bar's: a press beside it, on the content, is not.
+        assert!(!s2.in_bar_strip(&node, Vec2::new(188.0, 50.0)));
+        assert!(s2.in_bar_strip(&node, Vec2::new(191.0, 50.0)));
+
+        // Back to two: the bar goes, the rows take the width back.
+        world.add_component(list, Children(rows.clone()));
+        for &e in &more {
+            world.despawn(e);
+        }
+        schedule.run(&mut world, 0.016);
+        assert!(!world.query::<&Scroll>().get(list).unwrap().bar_shown());
+        assert_eq!(node_of(&world, rows[0]).size.x, 196.0);
+    }
+
+    #[test]
+    fn a_scrolled_lists_end_keeps_its_last_rows_bottom_margin() {
+        use crate::components::Scroll;
+        let (mut world, mut schedule) = make_world();
+        let list = world.spawn();
+        world.add_component(list, column_style(100.0, 100.0));
+        world.add_component(list, Node::default());
+        world.add_component(list, Scroll::default());
+        let rows: Vec<Entity> = (0..5)
+            .map(|i| {
+                let r = world.spawn();
+                let mut st = sized_style(100.0, 40.0);
+                if i == 4 {
+                    st.margin.bottom = Val::Px(9.0);
+                }
+                world.add_component(r, st);
+                world.add_component(r, Node::default());
+                world.add_component(r, Parent(list));
+                r
+            })
+            .collect();
+        world.add_component(list, Children(rows.to_vec()));
+        schedule.run(&mut world, 0.016);
+        // Five 40 px rows and the last one's 9 px margin in a 100 px box: Chrome scrolls 109, not 100.
+        assert_vec2(world.query::<&Scroll>().get(list).unwrap().max_offset(), 0.0, 109.0);
+    }
+
     #[test]
     fn a_scroll_node_moves_its_children_by_its_clamped_offset() {
         use crate::components::Scroll;

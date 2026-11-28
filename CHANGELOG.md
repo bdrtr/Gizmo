@@ -73,6 +73,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Scrolled lists can have a browser's classic scrollbar.** `Scroll::with_bar(Scrollbar)` (the type a
+  textarea's `scrollbar` already took, renamed from `FieldScrollbar`): while the content overflows, a strip
+  `width` wide inside the right border that the content is laid out beside — narrower by it, as Chrome's
+  `::-webkit-scrollbar` takes its room — with a thumb of its colour and corners, dragged along the padding box.
+  It shows as `overflow: auto` decides: the layout runs without it, and again with it when the content
+  overflows (kept when the narrower content then fits). Without one, the thin overlay is unchanged.
 - **Angled UI gradients**: `BackgroundGradient::linear(deg, from, to)` — CSS's `linear-gradient(<angle>, …)`:
   0° upwards, 90° to the right; the gradient line through the box's centre as long as the box across it
   (`|w sin a| + |h cos a|`), so the corners it points from and to get the end colours and the others fall
@@ -80,7 +86,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Text fields scroll, and use the clipboard.** A field's text no longer spills out of its box: one line
   shows in its content box and scrolls across to keep the caret in view, a textarea shows in its padding box
   and scrolls down (to the caret's line, as Chrome: short of the last line's leading), the wheel scrolls it;
-  `TextInput::scrollbar` (`FieldScrollbar`: `::-webkit-scrollbar`'s width and thumb) takes its strip while the
+  `TextInput::scrollbar` (`Scrollbar`: `::-webkit-scrollbar`'s width and thumb) takes its strip while the
   text overflows, the text wrapping clear of it. ↑ ↓ move between a textarea's lines at the caret's x (the
   first line's ↑ to the start, the last's ↓ to the end). Ctrl+C / Ctrl+X / Ctrl+V go through the new
   `gizmo_core::window::Clipboard`, which the windowed loop installs on the desktop over `arboard` (X11,

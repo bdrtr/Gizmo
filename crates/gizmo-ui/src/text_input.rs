@@ -7,7 +7,7 @@ use gizmo_core::query::Query;
 use gizmo_core::system::Res;
 
 use crate::components::{Clicked, Interaction};
-use gizmo_math::{Vec2, Vec4};
+use gizmo_math::Vec2;
 
 /// A text field. Put it on a button-like node (a [`ButtonBundle`](crate::ButtonBundle), so it has
 /// an [`Interaction`] and a [`Clicked`]) with a `Text` beside it: the `Text`'s own content is the
@@ -59,7 +59,7 @@ pub struct TextInput {
     last_press: Option<(f64, usize)>,
     /// The scrollbar a [`multiline`](Self::multiline) field draws while its text is taller than it
     /// (`::-webkit-scrollbar`). `None`: the text scrolls with no bar.
-    pub scrollbar: Option<FieldScrollbar>,
+    pub scrollbar: Option<crate::components::Scrollbar>,
     /// How far its text is scrolled, in window pixels: across for one line, down for a textarea.
     #[serde(skip)]
     scroll: Vec2,
@@ -73,29 +73,6 @@ pub struct TextInput {
     /// scrolls the caret into view, a wheel does not bring it back.
     #[serde(skip)]
     followed: (usize, usize),
-}
-
-/// A textarea's scrollbar, CSS's `::-webkit-scrollbar { width }` and its thumb: a strip `width`
-/// wide inside the right border while the text overflows — the text wraps that much narrower, as a
-/// browser's classic scrollbar takes its room — with a thumb of `thumb` colour and `radius` corners
-/// along it, as long as the share of the text in view.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
-pub struct FieldScrollbar {
-    /// The strip's width.
-    pub width: f32,
-    /// The thumb's colour.
-    pub thumb: Vec4,
-    /// The thumb's corner radius.
-    pub radius: f32,
-}
-
-impl FieldScrollbar {
-    /// A strip `width` wide with a `thumb`-coloured thumb of `radius` corners.
-    #[must_use]
-    pub fn new(width: f32, thumb: Vec4, radius: f32) -> Self {
-        Self { width, thumb, radius }
-    }
 }
 
 /// Where a field's text lies once laid out, in window pixels with nothing scrolled — what

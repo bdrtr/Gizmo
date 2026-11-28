@@ -150,11 +150,12 @@ pub fn text_caret_hit(fonts: std::sync::Arc<crate::renderer::text::FontLibrary>)
     }))
 }
 
-/// One laid-out UI box: `(entity, top-left, size, background)`.
+/// One laid-out UI box: `(entity, top-left, size, background, corner radius)` — the radius only for a
+/// part drawn on a node's box (a classic scrollbar's thumb); the node's own box is rounded by its style.
 ///
 /// Deliberately carries no `gizmo-ui` type. Everything past [`ui_boxes`] is the same code whether
 /// the `ui` feature is on or off, which is what keeps the feature from forking the draw loop.
-type UiBox = (Entity, Vec2, Vec2, Option<Vec4>);
+type UiBox = (Entity, Vec2, Vec2, Option<Vec4>, f32);
 
 /// Every entity `gizmo-ui` has laid out this frame — and, right after a [`Slider`](crate::ui::Slider)'s
 /// own box, a second box for its fill: from the left edge to `value` of the width. Same entity, so
@@ -182,30 +183,36 @@ fn ui_boxes(world: &World) -> Vec<UiBox> {
             continue;
         }
         let start = out.len();
-        out.push((id, node.position, node.size, backgrounds.get(id).map(|c| c.0)));
+        out.push((id, node.position, node.size, backgrounds.get(id).map(|c| c.0), 0.0));
         if let Some(s) = sliders.get(id) {
             let w = node.size.x * s.value.clamp(0.0, 1.0);
-            out.push((id, node.position, Vec2::new(w, node.size.y), Some(s.fill)));
+            out.push((id, node.position, Vec2::new(w, node.size.y), Some(s.fill), 0.0));
         }
-        // A scrolling list's thumb, while something overflows: brighter while it is held.
+        // A scrolling list's thumb, while something overflows: a classic bar's in its own colour and
+        // corners, the overlay's white, brighter while it is held.
         if let Some(s) = scrolls.get(id) {
             if let Some((at, size)) = s.thumb(node) {
-                let alpha = if s.is_dragging_thumb() { 0.7 } else { 0.4 };
-                out.push((id, at, size, Some(Vec4::new(1.0, 1.0, 1.0, alpha))));
+                match s.bar.filter(|_| s.bar_shown()) {
+                    Some(b) => out.push((id, at, size, Some(b.thumb), (b.radius * size.x / b.width.max(f32::EPSILON)).min(size.x * 0.5))),
+                    None => {
+                        let alpha = if s.is_dragging_thumb() { 0.7 } else { 0.4 };
+                        out.push((id, at, size, Some(Vec4::new(1.0, 1.0, 1.0, alpha)), 0.0));
+                    }
+                }
             }
         }
         if let Some(b) = bars.get(id) {
             let w = node.size.x * b.value.clamp(0.0, 1.0);
-            out.push((id, node.position, Vec2::new(w, node.size.y), Some(b.fill)));
+            out.push((id, node.position, Vec2::new(w, node.size.y), Some(b.fill), 0.0));
         }
         // A toggle's check box at the left edge: a frame, and a filled square inside while on.
         if let Some(t) = toggles.get(id) {
             let side = node.size.y * 0.5;
             let at = node.position + Vec2::new(node.size.y * 0.25, node.size.y * 0.25);
-            out.push((id, at, Vec2::splat(side), Some(Vec4::new(1.0, 1.0, 1.0, 0.35))));
+            out.push((id, at, Vec2::splat(side), Some(Vec4::new(1.0, 1.0, 1.0, 0.35)), 0.0));
             if t.on {
                 let inner = side * 0.6;
-                out.push((id, at + Vec2::splat((side - inner) * 0.5), Vec2::splat(inner), Some(Vec4::new(0.35, 0.75, 1.0, 1.0))));
+                out.push((id, at + Vec2::splat((side - inner) * 0.5), Vec2::splat(inner), Some(Vec4::new(0.35, 0.75, 1.0, 1.0)), 0.0));
             }
         }
         // A stick's knob: at rest in the middle of its box; held, where the finger came down plus
@@ -214,7 +221,7 @@ fn ui_boxes(world: &World) -> Vec<UiBox> {
             let side = node.size.x.min(node.size.y) * 0.35;
             let rest = if s.is_held() { s.centre() } else { node.position + node.size * 0.5 };
             let at = rest + Vec2::new(s.value().x, -s.value().y) * s.radius * display_density(world);
-            out.push((id, at - Vec2::splat(side * 0.5), Vec2::splat(side), Some(s.knob)));
+            out.push((id, at - Vec2::splat(side * 0.5), Vec2::splat(side), Some(s.knob), 0.0));
         }
         // A fading box fades all of its parts.
         let alpha = lookups.opacity(id);
@@ -911,7 +918,7 @@ pub fn record_text(
         .and_then(|f| f.overlay());
     // (a node with only a gradient, a border or a shadow is something to draw too)
     let styles = ui_box_styles(world);
-    if texts.is_empty() && boxes.iter().all(|(_, _, _, bg)| bg.is_none()) && styles.is_none() && fade.is_none() {
+    if texts.is_empty() && boxes.iter().all(|(_, _, _, bg, _)| bg.is_none()) && styles.is_none() && fade.is_none() {
         // Nothing to draw — but the overlay draws from what was last uploaded, so forget it, or
         // a HUD removed this frame would stay on screen.
         if let Some(text) = renderer.text.as_mut() {
@@ -934,7 +941,7 @@ pub fn record_text(
     // Backgrounds first in the source too, though the renderer keeps them under the glyphs
     // whatever order they arrive in — `TextRenderer::queue_rect` says so.
     let mut styled_done: Option<Entity> = None;
-    for (id, position, size, background) in &boxes {
+    for (id, position, size, background, radius) in &boxes {
         // A node's own box with a border, rounded corners, a gradient or a shadow (the first box queued
         // for it: a slider's or a bar's fill after it stays a plain rect).
         if let Some(st) = styles.as_ref().and_then(|s| s.get(id)).filter(|_| styled_done != Some(*id)) {
@@ -985,7 +992,14 @@ pub fn record_text(
             text.set_layer(lookups.layer(*id));
             let shape = lookups.box_clip_shape(*id);
             text.set_round_clip(shape);
-            text.queue_rect_clipped(*position, *size, *color, screen, shape.map(|s| s.0));
+            if *radius > 0.0 {
+                text.set_clip(shape.map(|s| s.0));
+                let clear = Vec4::ZERO;
+                text.queue_box_over(*position, *size, *color, *color, crate::renderer::text::GradientAxis::Vertical, clear, Vec4::ZERO, Vec4::splat(*radius), None, screen);
+                text.set_clip(None);
+            } else {
+                text.queue_rect_clipped(*position, *size, *color, screen, shape.map(|s| s.0));
+            }
             text.set_round_clip(None);
         }
     }
@@ -1279,8 +1293,8 @@ mod clip_tests {
         ));
         let boxes = ui_boxes(&world);
         assert_eq!(boxes.len(), 2);
-        assert_eq!(boxes[0], (s, Vec2::new(10.0, 20.0), Vec2::new(200.0, 30.0), Some(Vec4::ONE)));
-        assert_eq!(boxes[1], (s, Vec2::new(10.0, 20.0), Vec2::new(50.0, 30.0), Some(fill)));
+        assert_eq!(boxes[0], (s, Vec2::new(10.0, 20.0), Vec2::new(200.0, 30.0), Some(Vec4::ONE), 0.0));
+        assert_eq!(boxes[1], (s, Vec2::new(10.0, 20.0), Vec2::new(50.0, 30.0), Some(fill), 0.0));
     }
 
     /// Within a layer, boxes come out in tree order whatever tables the nodes live in: a parent

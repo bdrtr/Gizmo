@@ -21221,7 +21221,7 @@ fn an_overflowing_textarea_scrolls_to_its_caret_and_draws_its_thumb() {
         ));
         // (a 100 × 60 box, 1 px border, 5 px padding: 88 px of content; "A" every 12 px, 22 px lines)
         let mut input = crate::ui::TextInput::new(0).multiline();
-        input.scrollbar = Some(crate::ui::FieldScrollbar::new(8.0, Vec4::ONE, 4.0));
+        input.scrollbar = Some(crate::ui::Scrollbar::new(8.0, Vec4::ONE, 4.0));
         input.set_focused(true);
         input.edit(&"A".repeat(30), crate::ui::EditKeys::default(), 0.0);
         let node = crate::ui::Node {
@@ -21248,6 +21248,67 @@ fn an_overflowing_textarea_scrolls_to_its_caret_and_draws_its_thumb() {
         // (the last line's glyphs near the bottom of the view, clear of the strip)
         assert!((16..100).any(|x| (70..89).any(|y| lit(x, y))), "the last line shows at the bottom");
         assert!(!(98..101).any(|x| (31..89).any(|y| lit(x, y))), "the text wraps clear of the strip");
+    });
+}
+
+/// **A list with a classic scrollbar draws it as Chrome does** (`Scroll::with_bar`): while its rows overflow,
+/// an 8 px strip at the right edge holds a thumb of the bar's colour, rounded at its corners and as long as
+/// the share in view, and the rows are laid out beside it — they stop 8 px short of the edge.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_classic_scrollbar_draws_a_rounded_thumb_beside_narrower_rows() {
+    use crate::ui::{BackgroundColor, Node, Scroll, Scrollbar, Style, Val};
+    use gizmo_core::component::{Children, Parent};
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let mut world = World::new();
+        let mut schedule = gizmo_core::system::Schedule::new();
+        crate::ui::register(&mut world, &mut schedule);
+        world.register_component_type::<Parent>();
+        world.register_component_type::<Children>();
+        world.insert_resource(gizmo_core::input::Input::new());
+        *world.get_resource_mut::<gizmo_core::window::WindowInfo>().unwrap() = gizmo_core::window::WindowInfo::new(128.0, 128.0);
+        schedule.build();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        // (a 64 × 40 list, black, at the window's corner; five blue 20 px rows: 100 in 40, so the thumb is
+        // 40 × 40 / 100 = 16 long, at the top)
+        let list = world.spawn();
+        world.add_component(list, Style { width: Val::Px(64.0), height: Val::Px(40.0), flex_direction: crate::ui::FlexDirection::Column, ..Default::default() });
+        world.add_component(list, Node::default());
+        world.add_component(list, BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 1.0)));
+        world.add_component(list, crate::ui::ZIndex(1000));
+        world.add_component(list, Scroll::default().with_bar(Scrollbar::new(8.0, Vec4::ONE, 4.0)));
+        let rows: Vec<gizmo_core::Entity> = (0..5)
+            .map(|_| {
+                let r = world.spawn();
+                world.add_component(r, Style { height: Val::Px(20.0), ..Default::default() });
+                world.add_component(r, Node::default());
+                world.add_component(r, BackgroundColor(Vec4::new(0.0, 0.0, 1.0, 1.0)));
+                world.add_component(r, Parent(list));
+                r
+            })
+            .collect();
+        world.add_component(list, Children(rows));
+        schedule.run(&mut world, 0.0);
+        let f = render_world(&mut renderer, &mut world).await;
+        let at = |x: u32, y: u32| px(&f, x, y);
+        // The thumb: lit in the middle of its strip (56..64) near the top, not below its 16 px.
+        assert!(at(60, 8)[0] > 200, "the thumb's middle: {:?}", at(60, 8));
+        assert!(at(60, 30)[0] < 30, "below the thumb, the strip's track is clear: {:?}", at(60, 30));
+        // Rounded: its top-left corner pixel is (mostly) not lit.
+        assert!(at(56, 0)[0] < at(60, 8)[0] / 2, "the thumb's corner is rounded: {:?}", at(56, 0));
+        // The rows stop at the strip: blue at 52, black at 59 below the thumb.
+        assert!(at(52, 30)[2] > 100 && at(52, 30)[0] < 30, "a row beside the strip: {:?}", at(52, 30));
+        assert!(at(59, 30)[2] < 30, "no row under the strip: {:?}", at(59, 30));
     });
 }
 

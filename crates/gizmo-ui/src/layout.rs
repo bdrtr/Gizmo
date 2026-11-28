@@ -280,6 +280,25 @@ impl UiContext {
         }
     }
 
+    /// A scroll container with a classic scrollbar ([`Scroll::bar`](crate::Scroll::bar)): `Some(w)`
+    /// lays its content out `w` narrower beside the shown bar (`overflow-y: scroll`), `Some(0.0)`
+    /// with none shown — clipping either way, so its automatic minimum size is zero, as CSS's
+    /// `overflow: auto` makes it. `None` leaves the node as its [`Style`] says.
+    pub(crate) fn sync_scrollbar(&mut self, entity: Entity, gutter: Option<f32>) {
+        let Some(&node_id) = self.entity_to_node.get(&entity) else {
+            return;
+        };
+        let Some(gutter) = gutter else { return };
+        let Ok(mut style) = self.taffy.style(node_id).cloned() else { return };
+        let y = if gutter > 0.0 { taffy::style::Overflow::Scroll } else { taffy::style::Overflow::Hidden };
+        let want = taffy::geometry::Point { x: taffy::style::Overflow::Hidden, y };
+        if style.overflow != want || style.scrollbar_width != gutter {
+            style.overflow = want;
+            style.scrollbar_width = gutter;
+            let _ = self.taffy.set_style(node_id, style);
+        }
+    }
+
     /// Gives `entity`'s layout node the size of its content ([`ContentSize`](crate::ContentSize)), or
     /// takes it away; only a change reaches the tree.
     pub(crate) fn sync_content(&mut self, entity: Entity, content: Option<Vec2>) {
@@ -376,6 +395,18 @@ impl UiContext {
             return Vec2::ZERO;
         };
         Vec2::new(layout.padding.right + layout.border.right, layout.padding.bottom + layout.border.bottom)
+    }
+
+    /// Where `entity`'s margin box ends — its bottom-right corner plus its right and bottom margins —
+    /// relative to its parent, from the last layout: how far it reaches into a scroll container's
+    /// scrollable overflow. (CSS counts an in-flow flex or grid item's margin there, so a list's last
+    /// row keeps its bottom margin below it at the end of the scroll.)
+    pub(crate) fn margin_end(&self, entity: Entity) -> Option<Vec2> {
+        let layout = self.entity_to_node.get(&entity).and_then(|&n| self.taffy.layout(n).ok())?;
+        Some(Vec2::new(
+            layout.location.x + layout.size.width + layout.margin.right.max(0.0),
+            layout.location.y + layout.size.height + layout.margin.bottom.max(0.0),
+        ))
     }
 
     /// Whether `entity` currently has a layout node.

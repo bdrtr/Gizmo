@@ -1389,6 +1389,9 @@ pub struct ZIndex(pub i32);
 ///
 /// A list longer than its panel could be clipped since `ClipContent`, but not reached; a
 /// leaderboard or an inventory needs this.
+///
+/// Its scrollbar is a thin overlay at the right edge unless it is given a [`Scrollbar`]
+/// ([`with_bar`](Self::with_bar)): then it is a browser's classic one, which takes its room.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Scroll {
@@ -1397,9 +1400,20 @@ pub struct Scroll {
     pub offset: Vec2,
     /// Pixels per mouse-wheel notch.
     pub speed: f32,
+    /// A classic scrollbar (`::-webkit-scrollbar`): while the content overflows, a strip this wide
+    /// inside the right border that the content is laid out beside, narrower by it. `None`: the
+    /// thin overlay, which takes no room.
+    pub bar: Option<Scrollbar>,
     /// Measured again by every layout.
     #[serde(skip)]
     max: Vec2,
+    /// Whether the classic [`bar`](Self::bar) is shown — decided by the layout, as a browser's
+    /// `overflow: auto` decides: laid out without it, and again with it if the content overflows.
+    #[serde(skip)]
+    barred: bool,
+    /// The shown bar's width in window pixels, from the last layout (zero while none shows).
+    #[serde(skip)]
+    bar_px: f32,
     /// While the scrollbar's thumb is held: where on the thumb the pointer took it. A gesture.
     #[serde(skip)]
     grab: Option<f32>,
@@ -1427,7 +1441,31 @@ const FLICK_DECAY_PER_SECOND: f32 = 0.05;
 
 impl Default for Scroll {
     fn default() -> Self {
-        Self { offset: Vec2::ZERO, speed: 40.0, max: Vec2::ZERO, grab: None, flick: None, velocity: 0.0 }
+        Self { offset: Vec2::ZERO, speed: 40.0, bar: None, max: Vec2::ZERO, barred: false, bar_px: 0.0, grab: None, flick: None, velocity: 0.0 }
+    }
+}
+
+/// A browser's classic scrollbar, CSS's `::-webkit-scrollbar { width }` and its thumb: a strip
+/// `width` wide inside the right border while the content overflows — the content is laid out that
+/// much narrower, as the strip takes its room — with a thumb of `thumb` colour and `radius` corners
+/// along it, as long as the share of the content in view. A [`Scroll`]'s
+/// ([`with_bar`](Scroll::with_bar)) and a textarea's ([`TextInput::scrollbar`](crate::TextInput::scrollbar)).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub struct Scrollbar {
+    /// The strip's width.
+    pub width: f32,
+    /// The thumb's colour.
+    pub thumb: Vec4,
+    /// The thumb's corner radius.
+    pub radius: f32,
+}
+
+impl Scrollbar {
+    /// A strip `width` wide with a `thumb`-coloured thumb of `radius` corners.
+    #[must_use]
+    pub fn new(width: f32, thumb: Vec4, radius: f32) -> Self {
+        Self { width, thumb, radius }
     }
 }
 
@@ -1445,6 +1483,43 @@ impl Scroll {
         self
     }
 
+    /// Builder form: a classic scrollbar ([`bar`](Self::bar)).
+    #[must_use]
+    pub fn with_bar(mut self, bar: Scrollbar) -> Self {
+        self.bar = Some(bar);
+        self
+    }
+
+    /// Whether its classic [`bar`](Self::bar) shows (the content overflows), from the last layout.
+    #[must_use]
+    pub fn bar_shown(&self) -> bool {
+        self.bar.is_some() && self.barred
+    }
+
+    /// The layout's half of the classic bar: whether it shows.
+    pub(crate) fn set_bar(&mut self, shown: bool) {
+        self.barred = shown;
+    }
+
+    /// The shown bar's width in window pixels (zero while none shows), from the last layout.
+    pub(crate) fn bar_px(&self) -> f32 {
+        self.bar_px
+    }
+
+    pub(crate) fn set_bar_px(&mut self, px: f32) {
+        self.bar_px = px;
+    }
+
+    /// Where the thumb runs: its track's top and length in window pixels — the padding box for a
+    /// classic bar, the whole box for the overlay.
+    fn track(&self, node: &Node) -> (f32, f32) {
+        if self.bar_shown() && self.bar_px > 0.0 {
+            (node.position.y + node.border.y, (node.size.y - node.border.y - node.border.w).max(1.0))
+        } else {
+            (node.position.y, node.size.y)
+        }
+    }
+
     /// The vertical scrollbar's thumb in `node`'s box — top-left and size, window pixels — or
     /// `None` when nothing overflows. Its length is the visible share of the content and its place
     /// the offset's share of the travel; under `gizmo-engine` it is drawn, and it can be dragged.
@@ -1452,6 +1527,15 @@ impl Scroll {
     pub fn thumb(&self, node: &Node) -> Option<(Vec2, Vec2)> {
         if self.max.y <= 0.0 || node.size.y <= 0.0 {
             return None;
+        }
+        // A classic bar's thumb fills its strip, along the padding box (inside the borders).
+        if self.bar_shown() && self.bar_px > 0.0 {
+            let w = self.bar_px;
+            let (top, track) = self.track(node);
+            let length = (track * track / (track + self.max.y)).max(track.min(2.0 * w)).min(track);
+            let y = top + (track - length) * (self.offset.y / self.max.y).clamp(0.0, 1.0);
+            let x = node.position.x + node.size.x - node.border.z - w;
+            return Some((Vec2::new(x, y), Vec2::new(w, length)));
         }
         let track = node.size.y;
         let length = (track * track / (track + self.max.y)).max(track.min(20.0));
@@ -1464,8 +1548,10 @@ impl Scroll {
     /// Whether `point` is in the strip along the right edge that belongs to the scrollbar — which
     /// is only there while something overflows.
     pub(crate) fn in_bar_strip(&self, node: &Node, point: Vec2) -> bool {
+        // (a classic bar's strip is the bar: the content beside it keeps its clicks)
+        let strip = if self.bar_shown() { self.bar_px + node.border.z } else { BAR_GRAB_WIDTH };
         self.max.y > 0.0
-            && point.x >= node.position.x + node.size.x - BAR_GRAB_WIDTH
+            && point.x >= node.position.x + node.size.x - strip
             && point.x < node.position.x + node.size.x
             && point.y >= node.position.y
             && point.y < node.position.y + node.size.y
@@ -1478,6 +1564,7 @@ impl Scroll {
             self.grab = None;
             return;
         };
+        let (top, track) = self.track(node);
         if pressed && self.in_bar_strip(node, pointer) {
             // On the thumb: hold it where it was taken. On the track: centre it under the pointer.
             let on_thumb = pointer.y >= at.y && pointer.y < at.y + size.y;
@@ -1487,9 +1574,9 @@ impl Scroll {
             self.grab = None;
         }
         if let Some(grab) = self.grab {
-            let travel = node.size.y - size.y;
+            let travel = track - size.y;
             if travel > 0.0 {
-                let share = ((pointer.y - grab - node.position.y) / travel).clamp(0.0, 1.0);
+                let share = ((pointer.y - grab - top) / travel).clamp(0.0, 1.0);
                 self.offset.y = share * self.max.y;
             }
         }
