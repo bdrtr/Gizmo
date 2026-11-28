@@ -64,7 +64,30 @@ pub(crate) fn publish_text_measure(world: &mut World, renderer: &Renderer) {
         return;
     }
     world.insert_resource(text_content_measure(fonts.clone()));
+    world.insert_resource(text_caret_hit(fonts.clone()));
     world.insert_resource(MeasuredFonts(fonts));
+}
+
+/// The [`CaretHit`](crate::ui::CaretHit) for a text field drawn by this module: its shown text (dots for a
+/// password) laid out with `fonts` where the draw places it — in its box, at the UI's scale — and the
+/// character boundary nearest the pointer.
+#[cfg(feature = "ui")]
+#[must_use]
+pub fn text_caret_hit(fonts: std::sync::Arc<crate::renderer::text::FontLibrary>) -> crate::ui::CaretHit {
+    crate::ui::CaretHit(std::sync::Arc::new(move |world: &World, e: Entity, (x, y): (f32, f32)| {
+        let texts = world.query::<&Text>();
+        let t = texts.get(e)?;
+        let fields = world.query::<&crate::ui::TextInput>();
+        let f = fields.get(e)?;
+        let (position, size) = ui_text_box(world, e)?;
+        let k = text_scale(world, true, false).unwrap_or(1.0) * TextLookups::new(world).node_scale(e);
+        let mut item = if k == 1.0 { t.clone() } else { scale_text(t, k) };
+        item.content = f.display().unwrap_or_default();
+        let anchor = position + size * item.anchor.factors();
+        let screen = world.get_resource::<crate::core::window::WindowInfo>().map_or(Vec2::ONE, |w| Vec2::new(w.width, w.height));
+        let bounds: Vec<usize> = (0..=f.value.chars().count()).map(|i| f.display_byte(i)).collect();
+        crate::renderer::text::text_caret_at(&fonts, &item, Some(anchor), screen, Vec2::new(x, y), &bounds)
+    }))
 }
 
 /// One laid-out UI box: `(entity, top-left, size, background)`.
@@ -747,6 +770,16 @@ impl<'w> TextLookups<'w> {
         }
     }
 
+    /// A focused text field's marks at `now` ([`TextCaretClock`](crate::ui::TextCaretClock)): its caret's byte
+    /// offset in what it shows while the caret is on, and its selection's, in bytes.
+    #[cfg(feature = "ui")]
+    fn field_marks(&self, id: Entity, now: f64) -> Option<(Option<usize>, Option<(usize, usize)>)> {
+        let f = self.ui.inputs.get(id).filter(|f| f.is_focused())?;
+        let caret = f.caret_shown(now).then(|| f.display_byte(f.caret()));
+        let sel = f.selection().map(|r| (f.display_byte(r.start), f.display_byte(r.end)));
+        Some((caret, sel))
+    }
+
     /// What a field (its value, with a caret while focused), a dropdown (the selected option and a
     /// down-arrow) or a translation (its [`LocalizedLabel`]) shows on `id` instead of its `Text`.
     fn shown(&self, id: Entity) -> Option<String> {
@@ -767,6 +800,12 @@ impl<'w> TextLookups<'w> {
         Some(full.chars().take(t.visible()).collect())
     }
 }
+
+/// A text field's selection behind its glyphs: Chrome's highlight in a focused window, measured
+/// (rgb 1, 54, 161), the selected glyphs white on it.
+#[cfg(feature = "ui")]
+// (linear, as every UI colour here: sRGB 1, 54, 161)
+const SELECTION_COLOR: Vec4 = Vec4::new(0.000_304, 0.036_889, 0.356_400, 1.0);
 
 /// Lays this frame's [`Text`] out, rasterises any glyph the atlas has not seen, and draws it —
 /// with the UI backgrounds underneath.
@@ -890,6 +929,8 @@ pub fn record_text(
         }
     }
 
+    #[cfg(feature = "ui")]
+    let caret_now = world.get_resource::<crate::ui::TextCaretClock>().map_or(0.0, |c| c.0);
     for (id, item) in world.query::<(Entity, &Text)>().iter() {
         // A label in a hidden panel (`Node::visible`) is not drawn — at its authored position it
         // would sit at the window's corner, which is where it was.
@@ -959,7 +1000,47 @@ pub fn record_text(
         };
         let round = if item.space.needs_world_position() { None } else { lookups.clip_shape(id) };
         text.set_round_clip(round);
+        // A focused field's selection is drawn white on Chrome's highlight: its colour moves into spans so the
+        // selected part can be another.
+        #[cfg(feature = "ui")]
+        let marks = lookups.field_marks(id, caret_now);
+        #[cfg(feature = "ui")]
+        let selected;
+        #[cfg(feature = "ui")]
+        let item = match marks.and_then(|m| m.1) {
+            Some((a, b)) if item.spans.is_empty() => {
+                let mut t = item.clone();
+                let c = t.color;
+                t.color = Vec4::new(1.0, 1.0, 1.0, c.w);
+                let part = |start: usize, color: Vec4| {
+                    let mut s = crate::renderer::components::TextSpan::new(start as u32);
+                    s.color = color;
+                    s
+                };
+                let own = Vec4::new(c.x, c.y, c.z, 1.0);
+                t.spans = vec![part(0, own), part(a, Vec4::ONE), part(b, own)];
+                selected = t;
+                &selected
+            }
+            _ => item,
+        };
         text.queue_clipped(queue, item, origin, anchor, screen, clip);
+        // Its selection and caret, as a browser draws them: the selection behind the glyphs (a layer's
+        // boxes are painted before its glyphs), the caret a UI pixel wide in the text's colour, both as tall
+        // as the line's glyphs.
+        #[cfg(feature = "ui")]
+        if let Some((caret, sel)) = marks {
+            if let Some((a, b)) = sel {
+                for [lo, hi] in text.text_range_rects(item, anchor, screen, a, b) {
+                    text.queue_rect_clipped(lo, hi - lo, SELECTION_COLOR * Vec4::new(1.0, 1.0, 1.0, alpha), screen, clip);
+                }
+            }
+            if let Some([lo, hi]) = caret.and_then(|c| text.text_range_rects(item, anchor, screen, c, c).into_iter().next()) {
+                let w = lookups.ui.scale.max(1.0);
+                let c = item.spans.first().map_or(item.color, |s| s.color * item.color);
+                text.queue_rect_clipped(lo, Vec2::new(w, hi.y - lo.y), c, screen, clip);
+            }
+        }
         text.set_round_clip(None);
     }
     // Tooltips above every UI layer, under an open list: light text on a dark box beside the
@@ -1043,6 +1124,23 @@ mod clip_tests {
 
     fn node(x: f32, y: f32, w: f32, h: f32) -> Node {
         Node { position: Vec2::new(x, y), size: Vec2::new(w, h), visible: true, ..Default::default() }
+    }
+
+    /// A press on a field finds the character boundary nearest it in the text as the draw places it: in the
+    /// field's box, a 20 px synthetic glyph every 12 px.
+    #[test]
+    fn a_press_on_a_field_finds_the_nearest_character() {
+        let mut lib = crate::renderer::text::FontLibrary::new();
+        let font = lib.load(crate::renderer::text::synthetic::synthetic_face()).expect("the synthetic face parses");
+        let hit = text_caret_hit(std::sync::Arc::new(lib));
+        let mut world = World::new();
+        let mut f = crate::ui::TextInput::new(0);
+        f.value = "AAAA".into();
+        let e = world.spawn_bundle((node(10.0, 40.0, 100.0, 30.0), Text::screen("", font, 20.0, Vec2::ZERO), f));
+        let at = |x: f32| (hit.0)(&world, e, (x, 50.0));
+        assert_eq!(at(10.0 + 2.0 * 12.0 + 1.0), Some(2));
+        assert_eq!(at(10.0 + 2.0 * 12.0 + 7.0), Some(3), "past the middle of the third glyph: after it");
+        assert_eq!((at(0.0), at(120.0)), (Some(0), Some(4)), "before and after the text");
     }
 
     /// A clipping panel cuts what is under it to its box; a nested one narrows it to the

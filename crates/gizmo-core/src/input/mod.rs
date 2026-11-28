@@ -62,6 +62,8 @@ pub struct Input {
     keys_pressed: HashSet<u32>,       // Şu an basılı tuşlar
     keys_just_pressed: HashSet<u32>,  // Bu frame'de yeni basılan
     keys_just_released: HashSet<u32>, // Bu frame'de bırakılan
+    /// Keys the platform repeated this frame while held (its auto-repeat) — `is_key_just_pressed_or_repeated`.
+    keys_repeated: HashSet<u32>,
 
     // Fare durumları
     mouse_buttons_pressed: HashSet<u32>,
@@ -136,6 +138,7 @@ impl Input {
             keys_pressed: HashSet::new(),
             keys_just_pressed: HashSet::new(),
             keys_just_released: HashSet::new(),
+            keys_repeated: HashSet::new(),
             mouse_buttons_pressed: HashSet::new(),
             mouse_buttons_just_pressed: HashSet::new(),
             mouse_buttons_just_released: HashSet::new(),
@@ -174,6 +177,7 @@ impl Input {
 
         self.keys_just_pressed.clear();
         self.keys_just_released.clear();
+        self.keys_repeated.clear();
         self.mouse_buttons_just_pressed.clear();
         self.mouse_buttons_just_released.clear();
         self.mouse_delta = (0.0, 0.0);
@@ -338,6 +342,16 @@ impl Input {
         }
     }
 
+    /// Call when the platform repeats a held key (its auto-repeat: a key event with `repeat` set). A repeat of
+    /// a key not seen pressed counts as a press.
+    pub fn on_key_repeated(&mut self, key: u32) {
+        if self.keys_pressed.contains(&key) {
+            self.keys_repeated.insert(key);
+        } else {
+            self.on_key_pressed(key);
+        }
+    }
+
     /// Call when a key is released.
     ///
     /// If the key was pressed and released in the same frame (if it is in `keys_just_pressed`),
@@ -385,6 +399,7 @@ impl Input {
         // sistemleri tarafından görülüyor ve odağın kaybedildiği frame'de tek-seferlik
         // aksiyon tetikleniyordu — release_all'ın amacının tam tersi.
         self.keys_just_pressed.clear();
+        self.keys_repeated.clear();
         self.mouse_buttons_just_pressed.clear();
         self.mouse_delta = (0.0, 0.0);
         self.mouse_scroll_delta = 0.0;
@@ -424,6 +439,16 @@ impl Input {
     #[inline]
     pub fn is_key_just_pressed(&self, key: u32) -> bool {
         self.keys_just_pressed.contains(&key)
+    }
+
+    /// Was the key pressed this frame, or repeated by the platform while held — what a text field's
+    /// Backspace, Delete and arrows answer to, as a browser's do: one step on the press, then one per auto-repeat,
+    /// at the rate the player set for their keyboard. [`HoldRepeat`] is the game's own
+    /// rate instead.
+    #[inline]
+    #[must_use]
+    pub fn is_key_just_pressed_or_repeated(&self, key: u32) -> bool {
+        self.keys_just_pressed.contains(&key) || self.keys_repeated.contains(&key)
     }
 
     /// Was the key released on this frame?

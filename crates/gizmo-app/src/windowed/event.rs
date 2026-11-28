@@ -421,7 +421,12 @@ impl<State: 'static> App<State> {
                         // metin kutusuna geçtikten sonra bırakılan bir tuş aksi
                         // halde "sonsuza dek basılı" kalırdı.
                         if !consumes_input {
-                            self.input.on_key_pressed(code);
+                            // (the platform's auto-repeat: a text field's Backspace and arrows step again)
+                            if kb_event.repeat {
+                                self.input.on_key_repeated(code);
+                            } else {
+                                self.input.on_key_pressed(code);
+                            }
                         }
                     } else {
                         self.input.on_key_released(code);

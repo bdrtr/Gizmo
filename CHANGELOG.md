@@ -73,6 +73,17 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Text fields edit as a browser's do.** `TextInput` has a caret where the next character goes, drawn a UI
+  pixel wide and blinking at Chrome's 500 ms (on its own real-time `TextCaretClock`, so a paused game's menu
+  still blinks), and a selection drawn as Chrome draws one in a focused window: the glyphs white on rgb(1, 54,
+  161), measured. ← → Home End move it (with Shift they select), Backspace and Delete take a character or the
+  selection, Ctrl+A selects all, typing replaces the selection — each stepping again at the keyboard's own
+  auto-repeat (`Input::on_key_repeated`, `is_key_just_pressed_or_repeated`; the windowed loop feeds winit's
+  `repeat`). A press focuses the field and puts the caret at the character pressed on, a drag selects, Shift
+  extends, a double press selects the word (`CaretHit`, installed over the renderer's fonts like the UI's text
+  measure). `TextInput::multiline` is a `<textarea>` (Enter starts a line), `password` draws `•`s. The text
+  layout gives where a caret stands (`FontLibrary::caret_stops`, `text_range_rects`, `text_caret_at`).
+  `home` and `end` joined the key names. GPU test: `a_focused_text_field_draws_its_selection_and_caret`.
 - **Textures a game writes while it runs** — three.js's `DataTexture` with `needsUpdate`: push a
   `material_sync::TextureWrite` (a name, a size, RGBA8) into the `TextureWrites` resource and a material that
   names the texture (`texture_source` or a map) draws its pixels, from code that has no renderer. Data, not

@@ -21081,6 +21081,82 @@ fn a_ui_outline_rings_the_box_at_its_offset() {
     });
 }
 
+/// **A focused text field draws its selection and its caret as Chrome does**: the selected characters white
+/// on Chrome's highlight (rgb 1, 54, 161, measured), the rest in the text's colour; with nothing selected a
+/// one-pixel caret in the text's colour after the last character, and none once the field loses the focus.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_focused_text_field_draws_its_selection_and_caret() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let font = renderer.load_font(gizmo_renderer::text::synthetic::synthetic_face()).expect("the synthetic face");
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        world.spawn_bundle((
+            crate::ui::Node { position: gizmo_math::Vec2::ZERO, size: gizmo_math::Vec2::splat(128.0), visible: true, ..Default::default() },
+            crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 1.0)),
+            crate::ui::ZIndex(1000),
+        ));
+        // ("AAAA" at 20 px: a glyph every 12 px, each 10 wide; the field at x 10)
+        let mut input = crate::ui::TextInput::new(0);
+        input.set_focused(true);
+        let mut k = crate::ui::EditKeys::default();
+        k.home = true;
+        input.edit("AAAA", crate::ui::EditKeys::default(), 0.0);
+        input.edit("", k, 0.0);
+        let mut k = crate::ui::EditKeys::default();
+        k.right = true;
+        input.edit("", k, 0.0);
+        k.shift = true;
+        input.edit("", k, 0.0);
+        input.edit("", k, 0.0);
+        assert_eq!(input.selection(), Some(1..3));
+        let grey = Vec4::new(0.5, 0.5, 0.5, 1.0);
+        let field = world.spawn_bundle((
+            crate::ui::Node { position: gizmo_math::Vec2::new(10.0, 40.0), size: gizmo_math::Vec2::new(100.0, 30.0), visible: true, ..Default::default() },
+            gizmo_renderer::components::Text::screen("", font, 20.0, gizmo_math::Vec2::ZERO).with_color(grey),
+            input,
+            crate::ui::ZIndex(1001),
+        ));
+        let f = render_world(&mut renderer, &mut world).await;
+        let px = |x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i], f[i + 1], f[i + 2]] };
+        let row: Vec<usize> = (40..70).filter(|&y| (10..60).any(|x| px(x, y) == [1, 54, 161])).collect();
+        assert!(!row.is_empty(), "no highlight: {:?}", (40..70).map(|y| px(23, y)).collect::<Vec<_>>());
+        let y = row[row.len() / 2];
+        let line: Vec<[u8; 3]> = (10..62).map(|x| px(x, y)).collect();
+        let blue = line.iter().filter(|p| **p == [1, 54, 161]).count();
+        let white = line.iter().filter(|p| p.iter().all(|&c| c > 240)).count();
+        let shaded = line.iter().filter(|p| (100..200).contains(&p[0]) && p[0] == p[2]).count();
+        // (selected: 24 px of highlight, 20 of it white glyphs; unselected: two grey glyphs of 10)
+        assert!((2..=8).contains(&blue) && (16..=22).contains(&white) && (16..=22).contains(&shaded), "blue {blue} white {white} grey {shaded}: {line:?}");
+        // No selection: the caret after the last glyph, a pixel wide, grey.
+        {
+            let mut q = world.query_mut::<&mut crate::ui::TextInput>();
+            let mut i = q.get_mut(field).unwrap();
+            let mut k = crate::ui::EditKeys::default();
+            k.end = true;
+            i.edit("", k, 0.0);
+        }
+        let f = render_world(&mut renderer, &mut world).await;
+        let px = |x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i], f[i + 1], f[i + 2]] };
+        let lit: Vec<usize> = (57..70).filter(|&x| (100..200).contains(&px(x, y)[0])).collect();
+        assert!(!lit.is_empty() && lit.len() <= 2 && lit[0] >= 58, "a caret at x 58: {:?}", (55..70).map(|x| px(x, y)).collect::<Vec<_>>());
+        world.query_mut::<&mut crate::ui::TextInput>().get_mut(field).unwrap().set_focused(false);
+        let f = render_world(&mut renderer, &mut world).await;
+        let px = |x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i], f[i + 1], f[i + 2]] };
+        assert!((57..70).all(|x| px(x, y)[0] < 50), "no caret unfocused");
+    });
+}
+
 /// `BorderStyle::Dashed` is CSS's dashed border: along a 1-pixel white border the top edge runs dash, gap,
 /// dash — three pixels lit, two dark, repeating — while the same box solid is lit all along.
 #[test]

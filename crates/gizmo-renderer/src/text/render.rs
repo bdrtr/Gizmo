@@ -929,6 +929,15 @@ impl TextRenderer {
         self.screen_layers.extend(std::iter::repeat_n(self.layer, added));
     }
 
+    /// The screen rectangles, a line each, of `text.content[from..to]` (byte offsets) where
+    /// [`queue`](Self::queue) puts screen text at `screen_anchor`: a text field's selection. With
+    /// `from == to`, one rectangle of no width, as tall as the line's glyphs — where its caret goes. Empty for
+    /// world text, text in columns and a font that is not loaded.
+    #[must_use]
+    pub fn text_range_rects(&self, text: &Text, screen_anchor: Option<Vec2>, screen_size: Vec2, from: usize, to: usize) -> Vec<[Vec2; 2]> {
+        text_range_rects(&self.library, text, screen_anchor, screen_size, from, to)
+    }
+
     /// Uploads this frame's quads, growing the buffer if it has to.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         let needed = (self.world.len() + self.rects.len() + self.screen.len() + self.shadows.len()) as u32;
@@ -1120,6 +1129,73 @@ pub(crate) fn wrap_width(text: &Text, screen_anchor: Option<Vec2>, screen_size: 
         return text.max_width;
     }
     Some(text.max_width.map_or(room, |w| w.min(room)))
+}
+
+/// Where screen text in lines is placed: its layout, its box's top-left, and each line's shift across the
+/// box (its alignment). `None` for world text, text in columns and a font that is not loaded.
+fn placed(library: &super::FontLibrary, text: &Text, screen_anchor: Option<Vec2>, screen_size: Vec2) -> Option<(super::TextLayout, Option<f32>, Vec2, Vec<f32>)> {
+    if text.space.needs_world_position() || text.vertical {
+        return None;
+    }
+    let wrap = wrap_width(text, screen_anchor, screen_size);
+    let layout = library.layout_text(text, wrap)?;
+    let at = screen_anchor.or_else(|| text.space.screen_point(screen_size)).unwrap_or_default();
+    let origin = at - text.anchor.factors() * Vec2::new(layout.width, layout.height);
+    let factor = if text.align == crate::components::TextAlign::Start { 0.0 } else { text.align.factor() };
+    let shifts = layout.line_widths.iter().map(|w| (layout.width - w) * factor).collect();
+    Some((layout, wrap, origin, shifts))
+}
+
+/// [`TextRenderer::text_range_rects`], over any library — what a text field's selection and caret are drawn by.
+#[must_use]
+pub fn text_range_rects(library: &super::FontLibrary, text: &Text, screen_anchor: Option<Vec2>, screen_size: Vec2, from: usize, to: usize) -> Vec<[Vec2; 2]> {
+    let Some((_, wrap, origin, shifts)) = placed(library, text, screen_anchor, screen_size) else {
+        return Vec::new();
+    };
+    let Some(stops) = library.caret_stops(text, wrap, &[from.min(to), from.max(to)]) else {
+        return Vec::new();
+    };
+    let shift = |line: u32| shifts.get(line as usize).copied().unwrap_or(0.0);
+    let (a, b) = (stops[0], stops[1]);
+    if from == to {
+        let x = origin.x + shift(a.line) + a.x;
+        return vec![[Vec2::new(x, origin.y + a.top), Vec2::new(x, origin.y + a.top + a.height)]];
+    }
+    let widths = library.layout_text(text, wrap).map(|l| l.line_widths).unwrap_or_default();
+    (a.line..=b.line)
+        .map(|line| {
+            let width = widths.get(line as usize).copied().unwrap_or(0.0);
+            let x0 = if line == a.line { a.x } else { 0.0 };
+            let x1 = if line == b.line { b.x } else { width };
+            // (a line between: its top as far down as its share of the way to `b`'s)
+            let lines = (b.line - a.line) as f32;
+            let top = if line == b.line { b.top } else { a.top + (b.top - a.top) * (line - a.line) as f32 / lines };
+            let x = origin.x + shift(line);
+            [Vec2::new(x + x0, origin.y + top), Vec2::new(x + x1, origin.y + top + a.height)]
+        })
+        .collect()
+}
+
+/// Which of `boundaries` (byte offsets into `text.content`, ascending) a caret goes to for a press at
+/// `point` (window pixels) on screen text placed at `screen_anchor`: the nearest one on the line the point
+/// is on — the nearest line when it is above or below them all. Its index in `boundaries`.
+#[must_use]
+pub fn text_caret_at(library: &super::FontLibrary, text: &Text, screen_anchor: Option<Vec2>, screen_size: Vec2, point: Vec2, boundaries: &[usize]) -> Option<usize> {
+    let (_, wrap, origin, shifts) = placed(library, text, screen_anchor, screen_size)?;
+    let stops = library.caret_stops(text, wrap, boundaries)?;
+    let local = point - origin;
+    // (the line: the one whose glyph box holds the point's height, or the nearest)
+    let gap = |s: &super::CaretStop| if local.y < s.top { s.top - local.y } else if local.y > s.top + s.height { local.y - s.top - s.height } else { 0.0 };
+    let line = stops.iter().min_by(|a, b| gap(a).total_cmp(&gap(b)))?.line;
+    stops
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.line == line)
+        .min_by(|(_, a), (_, b)| {
+            let shift = shifts.get(line as usize).copied().unwrap_or(0.0);
+            (a.x + shift - local.x).abs().total_cmp(&(b.x + shift - local.x).abs())
+        })
+        .map(|(i, _)| i)
 }
 
 /// Turns a laid-out string into quads, appending to `world` or `screen` depending on the space.

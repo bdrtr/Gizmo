@@ -154,7 +154,7 @@ pub use interaction::{
     layer_with, pointer_over_ui, ui_cursor_system, ui_double_click_system, ui_drag_system, ui_drop_system, ui_dropdown_system, ui_tooltip_system, ui_layer, ui_scroll_system, ui_slider_system, ui_toggle_system,
     UiNavigation,
 };
-pub use text_input::{text_input_system, TextInput};
+pub use text_input::{text_input_pointer_system, text_input_system, CaretHit, EditKeys, TextCaretClock, TextInput};
 pub use touch_controls::{touch_controls_system, VirtualButton, VirtualStick};
 
 /// Registers the UI components + [`UiContext`] resource and schedules the layout
@@ -197,6 +197,7 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
     world.register_component_type::<BorderStyle>();
 
     world.insert_resource(UiContext::new());
+    world.insert_resource(text_input::TextCaretClock::default());
     // Keyboard/gamepad navigation, off until a menu turns it on.
     let _ = world.get_resource_mut_or_default::<interaction::UiNavigation>();
     // What the cursor looks like over the UI, for the window (see `UiCursor`).
@@ -275,6 +276,12 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
             .into_config()
             .label("ui_text_input")
             .after("ui_interaction"),
+    );
+    schedule.add_di_system(
+        text_input::text_input_pointer_system
+            .into_config()
+            .label("ui_text_input_pointer")
+            .after("ui_text_input"),
     );
 }
 

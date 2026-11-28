@@ -50,7 +50,7 @@ pub mod synthetic;
 #[cfg(feature = "bundled-font")]
 pub mod bundled;
 
-pub use render::{GradientAxis, TextRenderer};
+pub use render::{text_caret_at, text_range_rects, GradientAxis, TextRenderer};
 
 /// A face loaded into a [`FontLibrary`].
 ///
@@ -603,6 +603,19 @@ impl FontLibrary {
         self.laid_out(text.font, text.size_px, &text.content, wrap, &runs, orientation, Spacing { letter: text.letter_spacing, line: text.line_height, lines: text.max_lines })
     }
 
+    /// Where a caret at each of `offsets` (bytes into `text.content`) stands once `text` is laid out in lines as
+    /// [`layout_text`](Self::layout_text) lays it out, before alignment: what a text field draws its caret and
+    /// its selection by. `None` for a font that is not loaded.
+    #[must_use]
+    pub fn caret_stops(&self, text: &crate::components::Text, wrap: Option<f32>, offsets: &[usize]) -> Option<Vec<CaretStop>> {
+        let faces = Faces::new(self, text.font)?;
+        let mut styles = Styles::single(faces, text.size_px).with_runs(self, &text.content, &text.style_runs());
+        styles.spacing = if text.letter_spacing.is_finite() { text.letter_spacing } else { 0.0 };
+        styles.line_height = text.line_height.filter(|l| l.is_finite() && *l >= 0.0);
+        styles.max_lines = text.max_lines.filter(|n| *n > 0);
+        Some(caret_stops(&styles, &text.content, wrap.filter(|w| w.is_finite() && *w > 0.0), offsets))
+    }
+
     /// Text in columns, as Chinese, Japanese and Korean can be set: each line top to bottom, breaking past
     /// `max_height`, and the first column is on the right. A face's vertical forms apply where it has
     /// them. Han, kana and Hangul stand, and Latin and the rest lie on their side, a quarter turn clockwise,
@@ -807,9 +820,20 @@ fn wrap_paragraph(styles: &Styles<'_>, paragraph: &str, paragraph_start: usize, 
 fn layout(styles: &Styles<'_>, text: &str, max_width: Option<f32>) -> TextLayout {
     let mut out = TextLayout { lines: 1, ..Default::default() };
     let mut widest: f32 = 0.0;
+    let lines = split_lines(styles, text, max_width);
+    lay_lines(styles, text, &lines, &mut out, &mut widest);
+    out
+}
+
+/// A line of [`split_lines`]: its text, its paragraph's direction and where it starts in the text.
+type Line<'t> = (std::borrow::Cow<'t, str>, Option<unicode_bidi::Level>, usize);
+
+/// `text` cut into the lines [`layout`] places: at each `\n` and, given a width, wherever a line would
+/// exceed it; at most `max_lines`.
+fn split_lines<'t>(styles: &Styles<'_>, text: &'t str, max_width: Option<f32>) -> Vec<Line<'t>> {
     // Each line with its paragraph's direction and where it starts in `text`, which is what a glyph's
     // `cluster` counts from.
-    let mut lines: Vec<(std::borrow::Cow<'_, str>, Option<unicode_bidi::Level>, usize)> = Vec::new();
+    let mut lines: Vec<Line<'t>> = Vec::new();
     let mut paragraph_start = 0;
     for paragraph in text.split('\n') {
         match max_width {
@@ -850,6 +874,63 @@ fn layout(styles: &Styles<'_>, text: &str, max_width: Option<f32>) -> TextLayout
             }
         }
     }
+    lines
+}
+
+/// The line height [`layout`] gives the line starting at `at`: the text's own, or its faces'.
+fn line_height_at(styles: &Styles<'_>, at: std::ops::Range<usize>) -> f32 {
+    styles.line_height.unwrap_or(styles.metrics(at).line_height())
+}
+
+/// Where a caret at each of `offsets` (bytes into `text`) stands in `text` laid out as [`layout`] lays it out
+/// in lines: its line, `x` from the line's start, and the top and height of the line's glyph box (its faces'
+/// ascent to descent, inside a taller set line height as CSS's half-leading puts it) — how tall a browser
+/// draws a caret and a selection. An offset inside the spaces a wrapped line broke at stands at that line's end.
+fn caret_stops(styles: &Styles<'_>, text: &str, max_width: Option<f32>, offsets: &[usize]) -> Vec<CaretStop> {
+    let lines = split_lines(styles, text, max_width);
+    let mut tops = Vec::with_capacity(lines.len());
+    let mut top = 0.0;
+    for (line, _, at) in &lines {
+        let m = styles.metrics(*at..at + line.len());
+        let h = line_height_at(styles, *at..at + line.len());
+        let glyphs = m.ascent - m.descent;
+        let lead = if styles.line_height.is_some() { (h - glyphs) / 2.0 } else { 0.0 };
+        tops.push((top + lead, glyphs));
+        top += h;
+    }
+    offsets
+        .iter()
+        .map(|&off| {
+            let off = off.min(text.len());
+            // (the last line starting at or before it; a caret right after a `\n` is on the next line)
+            let i = lines.iter().rposition(|(_, _, at)| *at <= off).unwrap_or(0);
+            let (line, _, at) = &lines[i];
+            let mut k = (off - at).min(line.len());
+            while !line.is_char_boundary(k) {
+                k -= 1;
+            }
+            let (line_top, height) = tops[i];
+            CaretStop { line: i as u32, x: if k == 0 { 0.0 } else { measure(styles, &line[..k], *at) }, top: line_top, height }
+        })
+        .collect()
+}
+
+/// Where [`FontLibrary::caret_stops`] puts a caret: in the text's own pixels, before alignment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct CaretStop {
+    /// The line it is on (0-based).
+    pub line: u32,
+    /// From the line's start.
+    pub x: f32,
+    /// The top of the line's glyph box (ascent above the baseline), from the text's top.
+    pub top: f32,
+    /// The glyph box's height, ascent to descent.
+    pub height: f32,
+}
+
+/// Places `lines` of `text` into `out` ([`layout`]'s second half).
+fn lay_lines(styles: &Styles<'_>, text: &str, lines: &[Line<'_>], out: &mut TextLayout, widest: &mut f32) {
     let mut top = 0.0;
     // Columns are laid out from the right, so the box's width comes first.
     // A set line height is the line's; the glyphs keep their ascent and descent, centred in it (CSS's
@@ -894,14 +975,13 @@ fn layout(styles: &Styles<'_>, text: &str, max_width: Option<f32>) -> TextLayout
             let m = styles.metrics(styles.span_of(style, text.len()));
             out.boxes.push(LaidBox { start: styles.starts[style] as u32, line: line_index as u32, x0: pen_x + x0, x1: pen_x + x1, top: pen_y - m.ascent, bottom: pen_y - m.descent });
         }
-        widest = widest.max(shaped.width);
+        *widest = widest.max(shaped.width);
         // `align` moves a line by what it lacks of the box's width, and a column lacks nothing.
         out.line_widths.push(if styles.vertical { columns } else { shaped.width });
         out.line_rtl.push(shaped.rtl);
         out.lines = u32::try_from(line_index + 1).unwrap_or(u32::MAX);
     }
-    (out.width, out.height) = if styles.vertical { (columns, widest) } else { (widest, top) };
-    out
+    (out.width, out.height) = if styles.vertical { (columns, *widest) } else { (*widest, top) };
 }
 
 /// Where one rasterised glyph sits in the atlas, and how to place it against a pen position.
@@ -1586,6 +1666,38 @@ mod tests {
 
     /// One em in pixels, where a font unit is a pixel and every assertion below is arithmetic.
     const PX: f32 = EM as f32;
+
+    /// A caret's place in laid-out text: a character's advance per character (a space's too, and a trailing
+    /// one), a `\n` puts the next one at the start of the next line, a wrapped line's first character is at its
+    /// start and the space it broke at stays at the end of the line before; the box is the glyphs' height,
+    /// centred in a taller set line height.
+    #[test]
+    fn a_caret_stands_after_the_characters_before_it() {
+        let (lib, id) = library();
+        let adv = ADVANCE as f32;
+        let glyphs = (ASCENT - DESCENT) as f32;
+        let stops = |t: &crate::components::Text, wrap: Option<f32>, at: &[usize]| lib.caret_stops(t, wrap, at).unwrap();
+        let t = crate::components::Text::screen("AA A ", id, PX, gizmo_math::Vec2::ZERO);
+        let s = stops(&t, None, &[0, 2, 3, 5]);
+        let xs: Vec<f32> = s.iter().map(|c| c.x).collect();
+        for (got, want) in xs.iter().zip([0.0, 2.0 * adv, 3.0 * adv, 5.0 * adv]) {
+            assert!((got - want).abs() < 0.5, "{xs:?}");
+        }
+        assert!(s.iter().all(|c| c.line == 0 && c.top.abs() < 0.5 && (c.height - glyphs).abs() < 0.5), "{s:?}");
+        let t = crate::components::Text::screen("AA\nA", id, PX, gizmo_math::Vec2::ZERO);
+        let s = stops(&t, None, &[2, 3, 4]);
+        assert_eq!((s[0].line, s[1].line, s[2].line), (0, 1, 1));
+        assert!(s[1].x.abs() < 0.5 && (s[2].x - adv).abs() < 0.5 && s[1].top > glyphs, "{s:?}");
+        // ("AA AA" in three advances: the second "AA" wraps)
+        let t = crate::components::Text::screen("AA AA", id, PX, gizmo_math::Vec2::ZERO);
+        let s = stops(&t, Some(3.5 * adv), &[2, 3, 4]);
+        assert_eq!((s[0].line, s[1].line, s[2].line), (0, 1, 1), "{s:?}");
+        assert!(s[1].x.abs() < 0.5 && (s[2].x - adv).abs() < 0.5, "{s:?}");
+        let t = crate::components::Text::screen("A", id, PX, gizmo_math::Vec2::ZERO).with_line_height(2.0 * glyphs);
+        let s = stops(&t, None, &[0]);
+        assert!((s[0].top - glyphs / 2.0).abs() < 0.5 && (s[0].height - glyphs).abs() < 0.5, "half-leading: {s:?}");
+        assert!(stops(&crate::components::Text::screen("", id, PX, gizmo_math::Vec2::ZERO), None, &[0])[0].x == 0.0, "an empty field");
+    }
 
     #[test]
     fn a_synthetic_font_loads_and_reports_the_metrics_it_was_built_with() {

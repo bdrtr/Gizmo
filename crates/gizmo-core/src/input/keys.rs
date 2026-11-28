@@ -66,6 +66,8 @@ pub const NAMED_KEYS: &[(&str, u32)] = &[
     ("enter", 57), // KeyCode::Enter
     ("backspace", 52), // KeyCode::Backspace
     ("delete", 72), // KeyCode::Delete
+    ("home", 75), // KeyCode::Home
+    ("end", 73), // KeyCode::End
     ("lshift", 60), // KeyCode::ShiftLeft
     ("rshift", 61), // KeyCode::ShiftRight
     ("lctrl", 55), // KeyCode::ControlLeft

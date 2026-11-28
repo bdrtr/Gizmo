@@ -339,7 +339,8 @@ pub fn render_extractor() -> Extractor {
         .component::<crate::ui::TextInput>()
         .component::<crate::ui::Dropdown>()
         .component::<crate::ui::Tooltip>()
-        .resource::<crate::ui::UiScale>();
+        .resource::<crate::ui::UiScale>()
+        .resource::<crate::ui::TextCaretClock>();
     extractor
 }
 
@@ -374,6 +375,7 @@ mod render_world_tests {
         ("FluidSceneState", "that pass's own memory of where each interactor was"),
         ("FluidState", "the water's link to the solver, kept by `fluid_scene_system` for a save to read; the draw reads the solver"),
         ("MeasuredFonts", "the faces `publish_text_measure` last installed the UI's text measure over, read on the game world after the draw"),
+        ("WindowInfo", "the window's size, read by `text_caret_hit` — the text fields' press test, which the UI's systems run on the game world"),
     ];
 
     /// Every `.rs` file under `dir`, the files that are test modules as a whole left out, each other
