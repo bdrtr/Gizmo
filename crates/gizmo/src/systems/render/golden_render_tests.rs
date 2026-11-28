@@ -10723,6 +10723,47 @@ async fn fog_centre(
     [centre_mean(&frame, format, 0), centre_mean(&frame, format, 1), centre_mean(&frame, format, 2)]
 }
 
+/// **A texture the game writes (`TextureWrites`) is three.js's `DataTexture`**: a material naming it is drawn
+/// with its pixels from its first write; a write of the same size shows at once; a write of another size makes
+/// the texture again and the material is built over the new one. (Unlit 1.0 shows as 231 through the tone map.)
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_data_texture_the_game_writes_is_drawn_and_rewritten() {
+    use gizmo_renderer::material_sync::{TextureWrite, TextureWrites};
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let format = renderer.config.format;
+        let mut world = World::new();
+        let wall = world.spawn();
+        world.add_component(wall, Transform::new(Vec3::new(0.0, 0.0, -2.0)).with_scale(Vec3::new(30.0, 30.0, 0.1)));
+        world.add_component(wall, GlobalTransform::default());
+        world.add_component(wall, AssetManager::create_cube(&renderer.device));
+        world.add_component(wall, gizmo_renderer::components::MaterialDesc::new().with_unlit(Vec4::ONE).with_texture_source("test:data".into()));
+        world.add_component(wall, MeshRenderer::new());
+        world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 0.0, 6.0), yaw: -std::f32::consts::FRAC_PI_2, primary: true, ..Default::default() });
+        let centre = |f: &[u8]| [centre_mean(f, format, 0), centre_mean(f, format, 1), centre_mean(f, format, 2)];
+        let solid = |w: u32, c: [u8; 4]| c.repeat((w * w) as usize);
+        world.insert_resource(TextureWrites(vec![TextureWrite::new("test:data", 2, 2, solid(2, [255, 0, 0, 255]))]));
+        let red = centre(&render_world(&mut renderer, &mut world).await);
+        assert!(red[0] > 200.0 && red[1] < 15.0, "the first write: {red:?}");
+        assert!(world.get_resource::<TextureWrites>().unwrap().0.is_empty(), "applied once");
+        world.insert_resource(TextureWrites(vec![TextureWrite::new("test:data", 2, 2, solid(2, [0, 255, 0, 255]))]));
+        let green = centre(&render_world(&mut renderer, &mut world).await);
+        assert!(green[1] > 200.0 && green[0] < 15.0, "rewritten in place: {green:?}");
+        world.insert_resource(TextureWrites(vec![TextureWrite::new("test:data", 4, 4, solid(4, [0, 0, 255, 255]))]));
+        let blue = centre(&render_world(&mut renderer, &mut world).await);
+        assert!(blue[2] > 200.0 && blue[1] < 15.0, "made again at another size, the material over it: {blue:?}");
+    });
+}
+
 /// The centre of a frame: a dark green lit cube 5 m away (its face), under `fog` (none: `None`).
 async fn fog_display_centre(renderer: &mut Renderer, fog: Option<gizmo_renderer::frame_uniforms::Fog>) -> [f32; 3] {
     renderer.taa = None;

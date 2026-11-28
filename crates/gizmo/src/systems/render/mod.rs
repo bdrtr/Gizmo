@@ -1214,6 +1214,8 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // just loaded carries `MaterialDesc`s and no `Material`; the clocks below tween materials, and a
     // tween over a material not made yet skipped that frame — a reopened scene, or ⏹, put every
     // colour tween one frame behind the one that was saved (measured: 4622 of 16384 pixels).
+    // (a texture the game wrote, before the materials over it are made: `TextureWrites`)
+    crate::renderer::material_sync::apply_texture_writes(world, renderer);
     crate::renderer::material_sync::resolve_material_descriptions(world, renderer);
 
     // **Tweens first**, before the transform pass below so a tweened `Transform` is drawn where it

@@ -491,3 +491,57 @@ mod decide_tests {
     }
 }
 
+
+/// Pixels a game writes into a texture of its own while it runs — three.js's `DataTexture` with
+/// `needsUpdate`: a fog-of-war grid its water shader reads, anything it computes — from code that has no
+/// [`Renderer`](crate::Renderer). Push a [`TextureWrite`]; the frame's preparation applies the list in order
+/// ([`apply_texture_writes`]) and leaves it empty. A material names the texture by its key as it would a file.
+#[derive(Debug, Default, Clone)]
+pub struct TextureWrites(pub Vec<TextureWrite>);
+
+/// One write of [`TextureWrites`]: a texture's name, size and RGBA8 pixels (data, read as they are).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct TextureWrite {
+    /// The texture's name — what a material's `texture_source` (or a map) says.
+    pub key: String,
+    /// Pixels across.
+    pub width: u32,
+    /// Pixels down.
+    pub height: u32,
+    /// `width × height × 4` bytes, rows top first.
+    pub rgba: Vec<u8>,
+}
+
+impl TextureWrite {
+    /// `rgba` (`width × height × 4` bytes) into the texture called `key`.
+    #[must_use]
+    pub fn new(key: impl Into<String>, width: u32, height: u32, rgba: Vec<u8>) -> Self {
+        Self { key: key.into(), width, height, rgba }
+    }
+}
+
+/// Applies and clears [`TextureWrites`] through [`Renderer::write_data_texture`](crate::Renderer::write_data_texture).
+/// A texture made (again) — its first write, or a new size — has the materials naming it built again over it;
+/// a write the renderer refuses is logged and dropped, and the rest still land.
+pub fn apply_texture_writes(world: &mut World, renderer: &crate::Renderer) {
+    let Some(mut writes) = world.get_resource_mut::<TextureWrites>() else { return };
+    let list = std::mem::take(&mut writes.0);
+    drop(writes);
+    for w in list {
+        match renderer.write_data_texture(&w.key, &w.rgba, w.width, w.height) {
+            Ok(false) => {}
+            Ok(true) => {
+                let names = |m: &Material| m.texture_source.as_deref() == Some(w.key.as_str()) || format!("{:?}", m.maps).contains(&format!("{:?}", w.key));
+                let ids: Vec<Entity> = world.query::<(Entity, &Material)>().iter().filter(|(_, m)| names(m)).map(|(e, _)| e).collect();
+                for e in ids {
+                    if let Some(mut m) = world.query_mut::<&mut Material>().get_mut(e) {
+                        let bg = renderer.material_bind_group(m.texture_source.as_deref(), &m.maps);
+                        m.bind_group = bg;
+                    }
+                }
+            }
+            Err(error) => tracing::warn!(key = %w.key, %error, "[Material] a texture write was refused"),
+        }
+    }
+}

@@ -400,6 +400,9 @@ pub struct AssetManager {
     /// while the entry exists.
     data_meshes: std::collections::HashMap<usize, (crate::components::MeshData, Mesh)>,
     texture_cache: std::collections::HashMap<String, Arc<wgpu::BindGroup>>,
+    /// The textures a game writes while it runs ([`write_data_texture`](Self::write_data_texture)), by name,
+    /// with their size.
+    data_textures: std::collections::HashMap<String, (wgpu::Texture, u32, u32)>,
     /// Texture views by cache key and whether they were read as sRGB: what a material's maps are.
     view_cache: std::collections::HashMap<(String, bool), Arc<wgpu::TextureView>>,
     /// The base colour view of every material bind group in [`texture_cache`](Self::texture_cache)
@@ -456,6 +459,7 @@ impl AssetManager {
             receiver_failures: std::collections::HashSet::new(),
             data_meshes: std::collections::HashMap::new(),
             texture_cache: std::collections::HashMap::new(),
+            data_textures: std::collections::HashMap::new(),
             view_cache: std::collections::HashMap::new(),
             base_colour_views: std::collections::HashMap::new(),
             material_cache: std::collections::HashMap::new(),

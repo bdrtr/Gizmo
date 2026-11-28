@@ -73,6 +73,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Textures a game writes while it runs** — three.js's `DataTexture` with `needsUpdate`: push a
+  `material_sync::TextureWrite` (a name, a size, RGBA8) into the `TextureWrites` resource and a material that
+  names the texture (`texture_source` or a map) draws its pixels, from code that has no renderer. Data, not
+  colour: read as written, one level, sampled linearly and clamped. A write of the same size rewrites it in place;
+  one of another size makes it again and rebuilds the materials over it (`Renderer::write_data_texture`). Found
+  porting a strategy game whose water shader darkens itself by the fog-of-war grid. GPU test:
+  `a_data_texture_the_game_writes_is_drawn_and_rewritten`.
 - **`Text::max_lines`** — CSS's `-webkit-line-clamp`, and with one line `text-overflow: ellipsis`: past that many
   lines the text is cut, its last line shown filled with as much of the rest of its paragraph as fits before
   "…" (inside a word, as Chrome cuts it). Needs `max_width` to cut at.

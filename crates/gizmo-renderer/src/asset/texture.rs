@@ -89,6 +89,79 @@ impl super::AssetManager {
         Ok(bg)
     }
 
+    /// Writes a texture the game fills while it runs — three.js's `DataTexture`: a fog-of-war grid a water
+    /// shader reads, a heat map, anything computed. `key` is its name, which a material names as it would a file
+    /// ([`MaterialDesc::texture_source`](crate::components::MaterialDesc::texture_source), a map). The pixels are
+    /// **data**: RGBA8 read as they are (no sRGB decoding), one level (no mipmaps, which a rewrite would leave
+    /// stale), sampled linearly and clamped at the edges.
+    ///
+    /// The first write makes the texture; a write of the same size rewrites it in place, so every material over
+    /// it shows the new pixels with nothing rebuilt. A write of another size makes it again, and returns `true`
+    /// then — what the caller rebuilds the materials naming `key` on ([`crate::material_sync::apply_texture_writes`]
+    /// does). A material that names it before its first write is drawn white until then.
+    ///
+    /// # Errors
+    /// A zero side, or pixels that are not `width × height × 4` bytes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_data_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        key: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<bool, AssetError> {
+        if width == 0 || height == 0 {
+            return Err(AssetError::ZeroDimensionTexture { cache_key: key.to_string(), width, height });
+        }
+        let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+        if rgba.len() != expected {
+            return Err(AssetError::RgbaSizeMismatch { cache_key: key.to_string(), got: rgba.len(), expected, width, height });
+        }
+        let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+        let rows = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * width), rows_per_image: Some(height) };
+        if let Some((texture, w, h)) = self.data_textures.get(key) {
+            if (*w, *h) == (width, height) {
+                queue.write_texture(texture.as_image_copy(), rgba, rows, extent);
+                return Ok(false);
+            }
+        }
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(key),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(texture.as_image_copy(), rgba, rows, extent);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let sampler = crate::texture_quality::material_sampler(
+            device,
+            "data_texture_sampler",
+            wgpu::AddressMode::ClampToEdge,
+            wgpu::AddressMode::ClampToEdge,
+            wgpu::FilterMode::Linear,
+            wgpu::FilterMode::Linear,
+            false,
+        );
+        let bg = self.assemble_single_texture_bind_group(device, queue, layout, &view, &sampler, key);
+        let view = Arc::new(view);
+        self.texture_cache.insert(key.to_string(), bg);
+        self.base_colour_views.insert(key.to_string(), view.clone());
+        self.view_cache.insert((key.to_string(), true), view.clone());
+        self.view_cache.insert((key.to_string(), false), view);
+        // (a material over the old texture with other maps is made again)
+        let named = format!("{key:?}");
+        self.material_cache.retain(|k, _| !k.contains(&named));
+        self.data_textures.insert(key.to_string(), (texture, width, height));
+        Ok(true)
+    }
+
     /// Uploads checked RGBA8 pixels as a mipmapped texture of `format` and returns its view and its
     /// mip count. `format` is sRGB for a colour, linear for data (a normal or a packed map).
     fn upload_rgba_texture(
@@ -198,6 +271,11 @@ impl super::AssetManager {
                 .get(&key)
                 .cloned()
                 .ok_or_else(|| AssetError::GltfImageMissing { key: path_or_uuid.to_string() });
+        }
+        if self.data_textures.contains_key(path_or_uuid) {
+            if let Some(view) = self.view_cache.get(&(path_or_uuid.to_string(), srgb)) {
+                return Ok(view.clone());
+            }
         }
         let (resolved_path, cache_key) = self.resolve_texture_cache_key(path_or_uuid)?;
         if let Some(view) = self.view_cache.get(&(cache_key.clone(), srgb)) {
@@ -363,6 +441,12 @@ impl super::AssetManager {
             Self::UV_DEBUG_TEXTURE => return Ok(self.create_uv_debug_texture(device, queue, layout)),
             Self::WHITE_TEXTURE => return Ok(self.create_white_texture(device, queue, layout)),
             _ => {}
+        }
+        // (a texture the game writes is not a file: its name is its key)
+        if self.data_textures.contains_key(path_or_uuid) {
+            if let Some(cached) = self.texture_cache.get(path_or_uuid) {
+                return Ok(cached.clone());
+            }
         }
         let (resolved_path, cache_key) = self.resolve_texture_cache_key(path_or_uuid)?;
 
