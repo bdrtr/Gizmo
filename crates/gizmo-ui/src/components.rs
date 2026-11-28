@@ -1270,6 +1270,18 @@ pub struct BoxShadow {
     pub spread: f32,
 }
 
+/// How a node's border is drawn — CSS's `border-style`. No component reads as [`Solid`](Self::Solid).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub enum BorderStyle {
+    /// One line.
+    #[default]
+    Solid,
+    /// Dashes as a browser draws them: `3 × width` long with `2 × width` gaps (`2 ×` and `1 ×` from 3 pixels
+    /// up), the gap fitted so whole dashes go round the box, starting where the top edge leaves its corner.
+    Dashed,
+}
+
 /// A line around a node, outside its border box — CSS's `outline`: `width` pixels wide, `offset` pixels out
 /// from the box, in `color`. It follows the box's rounded corners as browsers draw it (each corner's radius grown
 /// by `offset + width`; a square corner stays square) and takes no room in the layout. Drawn with the node's own
@@ -1538,7 +1550,7 @@ impl Scroll {
 /// Marker component for the root of a UI tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UiRoot;
-gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur, UiCursor, Outline);
+gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur, UiCursor, Outline, BorderStyle);
 
 #[cfg(test)]
 mod tests {

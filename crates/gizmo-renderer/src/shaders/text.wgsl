@@ -132,8 +132,77 @@ fn sd_round_box(p: vec2<f32>, b: vec2<f32>, r4: vec4<f32>) -> f32 {
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
+// Blink's `SelectBestDashGap`: the gap that fits whole dashes round a closed path of `len`, nearest the nominal one.
+fn best_dash_gap(len: f32, dash: f32, gap: f32) -> f32 {
+    let lo = floor(len / (dash + gap));
+    let hi = lo + 1.0;
+    let lo_gap = (len - lo * dash) / max(lo, 1.0);
+    let hi_gap = (len - hi * dash) / hi;
+    return select(hi_gap, lo_gap, hi_gap <= 0.0 || abs(lo_gap - gap) < abs(hi_gap - gap));
+}
+
+// How much of a dashed border (CSS's `border-style: dashed`) is drawn at `p`, the box `half` round its centre,
+// corners `r4` (tl, tr, br, bl), border `w` wide: dashes `3w` long (`2w` from 3 pixels up) with gaps of `2w`
+// (`w`), the gap fitted to the border's centre line, a dash starting where the top edge leaves its corner and the
+// path running clockwise round the corners — antialiased along it.
+fn dash_mask(p: vec2<f32>, half: vec2<f32>, r4: vec4<f32>, w: f32) -> f32 {
+    // (straight edges measured from the box's edge, as a browser lays its dashes on pixel boundaries; the corners'
+    // arcs along the border's middle)
+    let r = min(r4, vec4<f32>(min(half.x, half.y)));
+    let rc = max(r - vec4<f32>(w * 0.5), vec4<f32>(0.0));
+    let q = 1.5707963;
+    let top = max(2.0 * half.x - r.x - r.y, 0.0);
+    let right = max(2.0 * half.y - r.y - r.z, 0.0);
+    let bottom = max(2.0 * half.x - r.z - r.w, 0.0);
+    let left = max(2.0 * half.y - r.w - r.x, 0.0);
+    let s_tr = top;
+    let s_right = s_tr + q * rc.y;
+    let s_br = s_right + right;
+    let s_bottom = s_br + q * rc.z;
+    let s_bl = s_bottom + bottom;
+    let s_left = s_bl + q * rc.w;
+    let s_tl = s_left + left;
+    let total = s_tl + q * rc.x;
+    // (an arc's angle measured clockwise on the screen: right 0, down π/2, left π, up 3π/2)
+    var s = 0.0;
+    if (p.x < -half.x + r.x && p.y < -half.y + r.x && r.x > 0.0) {
+        let a = atan2(p.y - (-half.y + r.x), p.x - (-half.x + r.x));
+        s = s_tl + (select(a, a + 6.2831853, a < 0.0) - 3.1415927) * rc.x;
+    } else if (p.x > half.x - r.y && p.y < -half.y + r.y && r.y > 0.0) {
+        let a = atan2(p.y - (-half.y + r.y), p.x - (half.x - r.y));
+        s = s_tr + (a + q) * rc.y;
+    } else if (p.x > half.x - r.z && p.y > half.y - r.z && r.z > 0.0) {
+        let a = atan2(p.y - (half.y - r.z), p.x - (half.x - r.z));
+        s = s_br + a * rc.z;
+    } else if (p.x < -half.x + r.w && p.y > half.y - r.w && r.w > 0.0) {
+        let a = atan2(p.y - (half.y - r.w), p.x - (-half.x + r.w));
+        s = s_bl + (a - q) * rc.w;
+    } else {
+        let d = vec4<f32>(abs(p.y + half.y), abs(p.x - half.x), abs(p.y - half.y), abs(p.x + half.x));
+        let m = min(min(d.x, d.y), min(d.z, d.w));
+        if (m == d.x) {
+            s = p.x - (-half.x + r.x);
+        } else if (m == d.y) {
+            s = s_right + p.y - (-half.y + r.y);
+        } else if (m == d.z) {
+            s = s_bottom + (half.x - r.z) - p.x;
+        } else {
+            s = s_left + (half.y - r.w) - p.y;
+        }
+    }
+    let dash = w * select(3.0, 2.0, w >= 3.0);
+    let gap0 = w * select(2.0, 1.0, w >= 3.0);
+    // (too short for dashes: solid, as Blink draws it)
+    if (total <= dash * 2.0) {
+        return 1.0;
+    }
+    let period = dash + best_dash_gap(total, dash, gap0);
+    let t = s - floor(s / period) * period;
+    return clamp(min(t, dash - t) + 0.5, 0.0, 1.0);
+}
+
 // A styled box: the fill's vertical gradient, the border painted over it inside the edge, rounded
-// corners, antialiased over a pixel.
+// corners, antialiased over a pixel. `style.z` 1: the border is dashed.
 fn styled_box(in: VertexOutput) -> vec4<f32> {
     let size = in.style.xy;
     let p = (in.local - vec2<f32>(0.5)) * size;
@@ -172,7 +241,10 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
         let inner_centre = vec2<f32>(w.x - w.z, w.y - w.w) * 0.5;
         let inner_r = max(in.radii - vec4<f32>(max(w.x, w.y), max(w.z, w.y), max(w.z, w.w), max(w.x, w.w)), vec4<f32>(0.0));
         let d_in = sd_round_box(p - inner_centre, inner_half, inner_r);
-        let in_border = clamp(d_in + 0.5, 0.0, 1.0) * in.border.a;
+        var in_border = clamp(d_in + 0.5, 0.0, 1.0) * in.border.a;
+        if (in.style.z > 0.5) {
+            in_border = in_border * dash_mask(p, size * 0.5, in.radii, max(max(w.x, w.y), max(w.z, w.w)));
+        }
         let a = in_border + fill.a * (1.0 - in_border);
         // (over the fill as the page paints it: in the display encoding, premultiplied)
         let enc = (linear_to_srgb(in.border.rgb) * in_border + linear_to_srgb(fill.rgb) * fill.a * (1.0 - in_border)) / max(a, 1e-5);

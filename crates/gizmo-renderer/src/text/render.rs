@@ -118,6 +118,8 @@ pub struct TextRenderer {
     frosted_layers: Vec<(i32, u32)>,
     /// The clip the styled boxes and shadows queued next are cut to ([`set_clip`](Self::set_clip)).
     box_clip: [f32; 4],
+    /// The next boxes' borders are dashed ([`set_box_dashed`](Self::set_box_dashed)).
+    box_dashed: bool,
     /// A rounded clip for everything queued next — rect and corner radii ([`set_round_clip`](Self::set_round_clip)).
     round_clip: Option<([f32; 4], [f32; 4])>,
     /// Shared with whatever measures text away from the renderer ([`shared_library`](Self::shared_library));
@@ -286,6 +288,7 @@ impl TextRenderer {
             backdrop_sigma: 0.0,
             frosted_layers: Vec::new(),
             box_clip: NO_CLIP,
+            box_dashed: false,
             round_clip: None,
             library: std::sync::Arc::new(FontLibrary::new()),
             atlas,
@@ -512,6 +515,12 @@ impl TextRenderer {
         self.backdrop_group = None;
         self.box_clip = NO_CLIP;
         self.round_clip = None;
+        self.box_dashed = false;
+    }
+
+    /// The borders of the boxes queued from now on are dashed (CSS's `border-style: dashed`), until turned off.
+    pub fn set_box_dashed(&mut self, dashed: bool) {
+        self.box_dashed = dashed;
     }
 
     /// The window-pixel rectangle `[min, max]` the styled boxes and shadows queued next are cut to — the box
@@ -735,7 +744,7 @@ impl TextRenderer {
             uv,
             color: fill.to_array(),
             origin: [1.0, axis_id, backdrop.map_or(0.0, |b| b.1), -1.0],
-            style: [size.x, size.y, 0.0, 0.0],
+            style: [size.x, size.y, if self.box_dashed { 1.0 } else { 0.0 }, 0.0],
             border: border.to_array(),
             color2: fill_end.to_array(),
             clip: self.box_clip,

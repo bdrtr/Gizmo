@@ -328,6 +328,7 @@ pub fn render_extractor() -> Extractor {
         .component::<crate::ui::BackgroundGradient>()
         .component::<crate::ui::BoxShadow>()
         .component::<crate::ui::Outline>()
+        .component::<crate::ui::BorderStyle>()
         .component::<crate::ui::BackdropBlur>()
         .component::<crate::ui::ClipContent>()
         .component::<crate::ui::Scroll>()

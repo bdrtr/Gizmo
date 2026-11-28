@@ -161,6 +161,8 @@ struct BoxStyle {
     shadow: Option<(Vec4, Vec2, f32, f32)>,
     /// The outline (`Outline`): colour, width, offset, in window pixels.
     outline: Option<(Vec4, f32, f32)>,
+    /// The border is dashed (`BorderStyle::Dashed`).
+    dashed: bool,
     /// The backdrop blur's deviation, in window pixels (0: none).
     backdrop: f32,
     /// The node's own `BackgroundColor`, unfaded: a frosted box fades as a whole, its colours apart from
@@ -179,10 +181,11 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     let shadows = world.query::<(Entity, &crate::ui::BoxShadow)>();
     let backdrops = world.query::<(Entity, &crate::ui::BackdropBlur)>();
     let outlines = world.query::<(Entity, &crate::ui::Outline)>();
+    let styles = world.query::<(Entity, &crate::ui::BorderStyle)>();
     let nodes = world.query::<&crate::ui::Node>();
     let mut out: std::collections::HashMap<Entity, BoxStyle> = std::collections::HashMap::new();
     let fills = world.query::<&crate::ui::BackgroundColor>();
-    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(Vec4::ZERO, |n| n.border), radius: Vec4::ZERO, gradient: None, shadow: None, outline: None, backdrop: 0.0, fill: fills.get(e).map(|c| c.0) };
+    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(Vec4::ZERO, |n| n.border), radius: Vec4::ZERO, gradient: None, shadow: None, outline: None, dashed: false, backdrop: 0.0, fill: fills.get(e).map(|c| c.0) };
     // (a UI pixel is this many window pixels, times what the node is scaled by: `UiTransform::scale`)
     let ui = ui_text_scale(world).unwrap_or(1.0);
     let scale = |e: Entity| ui * nodes.get(e).map_or(1.0, |n| n.scale);
@@ -209,6 +212,11 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     for (e, s) in shadows.iter() {
         let k = scale(e);
         out.entry(e).or_insert_with(|| new(e)).shadow = Some((s.color, s.offset * k, s.blur * k, s.spread * k));
+    }
+    for (e, b) in styles.iter() {
+        if *b == crate::ui::BorderStyle::Dashed {
+            out.entry(e).or_insert_with(|| new(e)).dashed = true;
+        }
     }
     for (e, o) in outlines.iter() {
         if o.width > 0.0 {
@@ -859,7 +867,9 @@ pub fn record_text(
             } else {
                 (from, to, fade(st.border.unwrap_or(Vec4::ZERO)), None)
             };
+            text.set_box_dashed(st.dashed);
             text.queue_box_over(*position, *size, from, to, horizontal, border, if st.border.is_some() { st.border_width } else { Vec4::ZERO }, st.radius, backdrop, screen);
+            text.set_box_dashed(false);
             // The outline: a ring `offset` out from the box, its corners grown with it (square ones stay square).
             if let Some((c, w, off)) = st.outline {
                 let grow = off + w;

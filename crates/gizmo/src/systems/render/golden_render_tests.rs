@@ -20985,6 +20985,60 @@ fn a_ui_outline_rings_the_box_at_its_offset() {
     });
 }
 
+/// `BorderStyle::Dashed` is CSS's dashed border: along a 1-pixel white border the top edge runs dash, gap,
+/// dash — three pixels lit, two dark, repeating — while the same box solid is lit all along.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_ui_dashed_border_runs_three_on_two_off() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        async fn top_row(style: crate::ui::BorderStyle) -> Vec<u8> {
+            let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+            renderer.taa = None;
+            let mut world = World::new();
+            world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+            world.spawn_bundle((
+                crate::ui::Node { position: gizmo_math::Vec2::ZERO, size: gizmo_math::Vec2::splat(128.0), visible: true, ..Default::default() },
+                crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 1.0)),
+                crate::ui::ZIndex(1000),
+            ));
+            world.spawn_bundle((
+                crate::ui::Node { position: gizmo_math::Vec2::splat(24.0), size: gizmo_math::Vec2::splat(80.0), visible: true, border: Vec4::splat(1.0), ..Default::default() },
+                crate::ui::BorderColor(Vec4::ONE),
+                style,
+                crate::ui::ZIndex(1001),
+            ));
+            let f = render_world(&mut renderer, &mut world).await;
+            (30..60).map(|x| f[(24 * 128 + x) * 4]).collect()
+        }
+        let solid = top_row(crate::ui::BorderStyle::Solid).await;
+        assert!(solid.iter().all(|&v| v > 200), "solid all along: {solid:?}");
+        let dashed = top_row(crate::ui::BorderStyle::Dashed).await;
+        let lit: Vec<bool> = dashed.iter().map(|&v| v > 128).collect();
+        let on = lit.iter().filter(|&&l| l).count();
+        assert!((15..=21).contains(&on), "about three in five lit: {on} of 30 — {dashed:?}");
+        // (runs of lit pixels: three long, between runs of two dark)
+        let mut runs = Vec::new();
+        let mut n = 0;
+        for &l in &lit {
+            if l {
+                n += 1;
+            } else if n > 0 {
+                runs.push(n);
+                n = 0;
+            }
+        }
+        assert!(runs.len() >= 4 && runs.iter().all(|&r| (2..=4).contains(&r)), "dashes of about three: {runs:?} — {dashed:?}");
+    });
+}
+
 /// A tooltip that is up is drawn: a dark box beside the pointer with light glyphs in it, in
 /// its element's font — and with an empty text nothing changes.
 #[test]
