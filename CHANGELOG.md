@@ -87,6 +87,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now starts the sound again from the decoder sought to that point, on the same id with its route, fade,
   volume, pitch and pause, and `position` counts from there — no wait on any platform. Test:
   `a_seek_returns_while_nothing_pulls_the_mix_and_plays_from_there`.
+- **A frame-rate cap and vsync a game sets: `gizmo::app::FrameLimit { max_fps, vsync }`.** A resource the
+  windowed loop reads every frame — a settings menu changes it while the game runs. The cap holds the next
+  frame's start `1 / max_fps` after this one's (the loop waits instead of drawing; in the browser it lets
+  animation frames go); vsync switches the present mode. Test: `the_cap_holds_the_next_frame_after_the_last_ones_start`.
+- **Fixed: `key_convention` was red** since the text-field commit added `home` and `end` to gizmo-core's key
+  table without adding them to the test that checks every row against winit.
 - **A game's render budget: `Renderer::set_render_budget(Option<pixels>)`.** The browser and Android start with
   one (640 × 360 and 1280 × 720 worth of pixels), which blurred a UI's text and small icons; a game raises it (or
   removes it) in its setup, and the app's first resize to the window's real size applies it. Test:

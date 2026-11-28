@@ -65,6 +65,8 @@ const EXPECTED: &[(&str, KeyCode)] = &[
         ("enter", KeyCode::Enter),
         ("backspace", KeyCode::Backspace),
         ("delete", KeyCode::Delete),
+        ("home", KeyCode::Home),
+        ("end", KeyCode::End),
         ("lshift", KeyCode::ShiftLeft),
         ("rshift", KeyCode::ShiftRight),
         ("lctrl", KeyCode::ControlLeft),

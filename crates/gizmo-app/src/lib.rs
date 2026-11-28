@@ -57,6 +57,9 @@ pub mod editor_runtime;
 /// Per-frame simulation stepping — the fixed-timestep loop and the once-per-frame
 /// update schedule. Dependency-free, so it is available in every configuration.
 pub mod frame;
+/// The frame rate a game asks for: a cap and vsync ([`FrameLimit`]).
+pub mod frame_limit;
+pub use frame_limit::FrameLimit;
 /// Physical game controllers → `gizmo_core::input::Input`, on every target.
 ///
 /// The browser included: gilrs's wasm backend reads the Web Gamepad API and turns the browser's

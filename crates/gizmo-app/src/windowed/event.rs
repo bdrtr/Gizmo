@@ -565,6 +565,13 @@ impl<State: 'static> App<State> {
         // When this frame began, and how long the loop left before it since the
         // last one ended — the pacing delay, and whatever events ran in it.
         let frame_began = super::FrameInstant::now();
+        // (browser: the page's animation frames come at the display's rate and cannot be put off — one that
+        // comes before the game's cap allows is let go, and the next one asked for)
+        #[cfg(target_arch = "wasm32")]
+        if self.next_frame_at.is_some_and(|at| frame_began < at) {
+            window.request_redraw();
+            return;
+        }
         let gap = self
             .frame_ended_at
             .map(|ended| frame_began.duration_since(ended))
@@ -660,7 +667,8 @@ impl<State: 'static> App<State> {
 
         let ended = super::FrameInstant::now();
         self.frame_ended_at = Some(ended);
-        self.next_frame_at = (!pace.is_zero()).then(|| ended + pace);
+        let period = self.world.get_resource::<crate::FrameLimit>().and_then(|l| l.period());
+        self.next_frame_at = crate::frame_limit::next_frame_at(frame_began, ended, pace, period);
     }
 
     /// The game's part of a frame: its input as a resource, the clock, the fixed steps and the
@@ -795,6 +803,11 @@ impl<State: 'static> App<State> {
         // else submits — see `acquire_backbuffer`.
         if report.reconfigure {
             side.renderer.reconfigure_surface();
+        }
+        // The vsync a game asked for ([`FrameLimit`](crate::FrameLimit)), applied when it changes.
+        if let Some(limit) = self.world.get_resource::<crate::FrameLimit>() {
+            let mode = if limit.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
+            side.renderer.set_present_mode(mode);
         }
         #[cfg(feature = "editor")]
         crate::editor_runtime::sync_render_targets(&mut self.world, &side.renderer, &mut side.painter);
