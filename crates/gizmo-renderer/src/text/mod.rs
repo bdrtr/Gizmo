@@ -518,7 +518,8 @@ impl FontLibrary {
         if let Some(id) = self.by_name(&name) {
             return Ok(id);
         }
-        let bytes = std::fs::read(path).map_err(FontError::Io)?;
+        // (through `gizmo_core::vfs`: the file system, or the browser's mounted asset pack)
+        let bytes = gizmo_core::vfs::read(path).map_err(FontError::Io)?.to_vec();
         self.load_named(&name, bytes)
     }
 

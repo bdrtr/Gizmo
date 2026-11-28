@@ -545,6 +545,15 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     let pos_dy = dpdy(in.world_position);
 #endif
 #endif
+    // A lightmap's light (`baked_light`), sampled here with the derivatives above: further down — after the
+    // shadow loops and the cut-outs — the browser's WGSL compiler (Tint) holds the sample to be in
+    // non-uniform control flow and refuses the whole lit shader (every forward pipeline invalid: a page
+    // that never drew a frame). Naga accepts it, so only a browser showed it.
+#ifdef CUSTOM_SURFACE
+    let baked = vec4<f32>(0.0);
+#else
+    let baked = baked_light(in.tex_coords.zw);
+#endif
     let rain = rain_here(in);
     let ripples = rain_ripples(scene.wetness, in.world_position, scene.cascade_params.z, ripple_px, rain);
 #ifdef DETAILS
@@ -755,11 +764,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     var ambient = albedo * (irradiance + ambient_base) * (1.0 - metallic);
     // A lightmap's light (`MaterialMaps::lightmap`) stands in for the ambient and, below, the
     // irradiance volume — as `deferred_lighting.wgsl` does with what `gbuffer.wgsl` hands it.
-#ifdef CUSTOM_SURFACE
-    let baked = vec4<f32>(0.0);
-#else
-    let baked = baked_light(in.tex_coords.zw);
-#endif
+    // (`baked` is sampled at the top of `shade`, before any branch: see there)
     if (baked.w > 0.5) {
         ambient = albedo * baked.rgb * (1.0 - metallic);
     }

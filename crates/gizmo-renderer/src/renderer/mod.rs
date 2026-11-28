@@ -631,7 +631,7 @@ impl Renderer {
         if let Some(id) = self.sprites.as_ref().and_then(|s| s.by_name(&name)) {
             return Ok(id);
         }
-        let bytes = std::fs::read(path).map_err(crate::sprite::SpriteError::Io)?;
+        let bytes = gizmo_core::vfs::read(path).map_err(crate::sprite::SpriteError::Io)?;
         self.load_sprite_image_named(&name.path, &bytes, filter)
     }
 
@@ -689,7 +689,7 @@ impl Renderer {
                 .map(|b| b.to_vec());
             let bytes = match embedded {
                 Some(bytes) => bytes,
-                None => std::fs::read(member).map_err(crate::sprite::SpriteError::Io)?,
+                None => gizmo_core::vfs::read(member).map_err(crate::sprite::SpriteError::Io)?.to_vec(),
             };
             decoded.push(image::load_from_memory(&bytes).map_err(|_| crate::sprite::SpriteError::Invalid)?.to_rgba8());
         }
@@ -783,7 +783,7 @@ impl Renderer {
             .map(|b| b.to_vec());
         match embedded {
             Some(bytes) => Ok(bytes),
-            None => std::fs::read(path).map_err(crate::sprite::SpriteError::Io),
+            None => gizmo_core::vfs::read(path).map(|b| b.to_vec()).map_err(crate::sprite::SpriteError::Io),
         }
     }
 

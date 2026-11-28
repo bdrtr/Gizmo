@@ -55,9 +55,6 @@ use looping::{decode, Looping};
 use rodio::stream::DeviceSinkBuilder;
 use rodio::{MixerDeviceSink, Player};
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
-use std::io::Read;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -323,6 +320,9 @@ pub struct AudioManager {
     // Which loaded sound each live sink was started from. A sink id is what the engine holds, but
     // a NAME is what a script has: `audio.stop("music")` cannot mean anything else.
     sink_sounds: HashMap<u64, String>,
+    // How each playing sound was started — what `seek` starts it again with, and where in the
+    // sound it started (what `position` adds to the player's own clock).
+    sink_starts: HashMap<u64, SinkStart>,
     next_sink_id: u64,
     // The last value [`AudioManager::set_all_paused`] was asked for, so a host can call it every
     // frame and only a CHANGE reaches the sinks — otherwise a game pausing one sound of its own
@@ -431,6 +431,17 @@ fn wrap<I: rodio::Source>(input: I, reverb: &Arc<reverb::ReverbControl>, env: &S
     Muffle::new(reverb::ReverbStage::new(input, Arc::clone(reverb), Arc::clone(&env.reverb_send)), Arc::clone(&env.muffle))
 }
 
+/// How a playing sound was started (`AudioManager::seek` starts it again from another point).
+#[derive(Debug, Clone)]
+struct SinkStart {
+    name: String,
+    spatial: Option<([f32; 3], [f32; 3], [f32; 3])>,
+    options: PlayOptions,
+    fade: f32,
+    /// Where in the sound it started, in seconds.
+    offset: f32,
+}
+
 /// The length a sound's bytes decode to, if the format states it.
 fn decoded_duration(bytes: &Arc<[u8]>) -> Option<f32> {
     use rodio::Source;
@@ -506,6 +517,7 @@ impl AudioManager {
             active_spatial_sinks: HashMap::new(),
             active_sinks: HashMap::new(),
             sink_sounds: HashMap::new(),
+            sink_starts: HashMap::new(),
             next_sink_id: 1,
             all_paused: false,
             sink_env: HashMap::new(),
@@ -518,13 +530,14 @@ impl AudioManager {
         (manager, master)
     }
 
-    /// Goes to disk, reads the sound and stores it in RAM as a byte array
+    /// Reads the sound through `gizmo_core::vfs` (the file system, or the browser's mounted asset
+    /// pack) and keeps it in RAM as a byte array.
     pub fn load_sound(&mut self, name: &str, path: &str) -> Result<(), AudioError> {
-        let mut file =
-            File::open(Path::new(path)).map_err(|_| AudioError::NotFound(path.to_string()))?;
-        let mut buffer = Vec::new();
-        file.read_to_end(&mut buffer).map_err(AudioError::Io)?;
-        self.sound_buffers.insert(name.to_string(), buffer.into());
+        let buffer = gizmo_core::vfs::read(path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => AudioError::NotFound(path.to_string()),
+            _ => AudioError::Io(e),
+        })?;
+        self.sound_buffers.insert(name.to_string(), buffer);
         Ok(())
     }
 
@@ -870,6 +883,23 @@ impl AudioManager {
         options: &PlayOptions,
         fade: f32,
     ) -> Result<u64, AudioError> {
+        self.start_at(name, spatial, options, fade, None, 0.0, false)
+    }
+
+    /// [`start`](Self::start), `offset` seconds into the sound; `again`: the id of a sound being
+    /// started again ([`seek`](Self::seek)) — it keeps its id, and its route, fade, volume and
+    /// pitch, which the mixer holds by id; `paused`: it starts paused (before it is connected, so
+    /// not one sample of it plays).
+    fn start_at(
+        &mut self,
+        name: &str,
+        spatial: Option<([f32; 3], [f32; 3], [f32; 3])>,
+        options: &PlayOptions,
+        fade: f32,
+        again: Option<u64>,
+        offset: f32,
+        paused: bool,
+    ) -> Result<u64, AudioError> {
         if !self.sound_buffers.contains_key(name) {
             log::error!("AudioManager: '{}' adlı ses bellekte yok!", name);
             return Err(AudioError::NotLoaded(name.to_string()));
@@ -880,20 +910,29 @@ impl AudioManager {
             log::error!("AudioManager: '{}' adlı ses bellekte yok!", name);
             AudioError::NotLoaded(name.to_string())
         })?;
-        let decoder = decode(bytes).map_err(|e| AudioError::Decode(e.to_string()))?;
-        let id = self.next_sink_id;
-        self.next_sink_id = self.next_sink_id.wrapping_add(1);
-
-        self.mixer.route(id, &options.bus);
-        if fade != 1.0 {
-            self.mixer.set_fade(id, fade);
+        let mut decoder = decode(bytes).map_err(|e| AudioError::Decode(e.to_string()))?;
+        // (the decoder itself moves, before anything plays it: no audio thread to wait for)
+        if offset > 0.0 {
+            rodio::Source::try_seek(&mut decoder, std::time::Duration::from_secs_f32(offset)).map_err(|e| AudioError::Seek(e.to_string()))?;
         }
-        let volume = match spatial {
-            Some((emitter, left, right)) => spatial_gain(ear_distance(emitter, left, right), options.max_distance, options.volume),
-            None => options.volume,
+        let id = match again {
+            Some(id) => id,
+            None => {
+                let id = self.next_sink_id;
+                self.next_sink_id = self.next_sink_id.wrapping_add(1);
+                self.mixer.route(id, &options.bus);
+                if fade != 1.0 {
+                    self.mixer.set_fade(id, fade);
+                }
+                let volume = match spatial {
+                    Some((emitter, left, right)) => spatial_gain(ear_distance(emitter, left, right), options.max_distance, options.volume),
+                    None => options.volume,
+                };
+                self.mixer.set_sink_volume(id, volume);
+                self.mixer.set_sink_pitch(id, options.pitch);
+                id
+            }
         };
-        self.mixer.set_sink_volume(id, volume);
-        self.mixer.set_sink_pitch(id, options.pitch);
         let env = SinkEnvironment { muffle: MuffleControl::new(), reverb_send: Arc::new(AtomicBool::new(false)) };
         env.muffle.set_cutoff_hz(self.mixer.cutoff_hz_for(id));
         env.reverb_send.store(self.mixer.reverb_reaches(id), Ordering::Relaxed);
@@ -915,6 +954,9 @@ impl AudioManager {
         let price = |player: &Player| {
             player.set_volume(volume);
             player.set_speed(speed);
+            if paused {
+                player.pause();
+            }
         };
         match spatial {
             Some(at) => {
@@ -931,6 +973,7 @@ impl AudioManager {
         }
         self.sink_env.insert(id, env);
         self.sink_sounds.insert(id, name.to_string());
+        self.sink_starts.insert(id, SinkStart { name: name.to_string(), spatial, options: options.clone(), fade, offset });
         Ok(id)
     }
 
@@ -1044,10 +1087,11 @@ impl AudioManager {
     /// [`duration`](Self::duration). Updated by the audio thread every few milliseconds.
     #[must_use]
     pub fn position(&self, id: u64) -> Option<f32> {
+        let base = self.sink_starts.get(&id).map_or(0.0, |s| s.offset);
         if let Some(s) = self.active_spatial_sinks.get(&id) {
-            return Some(s.get_pos().as_secs_f32());
+            return Some(base + s.get_pos().as_secs_f32());
         }
-        self.active_sinks.get(&id).map(|s| s.get_pos().as_secs_f32())
+        self.active_sinks.get(&id).map(|s| base + s.get_pos().as_secs_f32())
     }
 
     /// Moves a playing sound to `secs` from its start — resuming a track where it was, skipping an
@@ -1056,16 +1100,23 @@ impl AudioManager {
     /// # Errors
     ///
     /// [`AudioError::Seek`] when no such sound is playing, or its format cannot seek.
+    ///
+    /// The sound is started again from `secs`, with the id, route, fade, volume and pitch it has —
+    /// rodio's `Player::try_seek` hands the move to the audio thread and blocks until it has made
+    /// it, and in the browser that thread is the page's own: the wait never ended and froze the
+    /// tab (a game that resumed its music on its first frame never drew one).
     pub fn seek(&mut self, id: u64, secs: f32) -> Result<(), AudioError> {
-        let to = std::time::Duration::from_secs_f32(secs.max(0.0));
-        let result = if let Some(s) = self.active_spatial_sinks.get(&id) {
-            s.try_seek(to)
-        } else if let Some(s) = self.active_sinks.get(&id) {
-            s.try_seek(to)
-        } else {
-            return Err(AudioError::Seek(format!("no playing sound {id}")));
-        };
-        result.map_err(|e| AudioError::Seek(e.to_string()))
+        let Some(start) = self.sink_starts.get(&id).cloned() else { return Err(AudioError::Seek(format!("no playing sound {id}"))) };
+        let paused = self.active_spatial_sinks.get(&id).map(|s| s.is_paused()).or_else(|| self.active_sinks.get(&id).map(|s| s.is_paused()));
+        let Some(paused) = paused else { return Err(AudioError::Seek(format!("no playing sound {id}"))) };
+        if let Some(s) = self.active_spatial_sinks.remove(&id) {
+            s.stop();
+        }
+        if let Some(s) = self.active_sinks.remove(&id) {
+            s.stop();
+        }
+        self.start_at(&start.name, start.spatial, &start.options, start.fade, Some(id), secs.max(0.0), paused)?;
+        Ok(())
     }
 
     /// How long a loaded sound is, in seconds — `None` if it was never loaded or its format does
@@ -1116,6 +1167,7 @@ impl AudioManager {
             .collect();
         self.mixer.retain_routes(|id| live.contains(&id));
         self.sink_sounds.retain(|id, _| live.contains(id));
+        self.sink_starts.retain(|id, _| live.contains(id));
         self.sink_env.retain(|id, _| live.contains(id));
     }
 
@@ -1675,6 +1727,32 @@ mod device_free_tests {
 
     fn energy(s: &[f32]) -> f32 {
         s.iter().map(|x| x * x).sum()
+    }
+
+    /// `seek` returns while nothing pulls the mix — the browser's case, where the mix is pulled by
+    /// the page's own thread between frames (and not at all before a click lets the AudioContext
+    /// start). rodio's `Player::try_seek` waited for the pull, and a game seeking its music on its
+    /// first frame froze the tab. The sound comes back from the sought point, on its own id, and its
+    /// position counts from there; a paused sound stays paused.
+    #[test]
+    fn a_seek_returns_while_nothing_pulls_the_mix_and_plays_from_there() {
+        let (mut m, mut out) = on_output();
+        let id = m.play_looped("tone").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let r = m.seek(id, 0.5);
+            let _ = tx.send(r.is_ok());
+            m
+        });
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(true), "seek waited for the mix to be pulled");
+        let mut m = worker.join().unwrap();
+        assert!(energy(&pull(&mut out, 800)) > 1.0, "it plays after the seek");
+        let p = m.position(id).expect("still playing on its id");
+        assert!((0.5..0.75).contains(&p), "position after seeking to 0.5 s and 0.1 s played: {p}");
+        m.pause(id);
+        m.seek(id, 0.2).unwrap();
+        assert!(pull(&mut out, 800).iter().all(|&s| s == 0.0), "a paused sound stays paused when sought");
+        assert!(m.seek(u64::MAX, 1.0).is_err());
     }
 
     /// A sound started on a muted bus is silent from its first sample. Until 2026-11-26 a sound

@@ -148,7 +148,12 @@ web-sys = { version = "0.3", features = [
     "Storage",
     # `Locale::system_language` in the browser.
     "Navigator",
+    # `web::mount_pack_from`: the game's asset pack, fetched before it starts.
+    "Request",
+    "RequestInit",
+    "Response",
 ] }
+js-sys = "0.3"
 web-time = "1"
 
 [dev-dependencies]

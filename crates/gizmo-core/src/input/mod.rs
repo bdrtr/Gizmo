@@ -63,6 +63,9 @@ pub struct Input {
     keys_just_pressed: HashSet<u32>,  // Bu frame'de yeni basılan
     keys_just_released: HashSet<u32>, // Bu frame'de bırakılan
     /// Keys the platform repeated this frame while held (its auto-repeat) — `is_key_just_pressed_or_repeated`.
+    /// `#[serde(default)]`: a replay recorded before it existed still loads (2026-11-28 it had none, and
+    /// `a_replay_recorded_before_gamepads_still_loads` caught it).
+    #[serde(default)]
     keys_repeated: HashSet<u32>,
 
     // Fare durumları

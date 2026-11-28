@@ -455,7 +455,11 @@ async fn native_fetch_bytes(url: &str) -> Result<Vec<u8>, AssetError> {
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_and_decode_texture_wasm(path: &str) -> Result<(Vec<u8>, u32, u32), AssetError> {
-    let bytes = native_fetch_bytes(path).await?;
+    // (a mounted asset pack or file answers first: `gizmo_core::vfs`)
+    let bytes = match gizmo_core::vfs::read(path) {
+        Ok(b) => b.to_vec(),
+        Err(_) => native_fetch_bytes(path).await?,
+    };
 
     let img = image::load_from_memory(&bytes)
         .map_err(|source| AssetError::ImageDecode {

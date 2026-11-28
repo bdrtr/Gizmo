@@ -314,6 +314,12 @@ fn shade(in: VertexOutput) -> vec4<f32> {
 }
 
 fn shade_unclipped(in: VertexOutput) -> vec4<f32> {
+    // The atlas is single-channel coverage, not colour: it says how much of this pixel the glyph
+    // covers, and the text's own colour says what to paint there. Sampled first, before the branches
+    // on this vertex's mode: after a return on a per-vertex value the browser's WGSL compiler (Tint)
+    // holds an implicit-derivative sample to be in non-uniform control flow and refuses the whole
+    // shader — no text, no UI box on any web page. Naga accepts it, so only a browser showed it.
+    let coverage = textureSample(atlas, atlas_sampler, in.uv).r;
     if (in.modes.x > 2.5) {
         return gradient_glyph(in);
     }
@@ -327,9 +333,6 @@ fn shade_unclipped(in: VertexOutput) -> vec4<f32> {
     if (in.modes.x > 0.5) {
         return styled_box(in);
     }
-    // The atlas is single-channel coverage, not colour: it says how much of this pixel the glyph
-    // covers, and the text's own colour says what to paint there.
-    let coverage = textureSample(atlas, atlas_sampler, in.uv).r;
     return vec4<f32>(in.color.rgb, in.color.a * coverage);
 }
 

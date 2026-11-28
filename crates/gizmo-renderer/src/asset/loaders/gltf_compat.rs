@@ -129,7 +129,7 @@ fn buffer_bytes(doc: &Value, i: usize, bin: &mut Option<Vec<u8>>, base: Option<&
                 return Ok(Some(d));
             }
             let base = base.ok_or_else(|| CompatError::Buffer(format!("{uri}: no folder to read it from")))?;
-            std::fs::read(base.join(uri)).map(Some).map_err(|e| CompatError::Buffer(format!("{uri}: {e}")))
+            gizmo_core::vfs::read(base.join(uri)).map(|b| Some(b.to_vec())).map_err(|e| CompatError::Buffer(format!("{uri}: {e}")))
         }
     }
 }
@@ -332,7 +332,7 @@ pub fn normalize(bytes: &[u8], base: Option<&Path>) -> Result<Option<Vec<u8>>, C
                 continue;
             }
             let base = base.ok_or_else(|| CompatError::Buffer(format!("{uri}: no folder to read it from")))?;
-            let data = std::fs::read(base.join(&uri)).map_err(|e| CompatError::Buffer(format!("{uri}: {e}")))?;
+            let data = gizmo_core::vfs::read(base.join(&uri)).map_err(|e| CompatError::Buffer(format!("{uri}: {e}")))?;
             align4(&mut out);
             let at = out.len();
             out.extend_from_slice(&data);
@@ -382,7 +382,7 @@ fn glb(json: &Value, bin: &[u8]) -> Vec<u8> {
 
 /// `gltf::import` for a path, through [`normalize`] when the file requires what the `gltf` crate refuses.
 pub(crate) fn import(path: &str) -> Result<(gltf::Document, Vec<gltf::buffer::Data>, Vec<gltf::image::Data>), gltf::Error> {
-    let bytes = std::fs::read(path).map_err(gltf::Error::Io)?;
+    let bytes = gizmo_core::vfs::read(path).map_err(gltf::Error::Io)?;
     let base = Path::new(path).parent();
     match normalize(&bytes, base) {
         Ok(Some(plain)) => gltf::import_slice(&plain),

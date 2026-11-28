@@ -170,6 +170,11 @@ pub mod windowed;
 #[cfg(all(target_os = "android", feature = "window"))]
 pub mod android;
 
+/// The browser's side of loading a game: fetching its asset pack into `gizmo_core::vfs` before it
+/// starts ([`mount_pack_from`](web::mount_pack_from)).
+#[cfg(target_arch = "wasm32")]
+pub mod web;
+
 /// The headless runtime — a fixed-timestep loop with no window and no GPU. This is what a
 /// dedicated simulation/game server uses, and it stays available no matter which other
 /// features are on.

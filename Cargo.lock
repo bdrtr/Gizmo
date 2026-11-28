@@ -2845,6 +2845,7 @@ dependencies = [
  "icu_plurals",
  "image",
  "jni 0.21.1",
+ "js-sys",
  "log",
  "pollster 1.0.1",
  "rfd",

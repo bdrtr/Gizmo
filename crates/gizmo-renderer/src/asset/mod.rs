@@ -72,7 +72,7 @@ impl ContentId {
 
     /// The content id of the file at `path`, or `None` if it cannot be read.
     pub fn of_file(path: &Path) -> Option<Self> {
-        std::fs::read(path).ok().map(|b| Self::of(&b))
+        gizmo_core::vfs::read(path).ok().map(|b| Self::of(&b))
     }
 }
 
@@ -80,9 +80,11 @@ impl ContentId {
 //  Free decode helpers (CPU-only, safe to call from worker threads)
 // ============================================================================
 
-/// Decode an image file to RGBA8 on a background thread (no GPU access).
+/// Decode an image file to RGBA8 on a background thread (no GPU access). Read through
+/// `gizmo_core::vfs`: the file system, or a mounted asset pack / file.
 pub fn decode_rgba_image_file(path: &str) -> Result<(Vec<u8>, u32, u32), AssetError> {
-    let img = image::open(path)
+    let bytes = gizmo_core::vfs::read(path).map_err(|e| AssetError::ImageDecode { path: PathBuf::from(path), source: image::ImageError::IoError(e) })?;
+    let img = image::load_from_memory(&bytes)
         .map_err(|source| AssetError::ImageDecode {
             path: PathBuf::from(path),
             source,

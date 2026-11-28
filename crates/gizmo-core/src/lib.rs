@@ -66,6 +66,7 @@ pub mod relationship;
 pub mod system;
 pub mod time;
 pub mod timer;
+pub mod vfs;
 pub mod window;
 pub mod world;
 

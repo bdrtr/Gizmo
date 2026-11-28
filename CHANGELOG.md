@@ -73,6 +73,27 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Asset files read the same on the desktop and in the browser: `gizmo::core::vfs`.** `read`, `exists`, `list`
+  and `read_to_string` answer from what is mounted (`mount_pack`, `mount_file`), and on the desktop from the
+  file system after it. A game's `assets/` folder becomes one pack for the browser (`vfs::write_pack`), which
+  the page fetches and mounts before the game starts (`gizmo::app::web::mount_pack_from("assets.pak")`). The
+  engine's path-taking loaders — fonts, sprite images and atlases, glTF and its buffers, texture files (also
+  the browser's async texture fetch), sounds — read through it, so a path that works on the desktop works in
+  the browser, and a texture a game makes at run time can be mounted and named by path instead of written to
+  a temporary directory. Test: `a_pack_round_trips_and_answers_reads`.
+- **Fixed: `AudioManager::seek` froze a browser tab.** rodio's `Player::try_seek` hands the move to the audio
+  thread and blocks until it is made; in the browser that thread is the page's own (and runs not at all before
+  a click lets the AudioContext start), so a game seeking its music on its first frame never drew one. A seek
+  now starts the sound again from the decoder sought to that point, on the same id with its route, fade,
+  volume, pitch and pause, and `position` counts from there — no wait on any platform. Test:
+  `a_seek_returns_while_nothing_pulls_the_mix_and_plays_from_there`.
+- **Fixed: an input replay recorded before key repeat existed no longer loaded** — `Input::keys_repeated`
+  (2026-11-28) had no `#[serde(default)]`. Test: `a_replay_recorded_before_gamepads_still_loads`.
+- **Fixed: the browser refused the lit and the text shaders** ("'textureSample' must only be called from
+  uniform control flow", Chrome's Tint; naga accepts both). The lightmap is sampled at the top of `shade`, with
+  the derivatives, instead of after the shadow loops and cut-outs (and sampled whatever its strength, chosen
+  after); the glyph atlas before the branches on a vertex's mode. Without the first every forward pipeline of
+  a page was invalid; without the second, no text or UI box drew.
 - **Fixed: a UI box that lost all its children in one frame could panic the layout** ("invalid SlotMap key
   used", inside taffy's rounding pass) when one of them had been absolutely positioned. taffy 0.16 lays a
   childless node out as a leaf, and that path keeps the list of absolute descendants the node positioned

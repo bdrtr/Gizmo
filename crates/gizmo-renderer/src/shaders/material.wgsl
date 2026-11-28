@@ -49,12 +49,15 @@ fn base_colour(uv: vec2<f32>, layer: u32) -> vec4<f32> {
 // untransformed): rgb the light, times the material's strength, and `w` 1 when the material has a
 // lightmap at all. With one, that light stands in for the ambient and the irradiance volume — both
 // paths do the same with it (`gbuffer.wgsl` and `deferred_lighting.wgsl`, `shader.wgsl`).
+//
+// Sampled whatever the strength, and the result chosen after (`base_colour`'s rule): a sample after a
+// return on the material's strength is in non-uniform control flow to the browser's WGSL compiler
+// (Tint), which then refuses the whole lit shader — every forward pipeline of a page invalid, a game
+// that never drew a frame. A material without a lightmap has a 1×1 placeholder bound there.
 fn baked_light(lightmap_uv: vec2<f32>) -> vec4<f32> {
     let strength = material.uv_scale.w;
-    if (strength <= 0.0) {
-        return vec4<f32>(0.0);
-    }
-    return vec4<f32>(textureSample(t_lightmap, s_diffuse, lightmap_uv).rgb * strength, 1.0);
+    let light = textureSample(t_lightmap, s_diffuse, lightmap_uv).rgb * strength;
+    return select(vec4<f32>(light, 1.0), vec4<f32>(0.0), strength <= 0.0);
 }
 
 // KHR_texture_transform: scale, then rotate, then translate the UV (matrix = translation * rotation
