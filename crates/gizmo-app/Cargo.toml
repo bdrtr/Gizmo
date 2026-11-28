@@ -51,7 +51,7 @@ image = { version = "0.25", optional = true }
 default = ["window", "render", "audio", "physics", "scene", "editor", "network", "gamepad"]
 headless = ["physics", "network"]
 network = ["dep:gizmo-net", "gizmo-net/rollback"]
-window = ["dep:winit", "dep:jni", "dep:backtrace", "dep:rfd"]
+window = ["dep:winit", "dep:jni", "dep:backtrace", "dep:rfd", "dep:arboard"]
 render = ["dep:wgpu", "dep:gizmo-renderer", "dep:pollster", "dep:image", "window"]
 audio = ["dep:gizmo-audio"]
 physics = ["dep:gizmo-physics-core", "dep:gizmo-physics-rigid", "dep:gizmo-physics-dynamics"]
@@ -109,6 +109,9 @@ gizmo-scripting = { path = "../gizmo-scripting" , version = "0.11.0", optional =
 # has none rfd can show (it does not build there at all), and a phone app's crash goes to logcat.
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
 rfd = { version = "0.17.2", optional = true }
+# The system clipboard a text field's Ctrl+C / Ctrl+V go through (`gizmo_core::window::Clipboard`), with a
+# window (`window` enables it): X11, Wayland (data-control), Windows, macOS. No images: text only.
+arboard = { version = "3.7", optional = true, default-features = false, features = ["wayland-data-control"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Android: the window is a `NativeActivity`, and winit can only build its event loop there with the

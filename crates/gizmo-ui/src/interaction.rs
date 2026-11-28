@@ -108,7 +108,7 @@ fn key(name: &str) -> u32 {
 /// The box is treated as the half-open interval
 /// `[position, position + size)` on each axis, so that a point on the shared
 /// edge of two adjacent elements belongs to exactly one of them.
-fn point_in_node(point: (f32, f32), node: &Node) -> bool {
+pub(crate) fn point_in_node(point: (f32, f32), node: &Node) -> bool {
     node.visible
         && point.0 >= node.position.x
         && point.0 < node.position.x + node.size.x

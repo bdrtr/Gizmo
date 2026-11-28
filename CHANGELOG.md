@@ -73,6 +73,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Text fields scroll, and use the clipboard.** A field's text no longer spills out of its box: one line
+  shows in its content box and scrolls across to keep the caret in view, a textarea shows in its padding box
+  and scrolls down (to the caret's line, as Chrome: short of the last line's leading), the wheel scrolls it;
+  `TextInput::scrollbar` (`FieldScrollbar`: `::-webkit-scrollbar`'s width and thumb) takes its strip while the
+  text overflows, the text wrapping clear of it. ↑ ↓ move between a textarea's lines at the caret's x (the
+  first line's ↑ to the start, the last's ↓ to the end). Ctrl+C / Ctrl+X / Ctrl+V go through the new
+  `gizmo_core::window::Clipboard`, which the windowed loop installs on the desktop over `arboard` (X11,
+  Wayland data-control, Windows, macOS); a paste into one line drops its breaks, a password is not copied.
+  GPU test: `an_overflowing_textarea_scrolls_to_its_caret_and_draws_its_thumb`.
 - **Text fields edit as a browser's do.** `TextInput` has a caret where the next character goes, drawn a UI
   pixel wide and blinking at Chrome's 500 ms (on its own real-time `TextCaretClock`, so a paused game's menu
   still blinks), and a selection drawn as Chrome draws one in a focused window: the glyphs white on rgb(1, 54,

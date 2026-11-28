@@ -468,6 +468,51 @@ pub enum WindowMode {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AppExit;
 
+/// The system clipboard — what a text field's Ctrl+C, Ctrl+X and Ctrl+V go through. The windowed loop
+/// installs one on the desktop (X11, Wayland, Windows, macOS); a world without one (headless, the
+/// browser, a phone) has no clipboard and those keys do nothing. A test installs its own.
+#[derive(Clone)]
+pub struct Clipboard {
+    read: std::sync::Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    write: std::sync::Arc<dyn Fn(&str) + Send + Sync>,
+}
+
+impl Clipboard {
+    /// A clipboard read by `read` and written by `write`.
+    pub fn new(read: impl Fn() -> Option<String> + Send + Sync + 'static, write: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        Self { read: std::sync::Arc::new(read), write: std::sync::Arc::new(write) }
+    }
+
+    /// One held in memory, for a test: what was written is what is read.
+    #[must_use]
+    pub fn in_memory() -> Self {
+        let held = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+        let w = held.clone();
+        Self::new(move || held.lock().ok()?.clone(), move |s| {
+            if let Ok(mut h) = w.lock() {
+                *h = Some(s.to_string());
+            }
+        })
+    }
+
+    /// Its text, when it holds text.
+    #[must_use]
+    pub fn read(&self) -> Option<String> {
+        (self.read)()
+    }
+
+    /// Puts `text` on it.
+    pub fn write(&self, text: &str) {
+        (self.write)(text);
+    }
+}
+
+impl std::fmt::Debug for Clipboard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Clipboard(..)")
+    }
+}
+
 #[cfg(test)]
 mod display_scale_tests {
     use super::*;

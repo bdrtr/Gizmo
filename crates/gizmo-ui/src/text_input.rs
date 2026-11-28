@@ -7,6 +7,7 @@ use gizmo_core::query::Query;
 use gizmo_core::system::Res;
 
 use crate::components::{Clicked, Interaction};
+use gizmo_math::{Vec2, Vec4};
 
 /// A text field. Put it on a button-like node (a [`ButtonBundle`](crate::ButtonBundle), so it has
 /// an [`Interaction`] and a [`Clicked`]) with a `Text` beside it: the `Text`'s own content is the
@@ -56,6 +57,93 @@ pub struct TextInput {
     /// When and at which character it was last pressed — what makes the next press a double one.
     #[serde(skip)]
     last_press: Option<(f64, usize)>,
+    /// The scrollbar a [`multiline`](Self::multiline) field draws while its text is taller than it
+    /// (`::-webkit-scrollbar`). `None`: the text scrolls with no bar.
+    pub scrollbar: Option<FieldScrollbar>,
+    /// How far its text is scrolled, in window pixels: across for one line, down for a textarea.
+    #[serde(skip)]
+    scroll: Vec2,
+    /// How far it can be.
+    #[serde(skip)]
+    scroll_max: Vec2,
+    /// Its scrollbar is shown (the text overflows), so its text wraps that much narrower.
+    #[serde(skip)]
+    bar: bool,
+    /// The caret and the value's length when the scroll last followed them: an edit or a caret move
+    /// scrolls the caret into view, a wheel does not bring it back.
+    #[serde(skip)]
+    followed: (usize, usize),
+}
+
+/// A textarea's scrollbar, CSS's `::-webkit-scrollbar { width }` and its thumb: a strip `width`
+/// wide inside the right border while the text overflows — the text wraps that much narrower, as a
+/// browser's classic scrollbar takes its room — with a thumb of `thumb` colour and `radius` corners
+/// along it, as long as the share of the text in view.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub struct FieldScrollbar {
+    /// The strip's width.
+    pub width: f32,
+    /// The thumb's colour.
+    pub thumb: Vec4,
+    /// The thumb's corner radius.
+    pub radius: f32,
+}
+
+impl FieldScrollbar {
+    /// A strip `width` wide with a `thumb`-coloured thumb of `radius` corners.
+    #[must_use]
+    pub fn new(width: f32, thumb: Vec4, radius: f32) -> Self {
+        Self { width, thumb, radius }
+    }
+}
+
+/// Where a field's text lies once laid out, in window pixels with nothing scrolled — what
+/// [`text_input_scroll_system`] keeps the caret in view by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct FieldLayout {
+    /// The caret's line, top to bottom, at its place.
+    pub caret: [Vec2; 2],
+    /// What shows of the text: the content box for one line (`<input>`), the padding box less the
+    /// scrollbar for a textarea.
+    pub view: [Vec2; 2],
+    /// The laid-out text's size.
+    pub text: Vec2,
+    /// The content box's size.
+    pub content: Vec2,
+    /// Whether its scrollbar is shown.
+    pub bar: bool,
+    /// The laid-out text's top-left.
+    pub origin: Vec2,
+}
+
+impl FieldLayout {
+    /// A layout: `caret` and `view` rectangles (`[top-left, bottom-right]`), the text's and the content
+    /// box's sizes, and whether the scrollbar shows. Its text starts at the view's top-left until
+    /// [`at`](Self::at) says otherwise.
+    #[must_use]
+    pub fn new(caret: [Vec2; 2], view: [Vec2; 2], text: Vec2, content: Vec2, bar: bool) -> Self {
+        Self { caret, view, text, content, bar, origin: view[0] }
+    }
+
+    /// Builder form: its text's top-left is `origin`.
+    #[must_use]
+    pub fn at(mut self, origin: Vec2) -> Self {
+        self.origin = origin;
+        self
+    }
+}
+
+/// How a field is laid out ([`FieldLayout`]), from whatever lays its text out — the engine installs
+/// one over its fonts. Without one a field does not scroll.
+#[derive(Clone)]
+pub struct FieldMetrics(pub std::sync::Arc<dyn Fn(&gizmo_core::World, Entity) -> Option<FieldLayout> + Send + Sync>);
+
+impl std::fmt::Debug for FieldMetrics {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FieldMetrics(..)")
+    }
 }
 
 /// Which character a point is at in a field: `(world, field, pointer in window pixels)` → the
@@ -95,6 +183,17 @@ pub struct EditKeys {
     pub shift: bool,
     /// Ctrl+A.
     pub select_all: bool,
+}
+
+/// What a paste puts in a field: a line's breaks dropped (`<input>`'s value sanitising), a textarea's
+/// made `\n`.
+fn pasted(text: &str, multiline: bool) -> String {
+    let t = text.replace("\r\n", "\n").replace('\r', "\n");
+    if multiline {
+        t
+    } else {
+        t.replace('\n', "")
+    }
 }
 
 /// Seconds of real time, kept by [`text_input_system`] — what a caret blinks by (game time stops
@@ -168,6 +267,13 @@ impl TextInput {
         (a != c).then(|| a.min(c)..a.max(c))
     }
 
+    /// The selected text, when there is any.
+    #[must_use]
+    pub fn selected_text(&self) -> Option<String> {
+        let r = self.selection()?;
+        Some(self.value.chars().skip(r.start).take(r.end - r.start).collect())
+    }
+
     /// Selects everything — Ctrl+A.
     pub fn select_all(&mut self) {
         self.anchor = Some(0);
@@ -199,6 +305,24 @@ impl TextInput {
     #[must_use]
     pub fn touched(&self) -> f64 {
         self.touched
+    }
+
+    /// How far its text is scrolled, window pixels: `x` for one line, `y` for a textarea.
+    #[must_use]
+    pub fn scroll(&self) -> Vec2 {
+        self.scroll
+    }
+
+    /// How far its text can be scrolled.
+    #[must_use]
+    pub fn scroll_max(&self) -> Vec2 {
+        self.scroll_max
+    }
+
+    /// Whether its [`scrollbar`](Self::scrollbar) shows (its text overflows).
+    #[must_use]
+    pub fn bar_shown(&self) -> bool {
+        self.bar && self.scrollbar.is_some()
     }
 
     /// Whether the caret is drawn at `now` (on [`TextCaretClock`]): solid for half a second after an
@@ -340,6 +464,7 @@ pub fn text_input_system(
     input: Res<Input>,
     time: Option<Res<gizmo_core::time::Time>>,
     clock: Option<gizmo_core::system::ResMut<TextCaretClock>>,
+    clipboard: Option<Res<gizmo_core::window::Clipboard>>,
     mut fields: Query<(Entity, &mut TextInput, Option<&Clicked>, Option<&Interaction>)>,
 ) {
     let now = match clock {
@@ -368,6 +493,11 @@ pub fn text_input_system(
     };
     // (Ctrl+A writes no `a`, but a layout may still report one as text)
     let typed = if ctrl { "" } else { typed };
+    // Ctrl+C, Ctrl+X, Ctrl+V: through the system clipboard, when the world has one (a password is not copied
+    // out, as a browser's is not)
+    let copy = ctrl && input.is_key_just_pressed(key("c"));
+    let cut = ctrl && input.is_key_just_pressed(key("x"));
+    let paste = (ctrl && input.is_key_just_pressed_or_repeated(key("v"))).then(|| clipboard.as_ref().and_then(|c| c.read())).flatten();
     // (a press on a field focuses it, as a browser's mousedown does; a click without a press — a keyboard's
     // Enter on a focused button — too)
     let clicked: Option<Entity> = fields
@@ -385,8 +515,60 @@ pub fn text_input_system(
             // A press that is not on this field takes its focus away.
             field.set_focused(false);
         }
-        field.edit(typed, keys, now);
+        if !field.focused {
+            field.edit("", keys, now);
+            continue;
+        }
+        if copy || cut {
+            if let (Some(text), Some(c)) = (field.selected_text().filter(|_| !field.password), clipboard.as_ref()) {
+                c.write(&text);
+                if cut {
+                    field.edit("", EditKeys { backspace: true, ..EditKeys::default() }, now);
+                }
+            }
+        }
+        let typed = match &paste {
+            Some(p) => format!("{typed}{}", pasted(p, field.multiline)),
+            None => typed.to_string(),
+        };
+        field.edit(&typed, keys, now);
     }
+}
+
+/// ↑ and ↓ in a focused textarea, as a browser's: the caret goes to the line above or below, where the
+/// pointer would put it at the caret's own x ([`CaretHit`], [`FieldMetrics`]); from the first line ↑ goes
+/// to the start, from the last ↓ to the end. Shift selects.
+pub fn text_input_lines_system(world: &mut gizmo_core::World) {
+    let (Some(hit), Some(metrics)) = (world.get_resource::<CaretHit>().map(|h| h.0.clone()), world.get_resource::<FieldMetrics>().map(|m| m.0.clone())) else {
+        return;
+    };
+    let Some((up, down, shift)) = world.get_resource::<Input>().map(|i| {
+        (i.is_key_just_pressed_or_repeated(key("up")), i.is_key_just_pressed_or_repeated(key("down")), i.is_key_pressed(key("lshift")) || i.is_key_pressed(key("rshift")))
+    }) else {
+        return;
+    };
+    if up == down {
+        return;
+    }
+    let Some(e) = world.query::<(Entity, &TextInput)>().iter().find(|(_, f)| f.focused && f.multiline).map(|(e, _)| e) else { return };
+    let Some(l) = metrics(world, e) else { return };
+    let scroll = world.query::<&TextInput>().get(e).map_or(Vec2::ZERO, |f| f.scroll);
+    let h = l.caret[1].y - l.caret[0].y;
+    let first = l.caret[0].y - l.origin.y < h * 0.5;
+    let last = l.caret[1].y + h * 0.5 > l.origin.y + l.text.y;
+    let to = if up && first {
+        Some(0)
+    } else if down && last {
+        world.query::<&TextInput>().get(e).map(|f| f.len())
+    } else {
+        let y = (l.caret[0].y + l.caret[1].y) / 2.0 + if up { -h } else { h };
+        hit(world, e, (l.caret[0].x - scroll.x, y - scroll.y))
+    };
+    let now = world.get_resource::<TextCaretClock>().map_or(0.0, |c| c.0);
+    let mut q = world.query_mut::<&mut TextInput>();
+    let (Some(mut f), Some(to)) = (q.get_mut(e), to) else { return };
+    f.go(to, shift);
+    f.touched = now;
 }
 
 /// What a press and a drag do to a field once [`text_input_system`] has focused it: the caret goes to
@@ -437,6 +619,54 @@ pub fn text_input_pointer_system(world: &mut gizmo_core::World) {
         } else if f.caret != at {
             f.caret = at;
             f.touched = now;
+        }
+    }
+}
+
+/// Keeps each field's text scrolled as a browser does ([`FieldMetrics`]): an edit or a caret move
+/// scrolls just far enough to bring the caret into view — across for one line, down for a textarea
+/// — and the wheel over a textarea scrolls it, [`Scroll`](crate::Scroll)'s 40 px a notch; never
+/// past the text. Without a [`FieldMetrics`] it does nothing.
+pub fn text_input_scroll_system(world: &mut gizmo_core::World) {
+    let Some(metrics) = world.get_resource::<FieldMetrics>().map(|m| m.0.clone()) else { return };
+    let (pointer, wheel) = world.get_resource::<Input>().map_or(((0.0, 0.0), 0.0), |i| (i.mouse_position(), i.mouse_scroll()));
+    let fields: Vec<Entity> = world.query::<(Entity, &TextInput)>().iter().map(|(e, _)| e).collect();
+    for e in fields {
+        let Some(l) = metrics(world, e) else { continue };
+        let over = world.query::<&crate::Node>().get(e).is_some_and(|n| n.visible && crate::interaction::point_in_node(pointer, n));
+        let mut q = world.query_mut::<&mut TextInput>();
+        let Some(mut f) = q.get_mut(e) else { continue };
+        let multiline = f.multiline;
+        let max = if multiline { Vec2::new(0.0, (l.text.y - l.content.y).max(0.0)) } else { Vec2::new((l.text.x + 1.0 - l.content.x).max(0.0), 0.0) };
+        let mut s = f.scroll;
+        let key = (f.caret(), f.value.len());
+        if f.focused && key != f.followed {
+            if multiline {
+                if l.caret[1].y - s.y > l.view[1].y {
+                    s.y = l.caret[1].y - l.view[1].y;
+                }
+                if l.caret[0].y - s.y < l.view[0].y {
+                    s.y = l.caret[0].y - l.view[0].y;
+                }
+            } else {
+                if l.caret[0].x + 1.0 - s.x > l.view[1].x {
+                    s.x = l.caret[0].x + 1.0 - l.view[1].x;
+                }
+                if l.caret[0].x - s.x < l.view[0].x {
+                    s.x = l.caret[0].x - l.view[0].x;
+                }
+            }
+        }
+        if multiline && over && wheel != 0.0 {
+            s.y -= wheel * 40.0;
+        }
+        let s = s.clamp(Vec2::ZERO, max);
+        let followed = if f.focused { key } else { f.followed };
+        if (s, max, l.bar, followed) != (f.scroll, f.scroll_max, f.bar, f.followed) {
+            f.scroll = s;
+            f.scroll_max = max;
+            f.bar = l.bar;
+            f.followed = followed;
         }
     }
 }
@@ -672,5 +902,191 @@ mod tests {
         frame(&mut world, 20.0, false, true, false, 0.1);
         frame(&mut world, 20.0, true, false, false, 0.1);
         assert_eq!(get(&world).2, Some(0..7), "a double press selects the word");
+    }
+
+    /// One line: typing past the right edge scrolls just far enough for the caret, Home scrolls back,
+    /// and the scroll never runs past the text. A textarea: the wheel scrolls it, within its text; an edit
+    /// brings the caret's line back into view. (A fake `FieldMetrics`: 10 px a character, 20 px lines of
+    /// 10 characters, a 50 px view.)
+    #[test]
+    fn a_field_scrolls_to_keep_its_caret_in_view() {
+        use gizmo_core::system::{IntoSystemConfig, Schedule};
+        let mut world = gizmo_core::World::new();
+        world.insert_resource(Input::new());
+        world.insert_resource(crate::text_input::FieldMetrics(std::sync::Arc::new(|w: &gizmo_core::World, e| {
+            let f = w.query::<&TextInput>();
+            let f = f.get(e)?;
+            let (c, n) = (f.caret() as f32, f.value.chars().count() as f32);
+            Some(if f.multiline {
+                let (line, col) = ((c / 10.0).floor(), c % 10.0);
+                let lines = (n / 10.0).ceil().max(1.0);
+                FieldLayout::new([Vec2::new(col * 10.0, line * 20.0), Vec2::new(col * 10.0, line * 20.0 + 20.0)], [Vec2::ZERO, Vec2::new(100.0, 50.0)], Vec2::new(100.0, lines * 20.0), Vec2::new(100.0, 50.0), lines * 20.0 > 50.0)
+            } else {
+                FieldLayout::new([Vec2::new(c * 10.0, 0.0), Vec2::new(c * 10.0, 20.0)], [Vec2::ZERO, Vec2::new(50.0, 20.0)], Vec2::new(n * 10.0, 20.0), Vec2::new(50.0, 20.0), false)
+            })
+        })));
+        let mut field = TextInput::new(0);
+        field.set_focused(true);
+        let e = world.spawn_bundle((field, crate::Node { size: Vec2::new(100.0, 50.0), visible: true, ..Default::default() }));
+        let mut s = Schedule::new();
+        s.add_di_system(text_input_system.into_config().label("t"));
+        s.add_di_system(text_input_scroll_system.into_config().after("t"));
+        s.build();
+        let mut frame = |world: &mut gizmo_core::World, f: &dyn Fn(&mut Input)| {
+            {
+                let mut input = world.get_resource_mut::<Input>().unwrap();
+                input.begin_frame();
+                f(&mut input);
+            }
+            s.run(world, 0.0);
+        };
+        let scroll = |world: &gizmo_core::World| world.query::<&TextInput>().get(e).unwrap().scroll();
+        frame(&mut world, &|i| i.on_text("abcdefgh"));
+        assert_eq!(scroll(&world), Vec2::new(31.0, 0.0), "80 px of text and a caret in a 50 px view");
+        frame(&mut world, &|i| i.on_key_pressed(key("home")));
+        assert_eq!(scroll(&world), Vec2::ZERO);
+        frame(&mut world, &|i| i.on_key_pressed(key("end")));
+        frame(&mut world, &|i| { i.on_key_released(key("end")); i.on_key_pressed(key("backspace")); });
+        frame(&mut world, &|i| { i.on_key_released(key("backspace")); i.on_key_pressed(key("backspace")); });
+        frame(&mut world, &|i| { i.on_key_released(key("backspace")); i.on_key_pressed(key("backspace")); });
+        frame(&mut world, &|i| i.on_key_released(key("backspace")));
+        assert_eq!(scroll(&world), Vec2::new(1.0, 0.0), "five characters left: no more than the text");
+
+        world.query_mut::<&mut TextInput>().get_mut(e).unwrap().multiline = true;
+        frame(&mut world, &|i| i.on_text(&"x".repeat(35)));
+        assert_eq!(scroll(&world), Vec2::new(0.0, 30.0), "four lines in a 50 px view: the last in view");
+        frame(&mut world, &|i| { i.set_mouse_position(10.0, 10.0); i.on_mouse_scroll(1.0); });
+        assert_eq!(scroll(&world), Vec2::ZERO, "the wheel scrolls up, not past the top");
+        frame(&mut world, &|i| i.on_mouse_scroll(-3.0));
+        assert_eq!(scroll(&world), Vec2::new(0.0, 30.0), "nor past the bottom");
+        frame(&mut world, &|i| i.on_mouse_scroll(1.0));
+        frame(&mut world, &|i| i.on_text("y"));
+        assert_eq!(scroll(&world), Vec2::new(0.0, 50.0), "an edit brings the caret back into view (41 characters: a fifth line)");
+        assert_eq!(world.query::<&TextInput>().get(e).unwrap().scroll_max(), Vec2::new(0.0, 50.0));
+    }
+
+    /// Ctrl+C and Ctrl+X put the selection on the clipboard (Ctrl+X takes it out); Ctrl+V puts the
+    /// clipboard's text at the caret — a line's breaks dropped, a textarea's kept; a password is not copied.
+    #[test]
+    fn the_clipboard_keys_copy_cut_and_paste() {
+        use gizmo_core::system::{IntoSystemConfig, Schedule};
+        let mut world = gizmo_core::World::new();
+        world.insert_resource(Input::new());
+        let board = gizmo_core::window::Clipboard::in_memory();
+        world.insert_resource(board.clone());
+        let mut field = TextInput::new(0);
+        field.set_focused(true);
+        field.value = "merhaba dünya".into();
+        field.set_caret(13);
+        let e = world.spawn_bundle((field,));
+        let mut s = Schedule::new();
+        s.add_di_system(text_input_system.into_config());
+        s.build();
+        let mut chord = |world: &mut gizmo_core::World, k: &str, shift_left: bool| {
+            let (ctrl, code) = (key("lctrl"), key(k));
+            {
+                let mut input = world.get_resource_mut::<Input>().unwrap();
+                input.begin_frame();
+                if shift_left {
+                    input.on_key_pressed(key("lshift"));
+                    for _ in 0..5 {
+                        input.on_key_repeated(key("left"));
+                    }
+                    input.on_key_pressed(key("left"));
+                } else {
+                    input.on_key_pressed(ctrl);
+                    input.on_key_pressed(code);
+                }
+            }
+            s.run(world, 0.0);
+            let mut input = world.get_resource_mut::<Input>().unwrap();
+            input.begin_frame();
+            for c in [ctrl, code, key("lshift"), key("left")] {
+                input.on_key_released(c);
+            }
+        };
+        let value = |world: &gizmo_core::World| world.query::<&TextInput>().get(e).unwrap().value.clone();
+        // (select "dünya": Shift+← five times)
+        for _ in 0..5 {
+            let mut f = world.query_mut::<&mut TextInput>();
+            let mut f = f.get_mut(e).unwrap();
+            let c = f.caret();
+            f.go(c - 1, true);
+        }
+        chord(&mut world, "c", false);
+        assert_eq!(board.read().as_deref(), Some("dünya"));
+        chord(&mut world, "x", false);
+        assert_eq!((value(&world), board.read().as_deref()), ("merhaba ".into(), Some("dünya")));
+        board.write("bu\r\ngün");
+        chord(&mut world, "v", false);
+        assert_eq!(value(&world), "merhaba bugün", "a line's breaks dropped");
+        world.query_mut::<&mut TextInput>().get_mut(e).unwrap().multiline = true;
+        chord(&mut world, "v", false);
+        assert_eq!(value(&world), "merhaba bugünbu\ngün", "a textarea's kept");
+        {
+            let mut q = world.query_mut::<&mut TextInput>();
+            let mut f = q.get_mut(e).unwrap();
+            f.password = true;
+            f.select_all();
+        }
+        board.write("önce");
+        chord(&mut world, "c", false);
+        assert_eq!(board.read().as_deref(), Some("önce"), "a password is not copied");
+        let _ = chord;
+    }
+
+    /// ↑ and ↓ in a textarea: to the line above or below at the caret's x; from the first line ↑ goes to the
+    /// start, from the last ↓ to the end; Shift selects. (Fake metrics: 10 px a character, 20 px lines of
+    /// 10 characters.)
+    #[test]
+    fn up_and_down_move_between_a_textareas_lines() {
+        use gizmo_core::system::{IntoSystemConfig, Schedule};
+        let mut world = gizmo_core::World::new();
+        world.insert_resource(Input::new());
+        world.insert_resource(CaretHit(std::sync::Arc::new(|w: &gizmo_core::World, e, (x, y): (f32, f32)| {
+            let n = w.query::<&TextInput>().get(e)?.value.chars().count();
+            let line = (y / 20.0).floor().max(0.0) as usize;
+            Some((line * 10 + (x / 10.0).round() as usize).min(n))
+        })));
+        world.insert_resource(FieldMetrics(std::sync::Arc::new(|w: &gizmo_core::World, e| {
+            let f = w.query::<&TextInput>();
+            let f = f.get(e)?;
+            let (c, n) = (f.caret() as f32, f.value.chars().count() as f32);
+            let (line, col) = ((c / 10.0).floor(), c % 10.0);
+            Some(FieldLayout::new([Vec2::new(col * 10.0, line * 20.0), Vec2::new(col * 10.0, line * 20.0 + 20.0)], [Vec2::ZERO, Vec2::new(100.0, 200.0)], Vec2::new(100.0, (n / 10.0).ceil() * 20.0), Vec2::new(100.0, 200.0), false))
+        })));
+        let mut field = TextInput::new(0).multiline();
+        field.set_focused(true);
+        field.value = "a".repeat(25);
+        field.set_caret(13);
+        let e = world.spawn_bundle((field,));
+        let mut s = Schedule::new();
+        s.add_di_system(text_input_lines_system.into_config());
+        s.build();
+        let mut press = |world: &mut gizmo_core::World, k: &str, shift: bool| {
+            {
+                let mut input = world.get_resource_mut::<Input>().unwrap();
+                input.begin_frame();
+                if shift {
+                    input.on_key_pressed(key("lshift"));
+                }
+                input.on_key_pressed(key(k));
+            }
+            s.run(world, 0.0);
+            let mut input = world.get_resource_mut::<Input>().unwrap();
+            input.begin_frame();
+            input.on_key_released(key(k));
+            input.on_key_released(key("lshift"));
+        };
+        let caret = |world: &gizmo_core::World| world.query::<&TextInput>().get(e).unwrap().caret();
+        press(&mut world, "up", false);
+        assert_eq!(caret(&world), 3);
+        press(&mut world, "up", false);
+        assert_eq!(caret(&world), 0, "from the first line: the start");
+        press(&mut world, "down", false);
+        press(&mut world, "down", false);
+        assert_eq!(caret(&world), 20);
+        press(&mut world, "down", true);
+        assert_eq!((caret(&world), world.query::<&TextInput>().get(e).unwrap().selection()), (25, Some(20..25)), "from the last: the end, Shift selecting");
     }
 }

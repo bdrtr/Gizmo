@@ -21157,6 +21157,64 @@ fn a_focused_text_field_draws_its_selection_and_caret() {
     });
 }
 
+/// **A textarea taller than its box scrolls as Chrome's does**: with the caret at the end its last line
+/// shows at the bottom, nothing of its text is drawn outside the box, and its scrollbar's thumb sits at the
+/// bottom of an 8 px strip inside the right border, the text wrapping clear of it.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn an_overflowing_textarea_scrolls_to_its_caret_and_draws_its_thumb() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let font = renderer.load_font(gizmo_renderer::text::synthetic::synthetic_face()).expect("the synthetic face");
+        let mut world = World::new();
+        world.insert_resource(crate::core::window::WindowInfo { width: 128.0, height: 128.0 });
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        world.spawn_bundle((
+            crate::ui::Node { position: gizmo_math::Vec2::ZERO, size: gizmo_math::Vec2::splat(128.0), visible: true, ..Default::default() },
+            crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 1.0)),
+            crate::ui::ZIndex(1000),
+        ));
+        // (a 100 × 60 box, 1 px border, 5 px padding: 88 px of content; "A" every 12 px, 22 px lines)
+        let mut input = crate::ui::TextInput::new(0).multiline();
+        input.scrollbar = Some(crate::ui::FieldScrollbar::new(8.0, Vec4::ONE, 4.0));
+        input.set_focused(true);
+        input.edit(&"A".repeat(30), crate::ui::EditKeys::default(), 0.0);
+        let node = crate::ui::Node {
+            position: gizmo_math::Vec2::new(10.0, 30.0),
+            size: gizmo_math::Vec2::new(100.0, 60.0),
+            visible: true,
+            border: Vec4::ONE,
+            inset: Vec4::splat(6.0),
+            ..Default::default()
+        };
+        let field = world.spawn_bundle((node, gizmo_renderer::components::Text::screen("", font, 20.0, gizmo_math::Vec2::ZERO).with_max_width(88.0), input, crate::ui::ZIndex(1001)));
+        render_world(&mut renderer, &mut world).await;
+        world.insert_resource(crate::core::input::Input::new());
+        crate::ui::text_input_scroll_system(&mut world);
+        let f = world.query::<&crate::ui::TextInput>().get(field).unwrap().clone();
+        // (as Chrome: the caret's line at the bottom of the view, short of the last line's leading — its
+        // 85 of 94 measured)
+        assert!(f.bar_shown() && f.scroll().y > 0.0 && f.scroll().y < f.scroll_max().y, "scrolled to the caret: {:?} of {:?}", f.scroll(), f.scroll_max());
+        let frame = render_world(&mut renderer, &mut world).await;
+        let lit = |x: usize, y: usize| { let i = (y * 128 + x) * 4; frame[i] > 128 };
+        assert!(!(0..128).any(|x| (0..30).any(|y| lit(x, y))) && !(0..128).any(|x| (91..128).any(|y| lit(x, y))), "nothing drawn outside the box");
+        // (the thumb: the strip 101..109, its bottom lit, its top not)
+        assert!(lit(105, 80) && !lit(105, 40), "the thumb at the bottom of the strip");
+        // (the last line's glyphs near the bottom of the view, clear of the strip)
+        assert!((16..100).any(|x| (70..89).any(|y| lit(x, y))), "the last line shows at the bottom");
+        assert!(!(98..101).any(|x| (31..89).any(|y| lit(x, y))), "the text wraps clear of the strip");
+    });
+}
+
 /// `BorderStyle::Dashed` is CSS's dashed border: along a 1-pixel white border the top edge runs dash, gap,
 /// dash — three pixels lit, two dark, repeating — while the same box solid is lit all along.
 #[test]

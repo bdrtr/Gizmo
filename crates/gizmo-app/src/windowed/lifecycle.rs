@@ -390,9 +390,48 @@ impl<State: 'static> App<State> {
     }
 }
 
+/// The desktop's clipboard ([`gizmo_core::window::Clipboard`]) through `arboard`, opened when first used and
+/// kept: a read or a write that fails is logged and is nothing.
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+fn system_clipboard() -> gizmo_core::window::Clipboard {
+    let board = std::sync::Arc::new(std::sync::Mutex::new(None::<arboard::Clipboard>));
+    let open = |b: &std::sync::Mutex<Option<arboard::Clipboard>>, f: &mut dyn FnMut(&mut arboard::Clipboard)| {
+        let Ok(mut held) = b.lock() else { return };
+        if held.is_none() {
+            match arboard::Clipboard::new() {
+                Ok(c) => *held = Some(c),
+                Err(error) => {
+                    tracing::warn!(%error, "[App] the clipboard would not open");
+                    return;
+                }
+            }
+        }
+        if let Some(c) = held.as_mut() {
+            f(c);
+        }
+    };
+    let w = board.clone();
+    gizmo_core::window::Clipboard::new(
+        move || {
+            let mut out = None;
+            open(&board, &mut |c| out = c.get_text().map_err(|error| tracing::debug!(%error, "[App] no text on the clipboard")).ok());
+            out
+        },
+        move |text| open(&w, &mut |c| {
+            if let Err(error) = c.set_text(text.to_string()) {
+                tracing::warn!(%error, "[App] the clipboard would not take the text");
+            }
+        }),
+    )
+}
+
 impl<State: 'static> ApplicationHandler for App<State> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.world.insert_resource(gizmo_core::window::WindowVisibility::new(false));
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+        if self.world.get_resource::<gizmo_core::window::Clipboard>().is_none() {
+            self.world.insert_resource(system_clipboard());
+        }
         // Back while the renderer is being built: it is given a new surface when it is done.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(pending) = self.pending_init.as_mut() {

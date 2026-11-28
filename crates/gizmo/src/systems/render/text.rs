@@ -65,28 +65,88 @@ pub(crate) fn publish_text_measure(world: &mut World, renderer: &Renderer) {
     }
     world.insert_resource(text_content_measure(fonts.clone()));
     world.insert_resource(text_caret_hit(fonts.clone()));
+    world.insert_resource(text_field_metrics(fonts.clone()));
     world.insert_resource(MeasuredFonts(fonts));
 }
 
-/// The [`CaretHit`](crate::ui::CaretHit) for a text field drawn by this module: its shown text (dots for a
-/// password) laid out with `fonts` where the draw places it — in its box, at the UI's scale — and the
-/// character boundary nearest the pointer.
+/// A text field as the draw lays it out: its shown text (dots for a password) at the UI's scale, wrapping
+/// narrower by its scrollbar while that shows; where that text is anchored with nothing scrolled; and what of
+/// it shows — the content box for one line, the padding box less the scrollbar for a textarea.
+#[cfg(feature = "ui")]
+pub(crate) struct FieldView {
+    pub item: Text,
+    pub anchor: Vec2,
+    pub view: [Vec2; 2],
+    pub content: Vec2,
+    pub bar: bool,
+}
+
+/// [`FieldView`] of field `e`: `bar` says whether its scrollbar shows (`None`: decide — it shows when the
+/// text, laid out full width, is taller than the content box).
+#[cfg(feature = "ui")]
+pub(crate) fn field_view(world: &World, fonts: &crate::renderer::text::FontLibrary, e: Entity, k: f32, bar: Option<bool>) -> Option<FieldView> {
+    let texts = world.query::<&Text>();
+    let t = texts.get(e)?;
+    let fields = world.query::<&crate::ui::TextInput>();
+    let f = fields.get(e)?;
+    let nodes = world.query::<&crate::ui::Node>();
+    let n = nodes.get(e)?;
+    let mut item = if k == 1.0 { t.clone() } else { scale_text(t, k) };
+    item.content = f.display().unwrap_or_default();
+    let (position, size) = (n.content_position(), n.content_size());
+    let anchor = position + size * item.anchor.factors();
+    let width = f.scrollbar.filter(|_| f.multiline).map_or(0.0, |b| b.width * k);
+    let bar = width > 0.0
+        && bar.unwrap_or_else(|| fonts.layout_text(&item, item.max_width).is_some_and(|l| l.height > size.y + 0.5));
+    if bar {
+        item.max_width = item.max_width.map(|w| (w - width).max(1.0));
+    }
+    let view = if f.multiline {
+        let lo = n.position + Vec2::new(n.border.x, n.border.y);
+        let hi = n.position + n.size - Vec2::new(n.border.z + if bar { width } else { 0.0 }, n.border.w);
+        [lo, hi]
+    } else {
+        [position, position + size]
+    };
+    Some(FieldView { item, anchor, view, content: size, bar })
+}
+
+/// The UI scale a field's text is drawn at.
+#[cfg(feature = "ui")]
+fn field_scale(world: &World, e: Entity) -> f32 {
+    text_scale(world, true, false).unwrap_or(1.0) * TextLookups::new(world).node_scale(e)
+}
+
+/// The [`FieldMetrics`](crate::ui::FieldMetrics) for a text field drawn by this module: its caret, view and
+/// text size as [`field_view`] lays it out with `fonts`.
+#[cfg(feature = "ui")]
+#[must_use]
+pub fn text_field_metrics(fonts: std::sync::Arc<crate::renderer::text::FontLibrary>) -> crate::ui::FieldMetrics {
+    crate::ui::FieldMetrics(std::sync::Arc::new(move |world: &World, e: Entity| {
+        let v = field_view(world, &fonts, e, field_scale(world, e), None)?;
+        let fields = world.query::<&crate::ui::TextInput>();
+        let f = fields.get(e)?;
+        let screen = world.get_resource::<crate::core::window::WindowInfo>().map_or(Vec2::ONE, |w| Vec2::new(w.width, w.height));
+        let c = f.display_byte(f.caret());
+        let caret = crate::renderer::text::text_range_rects(&fonts, &v.item, Some(v.anchor), screen, c, c).into_iter().next()?;
+        let laid = fonts.layout_text(&v.item, v.item.max_width)?;
+        let size = Vec2::new(laid.width, laid.height);
+        Some(crate::ui::FieldLayout::new(caret, v.view, size, v.content, v.bar).at(v.anchor - v.item.anchor.factors() * size))
+    }))
+}
+
+/// The [`CaretHit`](crate::ui::CaretHit) for a text field drawn by this module: its text laid out with
+/// `fonts` where the draw places it ([`field_view`], scrolled) and the character boundary nearest the pointer.
 #[cfg(feature = "ui")]
 #[must_use]
 pub fn text_caret_hit(fonts: std::sync::Arc<crate::renderer::text::FontLibrary>) -> crate::ui::CaretHit {
     crate::ui::CaretHit(std::sync::Arc::new(move |world: &World, e: Entity, (x, y): (f32, f32)| {
-        let texts = world.query::<&Text>();
-        let t = texts.get(e)?;
         let fields = world.query::<&crate::ui::TextInput>();
         let f = fields.get(e)?;
-        let (position, size) = ui_text_box(world, e)?;
-        let k = text_scale(world, true, false).unwrap_or(1.0) * TextLookups::new(world).node_scale(e);
-        let mut item = if k == 1.0 { t.clone() } else { scale_text(t, k) };
-        item.content = f.display().unwrap_or_default();
-        let anchor = position + size * item.anchor.factors();
+        let v = field_view(world, &fonts, e, field_scale(world, e), Some(f.bar_shown()))?;
         let screen = world.get_resource::<crate::core::window::WindowInfo>().map_or(Vec2::ONE, |w| Vec2::new(w.width, w.height));
         let bounds: Vec<usize> = (0..=f.value.chars().count()).map(|i| f.display_byte(i)).collect();
-        crate::renderer::text::text_caret_at(&fonts, &item, Some(anchor), screen, Vec2::new(x, y), &bounds)
+        crate::renderer::text::text_caret_at(&fonts, &v.item, Some(v.anchor - f.scroll()), screen, Vec2::new(x, y), &bounds)
     }))
 }
 
@@ -998,6 +1058,43 @@ pub fn record_text(
                 &scaled
             }
         };
+        // A text field's text scrolls (`TextInput::scroll`) and shows only in its view — the content box for
+        // one line, the padding box less its scrollbar for a textarea — wrapping narrower by the scrollbar while
+        // that shows, whose thumb is drawn after it.
+        #[cfg(feature = "ui")]
+        let fielded;
+        #[cfg(feature = "ui")]
+        let (item, anchor, clip, thumb) = match (lookups.ui.inputs.get(id), lookups.ui.nodes.get(id), anchor) {
+            (Some(f), Some(n), Some(at)) => {
+                let kk = k.unwrap_or(1.0);
+                let width = f.scrollbar.filter(|_| f.multiline).map_or(0.0, |b| b.width * kk);
+                let mut t = item.clone();
+                if f.bar_shown() {
+                    t.max_width = t.max_width.map(|w| (w - width).max(1.0));
+                }
+                let view = if f.multiline {
+                    [n.position + Vec2::new(n.border.x, n.border.y), n.position + n.size - Vec2::new(n.border.z + if f.bar_shown() { width } else { 0.0 }, n.border.w)]
+                } else {
+                    [n.content_position(), n.content_position() + n.content_size()]
+                };
+                let clip = Some(match clip {
+                    Some([lo, hi]) => [lo.max(view[0]), hi.min(view[1])],
+                    None => view,
+                });
+                let thumb = f.scrollbar.filter(|_| f.bar_shown()).map(|b| {
+                    let top = n.position.y + n.border.y;
+                    let track = (n.size.y - n.border.y - n.border.w).max(1.0);
+                    let total = track + f.scroll_max().y;
+                    let len = (track * track / total).max(2.0 * b.width * kk).min(track);
+                    let at = if f.scroll_max().y > 0.0 { (track - len) * f.scroll().y / f.scroll_max().y } else { 0.0 };
+                    let x = n.position.x + n.size.x - n.border.z - width;
+                    (Vec2::new(x, top + at), Vec2::new(width, len), b.thumb * Vec4::new(1.0, 1.0, 1.0, alpha), b.radius * kk)
+                });
+                fielded = t;
+                (&fielded, Some(at - f.scroll()), clip, thumb)
+            }
+            _ => (item, anchor, clip, None),
+        };
         let round = if item.space.needs_world_position() { None } else { lookups.clip_shape(id) };
         text.set_round_clip(round);
         // A focused field's selection is drawn white on Chrome's highlight: its colour moves into spans so the
@@ -1040,6 +1137,10 @@ pub fn record_text(
                 let c = item.spans.first().map_or(item.color, |s| s.color * item.color);
                 text.queue_rect_clipped(lo, Vec2::new(w, hi.y - lo.y), c, screen, clip);
             }
+        }
+        #[cfg(feature = "ui")]
+        if let Some((at, size, color, radius)) = thumb {
+            text.queue_box(at, size, color, color, crate::renderer::text::GradientAxis::Vertical, Vec4::ZERO, Vec4::ZERO, Vec4::splat(radius.min(size.x / 2.0)), screen);
         }
         text.set_round_clip(None);
     }
