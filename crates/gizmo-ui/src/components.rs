@@ -1317,6 +1317,19 @@ impl std::fmt::Debug for ContentMeasure {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ClipContent;
 
+/// What the cursor looks like while the pointer is over this node or any descendant that does not
+/// say otherwise — CSS's `cursor`, which children inherit: a hand over a button and its label, a
+/// barred circle over a disabled one, the arrow over a panel that sits on a game showing a
+/// crosshair.
+///
+/// The node in front under the pointer is asked first, then its ancestors; the first `UiCursor`
+/// found is written to [`HoverCursor`](gizmo_core::window::HoverCursor) and wins over the game's
+/// [`CursorOptions::shape`](gizmo_core::window::CursorOptions::shape). Where no node on that path
+/// has one, the game's shape shows — a full-window layout container does not take the cursor from
+/// the game unless it is given one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UiCursor(pub gizmo_core::window::CursorShape);
+
 /// Which layer a UI node — and everything under it that does not set its own — is painted and
 /// hit-tested on. Higher is in front; the default (no component) is `0`.
 ///
@@ -1511,7 +1524,7 @@ impl Scroll {
 /// Marker component for the root of a UI tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UiRoot;
-gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur);
+gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur, UiCursor);
 
 #[cfg(test)]
 mod tests {

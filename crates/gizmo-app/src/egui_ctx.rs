@@ -25,6 +25,71 @@ pub struct EguiContext {
     pub context: Context,
     /// `egui_winit` platform state translating window events into egui input.
     pub state: State,
+    /// What the last frame asked of the cursor — see [`EguiCursor`].
+    pub(crate) cursor: EguiCursor,
+}
+
+/// What a frame of the overlay UI asks of the cursor. The app decides the window's cursor, not
+/// `egui_winit`: it shows egui's while the pointer is over egui (a window, a panel, a drag that
+/// began on one) and the game's elsewhere (`App::apply_cursor`).
+///
+/// `egui_winit` sets the cursor only when the icon it is handed changes and forgets what it set
+/// when the pointer leaves the window, so letting it apply egui's icon while the game applies its
+/// own would leave whichever wrote last: the game's crosshair over an egui panel whose icon had not
+/// changed, egui's arrow over the game after the pointer came back into the window.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub(crate) enum EguiCursor {
+    /// The pointer is not over egui: the game's cursor shows.
+    #[default]
+    Free,
+    /// Over egui: its icon.
+    Icon(egui::CursorIcon),
+    /// Over egui, which drew its own cursor image: `egui_winit` applies that one.
+    Image,
+}
+
+/// `egui_winit`'s `translate_cursor` (private there): an egui icon as the window's; `None` hides
+/// the cursor (`CursorIcon::None`).
+pub(crate) fn winit_cursor(icon: egui::CursorIcon) -> Option<winit::window::CursorIcon> {
+    use egui::CursorIcon as E;
+    use winit::window::CursorIcon as W;
+    Some(match icon {
+        E::None => return None,
+        E::Alias => W::Alias,
+        E::AllScroll => W::AllScroll,
+        E::Cell => W::Cell,
+        E::ContextMenu => W::ContextMenu,
+        E::Copy => W::Copy,
+        E::Crosshair => W::Crosshair,
+        E::Default => W::Default,
+        E::Grab => W::Grab,
+        E::Grabbing => W::Grabbing,
+        E::Help => W::Help,
+        E::Move => W::Move,
+        E::NoDrop => W::NoDrop,
+        E::NotAllowed => W::NotAllowed,
+        E::PointingHand => W::Pointer,
+        E::Progress => W::Progress,
+        E::ResizeHorizontal => W::EwResize,
+        E::ResizeNeSw => W::NeswResize,
+        E::ResizeNwSe => W::NwseResize,
+        E::ResizeVertical => W::NsResize,
+        E::ResizeEast => W::EResize,
+        E::ResizeSouthEast => W::SeResize,
+        E::ResizeSouth => W::SResize,
+        E::ResizeSouthWest => W::SwResize,
+        E::ResizeWest => W::WResize,
+        E::ResizeNorthWest => W::NwResize,
+        E::ResizeNorth => W::NResize,
+        E::ResizeNorthEast => W::NeResize,
+        E::ResizeColumn => W::ColResize,
+        E::ResizeRow => W::RowResize,
+        E::Text => W::Text,
+        E::VerticalText => W::VerticalText,
+        E::Wait => W::Wait,
+        E::ZoomIn => W::ZoomIn,
+        E::ZoomOut => W::ZoomOut,
+    })
 }
 
 /// The draw's side of the overlay UI: the `egui_wgpu` renderer that paints an [`EguiFrame`] over
@@ -97,7 +162,7 @@ impl EguiContext {
             },
         );
 
-        let ctx = Self { context, state };
+        let ctx = Self { context, state, cursor: EguiCursor::Free };
         ctx.apply_theme();
         (ctx, EguiPainter { renderer, frame_count: 0 })
     }
@@ -141,7 +206,22 @@ impl EguiContext {
 
     /// Closes a UI frame from [`Self::run`]: applies its platform output (cursor shape, clipboard,
     /// IME — as true for a frame that is never painted as for one that is) and tessellates it.
+    ///
+    /// The cursor is the app's to set (see `EguiCursor`): `egui_winit` is handed the arrow every frame,
+    /// which it sets once (and again when the pointer comes back into the window, before the app
+    /// does), unless egui drew a cursor image of its own while the pointer is over it.
     pub fn end_frame(&mut self, window: &Window, mut full_output: egui::FullOutput) -> EguiFrame {
+        let over = self.context.is_pointer_over_egui() || self.context.egui_is_using_pointer();
+        let output = &mut full_output.platform_output;
+        self.cursor = match (over, output.cursor_image.is_some()) {
+            (false, _) => EguiCursor::Free,
+            (true, false) => EguiCursor::Icon(output.cursor_icon),
+            (true, true) => EguiCursor::Image,
+        };
+        if self.cursor != EguiCursor::Image {
+            output.cursor_icon = egui::CursorIcon::Default;
+            output.cursor_image = None;
+        }
         self.state.handle_platform_output(window, std::mem::take(&mut full_output.platform_output));
         let pixels_per_point = window.scale_factor() as f32;
         let paint_jobs = self.context.tessellate(std::mem::take(&mut full_output.shapes), pixels_per_point);

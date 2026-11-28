@@ -135,6 +135,67 @@ pub fn pointer_over_ui(world: &gizmo_core::World) -> bool {
         }
 }
 
+/// Writes [`HoverCursor`](gizmo_core::window::HoverCursor): the [`UiCursor`](crate::UiCursor) of the
+/// node in front under the pointer, or of its nearest ancestor with one; `None` where none has.
+///
+/// In front: on the highest layer ([`ZIndex`]) under the pointer, then the deepest in the tree (a
+/// label over its button), then the last spawned. A node outside a clipping ancestor's box is not
+/// under the pointer there, as it is not drawn there.
+pub fn ui_cursor_system(
+    input: Res<Input>,
+    mut hover: ResMut<gizmo_core::window::HoverCursor>,
+    nodes: Query<(Entity, &Node)>,
+    links: Query<(Option<&ZIndex>, Option<&Parent>)>,
+    cursors: Query<&crate::components::UiCursor>,
+    clippers: Query<(&Node, Option<&ClipContent>, Option<&Scroll>)>,
+) {
+    let p = input.mouse_position();
+    let parent = |e: Entity| links.get(e).and_then(|(_, p)| p.and_then(|p| links.live(p.0)));
+    let clipped_out = |e: Entity| {
+        let mut at = parent(e);
+        for _ in 0..256 {
+            let Some(a) = at else { return false };
+            if let Some((n, c, s)) = clippers.get(a) {
+                if (c.is_some() || s.is_some()) && !point_in_node(p, n) {
+                    return true;
+                }
+            }
+            at = parent(a);
+        }
+        false
+    };
+    let depth = |e: Entity| {
+        let mut d = 0;
+        let mut at = parent(e);
+        while let Some(a) = at {
+            d += 1;
+            if d > 256 {
+                break;
+            }
+            at = parent(a);
+        }
+        d
+    };
+    let front = nodes
+        .iter()
+        .filter(|(e, n)| point_in_node(p, n) && !clipped_out(*e))
+        .map(|(e, _)| (layer_with(e, |id| links.get(id).and_then(|(z, _)| z.map(|z| z.0)), parent), depth(e), e))
+        .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.id().cmp(&b.2.id())));
+    let mut shape = None;
+    let mut at = front.map(|f| f.2);
+    for _ in 0..256 {
+        let Some(e) = at else { break };
+        if let Some(c) = cursors.get(e) {
+            shape = Some(c.0);
+            break;
+        }
+        at = parent(e);
+    }
+    if hover.0 != shape {
+        hover.0 = shape;
+    }
+}
+
 /// System that updates each element's [`Interaction`] state from the current
 /// mouse position and button state, and its [`Clicked`] signal where it has one.
 pub fn ui_interaction_system(
@@ -671,6 +732,43 @@ mod tests {
 
     fn clicked(world: &gizmo_core::World, id: Entity) -> bool {
         world.query::<&Clicked>().get(id).is_some_and(|c| c.0)
+    }
+
+    /// `UiCursor` is CSS's inherited `cursor`: the button's hand shows over its label too; a node
+    /// with none (a full-window container, the game behind) leaves `None`, so the game's shape
+    /// shows; a higher layer in front takes the pointer; a child clipped out of its panel is not
+    /// under the pointer where it would have been.
+    #[test]
+    fn the_cursor_is_the_hovered_nodes_or_its_nearest_ancestors() {
+        use gizmo_core::hierarchy::HierarchyExt;
+        use gizmo_core::system::{IntoSystemConfig, Schedule};
+        use gizmo_core::window::{CursorShape, HoverCursor};
+        use crate::components::UiCursor;
+        let mut world = gizmo_core::World::new();
+        world.insert_resource(Input::new());
+        world.insert_resource(HoverCursor::default());
+        let _screen = world.spawn_bundle((node((0.0, 0.0), (800.0, 600.0)),));
+        let button = world.spawn_bundle((node((0.0, 0.0), (100.0, 40.0)), UiCursor(CursorShape::Pointer)));
+        let label = world.spawn_bundle((node((10.0, 10.0), (50.0, 20.0)),));
+        world.add_child(button, label);
+        let _popup = world.spawn_bundle((node((80.0, 0.0), (100.0, 100.0)), UiCursor(CursorShape::Default), ZIndex(5)));
+        let panel = world.spawn_bundle((node((300.0, 0.0), (100.0, 100.0)), ClipContent));
+        let spill = world.spawn_bundle((node((300.0, 50.0), (100.0, 200.0)), UiCursor(CursorShape::NotAllowed)));
+        world.add_child(panel, spill);
+        let mut s = Schedule::new();
+        s.add_di_system(ui_cursor_system.into_config());
+        s.build();
+        let mut at = |p: (f32, f32)| {
+            world.get_resource_mut::<Input>().unwrap().set_mouse_position(p.0, p.1);
+            s.run(&mut world, 0.0);
+            world.get_resource::<HoverCursor>().unwrap().0
+        };
+        assert_eq!(at((20.0, 15.0)), Some(CursorShape::Pointer), "the label inherits the button's");
+        assert_eq!(at((5.0, 35.0)), Some(CursorShape::Pointer), "the button itself");
+        assert_eq!(at((90.0, 20.0)), Some(CursorShape::Default), "the popup in front");
+        assert_eq!(at((500.0, 300.0)), None, "a container without one leaves the game's");
+        assert_eq!(at((350.0, 80.0)), Some(CursorShape::NotAllowed), "inside the clipping panel");
+        assert_eq!(at((350.0, 200.0)), None, "clipped out: not under the pointer there");
     }
 
     /// A plain panel counts as UI, not only a button; outside every node is the world.

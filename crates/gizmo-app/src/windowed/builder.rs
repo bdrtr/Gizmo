@@ -43,7 +43,9 @@ impl<State: 'static> App<State> {
             handed_at: None,
             frame_ended_at: None,
             next_frame_at: None,
-            applied_cursor: gizmo_core::window::CursorOptions::free(),
+            // The window is made with the platform's free, visible arrow.
+            applied_cursor: Some(super::AppliedCursor::initial()),
+            custom_cursors: std::collections::HashMap::new(),
             // A desktop window is made windowed. Android's mode is applied on the first frame: there
             // the bars are the system's, and `Fullscreen` is the default (`App::run`).
             applied_mode: if cfg!(target_os = "android") { None } else { Some(gizmo_core::window::WindowMode::Windowed) },

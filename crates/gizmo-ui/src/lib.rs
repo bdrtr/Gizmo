@@ -151,7 +151,7 @@ pub use components::*;
 pub use bundles::*;
 pub use layout::*;
 pub use interaction::{
-    layer_with, pointer_over_ui, ui_double_click_system, ui_drag_system, ui_drop_system, ui_dropdown_system, ui_tooltip_system, ui_layer, ui_scroll_system, ui_slider_system, ui_toggle_system,
+    layer_with, pointer_over_ui, ui_cursor_system, ui_double_click_system, ui_drag_system, ui_drop_system, ui_dropdown_system, ui_tooltip_system, ui_layer, ui_scroll_system, ui_slider_system, ui_toggle_system,
     UiNavigation,
 };
 pub use text_input::{text_input_system, TextInput};
@@ -192,10 +192,13 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
     world.register_component_type::<ContentSize>();
     world.register_component_type::<BackdropBlur>();
     world.register_component_type::<UiRoot>();
+    world.register_component_type::<UiCursor>();
 
     world.insert_resource(UiContext::new());
     // Keyboard/gamepad navigation, off until a menu turns it on.
     let _ = world.get_resource_mut_or_default::<interaction::UiNavigation>();
+    // What the cursor looks like over the UI, for the window (see `UiCursor`).
+    let _ = world.get_resource_mut_or_default::<gizmo_core::window::HoverCursor>();
     // Ensure a WindowInfo exists so `ui_layout_system`'s `Res<WindowInfo>` always
     // resolves (a missing resource would skip the whole system). Under gizmo-app the
     // resize handler keeps this up to date; standalone users can set it directly.
@@ -216,6 +219,7 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
             .label("ui_interaction")
             .after("ui_layout"),
     );
+    schedule.add_di_system(interaction::ui_cursor_system.into_config().label("ui_cursor").after("ui_layout"));
     schedule.add_di_system(
         touch_controls::touch_controls_system
             .into_config()

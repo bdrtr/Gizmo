@@ -171,8 +171,11 @@ pub struct App<State: 'static = ()> {
     frame_ended_at: Option<FrameInstant>,
     /// The pacing delay's end: the next frame is not requested before it.
     next_frame_at: Option<FrameInstant>,
-    /// The cursor behaviour last applied to `window` — see `apply_cursor_options`.
-    applied_cursor: gizmo_core::window::CursorOptions,
+    /// The cursor last applied to `window` — see `apply_cursor`; `None` applies the next one
+    /// whatever it is (the pointer came back into the window, where `egui_winit` re-sets its own).
+    applied_cursor: Option<AppliedCursor>,
+    /// The game's cursor images as the platform's cursors, made the first time each is shown.
+    custom_cursors: std::collections::HashMap<gizmo_core::window::CursorImageId, winit::window::CustomCursor>,
     /// The window mode last applied — see `apply_window_mode`; `None` applies the next one whatever
     /// it is (Android, where the system can bring the bars back behind the app's back).
     applied_mode: Option<gizmo_core::window::WindowMode>,
@@ -244,5 +247,54 @@ impl<State: 'static> crate::plugin::AppLike for App<State> {
             schedule: &mut self.schedule,
             update_schedule: &mut self.update_schedule,
         }
+    }
+}
+
+/// What `App::apply_cursor` last set on the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct AppliedCursor {
+    grab: gizmo_core::window::CursorGrab,
+    visible: bool,
+    look: CursorLook,
+}
+
+/// What the cursor looks like: the game's (or its UI's) shape, or the overlay UI's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum CursorLook {
+    Shape(gizmo_core::window::CursorShape),
+    /// egui's icon, while the pointer is over egui.
+    #[cfg(feature = "egui")]
+    Egui(egui::CursorIcon),
+    /// egui's own cursor image, which `egui_winit` applies.
+    #[cfg(feature = "egui")]
+    EguiImage,
+}
+
+impl AppliedCursor {
+    /// A new window's cursor: free, visible, the arrow.
+    pub(crate) fn initial() -> Self {
+        Self { grab: gizmo_core::window::CursorGrab::None, visible: true, look: CursorLook::Shape(gizmo_core::window::CursorShape::Default) }
+    }
+}
+
+/// A named shape as the window's icon.
+pub(crate) fn winit_icon(shape: gizmo_core::window::CursorShape) -> winit::window::CursorIcon {
+    use gizmo_core::window::CursorShape as S;
+    use winit::window::CursorIcon as W;
+    match shape {
+        S::Pointer => W::Pointer,
+        S::Crosshair => W::Crosshair,
+        S::Text => W::Text,
+        S::Move => W::Move,
+        S::Grab => W::Grab,
+        S::Grabbing => W::Grabbing,
+        S::NotAllowed => W::NotAllowed,
+        S::Progress => W::Progress,
+        S::Wait => W::Wait,
+        S::Help => W::Help,
+        S::EwResize => W::EwResize,
+        S::NsResize => W::NsResize,
+        // (a custom image is made into a cursor by the app; the arrow where it cannot be)
+        _ => W::Default,
     }
 }

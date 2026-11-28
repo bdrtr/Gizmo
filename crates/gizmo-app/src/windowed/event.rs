@@ -112,30 +112,92 @@ impl<State: 'static> App<State> {
         event_loop.exit();
     }
 
-    /// Applies the world's [`CursorOptions`](gizmo_core::window::CursorOptions) to the window when
-    /// it differs from what was last applied. No resource reads as the default (free, visible).
+    /// Applies the cursor the frame asks for, when it differs from what was last applied: the
+    /// world's [`CursorOptions`](gizmo_core::window::CursorOptions) grab and visibility, and what it
+    /// looks like — egui's icon while the pointer is over egui (`egui_cursor`), else the UI node's
+    /// under the pointer ([`HoverCursor`](gizmo_core::window::HoverCursor)), else the game's
+    /// [`CursorOptions::shape`](gizmo_core::window::CursorOptions::shape). No resource reads as the
+    /// default (free, visible, the arrow).
+    ///
+    /// Run after the overlay UI's frame has ended, so it is the last word on the cursor even on the
+    /// frame the pointer comes back into the window, where `egui_winit` re-sets its own.
     ///
     /// `Locked` falls back to `Confined` where the platform refuses to lock (X11 does); mouse-look
     /// works with either, because `Input::mouse_delta` comes from raw device motion.
-    fn apply_cursor_options(&mut self, window: &winit::window::Window) {
-        use gizmo_core::window::{CursorGrab, CursorOptions};
+    fn apply_cursor(
+        &mut self,
+        window: &winit::window::Window,
+        event_loop: &ActiveEventLoop,
+        #[cfg(feature = "egui")] egui_cursor: crate::egui_ctx::EguiCursor,
+    ) {
+        use gizmo_core::window::{CursorGrab, CursorImages, CursorOptions, CursorShape, HoverCursor};
         use winit::window::CursorGrabMode;
-        let wanted = self.world.get_resource::<CursorOptions>().map(|c| *c).unwrap_or_default();
-        if wanted == self.applied_cursor {
+        let options = self.world.get_resource::<CursorOptions>().map(|c| *c).unwrap_or_default();
+        let hover = self.world.get_resource::<HoverCursor>().map(|h| *h).unwrap_or_default();
+        let look = super::CursorLook::Shape(hover.over(options));
+        #[cfg(feature = "egui")]
+        let look = match egui_cursor {
+            crate::egui_ctx::EguiCursor::Free => look,
+            crate::egui_ctx::EguiCursor::Icon(icon) => super::CursorLook::Egui(icon),
+            crate::egui_ctx::EguiCursor::Image => super::CursorLook::EguiImage,
+        };
+        let wanted = super::AppliedCursor { grab: options.grab, visible: options.visible, look };
+        let last = self.applied_cursor;
+        if last == Some(wanted) {
             return;
         }
-        let grab = match wanted.grab {
-            CursorGrab::Locked => window
-                .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined)),
-            CursorGrab::Confined => window.set_cursor_grab(CursorGrabMode::Confined),
-            _ => window.set_cursor_grab(CursorGrabMode::None),
-        };
-        if let Err(e) = grab {
-            tracing::warn!(error = %e, "[App] the window refused the cursor grab");
+        if last.map(|l| l.grab) != Some(wanted.grab) {
+            let grab = match wanted.grab {
+                CursorGrab::Locked => window
+                    .set_cursor_grab(CursorGrabMode::Locked)
+                    .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined)),
+                CursorGrab::Confined => window.set_cursor_grab(CursorGrabMode::Confined),
+                _ => window.set_cursor_grab(CursorGrabMode::None),
+            };
+            if let Err(e) = grab {
+                tracing::warn!(error = %e, "[App] the window refused the cursor grab");
+            }
         }
-        window.set_cursor_visible(wanted.visible);
-        self.applied_cursor = wanted;
+        // (egui's `CursorIcon::None` hides the cursor over it)
+        #[cfg(feature = "egui")]
+        let visible = wanted.visible && wanted.look != super::CursorLook::Egui(egui::CursorIcon::None);
+        #[cfg(not(feature = "egui"))]
+        let visible = wanted.visible;
+        match wanted.look {
+            super::CursorLook::Shape(CursorShape::Custom(id)) => {
+                let made = match self.custom_cursors.get(&id) {
+                    Some(c) => Some(c.clone()),
+                    None => self.world.get_resource::<CursorImages>().and_then(|images| {
+                        let image = images.get(id)?;
+                        match winit::window::CustomCursor::from_rgba(image.rgba.clone(), image.width, image.height, image.hotspot.0, image.hotspot.1) {
+                            Ok(source) => Some(event_loop.create_custom_cursor(source)),
+                            Err(e) => {
+                                tracing::warn!(error = %e, "[App] the platform refused a cursor image");
+                                None
+                            }
+                        }
+                    }),
+                };
+                match made {
+                    Some(c) => {
+                        self.custom_cursors.insert(id, c.clone());
+                        window.set_cursor(c);
+                    }
+                    None => window.set_cursor(winit::window::CursorIcon::Default),
+                }
+            }
+            super::CursorLook::Shape(shape) => window.set_cursor(super::winit_icon(shape)),
+            #[cfg(feature = "egui")]
+            super::CursorLook::Egui(icon) => {
+                if let Some(icon) = crate::egui_ctx::winit_cursor(icon) {
+                    window.set_cursor(icon);
+                }
+            }
+            #[cfg(feature = "egui")]
+            super::CursorLook::EguiImage => {}
+        }
+        window.set_cursor_visible(visible);
+        self.applied_cursor = Some(wanted);
     }
 
     /// Applies the world's [`WindowMode`](gizmo_core::window::WindowMode) when it differs from what
@@ -452,6 +514,11 @@ impl<State: 'static> App<State> {
             WindowEvent::CursorLeft { .. } => {
                 self.input.on_cursor_left();
             }
+            // Back in the window, `egui_winit` re-sets its cursor on the next frame: the app sets its
+            // own after it (`apply_cursor`).
+            WindowEvent::CursorEntered { .. } => {
+                self.applied_cursor = None;
+            }
             // Gamepads are read straight from the device, so unlike the
             // keyboard they never stopped sending while focus was away and
             // never announce what is still held on the way back. `release_all`
@@ -558,6 +625,14 @@ impl<State: 'static> App<State> {
             *light_time,
         );
 
+        // The cursor this frame asked for — after the overlay UI's frame, which may have touched it.
+        self.apply_cursor(
+            window,
+            current_window,
+            #[cfg(feature = "egui")]
+            editor.cursor,
+        );
+
         // Rumble the frame's systems asked for, handed to the driver here —
         // AFTER they have run, because that is when the requests exist, and
         // before `begin_frame`, which is where a request made this frame would
@@ -643,8 +718,6 @@ impl<State: 'static> App<State> {
             self.shut_down(current_window);
         }
 
-        // The cursor behaviour the game asked for this frame.
-        self.apply_cursor_options(window);
         self.apply_window_mode(window);
 
 

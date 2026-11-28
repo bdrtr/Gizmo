@@ -145,8 +145,13 @@ pub struct SafeArea {
 /// # assert_eq!(world.get_resource::<CursorOptions>().map(|c| c.grab), Some(CursorGrab::None));
 /// ```
 ///
-/// No resource means the default: free and visible. `gizmo-core` has no window, so nothing here
-/// applies it — a headless world simply holds the value.
+/// It also says what the cursor looks like over the game ([`shape`](Self::shape)) — a strategy
+/// game's crosshair while an order waits for its target, an axe over a tree. A UI node can say
+/// what it looks like over itself instead (`gizmo_ui::UiCursor`, written to [`HoverCursor`]), as a
+/// page's button does over the canvas behind it.
+///
+/// No resource means the default: free, visible, the platform's arrow. `gizmo-core` has no window,
+/// so nothing here applies it — a headless world simply holds the value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CursorOptions {
@@ -154,19 +159,21 @@ pub struct CursorOptions {
     pub grab: CursorGrab,
     /// Whether it is drawn.
     pub visible: bool,
+    /// What it looks like over the game, where no UI node says otherwise ([`HoverCursor`]).
+    pub shape: CursorShape,
 }
 
 impl CursorOptions {
     /// Free and visible — the window's own behaviour.
     #[must_use]
     pub const fn free() -> Self {
-        Self { grab: CursorGrab::None, visible: true }
+        Self { grab: CursorGrab::None, visible: true, shape: CursorShape::Default }
     }
 
     /// Held in place and hidden: what mouse-look wants.
     #[must_use]
     pub const fn mouse_look() -> Self {
-        Self { grab: CursorGrab::Locked, visible: false }
+        Self { grab: CursorGrab::Locked, visible: false, shape: CursorShape::Default }
     }
 
     /// Replaces the grab mode.
@@ -181,6 +188,190 @@ impl CursorOptions {
     pub const fn with_visible(mut self, visible: bool) -> Self {
         self.visible = visible;
         self
+    }
+
+    /// Replaces the shape.
+    #[must_use]
+    pub const fn with_shape(mut self, shape: CursorShape) -> Self {
+        self.shape = shape;
+        self
+    }
+}
+
+/// What the cursor looks like — CSS's `cursor`. The platform draws each named shape in its own
+/// style; [`Custom`](Self::Custom) is an image the game registered in [`CursorImages`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub enum CursorShape {
+    /// The platform's arrow (`default`).
+    #[default]
+    Default,
+    /// A hand: something to click (`pointer`).
+    Pointer,
+    /// A cross: a point to pick (`crosshair`).
+    Crosshair,
+    /// An I-beam: text to type in or select (`text`).
+    Text,
+    /// Four arrows: something to move (`move`).
+    Move,
+    /// An open hand: something to drag (`grab`).
+    Grab,
+    /// A closed hand: something being dragged (`grabbing`).
+    Grabbing,
+    /// A barred circle: what the click would do is not possible (`not-allowed`).
+    NotAllowed,
+    /// The arrow, busy: working, but still usable (`progress`).
+    Progress,
+    /// Busy: not usable until done (`wait`).
+    Wait,
+    /// A question mark (`help`).
+    Help,
+    /// Left–right arrows: an edge to drag sideways (`ew-resize`).
+    EwResize,
+    /// Up–down arrows: an edge to drag up or down (`ns-resize`).
+    NsResize,
+    /// A registered image ([`CursorImages::add`]). An id no image has draws the arrow.
+    Custom(CursorImageId),
+}
+
+/// An image registered as a cursor: see [`CursorImages`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct CursorImageId(u32);
+
+/// One cursor image: straight (not premultiplied) RGBA8 rows, top first, and the pixel that points.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CursorImage {
+    /// `width × height × 4` bytes.
+    pub rgba: Vec<u8>,
+    /// Pixels across.
+    pub width: u16,
+    /// Pixels down.
+    pub height: u16,
+    /// The pixel at the pointer's position, `(x, y)` from the top-left — CSS's `url(…) x y`.
+    pub hotspot: (u16, u16),
+}
+
+impl CursorImage {
+    /// An image `width × height` from its RGBA bytes, pointing at `hotspot`.
+    ///
+    /// # Errors
+    /// See [`CursorImageError`].
+    pub fn new(rgba: Vec<u8>, width: u16, height: u16, hotspot: (u16, u16)) -> Result<Self, CursorImageError> {
+        if width == 0 || height == 0 {
+            return Err(CursorImageError::Empty);
+        }
+        if width > CursorImage::MAX_SIDE || height > CursorImage::MAX_SIDE {
+            return Err(CursorImageError::TooLarge { width, height });
+        }
+        let expected = usize::from(width) * usize::from(height) * 4;
+        if rgba.len() != expected {
+            return Err(CursorImageError::WrongLength { expected, actual: rgba.len() });
+        }
+        if hotspot.0 >= width || hotspot.1 >= height {
+            return Err(CursorImageError::HotspotOutside { hotspot, width, height });
+        }
+        Ok(Self { rgba, width, height, hotspot })
+    }
+
+    /// The largest side a cursor image may have: what every desktop platform draws (Windows and
+    /// browsers cap a cursor at 256, and some draw only up to 128 without scaling).
+    pub const MAX_SIDE: u16 = 256;
+}
+
+/// Why an image cannot be a cursor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CursorImageError {
+    /// A width or height of zero.
+    Empty,
+    /// A side over [`CursorImage::MAX_SIDE`].
+    TooLarge {
+        /// The image's width.
+        width: u16,
+        /// The image's height.
+        height: u16,
+    },
+    /// The bytes are not `width × height × 4`.
+    WrongLength {
+        /// `width × height × 4`.
+        expected: usize,
+        /// What was given.
+        actual: usize,
+    },
+    /// The hotspot is not a pixel of the image.
+    HotspotOutside {
+        /// The hotspot given.
+        hotspot: (u16, u16),
+        /// The image's width.
+        width: u16,
+        /// The image's height.
+        height: u16,
+    },
+}
+
+impl std::fmt::Display for CursorImageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => write!(f, "a cursor image has no pixels"),
+            Self::TooLarge { width, height } => {
+                write!(f, "a {width} × {height} cursor image is over {} pixels on a side", CursorImage::MAX_SIDE)
+            }
+            Self::WrongLength { expected, actual } => write!(f, "a cursor image of {actual} bytes, not {expected}"),
+            Self::HotspotOutside { hotspot, width, height } => {
+                write!(f, "the hotspot {hotspot:?} is outside the {width} × {height} cursor image")
+            }
+        }
+    }
+}
+
+impl std::error::Error for CursorImageError {}
+
+/// The images a game registered as cursors, as an ECS resource; [`CursorShape::Custom`] names one.
+///
+/// ```
+/// use gizmo_core::window::{CursorImage, CursorImages, CursorOptions, CursorShape};
+/// # let mut world = gizmo_core::World::new();
+/// let mut images = CursorImages::default();
+/// // A 2 × 2 white square pointing with its top-left pixel.
+/// let axe = images.add(CursorImage::new(vec![255; 16], 2, 2, (0, 0)).unwrap());
+/// world.insert_resource(images);
+/// world.insert_resource(CursorOptions::default().with_shape(CursorShape::Custom(axe)));
+/// ```
+///
+/// The windowed app turns each image into a platform cursor the first time it is shown and keeps
+/// it; an image is never replaced, so an id always means the same picture.
+#[derive(Debug, Clone, Default)]
+pub struct CursorImages {
+    images: Vec<CursorImage>,
+}
+
+impl CursorImages {
+    /// Registers `image`; its id names it from now on.
+    pub fn add(&mut self, image: CursorImage) -> CursorImageId {
+        self.images.push(image);
+        CursorImageId(u32::try_from(self.images.len() - 1).unwrap_or(u32::MAX))
+    }
+
+    /// The image `id` names, if one was registered.
+    #[must_use]
+    pub fn get(&self, id: CursorImageId) -> Option<&CursorImage> {
+        self.images.get(id.0 as usize)
+    }
+}
+
+/// What the cursor looks like over the UI node under the pointer, written each frame by `gizmo-ui`
+/// (`UiCursor`, the node's own or its nearest ancestor's); `None` where no node says, and then the
+/// game's [`CursorOptions::shape`] shows. It wins over the game's because it is in front of it, as
+/// a page's button's `cursor` wins over the canvas behind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HoverCursor(pub Option<CursorShape>);
+
+impl HoverCursor {
+    /// What the window should show: the hovered node's shape, else the game's.
+    #[must_use]
+    pub fn over(self, options: CursorOptions) -> CursorShape {
+        self.0.unwrap_or(options.shape)
     }
 }
 
@@ -263,5 +454,25 @@ mod display_scale_tests {
         assert!((DisplayScale::from_window(328.0, 1080.0, 2.75).get() - 0.835).abs() < 0.01);
         assert_eq!(DisplayScale::from_window(100.0, 0.0, 1.0).get(), 1.0);
         assert_eq!(DisplayScale::default().get(), 1.0);
+    }
+
+    /// A cursor image is checked when made (size, length, hotspot); registered images keep their
+    /// ids; the hovered node's shape wins over the game's, and with no node the game's shows.
+    #[test]
+    fn cursor_images_are_checked_and_the_hovered_node_wins() {
+        assert_eq!(CursorImage::new(vec![], 0, 2, (0, 0)), Err(CursorImageError::Empty));
+        assert_eq!(CursorImage::new(vec![0; 12], 2, 2, (0, 0)), Err(CursorImageError::WrongLength { expected: 16, actual: 12 }));
+        assert!(matches!(CursorImage::new(vec![0; 16], 2, 2, (2, 0)), Err(CursorImageError::HotspotOutside { .. })));
+        assert!(matches!(CursorImage::new(vec![0; 257 * 4], 257, 1, (0, 0)), Err(CursorImageError::TooLarge { .. })));
+        let mut images = CursorImages::default();
+        let a = images.add(CursorImage::new(vec![1; 16], 2, 2, (1, 1)).unwrap());
+        let b = images.add(CursorImage::new(vec![2; 4], 1, 1, (0, 0)).unwrap());
+        assert_ne!(a, b);
+        assert_eq!(images.get(a).map(|i| (i.rgba[0], i.hotspot)), Some((1, (1, 1))));
+        assert_eq!(images.get(b).map(|i| i.rgba[0]), Some(2));
+        let game = CursorOptions::default().with_shape(CursorShape::Crosshair);
+        assert_eq!(HoverCursor(None).over(game), CursorShape::Crosshair);
+        assert_eq!(HoverCursor(Some(CursorShape::Pointer)).over(game), CursorShape::Pointer);
+        assert_eq!(CursorOptions::default().shape, CursorShape::Default);
     }
 }
