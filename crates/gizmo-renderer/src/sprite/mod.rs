@@ -1044,13 +1044,19 @@ fn place(sprite: &Sprite, model: Mat4, view_proj: Mat4, screen_size: Vec2) -> Op
         [Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0), Vec2::new(1.0, 1.0)];
     let mut corners = [[0.0f32; 4]; 4];
     let mut plane = [[0.0f32; 4]; 3];
+    // A corner's offset from the anchor in image space (y down), turned clockwise as seen.
+    let (sin, cos) = if sprite.rotation == 0.0 { (0.0, 1.0) } else { sprite.rotation.sin_cos() };
+    let offset = |c: Vec2| {
+        let o = (c - sprite.anchor) * sprite.size;
+        Vec2::new(o.x * cos - o.y * sin, o.x * sin + o.y * cos)
+    };
     let depth = match sprite.space {
         SpriteSpace::World => {
             let mvp = view_proj * model;
             let mut world = [Vec3::ZERO; 4];
             for ((out, c), w) in corners.iter_mut().zip(CORNERS).zip(world.iter_mut()) {
                 // Image y grows down; the entity's local y grows up. This is the one flip.
-                let local = (c - sprite.anchor) * Vec2::new(sprite.size.x, -sprite.size.y);
+                let local = offset(c) * Vec2::new(1.0, -1.0);
                 *out = (mvp * Vec4::new(local.x, local.y, 0.0, 1.0)).to_array();
                 *w = model.transform_point3(Vec3::new(local.x, local.y, 0.0));
             }
@@ -1069,7 +1075,7 @@ fn place(sprite: &Sprite, model: Mat4, view_proj: Mat4, screen_size: Vec2) -> Op
         SpriteSpace::Screen { position } => {
             let size = Vec2::new(screen_size.x.max(1.0), screen_size.y.max(1.0));
             for (out, c) in corners.iter_mut().zip(CORNERS) {
-                let px = position + (c - sprite.anchor) * sprite.size;
+                let px = position + offset(c);
                 *out = [px.x / size.x * 2.0 - 1.0, 1.0 - px.y / size.y * 2.0, 0.0, 1.0];
             }
             0.0
@@ -1394,6 +1400,32 @@ mod tests {
         assert!((px[3] - Vec2::new(70.0, 40.0)).length() < 1e-4, "bottom-right {:?}", px[3]);
         // In NDC the top must be ABOVE the bottom — the assertion a missing flip fails.
         assert!(inst.corners[0][1] > inst.corners[2][1]);
+    }
+
+    /// `rotation` is CSS's `rotate` about the anchor: a 40 × 4 line anchored at its left middle and
+    /// turned a quarter points DOWN the screen (clockwise as seen), its start still at the anchor; a world
+    /// sprite turns the same way as seen from in front, in its own plane.
+    #[test]
+    fn rotation_turns_the_quad_clockwise_about_its_anchor() {
+        let line = Sprite::screen(SpriteImageId(0), Vec2::new(40.0, 4.0), Vec2::new(100.0, 100.0))
+            .with_anchor(Vec2::new(0.0, 0.5))
+            .with_rotation(std::f32::consts::FRAC_PI_2);
+        let (inst, _) = place(&line, Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap();
+        let px: Vec<Vec2> = inst.corners.iter().map(|&c| ndc_to_px(c)).collect();
+        // Top-left / top-right (image space) are now on the right of the line, 2 px off its axis.
+        assert!((px[0] - Vec2::new(102.0, 100.0)).length() < 1e-3, "top-left {:?}", px[0]);
+        assert!((px[1] - Vec2::new(102.0, 140.0)).length() < 1e-3, "top-right {:?}", px[1]);
+        assert!((px[2] - Vec2::new(98.0, 100.0)).length() < 1e-3, "bottom-left {:?}", px[2]);
+        assert!((px[3] - Vec2::new(98.0, 140.0)).length() < 1e-3, "bottom-right {:?}", px[3]);
+        // Unturned, the same sprite is where it was.
+        let (flat, _) = place(&line.clone().with_rotation(0.0), Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap();
+        assert!((ndc_to_px(flat.corners[1]) - Vec2::new(140.0, 98.0)).length() < 1e-3);
+        // A world sprite, seen from +Z: its top-right corner turns from (1, 1) to (1, −1).
+        let card = Sprite::world(SpriteImageId(0), Vec2::new(2.0, 2.0)).with_rotation(std::f32::consts::FRAC_PI_2);
+        let (inst, _) = place(&card, Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap();
+        let tr = Vec2::new(inst.corners[1][0], inst.corners[1][1]);
+        assert!((tr - Vec2::new(1.0, -1.0)).length() < 1e-5, "{tr:?}");
+        assert!(inst.world_u[1] < -1.9, "the image's right runs down the world: {:?}", inst.world_u);
     }
 
     /// The anchor moves the box by its fraction of the size, on each axis separately.

@@ -96,6 +96,14 @@ pub fn draw_sprite_section(ui: &mut egui::Ui, world: &World, entity_id: gizmo_co
             ui.checkbox(&mut sprite.lit, "Lit").on_hover_text("Sahnenin ışıkları bu sprite'ı aydınlatır (yalnız dünyadaki sprite).");
         });
         ui.horizontal_wrapped(|ui| {
+            key.diamond(ui, "rotation");
+            ui.label("Rotation:");
+            let mut deg = sprite.rotation.to_degrees();
+            if ui.add(egui::DragValue::new(&mut deg).speed(1.0).suffix("°")).changed() {
+                sprite.rotation = deg.to_radians();
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
             ui.label("Layer:");
             ui.add(egui::DragValue::new(&mut sprite.layer));
         });

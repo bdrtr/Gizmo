@@ -66,6 +66,14 @@ pub struct Sprite {
     /// as a 3D surface's. `false`, the default: drawn in its own colours, as it always was.
     #[serde(default)]
     pub lit: bool,
+    /// Turns the quad about its [`anchor`](Self::anchor) by this many radians, **clockwise as seen** —
+    /// CSS's `transform: rotate` with `transform-origin` at the anchor. `0`, the default: upright.
+    ///
+    /// A screen sprite has no other way to turn: a line from one pointer position to another (a
+    /// drag's direction arrow) is a sprite `length` wide, anchored at `(0, 0.5)`, turned by
+    /// `atan2(dy, dx)`. A world sprite turns in its own plane, after its entity's `Transform`.
+    #[serde(default)]
+    pub rotation: f32,
 }
 
 impl Sprite {
@@ -92,6 +100,7 @@ impl Sprite {
             space: SpriteSpace::World,
             image_name: None,
             lit: false,
+            rotation: 0.0,
         }
     }
 
@@ -127,6 +136,13 @@ impl Sprite {
     #[must_use]
     pub fn with_anchor(mut self, anchor: Vec2) -> Self {
         self.anchor = anchor;
+        self
+    }
+
+    /// Replaces the turn — see [`rotation`](Self::rotation).
+    #[must_use]
+    pub fn with_rotation(mut self, radians: f32) -> Self {
+        self.rotation = radians;
         self
     }
 

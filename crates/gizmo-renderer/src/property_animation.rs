@@ -111,6 +111,7 @@ pub fn engine_properties(reg: &mut PropertyRegistry) -> Vec<PropertyError> {
     taken.extend(reg.register_lanes::<Sprite, Vec4>("Sprite.color", |s| s.color, |s, v| s.color = v).err());
     taken.extend(reg.register::<Sprite, Vec2>("Sprite.size", |s| s.size, |s, v| s.size = v).err());
     taken.extend(reg.register::<Sprite, Vec2>("Sprite.anchor", |s| s.anchor, |s, v| s.anchor = v).err());
+    taken.extend(reg.register::<Sprite, f32>("Sprite.rotation", |s| s.rotation, |s, v| s.rotation = v).err());
     taken.extend(reg.register_lanes::<Sprite, Vec4>("Sprite.uv_rect", |s| Vec4::from_array(s.uv_rect), |s, v| s.uv_rect = v.to_array()).err());
     taken.extend(reg.register_lanes::<Text, Vec4>("Text.color", |t| t.color, |t, v| t.color = v).err());
     taken.extend(reg.register::<Text, f32>("Text.size_px", |t| t.size_px, |t, v| t.size_px = v).err());

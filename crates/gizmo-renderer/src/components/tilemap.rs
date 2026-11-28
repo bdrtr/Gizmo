@@ -308,6 +308,7 @@ impl Tilemap {
             // A drawn tile, not a component: the map carries the name.
             image_name: None,
             lit: self.lit,
+            rotation: 0.0,
         };
         let sheet = self.tileset_columns.saturating_mul(self.tileset_rows);
         (y0..y1)
