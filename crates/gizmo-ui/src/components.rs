@@ -1270,6 +1270,20 @@ pub struct BoxShadow {
     pub spread: f32,
 }
 
+/// A line around a node, outside its border box — CSS's `outline`: `width` pixels wide, `offset` pixels out
+/// from the box, in `color`. It follows the box's rounded corners as browsers draw it (each corner's radius grown
+/// by `offset + width`; a square corner stays square) and takes no room in the layout. Drawn with the node's own
+/// box, over it and its shadow: a highlight ring around a button ("click here"), a focus ring.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Outline {
+    /// The line's colour.
+    pub color: Vec4,
+    /// How wide it is, in pixels.
+    pub width: f32,
+    /// How far out from the border box it starts, in pixels (negative: inside it).
+    pub offset: f32,
+}
+
 /// Blurs what is behind a node by this many pixels (a Gaussian's standard deviation) and shows it under the
 /// node's background — CSS's `backdrop-filter: blur(…)`, the frosted glass of a translucent panel. The
 /// backdrop is everything drawn before the node (the scene, the UI layers under it, and in its own layer
@@ -1524,7 +1538,7 @@ impl Scroll {
 /// Marker component for the root of a UI tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UiRoot;
-gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur, UiCursor);
+gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur, UiCursor, Outline);
 
 #[cfg(test)]
 mod tests {

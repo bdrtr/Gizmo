@@ -159,6 +159,8 @@ struct BoxStyle {
     /// From, to, and which way it runs.
     gradient: Option<(Vec4, Vec4, crate::renderer::text::GradientAxis)>,
     shadow: Option<(Vec4, Vec2, f32, f32)>,
+    /// The outline (`Outline`): colour, width, offset, in window pixels.
+    outline: Option<(Vec4, f32, f32)>,
     /// The backdrop blur's deviation, in window pixels (0: none).
     backdrop: f32,
     /// The node's own `BackgroundColor`, unfaded: a frosted box fades as a whole, its colours apart from
@@ -176,10 +178,11 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     let gradients = world.query::<(Entity, &crate::ui::BackgroundGradient)>();
     let shadows = world.query::<(Entity, &crate::ui::BoxShadow)>();
     let backdrops = world.query::<(Entity, &crate::ui::BackdropBlur)>();
+    let outlines = world.query::<(Entity, &crate::ui::Outline)>();
     let nodes = world.query::<&crate::ui::Node>();
     let mut out: std::collections::HashMap<Entity, BoxStyle> = std::collections::HashMap::new();
     let fills = world.query::<&crate::ui::BackgroundColor>();
-    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(Vec4::ZERO, |n| n.border), radius: Vec4::ZERO, gradient: None, shadow: None, backdrop: 0.0, fill: fills.get(e).map(|c| c.0) };
+    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(Vec4::ZERO, |n| n.border), radius: Vec4::ZERO, gradient: None, shadow: None, outline: None, backdrop: 0.0, fill: fills.get(e).map(|c| c.0) };
     // (a UI pixel is this many window pixels, times what the node is scaled by: `UiTransform::scale`)
     let ui = ui_text_scale(world).unwrap_or(1.0);
     let scale = |e: Entity| ui * nodes.get(e).map_or(1.0, |n| n.scale);
@@ -206,6 +209,12 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     for (e, s) in shadows.iter() {
         let k = scale(e);
         out.entry(e).or_insert_with(|| new(e)).shadow = Some((s.color, s.offset * k, s.blur * k, s.spread * k));
+    }
+    for (e, o) in outlines.iter() {
+        if o.width > 0.0 {
+            let k = scale(e);
+            out.entry(e).or_insert_with(|| new(e)).outline = Some((o.color, o.width * k, o.offset * k));
+        }
     }
     (!out.is_empty()).then_some(out)
 }
@@ -851,6 +860,13 @@ pub fn record_text(
                 (from, to, fade(st.border.unwrap_or(Vec4::ZERO)), None)
             };
             text.queue_box_over(*position, *size, from, to, horizontal, border, if st.border.is_some() { st.border_width } else { Vec4::ZERO }, st.radius, backdrop, screen);
+            // The outline: a ring `offset` out from the box, its corners grown with it (square ones stay square).
+            if let Some((c, w, off)) = st.outline {
+                let grow = off + w;
+                let r = Vec4::from_array(st.radius.to_array().map(|r| if r > 0.0 { (r + grow).max(0.0) } else { 0.0 }));
+                let clear = Vec4::ZERO;
+                text.queue_box_over(*position - Vec2::splat(grow), *size + Vec2::splat(2.0 * grow), clear, clear, crate::renderer::text::GradientAxis::Vertical, fade(c), Vec4::splat(w), r, None, screen);
+            }
             text.set_clip(None);
             text.set_round_clip(None);
             continue;

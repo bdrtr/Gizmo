@@ -193,6 +193,7 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
     world.register_component_type::<BackdropBlur>();
     world.register_component_type::<UiRoot>();
     world.register_component_type::<UiCursor>();
+    world.register_component_type::<Outline>();
 
     world.insert_resource(UiContext::new());
     // Keyboard/gamepad navigation, off until a menu turns it on.

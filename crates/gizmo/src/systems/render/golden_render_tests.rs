@@ -20941,6 +20941,50 @@ fn a_ui_box_rounds_its_corners_and_draws_its_border_gradient_and_shadow() {
     });
 }
 
+/// `Outline` is CSS's `outline`: a 2-pixel red ring 1 pixel out from a green box — the gap between them the page,
+/// the ring itself red, nothing beyond it, and the box untouched.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_ui_outline_rings_the_box_at_its_offset() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        world.spawn_bundle((
+            crate::ui::Node { position: gizmo_math::Vec2::ZERO, size: gizmo_math::Vec2::splat(128.0), visible: true, ..Default::default() },
+            crate::ui::BackgroundColor(Vec4::ONE),
+            crate::ui::ZIndex(1000),
+        ));
+        world.spawn_bundle((
+            crate::ui::Node { position: gizmo_math::Vec2::splat(40.0), size: gizmo_math::Vec2::splat(48.0), visible: true, ..Default::default() },
+            crate::ui::BackgroundColor(Vec4::new(0.0, 1.0, 0.0, 1.0)),
+            crate::ui::Outline { color: Vec4::new(1.0, 0.0, 0.0, 1.0), width: 2.0, offset: 1.0 },
+            crate::ui::ZIndex(1001),
+        ));
+        let f = render_world(&mut renderer, &mut world).await;
+        let px = |x: usize, y: usize| {
+            let i = (y * 128 + x) * 4;
+            [f[i], f[i + 1], f[i + 2]]
+        };
+        let (ring, gap, out, inside) = (px(37, 64), px(39, 64), px(35, 64), px(41, 64));
+        assert!(ring[0] > 200 && ring[1] < 60 && ring[2] < 60, "the ring is red: {ring:?}");
+        assert!(gap.iter().all(|&c| c > 220), "the offset is the page: {gap:?}");
+        assert!(out.iter().all(|&c| c > 220), "nothing beyond the ring: {out:?}");
+        assert!(inside[1] > 200 && inside[0] < 60, "the box is untouched: {inside:?}");
+        let below = px(64, 90);
+        assert!(below[0] > 200 && below[1] < 60, "all the way round: {below:?}");
+    });
+}
+
 /// A tooltip that is up is drawn: a dark box beside the pointer with light glyphs in it, in
 /// its element's font — and with an empty text nothing changes.
 #[test]
