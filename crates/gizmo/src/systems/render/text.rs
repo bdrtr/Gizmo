@@ -406,6 +406,18 @@ fn scale_text(item: &Text, k: f32) -> Text {
         s.offset *= k;
         s.blur *= k;
     }
+    // A span's own size and its inline box scale with the rest: until 2026-11-29 they did not, and a
+    // label made of sized spans (a note with a bold run and a `<kbd>` box) drew at full size inside a
+    // UI scaled to a third — three times too big, over everything below it.
+    for s in &mut t.spans {
+        s.size_px = s.size_px.map(|p| p * k);
+        if let Some(b) = s.boxed.as_mut() {
+            b.border_width *= k;
+            b.radius *= k;
+            b.pad *= k;
+            b.margin *= k;
+        }
+    }
     t
 }
 
@@ -1437,6 +1449,16 @@ mod clip_tests {
         let t = Text::screen("x", font, 20.0, Vec2::ZERO).with_max_width(100.0);
         let k = scale_text(&t, 2.0);
         assert_eq!((k.size_px, k.max_width), (40.0, Some(200.0)));
+        // A span's own size and its inline box scale too: a note of sized spans was drawn at full size in a
+        // UI at a third (2026-11-29, a browser game's).
+        let mut sized = crate::renderer::components::TextSpan::new(0);
+        sized.size_px = Some(12.5);
+        sized.boxed = Some(crate::renderer::components::InlineBox::new(Vec4::ONE).border(1.0, Vec4::ONE));
+        let mut t = t;
+        t.spans = vec![sized];
+        let k = scale_text(&t, 2.0);
+        let b = k.spans[0].boxed.unwrap();
+        assert_eq!((k.spans[0].size_px, b.border_width), (Some(25.0), 2.0));
     }
 
     /// A `LocalizedText` shows the current language's string, follows a language switch, and

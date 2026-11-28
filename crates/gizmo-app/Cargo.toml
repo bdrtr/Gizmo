@@ -152,6 +152,15 @@ web-sys = { version = "0.3", features = [
     "Request",
     "RequestInit",
     "Response",
+    # `web::mount_user_files`: a game's own files (saves, settings) in the browser's IndexedDB.
+    "IdbFactory",
+    "IdbDatabase",
+    "IdbObjectStore",
+    "IdbOpenDbRequest",
+    "IdbRequest",
+    "IdbTransaction",
+    "IdbTransactionMode",
+    "DomStringList",
 ] }
 js-sys = "0.3"
 web-time = "1"

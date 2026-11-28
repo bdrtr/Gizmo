@@ -87,6 +87,19 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now starts the sound again from the decoder sought to that point, on the same id with its route, fade,
   volume, pitch and pause, and `position` counts from there — no wait on any platform. Test:
   `a_seek_returns_while_nothing_pulls_the_mix_and_plays_from_there`.
+- **A game's render budget: `Renderer::set_render_budget(Option<pixels>)`.** The browser and Android start with
+  one (640 × 360 and 1280 × 720 worth of pixels), which blurred a UI's text and small icons; a game raises it (or
+  removes it) in its setup, and the app's first resize to the window's real size applies it. Test:
+  `a_render_budget_caps_by_pixels_or_not_at_all`.
+- **Fixed: a label's sized spans did not follow the UI scale.** A span's own size and its inline box were left
+  as written while the rest of the label scaled, so a note made of sized spans drew at full size in a UI scaled
+  to a third. Test: `ui_labels_follow_the_ui_scale`.
+- **A game's own files in the browser: `vfs::write`, `vfs::remove`, `vfs::read_head`, and IndexedDB.** Saves,
+  settings and logs written through `vfs` go to the file system on the desktop (atomically: `.tmp`, then renamed)
+  and, in the browser, into memory and on to IndexedDB through a persistence hook (`vfs::set_persist`), which
+  `gizmo::app::web::mount_user_files("<game>")` installs after loading what an earlier visit stored — reads stay
+  synchronous. `read_head` reads a file's first bytes (a save's header) without the rest. Test:
+  `a_games_own_file_is_written_read_and_removed`.
 - **`WGPU_BACKEND` picks the desktop's graphics backend** (`vulkan`, `dx12`, `metal`, `gl`; wgpu's own variable,
   read through `Backends::from_env`; unset, every backend as before). Under Wine, whose shader compiler lacks
   Shader Model 5.1 resource arrays, DX12 cannot build the renderer and `WGPU_BACKEND=vulkan` can.

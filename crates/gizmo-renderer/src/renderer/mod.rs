@@ -133,9 +133,11 @@ pub struct Renderer {
     /// The surface's configuration: format, size and present mode. Kept truthful even headless, so
     /// that attaching a surface later needs no reconciliation.
     pub config: SurfaceConfiguration,
-    /// The render resolution in physical pixels. On the web this is capped below the window size —
-    /// see `cap_web_render_size`.
+    /// The render resolution in physical pixels: the window's, within [`render_budget`](Self::render_budget).
     pub size: winit::dpi::PhysicalSize<u32>,
+    /// The most pixels a frame is drawn at (aspect kept, the result stretched over the window); `None`: the
+    /// window's own size. See [`set_render_budget`](Self::set_render_budget).
+    render_budget: Option<u32>,
     /// The depth buffer for the main pass, rebuilt on every resize.
     pub depth_texture_view: wgpu::TextureView,
 
@@ -1326,11 +1328,28 @@ impl Renderer {
         }
     }
 
+    /// Draws frames with at most `pixels` pixels (aspect kept; the browser or the compositor stretches
+    /// them over the window), or at the window's own size for `None`. The browser and Android start with
+    /// a budget (640 × 360 and 1280 × 720 worth of pixels) — what a page or a phone can spend — which a
+    /// game whose text and small icons must stay sharp raises; the desktop starts with none.
+    ///
+    /// Takes effect at the next [`resize`](Self::resize). Set in a game's setup, it applies to the first
+    /// frame: the app resizes to the window's real size right after the setup has run.
+    pub fn set_render_budget(&mut self, pixels: Option<u32>) {
+        self.render_budget = pixels.filter(|p| *p > 0);
+    }
+
+    /// The budget [`set_render_budget`](Self::set_render_budget) set (or the target's own).
+    #[must_use]
+    pub fn render_budget(&self) -> Option<u32> {
+        self.render_budget
+    }
+
     /// Resizes the swapchain and every size-dependent target: depth, G-buffer, decals, fluid.
     ///
-    /// The requested size is first put through the web render cap, so a browser canvas growing to
-    /// fill its window does not silently rebuild the whole chain at full physical resolution — that
-    /// is precisely how the first `Resized` event used to defeat the initial cap.
+    /// The requested size is first put through the render budget ([`set_render_budget`](Self::set_render_budget)),
+    /// so a browser canvas growing to fill its window does not silently rebuild the whole chain at full
+    /// physical resolution — that is precisely how the first `Resized` event used to defeat the initial cap.
     ///
     /// A zero width or height is ignored (a minimised window reports one), and so is the size the
     /// renderer already has: the surface is configured again and nothing is rebuilt.
@@ -1346,7 +1365,7 @@ impl Renderer {
         // pencereye büyüdüğünde — surface + tüm post-process zincirini tam
         // fiziksel çözünürlükte yeniden kurup `Renderer::new`'daki 640x360
         // perf cap'ini sessizce delerdi.
-        let new_size = crate::renderer::construction::cap_web_render_size(new_size);
+        let new_size = crate::renderer::construction::cap_render_size(new_size, self.render_budget);
         if new_size == self.size {
             if let Some(ref surface) = self.surface {
                 surface.configure(&self.device, &self.config);

@@ -8,18 +8,26 @@ use super::*;
 ///
 /// `Renderer::new` AND `Renderer::resize` both go through this one function; otherwise the first
 /// `Resized` event (when the browser canvas grows) would silently break through the cap.
-pub(crate) fn cap_web_render_size(
-    mut size: winit::dpi::PhysicalSize<u32>,
-) -> winit::dpi::PhysicalSize<u32> {
+pub(crate) fn cap_web_render_size(size: winit::dpi::PhysicalSize<u32>) -> winit::dpi::PhysicalSize<u32> {
+    cap_render_size(size, default_render_budget())
+}
+
+/// The render budget a renderer starts with: the reduced path's (web 640 × 360, Android 1280 × 720 worth
+/// of pixels), none on the desktop. A game sets its own with `Renderer::set_render_budget`.
+pub(crate) fn default_render_budget() -> Option<u32> {
+    cfg!(gizmo_forward_only).then_some(FORWARD_ONLY_RENDER_PIXELS)
+}
+
+/// `size` within `budget` pixels (aspect kept); a canvas with no size yet is taken as 1280 × 720.
+pub(crate) fn cap_render_size(mut size: winit::dpi::PhysicalSize<u32>, budget: Option<u32>) -> winit::dpi::PhysicalSize<u32> {
     // Boş boyut (WASM'da canvas 0x0 olabilir) → en az 1x1 garanti (native'de de güvenli).
     if size.width == 0 || size.height == 0 {
         size = winit::dpi::PhysicalSize::new(1280, 720);
     }
-    #[cfg(gizmo_forward_only)]
-    {
-        size = within_pixel_budget(size, FORWARD_ONLY_RENDER_PIXELS);
+    match budget {
+        Some(b) => within_pixel_budget(size, b),
+        None => size,
     }
-    size
 }
 
 /// The web's render budget, in pixels: what a 640 × 360 frame costs.
@@ -33,7 +41,6 @@ pub(crate) const ANDROID_RENDER_PIXELS: u32 = 1280 * 720;
 
 /// The budget this target's reduced path renders at. Chosen with `cfg!` rather than two `#[cfg]`
 /// items, so both budgets are named on every target and neither needs a dead-code allowance.
-#[cfg_attr(not(gizmo_forward_only), allow(dead_code))]
 const FORWARD_ONLY_RENDER_PIXELS: u32 =
     if cfg!(target_os = "android") { ANDROID_RENDER_PIXELS } else { WEB_RENDER_PIXELS };
 
@@ -579,6 +586,7 @@ impl Renderer {
             queue,
             config,
             size,
+            render_budget: default_render_budget(),
             depth_texture_view,
             scene: scene_state,
             post: post_state,
@@ -821,6 +829,20 @@ mod budget_tests {
         assert_eq!((portrait.width, portrait.height), (350, 657));
         let small = PhysicalSize::new(300, 200);
         assert_eq!(within_pixel_budget(small, WEB_RENDER_PIXELS), small, "a small window is left alone");
+    }
+
+    /// A game's budget (`Renderer::set_render_budget`) caps the window's size by pixels, aspect kept; none
+    /// leaves it whole; the desktop starts with none and the reduced path with its own; a canvas with no
+    /// size yet is taken as 1280 × 720.
+    #[test]
+    fn a_render_budget_caps_by_pixels_or_not_at_all() {
+        let window = PhysicalSize::new(1904, 976);
+        assert_eq!(cap_render_size(window, None), window);
+        let full_hd = cap_render_size(PhysicalSize::new(3840, 2160), Some(1920 * 1080));
+        assert_eq!((full_hd.width, full_hd.height), (1920, 1080));
+        assert_eq!(cap_render_size(window, Some(1920 * 1080)), window, "within the budget: untouched");
+        assert_eq!(cap_render_size(PhysicalSize::new(0, 0), None), PhysicalSize::new(1280, 720));
+        assert_eq!(default_render_budget(), cfg!(gizmo_forward_only).then_some(FORWARD_ONLY_RENDER_PIXELS));
     }
 }
 

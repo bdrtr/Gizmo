@@ -9,6 +9,11 @@
 //! The engine's own path-taking loaders (fonts, sprite images, glTF and its buffers, sounds) read
 //! through here too, so a path that works on the desktop works in the browser.
 //!
+//! A game's own files — saves, settings, logs — go through [`write`](fn@write) and [`remove`]: on the desktop the
+//! file system; in the browser memory, made to outlast the page by a persistence hook ([`set_persist`]) that
+//! the web entry installs over the browser's storage (`gizmo::app::web::mount_user_files`), after
+//! loading what an earlier visit stored. Reads stay synchronous everywhere.
+//!
 //! Paths are the ones a game already uses: relative to the working directory (`assets/models/a.glb`),
 //! `/`-separated; `./` and `\` are normalised away.
 
@@ -19,6 +24,76 @@ use std::sync::{Arc, RwLock};
 pub const PACK_MAGIC: &[u8; 6] = b"GZPK1\n";
 
 static MOUNTED: RwLock<BTreeMap<String, Arc<[u8]>>> = RwLock::new(BTreeMap::new());
+
+/// A change to a game's own files, for a persistence hook ([`set_persist`]).
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum Change {
+    /// The file at the path (normalised) now holds these bytes.
+    Write(String, Arc<[u8]>),
+    /// The file at the path is gone.
+    Remove(String),
+}
+
+type Persist = Box<dyn Fn(Change) + Send + Sync>;
+static PERSIST: RwLock<Option<Persist>> = RwLock::new(None);
+
+/// Installs what makes [`write`](fn@write) and [`remove`] outlast the page where there is no file system (the
+/// browser): it is handed every change, after memory already holds it.
+pub fn set_persist(hook: impl Fn(Change) + Send + Sync + 'static) {
+    *PERSIST.write().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hook));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn persist(change: Change) {
+    if let Some(h) = PERSIST.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        h(change);
+    }
+}
+
+/// Writes a game's own file: on the desktop atomically (to `<path>.tmp`, then renamed over it, its folder
+/// made first), in the browser into memory and handed to the persistence hook.
+pub fn write(path: impl AsRef<std::path::Path>, data: impl Into<Arc<[u8]>>) -> std::io::Result<()> {
+    let data: Arc<[u8]> = data.into();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let p = path.as_ref();
+        if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut tmp = p.as_os_str().to_owned();
+        tmp.push(".tmp");
+        std::fs::write(&tmp, &data)?;
+        std::fs::rename(&tmp, p)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let k = key(&path.as_ref().to_string_lossy());
+        MOUNTED.write().unwrap_or_else(|e| e.into_inner()).insert(k.clone(), data.clone());
+        persist(Change::Write(k, data));
+        Ok(())
+    }
+}
+
+/// Removes a game's own file (and, in the browser, tells the persistence hook). A file that is not there
+/// is not an error.
+pub fn remove(path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        match std::fs::remove_file(path.as_ref()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let k = key(&path.as_ref().to_string_lossy());
+        if MOUNTED.write().unwrap_or_else(|e| e.into_inner()).remove(&k).is_some() {
+            persist(Change::Remove(k));
+        }
+        Ok(())
+    }
+}
 
 /// A path in the form the mount keys use: `/`-separated, without `./` or a leading `/`.
 fn key(path: &str) -> String {
@@ -116,6 +191,25 @@ pub fn read(path: impl AsRef<std::path::Path>) -> std::io::Result<Arc<[u8]>> {
     #[cfg(target_arch = "wasm32")]
     {
         Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{p}: not in the mounted assets")))
+    }
+}
+
+/// The first `n` bytes of a file (fewer if it is shorter) — a header, without reading the rest from disk.
+pub fn read_head(path: impl AsRef<std::path::Path>, n: usize) -> std::io::Result<Vec<u8>> {
+    let p = path.as_ref();
+    if let Some(b) = mounted(&p.to_string_lossy()) {
+        return Ok(b[..n.min(b.len())].to_vec());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::io::Read;
+        let mut head = Vec::with_capacity(n);
+        std::fs::File::open(p)?.take(n as u64).read_to_end(&mut head)?;
+        Ok(head)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{}: not in the mounted files", p.display())))
     }
 }
 
@@ -221,5 +315,25 @@ mod tests {
         assert!(read("packed/missing").is_err());
         mount_file("made/x.png", vec![7u8]);
         assert_eq!(&*read("made/x.png").unwrap(), &[7u8]);
+    }
+
+    /// A game's own file is written whole (a crash mid-write leaves the old one: it goes to `.tmp` first),
+    /// in a folder made for it, read back, listed and removed; removing it twice is not an error.
+    #[test]
+    fn a_games_own_file_is_written_read_and_removed() {
+        let dir = std::env::temp_dir().join(format!("gizmo-vfs-own-{}", std::process::id()));
+        let f = dir.join("saves/slot.sav");
+        write(&f, vec![1u8, 2, 3]).unwrap();
+        assert_eq!(&*read(&f).unwrap(), &[1u8, 2, 3]);
+        assert_eq!(read_head(&f, 2).unwrap(), vec![1u8, 2]);
+        assert_eq!(read_head(&f, 9).unwrap(), vec![1u8, 2, 3]);
+        assert!(!dir.join("saves/slot.sav.tmp").exists(), "the temporary file is renamed over it");
+        assert_eq!(list(dir.join("saves")), vec!["slot.sav".to_string()]);
+        write(&f, vec![9u8]).unwrap();
+        assert_eq!(&*read(&f).unwrap(), &[9u8]);
+        remove(&f).unwrap();
+        remove(&f).unwrap();
+        assert!(!exists(&f));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
