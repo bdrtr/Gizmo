@@ -137,8 +137,10 @@ impl Renderer {
 
         #[cfg(target_arch = "wasm32")]
         let backends = wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL;
+        // (`WGPU_BACKEND=vulkan|dx12|metal|gl`, wgpu's own variable, picks one: under Wine, whose shader
+        // compiler lacks Shader Model 5.1 resource arrays, DX12 cannot build the renderer and Vulkan can)
         #[cfg(not(target_arch = "wasm32"))]
-        let backends = wgpu::Backends::all();
+        let backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::all());
 
         log::info!("[Renderer] Window size: {}x{}", size.width, size.height);
         log::info!("[Renderer] Backends: {:?}", backends);

@@ -87,6 +87,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now starts the sound again from the decoder sought to that point, on the same id with its route, fade,
   volume, pitch and pause, and `position` counts from there — no wait on any platform. Test:
   `a_seek_returns_while_nothing_pulls_the_mix_and_plays_from_there`.
+- **`WGPU_BACKEND` picks the desktop's graphics backend** (`vulkan`, `dx12`, `metal`, `gl`; wgpu's own variable,
+  read through `Backends::from_env`; unset, every backend as before). Under Wine, whose shader compiler lacks
+  Shader Model 5.1 resource arrays, DX12 cannot build the renderer and `WGPU_BACKEND=vulkan` can.
 - **Fixed: an input replay recorded before key repeat existed no longer loaded** — `Input::keys_repeated`
   (2026-11-28) had no `#[serde(default)]`. Test: `a_replay_recorded_before_gamepads_still_loads`.
 - **Fixed: the browser refused the lit and the text shaders** ("'textureSample' must only be called from
