@@ -73,6 +73,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Fixed: a UI box that lost all its children in one frame could panic the layout** ("invalid SlotMap key
+  used", inside taffy's rounding pass) when one of them had been absolutely positioned. taffy 0.16 lays a
+  childless node out as a leaf, and that path keeps the list of absolute descendants the node positioned
+  before; the rounding pass then walked into removed nodes. `UiContext` now renews such a node as a fresh
+  leaf in its place. Found by a game's main menu switching pages. Test:
+  `a_box_that_loses_all_its_children_lays_out_again`.
 - **Scrolled lists can have a browser's classic scrollbar.** `Scroll::with_bar(Scrollbar)` (the type a
   textarea's `scrollbar` already took, renamed from `FieldScrollbar`): while the content overflows, a strip
   `width` wide inside the right border that the content is laid out beside — narrower by it, as Chrome's

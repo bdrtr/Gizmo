@@ -836,6 +836,43 @@ mod tests {
         assert_eq!(node_of(&world, rows[0]).size.x, 196.0);
     }
 
+    /// A box whose children all go in one frame — among them an absolutely positioned one — is laid out
+    /// again, now with no children. (taffy 0.16 lays a childless node out as a leaf, which leaves the list of
+    /// absolute descendants it positioned last time in place, and its rounding pass then walked into the
+    /// removed nodes: "invalid SlotMap key used". Aevum's main menu hit it going to its Profil page.)
+    #[test]
+    fn a_box_that_loses_all_its_children_lays_out_again() {
+        use crate::components::PositionType;
+        let (mut world, mut schedule) = make_world();
+        let root = world.spawn();
+        world.add_component(root, column_style(200.0, 200.0));
+        world.add_component(root, Node::default());
+        let mut abs = sized_style(20.0, 20.0);
+        abs.position_type = PositionType::Absolute;
+        abs.inset = UiRect { left: Val::Px(5.0), top: Val::Px(7.0), ..UiRect::ZERO };
+        let kids: Vec<Entity> = [sized_style(50.0, 30.0), abs]
+            .into_iter()
+            .map(|st| {
+                let k = world.spawn();
+                world.add_component(k, st);
+                world.add_component(k, Node::default());
+                world.add_component(k, Parent(root));
+                k
+            })
+            .collect();
+        world.add_component(root, Children(kids.clone()));
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, kids[1]).position, 5.0, 7.0);
+
+        for &k in &kids {
+            world.despawn(k);
+        }
+        world.add_component(root, Children(Vec::new()));
+        schedule.run(&mut world, 0.016);
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, root).size, 200.0, 200.0);
+    }
+
     #[test]
     fn a_scrolled_lists_end_keeps_its_last_rows_bottom_margin() {
         use crate::components::Scroll;

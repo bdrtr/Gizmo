@@ -31,6 +31,10 @@ pub struct UiContext {
     taffy: TaffyTree<Vec2>,
     /// Mapping from entity id to its corresponding taffy node.
     entity_to_node: HashMap<Entity, NodeId>,
+    /// The entities whose node was last given children — a node that goes from some to none is
+    /// renewed (see [`Self::set_children`]), and its children may already have been taken by
+    /// [`Self::retain_entities`] removing them.
+    with_children: HashSet<Entity>,
     /// Size of the window, used as available space for root layout.
     pub window_size: Vec2,
 }
@@ -179,6 +183,7 @@ impl UiContext {
         Self {
             taffy: TaffyTree::new(),
             entity_to_node: HashMap::new(),
+            with_children: HashSet::new(),
             window_size: Vec2::new(1280.0, 720.0), // Default window size
         }
     }
@@ -321,11 +326,19 @@ impl UiContext {
         for (entity, node_id) in stale {
             let _ = self.taffy.remove(node_id);
             self.entity_to_node.remove(&entity);
+            self.with_children.remove(&entity);
         }
     }
 
     /// Replaces `entity`'s children in the layout tree. Child ids with no layout
     /// node of their own are skipped; a no-op if `entity` itself is untracked.
+    ///
+    /// A node that loses all of its children is replaced by a fresh leaf — same style and content
+    /// size, same place under its parent. taffy 0.16 lays a childless node out as a leaf, and that
+    /// path leaves in place the list of absolute descendants the node positioned last time (its
+    /// "hoisted" children): the rounding pass then walks into nodes that are gone and panics
+    /// ("invalid SlotMap key used"). taffy's flexbox clears that list for a childless container,
+    /// but its dispatch never sends one there.
     pub(crate) fn set_children(&mut self, entity: Entity, children: &[Entity]) {
         let Some(&node_id) = self.entity_to_node.get(&entity) else {
             return;
@@ -334,7 +347,36 @@ impl UiContext {
             .iter()
             .filter_map(|child| self.entity_to_node.get(child).copied())
             .collect();
+        if taffy_children.is_empty() {
+            if self.with_children.remove(&entity) {
+                self.renew_leaf(entity, node_id);
+                return;
+            }
+        } else {
+            self.with_children.insert(entity);
+        }
         let _ = self.taffy.set_children(node_id, &taffy_children);
+    }
+
+    /// Replaces `entity`'s node `old` with a new childless one of the same style and content size, at
+    /// the same index under the same parent. (See [`Self::set_children`] for why.)
+    fn renew_leaf(&mut self, entity: Entity, old: NodeId) {
+        let Ok(style) = self.taffy.style(old).cloned() else { return };
+        let content = self.taffy.get_node_context(old).copied();
+        let place = self.taffy.parent(old).and_then(|p| {
+            let kids = self.taffy.children(p).ok()?;
+            Some((p, kids.iter().position(|&k| k == old)?))
+        });
+        let _ = self.taffy.remove(old);
+        self.entity_to_node.remove(&entity);
+        let Ok(new) = self.taffy.new_leaf(style) else { return };
+        if content.is_some() {
+            let _ = self.taffy.set_node_context(new, content);
+        }
+        if let Some((parent, index)) = place {
+            let _ = self.taffy.insert_child_at_index(parent, index, new);
+        }
+        self.entity_to_node.insert(entity, new);
     }
 
     /// Computes layout for the subtree rooted at `entity`, against the current
