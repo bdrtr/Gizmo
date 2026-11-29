@@ -519,10 +519,10 @@ fn scene_setup(
                 rainfall: renderer.rainfall,
                 rain_map,
             },
-            // The forward-only path draws the sun's cascade and the local lights' layers unless a game
-            // says not to (`ShadowSettings::forward_only`).
-            sun_shadow_maps: !simple && (!cfg!(gizmo_forward_only) || renderer.shadow_settings.forward_only),
-            local_shadow_maps: !simple && (!cfg!(gizmo_forward_only) || renderer.shadow_settings.forward_only),
+            // Every path draws the sun's cascades and the local lights' layers unless a game says not
+            // to (`ShadowSettings::draws_maps`: `enabled`, and on the forward-only path `forward_only`).
+            sun_shadow_maps: !simple && renderer.shadow_settings.draws_maps(),
+            local_shadow_maps: !simple && renderer.shadow_settings.draws_maps(),
             elapsed_time,
             light_cookies: renderer.light_cookies.table(),
             shadow_settings: renderer.shadow_settings,

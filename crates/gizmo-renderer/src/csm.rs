@@ -179,6 +179,11 @@ pub struct ShadowSettings {
     /// Scales how far each lookup is pushed off the surface along its normal before it is projected
     /// into the cascade (2 texels of that cascade by default). 1 by default.
     pub normal_offset: f32,
+    /// Whether any shadow map is drawn — the sun's cascades and the local lights' layers, on every path.
+    /// On by default. Off is a game's "no shadows" quality setting: nothing is fitted, culled or drawn
+    /// for them, and every lookup reads the surface as lit (the cascades' splits are zero, so the
+    /// distance fade is already over). Takes effect the next frame, either way.
+    pub enabled: bool,
     /// Whether the forward-only path — a browser's, a phone's — draws shadow maps: the sun's, and since
     /// 2026-11-13 the local lights' that cast (`casts_shadows`). On by default, as the desktop's are. That
     /// path draws them as a phone can afford: the sun's as one cascade over the whole range
@@ -213,6 +218,7 @@ impl Default for ShadowSettings {
             lambda: CASCADE_LAMBDA,
             depth_bias: 1.0,
             normal_offset: 1.0,
+            enabled: true,
             forward_only: true,
             fit_to_scene: CASCADES_DRAWN == 1,
             resolution: SHADOW_MAP_RES,
@@ -232,6 +238,13 @@ impl ShadowSettings {
             _ => SHADOW_MAP_RES,
         };
         Self { resolution, ..Self::default() }
+    }
+
+    /// Whether this frame draws shadow maps: [`enabled`](Self::enabled), and on the forward-only path
+    /// also [`forward_only`](Self::forward_only).
+    #[must_use]
+    pub fn draws_maps(&self) -> bool {
+        self.enabled && (!cfg!(gizmo_forward_only) || self.forward_only)
     }
 
     /// The cascades fitted to how deep the camera sees into the scene, or not (see
@@ -587,6 +600,16 @@ mod tests {
         assert_eq!(integrated.resolution, SHADOW_MAP_RES.min(INTEGRATED_SHADOW_MAP_RES));
         assert_eq!(discrete.resolution, SHADOW_MAP_RES);
         assert_eq!(ShadowSettings { resolution: SHADOW_MAP_RES, ..integrated }, ShadowSettings::default());
+    }
+
+    /// Shadow maps are drawn by default on every path; `enabled` off draws none, on either path, and
+    /// `forward_only` off turns off only the forward-only path's.
+    #[test]
+    fn shadow_maps_are_drawn_unless_turned_off() {
+        let on = ShadowSettings::default();
+        assert!(on.draws_maps());
+        assert!(!ShadowSettings { enabled: false, ..on }.draws_maps());
+        assert_eq!(ShadowSettings { forward_only: false, ..on }.draws_maps(), !cfg!(gizmo_forward_only));
     }
 
     /// Source with its comments removed.

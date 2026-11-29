@@ -6771,6 +6771,81 @@ fn a_fill_light_lights_as_the_sun_does_without_its_shadow() {
     });
 }
 
+/// **Shadows turned off leave the sun's light and take its shadow.** A game's "no shadows" quality
+/// setting is `ShadowSettings::enabled` off: no shadow map is drawn, and nothing reads one. The same
+/// floor and cube under the sun: the open floor is as bright either way, and the floor beside the
+/// cube that the sun shades with shadows on reads as the open floor with them off. Runs on whichever
+/// path the build draws with; the forward-only one is asked for its shadows, so that the switch is
+/// what turns them off there too.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn shadows_turned_off_leave_the_suns_light_and_take_its_shadow() {
+    use crate::renderer::components::{DirectionalLight, LightRole};
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    // (open floor, the darkest of four patches beside the cube), mean luma.
+    async fn floor(shadows: bool) -> (f32, f32) {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.shadow_settings = renderer.shadow_settings.with_forward_only(true);
+        renderer.shadow_settings.enabled = shadows;
+        renderer.ssao = None;
+        renderer.ssgi = None;
+        renderer.ssr = None;
+        renderer.volumetric = None;
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        for (at, half) in [(Vec3::new(0.0, -0.1, 0.0), Vec3::new(10.0, 0.1, 10.0)), (Vec3::new(0.0, 0.5, 0.0), Vec3::splat(0.5))] {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(at).with_scale(half));
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, AssetManager::create_cube(&renderer.device));
+            world.add_component(e, Material::new(tex.clone()).with_pbr(Vec4::new(0.7, 0.7, 0.7, 1.0), 0.9, 0.0));
+            world.add_component(e, MeshRenderer::new());
+        }
+        let light = world.spawn();
+        let dir = Vec3::new(0.0, -1.0, 0.5).normalize();
+        world.add_component(light, Transform::new(Vec3::ZERO).with_rotation(crate::math::Quat::from_rotation_arc(Vec3::NEG_Z, dir)));
+        world.add_component(light, GlobalTransform::default());
+        world.add_component(light, DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun));
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 6.0, 0.0),
+            yaw: 0.0,
+            pitch: -std::f32::consts::FRAC_PI_2 + 0.01,
+            primary: true,
+            ..Default::default()
+        });
+        let frame = render_world(&mut renderer, &mut world).await;
+        let patch = |cx: usize, cy: usize| {
+            let mut sum = 0.0;
+            for y in cy - 2..cy + 2 {
+                for x in cx - 2..cx + 2 {
+                    let p = &frame[(y * 128 + x) * 4..];
+                    sum += (p[0] as f32 + p[1] as f32 + p[2] as f32) / 3.0;
+                }
+            }
+            sum / 16.0
+        };
+        // 0.75 m from the cube's centre each way, 0.25 m past its faces; a pixel is 5.4 cm.
+        let beside = [patch(50, 64), patch(78, 64), patch(64, 50), patch(64, 78)];
+        (patch(16, 16), beside.into_iter().fold(f32::MAX, f32::min))
+    }
+    pollster::block_on(async {
+        let (on, on_beside) = floor(true).await;
+        let (off, off_beside) = floor(false).await;
+        eprintln!("open floor {on:.2} / {off:.2}; beside the cube {on_beside:.2} with shadows, {off_beside:.2} without");
+        assert!((on - off).abs() < 1.5, "the sun lights the open floor either way: {on:.2} / {off:.2}");
+        assert!(on_beside < on - 15.0, "with shadows the sun shades the floor beside the cube ({on_beside:.2} of {on:.2})");
+        assert!(off_beside > off - 5.0, "without them it does not: {off_beside:.2} beside the cube, {off:.2} open");
+    });
+}
+
 /// **A rough floor lit by the environment alone reads alike on every path.** No light: under each of
 /// the four presets, a floor of roughness 1 — matte, then metal — seen from above takes the
 /// environment straight up, at a roughness of 1. The desktop works the environment out per pixel.
