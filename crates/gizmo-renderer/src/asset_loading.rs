@@ -380,6 +380,50 @@ mod receiver_tests {
         path.to_string_lossy().into_owned()
     }
 
+    /// A two-primitive glTF quad — one triangle in a material named `atlas`, the other in one named
+    /// `player_colour`, as Sovereignty's units are exported — in a directory of its own.
+    fn write_two_material_gltf() -> String {
+        let dir = std::env::temp_dir().join(format!("gizmo-gltf-materials-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let mut bin: Vec<u8> = Vec::new();
+        for p in [[-1.0f32, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]] {
+            p.iter().for_each(|x| bin.extend_from_slice(&x.to_le_bytes()));
+        }
+        for i in [0u16, 1, 2, 0, 2, 3] {
+            bin.extend_from_slice(&i.to_le_bytes());
+        }
+        std::fs::write(dir.join("two.bin"), &bin).expect("bin");
+        let json = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0,"name":"Body"}}],
+            "materials":[{{"name":"atlas"}},{{"name":"player_colour"}}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1,"material":0}},{{"attributes":{{"POSITION":0}},"indices":2,"material":1}}]}}],
+            "buffers":[{{"uri":"two.bin","byteLength":{len}}}],
+            "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":48}},{{"buffer":0,"byteOffset":48,"byteLength":6}},{{"buffer":0,"byteOffset":54,"byteLength":6}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-1.0,-1.0,0.0],"max":[1.0,1.0,0.0]}},
+                         {{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}},
+                         {{"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"}}]}}"#,
+            len = bin.len(),
+        );
+        let path = dir.join("two.gltf");
+        std::fs::write(&path, json).expect("gltf");
+        path.to_string_lossy().into_owned()
+    }
+
+    /// Regression (2026-11-29): an imported primitive keeps its material's name. It was dropped at
+    /// import, so a game could not find, in a built model, the surface it tints with a player's
+    /// colour.
+    #[test]
+    fn a_primitive_keeps_its_materials_name() {
+        let gpu = gpu();
+        let mut assets = AssetManager::new();
+        let model = write_two_material_gltf();
+        let white = assets.create_white_texture(&gpu.device, &gpu.queue, &gpu.layout);
+        let scene = assets.load_gltf_scene(&gpu.device, &gpu.queue, &gpu.layout, white, &model).expect("the model imports");
+        let names: Vec<Option<&str>> = scene.roots[0].primitives.iter().map(|p| p.material_name.as_deref()).collect();
+        assert_eq!(names, [Some("atlas"), Some("player_colour")]);
+        assert!(scene.roots[0].primitives.iter().all(|p| p.material.is_some()), "each has its material");
+    }
+
     /// What `source_vertices` reads on the CPU is what the loader uploads, corner for corner: every
     /// primitive key (bare and with numbers), a glTF sub-mesh, and nothing for a key that names
     /// nothing.

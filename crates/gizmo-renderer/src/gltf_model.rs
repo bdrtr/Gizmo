@@ -157,8 +157,8 @@ pub fn resolve_gltf_models(world: &mut World, renderer: &crate::Renderer) {
             let mut stack: Vec<&crate::asset::GltfNodeData> = scene.roots.iter().collect();
             while let Some(node) = stack.pop() {
                 if let Some(skin) = node.skin_index {
-                    for (mesh, _) in &node.primitives {
-                        skin_of.insert(mesh.source.clone(), skin);
+                    for primitive in &node.primitives {
+                        skin_of.insert(primitive.mesh.source.clone(), skin);
                     }
                 }
                 stack.extend(node.children.iter());

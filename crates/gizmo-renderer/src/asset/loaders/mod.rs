@@ -53,11 +53,26 @@ pub struct GltfNodeData {
     pub rotation: [f32; 4],
     /// Its local scale.
     pub scale: [f32; 3],
-    /// (mesh, optional material) per glTF primitive on this node.
-    pub primitives: Vec<(Mesh, Option<Material>)>,
+    /// Its glTF primitives: a mesh each, with its material.
+    pub primitives: Vec<GltfPrimitive>,
     /// Its children, already resolved — the tree is materialised at import rather than left as
     /// indices.
     pub children: Vec<GltfNodeData>,
+}
+
+/// One primitive of a glTF node: its mesh, its material, and the name the file gives that
+/// material.
+///
+/// The name is what a game finds a model's parts by once the model is built — the surfaces it
+/// recolours per owner, a part it hides: `spawn_gltf` and a `GltfModel` name each primitive's
+/// entity after it.
+pub struct GltfPrimitive {
+    /// The geometry.
+    pub mesh: Mesh,
+    /// Its material, if the file gives one.
+    pub material: Option<Material>,
+    /// That material's name in the file.
+    pub material_name: Option<String>,
 }
 
 /// A whole imported glTF scene: its node trees, its animations and its skeletons.

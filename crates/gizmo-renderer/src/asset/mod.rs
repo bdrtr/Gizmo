@@ -16,7 +16,7 @@ pub mod texture;
 mod moving;
 
 pub use error::{AssetError, ObjIndexKind};
-pub use loaders::GltfNodeData;
+pub use loaders::{GltfNodeData, GltfPrimitive};
 
 // ============================================================================
 //  Asset metadata

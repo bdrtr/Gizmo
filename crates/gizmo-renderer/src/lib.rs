@@ -298,7 +298,7 @@ pub use gizmo_animation::tween;
 pub use gizmo_animation::ik;
 pub use asset::{
     decode_obj_vertices_for_async, decode_rgba_image_file, AssetError, AssetManager, GltfNodeData,
-    ObjIndexKind,
+    GltfPrimitive, ObjIndexKind,
 };
 pub use async_assets::{
     AsyncAssetLoader, CompletedAsyncLoads, GltfImportCompletion, GltfImportError,

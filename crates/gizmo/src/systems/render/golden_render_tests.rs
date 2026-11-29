@@ -15943,7 +15943,8 @@ fn write_red_gltf_quad() -> String {
 }
 
 /// [`write_red_gltf_quad`]'s quad with `texture` as its base colour, read through `sampler` (a
-/// glTF sampler object, as JSON) when one is given, in a directory of its own named `name`.
+/// glTF sampler object, as JSON) when one is given, in a directory of its own named `name`. Its
+/// material is named `red_paint`.
 fn write_gltf_quad(name: &str, texture: &image::RgbaImage, sampler: Option<&str>) -> String {
     let dir = std::env::temp_dir().join(format!("gizmo-gltf-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
@@ -15966,7 +15967,7 @@ fn write_gltf_quad(name: &str, texture: &image::RgbaImage, sampler: Option<&str>
         r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],
             "nodes":[{{"mesh":0,"name":"Quad"}}],
             "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2}},"indices":3,"material":0}}]}}],
-            "materials":[{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}},"metallicFactor":0.0,"roughnessFactor":0.6}},"emissiveFactor":[0.0,0.15,0.0]}}],
+            "materials":[{{"name":"red_paint","pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}},"metallicFactor":0.0,"roughnessFactor":0.6}},"emissiveFactor":[0.0,0.15,0.0]}}],
             "textures":[{{"source":0{sampler_ref}}}],"images":[{{"uri":"red.png"}}],{samplers}
             "buffers":[{{"uri":"quad.bin","byteLength":{len}}}],
             "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":48}},{{"buffer":0,"byteOffset":48,"byteLength":48}},
@@ -15982,6 +15983,36 @@ fn write_gltf_quad(name: &str, texture: &image::RgbaImage, sampler: Option<&str>
     let path = dir.join("quad.gltf");
     std::fs::write(&path, json).expect("gltf");
     path.to_string_lossy().into_owned()
+}
+
+/// **A built model's parts are named after their materials.** A game finds the surface it tints
+/// with a player's colour that way. Regression (2026-11-29): the name was dropped at import, and a
+/// model's mesh entities had none.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_built_models_parts_are_named_after_their_materials() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    let model = write_red_gltf_quad();
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(64, 64).await;
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 0.0, 5.0), yaw: -std::f32::consts::FRAC_PI_2, ..Default::default() });
+        world.spawn_bundle((Transform::new(Vec3::ZERO), GlobalTransform::default(), crate::renderer::gltf_model::GltfModel::new(model.clone())));
+        render_world(&mut renderer, &mut world).await;
+        let named: Vec<Entity> = world
+            .query::<(Entity, &gizmo_core::EntityName, &Material)>()
+            .iter()
+            .filter(|(_, n, _)| n.0 == "red_paint")
+            .map(|(e, _, _)| e)
+            .collect();
+        assert_eq!(named.len(), 1, "one part, named after its material");
+    });
 }
 
 /// **A textured glTF model keeps its geometry and its texture through a save and a reopen.**

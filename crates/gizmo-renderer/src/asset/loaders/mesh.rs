@@ -111,12 +111,12 @@ impl crate::asset::AssetManager {
                     Mesh::new_indexed(device, &all_vertices, Vec3::ZERO, mesh_source.clone());
                 self.mesh_cache.insert(mesh_source, mesh_comp.clone());
 
-                let mat_opt = primitive
-                    .material()
-                    .index()
-                    .and_then(|idx| materials.get(idx).cloned());
-
-                primitives.push((mesh_comp, mat_opt));
+                let material = primitive.material();
+                primitives.push(GltfPrimitive {
+                    mesh: mesh_comp,
+                    material: material.index().and_then(|idx| materials.get(idx).cloned()),
+                    material_name: material.name().map(str::to_owned),
+                });
             }
         }
 

@@ -118,7 +118,8 @@ pub(crate) fn spawn_gltf_node_flat(
         "glTF node spawn'lanıyor"
     );
     let mut newly_added_prims = Vec::new();
-    for (mesh, mat_opt) in node.primitives.iter() {
+    for primitive in node.primitives.iter() {
+        let mesh = &primitive.mesh;
         tracing::trace!(
             source = %mesh.source,
             bounds_min = ?mesh.bounds.min,
@@ -126,6 +127,11 @@ pub(crate) fn spawn_gltf_node_flat(
             "glTF primitive spawn'lanıyor"
         );
         let prim = world.spawn();
+        // Named after its material: how a game finds a built model's parts (the surface it tints
+        // with a player's colour, say).
+        if let Some(name) = &primitive.material_name {
+            world.add_component(prim, EntityName(name.clone()));
+        }
         let mut prim_t = Transform::new(Vec3::ZERO);
         prim_t.update_local_matrix();
         world.add_component(prim, prim_t);
@@ -140,7 +146,7 @@ pub(crate) fn spawn_gltf_node_flat(
         // model and the loader reads the file again when it opens. Without it a saved model
         // reopened with no geometry at all.
         world.add_component(prim, gizmo_core::component::MeshSource(mesh.source.clone()));
-        world.add_component(prim, mat_opt.clone().unwrap_or_else(|| default_mat.clone()));
+        world.add_component(prim, primitive.material.clone().unwrap_or_else(|| default_mat.clone()));
         world.add_component(prim, MeshRenderer::new());
 
         if let Some(skin_idx) = node.skin_index {

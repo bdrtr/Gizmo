@@ -2200,6 +2200,17 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
   still loads), and for a name without an extension the error lists the primitive keys. GPU-tested:
   two requests share one buffer, collection forgets it; not inserting into the cache fails it.
 
+### C16ap. A built model's parts, found by their material (2026-11-29, Sovereignty)
+
+Sovereignty draws its units as skinned models placed by `GltfModel`, and tints the part made of
+the `player_colour` material with its owner's colour. One gap, closed:
+
+- ~~**A built model's mesh entities could not be told apart.**~~ **Closed.** The import kept each
+  primitive's mesh and material but dropped the material's name, and the entities a model is
+  built into carried no name: a game could only guess the part from its mesh key's `_p<n>`
+  suffix. A primitive is a `GltfPrimitive { mesh, material, material_name }` now, and
+  `spawn_gltf` and a `GltfModel` name each primitive's entity after its material (`EntityName`).
+
 ### C16ao. Workers that stop where they are sent (2026-11-29, Sovereignty)
 
 Sovereignty's villagers walk to a tree or a berry bush, work it, and carry the load to the nearest
