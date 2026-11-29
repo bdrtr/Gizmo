@@ -249,11 +249,7 @@ pub fn run_cas_pass(
             depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations {
-                load: if region.is_some() {
-                    wgpu::LoadOp::Load
-                } else {
-                    wgpu::LoadOp::Clear(wgpu::Color::BLACK)
-                },
+                load: crate::post_process::region_load(output_view, region),
                 store: wgpu::StoreOp::Store,
             },
         })],

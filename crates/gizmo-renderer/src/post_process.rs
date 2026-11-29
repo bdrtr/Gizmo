@@ -1195,6 +1195,21 @@ pub fn run_bloom(renderer: &crate::Renderer, encoder: &mut wgpu::CommandEncoder)
     renderer.post.record_bloom(&renderer.queue, encoder, renderer.bloom_scatter, renderer.lens_flare);
 }
 
+/// How a final pass begins on `output`: cleared, unless it draws into a `region` that leaves some of
+/// `output` to other views (a split screen), which must survive — then loaded. A region that covers the
+/// whole target — one view drawn below the frame's size and stretched over it
+/// (`Renderer::set_render_scale`) — clears: loading what the target held before is a read of every
+/// pixel, and on a tiled GPU (a phone's) a trip to memory for nothing.
+pub(crate) fn region_load(output: &wgpu::TextureView, region: Option<[f32; 4]>) -> wgpu::LoadOp<wgpu::Color> {
+    let size = output.texture().size();
+    let covers = |[x, y, w, h]: [f32; 4]| x <= 0.0 && y <= 0.0 && x + w >= size.width as f32 && y + h >= size.height as f32;
+    if region.is_some_and(|r| !covers(r)) {
+        wgpu::LoadOp::Load
+    } else {
+        wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+    }
+}
+
 /// The composite: the frame with its bloom, exposed, tone-mapped and finished (motion blur, depth of
 /// field, aberration, vignette, grain), into `output_view` — into `region` of it, for a split screen.
 pub fn run_composite(
@@ -1220,11 +1235,7 @@ pub fn run_composite(
                 ops: wgpu::Operations {
                     // Into a region of a shared target (split screen), the rest of the target is
                     // another view's and must survive.
-                    load: if region.is_some() {
-                        wgpu::LoadOp::Load
-                    } else {
-                        wgpu::LoadOp::Clear(wgpu::Color::BLACK)
-                    },
+                    load: region_load(output_view, region),
                     store: wgpu::StoreOp::Store,
                 },
             })],

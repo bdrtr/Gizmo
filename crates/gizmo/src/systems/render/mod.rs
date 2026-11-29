@@ -659,6 +659,30 @@ pub fn draw_viewports(
     let positions: Vec<Vec3> = views.iter().map(|&(_, id, _)| camera_world_position(world, Some(id))).collect();
     draw_ahead_of_views(world, renderer, SimulationDetail::NearestOf(&positions));
 
+    // One view over the whole target — the frame drawn below its size (`Renderer::set_render_scale`) — needs
+    // none of a split screen's separation: there is no other view whose uploads its own could overwrite, and
+    // nothing of the target it leaves uncovered. It is drawn into the frame's encoder, as an unscaled frame
+    // is. An encoder and a submission of its own, and a clearing pass, cost a phone 7 ms a frame (Adreno
+    // 618, 2026-11-30: `view.submit`).
+    if let [(_, camera, viewport)] = views[..] {
+        let region = viewport.to_pixels(size.width, size.height);
+        if region[0] <= 0.0 && region[1] <= 0.0 && region[2] >= size.width as f32 && region[3] >= size.height as f32 {
+            let simple = world.query::<&Camera>().get(camera).is_some_and(|c| c.detail == crate::renderer::components::CameraDetail::Simple);
+            if !simple {
+                capture_planar_reflections(world, renderer, Some(camera), region[2] / region[3].max(1.0));
+            }
+            let shown = renderer.scene_size(rectangle_size(region));
+            let own_size = shown != (renderer.size.width, renderer.size.height);
+            renderer.with_view_targets(shown, |renderer| {
+                renderer.with_view_history(own_size.then_some(camera), |renderer| {
+                    draw_camera_view(world, encoder, view, renderer, Some(camera), true, Some(region), false, None);
+                });
+            });
+            renderer.record_overlay(encoder, view);
+            return;
+        }
+    }
+
     let new_encoder = |renderer: &Renderer| {
         renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("split_screen_view"),
