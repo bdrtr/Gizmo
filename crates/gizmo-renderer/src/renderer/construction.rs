@@ -203,6 +203,14 @@ impl Renderer {
                     info.name,
                     info.backend
                 );
+                // (the GPU timer needs both: without them a frame's GPU half is not timed — say which is missing)
+                let f = a.features();
+                log::info!(
+                    "[Renderer] GPU timestamps: TIMESTAMP_QUERY {}, TIMESTAMP_QUERY_INSIDE_ENCODERS {}, TIMESTAMP_QUERY_INSIDE_PASSES {}",
+                    f.contains(wgpu::Features::TIMESTAMP_QUERY),
+                    f.contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
+                    f.contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES)
+                );
                 a
             }
             Err(_) => {
@@ -267,10 +275,18 @@ impl Renderer {
             limits.max_storage_buffers_per_shader_stage = limits.max_storage_buffers_per_shader_stage.max(8);
             limits.max_storage_buffer_binding_size = limits.max_storage_buffer_binding_size.max(128 << 20);
 
+            // The optional features the adapter has, as the desktop path asks for them (`native_device_features`
+            // less the debug wireframe's line polygons): the GPU timer's timestamps, the merged indirect draws'
+            // `INDIRECT_FIRST_INSTANCE`, `MULTIVIEW`. A phone has them all (an Adreno 618 does) and went without:
+            // its frames could not be timed on the GPU and its draws were never merged; a browser exposes only
+            // what WebGPU names, and the mask asks for nothing it lacks. A device that refuses them falls back
+            // below, to none.
+            let optional = adapter.features()
+                & (crate::gpu_timer::GpuTimer::FEATURES | wgpu::Features::INDIRECT_FIRST_INSTANCE | wgpu::Features::MULTIVIEW);
             match adapter
                 .request_device(
                     &wgpu::DeviceDescriptor {
-                        required_features: wgpu::Features::empty(),
+                        required_features: optional,
                         required_limits: limits.clone(),
                         label: None,
                         experimental_features: wgpu::ExperimentalFeatures::default(),
