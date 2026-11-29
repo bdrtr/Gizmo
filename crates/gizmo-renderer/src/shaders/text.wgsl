@@ -86,11 +86,15 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: GlyphInstance) -> VertexOutput 
     // one, so the texture runs the other way: u down the screen, v across it.
     let turned = abs(inst.origin.w) > 1.5;
     out.uv = select(mix(inst.uv.xy, inst.uv.zw, c), mix(inst.uv.xy, inst.uv.zw, c.yx), turned);
-    out.color = inst.color;
+    // The colours in the display encoding, once a vertex: every mix below is a page's, in that encoding, and
+    // the overlay's output is encoded — so the fragment works in it throughout and converts at most once
+    // (`fs_main`, for a linear target). It converted each colour per pixel, back and forth: up to nine
+    // vector `pow`s a pixel of a panel, which cost a phone 6.6 ms of HUD (Aevum, Adreno 618, 2026-11-30).
+    out.color = vec4<f32>(linear_to_srgb(inst.color.rgb), inst.color.a);
     out.local = c;
     out.style = inst.style;
-    out.border = inst.border;
-    out.color2 = inst.color2;
+    out.border = vec4<f32>(linear_to_srgb(inst.border.rgb), inst.border.a);
+    out.color2 = vec4<f32>(linear_to_srgb(inst.color2.rgb), inst.color2.a);
     out.modes.x = select(0.0, inst.origin.x, inst.origin.w < 0.0);
     out.modes.y = select(0.0, inst.origin.y, inst.origin.w < 0.0);
     out.clip_radii = inst.clip_radii;
@@ -225,8 +229,8 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
     }
     // (mixed as a page mixes a gradient: in the display encoding, the colours premultiplied by their alpha)
     let a = mix(in.color.a, in.color2.a, along);
-    let pre = mix(linear_to_srgb(in.color.rgb) * in.color.a, linear_to_srgb(in.color2.rgb) * in.color2.a, along);
-    var fill = vec4<f32>(srgb_to_linear(pre / max(a, 1e-5)), a);
+    let pre = mix(in.color.rgb * in.color.a, in.color2.rgb * in.color2.a, along);
+    var fill = vec4<f32>(pre / max(a, 1e-5), a);
     // Frosted: the blurred frame first, the fill over it — the box is then opaque inside its edge.
     // With no backdrop this frame (the stand-in's texel is transparent: an output that cannot be copied
     // from) it is drawn as a plain box.
@@ -234,8 +238,7 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
         let behind = textureSampleLevel(backdrop, backdrop_sampler, in.screen_uv, 0.0);
         if (behind.a > 0.5) {
             // (mixed as the page mixes it, in the display encoding)
-            let enc = mix(linear_to_srgb(behind.rgb), linear_to_srgb(fill.rgb), fill.a);
-            fill = vec4<f32>(srgb_to_linear(enc), 1.0);
+            fill = vec4<f32>(mix(linear_to_srgb(behind.rgb), fill.rgb, fill.a), 1.0);
         }
     }
     var c = fill;
@@ -253,8 +256,7 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
         }
         let a = in_border + fill.a * (1.0 - in_border);
         // (over the fill as the page paints it: in the display encoding, premultiplied)
-        let enc = (linear_to_srgb(in.border.rgb) * in_border + linear_to_srgb(fill.rgb) * fill.a * (1.0 - in_border)) / max(a, 1e-5);
-        c = vec4<f32>(srgb_to_linear(enc), a);
+        c = vec4<f32>((in.border.rgb * in_border + fill.rgb * fill.a * (1.0 - in_border)) / max(a, 1e-5), a);
     }
     // A frosted box fades as a whole, its border with it.
     if (in.modes.z > 0.0) {
@@ -290,7 +292,7 @@ fn gradient_glyph(in: VertexOutput) -> vec4<f32> {
             u = (t - m) / max(1.0 - m, 1e-5);
         }
     }
-    let rgb = srgb_to_linear(mix(linear_to_srgb(a.rgb), linear_to_srgb(b.rgb), u));
+    let rgb = mix(a.rgb, b.rgb, u);
     return vec4<f32>(rgb, mix(a.a, b.a, u) * coverage);
 }
 
@@ -336,14 +338,16 @@ fn shade_unclipped(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>(in.color.rgb, in.color.a * coverage);
 }
 
+// The entry for a linear target (the scene's HDR frame; an sRGB output, which encodes in hardware): `shade`
+// works in the display encoding, so its colour is decoded, once.
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return shade(in);
+    let c = shade(in);
+    return vec4<f32>(srgb_to_linear(c.rgb), c.a);
 }
 
-// The overlay's entry for a target that is NOT sRGB: the post chain's output there is already
-// encoded, so a linear colour written raw would come out too dark. An sRGB target encodes in
-// hardware and uses the plain entry.
+// The overlay's entry for a target that is NOT sRGB (`fs_main_encoded`): the post chain's output there is
+// already encoded, and `shade`'s colour is too.
 fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
     let lo = c * 12.92;
     let hi = 1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
@@ -358,6 +362,5 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main_encoded(in: VertexOutput) -> @location(0) vec4<f32> {
-    let c = shade(in);
-    return vec4<f32>(linear_to_srgb(c.rgb), c.a);
+    return shade(in);
 }

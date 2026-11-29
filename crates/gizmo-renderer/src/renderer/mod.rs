@@ -1701,6 +1701,8 @@ impl Renderer {
     /// split screen, which composes several views with the overlay left out and then draws it once.
     pub fn record_overlay(&mut self, encoder: &mut wgpu::CommandEncoder, output_view: &wgpu::TextureView) {
         crate::overlay::record(self, encoder, output_view);
+        // (the overlay's GPU time: drawn last, after every other mark, it was counted nowhere)
+        self.gpu_mark(encoder, "gpu.overlay");
     }
 
     /// Feeds auto exposure this frame's `dt`, if it is on. The game path calls it once per view,
