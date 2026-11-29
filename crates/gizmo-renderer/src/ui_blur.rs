@@ -31,7 +31,12 @@ fn vs_main(@builtin(vertex_index) i: u32) -> Out {
 
 @fragment
 fn fs_main(in: Out) -> @location(0) vec4<f32> {
-    let s = max(params.sigma, 0.001);
+    // (no deviation: one tap — a 2× downsample whose texel centre falls between four source texels,
+    // which the linear sampler averages)
+    if (params.sigma <= 0.0) {
+        return textureSampleLevel(src, samp, in.uv, 0.0);
+    }
+    let s = params.sigma;
     let n = min(i32(ceil(s * 3.0)), 48);
     var sum = vec4<f32>(0.0);
     var wsum = 0.0;
@@ -106,6 +111,7 @@ impl Blur {
 
     /// One pass: `src` blurred along `step` (a tap's offset in `src`'s UV) by `sigma` taps into `dst`, an
     /// `Rgba16Float` target cleared first; only inside `scissor` (`[x, y, w, h]` in `dst`'s pixels) if set.
+    /// A `sigma` of 0 is one linear tap per pixel: into a target half the size, a 2 × 2 average.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn pass(
         &mut self,
