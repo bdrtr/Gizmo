@@ -23,6 +23,8 @@ tracing-subscriber = "0.3.23"
 tracing-tracy = "0.11.4"
 # world_serialization: kendi bileşenini kayıt defterine tanıtmak Serialize/Deserialize ister.
 serde = { version = "1.0", features = ["derive"] }
+# canli_veri: the hot-reloaded file is RON, as a game's balance data is.
+ron = "0.12"
 
 [features]
 # `dx serve --hot-patch -p demo --bin hot_systems --features hotpatching`: sistem gövdeleri çalışırken

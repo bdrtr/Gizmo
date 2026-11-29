@@ -2200,6 +2200,22 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
   still loads), and for a name without an extension the error lists the primitive keys. GPU-tested:
   two requests share one buffer, collection forgets it; not inserting into the cache fails it.
 
+### C16an. Balance edited while the game runs (2026-11-29, `canli_veri`)
+
+`demo/src/bin/canli_veri.rs` is a cube whose colour, size and spin come from a RON file; save the
+file in an editor and the cube changes without a restart. Written for Sovereignty's balance data,
+which a designer tunes by playing. `canli_veri --test` writes a temporary file, changes it, breaks
+it and fixes it, without a window. One gap, closed:
+
+- ~~**A game's own data could not be reloaded while it ran.**~~ **Closed.** `AssetWatcher` reloads
+  textures and shaders; nothing watched a game's files. `gizmo::app::hot_data::HotData<T>` holds
+  the files and the game's own loader (the engine does not know the format) and runs it again when
+  they change. A refused file leaves the last good value and keeps the message (`error`) for the
+  game to show; a change is read only once the files hold still for two polls, so an editor that
+  saves in two writes is never read half-way. `poll_resource` polls it as a resource, logs, and
+  sends `DataReloaded<T>`. Polling, not file-system events, because the editors that save through
+  a temporary file and a rename are exactly the ones events miss.
+
 ### C16am. The forty-third game: states and events (2026-11-17, `kurye`)
 
 A courier taking packages across a square before their time runs out — eight a round, three

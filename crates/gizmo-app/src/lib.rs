@@ -59,6 +59,9 @@ pub mod editor_runtime;
 pub mod frame;
 /// The frame rate a game asks for: a cap and vsync ([`FrameLimit`]).
 pub mod frame_limit;
+// Game data that reloads while the game runs; its docs are its own `//!` (an outer `///` here
+// would be read in this module's scope, where the inner docs' links do not resolve).
+pub mod hot_data;
 pub use frame_limit::FrameLimit;
 /// Physical game controllers → `gizmo_core::input::Input`, on every target.
 ///

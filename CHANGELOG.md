@@ -73,6 +73,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Game data that reloads while the game runs: `gizmo::app::hot_data::HotData<T>`.** It holds a set
+  of files and the game's own loader, and runs the loader again when the files change — the engine
+  does not know the format. A loader error leaves the last good value and keeps the message for the
+  game to show; a change is read only after the files hold still for two polls, so a half-written save
+  is never read. Changes are found by polling length and modification time (0.25 s by default), which
+  also sees editors that save through a temporary file. `poll_resource::<T>` polls it as a resource,
+  logs, and sends `DataReloaded<T>`. New demo `canli_veri`, whose `--test` changes, breaks and fixes a
+  file. Tests: `a_change_reloads_once_it_holds_still`, `a_bad_file_keeps_the_last_good_value_until_fixed`,
+  `a_file_still_being_written_is_not_read`, `a_resource_reload_is_sent_as_an_event`.
 - **A strategy game's skeleton: the `gizmo-rts` crate and `gizmo::rts`.** Selecting (a click, a dragged box,
   Shift to add or toggle, a double click for every unit of that kind on screen), control groups (Ctrl + digit
   stores, the digit recalls, a second tap reports a double tap), orders and building placement on a grid of
