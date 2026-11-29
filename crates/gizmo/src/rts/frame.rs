@@ -29,7 +29,15 @@ impl Default for RtsBindings {
 /// Seconds the rules have run, for double clicks and double taps (`rts_frame`'s own clock, so a
 /// headless test needs no `Time`).
 #[derive(Clone, Copy, Debug, Default)]
-struct RtsClock(f64);
+pub(super) struct RtsClock(pub(super) f64);
+
+/// The last order given and when, on [`RtsClock`]: where the overlay marks it
+/// ([`rts_overlays`](super::rts_overlays)).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct OrderMark {
+    pub(super) target: gizmo_rts::OrderTarget,
+    pub(super) at: f64,
+}
 
 /// Inserts every resource the rules need that the world does not have yet: [`Selection`],
 /// [`ControlGroups`], [`ArmedCommand`], [`RtsController`], [`RtsBindings`] and the overlays'
@@ -81,6 +89,9 @@ pub fn rts_frame(world: &mut World, dt: f32) -> RtsFrame {
         )
     };
     frame.selection_changed |= dropped > 0;
+    if let Some(target) = frame.orders.iter().rev().find_map(|o| o.target) {
+        world.insert_resource(OrderMark { target, at: input.now });
+    }
 
     world.insert_resource(selection);
     world.insert_resource(groups);
@@ -165,6 +176,7 @@ mod tests {
     use super::*;
     use crate::bundles::CameraBundle;
     use crate::physics::GlobalTransform;
+    use gizmo_core::component::{IsHidden, MeshSource};
     use gizmo_rts::{OrderKind, OrderTarget};
 
     /// A camera 20 m up looking straight down at the origin, an 800 x 600 window, and three
@@ -224,6 +236,39 @@ mod tests {
         assert_eq!((order.kind, order.units.as_slice()), (OrderKind::Smart, &units[..2]));
         let Some(OrderTarget::Ground(at)) = order.target else { panic!("{:?}", order.target) };
         assert!(at.distance(Vec3::new(2.0, 0.0, 6.0)) < 0.05, "{at:?}");
+    }
+
+    /// An order is marked where it went — a ring on the ground clicked — and the mark is gone after
+    /// [`ORDER_MARK_S`](super::super::overlay::ORDER_MARK_S). (Sovereignty's playtest, 2026-11-30:
+    /// "they go where I click, but nothing shows where I clicked".)
+    #[test]
+    fn an_order_is_marked_where_it_went_for_a_moment() {
+        let (mut world, units) = scene();
+        rts_setup(&mut world);
+        world.get_resource_mut::<Selection>().unwrap().apply(&units[..1], gizmo_rts::SelectMode::Replace);
+        let ground = pixel(&world, Vec3::new(2.0, 0.0, 6.0));
+        frame(&mut world, |i| {
+            i.set_mouse_position(ground.x, ground.y);
+            i.on_mouse_button_pressed(mouse::RIGHT);
+        });
+        super::super::rts_overlays(&mut world);
+        let marks = |world: &World| -> Vec<Vec3> {
+            let hidden = world.query::<&IsHidden>();
+            world
+                .query::<(Entity, &MeshSource, &Transform)>()
+                .iter()
+                .filter(|(e, m, _)| m.0.starts_with("torus") && hidden.get(*e).is_none())
+                .map(|(_, _, t)| t.position)
+                .collect()
+        };
+        let shown = marks(&world);
+        assert_eq!(shown.len(), 1, "one mark");
+        assert!(Vec2::new(shown[0].x - 2.0, shown[0].z - 6.0).length() < 0.05, "on the ground clicked: {:?}", shown[0]);
+        for _ in 0..40 {
+            frame(&mut world, |_| {});
+            super::super::rts_overlays(&mut world);
+        }
+        assert!(marks(&world).is_empty(), "gone after the moment");
     }
 
     /// What is under the pointer is what a click there would pick: the unit, then nothing over the

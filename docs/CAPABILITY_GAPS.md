@@ -2200,17 +2200,22 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
   still loads), and for a name without an extension the error lists the primitive keys. GPU-tested:
   two requests share one buffer, collection forgets it; not inserting into the cache fails it.
 
-### C16aq. What a click would land on, before the click (2026-11-30, Sovereignty)
+### C16aq. What a click lands on, before and after the click (2026-11-30, Sovereignty)
 
 Sovereignty's playtest: villagers sent to a tree or a foundation gave no hint of what they would do
-— a strategy game's cursor says it before the click (an axe over a tree, swords over an enemy).
-One gap, closed:
+— a strategy game's cursor says it before the click (an axe over a tree, swords over an enemy), and
+a mark says where the order went after it. Two gaps, closed:
 
 - ~~**Only a click found out what was under the pointer.**~~ **Closed.** `rts_frame` picked the
   `Selectable` under the pointer for a click or a right click, from candidates it built and kept to
   itself; a game wanting to show it beforehand had to project and pick again by its own rule, which
   could disagree with the click's. `gizmo::rts::under_pointer(world)` is the same pick, any time:
   `None` over the ground or the interface.
+- ~~**An order left no mark.**~~ **Closed.** Units walked where the player right-clicked, and nothing
+  showed where that was (the same playtest: "they go where I click, but it doesn't show where I
+  clicked"). `rts_frame` keeps the last order's target and `rts_overlays` draws a ring there for
+  `ORDER_MARK_S` (0.6 s), shrinking — on the ground clicked, or at the feet of the thing clicked —
+  in `RtsStyle::order_mark`.
 
 ### C16ap. A built model's parts, found by their material (2026-11-29, Sovereignty)
 

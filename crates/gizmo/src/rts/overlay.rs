@@ -1,5 +1,6 @@
 //! What the player needs to see of the rules: rings under the selection, health bars, the box
-//! being dragged and the ghost of a building being placed.
+//! being dragged, the ghost of a building being placed, and where the last order went — a ring
+//! that shrinks away on the ground clicked, or around the thing clicked.
 //!
 //! Everything here is derived each frame from the [`Selection`], the [`RtsController`] and the
 //! [`Placing`] resource; the overlay keeps no record of its own beyond which entity draws what.
@@ -63,6 +64,8 @@ pub struct RtsStyle {
     pub ghost_free: Vec4,
     /// The placement ghost over taken cells.
     pub ghost_blocked: Vec4,
+    /// The ring marking where the last order went.
+    pub order_mark: Vec4,
 }
 
 impl Default for RtsStyle {
@@ -76,6 +79,7 @@ impl Default for RtsStyle {
             marquee: Vec4::new(0.4, 0.8, 1.0, 0.25),
             ghost_free: Vec4::new(0.3, 1.0, 0.4, 0.45),
             ghost_blocked: Vec4::new(1.0, 0.25, 0.2, 0.45),
+            order_mark: Vec4::new(1.0, 0.85, 0.25, 1.0),
         }
     }
 }
@@ -88,7 +92,16 @@ struct OverlayEntities {
     marquee: Option<Entity>,
     /// The placement ghosts: `(free, blocked)`.
     ghosts: Option<(Entity, Entity)>,
+    /// The last order's mark.
+    mark: Option<Entity>,
 }
+
+/// How long an order's mark shows, seconds.
+pub const ORDER_MARK_S: f64 = 0.6;
+/// The mark on open ground: its radius at first and at last, metres.
+const MARK_GROUND: (f32, f32) = (1.1, 0.3);
+/// The mark around a thing: how much wider than its ring it starts.
+const MARK_AROUND: f32 = 1.6;
 
 /// Brings the overlays up to date. Call it after [`rts_frame`](super::rts_frame) and the game's
 /// update, before the frame is drawn. The game needs the `UiPlugin` for bars and the box.
@@ -102,6 +115,7 @@ pub fn rts_overlays(world: &mut World) {
     bars(world, &mut entities, &selected, &style);
     marquee(world, &mut entities, &style);
     ghost(world, &mut entities, &style);
+    order_mark(world, &mut entities, &style);
     world.insert_resource(entities);
 }
 
@@ -230,6 +244,45 @@ fn marquee(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) 
             }
             None => s.display = Display::None,
         }
+    }
+}
+
+/// The last order's ring, shrinking for [`ORDER_MARK_S`]: on the ground clicked, or around the
+/// thing clicked, at its feet. One ring, made once, hidden in between.
+fn order_mark(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) {
+    let now = world.get_resource::<super::frame::RtsClock>().map_or(0.0, |c| c.0);
+    let shown = world.get_resource::<super::frame::OrderMark>().map(|m| *m).filter(|m| now - m.at < ORDER_MARK_S).and_then(|m| {
+        let t = ((now - m.at) / ORDER_MARK_S) as f32;
+        match m.target {
+            gizmo_rts::OrderTarget::Ground(at) => Some((at, MARK_GROUND.0 + (MARK_GROUND.1 - MARK_GROUND.0) * t)),
+            gizmo_rts::OrderTarget::Entity(e) => footing(world, e).map(|(at, s)| (at, s.radius * (MARK_AROUND - (MARK_AROUND - 1.0) * t))),
+            // A kind of target this overlay does not know how to mark yet.
+            _ => None,
+        }
+    });
+    let ring = *entities.mark.get_or_insert_with(|| {
+        world.spawn_bundle((
+            Transform::default(),
+            GlobalTransform::default(),
+            MeshSource("torus_1_0.13_32_4".into()),
+            MaterialDesc::new().with_unlit(style.order_mark),
+            MeshRenderer::new(),
+            IsHidden,
+        ))
+    });
+    let Some(ring) = world.live(ring) else { return };
+    let hidden = world.query::<&IsHidden>().get(ring).is_some();
+    match shown {
+        Some((at, radius)) => {
+            if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(ring) {
+                *t = Transform::new(Vec3::new(at.x, at.y + 0.05, at.z)).with_scale(Vec3::new(radius, 1.0, radius));
+            }
+            if hidden {
+                world.remove_component::<IsHidden>(ring);
+            }
+        }
+        None if !hidden => world.add_component(ring, IsHidden),
+        None => {}
     }
 }
 
