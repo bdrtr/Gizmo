@@ -525,12 +525,14 @@ fn path_shader(
 #[cfg(gizmo_forward_only)]
 fn path_shader(
     device: &wgpu::Device,
-    _file: &str,
+    file: &str,
     source: &str,
     label: &str,
     defs: &[(&str, naga_oil::compose::ShaderDefValue)],
 ) -> wgpu::ShaderModule {
-    super::shaders::load_shader_composed_web_with(device, source, label, defs)
+    // (`GIZMO_SHADER_DIR`'s copy, if it has one: the desktop reads `demo/assets/shaders` above)
+    let copy = super::shaders::shader_dir_copy(file);
+    super::shaders::load_shader_composed_web_with(device, copy.as_deref().unwrap_or(source), label, defs)
 }
 
 /// A filled pipeline drawing `module`'s `fs_main`: what all but two of the forward pipelines are.

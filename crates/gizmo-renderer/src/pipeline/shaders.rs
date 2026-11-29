@@ -210,6 +210,17 @@ fn with_engine_composer<R>(f: impl FnOnce(&mut naga_oil::compose::Composer) -> R
     f(slot.as_mut().expect("just filled"))
 }
 
+/// A shader's copy in `GIZMO_SHADER_DIR`, when that is set and holds `file` — the engine's shaders edited and
+/// measured without rebuilding, on any platform: a phone points it at its app's directory (a game's way of
+/// setting variables there), where `demo/assets/shaders` — the desktop's copies — is not reachable. Read for
+/// the forward-only path's shaders and for the importable modules (`common.wgsl` …).
+pub(crate) fn shader_dir_copy(file: &str) -> Option<String> {
+    let dir = std::env::var_os("GIZMO_SHADER_DIR")?;
+    let source = std::fs::read_to_string(std::path::Path::new(&dir).join(file)).ok()?;
+    log::info!("[Renderer] {file}: GIZMO_SHADER_DIR's copy");
+    Some(source)
+}
+
 /// A composer with the engine's importable modules registered, each after those it imports.
 fn engine_composer() -> Result<naga_oil::compose::Composer, String> {
     use naga_oil::compose::{ComposableModuleDescriptor, Composer, ShaderLanguage};
@@ -225,6 +236,8 @@ fn engine_composer() -> Result<naga_oil::compose::Composer, String> {
         (IRRADIANCE_WGSL, "gizmo/irradiance.wgsl"),
         (REFLECTION_PROBES_WGSL, "gizmo/reflection_probes.wgsl"),
     ] {
+        let copy = shader_dir_copy(file_path.trim_start_matches("gizmo/"));
+        let source = copy.as_deref().unwrap_or(source);
         composer
             .add_composable_module(ComposableModuleDescriptor {
                 source,
