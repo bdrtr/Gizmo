@@ -26,10 +26,18 @@ use crate::renderer::components::{active_camera, Camera};
 /// The camera's position is this frame's — through its parents, from their `Transform`s — the
 /// position the frame will be rendered from once propagation has run.
 pub fn cursor_ray(world: &World) -> Option<Ray> {
-    let input = world.get_resource::<Input>()?;
+    let cursor = world.get_resource::<Input>()?.mouse_position();
+    screen_ray(world, cursor)
+}
+
+/// The ray from the camera through `point`, in window pixels — [`cursor_ray`] for any point: a
+/// finger that is not the one driving the mouse ([`Input::touches`]), a spot a game picks itself.
+/// The camera is chosen as there, by which viewport holds the point. `None` when there is no camera
+/// or no window size.
+pub fn screen_ray(world: &World, point: (f32, f32)) -> Option<Ray> {
     let info = world.get_resource::<WindowInfo>()?;
     let window = (info.width.max(1.0), info.height.max(1.0));
-    let cursor = input.mouse_position();
+    let cursor = point;
 
     let cameras = world.query::<&Camera>();
     // A viewport camera under the cursor, else the camera the frame is drawn through.
@@ -151,6 +159,36 @@ mod tests {
     }
 
     /// Up the screen is further away on the ground, right is right.
+    /// A ray through any point is the cursor's ray had the cursor been there: in one window and in
+    /// split screen (the camera is the point's, not the cursor's).
+    #[test]
+    fn a_screen_ray_is_the_cursor_ray_at_that_point() {
+        let points = [(640.0, 360.0), (100.0, 600.0), (1200.0, 80.0)];
+        for split in [false, true] {
+            for p in points {
+                let mut at_p = scene(1280.0, 720.0, p);
+                let mut elsewhere = scene(1280.0, 720.0, (5.0, 5.0));
+                if split {
+                    for world in [&mut at_p, &mut elsewhere] {
+                        let right = world.spawn_bundle(CameraBundle {
+                            position: Vec3::new(20.0, 10.0, 10.0),
+                            yaw: -std::f32::consts::FRAC_PI_2,
+                            pitch: -std::f32::consts::FRAC_PI_4,
+                            ..Default::default()
+                        });
+                        if let Some(mut c) = world.query_mut::<&mut Camera>().get_mut(right) {
+                            c.viewport = Some(Viewport::right_half());
+                        }
+                        propagate(world);
+                    }
+                }
+                let want = cursor_ray(&at_p).unwrap();
+                let got = screen_ray(&elsewhere, p).unwrap();
+                assert!(want.origin.distance(got.origin) < 1e-5 && want.direction.distance(got.direction) < 1e-5, "{p:?} split {split}: {want:?} / {got:?}");
+            }
+        }
+    }
+
     #[test]
     fn moving_the_cursor_moves_the_ground_point_the_right_way() {
         let up = cursor_on_plane(&scene(1280.0, 720.0, (640.0, 200.0)), Vec3::ZERO, Vec3::Y).unwrap();
