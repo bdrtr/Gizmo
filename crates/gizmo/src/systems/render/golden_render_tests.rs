@@ -20574,6 +20574,100 @@ fn the_overlay_encodes_its_colour_on_a_linear_target() {
     });
 }
 
+/// **A render scale draws the scene smaller, stretched over the whole frame, and the overlay at the
+/// frame's size.** A floor with a cube on it under the sun, and a white 24 px screen sprite at (8, 8) — the
+/// UI's stand-in — drawn at a render scale of 1 and of 0.5 into 128 × 128. At 0.5 the scene is drawn
+/// into 64 × 64 targets (`view_target_sizes`) and fills the frame: the open floor reads the same in all
+/// four corners at both scales, and the cube's shadow is there at both. The sprite keeps its edges where
+/// they were, to the pixel — it is not drawn at the scene's size and stretched with it.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_render_scale_draws_the_scene_smaller_and_the_overlay_at_full_size() {
+    use crate::renderer::components::{DirectionalLight, LightRole, Sprite};
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    // (frame, the view targets' sizes after it)
+    async fn draw(scale: f32) -> (Vec<u8>, Vec<(u32, u32)>) {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.shadow_settings = renderer.shadow_settings.with_forward_only(true);
+        renderer.ssao = None;
+        renderer.ssgi = None;
+        renderer.ssr = None;
+        renderer.volumetric = None;
+        renderer.set_render_scale(scale);
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        for (at, half) in [(Vec3::new(0.0, -0.1, 0.0), Vec3::new(10.0, 0.1, 10.0)), (Vec3::new(0.0, 0.5, 0.0), Vec3::splat(0.5))] {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(at).with_scale(half));
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, AssetManager::create_cube(&renderer.device));
+            world.add_component(e, Material::new(tex.clone()).with_pbr(Vec4::new(0.7, 0.7, 0.7, 1.0), 0.9, 0.0));
+            world.add_component(e, MeshRenderer::new());
+        }
+        let light = world.spawn();
+        let dir = Vec3::new(0.0, -1.0, 0.5).normalize();
+        world.add_component(light, Transform::new(Vec3::ZERO).with_rotation(crate::math::Quat::from_rotation_arc(Vec3::NEG_Z, dir)));
+        world.add_component(light, GlobalTransform::default());
+        world.add_component(light, DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun));
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 6.0, 0.0),
+            yaw: 0.0,
+            pitch: -std::f32::consts::FRAC_PI_2 + 0.01,
+            primary: true,
+            ..Default::default()
+        });
+        let white = renderer.load_sprite_rgba(&[255; 4], 1, 1, gizmo_renderer::sprite::SpriteFilter::Nearest).unwrap();
+        world.spawn_bundle((Sprite::screen(white, gizmo_math::Vec2::splat(24.0), gizmo_math::Vec2::splat(8.0)),));
+        let frame = render_world(&mut renderer, &mut world).await;
+        (frame, renderer.view_target_sizes())
+    }
+    pollster::block_on(async {
+        let (full, full_targets) = draw(1.0).await;
+        let (half, half_targets) = draw(0.5).await;
+        let luma = |frame: &[u8], x: usize, y: usize| {
+            let p = &frame[(y * 128 + x) * 4..];
+            (p[0] as f32 + p[1] as f32 + p[2] as f32) / 3.0
+        };
+        let patch = |frame: &[u8], cx: usize, cy: usize| {
+            let mut sum = 0.0;
+            for y in cy - 2..cy + 2 {
+                for x in cx - 2..cx + 2 {
+                    sum += luma(frame, x, y);
+                }
+            }
+            sum / 16.0
+        };
+        assert!(full_targets.is_empty(), "at 1 the frame's own targets: {full_targets:?}");
+        assert_eq!(half_targets, vec![(64, 64)], "at 0.5 the scene is drawn at 64 × 64");
+        // The open floor in the four corners (clear of the sprite) and the floor the cube shades: the
+        // same picture, stretched over the whole frame.
+        let darkest_beside = |f: &[u8]| [patch(f, 50, 64), patch(f, 78, 64), patch(f, 64, 50), patch(f, 64, 78)].into_iter().fold(f32::MAX, f32::min);
+        for (x, y) in [(110, 16), (16, 110), (110, 110), (64, 120)] {
+            let (a, b) = (patch(&full, x, y), patch(&half, x, y));
+            assert!(a > 100.0 && (a - b).abs() < 3.0, "open floor at ({x}, {y}): {a:.2} at 1, {b:.2} at 0.5");
+        }
+        let (a, b) = (darkest_beside(&full), darkest_beside(&half));
+        eprintln!("shaded floor {a:.2} at 1, {b:.2} at 0.5");
+        // (the patch is a few pixels from the shadow's edge, which half the pixels soften: 64.04 → 80.10)
+        assert!(a < 120.0 && b < 120.0 && (a - b).abs() < 25.0, "the cube's shadow, at both: {a:.2} / {b:.2}");
+        // The sprite: white from 8 to 31 on each axis and not one pixel past, at both scales.
+        for frame in [&full, &half] {
+            for (x, y, white) in [(8, 8, true), (31, 31, true), (20, 20, true), (7, 20, false), (32, 20, false), (20, 7, false), (20, 32, false)] {
+                let l = luma(frame, x, y);
+                assert_eq!(l >= 250.0, white, "sprite pixel ({x}, {y}) reads {l:.1}");
+            }
+        }
+    });
+}
+
 /// One thing [`render_sprite_scene`] puts in the world.
 #[derive(Clone, Copy)]
 enum SpriteCase {

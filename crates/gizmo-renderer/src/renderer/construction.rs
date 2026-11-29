@@ -587,6 +587,7 @@ impl Renderer {
             config,
             size,
             render_budget: default_render_budget(),
+            render_scale: 1.0,
             depth_texture_view,
             scene: scene_state,
             post: post_state,

@@ -312,7 +312,8 @@ pub fn draw_frame(
             timer.collect(device, draw_laps);
         }
     }
-    if any_camera_has_a_viewport(world) {
+    // (a scene drawn below the frame's size is a view of its own too: `Renderer::set_render_scale`)
+    if any_camera_has_a_viewport(world) || renderer.render_scale() < 1.0 {
         draw_viewports(world, encoder, view, renderer);
         laps.draw_lap(renderer, "render.viewports");
         end_gpu_frame(renderer, encoder);
@@ -635,6 +636,14 @@ pub fn draw_viewports(
             views.push((order, id, crate::renderer::components::Viewport::new(0.0, 0.0, 1.0, 1.0)));
         }
     }
+    // A scene drawn below the frame's size (`Renderer::set_render_scale`) is a view of its own: drawn
+    // into targets of that size and stretched over the whole frame, below the overlay.
+    if views.is_empty() && renderer.render_scale() < 1.0 {
+        let main = crate::renderer::components::active_camera(world);
+        if let Some((order, id)) = main.and_then(|id| world.query::<&Camera>().get(id).map(|c| (c.order, id))) {
+            views.push((order, id, crate::renderer::components::Viewport::new(0.0, 0.0, 1.0, 1.0)));
+        }
+    }
     if views.is_empty() {
         let camera = crate::renderer::components::active_camera(world);
         draw_ahead_of_views(world, renderer, SimulationDetail::NearestOf(&[camera_world_position(world, camera)]));
@@ -686,10 +695,11 @@ pub fn draw_viewports(
         if !simple {
             capture_planar_reflections(world, renderer, Some(camera), region[2] / region[3].max(1.0));
         }
-        // Drawn at its rectangle's size, into targets of that size (`Renderer::with_view_targets`).
-        // The first view is the frame's own and draws with the renderer's temporal state when it
-        // fills the frame; every other one — and a first one of a size of its own — with its camera's.
-        let shown = rectangle_size(region);
+        // Drawn at its rectangle's size — times the render scale — into targets of that size
+        // (`Renderer::with_view_targets`), and stretched over the rectangle. The first view is the
+        // frame's own and draws with the renderer's temporal state when it fills the frame at its
+        // size; every other one — and a first one of a size of its own — with its camera's.
+        let shown = renderer.scene_size(rectangle_size(region));
         let own_size = shown != (renderer.size.width, renderer.size.height);
         renderer.with_view_targets(shown, |renderer| {
             renderer.with_view_history((index > 0 || own_size).then_some(camera), |renderer| {

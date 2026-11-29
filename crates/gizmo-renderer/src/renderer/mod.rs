@@ -138,6 +138,9 @@ pub struct Renderer {
     /// The most pixels a frame is drawn at (aspect kept, the result stretched over the window); `None`: the
     /// window's own size. See [`set_render_budget`](Self::set_render_budget).
     render_budget: Option<u32>,
+    /// The fraction of the window, on each axis, the scene is drawn at; see
+    /// [`set_render_scale`](Self::set_render_scale).
+    render_scale: f32,
     /// The depth buffer for the main pass, rebuilt on every resize.
     pub depth_texture_view: wgpu::TextureView,
 
@@ -1345,6 +1348,33 @@ impl Renderer {
         self.render_budget
     }
 
+    /// Draws the **scene** at `scale` of the frame's size on each axis and stretches it over the frame,
+    /// while what is drawn over the scene — the UI, text, sprites, the overlay — stays at the frame's
+    /// own size: a game's "render scale" setting, for a GPU that cannot fill the window. `0.5` draws a
+    /// quarter of the pixels. Clamped to [`RENDER_SCALE_MIN`]`..=1`; `1` (the default) draws the scene
+    /// at the frame's size, as before.
+    ///
+    /// Unlike [`set_render_budget`](Self::set_render_budget), which shrinks the whole frame — the
+    /// UI's text and icons with it — this keeps the UI sharp. Each camera is drawn as a view of its own
+    /// at the smaller size (`Renderer::with_view_targets`) with its own temporal history; a split
+    /// screen's views each take the scale. Takes effect the next frame.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.render_scale = if scale.is_finite() { scale.clamp(RENDER_SCALE_MIN, 1.0) } else { 1.0 };
+    }
+
+    /// The scale [`set_render_scale`](Self::set_render_scale) set.
+    #[must_use]
+    pub fn render_scale(&self) -> f32 {
+        self.render_scale
+    }
+
+    /// The size a view shown at `shown` pixels is drawn at: `shown` times the
+    /// [render scale](Self::set_render_scale), rounded, at least 1 × 1.
+    #[must_use]
+    pub fn scene_size(&self, (width, height): (u32, u32)) -> (u32, u32) {
+        scaled_size((width, height), self.render_scale)
+    }
+
     /// Resizes the swapchain and every size-dependent target: depth, G-buffer, decals, fluid.
     ///
     /// The requested size is first put through the render budget ([`set_render_budget`](Self::set_render_budget)),
@@ -1913,9 +1943,32 @@ impl Renderer {
     }
 }
 
+/// The smallest [render scale](Renderer::set_render_scale): a quarter of each axis.
+pub const RENDER_SCALE_MIN: f32 = 0.25;
+
+/// `size` times `scale` on each axis, rounded, at least 1 × 1.
+fn scaled_size((width, height): (u32, u32), scale: f32) -> (u32, u32) {
+    let axis = |v: u32| ((v as f32 * scale).round() as u32).max(1);
+    if scale >= 1.0 {
+        (width, height)
+    } else {
+        (axis(width), axis(height))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A render scale shrinks each axis and rounds, never below one pixel; 1 (and above) is the size
+    /// itself.
+    #[test]
+    fn a_render_scale_shrinks_each_axis() {
+        assert_eq!(scaled_size((1920, 1080), 1.0), (1920, 1080));
+        assert_eq!(scaled_size((1920, 1080), 0.5), (960, 540));
+        assert_eq!(scaled_size((1921, 1081), 0.75), (1441, 811));
+        assert_eq!(scaled_size((3, 2), 0.25), (1, 1));
+    }
 
     #[test]
     fn test_mipmap_level_calculation() {
