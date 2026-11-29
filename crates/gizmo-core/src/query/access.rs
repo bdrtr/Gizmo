@@ -10,15 +10,37 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
     pub(crate) fn new(world: &'w World) -> Self {
         let mut used_types = Vec::new();
         <(D, F)>::check_aliasing(&mut used_types);
-        let matching = world
-            .archetype_index
-            .matching_archetypes_readonly(<(D, F)>::matches_archetype);
         Self {
             world,
             ref_tick: world.change_ref_tick,
-            matching_archetypes: matching,
+            matching_archetypes: std::sync::OnceLock::new(),
+            default_filtered: false,
             _marker: PhantomData,
         }
+    }
+
+    /// The archetypes this query walks — every one its data and filter match, less those the
+    /// default filters exclude when they apply — listed the first time they are asked for.
+    fn matching(&self) -> &[usize] {
+        self.matching_archetypes.get_or_init(|| {
+            let mut m = self.world.archetype_index.matching_archetypes_readonly(<(D, F)>::matches_archetype);
+            if self.default_filtered {
+                let archetypes = &self.world.archetype_index.archetypes;
+                m.retain(|&idx| !self.world.default_query_filters.excludes(&archetypes[idx]));
+            }
+            m
+        })
+    }
+
+    /// Whether archetype `idx` is one this query walks: the same test [`matching`](Self::matching)
+    /// lists them by, for one archetype.
+    #[inline]
+    fn walks(&self, idx: usize) -> bool {
+        if let Some(m) = self.matching_archetypes.get() {
+            return m.binary_search(&idx).is_ok();
+        }
+        let arch = &self.world.archetype_index.archetypes[idx];
+        <(D, F)>::matches_archetype(arch) && !(self.default_filtered && self.world.default_query_filters.excludes(arch))
     }
 
     /// [`new`](Self::new), plus the world's [`DefaultQueryFilters`](crate::query::DefaultQueryFilters).
@@ -37,16 +59,9 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
     pub(crate) fn new_for_system(world: &'w World, ref_tick: u32) -> Self {
         let mut query = Self::new(world);
         query.ref_tick = ref_tick;
-        // Two early outs, in the order that makes the common case free: no filters registered at
-        // all (every world that never asked for the feature), then this query opting out.
-        if world.default_query_filters.is_empty() || <(D, F)>::ignores_default_filters() {
-            return query;
-        }
-        let filters = &world.default_query_filters;
-        let archetypes = &world.archetype_index.archetypes;
-        query
-            .matching_archetypes
-            .retain(|&idx| !filters.excludes(&archetypes[idx]));
+        // (no filters registered at all — every world that never asked for the feature — or this
+        // query opting out: nothing to narrow)
+        query.default_filtered = !world.default_query_filters.is_empty() && !<(D, F)>::ignores_default_filters();
         query
     }
 
@@ -69,7 +84,8 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
         Self {
             ref_tick: world.change_ref_tick,
             world,
-            matching_archetypes: matching,
+            matching_archetypes: std::sync::OnceLock::from(matching),
+            default_filtered: false,
             _marker: PhantomData,
         }
     }
@@ -85,7 +101,7 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
         QueryRows {
             world: self.world,
             ref_tick: self.ref_tick,
-            archetype_indices: &self.matching_archetypes,
+            archetype_indices: self.matching(),
             current_arch_idx: 0,
             current_row: 0,
             current_fetch: None,
@@ -112,7 +128,7 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
         );
         QueryChunksIter {
             world: self.world,
-            archetype_indices: &self.matching_archetypes,
+            archetype_indices: self.matching(),
             current_arch_idx: 0,
             _marker: PhantomData,
         }
@@ -130,10 +146,7 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
         // doğrudan indeksler; table-storage With/Without archetype seviyesinde kontrol edilir,
         // filter_row DEĞİL → bu kapı olmadan get()/contains() iter()'in dışladığı entity için
         // Some/true döner (soundness-bitişik tutarsızlık). Aynı archetype kümesine uy.
-        if !self
-            .matching_archetypes
-            .contains(&(loc.archetype_id as usize))
-        {
+        if !self.walks(loc.archetype_id as usize) {
             return None;
         }
         let arch = &self.world.archetype_index.archetypes[loc.archetype_id as usize];
@@ -183,7 +196,7 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
 
         let tick = self.world.tick;
         let ref_tick = self.ref_tick;
-        self.matching_archetypes.par_iter().for_each(|&arch_idx| {
+        self.matching().par_iter().for_each(|&arch_idx| {
             let arch = &self.world.archetype_index.archetypes[arch_idx];
             // SAFETY: `arch_idx` is from `matching_archetypes` and the archetype is borrowed from
             // the world for the whole parallel section, so the fetch outlives every task.
@@ -340,7 +353,7 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
     /// Cost is O(matching archetypes); rows are not walked.
     #[inline]
     pub fn entity_count(&self) -> usize {
-        self.matching_archetypes
+        self.matching()
             .iter()
             .map(|&idx| self.world.archetype_index.archetypes[idx].len())
             .sum()

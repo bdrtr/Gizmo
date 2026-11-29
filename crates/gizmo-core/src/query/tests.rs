@@ -305,6 +305,40 @@ fn sparse_query_mixed_presence_narrows_correctly() {
     }
 }
 
+/// A query asked only for one entity never lists the world's archetypes — `world.query::<&T>().get(e)`
+/// is a lookup, not a scan (it was one, and a game reading a few components of a few hundred entities
+/// a frame spent most of its frame on it). It answers as the walking query does: with and without
+/// a filter, before and after the list exists, for an entity of a matching archetype and one of not.
+#[test]
+fn get_alone_lists_no_archetypes_and_answers_as_iter_does() {
+    let mut world = crate::World::new();
+    world.register_component_type::<Position>();
+    world.register_component_type::<Velocity>();
+    let both = world.spawn();
+    world.add_component(both, Position { x: 1.0, y: 0.0 });
+    world.add_component(both, Velocity { x: 0.0, y: 1.0 });
+    let pos_only = world.spawn();
+    world.add_component(pos_only, Position { x: 2.0, y: 0.0 });
+    let vel_only = world.spawn();
+    world.add_component(vel_only, Velocity { x: 0.0, y: 2.0 });
+
+    let q = world.query::<&Position>();
+    assert_eq!(q.get(both).map(|p| p.x), Some(1.0));
+    assert_eq!(q.get(pos_only).map(|p| p.x), Some(2.0));
+    assert!(q.get(vel_only).is_none());
+    assert!(q.matching_archetypes.get().is_none(), "get alone listed the archetypes");
+    assert_eq!(q.iter().count(), 2);
+    assert!(q.matching_archetypes.get().is_some(), "walking lists them");
+    // (with the list: the same answers)
+    assert!(q.get(both).is_some() && q.get(pos_only).is_some() && q.get(vel_only).is_none());
+
+    let f = world.query_filtered::<&Position, With<Velocity>>();
+    assert!(f.get(both).is_some() && f.get(pos_only).is_none() && f.get(vel_only).is_none());
+    assert!(f.matching_archetypes.get().is_none());
+    let walked: Vec<f32> = f.iter().map(|p| p.x).collect();
+    assert_eq!(walked, vec![1.0]);
+}
+
 // Regression: get()/get_entity()/contains() must honour archetype-level (TABLE-storage)
 // With/Without filters exactly like iter(). Table-storage With/Without is decided ONLY by
 // matches_archetype — its fetch_raw always succeeds and filter_row always returns true

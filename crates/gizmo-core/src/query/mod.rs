@@ -443,7 +443,16 @@ pub struct Query<'w, D: QueryData, F: QueryFilter = ()> {
     /// What `Changed` and `Added` compare against: for a system's parameter, the tick that system last
     /// ran at, so each system sees each write once. Otherwise the world's [`change_ref_tick`](World::change_ref_tick).
     ref_tick: u32,
-    matching_archetypes: Vec<usize>,
+    /// The archetypes the query walks, worked out the first time it walks them ([`matching`](Self::matching)).
+    /// A query asked only for one entity — `world.query::<&T>().get(e)`, the commonest use outside
+    /// systems — never lists them: [`get`](Self::get) tests that entity's own archetype. Building the
+    /// list scanned every archetype in the world and allocated, per query; a game reading a few
+    /// components of a few hundred entities a frame spent most of its frame doing that (Aevum's view
+    /// sync, 2026-11-29: 30 µs a unit on a desktop, ×6 on a phone).
+    matching_archetypes: std::sync::OnceLock<Vec<usize>>,
+    /// Whether the world's [`DefaultQueryFilters`](crate::query::DefaultQueryFilters) narrow it: a
+    /// system's parameter ([`new_for_system`](Self::new_for_system)).
+    default_filtered: bool,
     _marker: PhantomData<(D, F)>,
 }
 
