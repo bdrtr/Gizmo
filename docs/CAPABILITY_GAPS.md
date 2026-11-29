@@ -2205,7 +2205,7 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
 Sovereignty's playtest: villagers sent to a tree or a foundation gave no hint of what they would do
 — a strategy game's cursor says it before the click (an axe over a tree, swords over an enemy), and
 a mark says where the order went after it, and an order onto an obstacle should end beside it.
-Three gaps, closed:
+Four gaps, closed:
 
 - ~~**Only a click found out what was under the pointer.**~~ **Closed.** `rts_frame` picked the
   `Selectable` under the pointer for a click or a right click, from candidates it built and kept to
@@ -2224,6 +2224,9 @@ Three gaps, closed:
   playtest's logs). The system routes a blocked target to the open cell beside it — on the nearest
   ring that has one, the cell of those nearest the agent, within `TARGET_SNAP_CELLS` (8) — and
   the agent arrives there.
+- ~~**The selection ring was a filled disc.**~~ **Closed.** It was a flattened cylinder: under a
+  selected building it covered the whole footprint. It is a torus whose band stays about 12 cm
+  thick (`RING_BAND`) whatever the ring's size.
 
 ### C16ap. A built model's parts, found by their material (2026-11-29, Sovereignty)
 

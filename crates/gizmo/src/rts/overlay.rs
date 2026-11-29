@@ -98,6 +98,8 @@ struct OverlayEntities {
 
 /// How long an order's mark shows, seconds.
 pub const ORDER_MARK_S: f64 = 0.6;
+/// The order mark's mesh: a ring with a band a seventh of its radius.
+pub(super) const ORDER_MARK_MESH: &str = "torus_1_0.13_32_4";
 /// The mark on open ground: its radius at first and at last, metres.
 const MARK_GROUND: (f32, f32) = (1.1, 0.3);
 /// The mark around a thing: how much wider than its ring it starts.
@@ -141,7 +143,7 @@ fn rings(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity],
     for &unit in selected {
         let Some((at, s)) = footing(world, unit) else { continue };
         let colour = world.query::<&RingColour>().get(unit).map_or(style.ring, |c| c.0);
-        let transform = Transform::new(Vec3::new(at.x, at.y + 0.02, at.z)).with_scale(Vec3::new(s.radius, 0.01, s.radius));
+        let transform = Transform::new(Vec3::new(at.x, at.y + 0.02, at.z)).with_scale(Vec3::new(s.radius, 1.0, s.radius));
         match entities.rings.get(&unit) {
             Some(&ring) => {
                 if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(ring) {
@@ -152,7 +154,7 @@ fn rings(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity],
                 let ring = world.spawn_bundle((
                     transform,
                     GlobalTransform::default(),
-                    MeshSource("cylinder".into()),
+                    MeshSource(ring_mesh(s.radius)),
                     MaterialDesc::new().with_unlit(colour),
                     MeshRenderer::new(),
                 ));
@@ -160,6 +162,18 @@ fn rings(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity],
             }
         }
     }
+}
+
+/// How thick a selection ring's band is, metres, whatever the ring's size.
+const RING_BAND: f32 = 0.12;
+
+/// A ring `radius` metres across (scaled by it): a torus whose tube, once scaled, is [`RING_BAND`]
+/// thick. It was a flattened cylinder — a filled disc, which under a selected building covered its
+/// whole footprint (Sovereignty, 2026-11-30). The tube is rounded to hundredths so rings of
+/// near sizes share a mesh.
+fn ring_mesh(radius: f32) -> String {
+    let tube = (RING_BAND / radius.max(0.01)).clamp(0.01, 0.4);
+    format!("torus_1_{:.2}_40_4", tube)
 }
 
 fn bars(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], style: &RtsStyle) {
@@ -264,7 +278,7 @@ fn order_mark(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyl
         world.spawn_bundle((
             Transform::default(),
             GlobalTransform::default(),
-            MeshSource("torus_1_0.13_32_4".into()),
+            MeshSource(ORDER_MARK_MESH.into()),
             MaterialDesc::new().with_unlit(style.order_mark),
             MeshRenderer::new(),
             IsHidden,

@@ -257,7 +257,7 @@ mod tests {
             world
                 .query::<(Entity, &MeshSource, &Transform)>()
                 .iter()
-                .filter(|(e, m, _)| m.0.starts_with("torus") && hidden.get(*e).is_none())
+                .filter(|(e, m, _)| m.0 == super::super::overlay::ORDER_MARK_MESH && hidden.get(*e).is_none())
                 .map(|(_, _, t)| t.position)
                 .collect()
         };
@@ -269,6 +269,24 @@ mod tests {
             super::super::rts_overlays(&mut world);
         }
         assert!(marks(&world).is_empty(), "gone after the moment");
+    }
+
+    /// A selected thing gets a ring, not a disc: a torus whose band is about as thick whatever the
+    /// ring's size.
+    #[test]
+    fn the_selection_ring_is_a_ring() {
+        let (mut world, units) = scene();
+        rts_setup(&mut world);
+        world.get_resource_mut::<Selection>().unwrap().apply(&units[..1], gizmo_rts::SelectMode::Replace);
+        super::super::rts_overlays(&mut world);
+        let hidden = world.query::<&IsHidden>();
+        let meshes: Vec<String> = world
+            .query::<(Entity, &MeshSource)>()
+            .iter()
+            .filter(|(e, m)| hidden.get(*e).is_none() && (m.0.starts_with("torus") || m.0 == "cylinder"))
+            .map(|(_, m)| m.0.clone())
+            .collect();
+        assert_eq!(meshes, ["torus_1_0.24_40_4"], "a 0.5 m ring's band is 0.12 m");
     }
 
     /// What is under the pointer is what a click there would pick: the unit, then nothing over the
