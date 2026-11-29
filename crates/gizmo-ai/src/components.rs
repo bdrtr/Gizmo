@@ -158,14 +158,9 @@ pub struct NavAgent {
     /// Maximum magnitude of the steering vector, in metres per second squared.
     ///
     /// Despite the name this is an acceleration limit, not a newton force — mass is
-    /// never involved; the navigation system integrates it as
-    /// `linear += steering * dt`. Larger values mean sharper cornering and faster
-    /// reaction; small values make the agent overshoot its waypoints.
-    ///
-    /// It bounds each behaviour separately rather than their sum: the separation force
-    /// is clamped to this value, then added on top of the already-clamped seek/arrive
-    /// force with a weight of [`separation_weight`](Self::separation_weight) (1.5 by default),
-    /// so one update can change velocity by up to `(1 + weight) * steering_force * dt`.
+    /// never involved: each update the velocity turns toward the desired one (route plus
+    /// separation) by at most `steering_force * dt`. Larger values mean faster starts,
+    /// stops and turns; small values make the agent overshoot its waypoints.
     pub steering_force: f32,
     /// Waypoint switching distance in metres: once the agent is closer than this to its
     /// current waypoint, the cursor advances to the next one.
@@ -181,14 +176,14 @@ pub struct NavAgent {
     /// the distance covered in one update at `max_speed` can be stepped straight over,
     /// leaving the agent to overshoot and turn back.
     pub arrival_radius: f32,
-    /// Metres: other agents closer than this push this one away (inverse-square, so the push
-    /// grows as they close). Default 1.5. A formation spaced tighter than this is pushed apart
+    /// Metres: other agents closer than this push this one away (`radius / distance − 1` each, so
+    /// the push grows as they close). Default 1.5. A formation spaced tighter than this is pushed apart
     /// to it — set it below the spacing.
     #[serde(default = "NavAgent::default_separation_radius")]
     pub separation_radius: f32,
-    /// How strongly the push counts against the agent's own steering, which is clamped to
-    /// [`steering_force`](Self::steering_force) first. Default 1.5; `0` lets agents pass through
-    /// one another.
+    /// How strongly the push counts against the agent's own way: the push velocity (up to
+    /// `max_speed`) times this is added to the route's, the sum capped at `max_speed`. Default 1.5;
+    /// `0` lets agents pass through one another.
     #[serde(default = "NavAgent::default_separation_weight")]
     pub separation_weight: f32,
     /// Whether the agent picks its velocity so as not to run into other agents over the next

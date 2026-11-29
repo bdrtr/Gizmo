@@ -169,14 +169,16 @@ const MAX_AVOIDED: usize = 10;
 ///   The forced frame itself is still one spike: 56 ms for 1000 agents ordered at once. If `NavGrid::find_path` finds nothing — target inside an
 ///   obstacle, outside the grid, or unreachable — the path is cleared and the agent falls back to
 ///   steering straight at the target with no obstacle awareness at all, rather than stopping.
-/// - **Steering.** [`crate::steering::arrive`] for the final waypoint (slowing radius
-///   `2 * arrival_radius`), [`crate::steering::seek`] for the others, plus
-///   [`crate::steering::separate`] against other agents. A waypoint counts as reached within
-///   `arrival_radius`, or within `2.5 * arrival_radius` if the agent's speed has dropped below
-///   0.2 m/s — the second test is what frees agents wedged against geometry.
-/// - **Integration.** `velocity += steering * dt`, then the speed is clamped to `max_speed` and
-///   the vertical component is forced to zero. On finishing the path the target is cleared and
-///   the state becomes `Reached`.
+/// - **Steering.** A desired velocity: [`crate::steering::arrive_velocity`] for the final waypoint
+///   (slowing radius `2 * arrival_radius`), [`crate::steering::seek_velocity`] for the others, plus
+///   [`crate::steering::separation_velocity`] away from other agents times the agent's
+///   `separation_weight`, the sum no faster than `max_speed`. A waypoint counts as reached within
+///   `arrival_radius`, or within `2.5 * arrival_radius` once the agent has nearly stopped and made
+///   no progress for half a second — what frees agents wedged in a crowd or against geometry.
+/// - **Integration.** The velocity turns toward the desired one by at most
+///   `steering_force * dt` ([`crate::steering::approach`]): `steering_force` is the agent's
+///   acceleration limit, m/s². Avoidance then adjusts it, and the vertical component is forced to
+///   zero. On finishing the path the target is cleared and the state becomes `Reached`.
 ///
 /// Neighbours come from XZ buckets as wide as the largest [`NavAgent::separation_radius`], within
 /// each agent's own radius, pushed with its [`NavAgent::separation_weight`] — linear in the agent
@@ -573,28 +575,17 @@ fn steer(
     // reach every frame: 12 ms.
     let (neighbor_positions, avoid_neighbours) = crowd.neighbours(index, t, agent, nearby);
 
-    let Some(steering_force) = path_force(agent, v, agent_id, t, target_pos, dt, tally) else {
+    let Some(along_route) = path_velocity(agent, v, agent_id, t, target_pos, dt, tally) else {
         return;
     };
 
-    // Separation (Bireysel ayrılma kuvveti uygula, kütle çarpışmalarını yumuşatır)
-    let separation = steering::separate(
-        t.position,
-        v.linear,
-        &neighbor_positions,
-        agent.separation_radius,
-        agent.max_speed,
-        agent.steering_force,
-    );
-
-    // Final kuvveti hıza ekle
-    v.linear += (steering_force + separation * agent.separation_weight) * dt;
-
-    // Kuvvet eklendikten sonra linear max_speed ile sınırlandırılır, böylece ajan sonsuza hızlanmaz
-    let speed = v.linear.length();
-    if speed > agent.max_speed {
-        v.linear = (v.linear / speed) * agent.max_speed;
-    }
+    // What the agent wants: along its route, pushed off its neighbours — velocities blended, then
+    // reached no faster than its acceleration limit. (Integrating `desired − current` steering
+    // terms instead closed on the desired velocity in a fixed second whatever `steering_force`
+    // said, and a weighted sum of two such terms counted the current velocity twice.)
+    let push = steering::separation_velocity(t.position, &neighbor_positions, agent.separation_radius, agent.max_speed);
+    let desired = (along_route + push * agent.separation_weight).clamp_length_max(agent.max_speed);
+    v.linear = steering::approach(v.linear, desired, agent.steering_force, dt);
 
     apply_avoidance(agent, v, t, crowd.others[index].0, avoid_neighbours, dt);
 
@@ -603,8 +594,9 @@ fn steer(
 }
 
 /// The force along the agent's route — seek, or arrive on its last waypoint — or straight at the
-/// target with no route. `None` when the agent arrived this frame (its velocity then already set).
-fn path_force(
+/// target with no route: a desired velocity. `None` when the agent arrived this frame (its velocity
+/// then already set).
+fn path_velocity(
     agent: &mut NavAgent,
     v: &mut Velocity,
     agent_id: Entity,
@@ -613,7 +605,7 @@ fn path_force(
     dt: f32,
     tally: &mut NavTally,
 ) -> Option<Vec3> {
-    let mut steering_force = Vec3::ZERO;
+    let desired;
 
     // Eğer yolda node varsa o node'a doğru ilerle
     if !agent.is_done() {
@@ -632,21 +624,9 @@ fn path_force(
         {
             agent.advance(); // O(1) — remove(0) yerine indeks ilerlet
             if agent.is_done() {
-                // Yolu tamamladı
-                steering_force += steering::arrive(
-                    t.position,
-                    target_pos,
-                    v.linear,
-                    agent.max_speed,
-                    agent.steering_force,
-                    agent.arrival_radius * 2.0,
-                );
-
-                v.linear += steering_force * dt;
-                let speed = v.linear.length();
-                if speed > agent.max_speed {
-                    v.linear = (v.linear / speed) * agent.max_speed;
-                }
+                // Arrived: slow down toward the target as fast as the agent may.
+                let wanted = steering::arrive_velocity(t.position, target_pos, agent.max_speed, agent.arrival_radius * 2.0);
+                v.linear = steering::approach(v.linear, wanted, agent.steering_force, dt);
                 v.linear.y = 0.0;
 
                 agent.target = None;
@@ -662,23 +642,10 @@ fn path_force(
 
         // Eğer son node'a geldiysek Arrive, aksi halde Seek kullan
         let remaining_nodes = agent.path_len() - agent.path_index();
-        steering_force += if remaining_nodes == 1 {
-            steering::arrive(
-                t.position,
-                next_node,
-                v.linear,
-                agent.max_speed,
-                agent.steering_force,
-                agent.arrival_radius * 2.0,
-            )
+        desired = if remaining_nodes == 1 {
+            steering::arrive_velocity(t.position, next_node, agent.max_speed, agent.arrival_radius * 2.0)
         } else {
-            steering::seek(
-                t.position,
-                next_node,
-                v.linear,
-                agent.max_speed,
-                agent.steering_force,
-            )
+            steering::seek_velocity(t.position, next_node, agent.max_speed)
         };
 
         agent.state = crate::components::NavAgentState::Moving;
@@ -695,17 +662,10 @@ fn path_force(
             return None;
         }
         // Yol yoksa, en azından hedef doğrultusunda doğrudan gitmeyi dene
-        steering_force += steering::arrive(
-            t.position,
-            target_pos,
-            v.linear,
-            agent.max_speed,
-            agent.steering_force,
-            agent.arrival_radius * 2.0,
-        );
+        desired = steering::arrive_velocity(t.position, target_pos, agent.max_speed, agent.arrival_radius * 2.0);
         agent.state = crate::components::NavAgentState::Moving;
     }
-    Some(steering_force)
+    Some(desired)
 }
 
 /// Avoidance: the velocity nearest the agent's that runs into none of its nearest neighbours
@@ -805,6 +765,31 @@ mod frame_tests {
                 t.get_mut(e).unwrap().position += v * dt;
             }
         }
+    }
+
+    /// Regression (2026-11-29): `steering_force` is the agent's acceleration limit. Every agent
+    /// used to close on its desired velocity with the same one-second time constant unless the
+    /// limit was lower still: the 40 m/s² agent was at 0.9 m/s after 0.25 s, like one of 4 m/s².
+    #[test]
+    fn steering_force_is_the_acceleration_limit() {
+        let speed_after = |steering: f32| {
+            let mut agent = NavAgent::new(4.0, steering, 0.5);
+            agent.target = Some(Vec3::new(30.0, 0.0, 0.5));
+            let (mut world, e) = world_with_agent(Vec3::new(0.0, 0.0, 0.5), None);
+            if let Some(mut slot) = world.query_mut::<&mut NavAgent>().get_mut(e) {
+                *slot = agent;
+            }
+            world.insert_resource({
+                let mut g = NavGrid::centred_on(1.0, 80, 8, Vec3::ZERO);
+                g.needs_rebuild = false;
+                g
+            });
+            walk(&mut world, 0.25);
+            world.query::<&Velocity>().get(e).unwrap().linear.length()
+        };
+        let (slow, fast) = (speed_after(2.0), speed_after(40.0));
+        assert!((slow - 0.5).abs() < 0.05, "2 m/s² for 0.25 s is 0.5 m/s, got {slow}");
+        assert!(fast > 3.9, "40 m/s² reaches the 4 m/s top speed within 0.1 s, got {fast}");
     }
 
     /// Regression (2026-11-29): an agent at rest sent less than 2.5 arrival radii away was "stalled"
@@ -911,8 +896,10 @@ mod frame_tests {
 
     /// **Two agents walking at each other step aside and pass.** Head-on along a corridor-free grid,
     /// each to the other's start: with avoidance (the default) they never come closer than their two
-    /// bodies' width and both arrive; with it off they walk into each other (separation alone pushes
-    /// only once they are close), coming far nearer.
+    /// bodies' width and both arrive; with it off they meet nearer and stay stuck face to face —
+    /// separation pushes straight back along the line they walk, so it holds them apart but never
+    /// round each other. (With separation integrated as a force, until 2026-11-29, it was weak
+    /// enough that they came 0.2 m nearer; blended as a velocity it holds them at 0.9 m.)
     #[test]
     fn two_agents_head_on_step_aside_and_pass() {
         let closest = |agent: NavAgent| {
@@ -958,8 +945,8 @@ mod frame_tests {
         let (avoiding, arrived) = closest(NavAgent::default());
         assert!(avoiding >= 0.8 - 0.05, "they came {avoiding} m apart, under their bodies' 0.8 m");
         assert!(arrived, "both arrived");
-        let (blind, _) = closest(NavAgent::default().without_avoidance());
-        assert!(blind < avoiding - 0.2, "without avoidance they walk into each other: {blind} m, against {avoiding} m");
+        let (blind, blind_arrived) = closest(NavAgent::default().without_avoidance());
+        assert!(!blind_arrived && blind < avoiding, "without avoidance they meet and stay stuck face to face: {blind} m apart, arrived {blind_arrived}");
     }
 
     /// Separation is the agent's own: two agents walking side by side 1 m apart are pushed apart

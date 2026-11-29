@@ -11,6 +11,13 @@
 //! m/s², not a force in newtons. No mass appears anywhere in this module, and no function
 //! takes `dt`: frame-rate independence is entirely the caller's responsibility.
 //!
+//! The navigation system does not integrate these: it blends the behaviours' *desired velocities*
+//! — [`seek_velocity`], [`arrive_velocity`], [`separation_velocity`] — and turns the agent's
+//! velocity toward the blend no faster than its acceleration limit allows ([`approach`]). Until
+//! 2026-11-29 it integrated the steering vectors above, so every agent closed on its desired
+//! velocity with a one-second time constant whatever its `steering_force`, and a weighted sum of
+//! two `desired − current` terms counted the current velocity twice.
+//!
 //! None of these functions can return a non-finite vector for degenerate input (agent
 //! standing on its target, empty or entirely out-of-range neighbour lists, a neighbour
 //! exactly coincident with the agent, a zero radius). This is a load-bearing property with a
@@ -33,6 +40,53 @@ pub fn clamp_force(v: Vec3, max_force: f32) -> Vec3 {
     } else {
         v
     }
+}
+
+/// The velocity that heads straight at `target_pos` at `max_speed`; zero on the target.
+pub fn seek_velocity(current_pos: Vec3, target_pos: Vec3, max_speed: f32) -> Vec3 {
+    let to_target = target_pos - current_pos;
+    if to_target.length_squared() < f32::EPSILON {
+        return Vec3::ZERO;
+    }
+    to_target.normalize() * max_speed
+}
+
+/// The velocity [`arrive`] wants: toward `target_pos`, at `max_speed` outside `slowing_radius` and
+/// slower in proportion to the distance inside it; zero within 0.01 m.
+pub fn arrive_velocity(current_pos: Vec3, target_pos: Vec3, max_speed: f32, slowing_radius: f32) -> Vec3 {
+    let to_target = target_pos - current_pos;
+    let distance = to_target.length();
+    if distance < 0.01 {
+        return Vec3::ZERO;
+    }
+    let speed = if distance < slowing_radius { max_speed * (distance / slowing_radius) } else { max_speed };
+    to_target / distance * speed
+}
+
+/// The velocity [`separate`] wants: away from the neighbours inside `separation_radius`, at up to
+/// `max_speed` (each neighbour pushes with `radius / distance − 1`, the sum capped at 1). Zero when
+/// none is inside.
+pub fn separation_velocity(current_pos: Vec3, neighbors: &[Vec3], separation_radius: f32, max_speed: f32) -> Vec3 {
+    let mut push = Vec3::ZERO;
+    for &neighbor in neighbors {
+        let diff = current_pos - neighbor;
+        let dist = diff.length();
+        if dist > f32::EPSILON && dist < separation_radius {
+            push += diff / dist * (separation_radius / dist - 1.0);
+        }
+    }
+    let raw = push.length();
+    if raw > f32::EPSILON {
+        push / raw * (raw.min(1.0) * max_speed)
+    } else {
+        Vec3::ZERO
+    }
+}
+
+/// `current` turned toward `desired` by at most `max_accel · dt` (m/s² × s): an acceleration limit,
+/// so a larger `max_accel` reaches the wanted velocity — speeding up, slowing down, turning — sooner.
+pub fn approach(current: Vec3, desired: Vec3, max_accel: f32, dt: f32) -> Vec3 {
+    current + clamp_force(desired - current, max_accel * dt)
 }
 
 /// Steers the agent straight at `target_pos` at full speed.

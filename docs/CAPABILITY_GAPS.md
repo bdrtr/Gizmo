@@ -2204,7 +2204,7 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
 
 Sovereignty's villagers walk to a tree or a berry bush, work it, and carry the load to the nearest
 drop-off — so where a unit stops matters to the metre: short of the door, and it waits there for
-ever. Three gaps, closed; one open:
+ever. Four gaps, all closed:
 
 - ~~**A route ended on its destination cell's centre.**~~ **Closed.** `find_smooth_path` ended on
   the centre of the cell holding the destination, so an agent stopped up to half a cell's
@@ -2219,15 +2219,15 @@ ever. Three gaps, closed; one open:
   had three levels; `GIZMO_LOG=debug`, set to chase a problem, buried the info lines among
   per-step detail that looked just like them. `LogLevel` has `tracing`'s five now, the console
   prints `[DEBUG]` and `[TRACE]`, and the editor's console dims them and counts them with info.
-- **Open — `steering_force` does not bound acceleration.** `seek` and `arrive` return a velocity
-  error (`desired − velocity`), which the navigation system integrates as an acceleration
-  (`velocity += steering · dt`): every agent closes on its desired velocity with a one-second
-  time constant whatever its `steering_force`, which only bites when the error exceeds it. A
-  villager takes about a second to reach its 2.2 m/s and turns as slowly. Separate work, not a
-  line to change: the system sums several such errors with weights (separation ×1.5), and
-  applying their sum within a step makes the velocity oscillate — the behaviours have to blend
-  desired *velocities* instead, which changes every agent's motion, and the crowd numbers
-  measured on `karinca` and `coban` have to be measured again.
+- ~~**`steering_force` did not bound acceleration.**~~ **Closed.** `seek` and `arrive` return a
+  velocity error (`desired − velocity`), which the navigation system integrated as an
+  acceleration: every agent closed on its desired velocity with a one-second time constant
+  whatever its `steering_force`, and the separation term, added with a weight of 1.5, counted the
+  current velocity twice. The system now blends desired *velocities* — the route's
+  (`seek_velocity`, `arrive_velocity`) plus the neighbours' push (`separation_velocity`) times the
+  weight, capped at `max_speed` — and turns toward the blend by at most `steering_force · dt`
+  (`steering::approach`). A villager at 12 m/s² reaches 2.2 m/s in 0.18 s instead of about a
+  second. The old functions stay, for steering by hand.
 
 ### C16an. Balance edited while the game runs (2026-11-29, `canli_veri`)
 
