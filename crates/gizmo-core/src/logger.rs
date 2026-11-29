@@ -46,25 +46,47 @@ let _layer = gizmo_core::logger::GizmoTracingLayer;
 
 use std::sync::Mutex;
 
-/// Log level.
+/// Log level — one for each of `tracing`'s five, so an event keeps the level it was written at.
 ///
 /// Severity increases with declaration order and the minimum-level filter compares the
 /// variants *by discriminant* (`level as u8`), not through `Ord` — which is not derived.
 /// Reordering these variants therefore silently changes which records are kept.
+///
+/// Deliberately exhaustive, unlike most public enums here: the set is `tracing`'s, which is
+/// frozen, and a consumer that colours or counts by level wants the compiler to point at its
+/// `match` if that ever changed. Until 2026-11-29 there were only `Info`, `Warning` and `Error`,
+/// and every `debug!` and `trace!` event was printed and stored as `[INFO]` — so turning
+/// `GIZMO_LOG=debug` on to chase a problem buried the info lines among per-step detail that
+/// looked just like them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LogLevel {
-    /// Routine progress. Discriminant 0, the lowest, so the default minimum level of `Info`
-    /// admits everything. Printed to stdout.
+    /// Per-step or per-frame detail (`tracing::trace!`). Discriminant 0, the lowest, so the
+    /// default minimum level of `Trace` admits everything. Printed to stdout.
+    Trace,
+    /// A decision worth replaying when hunting a bug (`tracing::debug!`). Printed to stdout.
+    Debug,
+    /// Routine progress: lifecycle, a few lines per run. Printed to stdout.
     Info,
-    /// A recoverable problem worth surfacing. Discriminant 1, which makes it the only useful
-    /// middle threshold: `set_min_log_level(LogLevel::Warning)` is how a release build drops
-    /// routine `Info` traffic while still keeping this and `Error`. Printed to stderr with a
-    /// `[WARN]` tag, and it is the level `tracing::Level::WARN` maps to when records arrive
-    /// through `GizmoTracingLayer` (the `tracing-layer` feature).
+    /// A recoverable problem worth surfacing. `set_min_log_level(LogLevel::Warning)` is how a
+    /// release build drops routine traffic while still keeping this and `Error`. Printed to
+    /// stderr with a `[WARN]` tag.
     Warning,
-    /// A failure. Discriminant 2, the highest, so setting the minimum level to `Error`
-    /// suppresses every other kind. Printed to stderr.
+    /// A failure. The highest, so setting the minimum level to `Error` suppresses every other
+    /// kind. Printed to stderr.
     Error,
+}
+
+impl LogLevel {
+    /// The level a `tracing` event is kept at.
+    fn of(level: &tracing::Level) -> Self {
+        match *level {
+            tracing::Level::ERROR => LogLevel::Error,
+            tracing::Level::WARN => LogLevel::Warning,
+            tracing::Level::INFO => LogLevel::Info,
+            tracing::Level::DEBUG => LogLevel::Debug,
+            tracing::Level::TRACE => LogLevel::Trace,
+        }
+    }
 }
 
 /// A single log record.
@@ -94,9 +116,9 @@ pub struct LogEntry {
 /// Maximum log capacity — behaves like a ring buffer.
 const MAX_LOG_ENTRIES: usize = 2048;
 
-/// Minimum log level — logs below this level are not recorded.
-/// This value can be changed in order to suppress Info logs in a release build.
-static MIN_LOG_LEVEL: Mutex<LogLevel> = Mutex::new(LogLevel::Info);
+/// Minimum log level — logs below this level are not recorded. `Trace`, the lowest, so by default
+/// what is kept is what the `tracing` subscriber admitted; raise it to drop routine logs.
+static MIN_LOG_LEVEL: Mutex<LogLevel> = Mutex::new(LogLevel::Trace);
 
 // Global logger. Mutex poisoning durumunda into_inner() ile kurtarma yapılır.
 static GLOBAL_LOGS: Mutex<Vec<LogEntry>> = Mutex::new(Vec::new());
@@ -173,6 +195,8 @@ pub fn log_message(level: LogLevel, msg: String, file: &'static str, line: u32) 
 
     // Konsol çıktısı — Warning ve Error stderr'e gider
     match level {
+        LogLevel::Trace => println!("[{}] [TRACE] {}:{} — {}", timestamp, file, line, msg),
+        LogLevel::Debug => println!("[{}] [DEBUG] {}:{} — {}", timestamp, file, line, msg),
         LogLevel::Info => println!("[{}] [INFO]  {}:{} — {}", timestamp, file, line, msg),
         LogLevel::Warning => eprintln!("[{}] [WARN]  {}:{} — {}", timestamp, file, line, msg),
         LogLevel::Error => eprintln!("[{}] [ERROR] {}:{} — {}", timestamp, file, line, msg),
@@ -239,6 +263,20 @@ pub fn set_min_log_level(level: LogLevel) {
 /// ```
 #[macro_export]
 macro_rules! gizmo_log {
+    (Trace, $($arg:tt)*) => {
+        $crate::logger::log_message(
+            $crate::logger::LogLevel::Trace,
+            format!($($arg)*),
+            file!(), line!()
+        )
+    };
+    (Debug, $($arg:tt)*) => {
+        $crate::logger::log_message(
+            $crate::logger::LogLevel::Debug,
+            format!($($arg)*),
+            file!(), line!()
+        )
+    };
     (Info, $($arg:tt)*) => {
         $crate::logger::log_message(
             $crate::logger::LogLevel::Info,
@@ -288,14 +326,10 @@ where
 {
     fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
         let meta = event.metadata();
-        let level = match *meta.level() {
-            tracing::Level::ERROR => {
-                ERRORS_LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                LogLevel::Error
-            }
-            tracing::Level::WARN => LogLevel::Warning,
-            _ => LogLevel::Info, // Map TRACE, DEBUG, INFO to Info
-        };
+        let level = LogLevel::of(meta.level());
+        if level == LogLevel::Error {
+            ERRORS_LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
 
         struct EventVisitor(String);
         impl tracing::field::Visit for EventVisitor {
@@ -418,14 +452,10 @@ impl tracing::Subscriber for ConsoleSubscriber {
         let meta = event.metadata();
         let mut fields = Fields(String::new(), String::new());
         event.record(&mut fields);
-        let level = match *meta.level() {
-            tracing::Level::ERROR => {
-                ERRORS_LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                LogLevel::Error
-            }
-            tracing::Level::WARN => LogLevel::Warning,
-            _ => LogLevel::Info,
-        };
+        let level = LogLevel::of(meta.level());
+        if level == LogLevel::Error {
+            ERRORS_LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         log_message(level, format!("{}{}", fields.0, fields.1), meta.file().unwrap_or("unknown"), meta.line().unwrap_or(0));
     }
 
@@ -484,7 +514,7 @@ mod tests {
     fn setup() -> MutexGuard<'static, ()> {
         let guard = lock_logs_for_test();
         clear_logs();
-        set_min_log_level(LogLevel::Info);
+        set_min_log_level(LogLevel::Trace);
         guard
     }
 
@@ -579,10 +609,49 @@ mod tests {
     fn test_log_level_hash() {
         use std::collections::HashSet;
         let mut set = HashSet::new();
+        set.insert(LogLevel::Trace);
+        set.insert(LogLevel::Debug);
         set.insert(LogLevel::Info);
         set.insert(LogLevel::Warning);
         set.insert(LogLevel::Error);
-        assert_eq!(set.len(), 3);
+        assert_eq!(set.len(), 5);
+    }
+
+    /// Regression (2026-11-29): the console subscriber kept every `debug!` and `trace!` event as
+    /// `Info`, so `GIZMO_LOG=debug` printed per-step detail under the `[INFO]` tag.
+    #[test]
+    fn the_console_subscriber_keeps_each_events_level() {
+        let _guard = setup();
+        let subscriber = ConsoleSubscriber { max: tracing::Level::TRACE, next_span: std::sync::atomic::AtomicU64::new(1) };
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::trace!("level check trace");
+            tracing::debug!("level check debug");
+            tracing::info!("level check info");
+            tracing::warn!("level check warn");
+        });
+        let levels: Vec<(String, LogLevel)> = get_logs(|logs| {
+            logs.iter().filter(|e| e.message.starts_with("level check")).map(|e| (e.message.clone(), e.level)).collect()
+        });
+        assert_eq!(
+            levels,
+            vec![
+                ("level check trace".to_string(), LogLevel::Trace),
+                ("level check debug".to_string(), LogLevel::Debug),
+                ("level check info".to_string(), LogLevel::Info),
+                ("level check warn".to_string(), LogLevel::Warning),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_minimum_level_drops_debug_and_trace_below_info() {
+        let _guard = setup();
+        set_min_log_level(LogLevel::Info);
+        log_message(LogLevel::Trace, "t".into(), "test.rs", 1);
+        log_message(LogLevel::Debug, "d".into(), "test.rs", 2);
+        assert_eq!(log_count(), 0);
+        log_message(LogLevel::Info, "i".into(), "test.rs", 3);
+        assert_eq!(log_count(), 1);
     }
 
     /// The positive half of the `tracing-layer` seal. The negative half — that the bridge is

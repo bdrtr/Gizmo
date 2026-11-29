@@ -81,14 +81,16 @@ fn draw_engine_logs(ui: &mut egui::Ui, state: &mut EditorState) {
             state.console.cached_logs.clear();
 
             for log in logs {
+                // Trace and debug lines count and filter with info: the routine ones.
+                let routine = matches!(log.level, LogLevel::Trace | LogLevel::Debug | LogLevel::Info);
                 match log.level {
-                    LogLevel::Info => info_cnt += 1,
+                    LogLevel::Trace | LogLevel::Debug | LogLevel::Info => info_cnt += 1,
                     LogLevel::Warning => warn_cnt += 1,
                     LogLevel::Error => err_cnt += 1,
                 }
 
                 // Filtering pass
-                if !state.console.show_info && log.level == LogLevel::Info { continue; }
+                if !state.console.show_info && routine { continue; }
                 if !state.console.show_warn && log.level == LogLevel::Warning { continue; }
                 if !state.console.show_error && log.level == LogLevel::Error { continue; }
                 if !filter_lower.is_empty() && !log.message.to_lowercase().contains(&filter_lower) { continue; }
@@ -117,6 +119,8 @@ fn draw_engine_logs(ui: &mut egui::Ui, state: &mut EditorState) {
                     let (text_color, bg_color, icon) = match log.level {
                         // From the palette, not invented here — and warnings are amber, matching
                         // both their own `⚠` icon and the `⚠` labels elsewhere in the editor.
+                        LogLevel::Trace => (crate::theme::palette::TEXT_DIM, egui::Color32::TRANSPARENT, "·"),
+                        LogLevel::Debug => (crate::theme::palette::TEXT_MUTED, egui::Color32::TRANSPARENT, "·"),
                         LogLevel::Info => (crate::theme::palette::TEXT, egui::Color32::TRANSPARENT, "ℹ"),
                         LogLevel::Warning => (
                             crate::theme::palette::WARNING,
