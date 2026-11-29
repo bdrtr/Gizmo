@@ -90,6 +90,8 @@ pub const NAMED_KEYS: &[(&str, u32)] = &[
     ("f10", 168), // KeyCode::F10
     ("f11", 169), // KeyCode::F11
     ("f12", 170), // KeyCode::F12
+    // A strategy game's "next idle worker" (Sovereignty, 2026-11-29).
+    ("period", 46), // KeyCode::Period
 ];
 
 /// The desktop key code for a key name, case-insensitively. `None` for a name not in

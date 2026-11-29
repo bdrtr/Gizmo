@@ -89,6 +89,7 @@ const EXPECTED: &[(&str, KeyCode)] = &[
         ("f10", KeyCode::F10),
         ("f11", KeyCode::F11),
         ("f12", KeyCode::F12),
+        ("period", KeyCode::Period),
 ];
 
 #[test]
