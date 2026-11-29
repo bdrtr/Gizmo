@@ -2200,6 +2200,18 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
   still loads), and for a name without an extension the error lists the primitive keys. GPU-tested:
   two requests share one buffer, collection forgets it; not inserting into the cache fails it.
 
+### C16aq. What a click would land on, before the click (2026-11-30, Sovereignty)
+
+Sovereignty's playtest: villagers sent to a tree or a foundation gave no hint of what they would do
+— a strategy game's cursor says it before the click (an axe over a tree, swords over an enemy).
+One gap, closed:
+
+- ~~**Only a click found out what was under the pointer.**~~ **Closed.** `rts_frame` picked the
+  `Selectable` under the pointer for a click or a right click, from candidates it built and kept to
+  itself; a game wanting to show it beforehand had to project and pick again by its own rule, which
+  could disagree with the click's. `gizmo::rts::under_pointer(world)` is the same pick, any time:
+  `None` over the ground or the interface.
+
 ### C16ap. A built model's parts, found by their material (2026-11-29, Sovereignty)
 
 Sovereignty draws its units as skinned models placed by `GltfModel`, and tints the part made of

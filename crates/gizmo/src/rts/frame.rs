@@ -92,6 +92,18 @@ pub fn rts_frame(world: &mut World, dt: f32) -> RtsFrame {
     frame
 }
 
+/// What a click at the pointer would land on now: the [`Selectable`] the rules pick there — the
+/// same pick [`rts_frame`] makes for a click or a right click — or `None` over open ground, over
+/// the interface, or with no input. For what a game shows before the click: a cursor that says
+/// what a right click there would do.
+pub fn under_pointer(world: &World) -> Option<Entity> {
+    if gizmo_ui::pointer_over_ui(world) {
+        return None;
+    }
+    let (x, y) = world.get_resource::<Input>()?.mouse_position();
+    gizmo_rts::selection::pick(&candidates(world), Vec2::new(x, y)).map(|c| c.entity)
+}
+
 /// This frame's input as the rules want it.
 fn snapshot(world: &mut World, dt: f32) -> RtsInput {
     let now = {
@@ -212,6 +224,19 @@ mod tests {
         assert_eq!((order.kind, order.units.as_slice()), (OrderKind::Smart, &units[..2]));
         let Some(OrderTarget::Ground(at)) = order.target else { panic!("{:?}", order.target) };
         assert!(at.distance(Vec3::new(2.0, 0.0, 6.0)) < 0.05, "{at:?}");
+    }
+
+    /// What is under the pointer is what a click there would pick: the unit, then nothing over the
+    /// ground beside it.
+    #[test]
+    fn under_the_pointer_is_what_a_click_would_pick() {
+        let (world, units) = scene();
+        let on = pixel(&world, Vec3::new(3.0, 0.0, 0.0));
+        world.get_resource_mut::<Input>().unwrap().set_mouse_position(on.x, on.y);
+        assert_eq!(under_pointer(&world), Some(units[2]), "the click-only unit is under it too");
+        let off = pixel(&world, Vec3::new(1.5, 0.0, 4.0));
+        world.get_resource_mut::<Input>().unwrap().set_mouse_position(off.x, off.y);
+        assert_eq!(under_pointer(&world), None);
     }
 
     #[test]
