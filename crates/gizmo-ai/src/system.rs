@@ -127,8 +127,9 @@ pub fn ai_nav_grid_rebuild_system(world: &World, _dt: f32) {
 /// an agent at rest takes to cover those 5 cm once it sets off.
 const STALL_GRACE: f32 = 0.5;
 
-/// An agent's slot in the replan interval, `0.1..=1.0`: the golden-ratio sequence over its id,
-/// so consecutive ids land far apart. Never 0, which would replan again on the next frame.
+/// An agent's slot in the replan interval, `0.1..=1.0`: the golden-ratio sequence over its key
+/// ([`NavAgent::with_phase_key`], else its entity id), so consecutive keys land far apart. Never 0,
+/// which would replan again on the next frame.
 fn replan_phase(id: u32) -> f32 {
     let frac = (id as f32 * 0.618_034).fract();
     0.1 + 0.9 * frac
@@ -484,7 +485,7 @@ fn decide_replan(
         // spread over it instead of all landing on one frame every `interval` (measured,
         // 1000 agents: 58 ms on every 30th frame against a 0.27 ms median).
         agent.recalc.timer = if forced {
-            agent.recalc.interval * replan_phase(agent_id.id())
+            agent.recalc.interval * replan_phase(agent.recalc.phase_key.unwrap_or(agent_id.id()))
         } else {
             agent.recalc.interval
         };
@@ -766,6 +767,48 @@ mod frame_tests {
                 t.get_mut(e).unwrap().position += v * dt;
             }
         }
+    }
+
+    /// Regression (2026-11-29): when an agent replans was set by its entity id, so the same agents
+    /// given the same orders walked differently in a world where other entities had been spawned
+    /// before them (Sovereignty: a 10-minute match ended otherwise with hit sparks on). With
+    /// [`NavAgent::with_phase_key`] they walk alike, to the bit, whatever their entity ids.
+    #[test]
+    fn agents_keyed_for_replans_walk_alike_whatever_their_entity_ids() {
+        let run = |strangers: usize| {
+            let mut world = World::new();
+            for _ in 0..strangers {
+                let e = world.spawn();
+                world.add_component(e, Transform::new(Vec3::ZERO));
+            }
+            world.insert_resource({
+                let mut g = NavGrid::centred_on(1.0, 40, 40, Vec3::ZERO);
+                // A wall with a gap: routes bend, and where a replan starts from changes them.
+                for z in -15..12 {
+                    g.add_obstacle_world(Vec3::new(0.0, 0.0, z as f32 + 0.5));
+                }
+                g.needs_rebuild = false;
+                g
+            });
+            let ids: Vec<gizmo_core::Entity> = (0..8u32)
+                .map(|k| {
+                    let e = world.spawn();
+                    world.add_component(e, Transform::new(Vec3::new(-10.0 + (k % 4) as f32 * 1.5, 0.0, -6.0 + (k / 4) as f32 * 3.0)));
+                    world.add_component(e, Velocity::default());
+                    let mut a = NavAgent::new(2.0, 10.0, 0.5).with_phase_key(k);
+                    a.target = Some(Vec3::new(10.0, 0.0, 4.0 - k as f32));
+                    world.add_component(e, a);
+                    e
+                })
+                .collect();
+            walk(&mut world, 12.0);
+            let t = world.query::<&Transform>();
+            let at: Vec<[u32; 3]> = ids.iter().map(|&e| t.get(e).unwrap().position.to_array().map(f32::to_bits)).collect();
+            (ids[0].id(), at)
+        };
+        let ((first_id, alone), (shifted_id, crowded)) = (run(0), run(37));
+        assert_ne!(first_id, shifted_id, "the second world's agents have other entity ids");
+        assert_eq!(alone, crowded, "the same agents, the same orders: the same walk");
     }
 
     /// Regression (2026-11-29): agents spawned on one point, moving alike, parted the same way —

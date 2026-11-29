@@ -70,6 +70,9 @@ pub struct NavAgentRecalcState {
     /// recalculation is forced regardless of `timer`. `None` also forces one, which is
     /// why a newly created agent paths immediately.
     pub last_target_pos: Option<Vec3>,
+    /// What spreads this agent's replans over `interval` (see [`NavAgent::with_phase_key`]);
+    /// `None` spreads them by the agent's entity id.
+    pub phase_key: Option<u32>,
 }
 
 impl Default for NavAgentRecalcState {
@@ -84,6 +87,7 @@ impl Default for NavAgentRecalcState {
             timer: 0.0,
             interval: 0.5,
             last_target_pos: None,
+            phase_key: None,
         }
     }
 }
@@ -259,11 +263,7 @@ impl NavAgent {
             failed_target: None,
             current_path_index: 0,
             state: NavAgentState::Idle,
-            recalc: NavAgentRecalcState {
-                timer: 0.0,
-                interval: 0.5,
-                last_target_pos: None,
-            },
+            recalc: NavAgentRecalcState::default(),
             max_speed,
             steering_force,
             arrival_radius,
@@ -284,6 +284,20 @@ impl NavAgent {
     pub fn with_separation(mut self, radius: f32, weight: f32) -> Self {
         self.separation_radius = radius.max(0.0);
         self.separation_weight = weight.max(0.0);
+        self
+    }
+
+    /// Spreads this agent's replans by `key` instead of by its entity id.
+    ///
+    /// After a forced replan (spawned, ordered, a wall moved) an agent's next scheduled one falls
+    /// at its own phase of the replan interval, so a crowd ordered together does not replan
+    /// together every interval. The phase came from the entity id alone — and an entity id
+    /// depends on everything else ever spawned and despawned in the world: a game's effects, its
+    /// views, its interface. A simulation that must come out the same from the same orders — on
+    /// a server and on a client, in a replay — gives each agent its own stable id here.
+    #[must_use]
+    pub fn with_phase_key(mut self, key: u32) -> Self {
+        self.recalc.phase_key = Some(key);
         self
     }
 

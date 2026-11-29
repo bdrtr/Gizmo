@@ -2204,7 +2204,7 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
 
 Sovereignty's villagers walk to a tree or a berry bush, work it, and carry the load to the nearest
 drop-off — so where a unit stops matters to the metre: short of the door, and it waits there for
-ever. Five gaps, all closed:
+ever. Six gaps, all closed:
 
 - ~~**A route ended on its destination cell's centre.**~~ **Closed.** `find_smooth_path` ended on
   the centre of the cell holding the destination, so an agent stopped up to half a cell's
@@ -2234,6 +2234,13 @@ ever. Five gaps, all closed:
   overlapping and slid +X, away from their target, off the edge of the grid (a squad trained at one
   door). `avoidance::Neighbour::before` (the crowd's order) breaks the tie: one goes +X, the other
   −X.
+- ~~**When an agent replanned depended on its entity id.**~~ **Closed.** After a forced replan an
+  agent's next scheduled one falls at its own phase of the replan interval, and that phase came
+  from its entity id — which depends on everything else spawned and despawned in the world.
+  Sovereignty's 10-minute match ended with 7 villagers instead of 11 once hit sparks were drawn:
+  a unit's route was replanned a step earlier, from another point. `NavAgent::with_phase_key`
+  spreads them by a key the game owns (its simulation id); without one, by the entity id as
+  before.
 
 ### C16an. Balance edited while the game runs (2026-11-29, `canli_veri`)
 
