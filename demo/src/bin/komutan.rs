@@ -30,9 +30,13 @@
 //!   **Kapatıldı:** `NavAgent::with_separation(yarıçap, ağırlık)` (alanlar `separation_radius`,
 //!   `separation_weight`; eski sahne dosyaları varsayılanla yükleniyor; inspector'da da var).
 //!
-//! Gerisi ilk denemede çalıştı: `NavGrid` + `NavAgent` ile yirmi altı birimin yol bulması,
-//! birimlerin üstünde ekrana izdüşürülmüş arayüz düğümleri olarak can çubukları (`inset` her
-//! kare), `IsHidden` ile seçim halkaları, mutlak konumlu yarı saydam bir düğüm olarak seçim kutusu.
+//! Gerisi ilk denemede çalıştı: `NavGrid` + `NavAgent` ile yirmi altı birimin yol bulması.
+//!
+//! - **Seçim kodu her strateji oyununda yeniden yazılacaktı.** Kutu, tıklama, can çubukları,
+//!   seçim halkaları ve sağ tıkla emir bu dosyada ~200 satırdı. **Kapatıldı (2026-11-29):**
+//!   `gizmo-rts` (kurallar, penceresiz test edilir) ve `gizmo::rts` (`rts_frame` girdiden emirleri
+//!   döner, `rts_overlays` halka/çubuk/kutu çizer). Bu oyun artık onunla oynanıyor: Shift ile ekle,
+//!   çift tıkla aynı türü seç, Ctrl+1–9 ile grup.
 //!
 //! ## Ortam değişkenleri
 //!   * `KOMUTAN_OTO=1` — kendi kendine oynar (ekran görüntüsü için; `komutan --test` pencere açmadan
@@ -42,15 +46,15 @@
 use gizmo::ai::{NavAgent, NavGrid};
 use gizmo::audio::synth::{Blip, Wave};
 use gizmo::audio::AudioManager;
-use gizmo::core::hierarchy::HierarchyExt;
 use gizmo::core::input::Input;
 use gizmo::math::Rng;
 use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::text::FontId;
+use gizmo::rts::{rts_frame, rts_overlays, rts_setup, HealthBar, OrderKind, OrderTarget, SelectMode, Selectable, Selection};
 use gizmo::simple::{HeadlessFrames, sync_transforms, FixedPhysics, SimpleAppExt, SimpleSceneState};
-use gizmo::ui::{BackgroundColor, NodeBundle, PositionType, Style, UiPlugin, UiRect, Val, ZIndex};
+use gizmo::ui::UiPlugin;
 
 const HALF_W: f32 = 22.0;
 const HALF_D: f32 = 16.0;
@@ -59,8 +63,6 @@ const RELOAD: f32 = 0.8;
 const DAMAGE: f32 = 1.0;
 const HP: f32 = 6.0;
 const ENEMY_BASE: Vec3 = Vec3::new(15.0, 0.0, -9.0);
-/// Sürüklemenin kutu sayılması için gereken piksel.
-const DRAG_PX: f32 = 6.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Side {
@@ -73,10 +75,6 @@ struct Unit {
     side: Side,
     hp: f32,
     reload: f32,
-    /// Bu birimin can çubuğu (arayüz düğümü) ve seçim halkası.
-    bar: Entity,
-    fill: Entity,
-    ring: Entity,
 }
 gizmo::core::impl_component!(Unit);
 
@@ -88,10 +86,6 @@ gizmo::core::impl_component!(Tracer);
 
 struct Game {
     physics: FixedPhysics,
-    selected: Vec<Entity>,
-    /// Sol tuşun basıldığı piksel (sürükleme sürüyorsa).
-    drag_from: Option<Vec2>,
-    marquee: Entity,
     hud: Entity,
     banner: Entity,
     rng: Rng,
@@ -130,15 +124,8 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
             .with_anchor(TextAnchor::Center)
             .with_align(TextAlign::Center),))
         ;
-    // Seçim kutusu: sürükleme sürerken görünen yarı saydam bir arayüz dikdörtgeni.
-    let marquee = world
-        .spawn_bundle(NodeBundle {
-            style: Style { position_type: PositionType::Absolute, width: Val::Px(0.0), height: Val::Px(0.0), ..Default::default() },
-            background_color: BackgroundColor(Vec4::new(0.4, 0.8, 1.0, 0.0)),
-            ..Default::default()
-        })
-        ;
-    world.add_component(world.live(marquee).expect("just spawned"), ZIndex(10));
+    // Seçim, kontrol grupları, emirler ve halkalar/can çubukları/seçim kutusu: gizmo::rts.
+    rts_setup(world);
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
         audio.load_sound_bytes("ates", Blip::new(Wave::Noise, 900.0, 0.05).with_volume(0.08).wav());
         audio.load_sound_bytes("emir", Blip::new(Wave::Square, 660.0, 0.06).with_slide(880.0).with_volume(0.12).wav());
@@ -147,9 +134,6 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     }
     let mut game = Game {
         physics: FixedPhysics::new(60),
-        selected: Vec::new(),
-        drag_from: None,
-        marquee,
         hud,
         banner,
         rng: Rng::new(0xC0FFEE),
@@ -179,12 +163,57 @@ fn battle(auto: bool, limit: f32) -> (Option<Side>, usize, usize, f32) {
     (run.world.get_resource::<Game>().and_then(|g| g.over), alive(Side::Blue), alive(Side::Red), run.elapsed)
 }
 
+/// Gerçek girdiyle, `gizmo::rts`'in baştan sona yolu: fare mavi bölüğün üstünde bir kutu çizer —
+/// on ikisi de seçilmeli —, sonra boş zemine sağ tıklar; sekiz saniyede bölük oraya yaklaşmış
+/// olmalı. Döner: seçilen sayısı ve hedefe ortalama uzaklığın ne kadar azaldığı (m).
+fn mouse_check() -> (usize, f32) {
+    use gizmo::core::input::mouse;
+    let mut world = World::new();
+    world.insert_resource(WindowInfo { width: 1280.0, height: 720.0 });
+    let game = setup(&mut world, HeadlessFrames::font(), false);
+    world.insert_resource(game);
+    let mut run = HeadlessFrames::new(world).add_plugin(UiPlugin);
+    run.frame(1.0 / 60.0, update);
+
+    let blues: Vec<Vec3> = blue_units(&run.world).into_iter().map(|(_, at)| at).collect();
+    let screen: Vec<Vec2> = blues.iter().filter_map(|&at| gizmo::pointer::world_to_screen(&run.world, at)).collect();
+    let lo = screen.iter().fold(Vec2::splat(f32::INFINITY), |a, &p| a.min(p)) - Vec2::splat(20.0);
+    let hi = screen.iter().fold(Vec2::splat(f32::NEG_INFINITY), |a, &p| a.max(p)) + Vec2::splat(20.0);
+    run.input.set_mouse_position(lo.x, lo.y);
+    run.input.on_mouse_button_pressed(mouse::LEFT);
+    run.frame(1.0 / 60.0, update);
+    run.input.set_mouse_position(hi.x, hi.y);
+    run.frame(1.0 / 60.0, update);
+    run.input.on_mouse_button_released(mouse::LEFT);
+    run.frame(1.0 / 60.0, update);
+    let selected = run.world.get_resource::<Selection>().map_or(0, |s| s.len());
+
+    // Boş zeminde, iki üssün arasında bir nokta.
+    let target = Vec3::new(0.0, 0.0, 2.0);
+    let mean = |world: &World| {
+        let at: Vec<Vec3> = blue_units(world).into_iter().map(|(_, p)| p).collect();
+        at.iter().map(|p| Vec3::new(p.x, 0.0, p.z).distance(target)).sum::<f32>() / at.len().max(1) as f32
+    };
+    let before = mean(&run.world);
+    let Some(aim) = gizmo::pointer::world_to_screen(&run.world, target) else { return (selected, 0.0) };
+    run.input.set_mouse_position(aim.x, aim.y);
+    run.input.on_mouse_button_pressed(mouse::RIGHT);
+    run.frame(1.0 / 60.0, update);
+    run.input.on_mouse_button_released(mouse::RIGHT);
+    for _ in 0..(8 * 60) {
+        run.frame(1.0 / 60.0, update);
+    }
+    (selected, before - mean(&run.world))
+}
+
 fn self_test() -> bool {
     let (won, blue, red, time) = battle(true, 240.0);
     let (idle, _, idle_red, _) = battle(false, 60.0);
-    let ok = won.is_some() && red < 14 && idle.is_none() && idle_red == 14;
+    let (selected, closer) = mouse_check();
+    let ok = won.is_some() && red < 14 && idle.is_none() && idle_red == 14 && selected == 12 && closer > 5.0;
     println!(
-        "komutan --test: otomatik {:?} ({time:.0} s, mavi {blue} sağ, kırmızı {red}); emirsiz bir dakikada {:?}, kırmızı {idle_red} sağ → {}",
+        "komutan --test: otomatik {:?} ({time:.0} s, mavi {blue} sağ, kırmızı {red}); emirsiz bir dakikada {:?}, kırmızı {idle_red} sağ; \
+         fareyle kutu {selected} seçti, sağ tıkla bölük {closer:.1} m yaklaştı → {}",
         won,
         idle,
         if ok { "tamam" } else { "BAŞARISIZ" }
@@ -215,7 +244,9 @@ fn restart(world: &mut World, game: &mut Game) {
     }
     world.despawn_all_with::<Tracer>();
     world.despawn_all_with::<Rock>();
-    game.selected.clear();
+    if let Some(mut selection) = world.get_resource_mut::<Selection>() {
+        selection.clear();
+    }
     game.over = None;
     game.auto_clock = 0.0;
     game.physics.reset();
@@ -259,32 +290,11 @@ fn spawn_unit(world: &mut World, side: Side, at: Vec3) {
         Side::Blue => Vec4::new(0.2, 0.4, 0.9, 1.0),
         Side::Red => Vec4::new(0.85, 0.2, 0.18, 1.0),
     };
-    // Can çubuğu: kenarlıklı koyu bir kutu ve içinde dolan renkli bir şerit.
-    let bar = world.spawn_bundle(NodeBundle {
-        style: Style {
-            position_type: PositionType::Absolute,
-            width: Val::Px(30.0),
-            height: Val::Px(5.0),
-            padding: UiRect::all(Val::Px(1.0)),
-            ..Default::default()
-        },
-        background_color: BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 0.6)),
-        ..Default::default()
-    });
-    let fill = world.spawn_bundle(NodeBundle {
-        style: Style { width: Val::Percent(100.0), height: Val::Percent(100.0), ..Default::default() },
-        background_color: BackgroundColor(colour),
-        ..Default::default()
-    });
-    world.add_child(bar, fill);
-    let ring = world.spawn_bundle((
-        Transform::new(at + Vec3::Y * 0.02).with_scale(Vec3::new(0.55, 0.01, 0.55)),
-        GlobalTransform::default(),
-        MeshSource("cylinder".into()),
-        MaterialDesc::new().with_unlit(Vec4::new(0.3, 1.0, 0.4, 1.0)),
-        MeshRenderer::new(),
-        gizmo::core::component::IsHidden,
-    ));
+    // Mavileri kutu da seçer; kırmızılar yalnız tıklanınca seçilir (bilgi için), emir almaz.
+    let selectable = match side {
+        Side::Blue => Selectable::unit(0, 0.55, 0.35),
+        Side::Red => Selectable::click_only(1, 0.55, 0.35),
+    };
     world.spawn_bundle((
         Transform::new(at + Vec3::Y * 0.35).with_scale(Vec3::new(0.3, 0.35, 0.3)),
         GlobalTransform::default(),
@@ -296,17 +306,13 @@ fn spawn_unit(world: &mut World, side: Side, at: Vec3) {
         Collider::sphere(0.3),
         // Düzen 1,2 m aralıklı: ayrışma ondan kısa, yoksa yerine varan bölük kendini dağıtır.
         NavAgent::new(3.0, 12.0, 0.6).with_separation(1.0, 1.5),
-        Unit { side, hp: HP, reload: 0.0, bar, fill, ring },
+        Unit { side, hp: HP, reload: 0.0 },
+        selectable,
+        HealthBar { fraction: 1.0 },
     ));
 }
 
 fn despawn_unit(world: &mut World, id: Entity) {
-    let Some(unit) = world.query::<&Unit>().get(id).copied() else { return };
-    for part in [unit.bar, unit.ring] {
-        if let Some(e) = world.live(part) {
-            world.despawn_recursive(e);
-        }
-    }
     if let Some(e) = world.live(id) {
         world.despawn(e);
     }
@@ -319,16 +325,30 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         restart(world, &mut game);
     }
     camera_controls(world, input, dt);
+    // Seçim ve emirler: sol tık / kutu / çift tık seçer, sağ tık emir verir, Ctrl+1–9 grup.
+    let frame = rts_frame(world, dt);
     if game.auto {
         autoplay(world, &mut game, dt);
     } else if game.over.is_none() {
-        select_and_order(world, &mut game, input);
+        for request in frame.orders {
+            if let (OrderKind::Smart, Some(target)) = (request.kind, request.target) {
+                let to = match target {
+                    OrderTarget::Ground(at) => Some(at),
+                    // Bir birlime sağ tık: oraya yürü (menzile girince kendiliğinden ateş eder).
+                    OrderTarget::Entity(e) => world.query::<&Transform>().get(e).map(|t| t.position),
+                    _ => None,
+                };
+                if let Some(to) = to {
+                    order(world, &request.units, to);
+                }
+            }
+        }
     }
-    combat(world, &mut game, dt);
+    combat(world, dt);
     game.physics.advance(world, dt);
     gizmo::ai::system::ai_frame(world, dt);
     sync_transforms(world);
-    overlays(world, &game);
+    rts_overlays(world);
 
     let (blue, red) = count(world);
     if game.over.is_none() {
@@ -338,9 +358,9 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             game.over = Some(Side::Red);
         }
     }
+    let selected = world.get_resource::<Selection>().map_or(0, |s| s.len());
     let hud = format!(
-        "Mavi {blue}   Kırmızı {red}   Seçili {}\nSol: seç / kutu   Sağ: yürüt   WASD: kamera   R: baştan",
-        game.selected.len()
+        "Mavi {blue}   Kırmızı {red}   Seçili {selected}\nSol: seç / kutu / çift tık   Sağ: yürüt   Ctrl+1–9: grup   WASD: kamera   R: baştan"
     );
     set_text(world, game.hud, &hud);
     let banner = match game.over {
@@ -358,43 +378,6 @@ fn count(world: &World) -> (usize, usize) {
     (blue, units.iter().count() - blue)
 }
 
-/// Sol tuş: tıklama tek birim, sürükleme kutu; sağ tuş: seçilenlere yürüme emri.
-fn select_and_order(world: &mut World, game: &mut Game, input: &Input) {
-    let (mx, my) = input.mouse_position();
-    let mouse = Vec2::new(mx, my);
-    if input.is_mouse_button_just_pressed(0) {
-        game.drag_from = Some(mouse);
-    }
-    if input.is_mouse_button_just_released(0) {
-        if let Some(from) = game.drag_from.take() {
-            let (lo, hi) = (from.min(mouse), from.max(mouse));
-            let boxed = (hi - lo).max_element() > DRAG_PX;
-            let mut picked = Vec::new();
-            let mut nearest: Option<(f32, Entity)> = None;
-            for (id, at) in blue_units(world) {
-                let Some(p) = gizmo::pointer::world_to_screen(world, at + Vec3::Y * 0.35) else { continue };
-                if boxed {
-                    if p.cmpge(lo).all() && p.cmple(hi).all() {
-                        picked.push(id);
-                    }
-                } else {
-                    let d = p.distance(mouse);
-                    if d < 24.0 && nearest.is_none_or(|(best, _)| d < best) {
-                        nearest = Some((d, id));
-                    }
-                }
-            }
-            picked.extend(nearest.map(|(_, id)| id));
-            game.selected = picked;
-        }
-    }
-    if input.is_mouse_button_just_pressed(1) {
-        if let Some(to) = gizmo::pointer::cursor_on_plane(world, Vec3::ZERO, Vec3::Y) {
-            order(world, game, to);
-        }
-    }
-}
-
 fn blue_units(world: &World) -> Vec<(Entity, Vec3)> {
     let transforms = world.query::<&Transform>();
     world.query::<(Entity, &Unit)>().iter()
@@ -403,15 +386,16 @@ fn blue_units(world: &World) -> Vec<(Entity, Vec3)> {
         .collect()
 }
 
-/// Seçilenleri `to` çevresinde bir kare düzene yürütür — hepsi aynı noktaya koşup itişmesin.
-fn order(world: &mut World, game: &mut Game, to: Vec3) {
-    game.selected.retain(|&id| world.query::<&Unit>().get(id).is_some());
-    let n = game.selected.len();
+/// Mavi `units`'i `to` çevresinde bir kare düzene yürütür — hepsi aynı noktaya koşup itişmesin.
+/// Seçimde kırmızı varsa (tıklanıp seçilmiş) emir ona gitmez.
+fn order(world: &mut World, units: &[Entity], to: Vec3) {
+    let units: Vec<Entity> = units.iter().copied().filter(|&id| world.query::<&Unit>().get(id).is_some_and(|u| u.side == Side::Blue)).collect();
+    let n = units.len();
     if n == 0 {
         return;
     }
     let side = (n as f32).sqrt().ceil() as usize;
-    for (i, &id) in game.selected.iter().enumerate() {
+    for (i, &id) in units.iter().enumerate() {
         let offset = Vec3::new((i % side) as f32 - (side - 1) as f32 / 2.0, 0.0, (i / side) as f32 - (side - 1) as f32 / 2.0) * 1.2;
         if let Some(mut agent) = world.query_mut::<&mut NavAgent>().get_mut(id) {
             agent.set_target(to + offset);
@@ -421,7 +405,7 @@ fn order(world: &mut World, game: &mut Game, to: Vec3) {
 }
 
 /// Menzildeki en yakın düşmana ateş; kırmızılar da birimleri menzile girince karşılık veriyor.
-fn combat(world: &mut World, game: &mut Game, dt: f32) {
+fn combat(world: &mut World, dt: f32) {
     let all: Vec<(Entity, Side, Vec3)> = {
         let transforms = world.query::<&Transform>();
         world.query::<(Entity, &Unit)>().iter().filter_map(|(entity, u)| transforms.get(entity).map(|t| (entity, u.side, t.position))).collect()
@@ -449,9 +433,15 @@ fn combat(world: &mut World, game: &mut Game, dt: f32) {
     }
     let mut dead = Vec::new();
     for &(target, from, to) in &hits {
-        if let Some(mut u) = world.query_mut::<&mut Unit>().get_mut(target) {
+        let hp = world.query_mut::<&mut Unit>().get_mut(target).map(|mut u| {
             u.hp -= DAMAGE;
-            if u.hp <= 0.0 && !dead.contains(&target) {
+            u.hp
+        });
+        if let Some(hp) = hp {
+            if let Some(mut bar) = world.query_mut::<&mut HealthBar>().get_mut(target) {
+                bar.fraction = (hp / HP).clamp(0.0, 1.0);
+            }
+            if hp <= 0.0 && !dead.contains(&target) {
                 dead.push(target);
             }
         }
@@ -470,9 +460,9 @@ fn combat(world: &mut World, game: &mut Game, dt: f32) {
     if !hits.is_empty() {
         play(world, "ates");
     }
+    // Ölen birim seçimden ve gruplardan bir sonraki rts_frame'de kendiliğinden düşer.
     for id in dead {
         despawn_unit(world, id);
-        game.selected.retain(|&s| s != id);
         play(world, "dus");
     }
     let mut gone = Vec::new();
@@ -484,61 +474,6 @@ fn combat(world: &mut World, game: &mut Game, dt: f32) {
     }
     for entity in gone {
         world.despawn(entity);
-    }
-}
-
-/// Can çubukları birimlerin üstünde (ekrana izdüşüm), seçim halkaları ayaklarında, seçim kutusu
-/// sürüklenirken.
-fn overlays(world: &mut World, game: &Game) {
-    let units: Vec<(Entity, Unit, Vec3)> = {
-        let transforms = world.query::<&Transform>();
-        world.query::<(Entity, &Unit)>().iter().filter_map(|(entity, u)| transforms.get(entity).map(|t| (entity, *u, t.position))).collect()
-    };
-    for (id, unit, at) in units {
-        let screen = gizmo::pointer::world_to_screen(world, at + Vec3::Y * 1.0);
-        if let Some(mut style) = world.query_mut::<&mut Style>().get_mut(unit.bar) {
-            match screen {
-                Some(p) => {
-                    style.display = gizmo::ui::Display::Flex;
-                    style.inset = UiRect::new(Val::Px(p.x - 15.0), Val::Auto, Val::Px(p.y - 3.0), Val::Auto);
-                }
-                None => style.display = gizmo::ui::Display::None,
-            }
-        }
-        if let Some(mut style) = world.query_mut::<&mut Style>().get_mut(unit.fill) {
-            style.width = Val::Percent((unit.hp / HP * 100.0).clamp(0.0, 100.0));
-        }
-        if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(unit.ring) {
-            t.position = Vec3::new(at.x, 0.02, at.z);
-        }
-        let selected = game.selected.contains(&id);
-        if let Some(e) = world.live(unit.ring) {
-            let hidden = world.query::<&gizmo::core::component::IsHidden>().get(unit.ring).is_some();
-            if selected && hidden {
-                world.remove_component::<gizmo::core::component::IsHidden>(e);
-            } else if !selected && !hidden {
-                world.add_component(e, gizmo::core::component::IsHidden);
-            }
-        }
-    }
-    // Seçim kutusu.
-    let input_mouse = world.get_resource::<Input>().map(|i| i.mouse_position());
-    let rect = match (game.drag_from, input_mouse) {
-        (Some(from), Some((mx, my))) => {
-            let to = Vec2::new(mx, my);
-            let (lo, hi) = (from.min(to), from.max(to));
-            ((hi - lo).max_element() > DRAG_PX).then_some((lo, hi))
-        }
-        _ => None,
-    };
-    if let Some(mut style) = world.query_mut::<&mut Style>().get_mut(game.marquee) {
-        let (lo, hi) = rect.unwrap_or((Vec2::ZERO, Vec2::ZERO));
-        style.inset = UiRect::new(Val::Px(lo.x), Val::Auto, Val::Px(lo.y), Val::Auto);
-        style.width = Val::Px(hi.x - lo.x);
-        style.height = Val::Px(hi.y - lo.y);
-    }
-    if let Some(mut bg) = world.query_mut::<&mut BackgroundColor>().get_mut(game.marquee) {
-        bg.0.w = if rect.is_some() { 0.25 } else { 0.0 };
     }
 }
 
@@ -554,7 +489,8 @@ fn camera_controls(world: &mut World, input: &Input, dt: f32) {
     }
 }
 
-/// Kendi kendine: önce herkesi kutuyla seçer gibi seçer, sonra kırmızı üsse yürütür.
+/// Kendi kendine: bütün maviyi seçer, sonra en yakın kırmızıya yürütür — emirler oyuncununkiyle
+/// aynı yoldan (`Selection` ve `order`) geçer.
 fn autoplay(world: &mut World, game: &mut Game, dt: f32) {
     game.auto_clock += dt;
     if game.over.is_some() {
@@ -563,14 +499,18 @@ fn autoplay(world: &mut World, game: &mut Game, dt: f32) {
         }
         return;
     }
-    if game.selected.is_empty() || game.auto_clock > 3.0 {
-        game.selected = blue_units(world).into_iter().map(|(id, _)| id).collect();
+    let empty = world.get_resource::<Selection>().is_none_or(|s| s.is_empty());
+    if empty || game.auto_clock > 3.0 {
+        let blues: Vec<Entity> = blue_units(world).into_iter().map(|(id, _)| id).collect();
+        if let Some(mut selection) = world.get_resource_mut::<Selection>() {
+            selection.apply(&blues, SelectMode::Replace);
+        }
         let reds: Vec<Vec3> = {
             let transforms = world.query::<&Transform>();
             world.query::<(Entity, &Unit)>().iter().filter(|(_, u)| u.side == Side::Red).filter_map(|(entity, _)| transforms.get(entity).map(|t| t.position)).collect()
         };
         let target = reds.first().copied().unwrap_or(ENEMY_BASE);
-        order(world, game, target);
+        order(world, &blues, target);
         game.auto_clock = 0.0;
     }
 }

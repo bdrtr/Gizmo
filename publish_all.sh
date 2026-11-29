@@ -49,6 +49,7 @@ crates=(
     "crates/gizmo-physics-dynamics" # [A]
     "crates/gizmo-audio"            # [A]
     "crates/gizmo-ai"               # [A]
+    "crates/gizmo-rts"              # [A] (gizmo-math, gizmo-core only)
     "crates/gizmo-animation"        # [B] MUST precede gizmo-renderer (renderer normal-deps it)
     "crates/gizmo-renderer"         # [B] (depends on gizmo-animation)
     "crates/gizmo-window"           # [B]

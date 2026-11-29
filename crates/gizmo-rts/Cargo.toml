@@ -1,0 +1,19 @@
+[package]
+name = "gizmo-rts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "The shared skeleton of a real-time strategy game for the Gizmo engine: selection, control groups, orders and building placement, as pure logic."
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords = ["gamedev", "rts", "selection", "strategy", "gizmo"]
+categories = ["game-development"]
+
+[dependencies]
+gizmo-math = { path = "../gizmo-math" , version = "0.11.0" }
+gizmo-core = { path = "../gizmo-core" , version = "0.11.0" }
+# `Selectable` is saved with a scene. serde is an accepted dependency on a Stage A surface
+# (docs/ENGINE.md §4).
+serde = { version = "1.0", features = ["derive"] }

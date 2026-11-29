@@ -1,0 +1,230 @@
+//! Feeding [`RtsController`] from the engine: the input snapshot, the candidates on screen and the
+//! ground under the pointer.
+
+use gizmo_core::input::{code_from_name, mouse, Input};
+use gizmo_core::window::WindowInfo;
+use gizmo_core::{Entity, World};
+use gizmo_rts::{ArmedCommand, Candidate, ControlGroups, PlacementGrid, Placing, RtsController, RtsFrame, RtsInput, RtsState, Selectable, Selection};
+
+use crate::math::{Vec2, Vec3};
+use crate::physics::Transform;
+
+/// Which keys do what (a resource; [`rts_setup`] inserts the defaults).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RtsBindings {
+    /// The stop key; `None` leaves stopping to the game's command grid.
+    pub stop: Option<u32>,
+    /// Disarms a command, stops placing, drops a box in progress. Escape by default.
+    pub cancel: u32,
+    /// The ground is the plane at this height: what a right click on nothing targets.
+    pub ground_height: f32,
+}
+
+impl Default for RtsBindings {
+    fn default() -> Self {
+        Self { stop: None, cancel: code_from_name("escape").expect("escape is a named key"), ground_height: 0.0 }
+    }
+}
+
+/// Seconds the rules have run, for double clicks and double taps (`rts_frame`'s own clock, so a
+/// headless test needs no `Time`).
+#[derive(Clone, Copy, Debug, Default)]
+struct RtsClock(f64);
+
+/// Inserts every resource the rules need that the world does not have yet: [`Selection`],
+/// [`ControlGroups`], [`ArmedCommand`], [`RtsController`], [`RtsBindings`] and the overlays'
+/// [`RtsStyle`](super::RtsStyle). Safe to call again.
+pub fn rts_setup(world: &mut World) {
+    fn ensure<T: Default + Send + Sync + 'static>(world: &mut World) {
+        if world.get_resource::<T>().is_none() {
+            world.insert_resource(T::default());
+        }
+    }
+    ensure::<Selection>(world);
+    ensure::<ControlGroups>(world);
+    ensure::<ArmedCommand>(world);
+    ensure::<RtsController>(world);
+    ensure::<RtsBindings>(world);
+    ensure::<RtsClock>(world);
+    ensure::<super::RtsStyle>(world);
+}
+
+/// One frame of selection and orders. Call it before the game's own update, with the frame's
+/// `dt`; act on the returned orders and placement. Selected entities that died or lost their
+/// [`Selectable`] are dropped from the selection and the control groups first.
+///
+/// A [`Placing`] resource makes the next clicks place that building on the world's
+/// [`PlacementGrid`]; the frame removes it when placing ends. Calls [`rts_setup`] if needed.
+pub fn rts_frame(world: &mut World, dt: f32) -> RtsFrame {
+    rts_setup(world);
+    let input = snapshot(world, dt);
+    let candidates = candidates(world);
+    let bindings = *world.get_resource::<RtsBindings>().expect("rts_setup");
+    let ground = crate::pointer::cursor_on_plane(world, Vec3::new(0.0, bindings.ground_height, 0.0), Vec3::Y);
+
+    let alive = |world: &World, e: Entity| world.live(e).is_some() && world.query::<&Selectable>().get(e).is_some();
+    let mut selection = world.remove_resource::<Selection>().unwrap_or_default();
+    let mut groups = world.remove_resource::<ControlGroups>().unwrap_or_default();
+    let dropped = selection.retain(|e| alive(world, e));
+    groups.retain(|e| alive(world, e));
+    let mut armed = world.remove_resource::<ArmedCommand>().unwrap_or_default();
+    let mut placing = world.remove_resource::<Placing>();
+    let mut controller = world.remove_resource::<RtsController>().unwrap_or_default();
+
+    let mut frame = {
+        let grid = world.get_resource::<PlacementGrid>();
+        controller.update(
+            &input,
+            &candidates,
+            ground,
+            RtsState { selection: &mut selection, groups: &mut groups, armed: &mut armed, placing: &mut placing, grid: grid.as_deref() },
+        )
+    };
+    frame.selection_changed |= dropped > 0;
+
+    world.insert_resource(selection);
+    world.insert_resource(groups);
+    world.insert_resource(armed);
+    world.insert_resource(controller);
+    if let Some(p) = placing {
+        world.insert_resource(p);
+    }
+    frame
+}
+
+/// This frame's input as the rules want it.
+fn snapshot(world: &mut World, dt: f32) -> RtsInput {
+    let now = {
+        let mut clock = world.get_resource_mut::<RtsClock>().expect("rts_setup");
+        clock.0 += f64::from(dt.max(0.0));
+        clock.0
+    };
+    let over_ui = gizmo_ui::pointer_over_ui(world);
+    let view = world.get_resource::<WindowInfo>().map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width, w.height));
+    let bindings = *world.get_resource::<RtsBindings>().expect("rts_setup");
+    let Some(input) = world.get_resource::<Input>() else {
+        return RtsInput { view, now, ..Default::default() };
+    };
+    let key = |name: &str| code_from_name(name).is_some_and(|k| input.is_key_pressed(k));
+    let (x, y) = input.mouse_position();
+    RtsInput {
+        pointer: Vec2::new(x, y),
+        view,
+        select_pressed: input.is_mouse_button_just_pressed(mouse::LEFT),
+        select_released: input.is_mouse_button_just_released(mouse::LEFT),
+        order_pressed: input.is_mouse_button_just_pressed(mouse::RIGHT),
+        shift: key("lshift") || key("rshift"),
+        ctrl: key("lctrl") || key("rctrl"),
+        digit: (0..=9u8).find(|d| code_from_name(&d.to_string()).is_some_and(|k| input.is_key_just_pressed(k))),
+        stop: bindings.stop.is_some_and(|k| input.is_key_just_pressed(k)),
+        cancel: input.is_key_just_pressed(bindings.cancel),
+        over_ui,
+        now,
+    }
+}
+
+/// Every [`Selectable`] entity in front of the camera, projected to the window.
+fn candidates(world: &World) -> Vec<Candidate> {
+    // The camera's right, for turning a radius in metres into one in pixels.
+    let right = crate::renderer::components::active_camera(world)
+        .and_then(|id| crate::systems::transform::world_matrix(world, world.live(id)?))
+        .map_or(Vec3::X, |m| m.x_axis.truncate().normalize_or_zero());
+    let entities: Vec<(Entity, Selectable, Vec3)> = {
+        let transforms = world.query::<&Transform>();
+        world
+            .query::<(Entity, &Selectable)>()
+            .iter()
+            .filter_map(|(e, s)| transforms.get(e).map(|t| (e, *s, t.position)))
+            .collect()
+    };
+    entities
+        .into_iter()
+        .filter_map(|(entity, s, at)| {
+            let centre = at + Vec3::Y * s.height;
+            let screen = crate::pointer::world_to_screen(world, centre)?;
+            let edge = crate::pointer::world_to_screen(world, centre + right * s.radius)?;
+            Some(Candidate { entity, screen, radius_px: screen.distance(edge).max(4.0), kind: s.kind, box_select: s.box_select })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bundles::CameraBundle;
+    use crate::physics::GlobalTransform;
+    use gizmo_rts::{OrderKind, OrderTarget};
+
+    /// A camera 20 m up looking straight down at the origin, an 800 x 600 window, and three
+    /// selectable units in a row along X (two of kind 1, one click-only of kind 2).
+    fn scene() -> (World, Vec<Entity>) {
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 20.0, 0.0),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -std::f32::consts::FRAC_PI_2 + 1e-3,
+            primary: true,
+            ..Default::default()
+        });
+        world.insert_resource(WindowInfo { width: 800.0, height: 600.0 });
+        world.insert_resource(Input::new());
+        let units = [(-3.0, Selectable::unit(1, 0.5, 0.0)), (0.0, Selectable::unit(1, 0.5, 0.0)), (3.0, Selectable::click_only(2, 0.5, 0.0))]
+            .map(|(x, s)| world.spawn_bundle((Transform::new(Vec3::new(x, 0.0, 0.0)), GlobalTransform::default(), s)))
+            .to_vec();
+        (world, units)
+    }
+
+    /// One frame with the input as `edit` leaves it; edges are cleared afterwards, as a frame does.
+    fn frame(world: &mut World, edit: impl FnOnce(&mut Input)) -> RtsFrame {
+        if let Some(mut input) = world.get_resource_mut::<Input>() {
+            edit(&mut input);
+        }
+        let out = rts_frame(world, 1.0 / 60.0);
+        if let Some(mut input) = world.get_resource_mut::<Input>() {
+            input.begin_frame();
+        }
+        out
+    }
+
+    fn pixel(world: &World, at: Vec3) -> Vec2 {
+        crate::pointer::world_to_screen(world, at).expect("in view")
+    }
+
+    #[test]
+    fn a_box_selects_the_units_under_it_and_a_right_click_orders_them() {
+        let (mut world, units) = scene();
+        let (a, c) = (pixel(&world, Vec3::new(-5.0, 0.0, -2.0)), pixel(&world, Vec3::new(5.0, 0.0, 2.0)));
+        frame(&mut world, |i| {
+            i.set_mouse_position(a.x, a.y);
+            i.on_mouse_button_pressed(mouse::LEFT);
+        });
+        frame(&mut world, |i| i.set_mouse_position(c.x, c.y));
+        let boxed = frame(&mut world, |i| i.on_mouse_button_released(mouse::LEFT));
+        assert!(boxed.selection_changed);
+        assert_eq!(world.get_resource::<Selection>().unwrap().entities(), &units[..2], "the click-only one stays out");
+
+        let ground = pixel(&world, Vec3::new(2.0, 0.0, 6.0));
+        let ordered = frame(&mut world, |i| {
+            i.set_mouse_position(ground.x, ground.y);
+            i.on_mouse_button_pressed(mouse::RIGHT);
+        });
+        let order = &ordered.orders[0];
+        assert_eq!((order.kind, order.units.as_slice()), (OrderKind::Smart, &units[..2]));
+        let Some(OrderTarget::Ground(at)) = order.target else { panic!("{:?}", order.target) };
+        assert!(at.distance(Vec3::new(2.0, 0.0, 6.0)) < 0.05, "{at:?}");
+    }
+
+    #[test]
+    fn a_despawned_unit_leaves_the_selection_and_its_groups() {
+        let (mut world, units) = scene();
+        rts_setup(&mut world);
+        world.get_resource_mut::<Selection>().unwrap().apply(&units[..2], gizmo_rts::SelectMode::Replace);
+        world.get_resource_mut::<ControlGroups>().unwrap().assign(1, &units[..2]);
+        let gone = world.live(units[0]).unwrap();
+        world.despawn(gone);
+        let out = frame(&mut world, |_| {});
+        assert!(out.selection_changed);
+        assert_eq!(world.get_resource::<Selection>().unwrap().entities(), &units[1..2]);
+        assert_eq!(world.get_resource::<ControlGroups>().unwrap().get(1), &units[1..2]);
+    }
+}

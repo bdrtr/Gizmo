@@ -2942,6 +2942,7 @@ dependencies = [
  "gizmo-physics-rigid",
  "gizmo-physics-soft",
  "gizmo-renderer",
+ "gizmo-rts",
  "gizmo-scene",
  "gizmo-scripting",
  "gizmo-ui",
@@ -3087,6 +3088,15 @@ dependencies = [
  "web-sys",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "gizmo-rts"
+version = "0.11.0"
+dependencies = [
+ "gizmo-core",
+ "gizmo-math",
+ "serde",
 ]
 
 [[package]]

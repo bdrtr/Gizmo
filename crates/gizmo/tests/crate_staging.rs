@@ -27,6 +27,9 @@ const STAGE_A: &[&str] = &[
     "gizmo-audio",
     "gizmo-ai",
     "gizmo-animation",
+    // Pure rules of a strategy game (selection, groups, orders, placement): gizmo-math and
+    // gizmo-core only. Its drawing half lives in the facade's `gizmo::rts`.
+    "gizmo-rts",
 ];
 
 /// The graphics and integration layer, pinned to 0.y while its dependencies move.

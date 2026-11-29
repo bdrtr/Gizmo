@@ -2067,7 +2067,7 @@ The staging itself:
 
 - **Stage A (may go 1.x):** dependency-light crates whose surface we own —
   gizmo-math, -core, -physics-{core,rigid,dynamics,soft}, -scene, -net, -audio, -ai,
-  -animation. "May go" is a candidacy, not a clearance. **gizmo-physics-rigid was BLOCKED on the
+  -animation, -rts (pure strategy-game rules over math and core; added 2026-11-29). "May go" is a candidacy, not a clearance. **gizmo-physics-rigid was BLOCKED on the
   `rustc-hash` leak; that block was CLEARED 2026-08-09** by the `EntityIndexMap` seal in the
   contract below, so the crate is now a candidate on the same footing as the rest — which still
   means the accepted `glam` cost, not a clean surface.

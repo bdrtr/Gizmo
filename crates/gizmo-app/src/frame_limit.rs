@@ -42,6 +42,10 @@ impl FrameLimit {
 
 /// When the next frame may start: not before `began + period` (the cap), nor before `ended + pace` (the
 /// render thread's pacing, zero when it has nothing to say). `None`: at once.
+// Only the windowed loop paces frames, and it exists only with `window` and `render` together: a
+// build with `window` alone would carry this unused and fail `-D warnings` (the feature powerset
+// found it, 2026-11-29).
+#[cfg(any(test, all(feature = "window", feature = "render")))]
 pub(crate) fn next_frame_at<I>(began: I, ended: I, pace: Duration, period: Option<Duration>) -> Option<I>
 where
     I: Copy + Ord + std::ops::Add<Duration, Output = I>,

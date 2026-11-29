@@ -222,6 +222,7 @@ Clean bottom-up layering, **no circular dependencies**:
 gizmo-math ─┬─ gizmo-core ─┬─ gizmo-physics-{core,rigid,dynamics,soft}
             │              ├─ gizmo-audio, gizmo-animation
             │              ├─ gizmo-{scene,net,ai}       (over physics-{core,rigid})
+            │              ├─ gizmo-rts                  (strategy-game rules; math + core only)
             │              ├─ gizmo-renderer             (over gizmo-animation)
             │              ├─ gizmo-scripting            (over ai + animation + physics-rigid)
             │              └─ gizmo-editor               (over renderer + scripting + ai)

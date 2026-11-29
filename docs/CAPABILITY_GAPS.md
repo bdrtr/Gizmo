@@ -2804,6 +2804,13 @@ rocks. Three gaps, all closed:
 - ~~**Agent separation was hard-coded.**~~ **Closed.** 1.5 m and a weight of 1.5 for every
   agent; a 1.2 m formation was pushed apart on arrival. `NavAgent::with_separation(radius,
   weight)`.
+- ~~**Every strategy game would write this selection code again.**~~ **Closed 2026-11-29.** The
+  box, the click, health bars over units and the order on a right click were 200 lines of
+  `komutan` that the next strategy game (Sovereignty) needed whole. They are the `gizmo-rts`
+  crate — the rules, pure and tested without a window: Shift to add, a double click for a kind,
+  control groups, armed commands, a placement grid — and `gizmo::rts`, which feeds them from the
+  mouse and the camera and draws rings, bars, the box and a placement ghost. `komutan` runs on it;
+  its `--test` now drags a box with the mouse and gives the order with a right click.
 
 ### C16j. The fourteenth game: a road that never ends (2026-11-03, `kosucu`)
 

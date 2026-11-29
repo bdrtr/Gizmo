@@ -73,6 +73,26 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A strategy game's skeleton: the `gizmo-rts` crate and `gizmo::rts`.** Selecting (a click, a dragged box,
+  Shift to add or toggle, a double click for every unit of that kind on screen), control groups (Ctrl + digit
+  stores, the digit recalls, a second tap reports a double tap), orders and building placement on a grid of
+  free and taken cells, whose footprints snap to whole cells. The crate is the rules alone over `gizmo-math`
+  and `gizmo-core` — a function of the frame's input and what is on screen, Stage A, tested without a window —
+  and orders stay intentions: a right click is an `OrderKind::Smart` order at a target, and the game decides
+  whether that means gather, attack or walk. The facade's `gizmo::rts` (`render`, `physics`, `ui`) feeds it
+  from `Input` and the camera (`rts_frame`, which returns the frame's orders and placement) and draws a ring
+  under each selected entity, `HealthBar`s, the dragged box and a green or red placement ghost
+  (`rts_overlays`). `komutan` now runs on it, and its `--test` drags a real box with the mouse and orders the
+  company with a right click. Tests: 16 in `gizmo-rts`, `a_box_selects_the_units_under_it_and_a_right_click_orders_them`,
+  `a_despawned_unit_leaves_the_selection_and_its_groups`.
+- **Fixed: `every_component_is_saved_or_says_why_not` was red** since the UI's new look (2026-11-27/28):
+  `BackdropBlur`, `BackgroundGradient`, `BorderColor`, `BorderRadius`, `BorderStyle`, `BoxShadow`,
+  `ContentSize`, `Outline` and `UiCursor` were all serde and none registered, so a saved UI lost them.
+  Registered, with the strategy-game components (`Selectable`, `HealthBar`, `RingColour`). Test:
+  `a_units_rts_components_round_trip_through_a_scene`.
+- **Fixed: the facade's feature powerset was red** since `FrameLimit`: with `window` but not `render`
+  `gizmo-app` has no windowed loop, and `frame_limit::next_frame_at`, which only that loop calls, was
+  dead code under `-D warnings`. It is compiled with the loop now (and for its test).
 - **Asset files read the same on the desktop and in the browser: `gizmo::core::vfs`.** `read`, `exists`, `list`
   and `read_to_string` answer from what is mounted (`mount_pack`, `mount_file`), and on the desktop from the
   file system after it. A game's `assets/` folder becomes one pack for the browser (`vfs::write_pack`), which

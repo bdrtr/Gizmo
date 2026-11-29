@@ -127,6 +127,10 @@ pub use gizmo_window as window;
 #[cfg(all(feature = "render", feature = "physics"))]
 pub mod pointer;
 
+// A strategy game's selection, control groups, orders and placement; its docs are its own `//!`
+// (an outer `///` here would be read in this module's scope, where its links do not resolve).
+pub mod rts;
+
 // Sık kullanılan matematik tiplerini lib.rs'ten doğrudan aç:
 pub use math::{Mat4, Quat, Vec2, Vec3, Vec4};
 
@@ -204,6 +208,13 @@ fn register_facade_components(reg: &mut scene::registry::SceneRegistry) {
             }
         };
     }
+    // A strategy game's units keep being selectable, with their bars and ring colours.
+    reg_or_warn!(gizmo_rts::Selectable, "Selectable");
+    #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
+    {
+        reg_or_warn!(rts::HealthBar, "HealthBar");
+        reg_or_warn!(rts::RingColour, "RingColour");
+    }
     #[cfg(feature = "render")]
     {
         reg_or_warn!(systems::render::Typewriter, "Typewriter");
@@ -240,6 +251,17 @@ fn register_facade_components(reg: &mut scene::registry::SceneRegistry) {
         reg_or_warn!(gizmo_ui::UiTween, "UiTween");
         reg_or_warn!(gizmo_ui::VirtualStick, "VirtualStick");
         reg_or_warn!(gizmo_ui::VirtualButton, "VirtualButton");
+        // The look the UI gained on 2026-11-27/28 — each already serde, none registered until the
+        // scene-fidelity test caught it (2026-11-29).
+        reg_or_warn!(gizmo_ui::BackdropBlur, "BackdropBlur");
+        reg_or_warn!(gizmo_ui::BackgroundGradient, "BackgroundGradient");
+        reg_or_warn!(gizmo_ui::BorderColor, "BorderColor");
+        reg_or_warn!(gizmo_ui::BorderRadius, "BorderRadius");
+        reg_or_warn!(gizmo_ui::BorderStyle, "BorderStyle");
+        reg_or_warn!(gizmo_ui::BoxShadow, "BoxShadow");
+        reg_or_warn!(gizmo_ui::ContentSize, "ContentSize");
+        reg_or_warn!(gizmo_ui::Outline, "Outline");
+        reg_or_warn!(gizmo_ui::UiCursor, "UiCursor");
     }
     #[cfg(feature = "physics")]
     reg_or_warn!(systems::auto_collider::AutoBoxCollider, "AutoBoxCollider");

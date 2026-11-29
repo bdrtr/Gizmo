@@ -1,0 +1,50 @@
+#![deny(clippy::undocumented_unsafe_blocks)]
+//! (`undocumented_unsafe_blocks` is a RATCHET: this crate carries no `unsafe` block, and the lint
+//! keeps any future one honest — see docs/ENGINE.md.)
+#![warn(missing_docs)]
+//! (`missing_docs` is a RATCHET, not a suggestion: CI runs with `-D warnings`, so every public
+//! item here carries a doc comment. This crate is Stage A; its documented surface is part of that.)
+
+//! The shared skeleton of a real-time strategy game: selecting units, storing control groups,
+//! giving orders and placing buildings.
+//!
+//! Every strategy game needs these, and none of them is about drawing: they are rules over where
+//! things are on the screen and what the player pressed. So this crate is pure logic over
+//! [`gizmo_math`] and [`gizmo_core`] — no window, renderer or camera — and every rule is tested
+//! without a GPU. The facade's `gizmo::rts` is the other half: it reads `Input` and the camera,
+//! feeds [`RtsController`] each frame and draws selection rings, health bars and the box.
+//!
+//! - [`gesture`]: one press of the select button as a click, a double click or a box.
+//! - [`selection`]: [`Selectable`], the [`Selection`] resource, and the picking rules.
+//! - [`groups`]: the ten [`ControlGroups`].
+//! - [`order`]: [`OrderRequest`] — what the player pointed at, before the game decides what it
+//!   means — and the [`ArmedCommand`] a command button sets.
+//! - [`placement`]: the [`PlacementGrid`] of free and taken cells, and footprints that snap to it.
+//! - [`controller`]: [`RtsController`], all of the above as one function of one frame.
+//!
+//! The engine does not decide what an order *does*. A right click is an [`OrderKind::Smart`]
+//! order at a target; the game turns it into "gather", "attack" or "move", through its own
+//! commands. That is also where a deterministic simulation draws its line: these types are
+//! input, never simulation state.
+
+pub mod controller;
+pub mod gesture;
+pub mod groups;
+pub mod order;
+pub mod placement;
+pub mod selection;
+
+pub use controller::{RtsController, RtsFrame, RtsInput, RtsState};
+pub use gesture::{Gesture, PointerGesture};
+pub use groups::{ControlGroups, GROUP_COUNT};
+pub use order::{ArmedCommand, OrderKind, OrderRequest, OrderTarget};
+pub use placement::{CellRect, PlacementConfirmed, PlacementGrid, Placing};
+pub use selection::{Candidate, SelectMode, Selectable, Selection};
+
+/// The common types, for `use gizmo_rts::prelude::*`.
+pub mod prelude {
+    pub use crate::{
+        ArmedCommand, Candidate, ControlGroups, OrderKind, OrderRequest, OrderTarget, PlacementConfirmed, PlacementGrid, Placing,
+        RtsController, RtsFrame, RtsInput, RtsState, SelectMode, Selectable, Selection,
+    };
+}
