@@ -902,8 +902,13 @@ fn draw_and_present(
     #[cfg(feature = "egui")] ui_frame: crate::egui_ctx::EguiFrame,
     draw: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::TextureView, &mut Renderer),
 ) -> DrawReport {
+    let acquiring = super::FrameInstant::now();
     let output = match acquire_backbuffer(renderer) {
-        Backbuffer::Ready(output) => output,
+        Backbuffer::Ready(output) => {
+            // (how long the frame waited for a backbuffer: on a phone, until the GPU and the display give one back)
+            renderer.draw_laps.push(("frame.acquire", acquiring.elapsed()));
+            output
+        }
         skipped => {
             // The one epilogue: every skip path in the acquire lands here. The egui frame already
             // ran, and its texture deltas are handed over exactly once. Skipping the *pixels* is
@@ -920,7 +925,9 @@ fn draw_and_present(
     let mut encoder =
         renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Render Encoder") });
 
+    let drawing = super::FrameInstant::now();
     draw(&mut encoder, &view, renderer);
+    renderer.draw_laps.push(("frame.record", drawing.elapsed()));
 
     #[cfg(feature = "egui")]
     painter.paint(
@@ -933,7 +940,12 @@ fn draw_and_present(
         ui_frame,
     );
 
-    renderer.queue.submit(std::iter::once(encoder.finish()));
+    let finishing = super::FrameInstant::now();
+    let commands = encoder.finish();
+    renderer.draw_laps.push(("frame.finish", finishing.elapsed()));
+    let submitting = super::FrameInstant::now();
+    renderer.queue.submit(std::iter::once(commands));
+    renderer.draw_laps.push(("frame.submit", submitting.elapsed()));
 
     // Between submit and present: the surface texture is still alive and now holds the finished
     // frame, egui included. This is the only moment in the frame where the engine can see what the
@@ -942,7 +954,9 @@ fn draw_and_present(
 
     // wgpu 30 moved presentation off the texture and onto the queue:
     // `SurfaceTexture::present(self)` became `Queue::present(texture)`.
+    let presenting = super::FrameInstant::now();
     renderer.queue.present(output);
+    renderer.draw_laps.push(("frame.present", presenting.elapsed()));
     report
 }
 
