@@ -415,6 +415,7 @@ impl Crowd {
                                 velocity: gizmo_math::Vec2::new(velocity.x, velocity.z),
                                 radius: r,
                                 reciprocal: steps_aside,
+                                before: k < index,
                             },
                         ));
                     }
@@ -765,6 +766,38 @@ mod frame_tests {
                 t.get_mut(e).unwrap().position += v * dt;
             }
         }
+    }
+
+    /// Regression (2026-11-29): agents spawned on one point, moving alike, parted the same way —
+    /// all +X — and walked together, away from their target, off the edge of the grid. They part,
+    /// and reach it.
+    #[test]
+    fn agents_on_one_point_part_and_reach_their_target() {
+        let mut world = World::new();
+        world.insert_resource({
+            let mut g = NavGrid::centred_on(1.0, 40, 40, Vec3::ZERO);
+            g.needs_rebuild = false;
+            g
+        });
+        let target = Vec3::new(-8.0, 0.0, 0.5);
+        let ids: Vec<gizmo_core::Entity> = (0..3)
+            .map(|_| {
+                let e = world.spawn();
+                world.add_component(e, Transform::new(Vec3::new(4.0, 0.0, 0.5)));
+                world.add_component(e, Velocity::default());
+                let mut a = NavAgent::new(2.0, 10.0, 0.5);
+                a.target = Some(target);
+                world.add_component(e, a);
+                e
+            })
+            .collect();
+        walk(&mut world, 10.0);
+        let t = world.query::<&Transform>();
+        let at: Vec<Vec3> = ids.iter().map(|&e| t.get(e).unwrap().position).collect();
+        for p in &at {
+            assert!(p.distance(target) < 2.5, "an agent ended at {p:?}, far from the target");
+        }
+        assert!(at[0].distance(at[1]) > 0.3 && at[1].distance(at[2]) > 0.3, "they never parted: {at:?}");
     }
 
     /// Regression (2026-11-29): `steering_force` is the agent's acceleration limit. Every agent

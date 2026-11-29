@@ -2204,7 +2204,7 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
 
 Sovereignty's villagers walk to a tree or a berry bush, work it, and carry the load to the nearest
 drop-off — so where a unit stops matters to the metre: short of the door, and it waits there for
-ever. Four gaps, all closed:
+ever. Five gaps, all closed:
 
 - ~~**A route ended on its destination cell's centre.**~~ **Closed.** `find_smooth_path` ended on
   the centre of the cell holding the destination, so an agent stopped up to half a cell's
@@ -2228,6 +2228,12 @@ ever. Four gaps, all closed:
   weight, capped at `max_speed` — and turns toward the blend by at most `steering_force · dt`
   (`steering::approach`). A villager at 12 m/s² reaches 2.2 m/s in 0.18 s instead of about a
   second. The old functions stay, for steering by hand.
+- ~~**Agents on one point, moving alike, walked off together.**~~ **Closed.** Avoidance's
+  overlapping case parts two agents along `w = relative velocity − relative position / dt`; for
+  two on one point moving alike that is zero, and the fallback was +X for both — so they kept
+  overlapping and slid +X, away from their target, off the edge of the grid (a squad trained at one
+  door). `avoidance::Neighbour::before` (the crowd's order) breaks the tie: one goes +X, the other
+  −X.
 
 ### C16an. Balance edited while the game runs (2026-11-29, `canli_veri`)
 

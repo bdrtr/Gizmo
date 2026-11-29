@@ -37,6 +37,11 @@ pub struct Neighbour {
     pub radius: f32,
     /// Whether it avoids too, and so takes half of the change.
     pub reciprocal: bool,
+    /// Whether it comes before the agent in the crowd's fixed order. Two agents exactly on top of
+    /// each other, moving alike, have no direction between them to part along: by this, one goes
+    /// +X and the other −X. (Until 2026-11-29 both went +X, together, for good — a squad trained at
+    /// one door walked off the edge of the map.)
+    pub before: bool,
 }
 
 /// A half-plane of allowed velocities: those on the left of `direction` through `point`.
@@ -105,7 +110,13 @@ pub fn avoid(
                 let inv_step = 1.0 / time_step.max(1.0e-4);
                 let w = relative_velocity - inv_step * relative_position;
                 let w_len = w.length();
-                let unit_w = if w_len > EPSILON { w / w_len } else { Vec2::X };
+                let unit_w = if w_len > EPSILON {
+                    w / w_len
+                } else if other.before {
+                    -Vec2::X
+                } else {
+                    Vec2::X
+                };
                 direction = Vec2::new(unit_w.y, -unit_w.x);
                 u = (combined * inv_step - w_len) * unit_w;
             }
@@ -244,7 +255,7 @@ mod tests {
                     let preferred = if to_goal.length() > speed * dt { to_goal.normalize() * speed } else { to_goal / dt };
                     let neighbours: Vec<Neighbour> = (0..pos.len())
                         .filter(|&j| j != i)
-                        .map(|j| Neighbour { position: pos[j], velocity: vel[j], radius, reciprocal: true })
+                        .map(|j| Neighbour { position: pos[j], velocity: vel[j], radius, reciprocal: true, before: j < i })
                         .collect();
                     avoid(pos[i], vel[i], radius, preferred, speed, &neighbours, 2.0, dt)
                 })
@@ -306,7 +317,7 @@ mod tests {
         let its = Vec2::new(-1.5, 0.0);
         let mut closest = f32::INFINITY;
         for _ in 0..(8.0 / dt) as usize {
-            let n = Neighbour { position: it, velocity: its, radius: r, reciprocal: false };
+            let n = Neighbour { position: it, velocity: its, radius: r, reciprocal: false, before: false };
             mine = avoid(me, mine, r, Vec2::ZERO, speed, &[n], 2.0, dt);
             me += mine * dt;
             it += its * dt;
