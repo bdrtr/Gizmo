@@ -2200,6 +2200,35 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
   still loads), and for a name without an extension the error lists the primitive keys. GPU-tested:
   two requests share one buffer, collection forgets it; not inserting into the cache fails it.
 
+### C16ao. Workers that stop where they are sent (2026-11-29, Sovereignty)
+
+Sovereignty's villagers walk to a tree or a berry bush, work it, and carry the load to the nearest
+drop-off — so where a unit stops matters to the metre: short of the door, and it waits there for
+ever. Three gaps, closed; one open:
+
+- ~~**A route ended on its destination cell's centre.**~~ **Closed.** `find_smooth_path` ended on
+  the centre of the cell holding the destination, so an agent stopped up to half a cell's
+  diagonal from where it was sent — 1.4 m on the game's 2 m grid. The route ends at the point
+  asked for now (its cell is open, or there is no route).
+- ~~**An agent at rest sent a short way counted as arrived without a step.**~~ **Closed.** The
+  anti-stall rule took any agent under 0.2 m/s within 2.5 arrival radii of a waypoint as having
+  reached it — and an agent that has just been given an order is that slow too. It needs no
+  progress for half a second now (`stuck_timer`), and the stall count belongs to one order: it is
+  reset while an agent has no target, so a stop after being stuck does not carry over.
+- ~~**`debug!` and `trace!` events were printed and kept as `[INFO]`.**~~ **Closed.** The logger
+  had three levels; `GIZMO_LOG=debug`, set to chase a problem, buried the info lines among
+  per-step detail that looked just like them. `LogLevel` has `tracing`'s five now, the console
+  prints `[DEBUG]` and `[TRACE]`, and the editor's console dims them and counts them with info.
+- **Open — `steering_force` does not bound acceleration.** `seek` and `arrive` return a velocity
+  error (`desired − velocity`), which the navigation system integrates as an acceleration
+  (`velocity += steering · dt`): every agent closes on its desired velocity with a one-second
+  time constant whatever its `steering_force`, which only bites when the error exceeds it. A
+  villager takes about a second to reach its 2.2 m/s and turns as slowly. Separate work, not a
+  line to change: the system sums several such errors with weights (separation ×1.5), and
+  applying their sum within a step makes the velocity oscillate — the behaviours have to blend
+  desired *velocities* instead, which changes every agent's motion, and the crowd numbers
+  measured on `karinca` and `coban` have to be measured again.
+
 ### C16an. Balance edited while the game runs (2026-11-29, `canli_veri`)
 
 `demo/src/bin/canli_veri.rs` is a cube whose colour, size and spin come from a RON file; save the

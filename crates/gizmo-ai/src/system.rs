@@ -122,6 +122,11 @@ pub fn ai_nav_grid_rebuild_system(world: &World, _dt: f32) {
     }
 }
 
+/// How long an agent must have made no progress (stayed within 5 cm, [`NavAgent::stuck_timer`])
+/// before, nearly stopped near a waypoint, it is taken as having reached it, seconds. Longer than
+/// an agent at rest takes to cover those 5 cm once it sets off.
+const STALL_GRACE: f32 = 0.5;
+
 /// An agent's slot in the replan interval, `0.1..=1.0`: the golden-ratio sequence over its id,
 /// so consecutive ids land far apart. Never 0, which would replan again on the next frame.
 fn replan_phase(id: u32) -> f32 {
@@ -246,7 +251,14 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             continue;
         };
         let Some(mut agent) = agents.get_mut(agent_id) else { continue };
-        let Some(target_pos) = agent.target else { continue };
+        let Some(target_pos) = agent.target else {
+            // Stall detection measures an order, from its start: an agent without one keeps no
+            // count. Otherwise the time it stood still last — stopped, or stuck before it was
+            // given up on — would count against the next order, which then stalled at once.
+            agent.stuck_timer = 0.0;
+            agent.last_agent_pos = None;
+            continue;
+        };
         if let Some(to) = decide_replan(&mut agent, agent_id, t, target_pos, dt, grid_changed, &mut tally) {
             requests.push((index, t.position, to));
         }
@@ -610,9 +622,13 @@ fn path_force(
 
         let dist_to_node = (next_node - t.position).length();
 
-        // Eğer node yarıçapına ulaştıysa VEYA çarpışıp hızı 0'a düştüyse bir sonrakine atla
+        // Reached the waypoint — or stalled close to it: nearly stopped, within 2.5 arrival radii,
+        // and no progress for STALL_GRACE (a crowd round the destination, a neighbour in the way).
+        // Speed alone is not a stall: an agent at rest that has just been given an order is slow
+        // too, and until 2026-11-29 one sent less than 2.5 arrival radii off counted as arrived
+        // without taking a step.
         if dist_to_node < agent.arrival_radius
-            || (v.linear.length() < 0.2 && dist_to_node < agent.arrival_radius * 2.5)
+            || (v.linear.length() < 0.2 && agent.stuck_timer >= STALL_GRACE && dist_to_node < agent.arrival_radius * 2.5)
         {
             agent.advance(); // O(1) — remove(0) yerine indeks ilerlet
             if agent.is_done() {
@@ -776,6 +792,63 @@ mod frame_tests {
         ensure_nav_grid(&mut world);
         let grid = world.get_resource::<NavGrid>().unwrap();
         assert_eq!((grid.cell_size, grid.width), (4.0, 7));
+    }
+
+    /// Steps `world`'s navigation for `seconds`, moving every agent by its velocity.
+    fn walk(world: &mut World, seconds: f32) {
+        let dt = 1.0 / 60.0;
+        for _ in 0..(seconds / dt) as usize {
+            ai_navigation_system(world, dt);
+            let moves: Vec<(gizmo_core::Entity, Vec3)> = world.query::<(gizmo_core::Entity, &Velocity)>().iter().map(|(e, v)| (e, v.linear)).collect();
+            let mut t = world.query_mut::<&mut Transform>();
+            for (e, v) in moves {
+                t.get_mut(e).unwrap().position += v * dt;
+            }
+        }
+    }
+
+    /// Regression (2026-11-29): an agent at rest sent less than 2.5 arrival radii away was "stalled"
+    /// — slow, and close to its waypoint — so it counted as arrived without taking a step. It walks.
+    #[test]
+    fn an_agent_at_rest_sent_a_short_way_walks_there() {
+        // Twice the arrival radius off: outside arrival, inside the stall rule's 2.5 radii.
+        let radius = NavAgent::default().arrival_radius;
+        let to = Vec3::new(radius * 2.0, 0.0, 0.0);
+        let (mut world, e) = world_with_agent(Vec3::ZERO, Some(to));
+        world.insert_resource({
+            let mut g = NavGrid::centred_on(1.0, 16, 16, Vec3::ZERO);
+            g.needs_rebuild = false;
+            g
+        });
+        walk(&mut world, 3.0);
+        let at = world.query::<&Transform>().get(e).unwrap().position;
+        assert!(at.distance(to) < radius, "stopped {} m short of where it was sent", at.distance(to));
+        assert!(world.query::<&NavAgent>().get(e).unwrap().target.is_none(), "the order is done");
+    }
+
+    /// The stall count is per order: an agent that stood stuck, then was stopped, does not carry
+    /// that count into its next order (which would make the next order stall at once).
+    #[test]
+    fn a_new_order_starts_with_no_stall_count() {
+        let (mut world, e) = world_with_agent(Vec3::ZERO, None);
+        world.insert_resource({
+            let mut g = NavGrid::centred_on(1.0, 16, 16, Vec3::ZERO);
+            g.needs_rebuild = false;
+            g
+        });
+        {
+            let mut agents = world.query_mut::<&mut NavAgent>();
+            let mut a = agents.get_mut(e).unwrap();
+            a.stuck_timer = 3.0;
+            a.last_agent_pos = Some(Vec3::ZERO);
+        }
+        ai_navigation_system(&world, 1.0 / 60.0);
+        let radius = NavAgent::default().arrival_radius;
+        let to = Vec3::new(radius * 2.0, 0.0, 0.0);
+        world.query_mut::<&mut NavAgent>().get_mut(e).unwrap().set_target(to);
+        walk(&mut world, 3.0);
+        let at = world.query::<&Transform>().get(e).unwrap().position;
+        assert!(at.distance(to) < radius, "stopped at {at:?}, {to:?} wanted");
     }
 
     /// One call, three systems, in the order that works — and the agent moves toward its target

@@ -173,7 +173,9 @@ pub struct NavAgent {
     /// It doubles as the tolerance for the final destination (the `arrive` behaviour
     /// starts slowing down at `2 * arrival_radius`), and there is an anti-stall rule
     /// that also advances the cursor when the agent has nearly stopped
-    /// (< 0.2 m/s) within `2.5 * arrival_radius` of the waypoint.
+    /// (< 0.2 m/s) within `2.5 * arrival_radius` of the waypoint after making no progress for
+    /// half a second ([`stuck_timer`](Self::stuck_timer)) — so an agent in a crowd round its
+    /// destination may end up to `2.5 * arrival_radius` short of it.
     ///
     /// Acceptance is a distance test performed once per update, so a radius smaller than
     /// the distance covered in one update at `max_speed` can be stepped straight over,
@@ -203,7 +205,9 @@ pub struct NavAgent {
     /// is more cautious in a crowd; shorter leaves it late.
     #[serde(default = "NavAgent::default_time_horizon")]
     pub time_horizon: f32,
-    /// Seconds accumulated since the agent last made meaningful progress.
+    /// Seconds accumulated since the agent last made meaningful progress toward its current
+    /// target. Zero, with `last_agent_pos` cleared, whenever the agent has no target: the count
+    /// belongs to one order.
     ///
     /// It grows while the agent stays within 5 cm of `last_agent_pos` and is reset to
     /// zero the moment it moves further than that. Note that the reference point is not

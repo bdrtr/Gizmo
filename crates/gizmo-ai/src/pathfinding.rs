@@ -853,10 +853,20 @@ impl NavGrid {
     }
 
     /// [`find_path`](Self::find_path), **straightened**: each waypoint the route can skip in a
-    /// straight, unobstructed line is dropped (see [`smooth_path`](Self::smooth_path)). What a
-    /// walking agent wants — [`NavAgent`](crate::NavAgent) routes come from here.
+    /// straight, unobstructed line is dropped (see [`smooth_path`](Self::smooth_path)), and it
+    /// ends at `end_world` itself rather than at its cell's centre. What a walking agent wants —
+    /// [`NavAgent`](crate::NavAgent) routes come from here.
+    ///
+    /// The end is safe to walk to: a route exists only when `end_world`'s cell is open, and the
+    /// point lies inside it. Until 2026-11-29 the route ended on the cell centre, so an agent
+    /// stopped up to half a cell's diagonal from where it was sent — 1.4 m on a 2 m grid — and a
+    /// strategy game's worker sent to a door or a tree stopped short of it.
     pub fn find_smooth_path(&self, start_world: Vec3, end_world: Vec3) -> Option<Vec<Vec3>> {
-        let raw = self.find_path(start_world, end_world)?;
+        let mut raw = self.find_path(start_world, end_world)?;
+        if let Some(last) = raw.last_mut() {
+            // Keep the layer's height; the point on the ground is the one asked for.
+            *last = Vec3::new(end_world.x, last.y, end_world.z);
+        }
         Some(self.smooth_path(start_world, &raw, self.cell_size * 0.3))
     }
 
@@ -1263,6 +1273,17 @@ mod tests {
     /// The obstacle set used to grow with the *geometry*, not with the grid — cells outside the
     /// bounds were inserted and then ignored by `is_walkable`, so the wasted work was invisible
     /// until something reported an AABB of a few kilometres.
+    /// Regression (2026-11-29): a walking route ended on the destination cell's centre, not at
+    /// the destination — 0.7 m off here, on a 1 m grid.
+    #[test]
+    fn a_smooth_route_ends_where_it_was_asked_to() {
+        let grid = NavGrid::centred_on(1.0, 16, 16, Vec3::ZERO);
+        let to = Vec3::new(4.1, 0.0, 2.9);
+        let route = grid.find_smooth_path(Vec3::new(-3.5, 0.0, -3.5), to).expect("open grid");
+        let end = *route.last().expect("a route of more than one cell");
+        assert_eq!((end.x, end.z), (to.x, to.z));
+    }
+
     #[test]
     fn a_static_body_never_writes_a_cell_outside_the_grid() {
         let physics = static_world(Collider::box_collider(Vec3::splat(2_000.0)), Vec3::ZERO);
