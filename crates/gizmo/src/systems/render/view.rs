@@ -557,7 +557,9 @@ fn upload_scene(renderer: &mut Renderer, setup: &SceneSetup, has_rain_map: bool,
         let sun = renderer.scene.set_forward_sun_shadows(setup.draws_cascades());
         let local = renderer.scene.set_forward_local_light_maps(!local_shadow_layers.is_empty() || cookie);
         let kinds = renderer.scene.set_forward_lights(crate::renderer::pipeline::LightShape::of(lights));
-        if sun || local || kinds {
+        // And the rain's terms only while the scene is wet (`SceneState::set_forward_rain`).
+        let rain = renderer.scene.set_forward_rain(renderer.wetness.is_some() || renderer.rainfall.is_some());
+        if sun || local || kinds || rain {
             crate::renderer::pipeline::rebuild_pipelines(renderer);
         }
     }

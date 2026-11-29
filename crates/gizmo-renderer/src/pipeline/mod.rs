@@ -88,6 +88,9 @@ pub struct SceneState {
     /// The kinds of local light the forward-only path's lit pipelines are built for
     /// ([`set_forward_lights`](Self::set_forward_lights)).
     pub(crate) forward_lights: LightShape,
+    /// Whether the forward-only path's lit shaders carry the rain: the wetness, the puddles' ripples, the
+    /// rain-map lookup ([`set_forward_rain`](Self::set_forward_rain)).
+    pub(crate) forward_rain: bool,
     /// Whether the forward-only path builds its decal redraw (`DECALS`, [`DecalRedraw`]): while a frame
     /// draws a decal ([`set_forward_decals`](Self::set_forward_decals)). The lit pipelines never have it.
     pub(crate) forward_decals_drawn: bool,
@@ -514,6 +517,16 @@ impl SceneState {
         let behind = (self.behind_view.clone(), self.behind_depth_view.clone());
         self.set_behind_view(device, Some((&behind.0, &behind.1)));
         true
+    }
+
+    /// Whether the forward-only path's lit pipelines carry the rain — `wet`: the scene has a wetness or a
+    /// rainfall. True when that changed, and the caller builds the pipelines again ([`rebuild_pipelines`]).
+    /// The rain's terms cost a phone a third of its lit pass with no rain at all (Aevum, Adreno 618: the
+    /// forward pass 27.4 ms with them, 17.3 without, 2026-11-30); a dry scene now leaves them out.
+    pub fn set_forward_rain(&mut self, wet: bool) -> bool {
+        let changed = wet != self.forward_rain;
+        self.forward_rain = wet;
+        changed
     }
 
     /// The kinds of local light the forward-only path's lit pipelines read — `shape`: this frame's
@@ -1158,7 +1171,7 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         indirect: &indirect,
         wire_color: &wire_color_layout,
     };
-    let core_pipelines = build_core_pipelines(device, &layout_refs, ProbeShape::default(), false, false, LightShape::default(), false);
+    let core_pipelines = build_core_pipelines(device, &layout_refs, ProbeShape::default(), false, false, LightShape::default(), false, false);
     let pipelines::ShadowPipelines {
         plain: [shadow_pipeline, shadow_open_pipeline],
         cut_out: shadow_cut_out_pipelines,
@@ -1181,6 +1194,7 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         forward_sun_shadows: false,
         forward_local_light_maps: false,
         forward_lights: LightShape::default(),
+        forward_rain: false,
         forward_decals_drawn: false,
         forward_decals,
         forward_decal_spheres: Vec::new(),
@@ -1416,6 +1430,7 @@ pub fn rebuild_pipelines(renderer: &mut crate::Renderer) {
             renderer.scene.forward_local_light_maps,
             renderer.scene.forward_lights,
             renderer.scene.forward_decals_drawn,
+            renderer.scene.forward_rain,
         );
     let pipelines::ShadowPipelines {
         plain: [shadow_pipeline, shadow_open_pipeline],

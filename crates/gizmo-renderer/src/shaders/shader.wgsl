@@ -554,8 +554,14 @@ fn shade(in: VertexOutput) -> vec4<f32> {
 #else
     let baked = baked_light(in.tex_coords.zw);
 #endif
+    // (`RAIN`: the forward-only path leaves the rain's terms out of a dry scene — `SceneState::set_forward_rain`)
+#ifdef RAIN
     let rain = rain_here(in);
     let ripples = rain_ripples(scene.wetness, in.world_position, scene.cascade_params.z, ripple_px, rain);
+#else
+    let rain = vec3<f32>(0.0);
+    let ripples = vec3<f32>(0.0);
+#endif
 #ifdef DETAILS
     // Cut away above `MeshRenderer::clip_above`, the inside of the cut capped (`clip_cap`). A clipped draw is
     // double-sided, so it is always on this tier.
@@ -563,11 +569,19 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     if (clipped_away(in.world_position.y, clip)) {
         discard;
     }
+#ifdef RAIN
     let wet = wet_surface(clip_cap(fragment_surface(in, front), front, clip), rain, ripples);
+#else
+    let wet = clip_cap(fragment_surface(in, front), front, clip);
+#endif
 #else
     // The plain tier draws front faces only. A game's surface is never built on it: only its own code
     // knows whether it cuts (`SurfaceMaterial`).
+#ifdef RAIN
     let wet = wet_surface(fragment_surface(in, true), rain, ripples);
+#else
+    let wet = fragment_surface(in, true);
+#endif
 #endif
 #ifdef SUN_SHADOW_PER_VERTEX
     let undecaled = wet;

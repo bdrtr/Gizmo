@@ -352,11 +352,12 @@ pub(super) fn build_core_pipelines(
     local_light_maps: bool,
     lights: super::LightShape,
     decals: bool,
+    rain: bool,
 ) -> CorePipelines {
     let layouts = ForwardLayouts::new(device, layouts);
     // `DECALS` is the redraw's alone (`DecalRedraw`).
-    let scene = SceneDefs::new(probes, sun_shadows, local_light_maps, lights, false);
-    let decal_redraw = (cfg!(gizmo_forward_only) && decals).then(|| decal_redraw(device, &layouts, &SceneDefs::new(probes, sun_shadows, local_light_maps, lights, true)));
+    let scene = SceneDefs::new(probes, sun_shadows, local_light_maps, lights, false, rain);
+    let decal_redraw = (cfg!(gizmo_forward_only) && decals).then(|| decal_redraw(device, &layouts, &SceneDefs::new(probes, sun_shadows, local_light_maps, lights, true, rain)));
     let LitPipelines { render, render_double_sided, wireframe, transparent, blend_lit, lobes, render_details, transmissive } =
         lit_pipelines(device, &layouts, &scene);
     let UnlitPipelines {
@@ -478,8 +479,9 @@ impl ForwardLayouts {
 /// What the forward-only path builds its lit shaders for: the scene's reflection probes
 /// (`SceneState::set_forward_reflections`), whether they read the sun's shadow
 /// (`forward_sun_shadows`) and the local lights' shadows and cookies (`forward_local_light_maps`),
-/// the kinds of local light it has (`forward_lights`), and whether they project decals — the
-/// [`DecalRedraw`]'s alone. A branch a phone does not take still
+/// the kinds of local light it has (`forward_lights`), whether they project decals — the
+/// [`DecalRedraw`]'s alone — and whether it rains or anything is wet (`forward_rain`). A branch a phone
+/// does not take still
 /// costs it. The desktop's shaders are built with all of it, deciding per pixel, and take none.
 #[derive(Default)]
 struct SceneDefs {
@@ -488,7 +490,7 @@ struct SceneDefs {
 }
 
 impl SceneDefs {
-    fn new(probes: super::ProbeShape, sun_shadows: bool, local_light_maps: bool, lights: super::LightShape, decals: bool) -> Self {
+    fn new(probes: super::ProbeShape, sun_shadows: bool, local_light_maps: bool, lights: super::LightShape, decals: bool, rain: bool) -> Self {
         if !cfg!(gizmo_forward_only) {
             return Self::default();
         }
@@ -496,7 +498,7 @@ impl SceneDefs {
         let [local, sized, rect] = lights.defs();
         Self {
             probes: probes.defs().to_vec(),
-            lights: vec![("SUN_SHADOWS", on(sun_shadows)), ("LOCAL_LIGHT_MAPS", on(local_light_maps)), local, sized, rect, ("DECALS", on(decals))],
+            lights: vec![("SUN_SHADOWS", on(sun_shadows)), ("LOCAL_LIGHT_MAPS", on(local_light_maps)), local, sized, rect, ("DECALS", on(decals)), ("RAIN", on(rain))],
         }
     }
 

@@ -50,6 +50,9 @@ pub(crate) fn native_render_defs() -> HashMap<String, ShaderDefValue> {
         // ground under cover dry.
         ("RAIN_MAP".to_string(), ShaderDefValue::Bool(true)),
         ("RAIN_LAYER".to_string(), ShaderDefValue::UInt(crate::csm::RAIN_LAYER as u32)),
+        // The rain's terms in the lit shader, always: the desktop decides per pixel. The forward-only path
+        // carries them only while a scene is wet (`SceneState::set_forward_rain`).
+        ("RAIN".to_string(), ShaderDefValue::Bool(true)),
         // The local lights' shadow layers and cookies, in the same group, filtered as the deferred pass
         // filters them (`local_shadow_visibility`).
         ("LOCAL_LIGHT_MAPS".to_string(), ShaderDefValue::Bool(true)),
