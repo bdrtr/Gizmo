@@ -167,9 +167,12 @@ const MAX_AVOIDED: usize = 10;
 ///   is set to the agent's own slot of the interval (10–100 % of it, by id), so a crowd that was
 ///   spawned or ordered together plans together once and then spreads its replans out — it used to
 ///   replan on one frame every interval (1000 agents: 58 ms every 30th frame, 0.27 ms between).
-///   The forced frame itself is still one spike: 56 ms for 1000 agents ordered at once. If `NavGrid::find_path` finds nothing — target inside an
-///   obstacle, outside the grid, or unreachable — the path is cleared and the agent falls back to
-///   steering straight at the target with no obstacle awareness at all, rather than stopping.
+///   The forced frame itself is still one spike: 56 ms for 1000 agents ordered at once.
+/// - **A target inside an obstacle** — a building clicked, a tree — is routed to the open cell
+///   nearest it, within [`TARGET_SNAP_CELLS`]: the agent walks up to the obstacle and stops there,
+///   arrived. If `NavGrid::find_path` still finds nothing — outside the grid, or unreachable — the
+///   path is cleared and the agent falls back to steering straight at the target with no obstacle
+///   awareness at all, rather than stopping.
 /// - **Steering.** A desired velocity: [`crate::steering::arrive_velocity`] for the final waypoint
 ///   (slowing radius `2 * arrival_radius`), [`crate::steering::seek_velocity`] for the others, plus
 ///   [`crate::steering::separation_velocity`] away from other agents times the agent's
@@ -495,8 +498,40 @@ fn decide_replan(
     None
 }
 
+/// How far, in cells, the open cell a route to a blocked target ends at is looked for.
+pub const TARGET_SNAP_CELLS: i32 = 8;
+
+/// Where a route from `from` to `to` ends: `to`, or — when it is inside an obstacle — the centre
+/// of an open cell on the nearest ring of cells around it that has any, the one of those nearest
+/// `from` (at `to`'s height): the agent walks up to the obstacle on its own side, not round it.
+/// Until 2026-11-30 a target in a blocked cell had no route at all: the agent walked straight at
+/// it, into the building, with a warning (Sovereignty's playtest: a right click on one's own town
+/// center).
+fn route_end(grid: &NavGrid, from: Vec3, to: Vec3) -> Vec3 {
+    let cell = grid.world_to_grid(to);
+    if grid.is_walkable(cell) {
+        return to;
+    }
+    for ring in 1..=TARGET_SNAP_CELLS {
+        let open = (-ring..=ring)
+            .flat_map(|dx| (-ring..=ring).map(move |dz| (dx, dz)))
+            .filter(|(dx, dz)| dx.abs() == ring || dz.abs() == ring)
+            .map(|(dx, dz)| crate::pathfinding::GridPos::new(cell.x + dx, cell.y, cell.z + dz))
+            .filter(|c| grid.is_walkable(*c))
+            .map(|c| grid.grid_to_world(c))
+            // Nearest the agent; ties by position, the same on every machine.
+            .min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)).then(a.x.total_cmp(&b.x)).then(a.z.total_cmp(&b.z)));
+        if let Some(at) = open {
+            return Vec3::new(at.x, to.y, at.z);
+        }
+    }
+    to
+}
+
 /// Pass 2: the routes the replans asked for, in their order.
 fn find_routes(grid: &NavGrid, requests: &[(usize, Vec3, Vec3)]) -> Vec<Option<Vec<Vec3>>> {
+    let requests: Vec<(usize, Vec3, Vec3)> = requests.iter().map(|&(i, from, to)| (i, from, route_end(grid, from, to))).collect();
+    let requests = requests.as_slice();
     {
         // A handful of searches is cheaper on this thread than spread over the pool.
         #[cfg(not(target_arch = "wasm32"))]
@@ -767,6 +802,37 @@ mod frame_tests {
                 t.get_mut(e).unwrap().position += v * dt;
             }
         }
+    }
+
+    /// Regression (2026-11-30): an agent sent into an obstacle — a building clicked — had no route,
+    /// walked straight at it with a warning, and never arrived. It walks to the open ground beside
+    /// it and arrives there.
+    #[test]
+    fn an_agent_sent_into_an_obstacle_stops_beside_it() {
+        let mut world = World::new();
+        world.insert_resource({
+            let mut g = NavGrid::centred_on(1.0, 40, 40, Vec3::ZERO);
+            // A 5 × 5 block, x and z in 4..9.
+            for x in 4..9 {
+                for z in 4..9 {
+                    g.add_obstacle_world(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5));
+                }
+            }
+            g.needs_rebuild = false;
+            g
+        });
+        let e = world.spawn();
+        world.add_component(e, Transform::new(Vec3::new(-8.0, 0.0, 6.5)));
+        world.add_component(e, Velocity::default());
+        let mut a = NavAgent::new(3.0, 12.0, 0.5);
+        a.target = Some(Vec3::new(6.5, 0.0, 6.5)); // the block's middle
+        world.add_component(e, a);
+        walk(&mut world, 10.0);
+        let agent = world.query::<&NavAgent>().get(e).unwrap().clone();
+        let at = world.query::<&Transform>().get(e).unwrap().position;
+        assert!(agent.target.is_none(), "arrived, at {at:?}");
+        assert!(!agent.route_failed(), "a route was found");
+        assert!((2.5..=4.5).contains(&at.x) && (4.0..=9.0).contains(&at.z), "beside the block's near side: {at:?}");
     }
 
     /// Regression (2026-11-29): when an agent replans was set by its entity id, so the same agents

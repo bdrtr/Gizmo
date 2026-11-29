@@ -2204,7 +2204,8 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
 
 Sovereignty's playtest: villagers sent to a tree or a foundation gave no hint of what they would do
 — a strategy game's cursor says it before the click (an axe over a tree, swords over an enemy), and
-a mark says where the order went after it. Two gaps, closed:
+a mark says where the order went after it, and an order onto an obstacle should end beside it.
+Three gaps, closed:
 
 - ~~**Only a click found out what was under the pointer.**~~ **Closed.** `rts_frame` picked the
   `Selectable` under the pointer for a click or a right click, from candidates it built and kept to
@@ -2216,6 +2217,13 @@ a mark says where the order went after it. Two gaps, closed:
   clicked"). `rts_frame` keeps the last order's target and `rts_overlays` draws a ring there for
   `ORDER_MARK_S` (0.6 s), shrinking — on the ground clicked, or at the feet of the thing clicked —
   in `RtsStyle::order_mark`.
+- ~~**An agent sent into an obstacle had no route.**~~ **Closed.** `find_path` gives no route to a
+  blocked cell (rightly: it is a query), and the navigation system passed the target straight to
+  it — so a right click on a building, a tree or the ground they cover left the agent steering
+  straight at it, into the wall, and warned "some agents could not be routed" (three times in the
+  playtest's logs). The system routes a blocked target to the open cell beside it — on the nearest
+  ring that has one, the cell of those nearest the agent, within `TARGET_SNAP_CELLS` (8) — and
+  the agent arrives there.
 
 ### C16ap. A built model's parts, found by their material (2026-11-29, Sovereignty)
 
