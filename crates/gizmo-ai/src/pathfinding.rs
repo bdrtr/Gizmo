@@ -176,9 +176,15 @@ impl NavGrid {
 
     /// What a step into `to` costs a route, in tenths of a straight cell's crossing time at plain
     /// speed: 100 straight, 140 diagonal, over the speed of the ground stepped onto.
-    fn step_cost(&self, from: GridPos, to: GridPos) -> u32 {
+    pub(crate) fn step_cost(&self, from: GridPos, to: GridPos) -> u32 {
         let length = if to.x != from.x && to.z != from.z { 140.0 } else { 100.0 };
         ((length / self.speed_at(to)).round() as u32).max(1)
+    }
+
+    /// How many times the walkable set or the ground speeds have changed: what a kept
+    /// [`FlowField`](crate::flow::FlowField) is checked against.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Tells the agents the walkable set changed, so each replans on the next navigation frame
@@ -968,7 +974,7 @@ impl NavGrid {
 
     /// Whether the straight segment `a`→`b`, and the two parallel to it `clearance` metres to each
     /// side, cross only walkable cells (sampled every quarter cell, in `a`'s layer).
-    fn line_is_clear(&self, a: Vec3, b: Vec3, clearance: f32) -> bool {
+    pub(crate) fn line_is_clear(&self, a: Vec3, b: Vec3, clearance: f32) -> bool {
         let d = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
         let len = d.length();
         if len < 1e-6 {

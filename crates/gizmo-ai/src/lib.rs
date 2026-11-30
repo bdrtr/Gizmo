@@ -34,6 +34,7 @@
 pub mod avoidance;
 pub mod behavior_tree;
 pub mod components;
+pub mod flow;
 pub mod goap;
 pub mod pathfinding;
 pub mod steering;
@@ -42,6 +43,7 @@ pub mod utility_ai;
 
 pub use behavior_tree::{behavior_tree_system, BehaviorTree, BtLibrary, BtNode, BtStatus};
 pub use components::{NavAgent, NavAgentState};
+pub use flow::{FlowField, FlowFields};
 pub use goap::{GoapAction, GoapGoal, GoapPlanner, GoapState};
 pub use pathfinding::NavGrid; // NavGrid::new() ile constructor açık, low-level fns (GridPos, find_path) encapsulate edildi.
 pub use steering::{

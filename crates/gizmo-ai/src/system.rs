@@ -40,6 +40,9 @@ use gizmo_physics_rigid::components::Velocity;
 pub fn ai_frame(world: &mut World, dt: f32) {
     crate::behavior_tree::behavior_tree_system(world, dt);
     ensure_nav_grid(world);
+    if world.get_resource::<crate::flow::FlowFields>().is_none() {
+        world.insert_resource(crate::flow::FlowFields::default());
+    }
     ai_nav_grid_rebuild_system(world, dt);
     ai_navigation_system(world, dt);
 }
@@ -249,12 +252,14 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     let groups: Vec<Option<u32>> = agent_entities.iter().map(|&id| agents.get_mut(id).and_then(|a| a.separation_group)).collect();
     // How fast the ground under each agent is (`NavGrid::set_speed_world`).
     let terrain: Vec<f32> = positions.iter().map(|p| p.map_or(1.0, |p| grid.speed_at_world(p))).collect();
-    let crowd = Crowd::new(positions, others, groups, terrain, cell);
+    let moving: Vec<bool> = agent_entities.iter().map(|&id| agents.get_mut(id).is_some_and(|a| a.target.is_some())).collect();
+    let crowd = Crowd::new(positions, others, groups, terrain, moving, cell);
     let mut nearby: Vec<usize> = Vec::new();
 
     // Pass 1, in agent order: stuck detection and the replan decision — everything that changes
     // an agent's state before its route is known. What it decides is a list of route requests.
-    let mut requests: Vec<(usize, Vec3, Vec3)> = Vec::new();
+    // (agent index, from, to, the goal of the group it moves with).
+    let mut requests: Vec<(usize, Vec3, Vec3, Option<Vec3>)> = Vec::new();
     for (index, &agent_id) in agent_entities.iter().enumerate() {
         let (Some(t), true) = (transforms.get(agent_id), velocities.get_mut(agent_id).is_some()) else {
             continue;
@@ -269,7 +274,7 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             continue;
         };
         if let Some(to) = decide_replan(&mut agent, agent_id, t, target_pos, dt, grid_changed, &mut tally) {
-            requests.push((index, t.position, to));
+            requests.push((index, t.position, to, agent.flow_goal));
         }
     }
 
@@ -278,9 +283,10 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     // order. A crowd that gets a new target on one frame — spawned together, or an RTS "all of
     // you, there" — used to pay every search on one thread: measured, 1000 agents on a 100 × 100
     // grid, 44 ms that frame against a 2.9 ms median; 4000 agents, 168 ms.
-    let routes = find_routes(grid, &requests);
+    let mut flows = world.get_resource_mut::<crate::flow::FlowFields>();
+    let routes = find_routes(grid, flows.as_deref_mut(), &requests);
     let mut planned: Vec<Option<Option<Vec<Vec3>>>> = vec![None; agent_entities.len()];
-    for ((index, _, _), route) in requests.into_iter().zip(routes) {
+    for ((index, _, _, _), route) in requests.into_iter().zip(routes) {
         planned[index] = Some(route);
     }
 
@@ -353,14 +359,24 @@ struct Crowd {
     /// How fast the ground under each agent is: its top speed this frame is its `max_speed` times
     /// this.
     terrain: Vec<f32>,
+    /// Whether each agent has somewhere to go (a target): who an idle agent that yields makes way
+    /// for.
+    moving: Vec<bool>,
+    /// The widest agent's radius.
+    widest: f32,
     buckets: std::collections::HashMap<(i32, i32), Vec<usize>>,
     cell: f32,
 }
 
+/// How near (metres between bodies) a walking agent comes before an idle one that yields steps
+/// aside.
+const YIELD_GAP: f32 = 0.25;
+
 impl Crowd {
     /// The crowd, bucketed in XZ cells `cell` wide.
-    fn new(positions: Vec<Option<Vec3>>, others: Vec<(Vec3, f32, bool)>, groups: Vec<Option<u32>>, terrain: Vec<f32>, cell: f32) -> Self {
-        let mut crowd = Crowd { positions, others, groups, terrain, buckets: std::collections::HashMap::new(), cell };
+    fn new(positions: Vec<Option<Vec3>>, others: Vec<(Vec3, f32, bool)>, groups: Vec<Option<u32>>, terrain: Vec<f32>, moving: Vec<bool>, cell: f32) -> Self {
+        let widest = others.iter().map(|o| o.1).fold(0.0, f32::max);
+        let mut crowd = Crowd { positions, others, groups, terrain, moving, widest, buckets: std::collections::HashMap::new(), cell };
         for (k, p) in crowd.positions.iter().enumerate() {
             if let Some(p) = p {
                 crowd.buckets.entry(crowd.key(*p)).or_default().push(k);
@@ -371,6 +387,39 @@ impl Crowd {
 
     fn key(&self, p: Vec3) -> (i32, i32) {
         ((p.x / self.cell).floor() as i32, (p.z / self.cell).floor() as i32)
+    }
+
+    /// How an idle agent `index` of `radius` at `at` is pushed by the agents with somewhere to go
+    /// that touch it (bodies within [`YIELD_GAP`] of each other): aside from each — away from it,
+    /// less the part along the way it walks, so it is not pushed ahead down the walker's path —
+    /// harder the deeper, at most a unit vector. Summed in agent order.
+    fn yield_push(&self, index: usize, at: Vec3, radius: f32, nearby: &mut Vec<usize>) -> Vec3 {
+        let within = radius + self.widest + YIELD_GAP;
+        let (lo, hi) = (self.key(at - Vec3::splat(within)), self.key(at + Vec3::splat(within)));
+        nearby.clear();
+        for x in lo.0..=hi.0 {
+            for z in lo.1..=hi.1 {
+                if let Some(bucket) = self.buckets.get(&(x, z)) {
+                    nearby.extend_from_slice(bucket);
+                }
+            }
+        }
+        nearby.sort_unstable();
+        let mut push = Vec3::ZERO;
+        for &k in nearby.iter() {
+            let (Some(p), true) = (self.positions[k], k != index && self.moving[k]) else { continue };
+            let reach = radius + self.others[k].1 + YIELD_GAP;
+            let away = Vec3::new(at.x - p.x, 0.0, at.z - p.z);
+            let d = away.length();
+            if d > f32::EPSILON && d < reach {
+                let walk = Vec3::new(self.others[k].0.x, 0.0, self.others[k].0.z).normalize_or_zero();
+                let aside = away - walk * away.dot(walk);
+                // Straight in its way: either side; the one to the walker's right, the same every run.
+                let aside = if aside.length() > d * 0.1 { aside.normalize() } else { Vec3::new(-walk.z, 0.0, walk.x).normalize_or(away / d) };
+                push += aside * (1.0 - d / reach);
+            }
+        }
+        push.clamp_length_max(1.0)
     }
 
     /// Agent `index`'s neighbours: the ones within its separation radius, and for avoidance the
@@ -538,22 +587,62 @@ fn route_end(grid: &NavGrid, from: Vec3, to: Vec3) -> Vec3 {
     to
 }
 
-/// Pass 2: the routes the replans asked for, in their order.
-fn find_routes(grid: &NavGrid, requests: &[(usize, Vec3, Vec3)]) -> Vec<Option<Vec<Vec3>>> {
-    let requests: Vec<(usize, Vec3, Vec3)> = requests.iter().map(|&(i, from, to)| (i, from, route_end(grid, from, to))).collect();
+/// How many agents asking for a route to one cell in one frame get a [`FlowField`](crate::flow::FlowField) built for it
+/// instead of an A* search each (`crate::flow::FlowField`).
+pub const FLOW_GROUP: usize = 8;
+
+/// Pass 2: the routes the replans asked for, in their order. A goal cell [`FLOW_GROUP`] or more of
+/// them share — or one a kept field already covers — is read off a flow field; the rest are A*
+/// searches.
+fn find_routes(grid: &NavGrid, mut flows: Option<&mut crate::flow::FlowFields>, requests: &[(usize, Vec3, Vec3, Option<Vec3>)]) -> Vec<Option<Vec<Vec3>>> {
+    // Each request with the goal its route is grouped by: the group's, else its own.
+    let requests: Vec<(usize, Vec3, Vec3, Option<Vec3>)> = requests
+        .iter()
+        .map(|&(i, from, to, group)| (i, from, route_end(grid, from, to), group.map(|g| route_end(grid, from, g))))
+        .collect();
+    // The goal cells a group asks for, in the order first asked (so fields are built in the same
+    // order every run).
+    if let Some(flows) = flows.as_deref_mut() {
+        let mut counts: Vec<(crate::pathfinding::GridPos, usize, Vec3)> = Vec::new();
+        for &(_, _, own, group) in &requests {
+            let to = group.unwrap_or(own);
+            let cell = grid.world_to_grid(to);
+            match counts.iter_mut().find(|(c, _, _)| *c == cell) {
+                Some(entry) => entry.1 += 1,
+                None => counts.push((cell, 1, to)),
+            }
+        }
+        for (cell, count, to) in counts {
+            if count >= FLOW_GROUP && flows.get(grid, cell).is_none() {
+                if let Some(field) = crate::flow::FlowField::build(grid, to) {
+                    tracing::debug!(goal = ?cell, agents = count, "[AI] flow field built");
+                    flows.keep(grid, field);
+                }
+            }
+        }
+    }
+    let flows = flows.as_deref();
+    let route = |&(_, from, to, group): &(usize, Vec3, Vec3, Option<Vec3>)| {
+        let key = grid.world_to_grid(group.unwrap_or(to));
+        match (flows.and_then(|f| f.get(grid, key)), group) {
+            (Some(field), None) => field.route(grid, from, to),
+            (Some(field), Some(_)) => field.route_to_sighted(grid, from, to),
+            (None, _) => grid.find_smooth_path(from, to),
+        }
+    };
     let requests = requests.as_slice();
     {
         // A handful of searches is cheaper on this thread than spread over the pool.
         #[cfg(not(target_arch = "wasm32"))]
         if requests.len() >= 16 {
             use rayon::prelude::*;
-            requests.par_iter().with_min_len(4).map(|&(_, from, to)| grid.find_smooth_path(from, to)).collect()
+            requests.par_iter().with_min_len(4).map(route).collect()
         } else {
-            requests.iter().map(|&(_, from, to)| grid.find_smooth_path(from, to)).collect()
+            requests.iter().map(route).collect()
         }
         #[cfg(target_arch = "wasm32")]
         {
-            requests.iter().map(|&(_, from, to)| grid.find_smooth_path(from, to)).collect()
+            requests.iter().map(route).collect()
         }
     }
 }
@@ -603,9 +692,29 @@ fn steer(
     tally: &mut NavTally,
 ) {
     if agent.target.is_none() {
-        // Yavaşla ve dur (Fiziksel sönümleme)
-        v.linear *= 1.0 - (dt * 5.0).min(1.0);
         agent.state = crate::components::NavAgentState::Idle;
+        if agent.yields {
+            // Out of the way of whoever walks into it, no faster than it would walk; and, nobody
+            // pressing, back to where it arrived.
+            let top = agent.speed_cap.map_or(agent.max_speed, |cap| cap.min(agent.max_speed)) * crowd.terrain[index];
+            let push = crowd.yield_push(index, t.position, agent.radius, nearby);
+            let wanted = match agent.holds {
+                Some(home) if push == Vec3::ZERO => {
+                    let home = Vec3::new(home.x, t.position.y, home.z);
+                    if home.distance(t.position) > agent.arrival_radius * 0.5 {
+                        steering::arrive_velocity(t.position, home, top, agent.arrival_radius * 2.0)
+                    } else {
+                        Vec3::ZERO
+                    }
+                }
+                _ => push * top,
+            };
+            v.linear = steering::approach(v.linear, wanted, agent.steering_force, dt);
+            v.linear.y = 0.0;
+        } else {
+            // Yavaşla ve dur (Fiziksel sönümleme)
+            v.linear *= 1.0 - (dt * 5.0).min(1.0);
+        }
         return;
     }
 
@@ -623,7 +732,7 @@ fn steer(
     let (neighbor_positions, avoid_neighbours) = crowd.neighbours(index, t, agent, nearby);
 
     // Its top speed this frame: its own, on the ground it stands on (a road is faster).
-    let top = agent.max_speed * crowd.terrain[index];
+    let top = agent.speed_cap.map_or(agent.max_speed, |cap| cap.min(agent.max_speed)) * crowd.terrain[index];
     let Some(along_route) = path_velocity(agent, v, agent_id, t, target_pos, top, dt, tally) else {
         return;
     };
@@ -679,6 +788,7 @@ fn path_velocity(
                 v.linear = steering::approach(v.linear, wanted, agent.steering_force, dt);
                 v.linear.y = 0.0;
 
+                agent.holds = agent.yields.then_some(target_pos);
                 agent.target = None;
                 agent.state = crate::components::NavAgentState::Reached;
                 tally.reached += 1;
@@ -706,6 +816,7 @@ fn path_velocity(
         // so a patrol whose first point was where the guard started never went on to the next.
         if (target_pos - t.position).length() < agent.arrival_radius {
             v.linear = Vec3::ZERO;
+            agent.holds = agent.yields.then_some(target_pos);
             agent.target = None;
             agent.state = crate::components::NavAgentState::Reached;
             tally.reached += 1;
@@ -749,6 +860,10 @@ fn apply_avoidance(
             agent.time_horizon,
             dt,
         );
+        // No faster than its top: when no velocity is free of every neighbour, the solver's
+        // fallback (the least-bad velocity) could exceed it — a soldier kept to its group's pace
+        // ran 2.83 m/s at a pace of 2.6 (`alay`, 2026-11-30).
+        let chosen = chosen.clamp_length_max(top);
         v.linear.x = chosen.x;
         v.linear.z = chosen.y;
     }
@@ -814,6 +929,138 @@ mod frame_tests {
             let mut t = world.query_mut::<&mut Transform>();
             for (e, v) in moves {
                 t.get_mut(e).unwrap().position += v * dt;
+            }
+        }
+    }
+
+    /// Forty agents sent to one place in one frame share one flow field — one search, not forty —
+    /// and all get there, round a wall.
+    #[test]
+    fn a_crowd_sent_to_one_place_shares_one_flow_field() {
+        let mut world = World::new();
+        world.insert_resource({
+            let mut g = NavGrid::centred_on(1.0, 60, 40, Vec3::ZERO);
+            for z in -20..12 {
+                g.add_obstacle_world(Vec3::new(0.5, 0.0, z as f32 + 0.5));
+            }
+            g.needs_rebuild = false;
+            g
+        });
+        world.insert_resource(crate::flow::FlowFields::default());
+        let target = Vec3::new(20.5, 0.0, -10.5);
+        let ids: Vec<gizmo_core::Entity> = (0..40)
+            .map(|k| {
+                let e = world.spawn();
+                world.add_component(e, Transform::new(Vec3::new(-25.0 + (k % 8) as f32 * 1.5, 0.0, -12.0 + (k / 8) as f32 * 1.5)));
+                world.add_component(e, Velocity::default());
+                let mut a = NavAgent::new(3.0, 12.0, 0.6);
+                a.target = Some(target);
+                world.add_component(e, a);
+                e
+            })
+            .collect();
+        walk(&mut world, 30.0);
+        let flows = world.get_resource::<crate::flow::FlowFields>().unwrap();
+        assert_eq!(flows.built(), 1, "one field for the crowd");
+        let t = world.query::<&Transform>();
+        let far: Vec<f32> = ids.iter().map(|&e| t.get(e).unwrap().position.distance(target)).filter(|d| *d > 6.0).collect();
+        assert!(far.is_empty(), "every agent got there (some held by the crowd round the spot): {far:?}");
+    }
+
+    /// A group sent as one — each to its own slot, all with one group goal and one pace — routes
+    /// off one flow field, keeps to the pace, and every member reaches its slot.
+    #[test]
+    fn a_group_with_one_goal_routes_off_one_field_at_its_pace() {
+        let mut world = World::new();
+        world.insert_resource({
+            let mut g = NavGrid::centred_on(1.0, 70, 40, Vec3::ZERO);
+            for z in -20..10 {
+                g.add_obstacle_world(Vec3::new(0.5, 0.0, z as f32 + 0.5));
+            }
+            g.needs_rebuild = false;
+            g
+        });
+        world.insert_resource(crate::flow::FlowFields::default());
+        let goal = Vec3::new(22.0, 0.0, -10.0);
+        let pace = 2.0;
+        // Slots 3 m apart, room to walk between those already standing.
+        let ids: Vec<(gizmo_core::Entity, Vec3)> = (0..30)
+            .map(|k| {
+                let slot = goal + Vec3::new((k % 6) as f32 * 3.0 - 7.5, 0.0, (k / 6) as f32 * 3.0 - 6.0);
+                let e = world.spawn();
+                world.add_component(e, Transform::new(Vec3::new(-28.0 + (k % 6) as f32 * 1.6, 0.0, -14.0 + (k / 6) as f32 * 1.6)));
+                world.add_component(e, Velocity::default());
+                let mut a = NavAgent::new(4.0, 12.0, 0.6);
+                a.set_target_in_group(slot, goal, Some(pace));
+                world.add_component(e, a);
+                (e, slot)
+            })
+            .collect();
+        let dt = 1.0 / 60.0;
+        let mut fastest: f32 = 0.0;
+        // About 80 m round the wall at 2 m/s, and the crowd.
+        for _ in 0..(70.0 / dt) as usize {
+            ai_navigation_system(&world, dt);
+            let moves: Vec<(gizmo_core::Entity, Vec3)> = world.query::<(gizmo_core::Entity, &Velocity)>().iter().map(|(e, v)| (e, v.linear)).collect();
+            let mut t = world.query_mut::<&mut Transform>();
+            for (e, v) in moves {
+                fastest = fastest.max(gizmo_math::Vec2::new(v.x, v.z).length());
+                t.get_mut(e).unwrap().position += v * dt;
+            }
+        }
+        assert_eq!(world.get_resource::<crate::flow::FlowFields>().unwrap().built(), 1, "one field for the group");
+        assert!(fastest <= pace + 0.05, "kept to the pace: {fastest} m/s");
+        let t = world.query::<&Transform>();
+        let off: Vec<f32> = ids.iter().map(|&(e, slot)| t.get(e).unwrap().position.distance(slot)).filter(|d| *d > 1.5).collect();
+        assert!(off.is_empty(), "every member at its slot: {off:?}");
+    }
+
+    /// An idle agent that yields steps aside for one walking through where it stands, and walks
+    /// back once it has passed; one that does not yield stays put.
+    #[test]
+    fn a_yielding_agent_steps_aside_and_comes_back() {
+        for yields in [true, false] {
+            let mut world = World::new();
+            world.insert_resource({
+                let mut g = NavGrid::centred_on(1.0, 30, 30, Vec3::ZERO);
+                g.needs_rebuild = false;
+                g
+            });
+            let home = Vec3::new(0.5, 0.0, 0.5);
+            let standing = world.spawn();
+            world.add_component(standing, Transform::new(home));
+            world.add_component(standing, Velocity::default());
+            let mut a = NavAgent::new(3.0, 12.0, 0.3);
+            a.yields = yields;
+            a.holds = yields.then_some(home);
+            world.add_component(standing, a);
+            let walker = world.spawn();
+            world.add_component(walker, Transform::new(Vec3::new(-6.5, 0.0, 0.5)));
+            world.add_component(walker, Velocity::default());
+            let mut b = NavAgent::new(3.0, 12.0, 0.3);
+            b.avoidance = false; // straight through where the other stands
+            b.set_target(Vec3::new(7.5, 0.0, 0.5));
+            world.add_component(walker, b);
+            let dt = 1.0 / 60.0;
+            let mut widest: f32 = 0.0;
+            for _ in 0..(8.0 / dt) as usize {
+                ai_navigation_system(&world, dt);
+                let moves: Vec<(gizmo_core::Entity, Vec3)> = world.query::<(gizmo_core::Entity, &Velocity)>().iter().map(|(e, v)| (e, v.linear)).collect();
+                let mut t = world.query_mut::<&mut Transform>();
+                for (e, v) in moves {
+                    t.get_mut(e).unwrap().position += v * dt;
+                }
+                let off = t.get_mut(standing).unwrap().position - home;
+                // Aside, not ahead: across the walker's way more than along it.
+                assert!(off.x.abs() <= off.z.abs() + 0.05, "pushed ahead: {off:?}");
+                widest = widest.max(off.length());
+            }
+            let back = world.query::<&Transform>().get(standing).unwrap().position.distance(home);
+            if yields {
+                assert!(widest > 0.2, "stepped aside: {widest}");
+                assert!(back < 0.3, "came back: {back}");
+            } else {
+                assert!(widest < 0.01, "a post: {widest}");
             }
         }
     }

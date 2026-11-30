@@ -195,6 +195,28 @@ pub struct NavAgent {
     /// agent. Avoidance is not limited by it.
     #[serde(default)]
     pub separation_group: Option<u32>,
+    /// Whether, standing with nowhere to go, it steps out of the way of agents that have
+    /// somewhere to go and walk into it. Off (the default), an idle agent is a post the others go
+    /// round — in a formation the first to stand at their places wall in the slots behind them.
+    /// Set with [`yielding`](Self::yielding).
+    #[serde(default)]
+    pub yields: bool,
+    /// Where a yielding agent last arrived: pushed aside, it walks back once nobody presses on it.
+    /// A new order clears it. Runtime, not saved.
+    #[serde(skip)]
+    pub holds: Option<Vec3>,
+    /// The goal of the group this agent moves with — a formation ordered somewhere, each to its
+    /// own slot: its route comes off the group's one flow field to there, until its own
+    /// [`target`](Self::target) is in sight. Set with [`set_target_in_group`](Self::set_target_in_group);
+    /// [`set_target`](Self::set_target) and [`clear_target`](Self::clear_target) clear it. Runtime,
+    /// not saved.
+    #[serde(skip)]
+    pub flow_goal: Option<Vec3>,
+    /// A pace the agent keeps under its own top speed — a group's, the slowest member's. Set by
+    /// [`set_target_in_group`](Self::set_target_in_group), cleared by an order of its own. Runtime,
+    /// not saved.
+    #[serde(skip)]
+    pub speed_cap: Option<f32>,
     /// Whether the agent picks its velocity so as not to run into other agents over the next
     /// [`time_horizon`](Self::time_horizon) seconds — reciprocal collision avoidance
     /// ([`crate::avoidance`]), after following its route. On by default. Off, an agent still
@@ -275,6 +297,10 @@ impl NavAgent {
             separation_radius: Self::default_separation_radius(),
             separation_weight: Self::default_separation_weight(),
             separation_group: None,
+            yields: false,
+            holds: None,
+            flow_goal: None,
+            speed_cap: None,
             avoidance: Self::default_avoidance(),
             radius: Self::default_radius(),
             time_horizon: Self::default_time_horizon(),
@@ -301,6 +327,13 @@ impl NavAgent {
     #[must_use]
     pub fn with_separation_group(mut self, group: u32) -> Self {
         self.separation_group = Some(group);
+        self
+    }
+
+    /// Makes the agent step aside, when idle, for agents walking into it (see
+    /// [`yields`](Self::yields)).
+    pub fn yielding(mut self) -> Self {
+        self.yields = true;
         self
     }
 
@@ -388,6 +421,9 @@ impl NavAgent {
     /// recomputes the path and keeps moving — use this to actually halt the agent.
     pub fn clear_target(&mut self) {
         self.target = None;
+        self.flow_goal = None;
+        self.speed_cap = None;
+        self.holds = None;
         self.clear_path();
     }
 
@@ -446,7 +482,21 @@ impl NavAgent {
     /// for an update.
     pub fn set_target(&mut self, target: Vec3) {
         self.target = Some(target);
+        self.flow_goal = None;
+        self.speed_cap = None;
+        self.holds = None;
         self.recalc.timer = 0.0; // Zorla yeniden hesaplat
+    }
+
+    /// Sends the agent to `target` as one of a group going to `group_goal` (see
+    /// [`flow_goal`](Self::flow_goal)) at the group's `pace` (see [`speed_cap`](Self::speed_cap)):
+    /// the whole group's routes come off one flow field.
+    pub fn set_target_in_group(&mut self, target: Vec3, group_goal: Vec3, pace: Option<f32>) {
+        self.target = Some(target);
+        self.flow_goal = Some(group_goal);
+        self.speed_cap = pace;
+        self.holds = None;
+        self.recalc.timer = 0.0;
     }
 }
 

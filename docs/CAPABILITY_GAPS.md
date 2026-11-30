@@ -2234,6 +2234,37 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16at. A group sent as one (2026-11-30, Sovereignty's phase 2, roadmap #3; `alay`)
+
+A strategy game sends three hundred soldiers somewhere with one click and expects a body of troops
+to arrive — fighters in front, archers behind, nobody racing ahead of the slowest — and it pays for
+the routes every replan. Written while making `alay` (300 soldiers across a river by two fords).
+Four gaps, closed:
+
+- ~~**Every agent going to one place searched on its own.**~~ **Closed.** `FlowField` (`gizmo_ai::flow`):
+  one Dijkstra outward from the goal, over the grid's own step costs (roads included), leaving each
+  cell's time to the goal; a route is read off it downhill and straightened as A*'s is, and is as
+  quick. The navigation system builds one for a goal cell eight or more agents ask for in one frame
+  (`FLOW_GROUP`) and keeps the latest eight (`FlowFields`, a resource) until the grid changes.
+  Tests: a field's time is A*'s route's from every start; forty agents round a wall, one field.
+- ~~**No group.**~~ **Closed.** `NavAgent::set_target_in_group(slot, group_goal, pace)`: each member to
+  its own slot, all routed off the group's one field until the slot is in clear sight (judged from
+  where the agent stands — from its cell's centre, a line could cut a wall's corner), at the
+  group's pace (`speed_cap`, under its own top; an order of its own clears both). `gizmo_rts::formation::{slots, pace}`: rows facing the march, rank
+  0 in front, within a rank whoever is furthest along deepest and neighbours side by side (nobody
+  crosses another's way), the slowest member's speed.
+- ~~**An idle agent was a post.**~~ **Closed.** `NavAgent::yielding()`: an idle agent steps aside
+  — across the walker's way, not ahead of it — for agents with somewhere to go that touch it, and
+  walks back to where it arrived once none does. Without it the first soldiers at their slots walled
+  in 85 of the 300 behind them. Test: one steps aside and comes back; one that does not yield stays.
+- ~~**Avoidance could exceed an agent's top speed.**~~ **Closed.** When no velocity was free of every
+  neighbour, the solver's least-bad one could be faster than the top it was given (2.83 m/s at a
+  pace of 2.6); it is clamped.
+
+`alay --test`: 300 soldiers, one field, the fastest at the pace (2.60 m/s), all 300 at their slots
+in 90 s, the front rank 13.6 m ahead of the archers. The order's frame takes ~15 ms (the field and
+300 routes); every other AI frame is under 6 ms.
+
 ### C16as. Ground that is faster to cross (2026-11-30, Sovereignty's phase 2, roadmap #13)
 
 Sovereignty's roads (a track +25 %, a stone road +50 %) have to draw routes to them and speed up

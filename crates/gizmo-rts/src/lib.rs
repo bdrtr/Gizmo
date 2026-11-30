@@ -21,6 +21,8 @@
 //!   means — and the [`ArmedCommand`] a command button sets.
 //! - [`placement`]: the [`PlacementGrid`] of free and taken cells, and footprints that snap to it.
 //! - [`spatial`]: the [`PointGrid`] — "the nearest enemy within 10 m" without a physics body.
+//! - [`formation`]: a group ordered as one — each member's slot, front rank first, and the group's
+//!   pace.
 //! - [`controller`]: [`RtsController`], all of the above as one function of one frame.
 //!
 //! The engine does not decide what an order *does*. A right click is an [`OrderKind::Smart`]
@@ -29,6 +31,7 @@
 //! input, never simulation state.
 
 pub mod controller;
+pub mod formation;
 pub mod gesture;
 pub mod groups;
 pub mod order;
