@@ -23,6 +23,8 @@
 //! - [`spatial`]: the [`PointGrid`] — "the nearest enemy within 10 m" without a physics body.
 //! - [`formation`]: a group ordered as one — each member's slot, front rank first, and the group's
 //!   pace.
+//! - [`graph`]: networks of places — the [`Graph`] of roads or rails: what is connected to what,
+//!   and the shortest line.
 //! - [`controller`]: [`RtsController`], all of the above as one function of one frame.
 //!
 //! The engine does not decide what an order *does*. A right click is an [`OrderKind::Smart`]
@@ -33,6 +35,7 @@
 pub mod controller;
 pub mod formation;
 pub mod gesture;
+pub mod graph;
 pub mod groups;
 pub mod order;
 pub mod placement;
@@ -45,6 +48,7 @@ pub use groups::{ControlGroups, GROUP_COUNT};
 pub use order::{ArmedCommand, OrderKind, OrderRequest, OrderTarget};
 pub use placement::{CellRect, PlacementConfirmed, PlacementGrid, Placing};
 pub use selection::{Candidate, SelectMode, Selectable, Selection};
+pub use graph::Graph;
 pub use spatial::PointGrid;
 
 /// The common types, for `use gizmo_rts::prelude::*`.

@@ -2234,6 +2234,17 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16au. Networks of places (2026-11-30, Sovereignty's phase 2, roadmap #18)
+
+Sovereignty counts a depot's stock as the town center's only while a road joins them, and plans
+cart and rail lines along the network; both ask a graph, not the navigation grid. One gap, closed:
+
+- ~~**No graph helpers.**~~ **Closed.** `gizmo_rts::Graph<K>`: an undirected graph with weighted
+  edges over the game's own keys — `add_edge`, `remove_edge`, `remove_node`; `reachable`,
+  `connected`, `components`; `shortest` (Dijkstra: length and nodes, equal lines broken toward
+  smaller keys). Deterministic: everything kept and walked in key order. Tests: what is connected,
+  the shortest line and its tie, a cut road that disconnects and reroutes.
+
 ### C16at. A group sent as one (2026-11-30, Sovereignty's phase 2, roadmap #3; `alay`)
 
 A strategy game sends three hundred soldiers somewhere with one click and expects a body of troops
