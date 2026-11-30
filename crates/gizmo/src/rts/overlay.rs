@@ -90,8 +90,9 @@ struct OverlayEntities {
     rings: HashMap<Entity, Entity>,
     bars: HashMap<Entity, (Entity, Entity)>,
     marquee: Option<Entity>,
-    /// The placement ghosts: `(free, blocked)`.
-    ghosts: Option<(Entity, Entity)>,
+    /// The placement ghosts, one pair `(free, blocked)` per cell or footprint shown — a line
+    /// shows one per cell — kept and hidden when fewer are needed.
+    ghosts: Vec<(Entity, Entity)>,
     /// The last order's mark.
     mark: Option<Entity>,
 }
@@ -304,17 +305,20 @@ fn ghost(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) {
     let placing = world.get_resource::<Placing>().map(|p| *p);
     let ground = world.get_resource::<super::RtsBindings>().map_or(0.0, |b| b.ground_height);
     let cursor = crate::pointer::cursor_on_plane(world, Vec3::new(0.0, ground, 0.0), Vec3::Y);
-    let shown = match (placing, cursor, world.get_resource::<PlacementGrid>()) {
-        (Some(p), Some(at), Some(grid)) => {
-            let cells = grid.footprint_at(at, p.size);
-            let size = Vec3::new(cells.width as f32 * grid.cell, 0.2, cells.depth as f32 * grid.cell);
-            Some((Transform::new(grid.centre_of(cells) + Vec3::Y * (ground + 0.1)).with_scale(size * 0.5), grid.is_free(cells)))
-        }
-        _ => None,
+    let shown: Vec<(Transform, bool)> = match (placing, cursor, world.get_resource::<PlacementGrid>()) {
+        (Some(p), Some(at), Some(grid)) => p
+            .cells(&grid, at)
+            .into_iter()
+            .map(|cells| {
+                let size = Vec3::new(cells.width as f32 * grid.cell, 0.2, cells.depth as f32 * grid.cell);
+                (Transform::new(grid.centre_of(cells) + Vec3::Y * (ground + 0.1)).with_scale(size * 0.5), grid.is_free(cells))
+            })
+            .collect(),
+        _ => Vec::new(),
     };
-    // Two ghosts, one per colour, made once: the one that applies is shown and moved, the other
-    // hidden. Re-tinting one ghost would mean a material of its own per frame.
-    let (free, blocked) = *entities.ghosts.get_or_insert_with(|| {
+    // Two ghosts per cell, one per colour, made as needed and kept: the one that applies is shown
+    // and moved, the other hidden. Re-tinting one ghost would mean a material of its own per frame.
+    while entities.ghosts.len() < shown.len() {
         let make = |world: &mut World, colour: Vec4| {
             world.spawn_bundle((
                 Transform::default(),
@@ -325,21 +329,25 @@ fn ghost(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) {
                 IsHidden,
             ))
         };
-        (make(world, style.ghost_free), make(world, style.ghost_blocked))
-    });
-    for (ghost, wanted) in [(free, shown.map(|(_, ok)| ok)), (blocked, shown.map(|(_, ok)| !ok))] {
-        let Some(ghost) = world.live(ghost) else { continue };
-        let visible = wanted == Some(true);
-        let hidden = world.query::<&IsHidden>().get(ghost).is_some();
-        if visible {
-            if let (Some(mut t), Some((transform, _))) = (world.query_mut::<&mut Transform>().get_mut(ghost), shown) {
-                *t = transform;
+        let pair = (make(world, style.ghost_free), make(world, style.ghost_blocked));
+        entities.ghosts.push(pair);
+    }
+    for (i, &(free, blocked)) in entities.ghosts.iter().enumerate() {
+        let here = shown.get(i).copied();
+        for (ghost, wanted) in [(free, here.map(|(_, ok)| ok)), (blocked, here.map(|(_, ok)| !ok))] {
+            let Some(ghost) = world.live(ghost) else { continue };
+            let visible = wanted == Some(true);
+            let hidden = world.query::<&IsHidden>().get(ghost).is_some();
+            if visible {
+                if let (Some(mut t), Some((transform, _))) = (world.query_mut::<&mut Transform>().get_mut(ghost), here) {
+                    *t = transform;
+                }
             }
-        }
-        if visible && hidden {
-            world.remove_component::<IsHidden>(ghost);
-        } else if !visible && !hidden {
-            world.add_component(ghost, IsHidden);
+            if visible && hidden {
+                world.remove_component::<IsHidden>(ghost);
+            } else if !visible && !hidden {
+                world.add_component(ghost, IsHidden);
+            }
         }
     }
 }

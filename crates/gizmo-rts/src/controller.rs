@@ -14,7 +14,7 @@ use gizmo_math::{Vec2, Vec3};
 use crate::gesture::{Gesture, PointerGesture};
 use crate::groups::ControlGroups;
 use crate::order::{ArmedCommand, OrderKind, OrderRequest, OrderTarget};
-use crate::placement::{PlacementConfirmed, PlacementGrid, Placing};
+use crate::placement::{LineConfirmed, PlacementConfirmed, PlacementGrid, Placing};
 use crate::selection::{in_box, pick, same_kind, Candidate, SelectMode, Selection};
 
 /// What the player did this frame. Edges (`*_pressed`, `*_released`) are true for one frame only.
@@ -68,6 +68,8 @@ pub struct RtsFrame {
     pub orders: Vec<OrderRequest>,
     /// A building put down.
     pub placed: Option<PlacementConfirmed>,
+    /// A line of pieces laid (a fence, a wall, a road).
+    pub laid: Option<LineConfirmed>,
     /// A control group recalled: its slot, and whether it was tapped twice (look at it).
     pub recalled: Option<(usize, bool)>,
     /// The selection changed.
@@ -101,6 +103,26 @@ impl RtsController {
             *armed = ArmedCommand(None);
             *placing = None;
             self.gesture.cancel();
+            return frame;
+        }
+
+        if let Some(p) = placing.as_mut().filter(|p| p.line) {
+            if input.order_pressed {
+                *placing = None;
+            } else if let (Some(grid), Some(at)) = (grid, ground) {
+                if world_press {
+                    p.anchor = Some(grid.cell_at(at));
+                } else if input.select_released && p.anchor.is_some() {
+                    let cells: Vec<_> = p.cells(grid, at).into_iter().filter(|c| grid.is_free(*c)).collect();
+                    p.anchor = None;
+                    if !cells.is_empty() {
+                        frame.laid = Some(LineConfirmed { kind: p.kind, cells, queued: input.shift });
+                    }
+                    if !input.shift {
+                        *placing = None;
+                    }
+                }
+            }
             return frame;
         }
 
@@ -198,6 +220,7 @@ impl RtsController {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::placement::CellRect;
     use gizmo_core::{Entity, World};
 
     struct Fixture {
@@ -313,10 +336,34 @@ mod tests {
         assert_eq!(f.armed, ArmedCommand(None));
     }
 
+    /// A line is laid by a drag: pressed on one cell, released on another, every free cell
+    /// between them laid, a taken one left out; then placing ends.
+    #[test]
+    fn a_line_is_laid_from_press_to_release() {
+        let mut f = Fixture::new();
+        f.placing = Some(Placing::line(7));
+        let start = Some(Vec3::new(1.0, 0.0, 1.0));
+        let end = Some(Vec3::new(9.0, 0.0, 1.0));
+        let taken = f.grid.cell_at(Vec3::new(5.0, 0.0, 1.0));
+        f.grid.set(CellRect { x: taken.0, z: taken.1, width: 1, depth: 1 }, true);
+        let pressed = f.run(RtsInput { select_pressed: true, ..Default::default() }, start);
+        assert_eq!(pressed.laid, None, "nothing laid on the press");
+        assert!(f.placing.is_some_and(|p| p.anchor.is_some()), "the line starts where it was pressed");
+        let held = f.run(RtsInput::default(), Some(Vec3::new(5.0, 0.0, 1.0)));
+        assert_eq!(held.laid, None);
+        let released = f.run(RtsInput { select_released: true, ..Default::default() }, end);
+        let laid = released.laid.expect("a line");
+        assert_eq!(laid.kind, 7);
+        assert_eq!(laid.cells.len(), 4, "five cells, one taken: {:?}", laid.cells);
+        assert!(laid.cells.iter().all(|c| (c.x, c.z) != taken));
+        assert_eq!(f.placing, None, "placing ends");
+        assert!(f.selection.is_empty(), "a drag while placing never selects");
+    }
+
     #[test]
     fn placing_confirms_only_on_free_cells_and_shift_keeps_placing() {
         let mut f = Fixture::new();
-        f.placing = Some(Placing { kind: 3, size: (2, 2) });
+        f.placing = Some(Placing::new(3, (2, 2)));
         let at = Some(Vec3::new(1.0, 0.0, 1.0));
         let first = f.run(RtsInput { select_pressed: true, shift: true, ..Default::default() }, at);
         let cells = first.placed.expect("free ground").cells;

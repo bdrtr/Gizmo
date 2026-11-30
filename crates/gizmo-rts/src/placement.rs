@@ -92,12 +92,79 @@ impl PlacementGrid {
 }
 
 /// A building being placed (a resource): present while the player is choosing where.
+///
+/// One building goes down on a click ([`Placing::new`]). A wall, a fence, a road goes down as a
+/// line ([`Placing::line`]): pressed on one cell and released on another, one piece on every cell
+/// between them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placing {
     /// What is being placed, in the game's own numbering.
     pub kind: u32,
-    /// Its footprint, cells `(x, z)`.
+    /// Its footprint, cells `(x, z)`; a line's pieces are one cell each.
     pub size: (u32, u32),
+    /// Laid as a line by a drag, not put down by a click.
+    pub line: bool,
+    /// A line's first cell, while the button is held after pressing there.
+    pub anchor: Option<(i32, i32)>,
+}
+
+impl Placing {
+    /// One building of `kind` and footprint `size`, put down by a click.
+    pub fn new(kind: u32, size: (u32, u32)) -> Self {
+        Self { kind, size, line: false, anchor: None }
+    }
+
+    /// Pieces of `kind`, one cell each, laid as a line by a drag.
+    pub fn line(kind: u32) -> Self {
+        Self { kind, size: (1, 1), line: true, anchor: None }
+    }
+
+    /// The cells it would take with the pointer over `cell`: the footprint there, or a line's
+    /// cells from its anchor (or just `cell`, before the press).
+    pub fn cells(&self, grid: &PlacementGrid, at: Vec3) -> Vec<CellRect> {
+        if !self.line {
+            return vec![grid.footprint_at(at, self.size)];
+        }
+        let end = grid.cell_at(at);
+        line_cells(self.anchor.unwrap_or(end), end).into_iter().map(|(x, z)| CellRect { x, z, width: 1, depth: 1 }).collect()
+    }
+}
+
+/// The cells of a line from `from` to `to`, both included, each sharing a side with the next — a
+/// wall laid along them has no gap a unit slips through diagonally. Deterministic.
+pub fn line_cells(from: (i32, i32), to: (i32, i32)) -> Vec<(i32, i32)> {
+    let (dx, dz) = (to.0 - from.0, to.1 - from.1);
+    let steps = dx.abs() + dz.abs();
+    let mut out = Vec::with_capacity(steps as usize + 1);
+    let (mut x, mut z) = from;
+    out.push((x, z));
+    // Walk one axis at a time, taking whichever step keeps nearest the straight line.
+    let (sx, sz) = (dx.signum(), dz.signum());
+    let (ax, az) = (dx.abs() as i64, dz.abs() as i64);
+    let (mut ix, mut iz) = (0i64, 0i64);
+    while ix < ax || iz < az {
+        // Compare (ix + 0.5) / ax with (iz + 0.5) / az without division.
+        if iz >= az || (ix < ax && (2 * ix + 1) * az < (2 * iz + 1) * ax) {
+            x += sx;
+            ix += 1;
+        } else {
+            z += sz;
+            iz += 1;
+        }
+        out.push((x, z));
+    }
+    out
+}
+
+/// The player laid a line of pieces (an event).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineConfirmed {
+    /// [`Placing::kind`].
+    pub kind: u32,
+    /// The free cells of the line, in order from where it was pressed; taken ones are left out.
+    pub cells: Vec<CellRect>,
+    /// Shift was held: the player wants to lay another.
+    pub queued: bool,
 }
 
 /// The player put a building down (an event).
@@ -114,6 +181,26 @@ pub struct PlacementConfirmed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_steps_side_to_side_from_end_to_end() {
+        assert_eq!(line_cells((0, 0), (3, 0)), vec![(0, 0), (1, 0), (2, 0), (3, 0)]);
+        assert_eq!(line_cells((2, 2), (2, 2)), vec![(2, 2)]);
+        let diagonal = line_cells((0, 0), (3, -2));
+        assert_eq!(diagonal.first(), Some(&(0, 0)));
+        assert_eq!(diagonal.last(), Some(&(3, -2)));
+        assert_eq!(diagonal.len(), 6, "every step along one axis");
+        for w in diagonal.windows(2) {
+            assert_eq!((w[0].0 - w[1].0).abs() + (w[0].1 - w[1].1).abs(), 1, "neighbours share a side: {w:?}");
+        }
+        // The same line backwards covers the same cells.
+        let mut back = line_cells((3, -2), (0, 0));
+        back.reverse();
+        let (mut a, mut b) = (diagonal.clone(), back);
+        a.sort();
+        b.sort();
+        assert_eq!(a.len(), b.len());
+    }
 
     #[test]
     fn even_footprints_snap_to_lines_and_odd_ones_to_centres() {

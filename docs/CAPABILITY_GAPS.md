@@ -2234,6 +2234,19 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16av. Pieces laid as a line (2026-11-30, Sovereignty's phase 2: the wooden fence)
+
+Sovereignty's fences, walls and roads go down as lines — "the same drag-and-lay as the road tool" —
+and the placement rules knew one building at a click. One gap, closed:
+
+- ~~**No line placement.**~~ **Closed.** `Placing::line(kind)`: pressed on a cell and released on
+  another, one piece on every cell between them, each sharing a side with the next
+  (`gizmo_rts::line_cells`, so a wall has no diagonal gap); the frame returns them as `laid`
+  (`LineConfirmed`, taken cells left out; Shift lays another). While the button is held the
+  overlay draws a ghost on every cell of the line, green or red each. `Placing::new` for the click
+  placement. Tests: the line steps side to side end to end; a drag lays the free cells and ends
+  placing; the preview shows one ghost a cell.
+
 ### C16au. Networks of places (2026-11-30, Sovereignty's phase 2, roadmap #18)
 
 Sovereignty counts a depot's stock as the town center's only while a road joins them, and plans

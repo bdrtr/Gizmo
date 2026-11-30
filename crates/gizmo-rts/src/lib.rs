@@ -19,7 +19,8 @@
 //! - [`groups`]: the ten [`ControlGroups`].
 //! - [`order`]: [`OrderRequest`] — what the player pointed at, before the game decides what it
 //!   means — and the [`ArmedCommand`] a command button sets.
-//! - [`placement`]: the [`PlacementGrid`] of free and taken cells, and footprints that snap to it.
+//! - [`placement`]: the [`PlacementGrid`] of free and taken cells, footprints that snap to it, and
+//!   lines of pieces laid by a drag (walls, fences, roads).
 //! - [`spatial`]: the [`PointGrid`] — "the nearest enemy within 10 m" without a physics body.
 //! - [`formation`]: a group ordered as one — each member's slot, front rank first, and the group's
 //!   pace.
@@ -46,7 +47,7 @@ pub use controller::{RtsController, RtsFrame, RtsInput, RtsState};
 pub use gesture::{Gesture, PointerGesture};
 pub use groups::{ControlGroups, GROUP_COUNT};
 pub use order::{ArmedCommand, OrderKind, OrderRequest, OrderTarget};
-pub use placement::{CellRect, PlacementConfirmed, PlacementGrid, Placing};
+pub use placement::{line_cells, CellRect, LineConfirmed, PlacementConfirmed, PlacementGrid, Placing};
 pub use selection::{Candidate, SelectMode, Selectable, Selection};
 pub use graph::Graph;
 pub use spatial::PointGrid;

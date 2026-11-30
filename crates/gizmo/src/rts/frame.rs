@@ -271,6 +271,30 @@ mod tests {
         assert!(marks(&world).is_empty(), "gone after the moment");
     }
 
+    /// A fence is laid by a drag: while the button is held the ghost covers every cell from where
+    /// it was pressed to the pointer, and releasing lays them all.
+    #[test]
+    fn a_line_is_previewed_cell_by_cell_and_laid_on_release() {
+        let (mut world, _) = scene();
+        rts_setup(&mut world);
+        world.insert_resource(PlacementGrid::centred(1.0, 30, 30));
+        world.insert_resource(Placing::line(4));
+        let from = pixel(&world, Vec3::new(-3.5, 0.0, 2.5));
+        let to = pixel(&world, Vec3::new(2.5, 0.0, 2.5));
+        frame(&mut world, |i| {
+            i.set_mouse_position(from.x, from.y);
+            i.on_mouse_button_pressed(mouse::LEFT);
+        });
+        frame(&mut world, |i| i.set_mouse_position(to.x, to.y));
+        super::super::rts_overlays(&mut world);
+        let hidden = world.query::<&IsHidden>();
+        let ghosts = world.query::<(Entity, &MeshSource)>().iter().filter(|(e, m)| m.0 == "standard_cube" && hidden.get(*e).is_none()).count();
+        assert_eq!(ghosts, 7, "one ghost a cell, -3.5 to 2.5");
+        let laid = frame(&mut world, |i| i.on_mouse_button_released(mouse::LEFT)).laid.expect("a line");
+        assert_eq!(laid.cells.len(), 7);
+        assert!(world.get_resource::<Placing>().is_none(), "placing ends");
+    }
+
     /// A selected thing gets a ring, not a disc: a torus whose band is about as thick whatever the
     /// ring's size.
     #[test]
