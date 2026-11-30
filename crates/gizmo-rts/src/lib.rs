@@ -20,6 +20,7 @@
 //! - [`order`]: [`OrderRequest`] — what the player pointed at, before the game decides what it
 //!   means — and the [`ArmedCommand`] a command button sets.
 //! - [`placement`]: the [`PlacementGrid`] of free and taken cells, and footprints that snap to it.
+//! - [`spatial`]: the [`PointGrid`] — "the nearest enemy within 10 m" without a physics body.
 //! - [`controller`]: [`RtsController`], all of the above as one function of one frame.
 //!
 //! The engine does not decide what an order *does*. A right click is an [`OrderKind::Smart`]
@@ -33,6 +34,7 @@ pub mod groups;
 pub mod order;
 pub mod placement;
 pub mod selection;
+pub mod spatial;
 
 pub use controller::{RtsController, RtsFrame, RtsInput, RtsState};
 pub use gesture::{Gesture, PointerGesture};
@@ -40,6 +42,7 @@ pub use groups::{ControlGroups, GROUP_COUNT};
 pub use order::{ArmedCommand, OrderKind, OrderRequest, OrderTarget};
 pub use placement::{CellRect, PlacementConfirmed, PlacementGrid, Placing};
 pub use selection::{Candidate, SelectMode, Selectable, Selection};
+pub use spatial::PointGrid;
 
 /// The common types, for `use gizmo_rts::prelude::*`.
 pub mod prelude {

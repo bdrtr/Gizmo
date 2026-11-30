@@ -3095,6 +3095,7 @@ dependencies = [
 name = "gizmo-rts"
 version = "0.11.0"
 dependencies = [
+ "criterion",
  "gizmo-core",
  "gizmo-math",
  "serde",

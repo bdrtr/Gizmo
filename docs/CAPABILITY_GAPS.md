@@ -2234,6 +2234,18 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16ar. Where things are, without a body (2026-11-30, Sovereignty's phase 2, roadmap #4)
+
+A strategy game asks "the nearest enemy within 10 m" every step for every unit, and its units are
+not physics bodies, so the broadphase's `SpatialHash` (keyed by body) could not answer. One gap,
+closed:
+
+- ~~**No spatial query for plain points.**~~ **Closed.** `gizmo_rts::PointGrid<K>`: points on the
+  ground with the game's own key, bucketed in square cells; `within` (in key order) and `nearest`
+  (with a filter, ties by key). Deterministic — cells visited in a fixed order, ties by key — so a
+  lockstep simulation can use it. Measured (`cargo bench -p gizmo-rts --bench spatial_bench`):
+  600 units, the grid rebuilt and each asking for its nearest enemy within 10 m, 99 µs a step.
+
 ### C16ap. A built model's parts, found by their material (2026-11-29, Sovereignty)
 
 Sovereignty draws its units as skinned models placed by `GltfModel`, and tints the part made of
