@@ -163,13 +163,15 @@ pub(crate) fn record(renderer: &mut crate::Renderer, encoder: &mut wgpu::Command
     };
     let mut pass = begin(encoder);
     for layer in layers {
-        let split = frosted.iter().find(|f| f.0 == layer).map(|f| f.1);
-        if let Some(k) = split {
+        let frost = frosted.iter().find(|f| f.layer == layer);
+        let split = frost.map(|f| f.before);
+        if let Some(f) = frost {
+            let k = f.before;
             if let Some(t) = renderer.text.as_ref().filter(|_| has_text) {
                 t.render_overlay_rects_part(&mut pass, &renderer.device, format, renderer.scene.view_bind_group(), layer, 0..k);
             }
             drop(pass);
-            renderer.blur_backdrop(encoder, texture);
+            renderer.blur_backdrop(encoder, texture, f.bounds);
             pass = begin(encoder);
         }
         let device = &renderer.device;

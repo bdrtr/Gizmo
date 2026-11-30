@@ -107,6 +107,17 @@ impl GlyphInstance {
     }
 }
 
+/// An overlay layer that holds a frosted box this frame ([`TextRenderer::frosted_layers`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FrostedLayer {
+    pub(crate) layer: i32,
+    /// How many of the layer's backgrounds come before its first frosted box.
+    pub(crate) before: u32,
+    /// What its frosted boxes cover, `[left, top, right, bottom]` as fractions of the screen: the blur is made
+    /// there alone (`ui_backdrop`).
+    pub(crate) bounds: [f32; 4],
+}
+
 /// Fonts, the glyph atlas, and the pipelines that draw them.
 pub struct TextRenderer {
     /// Group 2: the blurred frame a styled box with a backdrop samples (`crate::ui_backdrop`), and the
@@ -119,7 +130,7 @@ pub struct TextRenderer {
     /// so far right before it — the layers under it and the backgrounds queued before it in its own layer (a
     /// dialog's veil, its parent).
     backdrop_sigma: f32,
-    frosted_layers: Vec<(i32, u32)>,
+    frosted_layers: Vec<FrostedLayer>,
     /// The clip the styled boxes and shadows queued next are cut to ([`set_clip`](Self::set_clip)).
     box_clip: [f32; 4],
     /// The next boxes' borders are dashed ([`set_box_dashed`](Self::set_box_dashed)).
@@ -593,8 +604,8 @@ impl TextRenderer {
     }
 
     /// The overlay layers that hold a frosted box this frame, each with how many of its backgrounds come
-    /// before its first one.
-    pub(crate) fn frosted_layers(&self) -> Vec<(i32, u32)> {
+    /// before its first one and what its frosted boxes cover.
+    pub(crate) fn frosted_layers(&self) -> Vec<FrostedLayer> {
         self.frosted_layers.clone()
     }
 
@@ -729,9 +740,17 @@ impl TextRenderer {
         }
         if let Some((blur, _)) = backdrop {
             self.backdrop_sigma = self.backdrop_sigma.max(blur);
-            if !self.frosted_layers.iter().any(|f| f.0 == self.layer) {
-                let before = self.rect_layers.iter().filter(|l| **l == self.layer).count() as u32;
-                self.frosted_layers.push((self.layer, before));
+            let screen = screen_size.max(Vec2::ONE);
+            let (lo, hi) = (top_left / screen, (top_left + size) / screen);
+            let at = [lo.x, lo.y, hi.x, hi.y];
+            match self.frosted_layers.iter_mut().find(|f| f.layer == self.layer) {
+                Some(f) => {
+                    f.bounds = [f.bounds[0].min(at[0]), f.bounds[1].min(at[1]), f.bounds[2].max(at[2]), f.bounds[3].max(at[3])];
+                }
+                None => {
+                    let before = self.rect_layers.iter().filter(|l| **l == self.layer).count() as u32;
+                    self.frosted_layers.push(FrostedLayer { layer: self.layer, before, bounds: at });
+                }
             }
         }
         let (a, b) = (Self::ndc(top_left, screen_size), Self::ndc(top_left + size, screen_size));

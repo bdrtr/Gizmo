@@ -352,6 +352,11 @@ impl Renderer {
         if surface_caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
             usage |= wgpu::TextureUsages::COPY_SRC;
         }
+        // `TEXTURE_BINDING`, where offered, lets the UI's frosted glass read the frame where it is drawn
+        // instead of copying it out first (`ui_backdrop`). Asked for on the same terms as `COPY_SRC`.
+        if surface_caps.usages.contains(wgpu::TextureUsages::TEXTURE_BINDING) {
+            usage |= wgpu::TextureUsages::TEXTURE_BINDING;
+        }
 
         let config = wgpu::SurfaceConfiguration {
             usage,

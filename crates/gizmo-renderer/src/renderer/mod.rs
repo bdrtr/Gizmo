@@ -1647,14 +1647,15 @@ impl Renderer {
     /// Blurs what is on `output` so far — the scene, and the overlay layers drawn before the layer about
     /// to be — for the frosted UI boxes of that layer (`crate::ui_backdrop`), and hands it to the text
     /// renderer, which draws those boxes over it.
-    pub(crate) fn blur_backdrop(&mut self, encoder: &mut wgpu::CommandEncoder, output: &wgpu::Texture) {
+    /// Only where `bounds` (the layer's frosted boxes, fractions of the output) can read it is made.
+    pub(crate) fn blur_backdrop(&mut self, encoder: &mut wgpu::CommandEncoder, output: &wgpu::Texture, bounds: [f32; 4]) {
         let sigma = self.text.as_ref().map_or(0.0, |t| t.backdrop_sigma());
         if sigma <= 0.0 {
             return;
         }
         let backdrop = self.ui_backdrop.get_or_insert_with(crate::ui_backdrop::Backdrop::new);
         let blur = self.ui_blur.get_or_insert_with(|| crate::ui_blur::Blur::new(&self.device));
-        if !backdrop.record(&self.device, &self.queue, encoder, blur, output, sigma) {
+        if !backdrop.record(&self.device, &self.queue, encoder, blur, output, sigma, bounds) {
             return;
         }
         if let (Some(text), Some(view)) = (self.text.as_mut(), backdrop.blurred()) {

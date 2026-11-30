@@ -2805,6 +2805,20 @@ fn a_frosted_box_shows_the_scene_behind_it_blurred() {
         assert!(bl + 20 < wl && br > wr + 20, "inside the frosted box the line is soft: {bl} {br} (sharp {wl} {wr})");
         let (hl, hr) = (g(l, 65), g(r, 65));
         assert!(hl > bl + 5 && hl + 5 < wl && hr + 5 < br && hr > wr + 5, "at half opacity, half way: {hl} {hr} (blurred {bl} {br}, sharp {wl} {wr})");
+        // The blur is made only where a layer's frosted boxes read it (`ui_backdrop::regions`), and what they read
+        // there is the same: the upper box alone shows what it showed beside the lower one, whose region was the
+        // two boxes' together.
+        let lower = world.query::<(gizmo_core::entity::Entity, &crate::ui::UiTransform)>().iter().map(|(e, _)| e).next().expect("the half-opacity box");
+        world.despawn(lower);
+        super::batching::clear_render_cache();
+        let alone = render_world(&mut renderer, &mut world).await;
+        super::batching::clear_render_cache();
+        for x in 40..88 {
+            for y in [12, 25, 38] {
+                let (was, now) = (f[(y * 128 + x) * 4 + 1], alone[(y * 128 + x) * 4 + 1]);
+                assert!(was.abs_diff(now) <= 1, "the upper box at ({x}, {y}): {was} beside the lower one, {now} alone");
+            }
+        }
         // Faded right out, a frosted box is gone: it was drawn at full strength, its backdrop dropped (Aevum's
         // selection panel, faded when nothing is selected, left its frame and its dark glass on the screen).
         let mut world = World::new();
