@@ -2234,6 +2234,24 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16ax. A ribbon along a curve, on the ground (2026-11-30, Sovereignty's phase 2, roadmap #14; `yol`)
+
+Sovereignty's tracks, stone roads, rail beds and bridges are strips a player draws as a few points.
+Two gaps, closed:
+
+- ~~**No ribbon along a curve.**~~ **Closed.** `ribbon_data` / `MeshData::ribbon(points, &Ribbon, ground)`:
+  a uniform Catmull–Rom curve through the points, resampled every `step` metres, a cross-section
+  perpendicular to it at each sample set on `ground(x, z)` (lifted against z-fighting), a skirt down
+  from each edge so a slope shows no gap, UVs across 0–1 and along at the texture's own length. The
+  ground is the caller's: a heightfield, a flat map, a bridge's level deck.
+- ~~**The drawn terrain's height could not be read.**~~ **Closed.** `AssetManager::terrain_height_at`:
+  the height of `terrain_triangles`' surface at a point, the same cell, diagonal and plane — so what
+  is laid on it sits on the ground as drawn, without a physics world.
+
+`yol --test`: a track and a stone road over hills, every top corner exactly on the drawn ground
+(0.0000 m off), every skirt's foot under it, a bridge deck level and 4.7 m over the valley, the
+road's texture repeating 66.55 times along its 106.5 m.
+
 ### C16aw. Gates, and no walking through walls (2026-11-30, Sovereignty's phase 2: the gate)
 
 Sovereignty's gate lets its owner's units through and stops everyone else's; every cell was ground

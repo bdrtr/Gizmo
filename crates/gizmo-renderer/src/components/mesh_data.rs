@@ -97,6 +97,13 @@ impl MeshData {
         crate::asset::primitives::extrude::extrude_data(outline, depth).map(Self::new)
     }
 
+    /// A ribbon through `points` (on the ground plane, XZ) laid on `ground(x, z)` — a road, a
+    /// track, a bridge deck: see [`ribbon_data`](crate::asset::primitives::ribbon::ribbon_data).
+    #[must_use]
+    pub fn ribbon(points: &[Vec2], ribbon: &crate::asset::primitives::ribbon::Ribbon, ground: &dyn Fn(f32, f32) -> f32) -> Self {
+        Self::new(crate::asset::primitives::ribbon::ribbon_data(points, ribbon, ground))
+    }
+
     /// A closed 2-D profile swept round the Y axis — see
     /// [`sweep_data`](crate::asset::primitives::extrude::sweep_data).
     #[must_use]

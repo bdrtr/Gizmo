@@ -91,4 +91,23 @@ impl crate::asset::AssetManager {
         }
         out
     }
+
+    /// The height of [`terrain_triangles`](Self::terrain_triangles)' surface at world `(x, z)`:
+    /// the same cell, the same diagonal, the same plane, so what is laid on it (a road, a
+    /// marker) sits on the ground as drawn. Clamped to the terrain's edge outside it; 0 for
+    /// heights that do not fit `cols × rows`.
+    pub fn terrain_height_at(heights: &[f32], cols: u32, rows: u32, width: f32, depth: f32, max_height: f32, x: f32, z: f32) -> f32 {
+        if cols < 2 || rows < 2 || heights.len() != (cols as usize) * (rows as usize) {
+            return 0.0;
+        }
+        let fx = ((x + width / 2.0) / width * (cols as f32 - 1.0)).clamp(0.0, cols as f32 - 1.0);
+        let fz = ((z + depth / 2.0) / depth * (rows as f32 - 1.0)).clamp(0.0, rows as f32 - 1.0);
+        let (col, row) = ((fx as u32).min(cols - 2), (fz as u32).min(rows - 2));
+        let (u, v) = (fx - col as f32, fz - row as f32);
+        let h = |c: u32, r: u32| heights[(r * cols + c) as usize];
+        let (h00, h01, h10, h11) = (h(col, row), h(col + 1, row), h(col, row + 1), h(col + 1, row + 1));
+        // The cell's two triangles meet on the (row, col)–(row+1, col+1) diagonal.
+        let unit = if v >= u { h00 + (h11 - h10) * u + (h10 - h00) * v } else { h00 + (h01 - h00) * u + (h11 - h01) * v };
+        unit * max_height
+    }
 }

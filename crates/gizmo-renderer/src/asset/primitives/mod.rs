@@ -5,6 +5,7 @@
 mod cuboid;
 /// Extrusion and sweeping: one machine, and the 2-D outlines it eats.
 pub mod extrude;
+pub mod ribbon;
 mod flat;
 mod round;
 mod terrain;
@@ -203,6 +204,23 @@ mod geometry_tests {
 
     use crate::asset::AssetManager;
     use gizmo_math::Vec3;
+
+    /// The height read off the terrain is the height of the triangle drawn there: at every
+    /// vertex, and in the middle of each triangle of a bumpy patch.
+    #[test]
+    fn terrain_height_at_is_the_drawn_surface() {
+        let (cols, rows) = (5u32, 4u32);
+        let heights: Vec<f32> = (0..cols * rows).map(|i| ((i * 37 % 11) as f32) / 10.0).collect();
+        let tris = AssetManager::terrain_triangles(&heights, cols, rows, 8.0, 6.0, 3.0);
+        for t in tris.chunks(3) {
+            let p: Vec<Vec3> = t.iter().map(|v| Vec3::from(v.position)).collect();
+            let mid = (p[0] + p[1] + p[2]) / 3.0;
+            for q in [p[0], p[1], p[2], mid] {
+                let h = AssetManager::terrain_height_at(&heights, cols, rows, 8.0, 6.0, 3.0, q.x, q.z);
+                assert!((h - q.y).abs() < 1e-4, "at ({}, {}): {h} against the drawn {}", q.x, q.z, q.y);
+            }
+        }
+    }
 
     fn radial(p: [f32; 3]) -> f32 {
         (p[0] * p[0] + p[2] * p[2]).sqrt()
