@@ -167,7 +167,14 @@ fn draw_camera_view_with(
             // What casts into the rain map is gathered as a shadow map's casters are: off screen too.
             let mut casters = setup.shadow_view_projs();
             casters.extend(rain_map.map(|(m, _)| m));
-            batching::collect_draw_items(world, renderer, unjittered_view_proj, &casters, cam_pos, velocity_read)
+            // An off-screen caster goes into the sun's cascades only where its shadow can land in the view (the
+            // cascades come first in `casters`): the view as deep as they reach, seen down the sun.
+            let sun = setup.draws_cascades().then(|| {
+                let drawn = crate::renderer::csm::CASCADES_DRAWN;
+                let reach = setup.frame.shadows.cascade_splits[drawn - 1];
+                (drawn, sun_reach(unjittered_view_proj, cam_pos, cam_forward, reach, setup.frame.sun.direction))
+            });
+            batching::collect_draw_items(world, renderer, unjittered_view_proj, &casters, sun.as_ref().map(|(n, r)| (*n, r)), cam_pos, velocity_read)
         };
     record_render_stats(renderer, &draw_items, elapsed_time);
     laps.draw_lap(renderer, "view.batch");
@@ -251,6 +258,23 @@ fn draw_camera_view_with(
     renderer.run_post_processing_in(encoder, view, region, overlay);
     laps.draw_lap(renderer, "view.post");
     renderer.gpu_mark(encoder, "gpu.post");
+}
+
+/// The ground the sun's shadows can reach in a view (`math::frustum::ShadowReach`): the view's frustum, cut
+/// `reach` deep along `forward` — as far as the cascades go — seen along the sun's `direction`.
+pub(super) fn sun_reach(view_proj: Mat4, cam_pos: Vec3, forward: Vec3, reach: f32, direction: Vec3) -> crate::math::frustum::ShadowReach {
+    let inv = view_proj.inverse();
+    let mut corners = [crate::math::Vec3A::ZERO; 8];
+    for (i, (x, y)) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].into_iter().enumerate() {
+        let near = inv.project_point3(Vec3::new(x, y, 0.0));
+        let far = inv.project_point3(Vec3::new(x, y, 1.0));
+        // Along the corner's edge to where it is `reach` deep, or the far plane if that is nearer.
+        let along = (far - near).dot(forward);
+        let t = if along > 1e-6 { ((reach - (near - cam_pos).dot(forward)) / along).clamp(0.0, 1.0) } else { 1.0 };
+        corners[i] = near.into();
+        corners[i + 4] = (near + (far - near) * t).into();
+    }
+    crate::math::frustum::ShadowReach::new(corners, direction.into())
 }
 
 /// Where a view's camera stands and how it projects, before the TAA jitter: the drawn camera's,

@@ -1350,7 +1350,7 @@ fn a_static_city_frame_cpu_cost() {
             crate::renderer::material_sync::sync_material_descriptions(&mut world);
             let t2 = std::time::Instant::now();
             let (items, uploaded) =
-                super::batching::collect_draw_items(&world, &mut renderer, view_proj, &[view_proj; 4], cam, true);
+                super::batching::collect_draw_items(&world, &mut renderer, view_proj, &[view_proj; 4], None, cam, true);
             let t3 = std::time::Instant::now();
             drawn = uploaded;
             std::hint::black_box(items);
@@ -1585,7 +1585,7 @@ fn opaque_draws_come_grouped_by_material() {
         let view_proj = gizmo_math::Mat4::perspective_rh(1.0, 1.0, 0.1, 100.0)
             * gizmo_math::Mat4::look_at_rh(cam, Vec3::ZERO, Vec3::Y);
         super::batching::clear_render_cache();
-        let (items, _) = super::batching::collect_draw_items(&world, &mut renderer, view_proj, &[view_proj; 4], cam, true);
+        let (items, _) = super::batching::collect_draw_items(&world, &mut renderer, view_proj, &[view_proj; 4], None, cam, true);
         super::batching::clear_render_cache();
         let opaque: Vec<_> = items.iter().filter(|i| i.layer == super::batching::DrawLayer::Opaque).collect();
         assert_eq!(opaque.len(), 6, "six objects, six batches");
@@ -1645,7 +1645,7 @@ fn arena_meshes_of_one_material_are_one_batch() {
         let cam = Vec3::new(0.0, 3.0, 40.0);
         let view_proj = gizmo_math::Mat4::perspective_rh(1.2, 1.0, 0.1, 200.0) * gizmo_math::Mat4::look_at_rh(cam, Vec3::ZERO, Vec3::Y);
         super::batching::clear_render_cache();
-        let (items, _) = super::batching::collect_draw_items(&world, &mut renderer, view_proj, &[view_proj; 4], cam, false);
+        let (items, _) = super::batching::collect_draw_items(&world, &mut renderer, view_proj, &[view_proj; 4], None, cam, false);
         super::batching::clear_render_cache();
         let drawn: Vec<_> = items.iter().filter(|i| i.camera_count > 0).collect();
         assert_eq!(drawn.len(), 2, "two materials, one buffer: two batches, not {}", drawn.len());
@@ -1687,11 +1687,11 @@ fn kept_objects_draw_what_a_collection_from_nothing_draws() {
         // A sun's map over the whole scene: what the camera turns away from still casts into it.
         let cascade = gizmo_math::Mat4::orthographic_rh(-30.0, 30.0, -30.0, 30.0, -60.0, 60.0)
             * gizmo_math::Mat4::look_at_rh(Vec3::new(0.0, 20.0, 0.0), Vec3::ZERO, Vec3::Z);
-        let _ = super::batching::collect_draw_items(world, renderer, view_proj, &[cascade; 4], eye, true);
+        let _ = super::batching::collect_draw_items(world, renderer, view_proj, &[cascade; 4], None, eye, true);
         let kept = super::batching::last_records();
         let from_kept = super::batching::last_kept_draws();
         super::batching::with_fresh_cache(|| {
-            let _ = super::batching::collect_draw_items(world, renderer, view_proj, &[cascade; 4], eye, true);
+            let _ = super::batching::collect_draw_items(world, renderer, view_proj, &[cascade; 4], None, eye, true);
         });
         let fresh = super::batching::last_records();
         assert_eq!(kept.len(), fresh.len(), "{step}: {} records kept, {} from nothing", kept.len(), fresh.len());
@@ -1929,6 +1929,7 @@ fn a_scene_past_the_instance_capacity_grows_the_buffer_instead_of_dropping_meshe
             &mut renderer,
             view_proj,
             &[gizmo_math::Mat4::IDENTITY; 4],
+            None,
             Vec3::new(0.0, 0.0, 40.0),
             true,
         );
@@ -11640,11 +11641,55 @@ fn an_unseen_object_that_casts_nothing_uploads_nothing() {
         let view_proj = gizmo_math::Mat4::perspective_rh(1.0, 1.0, 0.1, 100.0)
             * gizmo_math::Mat4::look_at_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
         let cascade = gizmo_math::Mat4::orthographic_rh(-50.0, 50.0, -50.0, 50.0, -50.0, 50.0);
-        let (_, casting) = crate::systems::render::batching::collect_draw_items(&world, &mut renderer, view_proj, &[cascade; 4], Vec3::ZERO, true);
+        let (_, casting) = crate::systems::render::batching::collect_draw_items(&world, &mut renderer, view_proj, &[cascade; 4], None, Vec3::ZERO, true);
         assert_eq!(casting, 1, "the setup: as a caster it goes to the shadow maps");
         world.query_mut::<&mut MeshRenderer>().get_mut(e).expect("renderer").shadows = ShadowCasting::Off;
-        let (_, silent) = crate::systems::render::batching::collect_draw_items(&world, &mut renderer, view_proj, &[cascade; 4], Vec3::ZERO, true);
+        let (_, silent) = crate::systems::render::batching::collect_draw_items(&world, &mut renderer, view_proj, &[cascade; 4], None, Vec3::ZERO, true);
         assert_eq!(silent, 0, "unseen and casting nothing, and still uploaded");
+    });
+}
+
+/// An object off screen goes into the sun's shadow maps only where its shadow can land in the view
+/// (`ShadowReach`): with the sun straight down, a cube above the view, its shadow on the ground in front of the
+/// camera, is uploaded, and one behind the camera, whose shadow falls behind it too, is not — though both are in
+/// the cascade's box. Without the sun's reach both were (Aevum on a phone: 1 203 casters for 638 objects in view).
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn an_off_screen_caster_goes_into_the_suns_maps_only_where_its_shadow_can_land() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(64, 64).await;
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        let mut world = World::new();
+        for at in [Vec3::new(0.0, 30.0, -20.0), Vec3::new(0.0, 0.0, 20.0)] {
+            let e = world.spawn();
+            world.add_component(e, GlobalTransform { matrix: gizmo_math::Mat4::from_translation(at) });
+            world.add_component(e, AssetManager::create_cube(&renderer.device));
+            world.add_component(e, Material::new(tex.clone()));
+            world.add_component(e, MeshRenderer::new());
+        }
+        // Looking down -z from the origin, 40 m deep; both cubes out of view, both in the cascade's box.
+        let view_proj = gizmo_math::Mat4::perspective_rh(1.0, 1.0, 0.1, 100.0)
+            * gizmo_math::Mat4::look_at_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
+        let cascade = gizmo_math::Mat4::orthographic_rh(-50.0, 50.0, -50.0, 50.0, -50.0, 50.0);
+        let reach = super::view::sun_reach(view_proj, Vec3::ZERO, Vec3::NEG_Z, 40.0, Vec3::NEG_Y);
+        let collect = |world: &World, renderer: &mut Renderer, sun| {
+            super::batching::clear_render_cache();
+            let (_, uploaded) = super::batching::collect_draw_items(world, renderer, view_proj, &[cascade; 4], sun, Vec3::ZERO, true);
+            uploaded
+        };
+        assert_eq!(collect(&world, &mut renderer, None), 2, "the setup: both are in the cascade's box");
+        assert_eq!(collect(&world, &mut renderer, Some((4, &reach))), 1, "only the one whose shadow lands in view");
+        // A local light's map takes a caster whatever the sun's reach says: here the last map is a light's.
+        assert_eq!(collect(&world, &mut renderer, Some((3, &reach))), 2, "the fourth map is a light's, and takes both");
+        super::batching::clear_render_cache();
     });
 }
 

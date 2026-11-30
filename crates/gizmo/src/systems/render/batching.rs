@@ -736,6 +736,10 @@ pub(super) fn collect_draw_items(
     renderer: &mut Renderer,
     unjittered_view_proj: Mat4,
     shadow_vp: &[Mat4],
+    // The first `n` of `shadow_vp` are the sun's cascades, and what an off-screen caster can shadow in the view
+    // seen down the sun: such a caster goes into them only if it can shadow something in view. `None` leaves
+    // every caster inside a map's frustum in it.
+    sun: Option<(usize, &crate::math::frustum::ShadowReach)>,
     cam_pos: Vec3,
     // Whether anything reads the G-buffer's velocity this frame (TAA, motion blur, SSR). Without a
     // reader there is no last-frame model to look up, keep or upload for any instance.
@@ -807,6 +811,7 @@ pub(super) fn collect_draw_items(
             hidden_any,
             frustum,
             shadow_frusta: &shadow_frusta,
+            sun,
             occlusion: occlusion.as_ref(),
             unjittered_view_proj,
             vertical_scale,
@@ -951,6 +956,8 @@ struct Walk<'a> {
     hidden_any: bool,
     frustum: crate::math::Frustum,
     shadow_frusta: &'a [crate::math::Frustum],
+    /// `collect_draw_items`'s `sun`.
+    sun: Option<(usize, &'a crate::math::frustum::ShadowReach)>,
     occlusion: Option<&'a crate::renderer::occlusion::OcclusionBuffer>,
     unjittered_view_proj: Mat4,
     vertical_scale: f32,
@@ -1349,6 +1356,14 @@ impl Walk<'_> {
         // and the camera turned away: all of them still uploaded.
         if !camera && !p.casts {
             return Seen::Culled;
+        }
+        // Off screen, in a cascade's box but nowhere its shadow could land in the view: the cascades are fitted to
+        // a sphere round the view, which takes in far more than the view can show a shadow on.
+        if let Some((maps, reach)) = self.sun.filter(|_| !camera) {
+            let other = self.shadow_frusta.iter().skip(maps).any(|f| f.intersects_aabb(p.aabb));
+            if !other && !reach.may_shadow(p.aabb) {
+                return Seen::Culled;
+            }
         }
         // In view, and behind an occluder: the same as off screen. An occluder is not
         // tested, and neither is what is pinned to the far plane rather than placed in

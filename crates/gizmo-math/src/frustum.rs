@@ -364,6 +364,161 @@ impl Frustum {
 // Tests
 // ---------------------------------------------------------------------------
 
+/// The ground a shadow can reach in a view, seen down the light: what the view's volume covers when every
+/// point of it is slid along the light without end, which is the view's eight corners projected onto a plane
+/// across the light. A shadow caster can darken something in the view only if it lies over that ground too —
+/// [`may_shadow`](Self::may_shadow). An exact test of the projections, conservative as a cull must be: the
+/// light is taken to run both ways without end, and nothing in between to stop it.
+///
+/// A shadow map fitted round a view takes in far more than this: the cascades are fitted to a sphere round the
+/// view's corners so their texels do not crawl as it turns (`gizmo-renderer`'s `csm`), and a strategy game's
+/// view, looking down at a slant, is a wide wedge that such a sphere covers twice over. Every caster in the
+/// map's box was drawn into it — 1 203 against the 638 objects in view, in Aevum on a phone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadowReach {
+    /// Across the light: the plane's two axes.
+    u: Vec3A,
+    v: Vec3A,
+    /// The view's corners in that plane, a convex polygon counter-clockwise.
+    hull: Vec<glam::Vec2>,
+}
+
+impl ShadowReach {
+    /// The view whose eight `corners` are given (any order), lit along `light` (the way the light travels).
+    pub fn new(corners: [Vec3A; 8], light: Vec3A) -> Self {
+        let l = light.normalize_or(Vec3A::NEG_Y);
+        let u = l.any_orthonormal_vector();
+        let v = l.cross(u);
+        let hull = convex_hull(corners.iter().map(|c| glam::Vec2::new(c.dot(u), c.dot(v))).collect());
+        Self { u, v, hull }
+    }
+
+    /// Whether a caster in `aabb` can shadow anything in the view: its own projection meets the view's.
+    pub fn may_shadow(&self, aabb: Aabb) -> bool {
+        if aabb.is_empty() || self.hull.len() < 3 {
+            return !aabb.is_empty();
+        }
+        let corners: Vec<glam::Vec2> = (0..8)
+            .map(|i| {
+                let c = Vec3A::new(
+                    if i & 1 == 0 { aabb.min.x } else { aabb.max.x },
+                    if i & 2 == 0 { aabb.min.y } else { aabb.max.y },
+                    if i & 4 == 0 { aabb.min.z } else { aabb.max.z },
+                );
+                glam::Vec2::new(c.dot(self.u), c.dot(self.v))
+            })
+            .collect();
+        let shape = convex_hull(corners);
+        // Two convex polygons meet unless an edge of one has the other wholly on its outer side.
+        !(separates(&self.hull, &shape) || separates(&shape, &self.hull))
+    }
+}
+
+/// Whether an edge of the counter-clockwise polygon `a` has all of `b` on its outer side.
+fn separates(a: &[glam::Vec2], b: &[glam::Vec2]) -> bool {
+    if a.len() < 3 {
+        return false;
+    }
+    (0..a.len()).any(|i| {
+        let (p, q) = (a[i], a[(i + 1) % a.len()]);
+        let outward = glam::Vec2::new(q.y - p.y, p.x - q.x);
+        b.iter().all(|&x| (x - p).dot(outward) > 0.0)
+    })
+}
+
+/// The convex hull of `points`, counter-clockwise (Andrew's monotone chain). Fewer than three distinct points
+/// give what there is.
+fn convex_hull(mut points: Vec<glam::Vec2>) -> Vec<glam::Vec2> {
+    points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    points.dedup();
+    if points.len() < 3 {
+        return points;
+    }
+    let cross = |o: glam::Vec2, a: glam::Vec2, b: glam::Vec2| (a - o).perp_dot(b - o);
+    let mut hull: Vec<glam::Vec2> = Vec::with_capacity(points.len() * 2);
+    for pass in 0..2 {
+        let start = hull.len();
+        let ordered: Box<dyn Iterator<Item = &glam::Vec2>> = if pass == 0 { Box::new(points.iter()) } else { Box::new(points.iter().rev()) };
+        for &p in ordered {
+            while hull.len() >= start + 2 && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0 {
+                hull.pop();
+            }
+            hull.push(p);
+        }
+        hull.pop();
+    }
+    hull
+}
+
+#[cfg(test)]
+mod shadow_reach_tests {
+    use super::*;
+    use glam::{Mat4, Vec3};
+
+    /// A camera at (0, 10, 10) looking down at the origin, seeing 40 m deep.
+    fn view() -> (Mat4, Frustum) {
+        let vp = Mat4::perspective_rh(0.8, 1.6, 0.5, 40.0) * Mat4::look_at_rh(Vec3::new(0.0, 10.0, 10.0), Vec3::ZERO, Vec3::Y);
+        (vp, Frustum::from_matrix(&vp))
+    }
+
+    fn corners(vp: Mat4) -> [Vec3A; 8] {
+        let inv = vp.inverse();
+        std::array::from_fn(|i| {
+            let ndc = Vec3::new(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { 0.0 } else { 1.0 });
+            Vec3A::from(inv.project_point3(ndc))
+        })
+    }
+
+    fn cube(at: Vec3) -> Aabb {
+        Aabb::from_center_half_extents(Vec3A::from(at), Vec3A::splat(0.5))
+    }
+
+    /// In view: yes. Above the view, out of it: yes when the light falls onto what is in view. Beside the view
+    /// with the light straight down: no — its shadow lands beside it. Slanted toward the view: yes.
+    #[test]
+    fn a_caster_reaches_the_view_only_where_its_shadow_can_land() {
+        let (vp, f) = view();
+        let down = ShadowReach::new(corners(vp), Vec3A::NEG_Y);
+        assert!(down.may_shadow(cube(Vec3::ZERO)));
+        let above = cube(Vec3::new(0.0, 60.0, 0.0));
+        assert!(!f.intersects_aabb(above) && down.may_shadow(above), "out of view, its shadow falls into it");
+        let beside = cube(Vec3::new(60.0, 0.0, 0.0));
+        assert!(!f.intersects_aabb(beside) && !down.may_shadow(beside), "its shadow lands beside the view");
+        let slant = ShadowReach::new(corners(vp), Vec3A::new(-1.0, -0.2, 0.0));
+        assert!(slant.may_shadow(beside), "slanted toward the view, it reaches it");
+    }
+
+    /// Never "no" where the line through the box's centre along the light enters the view: sampled.
+    #[test]
+    fn it_never_culls_a_caster_whose_shadow_can_enter_the_view() {
+        let (vp, f) = view();
+        let mut rng = 0x2545_f491_u32;
+        let mut next = || {
+            rng ^= rng << 13;
+            rng ^= rng >> 17;
+            rng ^= rng << 5;
+            (rng as f32 / u32::MAX as f32) * 2.0 - 1.0
+        };
+        let (mut kept, mut culled) = (0, 0);
+        for _ in 0..3000 {
+            let dir = Vec3::new(next(), next() - 0.6, next()).normalize_or(Vec3::NEG_Y);
+            let reach = ShadowReach::new(corners(vp), Vec3A::from(dir));
+            let at = Vec3::new(next() * 70.0, next() * 40.0, next() * 70.0);
+            // (the box's centre along the line, against every plane: a box test can say "in" for a box that is
+            // only beside a corner)
+            let inside = |p: Vec3| f.planes.iter().all(|pl| pl.signed_distance(Vec3A::from(p)) >= 0.0);
+            let enters = (-3000..3000).any(|i| inside(at + dir * i as f32 * 0.05));
+            if reach.may_shadow(cube(at)) {
+                kept += 1;
+            } else {
+                culled += 1;
+                assert!(!enters, "culled a caster at {at} whose line along {dir} enters the view");
+            }
+        }
+        assert!(culled > 300 && kept > 300, "it decides both ways: {kept} kept, {culled} culled");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Frustum, Intersection, Plane};
