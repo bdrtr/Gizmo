@@ -1039,7 +1039,14 @@ pub fn sync_composite(renderer: &mut crate::Renderer, uniforms: &PostProcessUnif
 /// The source of the post shader: `post_common.wgsl` (the parameters, the tone curves, the vignette and the
 /// dither, which both composites share) and then `main`, the composite itself.
 pub(crate) fn post_shader_source(common: &str, main: &str) -> String {
-    format!("{common}\n{main}")
+    // The height fog first (`fog.wgsl`, the scene's own function: the composite mixes a fog in the display
+    // encoding), without its import path, which is the composer's and not WGSL.
+    let fog: String = crate::pipeline::shaders::FOG_WGSL
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("#define_import_path"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    format!("{fog}\n{common}\n{main}")
 }
 
 /// The post shader this path draws with: the desktop's composite, read from disk first so it hot-reloads,

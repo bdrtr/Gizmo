@@ -72,7 +72,7 @@ use gizmo_math::{Mat4, Vec3};
 /// many lights are actually in view.
 ///
 /// Why not more: the light array lives in the *uniform* block, 64 bytes a light and 4 more for its
-/// shadow's entry, so the hard ceiling is `(65536 - 3328) / 68` = 914 lights, and past a few hundred
+/// shadow's entry, so the hard ceiling is `(65536 - 3312) / 68` = 915 lights, and past a few hundred
 /// the honest move is to put the array in a storage buffer rather than to inch this number toward a
 /// cliff. 256 is a round number well inside the limit that no hand-lit scene is going to reach.
 pub const MAX_LIGHTS: usize = 256;
@@ -96,11 +96,6 @@ pub struct CameraFrame {
     pub far: f32,
     /// The single exposure knob, applied once over the composited HDR in the post pass.
     pub exposure: f32,
-    /// How the composite maps this view to the display, for a fog in the display encoding
-    /// ([`Fog::in_display_space`]): x = 1 when a draw can undo it (a curve `common.wgsl`'s `fog_untonemap` knows,
-    /// no colour look-up, no automatic or local exposure), y = the curve, z = its white point, w = the exposure.
-    /// Zeros: it cannot, and such a fog stays in the scene's light.
-    pub tonemap: [f32; 4],
 }
 
 impl Default for CameraFrame {
@@ -114,7 +109,6 @@ impl Default for CameraFrame {
             near: 0.1,
             far: 2000.0,
             exposure: 1.0,
-            tonemap: [0.0; 4],
         }
     }
 }
@@ -331,10 +325,14 @@ impl Fog {
     /// The same fog, mixed as three.js mixes its `Fog` / `FogExp2`: after the tone mapping and the display encoding,
     /// toward the fog colour's linear value (`fog_fragment` follows `colorspace_fragment`). Far geometry keeps its own
     /// darkness much longer than a fog in the scene's light lets it — a dark forest at the horizon stays dark green
-    /// where the light-space mix turns it a pale grey-green. Each draw maps its colour as the composite will, mixes
-    /// there and maps back, so the composite shows exactly that mix. It needs a curve that can be undone — none,
-    /// Reinhard, ACES or three.js's ACES fit — and no colour look-up or automatic / local exposure; otherwise
-    /// the fog stays in the scene's light.
+    /// where the light-space mix turns it a pale grey-green. The composite mixes it, once a pixel, where the tone
+    /// mapping is done: the draws stand in no fog, and the composite finds each pixel's distance from the depth, as
+    /// the fog of war finds its ground. Any curve, look-up or exposure. What blends over a surface (a pane, a
+    /// particle) takes the fog of the surface behind it, which writes the depth.
+    ///
+    /// Until 2026-11-30 each draw mapped its colour as the composite would, mixed there and mapped back: a phone
+    /// paid that per fragment, overdraw included — 4.4 ms of Aevum's 17.4 ms lit pass on an Adreno 618 — and it
+    /// worked only with a curve it could undo.
     #[must_use]
     pub fn in_display_space(mut self) -> Self {
         self.display = true;
@@ -497,7 +495,12 @@ impl SceneUniforms {
         let SceneFrame { camera, sun, lights, num_lights, unbaked_lights, shadows, environment, elapsed_time } =
             frame;
 
-        let (fog, fog_shape) = frame_fog(environment.preset, environment.preset_2, environment.blend_t, environment.fog);
+        // A fog in the display encoding is the composite's (`PostProcessUniforms::with_display_fog`): the draws stand in
+        // none, an exponential fog of no density.
+        let (fog, fog_shape) = match environment.fog {
+            Some(f) if f.display => ([f.color[0], f.color[1], f.color[2], 0.0], [0.0; 4]),
+            fog => frame_fog(environment.preset, environment.preset_2, environment.blend_t, fog),
+        };
         Self {
             view_proj: camera.view_proj.to_cols_array_2d(),
             camera_pos: camera.position.extend(1.0).to_array(),
@@ -527,7 +530,6 @@ impl SceneUniforms {
                 // lighting pass's `contact_shadow`.
                 [scale, bias, sun.contact_shadow_length.max(0.0), 0.0]
             },
-            display_fog: if environment.fog.is_some_and(|f| f.display) && camera.tonemap[0] > 0.5 { camera.tonemap } else { [0.0; 4] },
             fog,
             fog_shape,
             shadow_bias: [shadows.bias_scale[0], shadows.bias_scale[1], 0.0, 0.0],
@@ -627,6 +629,10 @@ impl Default for PostProcessUniforms {
             inv_view_proj: gizmo_math::Mat4::IDENTITY.to_cols_array_2d(),
             // No fog of war.
             fog_of_war: [[0.0; 4]; 4],
+            // No fog in the display encoding.
+            display_fog: [0.0; 4],
+            display_fog_shape: [0.0; 4],
+            display_fog_camera: [0.0; 4],
         }
     }
 }
@@ -654,6 +660,25 @@ impl PostProcessUniforms {
     pub fn with_fog_of_war(mut self, fog: Option<&crate::fog_of_war::FogOfWarState>, view_proj: gizmo_math::Mat4) -> Self {
         self.inv_view_proj = view_proj.inverse().to_cols_array_2d();
         self.fog_of_war = fog.map_or([[0.0; 4]; 4], |f| f.uniforms);
+        self
+    }
+
+    /// The fog the composite mixes after its tone mapping, from each pixel's depth, seen from `camera`: `fog` when
+    /// it is in the display encoding ([`Fog::in_display_space`]), none otherwise — a fog in the scene's light is the
+    /// draws'. Its depth is read through [`with_fog_of_war`](Self::with_fog_of_war)'s matrix.
+    #[must_use]
+    pub fn with_display_fog(mut self, fog: Option<Fog>, camera: Vec3) -> Self {
+        match fog.filter(|f| f.display) {
+            Some(f) => {
+                (self.display_fog, self.display_fog_shape) = frame_fog(0, 0, 0.0, Some(f));
+                self.display_fog_camera = camera.extend(1.0).to_array();
+            }
+            None => {
+                self.display_fog = [0.0; 4];
+                self.display_fog_shape = [0.0; 4];
+                self.display_fog_camera = [0.0; 4];
+            }
+        }
         self
     }
 
@@ -705,7 +730,7 @@ mod tests {
         assert_eq!(frame_fog(0, 1, 0.5, Some(Fog::linear([0.0; 3], 4.0, 9.0))).0[3], 9.0, "the ramp's end");
         assert_eq!(frame_fog(0, 1, 0.5, Some(Fog::linear([0.0; 3], 4.0, 9.0))).1[2..], [2.0, 4.0]);
 
-        let src = include_str!("shaders/common.wgsl");
+        let src = include_str!("shaders/fog.wgsl");
         let body = &src[src.find("fn height_fog").unwrap()..];
         // The closing brace at the start of a line, whichever line ending the checkout has: Windows' is `\r\n`.
         let body = &body[..body.find("\n}").unwrap()];
@@ -721,7 +746,6 @@ mod tests {
             near: 0.25,
             far: 900.0,
             exposure: 1.4,
-            tonemap: [0.0; 4],
         }
     }
 
@@ -784,7 +808,7 @@ mod tests {
         const LIGHT_BYTES: usize = std::mem::size_of::<LightData>(); // 4 × vec4 = 64
         assert_eq!(LIGHT_BYTES, 64);
         // And 4 bytes a light of `light_shadows`.
-        assert_eq!(std::mem::size_of::<SceneUniforms>(), 3328 + MAX_LIGHTS * (LIGHT_BYTES + 4));
+        assert_eq!(std::mem::size_of::<SceneUniforms>(), 3312 + MAX_LIGHTS * (LIGHT_BYTES + 4));
         assert_eq!(
             std::mem::offset_of!(SceneUniforms, inv_view_proj),
             464 + MAX_LIGHTS * LIGHT_BYTES
@@ -796,7 +820,7 @@ mod tests {
     ///
     /// `maxUniformBufferBindingSize` is **64 KiB** everywhere WebGPU runs — that is the
     /// guaranteed floor, and the number `MAX_LIGHTS` has always been argued against. The argument
-    /// lived in prose: docs/ENGINE.md works out `(65536 − 3328) / 68 = 914` lights as the hard
+    /// lived in prose: docs/ENGINE.md works out `(65536 − 3312) / 68 = 915` lights as the hard
     /// ceiling. Nothing computed it, so raising `MAX_LIGHTS` past it would have compiled, passed
     /// every test, and then failed at **run time** on the first machine that enforces the floor —
     /// as a bind-group validation error, which is the least informative place to learn about an
@@ -825,12 +849,12 @@ mod tests {
         // …and the ceiling the documentation argues from is the one this layout actually has.
         let fixed = block - MAX_LIGHTS * per_light;
         assert_eq!(
-            fixed, 3328,
-            "the block's fixed part (3312 before the display fog, 560 before the fog override, 592 before the shadow bias, 608 \
+            fixed, 3312,
+            "the block's fixed part (3328 with the display fog, 2026-11-28 to 2026-11-30, 560 before the fog override, 592 before the shadow bias, 608 \
              before the sky, 656 before the local shadow layers, 3216 before the wetness, 3232 before \
              the rain map)"
         );
-        assert_eq!((UNIFORM_FLOOR - fixed) / per_light, 914, "the light ceiling docs/ENGINE.md quotes");
+        assert_eq!((UNIFORM_FLOOR - fixed) / per_light, 915, "the light ceiling docs/ENGINE.md quotes");
     }
 
     /// The block carries the frame's local shadows as planned: each light's entry in its slot, each

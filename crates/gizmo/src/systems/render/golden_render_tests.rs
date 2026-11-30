@@ -10905,6 +10905,15 @@ fn a_display_space_fog_mixes_the_shown_colour_as_three_does() {
         }
         // (the same fog in the scene's light lifts the dark green much further)
         assert!(light[1] > shown[1] + 8.0, "scene light {light:?} against display {shown:?}");
+        // Under any curve: the composite mixes it after its own mapping (since 2026-11-30). Each draw used to undo
+        // the mapping, and AgX, which it could not, left the fog in the scene's light.
+        renderer.tonemap_curve = gizmo_renderer::gpu_types::TonemapCurve::AgX;
+        let clear = fog_display_centre(&mut renderer, None).await;
+        let shown = fog_display_centre(&mut renderer, Some(fog.in_display_space())).await;
+        for c in 0..3 {
+            let want = clear[c] + (colour[c] * 255.0 - clear[c]) * f;
+            assert!((shown[c] - want).abs() < 4.0, "AgX, channel {c}: {} — unfogged {:?}, want {want} (f {f})", shown[c], clear);
+        }
     });
 }
 

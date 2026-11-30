@@ -3,7 +3,8 @@
 // and `gpu_types.rs` documents as unused. Nothing caught it because no pass had ever bound this
 // pipeline: the waves were frozen at t = 1.0 in a shader nobody was drawing.
 // No shadow group; skeleton/instance from #{SKELETON_GROUP}/#{INSTANCE_GROUP} (3/4 native, 2/3 web).
-#import gizmo::common::{SceneUniforms, height_fog, apply_fog}
+#import gizmo::common::{SceneUniforms, apply_fog}
+#import gizmo::fog::height_fog
 
 @group(0) @binding(0)
 var<uniform> scene: SceneUniforms;
@@ -212,11 +213,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let lit = mix(water_body, reflected, f) + vec3<f32>(0.7, 0.9, 1.0) * spec * sun_col * 2.0;
     let body_alpha = clamp(in.inst_albedo.a * (0.7 + fresnel * 0.3), 0.0, 1.0);
     // What is reflected is on the surface: the water is opaque as far as it reflects.
-    return vec4<f32>(apply_fog(lit, fog, scene.display_fog), mix(body_alpha, 1.0, f));
+    return vec4<f32>(apply_fog(lit, fog), mix(body_alpha, 1.0, f));
 #else
     let final_color = water_body + sky_reflect * fresnel * 0.5 + (vec3<f32>(0.7, 0.9, 1.0) * spec * sun_col * 2.0);
     // Grazing açıda su daha yansıtıcı/opak → kenar opaklığı fresnel ile biraz artar.
     let alpha = clamp(in.inst_albedo.a * tex_color.a * (0.7 + fresnel * 0.3), 0.0, 1.0);
-    return vec4<f32>(apply_fog(final_color, fog, scene.display_fog), alpha);
+    return vec4<f32>(apply_fog(final_color, fog), alpha);
 #endif
 }

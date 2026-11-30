@@ -8,6 +8,10 @@ use std::collections::HashMap;
 /// registered with the naga_oil composer so any shader can `#import gizmo::common::{...}`.
 const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
 
+/// The height fog (`#define_import_path gizmo::fog`): the scene's draws import it, and the post composites put it
+/// in front of themselves (`post_process::post_shader_source`).
+pub(crate) const FOG_WGSL: &str = include_str!("../shaders/fog.wgsl");
+
 /// Deferred-specific PBR extensions (`#define_import_path gizmo::pbr_ext`): anisotropic GGX,
 /// clear-coat, and the Lazarov env-BRDF LUT. Imports `gizmo::common`, so it is registered
 /// AFTER it below.
@@ -232,6 +236,7 @@ fn engine_composer() -> Result<naga_oil::compose::Composer, String> {
     // `#import gizmo::pbr_ext` pull it in; registering it is otherwise inert. Material after
     // `surface`, which it imports.
     for (source, file_path) in [
+        (FOG_WGSL, "gizmo/fog.wgsl"),
         (COMMON_WGSL, "gizmo/common.wgsl"),
         (PBR_EXT_WGSL, "gizmo/pbr_ext.wgsl"),
         (SURFACE_WGSL, "gizmo/surface.wgsl"),

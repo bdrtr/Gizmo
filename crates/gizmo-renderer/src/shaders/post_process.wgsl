@@ -513,6 +513,9 @@ fn fs_composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // Swapchain is configured as an sRGB format (Bgra8UnormSrgb/Rgba8UnormSrgb)
     // Hardware automatically applies gamma correction upon writing.
     var final_color = mapped;
+    // A fog in the display encoding (`display_fog`), before the fog of war as three.js fogs a material before a
+    // strategy game's patch darkens it.
+    final_color = display_fog(final_color, in.uv, depth_val);
 
     // ── Su-altı atmosferi: kamera bir su hacmindeyken derinlik-bazlı sis (Beer-Lambert) ──
     // view_dist (lineer sahne derinliği) kullanılır; uzak geometri sis rengine gömülür → mavi-yeşil

@@ -10,7 +10,8 @@
 // It samples the shadow group the forward pass already binds at slot 2, so it needs no plumbing of
 // its own. On the web schema that group does not exist (the 4-bind-group limit), and there the
 // shadow term is 1.0 — the same reduction the rest of the web pipeline already makes.
-#import gizmo::common::{SceneUniforms, height_fog, apply_fog, instance_keeps, BAKED_SUN_SHARE, fog_exempt}
+#import gizmo::common::{SceneUniforms, apply_fog, instance_keeps, BAKED_SUN_SHARE, fog_exempt}
+#import gizmo::fog::height_fog
 #import gizmo::surface::{clip_height, clipped_away, rain_on, rain_ripples, ripple_footprint, water_normal, wet_darkening, wet_roughness, WATER_F0}
 #import gizmo::common::{compute_direct_lighting, dielectric_f0}
 #ifdef RAIN_MAP
@@ -600,5 +601,5 @@ fn shade(in: VertexOutput, rain: vec3<f32>, ripples: vec3<f32>, front: bool) -> 
     // framebuffer on the blended (transparent) variant of this pipeline — the opaque variant
     // writes it to the HDR target's unread alpha channel, exactly as it did before.
     let fog = height_fog(in.world_pos, scene.camera_pos.xyz, scene.fog, scene.fog_shape);
-    return vec4<f32>(apply_fog(shaded, fog, scene.display_fog), final_alpha);
+    return vec4<f32>(apply_fog(shaded, fog), final_alpha);
 }

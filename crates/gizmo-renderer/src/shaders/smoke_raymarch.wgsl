@@ -2,7 +2,8 @@
 // 3B fBm yoğunluğunu ışın boyunca march eder; Beer-Lambert geçirgenlik + güneş saçılımı + sahne
 // derinliğine göre occlusion; HDR'ye premultiplied-over kompozit. (Grid/advect/pressure YOK —
 // gerçek Eulerian sim bir sonraki adım.)
-#import gizmo::common::{SceneUniforms, height_fog}
+#import gizmo::common::{SceneUniforms}
+#import gizmo::fog::height_fog
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
 @group(1) @binding(0) var scene_depth: texture_depth_2d;

@@ -55,11 +55,15 @@ fn fs_composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         hdr_color * params.exposure, COLOR_LUT, params.bloom_and_lut.z, params.bloom_and_lut.w, TONEMAP_CURVE,
         params.tonemap.y,
     );
-    // The fog of war, as the desktop's composite applies it: where the depth says the ground is.
-    if (params.fog_of_war[1].w > 0.5) {
+    // A fog in the display encoding, then the fog of war, as the desktop's composite applies them: where the
+    // depth says the surface is (three.js fogs a material before a strategy game's patch darkens it).
+    if (params.display_fog_camera.w > 0.5 || params.fog_of_war[1].w > 0.5) {
         let dims = textureDimensions(t_depth, 0);
         let depth = textureLoad(t_depth, min(vec2<i32>(in.uv * vec2<f32>(dims)), vec2<i32>(dims) - vec2<i32>(1)), 0);
-        color = fog_of_war(color, in.uv, depth, hdr.a);
+        color = display_fog(color, in.uv, depth);
+        if (params.fog_of_war[1].w > 0.5) {
+            color = fog_of_war(color, in.uv, depth, hdr.a);
+        }
     }
     if (VIGNETTE) {
         color *= vignette(in.uv, params.vignette_intensity);

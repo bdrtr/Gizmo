@@ -331,6 +331,13 @@ pub struct PostProcessUniforms {
     /// The fog of war (`crate::fog_of_war::FogOfWar::uniforms`): rect, shape (`w` 1 = on), haze, haze
     /// range. All zero, the default, is none.
     pub fog_of_war: [[f32; 4]; 4],
+    /// A fog in the display encoding (`Fog::in_display_space`), which the composite mixes after its tone mapping
+    /// from each pixel's depth: rgb + density, as the scene's `fog` is; zeros = none.
+    pub display_fog: [f32; 4],
+    /// Its shape, as the scene's `fog_shape` is.
+    pub display_fog_shape: [f32; 4],
+    /// The camera's position, `w` 1 while there is a fog in the display encoding.
+    pub display_fog_camera: [f32; 4],
 }
 
 /// Which curve maps HDR to the display range.
@@ -527,12 +534,8 @@ pub struct SceneUniforms {
     /// gives it: 0 = none, else its first layer + 1, with `LOCAL_SHADOW_CUBE` set for six layers.
     /// Four slots to a row — a uniform array's elements sit 16 bytes apart.
     pub light_shadows: [[u32; 4]; crate::frame_uniforms::MAX_LIGHTS / 4],
-    /// Fog in the display encoding (`Fog::in_display_space`, `common.wgsl`'s `apply_fog`): x = 1 when on, y = the
-    /// composite's tone-mapping curve, z = its white point, w = its exposure; zeros = the fog is in the scene's
-    /// light. Appended at the tail.
-    pub display_fog: [f32; 4],
-    // Total: 3 328 + 68·MAX_LIGHTS bytes (20 720 at MAX_LIGHTS = 256). The 64 KiB uniform floor
-    // caps this layout at 914 lights — checked by `frame_uniforms`'s
+    // Total: 3 312 + 68·MAX_LIGHTS bytes (20 720 at MAX_LIGHTS = 256). The 64 KiB uniform floor
+    // caps this layout at 915 lights — checked by `frame_uniforms`'s
     // `the_scene_block_fits_the_uniform_binding_floor_…`.
 }
 
@@ -981,10 +984,11 @@ mod tonemap_default_tests {
     #[test]
     fn the_block_is_still_a_whole_number_of_vec4s() {
         assert_eq!(std::mem::size_of::<PostProcessUniforms>() % 16, 0);
-        assert_eq!(std::mem::size_of::<PostProcessUniforms>(), 320);
+        assert_eq!(std::mem::size_of::<PostProcessUniforms>(), 368);
         assert_eq!(std::mem::offset_of!(PostProcessUniforms, reproject), 96, "the matrix must start on a vec4 boundary");
         assert_eq!(std::mem::offset_of!(PostProcessUniforms, inv_view_proj), 192);
         assert_eq!(std::mem::offset_of!(PostProcessUniforms, fog_of_war), 256);
+        assert_eq!(std::mem::offset_of!(PostProcessUniforms, display_fog), 320);
     }
 }
 
@@ -1011,7 +1015,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 160, "InstanceRaw");
         assert_eq!(std::mem::size_of::<MaterialParams>(), 48, "MaterialParams = 3×vec4");
         assert_eq!(std::mem::size_of::<LocalShadowLayerRaw>(), 80, "LocalShadowLayerRaw = mat4 + vec4");
-        // The fixed part is 3 328 bytes (3 312 until `display_fog`, 2026-11-28; 560 until `fog` / `fog_shape` and `shadow_bias` were
+        // The fixed part is 3 312 bytes (3 328 with `display_fog`, 2026-11-28 to 2026-11-30; 560 until `fog` / `fog_shape` and `shadow_bias` were
         // appended, 2026-11-02; 608 until the three `sky_*` rows, 2026-11-03; 656 until the local
         // shadow layers, 2026-11-11; 3 216 until `wetness`, 3 232 until the rain map, 2026-11-19); each light slot is 64 bytes of `LightData` and 4 of
         // `light_shadows`. Expressed against MAX_LIGHTS so raising the light ceiling does not
@@ -1019,7 +1023,7 @@ mod tests {
         // layout drifts).
         assert_eq!(
             std::mem::size_of::<SceneUniforms>(),
-            3328 + crate::frame_uniforms::MAX_LIGHTS * 68,
+            3312 + crate::frame_uniforms::MAX_LIGHTS * 68,
             "SceneUniforms total"
         );
     }

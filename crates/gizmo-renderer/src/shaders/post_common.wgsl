@@ -37,6 +37,11 @@ struct PostProcessParams {
     // The fog of war (`crate::fog_of_war`): [0] origin.xz, 1/size.xz; [1] floor, edge start, edge end,
     // on; [2] haze rgb, strength; [3] haze start, end.
     fog_of_war: mat4x4<f32>,
+    // A fog in the display encoding (`Fog::in_display_space`): rgb + density and shape as the scene's `fog` and
+    // `fog_shape` are, and the camera's position with `w` 1 while there is one. See `display_fog`.
+    display_fog: vec4<f32>,
+    display_fog_shape: vec4<f32>,
+    display_fog_camera: vec4<f32>,
 };
 
 @group(2) @binding(0)
@@ -238,6 +243,21 @@ fn display_mapping(hdr: vec3<f32>, lut_mode: f32, min_ev: f32, max_ev: f32, curv
 // `weight` is how much of the pixel the fog darkens — the HDR target's alpha, which every draw blended its own
 // into (`MeshRenderer::fog_of_war`: 0 for a surface it leaves alone, as a three.js game leaves a material it
 // did not patch). The result is the colour mixed toward its darkened self by it.
+// A fog in the display encoding, as three.js fogs a material: the shown colour — `color`, tone-mapped and linear,
+// which the target encodes — mixed in the display encoding toward the fog colour by the fog at the pixel's surface,
+// found from its `depth` (`fog.wgsl`'s `height_fog`, the draws' own function; they stand in none while this is on).
+// Once a pixel, where the mapping already is: each draw used to map its colour, mix and map back, overdraw
+// included. Nothing where the depth is the far plane, as the fog of war: a sky is not fogged.
+fn display_fog(color: vec3<f32>, uv: vec2<f32>, depth: f32) -> vec3<f32> {
+    if (params.display_fog_camera.w < 0.5 || depth >= 1.0) {
+        return color;
+    }
+    let h = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    let fog = height_fog(h.xyz / h.w, params.display_fog_camera.xyz, params.display_fog, params.display_fog_shape);
+    let shown = linear_to_srgb(max(color, vec3<f32>(0.0)));
+    return srgb_to_linear(mix(shown, fog.rgb, fog.a));
+}
+
 fn fog_of_war(color: vec3<f32>, uv: vec2<f32>, depth: f32, weight: f32) -> vec3<f32> {
     let fw = params.fog_of_war;
     let w = clamp(weight, 0.0, 1.0);

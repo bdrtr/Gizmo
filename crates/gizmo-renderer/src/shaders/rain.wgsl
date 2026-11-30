@@ -11,7 +11,8 @@
 // to the camera — a ring lying on the ground was edge-on to a camera a car's height up, under a pixel tall
 // at 7 m.
 
-#import gizmo::common::{SceneUniforms, LightData, light_falloff, rotate_by_quat, spot_cone, spot_cookie_uv, gizmo_cluster_index, height_fog}
+#import gizmo::common::{SceneUniforms, LightData, light_falloff, rotate_by_quat, spot_cone, spot_cookie_uv, gizmo_cluster_index}
+#import gizmo::fog::height_fog
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
 @group(0) @binding(1) var<storage, read> cluster_table: array<vec2<u32>>;

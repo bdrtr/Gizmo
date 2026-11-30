@@ -4,7 +4,8 @@
 // The capture is the camera reflected in the plane, drawn with an ordinary rotation so nothing
 // has to reverse its winding. Reflection would have turned the picture inside out, so a rotation's
 // picture is the true one mirrored left to right: hence `1.0 - u`.
-#import gizmo::common::{SceneUniforms, height_fog, apply_fog}
+#import gizmo::common::{SceneUniforms, apply_fog}
+#import gizmo::fog::height_fog
 
 @group(0) @binding(0)
 var<uniform> scene: SceneUniforms;
@@ -76,5 +77,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let f = in.reflectance + (1.0 - in.reflectance) * pow(1.0 - facing, 5.0);
     // The capture has the fog up to the far side of the mirror; this is the fog on the near side.
     let fog = height_fog(in.world_position, scene.camera_pos.xyz, scene.fog, scene.fog_shape);
-    return vec4<f32>(apply_fog(mix(in.base, reflected, f), fog, scene.display_fog), 1.0);
+    return vec4<f32>(apply_fog(mix(in.base, reflected, f), fog), 1.0);
 }

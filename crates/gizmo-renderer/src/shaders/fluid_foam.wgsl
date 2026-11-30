@@ -5,7 +5,8 @@
 //  Phase 2 = Foam  (medium, white, soft circles on surface)
 // ═══════════════════════════════════════════════════════════════════════
 
-#import gizmo::common::{SceneUniforms, height_fog}
+#import gizmo::common::{SceneUniforms}
+#import gizmo::fog::height_fog
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
 

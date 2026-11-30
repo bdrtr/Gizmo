@@ -2008,14 +2008,14 @@ mod tests {
     #[test]
     fn test_gpu_uniform_struct_sizes() {
         // Extremely critical alignment checks to prevent runtime pipeline crashes on GPU
-        // 64 bytes a light of `LightData` and 4 of its shadow's entry, 3 328 fixed (3 312 until `display_fog`,
-        // 2026-11-28; 656 until the
+        // 64 bytes a light of `LightData` and 4 of its shadow's entry, 3 312 fixed (3 328 with `display_fog`,
+        // 2026-11-28 to 2026-11-30; 656 until the
         // local shadow layers, 2026-11-11; 3 216 until the wetness, 3 232 until the rain map, 2026-11-19).
-        let expect_scene = 3328 + crate::frame_uniforms::MAX_LIGHTS * 68;
+        let expect_scene = 3312 + crate::frame_uniforms::MAX_LIGHTS * 68;
         assert_eq!(
             std::mem::size_of::<crate::gpu_types::SceneUniforms>(),
             expect_scene,
-            "SceneUniforms size shifted from 3328 + 68*MAX_LIGHTS bytes!"
+            "SceneUniforms size shifted from 3312 + 68*MAX_LIGHTS bytes!"
         );
         assert_eq!(std::mem::size_of::<crate::gpu_types::LightData>(), 64, "LightData size shifted from target 64 bytes!");
         // 80 since 2026-08-24: the tone-mapping pair (curve + white point) is a fifth vec4. It was
@@ -2023,8 +2023,9 @@ mod tests {
         // so that the *next* field also has to be a deliberate change to this line.
         // 160 since 2026-11-01: camera motion blur, a vec4 (shutter, max, pad) and the reprojection
         // matrix. 176 since 2026-11-07: bloom's composite mode.
-        // 320 since 2026-11-27: the inverse view-projection and the fog of war (`crate::fog_of_war`).
-        assert_eq!(std::mem::size_of::<crate::gpu_types::PostProcessUniforms>(), 320, "PostProcessUniforms is 320 bytes since the fog of war joined it");
+        // 320 since 2026-11-27: the inverse view-projection and the fog of war (`crate::fog_of_war`). 368 since
+        // 2026-11-30: the fog in the display encoding, which the composite mixes.
+        assert_eq!(std::mem::size_of::<crate::gpu_types::PostProcessUniforms>(), 368, "PostProcessUniforms is 368 bytes since the display fog joined it");
         // 144 since 2026-11-08: `optics`, the specular tint and the glass volume. 160 since 2026-11-18:
         // `texture`, the base colour's layer in a texture pool.
         assert_eq!(std::mem::size_of::<crate::gpu_types::InstanceRaw>(), 160, "InstanceRaw size shifted from target 160 bytes!");

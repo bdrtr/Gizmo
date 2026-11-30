@@ -124,12 +124,6 @@ fn draw_camera_view_with(
         camera.and_then(|c| world.query::<&Camera>().get(c).and_then(|cam| cam.clear_color)).map(|c| c.to_array())
     };
     let post = post_uniforms(renderer, grade, cam_exposure, cam_fov);
-    // (what a fog in the display encoding needs to undo the composite's mapping: a curve `common.wgsl` inverts,
-    // nothing the mapping depends on but the pixel — no look-up, no automatic or local exposure)
-    let invertible = [0.0, 1.0, 3.0, 7.0].contains(&post.tonemap_curve)
-        && post.color_lut[0] < 0.5
-        && !renderer.auto_exposure.as_ref().is_some_and(|e| e.enabled)
-        && !renderer.local_exposure.as_ref().is_some_and(|e| e.enabled);
     let camera = crate::renderer::CameraFrame {
         view_proj,
         position: cam_pos,
@@ -137,7 +131,6 @@ fn draw_camera_view_with(
         near: cam_near,
         far: cam_far,
         exposure: cam_exposure,
-        tonemap: if invertible { [1.0, post.tonemap_curve, post.tonemap_white_point, post.exposure] } else { [0.0; 4] },
     };
     let (reproject, velocity_read) = motion_history(renderer, unjittered_view_proj, &post);
     let baked = baked_route(world, renderer);
@@ -147,7 +140,10 @@ fn draw_camera_view_with(
     };
     renderer.update_post_process(
         &renderer.queue,
-        post.with_camera(&camera).with_underwater(underwater).with_fog_of_war(renderer.fog_of_war.as_ref(), view_proj),
+        post.with_camera(&camera)
+            .with_underwater(underwater)
+            .with_fog_of_war(renderer.fog_of_war.as_ref(), view_proj)
+            .with_display_fog(renderer.fog, cam_pos),
     );
 
     // Elapsed time drives fluid caustics/wave animation in fluid_composite.wgsl
