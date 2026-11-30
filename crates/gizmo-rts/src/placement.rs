@@ -76,6 +76,60 @@ impl PlacementGrid {
         (x >= 0 && z >= 0 && (x as u32) < self.width && (z as u32) < self.depth).then(|| (z as u32 * self.width + x as u32) as usize)
     }
 
+    /// The shortest way from cell `from` to cell `to` over free cells, each sharing a side with the
+    /// next, both ends included (they may be taken: a road may start or end on another). Of equally
+    /// short ways the one turning least late — ties go to stepping along x first — so the same ends
+    /// give the same way every time. `None` when no way joins them, or it would pass `limit` cells.
+    pub fn route(&self, from: (i32, i32), to: (i32, i32), limit: usize) -> Option<Vec<(i32, i32)>> {
+        use std::collections::{BinaryHeap, HashMap};
+        let open = |c: (i32, i32)| c == from || c == to || self.index(c).is_some_and(|i| !self.taken[i]);
+        if !open(from) || self.index(from).is_none() || self.index(to).is_none() {
+            return None;
+        }
+        let h = |c: (i32, i32)| ((c.0 - to.0).abs() + (c.1 - to.1).abs()) as u32;
+        // (estimate, steps, x, z) ordered smallest first: a max-heap of reversed keys.
+        let mut heap = BinaryHeap::new();
+        let mut came: HashMap<(i32, i32), (i32, i32)> = HashMap::new();
+        let mut best: HashMap<(i32, i32), u32> = HashMap::new();
+        heap.push(std::cmp::Reverse((h(from), 0u32, from.0, from.1)));
+        best.insert(from, 0);
+        let mut popped = 0usize;
+        while let Some(std::cmp::Reverse((_, g, x, z))) = heap.pop() {
+            let c = (x, z);
+            if c == to {
+                let mut way = vec![to];
+                let mut at = to;
+                while let Some(&prev) = came.get(&at) {
+                    way.push(prev);
+                    at = prev;
+                }
+                way.reverse();
+                return Some(way);
+            }
+            // A bounded search: a way past `limit` cells is no way.
+            popped += 1;
+            if popped > limit * 8 {
+                return None;
+            }
+            if g as usize > limit || best.get(&c).is_some_and(|&b| b < g) {
+                continue;
+            }
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let n = (x + dx, z + dz);
+                if !open(n) || self.index(n).is_none() {
+                    continue;
+                }
+                let ng = g + 1;
+                if best.get(&n).is_none_or(|&b| ng < b) {
+                    best.insert(n, ng);
+                    came.insert(n, c);
+                    heap.push(std::cmp::Reverse((ng + h(n), ng, n.0, n.1)));
+                }
+            }
+        }
+        None
+    }
+
     /// Whether every cell of `rect` is on the grid and free.
     pub fn is_free(&self, rect: CellRect) -> bool {
         rect.cells().all(|c| self.index(c).is_some_and(|i| !self.taken[i]))
@@ -106,18 +160,29 @@ pub struct Placing {
     pub line: bool,
     /// A line's first cell, while the button is held after pressing there.
     pub anchor: Option<(i32, i32)>,
+    /// A line that goes round what is in the way (a road), not straight through it.
+    pub routed: bool,
 }
 
 impl Placing {
     /// One building of `kind` and footprint `size`, put down by a click.
     pub fn new(kind: u32, size: (u32, u32)) -> Self {
-        Self { kind, size, line: false, anchor: None }
+        Self { kind, size, line: false, anchor: None, routed: false }
     }
 
     /// Pieces of `kind`, one cell each, laid as a line by a drag.
     pub fn line(kind: u32) -> Self {
-        Self { kind, size: (1, 1), line: true, anchor: None }
+        Self { kind, size: (1, 1), line: true, anchor: None, routed: false }
     }
+
+    /// Pieces of `kind` laid by a drag along the shortest way round what is in the way, a cell
+    /// each: a road (straight across the open, bending round buildings, trees and walls).
+    pub fn route(kind: u32) -> Self {
+        Self { routed: true, ..Self::line(kind) }
+    }
+
+    /// The longest way a routed line looks for, cells.
+    pub const ROUTE_LIMIT: usize = 400;
 
     /// The cells it would take with the pointer over `cell`: the footprint there, or a line's
     /// cells from its anchor (or just `cell`, before the press).
@@ -126,7 +191,9 @@ impl Placing {
             return vec![grid.footprint_at(at, self.size)];
         }
         let end = grid.cell_at(at);
-        line_cells(self.anchor.unwrap_or(end), end).into_iter().map(|(x, z)| CellRect { x, z, width: 1, depth: 1 }).collect()
+        let start = self.anchor.unwrap_or(end);
+        let cells = if self.routed { grid.route(start, end, Self::ROUTE_LIMIT) } else { None }.unwrap_or_else(|| line_cells(start, end));
+        cells.into_iter().map(|(x, z)| CellRect { x, z, width: 1, depth: 1 }).collect()
     }
 }
 
@@ -181,6 +248,24 @@ pub struct PlacementConfirmed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A route goes round a wall in its way by the shortest way, side to side, from end to end.
+    #[test]
+    fn a_route_goes_round_what_is_in_its_way() {
+        let mut grid = PlacementGrid::centred(2.0, 20, 20);
+        // A wall across x = 10, z 2..=15.
+        grid.set(CellRect { x: 10, z: 2, width: 1, depth: 14 }, true);
+        let way = grid.route((5, 8), (15, 8), 400).expect("round the wall");
+        assert_eq!((way.first(), way.last()), (Some(&(5, 8)), Some(&(15, 8))));
+        assert!(way.windows(2).all(|w| (w[0].0 - w[1].0).abs() + (w[0].1 - w[1].1).abs() == 1));
+        assert!(way.iter().all(|&c| c == (5, 8) || c == (15, 8) || grid.is_free(CellRect { x: c.0, z: c.1, width: 1, depth: 1 })));
+        // Round the near end, z = 1: 10 across and 7 down and up again.
+        assert_eq!(way.len(), 1 + 10 + 2 * 7, "the shortest way");
+        assert_eq!(grid.route((5, 8), (15, 8), 400), Some(way), "the same way every time");
+        let mut shut = grid.clone();
+        shut.set(CellRect { x: 10, z: 0, width: 1, depth: 20 }, true);
+        assert_eq!(shut.route((5, 8), (15, 8), 400), None, "no way through");
+    }
 
     #[test]
     fn a_line_steps_side_to_side_from_end_to_end() {

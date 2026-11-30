@@ -75,6 +75,10 @@ pub struct NavAgentRecalcState {
     pub phase_key: Option<u32>,
 }
 
+fn one() -> f32 {
+    1.0
+}
+
 impl Default for NavAgentRecalcState {
     /// The seeding [`NavAgent::new`] does: replan immediately, then twice a second.
     ///
@@ -205,6 +209,11 @@ pub struct NavAgent {
     /// player's. `None` (the default): every gate is closed to it.
     #[serde(default)]
     pub pass_key: Option<u32>,
+    /// How much it gains from fast ground (`NavGrid::set_speed_world`): on ground of speed `s` it
+    /// moves `1 + (s − 1) × road_affinity` times its top speed. 1 (the default) takes the ground
+    /// as it is; a cart built for roads more (a stone road's +50% is +75% to an ox cart at 1.5).
+    #[serde(default = "one")]
+    pub road_affinity: f32,
     /// Where a yielding agent last arrived: pushed aside, it walks back once nobody presses on it.
     /// A new order clears it. Runtime, not saved.
     #[serde(skip)]
@@ -303,6 +312,7 @@ impl NavAgent {
             separation_group: None,
             yields: false,
             pass_key: None,
+            road_affinity: 1.0,
             holds: None,
             flow_goal: None,
             speed_cap: None,

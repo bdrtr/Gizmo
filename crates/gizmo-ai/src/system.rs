@@ -250,8 +250,16 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
         })
         .collect();
     let groups: Vec<Option<u32>> = agent_entities.iter().map(|&id| agents.get_mut(id).and_then(|a| a.separation_group)).collect();
-    // How fast the ground under each agent is (`NavGrid::set_speed_world`).
-    let terrain: Vec<f32> = positions.iter().map(|p| p.map_or(1.0, |p| grid.speed_at_world(p))).collect();
+    // How fast the ground under each agent (`NavGrid::set_speed_world`) is for it: the ground's speed, by its road affinity.
+    let terrain: Vec<f32> = positions
+        .iter()
+        .zip(agent_entities.iter())
+        .map(|(p, &id)| {
+            let ground = p.map_or(1.0, |p| grid.speed_at_world(p));
+            let affinity = agents.get_mut(id).map_or(1.0, |a| a.road_affinity);
+            (1.0 + (ground - 1.0) * affinity).max(0.1)
+        })
+        .collect();
     let moving: Vec<bool> = agent_entities.iter().map(|&id| agents.get_mut(id).is_some_and(|a| a.target.is_some())).collect();
     let crowd = Crowd::new(positions, others, groups, terrain, moving, cell);
     let mut nearby: Vec<usize> = Vec::new();
@@ -1125,7 +1133,7 @@ mod frame_tests {
     /// speed 2 it covers about twice the ground in the same time.
     #[test]
     fn an_agent_on_a_road_moves_faster() {
-        let walked = |speed: f32| {
+        let walked = |speed: f32, affinity: f32| {
             let mut world = World::new();
             world.insert_resource({
                 let mut g = NavGrid::centred_on(1.0, 80, 10, Vec3::ZERO);
@@ -1142,12 +1150,16 @@ mod frame_tests {
             world.add_component(e, Velocity::default());
             let mut a = NavAgent::new(2.0, 20.0, 0.5);
             a.target = Some(Vec3::new(35.0, 0.0, 0.5));
+            a.road_affinity = affinity;
             world.add_component(e, a);
             walk(&mut world, 3.0);
             world.query::<&Transform>().get(e).unwrap().position.x + 30.0
         };
-        let (plain, road) = (walked(1.0), walked(2.0));
+        let (plain, road) = (walked(1.0, 1.0), walked(2.0, 1.0));
         assert!(road > plain * 1.8, "plain {plain} m, road {road} m in 3 s");
+        // A cart built for roads gains more from the same road: 1 + (1.5 − 1) × 1.5 = 1.75.
+        let (walker, cart) = (walked(1.5, 1.0), walked(1.5, 1.5));
+        assert!((cart / walker - 1.75 / 1.5).abs() < 0.06, "walker {walker} m, cart {cart} m");
     }
 
     /// Agents with a separation group push off their own group only: two walking abreast, half a

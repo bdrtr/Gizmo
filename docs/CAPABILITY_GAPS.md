@@ -2234,6 +2234,20 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16ay. A road's way, and a cart's road (2026-11-30, Sovereignty's phase 2: the road tool)
+
+The road tool offers "the shortest valid way" between where a drag starts and ends, and a stone
+road speeds a walker by half and a cart by three quarters. Two gaps, closed:
+
+- ~~**A line went straight through what was in its way.**~~ **Closed.** `Placing::route(kind)`: the
+  drag's cells are the shortest way between its ends over free cells, side to side
+  (`PlacementGrid::route`, A*, the same way for the same ends, bounded by `Placing::ROUTE_LIMIT`); the
+  ghost shows it as it is dragged. Test: round a wall by the shortest way; no way through a closed
+  one.
+- ~~**Fast ground was as fast for every agent.**~~ **Closed.** `NavAgent::road_affinity`: on ground
+  of speed `s` an agent moves `1 + (s − 1) × road_affinity` times its top speed. Test: on a 1.5
+  road a cart at affinity 1.5 goes 1.75 / 1.5 times as far as a walker.
+
 ### C16ax. A ribbon along a curve, on the ground (2026-11-30, Sovereignty's phase 2, roadmap #14; `yol`)
 
 Sovereignty's tracks, stone roads, rail beds and bridges are strips a player draws as a few points.
