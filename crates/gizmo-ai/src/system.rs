@@ -246,7 +246,8 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             (velocity, radius, steps_aside)
         })
         .collect();
-    let crowd = Crowd::new(positions, others, cell);
+    let groups: Vec<Option<u32>> = agent_entities.iter().map(|&id| agents.get_mut(id).and_then(|a| a.separation_group)).collect();
+    let crowd = Crowd::new(positions, others, groups, cell);
     let mut nearby: Vec<usize> = Vec::new();
 
     // Pass 1, in agent order: stuck detection and the replan decision — everything that changes
@@ -345,14 +346,16 @@ struct Crowd {
     /// How each agent moves, how wide it is, whether it will step aside (it avoids, and has
     /// somewhere to go).
     others: Vec<(Vec3, f32, bool)>,
+    /// Each agent's separation group ([`NavAgent::separation_group`]).
+    groups: Vec<Option<u32>>,
     buckets: std::collections::HashMap<(i32, i32), Vec<usize>>,
     cell: f32,
 }
 
 impl Crowd {
     /// The crowd, bucketed in XZ cells `cell` wide.
-    fn new(positions: Vec<Option<Vec3>>, others: Vec<(Vec3, f32, bool)>, cell: f32) -> Self {
-        let mut crowd = Crowd { positions, others, buckets: std::collections::HashMap::new(), cell };
+    fn new(positions: Vec<Option<Vec3>>, others: Vec<(Vec3, f32, bool)>, groups: Vec<Option<u32>>, cell: f32) -> Self {
+        let mut crowd = Crowd { positions, others, groups, buckets: std::collections::HashMap::new(), cell };
         for (k, p) in crowd.positions.iter().enumerate() {
             if let Some(p) = p {
                 crowd.buckets.entry(crowd.key(*p)).or_default().push(k);
@@ -407,7 +410,9 @@ impl Crowd {
                 }
                 if let Some(p) = self.positions[k] {
                     let dist_sq = (p - t.position).length_squared();
-                    if dist_sq < radius * radius {
+                    // Separated from everyone, or — with a group — from its own group alone.
+                    let pushes = agent.separation_group.is_none_or(|g| self.groups[k] == Some(g));
+                    if pushes && dist_sq < radius * radius {
                         neighbor_positions.push(p);
                     }
                     if agent.avoidance && dist_sq < within * within {
@@ -802,6 +807,38 @@ mod frame_tests {
                 t.get_mut(e).unwrap().position += v * dt;
             }
         }
+    }
+
+    /// Agents with a separation group push off their own group only: two walking abreast, half a
+    /// metre apart, spread when they share a group and stay together when they do not.
+    #[test]
+    fn a_separation_group_pushes_off_its_own_alone() {
+        let gap_after = |a: u32, b: u32| {
+            let mut world = World::new();
+            world.insert_resource({
+                let mut g = NavGrid::centred_on(1.0, 60, 20, Vec3::ZERO);
+                g.needs_rebuild = false;
+                g
+            });
+            let ids: Vec<gizmo_core::Entity> = [(a, -0.25), (b, 0.25)]
+                .iter()
+                .map(|&(group, z)| {
+                    let e = world.spawn();
+                    world.add_component(e, Transform::new(Vec3::new(-20.0, 0.0, z)));
+                    world.add_component(e, Velocity::default());
+                    let mut agent = NavAgent::new(2.0, 10.0, 0.5).with_separation(2.0, 1.5).with_separation_group(group).without_avoidance();
+                    agent.target = Some(Vec3::new(20.0, 0.0, z));
+                    world.add_component(e, agent);
+                    e
+                })
+                .collect();
+            walk(&mut world, 3.0);
+            let t = world.query::<&Transform>();
+            (t.get(ids[0]).unwrap().position.z - t.get(ids[1]).unwrap().position.z).abs()
+        };
+        let (same, other) = (gap_after(1, 1), gap_after(1, 2));
+        assert!(same > 1.0, "one group spreads: {same} m apart");
+        assert!(other < 0.6, "two groups do not push each other: {other} m apart");
     }
 
     /// Regression (2026-11-30): an agent sent into an obstacle — a building clicked — had no route,

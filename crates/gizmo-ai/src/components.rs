@@ -190,6 +190,11 @@ pub struct NavAgent {
     /// `0` lets agents pass through one another.
     #[serde(default = "NavAgent::default_separation_weight")]
     pub separation_weight: f32,
+    /// Whom the separation pushes off: with a group, only agents of the same group — a side's own
+    /// units keep apart without pushing off the enemies they fight. `None` (the default): every
+    /// agent. Avoidance is not limited by it.
+    #[serde(default)]
+    pub separation_group: Option<u32>,
     /// Whether the agent picks its velocity so as not to run into other agents over the next
     /// [`time_horizon`](Self::time_horizon) seconds — reciprocal collision avoidance
     /// ([`crate::avoidance`]), after following its route. On by default. Off, an agent still
@@ -269,6 +274,7 @@ impl NavAgent {
             arrival_radius,
             separation_radius: Self::default_separation_radius(),
             separation_weight: Self::default_separation_weight(),
+            separation_group: None,
             avoidance: Self::default_avoidance(),
             radius: Self::default_radius(),
             time_horizon: Self::default_time_horizon(),
@@ -284,6 +290,17 @@ impl NavAgent {
     pub fn with_separation(mut self, radius: f32, weight: f32) -> Self {
         self.separation_radius = radius.max(0.0);
         self.separation_weight = weight.max(0.0);
+        self
+    }
+
+    /// Separates this agent only from agents of `group` (see
+    /// [`separation_group`](Self::separation_group)): one side's units keep apart from each other
+    /// and close freely with the other side's. Until 2026-11-30 separation pushed off every
+    /// neighbour: spacing a game's riders by their size kept its spearmen off the riders they were
+    /// fighting (Sovereignty).
+    #[must_use]
+    pub fn with_separation_group(mut self, group: u32) -> Self {
+        self.separation_group = Some(group);
         self
     }
 

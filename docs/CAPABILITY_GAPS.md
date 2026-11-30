@@ -2205,7 +2205,7 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
 Sovereignty's playtest: villagers sent to a tree or a foundation gave no hint of what they would do
 — a strategy game's cursor says it before the click (an axe over a tree, swords over an enemy), and
 a mark says where the order went after it, and an order onto an obstacle should end beside it.
-Four gaps, closed:
+Five gaps, closed:
 
 - ~~**Only a click found out what was under the pointer.**~~ **Closed.** `rts_frame` picked the
   `Selectable` under the pointer for a click or a right click, from candidates it built and kept to
@@ -2227,6 +2227,12 @@ Four gaps, closed:
 - ~~**The selection ring was a filled disc.**~~ **Closed.** It was a flattened cylinder: under a
   selected building it covered the whole footprint. It is a torus whose band stays about 12 cm
   thick (`RING_BAND`) whatever the ring's size.
+- ~~**Separation pushed off enemies as well as friends.**~~ **Closed.** A game spacing its units by
+  their size (riders 2.3 m apart, a person 1.1 m) pushed its spearmen off the riders they were
+  fighting: separation took every neighbour. `NavAgent::with_separation_group(g)` separates an agent
+  from its own group alone; without one, from everyone as before. Avoidance is not limited by it.
+  (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
+  its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
 ### C16ap. A built model's parts, found by their material (2026-11-29, Sovereignty)
 
