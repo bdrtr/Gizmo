@@ -2234,6 +2234,19 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16as. Ground that is faster to cross (2026-11-30, Sovereignty's phase 2, roadmap #13)
+
+Sovereignty's roads (a track +25 %, a stone road +50 %) have to draw routes to them and speed up
+whoever walks them. One gap, closed:
+
+- ~~**Every walkable cell was the same ground.**~~ **Closed.** `NavGrid::set_speed_world(pos,
+  speed)` (and `speed_at`, `speed_at_world`): a route counts a cell's time as its length over its
+  speed — step costs are now 100 straight and 140 diagonal over the speed stepped onto, the octile
+  estimate over the fastest ground there is, so routes stay quickest (and on plain ground exactly
+  what they were) — and an agent's top speed is its `max_speed` times its cell's speed. Tests: a
+  route detours three cells to take a road three times as fast; an agent on speed-2 ground covers
+  twice the distance.
+
 ### C16ar. Where things are, without a body (2026-11-30, Sovereignty's phase 2, roadmap #4)
 
 A strategy game asks "the nearest enemy within 10 m" every step for every unit, and its units are

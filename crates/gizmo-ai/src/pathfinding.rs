@@ -95,6 +95,12 @@ pub struct NavGrid {
     /// The revision the agents last planned against; the navigation system replans every agent
     /// when the two differ.
     planned_for: u64,
+    /// How fast the ground is, by cell: `1` (left out) is plain ground, `1.5` a road agents cross
+    /// half again as fast — see [`set_speed_world`](Self::set_speed_world).
+    speeds: std::collections::HashMap<GridPos, f32>,
+    /// The fastest of [`speeds`](Self::speeds) and plain ground: what keeps the search's estimate
+    /// from overrating the time left.
+    fastest: f32,
 }
 
 impl NavGrid {
@@ -135,7 +141,44 @@ impl NavGrid {
             needs_rebuild: true,
             revision: 0,
             planned_for: 0,
+            speeds: std::collections::HashMap::new(),
+            fastest: 1.0,
         }
+    }
+
+    /// Makes the cell at `world_pos` ground of `speed`: a route counts its time there as its length
+    /// over `speed`, so routes go out of their way for a road; an agent crossing it moves `speed`
+    /// times as fast. `1` is plain ground. Clamped to 0.1–10; the agents replan.
+    ///
+    /// Sovereignty's roads (phase 2): a track +25 %, a stone road +50 %.
+    pub fn set_speed_world(&mut self, world_pos: Vec3, speed: f32) {
+        let cell = self.world_to_grid(world_pos);
+        let speed = speed.clamp(0.1, 10.0);
+        if (speed - 1.0).abs() < f32::EPSILON {
+            self.speeds.remove(&cell);
+        } else {
+            self.speeds.insert(cell, speed);
+        }
+        self.fastest = self.speeds.values().copied().fold(1.0, f32::max);
+        self.mark_changed();
+    }
+
+    /// How fast the ground of `cell` is: `1` unless [`set_speed_world`](Self::set_speed_world) said
+    /// otherwise.
+    pub fn speed_at(&self, cell: GridPos) -> f32 {
+        self.speeds.get(&cell).copied().unwrap_or(1.0)
+    }
+
+    /// How fast the ground at `world_pos` is.
+    pub fn speed_at_world(&self, world_pos: Vec3) -> f32 {
+        self.speed_at(self.world_to_grid(world_pos))
+    }
+
+    /// What a step into `to` costs a route, in tenths of a straight cell's crossing time at plain
+    /// speed: 100 straight, 140 diagonal, over the speed of the ground stepped onto.
+    fn step_cost(&self, from: GridPos, to: GridPos) -> u32 {
+        let length = if to.x != from.x && to.z != from.z { 140.0 } else { 100.0 };
+        ((length / self.speed_at(to)).round() as u32).max(1)
     }
 
     /// Tells the agents the walkable set changed, so each replans on the next navigation frame
@@ -648,12 +691,13 @@ impl PartialOrd for AStarNode {
     }
 }
 
-/// Octile distance estimate (suited to diagonal movement)
-fn heuristic(a: GridPos, b: GridPos) -> u32 {
+/// Octile distance estimate (suited to diagonal movement), in [`NavGrid::step_cost`]'s units over
+/// the fastest ground there is — never more than the time left, so the search stays shortest.
+fn heuristic(a: GridPos, b: GridPos, fastest: f32) -> u32 {
     let dx = (a.x - b.x).unsigned_abs();
     let dz = (a.z - b.z).unsigned_abs();
     let (mn, mx) = if dx < dz { (dx, dz) } else { (dz, dx) };
-    14 * mn + 10 * (mx - mn)
+    ((140 * mn + 100 * (mx - mn)) as f32 / fastest) as u32
 }
 
 impl NavGrid {
@@ -694,9 +738,10 @@ impl NavGrid {
     /// [`NavGrid::neighbors`] never changes the layer. A destination whose Y floors to a
     /// different layer is therefore unreachable and yields `None`.
     ///
-    /// Step costs are integers — 10 orthogonal, 14 diagonal (10·√2 rounded) — paired with a
-    /// matching octile heuristic, so the route is a shortest 8-connected path under that
-    /// cost model. The search state is dense per-cell arrays reused across queries on the
+    /// Step costs are integers — 100 orthogonal, 140 diagonal (100·√2 rounded), over the speed of
+    /// the ground stepped onto ([`set_speed_world`](Self::set_speed_world)) — paired with an octile
+    /// heuristic over the fastest ground there is, so the route is a quickest 8-connected path under
+    /// that cost model (a shortest one where all the ground is plain). The search state is dense per-cell arrays reused across queries on the
     /// thread (an increment invalidates them), and each cell's `obstacles` lookup is made once
     /// per query: a long route on a cluttered 200×200 grid takes ~210 µs, where the HashMap
     /// search it replaced took ~726 µs for the same route. The waypoints are raw cell centres: no string-pulling or smoothing is
@@ -832,12 +877,11 @@ impl NavGrid {
                     }
                 }
                 for &neighbor in &next[..count] {
-                    let move_cost = if neighbor.x != current.x && neighbor.z != current.z { 14 } else { 10 };
-                    let tentative_g = curr_g + move_cost;
+                    let tentative_g = curr_g + self.step_cost(current, neighbor);
                     let ni = index(neighbor);
                     if tentative_g < scratch.g(ni, stamp) {
                         scratch.set_g(ni, tentative_g, ci as u32, stamp);
-                        open_set.push(AStarNode { pos: neighbor, cost: tentative_g + heuristic(neighbor, end) });
+                        open_set.push(AStarNode { pos: neighbor, cost: tentative_g + heuristic(neighbor, end, self.fastest) });
                     }
                 }
             }
@@ -1016,19 +1060,13 @@ impl NavGrid {
             let curr_g = *g_score.get(&current).unwrap_or(&u32::MAX);
 
             for neighbor in self.neighbors(current) {
-                // Çaprazlar 14, düzler 10 birim maliyet.
-                let move_cost = if neighbor.x != current.x && neighbor.z != current.z {
-                    14
-                } else {
-                    10
-                };
-                let tentative_g = curr_g + move_cost;
+                let tentative_g = curr_g + self.step_cost(current, neighbor);
 
                 if tentative_g < *g_score.get(&neighbor).unwrap_or(&u32::MAX) {
                     came_from.insert(neighbor, current);
                     g_score.insert(neighbor, tentative_g);
 
-                    let f_score = tentative_g + heuristic(neighbor, end);
+                    let f_score = tentative_g + heuristic(neighbor, end, self.fastest);
                     open_set.push(AStarNode {
                         pos: neighbor,
                         cost: f_score,
@@ -1179,6 +1217,24 @@ mod tests {
         // Pure diagonal → 5 diagonal steps.
         assert_eq!(path.len(), 5, "diagonal path should be 5 steps, got {}", path.len());
         assert_valid_path(&grid, GridPos::new(0, 0, 0), GridPos::new(5, 0, 5), &path);
+    }
+
+    /// A route goes out of its way for fast ground: a road three times as fast, three cells off the
+    /// straight line, is the quicker way and the route takes it; plain ground, it goes straight.
+    #[test]
+    fn a_route_goes_out_of_its_way_for_a_road() {
+        let mut grid = NavGrid::new(1.0, 24, 12);
+        let at = |x: i32, z: i32| Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5);
+        let straight = grid.find_path(at(1, 5), at(22, 5)).expect("open ground");
+        assert!(straight.iter().all(|p| (p.z - 5.5).abs() < 0.01), "plain ground: straight along z = 5");
+        for x in 0..24 {
+            grid.set_speed_world(at(x, 8), 3.0);
+        }
+        assert_eq!(grid.speed_at_world(at(10, 8)), 3.0);
+        let path = grid.find_path(at(1, 5), at(22, 5)).expect("open ground");
+        assert!(path.iter().any(|p| (p.z - 8.5).abs() < 0.01), "it takes the road: {path:?}");
+        grid.set_speed_world(at(10, 8), 1.0);
+        assert_eq!(grid.speed_at_world(at(10, 8)), 1.0, "speed 1 is plain ground again");
     }
 
     #[test]

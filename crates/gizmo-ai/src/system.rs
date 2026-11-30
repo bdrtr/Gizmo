@@ -247,7 +247,9 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
         })
         .collect();
     let groups: Vec<Option<u32>> = agent_entities.iter().map(|&id| agents.get_mut(id).and_then(|a| a.separation_group)).collect();
-    let crowd = Crowd::new(positions, others, groups, cell);
+    // How fast the ground under each agent is (`NavGrid::set_speed_world`).
+    let terrain: Vec<f32> = positions.iter().map(|p| p.map_or(1.0, |p| grid.speed_at_world(p))).collect();
+    let crowd = Crowd::new(positions, others, groups, terrain, cell);
     let mut nearby: Vec<usize> = Vec::new();
 
     // Pass 1, in agent order: stuck detection and the replan decision — everything that changes
@@ -348,14 +350,17 @@ struct Crowd {
     others: Vec<(Vec3, f32, bool)>,
     /// Each agent's separation group ([`NavAgent::separation_group`]).
     groups: Vec<Option<u32>>,
+    /// How fast the ground under each agent is: its top speed this frame is its `max_speed` times
+    /// this.
+    terrain: Vec<f32>,
     buckets: std::collections::HashMap<(i32, i32), Vec<usize>>,
     cell: f32,
 }
 
 impl Crowd {
     /// The crowd, bucketed in XZ cells `cell` wide.
-    fn new(positions: Vec<Option<Vec3>>, others: Vec<(Vec3, f32, bool)>, groups: Vec<Option<u32>>, cell: f32) -> Self {
-        let mut crowd = Crowd { positions, others, groups, buckets: std::collections::HashMap::new(), cell };
+    fn new(positions: Vec<Option<Vec3>>, others: Vec<(Vec3, f32, bool)>, groups: Vec<Option<u32>>, terrain: Vec<f32>, cell: f32) -> Self {
+        let mut crowd = Crowd { positions, others, groups, terrain, buckets: std::collections::HashMap::new(), cell };
         for (k, p) in crowd.positions.iter().enumerate() {
             if let Some(p) = p {
                 crowd.buckets.entry(crowd.key(*p)).or_default().push(k);
@@ -617,7 +622,9 @@ fn steer(
     // reach every frame: 12 ms.
     let (neighbor_positions, avoid_neighbours) = crowd.neighbours(index, t, agent, nearby);
 
-    let Some(along_route) = path_velocity(agent, v, agent_id, t, target_pos, dt, tally) else {
+    // Its top speed this frame: its own, on the ground it stands on (a road is faster).
+    let top = agent.max_speed * crowd.terrain[index];
+    let Some(along_route) = path_velocity(agent, v, agent_id, t, target_pos, top, dt, tally) else {
         return;
     };
 
@@ -625,11 +632,11 @@ fn steer(
     // reached no faster than its acceleration limit. (Integrating `desired − current` steering
     // terms instead closed on the desired velocity in a fixed second whatever `steering_force`
     // said, and a weighted sum of two such terms counted the current velocity twice.)
-    let push = steering::separation_velocity(t.position, &neighbor_positions, agent.separation_radius, agent.max_speed);
-    let desired = (along_route + push * agent.separation_weight).clamp_length_max(agent.max_speed);
+    let push = steering::separation_velocity(t.position, &neighbor_positions, agent.separation_radius, top);
+    let desired = (along_route + push * agent.separation_weight).clamp_length_max(top);
     v.linear = steering::approach(v.linear, desired, agent.steering_force, dt);
 
-    apply_avoidance(agent, v, t, crowd.others[index].0, avoid_neighbours, dt);
+    apply_avoidance(agent, v, t, crowd.others[index].0, avoid_neighbours, top, dt);
 
     // Ajanın uzaya uçuşunu engellemek için Y eksenindeki suni birikimleri sıfırla
     v.linear.y = 0.0;
@@ -644,6 +651,7 @@ fn path_velocity(
     agent_id: Entity,
     t: &Transform,
     target_pos: Vec3,
+    top: f32,
     dt: f32,
     tally: &mut NavTally,
 ) -> Option<Vec3> {
@@ -667,7 +675,7 @@ fn path_velocity(
             agent.advance(); // O(1) — remove(0) yerine indeks ilerlet
             if agent.is_done() {
                 // Arrived: slow down toward the target as fast as the agent may.
-                let wanted = steering::arrive_velocity(t.position, target_pos, agent.max_speed, agent.arrival_radius * 2.0);
+                let wanted = steering::arrive_velocity(t.position, target_pos, top, agent.arrival_radius * 2.0);
                 v.linear = steering::approach(v.linear, wanted, agent.steering_force, dt);
                 v.linear.y = 0.0;
 
@@ -685,9 +693,9 @@ fn path_velocity(
         // Eğer son node'a geldiysek Arrive, aksi halde Seek kullan
         let remaining_nodes = agent.path_len() - agent.path_index();
         desired = if remaining_nodes == 1 {
-            steering::arrive_velocity(t.position, next_node, agent.max_speed, agent.arrival_radius * 2.0)
+            steering::arrive_velocity(t.position, next_node, top, agent.arrival_radius * 2.0)
         } else {
-            steering::seek_velocity(t.position, next_node, agent.max_speed)
+            steering::seek_velocity(t.position, next_node, top)
         };
 
         agent.state = crate::components::NavAgentState::Moving;
@@ -704,7 +712,7 @@ fn path_velocity(
             return None;
         }
         // Yol yoksa, en azından hedef doğrultusunda doğrudan gitmeyi dene
-        desired = steering::arrive_velocity(t.position, target_pos, agent.max_speed, agent.arrival_radius * 2.0);
+        desired = steering::arrive_velocity(t.position, target_pos, top, agent.arrival_radius * 2.0);
         agent.state = crate::components::NavAgentState::Moving;
     }
     Some(desired)
@@ -718,6 +726,7 @@ fn apply_avoidance(
     t: &Transform,
     own: Vec3,
     mut avoid_neighbours: Vec<(f32, crate::avoidance::Neighbour)>,
+    top: f32,
     dt: f32,
 ) {
     // Avoidance: the velocity nearest this one that runs into no neighbour within the horizon —
@@ -735,7 +744,7 @@ fn apply_avoidance(
             gizmo_math::Vec2::new(own.x, own.z),
             agent.radius,
             gizmo_math::Vec2::new(v.linear.x, v.linear.z),
-            agent.max_speed,
+            top,
             &neighbours,
             agent.time_horizon,
             dt,
@@ -807,6 +816,35 @@ mod frame_tests {
                 t.get_mut(e).unwrap().position += v * dt;
             }
         }
+    }
+
+    /// An agent on fast ground (`NavGrid::set_speed_world`) moves that much faster: on a road of
+    /// speed 2 it covers about twice the ground in the same time.
+    #[test]
+    fn an_agent_on_a_road_moves_faster() {
+        let walked = |speed: f32| {
+            let mut world = World::new();
+            world.insert_resource({
+                let mut g = NavGrid::centred_on(1.0, 80, 10, Vec3::ZERO);
+                for x in -40..40 {
+                    for z in -5..5 {
+                        g.set_speed_world(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5), speed);
+                    }
+                }
+                g.needs_rebuild = false;
+                g
+            });
+            let e = world.spawn();
+            world.add_component(e, Transform::new(Vec3::new(-30.0, 0.0, 0.5)));
+            world.add_component(e, Velocity::default());
+            let mut a = NavAgent::new(2.0, 20.0, 0.5);
+            a.target = Some(Vec3::new(35.0, 0.0, 0.5));
+            world.add_component(e, a);
+            walk(&mut world, 3.0);
+            world.query::<&Transform>().get(e).unwrap().position.x + 30.0
+        };
+        let (plain, road) = (walked(1.0), walked(2.0));
+        assert!(road > plain * 1.8, "plain {plain} m, road {road} m in 3 s");
     }
 
     /// Agents with a separation group push off their own group only: two walking abreast, half a
