@@ -101,6 +101,9 @@ pub struct NavGrid {
     /// The fastest of [`speeds`](Self::speeds) and plain ground: what keeps the search's estimate
     /// from overrating the time left.
     fastest: f32,
+    /// Gates, by cell: open only to agents carrying the gate's key — see
+    /// [`set_gate_world`](Self::set_gate_world).
+    gates: std::collections::HashMap<GridPos, u32>,
 }
 
 impl NavGrid {
@@ -143,7 +146,27 @@ impl NavGrid {
             planned_for: 0,
             speeds: std::collections::HashMap::new(),
             fastest: 1.0,
+            gates: std::collections::HashMap::new(),
         }
+    }
+
+    /// Makes the cell at `world_pos` a gate open to agents carrying `key` (a team, a player) and
+    /// closed to every other — `None` takes the gate away. A gate is not an obstacle: its cell is
+    /// ground, and the queries that take a key (`find_path_for`, `walkable_for`, a flow field's)
+    /// walk through it with the right one; the ones without a key treat it as closed. Marks the
+    /// grid changed, so agents replan.
+    pub fn set_gate_world(&mut self, world_pos: Vec3, key: Option<u32>) {
+        let cell = self.world_to_grid(world_pos);
+        match key {
+            Some(k) => self.gates.insert(cell, k),
+            None => self.gates.remove(&cell),
+        };
+        self.mark_changed();
+    }
+
+    /// The key of the gate at `cell`, if there is one.
+    pub fn gate_at(&self, cell: GridPos) -> Option<u32> {
+        self.gates.get(&cell).copied()
     }
 
     /// Makes the cell at `world_pos` ground of `speed`: a route counts its time there as its length
@@ -364,11 +387,18 @@ impl NavGrid {
     ///
     /// Only `x` is checked against `width` and `z` against `height`; the `y` layer has no
     /// range at all, so any layer is accepted as long as the cell is free.
+    /// A gate's cell is not walkable here: this is the view of an agent with no key.
     pub fn is_walkable(&self, pos: GridPos) -> bool {
+        self.walkable_for(pos, None)
+    }
+
+    /// Whether a cell can be stood on by an agent carrying `key`: in bounds, not an obstacle, and
+    /// not a gate whose key is another (see [`set_gate_world`](Self::set_gate_world)).
+    pub fn walkable_for(&self, pos: GridPos, key: Option<u32>) -> bool {
         if pos.x < 0 || pos.x >= self.width || pos.z < 0 || pos.z >= self.height {
             return false;
         }
-        !self.obstacles.contains(&pos) // Engel yoksa yürünebilir
+        !self.obstacles.contains(&pos) && self.gates.get(&pos).is_none_or(|g| Some(*g) == key)
     }
 
     /// Walkable neighbours of `pos` within its own layer — at most 8, and `y` is never
@@ -713,6 +743,11 @@ impl NavGrid {
     /// The open cell nearest `pos` on its layer, ring by ring out to `max_rings` cells (Chebyshev
     /// distance); within a ring the nearest in a straight line, the first in scan order on a tie.
     pub fn nearest_walkable(&self, pos: GridPos, max_rings: i32) -> Option<GridPos> {
+        self.nearest_walkable_for(pos, max_rings, None)
+    }
+
+    /// [`nearest_walkable`](Self::nearest_walkable) for an agent carrying `key`.
+    pub fn nearest_walkable_for(&self, pos: GridPos, max_rings: i32, key: Option<u32>) -> Option<GridPos> {
         for r in 1..=max_rings {
             let mut best: Option<(i32, GridPos)> = None;
             for dz in -r..=r {
@@ -722,7 +757,7 @@ impl NavGrid {
                     }
                     let p = GridPos::new(pos.x + dx, pos.y, pos.z + dz);
                     let d = dx * dx + dz * dz;
-                    if self.is_walkable(p) && best.is_none_or(|(bd, _)| d < bd) {
+                    if self.walkable_for(p, key) && best.is_none_or(|(bd, _)| d < bd) {
                         best = Some((d, p));
                     }
                 }
@@ -768,25 +803,30 @@ impl NavGrid {
     /// still spends budget. The number of DISTINCT cells reached before the cap trips can
     /// therefore be several times below 25 000 — do not size a grid against it as if it were
     /// a cell count.
-    #[tracing::instrument(skip_all, name = "navgrid_find_path")]
     pub fn find_path(&self, start_world: Vec3, end_world: Vec3) -> Option<Vec<Vec3>> {
+        self.find_path_for(start_world, end_world, None)
+    }
+
+    /// [`find_path`](Self::find_path) for an agent carrying `key`: through the gates it opens.
+    #[tracing::instrument(skip_all, name = "navgrid_find_path")]
+    pub fn find_path_for(&self, start_world: Vec3, end_world: Vec3, key: Option<u32>) -> Option<Vec<Vec3>> {
         let start = self.world_to_grid(start_world);
         let end = self.world_to_grid(end_world);
         // From inside a blocked cell, from the nearest open one. Until 2026-11-22 there was no route
         // at all: in `karinca` the ants a wall was put down on failed every search while it stood,
         // walking straight through it, with a warning on every frame.
-        let start = if self.is_walkable(start) {
+        let start = if self.walkable_for(start, key) {
             start
         } else {
-            self.nearest_walkable(start, Self::START_SNAP_CELLS).unwrap_or(start)
+            self.nearest_walkable_for(start, Self::START_SNAP_CELLS, key).unwrap_or(start)
         };
 
-        if !self.is_walkable(end) || !self.is_walkable(start) {
+        if !self.walkable_for(end, key) || !self.walkable_for(start, key) {
             tracing::debug!(
                 start = ?start,
                 end = ?end,
-                start_walkable = self.is_walkable(start),
-                end_walkable = self.is_walkable(end),
+                start_walkable = self.walkable_for(start, key),
+                end_walkable = self.walkable_for(end, key),
                 "[AI] Pathfinding erken çıkış: başlangıç/hedef yürünebilir değil"
             );
             return None;
@@ -859,7 +899,7 @@ impl NavGrid {
                     if let Some(known) = scratch.walkable(i, stamp) {
                         return known;
                     }
-                    let free = !self.obstacles.contains(&p);
+                    let free = !self.obstacles.contains(&p) && self.gates.get(&p).is_none_or(|g| Some(*g) == key);
                     scratch.set_walkable(i, free, stamp);
                     free
                 };
@@ -912,12 +952,17 @@ impl NavGrid {
     /// stopped up to half a cell's diagonal from where it was sent — 1.4 m on a 2 m grid — and a
     /// strategy game's worker sent to a door or a tree stopped short of it.
     pub fn find_smooth_path(&self, start_world: Vec3, end_world: Vec3) -> Option<Vec<Vec3>> {
-        let mut raw = self.find_path(start_world, end_world)?;
+        self.find_smooth_path_for(start_world, end_world, None)
+    }
+
+    /// [`find_smooth_path`](Self::find_smooth_path) for an agent carrying `key`.
+    pub fn find_smooth_path_for(&self, start_world: Vec3, end_world: Vec3, key: Option<u32>) -> Option<Vec<Vec3>> {
+        let mut raw = self.find_path_for(start_world, end_world, key)?;
         if let Some(last) = raw.last_mut() {
             // Keep the layer's height; the point on the ground is the one asked for.
             *last = Vec3::new(end_world.x, last.y, end_world.z);
         }
-        Some(self.smooth_path(start_world, &raw, self.cell_size * 0.3))
+        Some(self.smooth_path_for(start_world, &raw, self.cell_size * 0.3, key))
     }
 
     /// Drops the waypoints of `path` that a straight line can skip: from where the walker is
@@ -931,6 +976,12 @@ impl NavGrid {
     /// (9.5, 3.5) on an open grid that is 9 waypoints and 10.3 m, where the straight line is one
     /// waypoint and 9.5 m.
     pub fn smooth_path(&self, from: Vec3, path: &[Vec3], clearance: f32) -> Vec<Vec3> {
+        self.smooth_path_for(from, path, clearance, None)
+    }
+
+    /// [`smooth_path`](Self::smooth_path) for an agent carrying `key`: a gate it opens is seen
+    /// through.
+    pub fn smooth_path_for(&self, from: Vec3, path: &[Vec3], clearance: f32, key: Option<u32>) -> Vec<Vec3> {
         // Only the corners can be kept: a waypoint in the middle of a straight run is skipped by
         // any line that reaches the run's end. Dropping them first leaves the line-of-sight scan
         // a handful of candidates instead of every cell centre (measured, 1000 routes on a
@@ -943,7 +994,7 @@ impl NavGrid {
         while i < path.len() {
             // Furthest waypoint visible from the anchor, scanning forward until the line breaks.
             let mut reach = i;
-            while reach + 1 < path.len() && self.line_is_clear(anchor, path[reach + 1], clearance) {
+            while reach + 1 < path.len() && self.line_is_clear_for(anchor, path[reach + 1], clearance, key) {
                 reach += 1;
             }
             out.push(path[reach]);
@@ -974,7 +1025,8 @@ impl NavGrid {
 
     /// Whether the straight segment `a`→`b`, and the two parallel to it `clearance` metres to each
     /// side, cross only walkable cells (sampled every quarter cell, in `a`'s layer).
-    pub(crate) fn line_is_clear(&self, a: Vec3, b: Vec3, clearance: f32) -> bool {
+    /// For an agent carrying `key`: a gate it opens is seen through.
+    pub(crate) fn line_is_clear_for(&self, a: Vec3, b: Vec3, clearance: f32, key: Option<u32>) -> bool {
         let d = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
         let len = d.length();
         if len < 1e-6 {
@@ -984,7 +1036,7 @@ impl NavGrid {
         let samples = (len / (self.cell_size * 0.25)).ceil() as usize;
         (0..=samples).all(|k| {
             let p = a + d * (k as f32 / samples as f32);
-            [Vec3::ZERO, side, -side].iter().all(|o| self.is_walkable(self.world_to_grid(Vec3::new(p.x + o.x, a.y, p.z + o.z))))
+            [Vec3::ZERO, side, -side].iter().all(|o| self.walkable_for(self.world_to_grid(Vec3::new(p.x + o.x, a.y, p.z + o.z)), key))
         })
     }
 

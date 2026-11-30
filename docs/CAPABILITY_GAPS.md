@@ -2234,6 +2234,22 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16aw. Gates, and no walking through walls (2026-11-30, Sovereignty's phase 2: the gate)
+
+Sovereignty's gate lets its owner's units through and stops everyone else's; every cell was ground
+for all or for none. Two gaps, closed:
+
+- ~~**No passage for some agents only.**~~ **Closed.** `NavGrid::set_gate_world(pos, key)`: a gate
+  cell, open to agents carrying `key` (`NavAgent::pass_key`, a player's or a team's) and closed to
+  the rest. `walkable_for`, `find_path_for`, `find_smooth_path_for`, `smooth_path_for`,
+  `nearest_walkable_for` and `FlowField::build_for` take the key; the keyless queries see the gate
+  closed. The navigation system routes each agent with its key, and keeps a flow field per (goal,
+  key). Tests: through the gate with its key, no way with another or none, by A* and by a field; a
+  keyed agent walks through, a stranger stays.
+- ~~**An agent with no route walked straight through the walls.**~~ **Closed.** With no route at
+  all an agent steered straight at its target — through the wall, or the closed gate, in the way.
+  It now stands, keeping its target and reporting `route_failed()`.
+
 ### C16av. Pieces laid as a line (2026-11-30, Sovereignty's phase 2: the wooden fence)
 
 Sovereignty's fences, walls and roads go down as lines — "the same drag-and-lay as the road tool" —

@@ -201,6 +201,10 @@ pub struct NavAgent {
     /// Set with [`yielding`](Self::yielding).
     #[serde(default)]
     pub yields: bool,
+    /// The key it carries: the gates it walks through (`NavGrid::set_gate_world`) — a team's or a
+    /// player's. `None` (the default): every gate is closed to it.
+    #[serde(default)]
+    pub pass_key: Option<u32>,
     /// Where a yielding agent last arrived: pushed aside, it walks back once nobody presses on it.
     /// A new order clears it. Runtime, not saved.
     #[serde(skip)]
@@ -298,6 +302,7 @@ impl NavAgent {
             separation_weight: Self::default_separation_weight(),
             separation_group: None,
             yields: false,
+            pass_key: None,
             holds: None,
             flow_goal: None,
             speed_cap: None,

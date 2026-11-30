@@ -258,8 +258,7 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
 
     // Pass 1, in agent order: stuck detection and the replan decision — everything that changes
     // an agent's state before its route is known. What it decides is a list of route requests.
-    // (agent index, from, to, the goal of the group it moves with).
-    let mut requests: Vec<(usize, Vec3, Vec3, Option<Vec3>)> = Vec::new();
+    let mut requests: Vec<RouteRequest> = Vec::new();
     for (index, &agent_id) in agent_entities.iter().enumerate() {
         let (Some(t), true) = (transforms.get(agent_id), velocities.get_mut(agent_id).is_some()) else {
             continue;
@@ -274,7 +273,7 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             continue;
         };
         if let Some(to) = decide_replan(&mut agent, agent_id, t, target_pos, dt, grid_changed, &mut tally) {
-            requests.push((index, t.position, to, agent.flow_goal));
+            requests.push(RouteRequest { index, from: t.position, to, group: agent.flow_goal, key: agent.pass_key });
         }
     }
 
@@ -286,8 +285,8 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     let mut flows = world.get_resource_mut::<crate::flow::FlowFields>();
     let routes = find_routes(grid, flows.as_deref_mut(), &requests);
     let mut planned: Vec<Option<Option<Vec<Vec3>>>> = vec![None; agent_entities.len()];
-    for ((index, _, _, _), route) in requests.into_iter().zip(routes) {
-        planned[index] = Some(route);
+    for (request, route) in requests.into_iter().zip(routes) {
+        planned[request.index] = Some(route);
     }
 
     // Pass 3, in agent order: take the route, then steer.
@@ -594,40 +593,40 @@ pub const FLOW_GROUP: usize = 8;
 /// Pass 2: the routes the replans asked for, in their order. A goal cell [`FLOW_GROUP`] or more of
 /// them share — or one a kept field already covers — is read off a flow field; the rest are A*
 /// searches.
-fn find_routes(grid: &NavGrid, mut flows: Option<&mut crate::flow::FlowFields>, requests: &[(usize, Vec3, Vec3, Option<Vec3>)]) -> Vec<Option<Vec<Vec3>>> {
-    // Each request with the goal its route is grouped by: the group's, else its own.
-    let requests: Vec<(usize, Vec3, Vec3, Option<Vec3>)> = requests
+fn find_routes(grid: &NavGrid, mut flows: Option<&mut crate::flow::FlowFields>, requests: &[RouteRequest]) -> Vec<Option<Vec<Vec3>>> {
+    // Each request's ends snapped to open ground, its group's goal too.
+    let requests: Vec<RouteRequest> = requests
         .iter()
-        .map(|&(i, from, to, group)| (i, from, route_end(grid, from, to), group.map(|g| route_end(grid, from, g))))
+        .map(|r| RouteRequest { to: route_end(grid, r.from, r.to), group: r.group.map(|g| route_end(grid, r.from, g)), ..*r })
         .collect();
-    // The goal cells a group asks for, in the order first asked (so fields are built in the same
-    // order every run).
+    // The goal cells (with the key of who asks) a group asks for, in the order first asked, so
+    // fields are built in the same order every run.
     if let Some(flows) = flows.as_deref_mut() {
-        let mut counts: Vec<(crate::pathfinding::GridPos, usize, Vec3)> = Vec::new();
-        for &(_, _, own, group) in &requests {
-            let to = group.unwrap_or(own);
+        let mut counts: Vec<(crate::pathfinding::GridPos, Option<u32>, usize, Vec3)> = Vec::new();
+        for r in &requests {
+            let to = r.group.unwrap_or(r.to);
             let cell = grid.world_to_grid(to);
-            match counts.iter_mut().find(|(c, _, _)| *c == cell) {
-                Some(entry) => entry.1 += 1,
-                None => counts.push((cell, 1, to)),
+            match counts.iter_mut().find(|(c, k, _, _)| *c == cell && *k == r.key) {
+                Some(entry) => entry.2 += 1,
+                None => counts.push((cell, r.key, 1, to)),
             }
         }
-        for (cell, count, to) in counts {
-            if count >= FLOW_GROUP && flows.get(grid, cell).is_none() {
-                if let Some(field) = crate::flow::FlowField::build(grid, to) {
-                    tracing::debug!(goal = ?cell, agents = count, "[AI] flow field built");
+        for (cell, key, count, to) in counts {
+            if count >= FLOW_GROUP && flows.get_for(grid, cell, key).is_none() {
+                if let Some(field) = crate::flow::FlowField::build_for(grid, to, key) {
+                    tracing::debug!(goal = ?cell, agents = count, ?key, "[AI] flow field built");
                     flows.keep(grid, field);
                 }
             }
         }
     }
     let flows = flows.as_deref();
-    let route = |&(_, from, to, group): &(usize, Vec3, Vec3, Option<Vec3>)| {
-        let key = grid.world_to_grid(group.unwrap_or(to));
-        match (flows.and_then(|f| f.get(grid, key)), group) {
-            (Some(field), None) => field.route(grid, from, to),
-            (Some(field), Some(_)) => field.route_to_sighted(grid, from, to),
-            (None, _) => grid.find_smooth_path(from, to),
+    let route = |r: &RouteRequest| {
+        let goal = grid.world_to_grid(r.group.unwrap_or(r.to));
+        match (flows.and_then(|f| f.get_for(grid, goal, r.key)), r.group) {
+            (Some(field), None) => field.route(grid, r.from, r.to),
+            (Some(field), Some(_)) => field.route_to_sighted(grid, r.from, r.to),
+            (None, _) => grid.find_smooth_path_for(r.from, r.to, r.key),
         }
     };
     let requests = requests.as_slice();
@@ -645,6 +644,19 @@ fn find_routes(grid: &NavGrid, mut flows: Option<&mut crate::flow::FlowFields>, 
             requests.iter().map(route).collect()
         }
     }
+}
+
+/// One agent's ask for a route this frame.
+#[derive(Clone, Copy, Debug)]
+struct RouteRequest {
+    /// The agent's place in the frame's list.
+    index: usize,
+    from: Vec3,
+    to: Vec3,
+    /// The goal of the group it moves with ([`NavAgent::flow_goal`]).
+    group: Option<Vec3>,
+    /// The gates it opens ([`NavAgent::pass_key`]).
+    key: Option<u32>,
 }
 
 /// The route pass 2 found for this agent, if it asked for one: taken, or the failure recorded.
@@ -822,7 +834,15 @@ fn path_velocity(
             tally.reached += 1;
             return None;
         }
-        // Yol yoksa, en azından hedef doğrultusunda doğrudan gitmeyi dene
+        // No route to it at all: stand. Steering straight at it walked through the walls in the
+        // way — a closed gate let an enemy through it (Sovereignty, 2026-11-30). The agent keeps
+        // its target and says it has no route (`NavAgent::route_failed`), so the game can choose
+        // another; a replan later may find one.
+        if agent.route_failed() {
+            v.linear *= 1.0 - (dt * 5.0).min(1.0);
+            return None;
+        }
+        // The target is in its own cell: straight at it.
         desired = steering::arrive_velocity(t.position, target_pos, top, agent.arrival_radius * 2.0);
         agent.state = crate::components::NavAgentState::Moving;
     }
@@ -1013,6 +1033,42 @@ mod frame_tests {
         let t = world.query::<&Transform>();
         let off: Vec<f32> = ids.iter().map(|&(e, slot)| t.get(e).unwrap().position.distance(slot)).filter(|d| *d > 1.5).collect();
         assert!(off.is_empty(), "every member at its slot: {off:?}");
+    }
+
+    /// An agent with a gate's key walks through it; one without has no route and says so.
+    #[test]
+    fn a_keyed_agent_walks_through_its_gate() {
+        let mut world = World::new();
+        world.insert_resource({
+            let mut g = NavGrid::centred_on(1.0, 30, 20, Vec3::ZERO);
+            for z in -10..10 {
+                if z == 0 {
+                    g.set_gate_world(Vec3::new(0.5, 0.0, 0.5), Some(1));
+                } else {
+                    g.add_obstacle_world(Vec3::new(0.5, 0.0, z as f32 + 0.5));
+                }
+            }
+            g.needs_rebuild = false;
+            g
+        });
+        let target = Vec3::new(8.5, 0.0, 0.5);
+        let spawn = |world: &mut World, key: Option<u32>, z: f32| {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(Vec3::new(-8.5, 0.0, z)));
+            world.add_component(e, Velocity::default());
+            let mut a = NavAgent::new(3.0, 12.0, 0.4);
+            a.pass_key = key;
+            a.set_target(target);
+            world.add_component(e, a);
+            e
+        };
+        let friend = spawn(&mut world, Some(1), 0.5);
+        let stranger = spawn(&mut world, Some(2), -3.5);
+        walk(&mut world, 12.0);
+        let t = world.query::<&Transform>();
+        assert!(t.get(friend).unwrap().position.distance(target) < 1.0, "through the gate: {:?}", t.get(friend).unwrap().position);
+        assert!(t.get(stranger).unwrap().position.x < 0.0, "still on its side");
+        assert!(world.query::<&NavAgent>().get(stranger).unwrap().route_failed(), "no route, and it knows");
     }
 
     /// An idle agent that yields steps aside for one walking through where it stands, and walks
