@@ -971,6 +971,12 @@ impl NavGrid {
     /// beside it, `clearance` metres to either side — is in a walkable cell, so a straightened
     /// route keeps that much room from the walls it passes.
     ///
+    /// On a grid with fast ground ([`set_speed_world`](Self::set_speed_world)) a line is also
+    /// taken only when it is no slower than the stretch of route it replaces, so a route that went
+    /// out of its way for a road keeps to the road. Until 2026-11-30 the straightening looked at
+    /// walls alone and cut every such detour short: a worker sent 100 m along a road two metres
+    /// off its straight line walked beside it, as slow as with no road (Sovereignty's measure).
+    ///
     /// **Why it exists.** Routes were raw 8-connected cell centres, so an agent sent anywhere
     /// but along a row, a column or an exact diagonal walked a staircase: from (0.5, 0.5) to
     /// (9.5, 3.5) on an open grid that is 9 waypoints and 10.3 m, where the straight line is one
@@ -988,13 +994,24 @@ impl NavGrid {
         // cluttered 100 × 100 grid: the straightening's own cost fell from ~33 µs a route to ~9).
         let path = Self::corners(from, path);
         let path = &path[..];
+        let timed = !self.speeds.is_empty();
         let mut out = Vec::with_capacity(path.len().min(8));
         let mut anchor = from;
         let mut i = 0;
         while i < path.len() {
-            // Furthest waypoint visible from the anchor, scanning forward until the line breaks.
+            // Furthest waypoint visible from the anchor, scanning forward until the line breaks —
+            // or, on fast ground, until it would be slower than the route.
             let mut reach = i;
+            // The route's time from the anchor to `path[reach]`.
+            let mut route = if timed { self.line_time(anchor, path[i]) } else { 0.0 };
             while reach + 1 < path.len() && self.line_is_clear_for(anchor, path[reach + 1], clearance, key) {
+                if timed {
+                    let further = route + self.line_time(path[reach], path[reach + 1]);
+                    if self.line_time(anchor, path[reach + 1]) > further * 1.001 + 1e-4 {
+                        break;
+                    }
+                    route = further;
+                }
                 reach += 1;
             }
             out.push(path[reach]);
@@ -1002,6 +1019,19 @@ impl NavGrid {
             i = reach + 1;
         }
         out
+    }
+
+    /// How long the straight segment `a`→`b` takes at unit speed over this grid's ground: its
+    /// length, each quarter cell of it over the speed of the cell it lies in.
+    fn line_time(&self, a: Vec3, b: Vec3) -> f32 {
+        let d = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
+        let len = d.length();
+        if len < 1e-6 {
+            return 0.0;
+        }
+        let samples = (len / (self.cell_size * 0.25)).ceil().max(1.0) as usize;
+        let piece = len / samples as f32;
+        (0..samples).map(|k| piece / self.speed_at_world(a + d * ((k as f32 + 0.5) / samples as f32))).sum()
     }
 
     /// `path` without the waypoints where it carries straight on — each kept one is where the
@@ -1293,6 +1323,38 @@ mod tests {
         assert!(path.iter().any(|p| (p.z - 8.5).abs() < 0.01), "it takes the road: {path:?}");
         grid.set_speed_world(at(10, 8), 1.0);
         assert_eq!(grid.speed_at_world(at(10, 8)), 1.0, "speed 1 is plain ground again");
+    }
+
+    /// The straightened route keeps to the road the raw one took: the line straight across is clear
+    /// of walls but slower, so it is not taken. On plain ground the same route straightens to one
+    /// line.
+    #[test]
+    fn a_straightened_route_keeps_to_its_road() {
+        let mut grid = NavGrid::new(1.0, 40, 12);
+        let at = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+        let plain = grid.find_smooth_path(at(1.5, 3.5), at(38.5, 3.5)).expect("open ground");
+        assert_eq!(plain.len(), 1, "plain ground: one straight line, {plain:?}");
+        for x in 0..40 {
+            grid.set_speed_world(at(x as f32 + 0.5, 6.5), 3.0);
+        }
+        let route = grid.find_smooth_path(at(1.5, 3.5), at(38.5, 3.5)).expect("open ground");
+        // Where the route crosses x = 20 it is on the road (z 6..7).
+        let mut prev = at(1.5, 3.5);
+        let mid = route
+            .iter()
+            .find_map(|&p| {
+                let crossed = (prev.x - 20.0) * (p.x - 20.0) <= 0.0 && (p.x - prev.x).abs() > 1e-4;
+                let z = prev.z + (p.z - prev.z) * (20.0 - prev.x) / (p.x - prev.x);
+                prev = p;
+                crossed.then_some(z)
+            })
+            .expect("it crosses x = 20");
+        assert!((6.0..7.0).contains(&mid), "on the road at x = 20: z {mid}, route {route:?}");
+        let time = |r: &[Vec3]| {
+            let mut from = at(1.5, 3.5);
+            r.iter().map(|&p| std::mem::replace(&mut from, p)).zip(r.iter()).map(|(a, &b)| grid.line_time(a, b)).sum::<f32>()
+        };
+        assert!(time(&route) < time(&plain) * 0.6, "the road is the quicker way: {} s against {} s", time(&route), time(&plain));
     }
 
     #[test]

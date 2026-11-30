@@ -2234,6 +2234,16 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16az. A straightened route keeps to its road (2026-11-30, Sovereignty's transport measure)
+
+~~**Straightening a route cut its detours onto fast ground.**~~ **Closed.** A* went out of its way
+for a road (`set_speed_world`), but `smooth_path_for` dropped every waypoint a clear straight line
+could skip, so the walker went straight beside the road at plain speed: Sovereignty measured a
+villager on a 100 m stone road no faster than one without. A line is now taken only when it is no
+slower than the stretch of route it replaces (each quarter cell over its ground's speed); with no
+fast ground the straightening is as before. Test: a road three cells off the straight line — the
+straightened route is on it where it crosses the middle, and quicker by half.
+
 ### C16ay. A road's way, and a cart's road (2026-11-30, Sovereignty's phase 2: the road tool)
 
 The road tool offers "the shortest valid way" between where a drag starts and ends, and a stone
