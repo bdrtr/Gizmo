@@ -312,8 +312,10 @@ pub fn draw_frame(
             timer.collect(device, draw_laps);
         }
     }
+    // (and the GPU's frame times into the scene's scale, while it follows them: `Renderer::set_dynamic_resolution`)
+    renderer.follow_gpu_frames();
     // (a scene drawn below the frame's size is a view of its own too: `Renderer::set_render_scale`)
-    if any_camera_has_a_viewport(world) || renderer.render_scale() < 1.0 {
+    if any_camera_has_a_viewport(world) || renderer.scene_scale() < 1.0 {
         draw_viewports(world, encoder, view, renderer);
         laps.draw_lap(renderer, "render.viewports");
         end_gpu_frame(renderer, encoder);
@@ -638,7 +640,7 @@ pub fn draw_viewports(
     }
     // A scene drawn below the frame's size (`Renderer::set_render_scale`) is a view of its own: drawn
     // into targets of that size and stretched over the whole frame, below the overlay.
-    if views.is_empty() && renderer.render_scale() < 1.0 {
+    if views.is_empty() && renderer.scene_scale() < 1.0 {
         let main = crate::renderer::components::active_camera(world);
         if let Some((order, id)) = main.and_then(|id| world.query::<&Camera>().get(id).map(|c| (c.order, id))) {
             views.push((order, id, crate::renderer::components::Viewport::new(0.0, 0.0, 1.0, 1.0)));

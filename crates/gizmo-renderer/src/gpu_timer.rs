@@ -22,6 +22,10 @@ const CAPACITY: u32 = 256;
 /// Frames in flight between a frame's resolve and its read-back.
 const SLOTS: usize = 3;
 
+/// The label of a mark that opens a view rather than closing a part of it: what it times is the gap since the
+/// last view, or nothing at all, and not the GPU at work. [`frame_times`](GpuTimer::frame_times) leaves it out.
+pub const GAP: &str = "gpu.between";
+
 const FREE: u8 = 0;
 const COPIED: u8 = 1;
 const MAPPING: u8 = 2;
@@ -42,6 +46,9 @@ pub struct GpuTimer {
     labels: Vec<&'static str>,
     /// Nanoseconds a timestamp tick is.
     period: f32,
+    /// Each frame [`collect`](Self::collect) read back since [`frame_times`](Self::frame_times) last took
+    /// them: the GPU's time on it, every part but the [`GAP`]s.
+    frames: Vec<std::time::Duration>,
 }
 
 impl GpuTimer {
@@ -79,7 +86,7 @@ impl GpuTimer {
                 state: Arc::new(AtomicU8::new(FREE)),
             })
             .collect();
-        Some(Self { queries, resolve, slots, next: 0, labels: Vec::new(), period: queue.get_timestamp_period() })
+        Some(Self { queries, resolve, slots, next: 0, labels: Vec::new(), period: queue.get_timestamp_period(), frames: Vec::new() })
     }
 
     /// Writes a timestamp: the end of the part called `label`, which began at the mark before it.
@@ -128,15 +135,27 @@ impl GpuTimer {
                 let n = slot.labels.len();
                 if let Ok(data) = slot.buffer.slice(..(n as u64 * 8)).get_mapped_range() {
                     let ticks: &[u64] = bytemuck::cast_slice(&data);
+                    let mut busy = std::time::Duration::ZERO;
                     for i in 1..n.min(ticks.len()) {
                         let ns = ticks[i].saturating_sub(ticks[i - 1]) as f64 * f64::from(self.period);
-                        out.push((slot.labels[i], std::time::Duration::from_nanos(ns as u64)));
+                        let part = std::time::Duration::from_nanos(ns as u64);
+                        out.push((slot.labels[i], part));
+                        if slot.labels[i] != GAP {
+                            busy += part;
+                        }
                     }
+                    self.frames.push(busy);
                 }
             }
             slot.buffer.unmap();
             slot.labels.clear();
             slot.state.store(FREE, Ordering::Release);
         }
+    }
+
+    /// The GPU's time on each frame read back since the last call, oldest first: every part of it but the
+    /// [`GAP`]s. What a frame's resolution can be fitted to (`crate::dynamic_resolution`).
+    pub fn frame_times(&mut self) -> Vec<std::time::Duration> {
+        std::mem::take(&mut self.frames)
     }
 }

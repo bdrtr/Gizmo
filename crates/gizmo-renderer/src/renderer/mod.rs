@@ -141,6 +141,8 @@ pub struct Renderer {
     /// The fraction of the window, on each axis, the scene is drawn at; see
     /// [`set_render_scale`](Self::set_render_scale).
     render_scale: f32,
+    /// The scale following the GPU's frame time, under `render_scale` ([`set_dynamic_resolution`](Self::set_dynamic_resolution)).
+    dynamic_resolution: Option<crate::dynamic_resolution::ScaleFollower>,
     /// The depth buffer for the main pass, rebuilt on every resize.
     pub depth_texture_view: wgpu::TextureView,
 
@@ -1368,11 +1370,47 @@ impl Renderer {
         self.render_scale
     }
 
-    /// The size a view shown at `shown` pixels is drawn at: `shown` times the
-    /// [render scale](Self::set_render_scale), rounded, at least 1 × 1.
+    /// Lets the scene's scale follow the GPU's time on a frame, under the game's
+    /// ([`set_render_scale`](Self::set_render_scale)) — see [`crate::dynamic_resolution`]. `None` (the default)
+    /// draws at the game's scale. Setting the same settings again keeps where the scale has got to, so a game
+    /// may set them every frame.
+    pub fn set_dynamic_resolution(&mut self, settings: Option<crate::dynamic_resolution::DynamicResolution>) {
+        match (settings, self.dynamic_resolution.as_ref()) {
+            (Some(s), Some(f)) if f.settings == s => {}
+            (Some(s), _) => self.dynamic_resolution = Some(crate::dynamic_resolution::ScaleFollower::new(s)),
+            (None, _) => self.dynamic_resolution = None,
+        }
+    }
+
+    /// What [`set_dynamic_resolution`](Self::set_dynamic_resolution) set.
+    #[must_use]
+    pub fn dynamic_resolution(&self) -> Option<crate::dynamic_resolution::DynamicResolution> {
+        self.dynamic_resolution.as_ref().map(|f| f.settings)
+    }
+
+    /// The scale the scene is drawn at now: the game's ([`render_scale`](Self::render_scale)), lowered by
+    /// [dynamic resolution](Self::set_dynamic_resolution) while the GPU does not keep up.
+    #[must_use]
+    pub fn scene_scale(&self) -> f32 {
+        self.dynamic_resolution.as_ref().map_or(self.render_scale, |f| f.scale(self.render_scale))
+    }
+
+    /// Takes the GPU's time on the frames it has finished ([`GpuTimer::frame_times`](crate::gpu_timer::GpuTimer::frame_times))
+    /// into [dynamic resolution](Self::set_dynamic_resolution). The game path calls it once a frame, after the
+    /// timer's read-back; without a timer or without dynamic resolution it only lets the times go.
+    pub fn follow_gpu_frames(&mut self) {
+        let frames: Vec<f32> = self.gpu_timer.as_mut().map(|t| t.frame_times().iter().map(|d| d.as_secs_f32() * 1000.0).collect()).unwrap_or_default();
+        let chosen = self.render_scale;
+        if let Some(follower) = self.dynamic_resolution.as_mut() {
+            follower.update(&frames, chosen);
+        }
+    }
+
+    /// The size a view shown at `shown` pixels is drawn at: `shown` times the scene's
+    /// [scale](Self::scene_scale), rounded, at least 1 × 1.
     #[must_use]
     pub fn scene_size(&self, (width, height): (u32, u32)) -> (u32, u32) {
-        scaled_size((width, height), self.render_scale)
+        scaled_size((width, height), self.scene_scale())
     }
 
     /// Resizes the swapchain and every size-dependent target: depth, G-buffer, decals, fluid.

@@ -56,7 +56,7 @@ fn draw_camera_view_with(
     // Without a G-buffer, nothing that reads one (`Renderer::keep_gbuffer_readers`).
     renderer.keep_gbuffer_readers();
     // The view's first GPU mark: what it times is the gap since the last view, not a part of this one.
-    renderer.gpu_mark(encoder, "gpu.between");
+    renderer.gpu_mark(encoder, crate::renderer::gpu_timer::GAP);
     renderer.skip_mirrors = capture.is_some() || simple;
     renderer.skip_sky = capture.as_ref().is_some_and(|fixed| fixed.bounce);
     // Post-process params are written AFTER the active camera is resolved (below), so the

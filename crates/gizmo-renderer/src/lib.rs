@@ -183,6 +183,7 @@ pub mod gpu_smoke;
 // How long the parts of a frame take on the GPU: timestamps read back a few frames later.
 pub mod animation_lod;
 pub mod gpu_timer;
+pub mod dynamic_resolution;
 pub mod view_targets;
 /// The renderer's own GPU rigid-body solver, separate from `gizmo-physics-rigid`.
 pub mod gpu_physics;

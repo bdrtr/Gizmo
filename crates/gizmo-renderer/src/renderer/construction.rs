@@ -655,6 +655,7 @@ impl Renderer {
             debug_renderer,
             text,
             ui_backdrop: None,
+            dynamic_resolution: None,
             ui_blur: None,
             ui_shadow: None,
             sprites,
