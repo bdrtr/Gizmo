@@ -274,8 +274,14 @@ impl UiContext {
     pub(crate) fn sync_style(&mut self, entity: Entity, style: &Style) {
         let taffy_style = Self::to_taffy_style(style);
         match self.entity_to_node.get(&entity) {
+            // Only a change reaches the tree: taffy marks a node it is given a style for as changed, and its
+            // ancestors with it, and lays them out again — so writing every node's style every frame laid the
+            // whole UI out again every frame, changed or not (Aevum's HUD on a phone: a tenth of the main
+            // thread, 2026-12-01).
             Some(&node_id) => {
-                let _ = self.taffy.set_style(node_id, taffy_style);
+                if self.taffy.style(node_id).ok() != Some(&taffy_style) {
+                    let _ = self.taffy.set_style(node_id, taffy_style);
+                }
             }
             None => {
                 if let Ok(node_id) = self.taffy.new_leaf(taffy_style) {
@@ -355,7 +361,10 @@ impl UiContext {
         } else {
             self.with_children.insert(entity);
         }
-        let _ = self.taffy.set_children(node_id, &taffy_children);
+        // (only a change: taffy lays a node it is given children for out again, as for a style)
+        if self.taffy.children(node_id).ok().as_deref() != Some(&taffy_children[..]) {
+            let _ = self.taffy.set_children(node_id, &taffy_children);
+        }
     }
 
     /// Replaces `entity`'s node `old` with a new childless one of the same style and content size, at
@@ -697,6 +706,29 @@ mod tests {
             fixed_pos.x + fixed_size.x + 12.0,
             "column_gap must sit between the two children"
         );
+    }
+
+    #[test]
+    fn an_unchanged_tree_is_not_laid_out_again() {
+        // A parent and two children, laid out; then the same styles and the same children again, as every
+        // frame gives them: nothing is marked to be laid out again. A changed style still is.
+        let mut ctx = UiContext::new();
+        let (root, a, b) = (Entity::new(1, 0), Entity::new(2, 0), Entity::new(3, 0));
+        let boxed = Style { width: crate::components::Val::Px(40.0), height: crate::components::Val::Px(20.0), ..Default::default() };
+        for e in [root, a, b] {
+            ctx.sync_style(e, &boxed);
+        }
+        ctx.set_children(root, &[a, b]);
+        ctx.compute_root_layout(root);
+        let node = |ctx: &UiContext, e: Entity| ctx.entity_to_node[&e];
+        assert!(!ctx.taffy.dirty(node(&ctx, root)).unwrap(), "laid out");
+        for e in [root, a, b] {
+            ctx.sync_style(e, &boxed);
+        }
+        ctx.set_children(root, &[a, b]);
+        assert!(!ctx.taffy.dirty(node(&ctx, root)).unwrap(), "the same tree again: nothing to lay out");
+        ctx.sync_style(a, &Style { width: crate::components::Val::Px(60.0), ..boxed });
+        assert!(ctx.taffy.dirty(node(&ctx, root)).unwrap(), "a changed style is laid out again");
     }
 
     /// Node lifecycle at the `UiContext` level: styles create nodes, dropping an

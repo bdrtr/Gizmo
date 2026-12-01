@@ -756,9 +756,15 @@ impl World {
             return;
         }
 
-        // 1. Hedef archetype'ı belirle
-        let Some(target_arch_id) = self.archetype_index.get_add_component_target(eid, key, &self.component_infos)
-        else {
+        // 1. Hedef archetype'ı belirle — the entity's own when it already has the column: a value written
+        // again (the commonest add there is: a render world's copy taking this frame's `Transform`) is a
+        // write in place, and asked the archetype graph for its own archetype every time (an id → archetype
+        // map and an edge look-up), a tenth of a phone's main thread with a few hundred moving units.
+        let old_loc = self.location_at(eid as usize);
+        let here = old_loc.is_valid()
+            && self.archetype_index.archetypes.get(old_loc.archetype_id as usize).is_some_and(|arch| arch.has_component(key));
+        let target = if here { Some(old_loc.archetype_id as usize) } else { self.archetype_index.get_add_component_target(eid, key, &self.component_infos) };
+        let Some(target_arch_id) = target else {
             // Reserved but never flushed: no row to put it in. The value is ours, so it is dropped
             // — what `add_component` did when this was a typed local going out of scope.
             if let Some(drop) = info.drop_fn {
@@ -767,7 +773,6 @@ impl World {
             }
             return;
         };
-        let old_loc = self.location_at(eid as usize);
 
         if old_loc.archetype_id == target_arch_id as u32 {
             // Zaten bu archetype'ta (aynı tip tekrar eklenmiş olabilir) — sadece üzerine yaz
