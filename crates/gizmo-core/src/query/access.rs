@@ -23,12 +23,13 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
     /// default filters exclude when they apply — listed the first time they are asked for.
     fn matching(&self) -> &[usize] {
         self.matching_archetypes.get_or_init(|| {
-            let mut m = self.world.archetype_index.matching_archetypes_readonly(<(D, F)>::matches_archetype);
+            let m = self.world.archetype_index.matching_archetypes(Self::static_type(), <(D, F)>::matches_archetype);
             if self.default_filtered {
                 let archetypes = &self.world.archetype_index.archetypes;
-                m.retain(|&idx| !self.world.default_query_filters.excludes(&archetypes[idx]));
+                m.iter().copied().filter(|&idx| !self.world.default_query_filters.excludes(&archetypes[idx])).collect()
+            } else {
+                m
             }
-            m
         })
     }
 
@@ -75,19 +76,15 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
     }
 
     pub(crate) fn new_cached(world: &'w mut World) -> Self {
-        let mut used_types = Vec::new();
-        <(D, F)>::check_aliasing(&mut used_types);
-        let matching = world
-            .archetype_index
-            .matching_archetypes(std::any::TypeId::of::<<(D, F) as WorldQuery>::StaticType>(), <(D, F)>::matches_archetype)
-            .to_vec();
-        Self {
-            ref_tick: world.change_ref_tick,
-            world,
-            matching_archetypes: std::sync::OnceLock::from(matching),
-            default_filtered: false,
-            _marker: PhantomData,
-        }
+        let query = Self::new(world);
+        query.matching();
+        query
+    }
+
+    /// The key [`matching`](Self::matching)'s list is cached under in the world: the query's type, which alone
+    /// decides `matches_archetype`.
+    fn static_type() -> std::any::TypeId {
+        std::any::TypeId::of::<<(D, F) as WorldQuery>::StaticType>()
     }
 
     // ── PRIVATE primitives ────────────────────────────────────────────────

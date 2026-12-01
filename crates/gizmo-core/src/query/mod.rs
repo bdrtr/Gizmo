@@ -448,8 +448,9 @@ pub struct Query<'w, D: QueryData, F: QueryFilter = ()> {
     /// systems — never lists them: [`get`](Self::get) tests that entity's own archetype. Building the
     /// list scanned every archetype in the world and allocated, per query; a game reading a few
     /// components of a few hundred entities a frame spent most of its frame doing that (Aevum's view
-    /// sync, 2026-11-29: 30 µs a unit on a desktop, ×6 on a phone).
-    matching_archetypes: std::sync::OnceLock<Vec<usize>>,
+    /// sync, 2026-11-29: 30 µs a unit on a desktop, ×6 on a phone). The list itself is the world's, shared
+    /// by every query of the same type until an archetype is created or removed.
+    matching_archetypes: std::sync::OnceLock<std::sync::Arc<[usize]>>,
     /// Whether the world's [`DefaultQueryFilters`](crate::query::DefaultQueryFilters) narrow it: a
     /// system's parameter ([`new_for_system`](Self::new_for_system)).
     default_filtered: bool,

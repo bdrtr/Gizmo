@@ -3,6 +3,14 @@ use super::{Archetype, EntityLocation};
 use crate::archetype::ComponentInfo;
 use std::any::TypeId;
 use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+
+/// "Which archetypes does this query type match", per query type: what every query walking the world needs
+/// first. Behind a lock so a query built from `&World` — a system's, the render stage's — reads it too:
+/// they scanned every archetype per query per frame instead (the UI's two systems alone, a twentieth of a
+/// phone's main thread on Aevum's 192 map, 2026-12-01). Emptied wherever an archetype is created or removed,
+/// all of which hold `&mut` (see [`ArchetypeIndex::push_archetype`]).
+type MatchCache = RwLock<rustc_hash::FxHashMap<TypeId, Arc<[usize]>>>;
 
 pub(crate) struct ArchetypeIndex {
     /// Sorted component set → archetype index
@@ -12,9 +20,7 @@ pub(crate) struct ArchetypeIndex {
     /// Entity ID → current archetype index
     pub(crate) entity_archetype: HashMap<u32, usize>,
     /// Query result cache — TypeId of the query types → matching archetype indices
-    query_cache: HashMap<TypeId, Vec<usize>>,
-    /// Validity of the cache — becomes true during component addition/removal
-    cache_dirty: bool,
+    query_cache: MatchCache,
 }
 
 impl ArchetypeIndex {
@@ -28,14 +34,13 @@ impl ArchetypeIndex {
             set_to_id,
             archetypes: vec![empty_arch],
             entity_archetype: HashMap::new(),
-            query_cache: HashMap::new(),
-            cache_dirty: false,
+            query_cache: MatchCache::default(),
         }
     }
 
     /// Appends a new archetype and returns its index. **The only way one may be created.**
     ///
-    /// The append itself is trivial; the `cache_dirty` store is the point. `matching_archetypes`
+    /// The append itself is trivial; emptying the match cache (`forget_matches`) is the point. `matching_archetypes`
     /// memoises "which archetype indices match this query type", and a new archetype changes
     /// that answer for every query it matches. Nothing else in this type can: an entity moving
     /// between existing archetypes does not, because the cache holds indices and the predicate
@@ -43,14 +48,14 @@ impl ArchetypeIndex {
     ///
     /// Until 2026-09-07 the five creation sites — three here, two in `World`'s own
     /// `add_bundle`/`remove_bundle`, which push onto `archetypes` directly — set nothing, and
-    /// `cache_dirty` was written only when an archetype was REMOVED (`gc_empty_archetypes`) or
+    /// the cache was emptied only when an archetype was REMOVED (`gc_empty_archetypes`) or
     /// the world cleared. So `World::query_cached` answered from the archetype list that existed
     /// when it first ran and silently missed every row added afterwards. No panic, no assertion,
     /// no `unsafe`: a public query quietly returning fewer entities than it has.
     pub(crate) fn push_archetype(&mut self, infos: &[ComponentInfo]) -> usize {
         let id = self.archetypes.len();
         self.archetypes.push(Archetype::new(id as u32, infos));
-        self.cache_dirty = true;
+        self.forget_matches();
         id
     }
 
@@ -149,69 +154,46 @@ impl ArchetypeIndex {
         Some(new_arch_id)
     }
 
-    /// Returns the indices of the archetypes satisfying the specified logical query filter.
-    /// Used by the query system.
-    pub(crate) fn matching_archetypes(
-        &mut self,
-        query_type_id: TypeId,
-        predicate: fn(&Archetype) -> bool,
-    ) -> &[usize] {
-        // Cache dirty ise temizle
-        if self.cache_dirty {
-            self.query_cache.clear();
-            self.cache_dirty = false;
-        }
+    /// Empties the match cache: an archetype was created or removed, or the indices moved.
+    fn forget_matches(&mut self) {
+        // (`&mut`: no query can be reading it; a poisoned lock only means a panic elsewhere mid-insert)
+        self.query_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    }
 
-        // Cache miss — hesapla ve cache'le
-        if !self.query_cache.contains_key(&query_type_id) {
-            let mut matching_indices = Vec::new();
-            for (idx, arch) in self.archetypes.iter().enumerate() {
-                if predicate(arch) {
-                    matching_indices.push(idx);
-                }
-            }
-            self.query_cache.insert(query_type_id, matching_indices);
-        }
+    /// The indices of the archetypes `predicate` — query type `query_type_id`'s `matches_archetype` — takes,
+    /// in order: from the cache, or worked out once and cached. A read lock and a hash look-up per call.
+    pub(crate) fn matching_archetypes(&self, query_type_id: TypeId, predicate: fn(&Archetype) -> bool) -> Arc<[usize]> {
+        let cached = self.query_cache.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(&query_type_id).cloned();
+        let matching = cached.unwrap_or_else(|| {
+            let fresh: Arc<[usize]> = self.matching_archetypes_uncached(predicate).into();
+            // (two threads may both miss and both work it out: the same answer, whichever lands)
+            self.query_cache
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry(query_type_id)
+                .or_insert(fresh)
+                .clone()
+        });
 
-        // The cache is correct only while EVERY archetype creation has dirtied it, and that is
-        // a property of the five call sites rather than of this function. So a debug build
+        // The cache is correct only while EVERY archetype creation has emptied it, and that is
+        // a property of the call sites rather than of this function. So a debug build
         // re-derives the answer and compares instead of trusting it: the same move `Moved` makes
-        // for a stale row, and the reason a sixth creation site added later cannot reintroduce
+        // for a stale row, and the reason a creation site added later cannot reintroduce
         // 2026-09-07's silently-short `query_cached` without a named failure at the query that
         // suffered it. Release is unchanged — the predicate does not run per archetype there.
         #[cfg(debug_assertions)]
-        {
-            let fresh: Vec<usize> = self
-                .archetypes
-                .iter()
-                .enumerate()
-                .filter(|(_, arch)| predicate(arch))
-                .map(|(idx, _)| idx)
-                .collect();
-            debug_assert_eq!(
-                self.query_cache.get(&query_type_id).map(Vec::as_slice),
-                Some(fresh.as_slice()),
-                "the archetype-match cache is stale: an archetype was created without going \
-                 through `ArchetypeIndex::push_archetype`, so this query is about to miss rows"
-            );
-        }
-
-        self.query_cache.get(&query_type_id).unwrap()
+        debug_assert_eq!(
+            &matching[..],
+            &self.matching_archetypes_uncached(predicate)[..],
+            "the archetype-match cache is stale: an archetype was created without going \
+             through `ArchetypeIndex::push_archetype`, so this query is about to miss rows"
+        );
+        matching
     }
 
-    /// Returns the indices of the archetypes satisfying the specified logical query filter.
-    /// Immutable version — does not use the cache.
-    pub(crate) fn matching_archetypes_readonly(
-        &self,
-        predicate: fn(&Archetype) -> bool,
-    ) -> Vec<usize> {
-        let mut result = Vec::new();
-        for (idx, arch) in self.archetypes.iter().enumerate() {
-            if predicate(arch) {
-                result.push(idx);
-            }
-        }
-        result
+    /// [`matching_archetypes`](Self::matching_archetypes) worked out: every archetype, one predicate each.
+    fn matching_archetypes_uncached(&self, predicate: fn(&Archetype) -> bool) -> Vec<usize> {
+        self.archetypes.iter().enumerate().filter(|(_, arch)| predicate(arch)).map(|(idx, _)| idx).collect()
     }
 
     /// Total archetype count
@@ -311,7 +293,7 @@ impl ArchetypeIndex {
                 }
 
                 // Cache invalidate.
-                self.cache_dirty = true;
+                self.forget_matches();
 
                 // İlerlemeyi durdur (Çünkü i'ye yeni bir Archetype kondu, onu da kontrol etmemiz lazım)
             } else {
@@ -322,7 +304,7 @@ impl ArchetypeIndex {
         // Map'leri küçült
         self.set_to_id.shrink_to_fit();
         self.entity_archetype.shrink_to_fit();
-        self.query_cache.shrink_to_fit();
+        self.query_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).shrink_to_fit();
 
         removed_count
     }
@@ -345,7 +327,7 @@ impl ArchetypeIndex {
             spans.push(counts.len() - before);
         }
         self.entity_archetype.clear();
-        self.cache_dirty = true;
+        self.forget_matches();
 
         // ── PHASE 2: the only user code, over an index that already shows nothing. ──
         let mut at = 0;

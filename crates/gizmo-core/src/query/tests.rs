@@ -775,6 +775,40 @@ fn query_cached_sees_an_archetype_created_after_it_first_ran() {
     );
 }
 
+/// Every query reads its archetype list from the world's cache since 2026-12-01, the `&World` ones too: two
+/// queries of one type share one list, and the list follows archetypes being created and removed (removal
+/// renumbers them) as `query_cached`'s did.
+#[test]
+fn queries_share_the_world_s_archetype_list_and_it_follows_new_and_removed_archetypes() {
+    let mut world = World::new();
+    world.register_component_type::<Position>();
+    world.register_component_type::<Velocity>();
+    let a = world.spawn();
+    world.add_component(a, Position { x: 0.0, y: 0.0 });
+    let v = world.spawn();
+    world.add_component(v, Velocity { x: 0.0, y: 0.0 });
+
+    let (q1, q2) = (world.query::<&Position>(), world.query::<&Position>());
+    assert_eq!((q1.iter().count(), q2.iter().count()), (1, 1));
+    let (l1, l2) = (q1.matching_archetypes.get().unwrap(), q2.matching_archetypes.get().unwrap());
+    assert!(std::sync::Arc::ptr_eq(l1, l2), "one list for one query type");
+    drop((q1, q2));
+
+    // A new archetype, `(Position, Velocity)`: the next query sees both.
+    let b = world.spawn();
+    world.add_component(b, Position { x: 1.0, y: 1.0 });
+    world.add_component(b, Velocity { x: 1.0, y: 1.0 });
+    assert_eq!(world.query::<&Position>().iter().count(), 2, "answered from the list before `(Position, Velocity)`");
+
+    // `v` gone and its archetype collected: the archetypes after it are renumbered.
+    world.despawn(v);
+    world.compact();
+    let q = world.query::<&Position>();
+    assert_eq!(q.iter().count(), 2, "answered from the list before the renumbering");
+    assert_eq!(q.get(b).map(|p| p.x), Some(1.0));
+    assert_eq!(world.query::<&Velocity>().iter().count(), 1);
+}
+
 // ── Optional components ─────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq)]

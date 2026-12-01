@@ -218,8 +218,8 @@ impl World {
         crate::query::Query::new(self)
     }
 
-    /// Cached query — uses the archetype index cache.
-    /// Because it requires &mut self it can only be called when you own the World.
+    /// [`query`](Self::query) with its archetype list worked out up front. Every query reads that list from the
+    /// world's cache (shared since 2026-12-01, `&World` queries included), so this differs only in when.
     pub fn query_cached<'w, D: crate::query::QueryData>(&'w mut self) -> crate::query::Query<'w, D> {
         crate::query::Query::new_cached(self)
     }
