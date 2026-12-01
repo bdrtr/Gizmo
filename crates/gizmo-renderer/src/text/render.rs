@@ -27,6 +27,48 @@ use gizmo_math::{Vec2, Vec3, Vec4};
 use super::{FontError, FontId, FontLibrary, GlyphAtlas};
 use crate::components::{Text, TextSpace};
 
+/// What an overlay quad is, as far as the overlay's pipelines go (`text.wgsl`'s `fs_shadow`, `fs_box`, `fs_main`):
+/// a box's shadow and a styled box each have a fragment of their own, which does only their arithmetic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuadKind {
+    Any,
+    Shadow,
+    Styled,
+}
+
+impl QuadKind {
+    /// The kind `shade` in `text.wgsl` takes `g` for: a screen quad's `origin.x` (the shader's `modes.x`), by
+    /// the shader's own thresholds.
+    fn of(g: &GlyphInstance) -> Self {
+        let mode = if g.origin[3] < 0.0 { g.origin[0] } else { 0.0 };
+        if mode > 2.5 || mode <= 0.5 {
+            Self::Any
+        } else if mode > 1.5 {
+            Self::Shadow
+        } else {
+            Self::Styled
+        }
+    }
+}
+
+/// The overlay's pipelines, one per [`QuadKind`].
+#[derive(Debug)]
+struct OverlayKinds {
+    any: crate::overlay::OverlayPipelines,
+    shadow: crate::overlay::OverlayPipelines,
+    styled: crate::overlay::OverlayPipelines,
+}
+
+impl OverlayKinds {
+    fn of(&self, kind: QuadKind) -> &crate::overlay::OverlayPipelines {
+        match kind {
+            QuadKind::Any => &self.any,
+            QuadKind::Shadow => &self.shadow,
+            QuadKind::Styled => &self.styled,
+        }
+    }
+}
+
 /// One glyph quad, as the shader reads it. Mirrors `GlyphInstance` in `shaders/text.wgsl`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -144,8 +186,11 @@ pub struct TextRenderer {
     /// Depth-tested, for world labels: a label behind a wall is behind the wall.
     pipeline_world: wgpu::RenderPipeline,
     /// Screen text and UI backgrounds, drawn onto the FINAL image after tone mapping — see
-    /// [`crate::overlay`]. One pipeline per output format, built on first use.
-    overlay: crate::overlay::OverlayPipelines,
+    /// [`crate::overlay`]. One pipeline per output format and kind of quad, built on first use.
+    overlay: OverlayKinds,
+    /// The kind of each uploaded UI background ([`QuadKind`]), in buffer order from `uploaded_world`: what
+    /// [`draw_overlay`](Self::draw_overlay) splits a range by.
+    rect_kinds: Vec<QuadKind>,
     buffer: wgpu::Buffer,
     capacity: u32,
     /// This frame's world-space glyphs, then its screen-space ones. Two lists rather than one with
@@ -309,6 +354,7 @@ impl TextRenderer {
             atlas,
             pipeline_world,
             overlay,
+            rect_kinds: Vec::new(),
             buffer,
             capacity: INITIAL_CAPACITY,
             world: Vec::new(),
@@ -341,7 +387,7 @@ impl TextRenderer {
         backdrop_layout: &wgpu::BindGroupLayout,
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
-    ) -> (wgpu::RenderPipeline, crate::overlay::OverlayPipelines) {
+    ) -> (wgpu::RenderPipeline, OverlayKinds) {
         #[cfg(not(gizmo_forward_only))]
         let shader = crate::pipeline::load_shader_composed(
             device,
@@ -407,13 +453,12 @@ impl TextRenderer {
         };
 
         let world = make("Text Pipeline (world)", wgpu::CompareFunction::LessEqual);
-        let overlay = crate::overlay::OverlayPipelines::new(
-            "Text Pipeline (overlay)",
-            shader.clone(),
-            layout.clone(),
-            GlyphInstance::desc,
-            ("fs_main", "fs_main_encoded"),
-        );
+        let kind = |label, entry| crate::overlay::OverlayPipelines::new(label, shader.clone(), layout.clone(), GlyphInstance::desc, entry);
+        let overlay = OverlayKinds {
+            any: kind("Text Pipeline (overlay)", ("fs_main", "fs_main_encoded")),
+            shadow: kind("Text Pipeline (overlay, box shadows)", ("fs_shadow", "fs_shadow_encoded")),
+            styled: kind("Text Pipeline (overlay, styled boxes)", ("fs_box", "fs_box_encoded")),
+        };
         (world, overlay)
     }
 
@@ -1007,6 +1052,8 @@ impl TextRenderer {
         }
         self.uploaded_world = self.world.len() as u32;
         self.uploaded_rects = rects.len() as u32;
+        self.rect_kinds.clear();
+        self.rect_kinds.extend(rects.iter().map(QuadKind::of));
         self.uploaded_screen = screen.len() as u32;
         self.uploaded_shadows = shadows.len() as u32;
         let shadow_base = (self.world.len() + rects.len() + screen.len()) as u32;
@@ -1109,12 +1156,27 @@ impl TextRenderer {
         if range.is_empty() {
             return;
         }
-        pass.set_pipeline(&self.overlay.get(device, format));
         pass.set_bind_group(0, global_bind_group, &[]);
         pass.set_bind_group(1, self.atlas.bind_group(), &[]);
         pass.set_bind_group(2, self.backdrop_group.as_ref().unwrap_or(&self.backdrop_none), &[]);
         pass.set_vertex_buffer(0, self.buffer.slice(..));
-        pass.draw(0..6, range);
+        // In runs of one kind, each with its own pipeline, in buffer order: the paint order stays the buffer's.
+        let kind_at = |i: u32| i.checked_sub(self.uploaded_world).and_then(|r| self.rect_kinds.get(r as usize)).copied().unwrap_or(QuadKind::Any);
+        let mut start = range.start;
+        let mut bound = None;
+        while start < range.end {
+            let kind = kind_at(start);
+            let mut end = start + 1;
+            while end < range.end && kind_at(end) == kind {
+                end += 1;
+            }
+            if bound != Some(kind) {
+                pass.set_pipeline(&self.overlay.of(kind).get(device, format));
+                bound = Some(kind);
+            }
+            pass.draw(0..6, start..end);
+            start = end;
+        }
     }
 
     /// This frame's quad counts, `(world glyphs, solid quads, screen glyphs)`.

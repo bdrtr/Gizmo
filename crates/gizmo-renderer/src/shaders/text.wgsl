@@ -364,3 +364,51 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
 fn fs_main_encoded(in: VertexOutput) -> @location(0) vec4<f32> {
     return shade(in);
 }
+
+// The overlay's two big kinds of quad, each with a pipeline of its own (`TextRenderer::draw_overlay` draws a
+// run of them with it): the same arithmetic as `shade` takes for them, without the rest of `shade` — the atlas
+// read, the other kinds' branches. A panel's shadow covers more of the screen than the panel, and in the one
+// shader it paid for everything a glyph and a styled box need: a third of a phone's HUD (Adreno 618, Aevum,
+// 2026-12-02).
+
+fn outside_clip(in: VertexOutput) -> bool {
+    return in.clip.x < in.clip_rect.x || in.clip.y < in.clip_rect.y || in.clip.x >= in.clip_rect.z || in.clip.y >= in.clip_rect.w;
+}
+
+fn shade_shadow(in: VertexOutput) -> vec4<f32> {
+    if (outside_clip(in)) {
+        discard;
+    }
+    let c = box_shadow(in);
+    return vec4<f32>(c.rgb, c.a * round_clip(in));
+}
+
+fn shade_box(in: VertexOutput) -> vec4<f32> {
+    if (outside_clip(in)) {
+        discard;
+    }
+    let c = styled_box(in);
+    return vec4<f32>(c.rgb, c.a * round_clip(in));
+}
+
+@fragment
+fn fs_shadow(in: VertexOutput) -> @location(0) vec4<f32> {
+    let c = shade_shadow(in);
+    return vec4<f32>(srgb_to_linear(c.rgb), c.a);
+}
+
+@fragment
+fn fs_shadow_encoded(in: VertexOutput) -> @location(0) vec4<f32> {
+    return shade_shadow(in);
+}
+
+@fragment
+fn fs_box(in: VertexOutput) -> @location(0) vec4<f32> {
+    let c = shade_box(in);
+    return vec4<f32>(srgb_to_linear(c.rgb), c.a);
+}
+
+@fragment
+fn fs_box_encoded(in: VertexOutput) -> @location(0) vec4<f32> {
+    return shade_box(in);
+}
