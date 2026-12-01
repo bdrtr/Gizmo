@@ -5,6 +5,7 @@ use crate::core::World;
 use crate::math::Vec3;
 use crate::physics::components::Transform;
 use crate::renderer::keyed_animation::{AnimationClip, Keyframes, KeyedAnimationPlayer, Track};
+use crate::test_gpu::noop_material;
 
 /// A door sliding 10 m along x over a second, on its own entity (an empty target name).
 fn door() -> (World, gizmo_core::Entity) {
@@ -184,24 +185,6 @@ fn material_rebinding_reads_only_what_changed() {
         rebind_changed_materials(&mut fresh, &renderer);
         assert!(fresh.get::<Material>(c).is_some(), "the fresh world's material is read");
     });
-}
-
-/// A material over an empty bind group on wgpu's noop backend: no GPU, runs in CI.
-pub(crate) fn noop_material() -> crate::renderer::components::Material {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::NOOP,
-        backend_options: wgpu::BackendOptions {
-            noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
-            ..Default::default()
-        },
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-    let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device");
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[] });
-    crate::renderer::components::Material::new(std::sync::Arc::new(
-        device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &layout, entries: &[] }),
-    ))
 }
 
 /// A world on a 0.05 s clock with one entity playing `tracks` (looping off) from its own player.

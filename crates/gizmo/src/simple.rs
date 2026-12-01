@@ -1388,6 +1388,7 @@ mod gpu_frames_tests {
     /// hardware GPU, as every GPU test is.
     #[test]
     fn gpu_frames_draw_the_scene_with_no_window() {
+        let _gpu = crate::test_gpu::gpu_lock();
         let Ok(mut run) = GpuFrames::new(160, 90, |scene, state| {
             scene.spawn_camera(state, Vec3::new(0.0, 1.5, 5.0), Vec3::ZERO);
             scene.spawn_cube(Vec3::ZERO, 2.0, Vec3::new(0.9, 0.1, 0.1));

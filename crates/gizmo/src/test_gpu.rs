@@ -105,3 +105,21 @@ pub(crate) async fn headless_renderer_as(
         format,
     )
 }
+
+/// A material over an empty bind group on wgpu's noop backend: no GPU, runs in CI.
+pub(crate) fn noop_material() -> crate::renderer::components::Material {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::NOOP,
+        backend_options: wgpu::BackendOptions {
+            noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+            ..Default::default()
+        },
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
+    let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device");
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[] });
+    crate::renderer::components::Material::new(std::sync::Arc::new(
+        device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &layout, entries: &[] }),
+    ))
+}

@@ -29,6 +29,14 @@ pub(crate) struct Place {
     pub(crate) bone: Option<(usize, gizmo_math::Mat4)>,
 }
 
+/// Whether `node` and everything under it are bones and nothing else — no mesh, no other node (a
+/// socket a game finds by name). Such a chain is posed by the skeleton, not by entities: an entity
+/// for each of its nodes would never move, and would cost every frame's transform propagation and
+/// render extraction all the same (a villager's 20 bones, 600 villagers: 12 000 idle entities).
+fn bare_bones(node: &gizmo_renderer::asset::GltfNodeData, joints: &Joints) -> bool {
+    joints.0.contains_key(&node.index) && node.primitives.is_empty() && node.children.iter().all(|c| bare_bones(c, joints))
+}
+
 pub(crate) fn spawn_gltf_node_flat(
     world: &mut World,
     node: &gizmo_renderer::asset::GltfNodeData,
@@ -40,6 +48,10 @@ pub(crate) fn spawn_gltf_node_flat(
     skeletons: &[gizmo_renderer::components::Skeleton],
 ) {
     use gizmo_core::component::{Children, Parent};
+    // A chain of bare bones becomes no entities: the skeleton poses it.
+    if bare_bones(node, joints) {
+        return;
+    }
     // A mesh hung on a bone without being skinned to it — a helmet on the head, a cape on the
     // chest, a sword in a hand — follows that bone's animated pose: the bone entities the file's
     // nodes become are not posed (the skeleton is), so parented to one it would stay where the
@@ -259,4 +271,44 @@ pub(crate) fn build_requested_gltf_models(world: &mut World, renderer: &Renderer
     // Placed this frame: the new nodes' world matrices from their root's, before anything draws
     // them — otherwise a model's first frame is drawn at the origin.
     crate::systems::render::ensure_global_transforms(world);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gizmo_core::component::Children;
+    use gizmo_renderer::asset::GltfNodeData;
+
+    fn node(index: usize, name: &str, children: Vec<GltfNodeData>) -> GltfNodeData {
+        GltfNodeData {
+            index,
+            name: Some(name.to_string()),
+            skin_index: None,
+            translation: [0.0; 3],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            scale: [1.0; 3],
+            primitives: Vec::new(),
+            children,
+        }
+    }
+
+    /// **A chain of bare bones becomes no entities**: a leg that is bones and nothing else is posed
+    /// by the skeleton and gets none, while an arm that ends in a socket a game finds by name keeps
+    /// every node down to it, and the armature above them stays.
+    #[test]
+    fn a_chain_of_bare_bones_becomes_no_entities() {
+        // Armature → hips → (spine → hand → socket), (thigh → shin); all but Armature and socket
+        // are joints.
+        let arm = node(2, "spine", vec![node(3, "hand", vec![node(4, "socket", Vec::new())])]);
+        let leg = node(5, "thigh", vec![node(6, "shin", Vec::new())]);
+        let tree = node(0, "Armature", vec![node(1, "hips", vec![arm, leg])]);
+        let joints = Joints([(1, 0), (2, 1), (3, 2), (5, 3), (6, 4)].into_iter().collect());
+        let mut world = World::new();
+        let root = world.spawn();
+        world.add_component(root, Children(Vec::new()));
+        spawn_gltf_node_flat(&mut world, &tree, root, Place { root, bone: None }, &joints, crate::test_gpu::noop_material(), false, &[]);
+        let mut names: Vec<String> = world.query::<&EntityName>().iter().map(|n| n.0.clone()).collect();
+        names.sort();
+        assert_eq!(names, ["Armature", "hand", "hips", "socket", "spine"], "the leg, bones alone, is not there");
+    }
 }

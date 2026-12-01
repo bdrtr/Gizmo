@@ -2234,6 +2234,18 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16bb. A model's bones were entities nobody moved (2026-12-01, Sovereignty's 600-unit bench)
+
+~~**Every bone of a skinned model became an entity.**~~ **Closed.** A glTF's nodes were built into
+entities one for one, its skeleton's included — but a skinned model is posed by its `Skeleton`,
+never by those entities (a mesh hung on a bone already follows it through `BoneAttachment`, from the
+root). They cost every frame's transform propagation and render extraction all the same: at 586
+Sovereignty units, about 20 bones each, the game's transform sync took 5.2 ms of a frame and the
+render's sync point 11.9 ms. A chain of nodes that are bones and nothing else — no mesh, no node a
+game finds by name — now becomes no entities (`gltf_build::bare_bones`); a bone with a mesh or a
+named socket under it keeps its chain down to them. Measured after: 1.0 ms and 5.1 ms. Test: a leg of
+bare bones gets no entities, an arm ending in a socket keeps all of its.
+
 ### C16ba. A frame drawn on the GPU with no window (2026-12-01, Sovereignty's 600-unit bench)
 
 ~~**Measuring a game's draw opened a window on the user's screen.**~~ **Closed.** Sovereignty's
