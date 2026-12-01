@@ -1052,13 +1052,31 @@ impl World {
     /// components and no valid `EntityLocation`. Use [`World::entity_location`] if you need
     /// to know that storage exists.
     ///
-    /// Takes the allocator mutex, so despite `#[inline]` this is a lock acquisition, not a
-    /// field read; hoist it out of hot loops.
+    /// An entity with storage is answered from it, with no lock: its location names a row, and the row
+    /// holds exactly this handle — id and generation — which the world writes when it gives the entity
+    /// storage and takes away (with the location) before the allocator frees the id. Every other handle
+    /// — reserved and not yet flushed, stale, never spawned — asks the allocator, whose mutex it takes.
+    ///
+    /// Until 2026-12-01 every call asked the allocator: a resource lookup (`TypeId` through SipHash), a
+    /// read lock on the resource and the allocator's mutex — and every component access goes through
+    /// this (`World::get_component_ptr`). It was a third of the transform propagation on a phone
+    /// (Aevum on a 192 map, Adreno 618's CPU: 19 % of the main thread).
     ///
     /// # Panics
-    /// If the [`Entities`] resource has been removed from the world.
+    /// If the [`Entities`] resource has been removed from the world and the handle has no storage.
     #[inline]
     pub fn is_alive(&self, entity: Entity) -> bool {
+        let loc = self.location_at(entity.id() as usize);
+        if loc.is_valid()
+            && self
+                .archetype_index
+                .archetypes
+                .get(loc.archetype_id as usize)
+                .and_then(|arch| arch.entities().get(loc.row as usize))
+                == Some(&entity)
+        {
+            return true;
+        }
         self.get_resource::<Entities>()
             .expect("Entities resource not initialized")
             .is_alive(entity)
@@ -1156,6 +1174,71 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **`is_alive` answers as the allocator does, whatever has happened to the handle.** An entity with
+    /// storage is answered from its row, without the allocator's lock; this plays a seeded run of spawns,
+    /// reservations (`Commands::spawn`), flushes, component moves (archetype migration and swap-removal
+    /// move rows), despawns and id reuse, and after every step asks both about every handle ever handed
+    /// out — the live, the reserved, the stale and the recycled.
+    #[test]
+    fn is_alive_answers_as_the_allocator_does() {
+        #[derive(Clone, Copy)]
+        struct A;
+        crate::impl_component!(A);
+        #[derive(Clone, Copy)]
+        struct B;
+        crate::impl_component!(B);
+        let mut world = World::new();
+        let mut handles: Vec<Entity> = Vec::new();
+        let mut reserved: Vec<Entity> = Vec::new();
+        let mut rng = 0x9e37_79b9_u32;
+        let mut next = |n: u32| {
+            rng ^= rng << 13;
+            rng ^= rng >> 17;
+            rng ^= rng << 5;
+            rng % n.max(1)
+        };
+        for step in 0..4000 {
+            let pick = |handles: &Vec<Entity>, i: u32| handles.get(i as usize % handles.len().max(1)).copied();
+            match next(7) {
+                0 | 1 => handles.push(world.spawn()),
+                2 => {
+                    let e = world.get_resource::<Entities>().expect("allocator").reserve_entity();
+                    reserved.push(e);
+                    handles.push(e);
+                }
+                3 => {
+                    if let Some(e) = reserved.pop() {
+                        world.flush_spawn(e);
+                    }
+                }
+                4 => {
+                    if let Some(e) = pick(&handles, next(1000)) {
+                        if world.is_alive(e) && world.entity_location(e.id()).is_valid() {
+                            world.add_component(e, A);
+                        }
+                    }
+                }
+                5 => {
+                    if let Some(e) = pick(&handles, next(1000)) {
+                        if world.is_alive(e) && world.entity_location(e.id()).is_valid() {
+                            world.add_component(e, B);
+                        }
+                    }
+                }
+                _ => {
+                    if let Some(e) = pick(&handles, next(1000)) {
+                        world.despawn(e);
+                    }
+                }
+            }
+            let allocator = world.get_resource::<Entities>().expect("allocator");
+            for &e in &handles {
+                assert_eq!(world.is_alive(e), allocator.is_alive(e), "step {step}: {e:?}");
+            }
+        }
+        assert!(handles.len() > 1000, "the run handed out handles: {}", handles.len());
+    }
 
     #[test]
     fn despawn_reserved_but_unflushed_entity_does_not_panic() {

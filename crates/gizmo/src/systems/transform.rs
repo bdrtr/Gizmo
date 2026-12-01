@@ -90,6 +90,19 @@ impl VisitedIds {
     }
 }
 
+/// What makes an entity a rigid body to the propagation (`is_body`): the physics' `RigidBody`, and without the
+/// `physics` feature a component nothing carries — there are no bodies then.
+#[cfg(feature = "physics")]
+type Body = crate::physics::RigidBody;
+#[cfg(not(feature = "physics"))]
+type Body = NoBody;
+/// [`Body`] without the `physics` feature: never added to anything.
+#[cfg(not(feature = "physics"))]
+#[derive(Clone, Copy)]
+struct NoBody;
+#[cfg(not(feature = "physics"))]
+gizmo_core::impl_component!(NoBody);
+
 /// Whether `entity` is a rigid body, whose `Transform` is its **world** pose whatever its `Parent`:
 /// the physics simulates it in world space, so propagation takes it as a root and its parent
 /// organises the hierarchy without carrying it. What is under a body — its compound's parts, its
@@ -117,10 +130,17 @@ impl gizmo_core::system::System for TransformPropagateSystem {
 
     #[tracing::instrument(skip_all, level = "trace", name = "transform_propagate")]
     fn run(&mut self, world: &gizmo_core::world::World, _dt: f32) {
-        // Query to get root transforms (no Parent)
+        use gizmo_core::component::{Children, Parent};
+        use gizmo_physics_core::components::GlobalTransform;
+        use gizmo_physics_core::Transform;
+        // The roots (no `Parent`), each with its children in the same walk. They were looked up one root at a
+        // time (`Query::get`: the entity's location, its archetype's columns), and the children likewise four
+        // look-ups each — its `Transform`, its `GlobalTransform`, its `Children`, whether it is a body — every
+        // frame for every node of the hierarchy: a fifth of a phone's main thread on a 192 map (Aevum,
+        // 2026-12-01). A root's children now come with it, and a child is one look-up.
         // SAFETY: scheduled system; scheduler guarantees disjoint mutable access.
-        let root_query = unsafe {
-            world.query_filtered_unchecked::<(Entity, &gizmo_physics_core::Transform, &mut gizmo_physics_core::components::GlobalTransform), gizmo_core::query::Without<gizmo_core::component::Parent>>()
+        let mut roots = unsafe {
+            world.query_filtered_unchecked::<(Entity, &Transform, &mut GlobalTransform, Option<&Children>), gizmo_core::query::Without<Parent>>()
         };
 
         let mut queue = Vec::new();
@@ -134,64 +154,41 @@ impl gizmo_core::system::System for TransformPropagateSystem {
         // this pass on a big flat scene.
         let mut visited = VisitedIds::default();
 
-        {
-            let mut roots = root_query;
-            let mut children_query = world.query::<&gizmo_core::component::Children>();
-            for (entity, local, mut global) in roots.iter_mut() {
-                // Compare-then-write. `Mut::deref_mut` stamps `ticks.changed` on EVERY use,
-                // so writing unconditionally marked every node of the hierarchy as changed
-                // every single frame — `Changed<GlobalTransform>` then matched 100% of the
-                // scene and was worth exactly nothing as a filter. Writing the identical
-                // value through `bypass_change_detection` keeps the field correct and
-                // leaves the tick alone. See T16–T18.
-                set_global_matrix(&mut global, local.local_matrix);
-                visited.insert(entity.id());
-                {
-                    let children_q = &mut children_query;
-                    if let Some(children) = children_q.get(entity) {
-                        for &child in &children.0 {
-                            if world.is_alive(child) && visited.insert(child.id()) {
-                                queue.push((global.matrix, child));
-                            }
-                        }
-                    }
+        for (entity, local, mut global, children) in roots.iter_mut() {
+            // Compare-then-write. `Mut::deref_mut` stamps `ticks.changed` on EVERY use,
+            // so writing unconditionally marked every node of the hierarchy as changed
+            // every single frame — `Changed<GlobalTransform>` then matched 100% of the
+            // scene and was worth exactly nothing as a filter. Writing the identical
+            // value through `bypass_change_detection` keeps the field correct and
+            // leaves the tick alone. See T16–T18.
+            set_global_matrix(&mut global, local.local_matrix);
+            visited.insert(entity.id());
+            for &child in children.map_or(&[][..], |c| &c.0[..]) {
+                if world.is_alive(child) && visited.insert(child.id()) {
+                    queue.push((global.matrix, child));
                 }
             }
         }
+        drop(roots);
 
-        // Processing children (we need random access, so we do individual queries)
-        let mut local_query = world.query::<&gizmo_physics_core::Transform>();
-        // SAFETY: scheduled system; scheduler guarantees disjoint mutable access.
-        let mut global_query = unsafe {
-            world.query_unchecked::<&mut gizmo_physics_core::components::GlobalTransform>()
-        };
-        let mut children_query = world.query::<&gizmo_core::component::Children>();
-
+        // The children, breadth first, each read in one look-up: its transforms, its children, and whether it
+        // is a rigid body (`is_body`: a root wherever it hangs).
+        // SAFETY: scheduled system; scheduler guarantees disjoint mutable access. The roots' query is dropped.
+        let mut nodes = unsafe { world.query_unchecked::<(&Transform, &mut GlobalTransform, Option<&Children>, Option<&Body>)>() };
         let mut head = 0;
         while head < queue.len() {
             let (parent_matrix, current_id) = queue[head];
             head += 1;
-
-            {
-                let (lq, gq) = (&mut local_query, &mut global_query);
-                if let (Some(local), Some(mut global)) = (lq.get(current_id), gq.get_mut(current_id)) {
-                    // Same compare-then-write as the root loop. Note the compare is on the
-                    // COMPOSED world matrix, not the local one: a child whose own `Transform`
-                    // never moves still lands somewhere new when its parent does, and must be
-                    // stamped for it (T18). A rigid body is a root wherever it hangs (`is_body`).
-                    let matrix = if is_body(world, current_id) { local.local_matrix } else { parent_matrix * local.local_matrix };
-                    set_global_matrix(&mut global, matrix);
-
-                    {
-                        let cq = &mut children_query;
-                        if let Some(children) = cq.get(current_id) {
-                            for &child in &children.0 {
-                                if world.is_alive(child) && visited.insert(child.id()) {
-                                    queue.push((global.matrix, child));
-                                }
-                            }
-                        }
-                    }
+            let Some((local, mut global, children, body)) = nodes.get_mut(current_id) else { continue };
+            // Same compare-then-write as the root loop. Note the compare is on the
+            // COMPOSED world matrix, not the local one: a child whose own `Transform`
+            // never moves still lands somewhere new when its parent does, and must be
+            // stamped for it (T18). A rigid body is a root wherever it hangs (`is_body`).
+            let matrix = if body.is_some() { local.local_matrix } else { parent_matrix * local.local_matrix };
+            set_global_matrix(&mut global, matrix);
+            for &child in children.map_or(&[][..], |c| &c.0[..]) {
+                if world.is_alive(child) && visited.insert(child.id()) {
+                    queue.push((global.matrix, child));
                 }
             }
         }
