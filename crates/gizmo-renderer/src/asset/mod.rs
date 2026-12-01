@@ -721,8 +721,12 @@ impl AssetManager {
     /// the only handle" was never true of anything that had been drawn, and data rebuilt every
     /// frame (a cloth, a vision cone) kept one upload per frame for good. Dropping the cache's
     /// entry leaves those other holders theirs: the buffers go when the last of them lets go.
-    pub fn retain_data_meshes(&mut self, live: &std::collections::HashSet<usize>) {
-        self.data_meshes.retain(|key, _| live.contains(key));
+    ///
+    /// `live` is sorted (`sort_unstable` + `dedup`): a few thousand keys a frame, which a SipHash set
+    /// took a twentieth of a phone's main thread to build (Aevum's trees, 2026-12-01).
+    pub fn retain_data_meshes(&mut self, live: &[usize]) {
+        debug_assert!(live.windows(2).all(|w| w[0] < w[1]), "`live` must be sorted and deduplicated");
+        self.data_meshes.retain(|key, _| live.binary_search(key).is_ok());
     }
 
     /// How many `MeshData` uploads the cache holds.

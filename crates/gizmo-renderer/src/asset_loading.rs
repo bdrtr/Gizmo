@@ -50,8 +50,8 @@ pub fn run_asset_loading_system(
     // Entities whose material a DESCRIPTION will build (see this function's docs) but whose
     // `MeshRenderer` is still this system's to add.
     let mut renderer_only = Vec::new();
-    // Every `MeshData` allocation an entity carries: the cached uploads worth keeping.
-    let mut live_data = std::collections::HashSet::new();
+    // Every `MeshData` allocation an entity carries: the cached uploads worth keeping (sorted below).
+    let mut live_data: Vec<usize> = Vec::new();
 
     // Hangi Entity'lerin Mesh/Material'ı eksik bul — **only among the entities that carry what
     // the loader loads from.** It used to walk every live entity and ask each for seven components,
@@ -62,17 +62,21 @@ pub fn run_asset_loading_system(
     // entity whose mesh or material is already there.
     {
         let meshes = world.query::<&Mesh>();
-        let uploaded = world.query::<&UploadedFrom>();
         // Data made in code, not uploaded yet. A `MeshSource` on the same entity loses: the data
-        // is the more specific of the two.
-        for (id, data) in world.query::<(Entity, &crate::components::MeshData)>().iter() {
-            live_data.insert(data.key());
+        // is the more specific of the two. One walk of the data's table, its upload and mesh read
+        // with it: they were a look-up each per entity, every frame, thousands of them on a map of
+        // trees.
+        for (id, data, from, mesh) in world
+            .query::<(Entity, &crate::components::MeshData, Option<&UploadedFrom>, Option<&Mesh>)>()
+            .iter()
+        {
+            live_data.push(data.key());
             // Not uploaded yet, or uploaded from another allocation: the game replaced the data (a
             // vision cone rebuilt each frame). It used to be read once — the first frame the
             // entity had no `Mesh` — so every later change drew nothing new.
-            let stale = match uploaded.get(id) {
+            let stale = match from {
                 Some(from) => !from.0.same_allocation(data),
-                None => meshes.get(id).is_none(),
+                None => mesh.is_none(),
             };
             if stale {
                 missing_data.push((id.id(), data.clone()));
@@ -146,6 +150,8 @@ pub fn run_asset_loading_system(
     // The uploads no entity's data names any more — replaced (a vision cone, a cloth rebuilt
     // every frame) or despawned. The game path never runs `garbage_collect`, so without this each
     // replaced frame's vertices and GPU buffers were kept for the rest of the run.
+    live_data.sort_unstable();
+    live_data.dedup();
     asset_manager.retain_data_meshes(&live_data);
 
     // Default beyaz doku (Texture yüklenemezse veya yoksa kullanılır) — only when something is
