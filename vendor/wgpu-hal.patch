@@ -1,0 +1,120 @@
+diff --color -ru a/wgpu-hal/src/vulkan/adapter.rs b/wgpu-hal/src/vulkan/adapter.rs
+--- a/wgpu-hal/src/vulkan/adapter.rs	2006-07-24 04:21:28.000000000 +0300
++++ b/wgpu-hal/src/vulkan/adapter.rs	2026-11-30 03:11:01.506006093 +0300
+@@ -2927,6 +2927,7 @@
+             features,
+             workarounds: self.workarounds,
+             render_passes: Mutex::new(Default::default()),
++            framebuffers: Mutex::new(Default::default()),
+             sampler_cache: Mutex::new(super::sampler::SamplerCache::new(
+                 self.private_caps.maximum_samplers,
+             )),
+diff --color -ru a/wgpu-hal/src/vulkan/command.rs b/wgpu-hal/src/vulkan/command.rs
+--- a/wgpu-hal/src/vulkan/command.rs	2006-07-24 04:21:28.000000000 +0300
++++ b/wgpu-hal/src/vulkan/command.rs	2026-11-30 03:11:01.509151419 +0300
+@@ -56,7 +56,9 @@
+         &mut self,
+         key: super::FramebufferKey,
+     ) -> Result<vk::Framebuffer, crate::DeviceError> {
+-        Ok(match self.framebuffers.entry(key) {
++        // (GIZMO PATCH: the device's cache — `DeviceShared::framebuffers`)
++        let mut framebuffers = self.device.framebuffers.lock();
++        Ok(match framebuffers.entry(key) {
+             Entry::Occupied(e) => *e.get(),
+             Entry::Vacant(e) => {
+                 let super::FramebufferKey {
+@@ -181,10 +183,7 @@
+         self.free
+             .extend(cmd_bufs.into_iter().map(|cmd_buf| cmd_buf.raw));
+         self.free.append(&mut self.discarded);
+-        // Delete framebuffers from the framebuffer cache
+-        for (_, framebuffer) in self.framebuffers.drain() {
+-            unsafe { self.device.raw.destroy_framebuffer(framebuffer, None) };
+-        }
++        // (GIZMO PATCH: the framebuffers stay — they are the device's, `DeviceShared::framebuffers`)
+         let _ = unsafe {
+             self.device
+                 .raw
+diff --color -ru a/wgpu-hal/src/vulkan/device.rs b/wgpu-hal/src/vulkan/device.rs
+--- a/wgpu-hal/src/vulkan/device.rs	2006-07-24 04:21:28.000000000 +0300
++++ b/wgpu-hal/src/vulkan/device.rs	2026-11-30 03:11:01.508044889 +0300
+@@ -1302,6 +1302,14 @@
+         })
+     }
+     unsafe fn destroy_texture_view(&self, view: super::TextureView) {
++        // GIZMO PATCH: the framebuffers that hold this view go with it (`DeviceShared::framebuffers`).
++        self.shared.framebuffers.lock().retain(|key, framebuffer| {
++            let holds = key.attachment_identities.contains(&view.view_identity);
++            if holds {
++                unsafe { self.shared.raw.destroy_framebuffer(*framebuffer, None) };
++            }
++            !holds
++        });
+         unsafe { self.shared.raw.destroy_image_view(view.raw, None) };
+ 
+         self.counters.texture_views.sub(1);
+@@ -1396,7 +1404,6 @@
+             discarded: Vec::new(),
+             rpass_debug_marker_active: false,
+             end_of_pass_timer_query: None,
+-            framebuffers: Default::default(),
+             temp_texture_views: Default::default(),
+             counters: Arc::clone(&self.counters),
+             current_pipeline_is_multiview: false,
+diff --color -ru a/wgpu-hal/src/vulkan/mod.rs b/wgpu-hal/src/vulkan/mod.rs
+--- a/wgpu-hal/src/vulkan/mod.rs	2006-07-24 04:21:28.000000000 +0300
++++ b/wgpu-hal/src/vulkan/mod.rs	2026-11-30 03:11:37.245911332 +0300
+@@ -518,6 +518,14 @@
+     workarounds: Workarounds,
+     features: wgt::Features,
+     render_passes: Mutex<FastHashMap<RenderPassKey, vk::RenderPass>>,
++    /// GIZMO PATCH: the framebuffers, one cache for every encoder of the device, each kept until a view it
++    /// holds is destroyed (`Device::destroy_texture_view`). Upstream kept them in each encoder and destroyed
++    /// them at its reset: every render pass of every frame made one, and on a phone's driver each was a
++    /// kernel memory allocation and a free (Adreno 618: about half of Aevum's draw thread, 2026-11-30). An
++    /// encoder's cache did not help — the pool hands encoders out in any order, so the next frame's passes
++    /// met another encoder's. A framebuffer is valid across command buffers; it is destroyed with the first
++    /// of its views, which wgpu destroys only when no submission uses it any more.
++    framebuffers: Mutex<FastHashMap<FramebufferKey, vk::Framebuffer>>,
+     sampler_cache: Mutex<sampler::SamplerCache>,
+     memory_allocations_counter: InternalCounter,
+ 
+@@ -538,6 +546,10 @@
+ 
+ impl Drop for DeviceShared {
+     fn drop(&mut self) {
++        // (GIZMO PATCH: the framebuffers before the render passes they were made for)
++        for (_, raw) in self.framebuffers.lock().drain() {
++            unsafe { self.raw.destroy_framebuffer(raw, None) };
++        }
+         for &raw in self.render_passes.lock().values() {
+             unsafe { self.raw.destroy_render_pass(raw, None) };
+         }
+@@ -1080,7 +1092,6 @@
+     /// the given pool & location.
+     end_of_pass_timer_query: Option<(vk::QueryPool, u32)>,
+ 
+-    framebuffers: FastHashMap<FramebufferKey, vk::Framebuffer>,
+     temp_texture_views: FastHashMap<TempTextureViewKey, IdentifiedTextureView>,
+ 
+     counters: Arc<wgt::HalCounters>,
+@@ -1107,11 +1118,16 @@
+             self.device.raw.destroy_command_pool(self.raw, None);
+         }
+ 
+-        for (_, fb) in self.framebuffers.drain() {
+-            unsafe { self.device.raw.destroy_framebuffer(fb, None) };
+-        }
+ 
+         for (_, view) in self.temp_texture_views.drain() {
++            // (GIZMO PATCH: and the device's framebuffers that hold it)
++            self.device.framebuffers.lock().retain(|key, framebuffer| {
++                let holds = key.attachment_identities.contains(&view.identity);
++                if holds {
++                    unsafe { self.device.raw.destroy_framebuffer(*framebuffer, None) };
++                }
++                !holds
++            });
+             unsafe { self.device.raw.destroy_image_view(view.raw, None) };
+         }
+ 

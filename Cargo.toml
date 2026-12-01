@@ -19,6 +19,8 @@ exclude = [
     # members and not built by CI: they must never enter the engine's dependency graph. See
     # `deprecated/README.md`.
     "deprecated",
+    # Patched third-party crates, `[patch.crates-io]` below: not ours to lint or test. See `vendor/README.md`.
+    "vendor",
 ]
 
 [workspace.package]
@@ -53,6 +55,10 @@ proptest = "1"
 # depends on it.
 [patch.crates-io]
 proptest = { git = "https://github.com/bdrtr/proptest", rev = "90b10263a00cba3240acf7d6a4e45862b11ae793" }
+# wgpu-hal 30.0.2 with one framebuffer cache per device instead of one per command encoder: upstream made
+# and destroyed a framebuffer for every render pass of every frame, 30 % of a phone's draw thread. See
+# `vendor/README.md`; Aevum's `Cargo.toml` points here too.
+wgpu-hal = { path = "vendor/wgpu-hal" }
 
 # Dev derleme profili. Demo binary'leri wgpu/egui'nin TAMAMINI statik linkliyor ve
 # tam DWARF debug bilgisi her ~500MB binary'nin ~yarısıydı; ~40 demo × her yeniden-derlemenin
