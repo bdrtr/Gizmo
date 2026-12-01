@@ -59,7 +59,7 @@ fn stretched_root(style: &Style, window: gizmo_math::Vec2) -> Style {
 
 /// The nodes [`ui_content_system`] last measured, so one it stops measuring loses its size.
 #[derive(Default)]
-pub(crate) struct MeasuredContent(std::collections::HashSet<Entity>);
+pub(crate) struct MeasuredContent(rustc_hash::FxHashSet<Entity>);
 
 /// Asks the world's [`ContentMeasure`](crate::ContentMeasure), if any, about every node with a
 /// [`Style`] and writes the answers as [`ContentSize`](crate::ContentSize) — just before
@@ -71,7 +71,7 @@ pub fn ui_content_system(world: &mut gizmo_core::World) {
     };
     let nodes: Vec<Entity> = world.query::<(Entity, &Style)>().iter().map(|(e, _)| e).collect();
     let mut measured = world.remove_resource::<MeasuredContent>().unwrap_or_default();
-    let mut now = std::collections::HashSet::new();
+    let mut now = rustc_hash::FxHashSet::default();
     let mut writes = Vec::new();
     for e in nodes {
         if let Some(size) = measure(world, e) {
@@ -138,7 +138,7 @@ pub fn ui_layout_system(
         None => density,
     };
     ctx.window_size = window_px / s;
-    let mut current_entities = std::collections::HashSet::new();
+    let mut current_entities = rustc_hash::FxHashSet::default();
 
     // 1. Ensure every entity with a Style has a layout node carrying that style.
     //    A child of a `Scroll` node never shrinks to fit it: overflowing is the point, and with
@@ -217,12 +217,11 @@ pub fn ui_layout_system(
     // whenever an unstyled entity's `Children` happens to name a UI entity, which a scene file
     // is free to say. Before this pass descended the graph it could not happen: the loop was
     // over `styles.iter()`, so only a styled entity ever wrote a child list.
-    let mut mirrored: std::collections::HashSet<Entity> = roots.iter().copied().collect();
+    let mut mirrored: rustc_hash::FxHashSet<Entity> = roots.iter().copied().collect();
     // The adjacency the mirror actually handed taffy, pruned exactly as taffy received it.
     // Step 5 walks THIS rather than `Children` — see the comment there for why the two must
     // not be allowed to disagree.
-    let mut mirrored_children: std::collections::HashMap<Entity, Vec<Entity>> =
-        std::collections::HashMap::new();
+    let mut mirrored_children: rustc_hash::FxHashMap<Entity, Vec<Entity>> = rustc_hash::FxHashMap::default();
     let mut to_mirror = roots.clone();
     while let Some(entity) = to_mirror.pop() {
         if !ctx.is_tracked(entity) {
@@ -255,7 +254,7 @@ pub fn ui_layout_system(
     // laid out without the bar, and again with it if the content overflows — and kept when the
     // content, narrower beside it, then fits (taking it away would overflow again). At most two
     // more passes; each only when a bar appears or goes.
-    let mut decided: std::collections::HashSet<Entity> = std::collections::HashSet::new();
+    let mut decided: rustc_hash::FxHashSet<Entity> = rustc_hash::FxHashSet::default();
     for _ in 0..2 {
         let mut changed = false;
         for (&entity, kids) in &mirrored_children {
@@ -334,8 +333,15 @@ pub fn ui_layout_system(
         let centre = abs + size * 0.5;
         let (k, t) = (pk * ko, pt + centre * (pk * (1.0 - ko)));
         if let Some(mut node) = nodes.get_mut(entity) {
-            node.size = size * (k * s);
-            node.position = (abs * k + t) * s;
+            // Each field only when it moved, as below: writing it marked every node changed every frame, and
+            // the render world copied the whole UI again each time (a phone's HUD, 2026-12-01).
+            let (size, position) = (size * (k * s), (abs * k + t) * s);
+            if node.size != size {
+                node.size = size;
+            }
+            if node.position != position {
+                node.position = position;
+            }
             let inset = ctx.insets(entity) * (k * s);
             if node.inset != inset {
                 node.inset = inset;
@@ -449,6 +455,29 @@ mod tests {
 
     /// **A node says how far in its content starts**: its padding and border, each side, scaled as
     /// its box is — which is where a `Text` on it is placed (`Node::content_position`).
+    /// A UI that did not move marks no `Node` changed: the render world copies what `Changed<Node>` names, and
+    /// every node written each frame was the whole UI copied each frame. One that moved is marked.
+    #[test]
+    fn a_layout_that_did_not_move_marks_no_node_changed() {
+        let (mut world, mut schedule) = make_world();
+        set_window(&mut world, 800.0, 600.0);
+        let boxed = |w: f32| Style { width: Val::Px(w), height: Val::Px(50.0), ..Default::default() };
+        let parent = world.spawn_bundle(crate::NodeBundle { style: boxed(300.0), ..Default::default() });
+        let child = world.spawn_bundle(crate::NodeBundle { style: boxed(100.0), ..Default::default() });
+        gizmo_core::hierarchy::HierarchyExt::add_child(&mut world, parent, child);
+        schedule.run(&mut world, 0.016);
+        let changed_during = |world: &mut World, schedule: &mut Schedule| -> Vec<Entity> {
+            let since = world.tick;
+            schedule.run(world, 0.016);
+            let mut v: Vec<Entity> = world.query_since::<Entity, gizmo_core::query::Changed<Node>>(since).iter().collect();
+            v.sort_unstable();
+            v
+        };
+        assert_eq!(changed_during(&mut world, &mut schedule), vec![], "nothing moved");
+        world.query_mut::<&mut Style>().get_mut(child).unwrap().width = Val::Px(120.0);
+        assert_eq!(changed_during(&mut world, &mut schedule), vec![child], "the child grew");
+    }
+
     #[test]
     fn a_node_carries_its_padding_and_border_as_its_inset() {
         let (mut world, mut schedule) = make_world();

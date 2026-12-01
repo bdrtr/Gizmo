@@ -1,5 +1,6 @@
 use gizmo_core::Entity;
-use std::collections::{HashMap, HashSet};
+// Fx, not SipHash: every node's entity is looked up here every frame.
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use taffy::geometry::{Rect as TaffyRect, Size as TaffySize};
 use taffy::style::{
     AlignContent as TaffyAlignContent, AlignItems as TaffyAlignItems, Dimension,
@@ -182,8 +183,8 @@ impl UiContext {
     pub fn new() -> Self {
         Self {
             taffy: TaffyTree::new(),
-            entity_to_node: HashMap::new(),
-            with_children: HashSet::new(),
+            entity_to_node: HashMap::default(),
+            with_children: HashSet::default(),
             window_size: Vec2::new(1280.0, 720.0), // Default window size
         }
     }
