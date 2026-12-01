@@ -134,9 +134,8 @@ pub fn ensure_global_transforms(world: &mut World) {
     }
 
     let mut sync = crate::systems::transform::TransformSyncSystem;
-    let mut propagate = crate::systems::transform::TransformPropagateSystem;
     sync.run(world, 0.0);
-    propagate.run(world, 0.0);
+    crate::systems::transform::propagate_transforms(world);
 }
 
 /// ONE-LINE scene render setup for a manual App (`set_setup`/`set_update`/`set_ui`).

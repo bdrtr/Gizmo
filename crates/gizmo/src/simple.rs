@@ -649,7 +649,7 @@ pub fn sync_transforms(world: &mut crate::core::World) {
     use crate::core::system::System;
     // Neither system reads its `dt`.
     systems::transform::TransformSyncSystem.run(world, 0.0);
-    systems::transform::TransformPropagateSystem.run(world, 0.0);
+    systems::transform::propagate_transforms(world);
 }
 
 /// Runs `f`, adding its time to the world's [`FrameProfiler`](crate::core::profiler::FrameProfiler)

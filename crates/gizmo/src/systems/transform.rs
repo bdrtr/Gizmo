@@ -56,12 +56,14 @@ impl gizmo_core::system::System for TransformSyncSystem {
 fn set_global_matrix(
     global: &mut gizmo_core::query::Mut<'_, gizmo_physics_core::components::GlobalTransform>,
     next: crate::math::Mat4,
-) {
+) -> bool {
     if global.matrix == next {
         // Already correct — touch the value, not the tick.
         global.bypass_change_detection().matrix = next;
+        false
     } else {
         global.matrix = next;
+        true
     }
 }
 
@@ -88,6 +90,79 @@ impl VisitedIds {
         self.count += usize::from(fresh);
         fresh
     }
+
+    fn contains(&self, id: u32) -> bool {
+        self.bits.get((id / 64) as usize).is_some_and(|w| w & (1u64 << (id % 64)) != 0)
+    }
+}
+
+/// Where propagation left off, kept in the world so that it walks only the trees something changed in.
+///
+/// Without it every run walked the whole hierarchy, every child of every tree one look-up each, and twice
+/// a frame (the update's run and the render stage's): a sixth of a phone's main thread on Aevum's 192 map,
+/// thousands of trees standing still (2026-12-01). With it a run walks a root's children only when the
+/// root's world matrix moved or something in its tree changed since the last run: a `Transform`, a
+/// `Parent`, a `Children` list, a `GlobalTransform` or a body added. Roots are still all visited, in one
+/// pass over their table, which is what catches an entity that lost its `Parent` and became one. A body
+/// lost (fewer bodies than last time plus those added) cannot be told by a tick, and makes it a full run.
+///
+/// Installed by [`propagate_transforms`] and [`crate::plugins::TransformPlugin`]; a world without it
+/// propagates in full every time, as before.
+#[derive(Default)]
+pub struct PropagationState {
+    /// The world it was made in ([`World::id`](gizmo_core::world::World::id)): resources move into a fresh
+    /// world with the editor's ▶, and ticks of two worlds say nothing about each other.
+    world: u64,
+    /// Changes stamped after this tick are news; `None` until a run has propagated everything once.
+    since: Option<u32>,
+    /// How many bodies there were after the last run.
+    bodies: usize,
+}
+
+/// [`TransformPropagateSystem`]'s run, keeping where it left off ([`PropagationState`]) so that the next
+/// run walks only the trees something changed in. For a caller holding the world: the render stage,
+/// [`crate::simple::sync_transforms`].
+pub fn propagate_transforms(world: &mut gizmo_core::world::World) {
+    use gizmo_core::system::System;
+    if world.get_resource::<PropagationState>().is_none() {
+        world.insert_resource(PropagationState::default());
+    }
+    TransformPropagateSystem.run(world, 0.0);
+}
+
+/// Longest `Parent` chain [`dirty_roots`] climbs: past it the chain is a cycle, which no root reaches.
+const MAX_DEPTH: usize = 4096;
+
+/// The roots of the trees something changed in since tick `since` (see [`PropagationState`]), or `None`
+/// for a full run: a body was lost.
+fn dirty_roots(world: &gizmo_core::world::World, since: u32, bodies_then: usize, bodies_now: usize) -> Option<VisitedIds> {
+    use gizmo_core::component::{Children, Parent};
+    use gizmo_core::query::{Added, Changed};
+    use gizmo_physics_core::components::GlobalTransform;
+    use gizmo_physics_core::Transform;
+    let added_bodies = world.query_since::<Entity, Added<Body>>(since).iter().count();
+    if bodies_now < bodies_then + added_bodies {
+        return None;
+    }
+    let mut roots = VisitedIds::default();
+    let mut mark = |entity: Entity| {
+        let mut at = entity;
+        for _ in 0..MAX_DEPTH {
+            match world.get::<Parent>(at) {
+                Some(parent) => at = parent.0,
+                None => {
+                    roots.insert(at.id());
+                    return;
+                }
+            }
+        }
+    };
+    world.query_since::<Entity, Changed<Transform>>(since).iter().for_each(&mut mark);
+    world.query_since::<Entity, Added<GlobalTransform>>(since).iter().for_each(&mut mark);
+    world.query_since::<Entity, Changed<Parent>>(since).iter().for_each(&mut mark);
+    world.query_since::<Entity, Changed<Children>>(since).iter().for_each(&mut mark);
+    world.query_since::<Entity, Added<Body>>(since).iter().for_each(&mut mark);
+    Some(roots)
 }
 
 /// What makes an entity a rigid body to the propagation (`is_body`): the physics' `RigidBody`, and without the
@@ -133,6 +208,11 @@ impl gizmo_core::system::System for TransformPropagateSystem {
         use gizmo_core::component::{Children, Parent};
         use gizmo_physics_core::components::GlobalTransform;
         use gizmo_physics_core::Transform;
+        // Where the last run left off (`PropagationState`): the trees to walk, or all of them.
+        let tick = world.tick;
+        let bodies_now = world.query::<&Body>().iter().count();
+        let prior = world.get_resource::<PropagationState>().and_then(|s| if s.world == world.id() { s.since.map(|since| (since, s.bodies)) } else { None });
+        let dirty = prior.and_then(|(since, bodies_then)| dirty_roots(world, since, bodies_then, bodies_now));
         // The roots (no `Parent`), each with its children in the same walk. They were looked up one root at a
         // time (`Query::get`: the entity's location, its archetype's columns), and the children likewise four
         // look-ups each — its `Transform`, its `GlobalTransform`, its `Children`, whether it is a body — every
@@ -161,8 +241,12 @@ impl gizmo_core::system::System for TransformPropagateSystem {
             // scene and was worth exactly nothing as a filter. Writing the identical
             // value through `bypass_change_detection` keeps the field correct and
             // leaves the tick alone. See T16–T18.
-            set_global_matrix(&mut global, local.local_matrix);
+            let moved = set_global_matrix(&mut global, local.local_matrix);
             visited.insert(entity.id());
+            if !moved && dirty.as_ref().is_some_and(|d| !d.contains(entity.id())) {
+                // Nothing in this tree changed and the root stands where it did: its children are as they were.
+                continue;
+            }
             for &child in children.map_or(&[][..], |c| &c.0[..]) {
                 if world.is_alive(child) && visited.insert(child.id()) {
                     queue.push((global.matrix, child));
@@ -193,6 +277,10 @@ impl gizmo_core::system::System for TransformPropagateSystem {
             }
         }
 
+        if let Some(mut state) = world.get_resource_mut::<PropagationState>() {
+            // (one short of the tick: what is written later in this same tick is news next time)
+            *state = PropagationState { world: world.id(), since: Some(tick.wrapping_sub(1)), bodies: bodies_now };
+        }
         // Aggregate: bu frame'de dünya-matrisi güncellenen düğüm sayısı (kök + çocuklar).
         tracing::trace!(nodes = visited.count, "transform_propagate: hiyerarşi dünya-matrisleri güncellendi");
     }
@@ -965,5 +1053,108 @@ mod tests {
             "a moving root must restamp its whole subtree: the child's LOCAL matrix is \
              unchanged, its WORLD matrix is not"
         );
+    }
+
+    /// Incremental propagation (`PropagationState`) leaves every `GlobalTransform` where a full run puts it:
+    /// a few hundred random steps on a small forest — spawning, parenting, unparenting, moving, a
+    /// `GlobalTransform` added late, bodies given and taken, despawns — each followed by an incremental run
+    /// and then a full one, which must change nothing. And it does skip: a frame that touched nothing finds
+    /// no tree to walk.
+    #[test]
+    fn an_incremental_run_leaves_every_global_where_a_full_run_does() {
+        use crate::math::{Quat, Vec3};
+        use gizmo_core::hierarchy::HierarchyExt;
+        let mut rng = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move |n: usize| {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            (rng % n as u64) as usize
+        };
+        let globals = |world: &World| -> Vec<(Entity, crate::math::Mat4)> {
+            let mut all: Vec<_> = world.query::<(Entity, &GlobalTransform)>().iter().map(|(e, g)| (e, g.matrix)).collect();
+            all.sort_unstable_by_key(|(e, _)| *e);
+            all
+        };
+        let mut world = World::new();
+        let mut alive: Vec<Entity> = Vec::new();
+        let mut skipped = 0;
+        for step in 0..600 {
+            world.tick += 1;
+            let pick = |next: &mut dyn FnMut(usize) -> usize, alive: &[Entity]| alive[next(alive.len())];
+            match if alive.len() < 4 { 0 } else { next(9) } {
+                0 | 1 => {
+                    let e = world.spawn();
+                    let at = Vec3::new(next(20) as f32, next(5) as f32, next(20) as f32);
+                    world.add_component(e, Transform::new(at).with_rotation(Quat::from_rotation_y(next(7) as f32)));
+                    if next(4) != 0 {
+                        world.add_component(e, GlobalTransform::default());
+                    }
+                    if !alive.is_empty() && next(2) == 0 {
+                        let parent = pick(&mut next, &alive);
+                        world.add_child(parent, e);
+                    }
+                    alive.push(e);
+                }
+                2 | 3 => {
+                    let e = pick(&mut next, &alive);
+                    if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(e) {
+                        t.set_position(Vec3::new(next(30) as f32, 0.0, next(30) as f32));
+                    }
+                }
+                4 => {
+                    let (parent, child) = (pick(&mut next, &alive), pick(&mut next, &alive));
+                    world.add_child(parent, child);
+                }
+                5 => {
+                    let child = pick(&mut next, &alive);
+                    if let Some(parent) = world.get::<gizmo_core::component::Parent>(child).map(|p| p.0) {
+                        world.remove_child(parent, child);
+                    }
+                }
+                6 => {
+                    let e = pick(&mut next, &alive);
+                    if world.get::<GlobalTransform>(e).is_none() {
+                        world.add_component(e, GlobalTransform::default());
+                    }
+                }
+                7 => {
+                    #[cfg(feature = "physics")]
+                    {
+                        let e = pick(&mut next, &alive);
+                        if world.get::<crate::physics::RigidBody>(e).is_some() {
+                            world.remove_component::<crate::physics::RigidBody>(e);
+                        } else {
+                            world.add_component(e, crate::physics::RigidBody::new(1.0, true));
+                        }
+                    }
+                }
+                _ => {
+                    let i = next(alive.len());
+                    let e = alive.swap_remove(i);
+                    world.despawn_recursive(e);
+                    alive.retain(|&a| world.is_alive(a));
+                }
+            }
+            TransformSyncSystem.run(&world, 0.0);
+            propagate_transforms(&mut world);
+            let incremental = globals(&world);
+            world.get_resource_mut::<PropagationState>().unwrap().since = None;
+            TransformPropagateSystem.run(&world, 0.0);
+            assert_eq!(incremental, globals(&world), "step {step}: a full run moved what the incremental one left");
+
+            // Two more frames with nothing touched: the first still sees this step's writes (they share the
+            // tick it kept one short of), the second finds no tree to walk.
+            world.tick += 1;
+            propagate_transforms(&mut world);
+            world.tick += 1;
+            if let Some(roots) = {
+                let s = world.get_resource::<PropagationState>().unwrap();
+                dirty_roots(&world, s.since.unwrap(), s.bodies, world.query::<&Body>().iter().count())
+            } {
+                skipped += usize::from(roots.count == 0);
+            }
+        }
+        assert_eq!(skipped, 600, "a frame that touched nothing still found trees to walk");
     }
 }

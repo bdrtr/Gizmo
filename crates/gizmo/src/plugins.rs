@@ -185,6 +185,8 @@ pub struct TransformPlugin;
 impl Plugin for TransformPlugin {
     fn build(&self, app: &mut dyn gizmo_app::AppLike) {
         let app = app.parts_mut();
+        // (so that the run below walks only the trees something changed in)
+        app.world.insert_resource(crate::systems::transform::PropagationState::default());
         // Per-frame, not per fixed step — and this is an ordering fix as much as a cost one.
         //
         // These ran in the fixed-timestep schedule, so they propagated `0..N` times per
