@@ -1056,6 +1056,230 @@ impl HeadlessFrames {
     }
 }
 
+/// How long one [`GpuFrames::frame`] took, by part.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct GpuFrameTimes {
+    /// The game's part: input, clock, fixed steps and update systems, the update hook, the
+    /// deferred commands and asset loading — what the windowed loop does before its sync point.
+    pub game: std::time::Duration,
+    /// The sync point: the render stage taking what the draw needs from the world (extraction,
+    /// culling, batching, uploads).
+    pub prepare: std::time::Duration,
+    /// Recording the draw and submitting it.
+    pub record: std::time::Duration,
+    /// Waiting for the GPU to finish the frame.
+    pub gpu: std::time::Duration,
+}
+
+impl GpuFrameTimes {
+    /// The whole frame.
+    #[must_use]
+    pub fn total(&self) -> std::time::Duration {
+        self.game + self.prepare + self.record + self.gpu
+    }
+}
+
+/// Why [`GpuFrames::new`] made nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GpuFramesError {
+    /// No GPU adapter at all.
+    NoAdapter,
+    /// Only a software one (llvmpipe, WARP): what it measures is not what a player's GPU does.
+    SoftwareAdapter,
+}
+
+impl std::fmt::Display for GpuFramesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GpuFramesError::NoAdapter => write!(f, "no GPU adapter"),
+            GpuFramesError::SoftwareAdapter => write!(f, "only a software GPU adapter, which measures nothing a player sees"),
+        }
+    }
+}
+
+impl std::error::Error for GpuFramesError {}
+
+/// The windowed loop's frame — the game's part, then the draw — with no window: the scene built
+/// by the same setup [`with_simple_scene`](SimpleAppExt::with_simple_scene) takes, drawn by the
+/// same render stage, into a texture nobody sees. For measuring a game's frame, draw included,
+/// without putting a window on anyone's screen (a benchmark, a stress scene on CI):
+///
+/// ```no_run
+/// # use gizmo::prelude::*;
+/// # use gizmo::core::input::Input;
+/// # use gizmo::simple::{GpuFrames, SimpleSceneState};
+/// # fn update(world: &mut World, _s: &mut SimpleSceneState, _dt: f32, _input: &Input) {}
+/// let mut run = GpuFrames::new(1600, 900, |scene, _state| {
+///     // what the game's `with_simple_scene` closure does
+/// })
+/// .expect("a hardware GPU");
+/// let times = run.frame(1.0 / 60.0, update);
+/// println!("{:?}", times.total());
+/// ```
+///
+/// Unlike the window, the draw is not on a render thread and not overlapped with the next
+/// frame's update: a frame here costs the sum of its parts, the window's at most that. Nothing is
+/// presented, so no display's vsync paces it. The overlay UI (egui) is not drawn.
+#[non_exhaustive]
+pub struct GpuFrames {
+    /// The game's world.
+    pub world: World,
+    /// The scene state handed to the hook.
+    pub state: SimpleSceneState,
+    /// The input handed to the hook: nothing pressed unless the caller writes into it.
+    pub input: Input,
+    /// Frames played.
+    pub frames: u64,
+    /// Seconds played: the sum of every `dt` given to [`frame`](Self::frame).
+    pub elapsed: f32,
+    schedule: crate::core::system::Schedule,
+    update_schedule: crate::core::system::Schedule,
+    renderer: Renderer,
+    stage: systems::render::RenderWorld,
+    target: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+impl crate::app::AppLike for GpuFrames {
+    fn parts_mut(&mut self) -> crate::app::plugin::AppParts<'_> {
+        crate::app::plugin::AppParts { world: &mut self.world, schedule: &mut self.schedule, update_schedule: &mut self.update_schedule }
+    }
+}
+
+impl GpuFrames {
+    /// A renderer of `width` × `height` on the machine's hardware GPU, and the scene `setup`
+    /// builds on it, as the windowed app builds it: the world holds the window's size, the GPU's
+    /// creation side (`GpuContext`) and a cvar registry before `setup` runs, and the simple
+    /// scene's defaults after.
+    pub fn new(width: u32, height: u32, setup: impl FnOnce(&mut SceneBuilder, &mut SimpleSceneState)) -> Result<Self, GpuFramesError> {
+        if !pollster::block_on(Renderer::headless_adapter_available()) {
+            return Err(GpuFramesError::NoAdapter);
+        }
+        if pollster::block_on(Renderer::headless_adapter_is_software()) {
+            return Err(GpuFramesError::SoftwareAdapter);
+        }
+        let mut renderer = pollster::block_on(Renderer::new_headless(width, height, None));
+        let mut world = World::new();
+        world.insert_resource(gizmo_core::cvar::CVarRegistry::new());
+        world.insert_resource(gizmo_core::window::WindowInfo { width: width as f32, height: height as f32 });
+        world.insert_resource(renderer.gpu_context());
+        // The simple scene's defaults, as `with_simple_scene` sets them before the game's setup.
+        renderer.gpu_physics = None;
+        renderer.ssr = None;
+        renderer.ssgi = None;
+        let mut state = SimpleSceneState::default();
+        let mut asset_manager = AssetManager::new();
+        {
+            let mut builder = SceneBuilder { world: &mut world, renderer: &mut renderer, asset_manager: &mut asset_manager };
+            setup(&mut builder, &mut state);
+        }
+        insert_scene_defaults(&mut world, asset_manager);
+        let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("gpu-frames-target"),
+            size: wgpu::Extent3d { width: renderer.config.width, height: renderer.config.height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: renderer.config.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: renderer.output_view_formats(),
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        Ok(Self {
+            world,
+            state,
+            input: Input::default(),
+            frames: 0,
+            elapsed: 0.0,
+            schedule: crate::core::system::Schedule::new(),
+            update_schedule: crate::core::system::Schedule::new(),
+            renderer,
+            stage: systems::render::RenderWorld::new(),
+            target,
+            view,
+        })
+    }
+
+    /// Builds a plugin into this run, as `App::add_plugin` would.
+    #[must_use]
+    pub fn add_plugin(mut self, plugin: impl crate::app::Plugin) -> Self {
+        plugin.build(&mut self);
+        self
+    }
+
+    /// Plays one frame of `dt` seconds and draws it: the plugins' fixed steps and per-frame
+    /// systems, `update`, the deferred commands and the assets that finished loading; then the
+    /// render stage's sync point and its draw, submitted and waited for. Returns how long each
+    /// part took.
+    pub fn frame(&mut self, dt: f32, update: impl FnOnce(&mut World, &mut SimpleSceneState, f32, &Input)) -> GpuFrameTimes {
+        use gizmo_app::RenderStage;
+        let began = std::time::Instant::now();
+        self.world.insert_resource(self.input.clone());
+        let sim_dt = crate::app::frame::advance_time(&mut self.world, dt);
+        crate::app::frame::run_fixed_and_update(&mut self.world, &mut self.schedule, &mut self.update_schedule, sim_dt, dt);
+        update(&mut self.world, &mut self.state, dt, &self.input);
+        self.world.apply_commands();
+        // The assets that finished loading, as the windowed loop's `run_asset_loading`.
+        if let Some(gpu) = self.world.get_resource::<gizmo_renderer::GpuContext>().map(|g| g.clone()) {
+            if let Some(mut assets) = self.world.remove_resource::<AssetManager>() {
+                gpu.run_asset_loading(&mut self.world, &mut assets);
+                self.world.insert_resource(assets);
+            }
+        }
+        let synced = std::time::Instant::now();
+        self.stage.prepare(&mut self.world, &mut self.renderer);
+        let prepared = std::time::Instant::now();
+        let mut encoder = self.renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("gpu-frames") });
+        self.stage.draw(&mut encoder, &self.view, &mut self.renderer);
+        self.renderer.queue.submit(std::iter::once(encoder.finish()));
+        let recorded = std::time::Instant::now();
+        let _ = self.renderer.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let done = std::time::Instant::now();
+        self.input.begin_frame();
+        if let Some(mut profiler) = self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
+            profiler.end_frame();
+        }
+        self.frames += 1;
+        self.elapsed += dt;
+        GpuFrameTimes { game: synced - began, prepare: prepared - synced, record: recorded - prepared, gpu: done - recorded }
+    }
+
+    /// The last frame drawn, read back: `width × height` pixels of 4 bytes, row after row from
+    /// the top, in the target's format (RGBA, sRGB, unless the renderer chose otherwise).
+    #[must_use]
+    pub fn capture(&self) -> Vec<u8> {
+        let (w, h) = (self.target.width(), self.target.height());
+        // A copy's rows are padded to 256 bytes.
+        let padded = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let staging = self.renderer.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("gpu-frames-readback"),
+            size: u64::from(padded * h),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("gpu-frames-capture") });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &self.target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo { buffer: &staging, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) } },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        self.renderer.queue.submit(Some(encoder.finish()));
+        let slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |v| {
+            let _ = tx.send(v);
+        });
+        let _ = self.renderer.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        if !matches!(rx.recv(), Ok(Ok(()))) {
+            return Vec::new();
+        }
+        let data = slice.get_mapped_range().expect("a just-mapped buffer's full range is always valid");
+        data.chunks(padded as usize).flat_map(|row| row[..(w * 4) as usize].iter().copied()).collect()
+    }
+}
+
 /// Adds [`with_simple_scene`](SimpleAppExt::with_simple_scene) to an `App<SimpleSceneState>`.
 pub trait SimpleAppExt {
     /// Installs a setup closure that builds the scene through a [`SceneBuilder`], and wires the
@@ -1153,6 +1377,39 @@ fn ring_extrusion_collider(inner: &[[f32; 2]], outer: &[[f32; 2]], depth: f32) -
             .collect();
         (Transform::default(), Collider::convex_hull(&corners))
     }))
+}
+
+#[cfg(test)]
+mod gpu_frames_tests {
+    use super::*;
+
+    /// **A frame is drawn with no window**: a red cube before the camera is red in the middle of
+    /// the picture and not at its corner, and every frame reports its parts. Skipped without a
+    /// hardware GPU, as every GPU test is.
+    #[test]
+    fn gpu_frames_draw_the_scene_with_no_window() {
+        let Ok(mut run) = GpuFrames::new(160, 90, |scene, state| {
+            scene.spawn_camera(state, Vec3::new(0.0, 1.5, 5.0), Vec3::ZERO);
+            scene.spawn_cube(Vec3::ZERO, 2.0, Vec3::new(0.9, 0.1, 0.1));
+        }) else {
+            return;
+        };
+        let mut last = GpuFrameTimes::default();
+        for _ in 0..3 {
+            last = run.frame(1.0 / 60.0, |_, _, _, _| {});
+        }
+        assert_eq!(run.frames, 3);
+        assert!(last.total() > std::time::Duration::ZERO && last.gpu > std::time::Duration::ZERO, "{last:?}");
+        let pixels = run.capture();
+        assert_eq!(pixels.len(), 160 * 90 * 4);
+        let at = |x: usize, y: usize| {
+            let i = (y * 160 + x) * 4;
+            [pixels[i], pixels[i + 1], pixels[i + 2]]
+        };
+        let (middle, corner) = (at(80, 45), at(2, 2));
+        assert!(middle[0] > middle[1].saturating_add(40) && middle[0] > middle[2].saturating_add(40), "the cube is red: {middle:?}");
+        assert_ne!(middle, corner, "the cube is not the background");
+    }
 }
 
 #[cfg(test)]

@@ -2234,6 +2234,20 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16ba. A frame drawn on the GPU with no window (2026-12-01, Sovereignty's 600-unit bench)
+
+~~**Measuring a game's draw opened a window on the user's screen.**~~ **Closed.** Sovereignty's
+bench of 600 units had to open a window to time the draw, and the owner asked for it to run
+headless; `HeadlessFrames` runs no GPU and so measures none of the draw, and the renderer's own
+headless mode was reachable only from the golden tests. `gizmo::simple::GpuFrames`: the scene built
+by the same setup `with_simple_scene` takes, on a headless renderer of the machine's hardware GPU
+(a software adapter is refused: it measures nothing a player sees), and each frame the windowed
+loop's game part, asset loading, the render stage's sync point and its draw into a texture nobody
+sees, submitted and waited for; `GpuFrameTimes` says how long each part took, `capture` reads the
+picture back. Serial, not pipelined like the window: a frame costs the sum of its parts. Test: a red
+cube before the camera is red in the middle of a captured frame, and every frame reports its parts.
+First measure: Sovereignty at 586 units, the sync point 11.9 ms and the GPU 12.3 ms a frame.
+
 ### C16az. A straightened route keeps to its road (2026-11-30, Sovereignty's transport measure)
 
 ~~**Straightening a route cut its detours onto fast ground.**~~ **Closed.** A* went out of its way
