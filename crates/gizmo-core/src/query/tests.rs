@@ -809,6 +809,26 @@ fn queries_share_the_world_s_archetype_list_and_it_follows_new_and_removed_arche
     assert_eq!(world.query::<&Velocity>().iter().count(), 1);
 }
 
+/// `Mut::set_if_neq` marks a component changed only when the value moved: a pass writing its whole
+/// state every frame leaves `Changed<T>` empty for what stood still.
+#[test]
+fn set_if_neq_marks_only_a_value_that_moved() {
+    let mut world = World::new();
+    let (a, b) = (world.spawn(), world.spawn());
+    world.add_component(a, Position { x: 1.0, y: 0.0 });
+    world.add_component(b, Position { x: 2.0, y: 0.0 });
+    let prev = world.tick;
+    world.begin_change_frame(prev);
+    {
+        let mut q = world.query_mut::<&mut Position>();
+        assert!(!q.get_mut(a).unwrap().set_if_neq(Position { x: 1.0, y: 0.0 }));
+        assert!(q.get_mut(b).unwrap().set_if_neq(Position { x: 3.0, y: 0.0 }));
+    }
+    let changed: Vec<Entity> = world.query_filtered::<Entity, crate::query::Changed<Position>>().iter().collect();
+    assert_eq!(changed, vec![b]);
+    assert_eq!(world.get::<Position>(b).map(|p| p.x), Some(3.0));
+}
+
 // ── Optional components ─────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq)]

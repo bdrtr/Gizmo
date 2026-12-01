@@ -180,6 +180,38 @@ impl<'a, T> Mut<'a, T> {
     pub fn bypass_change_detection(&mut self) -> &mut T {
         self.value
     }
+
+    /// Stores `value` and marks the component changed only when it differs from what is there; `true`
+    /// when it did. What a pass that writes its whole state every frame wants: through `DerefMut` it
+    /// marked every value it touched, moved or not, and everything that reads [`Changed<T>`](super::Changed)
+    /// — transform propagation, the render world's copy — redid them all (Aevum's units, 2026-12-01).
+    ///
+    /// Equality is `PartialEq`'s: an equal value is not stored, so a `-0.0` does not replace a `0.0`.
+    ///
+    /// ```
+    /// # use gizmo_core::prelude::*;
+    /// # #[derive(Clone, PartialEq, Debug)] struct Hp(u32);
+    /// # gizmo_core::impl_component!(Hp);
+    /// # let mut world = World::new();
+    /// # let e = world.spawn();
+    /// # world.add_component(e, Hp(3));
+    /// let mut q = world.query_mut::<&mut Hp>();
+    /// let mut hp = q.get_mut(e).unwrap();
+    /// assert!(!hp.set_if_neq(Hp(3)), "the same value: not stored, not marked");
+    /// assert!(hp.set_if_neq(Hp(2)));
+    /// ```
+    #[inline]
+    pub fn set_if_neq(&mut self, value: T) -> bool
+    where
+        T: PartialEq,
+    {
+        if *self.value == value {
+            return false;
+        }
+        *self.value = value;
+        self.ticks.changed = self.current_tick;
+        true
+    }
 }
 
 impl<T: crate::component::Component> sealed::SealedFetch for &mut T {}
