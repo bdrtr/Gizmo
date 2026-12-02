@@ -113,8 +113,9 @@ impl Default for DisplayScale {
 }
 
 /// How much of each window edge the system covers, in frame pixels — on a phone, the navigation
-/// bar over the bottom of the app. An ECS resource; without one nothing is covered. A control a
-/// thumb has to reach belongs inside it.
+/// bar over the bottom of the app, a camera hole or notch, curved edges. An ECS resource; without
+/// one nothing is covered. A control a thumb has to reach, or a panel that must be seen, belongs
+/// inside it: a UI root does so with `gizmo_ui::SafeAreaRoot`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SafeArea {
     /// Covered at the left edge.

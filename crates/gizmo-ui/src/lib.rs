@@ -192,6 +192,7 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
     world.register_component_type::<ContentSize>();
     world.register_component_type::<BackdropBlur>();
     world.register_component_type::<UiRoot>();
+    world.register_component_type::<SafeAreaRoot>();
     world.register_component_type::<UiCursor>();
     world.register_component_type::<Outline>();
     world.register_component_type::<BorderStyle>();

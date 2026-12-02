@@ -1648,7 +1648,19 @@ impl Scroll {
 /// Marker component for the root of a UI tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UiRoot;
-gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur, UiCursor, Outline, BorderStyle);
+
+/// A root (a node with no parent) laid out in the window's safe area instead of the whole window: the
+/// part the system leaves uncovered ([`SafeArea`](gizmo_core::window::SafeArea)) — clear of a phone's
+/// bars, its camera hole or notch, its curved edges. The root's insets count from the safe area's
+/// edges, both insets of an axis span it, and percentages are of it; with no `SafeArea`, or a safe
+/// area of nothing, the root is laid out exactly as without the marker.
+///
+/// For what sits at an edge and must be seen or reached: a HUD's panels, a touch stick. Not for what
+/// covers the screen (a menu's backdrop belongs under the camera hole too) or what follows the
+/// pointer or the world. Ignored on a node with a parent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SafeAreaRoot;
+gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, SafeAreaRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur, UiCursor, Outline, BorderStyle);
 
 #[cfg(test)]
 mod tests {

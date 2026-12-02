@@ -30,6 +30,9 @@ public final class SystemBars implements Runnable {
             return;
         }
         cutout(window);
+        View decor = window.getDecorView();
+        decor.setOnApplyWindowInsetsListener(new Listener());
+        decor.requestApplyInsets();
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(visible);
             WindowInsetsController controller = window.getInsetsController();
@@ -55,6 +58,49 @@ public final class SystemBars implements Runnable {
             }
             window.getDecorView().setSystemUiVisibility(flags);
         }
+    }
+
+    // What the system covers of each window edge, in window pixels, handed to the engine (it
+    // registers this method itself: `gizmo_app::android`).
+    private static native void insets(int left, int top, int right, int bottom);
+
+    // Tells the engine the window's insets each time Android tells the window, and lets the window
+    // have them as it would without a listener.
+    private static final class Listener implements View.OnApplyWindowInsetsListener {
+        @Override
+        public WindowInsets onApplyWindowInsets(View view, WindowInsets in) {
+            report(in);
+            return view.onApplyWindowInsets(in);
+        }
+    }
+
+    // The bars where they are shown, the cutout (a camera hole, a notch) and curved edges: API 30
+    // says all of it in one; 28 and 29 the bars and the cutout apart; older phones the bars only.
+    private static void report(WindowInsets in) {
+        int left;
+        int top;
+        int right;
+        int bottom;
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            left = i.left;
+            top = i.top;
+            right = i.right;
+            bottom = i.bottom;
+        } else {
+            left = in.getSystemWindowInsetLeft();
+            top = in.getSystemWindowInsetTop();
+            right = in.getSystemWindowInsetRight();
+            bottom = in.getSystemWindowInsetBottom();
+            if (Build.VERSION.SDK_INT >= 28 && in.getDisplayCutout() != null) {
+                android.view.DisplayCutout c = in.getDisplayCutout();
+                left = Math.max(left, c.getSafeInsetLeft());
+                top = Math.max(top, c.getSafeInsetTop());
+                right = Math.max(right, c.getSafeInsetRight());
+                bottom = Math.max(bottom, c.getSafeInsetBottom());
+            }
+        }
+        insets(left, top, right, bottom);
     }
 
     // With the bars hidden the window reaches into the screen's cutout (a camera hole) as well:

@@ -38,7 +38,8 @@ pub fn app() -> Option<AndroidApp> {
 /// `Windowed` shows them. winit's own fullscreen does nothing there, so a game asking for it kept
 /// the bars, and on a tablet the taskbar covered the bottom of the game. Hidden, the window also
 /// reaches into the screen's cutout (a camera hole), which Android otherwise leaves as a black
-/// strip down one side of a landscape game.
+/// strip down one side of a landscape game. The first call also starts listening to the window's
+/// insets ([`window_insets`]).
 ///
 /// The bars are the window's views, which Android lets only its UI thread touch, and the engine
 /// runs on its own thread; so this hands the activity a `Runnable` to run there
@@ -52,6 +53,23 @@ pub(crate) fn set_system_bars(visible: bool) {
     let Some(app) = app() else { return };
     if let Err(e) = run_system_bars(&app, visible) {
         tracing::warn!(error = %e, visible, "[Android] the system bars could not be changed");
+    }
+}
+
+/// What the system covers of each edge of the window, `[left, top, right, bottom]` in physical
+/// pixels, as Android last told the window: its bars where shown, its camera hole or notch, its
+/// curved edges (`SystemBars.java` listens; the engine's `SafeArea` takes them in). Zero until
+/// Android has told it, and on a phone too old to say (API < 28 says the bars only).
+pub(crate) fn window_insets() -> [i32; 4] {
+    INSETS.each_ref().map(|i| i.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+static INSETS: [std::sync::atomic::AtomicI32; 4] = [const { std::sync::atomic::AtomicI32::new(0) }; 4];
+
+/// `SystemBars.insets`, which the UI thread calls whenever the window's insets change.
+extern "system" fn on_insets(_env: jni::JNIEnv, _class: jni::objects::JClass, left: jni::sys::jint, top: jni::sys::jint, right: jni::sys::jint, bottom: jni::sys::jint) {
+    for (slot, v) in INSETS.iter().zip([left, top, right, bottom]) {
+        slot.store(v, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -86,6 +104,11 @@ fn run_system_bars(app: &AndroidApp, visible: bool) -> Result<(), String> {
                 let class = env
                     .call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&name)])?
                     .l()?;
+                // (its one native method, before anything of it can run: a class loaded from memory has
+                // no library to find a `Java_…` symbol in)
+                let insets = jni::NativeMethod { name: "insets".into(), sig: "(IIII)V".into(), fn_ptr: on_insets as *mut std::ffi::c_void };
+                let own = JClass::from(env.new_local_ref(&class)?);
+                env.register_native_methods(&own, &[insets])?;
                 let global = env.new_global_ref(class)?;
                 let _ = SYSTEM_BARS_CLASS.set(global);
                 SYSTEM_BARS_CLASS.get().expect("just set")

@@ -391,13 +391,20 @@ impl UiContext {
 
     /// Computes layout for the subtree rooted at `entity`, against the current
     /// [`UiContext::window_size`] as available space.
+    #[cfg(test)]
     pub(crate) fn compute_root_layout(&mut self, entity: Entity) {
+        self.compute_root_layout_in(entity, self.window_size);
+    }
+
+    /// The same against `room` (layout pixels) as available space: the part of the window a
+    /// [`SafeAreaRoot`](crate::SafeAreaRoot) is laid out in.
+    pub(crate) fn compute_root_layout_in(&mut self, entity: Entity, room: Vec2) {
         let Some(&node_id) = self.entity_to_node.get(&entity) else {
             return;
         };
         let available_space = TaffySize {
-            width: AvailableSpace::Definite(self.window_size.x),
-            height: AvailableSpace::Definite(self.window_size.y),
+            width: AvailableSpace::Definite(room.x),
+            height: AvailableSpace::Definite(room.y),
         };
         // A leaf with a content size is as big as it on every side the style leaves `Auto`; one
         // without measures zero, as a taffy leaf with no measure does.

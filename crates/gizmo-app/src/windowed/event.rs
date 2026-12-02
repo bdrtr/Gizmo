@@ -1093,6 +1093,7 @@ fn sync_display(world: &mut gizmo_core::World, window: &winit::window::Window) {
         let r = app.content_rect();
         let area = safe_area(
             [r.left, r.top, r.right, r.bottom],
+            crate::android::window_insets(),
             (physical.width as f32, physical.height as f32),
             (frame_w, frame_h),
         );
@@ -1105,21 +1106,24 @@ fn sync_display(world: &mut gizmo_core::World, window: &winit::window::Window) {
     let _ = frame_h;
 }
 
-/// The window edges outside a content rectangle (`[left, top, right, bottom]`, physical pixels), in
-/// frame pixels. An empty rectangle is no information, not a window wholly covered.
+/// What the system covers of each window edge, in frame pixels: the edges outside a content rectangle
+/// (`[left, top, right, bottom]`, physical pixels) or the window's own insets (`[left, top, right,
+/// bottom]`, physical pixels: its bars, its camera hole or notch, its curved edges), whichever is the
+/// more on each edge. An empty rectangle is no information, not a window wholly covered.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-fn safe_area(content: [i32; 4], physical: (f32, f32), frame: (f32, f32)) -> gizmo_core::window::SafeArea {
-    let [left, top, right, bottom] = content;
-    if right <= left || bottom <= top || physical.0 <= 0.0 || physical.1 <= 0.0 {
+fn safe_area(content: [i32; 4], insets: [i32; 4], physical: (f32, f32), frame: (f32, f32)) -> gizmo_core::window::SafeArea {
+    if physical.0 <= 0.0 || physical.1 <= 0.0 {
         return gizmo_core::window::SafeArea::default();
     }
+    let [left, top, right, bottom] = content;
+    let outside = if right <= left || bottom <= top {
+        [0.0; 4]
+    } else {
+        [left.max(0) as f32, top.max(0) as f32, (physical.0 - right as f32).max(0.0), (physical.1 - bottom as f32).max(0.0)]
+    };
+    let edge = |i: usize| outside[i].max(insets[i].max(0) as f32);
     let (sx, sy) = (frame.0 / physical.0, frame.1 / physical.1);
-    gizmo_core::window::SafeArea {
-        left: left.max(0) as f32 * sx,
-        top: top.max(0) as f32 * sy,
-        right: (physical.0 - right as f32).max(0.0) * sx,
-        bottom: (physical.1 - bottom as f32).max(0.0) * sy,
-    }
+    gizmo_core::window::SafeArea { left: edge(0) * sx, top: edge(1) * sy, right: edge(2) * sx, bottom: edge(3) * sy }
 }
 
 /// What a pointer position in window pixels is multiplied by to land in the frame's pixels — the
@@ -1147,13 +1151,27 @@ mod safe_area_tests {
     /// navigation bar, drawn in a frame of 656 x 1401.
     #[test]
     fn the_covered_edge_is_in_frame_pixels() {
-        let area = safe_area([0, 0, 1080, 2177], (1080.0, 2307.0), (656.0, 1401.0));
+        let area = safe_area([0, 0, 1080, 2177], [0; 4], (1080.0, 2307.0), (656.0, 1401.0));
         assert!((area.bottom - 78.95).abs() < 0.1, "{area:?}");
         assert_eq!((area.left, area.top, area.right), (0.0, 0.0, 0.0));
     }
 
     #[test]
     fn an_empty_rectangle_covers_nothing() {
-        assert_eq!(safe_area([0, 0, 0, 0], (1080.0, 2307.0), (656.0, 1401.0)), Default::default());
+        assert_eq!(safe_area([0, 0, 0, 0], [0; 4], (1080.0, 2307.0), (656.0, 1401.0)), Default::default());
+    }
+
+    /// A phone on its side with the bars hidden (Redmi Note 10 Pro): the content rectangle is the whole
+    /// window, the camera hole takes 93 pixels of the left edge, the frame is three quarters of the window.
+    #[test]
+    fn the_window_insets_count_where_the_content_rectangle_does_not() {
+        let area = safe_area([0, 0, 2400, 1080], [93, 0, 0, 0], (2400.0, 1080.0), (1800.0, 810.0));
+        assert!((area.left - 69.75).abs() < 0.01, "{area:?}");
+        assert_eq!((area.top, area.right, area.bottom), (0.0, 0.0, 0.0));
+        // Without a content rectangle the insets still count; the larger of the two on each edge.
+        let area = safe_area([0, 0, 0, 0], [93, 0, 0, 0], (2400.0, 1080.0), (2400.0, 1080.0));
+        assert_eq!(area.left, 93.0);
+        let area = safe_area([0, 0, 2400, 960], [0, 0, 0, 60], (2400.0, 1080.0), (2400.0, 1080.0));
+        assert_eq!(area.bottom, 120.0);
     }
 }

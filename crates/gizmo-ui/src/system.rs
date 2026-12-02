@@ -57,6 +57,30 @@ fn stretched_root(style: &Style, window: gizmo_math::Vec2) -> Style {
     }
 }
 
+/// The part of the window a root is laid out in, in layout pixels: `origin` is its top-left corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Room {
+    origin: gizmo_math::Vec2,
+    size: gizmo_math::Vec2,
+}
+
+impl Room {
+    /// The whole window.
+    fn window(window: gizmo_math::Vec2) -> Room {
+        Room { origin: gizmo_math::Vec2::ZERO, size: window }
+    }
+
+    /// The window less what `area` covers (frame pixels; `scale` frame pixels per layout pixel). A safe
+    /// area wider than the window leaves an empty room, not a negative one.
+    fn safe(window: gizmo_math::Vec2, area: &gizmo_core::window::SafeArea, scale: f32) -> Room {
+        let k = 1.0 / scale.max(1e-3);
+        let near = gizmo_math::Vec2::new(area.left.max(0.0), area.top.max(0.0)) * k;
+        let far = gizmo_math::Vec2::new(area.right.max(0.0), area.bottom.max(0.0)) * k;
+        let origin = near.min(window);
+        Room { origin, size: (window - origin - far).max(gizmo_math::Vec2::ZERO) }
+    }
+}
+
 /// The nodes [`ui_content_system`] last measured, so one it stops measuring loses its size.
 #[derive(Default)]
 pub(crate) struct MeasuredContent(rustc_hash::FxHashSet<Entity>);
@@ -118,6 +142,7 @@ pub fn ui_layout_system(
     scale: Option<ResMut<crate::scale::UiScale>>,
     moved: Query<&crate::animate::UiTransform>,
     display: Option<Res<gizmo_core::window::DisplayScale>>,
+    (safe_area, safe_roots): (Option<Res<gizmo_core::window::SafeArea>>, Query<&crate::components::SafeAreaRoot>),
 ) {
     // Track the real (resized) window size so root layout uses the actual available
     // space instead of the construction-time default (which was never updated).
@@ -138,6 +163,10 @@ pub fn ui_layout_system(
         None => density,
     };
     ctx.window_size = window_px / s;
+    // (the room a root is laid out in: the window, or for a `SafeAreaRoot` the safe part of it)
+    let whole = Room::window(ctx.window_size);
+    let safe = safe_area.as_deref().map_or(whole, |a| Room::safe(ctx.window_size, a, s));
+    let room = |e: Entity| if safe_roots.get(e).is_some() { safe } else { whole };
     let mut current_entities = rustc_hash::FxHashSet::default();
 
     // 1. Ensure every entity with a Style has a layout node carrying that style.
@@ -155,7 +184,7 @@ pub fn ui_layout_system(
         if in_scroll && style.flex_shrink != 0.0 {
             ctx.sync_style(entity, &Style { flex_shrink: 0.0, ..*style });
         } else if parents.get(entity).is_none() && style.position_type == crate::components::PositionType::Absolute {
-            let stretched = stretched_root(style, ctx.window_size);
+            let stretched = stretched_root(style, room(entity).size);
             ctx.sync_style(entity, &stretched);
         } else {
             ctx.sync_style(entity, style);
@@ -248,7 +277,7 @@ pub fn ui_layout_system(
 
     // 4. Compute layout for roots.
     for &root in &roots {
-        ctx.compute_root_layout(root);
+        ctx.compute_root_layout_in(root, room(root).size);
     }
     // A classic scrollbar shows when its content overflows, as a browser's `overflow: auto` decides:
     // laid out without the bar, and again with it if the content overflows — and kept when the
@@ -280,7 +309,7 @@ pub fn ui_layout_system(
             break;
         }
         for &root in &roots {
-            ctx.compute_root_layout(root);
+            ctx.compute_root_layout_in(root, room(root).size);
         }
     }
 
@@ -301,8 +330,7 @@ pub fn ui_layout_system(
     //    the mirror gives B to R and this walk would give B the origin of A.
     // A root sits at the window's top-left — unless it is positioned absolutely, in which case
     // its `inset` places it in the window (taffy always puts the root it lays out at the origin,
-    // so this is the one place that can).
-    let window_size = ctx.window_size;
+    // so this is the one place that can). A `SafeAreaRoot` is placed so in the window's safe part.
     // Each entry carries whether the parent is shown: a `Display::None` node hides its subtree,
     // which taffy does not lay out (its boxes keep whatever they held, the window's corner for
     // one never shown), and `Node::visible` is how the draw and the hit tests know.
@@ -314,7 +342,10 @@ pub fn ui_layout_system(
             // (`root_origin` places a root, whatever offset taffy gives it: taffy 0.16 moves an absolute
             // root by its near insets itself, which counted twice)
             let origin = match (styles.get(e), ctx.relative_layout(e)) {
-                (Some((_, style)), Some((size, local))) => root_origin(style, size, window_size) - local,
+                (Some((_, style)), Some((size, local))) => {
+                    let room = room(e);
+                    room.origin + root_origin(style, size, room.size) - local
+                }
                 _ => gizmo_math::Vec2::ZERO,
             };
             (e, origin, true, (1.0, gizmo_math::Vec2::ZERO))
@@ -693,6 +724,68 @@ mod tests {
         // A conversion that forwarded the number straight to taffy (which wants
         // a 0..=1 fraction) would give a 100x-too-large box here.
         assert_vec2(n.size, 800.0, 300.0);
+    }
+
+    /// An absolute root at the window's bottom-left, 100 × 50, and one spanning it: `(corner, span)`.
+    fn corner_and_span(world: &mut World, safe: bool) -> (Entity, Entity) {
+        let abs = |inset| Style { position_type: crate::components::PositionType::Absolute, inset, ..Default::default() };
+        let corner = world.spawn();
+        world.add_component(corner, Style { width: Val::Px(100.0), height: Val::Px(50.0), ..abs(UiRect { left: Val::Px(10.0), bottom: Val::Px(20.0), right: Val::Auto, top: Val::Auto }) });
+        let span = world.spawn();
+        world.add_component(span, abs(UiRect { left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0) }));
+        for e in [corner, span] {
+            world.add_component(e, Node::default());
+            if safe {
+                world.add_component(e, crate::components::SafeAreaRoot);
+            }
+        }
+        (corner, span)
+    }
+
+    #[test]
+    fn a_safe_area_root_is_laid_out_in_the_safe_area() {
+        let (mut world, mut schedule) = make_world();
+        set_window(&mut world, 800.0, 600.0);
+        // A camera hole down the left edge, a navigation bar along the bottom.
+        world.insert_resource(gizmo_core::window::SafeArea { left: 90.0, top: 0.0, right: 0.0, bottom: 40.0 });
+        let (corner, span) = corner_and_span(&mut world, true);
+        let (plain, _) = corner_and_span(&mut world, false);
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, corner).position, 90.0 + 10.0, 600.0 - 40.0 - 20.0 - 50.0);
+        assert_vec2(node_of(&world, span).position, 90.0, 0.0);
+        assert_vec2(node_of(&world, span).size, 800.0 - 90.0, 600.0 - 40.0);
+        // Unmarked, the window's.
+        assert_vec2(node_of(&world, plain).position, 10.0, 600.0 - 20.0 - 50.0);
+    }
+
+    #[test]
+    fn a_safe_area_is_in_frame_pixels_and_the_layout_scaled() {
+        let (mut world, mut schedule) = make_world();
+        set_window(&mut world, 800.0, 600.0);
+        world.insert_resource(crate::scale::UiScale::fixed(2.0));
+        world.insert_resource(gizmo_core::window::SafeArea { left: 90.0, top: 0.0, right: 0.0, bottom: 0.0 });
+        let (corner, _) = corner_and_span(&mut world, true);
+        schedule.run(&mut world, 0.016);
+        // 45 layout pixels of safe area, 10 of inset: 110 frame pixels in.
+        assert_vec2(node_of(&world, corner).position, 90.0 + 20.0, 600.0 - 40.0 - 100.0);
+    }
+
+    #[test]
+    fn a_safe_area_root_without_a_safe_area_is_laid_out_in_the_window() {
+        let (mut world, mut schedule) = make_world();
+        set_window(&mut world, 800.0, 600.0);
+        let (corner, span) = corner_and_span(&mut world, true);
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, corner).position, 10.0, 600.0 - 20.0 - 50.0);
+        assert_vec2(node_of(&world, span).size, 800.0, 600.0);
+    }
+
+    #[test]
+    fn a_safe_area_wider_than_the_window_leaves_no_room() {
+        let window = gizmo_math::Vec2::new(800.0, 600.0);
+        let room = super::Room::safe(window, &gizmo_core::window::SafeArea { left: 500.0, top: 0.0, right: 500.0, bottom: 0.0 }, 1.0);
+        assert_eq!(room.size.x, 0.0);
+        assert!(room.origin.x <= window.x);
     }
 
     #[test]
