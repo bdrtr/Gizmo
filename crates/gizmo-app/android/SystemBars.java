@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 
 public final class SystemBars implements Runnable {
     private final Activity activity;
@@ -28,6 +29,7 @@ public final class SystemBars implements Runnable {
         if (window == null) {
             return;
         }
+        cutout(window);
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(visible);
             WindowInsetsController controller = window.getInsetsController();
@@ -52,6 +54,27 @@ public final class SystemBars implements Runnable {
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
             }
             window.getDecorView().setSystemUiVisibility(flags);
+        }
+    }
+
+    // With the bars hidden the window reaches into the screen's cutout (a camera hole) as well:
+    // left to the default, Android kept a landscape game out of the cutout's edge, a black strip
+    // the width of the status bar down one side (Redmi Note 10 Pro: 93 of 2400 pixels). With the
+    // bars shown, the default again.
+    private void cutout(Window window) {
+        if (Build.VERSION.SDK_INT < 28) {
+            return;
+        }
+        int mode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+        if (!visible) {
+            mode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        WindowManager.LayoutParams attrs = window.getAttributes();
+        if (attrs.layoutInDisplayCutoutMode != mode) {
+            attrs.layoutInDisplayCutoutMode = mode;
+            window.setAttributes(attrs);
         }
     }
 }

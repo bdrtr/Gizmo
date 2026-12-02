@@ -36,7 +36,9 @@ pub fn app() -> Option<AndroidApp> {
 ///
 /// What [`WindowMode`](gizmo_core::window::WindowMode) does on Android: `Fullscreen` hides them,
 /// `Windowed` shows them. winit's own fullscreen does nothing there, so a game asking for it kept
-/// the bars, and on a tablet the taskbar covered the bottom of the game.
+/// the bars, and on a tablet the taskbar covered the bottom of the game. Hidden, the window also
+/// reaches into the screen's cutout (a camera hole), which Android otherwise leaves as a black
+/// strip down one side of a landscape game.
 ///
 /// The bars are the window's views, which Android lets only its UI thread touch, and the engine
 /// runs on its own thread; so this hands the activity a `Runnable` to run there
