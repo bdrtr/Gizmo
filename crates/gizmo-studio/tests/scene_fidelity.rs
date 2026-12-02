@@ -30,6 +30,7 @@ const NOT_SAVED: &[(&str, &str)] = &[
     ("Mesh", "a GPU buffer; saved as its `MeshSource` key or its `MeshData` (`mesh_sync`)"),
     ("Material", "a GPU bind group; saved as its `MaterialDesc` (`material_sync`)"),
     ("Skeleton", "a GPU buffer; rebuilt from the model's file (`gltf_model`)"),
+    ("Crowd", "a crowd model's bake, a GPU buffer; rebuilt from its saved `CrowdAnimation` when the model is (`crowd`)"),
     ("Decal", "a GPU bind group; saved as its `DecalDesc` (`sync_decals`)"),
     ("LodGroup", "GPU meshes; saved as its `LodGroupDesc`, each level's mesh by its key (`sync_lod_groups`)"),
     ("CameraTarget", "a GPU texture; saved as its `CameraTargetDesc` (its size), the texture made again (`sync_camera_targets`)"),

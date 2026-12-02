@@ -39,6 +39,9 @@ pub struct Skeleton {
     /// editor scrubbed a paused playhead, a scene was reopened — poses it whatever its size on screen
     /// says (`crate::animation_lod`); `None` until a driver has posed it.
     pub(crate) driven: Option<(u64, f32)>,
+    /// A crowd model's mesh: which of its model's baked poses it shows, as its instance's `skin`
+    /// (`crate::crowd::frame`), written each frame; all zero for a skeleton posed live.
+    pub crowd_frame: [f32; 4],
 }
 
 /// The [`ClipBinding`](gizmo_animation::skeletal::ClipBinding)s a skeleton has made, by joint
@@ -107,6 +110,7 @@ impl Skeleton {
             global_poses,
             bindings: ClipBindings::default(),
             driven: None,
+            crowd_frame: [0.0; 4],
         }
     }
 }

@@ -2234,6 +2234,27 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16bc. An army drawn as crowds (2026-12-01, Sovereignty's roadmap #5; `kalabalik`)
+
+~~**Every animated character was posed on the CPU and drawn alone.**~~ **Closed.** A skeleton
+posed live costs its clip's sampling, its joints' composition and its skin's upload every frame it
+is drawn big enough (`animation_lod` thins only the small and the unseen), and it has a bind group
+of its own, so a hundred soldiers were a hundred draws. Sovereignty's 586 units spent 2.9 ms of a
+frame posing skeletons. A model root marked `crowd::CrowdAnimation` has its player's clips baked,
+once per model file, into skinning matrices at 30 poses a second (`crowd::bake`, computed as a live
+skeleton is), uploaded to a storage buffer all its instances share (the skeleton group's new
+binding 1; a skeleton posed live binds a one-matrix stand-in there). Each instance only says which
+two baked poses it shows and how far between them (`InstanceRaw::skin`, now 176 bytes, written from
+its player by `crowd::frame`), and the vertex shaders blend the two rows. Its player's clocks still
+run, so clip switches and cross-fades work; a fade is drawn between the nearest baked poses of the
+two clips. Not baked, and posed live with a warning: a model driven by a state machine, edited
+clips, layers or root motion. Tests: a baked pose is, joint for joint, the one the animation system
+gives at that time; a player shows the poses either side of its playhead and the two clips' through
+a fade; a crowd model draws the same picture as live, every instance in one draw. `kalabalik`: 400
+walking soldiers, 2 draws and 6.7 ms a frame as a crowd, 401 draws and 9.1 ms posed live
+(`--test`, Radeon 780M). Sovereignty at 586 units, headless GPU bench: posing 2.9 → 0.3 ms, the
+draw's recording 3.7 → 2.1–2.6 ms, a mean frame 23.5 → 17.6–20.4 ms.
+
 ### C16bb. A model's bones were entities nobody moved (2026-12-01, Sovereignty's 600-unit bench)
 
 ~~**Every bone of a skinned model became an entity.**~~ **Closed.** A glTF's nodes were built into

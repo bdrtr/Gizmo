@@ -1122,6 +1122,10 @@ impl std::error::Error for GpuFramesError {}
 /// Unlike the window, the draw is not on a render thread and not overlapped with the next
 /// frame's update: a frame here costs the sum of its parts, the window's at most that. Nothing is
 /// presented, so no display's vsync paces it. The overlay UI (egui) is not drawn.
+///
+/// `GIZMO_SCREENSHOT` (with `_FRAME`, `_COUNT`, `_EXIT`) writes frames to PNG files as it does for a
+/// window, so a game's look can be checked without one; `_EXIT=1` puts an `AppExit` in the world
+/// after the last, for the caller's loop to stop on.
 #[non_exhaustive]
 pub struct GpuFrames {
     /// The game's world.
@@ -1140,6 +1144,7 @@ pub struct GpuFrames {
     stage: systems::render::RenderWorld,
     target: wgpu::Texture,
     view: wgpu::TextureView,
+    screenshot: Option<gizmo_renderer::capture::CaptureRequest>,
 }
 
 impl crate::app::AppLike for GpuFrames {
@@ -1199,6 +1204,7 @@ impl GpuFrames {
             stage: systems::render::RenderWorld::new(),
             target,
             view,
+            screenshot: gizmo_renderer::capture::CaptureRequest::from_env(),
         })
     }
 
@@ -1237,6 +1243,17 @@ impl GpuFrames {
         let recorded = std::time::Instant::now();
         let _ = self.renderer.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         let done = std::time::Instant::now();
+        if let Some(request) = &self.screenshot {
+            if let Some(path) = request.path_for(self.frames) {
+                match gizmo_renderer::capture::texture_to_png(&self.renderer.device, &self.renderer.queue, &self.target, &path) {
+                    Ok(()) => tracing::info!(path = %path.display(), frame = self.frames, "[GpuFrames] frame written"),
+                    Err(error) => tracing::error!(path = %path.display(), ?error, "[GpuFrames] the frame could not be written"),
+                }
+                if request.exit_after && request.is_last(self.frames) {
+                    self.world.insert_resource(gizmo_core::window::AppExit);
+                }
+            }
+        }
         self.input.begin_frame();
         if let Some(mut profiler) = self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
             profiler.end_frame();

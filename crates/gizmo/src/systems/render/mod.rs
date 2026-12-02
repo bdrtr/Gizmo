@@ -1711,6 +1711,9 @@ mod frame_split_tests;
 mod keyed_animation_tests;
 
 #[cfg(test)]
+mod crowd_render_tests;
+
+#[cfg(test)]
 mod taa_jitter_tests;
 
 #[cfg(test)]

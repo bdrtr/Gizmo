@@ -38,6 +38,8 @@ struct InstanceData {
     // `InstanceRaw::texture`: x = 0, the material's own base colour, or one more than its layer
     // in the texture pool's array (`texture_pool`).
     texture: vec4<f32>,
+    // `InstanceRaw::skin`: a crowd model's baked poses (`crowd`); x = 0 for every other instance.
+    skin: vec4<f32>,
 };
 
 @group(#{INSTANCE_GROUP}) @binding(0)

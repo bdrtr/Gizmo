@@ -221,6 +221,10 @@ pub fn resolve_gltf_models(world: &mut World, renderer: &crate::Renderer) {
                 world.add_component(root, SyncedClips(plays));
             }
         }
+        // One of a crowd: drawn from its model's baked clips (`crate::crowd`).
+        if world.query::<&crate::crowd::CrowdAnimation>().get(root).is_some() && world.query::<&crate::crowd::Crowd>().get(root).is_none() {
+            crate::crowd::build(world, renderer, root, &path);
+        }
         tracing::debug!(path, entity = root.id(), "[GltfModel] skeletons and clips given back");
     }
 }

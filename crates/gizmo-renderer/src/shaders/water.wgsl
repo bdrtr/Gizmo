@@ -32,6 +32,18 @@ struct SkeletonData {
 };
 @group(#{SKELETON_GROUP}) @binding(0)
 var<uniform> skeleton: SkeletonData;
+// A crowd model's joints are its model's baked poses (`InstanceRaw::skin`, `gizmo_renderer::crowd`):
+// two rows of them, blended. Every other instance's are its skeleton's own.
+@group(#{SKELETON_GROUP}) @binding(1) var<storage, read> baked_poses: array<mat4x4<f32>>;
+fn skin_joint(skin: vec4<f32>, joint: u32) -> mat4x4<f32> {
+    if (skin.x < 0.5) {
+        return skeleton.joints[joint];
+    }
+    let stride = u32(skin.w + 0.5);
+    let a = baked_poses[(u32(skin.x + 0.5) - 1u) * stride + joint];
+    let b = baked_poses[(u32(skin.y + 0.5) - 1u) * stride + joint];
+    return a * (1.0 - skin.z) + b * skin.z;
+}
 
 struct InstanceRaw {
     model_matrix_0: vec4<f32>,
@@ -49,6 +61,8 @@ struct InstanceRaw {
     // `InstanceRaw::texture`: x = 0, the material's own base colour, or one more than its layer
     // in the texture pool's array (`texture_pool`).
     texture: vec4<f32>,
+    // `InstanceRaw::skin`: a crowd model's baked poses (`crowd`); x = 0 for every other instance.
+    skin: vec4<f32>,
 };
 
 @group(#{INSTANCE_GROUP}) @binding(0)
@@ -149,10 +163,10 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     
     if (input.joint_weights.x + input.joint_weights.y + input.joint_weights.z + input.joint_weights.w > 0.0) {
         skin_mat = 
-            input.joint_weights.x * skeleton.joints[input.joint_indices.x] +
-            input.joint_weights.y * skeleton.joints[input.joint_indices.y] +
-            input.joint_weights.z * skeleton.joints[input.joint_indices.z] +
-            input.joint_weights.w * skeleton.joints[input.joint_indices.w];
+            input.joint_weights.x * skin_joint(inst.skin, input.joint_indices.x) +
+            input.joint_weights.y * skin_joint(inst.skin, input.joint_indices.y) +
+            input.joint_weights.z * skin_joint(inst.skin, input.joint_indices.z) +
+            input.joint_weights.w * skin_joint(inst.skin, input.joint_indices.w);
     }
 
     let skinned_pos = skin_mat * vec4<f32>(pos, 1.0);

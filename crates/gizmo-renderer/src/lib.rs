@@ -182,6 +182,7 @@ pub mod gpu_context;
 pub mod gpu_smoke;
 // How long the parts of a frame take on the GPU: timestamps read back a few frames later.
 pub mod animation_lod;
+pub mod crowd;
 pub mod gpu_timer;
 pub mod dynamic_resolution;
 pub mod view_targets;

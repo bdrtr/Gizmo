@@ -31,6 +31,9 @@ pub fn animation_update_system_seen(world: &mut World, dt: f32, queue: &wgpu::Qu
     let mut layer_sets = unsafe { world.query_unchecked::<&mut AnimationLayers>() };
     // SAFETY: as above — RootMotion is a fourth.
     let mut root_motions = unsafe { world.query_unchecked::<&mut RootMotion>() };
+    // A crowd model's root is never posed: its meshes are drawn from its model's baked poses
+    // (`crate::crowd`), and only its clocks run here.
+    let crowds = world.query::<&crate::crowd::Crowd>();
     {
         for entity in entities {
             let mut player = match players.get_mut(entity) {
@@ -91,7 +94,8 @@ pub fn animation_update_system_seen(world: &mut World, dt: f32, queue: &wgpu::Qu
             let wrapped = player.loop_anim
                 && ((player.speed > 0.0 && player.current_time < before) || (player.speed < 0.0 && player.current_time > before));
             // An entity with root motion is posed every frame: its motion is the game's.
-            if !seen.poses(&skeleton, entity.id(), player.update, moved || root_motion.is_some()) {
+            let crowd = crowds.get(entity).is_some() && layers.is_none() && root_motion.is_none();
+            if crowd || !seen.poses(&skeleton, entity.id(), player.update, moved || root_motion.is_some()) {
                 // Not posed this frame: the fade's clocks run all the same, so it ends when it would.
                 if let Some(prev_idx) = player.prev_animation {
                     if player.blend_time < player.blend_duration {
@@ -165,6 +169,9 @@ pub fn animation_update_system_seen(world: &mut World, dt: f32, queue: &wgpu::Qu
             upload_skin_matrices(&mut skeleton, queue);
         }
     }
+    drop((players, skeletons, layer_sets, root_motions, crowds));
+    // The crowds' meshes told which baked poses their players' clocks have reached.
+    crate::crowd::update_crowd_frames(world);
 }
 
 // ── AnimationStateMachine update ─────────────────────────────────────────────

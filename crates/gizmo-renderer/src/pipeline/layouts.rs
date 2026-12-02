@@ -11,7 +11,7 @@ pub(crate) struct Layouts {
     pub(super) shadow: wgpu::BindGroupLayout,
     pub(super) shadow_pass: wgpu::BindGroupLayout,
     pub(crate) texture: wgpu::BindGroupLayout,
-    pub(super) skeleton: wgpu::BindGroupLayout,
+    pub(crate) skeleton: wgpu::BindGroupLayout,
     pub(super) instance: wgpu::BindGroupLayout,
 }
 
@@ -29,7 +29,12 @@ pub(crate) fn build_layouts(device: &wgpu::Device) -> Layouts {
         // clock for a game's surface.
         shadow_pass: layout("shadow_pass_bind_group_layout", &[buffer_entry(0, Stages::VERTEX_FRAGMENT, BufferType::Uniform)]),
         texture: layout("texture_bind_group_layout", &texture_entries()),
-        skeleton: layout("skeleton_bind_group_layout", &[buffer_entry(0, Stages::VERTEX, BufferType::Uniform)]),
+        // Binding 1: a crowd model's baked poses (`crate::crowd`); a skeleton posed live binds the
+        // renderer's one-matrix stand-in there.
+        skeleton: layout(
+            "skeleton_bind_group_layout",
+            &[buffer_entry(0, Stages::VERTEX, BufferType::Uniform), buffer_entry(1, Stages::VERTEX, BufferType::Storage { read_only: true })],
+        ),
         instance: layout("instance_bind_group_layout", &[buffer_entry(0, Stages::VERTEX, BufferType::Storage { read_only: true })]),
     }
 }

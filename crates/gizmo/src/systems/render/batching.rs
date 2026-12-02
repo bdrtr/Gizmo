@@ -1152,6 +1152,11 @@ impl Walk<'_> {
         }
         // A crossfading level's share of the pixels, in the cut-out's slot (never kept).
         prepared.instance = prepared.instance.with_lod_fade(obj.fade);
+        // A crowd model's mesh: which of its model's baked poses it shows (`gizmo_renderer::crowd`).
+        // Skinned objects are never kept, so this is this frame's.
+        if let Some(skeleton) = obj.skeleton {
+            prepared.instance.skin = skeleton.crowd_frame;
+        }
         let world_c = prepared.centre;
         let world_r = prepared.radius;
         let drawn_world_aabb = prepared.aabb;

@@ -173,6 +173,12 @@ pub struct SceneState {
     /// A one-joint identity skeleton, bound for unskinned meshes: a pipeline's groups must all be
     /// bound, so an unskinned draw still needs *something* here.
     pub dummy_skeleton_bind_group: Arc<wgpu::BindGroup>,
+    /// 128 identity joints: the skeleton uniform of a group that never reads it (an unskinned
+    /// mesh's, a crowd's — `crate::crowd`).
+    pub identity_joints: Arc<wgpu::Buffer>,
+    /// One identity matrix: the baked poses (binding 1) of a skeleton posed live, which never reads
+    /// them.
+    pub no_baked_poses: Arc<wgpu::Buffer>,
     /// Layout of the instance storage buffer's group.
     pub instance_bind_group_layout: wgpu::BindGroupLayout,
     /// The per-frame [`InstanceRaw`](crate::gpu_types::InstanceRaw) buffer, grown as needed by
@@ -1155,7 +1161,7 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
     let (local_shadow_uniform_buffers, local_shadow_pass_bind_groups) =
         shadow_pass_uniforms(device, &layouts.shadow_pass, "Local shadow VS uniform", "local_shadow_pass_bind_group_");
 
-    let dummy_skeleton_bind_group = dummy_skeleton(device, &layouts.skeleton);
+    let (dummy_skeleton_bind_group, identity_joints, no_baked_poses) = dummy_skeleton(device, &layouts.skeleton);
     let initial_capacity: usize = 8_192;
     let (instance_buffer, instance_bind_group) = instance_storage(device, &layouts.instance, initial_capacity);
 
@@ -1228,6 +1234,8 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         texture_bind_group_layout: layouts.texture,
         skeleton_bind_group_layout: layouts.skeleton,
         dummy_skeleton_bind_group,
+        identity_joints,
+        no_baked_poses,
         instance_bind_group_layout: layouts.instance,
         instance_buffer,
         instance_bind_group,
@@ -1334,18 +1342,29 @@ fn shadow_pass_uniforms<const N: usize>(
     (buffers, groups)
 }
 
-/// The skeleton group a mesh with no skin binds: 128 identity bones.
-fn dummy_skeleton(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Arc<wgpu::BindGroup> {
+/// The skeleton group a mesh with no skin binds: 128 identity bones, and no baked poses — with the
+/// two buffers, which other groups share: the bones a crowd's group binds and never reads, the
+/// stand-in a live skeleton's binds for baked poses.
+fn dummy_skeleton(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> (Arc<wgpu::BindGroup>, Arc<wgpu::Buffer>, Arc<wgpu::Buffer>) {
     let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Dummy Skeleton Buffer"),
         contents: bytemuck::cast_slice(&[gizmo_math::Mat4::IDENTITY.to_cols_array_2d(); 128]),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
-    Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let baked = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("No Baked Poses"),
+        contents: bytemuck::cast_slice(&[gizmo_math::Mat4::IDENTITY.to_cols_array_2d()]),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let group = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("dummy_skeleton_bind_group"),
         layout,
-        entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
-    }))
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: baked.as_entire_binding() },
+        ],
+    }));
+    (group, Arc::new(buffer), Arc::new(baked))
 }
 
 /// The instance buffer, room for `capacity` instances, and its group.

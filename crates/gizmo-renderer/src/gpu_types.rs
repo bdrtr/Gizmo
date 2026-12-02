@@ -641,6 +641,11 @@ pub struct InstanceRaw {
     /// group cannot say. Added 2026-11-18, with the pool; a custom shader that declares the
     /// instance struct declares this too (`CustomMaterial::from_wgsl` says so).
     pub texture: [f32; 4],
+    /// Where a crowd model's joints are ([`crate::crowd`]): x = 1 + the row of its model's baked
+    /// poses it shows, y = 1 + the row it blends toward, z = how far, w = joints a row. x = 0 (the
+    /// default) for every other instance: a skinned one reads its skeleton's own joints. Added
+    /// 2026-12-01; a custom shader that declares the instance struct declares this too.
+    pub skin: [f32; 4],
 }
 
 impl InstanceRaw {
@@ -694,6 +699,7 @@ impl InstanceRaw {
             emissive: [emissive[0].max(0.0), emissive[1].max(0.0), emissive[2].max(0.0), 0.0],
             optics: [0.0; 4],
             texture: [0.0; 4],
+            skin: [0.0; 4],
         }
     }
 
@@ -1009,10 +1015,10 @@ mod tests {
         assert_eq!(std::mem::size_of::<Vertex>(), 104, "Vertex stride");
         assert_eq!(std::mem::size_of::<LightData>(), 64, "LightData = 4×vec4");
         // 128 (was 96) since `ambient` + `emissive` joined it, 144 with `optics`, 160 with `texture`.
-        // EVERY shader that indexes `array<InstanceRaw>` must declare the same ten vec4s or
+        // EVERY shader that indexes `array<InstanceRaw>` must declare the same eleven vec4s or
         // `instances[i]` reads the wrong offsets for i > 0 — see
         // `every_instance_shader_declares_the_full_struct`.
-        assert_eq!(std::mem::size_of::<InstanceRaw>(), 160, "InstanceRaw");
+        assert_eq!(std::mem::size_of::<InstanceRaw>(), 176, "InstanceRaw");
         assert_eq!(std::mem::size_of::<MaterialParams>(), 48, "MaterialParams = 3×vec4");
         assert_eq!(std::mem::size_of::<LocalShadowLayerRaw>(), 80, "LocalShadowLayerRaw = mat4 + vec4");
         // The fixed part is 3 312 bytes (3 328 with `display_fog`, 2026-11-28 to 2026-11-30; 560 until `fog` / `fog_shape` and `shadow_bias` were
@@ -1170,10 +1176,10 @@ mod tests {
     #[test]
     fn instance_with_zero_knobs_is_byte_identical_to_the_pre_knob_record() {
         // The bit-identical-defaults promise, checked rather than hoped: a material that sets
-        // no knob produces the same first 96 bytes it always did, and the 64 after them are all
+        // no knob produces the same first 96 bytes it always did, and the 80 after them are all
         // zero — which is what makes the shader's `(lit + ambient) * base + emissive` collapse back
-        // to `lit * base`, `optics` read as a white tint and no volume, and `texture` as the
-        // material's own base colour.
+        // to `lit * base`, `optics` read as a white tint and no volume, `texture` as the
+        // material's own base colour, and `skin` as no crowd's baked poses.
         let i = InstanceRaw::new(
             [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
             [1.0, 1.0, 1.0, 1.0],
@@ -1187,7 +1193,7 @@ mod tests {
             [0.0; 3],
         );
         let bytes = bytemuck::bytes_of(&i);
-        assert_eq!(&bytes[96..], &[0u8; 64], "unset knobs must be all-zero bytes");
+        assert_eq!(&bytes[96..], &[0u8; 80], "unset knobs must be all-zero bytes");
         assert_eq!(std::mem::offset_of!(InstanceRaw, ambient), 96);
         assert_eq!(std::mem::offset_of!(InstanceRaw, emissive), 112);
     }
