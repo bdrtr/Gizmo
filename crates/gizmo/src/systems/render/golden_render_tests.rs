@@ -2820,6 +2820,19 @@ fn a_frosted_box_shows_the_scene_behind_it_blurred() {
                 assert!(was.abs_diff(now) <= 1, "the upper box at ({x}, {y}): {was} beside the lower one, {now} alone");
             }
         }
+        // `ui_backdrop_scene`: one blur of the scene before the overlay, no pass broken for it. With nothing of the UI
+        // under the boxes it is the same picture.
+        renderer.ui_backdrop_scene = true;
+        super::batching::clear_render_cache();
+        let once = render_world(&mut renderer, &mut world).await;
+        super::batching::clear_render_cache();
+        renderer.ui_backdrop_scene = false;
+        for x in 40..88 {
+            for y in [12, 25, 38] {
+                let (was, now) = (alone[(y * 128 + x) * 4 + 1], once[(y * 128 + x) * 4 + 1]);
+                assert!(was.abs_diff(now) <= 1, "the box at ({x}, {y}): {was} per layer, {now} from the scene");
+            }
+        }
         // Faded right out, a frosted box is gone: it was drawn at full strength, its backdrop dropped (Aevum's
         // selection panel, faded when nothing is selected, left its frame and its dark glass on the screen).
         let mut world = World::new();
@@ -2848,6 +2861,12 @@ fn a_frosted_box_shows_the_scene_behind_it_blurred() {
         let f = render_world(&mut renderer, &mut world).await;
         let veiled = f[(64 * 128 + 64) * 4 + 1];
         assert!((115..=140).contains(&veiled), "the frosted box shows the veiled page under it (128), not the bare one: {veiled}");
+        // What `ui_backdrop_scene` gives up: the box sees the scene alone (the clear colour), not the veiled page.
+        renderer.ui_backdrop_scene = true;
+        let f = render_world(&mut renderer, &mut world).await;
+        renderer.ui_backdrop_scene = false;
+        let scene_only = f[(64 * 128 + 64) * 4 + 1];
+        assert!(!(115..=140).contains(&scene_only), "from the scene the box does not see the veiled page: {scene_only}");
         // And in the same layer, the veil before the box (a dialog's veil is its parent): the same.
         let mut world = World::new();
         world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 0.0, -6.0), yaw: std::f32::consts::FRAC_PI_2, pitch: 0.0, primary: true, ..Default::default() });

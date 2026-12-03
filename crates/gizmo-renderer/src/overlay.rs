@@ -141,9 +141,18 @@ pub(crate) fn record(renderer: &mut crate::Renderer, encoder: &mut wgpu::Command
     // backgrounds queued before that box (a dialog's veil) — as a page's `backdrop-filter` sees everything
     // painted before the element: the pass breaks right there, the frame is blurred, and the box and the
     // rest of the layer are drawn in a new pass.
-    let frosted = renderer.text.as_ref().map(|t| t.frosted_layers()).unwrap_or_default();
+    let mut frosted = renderer.text.as_ref().map(|t| t.frosted_layers()).unwrap_or_default();
     if let Some(blur) = renderer.ui_blur.as_mut() {
         blur.begin_frame();
+    }
+    // (`Renderer::ui_backdrop_scene`: one blur of the scene, where every frosted box stands, before the
+    // first pass; no layer breaks the pass for it)
+    if renderer.ui_backdrop_scene && !frosted.is_empty() {
+        let bounds = frosted.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |u, f| {
+            [u[0].min(f.bounds[0]), u[1].min(f.bounds[1]), u[2].max(f.bounds[2]), u[3].max(f.bounds[3])]
+        });
+        renderer.blur_backdrop(encoder, texture, bounds);
+        frosted.clear();
     }
     let begin = |encoder: &mut wgpu::CommandEncoder| {
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

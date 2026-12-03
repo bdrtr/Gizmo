@@ -309,6 +309,16 @@ pub struct Renderer {
     pub text: Option<crate::text::TextRenderer>,
     /// The blurred frame behind the UI's frosted boxes, made the first time one asks (`crate::ui_backdrop`).
     pub(crate) ui_backdrop: Option<crate::ui_backdrop::Backdrop>,
+    /// The frosted boxes of every overlay layer see the scene alone, blurred once before the overlay is
+    /// drawn, instead of everything drawn before them (`false`, a page's `backdrop-filter`: each frosted
+    /// layer breaks the overlay pass to blur what is on the output so far).
+    ///
+    /// A broken pass costs a tiled GPU the whole output written out and read back. On a phone (Adreno 618,
+    /// Aevum's HUD late in a match: two frosted layers and their breaks) that was 7–9 ms of a 37–39 ms frame,
+    /// measured 2026-12-03.
+    /// What changes: a frosted box laid over another part of the UI no longer shows that part blurred
+    /// through it, only the scene.
+    pub ui_backdrop_scene: bool,
     /// The blur the UI's effects share, and the targets of the texts' soft shadows (`crate::ui_shadow`);
     /// made the first time one asks.
     pub(crate) ui_blur: Option<crate::ui_blur::Blur>,
