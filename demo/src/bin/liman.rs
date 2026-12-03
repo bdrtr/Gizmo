@@ -16,7 +16,8 @@
 //!
 //! `liman --test` pencere açmaz: 60 saniye oynar; karaya oturan tekne, sığlığa giren kalyon,
 //! suya giren asker sayılır; kalyonların birbirine en çok ne kadar yaklaştığı, varanlar ve kıyıdaki
-//! çıkarma yeri yazılır.
+//! çıkarma yeri yazılır. Bir de aynı kıyıya bina konur: liman (`Footing::Shore`) yalnız yarısı suda
+//! durabildiği yere, ev (`Footing::Land`) yalnız kuru yere.
 //!
 //! ## Motorda bulunan eksikler (bu oyunu yazarken)
 //!
@@ -30,12 +31,18 @@
 //! - **Gemi kıyıdaki askeri itiyordu.** Ayrılma ve kaçınma herkesi herkesten ayırıyordu: kıyıya
 //!   yanaşan 3 m'lik bir gövde kumsaldaki askerleri itip yürüyeni 1,4 m saptırıyordu. **Düzeltildi:**
 //!   yüzenler yalnız yüzenlerle, karadakiler yalnız karadakilerle karşılaşır.
+//! - **Bina yerleştirme suyu bilmiyordu.** `PlacementGrid` yalnız "boş" ve "dolu" biliyordu: su ya
+//!   her binaya kapalıydı (liman da kurulamazdı) ya da hepsine açıktı (ev denize kurulurdu).
+//!   **Düzeltildi:** hücre ayrıca kuru ya da sudur (`set_water`); bina bir zemin ister (`Footing`:
+//!   kara ya da kıyı — en az yarısı suda, en az dörtte biri karada); `fits`, hayalet ve tık ona
+//!   bakar, yollar suyun çevresinden dolaşır.
 
 use gizmo::ai::{FlowFields, Mover, NavAgent, NavGrid, Surface, Travel};
 use gizmo::core::input::Input;
 use gizmo::physics::Velocity;
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
+use gizmo::rts::{CellRect, Footing, PlacementGrid};
 use gizmo::renderer::text::FontId;
 use gizmo::simple::{sync_transforms, SimpleAppExt, SimpleSceneState};
 
@@ -93,6 +100,31 @@ fn grid() -> NavGrid {
     }
     g.needs_rebuild = false;
     g
+}
+
+/// Bina yerleştirme ızgarası: yol bulmanınkiyle aynı hücreler, su hücreleri ıslak.
+fn placement() -> PlacementGrid {
+    let mut g = PlacementGrid::centred(1.0, 200, 120);
+    for x in -100..100 {
+        for z in -60..60 {
+            if surface(x, z) != Surface::Land {
+                let (cx, cz) = g.cell_at(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5));
+                g.set_water(CellRect { x: cx, z: cz, width: 1, depth: 1 }, true);
+            }
+        }
+    }
+    g
+}
+
+/// 6 × 6 m'lik bir liman ve 4 × 4 m'lik bir ev nereye konabilir: kıyıda liman, karada liman,
+/// denizde liman, kıyıda ev, karada ev, ırmağa ev. Doğrusu `[true, false, false, false, true,
+/// false]`.
+fn footings() -> [bool; 6] {
+    let g = placement();
+    let at = |x: f32, z: f32, size: u32| g.footprint_at(Vec3::new(x, 0.0, z), (size, size));
+    let harbour = |x: f32, z: f32| g.fits(at(x, z, 6), Footing::Shore);
+    let house = |x: f32, z: f32| g.fits(at(x, z, 4), Footing::Land);
+    [harbour(SHALLOWS_FROM as f32, 30.0), harbour(0.0, 30.0), harbour(60.0, 30.0), house(SHALLOWS_FROM as f32, 30.0), house(0.0, 30.0), house(-30.0, 0.0)]
 }
 
 struct Harbour {
@@ -240,7 +272,10 @@ fn self_test() -> bool {
     let no_landing_for_a_galleon = grid.landing_near(Vec3::new(UPRIVER, 0.0, 10.0), Travel::DeepDraught, 12).is_none();
     let stranded_ok = stranded.is_some_and(|(p, failed)| failed && grid.surface_at_world(p) == Surface::Deep);
     let finite = world.query::<&Transform>().iter().all(|t| t.position.is_finite());
+    let footings = footings();
+    let footings_ok = footings == [true, false, false, false, true, false];
     let ok = harbour.aground == 0
+        && footings_ok
         && harbour.closest > 5.4
         && boats == BOATS
         && galleons == 4
@@ -250,13 +285,14 @@ fn self_test() -> bool {
         && no_landing_for_a_galleon
         && finite;
     println!(
-        "liman --test: yanlış zemine adım {} (suya giren asker {}); kalyonlar en çok {:.1} m yaklaştı (gövdeler 6 m); yerinde {boats}/{BOATS} kayık, {galleons}/4 kalyon, {soldiers}/{SOLDIERS} asker; ırmağa gönderilen kalyon {}; çıkarma yeri {:?}, kalyona {} → {}",
+        "liman --test: yanlış zemine adım {} (suya giren asker {}); kalyonlar en çok {:.1} m yaklaştı (gövdeler 6 m); yerinde {boats}/{BOATS} kayık, {galleons}/4 kalyon, {soldiers}/{SOLDIERS} asker; ırmağa gönderilen kalyon {}; çıkarma yeri {:?}, kalyona {}; bina yerleri {} → {}",
         harbour.aground,
         harbour.waded,
         harbour.closest,
         if stranded_ok { "denizde bekliyor, yolu yok" } else { "YANLIŞ" },
         landing,
         if no_landing_for_a_galleon { "yok" } else { "VAR (yanlış)" },
+        if footings_ok { "doğru (liman kıyıda, ev karada)".to_string() } else { format!("YANLIŞ {footings:?}") },
         if ok { "tamam" } else { "BAŞARISIZ" }
     );
     ok

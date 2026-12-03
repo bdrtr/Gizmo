@@ -47,7 +47,7 @@ pub use controller::{RtsController, RtsFrame, RtsInput, RtsState};
 pub use gesture::{Gesture, PointerGesture};
 pub use groups::{ControlGroups, GROUP_COUNT};
 pub use order::{ArmedCommand, OrderKind, OrderRequest, OrderTarget};
-pub use placement::{line_cells, CellRect, LineConfirmed, PlacementConfirmed, PlacementGrid, Placing};
+pub use placement::{line_cells, CellRect, Footing, LineConfirmed, PlacementConfirmed, PlacementGrid, Placing};
 pub use selection::{Candidate, SelectMode, Selectable, Selection};
 pub use graph::Graph;
 pub use spatial::PointGrid;
@@ -55,7 +55,7 @@ pub use spatial::PointGrid;
 /// The common types, for `use gizmo_rts::prelude::*`.
 pub mod prelude {
     pub use crate::{
-        ArmedCommand, Candidate, ControlGroups, OrderKind, OrderRequest, OrderTarget, PlacementConfirmed, PlacementGrid, Placing,
+        ArmedCommand, Candidate, ControlGroups, Footing, OrderKind, OrderRequest, OrderTarget, PlacementConfirmed, PlacementGrid, Placing,
         RtsController, RtsFrame, RtsInput, RtsState, SelectMode, Selectable, Selection,
     };
 }

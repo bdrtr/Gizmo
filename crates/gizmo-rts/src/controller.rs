@@ -113,7 +113,7 @@ impl RtsController {
                 if world_press {
                     p.anchor = Some(grid.cell_at(at));
                 } else if input.select_released && p.anchor.is_some() {
-                    let cells: Vec<_> = p.cells(grid, at).into_iter().filter(|c| grid.is_free(*c)).collect();
+                    let cells: Vec<_> = p.cells(grid, at).into_iter().filter(|c| grid.fits(*c, p.footing)).collect();
                     p.anchor = None;
                     if !cells.is_empty() {
                         frame.laid = Some(LineConfirmed { kind: p.kind, cells, queued: input.shift });
@@ -132,7 +132,7 @@ impl RtsController {
             } else if world_press {
                 if let (Some(grid), Some(at)) = (grid, ground) {
                     let cells = grid.footprint_at(at, p.size);
-                    if grid.is_free(cells) {
+                    if grid.fits(cells, p.footing) {
                         frame.placed = Some(PlacementConfirmed { kind: p.kind, cells, queued: input.shift });
                         if !input.shift {
                             *placing = None;
@@ -220,7 +220,7 @@ impl RtsController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::placement::CellRect;
+    use crate::placement::{CellRect, Footing};
     use gizmo_core::{Entity, World};
 
     struct Fixture {
@@ -374,6 +374,25 @@ mod tests {
         assert!(f.selection.is_empty(), "placing clicks never select");
         f.run(RtsInput { cancel: true, ..Default::default() }, None);
         assert_eq!(f.placing, None);
+    }
+
+    /// A harbour goes down only on the shore; a house never on the water.
+    #[test]
+    fn placing_asks_for_the_ground_the_building_needs() {
+        let mut f = Fixture::new();
+        // The sea east of world x = 2 (cells x ≥ 11 of the 2 m grid centred on the origin).
+        f.grid.set_water(CellRect { x: 11, z: 0, width: 9, depth: 20 }, true);
+        let click = |f: &mut Fixture, placing: Placing, x: f32| {
+            f.placing = Some(placing);
+            f.run(RtsInput { select_pressed: true, ..Default::default() }, Some(Vec3::new(x, 0.0, 1.0))).placed
+        };
+        let (house, harbour) = (Placing::new(1, (2, 2)), Placing::new(2, (2, 2)).on(Footing::Shore));
+        assert_eq!(click(&mut f, house, 2.0), None, "a house half on the water");
+        assert!(click(&mut f, house, -6.0).is_some(), "a house on dry ground");
+        assert_eq!(click(&mut f, harbour, -6.0), None, "a harbour inland");
+        let on_shore = click(&mut f, harbour, 2.0).expect("a harbour on the shore");
+        assert_eq!((on_shore.kind, on_shore.cells.x), (2, 10), "half on land, half on the water");
+        assert_eq!(click(&mut f, harbour, 12.0), None, "a harbour out at sea");
     }
 
     #[test]

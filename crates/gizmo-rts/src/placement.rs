@@ -1,8 +1,10 @@
-//! Where a building may stand: a grid of square cells over the ground, each free or taken.
+//! Where a building may stand: a grid of square cells over the ground, each free or taken, and
+//! each dry or water.
 //!
 //! The grid lies on the world's XZ plane. A footprint is a whole number of cells; one with an
 //! even width snaps its centre to a grid line, one with an odd width to a cell's centre, so a
-//! building always covers whole cells.
+//! building always covers whole cells. Most buildings stand on dry ground alone
+//! ([`Footing::Land`]); a harbour stands on the shore, half on the water ([`Footing::Shore`]).
 
 use gizmo_math::{Vec2, Vec3};
 
@@ -38,13 +40,26 @@ pub struct PlacementGrid {
     /// Cells along Z.
     pub depth: u32,
     taken: Vec<bool>,
+    water: Vec<bool>,
+}
+
+/// The ground a building needs under its footprint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Footing {
+    /// Dry ground under every cell.
+    #[default]
+    Land,
+    /// The shore: at least half its cells on water, at least a quarter on dry ground — a harbour,
+    /// a dockyard, half on the land and half out over the water.
+    Shore,
 }
 
 impl PlacementGrid {
     /// An empty grid of `width × depth` cells of `cell` metres, centred on the world origin.
     pub fn centred(cell: f32, width: u32, depth: u32) -> Self {
         let origin = Vec2::new(-(width as f32) * cell / 2.0, -(depth as f32) * cell / 2.0);
-        Self { origin, cell, width, depth, taken: vec![false; (width * depth) as usize] }
+        let n = (width * depth) as usize;
+        Self { origin, cell, width, depth, taken: vec![false; n], water: vec![false; n] }
     }
 
     /// The cell a world point falls in. May lie outside the grid.
@@ -76,13 +91,13 @@ impl PlacementGrid {
         (x >= 0 && z >= 0 && (x as u32) < self.width && (z as u32) < self.depth).then(|| (z as u32 * self.width + x as u32) as usize)
     }
 
-    /// The shortest way from cell `from` to cell `to` over free cells, each sharing a side with the
+    /// The shortest way from cell `from` to cell `to` over free dry cells, each sharing a side with the
     /// next, both ends included (they may be taken: a road may start or end on another). Of equally
     /// short ways the one turning least late — ties go to stepping along x first — so the same ends
     /// give the same way every time. `None` when no way joins them, or it would pass `limit` cells.
     pub fn route(&self, from: (i32, i32), to: (i32, i32), limit: usize) -> Option<Vec<(i32, i32)>> {
         use std::collections::{BinaryHeap, HashMap};
-        let open = |c: (i32, i32)| c == from || c == to || self.index(c).is_some_and(|i| !self.taken[i]);
+        let open = |c: (i32, i32)| c == from || c == to || self.index(c).is_some_and(|i| !self.taken[i] && !self.water[i]);
         if !open(from) || self.index(from).is_none() || self.index(to).is_none() {
             return None;
         }
@@ -130,9 +145,34 @@ impl PlacementGrid {
         None
     }
 
-    /// Whether every cell of `rect` is on the grid and free.
+    /// Whether every cell of `rect` is on the grid, free and dry: room for a building on land.
     pub fn is_free(&self, rect: CellRect) -> bool {
-        rect.cells().all(|c| self.index(c).is_some_and(|i| !self.taken[i]))
+        self.fits(rect, Footing::Land)
+    }
+
+    /// Whether a building needing `footing` may stand on `rect`: every cell on the grid and free,
+    /// and the cells dry or wet as `footing` asks.
+    pub fn fits(&self, rect: CellRect, footing: Footing) -> bool {
+        let Some(cells) = rect.cells().map(|c| self.index(c).filter(|&i| !self.taken[i])).collect::<Option<Vec<usize>>>() else { return false };
+        let wet = cells.iter().filter(|&&i| self.water[i]).count();
+        match footing {
+            Footing::Land => wet == 0,
+            Footing::Shore => 2 * wet >= cells.len() && 4 * (cells.len() - wet) >= cells.len(),
+        }
+    }
+
+    /// Marks `rect`'s cells water (`true`) or dry ground (`false`). Cells off the grid are ignored.
+    pub fn set_water(&mut self, rect: CellRect, water: bool) {
+        for c in rect.cells() {
+            if let Some(i) = self.index(c) {
+                self.water[i] = water;
+            }
+        }
+    }
+
+    /// Whether the cell `(x, z)` is water; a cell off the grid is not.
+    pub fn is_water(&self, cell: (i32, i32)) -> bool {
+        self.index(cell).is_some_and(|i| self.water[i])
     }
 
     /// Marks `rect`'s cells taken (`true`) or free (`false`). Cells off the grid are ignored.
@@ -162,17 +202,25 @@ pub struct Placing {
     pub anchor: Option<(i32, i32)>,
     /// A line that goes round what is in the way (a road), not straight through it.
     pub routed: bool,
+    /// The ground it needs (a harbour the shore).
+    pub footing: Footing,
 }
 
 impl Placing {
     /// One building of `kind` and footprint `size`, put down by a click.
     pub fn new(kind: u32, size: (u32, u32)) -> Self {
-        Self { kind, size, line: false, anchor: None, routed: false }
+        Self { kind, size, line: false, anchor: None, routed: false, footing: Footing::Land }
+    }
+
+    /// The same, standing on `footing` (a harbour on the shore).
+    #[must_use]
+    pub fn on(self, footing: Footing) -> Self {
+        Self { footing, ..self }
     }
 
     /// Pieces of `kind`, one cell each, laid as a line by a drag.
     pub fn line(kind: u32) -> Self {
-        Self { kind, size: (1, 1), line: true, anchor: None, routed: false }
+        Self { kind, size: (1, 1), line: true, anchor: None, routed: false, footing: Footing::Land }
     }
 
     /// Pieces of `kind` laid by a drag along the shortest way round what is in the way, a cell
@@ -309,5 +357,43 @@ mod tests {
         assert!(!grid.is_free(grid.footprint_at(Vec3::new(9.5, 0.0, 0.0), (2, 2))), "off the edge");
         grid.set(rect, false);
         assert!(grid.is_free(rect));
+    }
+
+    /// A sea over the east half of a 10 × 10 grid: cells x ≥ 5 are water.
+    fn coast() -> PlacementGrid {
+        let mut grid = PlacementGrid::centred(1.0, 10, 10);
+        grid.set_water(CellRect { x: 5, z: 0, width: 5, depth: 10 }, true);
+        grid
+    }
+
+    #[test]
+    fn a_land_building_stays_dry_and_a_shore_one_stands_half_on_the_water() {
+        let mut grid = coast();
+        let at = |x: i32| CellRect { x, z: 2, width: 4, depth: 4 };
+        // Wholly dry, the land's; three quarters dry, a quarter wet, neither's; half and half, the
+        // shore's; three quarters wet, still the shore's; wholly wet, no one's.
+        for (x, land, shore) in [(0, true, false), (2, false, false), (3, false, true), (4, false, true), (6, false, false)] {
+            assert_eq!(grid.fits(at(x), Footing::Land), land, "land building at {x}");
+            assert_eq!(grid.fits(at(x), Footing::Shore), shore, "shore building at {x}");
+            assert_eq!(grid.is_free(at(x)), land, "is_free is the land's rule");
+        }
+        assert!(grid.is_water((5, 0)) && !grid.is_water((4, 0)) && !grid.is_water((20, 0)));
+        // A shore building still needs its cells free.
+        grid.set(CellRect { x: 4, z: 3, width: 1, depth: 1 }, true);
+        assert!(!grid.fits(at(3), Footing::Shore), "a taken cell blocks");
+        // Off the edge, out at sea.
+        assert!(!grid.fits(CellRect { x: 8, z: 2, width: 4, depth: 4 }, Footing::Shore));
+    }
+
+    #[test]
+    fn a_road_goes_round_the_water() {
+        // A bay: water at x = 4..6 for z = 0..7, open below it.
+        let mut grid = PlacementGrid::centred(1.0, 10, 10);
+        grid.set_water(CellRect { x: 4, z: 0, width: 2, depth: 7 }, true);
+        let way = grid.route((1, 1), (8, 1), 100).expect("round the bay");
+        assert!(way.iter().all(|&c| !grid.is_water(c)), "never over the water: {way:?}");
+        assert!(way.iter().any(|&(_, z)| z >= 7), "round its end");
+        assert_eq!(Placing::new(0, (2, 2)).footing, Footing::Land);
+        assert_eq!(Placing::new(0, (2, 2)).on(Footing::Shore).footing, Footing::Shore);
     }
 }

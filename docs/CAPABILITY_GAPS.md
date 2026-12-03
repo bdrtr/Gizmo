@@ -2279,6 +2279,17 @@ cannot cross (561 steps without the guard). `liman --test`: 0 steps on wrong gro
 across it; the galleon sent up the river waits at sea with no route; a landing for a boat, none for a
 galleon.
 
+- ~~**Placing a building knew nothing of water.**~~ **Closed** (Sovereignty's harbour, the same
+  day). `PlacementGrid` knew only free and taken cells: water had to be taken, so no harbour could
+  stand on the shore, or free, so a house went up in the sea. A cell is now also dry or water
+  (`set_water`, `is_water`), and a building asks for a `Footing`: `Land` (every cell dry — the
+  default, and what `is_free` means) or `Shore` (at least half its cells on water, at least a quarter
+  on dry ground). `PlacementGrid::fits(rect, footing)` decides; `Placing::on(Footing::Shore)` carries
+  it, and the controller's click and the overlay's ghost both read it. A road's route goes round the
+  water. Tests: `placement` (a land building and a shore building over a coast, a road round a bay)
+  and `controller` (a click puts a harbour down on the shore and not inland or at sea, a house not
+  on the water); `liman --test` puts a harbour and a house along its coast.
+
 Left for the game: a ship's turning circle (agents turn on the spot), docking at a building's
 water side, and floating (roadmap #17).
 

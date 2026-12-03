@@ -311,7 +311,7 @@ fn ghost(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) {
             .into_iter()
             .map(|cells| {
                 let size = Vec3::new(cells.width as f32 * grid.cell, 0.2, cells.depth as f32 * grid.cell);
-                (Transform::new(grid.centre_of(cells) + Vec3::Y * (ground + 0.1)).with_scale(size * 0.5), grid.is_free(cells))
+                (Transform::new(grid.centre_of(cells) + Vec3::Y * (ground + 0.1)).with_scale(size * 0.5), grid.fits(cells, p.footing))
             })
             .collect(),
         _ => Vec::new(),
