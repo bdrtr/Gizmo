@@ -45,7 +45,7 @@ pub use behavior_tree::{behavior_tree_system, BehaviorTree, BtLibrary, BtNode, B
 pub use components::{NavAgent, NavAgentState};
 pub use flow::{FlowField, FlowFields};
 pub use goap::{GoapAction, GoapGoal, GoapPlanner, GoapState};
-pub use pathfinding::NavGrid; // NavGrid::new() ile constructor açık, low-level fns (GridPos, find_path) encapsulate edildi.
+pub use pathfinding::{Mover, NavGrid, Surface, Travel}; // NavGrid::new() ile constructor açık, low-level fns (GridPos, find_path) encapsulate edildi.
 pub use steering::{
     alignment, arrive, avoid_obstacles, cohesion, combined_steering, seek, separate,
     SteeringWeights,
@@ -70,6 +70,6 @@ pub mod prelude {
         ai_navigation_system, alignment, arrive, avoid_obstacles, behavior_tree_system, cohesion,
         combined_steering, seek, separate, BehaviorTree, BtLibrary, BtNode, BtStatus,
         ContextScorer, GoapAction, GoapGoal, GoapPlanner, GoapState, LinearCurve,
-        LogisticCurve, NavAgent, NavAgentState, NavGrid, SteeringWeights, UtilityAction, UtilityBrain, UtilityConsideration, UtilityCurve,
+        LogisticCurve, Mover, NavAgent, NavAgentState, NavGrid, SteeringWeights, Surface, Travel, UtilityAction, UtilityBrain, UtilityConsideration, UtilityCurve,
     };
 }

@@ -15,7 +15,7 @@ use std::collections::BinaryHeap;
 
 use gizmo_math::Vec3;
 
-use crate::pathfinding::{GridPos, NavGrid};
+use crate::pathfinding::{GridPos, Mover, NavGrid};
 
 /// Times to one goal from every cell that reaches it: a layer of the grid.
 #[derive(Clone, Debug)]
@@ -28,8 +28,9 @@ pub struct FlowField {
     cost: Vec<u32>,
     /// The grid's revision it was built against: stale once the grid changes.
     revision: u64,
-    /// The key of the agents it is for: the gates it walks through (`NavGrid::set_gate_world`).
-    key: Option<u32>,
+    /// Who it is for: what ground they cross, and the gates they walk through
+    /// (`NavGrid::set_gate_world`).
+    who: Mover,
 }
 
 /// The eight neighbours in the order every walk over them uses: straight first, then diagonal.
@@ -43,12 +44,17 @@ impl FlowField {
 
     /// [`build`](Self::build) for agents carrying `key`: through the gates it opens.
     pub fn build_for(grid: &NavGrid, goal: Vec3, key: Option<u32>) -> Option<Self> {
+        Self::build_as(grid, goal, Mover::land(key))
+    }
+
+    /// [`build`](Self::build) for agents moving as `who`: for boats, a field over the water.
+    pub fn build_as(grid: &NavGrid, goal: Vec3, who: Mover) -> Option<Self> {
         let goal = grid.world_to_grid(goal);
-        if !grid.walkable_for(goal, key) {
+        if !grid.walkable_as(goal, who) {
             return None;
         }
         let (width, height) = (grid.width, grid.height);
-        let mut field = Self { goal, width, height, cost: vec![u32::MAX; (width * height) as usize], revision: grid.revision(), key };
+        let mut field = Self { goal, width, height, cost: vec![u32::MAX; (width * height) as usize], revision: grid.revision(), who };
         let index = |p: GridPos| (p.x + p.z * width) as usize;
         field.cost[index(goal)] = 0;
         // Dijkstra outward from the goal. The time *to* the goal from a cell `c` next to a settled
@@ -61,7 +67,7 @@ impl FlowField {
             }
             for (dx, dz) in NEIGHBOURS {
                 let from = GridPos::new(at.x + dx, at.y, at.z + dz);
-                if !passable(grid, from, at, key) {
+                if !passable(grid, from, at, who) {
                     continue;
                 }
                 let through = cost + grid.step_cost(from, at);
@@ -106,7 +112,7 @@ impl FlowField {
     /// `None` when `from` does not reach the goal.
     pub fn route_to_sighted(&self, grid: &NavGrid, from: Vec3, target: Vec3) -> Option<Vec<Vec3>> {
         let clearance = grid.cell_size * 0.3;
-        self.descend(grid, from, target, |point| grid.line_is_clear_for(point, target, clearance, self.key))
+        self.descend(grid, from, target, |point| grid.line_is_clear_as(point, target, clearance, self.who))
     }
 
     /// Steps downhill from `from` until the goal or a point `arrived` accepts — `from` itself, then
@@ -115,8 +121,8 @@ impl FlowField {
     /// and an agent held at walls stood pressed against it.)
     fn descend(&self, grid: &NavGrid, from: Vec3, end: Vec3, arrived: impl Fn(Vec3) -> bool) -> Option<Vec<Vec3>> {
         let mut at = grid.world_to_grid(from);
-        if !grid.walkable_for(at, self.key) {
-            at = grid.nearest_walkable_for(at, NavGrid::START_SNAP_CELLS, self.key)?;
+        if !grid.walkable_as(at, self.who) {
+            at = grid.nearest_walkable_as(at, NavGrid::START_SNAP_CELLS, self.who)?;
         }
         self.cost_at(at)?;
         let mut cells = Vec::new();
@@ -128,7 +134,7 @@ impl FlowField {
             let next = NEIGHBOURS
                 .iter()
                 .map(|(dx, dz)| GridPos::new(at.x + dx, at.y, at.z + dz))
-                .filter(|n| passable(grid, at, *n, self.key))
+                .filter(|n| passable(grid, at, *n, self.who))
                 .filter_map(|n| self.cost_at(n).map(|c| (n, c)))
                 .filter(|&(_, c)| c < here)
                 .min_by_key(|&(_, c)| c)?;
@@ -147,18 +153,18 @@ impl FlowField {
             None if at == self.goal => return Some(Vec::new()),
             None => cells.push(Vec3::new(end.x, grid.grid_to_world(at).y, end.z)),
         }
-        Some(grid.smooth_path_for(from, &cells, grid.cell_size * 0.3, self.key))
+        Some(grid.smooth_path_as(from, &cells, grid.cell_size * 0.3, self.who))
     }
 }
 
 /// Whether a step from `from` to `to` (neighbours) is allowed: both open, and a diagonal one not
 /// cutting a blocked corner — the rule [`NavGrid::neighbors`] keeps.
-fn passable(grid: &NavGrid, from: GridPos, to: GridPos, key: Option<u32>) -> bool {
-    if !grid.walkable_for(from, key) || !grid.walkable_for(to, key) {
+fn passable(grid: &NavGrid, from: GridPos, to: GridPos, who: Mover) -> bool {
+    if !grid.walkable_as(from, who) || !grid.walkable_as(to, who) {
         return false;
     }
     if from.x != to.x && from.z != to.z {
-        return grid.walkable_for(GridPos::new(to.x, from.y, from.z), key) && grid.walkable_for(GridPos::new(from.x, from.y, to.z), key);
+        return grid.walkable_as(GridPos::new(to.x, from.y, from.z), who) && grid.walkable_as(GridPos::new(from.x, from.y, to.z), who);
     }
     true
 }
@@ -199,13 +205,18 @@ impl FlowFields {
 
     /// The field to `goal`'s cell for agents carrying `key`, if one is kept and fresh.
     pub fn get_for(&self, grid: &NavGrid, goal: GridPos, key: Option<u32>) -> Option<&FlowField> {
-        self.fields.iter().find(|f| f.goal == goal && f.key == key && !f.is_stale(grid))
+        self.get_as(grid, goal, Mover::land(key))
+    }
+
+    /// The field to `goal`'s cell for agents moving as `who`, if one is kept and fresh.
+    pub fn get_as(&self, grid: &NavGrid, goal: GridPos, who: Mover) -> Option<&FlowField> {
+        self.fields.iter().find(|f| f.goal == goal && f.who == who && !f.is_stale(grid))
     }
 
     /// Keeps `field`, dropping stale fields, any older one to the same goal, and the oldest past
     /// [`KEPT`](Self::KEPT).
     pub fn keep(&mut self, grid: &NavGrid, field: FlowField) {
-        self.fields.retain(|f| !f.is_stale(grid) && (f.goal, f.key) != (field.goal, field.key));
+        self.fields.retain(|f| !f.is_stale(grid) && (f.goal, f.who) != (field.goal, field.who));
         if self.fields.len() >= Self::KEPT {
             self.fields.remove(0);
         }

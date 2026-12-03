@@ -209,6 +209,11 @@ pub struct NavAgent {
     /// player's. `None` (the default): every gate is closed to it.
     #[serde(default)]
     pub pass_key: Option<u32>,
+    /// How it moves: on land (the default) or afloat with a draught — the ground its routes cross
+    /// (`NavGrid::set_surface_world`). Agents afloat and agents ashore neither avoid nor push one
+    /// another. Set with [`with_travel`](Self::with_travel).
+    #[serde(default)]
+    pub travel: crate::pathfinding::Travel,
     /// How much it gains from fast ground (`NavGrid::set_speed_world`): on ground of speed `s` it
     /// moves `1 + (s − 1) × road_affinity` times its top speed. 1 (the default) takes the ground
     /// as it is; a cart built for roads more (a stone road's +50% is +75% to an ox cart at 1.5).
@@ -312,6 +317,7 @@ impl NavAgent {
             separation_group: None,
             yields: false,
             pass_key: None,
+            travel: crate::pathfinding::Travel::Land,
             road_affinity: 1.0,
             holds: None,
             flow_goal: None,
@@ -343,6 +349,19 @@ impl NavAgent {
     pub fn with_separation_group(mut self, group: u32) -> Self {
         self.separation_group = Some(group);
         self
+    }
+
+    /// The same agent moving as `travel` — a boat's routes keep to the water deep enough for it
+    /// (see [`travel`](Self::travel)).
+    #[must_use]
+    pub fn with_travel(mut self, travel: crate::pathfinding::Travel) -> Self {
+        self.travel = travel;
+        self
+    }
+
+    /// Who it is to a route: how it travels and the gates it opens.
+    pub fn mover(&self) -> crate::pathfinding::Mover {
+        crate::pathfinding::Mover::new(self.travel, self.pass_key)
     }
 
     /// Makes the agent step aside, when idle, for agents walking into it (see

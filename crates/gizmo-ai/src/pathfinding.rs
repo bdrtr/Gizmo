@@ -48,6 +48,95 @@ impl GridPos {
     }
 }
 
+/// What a cell's ground is: dry land, or water of some depth — which [`Travel`] crosses it.
+///
+/// Every cell is [`Land`](Surface::Land) until [`NavGrid::set_surface_world`] says otherwise. The
+/// depths follow a strategy game's map: a sea's [`Deep`](Surface::Deep) water, the
+/// [`Shallow`](Surface::Shallow)s along its coast and in rivers, and the [`Ford`](Surface::Ford)s
+/// where a river can be waded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+pub enum Surface {
+    /// Dry ground: walked, never sailed.
+    #[default]
+    Land,
+    /// Water shallow enough to wade: walked, and sailed by shallow-draught boats — a river's
+    /// crossing, which a boat going up the river passes too.
+    Ford,
+    /// Shallow water: sailed by shallow-draught boats only.
+    Shallow,
+    /// Deep water: sailed by every boat, deep-draught ones only here.
+    Deep,
+}
+
+impl Surface {
+    /// Whether it is water a boat can be on: a ford, shallows or deep water.
+    pub fn is_water(self) -> bool {
+        self != Surface::Land
+    }
+}
+
+/// How an agent moves: on foot, or afloat with a draught — which [`Surface`]s it crosses.
+///
+/// | travel | land | ford | shallow | deep |
+/// |---|---|---|---|---|
+/// | [`Land`](Travel::Land) | yes | yes | — | — |
+/// | [`ShallowDraught`](Travel::ShallowDraught) | — | yes | yes | yes |
+/// | [`DeepDraught`](Travel::DeepDraught) | — | — | — | yes |
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+pub enum Travel {
+    /// On foot, hoof or wheel: dry land and fords.
+    #[default]
+    Land,
+    /// A boat that sails shallows and rivers as well as the sea: a fishing boat, a transport, a
+    /// galley.
+    ShallowDraught,
+    /// A ship that needs deep water: a galleon.
+    DeepDraught,
+}
+
+impl Travel {
+    /// Whether it can be on ground of `surface`.
+    pub fn crosses(self, surface: Surface) -> bool {
+        matches!(
+            (self, surface),
+            (Travel::Land, Surface::Land | Surface::Ford)
+                | (Travel::ShallowDraught, Surface::Ford | Surface::Shallow | Surface::Deep)
+                | (Travel::DeepDraught, Surface::Deep)
+        )
+    }
+
+    /// Whether it floats: a boat of either draught. Agents afloat and agents ashore do not avoid or
+    /// push one another — a ship by the shore does not shove the soldiers on the beach.
+    pub fn is_afloat(self) -> bool {
+        self != Travel::Land
+    }
+}
+
+/// Who is moving, as a route sees it: how it travels and the gates it opens.
+///
+/// The queries that take a `Mover` (`walkable_as`, `find_path_as`, …) are the general ones; the
+/// older `_for(key)` ones ask for a [`Travel::Land`] mover carrying `key`, and the plain ones for
+/// one carrying nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Mover {
+    /// What it can cross.
+    pub travel: Travel,
+    /// The gates it opens (see [`NavGrid::set_gate_world`]); `None`, none.
+    pub key: Option<u32>,
+}
+
+impl Mover {
+    /// A mover of `travel` carrying `key`.
+    pub const fn new(travel: Travel, key: Option<u32>) -> Self {
+        Self { travel, key }
+    }
+
+    /// One on land carrying `key`: what the `_for(key)` queries ask for.
+    pub const fn land(key: Option<u32>) -> Self {
+        Self::new(Travel::Land, key)
+    }
+}
+
 /// Uniform obstacle grid for A* pathfinding over the world XZ plane.
 ///
 /// The navigable area is the world-space box `origin + [0, width·cell_size) × [0,
@@ -104,6 +193,9 @@ pub struct NavGrid {
     /// Gates, by cell: open only to agents carrying the gate's key — see
     /// [`set_gate_world`](Self::set_gate_world).
     gates: std::collections::HashMap<GridPos, u32>,
+    /// The cells that are not dry land, by what they are — see
+    /// [`set_surface_world`](Self::set_surface_world).
+    surfaces: std::collections::HashMap<GridPos, Surface>,
 }
 
 impl NavGrid {
@@ -147,6 +239,7 @@ impl NavGrid {
             speeds: std::collections::HashMap::new(),
             fastest: 1.0,
             gates: std::collections::HashMap::new(),
+            surfaces: std::collections::HashMap::new(),
         }
     }
 
@@ -162,6 +255,82 @@ impl NavGrid {
             None => self.gates.remove(&cell),
         };
         self.mark_changed();
+    }
+
+    /// Makes the ground of the cell at `world_pos` `surface`: water of a depth, or dry land again.
+    /// Unlike an obstacle, water is open — to the agents whose [`Travel`] crosses it (a ship's
+    /// sea is a soldier's wall). Marks the grid changed, so agents replan.
+    pub fn set_surface_world(&mut self, world_pos: Vec3, surface: Surface) {
+        let cell = self.world_to_grid(world_pos);
+        if surface == Surface::Land {
+            self.surfaces.remove(&cell);
+        } else {
+            self.surfaces.insert(cell, surface);
+        }
+        self.mark_changed();
+    }
+
+    /// What the ground of `cell` is: [`Surface::Land`] unless
+    /// [`set_surface_world`](Self::set_surface_world) made it water.
+    pub fn surface_at(&self, cell: GridPos) -> Surface {
+        self.surfaces.get(&cell).copied().unwrap_or_default()
+    }
+
+    /// Whether any cell is water: on a dry grid the navigation has no shore to keep agents to.
+    pub fn has_water(&self) -> bool {
+        !self.surfaces.is_empty()
+    }
+
+    /// What the ground at `world_pos` is.
+    pub fn surface_at_world(&self, world_pos: Vec3) -> Surface {
+        self.surface_at(self.world_to_grid(world_pos))
+    }
+
+    /// Whether `cell` is shore: open ground a land agent stands on (dry land or a ford) with water
+    /// a boat can be on — shallows or deep water — among its eight neighbours. Where a coastal
+    /// building stands, and where a transport puts its passengers ashore.
+    pub fn is_shore(&self, cell: GridPos) -> bool {
+        self.walkable_as(cell, Mover::land(None))
+            && Self::around(cell).any(|n| self.in_bounds(n) && matches!(self.surface_at(n), Surface::Shallow | Surface::Deep))
+    }
+
+    /// The shore cell ([`is_shore`](Self::is_shore)) nearest `world_pos`, ring by ring out to
+    /// `max_rings` cells, the cell itself first.
+    pub fn nearest_shore(&self, world_pos: Vec3, max_rings: i32) -> Option<GridPos> {
+        let cell = self.world_to_grid(world_pos);
+        if self.is_shore(cell) {
+            return Some(cell);
+        }
+        self.nearest_where(cell, max_rings, |c| self.is_shore(c))
+    }
+
+    /// Where a boat of `travel` lands what it carries near `world_pos`: the shore cell nearest it,
+    /// ring by ring out to `max_rings`, that has open water the boat can be on beside it — as
+    /// `(the water cell the boat goes to, the shore cell its passengers step onto)`, the water cell
+    /// the one of the shore's neighbours nearest `world_pos`. `None` when no shore that near is
+    /// reached by such water.
+    pub fn landing_near(&self, world_pos: Vec3, travel: Travel, max_rings: i32) -> Option<(GridPos, GridPos)> {
+        let boat = Mover::new(travel, None);
+        let target = self.world_to_grid(world_pos);
+        let water = |shore: GridPos| {
+            Self::around(shore)
+                .filter(|n| self.walkable_as(*n, boat))
+                .min_by_key(|n| (n.x - target.x).pow(2) + (n.z - target.z).pow(2))
+        };
+        let landing = |c: GridPos| self.is_shore(c) && water(c).is_some();
+        let shore = if landing(target) { Some(target) } else { self.nearest_where(target, max_rings, landing) }?;
+        Some((water(shore)?, shore))
+    }
+
+    /// The eight cells around `cell` on its layer, straight ones first.
+    fn around(cell: GridPos) -> impl Iterator<Item = GridPos> {
+        [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (-1, 1), (1, -1)]
+            .into_iter()
+            .map(move |(dx, dz)| GridPos::new(cell.x + dx, cell.y, cell.z + dz))
+    }
+
+    fn in_bounds(&self, pos: GridPos) -> bool {
+        pos.x >= 0 && pos.x < self.width && pos.z >= 0 && pos.z < self.height
     }
 
     /// The key of the gate at `cell`, if there is one.
@@ -395,10 +564,17 @@ impl NavGrid {
     /// Whether a cell can be stood on by an agent carrying `key`: in bounds, not an obstacle, and
     /// not a gate whose key is another (see [`set_gate_world`](Self::set_gate_world)).
     pub fn walkable_for(&self, pos: GridPos, key: Option<u32>) -> bool {
-        if pos.x < 0 || pos.x >= self.width || pos.z < 0 || pos.z >= self.height {
-            return false;
-        }
-        !self.obstacles.contains(&pos) && self.gates.get(&pos).is_none_or(|g| Some(*g) == key)
+        self.walkable_as(pos, Mover::land(key))
+    }
+
+    /// Whether a cell can be stood on by `who`: in bounds, not an obstacle, not a gate whose key is
+    /// another, and ground its [`Travel`] crosses — water for a boat, the land and fords for anyone
+    /// else (see [`set_surface_world`](Self::set_surface_world)).
+    pub fn walkable_as(&self, pos: GridPos, who: Mover) -> bool {
+        self.in_bounds(pos)
+            && !self.obstacles.contains(&pos)
+            && self.gates.get(&pos).is_none_or(|g| Some(*g) == who.key)
+            && who.travel.crosses(self.surface_at(pos))
     }
 
     /// Walkable neighbours of `pos` within its own layer — at most 8, and `y` is never
@@ -748,6 +924,18 @@ impl NavGrid {
 
     /// [`nearest_walkable`](Self::nearest_walkable) for an agent carrying `key`.
     pub fn nearest_walkable_for(&self, pos: GridPos, max_rings: i32, key: Option<u32>) -> Option<GridPos> {
+        self.nearest_walkable_as(pos, max_rings, Mover::land(key))
+    }
+
+    /// [`nearest_walkable`](Self::nearest_walkable) for `who`: for a boat, the nearest water it can
+    /// be on.
+    pub fn nearest_walkable_as(&self, pos: GridPos, max_rings: i32, who: Mover) -> Option<GridPos> {
+        self.nearest_where(pos, max_rings, |p| self.walkable_as(p, who))
+    }
+
+    /// The cell nearest `pos` that `wanted` accepts, ring by ring out to `max_rings` (not `pos`
+    /// itself): within a ring the nearest in a straight line, the first in scan order on a tie.
+    fn nearest_where(&self, pos: GridPos, max_rings: i32, wanted: impl Fn(GridPos) -> bool) -> Option<GridPos> {
         for r in 1..=max_rings {
             let mut best: Option<(i32, GridPos)> = None;
             for dz in -r..=r {
@@ -757,7 +945,7 @@ impl NavGrid {
                     }
                     let p = GridPos::new(pos.x + dx, pos.y, pos.z + dz);
                     let d = dx * dx + dz * dz;
-                    if self.walkable_for(p, key) && best.is_none_or(|(bd, _)| d < bd) {
+                    if best.is_none_or(|(bd, _)| d < bd) && wanted(p) {
                         best = Some((d, p));
                     }
                 }
@@ -808,25 +996,31 @@ impl NavGrid {
     }
 
     /// [`find_path`](Self::find_path) for an agent carrying `key`: through the gates it opens.
-    #[tracing::instrument(skip_all, name = "navgrid_find_path")]
     pub fn find_path_for(&self, start_world: Vec3, end_world: Vec3, key: Option<u32>) -> Option<Vec<Vec3>> {
+        self.find_path_as(start_world, end_world, Mover::land(key))
+    }
+
+    /// [`find_path`](Self::find_path) for `who`: over the ground its [`Travel`] crosses — a boat's
+    /// route keeps to the water deep enough for it — and through the gates it opens.
+    #[tracing::instrument(skip_all, name = "navgrid_find_path")]
+    pub fn find_path_as(&self, start_world: Vec3, end_world: Vec3, who: Mover) -> Option<Vec<Vec3>> {
         let start = self.world_to_grid(start_world);
         let end = self.world_to_grid(end_world);
         // From inside a blocked cell, from the nearest open one. Until 2026-11-22 there was no route
         // at all: in `karinca` the ants a wall was put down on failed every search while it stood,
         // walking straight through it, with a warning on every frame.
-        let start = if self.walkable_for(start, key) {
+        let start = if self.walkable_as(start, who) {
             start
         } else {
-            self.nearest_walkable_for(start, Self::START_SNAP_CELLS, key).unwrap_or(start)
+            self.nearest_walkable_as(start, Self::START_SNAP_CELLS, who).unwrap_or(start)
         };
 
-        if !self.walkable_for(end, key) || !self.walkable_for(start, key) {
+        if !self.walkable_as(end, who) || !self.walkable_as(start, who) {
             tracing::debug!(
                 start = ?start,
                 end = ?end,
-                start_walkable = self.walkable_for(start, key),
-                end_walkable = self.walkable_for(end, key),
+                start_walkable = self.walkable_as(start, who),
+                end_walkable = self.walkable_as(end, who),
                 "[AI] Pathfinding erken çıkış: başlangıç/hedef yürünebilir değil"
             );
             return None;
@@ -899,7 +1093,7 @@ impl NavGrid {
                     if let Some(known) = scratch.walkable(i, stamp) {
                         return known;
                     }
-                    let free = !self.obstacles.contains(&p) && self.gates.get(&p).is_none_or(|g| Some(*g) == key);
+                    let free = self.walkable_as(p, who);
                     scratch.set_walkable(i, free, stamp);
                     free
                 };
@@ -957,12 +1151,17 @@ impl NavGrid {
 
     /// [`find_smooth_path`](Self::find_smooth_path) for an agent carrying `key`.
     pub fn find_smooth_path_for(&self, start_world: Vec3, end_world: Vec3, key: Option<u32>) -> Option<Vec<Vec3>> {
-        let mut raw = self.find_path_for(start_world, end_world, key)?;
+        self.find_smooth_path_as(start_world, end_world, Mover::land(key))
+    }
+
+    /// [`find_smooth_path`](Self::find_smooth_path) for `who` (see [`find_path_as`](Self::find_path_as)).
+    pub fn find_smooth_path_as(&self, start_world: Vec3, end_world: Vec3, who: Mover) -> Option<Vec<Vec3>> {
+        let mut raw = self.find_path_as(start_world, end_world, who)?;
         if let Some(last) = raw.last_mut() {
             // Keep the layer's height; the point on the ground is the one asked for.
             *last = Vec3::new(end_world.x, last.y, end_world.z);
         }
-        Some(self.smooth_path_for(start_world, &raw, self.cell_size * 0.3, key))
+        Some(self.smooth_path_as(start_world, &raw, self.cell_size * 0.3, who))
     }
 
     /// Drops the waypoints of `path` that a straight line can skip: from where the walker is
@@ -988,6 +1187,12 @@ impl NavGrid {
     /// [`smooth_path`](Self::smooth_path) for an agent carrying `key`: a gate it opens is seen
     /// through.
     pub fn smooth_path_for(&self, from: Vec3, path: &[Vec3], clearance: f32, key: Option<u32>) -> Vec<Vec3> {
+        self.smooth_path_as(from, path, clearance, Mover::land(key))
+    }
+
+    /// [`smooth_path`](Self::smooth_path) for `who`: a line is clear when every cell it crosses is
+    /// one `who` can be on.
+    pub fn smooth_path_as(&self, from: Vec3, path: &[Vec3], clearance: f32, who: Mover) -> Vec<Vec3> {
         // Only the corners can be kept: a waypoint in the middle of a straight run is skipped by
         // any line that reaches the run's end. Dropping them first leaves the line-of-sight scan
         // a handful of candidates instead of every cell centre (measured, 1000 routes on a
@@ -1004,7 +1209,7 @@ impl NavGrid {
             let mut reach = i;
             // The route's time from the anchor to `path[reach]`.
             let mut route = if timed { self.line_time(anchor, path[i]) } else { 0.0 };
-            while reach + 1 < path.len() && self.line_is_clear_for(anchor, path[reach + 1], clearance, key) {
+            while reach + 1 < path.len() && self.line_is_clear_as(anchor, path[reach + 1], clearance, who) {
                 if timed {
                     let further = route + self.line_time(path[reach], path[reach + 1]);
                     if self.line_time(anchor, path[reach + 1]) > further * 1.001 + 1e-4 {
@@ -1055,8 +1260,8 @@ impl NavGrid {
 
     /// Whether the straight segment `a`→`b`, and the two parallel to it `clearance` metres to each
     /// side, cross only walkable cells (sampled every quarter cell, in `a`'s layer).
-    /// For an agent carrying `key`: a gate it opens is seen through.
-    pub(crate) fn line_is_clear_for(&self, a: Vec3, b: Vec3, clearance: f32, key: Option<u32>) -> bool {
+    /// For `who`: a gate it opens is seen through, ground it cannot cross is not.
+    pub(crate) fn line_is_clear_as(&self, a: Vec3, b: Vec3, clearance: f32, who: Mover) -> bool {
         let d = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
         let len = d.length();
         if len < 1e-6 {
@@ -1066,7 +1271,7 @@ impl NavGrid {
         let samples = (len / (self.cell_size * 0.25)).ceil() as usize;
         (0..=samples).all(|k| {
             let p = a + d * (k as f32 / samples as f32);
-            [Vec3::ZERO, side, -side].iter().all(|o| self.walkable_for(self.world_to_grid(Vec3::new(p.x + o.x, a.y, p.z + o.z)), key))
+            [Vec3::ZERO, side, -side].iter().all(|o| self.walkable_as(self.world_to_grid(Vec3::new(p.x + o.x, a.y, p.z + o.z)), who))
         })
     }
 

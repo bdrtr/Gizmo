@@ -261,7 +261,8 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
         })
         .collect();
     let moving: Vec<bool> = agent_entities.iter().map(|&id| agents.get_mut(id).is_some_and(|a| a.target.is_some())).collect();
-    let crowd = Crowd::new(positions, others, groups, terrain, moving, cell);
+    let afloat: Vec<bool> = agent_entities.iter().map(|&id| agents.get_mut(id).is_some_and(|a| a.travel.is_afloat())).collect();
+    let crowd = Crowd::new(positions, others, groups, terrain, moving, afloat, cell);
     let mut nearby: Vec<usize> = Vec::new();
 
     // Pass 1, in agent order: stuck detection and the replan decision — everything that changes
@@ -281,7 +282,7 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             continue;
         };
         if let Some(to) = decide_replan(&mut agent, agent_id, t, target_pos, dt, grid_changed, &mut tally) {
-            requests.push(RouteRequest { index, from: t.position, to, group: agent.flow_goal, key: agent.pass_key });
+            requests.push(RouteRequest { index, from: t.position, to, group: agent.flow_goal, who: agent.mover() });
         }
     }
 
@@ -303,6 +304,7 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
         let Some(mut v) = velocities.get_mut(agent_id) else { continue };
         let mut agent = agents.get_mut(agent_id).unwrap();
         steer(&mut agent, &mut v, agent_id, t, planned[index].take(), &crowd, index, &mut nearby, dt, &mut tally);
+        keep_to_its_ground(grid, agent.travel, &mut v, t.position, dt);
     }
 
     let NavTally { recalc: recalc_count, path_found, path_failed, newly_failed, stuck: stuck_count, reached: reached_count } = tally;
@@ -369,6 +371,9 @@ struct Crowd {
     /// Whether each agent has somewhere to go (a target): who an idle agent that yields makes way
     /// for.
     moving: Vec<bool>,
+    /// Whether each agent is afloat ([`Travel::is_afloat`](crate::pathfinding::Travel::is_afloat)):
+    /// it meets only agents that are as it is — boats boats, the rest the rest.
+    afloat: Vec<bool>,
     /// The widest agent's radius.
     widest: f32,
     buckets: std::collections::HashMap<(i32, i32), Vec<usize>>,
@@ -381,9 +386,17 @@ const YIELD_GAP: f32 = 0.25;
 
 impl Crowd {
     /// The crowd, bucketed in XZ cells `cell` wide.
-    fn new(positions: Vec<Option<Vec3>>, others: Vec<(Vec3, f32, bool)>, groups: Vec<Option<u32>>, terrain: Vec<f32>, moving: Vec<bool>, cell: f32) -> Self {
+    fn new(
+        positions: Vec<Option<Vec3>>,
+        others: Vec<(Vec3, f32, bool)>,
+        groups: Vec<Option<u32>>,
+        terrain: Vec<f32>,
+        moving: Vec<bool>,
+        afloat: Vec<bool>,
+        cell: f32,
+    ) -> Self {
         let widest = others.iter().map(|o| o.1).fold(0.0, f32::max);
-        let mut crowd = Crowd { positions, others, groups, terrain, moving, widest, buckets: std::collections::HashMap::new(), cell };
+        let mut crowd = Crowd { positions, others, groups, terrain, moving, afloat, widest, buckets: std::collections::HashMap::new(), cell };
         for (k, p) in crowd.positions.iter().enumerate() {
             if let Some(p) = p {
                 crowd.buckets.entry(crowd.key(*p)).or_default().push(k);
@@ -414,7 +427,7 @@ impl Crowd {
         nearby.sort_unstable();
         let mut push = Vec3::ZERO;
         for &k in nearby.iter() {
-            let (Some(p), true) = (self.positions[k], k != index && self.moving[k]) else { continue };
+            let (Some(p), true) = (self.positions[k], k != index && self.moving[k] && self.afloat[k] == self.afloat[index]) else { continue };
             let reach = radius + self.others[k].1 + YIELD_GAP;
             let away = Vec3::new(at.x - p.x, 0.0, at.z - p.z);
             let d = away.length();
@@ -466,7 +479,8 @@ impl Crowd {
             }
             nearby.sort_unstable();
             for &k in nearby.iter() {
-                if k == index {
+                // Itself, and agents in the other element: a boat and a soldier never meet.
+                if k == index || self.afloat[k] != self.afloat[index] {
                     continue;
                 }
                 if let Some(p) = self.positions[k] {
@@ -573,9 +587,9 @@ pub const TARGET_SNAP_CELLS: i32 = 8;
 /// Until 2026-11-30 a target in a blocked cell had no route at all: the agent walked straight at
 /// it, into the building, with a warning (Sovereignty's playtest: a right click on one's own town
 /// center).
-fn route_end(grid: &NavGrid, from: Vec3, to: Vec3) -> Vec3 {
+fn route_end(grid: &NavGrid, from: Vec3, to: Vec3, who: crate::pathfinding::Mover) -> Vec3 {
     let cell = grid.world_to_grid(to);
-    if grid.is_walkable(cell) {
+    if grid.walkable_as(cell, who) {
         return to;
     }
     for ring in 1..=TARGET_SNAP_CELLS {
@@ -583,7 +597,7 @@ fn route_end(grid: &NavGrid, from: Vec3, to: Vec3) -> Vec3 {
             .flat_map(|dx| (-ring..=ring).map(move |dz| (dx, dz)))
             .filter(|(dx, dz)| dx.abs() == ring || dz.abs() == ring)
             .map(|(dx, dz)| crate::pathfinding::GridPos::new(cell.x + dx, cell.y, cell.z + dz))
-            .filter(|c| grid.is_walkable(*c))
+            .filter(|c| grid.walkable_as(*c, who))
             .map(|c| grid.grid_to_world(c))
             // Nearest the agent; ties by position, the same on every machine.
             .min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)).then(a.x.total_cmp(&b.x)).then(a.z.total_cmp(&b.z)));
@@ -605,24 +619,24 @@ fn find_routes(grid: &NavGrid, mut flows: Option<&mut crate::flow::FlowFields>, 
     // Each request's ends snapped to open ground, its group's goal too.
     let requests: Vec<RouteRequest> = requests
         .iter()
-        .map(|r| RouteRequest { to: route_end(grid, r.from, r.to), group: r.group.map(|g| route_end(grid, r.from, g)), ..*r })
+        .map(|r| RouteRequest { to: route_end(grid, r.from, r.to, r.who), group: r.group.map(|g| route_end(grid, r.from, g, r.who)), ..*r })
         .collect();
     // The goal cells (with the key of who asks) a group asks for, in the order first asked, so
     // fields are built in the same order every run.
     if let Some(flows) = flows.as_deref_mut() {
-        let mut counts: Vec<(crate::pathfinding::GridPos, Option<u32>, usize, Vec3)> = Vec::new();
+        let mut counts: Vec<(crate::pathfinding::GridPos, crate::pathfinding::Mover, usize, Vec3)> = Vec::new();
         for r in &requests {
             let to = r.group.unwrap_or(r.to);
             let cell = grid.world_to_grid(to);
-            match counts.iter_mut().find(|(c, k, _, _)| *c == cell && *k == r.key) {
+            match counts.iter_mut().find(|(c, w, _, _)| *c == cell && *w == r.who) {
                 Some(entry) => entry.2 += 1,
-                None => counts.push((cell, r.key, 1, to)),
+                None => counts.push((cell, r.who, 1, to)),
             }
         }
-        for (cell, key, count, to) in counts {
-            if count >= FLOW_GROUP && flows.get_for(grid, cell, key).is_none() {
-                if let Some(field) = crate::flow::FlowField::build_for(grid, to, key) {
-                    tracing::debug!(goal = ?cell, agents = count, ?key, "[AI] flow field built");
+        for (cell, who, count, to) in counts {
+            if count >= FLOW_GROUP && flows.get_as(grid, cell, who).is_none() {
+                if let Some(field) = crate::flow::FlowField::build_as(grid, to, who) {
+                    tracing::debug!(goal = ?cell, agents = count, ?who, "[AI] flow field built");
                     flows.keep(grid, field);
                 }
             }
@@ -631,10 +645,10 @@ fn find_routes(grid: &NavGrid, mut flows: Option<&mut crate::flow::FlowFields>, 
     let flows = flows.as_deref();
     let route = |r: &RouteRequest| {
         let goal = grid.world_to_grid(r.group.unwrap_or(r.to));
-        match (flows.and_then(|f| f.get_for(grid, goal, r.key)), r.group) {
+        match (flows.and_then(|f| f.get_as(grid, goal, r.who)), r.group) {
             (Some(field), None) => field.route(grid, r.from, r.to),
             (Some(field), Some(_)) => field.route_to_sighted(grid, r.from, r.to),
-            (None, _) => grid.find_smooth_path_for(r.from, r.to, r.key),
+            (None, _) => grid.find_smooth_path_as(r.from, r.to, r.who),
         }
     };
     let requests = requests.as_slice();
@@ -663,8 +677,8 @@ struct RouteRequest {
     to: Vec3,
     /// The goal of the group it moves with ([`NavAgent::flow_goal`]).
     group: Option<Vec3>,
-    /// The gates it opens ([`NavAgent::pass_key`]).
-    key: Option<u32>,
+    /// How it travels and the gates it opens ([`NavAgent::mover`]).
+    who: crate::pathfinding::Mover,
 }
 
 /// The route pass 2 found for this agent, if it asked for one: taken, or the failure recorded.
@@ -769,6 +783,36 @@ fn steer(
 
     // Ajanın uzaya uçuşunu engellemek için Y eksenindeki suni birikimleri sıfırla
     v.linear.y = 0.0;
+}
+
+/// An agent's velocity kept from carrying it, in this step, onto ground its [`Travel`] cannot
+/// cross — a boat onto land, a soldier into the river: the part across the edge is dropped, so it
+/// slides along the shore, and at a corner with no way along it stops. An agent already on such
+/// ground (put there) is left to find its way back.
+///
+/// The edge is the ground's ([`NavGrid::set_surface_world`]), not the obstacles': a wall put down
+/// on an agent is still walked out of. A route keeps every agent to its ground, but the crowd's
+/// pushes and a corner taken wide carried it over by up to two thirds of a metre — found writing
+/// `liman`: boats packed into a river mouth rode up its banks (630 steps in a minute), soldiers
+/// crowding a ford waded into the river beside it. On a grid with no water nothing is looked up.
+///
+/// [`Travel`]: crate::pathfinding::Travel
+fn keep_to_its_ground(grid: &NavGrid, travel: crate::pathfinding::Travel, v: &mut Velocity, at: Vec3, dt: f32) {
+    if !grid.has_water() {
+        return;
+    }
+    let open = |d: Vec3| travel.crosses(grid.surface_at_world(at + d * dt));
+    if !open(Vec3::ZERO) || open(Vec3::new(v.linear.x, 0.0, v.linear.z)) {
+        return;
+    }
+    if open(Vec3::new(v.linear.x, 0.0, 0.0)) {
+        v.linear.z = 0.0;
+    } else if open(Vec3::new(0.0, 0.0, v.linear.z)) {
+        v.linear.x = 0.0;
+    } else {
+        v.linear.x = 0.0;
+        v.linear.z = 0.0;
+    }
 }
 
 /// The force along the agent's route — seek, or arrive on its last waypoint — or straight at the

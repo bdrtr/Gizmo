@@ -2234,6 +2234,54 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16bd. Water (2026-12-03, Sovereignty's phase 4, roadmap #16; `liman`)
+
+~~**The navigation grid knew only walls and open ground.**~~ **Closed.** Water was either an
+obstacle closed to everyone or ground open to everyone: a ship could sail onto land and a soldier
+walk into the sea. A cell's ground is now a `Surface` — `Land` (the default), `Ford`, `Shallow`,
+`Deep` (`NavGrid::set_surface_world`, `surface_at`) — and an agent's a `Travel`: `Land` walks land
+and fords, a `ShallowDraught` boat sails fords, shallows and the sea (a river's ford is on its way
+up the river), a `DeepDraught` ship the sea alone (`NavAgent::with_travel`). A `Mover` is the travel
+and the gate key together; every query that took a key has an `_as(Mover)` form (`walkable_as`,
+`find_path_as`, `find_smooth_path_as`, `smooth_path_as`, `nearest_walkable_as`,
+`FlowField::build_as`, `FlowFields::get_as`) and the `_for(key)` ones are a land mover's. The
+navigation system routes, snaps targets and keeps flow fields by mover: a ship sent ashore stops at
+the edge of the water deep enough for it, one sent up a river it cannot sail has no route and waits
+where it is.
+
+- ~~**No shore.**~~ **Closed.** `is_shore` (open ground a land agent stands on, with shallows or
+  deep water beside it), `nearest_shore`, and `landing_near(point, travel, rings)`: the shore cell
+  nearest a point that a boat of that draught can come alongside, and the water cell it goes to —
+  where a transport puts its passengers ashore. A galleon finds none behind a coast's shallows.
+- ~~**A ship by the shore pushed the soldiers on the beach.**~~ **Closed.** Separation and
+  avoidance took every neighbour: a boat with a 3 m hull moored at the water's edge turned a soldier
+  walking along the beach 1.4 m aside. Agents afloat meet only agents afloat, and the rest only the
+  rest (`Travel::is_afloat`). Ships avoid ships with the avoidance every agent has, by their hulls'
+  radii: two galleons of 3 m on a head-on course pass 6 m apart.
+- ~~**A crowd carried agents over the water's edge.**~~ **Closed.** A route keeps to its ground, but
+  the pushes of a crowd and a corner taken wide did not: boats packed into a river mouth rode up its
+  banks (630 steps in `liman`'s minute) and soldiers crowding a ford waded 0.63 m into the river
+  beside it. The navigation system now drops the part of an agent's velocity that would carry it,
+  in that step, onto ground its travel cannot cross — it slides along the shore, and stops at a
+  corner. The edge is the ground's, not the obstacles': a wall put down on an agent is still walked
+  out of, and on a grid with no water nothing is looked up. That is also why `alay` guards its own
+  steps against the river it draws as obstacles; a river drawn as water needs no guard.
+
+Tests (`crates/gizmo-ai/tests/water.rs`, 9): each travel keeps to its ground, a galleon's route is
+deep water every quarter metre and goes round an island; a river is waded at its ford and sailed
+through it, and has no way for a galleon; the shore, the nearest shore and a landing, and none for a
+galleon; a flow field over the water; in the navigation system a ship sails round an island without
+touching land, two ships on a collision course pass, a ship sent ashore stops at the water's edge, a
+moored boat neither pushes the soldier beside it nor turns the one walking past (fails, 1.4 m,
+without the rule), and a crowd at a ford and boats crowding a river take no step onto ground they
+cannot cross (561 steps without the guard). `liman --test`: 0 steps on wrong ground; the galleons
+6.0 m apart at their closest; 8/8 boats up the river through the ford, 4/4 galleons, 20/20 soldiers
+across it; the galleon sent up the river waits at sea with no route; a landing for a boat, none for a
+galleon.
+
+Left for the game: a ship's turning circle (agents turn on the spot), docking at a building's
+water side, and floating (roadmap #17).
+
 ### C16bc. An army drawn as crowds (2026-12-01, Sovereignty's roadmap #5; `kalabalik`)
 
 ~~**Every animated character was posed on the CPU and drawn alone.**~~ **Closed.** A skeleton
