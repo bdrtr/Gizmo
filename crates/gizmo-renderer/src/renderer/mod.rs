@@ -1711,37 +1711,19 @@ impl Renderer {
         }
     }
 
-    /// Lays this frame's text shadows of `layer` onto `target` (`format`, `size` pixels), batch by batch: each
-    /// drawn offscreen, blurred and laid on (`crate::ui_shadow`). Before the layer's glyphs.
-    pub(crate) fn draw_text_shadows(&mut self, encoder: &mut wgpu::CommandEncoder, layer: i32, target: &wgpu::TextureView, format: wgpu::TextureFormat, size: [u32; 2]) {
+    /// Draws and blurs this frame's text shadows offscreen, every layer's, for an overlay drawn in `format` on
+    /// an output of `size` pixels (`crate::ui_shadow`): before the overlay pass, which lays them on.
+    pub(crate) fn prepare_text_shadows(&mut self, encoder: &mut wgpu::CommandEncoder, format: wgpu::TextureFormat, size: [u32; 2]) {
         let Some(text) = self.text.as_ref() else { return };
-        let runs = text.shadow_runs(layer);
-        if runs.is_empty() {
+        let runs = text.all_shadow_runs();
+        if runs.is_empty() && self.ui_shadow.is_none() {
             return;
         }
         let blur = self.ui_blur.get_or_insert_with(|| crate::ui_blur::Blur::new(&self.device));
         let shadows = self.ui_shadow.get_or_insert_with(|| crate::ui_shadow::Shadows::new(&self.device));
         let globals = self.scene.view_bind_group();
-        for run in &runs {
-            let canvas = shadows.canvas(&self.device, size).clone();
-            {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("Text Shadow Glyphs"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &canvas,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                text.render_shadow_glyphs(&mut pass, &self.device, globals, run.range.clone());
-            }
-            shadows.finish(&self.device, &self.queue, encoder, blur, run, target, format);
-        }
+        let device = &self.device;
+        shadows.prepare(device, &self.queue, encoder, blur, runs, size, format, |pass, range| text.render_shadow_glyphs(pass, device, globals, range));
     }
 
     /// Draws this frame's HUD — screen sprites, UI backgrounds, screen text — onto `output_view`.

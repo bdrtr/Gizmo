@@ -145,6 +145,11 @@ pub(crate) fn record(renderer: &mut crate::Renderer, encoder: &mut wgpu::Command
     if let Some(blur) = renderer.ui_blur.as_mut() {
         blur.begin_frame();
     }
+    // The texts' shadows, every layer's, drawn and blurred offscreen now: laid on inside the pass below, which
+    // broke around each batch of them until 2026-12-05 (`crate::ui_shadow`).
+    if has_text {
+        renderer.prepare_text_shadows(encoder, format, [texture.width(), texture.height()]);
+    }
     // (`Renderer::ui_backdrop_scene`: one blur of the scene, where every frosted box stands, before the
     // first pass; no layer breaks the pass for it)
     if renderer.ui_backdrop_scene && !frosted.is_empty() {
@@ -191,12 +196,9 @@ pub(crate) fn record(renderer: &mut crate::Renderer, encoder: &mut wgpu::Command
         if let Some(s) = renderer.sprites.as_ref().filter(|_| has_sprites) {
             s.render_overlay(&mut pass, device, format, layer);
         }
-        // The layer's text shadows, under its glyphs: each batch drawn offscreen and blurred, so the pass
-        // breaks around them.
-        if renderer.text.as_ref().is_some_and(|t| has_text && !t.shadow_runs(layer).is_empty()) {
-            drop(pass);
-            renderer.draw_text_shadows(encoder, layer, target, format, [texture.width(), texture.height()]);
-            pass = begin(encoder);
+        // The layer's text shadows, under its glyphs (made before the pass, `prepare_text_shadows`).
+        if let Some(shadows) = renderer.ui_shadow.as_ref().filter(|_| has_text) {
+            shadows.composite(&mut pass, layer);
         }
         let device = &renderer.device;
         let globals = renderer.scene.view_bind_group();

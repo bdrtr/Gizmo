@@ -22621,3 +22621,54 @@ fn a_clipped_object_is_cut_above_its_height_and_capped_inside() {
         assert!(o[0] > o[1] + 20, "the inside is drawn, capped in the box's colour: {o:?}");
     });
 }
+
+/// **Every text shadow of a frame, made before the overlay and laid on in it** (`ui_shadow`): two shadows of
+/// one text (two batches over each other, so two canvases), another text's shadow beside them, one of layer 0
+/// half under a box of layer 1, and that box's own label with its shadow. Each is where CSS puts it, stacked
+/// by layer: the box covers the layer-0 shadow it stands on, and its label's shadow is drawn over the box.
+/// The frame was the same to the bit as the one drawn when the overlay pass broke around each batch
+/// (2026-12-05).
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn text_shadows_of_every_layer_are_laid_on_in_one_overlay() {
+    use gizmo_renderer::components::{Text, TextShadow};
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.bloom_intensity = 0.0;
+        let font = renderer.load_font(gizmo_renderer::text::synthetic::synthetic_face()).unwrap();
+        let node = |x: f32, y: f32, w: f32, h: f32| crate::ui::Node { position: gizmo_math::Vec2::new(x, y), size: gizmo_math::Vec2::new(w, h), visible: true, ..Default::default() };
+        let sh = |x: f32, y: f32, b: f32, c: Vec4| TextShadow::new(gizmo_math::Vec2::new(x, y), b, c);
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+        world.spawn_bundle((node(0.0, 0.0, 128.0, 128.0), crate::ui::BackgroundColor(Vec4::ONE)));
+        let a = Text::screen("A", font, 40.0, gizmo_math::Vec2::new(10.0, 10.0));
+        world.spawn_bundle((a.with_shadow(sh(6.0, 0.0, 6.0, Vec4::new(0.8, 0.0, 0.0, 1.0))).with_shadow(sh(-4.0, 4.0, 0.0, Vec4::new(0.0, 0.0, 0.9, 0.7))),));
+        world.spawn_bundle((Text::screen("A", font, 40.0, gizmo_math::Vec2::new(80.0, 10.0)).with_shadow(sh(5.0, 5.0, 10.0, Vec4::new(0.0, 0.6, 0.0, 1.0))),));
+        world.spawn_bundle((Text::screen("A", font, 30.0, gizmo_math::Vec2::new(10.0, 50.0)).with_shadow(sh(40.0, 15.0, 4.0, Vec4::new(0.0, 0.0, 0.0, 1.0))),));
+        let b = world.spawn_bundle((node(30.0, 80.0, 60.0, 40.0), crate::ui::BackgroundColor(Vec4::new(0.2, 0.2, 0.2, 1.0)), crate::ui::ZIndex(1)));
+        world.add_component(b, Text::screen("AA", font, 20.0, gizmo_math::Vec2::ZERO).with_shadow(sh(2.0, 2.0, 3.0, Vec4::new(1.0, 1.0, 0.0, 1.0))));
+        let f = render_world(&mut renderer, &mut world).await;
+        let px = |x: usize, y: usize| { let i = (y * 128 + x) * 4; [f[i] as i32, f[i + 1] as i32, f[i + 2] as i32] };
+        let [r, g, bl] = px(9, 35);
+        assert!(bl > 200 && r < 120 && g < 120, "the second shadow, sharp, left and below the glyph: {:?}", [r, g, bl]);
+        let [r, g, bl] = px(36, 30);
+        assert!(r > 200 && g < 120 && bl < 120, "the first shadow, soft, right of it: {:?}", [r, g, bl]);
+        let [r, g, bl] = px(105, 45);
+        assert!(g > 200 && r < 180 && bl < 180, "the other text's shadow: {:?}", [r, g, bl]);
+        assert!(px(60, 76)[0] < 60, "the layer-0 shadow where no box covers it: {:?}", px(60, 76));
+        let grey = px(80, 110);
+        assert!(grey.iter().all(|&c| (c - grey[0]).abs() <= 1), "the box: {grey:?}");
+        assert_eq!(px(62, 86), grey, "the layer-1 box covers the layer-0 shadow under it");
+        let yellow = (30..90).flat_map(|x| (80..120).map(move |y| (x, y))).filter(|&(x, y)| { let [r, g, b] = px(x, y); r > 150 && g > 150 && b < 100 }).count();
+        assert!(yellow > 50, "the box's label casts its shadow over the box: {yellow} yellow pixels");
+    });
+}

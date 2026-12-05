@@ -124,6 +124,39 @@ impl Blur {
         sigma: f32,
         scissor: Option<[u32; 4]>,
     ) {
+        self.record(device, queue, encoder, src, dst, step, sigma, scissor, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+    }
+
+    /// [`pass`](Self::pass) into a `dst` that keeps what it holds outside `scissor`: several blurs, each in
+    /// its own box, in one target (the texts' shadows, `crate::ui_shadow`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn pass_onto(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        src: &wgpu::TextureView,
+        dst: &wgpu::TextureView,
+        step: [f32; 2],
+        sigma: f32,
+        scissor: Option<[u32; 4]>,
+    ) {
+        self.record(device, queue, encoder, src, dst, step, sigma, scissor, wgpu::LoadOp::Load);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        src: &wgpu::TextureView,
+        dst: &wgpu::TextureView,
+        step: [f32; 2],
+        sigma: f32,
+        scissor: Option<[u32; 4]>,
+        load: wgpu::LoadOp<wgpu::Color>,
+    ) {
         if self.used == self.params.len() {
             self.params.push(device.create_buffer(&wgpu::BufferDescriptor { label: Some("UI Blur Params"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }));
         }
@@ -146,7 +179,7 @@ impl Blur {
                 view: dst,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,

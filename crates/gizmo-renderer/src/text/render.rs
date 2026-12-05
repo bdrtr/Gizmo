@@ -1122,8 +1122,9 @@ impl TextRenderer {
     }
 
     /// One layer's shadow batches, in the order they are laid down (`crate::ui_shadow`).
-    pub(crate) fn shadow_runs(&self, layer: i32) -> Vec<crate::ui_shadow::ShadowRun> {
-        self.shadow_runs.iter().filter(|(l, _)| *l == layer).map(|(_, r)| r.clone()).collect()
+    /// Every layer's shadow batches, each with its layer, in the order they are laid on.
+    pub(crate) fn all_shadow_runs(&self) -> &[(i32, crate::ui_shadow::ShadowRun)] {
+        &self.shadow_runs
     }
 
     /// A shadow batch's glyphs, into the shadow canvas (`Rgba16Float`).
