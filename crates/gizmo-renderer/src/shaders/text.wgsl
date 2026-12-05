@@ -22,6 +22,24 @@ var backdrop: texture_2d<f32>;
 @group(2) @binding(1)
 var backdrop_sampler: sampler;
 
+// Where the overlay is drawn: the output itself (scale 1, offsets 0: what every overlay pass binds), or a
+// text shadow's place in the shadows' atlas (`crate::ui_shadow`), a box of the output moved by whole pixels.
+// `scale` and `offset` take a screen quad's clip position there; `shift` takes a pixel there back to the
+// output's, which is what the clips, the rounded corners and a gradient's box are measured in.
+struct Canvas {
+    scale: vec2<f32>,
+    offset: vec2<f32>,
+    shift: vec2<f32>,
+    pad: vec2<f32>,
+};
+@group(2) @binding(2)
+var<uniform> canvas: Canvas;
+
+// This fragment's place on the output, in window pixels.
+fn at(in: VertexOutput) -> vec2<f32> {
+    return in.clip.xy + canvas.shift;
+}
+
 struct GlyphInstance {
     // Screen: the quad in NDC. World: the quad in world units, relative to `origin`, y up.
     @location(0) rect: vec4<f32>,
@@ -107,7 +125,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: GlyphInstance) -> VertexOutput 
 
     out.screen_uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
     if (inst.origin.w < 0.0) {
-        out.clip = vec4<f32>(p, 0.0, 1.0);
+        out.clip = vec4<f32>(p * canvas.scale + canvas.offset, 0.0, 1.0);
     } else {
         // A screen-aligned basis from the camera's forward vector. The engine's camera is a
         // yaw/pitch camera and never rolls, so `cross(forward, world_up)` IS the camera's right
@@ -278,7 +296,7 @@ fn box_shadow(in: VertexOutput) -> vec4<f32> {
 // Mixed in the display encoding, as a page mixes a gradient.
 fn gradient_glyph(in: VertexOutput) -> vec4<f32> {
     let coverage = textureSampleLevel(atlas, atlas_sampler, in.uv, 0.0).r;
-    let t = clamp((in.clip.y - in.style.x) / max(in.style.y - in.style.x, 1e-3), 0.0, 1.0);
+    let t = clamp((at(in).y - in.style.x) / max(in.style.y - in.style.x, 1e-3), 0.0, 1.0);
     var a = in.color;
     var b = in.color2;
     var u = t;
@@ -306,7 +324,7 @@ fn round_clip(in: VertexOutput) -> f32 {
     let hi = in.clip_rect.zw;
     let half = max((hi - lo) * 0.5, vec2<f32>(0.0));
     let r = min(in.clip_radii, vec4<f32>(min(half.x, half.y)));
-    let d = sd_round_box(in.clip.xy - (lo + hi) * 0.5, half, r);
+    let d = sd_round_box(at(in) - (lo + hi) * 0.5, half, r);
     return clamp(0.5 - d, 0.0, 1.0);
 }
 
@@ -326,7 +344,7 @@ fn shade_unclipped(in: VertexOutput) -> vec4<f32> {
         return gradient_glyph(in);
     }
     // Cut to the clipping node's box (`TextRenderer::set_clip`).
-    if (in.modes.x > 0.5 && (in.clip.x < in.clip_rect.x || in.clip.y < in.clip_rect.y || in.clip.x >= in.clip_rect.z || in.clip.y >= in.clip_rect.w)) {
+    if (in.modes.x > 0.5 && outside_clip(in)) {
         discard;
     }
     if (in.modes.x > 1.5) {
@@ -372,7 +390,8 @@ fn fs_main_encoded(in: VertexOutput) -> @location(0) vec4<f32> {
 // 2026-12-02).
 
 fn outside_clip(in: VertexOutput) -> bool {
-    return in.clip.x < in.clip_rect.x || in.clip.y < in.clip_rect.y || in.clip.x >= in.clip_rect.z || in.clip.y >= in.clip_rect.w;
+    let p = at(in);
+    return p.x < in.clip_rect.x || p.y < in.clip_rect.y || p.x >= in.clip_rect.z || p.y >= in.clip_rect.w;
 }
 
 fn shade_shadow(in: VertexOutput) -> vec4<f32> {

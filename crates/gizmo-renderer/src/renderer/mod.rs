@@ -1715,15 +1715,12 @@ impl Renderer {
     /// an output of `size` pixels (`crate::ui_shadow`): before the overlay pass, which lays them on.
     pub(crate) fn prepare_text_shadows(&mut self, encoder: &mut wgpu::CommandEncoder, format: wgpu::TextureFormat, size: [u32; 2]) {
         let Some(text) = self.text.as_ref() else { return };
-        let runs = text.all_shadow_runs();
-        if runs.is_empty() && self.ui_shadow.is_none() {
+        if text.all_shadow_runs().is_empty() && self.ui_shadow.is_none() {
             return;
         }
         let blur = self.ui_blur.get_or_insert_with(|| crate::ui_blur::Blur::new(&self.device));
         let shadows = self.ui_shadow.get_or_insert_with(|| crate::ui_shadow::Shadows::new(&self.device));
-        let globals = self.scene.view_bind_group();
-        let device = &self.device;
-        shadows.prepare(device, &self.queue, encoder, blur, runs, size, format, |pass, range| text.render_shadow_glyphs(pass, device, globals, range));
+        shadows.prepare(&self.device, &self.queue, encoder, blur, text, self.scene.view_bind_group(), size, format);
     }
 
     /// Draws this frame's HUD — screen sprites, UI backgrounds, screen text — onto `output_view`.

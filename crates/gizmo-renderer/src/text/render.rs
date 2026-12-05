@@ -160,6 +160,9 @@ pub(crate) struct FrostedLayer {
     pub(crate) bounds: [f32; 4],
 }
 
+/// `text.wgsl`'s `Canvas` for the output itself: scale 1, no offset, no shift.
+const OUTPUT_CANVAS: [f32; 8] = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+
 /// Fonts, the glyph atlas, and the pipelines that draw them.
 pub struct TextRenderer {
     /// Group 2: the blurred frame a styled box with a backdrop samples (`crate::ui_backdrop`), and the
@@ -167,6 +170,11 @@ pub struct TextRenderer {
     backdrop_layout: wgpu::BindGroupLayout,
     backdrop_none: wgpu::BindGroup,
     backdrop_group: Option<wgpu::BindGroup>,
+    /// The rest of group 2: the canvas the overlay is drawn in (`text.wgsl`'s `Canvas`) — the output, which
+    /// is every pass's but the shadows' (`crate::ui_shadow`) — and the stand-in's texel and sampler, for
+    /// a shadow's group.
+    canvas_identity: wgpu::Buffer,
+    stand_in: (wgpu::TextureView, wgpu::Sampler),
     /// The largest backdrop blur asked for this frame, in output pixels (0: none), and per layer with a
     /// frosted box, where its first one is among that layer's backgrounds: the overlay blurs what is drawn
     /// so far right before it — the layers under it and the backgrounds queued before it in its own layer (a
@@ -324,7 +332,10 @@ impl TextRenderer {
     ) -> Self {
         let atlas = GlyphAtlas::new(device, queue, ATLAS_SIZE);
         let backdrop_layout = Self::backdrop_layout(device);
-        let backdrop_none = Self::backdrop_stand_in(device, queue, &backdrop_layout);
+        let canvas_identity = device.create_buffer(&wgpu::BufferDescriptor { label: Some("Text Canvas (output)"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        queue.write_buffer(&canvas_identity, 0, bytemuck::cast_slice(&OUTPUT_CANVAS));
+        let stand_in = Self::backdrop_stand_in(device, queue);
+        let backdrop_none = Self::backdrop_group(device, &backdrop_layout, &stand_in.0, &stand_in.1, &canvas_identity, "Text Backdrop (none)");
         let (pipeline_world, overlay) = Self::build_pipelines(
             device,
             global_bind_group_layout,
@@ -345,6 +356,8 @@ impl TextRenderer {
             backdrop_layout,
             backdrop_none,
             backdrop_group: None,
+            canvas_identity,
+            stand_in,
             backdrop_sigma: 0.0,
             frosted_layers: Vec::new(),
             box_clip: NO_CLIP,
@@ -617,12 +630,36 @@ impl TextRenderer {
             entries: &[
                 wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
                 wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: wgpu::BufferSize::new(32) },
+                    count: None,
+                },
             ],
         })
     }
 
+    fn backdrop_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, view: &wgpu::TextureView, sampler: &wgpu::Sampler, canvas: &wgpu::Buffer, label: &str) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: canvas.as_entire_binding() },
+            ],
+        })
+    }
+
+    /// Group 2 for drawing a shadow batch's glyphs into its place in the shadows' atlas: `canvas` holds
+    /// that place (`text.wgsl`'s `Canvas`), and no backdrop.
+    pub(crate) fn shadow_canvas_group(&self, device: &wgpu::Device, canvas: &wgpu::Buffer) -> wgpu::BindGroup {
+        Self::backdrop_group(device, &self.backdrop_layout, &self.stand_in.0, &self.stand_in.1, canvas, "Text Shadow Canvas")
+    }
+
     /// A transparent texel and a sampler: group 2 while no backdrop is blurred.
-    fn backdrop_stand_in(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout) -> wgpu::BindGroup {
+    fn backdrop_stand_in(device: &wgpu::Device, queue: &wgpu::Queue) -> (wgpu::TextureView, wgpu::Sampler) {
         let t = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Text Backdrop (none)"),
             size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
@@ -636,11 +673,7 @@ impl TextRenderer {
         queue.write_texture(t.as_image_copy(), &[0, 0, 0, 0], wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: None }, wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 });
         let v = t.create_view(&wgpu::TextureViewDescriptor::default());
         let s = device.create_sampler(&wgpu::SamplerDescriptor::default());
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Text Backdrop (none)"),
-            layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&v) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&s) }],
-        })
+        (v, s)
     }
 
     /// The largest backdrop blur this frame's boxes asked for, in output pixels; 0 for none.
@@ -673,11 +706,7 @@ impl TextRenderer {
 
     /// The blurred frame the boxes that asked for a backdrop sample this frame.
     pub(crate) fn set_backdrop(&mut self, device: &wgpu::Device, view: &wgpu::TextureView, sampler: &wgpu::Sampler) {
-        self.backdrop_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Text Backdrop"),
-            layout: &self.backdrop_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) }],
-        }));
+        self.backdrop_group = Some(Self::backdrop_group(device, &self.backdrop_layout, view, sampler, &self.canvas_identity, "Text Backdrop"));
     }
 
     /// The overlay layer the quads queued from now on go to — a UI node's `ZIndex`.
@@ -1127,9 +1156,10 @@ impl TextRenderer {
         &self.shadow_runs
     }
 
-    /// A shadow batch's glyphs, into the shadow canvas (`Rgba16Float`).
-    pub(crate) fn render_shadow_glyphs(&self, pass: &mut wgpu::RenderPass<'_>, device: &wgpu::Device, global_bind_group: &wgpu::BindGroup, range: std::ops::Range<u32>) {
-        self.draw_overlay(pass, device, wgpu::TextureFormat::Rgba16Float, global_bind_group, range);
+    /// A shadow batch's glyphs, into its place in the shadows' atlas (`Rgba16Float`): `canvas` is the group
+    /// [`shadow_canvas_group`](Self::shadow_canvas_group) made for that place.
+    pub(crate) fn render_shadow_glyphs(&self, pass: &mut wgpu::RenderPass<'_>, device: &wgpu::Device, global_bind_group: &wgpu::BindGroup, canvas: &wgpu::BindGroup, range: std::ops::Range<u32>) {
+        self.draw_overlay_in(pass, device, wgpu::TextureFormat::Rgba16Float, global_bind_group, canvas, range);
     }
 
     /// One layer's screen glyphs.
@@ -1154,12 +1184,25 @@ impl TextRenderer {
         global_bind_group: &wgpu::BindGroup,
         range: std::ops::Range<u32>,
     ) {
+        self.draw_overlay_in(pass, device, format, global_bind_group, self.backdrop_group.as_ref().unwrap_or(&self.backdrop_none), range);
+    }
+
+    /// [`draw_overlay`](Self::draw_overlay) with group 2 given: the backdrop and the canvas drawn in.
+    fn draw_overlay_in(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        global_bind_group: &wgpu::BindGroup,
+        group2: &wgpu::BindGroup,
+        range: std::ops::Range<u32>,
+    ) {
         if range.is_empty() {
             return;
         }
         pass.set_bind_group(0, global_bind_group, &[]);
         pass.set_bind_group(1, self.atlas.bind_group(), &[]);
-        pass.set_bind_group(2, self.backdrop_group.as_ref().unwrap_or(&self.backdrop_none), &[]);
+        pass.set_bind_group(2, group2, &[]);
         pass.set_vertex_buffer(0, self.buffer.slice(..));
         // In runs of one kind, each with its own pipeline, in buffer order: the paint order stays the buffer's.
         let kind_at = |i: u32| i.checked_sub(self.uploaded_world).and_then(|r| self.rect_kinds.get(r as usize)).copied().unwrap_or(QuadKind::Any);
