@@ -746,7 +746,12 @@ impl AssetManager {
                 return Some(mesh.clone());
             }
         }
-        let mesh = Mesh::new_indexed(device, data.vertices(), Vec3::ZERO, format!("mesh_data_{}", data.vertices().len()));
+        let source = format!("mesh_data_{}", data.vertices().len());
+        let mesh = if data.is_changing() {
+            Mesh::new_changing(device, data.vertices(), source)
+        } else {
+            Mesh::new_indexed(device, data.vertices(), Vec3::ZERO, source)
+        };
         self.data_meshes.insert(data.key(), (data.clone(), mesh.clone()));
         Some(mesh)
     }
@@ -1522,6 +1527,30 @@ mod scan_does_not_write_tests {
             assert!(m.mesh_from_data(&device, &crate::components::MeshData::new(Vec::new())).is_none());
             drop((a, b, other));
             assert_eq!(m.garbage_collect(), 2, "two uploads nobody draws");
+        });
+    }
+
+    /// A `MeshData::changing` is uploaded flat — the vertices as given, no index buffer, `closed`
+    /// not worked out — and a plain one of the same vertices welded and tested, as before.
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn changing_mesh_data_is_uploaded_flat() {
+        let _gpu = crate::test_gpu::gpu_lock();
+        pollster::block_on(async {
+            let Some((device, _queue)) = crate::test_gpu::headless_device().await else {
+                eprintln!("skipping: no usable GPU adapter");
+                return;
+            };
+            let mut m = AssetManager::new();
+            let sphere = crate::components::MeshData::sphere(1.0, 8, 12);
+            let n = sphere.vertices().len() as u32;
+            let plain = m.mesh_from_data(&device, &sphere).unwrap();
+            let changing = m.mesh_from_data(&device, &crate::components::MeshData::changing(sphere.vertices().to_vec())).unwrap();
+            assert!(plain.ibuf.is_some() && plain.closed && plain.vertex_count < n, "the plain path welds and tests");
+            assert!(changing.ibuf.is_none() && !changing.closed, "the changing path does neither");
+            assert_eq!(changing.vertex_count, n);
+            assert_eq!(changing.vbuf.size() as usize, n as usize * std::mem::size_of::<crate::gpu_types::GpuVertex>());
+            assert_eq!(changing.bounds, plain.bounds);
         });
     }
 

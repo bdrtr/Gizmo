@@ -294,6 +294,20 @@ impl Mesh {
         }
     }
 
+    /// A flat triangle list in one vertex buffer of its own, with none of the analysis an upload
+    /// that lives for a frame never pays back: no index buffer, no closedness test (`closed` is
+    /// false), no LOD. What a [`MeshData::changing`](crate::components::MeshData::changing) is
+    /// uploaded as.
+    pub fn new_changing(device: &wgpu::Device, vertices: &[crate::gpu_types::Vertex], source: String) -> Self {
+        use wgpu::util::DeviceExt;
+        let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(&source),
+            contents: bytemuck::cast_slice(&crate::gpu_types::pack_vertices(vertices)),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        Self::from_vertices_with_lod(device, Arc::new(vbuf), vertices, Vec3::ZERO, source, false)
+    }
+
     /// Like [`Mesh::new`], but it **deduplicates** the vertices and builds an index buffer as
     /// well, and creates the vertex buffer itself (the caller does not hand in a ready `vbuf`).
     ///

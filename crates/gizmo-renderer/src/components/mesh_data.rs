@@ -47,6 +47,7 @@ use crate::gpu_types::Vertex;
 #[serde(into = "MeshDataFile", try_from = "MeshDataFile")]
 pub struct MeshData {
     vertices: Arc<[Vertex]>,
+    changing: bool,
 }
 
 impl MeshData {
@@ -54,7 +55,26 @@ impl MeshData {
     /// nothing.
     #[must_use]
     pub fn new(vertices: impl Into<Arc<[Vertex]>>) -> Self {
-        Self { vertices: vertices.into() }
+        Self { vertices: vertices.into(), changing: false }
+    }
+
+    /// [`new`](Self::new) for geometry that is **replaced every frame or so**: a pool of
+    /// particles drawn as quads, a vision cone, a trail. Uploaded as it is, in one vertex buffer:
+    /// no welding of shared corners into an index buffer, no closedness test, no LOD — the
+    /// analysis an upload that lives for one frame never pays back. Drawn the same.
+    ///
+    /// Measured 2026-12-05 (Aevum's two particle pools, ~1 000 vertices each, desktop, release):
+    /// an upload through [`new`](Self::new)'s path took ~0.16 ms — welding and buffers 0.11, the
+    /// closedness test 0.05 — every frame, for each pool.
+    #[must_use]
+    pub fn changing(vertices: impl Into<Arc<[Vertex]>>) -> Self {
+        Self { vertices: vertices.into(), changing: true }
+    }
+
+    /// Whether it was made with [`changing`](Self::changing): uploaded flat, without analysis.
+    #[must_use]
+    pub fn is_changing(&self) -> bool {
+        self.changing
     }
 
     /// The triangle list.
@@ -173,6 +193,9 @@ struct MeshDataFile {
     tangents: Vec<[f32; 4]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lightmap_uvs: Vec<[f32; 2]>,
+    /// [`MeshData::changing`]; left out when not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    changing: bool,
 }
 
 impl From<MeshData> for MeshDataFile {
@@ -196,6 +219,7 @@ impl From<MeshData> for MeshDataFile {
             weights: channel(v, d.joint_weights, |x| x.joint_weights),
             tangents: channel(v, d.tangent, |x| x.tangent),
             lightmap_uvs: channel(v, d.lightmap_uv, |x| x.lightmap_uv),
+            changing: data.changing,
         }
     }
 }
@@ -237,7 +261,7 @@ impl TryFrom<MeshDataFile> for MeshData {
                 lightmap_uv: pick(&file.lightmap_uvs, i, d.lightmap_uv),
             })
             .collect();
-        Ok(Self::new(vertices))
+        Ok(Self { vertices: vertices.into(), changing: file.changing })
     }
 }
 
@@ -300,6 +324,15 @@ mod tests {
         assert!(error.to_string().contains("colors hold 2 values for 3 positions"), "{error}");
         let not_triangles = "(positions: [(0,0,0), (1,0,0)])";
         assert!(ron::from_str::<MeshData>(not_triangles).is_err());
+    }
+
+    /// `changing` is kept through a scene file, and not written for a mesh that is not.
+    #[test]
+    fn changing_survives_a_scene_file() {
+        let text = ron::to_string(&MeshData::changing(star().vertices().to_vec())).expect("writes");
+        assert!(ron::from_str::<MeshData>(&text).expect("reads").is_changing(), "{text}");
+        let plain = ron::to_string(&star()).expect("writes");
+        assert!(!plain.contains("changing") && !ron::from_str::<MeshData>(&plain).expect("reads").is_changing());
     }
 
     #[test]
