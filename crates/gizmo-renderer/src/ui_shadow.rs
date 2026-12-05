@@ -19,14 +19,26 @@
 //! was — but at the edge of the output, past which the blur now reads nothing where it read the edge's
 //! pixels again.
 //!
+//! A small blur (a deviation up to [`IN_PLACE_SIGMA`]: CSS's radius up to 8 px) is made **as the batch is laid
+//! on**, in both directions at once, and has no pass at all: each pass of the separable blur cost a phone
+//! (Adreno 618) about a third of a millisecond however small its box, and Aevum's "+5" numbers, two shadows
+//! each, made four (2026-12-05: with the blur's passes left out the frame waited on the GPU 1.1 ms, not 4.5).
+//! A larger blur, whose taps squared would cost more than the passes, keeps them.
+//!
 //! A shadow of a text that is clipped (`ClipContent`, a scrolled list) is cut with its glyphs before the blur,
 //! so its blur can spill a few pixels past the clip where a page's would stop at it.
 
 /// Lays the blurred shadow onto the output: un-premultiplied, decoded for an sRGB target.
 const COMPOSITE: &str = r#"
 @group(0) @binding(0) var src: texture_2d<f32>;
-// Where the batch is in the atlas: an output pixel minus `shift`.
-@group(0) @binding(1) var<uniform> shift: vec4<i32>;
+// Where the batch is in the atlas (an output pixel minus `shift`), and the Gaussian's deviation in pixels when
+// the blur is made here, as it is laid on (0: made before, or none).
+struct Batch {
+    shift: vec2<i32>,
+    sigma: f32,
+    pad: f32,
+};
+@group(0) @binding(1) var<uniform> batch: Batch;
 
 @vertex
 fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -35,8 +47,34 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(x, y, 0.0, 1.0);
 }
 
+// The blur in both directions at once: the separable passes' weights, each tap's the product of its row's and
+// its column's — what the two passes give, without a pass of their own.
+fn blurred(p: vec2<i32>, s: f32) -> vec4<f32> {
+    let n = min(i32(ceil(s * 3.0)), 12);
+    var w: array<f32, 13>;
+    for (var k = 0; k <= n; k = k + 1) {
+        w[k] = exp(-0.5 * f32(k * k) / (s * s));
+    }
+    var sum = vec4<f32>(0.0);
+    var wsum = 0.0;
+    for (var j = -n; j <= n; j = j + 1) {
+        for (var k = -n; k <= n; k = k + 1) {
+            let wk = w[abs(j)] * w[abs(k)];
+            sum = sum + wk * textureLoad(src, p + vec2<i32>(k, j), 0);
+            wsum = wsum + wk;
+        }
+    }
+    return sum / wsum;
+}
+
 fn shadow(pos: vec4<f32>) -> vec4<f32> {
-    let c = textureLoad(src, vec2<i32>(pos.xy) - shift.xy, 0);
+    let p = vec2<i32>(pos.xy) - batch.shift;
+    var c: vec4<f32>;
+    if (batch.sigma > 0.0) {
+        c = blurred(p, batch.sigma);
+    } else {
+        c = textureLoad(src, p, 0);
+    }
     if (c.a <= 0.0) {
         return vec4<f32>(0.0);
     }
@@ -68,6 +106,10 @@ pub(crate) struct ShadowRun {
     pub(crate) bbox: [f32; 4],
 }
 
+/// The largest deviation, in pixels, blurred as a batch is laid on rather than in passes of its own: at most 25
+/// × 25 taps a pixel of a box a few dozen pixels across, against two passes.
+pub(crate) const IN_PLACE_SIGMA: f32 = 4.0;
+
 /// A batch made ready for the overlay: its layer, the box it is laid on in (output pixels) and its slot.
 struct Prepared {
     layer: i32,
@@ -76,10 +118,10 @@ struct Prepared {
 }
 
 /// A batch's numbers, one buffer each, written for the frame: its place for the glyphs (`text.wgsl`'s
-/// `Canvas`) and the composite's `shift`.
+/// `Canvas`) and the composite's `Batch` (its shift, and the blur made there).
 struct Slot {
     canvas: wgpu::Buffer,
-    shift: wgpu::Buffer,
+    batch: wgpu::Buffer,
 }
 
 /// The atlas, its blur's halfway target, and the composite pass.
@@ -227,7 +269,7 @@ impl Shadows {
         let (aw, ah) = (targets[0].0.width() as f32, targets[0].0.height() as f32);
         while self.slots.len() < batches.len() {
             let make = |label: &str, size: u64| device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-            self.slots.push(Slot { canvas: make("Text Shadow Canvas", 32), shift: make("Text Shadow Shift", 16) });
+            self.slots.push(Slot { canvas: make("Text Shadow Canvas", 32), batch: make("Text Shadow Batch", 16) });
         }
         // Each batch's place: an output pixel `p` is `p - shift` in the atlas.
         let mut canvases = Vec::with_capacity(batches.len());
@@ -236,7 +278,12 @@ impl Shadows {
             let (sx, sy) = (shift[0] as f32, shift[1] as f32);
             let canvas: [f32; 8] = [w / aw, h / ah, (w - 2.0 * sx) / aw - 1.0, 1.0 - (h - 2.0 * sy) / ah, sx, sy, 0.0, 0.0];
             queue.write_buffer(&self.slots[i].canvas, 0, bytemuck::cast_slice(&canvas));
-            queue.write_buffer(&self.slots[i].shift, 0, bytemuck::cast_slice(&[shift[0], shift[1], 0, 0]));
+            let here = if b.sigma > 0.25 && b.sigma <= IN_PLACE_SIGMA { b.sigma } else { 0.0 };
+            let mut batch = [0u8; 16];
+            batch[0..4].copy_from_slice(&shift[0].to_le_bytes());
+            batch[4..8].copy_from_slice(&shift[1].to_le_bytes());
+            batch[8..12].copy_from_slice(&here.to_le_bytes());
+            queue.write_buffer(&self.slots[i].batch, 0, &batch);
             canvases.push(text.shadow_canvas_group(device, &self.slots[i].canvas));
         }
         let (atlas, spare) = (&targets[0].1, &targets[1].1);
@@ -260,12 +307,13 @@ impl Shadows {
                 text.render_shadow_glyphs(&mut pass, device, globals, canvas, b.run.range.clone());
             }
         }
-        // Blurred in place, each batch inside its box: across into the spare, then down back into the atlas.
+        // A large blur in passes, each batch inside its box: across into the spare, then down back into the atlas
+        // (a small one is made as it is laid on, `IN_PLACE_SIGMA`).
         for b in &batches {
             let x0 = b.at[0] + (b.inner[0] - b.outer[0]);
             let y0 = b.at[1] + (b.inner[1] - b.outer[1]);
             let scissor = [x0, y0, b.inner[2] - b.inner[0], b.inner[3] - b.inner[1]];
-            if b.sigma > 0.25 {
+            if b.sigma > IN_PLACE_SIGMA {
                 // At most 48 taps a side: past a deviation of 16 pixels the taps spread out (the sampler's
                 // filter fills between them).
                 let stride = (b.sigma / 16.0).ceil().max(1.0);
@@ -280,7 +328,7 @@ impl Shadows {
                 layout: &self.layout,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(atlas) },
-                    wgpu::BindGroupEntry { binding: 1, resource: self.slots[i].shift.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: self.slots[i].batch.as_entire_binding() },
                 ],
             }));
             self.prepared.push(Prepared { layer: b.layer, scissor: [b.inner[0], b.inner[1], b.inner[2] - b.inner[0], b.inner[3] - b.inner[1]], slot: i });

@@ -22626,7 +22626,9 @@ fn a_clipped_object_is_cut_above_its_height_and_capped_inside() {
 /// one text (two batches over each other, so two canvases), another text's shadow beside them, one of layer 0
 /// half under a box of layer 1, and that box's own label with its shadow. Each is where CSS puts it, stacked
 /// by layer: the box covers the layer-0 shadow it stands on, and its label's shadow is drawn over the box.
-/// The frame was the same to the bit as the one drawn when the overlay pass broke around each batch
+/// The frame was the same to the bit as the one drawn when the overlay pass broke around each batch, and
+/// still was with each batch in its own box of an atlas; with the small blurs made as they are laid on, not
+/// in passes, 60 of its 65 536 bytes are one step off — the passes' halfway image was rounded to `f16`
 /// (2026-12-05).
 #[test]
 #[ignore = "requires a GPU adapter"]
