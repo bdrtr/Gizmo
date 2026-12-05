@@ -56,6 +56,9 @@ pub mod character;
 // A motor boat in a fluid zone (requires the `ecs` feature).
 #[cfg(feature = "ecs")]
 pub mod boat;
+// Fleets riding a swell, and a hull handed to the water to sink (requires the `ecs` feature).
+#[cfg(feature = "ecs")]
+pub mod afloat;
 /// Requires the `ecs` feature.
 #[cfg(feature = "ecs")]
 pub mod oxygen;
@@ -75,6 +78,8 @@ pub mod vehicle;
 
 // Re-export common traits and structs
 pub use character::*;
+#[cfg(feature = "ecs")]
+pub use afloat::*;
 #[cfg(feature = "ecs")]
 pub use boat::*;
 #[cfg(feature = "ecs")]

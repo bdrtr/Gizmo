@@ -869,6 +869,7 @@ impl FixedPhysics {
                     gizmo_physics_dynamics::vehicle_controller_system(world, self.step);
                     gizmo_physics_dynamics::wheel_visual_system(world, self.step);
                     gizmo_physics_dynamics::boat_controller_system(world, self.step);
+                    gizmo_physics_dynamics::sinking_system(world, self.step);
                 });
                 timed(world, "physics.characters", |world| {
                     gizmo_physics_dynamics::character_controller_system(world, self.step);

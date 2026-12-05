@@ -91,8 +91,11 @@ pub use system::{apply_impulse, physics_fracture_system, physics_explosion_syste
 #[cfg(feature = "physics-dynamics")]
 pub use gizmo_physics_dynamics::{
     boat_controller_system, character_controller_system, fighter_frame_system, hit_detection_system, oxygen_system,
-    vehicle_controller_system, wheel_visual_system, BoatController, Oxygen, WheelVisual,
+    sinking_system, vehicle_controller_system, wheel_visual_system, BoatController, Oxygen, WheelVisual,
 };
+// Fleets: hulls riding a swell without a body each, and the change to full physics as one sinks.
+#[cfg(feature = "physics-dynamics")]
+pub use gizmo_physics_dynamics::{afloat_system, begin_sinking, Afloat, SinkSpec, Sinking, Swell};
 
 /// A box collider that covers a world-space [`Sprite`](crate::renderer::components::Sprite)
 /// exactly — its size, and where its [`anchor`](crate::renderer::components::Sprite::anchor) puts

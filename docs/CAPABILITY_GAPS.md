@@ -2234,6 +2234,40 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16be. Fleets afloat, and a ship that sinks (2026-12-05, Sovereignty's roadmap #17; `donanma`)
+
+~~**Floating meant a rigid body in a fluid zone.**~~ **Closed.** To keep a hull on the water it had
+to be a dynamic body in a `FluidZone`: a strategy game that moves fifty ships itself — a navigation
+agent, its own fixed step — had them slide flat over the sea, or made each a body the step pushed
+away from where the game put it. `Afloat` (in `gizmo-physics-dynamics::afloat`, re-exported from
+`gizmo::physics`) is a kinematic hull: `afloat_system(world, time)`, once a frame after the game has
+moved its ships, reads a `Swell` (two trains of waves, a sum of sines) under the bow, the stern and
+both sides and sets the hull's height, pitch and roll, keeping the heading the game gave it — pitch
+and roll each held within `max_tilt`. It keeps no state: the same position and time give the same
+pose, and a pose read again is the same pose.
+
+- ~~**No way to sink one.**~~ **Closed.** A floating body went down only if the game rewrote its
+  mass, and a body made heavy at once went straight down, level. `begin_sinking(world, entity,
+  half_extents, SinkSpec)` hands the hull to the water: `Afloat` comes off, a box collider, a dynamic
+  body (its own weight `SinkSpec::hull` of the water it displaces: it floats at first) and a velocity
+  (a `kick` to start a list) go on, and `Sinking` lets in `flood` times its displacement over
+  `flood_time` at `flood_point` — toward the bow and low by default, so it goes down by the head.
+  `sinking_system` applies that water's weight as an impulse each physics step; `FixedPhysics` and
+  `GameplayPhysicsPlugin` run it with the boat controller. The water's density is read under the
+  keel; a hull in no fluid zone is left as it was. `Afloat` and `Sinking` are saved with a scene.
+
+Tests (`afloat::tests`, 5): a hull keeps its heading and place, rises and falls about its draft,
+tilts no more than it may, and reads its own pose back unchanged; a still sea holds it level; the
+system rides every hull; a hull out of the water does not begin to sink; flooding pulls down at the
+bow. `donanma --test`: fifty ships sailing circles on a swell for 20 s — heading kept exactly,
+heights −0.26 to 0.46 m, at most 10.5° of tilt; ten sunk: all ten under water, all ten down by the
+head (more than 10° bow down), at most 1.1 m from where they went down; two runs bit for bit the
+same. Timed (printed, not checked): the swell for 50 hulls 5.5 µs a frame; with 50 hulls sinking at
+once, physics 0.44 ms a frame (release, this machine).
+
+Left for the game: a wake and foam, and how the drawn water itself moves (the swell is the hulls',
+not a surface's).
+
 ### C16bd. Water (2026-12-03, Sovereignty's phase 4, roadmap #16; `liman`)
 
 ~~**The navigation grid knew only walls and open ground.**~~ **Closed.** Water was either an
@@ -2291,7 +2325,7 @@ galleon.
   on the water); `liman --test` puts a harbour and a house along its coast.
 
 Left for the game: a ship's turning circle (agents turn on the spot), docking at a building's
-water side, and floating (roadmap #17).
+water side, and floating (roadmap #17: closed in §C16be).
 
 ### C16bc. An army drawn as crowds (2026-12-01, Sovereignty's roadmap #5; `kalabalik`)
 
