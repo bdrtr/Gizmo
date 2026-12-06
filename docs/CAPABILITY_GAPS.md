@@ -2234,6 +2234,39 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16bf. Rails (2026-12-06, Sovereignty's roadmap #15; `ray`)
+
+~~**Nothing ran on track.**~~ **Closed.** The road network (`Graph`) knew what was joined and the
+shortest way, but there was nothing that runs on track alone and never into another. `gizmo::rts::rail`:
+
+- `RailNetwork` — track laid on a grid cell by cell (`lay`, `lay_all`, `lift`), each piece joined to
+  the pieces beside it. Where track meets three or four ways, or ends, is a node (a switch, a
+  crossing, a platform: `is_node`, `is_end`); between two nodes a stretch (a loop with no node gets
+  one). `route` is the shortest way along the track, ties broken in a fixed order; `version` counts
+  changes.
+- `RailTraffic` — wagons as points on their route (`add`, `send`, `position`, `heading`, `going`:
+  `Idle`, `Waiting`, `Moving`), run by `step(net, dt)` in id order. Block signalling over the
+  stretches: before it runs on, a wagon books every stretch left on its route in the way it will
+  run, all or none; one that would run against a stretch booked the other way waits where it stands,
+  so on a single line one waits at its end for the other to come through. Wagons the same way keep
+  `gap` metres behind one another. A switch or a crossing is held by the wagons a gap either side
+  of it going through it the same way; one going through it another way waits a gap short of it.
+  `set_passes` (a passing place at every switch: Sovereignty's Makas technology) lets two wagons
+  that both may pass book against each other, meet on a line and share a switch the very way back.
+  Sent elsewhere halfway along a stretch, a wagon runs on to the next node and turns there; the
+  track lifted ahead of it, it stops at the last piece before the gap. Pure arithmetic over ordered
+  keys: deterministic.
+
+Tests: `rail` (nodes and stretches of a branch, a loop and an L; a route kept to the track and cut
+with it; a wagon at its speed; followers keep the gap; on a single line one waits unless both may
+pass; a crossing taken one after the other; a cut ahead; a turn at the next switch; passing wagons
+through a switch both ways; the same sends make the same runs). `ray --test` runs sixteen wagons
+between four stations for 180 s: none off the track, two moving wagons never nearer than the gap,
+each at least two trips (no deadlock), more trips with passing, and two runs identical.
+
+Left for the game: wagons longer than a point (a train of several), speed up and slowing down,
+signals a player sets, and the cost of laying track.
+
 ### C16be. Fleets afloat, and a ship that sinks (2026-12-05, Sovereignty's roadmap #17; `donanma`)
 
 ~~**Floating meant a rigid body in a fluid zone.**~~ **Closed.** To keep a hull on the water it had
