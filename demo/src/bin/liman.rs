@@ -17,7 +17,8 @@
 //! `liman --test` pencere açmaz: 60 saniye oynar; karaya oturan tekne, sığlığa giren kalyon,
 //! suya giren asker sayılır; kalyonların birbirine en çok ne kadar yaklaştığı, varanlar ve kıyıdaki
 //! çıkarma yeri yazılır. Bir de aynı kıyıya bina konur: liman (`Footing::Shore`) yalnız yarısı suda
-//! durabildiği yere, ev (`Footing::Land`) yalnız kuru yere.
+//! durabildiği yere, ev (`Footing::Land`) yalnız kuru yere, köprü (`Footing::Across`,
+//! `PlacementGrid::span`) yalnız ırmağın bir kıyısından öbürüne.
 //!
 //! ## Motorda bulunan eksikler (bu oyunu yazarken)
 //!
@@ -36,6 +37,10 @@
 //!   **Düzeltildi:** hücre ayrıca kuru ya da sudur (`set_water`); bina bir zemin ister (`Footing`:
 //!   kara ya da kıyı — en az yarısı suda, en az dörtte biri karada); `fits`, hayalet ve tık ona
 //!   bakar, yollar suyun çevresinden dolaşır.
+//! - **Köprü kurulamıyordu.** Ne bir zemin (iki ucu kuruda, arası suda) ne de kıyıdan kıyıya
+//!   sürüklenen tek bir bina vardı. **Düzeltildi:** `Footing::Across` (her şeridi kuru, en çok
+//!   `longest` hücre tek parça su, kuru) ve `Placing::span` / `PlacementGrid::span`: sürükleme en
+//!   uzun gittiği eksene oturur ve ilk suya göre kırpılır, iki ucunda birer kuru hücre.
 
 use gizmo::ai::{FlowFields, Mover, NavAgent, NavGrid, Surface, Travel};
 use gizmo::core::input::Input;
@@ -117,15 +122,31 @@ fn placement() -> PlacementGrid {
 }
 
 /// 6 × 6 m'lik bir liman ve 4 × 4 m'lik bir ev nereye konabilir: kıyıda liman, karada liman,
-/// denizde liman, kıyıda ev, karada ev, ırmağa ev. Doğrusu `[true, false, false, false, true,
-/// false]`.
-fn footings() -> [bool; 6] {
+/// denizde liman, kıyıda ev, karada ev, ırmağa ev; 3 m enindeki köprü: ırmağın bir kıyısından
+/// öbürüne (en çok 12 m su), aynısı en çok 4 m suyu geçebilseydi, karadan denize. Doğrusu
+/// [`FOOTINGS`].
+fn footings() -> [bool; 9] {
     let g = placement();
     let at = |x: f32, z: f32, size: u32| g.footprint_at(Vec3::new(x, 0.0, z), (size, size));
     let harbour = |x: f32, z: f32| g.fits(at(x, z, 6), Footing::Shore);
     let house = |x: f32, z: f32| g.fits(at(x, z, 4), Footing::Land);
-    [harbour(SHALLOWS_FROM as f32, 30.0), harbour(0.0, 30.0), harbour(60.0, 30.0), house(SHALLOWS_FROM as f32, 30.0), house(0.0, 30.0), house(-30.0, 0.0)]
+    let cell = |x: f32, z: f32| g.cell_at(Vec3::new(x, 0.0, z));
+    let bridge = |from: (f32, f32), to: (f32, f32), longest: u32| g.fits(g.span(cell(from.0, from.1), cell(to.0, to.1), 3, longest), Footing::Across { longest });
+    [
+        harbour(SHALLOWS_FROM as f32, 30.0),
+        harbour(0.0, 30.0),
+        harbour(60.0, 30.0),
+        house(SHALLOWS_FROM as f32, 30.0),
+        house(0.0, 30.0),
+        house(-30.0, 0.0),
+        bridge((-30.0, -8.0), (-30.0, 9.0), 12),
+        bridge((-30.0, -8.0), (-30.0, 9.0), 4),
+        bridge((20.0, 30.0), (60.0, 30.0), 12),
+    ]
 }
+
+/// [`footings`]'in doğrusu.
+const FOOTINGS: [bool; 9] = [true, false, false, false, true, false, true, false, false];
 
 struct Harbour {
     /// Yanlış zemine çıkan adımlar: karaya oturan kayık, sığlığa giren kalyon, suya giren asker.
@@ -273,7 +294,7 @@ fn self_test() -> bool {
     let stranded_ok = stranded.is_some_and(|(p, failed)| failed && grid.surface_at_world(p) == Surface::Deep);
     let finite = world.query::<&Transform>().iter().all(|t| t.position.is_finite());
     let footings = footings();
-    let footings_ok = footings == [true, false, false, false, true, false];
+    let footings_ok = footings == FOOTINGS;
     let ok = harbour.aground == 0
         && footings_ok
         && harbour.closest > 5.4
@@ -292,7 +313,7 @@ fn self_test() -> bool {
         if stranded_ok { "denizde bekliyor, yolu yok" } else { "YANLIŞ" },
         landing,
         if no_landing_for_a_galleon { "yok" } else { "VAR (yanlış)" },
-        if footings_ok { "doğru (liman kıyıda, ev karada)".to_string() } else { format!("YANLIŞ {footings:?}") },
+        if footings_ok { "doğru (liman kıyıda, ev karada, köprü ırmağın üstünde)".to_string() } else { format!("YANLIŞ {footings:?}") },
         if ok { "tamam" } else { "BAŞARISIZ" }
     );
     ok

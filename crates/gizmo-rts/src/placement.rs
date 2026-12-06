@@ -4,7 +4,8 @@
 //! The grid lies on the world's XZ plane. A footprint is a whole number of cells; one with an
 //! even width snaps its centre to a grid line, one with an odd width to a cell's centre, so a
 //! building always covers whole cells. Most buildings stand on dry ground alone
-//! ([`Footing::Land`]); a harbour stands on the shore, half on the water ([`Footing::Shore`]).
+//! ([`Footing::Land`]); a harbour stands on the shore, half on the water ([`Footing::Shore`]); a
+//! bridge stands across the water, dry ground at both ends ([`Footing::Across`]).
 
 use gizmo_math::{Vec2, Vec3};
 
@@ -52,6 +53,13 @@ pub enum Footing {
     /// The shore: at least half its cells on water, at least a quarter on dry ground — a harbour,
     /// a dockyard, half on the land and half out over the water.
     Shore,
+    /// Across the water: a bridge. It lies along its longer side (a square one either way); each
+    /// of its lanes that way runs over dry ground, then one stretch of water of at most `longest`
+    /// cells, then dry ground again.
+    Across {
+        /// The most cells of water a lane may cross.
+        longest: u32,
+    },
 }
 
 impl PlacementGrid {
@@ -158,6 +166,50 @@ impl PlacementGrid {
         match footing {
             Footing::Land => wet == 0,
             Footing::Shore => 2 * wet >= cells.len() && 4 * (cells.len() - wet) >= cells.len(),
+            Footing::Across { longest } => {
+                let crosses = |along_x: bool| {
+                    let (lanes, length) = if along_x { (rect.depth, rect.width) } else { (rect.width, rect.depth) };
+                    (0..lanes as i32).all(|lane| {
+                        let wet = (0..length as i32).map(|i| if along_x { (rect.x + i, rect.z + lane) } else { (rect.x + lane, rect.z + i) }).map(|c| self.is_water(c));
+                        crossing(wet, longest)
+                    })
+                };
+                (rect.width >= rect.depth && crosses(true)) || (rect.depth >= rect.width && crosses(false))
+            }
+        }
+    }
+
+    /// The bridge a drag from cell `from` to cell `to` asks for, `width` lanes wide (centred on
+    /// `from`'s): straight along the axis the drag goes furthest along, and cut, lane by lane, to
+    /// the first water it meets — from the last dry cell before it (looking back from `from`, at
+    /// most `longest` + 1 cells, when the drag starts on the water) to the first dry cell after it
+    /// — the rectangle reaching as far as the lane that reaches furthest, so a bank that runs
+    /// aslant still has dry ground under both ends of every lane. While the drag has not reached
+    /// the far bank yet, or crossed no water, it runs from `from` to `to`, and does not
+    /// [`fit`](Self::fits).
+    pub fn span(&self, from: (i32, i32), to: (i32, i32), width: u32, longest: u32) -> CellRect {
+        let along_x = (to.0 - from.0).abs() >= (to.1 - from.1).abs();
+        // Positions along the axis and across it.
+        let (start, end) = if along_x { (from.0, to.0) } else { (from.1, to.1) };
+        let step = if end >= start { 1 } else { -1 };
+        let first_lane = if along_x { from.1 } else { from.0 } - (width as i32 - 1) / 2;
+        let lanes = first_lane..first_lane + width as i32;
+        let wet = |lane: i32, i: i32| self.is_water(if along_x { (i, lane) } else { (lane, i) });
+        let (mut lo, mut hi) = (start.min(end), start.max(end));
+        for lane in lanes {
+            let Some(first) = (0..=(end - start).abs()).map(|k| start + k * step).find(|&i| wet(lane, i)) else { continue };
+            let behind = (1..=longest as i32 + 1).map(|k| first - k * step).find(|&i| !wet(lane, i)).unwrap_or(start);
+            let ahead = (1..=(end - first).abs()).map(|k| first + k * step).find(|&i| !wet(lane, i)).unwrap_or(end);
+            if lane == first_lane {
+                (lo, hi) = (behind.min(ahead), behind.max(ahead));
+            } else {
+                (lo, hi) = (lo.min(behind.min(ahead)), hi.max(behind.max(ahead)));
+            }
+        }
+        if along_x {
+            CellRect { x: lo, z: first_lane, width: (hi - lo + 1) as u32, depth: width }
+        } else {
+            CellRect { x: first_lane, z: lo, width, depth: (hi - lo + 1) as u32 }
         }
     }
 
@@ -185,11 +237,26 @@ impl PlacementGrid {
     }
 }
 
+/// Whether a lane whose cells are `wet` or dry, in order, crosses water: dry, then one stretch of
+/// at most `longest` wet cells, then dry.
+fn crossing(wet: impl Iterator<Item = bool>, longest: u32) -> bool {
+    // Runs of the same ground, in order: (wet, cells).
+    let mut runs: Vec<(bool, u32)> = Vec::new();
+    for w in wet {
+        match runs.last_mut() {
+            Some((last, n)) if *last == w => *n += 1,
+            _ => runs.push((w, 1)),
+        }
+    }
+    matches!(runs.as_slice(), [(false, _), (true, n), (false, _)] if *n <= longest)
+}
+
 /// A building being placed (a resource): present while the player is choosing where.
 ///
 /// One building goes down on a click ([`Placing::new`]). A wall, a fence, a road goes down as a
 /// line ([`Placing::line`]): pressed on one cell and released on another, one piece on every cell
-/// between them.
+/// between them. A bridge goes down by a drag too, from one bank to the other, as one building
+/// ([`Placing::span`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placing {
     /// What is being placed, in the game's own numbering.
@@ -223,6 +290,13 @@ impl Placing {
         Self { kind, size: (1, 1), line: true, anchor: None, routed: false, footing: Footing::Land }
     }
 
+    /// A bridge of `kind`, `width` cells wide, laid by a drag from one bank to the other across at
+    /// most `longest` cells of water: one building, as long as the crossing
+    /// ([`PlacementGrid::span`]).
+    pub fn span(kind: u32, width: u32, longest: u32) -> Self {
+        Self { kind, size: (width, width), line: true, anchor: None, routed: false, footing: Footing::Across { longest } }
+    }
+
     /// Pieces of `kind` laid by a drag along the shortest way round what is in the way, a cell
     /// each: a road (straight across the open, bending round buildings, trees and walls).
     pub fn route(kind: u32) -> Self {
@@ -232,14 +306,17 @@ impl Placing {
     /// The longest way a routed line looks for, cells.
     pub const ROUTE_LIMIT: usize = 400;
 
-    /// The cells it would take with the pointer over `cell`: the footprint there, or a line's
-    /// cells from its anchor (or just `cell`, before the press).
+    /// The cells it would take with the pointer over `cell`: the footprint there, a line's cells
+    /// from its anchor (or just `cell`, before the press), or a bridge's one rectangle.
     pub fn cells(&self, grid: &PlacementGrid, at: Vec3) -> Vec<CellRect> {
         if !self.line {
             return vec![grid.footprint_at(at, self.size)];
         }
         let end = grid.cell_at(at);
         let start = self.anchor.unwrap_or(end);
+        if let Footing::Across { longest } = self.footing {
+            return vec![grid.span(start, end, self.size.0, longest)];
+        }
         let cells = if self.routed { grid.route(start, end, Self::ROUTE_LIMIT) } else { None }.unwrap_or_else(|| line_cells(start, end));
         cells.into_iter().map(|(x, z)| CellRect { x, z, width: 1, depth: 1 }).collect()
     }
@@ -276,7 +353,8 @@ pub fn line_cells(from: (i32, i32), to: (i32, i32)) -> Vec<(i32, i32)> {
 pub struct LineConfirmed {
     /// [`Placing::kind`].
     pub kind: u32,
-    /// The free cells of the line, in order from where it was pressed; taken ones are left out.
+    /// The free cells of the line, in order from where it was pressed; taken ones are left out. A
+    /// bridge's ([`Placing::span`]): its one rectangle.
     pub cells: Vec<CellRect>,
     /// Shift was held: the player wants to lay another.
     pub queued: bool,
@@ -313,6 +391,55 @@ mod tests {
         let mut shut = grid.clone();
         shut.set(CellRect { x: 10, z: 0, width: 1, depth: 20 }, true);
         assert_eq!(shut.route((5, 8), (15, 8), 400), None, "no way through");
+    }
+
+    /// A river 4 cells wide, x 8..=11, the whole grid long.
+    fn river() -> PlacementGrid {
+        let mut grid = PlacementGrid::centred(2.0, 20, 20);
+        grid.set_water(CellRect { x: 8, z: 0, width: 4, depth: 20 }, true);
+        grid
+    }
+
+    /// A bridge dragged across a river is cut to it, a dry cell at each end, and fits; one too
+    /// short for the river, one along the bank, one into the water, one onto a building do not.
+    #[test]
+    fn a_bridge_spans_a_river_from_bank_to_bank() {
+        let grid = river();
+        let across = Footing::Across { longest: 6 };
+        let bridge = grid.span((3, 10), (16, 10), 2, 6);
+        assert_eq!(bridge, CellRect { x: 7, z: 10, width: 6, depth: 2 }, "cut to the river, two lanes");
+        assert!(grid.fits(bridge, across));
+        assert_eq!(grid.span((16, 10), (3, 10), 2, 6), bridge, "the same from the other bank");
+        assert_eq!(grid.span((9, 10), (15, 11), 2, 6), bridge, "from the water: back to the bank behind");
+        assert!(!grid.fits(bridge, Footing::Across { longest: 3 }), "too wide a river for it");
+        let half = grid.span((3, 10), (10, 10), 2, 6);
+        assert_eq!(half, CellRect { x: 7, z: 10, width: 4, depth: 2 }, "the drag still on the water");
+        assert!(!grid.fits(half, across), "it ends in the water");
+        let along = grid.span((3, 4), (4, 15), 2, 6);
+        assert_eq!((along.width, along.depth), (2, 12), "along the bank, not across");
+        assert!(!grid.fits(along, across), "it crosses no water");
+        assert!(!grid.fits(CellRect { x: 7, z: 10, width: 6, depth: 2 }, Footing::Land), "not on land");
+        let mut built = grid.clone();
+        built.set(CellRect { x: 12, z: 11, width: 1, depth: 1 }, true);
+        assert!(!built.fits(bridge, across), "a building on its far end");
+    }
+
+    /// Every lane must cross: a bank that juts into one lane, or a second river, is no crossing.
+    #[test]
+    fn every_lane_of_a_bridge_crosses_one_stretch_of_water() {
+        let mut grid = river();
+        let across = Footing::Across { longest: 6 };
+        // The far bank one cell further out in the upper lane: still dry, water, dry.
+        grid.set_water(CellRect { x: 12, z: 11, width: 1, depth: 1 }, true);
+        let aslant = grid.span((3, 10), (16, 10), 2, 6);
+        assert_eq!(aslant, CellRect { x: 7, z: 10, width: 7, depth: 2 }, "as far as the lane reaching furthest");
+        assert!(grid.fits(aslant, across));
+        // A pond beyond the far bank: two stretches.
+        grid.set_water(CellRect { x: 14, z: 0, width: 1, depth: 20 }, true);
+        assert!(!grid.fits(CellRect { x: 7, z: 10, width: 9, depth: 2 }, across));
+        assert!(crossing([false, true, true, false].into_iter(), 2));
+        assert!(!crossing([true, true, false].into_iter(), 2), "starting in the water");
+        assert!(!crossing([false, true, true, true, false].into_iter(), 2), "too long");
     }
 
     #[test]

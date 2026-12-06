@@ -2323,6 +2323,19 @@ galleon.
   water. Tests: `placement` (a land building and a shore building over a coast, a road round a bay)
   and `controller` (a click puts a harbour down on the shore and not inland or at sea, a house not
   on the water); `liman --test` puts a harbour and a house along its coast.
+- ~~**No bridge could be placed.**~~ **Closed** (Sovereignty's bridge, 2026-12-06). There was no
+  ground for one (dry at both ends, water between) and no building laid from bank to bank by a
+  drag. `Footing::Across { longest }`: the building lies along its longer side, and each of its lanes
+  that way runs over dry ground, one stretch of at most `longest` water cells, and dry ground again.
+  `Placing::span(kind, width, longest)` is laid by a drag like a line, but as one building:
+  `PlacementGrid::span` straightens the drag onto the axis it goes furthest along and cuts it to the
+  first water it meets, a dry cell at each end of every lane (a drag started on the water looks back
+  for the bank behind it; on a bank running aslant, as far as the lane that reaches furthest), so the ghost shows the bridge that would stand, and red while the pointer is still over
+  the water. The controller lays it as a `LineConfirmed` of that one rectangle. Tests: `placement`
+  (cut to the river from either bank and from the water; too wide a river, along the bank, into the
+  water, onto a building; every lane must cross one stretch) and `controller` (dragged bank to bank,
+  nothing laid when released over the water); `liman --test` puts a bridge across its river, and
+  none that can cross only 4 m of it, or out to sea.
 
 Left for the game: a ship's turning circle (agents turn on the spot), docking at a building's
 water side, and floating (roadmap #17: closed in §C16be).

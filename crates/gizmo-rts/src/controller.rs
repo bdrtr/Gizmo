@@ -395,6 +395,25 @@ mod tests {
         assert_eq!(click(&mut f, harbour, 12.0), None, "a harbour out at sea");
     }
 
+    /// A bridge is dragged from bank to bank and laid as one building cut to the river; released
+    /// over the water, nothing is laid.
+    #[test]
+    fn a_bridge_is_dragged_from_bank_to_bank() {
+        let mut f = Fixture::new();
+        // A river at world x 0..8 (cells 10..=13 of the 2 m grid centred on the origin).
+        f.grid.set_water(CellRect { x: 10, z: 0, width: 4, depth: 20 }, true);
+        let drag = |f: &mut Fixture, to: f32| {
+            f.placing = Some(Placing::span(7, 2, 6));
+            f.run(RtsInput { select_pressed: true, ..Default::default() }, Some(Vec3::new(-7.0, 0.0, 1.0)));
+            f.run(RtsInput { select_released: true, ..Default::default() }, Some(Vec3::new(to, 0.0, 1.5))).laid
+        };
+        assert_eq!(drag(&mut f, 4.0), None, "released over the water");
+        let laid = drag(&mut f, 14.0).expect("across");
+        assert_eq!(laid.kind, 7);
+        assert_eq!(laid.cells, vec![CellRect { x: 9, z: 10, width: 6, depth: 2 }], "one building, a dry cell at each end");
+        assert_eq!(f.placing, None);
+    }
+
     #[test]
     fn control_groups_store_recall_and_double_tap() {
         let mut f = Fixture::new();
