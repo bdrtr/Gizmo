@@ -14,7 +14,8 @@
 //!
 //! `zemin --test` pencere açmaz. Bütün yapıları kondurur ve ölçer: her tabanın her noktası seviyesinde
 //! mi (milimetresine), çizilen üçgenlerle fiziğin ışınla bulduğu zemin aynı mı, bandın dışında kalan
-//! her örnek bit bit aynı mı, boyanın ağırlıkları her örnekte bire mi tamamlanıyor; ve 160 m'lik bir
+//! her örnek bit bit aynı mı, boyanın ağırlıkları her örnekte bire mi tamamlanıyor, kameradan eğik
+//! bakan bir ışın (imlecin zemini) çizilen yere mi düşüyor; ve 160 m'lik bir
 //! alanı 2 m ve 1 m aralıkla yeniden kurmanın (ağ, çarpıştırıcı, düzleme) ne sürdüğünü yazar.
 //!
 //! Dokular ambientCG'den (CC0), `dunya`nınkiler: `games/assets/ambientcg/`.
@@ -172,6 +173,21 @@ fn self_test() -> bool {
         }
     }
 
+    // İmlecin zemini (`gizmo::pointer::ray_on_heights`, bir RTS'in sağ tıkı): kameradan bakar gibi
+    // eğik ışınlar, çizilen üçgenlerin ortasına. Önünde tepe olmayan her ışın tam o noktaya düşmeli;
+    // düşen her nokta zeminin üstünde olmalı.
+    let (mut picked, mut aimed, mut off_surface) = (0, 0, 0.0f32);
+    for tri in mesh.chunks(3).step_by(53) {
+        let p = tri.iter().map(|v| Vec3::from_array(v.position)).fold(Vec3::ZERO, |a, b| a + b) / 3.0;
+        let eye = p + Vec3::new(0.0, 40.0, 30.0);
+        let ray = gizmo::math::Ray::new(eye, (p - eye).normalize());
+        aimed += 1;
+        if let Some(hit) = gizmo::pointer::ray_on_heights(&ray, field) {
+            off_surface = off_surface.max((hit.y - field.height_at(hit.x, hit.z)).abs());
+            picked += usize::from(hit.distance(p) < 0.01);
+        }
+    }
+
     // Bandın dışı: hiçbir tabanın `FALLOFF` yakınında olmayan örnek bit bit aynı.
     let grid = field.grid();
     let (mut untouched, mut moved_outside, mut changed) = (0, 0, 0);
@@ -205,16 +221,21 @@ fn self_test() -> bool {
         && moved_outside == 0
         && untouched > grid.sample_count() / 2
         && changed > 0
-        && worst_sum < 1e-5;
+        && worst_sum < 1e-5
+        && aimed > 500
+        && picked * 100 >= aimed * 95
+        && off_surface < 1e-4;
     println!(
         "zemin --test: {} yapı, tabanlar seviyeden en çok {:.3} mm; çizilen ile çarpışılan en çok {:.3} mm ({rays} ışın), height_at {:.4} mm; \
          bandın dışında {untouched} örnek, oynayan {moved_outside} (değişen {changed}); boya toplamı 1 ± {:.1e}; \
+         imlecin zemini {picked}/{aimed} eğik ışın yerinde, zeminden en çok {:.4} mm; \
          160 m'yi yeniden kurmak — 2 m: ağ {:.2} ms + çarpıştırıcı {:.2} ms + düzleme {:.3} ms, 1 m: ağ {:.2} ms + çarpıştırıcı {:.2} ms + düzleme {:.3} ms → {}",
         sites.len(),
         worst_tilt * 1000.0,
         drawn_vs_hit * 1000.0,
         drawn_vs_height_at * 1000.0,
         worst_sum,
+        off_surface * 1000.0,
         cost[0].0,
         cost[0].1,
         cost[0].2,

@@ -71,6 +71,63 @@ pub fn cursor_on_plane(world: &World, point: Vec3, normal: Vec3) -> Option<Vec3>
     Some(Vec3::from(ray.at(t)))
 }
 
+/// Where the ray under the cursor first meets the ground `field` (a
+/// [`HeightField`](crate::terrain::HeightField) centred on the world origin): [`cursor_on_plane`]
+/// for ground with hills. `None` without a ray, or when the ray misses the field's heights.
+pub fn cursor_on_heights(world: &World, field: &crate::terrain::HeightField) -> Option<Vec3> {
+    ray_on_heights(&cursor_ray(world)?, field)
+}
+
+/// Where `ray` first meets the ground `field` (centred on the world origin), coming down onto it
+/// from above: marched between the field's highest and lowest heights a quarter cell at a time,
+/// then halved down to a thousandth of a millimetre — so a ray that grazes a crest thinner than a
+/// quarter cell may pass it. `None` when the ray never gets below the ground.
+pub fn ray_on_heights(ray: &Ray, field: &crate::terrain::HeightField) -> Option<Vec3> {
+    let (low, high) = field.height_range();
+    let (origin, direction) = (Vec3::from(ray.origin), Vec3::from(ray.direction));
+    let above = |t: f32| {
+        let p = origin + direction * t;
+        p.y - field.height_at(p.x, p.z)
+    };
+    // The stretch of the ray between the heights the ground has.
+    let (from, to) = if direction.y.abs() < 1e-6 {
+        if origin.y < low || origin.y > high {
+            return None;
+        }
+        (0.0, field.grid().width().max(field.grid().depth()) * 2.0)
+    } else {
+        let (a, b) = ((high - origin.y) / direction.y, (low - origin.y) / direction.y);
+        (a.min(b).max(0.0), a.max(b))
+    };
+    if to < from || above(from) < 0.0 {
+        return None;
+    }
+    let cell = field.grid().cell();
+    let step = cell.x.min(cell.y) * 0.25;
+    let (mut t, mut last) = (from, from);
+    while t < to {
+        t = (t + step).min(to);
+        if above(t) <= 0.0 {
+            let (mut out, mut inside) = (last, t);
+            for _ in 0..40 {
+                let mid = (out + inside) * 0.5;
+                if above(mid) > 0.0 {
+                    out = mid;
+                } else {
+                    inside = mid;
+                }
+                if inside - out < 1e-6 {
+                    break;
+                }
+            }
+            let p = origin + direction * inside;
+            return Some(Vec3::new(p.x, field.height_at(p.x, p.z), p.z));
+        }
+        last = t;
+    }
+    None
+}
+
 /// The window pixel a world-space `point` is drawn at, through the camera the frame is rendered
 /// from ([`active_camera`]) — what a box selection tests units against, and where a health bar or
 /// a name goes over a 3D thing. Top-left origin, the same pixels as `Input::mouse_position`.

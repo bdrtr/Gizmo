@@ -2269,6 +2269,14 @@ to live below the renderer and the renderer has to draw that, not a copy of it.
   **`SurfaceInput::vertex_alpha`**: a surface was handed the colour's RGB only. `ground_material` is
   the `MaterialDesc`: textures one per layer, in layer order, one size, sRGB. `dunya` runs on it now,
   its `arazi.wgsl` gone.
+- **The pointer on hills** (added the same day, for Sovereignty's hills): `gizmo::rts` found the
+  ground under the cursor on a plane (`RtsBindings::ground_height`), so on a hill seen at a slant a
+  right click landed metres behind it. `pointer::ray_on_heights` / `cursor_on_heights` march the ray
+  down onto a `HeightField` and halve to the surface; `rts::ground_under_cursor` uses the world's
+  `HeightField` resource (centred on the origin) when there is one, else the plane, for orders and the
+  placement ghost alike. Test: `rts::frame::with_a_height_field_a_right_click_lands_on_the_hill`;
+  `zemin --test` casts a slanted ray at every 53rd drawn triangle (967/967 land on it, on the surface
+  to 0.0000 mm).
 
 Tests: `gizmo-terrain` (height_at on every drawn triangle and on the samples, a ray on the collider
 at the same height; a footprint level at every point, by the surface and the collider; outside the

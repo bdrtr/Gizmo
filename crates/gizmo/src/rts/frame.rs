@@ -16,7 +16,9 @@ pub struct RtsBindings {
     pub stop: Option<u32>,
     /// Disarms a command, stops placing, drops a box in progress. Escape by default.
     pub cancel: u32,
-    /// The ground is the plane at this height: what a right click on nothing targets.
+    /// The ground is the plane at this height: what a right click on nothing targets — unless the
+    /// world holds a [`HeightField`](crate::terrain::HeightField) resource, which is then the
+    /// ground ([`ground_under_cursor`]).
     pub ground_height: f32,
 }
 
@@ -57,6 +59,14 @@ pub fn rts_setup(world: &mut World) {
     ensure::<super::RtsStyle>(world);
 }
 
+/// The ground under the cursor: on the world's [`HeightField`](crate::terrain::HeightField)
+/// resource (centred on the origin) where it has one and the ray meets it, else on the plane at
+/// `height`. What a right click on nothing targets and where a building being placed is shown.
+pub fn ground_under_cursor(world: &World, height: f32) -> Option<Vec3> {
+    let on_field = world.get_resource::<crate::terrain::HeightField>().and_then(|field| crate::pointer::cursor_on_heights(world, &field));
+    on_field.or_else(|| crate::pointer::cursor_on_plane(world, Vec3::new(0.0, height, 0.0), Vec3::Y))
+}
+
 /// One frame of selection and orders. Call it before the game's own update, with the frame's
 /// `dt`; act on the returned orders and placement. Selected entities that died or lost their
 /// [`Selectable`] are dropped from the selection and the control groups first.
@@ -68,7 +78,7 @@ pub fn rts_frame(world: &mut World, dt: f32) -> RtsFrame {
     let input = snapshot(world, dt);
     let candidates = candidates(world);
     let bindings = *world.get_resource::<RtsBindings>().expect("rts_setup");
-    let ground = crate::pointer::cursor_on_plane(world, Vec3::new(0.0, bindings.ground_height, 0.0), Vec3::Y);
+    let ground = ground_under_cursor(world, bindings.ground_height);
 
     let alive = |world: &World, e: Entity| world.live(e).is_some() && world.query::<&Selectable>().get(e).is_some();
     let mut selection = world.remove_resource::<Selection>().unwrap_or_default();
@@ -236,6 +246,43 @@ mod tests {
         assert_eq!((order.kind, order.units.as_slice()), (OrderKind::Smart, &units[..2]));
         let Some(OrderTarget::Ground(at)) = order.target else { panic!("{:?}", order.target) };
         assert!(at.distance(Vec3::new(2.0, 0.0, 6.0)) < 0.05, "{at:?}");
+    }
+
+    /// On hills, a right click lands on the hill drawn under the cursor, not on the plane beneath it
+    /// — which, seen at a slant from a camera, is metres away.
+    #[test]
+    fn with_a_height_field_a_right_click_lands_on_the_hill() {
+        use crate::terrain::{HeightField, TerrainGrid};
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 30.0, 25.0),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -0.9,
+            primary: true,
+            ..Default::default()
+        });
+        world.insert_resource(WindowInfo { width: 800.0, height: 600.0 });
+        world.insert_resource(Input::new());
+        crate::core::system::System::run(&mut crate::systems::transform::TransformPropagateSystem, &world, 0.0);
+        let unit = world.spawn_bundle((Transform::new(Vec3::new(-12.0, 0.0, 0.0)), GlobalTransform::default(), Selectable::unit(1, 0.5, 0.0)));
+        rts_setup(&mut world);
+        world.get_resource_mut::<Selection>().unwrap().apply(&[unit], gizmo_rts::SelectMode::Replace);
+        // A hill 6 m high at (2, 3).
+        let grid = TerrainGrid::spanning(64.0, 64.0, 2.0).unwrap();
+        let field = HeightField::from_fn(grid, |p| 6.0 * (-(p - Vec2::new(2.0, 3.0)).length_squared() / 50.0).exp()).unwrap();
+        let top = Vec3::new(2.0, field.height_at(2.0, 3.0), 3.0);
+        let click = pixel(&world, top);
+        // On the plane, that pixel is ground metres behind the hill.
+        world.get_resource_mut::<Input>().unwrap().set_mouse_position(click.x, click.y);
+        let flat = crate::pointer::cursor_on_plane(&world, Vec3::ZERO, Vec3::Y).unwrap();
+        assert!(flat.distance(top) > 3.0, "{flat:?}");
+        world.insert_resource(field);
+        let ordered = frame(&mut world, |i| {
+            i.set_mouse_position(click.x, click.y);
+            i.on_mouse_button_pressed(mouse::RIGHT);
+        });
+        let Some(OrderTarget::Ground(at)) = ordered.orders[0].target else { panic!("{:?}", ordered.orders[0].target) };
+        assert!(at.distance(top) < 0.05, "{at:?} for {top:?}");
     }
 
     /// An order is marked where it went — a ring on the ground clicked — and the mark is gone after

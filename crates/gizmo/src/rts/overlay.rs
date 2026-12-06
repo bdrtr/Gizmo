@@ -304,7 +304,9 @@ fn order_mark(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyl
 fn ghost(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) {
     let placing = world.get_resource::<Placing>().map(|p| *p);
     let ground = world.get_resource::<super::RtsBindings>().map_or(0.0, |b| b.ground_height);
-    let cursor = crate::pointer::cursor_on_plane(world, Vec3::new(0.0, ground, 0.0), Vec3::Y);
+    let cursor = super::ground_under_cursor(world, ground);
+    // On hills, the ghost sits at the height under the cursor.
+    let ground = cursor.map_or(ground, |c| c.y);
     let shown: Vec<(Transform, bool)> = match (placing, cursor, world.get_resource::<PlacementGrid>()) {
         (Some(p), Some(at), Some(grid)) => p
             .cells(&grid, at)

@@ -34,6 +34,6 @@ mod frame;
 mod overlay;
 
 #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
-pub use frame::{rts_frame, rts_setup, under_pointer, RtsBindings};
+pub use frame::{ground_under_cursor, rts_frame, rts_setup, under_pointer, RtsBindings};
 #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
 pub use overlay::{rts_overlays, BarMode, HealthBar, RingColour, RtsStyle};
