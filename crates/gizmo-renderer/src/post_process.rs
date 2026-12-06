@@ -1448,27 +1448,33 @@ mod reduced_composite_tests {
                     },
                 ],
             });
-            let empty = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            // (the composite's group 1 as the forward-only path builds it, `PostLayouts::new`: the depth and the fog
+            // of war's cells are bound though the fog is off here — since 2026-11-30 the shader declares them)
+            let empty = {
+                use crate::descriptors::{fragment_sampler, fragment_texture};
+                use wgpu::{TextureSampleType as Sample, TextureViewDimension as Dim};
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: None,
+                    entries: &[
+                        fragment_sampler(1, wgpu::SamplerBindingType::Filtering),
+                        fragment_texture(2, Dim::D2, Sample::Depth),
+                        fragment_texture(3, Dim::D3, Sample::Float { filterable: true }),
+                        fragment_texture(5, Dim::D2, Sample::Float { filterable: true }),
+                    ],
+                })
+            };
+            let depth = device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 3,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            multisampled: false,
-                            view_dimension: wgpu::TextureViewDimension::D3,
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        },
-                        count: None,
-                    },
-                ],
+                size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Depth32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
             });
+            let depth_view = depth.create_view(&Default::default());
+            let (_fow, fow_view) = super::fow_texture(&device, 1, 1);
             let lut_view = match lut {
                 Some(lut) => lut.upload(&device, &queue),
                 None => crate::color_lut::unset_view(&device),
@@ -1513,7 +1519,9 @@ mod reduced_composite_tests {
                 layout: &empty,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&linear) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&depth_view) },
                     wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&lut_view) },
+                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&fow_view) },
                 ],
             });
             let bind2 = device.create_bind_group(&wgpu::BindGroupDescriptor {
