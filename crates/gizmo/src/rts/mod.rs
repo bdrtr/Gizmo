@@ -9,7 +9,11 @@
 //!   orders the player gave and the building they put down. The game turns those into its own
 //!   commands; nothing here moves a unit.
 //! - [`rts_overlays`] draws what the player needs to see: a ring under each selected entity, a
-//!   [`HealthBar`] over it, the box being dragged and the ghost of a building being placed.
+//!   [`HealthBar`] over it, the box being dragged and the ghost of a building being placed. An
+//!   entity hidden by `IsHidden` (itself or an ancestor) gets neither, and [`rts_frame`] does not
+//!   let it be clicked or boxed: what a player cannot see, the player cannot pick.
+//! - [`sight_to_fog_of_war`] (with `render`) draws one player's [`SightGrid`] as the renderer's
+//!   fog of war.
 //!
 //! ```no_run
 //! # use gizmo::prelude::*;
@@ -27,6 +31,11 @@
 //! ```
 
 pub use gizmo_rts::*;
+
+#[cfg(feature = "render")]
+mod fog;
+#[cfg(feature = "render")]
+pub use fog::sight_to_fog_of_war;
 
 #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
 mod frame;

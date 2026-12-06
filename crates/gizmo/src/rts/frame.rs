@@ -156,8 +156,11 @@ fn snapshot(world: &mut World, dt: f32) -> RtsInput {
     }
 }
 
-/// Every [`Selectable`] entity in front of the camera, projected to the window.
+/// Every [`Selectable`] entity in front of the camera, projected to the window — except those hidden
+/// by `IsHidden`, on themselves or an ancestor: what is not drawn cannot be clicked or boxed (an
+/// enemy in the fog of war, a unit inside a building).
 fn candidates(world: &World) -> Vec<Candidate> {
+    let hidden = crate::systems::render::collect_hidden(world, &world.query::<&gizmo_core::component::Children>());
     // The camera's right, for turning a radius in metres into one in pixels.
     let right = crate::renderer::components::active_camera(world)
         .and_then(|id| crate::systems::transform::world_matrix(world, world.live(id)?))
@@ -167,6 +170,7 @@ fn candidates(world: &World) -> Vec<Candidate> {
         world
             .query::<(Entity, &Selectable)>()
             .iter()
+            .filter(|(e, _)| !hidden.contains(e))
             .filter_map(|(e, s)| transforms.get(e).map(|t| (e, *s, t.position)))
             .collect()
     };
@@ -371,6 +375,45 @@ mod tests {
         let off = pixel(&world, Vec3::new(1.5, 0.0, 4.0));
         world.get_resource_mut::<Input>().unwrap().set_mouse_position(off.x, off.y);
         assert_eq!(under_pointer(&world), None);
+    }
+
+    /// What the fog of war hides cannot be picked or marked: a hidden unit is not under the pointer,
+    /// a box over it leaves it out, and selected it gets no ring and no bar — until it is shown.
+    #[test]
+    fn a_hidden_unit_is_not_picked_and_shows_no_overlay() {
+        use crate::rts::{BarMode, HealthBar, RtsStyle};
+        let (mut world, units) = scene();
+        rts_setup(&mut world);
+        world.get_resource_mut::<RtsStyle>().unwrap().bars = BarMode::Always;
+        world.add_component(units[1], HealthBar { fraction: 0.5 });
+        world.add_component(units[1], IsHidden);
+        let on = pixel(&world, Vec3::new(0.0, 0.0, 0.0));
+        world.get_resource_mut::<Input>().unwrap().set_mouse_position(on.x, on.y);
+        assert_eq!(under_pointer(&world), None, "a click there lands on the ground");
+
+        let (a, c) = (pixel(&world, Vec3::new(-5.0, 0.0, -2.0)), pixel(&world, Vec3::new(5.0, 0.0, 2.0)));
+        frame(&mut world, |i| {
+            i.set_mouse_position(a.x, a.y);
+            i.on_mouse_button_pressed(mouse::LEFT);
+        });
+        frame(&mut world, |i| i.set_mouse_position(c.x, c.y));
+        frame(&mut world, |i| i.on_mouse_button_released(mouse::LEFT));
+        assert_eq!(world.get_resource::<Selection>().unwrap().entities(), &units[..1], "the box leaves it out");
+
+        // Selected by the game (it was in sight when picked), then hidden: no ring, no bar.
+        world.get_resource_mut::<Selection>().unwrap().apply(&units[..2], gizmo_rts::SelectMode::Replace);
+        let overlays = |world: &mut World| {
+            super::super::rts_overlays(world);
+            let hidden = world.query::<&IsHidden>();
+            let rings = world.query::<(Entity, &MeshSource)>().iter().filter(|(e, m)| hidden.get(*e).is_none() && m.0.starts_with("torus_1_0.24")).count();
+            let bars = world.query::<&gizmo_ui::Style>().iter().filter(|s| s.position_type == gizmo_ui::PositionType::Absolute && s.height == gizmo_ui::Val::Px(5.0)).count();
+            (rings, bars)
+        };
+        assert_eq!(overlays(&mut world), (1, 0), "a ring under the shown unit only, and no bar over the hidden one");
+        world.remove_component::<IsHidden>(units[1]);
+        assert_eq!(overlays(&mut world), (2, 1), "shown again: its ring and its bar");
+        world.add_component(units[1], IsHidden);
+        assert_eq!(overlays(&mut world), (1, 0), "hidden again: both gone");
     }
 
     #[test]

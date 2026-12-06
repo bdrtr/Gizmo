@@ -2234,6 +2234,59 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16bh. What each player sees (2026-12-06, Sovereignty's roadmap [MOTOR #6]; `sis`)
+
+~~**The fog of war was drawn, but nothing said what a player sees.**~~ **Closed.** The renderer has
+drawn a `FogOfWar` since 2026-11-27, and a game filled its bytes itself; the grid of unexplored,
+explored and visible cells under it — game state, which an authoritative server runs with no
+renderer — was missing.
+
+- **`gizmo_rts::sight`** — in `gizmo-rts`, not the renderer (a server does not build it) and not
+  `gizmo-terrain` (sight is a strategy game's rule, not the ground's). `SightGrid` (per player,
+  `width × depth` cells over a rectangle, `new` / `centred` as `PlacementGrid`); `update(player,
+  sources)` with `SightSource { at, radius }` per eye — the radius is the game's (high ground's bonus
+  included). A cell is visible when its centre is within a radius (the cell an eye stands in always
+  is), explored once it has been, never unexplored again. Queries: `state`, `visible`, `cell_state`,
+  `state_over` (the most a player knows of a footprint: a building is seen when any of it is),
+  `visible_cells`, `revision`, `states` (row order, for a state hash), `write_texels`.
+- **Deterministic:** an eye's centre and radius are rounded once to 1/256 of a cell (in `f64`); every
+  cell is then decided in integer arithmetic (a row's span is one integer square root), and nothing
+  iterates a hash map. The same eyes in any order give the same cells.
+- **Cheap:** a cell's state is the stamp of the update that last saw it, so nothing is cleared and an
+  update costs the cells painted, not the map; whether anything changed is counted on the way.
+  Measured (`sis --test`, release): 400 eyes of 8–18 m, **~115 µs** an update on Sovereignty's 160 m
+  map spread out, ~105 µs as one army, ~145 µs on a 512 m map; writing the texels 4 µs (160 m) and
+  43 µs (512 m). At five updates a second that is ~0.6 ms a second for each player.
+- **`gizmo::rts::sight_to_fog_of_war`** (facade, `render`): one player's grid into the `FogOfWar`
+  resource — its rectangle, a byte a cell for the three states the game chooses, `version` bumped
+  only when a byte or the shape changed. In the facade because it is where `gizmo-rts` and the
+  renderer meet; `write_texels` itself is bytes in the renderer's row order, which a minimap reads too.
+- **Unseen units:** `IsHidden` already hid an entity whole (not drawn, no shadow, inherited, crowds
+  included), so the game marks another player's unit with it when `visible` says no. What it did not
+  do: **a hidden unit could still be clicked, boxed, ringed and given a health bar** — with
+  `BarMode::Always` a damaged enemy in the fog showed its bar. `rts_frame` and `rts_overlays` now
+  leave out what `IsHidden` hides, on the entity or an ancestor
+  (`a_hidden_unit_is_not_picked_and_shows_no_overlay`).
+- **Ghosts of buildings: left to the game, on purpose.** What a player last saw of a building is that
+  player's memory — game state, saved and hashed with the match. The engine offers `state_over` to
+  ask about a footprint; `sis` shows the pattern in a dozen lines: remember the building while its
+  footprint is visible, show a copy as remembered while it is only explored, forget it when the place
+  is seen again without it.
+
+Tests: `gizmo_rts::sight` (a disc counted by centres; left behind is explored and stays; an update
+says whether anything changed and the revision follows; an eye's own cell, eyes off the grid, at the
+end of `f32` and not finite; texels in the fog's order; footprints; 200 eyes in any order give the
+same cells, checked against the definition cell by cell; renumbering after four billion updates);
+`gizmo::rts::fog` (the fog takes the grid's shape, its version moves only on a change).
+`sis --test`: 375 sight updates as a scout walks a loop and a half, every cell against the definition
+(0 wrong; 342 within 2 cm of an edge, decided by fixed point), 0 explored cells gone back, texels and
+version 0 off, five patrolling soldiers hidden exactly when out of sight (0 wrong over 22 500
+soldier-frames), the tower's ghost standing at the height last seen while the real one rose (0 wrong).
+
+Not done: the edge of sight is the cells' (2 m) staircase, softened only by the texture's bilinear
+filter — a blurred or upsampled fog is a renderer change, offered. Line of sight blocked by walls or
+hills is not modelled (the design gives radii, and height only as a bonus the game adds).
+
 ### C16bg. Ground a game owns: heights, levelled sites, painted layers (2026-12-06, Sovereignty's roadmap [MOTOR #8]; `zemin`)
 
 ~~**The ground was a file's recipe or a game's own shader.**~~ **Closed.** `Terrain` was a heightmap

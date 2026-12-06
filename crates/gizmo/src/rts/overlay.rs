@@ -5,7 +5,7 @@
 //! Everything here is derived each frame from the [`Selection`], the [`RtsController`] and the
 //! [`Placing`] resource; the overlay keeps no record of its own beyond which entity draws what.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gizmo_core::component::{IsHidden, MeshSource};
 use gizmo_core::HierarchyExt;
@@ -112,10 +112,15 @@ pub fn rts_overlays(world: &mut World) {
     super::rts_setup(world);
     let mut entities = world.remove_resource::<OverlayEntities>().unwrap_or_default();
     let style = *world.get_resource::<RtsStyle>().expect("rts_setup");
-    let selected: Vec<Entity> = world.get_resource::<Selection>().map(|s| s.entities().to_vec()).unwrap_or_default();
+    // What is not drawn gets no ring and no bar: an enemy the fog of war hides (`IsHidden`) must not
+    // be given away by its overlay.
+    let hidden = crate::systems::render::collect_hidden(world, &world.query::<&gizmo_core::component::Children>());
+    let shown = |e: &Entity| !hidden.contains(e);
+    let selected: Vec<Entity> =
+        world.get_resource::<Selection>().map(|s| s.entities().iter().copied().filter(shown).collect()).unwrap_or_default();
 
     rings(world, &mut entities, &selected, &style);
-    bars(world, &mut entities, &selected, &style);
+    bars(world, &mut entities, &selected, &hidden, &style);
     marquee(world, &mut entities, &style);
     ghost(world, &mut entities, &style);
     order_mark(world, &mut entities, &style);
@@ -177,10 +182,11 @@ fn ring_mesh(radius: f32) -> String {
     format!("torus_1_{:.2}_40_4", tube)
 }
 
-fn bars(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], style: &RtsStyle) {
+fn bars(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], hidden: &HashSet<Entity>, style: &RtsStyle) {
     let wanted: Vec<(Entity, f32)> = {
         let bars = world.query::<(Entity, &HealthBar)>();
         bars.iter()
+            .filter(|(e, _)| !hidden.contains(e))
             .filter(|(e, h)| match style.bars {
                 BarMode::Selected => selected.contains(e),
                 BarMode::SelectedAndDamaged => selected.contains(e) || h.fraction < 1.0,

@@ -28,6 +28,8 @@
 //!   and the shortest line.
 //! - [`rail`]: track on the grid and the wagons on it — the [`RailNetwork`]'s switches and
 //!   stretches, and [`RailTraffic`]: routes, block signalling, wagons that never meet head on.
+//! - [`sight`]: what each player sees — the [`SightGrid`] of unexplored, explored and visible
+//!   cells under a fog of war, fed the players' eyes each sight update.
 //! - [`controller`]: [`RtsController`], all of the above as one function of one frame.
 //!
 //! The engine does not decide what an order *does*. A right click is an [`OrderKind::Smart`]
@@ -44,6 +46,7 @@ pub mod order;
 pub mod placement;
 pub mod rail;
 pub mod selection;
+pub mod sight;
 pub mod spatial;
 
 pub use controller::{RtsController, RtsFrame, RtsInput, RtsState};
@@ -54,6 +57,7 @@ pub use placement::{line_cells, CellRect, Footing, LineConfirmed, PlacementConfi
 pub use selection::{Candidate, SelectMode, Selectable, Selection};
 pub use graph::Graph;
 pub use rail::{Going, RailNetwork, RailTraffic};
+pub use sight::{SightGrid, SightSource, SightState};
 pub use spatial::PointGrid;
 
 /// The common types, for `use gizmo_rts::prelude::*`.
