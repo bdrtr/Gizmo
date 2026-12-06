@@ -99,3 +99,5 @@ harness = false
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1"
 js-sys = "0.3"
+# `gizmo_log!` in a browser: to the page's console through `log` (`logger::log_message`).
+log = "0.4"

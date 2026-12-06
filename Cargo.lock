@@ -2884,6 +2884,7 @@ dependencies = [
  "crossbeam-queue",
  "jiff",
  "js-sys",
+ "log",
  "proptest",
  "rand 0.10.2",
  "rayon",

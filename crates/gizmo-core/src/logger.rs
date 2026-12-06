@@ -193,7 +193,19 @@ pub fn log_message(level: LogLevel, msg: String, file: &'static str, line: u32) 
 
     LOG_VERSION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
+    // In a browser there is no stdout or stderr: `println!` there writes nowhere, and every `gizmo_log!` —
+    // a game's "assets failed to load" among them — was lost. The `log` crate reaches the page's console
+    // (`console_log`, installed by the web runtime), and nothing there leads back here.
+    #[cfg(target_arch = "wasm32")]
+    match level {
+        LogLevel::Trace => log::trace!("{}:{} — {}", file, line, msg),
+        LogLevel::Debug => log::debug!("{}:{} — {}", file, line, msg),
+        LogLevel::Info => log::info!("{}:{} — {}", file, line, msg),
+        LogLevel::Warning => log::warn!("{}:{} — {}", file, line, msg),
+        LogLevel::Error => log::error!("{}:{} — {}", file, line, msg),
+    }
     // Konsol çıktısı — Warning ve Error stderr'e gider
+    #[cfg(not(target_arch = "wasm32"))]
     match level {
         LogLevel::Trace => println!("[{}] [TRACE] {}:{} — {}", timestamp, file, line, msg),
         LogLevel::Debug => println!("[{}] [DEBUG] {}:{} — {}", timestamp, file, line, msg),
