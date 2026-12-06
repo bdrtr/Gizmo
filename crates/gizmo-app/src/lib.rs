@@ -193,6 +193,29 @@ pub use windowed::*;
 #[cfg(not(all(feature = "window", feature = "render")))]
 pub use headless::*;
 
+/// The page's console through `console_log`, at INFO and up — but not the mp3 decoder's warnings: an mp3
+/// cut from a longer one without re-encoding starts with a frame that leans on the one before it, and
+/// symphonia says so each time one is decoded ("mpa: invalid main_data_begin, underflow by 476 bytes").
+/// Aevum's sounds are such files; in its browser build that was two console lines a sound, and the
+/// console is where a game's own errors and measurements go. Its errors still get through.
+#[cfg(target_arch = "wasm32")]
+struct WebConsole;
+
+#[cfg(target_arch = "wasm32")]
+impl log::Log for WebConsole {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Info && (m.level() == log::Level::Error || !m.target().starts_with("symphonia"))
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            console_log::log(record);
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 /// Installs the Gizmo engine panic hook.
 ///
 /// On native targets this logs the panic location and message, captures a
@@ -208,7 +231,9 @@ pub fn setup_panic_hook() {
         // each event also written into the browser's performance timeline, and the engine traces
         // something for every frame, system and resource: on a phone that was hundreds of console
         // lines a frame, and the frame took 50 ms.
-        let _ = console_log::init_with_level(log::Level::Info);
+        if log::set_logger(&WebConsole).is_ok() {
+            log::set_max_level(log::LevelFilter::Info);
+        }
         if !tracing::dispatcher::has_been_set() {
             tracing_wasm::set_as_global_default_with_config(
                 tracing_wasm::WASMLayerConfigBuilder::new()
