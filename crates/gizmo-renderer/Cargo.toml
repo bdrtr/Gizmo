@@ -29,6 +29,8 @@ bytemuck = { version = "1.14", features = ["derive"] }
 gizmo-math = { path = "../gizmo-math" , version = "0.11.0" }
 gizmo-core = { path = "../gizmo-core" , version = "0.11.0" }
 gizmo-animation = { path = "../gizmo-animation", version = "0.11.0", default-features = false }
+# The ground a game owns in memory (`HeightField`, `GroundPaint`), which `ground` draws.
+gizmo-terrain = { path = "../gizmo-terrain", version = "0.11.0" }
 tobj = "4.0.3"
 image = { version = "0.25", features = ["webp", "hdr"] }
 half = "2"

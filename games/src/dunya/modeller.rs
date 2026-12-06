@@ -51,8 +51,22 @@ pub(super) const EMBEDDED: [(&str, &[u8]); 23] = [
 pub(super) const GROUND: [&str; 5] =
     ["dunya/zemin/grass.jpg", "dunya/zemin/dirt.jpg", "dunya/zemin/rock.jpg", "dunya/zemin/snow.jpg", "dunya/zemin/sand.jpg"];
 
-/// Arazinin gölgelendiricisi (`arazi.wgsl`'in başı neyin nerede olduğunu anlatıyor).
-pub(super) const GROUND_WGSL: &str = include_str!("arazi.wgsl");
+/// Arazinin görünüşü: motorun katmanlı zemini (`gizmo::terrain::GroundSurface`), dokular `GROUND`'un
+/// sırasıyla — çim (geniş, yavaş açık-koyu lekeleriyle, toprak dokusundan), toprak, kaya (dik yamaçta
+/// yandan da okunuyor), kar, kum. Kum boyanmıyor: su seviyesinin hemen üstünde, yükseklikten, çimin ve
+/// toprağın yerine (`HeightCover`). Bu ayarlar motorunkiyle bu oyunda ölçülüp seçildi; gölgelendirici
+/// 2026-12-06'ya dek oyunun kendi `arazi.wgsl`'iydi.
+pub(super) fn ground_surface() -> GroundSurface {
+    GroundSurface::new([
+        GroundLayer::new(0.95).with_variation(Variation::from_layer(1)),
+        GroundLayer::new(0.95),
+        GroundLayer::new(0.8).triplanar(),
+        GroundLayer::new(0.55),
+        GroundLayer::new(0.95),
+    ])
+    .with_tile(4.0)
+    .with_cover(HeightCover { layer: 4, full_at: su::WATER + 0.3, none_at: su::WATER + 1.4, replaces: vec![0, 1] })
+}
 
 /// Göllerin gölgelendiricisi (`su.wgsl`).
 pub(super) const WATER_WGSL: &str = include_str!("su.wgsl");
@@ -70,13 +84,10 @@ pub(super) fn water_look(surface: gizmo::renderer::custom_material::SurfaceId) -
 /// Arazinin materyali, motorun özel yüzeyi kaydedilmişse: hücreler bununla çiziliyor.
 pub(super) struct GroundLook(pub(super) MaterialDesc);
 
-/// `surface`'ta kayıtlı arazi gölgelendiricisi için materyal: dokular yüzeyin kendi dokuları,
-/// gölgelendiricinin beklediği sırayla (çim, toprak, kaya, kar, kum).
+/// `surface`'ta kayıtlı arazi yüzeyi için materyal: dokular yüzeyin kendi dokuları, katmanların
+/// sırasıyla (çim, toprak, kaya, kar, kum).
 pub(super) fn ground_look(surface: gizmo::renderer::custom_material::SurfaceId) -> GroundLook {
-    let maps = gizmo::renderer::components::MaterialMaps::default().with_surface(GROUND);
-    let mut look = MaterialDesc::new().with_pbr(Vec4::ONE, 0.95, 0.0).with_maps(maps);
-    look.material_type = gizmo::renderer::components::MaterialType::CustomSurface(surface);
-    GroundLook(look)
+    GroundLook(ground_material(surface, GROUND))
 }
 
 /// Oyuncunun modeli, ve kendi birimindeki boyu (ayaktan başın tepesine): KayKit'in iri başlı
@@ -152,7 +163,7 @@ mod tests {
                 return;
             }
             let mut renderer = Renderer::new_headless(64, 64, None).await;
-            if let Err(e) = renderer.add_solid_surface_material("dunya_arazi", GROUND_WGSL) {
+            if let Err(e) = renderer.add_ground_surface("dunya_arazi", &ground_surface()) {
                 panic!("dunya_arazi: {e}");
             }
             if let Err(e) = renderer.add_surface_material("dunya_su", WATER_WGSL) {

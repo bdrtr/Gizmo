@@ -258,7 +258,7 @@ var<storage, read> instances: array<InstanceData>;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
-    @location(1) color: vec3<f32>,
+    @location(1) color: vec4<f32>,
     @location(2) normal: vec3<f32>,
     @location(3) tex_coords: vec2<f32>,
     @location(4) joint_indices: vec4<u32>,
@@ -272,7 +272,8 @@ struct VertexOutput {
     // its first draw left, through the shader composed with `DECALS` (`DecalRedraw`), and two
     // compositions of one vertex stage must place it alike to the bit.
     @invariant @builtin(position) clip_position: vec4<f32>,
-    @location(0) color: vec3<f32>,
+    // RGBA: the alpha reaches a game's surface (`SurfaceInput::vertex_alpha`).
+    @location(0) color: vec4<f32>,
     @location(1) normal: vec3<f32>,
     // xy: the material's UV; zw: the lightmap's (`Vertex::lightmap_uv`), in one location — this
     // shader's glass tier uses every location there is.
@@ -476,7 +477,8 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
     var input: SurfaceInput;
     input.world_position = in.world_position;
     input.uv = in.tex_coords.xy;
-    input.vertex_color = in.color;
+    input.vertex_color = in.color.rgb;
+    input.vertex_alpha = in.color.a;
     input.N = in.normal;
     input.T = in.tangent;
     input.B = in.bitangent;
@@ -497,7 +499,7 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
     return material_surface(input);
 #else
     return evaluate_surface(
-        in.tex_coords.xy, in.inst_flat.y, in.normal, in.tangent, in.bitangent, in.color, in.inst_albedo, in.inst_pbr, in.inst_emissive.xyz,
+        in.tex_coords.xy, in.inst_flat.y, in.normal, in.tangent, in.bitangent, in.color.rgb, in.inst_albedo, in.inst_pbr, in.inst_emissive.xyz,
     );
 #endif
 }

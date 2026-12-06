@@ -134,6 +134,7 @@ pub mod capture;
 pub mod routing;
 pub mod shader_graph;
 pub mod gltf_model;
+pub mod ground;
 pub mod custom_material;
 pub mod irradiance;
 mod irradiance_bake;

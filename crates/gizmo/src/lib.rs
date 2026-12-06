@@ -131,6 +131,10 @@ pub mod pointer;
 // (an outer `///` here would be read in this module's scope, where its links do not resolve).
 pub mod rts;
 
+// The ground a game owns — heights, footprints levelled for buildings, painted layers — and, with
+// `render`, the layered surface that draws it; its docs are its own `//!`.
+pub mod terrain;
+
 // Sık kullanılan matematik tiplerini lib.rs'ten doğrudan aç:
 pub use math::{Mat4, Quat, Vec2, Vec3, Vec4};
 

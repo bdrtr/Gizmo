@@ -1,0 +1,18 @@
+[package]
+name = "gizmo-terrain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Ground a game owns in memory for the Gizmo engine: a height field, flattening for buildings and painted ground layers, with no renderer."
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords = ["gamedev", "terrain", "heightfield", "heightmap", "gizmo"]
+categories = ["game-development"]
+
+[dependencies]
+gizmo-math = { path = "../gizmo-math", version = "0.11.0" }
+# The collider of a field (`HeightField::collider`). Without its ECS: a field is data, and a
+# server that steps a simulation on it has no use for components.
+gizmo-physics-core = { path = "../gizmo-physics-core", version = "0.11.0", default-features = false }

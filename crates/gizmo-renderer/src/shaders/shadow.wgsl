@@ -66,7 +66,7 @@ struct InstanceData {
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
-    @location(1) color: vec3<f32>,
+    @location(1) color: vec4<f32>,
     @location(2) normal: vec3<f32>,
     @location(3) tex_coords: vec2<f32>,
     @location(4) joint_indices: vec4<u32>,
@@ -79,7 +79,8 @@ struct VertexInput {
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
 #ifdef CUT_OUT
-    @location(0) color: vec3<f32>,
+    // RGBA: the alpha reaches a game's surface (`SurfaceInput::vertex_alpha`).
+    @location(0) color: vec4<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) tex_coords: vec2<f32>,
     @location(3) world_position: vec3<f32>,
@@ -162,7 +163,8 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
     var input: SurfaceInput;
     input.world_position = in.world_position;
     input.uv = in.tex_coords;
-    input.vertex_color = in.color;
+    input.vertex_color = in.color.rgb;
+    input.vertex_alpha = in.color.a;
     input.N = in.normal;
     input.T = in.tangent;
     input.B = in.bitangent;
@@ -179,7 +181,7 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
     return material_surface(input);
 #else
     return evaluate_surface(
-        in.tex_coords, in.base_layer, in.normal, in.tangent, in.bitangent, in.color, in.inst_albedo, in.inst_pbr, in.inst_emissive,
+        in.tex_coords, in.base_layer, in.normal, in.tangent, in.bitangent, in.color.rgb, in.inst_albedo, in.inst_pbr, in.inst_emissive,
     );
 #endif
 }

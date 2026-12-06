@@ -67,7 +67,8 @@ struct VertexInput {
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
-    @location(0) color:         vec3<f32>,
+    // RGBA: the alpha reaches a game's surface (`SurfaceInput::vertex_alpha`).
+    @location(0) color:         vec4<f32>,
     @location(1) normal:        vec3<f32>,
     // xy: the material's UV; zw: the lightmap's (`Vertex::lightmap_uv`), in one location.
     @location(2) tex_coords:    vec4<f32>,
@@ -153,7 +154,7 @@ struct Motion {
 @vertex
 fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> VertexOutput {
     var out: VertexOutput;
-    out.color     = input.color.rgb;
+    out.color     = input.color;
 #ifdef CUSTOM_SURFACE
     // What group 1 means is the game's, so the material's UV transform is not applied here: a
     // surface that wants it calls `gizmo::material::standard_surface`, which does.
@@ -246,7 +247,8 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
     var input: SurfaceInput;
     input.world_position = in.world_position;
     input.uv = in.tex_coords.xy;
-    input.vertex_color = in.color;
+    input.vertex_color = in.color.rgb;
+    input.vertex_alpha = in.color.a;
     input.N = in.normal;
     input.T = in.world_tangent.xyz;
     input.B = in.bitangent;
@@ -263,7 +265,7 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
     return material_surface(input);
 #else
     return evaluate_surface(
-        in.tex_coords.xy, in.base_layer.x, in.normal, in.world_tangent.xyz, in.bitangent, in.color, in.inst_albedo, in.inst_pbr, in.inst_emissive.xyz,
+        in.tex_coords.xy, in.base_layer.x, in.normal, in.world_tangent.xyz, in.bitangent, in.color.rgb, in.inst_albedo, in.inst_pbr, in.inst_emissive.xyz,
     );
 #endif
 }
@@ -324,7 +326,7 @@ fn fs_baked(in: VertexOutput, @builtin(front_facing) front: bool) -> GBufferOut 
     let rain = rain_at(in.world_position, in.normal, in.inst_coat_keep.z);
     let ripples = rain_ripples(scene.wetness, in.world_position, scene.cascade_params.z, ripple_px, rain);
     let base = in.inst_albedo.rgb * tex.rgb * wet_darkening(rain);
-    var baked = in.color;
+    var baked = in.color.rgb;
     let lightmap = baked_light(in.tex_coords.zw);
     if (lightmap.w > 0.5) {
         baked = baked * lightmap.rgb;

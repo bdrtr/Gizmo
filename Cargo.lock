@@ -2947,6 +2947,7 @@ dependencies = [
  "gizmo-rts",
  "gizmo-scene",
  "gizmo-scripting",
+ "gizmo-terrain",
  "gizmo-ui",
  "gizmo-window",
  "image",
@@ -3065,6 +3066,7 @@ dependencies = [
  "gizmo-animation",
  "gizmo-core",
  "gizmo-math",
+ "gizmo-terrain",
  "gltf",
  "half",
  "harfrust",
@@ -3145,6 +3147,14 @@ dependencies = [
  "serde_json",
  "tracing",
  "wgpu",
+]
+
+[[package]]
+name = "gizmo-terrain"
+version = "0.11.0"
+dependencies = [
+ "gizmo-math",
+ "gizmo-physics-core",
 ]
 
 [[package]]

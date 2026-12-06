@@ -223,7 +223,8 @@ gizmo-math ─┬─ gizmo-core ─┬─ gizmo-physics-{core,rigid,dynamics,sof
             │              ├─ gizmo-audio, gizmo-animation
             │              ├─ gizmo-{scene,net,ai}       (over physics-{core,rigid})
             │              ├─ gizmo-rts                  (strategy-game rules; math + core only)
-            │              ├─ gizmo-renderer             (over gizmo-animation)
+            │              ├─ gizmo-terrain              (the ground: heights, levelled sites, paint; math + physics-core, no GPU)
+            │              ├─ gizmo-renderer             (over gizmo-animation, gizmo-terrain)
             │              ├─ gizmo-scripting            (over ai + animation + physics-rigid)
             │              └─ gizmo-editor               (over renderer + scripting + ai)
             └── gizmo-app (over renderer/editor/scene/scripting/audio/net/physics)

@@ -87,7 +87,7 @@ pub fn bench(frames: usize) -> bool {
             }
         }
         let mut world = World::new();
-        let ground = renderer.add_solid_surface_material("dunya_arazi", modeller::GROUND_WGSL).unwrap_or_else(|e| panic!("{e}"));
+        let ground = renderer.add_ground_surface("dunya_arazi", &modeller::ground_surface()).unwrap_or_else(|e| panic!("{e}"));
         world.insert_resource(modeller::ground_look(ground));
         let water = renderer.add_surface_material("dunya_su", modeller::WATER_WGSL).unwrap_or_else(|e| panic!("{e}"));
         world.insert_resource(modeller::water_look(water));

@@ -30,6 +30,10 @@ const STAGE_A: &[&str] = &[
     // Pure rules of a strategy game (selection, groups, orders, placement): gizmo-math and
     // gizmo-core only. Its drawing half lives in the facade's `gizmo::rts`.
     "gizmo-rts",
+    // The ground a game owns — heights, levelled footprints, painted layers — with no renderer:
+    // gizmo-math, and gizmo-physics-core for the collider. Its drawing half is
+    // `gizmo_renderer::ground`.
+    "gizmo-terrain",
 ];
 
 /// The graphics and integration layer, pinned to 0.y while its dependencies move.

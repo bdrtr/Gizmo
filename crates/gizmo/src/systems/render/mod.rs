@@ -1714,6 +1714,9 @@ mod keyed_animation_tests;
 mod crowd_render_tests;
 
 #[cfg(test)]
+mod ground_render_tests;
+
+#[cfg(test)]
 mod taa_jitter_tests;
 
 #[cfg(test)]

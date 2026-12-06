@@ -2234,6 +2234,66 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16bg. Ground a game owns: heights, levelled sites, painted layers (2026-12-06, Sovereignty's roadmap [MOTOR #8]; `zemin`)
+
+~~**The ground was a file's recipe or a game's own shader.**~~ **Closed.** `Terrain` was a heightmap
+path, and `terrain_triangles` / `terrain_collider` turned samples into a mesh and a collider, but
+nothing held the ground as something a game edits: no level site for a building, no paint, and the
+one painted ground in the tree was `dunya`'s own WGSL. A strategy game keeps its simulation on the
+ground (sight from higher ground, a bonus downhill) on a server with no renderer, so the ground has
+to live below the renderer and the renderer has to draw that, not a copy of it.
+
+- **`gizmo-terrain`, a Stage A crate** over `gizmo-math` and `gizmo-physics-core` (without its ECS,
+  for the collider) — not `gizmo-rts`, because the ground is not a strategy game's alone (`dunya` is an
+  open world), and not the renderer, which a server does not build. `TerrainGrid` (samples centred on
+  the field's origin, as the mesh and `Collider::heightfield` are; `cell_corners` is the one place
+  the cell's diagonal is written, `interpolate` the same two planes); `HeightField` (`height_at`,
+  `normal_at`, `triangles`, `collider`), all three the same surface — `terrain_triangles` and
+  `terrain_height_at` now go through it.
+- **`HeightField::flatten(&Flatten)`**: an axis-aligned footprint (a grid game places square to its
+  grid, and an axis-aligned rectangle covers whole cells, so every point of it is level; a rotated one
+  would level a jagged superset and nothing needs it) to `Level::Mean` or `Level::Height`, a smoothstep
+  band `falloff` metres wide back to the ground, nothing written beyond it. It returns `Flattened`:
+  the level, the footprint's samples and the `SampleRegion` changed. Footprint samples are **pinned**:
+  a later band leaves them, so a row of buildings stands level each; a later footprint over them moves
+  them and says how many (`moved_pinned`). `unpin` for a building pulled down.
+- **`GroundPaint`**: 1 to `MAX_GROUND_LAYERS` (5) weights per sample, summing to one; `Brush::circle`,
+  `Brush::path` (painted once along its length, so a joint is no darker), `hardness`, `strength`;
+  `paint_with` for rules; `weight_at` reads between samples as the triangles blend.
+- **`gizmo_renderer::ground`**: `dunya`'s terrain shader lifted and made general. `GroundSurface` — its
+  layers (`GroundLayer`: roughness, `triplanar`, `Variation` from another layer read very large),
+  `tile`, the second scale against tiling, and a `HeightCover` (one layer laid over others between two
+  heights: a shore's sand, a peak's snow) — generates a solid surface that only reads the layers that
+  show; `Renderer::add_ground_surface` registers it in one call. Layer 0 is what the paint leaves;
+  layers 1–4 ride in the vertex colour's RGBA (`ground_vertices`, `paint_colour`), which needed
+  **`SurfaceInput::vertex_alpha`**: a surface was handed the colour's RGB only. `ground_material` is
+  the `MaterialDesc`: textures one per layer, in layer order, one size, sRGB. `dunya` runs on it now,
+  its `arazi.wgsl` gone.
+
+Tests: `gizmo-terrain` (height_at on every drawn triangle and on the samples, a ray on the collider
+at the same height; a footprint level at every point, by the surface and the collider; outside the
+band the same to the bit, everything changed inside the region; the band monotonic outward on a slope
+in eight directions; a neighbour's band leaves a footprint level; weights sum to one after every kind
+of painting; a brush changes nothing beyond its radius; a path paints its joint once).
+`gizmo_renderer::ground` (the surface composes into the G-buffer, lit, glass, shadow and forward-only
+shaders with one layer and with five of every kind; the mesh is the field's triangles with the
+paint's weights). `systems::render::ground_render_tests::each_painted_layer_is_drawn` (GPU): a ground
+painted all one layer is that layer's colour in the G-buffer, all five — layer 4 failed with the alpha
+not handed to the surface. `zemin --test`: seven buildings on hills (three in a row): every footprint
+level to 0.000 mm, the physics' ray on the field's collider within 0.013 mm of the drawn triangles
+over 1384 rays, 23 676 samples beyond every band bit-identical, the paint's sums 1 ± 1.2e-7.
+
+**What a rebuild costs** (160 m × 160 m, release): at 2 m, vertices 0.9 ms, collider 3 µs, a
+footprint 2 µs, the welded upload 5.4 ms (2.1 ms unwelded); at 1 m, 3.5–4 ms, 20 µs, 5 µs, and 32 ms
+welded (11 ms unwelded). At 2 m a game rebuilds the whole field after an edit; at 1 m the upload is a
+hitch, and the cause is that `MeshData` is a triangle list, six vertices a sample, which the upload
+welds back to one. An indexed `MeshData` (one vertex a sample, an index list) would take that away —
+separate work, in the renderer's mesh path, offered.
+
+Left for the game: rotated footprints, a ground drawn in pieces (the region says which), roads cut
+into the ground (they are paint, or `MeshData::ribbon` laid on `height_at`), and saving the field and paint
+(neither is a component yet; a game keeps them in its own state).
+
 ### C16bf. Rails (2026-12-06, Sovereignty's roadmap #15; `ray`)
 
 ~~**Nothing ran on track.**~~ **Closed.** The road network (`Graph`) knew what was joined and the

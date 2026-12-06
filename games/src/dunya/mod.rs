@@ -76,12 +76,14 @@ use gizmo::physics::vehicle::VehicleController;
 use gizmo::physics::world::PhysicsWorld;
 use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
-use gizmo::renderer::asset::AssetManager;
 use gizmo::renderer::components::{MeshData, Text, TextAlign, TextAnchor};
 use gizmo::renderer::frame_uniforms::{Fog, Sky};
 use gizmo::renderer::text::FontId;
 use gizmo::simple::{set_text, sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
 use gizmo::systems::{open_world_chunk_system, ChunkCoord, ChunkManager, CHUNK_SIZE};
+use gizmo::terrain::{
+    ground_material, ground_vertices, GroundLayer, GroundNormals, GroundPaint, GroundSurface, HeightCover, HeightField, TerrainGrid, Variation,
+};
 use gizmo::ui::{
     AlignItems, BackgroundColor, ButtonBundle, Display, Drag, DropTarget, FlexDirection, GridTrack, GridTracks, JustifyContent, NodeBundle,
     Style, UiPlugin, UiRect, UiTransform, Val, ZIndex,
@@ -153,10 +155,11 @@ fn slope(x: f32, z: f32) -> f32 {
     Vec2::new(height(x + e, z) - height(x - e, z), height(x, z + e) - height(x, z - e)).length() / (2.0 * e)
 }
 
-/// Dokulu arazinin köşe rengi: dokuların ağırlıkları — kırmızı toprak, yeşil kaya, mavi kar; kalanı
-/// çim (`arazi.wgsl`): yükseldikçe toprak, dik yamaçta ve yüksekte kaya, en tepede kar; çimin içinde
-/// yer yer çıplak toprak lekeleri. Kıyının kumu gölgelendiricide, su seviyesinden.
-fn ground_weights(h: f32, s: f32, x: f32, z: f32) -> [f32; 4] {
+/// Arazinin boyası, bir noktada: çim, toprak, kaya, kar, kum katmanlarının ağırlıkları
+/// (`modeller::ground_surface`) — yükseldikçe toprak, dik yamaçta ve yüksekte kaya, en tepede kar,
+/// kalanı çim; çimin içinde yer yer çıplak toprak lekeleri. Kum boyanmıyor: kıyının kumu yüzeyde, su
+/// seviyesinden.
+fn ground_weights(h: f32, s: f32, x: f32, z: f32) -> [f32; 5] {
     let patch = value_noise(x / 7.0, z / 7.0, 61);
     let fine = value_noise(x / 2.2, z / 2.2, 62);
     let bare = ((fine * patch - 0.5) / 0.15).clamp(0.0, 1.0);
@@ -166,7 +169,7 @@ fn ground_weights(h: f32, s: f32, x: f32, z: f32) -> [f32; 4] {
     // Kar kayanın, kaya toprağın üstüne: ağırlıklar toplamda bir.
     let rock = rock * (1.0 - snow);
     dirt *= 1.0 - snow - rock;
-    [dirt, rock, snow, 1.0]
+    [(1.0 - dirt - rock - snow).max(0.0), dirt, rock, snow, 0.0]
 }
 
 /// Bir hücrenin kendi tohumuyla bir sayı üreteci: aynı hücre her yüklendiğinde aynı dizilim.
@@ -233,35 +236,29 @@ fn item_colour(item: &str) -> Vec4 {
 /// Bir hücreyi kurar: arazi (çarpıştırıcı ve ağ), ağaçlar, kayalar, toplanmamış kristaller.
 fn load_chunk(world: &mut World, coord: ChunkCoord, collected: &HashSet<(i32, i32, u8)>, visual: bool) {
     let centre = ChunkManager::chunk_to_world_pos(coord);
-    let n = SAMPLES as usize;
-    let step = CHUNK_SIZE / (n - 1) as f32;
     let origin = Vec2::new(centre.x - CHUNK_SIZE * 0.5, centre.z - CHUNK_SIZE * 0.5);
-    let mut heights = Vec::with_capacity(n * n);
-    for row in 0..n {
-        for col in 0..n {
-            heights.push(height(origin.x + col as f32 * step, origin.y + row as f32 * step) / MAX_HEIGHT);
-        }
-    }
+    // Hücrenin zemini, hücrenin ortasına göre: motorun yükseklik alanı, çarpıştırıcısı ve ağı ondan.
+    let grid = TerrainGrid::new(SAMPLES, SAMPLES, Vec2::splat(CHUNK_SIZE / (SAMPLES - 1) as f32)).expect("a chunk has cells");
+    let field = HeightField::from_fn(grid, |p| height(p.x + centre.x, p.y + centre.z)).expect("the heights are finite");
     let mut spawned = Vec::new();
-    let lowest = heights.iter().fold(f32::MAX, |a, h| a.min(*h)) * MAX_HEIGHT;
+    let lowest = field.height_range().0;
     spawned.extend(su::surface(world, coord, lowest, visual));
     let ground = world.spawn_bundle((
         Transform::new(centre),
         GlobalTransform::default(),
         RigidBody::new_static(),
         Velocity::default(),
-        gizmo::systems::terrain_collider(heights.clone(), SAMPLES, SAMPLES, CHUNK_SIZE, CHUNK_SIZE, MAX_HEIGHT)
-            .with_material(PhysicsMaterial { static_friction: 0.9, dynamic_friction: 0.8, ..Default::default() }),
+        field.collider().with_material(PhysicsMaterial { static_friction: 0.9, dynamic_friction: 0.8, ..Default::default() }),
     ));
     spawned.push(ground);
     if visual {
-        let mut triangles = AssetManager::terrain_triangles(&heights, SAMPLES, SAMPLES, CHUNK_SIZE, CHUNK_SIZE, MAX_HEIGHT);
-        for v in &mut triangles {
-            let (wx, wz) = (v.position[0] + centre.x, v.position[2] + centre.z);
-            v.color = ground_weights(v.position[1], slope(wx, wz), wx, wz);
+        let mut paint = GroundPaint::new(grid, 5).expect("five layers");
+        for (col, row) in grid.all().samples() {
+            let p = grid.sample_xz(col, row) + Vec2::new(centre.x, centre.z);
+            paint.set_weights(col, row, &ground_weights(field.height(col, row), slope(p.x, p.y), p.x, p.y));
         }
-        world.add_component(ground, MeshData::new(triangles));
-        // Dokulu arazi (köşe rengi dokuların ağırlığı): pencereli oyun gölgelendiricisini kurarken kaydetti.
+        world.add_component(ground, MeshData::new(ground_vertices(&field, Some(&paint), GroundNormals::Faceted)));
+        // Dokulu arazi (boyası köşe renginde): pencereli oyun yüzeyini kurarken kaydetti.
         let look = world.get_resource::<modeller::GroundLook>().map(|g| g.0.clone()).expect("the windowed game registers the ground's surface first");
         world.add_component(ground, look);
         world.add_component(ground, MeshRenderer::new());
@@ -1254,7 +1251,7 @@ pub fn app() -> App<SimpleSceneState> {
             let font = scene.renderer.default_font();
             // Arazinin dokulu gölgelendiricisi. Derlenmemesi oyunun bir hatası — sınaması
             // `modeller::tests::the_ground_shader_composes`.
-            let surface = scene.renderer.add_solid_surface_material("dunya_arazi", modeller::GROUND_WGSL).unwrap_or_else(|e| panic!("{e}"));
+            let surface = scene.renderer.add_ground_surface("dunya_arazi", &modeller::ground_surface()).unwrap_or_else(|e| panic!("{e}"));
             scene.world.insert_resource(modeller::ground_look(surface));
             let water = scene.renderer.add_surface_material("dunya_su", modeller::WATER_WGSL).unwrap_or_else(|e| panic!("{e}"));
             scene.world.insert_resource(modeller::water_look(water));
@@ -1276,7 +1273,7 @@ pub mod studio {
     /// oyunun kaynağı, uçan kameranın durumu.
     pub fn setup(world: &mut World, renderer: &mut gizmo::renderer::Renderer) {
         let font = renderer.default_font();
-        let surface = renderer.add_solid_surface_material("dunya_arazi", modeller::GROUND_WGSL).unwrap_or_else(|e| panic!("{e}"));
+        let surface = renderer.add_ground_surface("dunya_arazi", &modeller::ground_surface()).unwrap_or_else(|e| panic!("{e}"));
         world.insert_resource(modeller::ground_look(surface));
         let water = renderer.add_surface_material("dunya_su", modeller::WATER_WGSL).unwrap_or_else(|e| panic!("{e}"));
         world.insert_resource(modeller::water_look(water));

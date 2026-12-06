@@ -46,68 +46,46 @@ impl crate::asset::AssetManager {
 
     /// The terrain surface as a flat-shaded triangle list, from `heights` (row-major, `0..=1`,
     /// `cols` along X and `rows` along Z) stretched over `width × depth`, centred on the origin,
-    /// `0..=max_height` tall — what [`create_terrain`](Self::create_terrain) uploads.
+    /// `0..=max_height` tall — what [`create_terrain`](Self::create_terrain) uploads. Empty for
+    /// heights that do not fit `cols × rows` or have no cell.
     ///
-    /// Each cell is split along the **same diagonal as `Collider::heightfield`'s cells**,
-    /// `(row, col)`–`(row+1, col+1)`, so the surface drawn and the surface collided with are the
-    /// same two triangles. They were the opposite diagonals until 2026-11-04: on any cell that is
-    /// not flat a body rested above or inside the ground it was drawn on.
+    /// The triangles are a [`HeightField`](gizmo_terrain::HeightField)'s — the one definition of the
+    /// cell's diagonal, which `Collider::heightfield` splits along too, so the surface drawn and the
+    /// surface collided with are the same two triangles. (They were the opposite diagonals until
+    /// 2026-11-04: on any cell that is not flat a body rested above or inside the ground it was drawn
+    /// on.) The texture coordinate repeats ten times across, for a plain textured material.
     pub fn terrain_triangles(heights: &[f32], cols: u32, rows: u32, width: f32, depth: f32, max_height: f32) -> Vec<Vertex> {
-        if cols < 2 || rows < 2 || heights.len() != (cols as usize) * (rows as usize) {
+        let Some(field) = unit_field(heights, cols, rows, width, depth, max_height) else {
             return Vec::new();
-        }
-        let at = |col: u32, row: u32| {
-            let h = heights[(row * cols + col) as usize];
-            Vec3::new(
-                -width / 2.0 + (col as f32 / (cols as f32 - 1.0)) * width,
-                h * max_height,
-                -depth / 2.0 + (row as f32 / (rows as f32 - 1.0)) * depth,
-            )
         };
-        // UV Mapping: Repeat 10 times across terrain so grass doesn't look stretched
-        let uv = |col: u32, row: u32| [(col as f32 / (cols as f32 - 1.0)) * 10.0, (row as f32 / (rows as f32 - 1.0)) * 10.0];
+        let uv = |p: Vec3| [(p.x / width + 0.5) * 10.0, (p.z / depth + 0.5) * 10.0];
         let mut out = Vec::with_capacity(((cols - 1) * (rows - 1) * 6) as usize);
-        for row in 0..rows - 1 {
-            for col in 0..cols - 1 {
-                // Counter-clockwise seen from +Y, the collider's own order.
-                let c00 = (col, row);
-                let c01 = (col + 1, row);
-                let c10 = (col, row + 1);
-                let c11 = (col + 1, row + 1);
-                for tri in [[c00, c10, c11], [c00, c11, c01]] {
-                    let p = tri.map(|(c, r)| at(c, r));
-                    let n = (p[1] - p[0]).cross(p[2] - p[0]);
-                    let normal = if n.length_squared() > 1e-12 { n.normalize() } else { Vec3::Y };
-                    for (i, &(c, r)) in tri.iter().enumerate() {
-                        out.push(Vertex {
-                            position: p[i].to_array(),
-                            normal: normal.to_array(),
-                            tex_coords: uv(c, r),
-                            ..Default::default()
-                        });
-                    }
-                }
+        for p in field.triangles() {
+            let n = (p[1] - p[0]).cross(p[2] - p[0]);
+            let normal = if n.length_squared() > 1e-12 { n.normalize() } else { Vec3::Y };
+            for corner in p {
+                out.push(Vertex { position: corner.to_array(), normal: normal.to_array(), tex_coords: uv(corner), ..Default::default() });
             }
         }
         out
     }
 
     /// The height of [`terrain_triangles`](Self::terrain_triangles)' surface at world `(x, z)`:
-    /// the same cell, the same diagonal, the same plane, so what is laid on it (a road, a
-    /// marker) sits on the ground as drawn. Clamped to the terrain's edge outside it; 0 for
-    /// heights that do not fit `cols × rows`.
+    /// [`HeightField::height_at`](gizmo_terrain::HeightField::height_at) of the same samples — the
+    /// same cell, the same diagonal, the same plane, so what is laid on it (a road, a marker) sits on
+    /// the ground as drawn. Clamped to the terrain's edge outside it; 0 for heights that do not fit
+    /// `cols × rows`.
     pub fn terrain_height_at(heights: &[f32], cols: u32, rows: u32, width: f32, depth: f32, max_height: f32, x: f32, z: f32) -> f32 {
-        if cols < 2 || rows < 2 || heights.len() != (cols as usize) * (rows as usize) {
-            return 0.0;
-        }
-        let fx = ((x + width / 2.0) / width * (cols as f32 - 1.0)).clamp(0.0, cols as f32 - 1.0);
-        let fz = ((z + depth / 2.0) / depth * (rows as f32 - 1.0)).clamp(0.0, rows as f32 - 1.0);
-        let (col, row) = ((fx as u32).min(cols - 2), (fz as u32).min(rows - 2));
-        let (u, v) = (fx - col as f32, fz - row as f32);
-        let h = |c: u32, r: u32| heights[(r * cols + c) as usize];
-        let (h00, h01, h10, h11) = (h(col, row), h(col + 1, row), h(col, row + 1), h(col + 1, row + 1));
-        // The cell's two triangles meet on the (row, col)–(row+1, col+1) diagonal.
-        let unit = if v >= u { h00 + (h11 - h10) * u + (h10 - h00) * v } else { h00 + (h01 - h00) * u + (h11 - h01) * v };
-        unit * max_height
+        unit_field(heights, cols, rows, width, depth, max_height).map_or(0.0, |field| field.height_at(x, z))
     }
+}
+
+/// The height field of a heightmap's `0..=1` samples stretched to `width × depth × max_height`, or
+/// `None` for samples that do not make one.
+fn unit_field(heights: &[f32], cols: u32, rows: u32, width: f32, depth: f32, max_height: f32) -> Option<gizmo_terrain::HeightField> {
+    if cols < 2 || rows < 2 {
+        return None;
+    }
+    let grid = gizmo_terrain::TerrainGrid::new(cols, rows, gizmo_math::Vec2::new(width / (cols - 1) as f32, depth / (rows - 1) as f32)).ok()?;
+    gizmo_terrain::HeightField::from_samples(grid, heights.iter().map(|h| h * max_height).collect()).ok()
 }

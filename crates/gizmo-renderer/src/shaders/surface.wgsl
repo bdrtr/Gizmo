@@ -39,6 +39,9 @@ struct SurfaceInput {
     uv: vec2<f32>,
     // The vertex colour.
     vertex_color: vec3<f32>,
+    // The vertex colour's alpha (`Vertex::color`'s fourth channel): 1 for a mesh that gives none. A
+    // painted ground's fourth layer weight (`gizmo_renderer::ground`), a cut-out's soft edge.
+    vertex_alpha: f32,
     // The geometric normal, tangent and bitangent in the world, interpolated: the front face's,
     // whichever face is drawn. Not unit length after interpolation.
     N: vec3<f32>,

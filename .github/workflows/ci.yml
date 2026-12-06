@@ -340,7 +340,7 @@ jobs:
         run: |
           cargo build --locked --target wasm32-unknown-unknown \
             -p gizmo-math -p gizmo-core -p gizmo-physics-core -p gizmo-physics-rigid \
-            -p gizmo-physics-soft -p gizmo-ai -p gizmo-animation -p gizmo-scene -p gizmo-rts
+            -p gizmo-physics-soft -p gizmo-ai -p gizmo-animation -p gizmo-scene -p gizmo-rts -p gizmo-terrain
       - name: Build browser graphics stack for wasm32 (renderer + app + facade)
         run: |
           cargo build --locked --target wasm32-unknown-unknown -p gizmo-renderer
@@ -358,7 +358,7 @@ jobs:
         run: |
           cargo clippy --locked --target wasm32-unknown-unknown \
             -p gizmo-math -p gizmo-core -p gizmo-physics-core -p gizmo-physics-rigid \
-            -p gizmo-physics-soft -p gizmo-ai -p gizmo-animation -p gizmo-scene -p gizmo-rts \
+            -p gizmo-physics-soft -p gizmo-ai -p gizmo-animation -p gizmo-scene -p gizmo-rts -p gizmo-terrain \
             -p gizmo-renderer \
             -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
           # `gizmo-editor` is NOT shipped in the browser — `demo-web` does not enable the facade's
