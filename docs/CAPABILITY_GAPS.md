@@ -2234,6 +2234,69 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16bi. A minimap (2026-12-06, Sovereignty's roadmap [MOTOR #7]; `harita`)
+
+~~**There was no minimap.**~~ **Closed.** A screen sprite could show pixels a game wrote at runtime
+(`SpriteImageWrites`), a sprite on a UI node filled its box, and the sight grid gave a byte a cell; but
+nothing mapped the ground to a canvas, painted the layers a strategy game's minimap has, outlined
+what the camera sees or turned a click on the minimap into a world point — and a click on it would
+also have been a click on the world behind it, had the minimap not been a UI node.
+
+- **`gizmo_rts::minimap`** (pure, no window): `MinimapArea` — a rectangle of the ground (`new` /
+  `centred`) on `width × height` pixels, both ways (`fraction_to_world`, `pixel_to_world`,
+  `world_to_pixel`, `pixel_of`); +X right, +Z down, so north (−Z) is up and the rows run as a
+  `SightGrid`'s do. `MinimapCanvas` — RGBA8, top row first, painted in layers over a kept base:
+  `set_base` (a colour per world point, once) or `set_base_rgba`; `clear`; `tint_cells` (a value a
+  cell of a `CellLayout` and a palette, alpha as coverage — who holds each region) and `tint` (a
+  colour per world point); `shade_sight` (the fog from the same bytes `write_texels` gives the fog of
+  war: never seen, seen before, in sight — the grid's cells need not be the canvas's pixels) and
+  `shade` (any grid of bytes); `icon` (a filled square of a colour and size at a world point); `line`,
+  `outline`, and `write_with_outline` (a copy with the view outlined, the canvas left as painted).
+- **Cheap:** each layer walks the canvas in runs of pixels over one cell, in `u16` (the loop widens),
+  allocating nothing. 256 × 256 (release, a loaded desktop): clear 5 µs, tints 40 µs, the fog from
+  80 × 80 cells 45 µs, 600 icons 15 µs; `harita`'s whole repaint ~0.14 ms, five times a second.
+- **`gizmo::rts`'s widget** (`render` + `physics` + `ui`): `minimap_image(renderer, &area)` loads the
+  image where the game has the renderer (its scene setup); `minimap_spawn(world, image, area, at,
+  size)` puts it on a UI node (`ZIndex(10)`, absolute at `at`, the game may give it a border) and
+  inserts the `Minimap` resource; `minimap_place` moves it (no change, no write);
+  `minimap_paint(world, |canvas, world| …)` clears to the base and hands the canvas over;
+  `minimap_show` sends the picture through `SpriteImageWrites` with the camera's view outlined when it
+  was painted or the outline moved by a pixel (a still camera sends nothing; a write still waiting is
+  replaced, not queued) — so the outline follows the camera every frame while the layers are painted
+  a few times a second; `minimap_input` gives `MinimapPointer { look, order }`: a left press inside
+  and the drag after it (kept to the map's edge when the pointer leaves) a point to look at, a right
+  press a point to order to — on the `HeightField` when there is one. The engine moves no camera.
+- **`camera_footprint(world, reach)`**: the window's four corners cast on the ground (the
+  `HeightField`, else the plane at `RtsBindings::ground_height`); a corner above the horizon or
+  further than `reach` along the ground is pulled in to `reach` the way it looks, so a camera tilted
+  to the sky still gives a trapezium.
+- **A press on the minimap is not the world's:** no new mechanism was needed — `rts_frame` already
+  asks `pointer_over_ui`, and the minimap is a node. So no box starts on it, a drag from it ends no
+  box, and a right click on it gives no ground order (`a_click_on_the_minimap_is_a_world_point_and_not_the_worlds_click`).
+- **Touch:** the first finger drives the mouse's left button (`Input::on_touch`), so a tap or a drag
+  on the minimap looks there (`a_tap_works_as_a_click`). A finger has no right button: ordering by the
+  minimap on a phone needs the game's own gesture (an armed move command, a long press).
+
+Tests: `gizmo_rts::minimap` (the mapping both ways, north up; the base kept and cleared to; tints by
+alpha, from cells and per point, of the wrong length nothing; the fog from a coarser, offset, smaller
+grid and from a `SightGrid`, the fog of war's bytes; icons centred, even sizes, cut at the edge; the
+outline joined, cut to the canvas, a kilometre-wide view cheap, NaN nothing); `gizmo::rts`'s widget
+(a click and a drag are world points and not the world's, a right click is an order and the rules
+give none, off the minimap the world has its clicks; a tap; the outline follows the camera and is
+sent only when it moves; corners above the horizon pulled in).
+`harita --test`: 251 repaints over fifty seconds — the hall's icon, a never-seen corner black, your
+region in sight tinted, the scout's trail dimmed (208 checks), each enemy drawn exactly when in sight
+(0 wrong); a click on the minimap looks at the point under it exactly, the drag after it at the map's
+corner, the selection untouched; the view outline at the camera's new footprint and gone from the
+old; a right click on the minimap sends the two selected soldiers 36 m nearer in 3 s, the rest stay;
+a click in the world still selects.
+
+Not done / seen in the render: the minimap is a 256 × 256 canvas drawn at 240 px and sampled
+linearly, so the one-pixel outline and 3-pixel icons are a little soft (a canvas the size it is
+shown, or nearest sampling, is the game's choice); the fog's edge is the sight cells' staircase
+(3 pixels a 2 m cell); a minimap that turns with the camera is not offered (Sovereignty's north is
+always up).
+
 ### C16bh. What each player sees (2026-12-06, Sovereignty's roadmap [MOTOR #6]; `sis`)
 
 ~~**The fog of war was drawn, but nothing said what a player sees.**~~ **Closed.** The renderer has

@@ -30,6 +30,9 @@
 //!   stretches, and [`RailTraffic`]: routes, block signalling, wagons that never meet head on.
 //! - [`sight`]: what each player sees — the [`SightGrid`] of unexplored, explored and visible
 //!   cells under a fog of war, fed the players' eyes each sight update.
+//! - [`minimap`]: the minimap as pixels — the [`MinimapArea`] between a rectangle of the ground and
+//!   a canvas, both ways, and the [`MinimapCanvas`] painted in layers: the ground, who holds what,
+//!   the fog, icons and the camera's view.
 //! - [`controller`]: [`RtsController`], all of the above as one function of one frame.
 //!
 //! The engine does not decide what an order *does*. A right click is an [`OrderKind::Smart`]
@@ -42,6 +45,7 @@ pub mod formation;
 pub mod gesture;
 pub mod graph;
 pub mod groups;
+pub mod minimap;
 pub mod order;
 pub mod placement;
 pub mod rail;
@@ -57,6 +61,7 @@ pub use placement::{line_cells, CellRect, Footing, LineConfirmed, PlacementConfi
 pub use selection::{Candidate, SelectMode, Selectable, Selection};
 pub use graph::Graph;
 pub use rail::{Going, RailNetwork, RailTraffic};
+pub use minimap::{CellLayout, MinimapArea, MinimapCanvas};
 pub use sight::{SightGrid, SightSource, SightState};
 pub use spatial::PointGrid;
 

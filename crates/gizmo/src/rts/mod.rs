@@ -14,6 +14,10 @@
 //!   let it be clicked or boxed: what a player cannot see, the player cannot pick.
 //! - [`sight_to_fog_of_war`] (with `render`) draws one player's [`SightGrid`] as the renderer's
 //!   fog of war.
+//! - The minimap ([`minimap_spawn`], [`minimap_paint`], [`minimap_input`], [`minimap_show`]): a
+//!   [`MinimapCanvas`] the game paints, shown as a UI node, the camera's view outlined on it
+//!   ([`camera_footprint`]), a click on it a world point to look at or order to — and not a click on
+//!   the world.
 //!
 //! ```no_run
 //! # use gizmo::prelude::*;
@@ -40,9 +44,13 @@ pub use fog::sight_to_fog_of_war;
 #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
 mod frame;
 #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
+mod minimap_widget;
+#[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
 mod overlay;
 
 #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
 pub use frame::{ground_under_cursor, rts_frame, rts_setup, under_pointer, RtsBindings};
+#[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
+pub use minimap_widget::{camera_footprint, minimap_image, minimap_input, minimap_paint, minimap_place, minimap_show, minimap_spawn, Minimap, MinimapPointer};
 #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
 pub use overlay::{rts_overlays, BarMode, HealthBar, RingColour, RtsStyle};
