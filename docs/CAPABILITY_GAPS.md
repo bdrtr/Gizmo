@@ -2446,6 +2446,11 @@ road speeds a walker by half and a cart by three quarters. Two gaps, closed:
 - ~~**Fast ground was as fast for every agent.**~~ **Closed.** `NavAgent::road_affinity`: on ground
   of speed `s` an agent moves `1 + (s − 1) × road_affinity` times its top speed. Test: on a 1.5
   road a cart at affinity 1.5 goes 1.75 / 1.5 times as far as a walker.
+- ~~**A bonus on every road was not to be had.**~~ **Closed** (2026-12-06, Sovereignty's Mongol
+  post roads: "yoldaki tüm birlikler ek +%10 hız"). Affinity scales a road's own gain, so a tenth
+  more on every road was a different affinity for each. `NavAgent::road_bonus`: a factor on top on
+  any ground faster than open ground, none on open ground. Test: 1.1 is a tenth farther on a 1.25
+  and on a 1.5 road alike, nothing off them.
 
 ### C16ax. A ribbon along a curve, on the ground (2026-11-30, Sovereignty's phase 2, roadmap #14; `yol`)
 

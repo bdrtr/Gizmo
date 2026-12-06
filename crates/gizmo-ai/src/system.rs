@@ -256,8 +256,9 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
         .zip(agent_entities.iter())
         .map(|(p, &id)| {
             let ground = p.map_or(1.0, |p| grid.speed_at_world(p));
-            let affinity = agents.get_mut(id).map_or(1.0, |a| a.road_affinity);
-            (1.0 + (ground - 1.0) * affinity).max(0.1)
+            let (affinity, bonus) = agents.get_mut(id).map_or((1.0, 1.0), |a| (a.road_affinity, a.road_bonus));
+            let on_road = if ground > 1.0 { bonus } else { 1.0 };
+            ((1.0 + (ground - 1.0) * affinity) * on_road).max(0.1)
         })
         .collect();
     let moving: Vec<bool> = agent_entities.iter().map(|&id| agents.get_mut(id).is_some_and(|a| a.target.is_some())).collect();
@@ -1177,7 +1178,30 @@ mod frame_tests {
     /// speed 2 it covers about twice the ground in the same time.
     #[test]
     fn an_agent_on_a_road_moves_faster() {
-        let walked = |speed: f32, affinity: f32| {
+        let walked = |speed: f32, affinity: f32| walked_with(speed, affinity, 1.0);
+        let (plain, road) = (walked(1.0, 1.0), walked(2.0, 1.0));
+        assert!(road > plain * 1.8, "plain {plain} m, road {road} m in 3 s");
+        // A cart built for roads gains more from the same road: 1 + (1.5 − 1) × 1.5 = 1.75.
+        let (walker, cart) = (walked(1.5, 1.0), walked(1.5, 1.5));
+        assert!((cart / walker - 1.75 / 1.5).abs() < 0.06, "walker {walker} m, cart {cart} m");
+    }
+
+    /// A road bonus is a factor on any road, the same on a slow one as on a fast one, and nothing
+    /// on open ground.
+    #[test]
+    fn a_road_bonus_speeds_an_agent_on_every_road_alike() {
+        for road in [1.25, 1.5] {
+            let (without, with) = (walked_with(road, 1.0, 1.0), walked_with(road, 1.0, 1.1));
+            assert!((with / without - 1.1).abs() < 0.03, "on a road of {road}: {without} m, then {with} m");
+        }
+        let (without, with) = (walked_with(1.0, 1.0, 1.0), walked_with(1.0, 1.0, 1.1));
+        assert!((with - without).abs() < 0.01, "open ground: {without} m, then {with} m");
+    }
+
+    /// How far an agent at 2 m/s walks in 3 s over ground of `speed`, by its road affinity and
+    /// bonus.
+    fn walked_with(speed: f32, affinity: f32, bonus: f32) -> f32 {
+        {
             let mut world = World::new();
             world.insert_resource({
                 let mut g = NavGrid::centred_on(1.0, 80, 10, Vec3::ZERO);
@@ -1195,15 +1219,11 @@ mod frame_tests {
             let mut a = NavAgent::new(2.0, 20.0, 0.5);
             a.target = Some(Vec3::new(35.0, 0.0, 0.5));
             a.road_affinity = affinity;
+            a.road_bonus = bonus;
             world.add_component(e, a);
             walk(&mut world, 3.0);
             world.query::<&Transform>().get(e).unwrap().position.x + 30.0
-        };
-        let (plain, road) = (walked(1.0, 1.0), walked(2.0, 1.0));
-        assert!(road > plain * 1.8, "plain {plain} m, road {road} m in 3 s");
-        // A cart built for roads gains more from the same road: 1 + (1.5 − 1) × 1.5 = 1.75.
-        let (walker, cart) = (walked(1.5, 1.0), walked(1.5, 1.5));
-        assert!((cart / walker - 1.75 / 1.5).abs() < 0.06, "walker {walker} m, cart {cart} m");
+        }
     }
 
     /// Agents with a separation group push off their own group only: two walking abreast, half a

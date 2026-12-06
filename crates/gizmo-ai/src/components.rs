@@ -219,6 +219,11 @@ pub struct NavAgent {
     /// as it is; a cart built for roads more (a stone road's +50% is +75% to an ox cart at 1.5).
     #[serde(default = "one")]
     pub road_affinity: f32,
+    /// A factor on top of that on any fast ground, whatever its speed: 1.1 is a tenth faster on
+    /// every road (a nation whose post roads speed everyone on them). 1, the default, adds nothing;
+    /// open ground (speed 1 or less) never takes it.
+    #[serde(default = "one")]
+    pub road_bonus: f32,
     /// Where a yielding agent last arrived: pushed aside, it walks back once nobody presses on it.
     /// A new order clears it. Runtime, not saved.
     #[serde(skip)]
@@ -319,6 +324,7 @@ impl NavAgent {
             pass_key: None,
             travel: crate::pathfinding::Travel::Land,
             road_affinity: 1.0,
+            road_bonus: 1.0,
             holds: None,
             flow_goal: None,
             speed_cap: None,
