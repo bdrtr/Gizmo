@@ -2507,6 +2507,9 @@ fn the_editor_viewport_reflects_a_probe_captured_without_furniture() {
         renderer.taa = None;
         renderer.ssgi = None;
         renderer.ssr = None;
+        // No bloom: since the mip-chain bloom (6bdeb1e1, 2026-11-20) the point light's highlight in the
+        // mirror spreads over the whole mirror and whitens the colour this reads — 0.96 with it on.
+        renderer.bloom_intensity = 0.0;
         let mut assets = AssetManager::new();
         let mut world = World::new();
         let tex = assets.create_white_texture(
@@ -2626,7 +2629,8 @@ fn the_editor_viewport_reflects_a_probe_captured_without_furniture() {
     // (r + b)/2 − g: positive for the magenta wall, negative for the green furniture. The editor
     // exposes and blooms more than the game path, so the wall comes out a pale pink — a margin, not
     // a hue threshold. Measured: 15.33; −14.12 with the furniture captured (the `EditorOnly` skip
-    // removed); 1.63 with the studio never capturing.
+    // removed); 1.63 with the studio never capturing. With the bloom off (2026-12-06, the studio now
+    // draws through the game path): 113.74, and −113.41 with the furniture captured.
     let (mut magenta, mut n) = (0.0f64, 0.0f64);
     for y in 42..86usize {
         for x in 42..86usize {
