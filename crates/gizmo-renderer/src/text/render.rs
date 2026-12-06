@@ -567,7 +567,10 @@ impl TextRenderer {
     /// Also forgets what was uploaded: the overlay is drawn from the upload counts by
     /// [`Renderer::run_post_processing`](crate::Renderer::run_post_processing), so a frame that
     /// queues nothing must not repaint last frame's HUD.
-    pub fn begin_frame(&mut self) {
+    ///
+    /// An atlas that filled last frame starts over here, between frames ([`GlyphAtlas::start_over`]).
+    pub fn begin_frame(&mut self, queue: &wgpu::Queue) {
+        self.atlas.start_over(queue);
         self.world.clear();
         self.rects.clear();
         self.screen.clear();

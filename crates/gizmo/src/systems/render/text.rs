@@ -934,7 +934,7 @@ pub fn record_text(
         // Nothing to draw — but the overlay draws from what was last uploaded, so forget it, or
         // a HUD removed this frame would stay on screen.
         if let Some(text) = renderer.text.as_mut() {
-            text.begin_frame();
+            text.begin_frame(&renderer.queue);
         }
         return;
     }
@@ -948,7 +948,7 @@ pub fn record_text(
         return;
     };
 
-    text.begin_frame();
+    text.begin_frame(queue);
     let lookups = TextLookups::new(world);
     // Backgrounds first in the source too, though the renderer keeps them under the glyphs
     // whatever order they arrive in — `TextRenderer::queue_rect` says so.

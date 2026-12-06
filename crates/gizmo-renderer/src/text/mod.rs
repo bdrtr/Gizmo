@@ -1003,9 +1003,8 @@ pub struct GlyphEntry {
 
 /// The key a glyph is cached under.
 ///
-/// `px` is rounded to a whole pixel: a size slider sweeping 15.9 → 16.1 must not rasterise three
-/// copies of every glyph into an atlas that never evicts. The cost is that text at 15.9 px is
-/// rasterised at 16 and scaled by 0.994 when drawn, which is invisible and bounded.
+/// `px` is the size the glyph is rasterised at, [`raster_px`]: a size slider sweeping 15.9 → 16.1 must not
+/// rasterise three copies of every glyph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphKey {
     font: u32,
@@ -1020,7 +1019,8 @@ struct GlyphKey {
 /// above short glyphs on a tall row and it is the right first cut — a real packer matters when the
 /// atlas is close to full, and this one reports when it is instead of pretending.
 ///
-/// Nothing is ever evicted. See [`is_full`](Self::is_full) for what happens when it fills.
+/// Nothing is evicted one glyph at a time: when a glyph does not fit, the atlas is emptied and starts over
+/// at the next frame ([`is_full`](Self::is_full)).
 pub struct GlyphAtlas {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
@@ -1035,8 +1035,10 @@ pub struct GlyphAtlas {
     /// difference is that it does not sample a texture.
     solid_uv: [f32; 4],
     entries: HashMap<GlyphKey, GlyphEntry>,
-    /// Set once a glyph did not fit. Sticky: the atlas does not recover by itself.
+    /// Set once a glyph did not fit; the atlas starts over at the next frame ([`start_over`](Self::start_over)).
     full: bool,
+    /// How many times it started over.
+    restarts: u32,
 }
 
 /// Where the next glyph goes.
@@ -1094,6 +1096,26 @@ impl std::fmt::Debug for GlyphAtlas {
             .finish()
     }
 }
+
+/// The size, in whole pixels, a glyph asked for at `px` is rasterised at.
+///
+/// Below 32 px it is `px` rounded, and the glyph is drawn at the size it was rasterised at. From 32 up it is
+/// rounded **up** to a step of a sixteenth of its power of two (2 px from 32, 4 from 64, 8 from 128…) and the
+/// glyph is drawn scaled down to `px`, at most about 6 %. Without the steps a heading that grows or shrinks
+/// (a `UiTransform` scale animated over a second) rasterised every glyph of it at every pixel size it passed:
+/// Aevum's age-up title, nine glyphs from 225 px down to 133, filled a 1024 px atlas in one animation, and the
+/// atlas then drew none of the digits the clock needed next (2026-12-06).
+fn raster_px(px: f32) -> u32 {
+    let r = px.round().max(1.0) as u32;
+    if r < 32 {
+        return r;
+    }
+    let step = 1 << (r.ilog2() - 4);
+    r.div_ceil(step) * step
+}
+
+/// The side of the fully-opaque patch.
+const SOLID: u32 = 4;
 
 /// One pixel of padding around every glyph, so a linear sampler on one glyph cannot reach into its
 /// neighbour. Without it, text at a non-integer position grows a faint edge of whatever was packed
@@ -1170,28 +1192,8 @@ impl GlyphAtlas {
         });
         let mut packer = ShelfPacker::new(size);
         // Packed FIRST, so it exists whatever happens to the atlas later — a full atlas must still
-        // be able to draw a background. `SOLID` is larger than the one texel a solid quad needs:
-        // the UV below addresses the middle of it, so a linear sampler at any scale stays inside
-        // the patch instead of blending in whatever glyph was packed beside it.
-        const SOLID: u32 = 4;
-        let (sx, sy) = packer
-            .reserve(SOLID, SOLID)
-            .expect("an atlas is at least 64 px and the solid patch is 4");
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d { x: sx, y: sy, z: 0 },
-                aspect: wgpu::TextureAspect::All,
-            },
-            &[0xFF; (SOLID * SOLID) as usize],
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(SOLID),
-                rows_per_image: Some(SOLID),
-            },
-            wgpu::Extent3d { width: SOLID, height: SOLID, depth_or_array_layers: 1 },
-        );
+        // be able to draw a background, and one that starts over packs it again at the same place.
+        let (sx, sy) = Self::pack_solid(&mut packer, queue, &texture);
         let s = size as f32;
         let solid_uv = [
             (sx + 1) as f32 / s,
@@ -1209,7 +1211,65 @@ impl GlyphAtlas {
             solid_uv,
             entries: HashMap::new(),
             full: false,
+            restarts: 0,
         }
+    }
+
+    /// Reserves and uploads the fully-opaque patch. `SOLID` is larger than the one texel a solid quad needs:
+    /// the UV addresses the middle of it, so a linear sampler at any scale stays inside the patch instead of
+    /// blending in whatever glyph was packed beside it.
+    fn pack_solid(packer: &mut ShelfPacker, queue: &wgpu::Queue, texture: &wgpu::Texture) -> (u32, u32) {
+        let (sx, sy) = packer.reserve(SOLID, SOLID).expect("an atlas is at least 64 px and the solid patch is 4");
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: sx, y: sy, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &[0xFF; (SOLID * SOLID) as usize],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SOLID), rows_per_image: Some(SOLID) },
+            wgpu::Extent3d { width: SOLID, height: SOLID, depth_or_array_layers: 1 },
+        );
+        (sx, sy)
+    }
+
+    /// Empties a full atlas: every glyph is forgotten, the texture is cleared (a glyph's padding must read
+    /// nothing, not the glyph packed there before), and the solid patch is packed again where it was. Its
+    /// owner calls this between frames, never inside one: the glyphs queued so far this frame point into
+    /// the atlas. Does nothing to an atlas that is not full.
+    pub fn start_over(&mut self, queue: &wgpu::Queue) {
+        if !self.full {
+            return;
+        }
+        let n = self.packer.size;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &vec![0u8; (n * n) as usize],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n), rows_per_image: Some(n) },
+            wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+        );
+        self.packer = ShelfPacker::new(n);
+        let at = Self::pack_solid(&mut self.packer, queue, &self.texture);
+        debug_assert_eq!(
+            [(at.0 + 1) as f32 / n as f32, (at.1 + 1) as f32 / n as f32],
+            [self.solid_uv[0], self.solid_uv[1]],
+            "the solid patch moved"
+        );
+        self.entries.clear();
+        self.full = false;
+        self.restarts += 1;
+    }
+
+    /// How many times the atlas filled and started over.
+    #[must_use]
+    pub fn restarts(&self) -> u32 {
+        self.restarts
     }
 
     /// The bind group holding the atlas texture and its sampler.
@@ -1262,9 +1322,10 @@ impl GlyphAtlas {
 
     /// Whether a glyph has failed to fit.
     ///
-    /// Sticky, and it never clears: once the atlas is full, later glyphs are simply not drawn, and
-    /// a renderer that quietly stopped drawing some of the text is exactly the failure this flag
-    /// exists to make visible. A caller that hits it wants a bigger atlas.
+    /// Until the frame ends: the glyphs that did not fit are not drawn this frame, and the text
+    /// renderer empties the atlas before the next ([`start_over`](Self::start_over)), which rasterises
+    /// what it draws again. It used to be sticky, and an atlas filled once — by a title animating
+    /// through sizes — drew none of the new glyphs for the rest of the game.
     #[must_use]
     pub fn is_full(&self) -> bool {
         self.full
@@ -1282,9 +1343,18 @@ impl GlyphAtlas {
         glyph: u16,
         px: f32,
     ) -> Option<GlyphEntry> {
-        let key = GlyphKey { font: font.0, glyph, px: px.round().max(1.0) as u32 };
+        let key = GlyphKey { font: font.0, glyph, px: raster_px(px) };
+        // (a size rasterised a step up is drawn scaled down to the size asked for; below 32 px the two are one)
+        let k = px.round().max(1.0) / key.px as f32;
+        let drawn = |e: GlyphEntry| {
+            if k == 1.0 {
+                e
+            } else {
+                GlyphEntry { size: [e.size[0] * k, e.size[1] * k], offset: [e.offset[0] * k, e.offset[1] * k], ..e }
+            }
+        };
         if let Some(entry) = self.entries.get(&key) {
-            return Some(*entry);
+            return Some(drawn(*entry));
         }
         if self.full {
             return None;
@@ -1302,11 +1372,16 @@ impl GlyphAtlas {
 
         let Some((x, y)) = self.packer.reserve(w, h) else {
             self.full = true;
-            tracing::warn!(
-                atlas = self.packer.size,
-                packed = self.entries.len(),
-                "[Text] glyph atlas is full; further glyphs will not be drawn"
-            );
+            // (once loudly; an atlas that fills again and again is said once a restart at debug level)
+            if self.restarts == 0 {
+                tracing::warn!(
+                    atlas = self.packer.size,
+                    packed = self.entries.len(),
+                    "[Text] glyph atlas is full; it starts over at the next frame"
+                );
+            } else {
+                tracing::debug!(restarts = self.restarts, packed = self.entries.len(), "[Text] glyph atlas is full again");
+            }
             return None;
         };
 
@@ -1345,7 +1420,7 @@ impl GlyphAtlas {
             offset: [bounds.min.x, bounds.min.y],
         };
         self.entries.insert(key, entry);
-        Some(entry)
+        Some(drawn(entry))
     }
 
 }
@@ -2161,6 +2236,23 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
         assert!(placed.len() > 10, "only {} rectangles fitted in 64²", placed.len());
     }
 
+    /// Below 32 px a glyph is rasterised at its size; from 32 up at a step of a sixteenth of its power of
+    /// two, never smaller than asked — a title shrinking from 225 px to 133 passes 5 raster sizes, not 15.
+    #[test]
+    fn large_glyphs_are_rasterised_at_a_few_sizes() {
+        assert_eq!((1..32).map(|p| raster_px(p as f32)).collect::<Vec<_>>(), (1..32).collect::<Vec<u32>>());
+        assert_eq!(raster_px(15.6), 16);
+        assert_eq!([raster_px(32.0), raster_px(33.0), raster_px(63.0), raster_px(64.0), raster_px(65.0)], [32, 34, 64, 64, 68]);
+        for p in 32..2000u32 {
+            let r = raster_px(p as f32);
+            assert!(r >= p && (r - p) as f32 <= p as f32 / 16.0, "{p} px rasterised at {r}");
+        }
+        let sizes: std::collections::BTreeSet<u32> = (133..=225).map(|p| raster_px(p as f32)).collect();
+        assert_eq!(sizes.len(), 13, "93 sizes, a raster every 8 px: {sizes:?}");
+        let animated: std::collections::BTreeSet<u32> = (133..=151).chain([180, 225]).map(|p| raster_px(p as f32)).collect();
+        assert_eq!(animated.len(), 5, "{animated:?}");
+    }
+
     #[test]
     fn a_glyph_larger_than_the_atlas_is_refused_rather_than_wrapped() {
         let mut atlas = ShelfPacker::new(64);
@@ -2274,6 +2366,70 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
             }
         }
         assert_eq!(outside_max, 0, "something was written outside every packed glyph");
+    }
+
+    /// A glyph rasterised a step up is drawn at the size asked for: its box and offset scaled down, its
+    /// texture the step's. And the two sizes share one raster.
+    #[test]
+    fn a_large_glyph_is_drawn_at_its_size_from_the_steps_raster() {
+        let _gpu = crate::test_gpu::gpu_lock();
+        let Some((device, queue)) = pollster::block_on(crate::test_gpu::headless_device()) else {
+            eprintln!("skipping: no usable GPU adapter");
+            return;
+        };
+        let (lib, id) = library();
+        let mut atlas = GlyphAtlas::new(&device, &queue, 256);
+        let glyph = lib.layout(id, 40.0, "A").expect("layout").glyphs[0].glyph;
+        let step = atlas.glyph(&queue, &lib, id, glyph, 40.0).expect("40 px");
+        let asked = atlas.glyph(&queue, &lib, id, glyph, 39.0).expect("39 px");
+        assert_eq!(atlas.len(), 1, "39 and 40 px are one raster");
+        assert_eq!(asked.uv, step.uv);
+        let k = 39.0 / 40.0;
+        for i in 0..2 {
+            assert!((asked.size[i] - step.size[i] * k).abs() < 1e-4, "{asked:?} vs {step:?}");
+            assert!((asked.offset[i] - step.offset[i] * k).abs() < 1e-4, "{asked:?} vs {step:?}");
+        }
+    }
+
+    /// An atlas that fills draws nothing more that frame, and starts over at the next: empty, cleared, the
+    /// solid patch where it was, and the glyphs it is asked for packed again. It used to stay full, and a
+    /// game drew none of its new glyphs for the rest of the session.
+    #[test]
+    fn a_full_atlas_starts_over() {
+        let _gpu = crate::test_gpu::gpu_lock();
+        let Some((device, queue)) = pollster::block_on(crate::test_gpu::headless_device()) else {
+            eprintln!("skipping: no usable GPU adapter");
+            return;
+        };
+        let (lib, id) = library();
+        let mut atlas = GlyphAtlas::new(&device, &queue, 64);
+        let solid = atlas.solid_uv();
+        let glyph = lib.layout(id, 16.0, "A").expect("layout").glyphs[0].glyph;
+        let mut px = 10.0;
+        while atlas.glyph(&queue, &lib, id, glyph, px).is_some() {
+            px += 1.0;
+            assert!(px < 64.0, "a 64 px atlas never filled");
+        }
+        assert!(atlas.is_full());
+        let packed = atlas.len();
+        assert!(atlas.glyph(&queue, &lib, id, glyph, 10.0).is_some(), "what is packed still draws this frame");
+
+        atlas.start_over(&queue);
+        assert!(!atlas.is_full());
+        assert!(atlas.is_empty());
+        assert_eq!(atlas.restarts(), 1);
+        assert_eq!(atlas.solid_uv(), solid);
+        let pixels = read_atlas(&device, &queue, &atlas);
+        let n = atlas.size() as usize;
+        assert_eq!(pixels[(n / 2) * n + n / 2], 0, "the old glyphs were not cleared");
+        let (sx, sy) = ((solid[0] * n as f32) as usize, (solid[1] * n as f32) as usize);
+        assert_eq!(pixels[sy * n + sx], 255, "the solid patch was not packed again");
+
+        assert!(atlas.glyph(&queue, &lib, id, glyph, px).is_some(), "the glyph that did not fit now does");
+        assert_eq!(atlas.len(), 1);
+        atlas.start_over(&queue);
+        assert_eq!((atlas.len(), atlas.restarts()), (1, 1), "an atlas that is not full is left alone");
+        let _ = packed;
     }
 
     /// The atlas texture as one byte per pixel.
