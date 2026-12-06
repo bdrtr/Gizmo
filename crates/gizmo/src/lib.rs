@@ -230,6 +230,9 @@ fn register_facade_components(reg: &mut scene::registry::SceneRegistry) {
     #[cfg(feature = "ui")]
     {
         reg_or_warn!(gizmo_ui::UiRoot, "UiRoot");
+        // (a root laid out in the window's safe area — a HUD's place on a phone; 2026-12-02, registered
+        // when the scene-fidelity test caught it)
+        reg_or_warn!(gizmo_ui::SafeAreaRoot, "SafeAreaRoot");
         reg_or_warn!(gizmo_ui::Node, "Node");
         reg_or_warn!(gizmo_ui::Style, "Style");
         reg_or_warn!(gizmo_ui::BackgroundColor, "BackgroundColor");
