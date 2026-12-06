@@ -15,7 +15,8 @@
 //! not book against one another. A switch or a crossing is held by the wagons a gap either side of
 //! it going through it the same way (or the very way back, when they may pass); one coming through
 //! it another way waits a gap short of it.
-//! A wagon standing at an end of track is at the platform: others come in beside it.
+//! A wagon standing at an end of track, or where another stops, is at the platform: the other comes
+//! in beside it.
 //!
 //! Wagons are points on their route, metres along it; one stands at the centre of a cell or on the
 //! straight line between two neighbours' centres. Pure arithmetic over keys kept in order:
@@ -498,8 +499,10 @@ impl RailTraffic {
         // Which way it faces where it is going to: round a corner, its new way.
         let (here, there, facing) = (point(net, w), point(net, &next), heading(net, &next));
         for (&other_id, other) in &self.wagons {
-            // One standing at the end of the line is at the platform, out of the way.
-            if other_id == id || (other.going != Going::Moving && net.is_end(other.path[other.index(net.cell).min(other.path.len() - 1)])) {
+            // One standing at the end of the line, or where this one stops, is at the platform:
+            // they stand there together.
+            let stands = other.path[other.index(net.cell).min(other.path.len() - 1)];
+            if other_id == id || (other.going != Going::Moving && (net.is_end(stands) || Some(&stands) == w.path.last())) {
                 continue;
             }
             let at = point(net, other);
@@ -761,6 +764,23 @@ mod tests {
         });
         assert_eq!(traffic.position(&net, 1), Some(net.centre_of((5, 4))));
         assert!(!cells.contains(&(6, 0)), "it turned at the switch");
+    }
+
+    /// A platform partway along a line: a wagon standing there waiting to go one way, another coming
+    /// to stop there from the other. The one coming comes in beside it, then the other goes.
+    #[test]
+    fn wagons_share_the_cell_they_stop_at() {
+        let net = line(12);
+        let mut traffic = RailTraffic::new(4.0);
+        traffic.add(&net, 1, (2, 0), 5.0);
+        traffic.add(&net, 2, (11, 0), 5.0);
+        traffic.send(&net, 2, (2, 0));
+        run(&mut traffic, &net, 0.5, |_| {});
+        traffic.send(&net, 1, (11, 0));
+        assert_eq!(traffic.going(1), Some(Going::Waiting), "the line is booked the other way");
+        run(&mut traffic, &net, 12.0, |_| {});
+        assert_eq!(traffic.position(&net, 2), Some(net.centre_of((2, 0))), "in beside it");
+        assert_eq!(traffic.position(&net, 1), Some(net.centre_of((11, 0))), "then away");
     }
 
     /// Wagons that may pass go through a switch both ways at once, branch to main line and back,

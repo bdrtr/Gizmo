@@ -2253,7 +2253,10 @@ shortest way, but there was nothing that runs on track alone and never into anot
   of it going through it the same way; one going through it another way waits a gap short of it.
   `set_passes` (a passing place at every switch: Sovereignty's Makas technology) lets two wagons
   that both may pass book against each other, meet on a line and share a switch the very way back.
-  Sent elsewhere halfway along a stretch, a wagon runs on to the next node and turns there; the
+  A wagon standing where another stops — a platform partway along a line, beside a station —
+  takes it in beside it rather than holding it a gap short (found by Sovereignty's rail line: the
+  two waited on each other for ever). Sent elsewhere halfway along a stretch, a wagon runs on to
+  the next node and turns there; the
   track lifted ahead of it, it stops at the last piece before the gap. Pure arithmetic over ordered
   keys: deterministic.
 
