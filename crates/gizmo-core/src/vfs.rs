@@ -257,6 +257,18 @@ pub fn list(dir: impl AsRef<std::path::Path>) -> Vec<String> {
 /// `write_pack("assets", "assets", out)` packs a game's `assets/` folder for the browser.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_pack(dir: &std::path::Path, prefix: &str, out: &mut impl std::io::Write) -> std::io::Result<usize> {
+    write_pack_where(dir, prefix, out, |_| true)
+}
+
+/// [`write_pack`] of only the files `keep` accepts, by their path relative to `dir` (`/`-separated): a game
+/// that splits its assets into packs — what its first screen needs, and what can come after it.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_pack_where(
+    dir: &std::path::Path,
+    prefix: &str,
+    out: &mut impl std::io::Write,
+    keep: impl Fn(&str) -> bool,
+) -> std::io::Result<usize> {
     fn walk(d: &std::path::Path, rel: &str, files: &mut Vec<(String, std::path::PathBuf)>) -> std::io::Result<()> {
         let mut entries: Vec<_> = std::fs::read_dir(d)?.flatten().collect();
         entries.sort_by_key(|e| e.file_name());
@@ -273,6 +285,7 @@ pub fn write_pack(dir: &std::path::Path, prefix: &str, out: &mut impl std::io::W
     }
     let mut files = Vec::new();
     walk(dir, "", &mut files)?;
+    files.retain(|(rel, _)| keep(rel));
     out.write_all(PACK_MAGIC)?;
     for (rel, p) in &files {
         let path = key(&format!("{prefix}/{rel}"));
@@ -315,6 +328,26 @@ mod tests {
         assert!(read("packed/missing").is_err());
         mount_file("made/x.png", vec![7u8]);
         assert_eq!(&*read("made/x.png").unwrap(), &[7u8]);
+    }
+
+    /// A folder split into two packs by a filter: each holds its part, and mounted one after the other
+    /// they answer for the whole folder — the second adding to the first, not replacing it.
+    #[test]
+    fn a_folder_split_into_two_packs_mounts_whole() {
+        let dir = std::env::temp_dir().join(format!("gizmo-vfs-split-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("music")).unwrap();
+        std::fs::write(dir.join("a.txt"), b"alpha").unwrap();
+        std::fs::write(dir.join("music/song.ogg"), b"la").unwrap();
+        let later = |rel: &str| rel.starts_with("music/");
+        let (mut first, mut second) = (Vec::new(), Vec::new());
+        assert_eq!(write_pack_where(&dir, "split", &mut first, |r| !later(r)).unwrap(), 1);
+        assert_eq!(write_pack_where(&dir, "split", &mut second, later).unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(mount_pack(&first), Ok(1));
+        assert!(exists("split/a.txt") && !exists("split/music/song.ogg"));
+        assert_eq!(mount_pack(&second), Ok(1));
+        assert_eq!(&*read("split/music/song.ogg").unwrap(), b"la");
+        assert_eq!(&*read("split/a.txt").unwrap(), b"alpha", "the second pack replaced the first");
     }
 
     /// A game's own file is written whole (a crash mid-write leaves the old one: it goes to `.tmp` first),
