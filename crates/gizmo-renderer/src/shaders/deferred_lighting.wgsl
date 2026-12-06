@@ -368,6 +368,32 @@ fn local_lighting(
     return total;
 }
 
+// One pixel's step along the surface in `axis`'s direction (as `dpdx`/`dpdy` give it), from the
+// neighbour on that side or the one on the other — whichever lies more nearly in the plane square to
+// `n`, the surface's normal: on a solid's edge, the one on the same face. A neighbour off the image or
+// unwritten is not taken; with neither, zero (`receiver_axes` then takes `n`'s plane).
+fn surface_step(at: vec2<i32>, axis: vec2<i32>, here: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let size = vec2<i32>(textureDimensions(t_position_rel_camera));
+    let ahead = at + axis;
+    let behind = at - axis;
+    let a = textureLoad(t_position_rel_camera, clamp(ahead, vec2<i32>(0), size - 1), 0);
+    let b = textureLoad(t_position_rel_camera, clamp(behind, vec2<i32>(0), size - 1), 0);
+    let a_ok = all(ahead >= vec2<i32>(0)) && all(ahead < size) && abs(a.w) >= 0.5;
+    let b_ok = all(behind >= vec2<i32>(0)) && all(behind < size) && abs(b.w) >= 0.5;
+    let da = a.xyz - here;
+    let db = here - b.xyz;
+    // (how far each leaves the plane: |cos| of its angle to the normal)
+    let off_a = abs(dot(da, n)) / max(length(da) * length(n), 1e-20);
+    let off_b = abs(dot(db, n)) / max(length(db) * length(n), 1e-20);
+    if (a_ok && (!b_ok || off_a <= off_b)) {
+        return da;
+    }
+    if (b_ok) {
+        return db;
+    }
+    return vec3<f32>(0.0);
+}
+
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = frag_coord.xy;
@@ -378,10 +404,12 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let pos_sample       = textureLoad(t_position_rel_camera,   iuv, 0);
     let tangent_sample   = textureLoad(t_world_tangent,    iuv, 0);
     // How the surface runs across neighbouring pixels: its geometry's plane, which a local light's
-    // soft shadow filters along (`receiver_axes`). Taken here, before any pixel returns, where every
-    // pixel of the quad is still running.
-    let pos_dx = dpdx(pos_sample.xyz);
-    let pos_dy = dpdy(pos_sample.xyz);
+    // soft shadow filters along (`receiver_axes`). From the neighbours on each side, not `dpdx`/`dpdy`:
+    // a quad on a solid's edge spans two of its faces, and the plane those made was neither — at a
+    // cube's edges under an 80 cm panel, the filter's far taps fell behind it and the cube shadowed
+    // itself (`a_solid_lit_by_a_local_light_does_not_shadow_itself`).
+    let pos_dx = surface_step(iuv, vec2<i32>(1, 0), pos_sample.xyz, normal_roughness.xyz);
+    let pos_dy = surface_step(iuv, vec2<i32>(0, 1), pos_sample.xyz, normal_roughness.xyz);
 
     // Unwritten pixels (skipped geometry, unlit objects): the background — the camera's, or the
     // one default every path draws (`frame_uniforms::DEFAULT_BACKGROUND`) — rather than whatever the
