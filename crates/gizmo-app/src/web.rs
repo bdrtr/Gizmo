@@ -15,6 +15,52 @@
 
 use wasm_bindgen::JsCast;
 
+/// Lets the game's sound start at the player's first click, tap or key.
+///
+/// A browser starts an `AudioContext` made before the page was touched suspended (its autoplay policy), and
+/// only that context's `resume()` after a touch starts it: a later touch alone does not. The engine opens
+/// its output at startup through rodio and cpal, which keep the context to themselves and call `resume()`
+/// once, at that start — so in a browser no game made with the engine ever made a sound (2026-12-06:
+/// the context stayed `suspended` through clicks and keys, and `resume()` from the page started it).
+///
+/// This does what Emscripten's and Unity's web builds do: each context is remembered as it is used (its
+/// `resume` and `createBuffer`, which cpal calls from the start — the constructor cannot be wrapped,
+/// wasm-bindgen's glue holds the original), and every click, tap and key —
+/// in the capture phase, before the game sees it — resumes those still suspended. It stays after the
+/// first: a phone's browser can suspend a context again (a call, another app's sound). Idempotent;
+/// [`App::new`](crate::App::new) installs it.
+pub fn resume_audio_on_gesture() {
+    const SCRIPT: &str = r#"
+        if (!globalThis.__gizmoAudioContexts) {
+            const live = (globalThis.__gizmoAudioContexts = new Set());
+            // (on the prototypes, not the constructor: wasm-bindgen's glue took `AudioContext` when it loaded)
+            for (const C of [globalThis.BaseAudioContext, globalThis.AudioContext, globalThis.webkitAudioContext]) {
+                const proto = C && C.prototype;
+                for (const name of ["resume", "createBuffer"]) {
+                    if (!proto || !Object.prototype.hasOwnProperty.call(proto, name)) continue;
+                    const f = proto[name];
+                    proto[name] = function (...args) {
+                        live.add(this);
+                        return f.apply(this, args);
+                    };
+                }
+            }
+            const wake = () => {
+                for (const c of live) {
+                    if (c.state === "closed") live.delete(c);
+                    else if (c.state === "suspended") c.resume().catch(() => {});
+                }
+            };
+            for (const e of ["pointerdown", "pointerup", "touchend", "keydown", "click"]) {
+                globalThis.addEventListener(e, wake, { capture: true, passive: true });
+            }
+        }
+    "#;
+    if let Err(e) = js_sys::Function::new_no_args(SCRIPT).call0(&wasm_bindgen::JsValue::NULL) {
+        tracing::warn!("[web] sound will not start on a click: {e:?}");
+    }
+}
+
 /// Fetches `url` (relative to the page) and returns its bytes.
 pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     let window = web_sys::window().ok_or("no window")?;

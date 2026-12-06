@@ -7,10 +7,14 @@ impl<State: 'static> App<State> {
     /// first `resumed` event, once [`run`](Self::run) has an event loop to build them from. That
     /// is why `new` cannot fail and why a builder method may be called in any order after it.
     ///
-    /// The engine's panic hook is installed here, and [`AssetPlugin`] is
+    /// The engine's panic hook is installed here (in a browser also what lets sound start at the first
+    /// click, [`web::resume_audio_on_gesture`](crate::web::resume_audio_on_gesture)), and [`AssetPlugin`] is
     /// added so the renderer's asset collections exist before any setup hook runs.
     pub fn new(title: &str, width: u32, height: u32) -> Self {
         crate::setup_panic_hook();
+        // (in a browser: before the audio output opens, so its context is one a click can start)
+        #[cfg(target_arch = "wasm32")]
+        crate::web::resume_audio_on_gesture();
         let mut app = Self {
             world: World::new(),
             schedule: Schedule::new(),
