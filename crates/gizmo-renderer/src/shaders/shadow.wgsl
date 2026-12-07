@@ -35,14 +35,18 @@ struct SkeletonData {
 @group(2) @binding(0) var<uniform> skeleton: SkeletonData;
 // A crowd model's joints are its model's baked poses (`InstanceRaw::skin`, `gizmo_renderer::crowd`):
 // two rows of them, blended. Every other instance's are its skeleton's own.
-@group(2) @binding(1) var<storage, read> baked_poses: array<mat4x4<f32>>;
+// Columns, four to a matrix, as in `shader.wgsl`: an Adreno 618 read a `mat4x4` array in a storage buffer wrongly.
+@group(2) @binding(1) var<storage, read> baked_poses: array<vec4<f32>>;
+fn baked_pose(i: u32) -> mat4x4<f32> {
+    return mat4x4<f32>(baked_poses[i * 4u], baked_poses[i * 4u + 1u], baked_poses[i * 4u + 2u], baked_poses[i * 4u + 3u]);
+}
 fn skin_joint(skin: vec4<f32>, joint: u32) -> mat4x4<f32> {
     if (skin.x < 0.5) {
         return skeleton.joints[joint];
     }
     let stride = u32(skin.w + 0.5);
-    let a = baked_poses[(u32(skin.x + 0.5) - 1u) * stride + joint];
-    let b = baked_poses[(u32(skin.y + 0.5) - 1u) * stride + joint];
+    let a = baked_pose((u32(skin.x + 0.5) - 1u) * stride + joint);
+    let b = baked_pose((u32(skin.y + 0.5) - 1u) * stride + joint);
     return a * (1.0 - skin.z) + b * skin.z;
 }
 

@@ -547,6 +547,40 @@ mod tests {
         assert!(offenders.is_empty(), "functions taking more than {LIMIT} bytes by value: {offenders:#?}");
     }
 
+    /// **No phone's shader reads a matrix out of a storage buffer.** The crowd's baked poses were an
+    /// `array<mat4x4<f32>>`, and an Adreno 618 (driver V@0502, Sovereignty on a Redmi Note 12 Pro,
+    /// 2026-12-07) read them wrongly: every crowd character was drawn flattened across the ground,
+    /// where SwiftShader and every desktop drew it standing. Four `vec4` columns read the same bytes;
+    /// what this can see is the shape, in every shader the forward-only path (a phone's, the browser's)
+    /// builds. The desktop's deferred shaders keep theirs (`gbuffer.wgsl`'s `previous_models`).
+    #[test]
+    fn no_shader_reads_a_matrix_from_a_storage_buffer() {
+        fn holds_matrix(module: &naga::Module, ty: naga::Handle<naga::Type>) -> bool {
+            match &module.types[ty].inner {
+                naga::TypeInner::Matrix { .. } => true,
+                naga::TypeInner::Array { base, .. } | naga::TypeInner::BindingArray { base, .. } => holds_matrix(module, *base),
+                naga::TypeInner::Struct { members, .. } => members.iter().any(|m| holds_matrix(module, m.ty)),
+                _ => false,
+            }
+        }
+        let shaders: &[(&str, &str)] = &[
+            ("shader.wgsl", include_str!("../shaders/shader.wgsl")),
+            ("baked_lit.wgsl", include_str!("../shaders/baked_lit.wgsl")),
+            ("unlit.wgsl", include_str!("../shaders/unlit.wgsl")),
+            ("water.wgsl", include_str!("../shaders/water.wgsl")),
+        ];
+        let mut offenders = Vec::new();
+        for &(name, src) in shaders {
+            let (module, _) = compose_module(src, name, web_render_defs()).expect("composes");
+            for (_, global) in module.global_variables.iter() {
+                if matches!(global.space, naga::AddressSpace::Storage { .. }) && holds_matrix(&module, global.ty) {
+                    offenders.push(format!("{name}: {}", global.name.as_deref().unwrap_or("?")));
+                }
+            }
+        }
+        assert!(offenders.is_empty(), "storage buffers holding matrices: {offenders:#?}");
+    }
+
     /// **No shader the forward-only path builds holds a matrix that is not square.** The shadow code
     /// held the only one (`receiver_axes`' `mat2x3`, two vectors since: `ReceiverAxes`).
     /// `baked_lit.wgsl` built a zero `mat2x3` without `SHADOWS` and passed it

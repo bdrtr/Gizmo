@@ -2916,6 +2916,9 @@ flippers, and survives being sent to the background. What stood in the way, all 
   `android::mount_pack` mounts a `vfs` pack from the APK's `assets/`. Two things it then found: every
   model failed to import (`gltf_compat::import` went back to the disk for an uncompressed file), and
   nothing after `App::run` reached logcat (the console subscriber was installed there too). Both closed.
+  On the Redmi Note 12 Pro (Adreno 618) every crowd character then drew flattened across the ground:
+  the driver read the baked poses' `mat4x4` array in a storage buffer wrongly. Read as `vec4` columns
+  now, and a test keeps matrices out of the phone's storage buffers. Closed.
   Open: the pack is held in memory whole (77 MB of models for Sovereignty, each GLB carrying its atlas).
 - **Open:** one APK per game (`pinbol`, `nisanci`), each a host crate; `aarch64` only. (The CI `android` job builds, lints and uploads the APK; the render budget
   is 1280 × 720 pixels' worth, four times the browser's.)

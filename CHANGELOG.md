@@ -50,6 +50,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Crowd characters stand on an Adreno phone.** The baked poses were an `array<mat4x4<f32>>` in a storage
+  buffer, and an Adreno 618 (driver V@0502) read it wrongly: every crowd character (Sovereignty's villagers)
+  was drawn flattened across the ground, where SwiftShader and the desktop drew it standing. Every shader
+  reads them as four `vec4` columns now (the same bytes); a test fails a phone's shader that holds a
+  matrix in a storage buffer.
+
 - **A mounted GLB imports.** `gltf_compat::import` read the file through `vfs` to look for compression,
   and a file without any went back to the disk (`gltf::import(path)`), where a mounted one is not: every
   model in an APK's pack, and in the browser's, failed with "glTF import failed" (Sovereignty on Android drew
