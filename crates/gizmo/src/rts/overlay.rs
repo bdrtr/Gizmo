@@ -201,6 +201,8 @@ fn bars(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], 
             despawn(world, back);
         }
     }
+    // (the points below are window pixels; a node is placed in layout pixels)
+    let k = gizmo_ui::window_px_per_layout_px(world);
     for (unit, fraction) in wanted {
         let Some((at, s)) = footing(world, unit) else { continue };
         let (back, fill) = *entities.bars.entry(unit).or_insert_with(|| {
@@ -224,7 +226,7 @@ fn bars(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], 
             (back, fill)
         });
         // Above the entity's head: twice its centre height.
-        let screen = crate::pointer::world_to_screen(world, at + Vec3::Y * s.height * 2.0);
+        let screen = crate::pointer::world_to_screen(world, at + Vec3::Y * s.height * 2.0).map(|p| p / k);
         if let Some(mut node) = world.query_mut::<&mut Style>().get_mut(back) {
             match screen {
                 Some(p) => {
@@ -245,7 +247,8 @@ fn marquee(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) 
         let (x, y) = i.mouse_position();
         Vec2::new(x, y)
     });
-    let rect = pointer.and_then(|p| world.get_resource::<RtsController>()?.dragging(p));
+    let k = gizmo_ui::window_px_per_layout_px(world);
+    let rect = pointer.and_then(|p| world.get_resource::<RtsController>()?.dragging(p)).map(|(min, max)| (min / k, max / k));
     let node = *entities.marquee.get_or_insert_with(|| {
         let node = world.spawn_bundle(NodeBundle {
             style: Style { position_type: PositionType::Absolute, display: Display::None, ..Default::default() },

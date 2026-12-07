@@ -78,6 +78,21 @@ impl UiScale {
     }
 }
 
+/// Window pixels per layout pixel in `world` now: what every `Val::Px` is multiplied by on its way
+/// to the screen — the [`UiScale`] on the display's density
+/// ([`DisplayScale`](gizmo_core::window::DisplayScale)), the density alone without one.
+///
+/// A node placed at a point found in window pixels — the pointer, a unit's head through
+/// `world_to_screen` — goes at that point divided by it. Before 2026-12-07 the facade's strategy
+/// overlays put window pixels straight into `Val::Px`, right on a desktop (where this is 1) and off
+/// by this factor elsewhere: a health bar 7 % right of its soldier on a phone.
+#[must_use]
+pub fn window_px_per_layout_px(world: &gizmo_core::World) -> f32 {
+    let density = world.get_resource::<gizmo_core::window::DisplayScale>().map_or(1.0, |d| d.get());
+    let k = world.get_resource::<UiScale>().map_or(density, |s| s.on_display(density));
+    if k.is_finite() && k > 0.0 { k } else { 1.0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,6 +112,11 @@ mod tests {
     #[test]
     fn a_fixed_factor_scales_with_the_display_and_a_fit_does_not() {
         assert_eq!(UiScale::fixed(2.0).on_display(1.5), 3.0);
+        let mut world = gizmo_core::World::new();
+        assert_eq!(window_px_per_layout_px(&world), 1.0);
+        world.insert_resource(gizmo_core::window::DisplayScale::from_window(1500.0, 2400.0, 2.0));
+        world.insert_resource(UiScale::fixed(0.5));
+        assert!((window_px_per_layout_px(&world) - 0.625).abs() < 1e-6, "0.5 of a density of 1.25");
         let mut fit = UiScale::fit(1280.0, 720.0);
         fit.set_factor(0.5);
         assert_eq!(fit.on_display(1.5), 0.5);

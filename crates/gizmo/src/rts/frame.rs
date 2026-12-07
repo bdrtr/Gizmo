@@ -466,6 +466,33 @@ mod tests {
         assert_eq!(meshes, ["torus_1_0.24_40_4"], "a 0.5 m ring's band is 0.12 m");
     }
 
+    /// With the interface scaled (a phone's density, a UI size), a bar and the dragged box still sit
+    /// on the window points they stand for: a node goes in layout pixels.
+    #[test]
+    fn the_overlays_sit_where_they_mean_when_the_interface_is_scaled() {
+        use crate::rts::{BarMode, HealthBar, RtsStyle};
+        use gizmo_ui::{Style, Val};
+        let (mut world, units) = scene();
+        rts_setup(&mut world);
+        world.insert_resource(gizmo_ui::UiScale::fixed(2.0));
+        world.get_resource_mut::<RtsStyle>().unwrap().bars = BarMode::Always;
+        world.add_component(units[0], HealthBar { fraction: 1.0 });
+        super::super::rts_overlays(&mut world);
+        let head = pixel(&world, Vec3::new(-3.0, 0.0, 0.0)) / 2.0;
+        let size = world.get_resource::<RtsStyle>().unwrap().bar_size;
+        let left = Val::Px(head.x - size.x / 2.0);
+        assert!(world.query::<&Style>().iter().any(|s| s.inset.left == left), "a bar at the unit's head, in layout pixels");
+
+        let (a, c) = (Vec2::new(100.0, 100.0), Vec2::new(300.0, 200.0));
+        frame(&mut world, |i| {
+            i.set_mouse_position(a.x, a.y);
+            i.on_mouse_button_pressed(mouse::LEFT);
+        });
+        world.get_resource_mut::<Input>().unwrap().set_mouse_position(c.x, c.y);
+        super::super::rts_overlays(&mut world);
+        assert!(world.query::<&Style>().iter().any(|s| s.inset.left == Val::Px(50.0) && s.width == Val::Px(100.0)), "the box from 50 to 150");
+    }
+
     /// What is under the pointer is what a click there would pick: the unit, then nothing over the
     /// ground beside it.
     #[test]

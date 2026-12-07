@@ -130,7 +130,7 @@ pub mod components;
 pub mod layout;
 /// [`UiScale`]: every layout pixel times one factor.
 pub mod scale;
-pub use scale::UiScale;
+pub use scale::{window_px_per_layout_px, UiScale};
 /// Moving and fading boxes: [`UiTransform`], [`UiTween`].
 pub mod animate;
 pub use animate::{ui_tween_system, UiTransform, UiTween};

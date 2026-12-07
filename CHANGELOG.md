@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The strategy overlays sit on their units when the interface is scaled.** `rts_overlays` put a health bar
+  and the dragged box at window pixels straight into `Val::Px`, which the UI takes as layout pixels and
+  multiplies by the `UiScale` on the display's density: right on a desktop, where that is 1, and off by it
+  elsewhere — on a phone a bar stood 7 % right of and above its soldier. They go in layout pixels now,
+  through `gizmo_ui::window_px_per_layout_px`, which a game placing a node at the pointer or at a unit uses
+  too.
+
 - **A phone no longer holds its frame while the lit pipelines are built again.** The forward-only path builds
   them for what a scene has (a sun's shadow, kinds of light, rain, decals, probes) and built them again in the
   frame when that changed, through the hot reload's `rebuild_pipelines`, which builds everything: on an Adreno
