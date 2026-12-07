@@ -105,7 +105,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   game's camera). A building being placed follows the finger and stays where it was left
   (`Placing::held`, the ghost drawn there) for a confirm button to put down (`RtsTouch::confirm`); a road or a
   wall is drawn by a drag and laid by the same button. Once a finger touches the screen the rules are these,
-  until a mouse button is pressed with none down. `TouchGestures` is pure and tested frame by frame; the
+  until a mouse button is pressed with none down. A touch that comes down on the interface is the interface's: a drag
+  on the minimap or a button pans nothing. `TouchGestures` is pure and tested frame by frame; the
   facade's test drives it through `Input::on_touch`.
 
 - **`gizmo::app::android::mount_pack`** mounts a `vfs` pack the APK carries in its `assets/`: a game whose

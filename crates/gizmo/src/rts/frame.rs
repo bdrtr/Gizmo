@@ -38,6 +38,9 @@ pub struct RtsTouch {
     pub confirm: bool,
     active: bool,
     gestures: Option<TouchGestures>,
+    /// The touch in progress came down on the interface: it is the interface's (a drag on the
+    /// minimap, a press on a button), not a drag of the view or a tap on the world.
+    on_ui: bool,
 }
 
 impl RtsTouch {
@@ -185,7 +188,15 @@ fn snapshot(world: &mut World, dt: f32) -> RtsInput {
         }
         let active = state.active;
         let gestures = state.gestures.get_or_insert_with(|| TouchGestures::for_density(density));
-        let touch = active.then(|| gestures.update(&fingers, now));
+        let mut touch = active.then(|| gestures.update(&fingers, now));
+        if let Some(t) = touch.as_mut() {
+            if fingers.len() == 1 && fingers[0].started {
+                state.on_ui = over_ui;
+            }
+            if state.on_ui {
+                *t = gizmo_rts::TouchFrame::default();
+            }
+        }
         let confirm = std::mem::take(&mut state.confirm);
         touch.map(|t| (t, confirm))
     };
@@ -331,6 +342,13 @@ mod tests {
         assert_eq!(dragged.touch.map(|t| t.pan), Some(Vec2::new(60.0, 0.0)));
         let lifted = frame(&mut world, |i| i.on_touch(3, TouchPhase::Ended, 160.0, 100.0));
         assert!(lifted.orders.is_empty() && !lifted.selection_changed, "a drag only pans");
+
+        // A finger that came down on the interface drags nothing in the world.
+        world.spawn_bundle((gizmo_ui::Node { position: Vec2::new(0.0, 0.0), size: Vec2::new(200.0, 200.0), visible: true, ..Default::default() },));
+        frame(&mut world, |i| i.on_touch(4, TouchPhase::Started, 100.0, 100.0));
+        let on_ui = frame(&mut world, |i| i.on_touch(4, TouchPhase::Moved, 400.0, 100.0));
+        assert_eq!(on_ui.touch.map(|t| t.pan), Some(Vec2::ZERO), "the interface's drag");
+        frame(&mut world, |i| i.on_touch(4, TouchPhase::Ended, 400.0, 100.0));
 
         frame(&mut world, |i| i.on_mouse_button_pressed(mouse::RIGHT));
         assert!(!world.get_resource::<RtsTouch>().unwrap().active(), "a mouse again");
