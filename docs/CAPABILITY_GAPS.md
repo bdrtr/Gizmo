@@ -2911,6 +2911,12 @@ flippers, and survives being sent to the background. What stood in the way, all 
 - ~~**A HUD the wrong size on a phone; sticks under the navigation bar.**~~ **Closed.** `DisplayScale`
   makes screen text, UI pixels and stick radii logical pixels; `SafeArea` reports the covered edge.
   A game has to read `SafeArea` itself: the layout does not apply it (only `nisanci` does).
+- ~~**A game's files had no way into an APK.**~~ **Closed 2026-12-07** (Sovereignty, phase 6). The
+  games here compile everything in; a game with data and models on disk had nothing to read on a phone.
+  `android::mount_pack` mounts a `vfs` pack from the APK's `assets/`. Two things it then found: every
+  model failed to import (`gltf_compat::import` went back to the disk for an uncompressed file), and
+  nothing after `App::run` reached logcat (the console subscriber was installed there too). Both closed.
+  Open: the pack is held in memory whole (77 MB of models for Sovereignty, each GLB carrying its atlas).
 - **Open:** one APK per game (`pinbol`, `nisanci`), each a host crate; `aarch64` only. (The CI `android` job builds, lints and uploads the APK; the render budget
   is 1280 × 720 pixels' worth, four times the browser's.)
 

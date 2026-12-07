@@ -50,6 +50,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A mounted GLB imports.** `gltf_compat::import` read the file through `vfs` to look for compression,
+  and a file without any went back to the disk (`gltf::import(path)`), where a mounted one is not: every
+  model in an APK's pack, and in the browser's, failed with "glTF import failed" (Sovereignty on Android drew
+  its HUD over an empty map). It imports from the bytes already read; only a file naming buffers or images
+  beside it goes to its folder.
+- **An Android app's log reaches logcat.** `App::run` installed the console subscriber on Android too, whose
+  stderr goes nowhere there; every event after `run` was lost, though the hosts' `tracing` `log` feature and
+  `android_logger` were set up to carry them. It is not installed on Android.
+
 - **A frosted UI box fades once, and is gone at opacity 0.** Its fill came from the box list, already faded by
   the node's opacity, and the shader faded it again (a frosted panel at half opacity read 204 over white where
   a page reads 153); at opacity 0 its border, never faded on that path, was drawn at full strength with the
@@ -72,6 +81,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   block for absolute children), and an absolute root is placed by its insets once (0.16 also moves it).
 
 ### Added
+
+- **`gizmo::app::android::mount_pack`** mounts a `vfs` pack the APK carries in its `assets/`: a game whose
+  files are not compiled in (Sovereignty: its data and 77 MB of models) reads them on a phone at the paths it
+  uses on the desktop, as the browser's fetched pack lets it there.
 
 - **Game data that reloads while the game runs: `gizmo::app::hot_data::HotData<T>`.** It holds a set
   of files and the game's own loader, and runs the loader again when the files change — the engine

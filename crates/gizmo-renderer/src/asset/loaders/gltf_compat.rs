@@ -381,12 +381,21 @@ fn glb(json: &Value, bin: &[u8]) -> Vec<u8> {
 }
 
 /// `gltf::import` for a path, through [`normalize`] when the file requires what the `gltf` crate refuses.
+///
+/// The file is read through [`gizmo_core::vfs`], so a mounted one (a pack in the browser or an
+/// APK) imports as one on disk does. A file that names buffers or images beside it is imported from
+/// its folder by the `gltf` crate, which reads only the disk.
 pub(crate) fn import(path: &str) -> Result<(gltf::Document, Vec<gltf::buffer::Data>, Vec<gltf::image::Data>), gltf::Error> {
     let bytes = gizmo_core::vfs::read(path).map_err(gltf::Error::Io)?;
     let base = Path::new(path).parent();
     match normalize(&bytes, base) {
         Ok(Some(plain)) => gltf::import_slice(&plain),
-        Ok(None) => gltf::import(path),
+        // (from the bytes read: `gltf::import(path)` went to the disk again, where a mounted
+        // file is not, and every model in a phone's pack failed to load)
+        Ok(None) => match gltf::import_slice(&bytes) {
+            Err(gltf::Error::ExternalReferenceInSliceImport) => gltf::import(path),
+            imported => imported,
+        },
         Err(e) => Err(gltf::Error::Io(std::io::Error::other(e.to_string()))),
     }
 }
@@ -397,5 +406,30 @@ pub(crate) fn import_slice(bytes: &[u8]) -> Result<(gltf::Document, Vec<gltf::bu
         Ok(Some(plain)) => gltf::import_slice(&plain),
         Ok(None) => gltf::import_slice(bytes),
         Err(e) => Err(gltf::Error::Io(std::io::Error::other(e.to_string()))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    /// A GLB that exists only mounted — as in an APK's or the browser's pack, not on disk —
+    /// imports from its path.
+    #[test]
+    fn a_mounted_glb_imports_from_its_path() {
+        let positions: Vec<u8> = [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].iter().flat_map(|f| f.to_le_bytes()).collect();
+        let doc = json!({
+            "asset": { "version": "2.0" },
+            "buffers": [{ "byteLength": positions.len() }],
+            "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": positions.len() }],
+            "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 0.0] }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+        });
+        let path = "mounted-only/gltf_compat_test/triangle.glb";
+        assert!(!std::path::Path::new(path).exists());
+        gizmo_core::vfs::mount_file(path, super::glb(&doc, &positions));
+        let (document, buffers, _) = super::import(path).expect("the mounted GLB imports");
+        assert_eq!(document.meshes().count(), 1);
+        assert_eq!(buffers[0].len(), positions.len());
     }
 }

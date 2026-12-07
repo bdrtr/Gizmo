@@ -31,6 +31,23 @@ pub fn app() -> Option<AndroidApp> {
     APP.get().cloned()
 }
 
+/// Mounts an asset pack the APK carries — `name` in its `assets/` (cargo-apk's
+/// `[package.metadata.android] assets` folder), written by [`gizmo_core::vfs::write_pack`]: every
+/// file in it becomes readable through [`gizmo_core::vfs`] at its path, as the pack the browser
+/// fetches does. A game whose files are not compiled in mounts its packs here before `App::run`.
+/// Returns how many files it held.
+///
+/// # Errors
+/// Before [`set_app`], when the APK has no such asset, or when it is not a pack.
+pub fn mount_pack(name: &str) -> Result<usize, String> {
+    let app = app().ok_or("the activity was not handed over (set_app)")?;
+    let file = std::ffi::CString::new(name).map_err(|_| format!("{name}: a NUL in the name"))?;
+    let mut asset = app.asset_manager().open(&file).ok_or_else(|| format!("{name}: not in the APK's assets"))?;
+    // (an asset stored uncompressed is mapped, not copied; a compressed one is inflated once)
+    let bytes = asset.buffer().map_err(|e| format!("{name}: {e}"))?;
+    gizmo_core::vfs::mount_pack(bytes).map_err(|e| format!("{name}: {e}"))
+}
+
 /// Shows or hides the status and navigation bars — a tablet's taskbar with them — over the
 /// game. Hidden, a swipe from the edge shows them for a moment and they go again by themselves.
 ///
