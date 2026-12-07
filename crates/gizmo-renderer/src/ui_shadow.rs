@@ -261,7 +261,7 @@ impl Shadows {
         if !fits {
             // (grown a little past the need, so a frame with one more batch does not make it again)
             let have = self.targets.as_ref().map_or([0, 0], |t| [t[0].0.width(), t[0].0.height()]);
-            let grown = [needed[0].max(have[0]), (needed[1] + 63) / 64 * 64];
+            let grown = [needed[0].max(have[0]), needed[1].div_ceil(64) * 64];
             let grown = [grown[0], grown[1].max(have[1])];
             self.targets = Some([Self::target(device, grown, "Text Shadow Atlas"), Self::target(device, grown, "Text Shadow Spare")]);
         }
