@@ -259,6 +259,8 @@ impl RtsController {
         let trace = touch.trace.filter(|_| !input.over_ui);
 
         if let Some(p) = placing.as_mut() {
+            // One finger moves the ghost or draws the line, not the view; two still do.
+            frame.touch = Some(TouchFrame { pan: Vec2::ZERO, ..*touch });
             let Some(grid) = grid else { return frame };
             if let (Some(trace), Some(at)) = (trace, ground) {
                 let cell = grid.cell_at(at);
@@ -526,6 +528,8 @@ mod tests {
         f.run(RtsInput { touch: trace(from, true), ..Default::default() }, Some(Vec3::new(1.0, 0.0, 1.0)));
         f.run(RtsInput { touch: trace(Vec2::new(90.0, 10.0), false), ..Default::default() }, Some(Vec3::new(9.0, 0.0, 1.0)));
         assert!(f.placing.is_some(), "nothing laid until confirmed");
+        let drawn = f.run(RtsInput { touch: Some(TouchFrame { pan: Vec2::new(5.0, 0.0), ..TouchFrame::default() }), ..Default::default() }, None);
+        assert_eq!(drawn.touch.map(|t| t.pan), Some(Vec2::ZERO), "drawing does not drag the view");
         let laid = f.run(RtsInput { touch: Some(TouchFrame::default()), confirm: true, over_ui: true, ..Default::default() }, None).laid.expect("laid");
         assert_eq!((laid.kind, laid.cells.len()), (7, 5));
         assert!(f.selection.is_empty());
