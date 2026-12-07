@@ -310,7 +310,12 @@ fn order_mark(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyl
 fn ghost(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) {
     let placing = world.get_resource::<Placing>().map(|p| *p);
     let ground = world.get_resource::<super::RtsBindings>().map_or(0.0, |b| b.ground_height);
-    let cursor = super::ground_under_cursor(world, ground);
+    // Where a touch left it (the finger may be on the confirm button by now), else under the cursor.
+    let held = placing.zip(world.get_resource::<PlacementGrid>()).and_then(|(p, grid)| p.held_at(&grid)).map(|at| {
+        let y = world.get_resource::<crate::terrain::HeightField>().map_or(ground, |f| f.height_at(at.x, at.z));
+        Vec3::new(at.x, y, at.z)
+    });
+    let cursor = held.or_else(|| super::ground_under_cursor(world, ground));
     // On hills, the ghost sits at the height under the cursor.
     let ground = cursor.map_or(ground, |c| c.y);
     let shown: Vec<(Transform, bool)> = match (placing, cursor, world.get_resource::<PlacementGrid>()) {

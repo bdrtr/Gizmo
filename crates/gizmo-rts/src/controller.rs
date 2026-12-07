@@ -8,6 +8,14 @@
 //!
 //! Precedence, first match wins: Escape cancels; a building being placed takes the clicks; an
 //! armed command takes the next click; otherwise the left button selects and the right one orders.
+//!
+//! On a touch screen ([`RtsInput::touch`]) a finger has one button, so the rules are its own
+//! (`update_touch`): a tap on one of the player's units selects it (twice, every one of its kind on
+//! screen); a tap on anything else — the ground, a tree, an enemy, a building — orders the selection
+//! there when it holds units ([`RtsInput::orders_on_tap`]), and selects it when it does not; a finger
+//! held and lifted selects what is under it or nothing; held and dragged, it boxes. A building being
+//! placed follows the finger and is put down by the confirm button ([`RtsInput::confirm`]); a line,
+//! drawn by a drag from end to end, is laid by it too.
 
 use gizmo_math::{Vec2, Vec3};
 
@@ -16,6 +24,7 @@ use crate::groups::ControlGroups;
 use crate::order::{ArmedCommand, OrderKind, OrderRequest, OrderTarget};
 use crate::placement::{LineConfirmed, PlacementConfirmed, PlacementGrid, Placing};
 use crate::selection::{in_box, pick, same_kind, Candidate, SelectMode, Selection};
+use crate::touch::{TouchFrame, TouchGesture};
 
 /// What the player did this frame. Edges (`*_pressed`, `*_released`) are true for one frame only.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -44,6 +53,15 @@ pub struct RtsInput {
     pub over_ui: bool,
     /// Seconds since the game started (for double clicks and double taps).
     pub now: f64,
+    /// On a touch screen, what the fingers did ([`crate::touch`]): the touch rules then, and the
+    /// buttons above are not read.
+    pub touch: Option<TouchFrame>,
+    /// The selection holds one of the player's units — something a box takes: a touch screen's tap
+    /// on anything that is not one orders it rather than selecting.
+    pub orders_on_tap: bool,
+    /// A touch screen's confirm button: put the building being placed down where its ghost stands,
+    /// or lay the line drawn.
+    pub confirm: bool,
 }
 
 /// The state a frame may change. All of it is the game's resources.
@@ -74,6 +92,9 @@ pub struct RtsFrame {
     pub recalled: Option<(usize, bool)>,
     /// The selection changed.
     pub selection_changed: bool,
+    /// On a touch screen, what the fingers did: the game moves its camera by the drag
+    /// ([`TouchFrame::pan`]) and the pinch, which the rules leave alone.
+    pub touch: Option<TouchFrame>,
 }
 
 /// The pointer and key rules (keep one, as a resource, across frames).
@@ -81,6 +102,8 @@ pub struct RtsFrame {
 pub struct RtsController {
     gesture: PointerGesture,
     last_recall: Option<(u8, f64)>,
+    /// A touch box being dragged, for [`dragging`](Self::dragging).
+    touch_box: Option<(Vec2, Vec2)>,
 }
 
 /// Seconds within which a second tap of the same digit means "look at the group".
@@ -89,11 +112,15 @@ pub const DOUBLE_TAP_S: f64 = 0.3;
 impl RtsController {
     /// The box being dragged right now, if any: `(min, max)` in pixels, for drawing it.
     pub fn dragging(&self, pointer: Vec2) -> Option<(Vec2, Vec2)> {
-        self.gesture.dragging(pointer)
+        self.touch_box.or_else(|| self.gesture.dragging(pointer))
     }
 
     /// Runs one frame of rules. `ground` is the point on the ground under the pointer, if any.
     pub fn update(&mut self, input: &RtsInput, candidates: &[Candidate], ground: Option<Vec3>, state: RtsState<'_>) -> RtsFrame {
+        if let Some(touch) = input.touch {
+            return self.update_touch(input, &touch, candidates, ground, state);
+        }
+        self.touch_box = None;
         let mut frame = RtsFrame::default();
         let RtsState { selection, groups, armed, placing, grid } = state;
         let world_press = input.select_pressed && !input.over_ui;
@@ -213,6 +240,81 @@ impl RtsController {
                 frame.recalled = Some((slot, double));
             }
         }
+        frame
+    }
+
+    /// The touch rules (see the module): one frame of fingers. `ground` is under the finger (or
+    /// under where the last one lifted).
+    fn update_touch(&mut self, input: &RtsInput, touch: &TouchFrame, candidates: &[Candidate], ground: Option<Vec3>, state: RtsState<'_>) -> RtsFrame {
+        let mut frame = RtsFrame { touch: Some(*touch), ..RtsFrame::default() };
+        let RtsState { selection, armed, placing, grid, .. } = state;
+        self.touch_box = touch.boxing;
+        if input.cancel {
+            *armed = ArmedCommand(None);
+            *placing = None;
+            self.touch_box = None;
+            return frame;
+        }
+        // The finger on the ground — not one that came down on the interface.
+        let trace = touch.trace.filter(|_| !input.over_ui);
+
+        if let Some(p) = placing.as_mut() {
+            let Some(grid) = grid else { return frame };
+            if let (Some(trace), Some(at)) = (trace, ground) {
+                let cell = grid.cell_at(at);
+                // A line is drawn by a drag from one end to the other; a building follows the finger.
+                if p.line && trace.started {
+                    p.anchor = Some(cell);
+                }
+                p.held = Some(cell);
+            }
+            if input.confirm {
+                if let Some(at) = p.held_at(grid) {
+                    if p.line {
+                        let cells: Vec<_> = p.cells(grid, at).into_iter().filter(|c| grid.fits(*c, p.footing)).collect();
+                        if p.anchor.is_some() && !cells.is_empty() {
+                            frame.laid = Some(LineConfirmed { kind: p.kind, cells, queued: false });
+                            *placing = None;
+                        }
+                    } else {
+                        let cells = grid.footprint_at(at, p.size);
+                        if grid.fits(cells, p.footing) {
+                            frame.placed = Some(PlacementConfirmed { kind: p.kind, cells, queued: false });
+                            *placing = None;
+                        }
+                    }
+                }
+            }
+            return frame;
+        }
+
+        let Some(gesture) = touch.gesture.filter(|_| !input.over_ui) else { return frame };
+        let target = |at: Vec2| pick(candidates, at).map(|c| OrderTarget::Entity(c.entity)).or(ground.map(OrderTarget::Ground));
+        if let Some(command) = armed.0 {
+            if let TouchGesture::Tap { at, .. } = gesture {
+                if let (Some(target), false) = (target(at), selection.is_empty()) {
+                    frame.orders.push(OrderRequest { units: selection.entities().to_vec(), kind: OrderKind::Command(command), target: Some(target), queued: false });
+                    *armed = ArmedCommand(None);
+                }
+            }
+            return frame;
+        }
+        frame.selection_changed |= match gesture {
+            TouchGesture::Tap { at, double } => match pick(candidates, at) {
+                Some(hit) if hit.box_select && double => selection.apply(&same_kind(candidates, hit.kind, (Vec2::ZERO, input.view)), SelectMode::Replace),
+                Some(hit) if hit.box_select => selection.apply(&[hit.entity], SelectMode::Replace),
+                _ if input.orders_on_tap => {
+                    if let Some(target) = target(at) {
+                        frame.orders.push(OrderRequest { units: selection.entities().to_vec(), kind: OrderKind::Smart, target: Some(target), queued: false });
+                    }
+                    false
+                }
+                Some(hit) => selection.apply(&[hit.entity], SelectMode::Replace),
+                None => selection.apply(&[], SelectMode::Replace),
+            },
+            TouchGesture::Hold { at } => selection.apply(&pick(candidates, at).map(|c| c.entity).into_iter().collect::<Vec<_>>(), SelectMode::Replace),
+            TouchGesture::Box { min, max } => selection.apply(&in_box(candidates, min, max), SelectMode::Replace),
+        };
         frame
     }
 }
@@ -338,6 +440,97 @@ mod tests {
 
     /// A line is laid by a drag: pressed on one cell, released on another, every free cell
     /// between them laid, a taken one left out; then placing ends.
+    fn touched(gesture: Option<TouchGesture>, trace: Option<crate::touch::Trace>) -> Option<TouchFrame> {
+        Some(TouchFrame { gesture, trace, ..TouchFrame::default() })
+    }
+
+    fn tap(at: Vec2, double: bool) -> Option<TouchFrame> {
+        touched(Some(TouchGesture::Tap { at, double }), None)
+    }
+
+    #[test]
+    fn a_tap_selects_a_unit_and_orders_the_selection_elsewhere() {
+        let mut f = Fixture::new();
+        let ground = Some(Vec3::new(3.0, 0.0, 3.0));
+        assert!(f.run(RtsInput { touch: tap(Vec2::new(100.0, 100.0), false), ..Default::default() }, ground).selection_changed);
+        assert_eq!(f.selection.entities(), &[f.units[0]]);
+
+        // With a unit selected, a tap on the ground or the building orders it there.
+        let on_ground = f.run(RtsInput { touch: tap(Vec2::new(600.0, 600.0), false), orders_on_tap: true, ..Default::default() }, ground);
+        assert_eq!(on_ground.orders.len(), 1);
+        assert_eq!((on_ground.orders[0].kind, on_ground.orders[0].target), (OrderKind::Smart, Some(OrderTarget::Ground(Vec3::new(3.0, 0.0, 3.0)))));
+        let on_building = f.run(RtsInput { touch: tap(Vec2::new(400.0, 300.0), false), orders_on_tap: true, ..Default::default() }, ground);
+        assert_eq!(on_building.orders[0].target, Some(OrderTarget::Entity(f.units[3])));
+        assert_eq!(f.selection.entities(), &[f.units[0]], "ordering keeps the selection");
+
+        // A tap on another unit of the player's selects it; a double tap its whole kind.
+        f.run(RtsInput { touch: tap(Vec2::new(140.0, 100.0), true), orders_on_tap: true, ..Default::default() }, ground);
+        assert_eq!(f.selection.len(), 3);
+
+        // Without units selected a tap selects the building, and one on the ground clears.
+        f.selection.apply(&[], SelectMode::Replace);
+        f.run(RtsInput { touch: tap(Vec2::new(400.0, 300.0), false), ..Default::default() }, ground);
+        assert_eq!(f.selection.entities(), &[f.units[3]]);
+        f.run(RtsInput { touch: tap(Vec2::new(600.0, 600.0), false), ..Default::default() }, ground);
+        assert!(f.selection.is_empty());
+    }
+
+    #[test]
+    fn a_held_finger_selects_or_clears_and_a_dragged_one_boxes() {
+        let mut f = Fixture::new();
+        f.run(RtsInput { touch: touched(Some(TouchGesture::Box { min: Vec2::new(80.0, 80.0), max: Vec2::new(160.0, 120.0) }), None), orders_on_tap: true, ..Default::default() }, None);
+        assert_eq!(f.selection.len(), 2);
+        let held = f.run(RtsInput { touch: touched(Some(TouchGesture::Hold { at: Vec2::new(600.0, 600.0) }), None), orders_on_tap: true, ..Default::default() }, None);
+        assert!(held.orders.is_empty() && f.selection.is_empty(), "a hold on nothing clears, never orders");
+        // A box in progress is what the overlay draws.
+        let boxing = (Vec2::new(1.0, 2.0), Vec2::new(30.0, 40.0));
+        f.run(RtsInput { touch: Some(TouchFrame { boxing: Some(boxing), ..TouchFrame::default() }), ..Default::default() }, None);
+        assert_eq!(f.controller.dragging(Vec2::ZERO), Some(boxing));
+    }
+
+    #[test]
+    fn a_touch_on_the_interface_is_not_the_worlds_and_an_armed_command_takes_a_tap() {
+        let mut f = Fixture::new();
+        f.selection.apply(&[f.units[0]], SelectMode::Replace);
+        let over = f.run(RtsInput { touch: tap(Vec2::new(600.0, 600.0), false), orders_on_tap: true, over_ui: true, ..Default::default() }, Some(Vec3::ZERO));
+        assert!(over.orders.is_empty());
+        f.armed = ArmedCommand(Some(4));
+        let armed = f.run(RtsInput { touch: tap(Vec2::new(600.0, 600.0), false), orders_on_tap: true, ..Default::default() }, Some(Vec3::ZERO));
+        assert_eq!(armed.orders[0].kind, OrderKind::Command(4));
+        assert_eq!(f.armed, ArmedCommand(None));
+    }
+
+    #[test]
+    fn a_building_follows_the_finger_and_the_confirm_button_puts_it_down() {
+        let mut f = Fixture::new();
+        f.placing = Some(Placing::new(5, (2, 2)));
+        let trace = |at: Vec2, started: bool| touched(None, Some(crate::touch::Trace { from: at, at, started, lifted: false }));
+        let spot = Vec3::new(4.0, 0.0, 4.0);
+        assert_eq!(f.run(RtsInput { touch: trace(Vec2::new(500.0, 500.0), true), ..Default::default() }, Some(spot)).placed, None, "a touch only moves it");
+        let held = f.placing.and_then(|p| p.held).expect("left where the finger was");
+        assert_eq!(held, f.grid.cell_at(spot));
+        // The finger on the confirm button, over the interface: the ghost stays where it was.
+        let confirmed = f.run(RtsInput { touch: trace(Vec2::new(1200.0, 400.0), true), over_ui: true, confirm: true, ..Default::default() }, Some(Vec3::new(-30.0, 0.0, -30.0)));
+        let placed = confirmed.placed.expect("put down");
+        assert_eq!((placed.kind, placed.cells.width), (5, 2));
+        assert!(placed.cells.cells().any(|c| c == held), "{placed:?} under {held:?}");
+        assert_eq!(f.placing, None);
+    }
+
+    #[test]
+    fn a_line_is_drawn_by_a_drag_and_laid_by_the_confirm_button() {
+        let mut f = Fixture::new();
+        f.placing = Some(Placing::line(7));
+        let from = Vec2::new(10.0, 10.0);
+        let trace = |at: Vec2, started: bool| touched(None, Some(crate::touch::Trace { from, at, started, lifted: false }));
+        f.run(RtsInput { touch: trace(from, true), ..Default::default() }, Some(Vec3::new(1.0, 0.0, 1.0)));
+        f.run(RtsInput { touch: trace(Vec2::new(90.0, 10.0), false), ..Default::default() }, Some(Vec3::new(9.0, 0.0, 1.0)));
+        assert!(f.placing.is_some(), "nothing laid until confirmed");
+        let laid = f.run(RtsInput { touch: Some(TouchFrame::default()), confirm: true, over_ui: true, ..Default::default() }, None).laid.expect("laid");
+        assert_eq!((laid.kind, laid.cells.len()), (7, 5));
+        assert!(f.selection.is_empty());
+    }
+
     #[test]
     fn a_line_is_laid_from_press_to_release() {
         let mut f = Fixture::new();

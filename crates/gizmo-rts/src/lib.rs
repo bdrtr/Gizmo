@@ -52,6 +52,7 @@ pub mod rail;
 pub mod selection;
 pub mod sight;
 pub mod spatial;
+pub mod touch;
 
 pub use controller::{RtsController, RtsFrame, RtsInput, RtsState};
 pub use gesture::{Gesture, PointerGesture};
@@ -64,6 +65,7 @@ pub use rail::{Going, RailNetwork, RailTraffic};
 pub use minimap::{CellLayout, MinimapArea, MinimapCanvas};
 pub use sight::{SightGrid, SightSource, SightState};
 pub use spatial::PointGrid;
+pub use touch::{Finger, TouchFrame, TouchGesture, TouchGestures, Trace};
 
 /// The common types, for `use gizmo_rts::prelude::*`.
 pub mod prelude {

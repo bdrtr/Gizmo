@@ -97,6 +97,17 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A strategy game played with fingers** (`gizmo_rts::touch`, `RtsController`, `gizmo::rts::RtsTouch`). A finger
+  has no second button, so the rules read it by distance and time: a tap on one of the player's units selects
+  it (twice, its kind on screen); a tap on anything else orders the selection there when it holds units, and
+  selects otherwise; a finger held 0.3 s and lifted selects what is under it or nothing, held and dragged boxes;
+  moved at once it drags the view and two pinch it (`RtsFrame::touch` carries the drag and the pinch for the
+  game's camera). A building being placed follows the finger and stays where it was left
+  (`Placing::held`, the ghost drawn there) for a confirm button to put down (`RtsTouch::confirm`); a road or a
+  wall is drawn by a drag and laid by the same button. Once a finger touches the screen the rules are these,
+  until a mouse button is pressed with none down. `TouchGestures` is pure and tested frame by frame; the
+  facade's test drives it through `Input::on_touch`.
+
 - **`gizmo::app::android::mount_pack`** mounts a `vfs` pack the APK carries in its `assets/`: a game whose
   files are not compiled in (Sovereignty: its data and 77 MB of models) reads them on a phone at the paths it
   uses on the desktop, as the browser's fetched pack lets it there.

@@ -4,7 +4,7 @@
 use gizmo_core::input::{code_from_name, mouse, Input};
 use gizmo_core::window::WindowInfo;
 use gizmo_core::{Entity, World};
-use gizmo_rts::{ArmedCommand, Candidate, ControlGroups, PlacementGrid, Placing, RtsController, RtsFrame, RtsInput, RtsState, Selectable, Selection};
+use gizmo_rts::{ArmedCommand, Candidate, ControlGroups, Finger, PlacementGrid, Placing, RtsController, RtsFrame, RtsInput, RtsState, Selectable, Selection, TouchGestures};
 
 use crate::math::{Vec2, Vec3};
 use crate::physics::Transform;
@@ -25,6 +25,26 @@ pub struct RtsBindings {
 impl Default for RtsBindings {
     fn default() -> Self {
         Self { stop: None, cancel: code_from_name("escape").expect("escape is a named key"), ground_height: 0.0 }
+    }
+}
+
+/// The touch screen's side of the rules (a resource; [`rts_setup`] inserts it). Once a finger
+/// touches the screen the rules are the touch ones ([`gizmo_rts::touch`], [`RtsController`]'s module)
+/// until a mouse button is pressed with no finger down.
+#[derive(Clone, Debug, Default)]
+pub struct RtsTouch {
+    /// Set it for the confirm button a touch screen shows while a building is being placed: the next
+    /// [`rts_frame`] puts the building down where its ghost stands (or lays the line drawn) and clears it.
+    pub confirm: bool,
+    active: bool,
+    gestures: Option<TouchGestures>,
+}
+
+impl RtsTouch {
+    /// Whether the player is on the touch screen: the last pointer was a finger.
+    #[must_use]
+    pub fn active(&self) -> bool {
+        self.active
     }
 }
 
@@ -56,6 +76,7 @@ pub fn rts_setup(world: &mut World) {
     ensure::<RtsController>(world);
     ensure::<RtsBindings>(world);
     ensure::<RtsClock>(world);
+    ensure::<RtsTouch>(world);
     ensure::<super::RtsStyle>(world);
 }
 
@@ -71,11 +92,14 @@ pub fn ground_under_cursor(world: &World, height: f32) -> Option<Vec3> {
 /// `dt`; act on the returned orders and placement. Selected entities that died or lost their
 /// [`Selectable`] are dropped from the selection and the control groups first.
 ///
+/// On a touch screen ([`RtsTouch`]) the fingers are read instead of the buttons, and the frame
+/// carries what they did ([`RtsFrame::touch`]) for the game's camera.
+///
 /// A [`Placing`] resource makes the next clicks place that building on the world's
 /// [`PlacementGrid`]; the frame removes it when placing ends. Calls [`rts_setup`] if needed.
 pub fn rts_frame(world: &mut World, dt: f32) -> RtsFrame {
     rts_setup(world);
-    let input = snapshot(world, dt);
+    let mut input = snapshot(world, dt);
     let candidates = candidates(world);
     let bindings = *world.get_resource::<RtsBindings>().expect("rts_setup");
     let ground = ground_under_cursor(world, bindings.ground_height);
@@ -84,6 +108,10 @@ pub fn rts_frame(world: &mut World, dt: f32) -> RtsFrame {
     let mut selection = world.remove_resource::<Selection>().unwrap_or_default();
     let mut groups = world.remove_resource::<ControlGroups>().unwrap_or_default();
     let dropped = selection.retain(|e| alive(world, e));
+    input.orders_on_tap = {
+        let selectable = world.query::<&Selectable>();
+        selection.entities().iter().any(|&e| selectable.get(e).is_some_and(|s| s.box_select))
+    };
     groups.retain(|e| alive(world, e));
     let mut armed = world.remove_resource::<ArmedCommand>().unwrap_or_default();
     let mut placing = world.remove_resource::<Placing>();
@@ -135,12 +163,37 @@ fn snapshot(world: &mut World, dt: f32) -> RtsInput {
     let over_ui = gizmo_ui::pointer_over_ui(world);
     let view = world.get_resource::<WindowInfo>().map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width, w.height));
     let bindings = *world.get_resource::<RtsBindings>().expect("rts_setup");
+    let density = world.get_resource::<gizmo_core::window::DisplayScale>().map_or(1.0, |d| d.get());
     let Some(input) = world.get_resource::<Input>() else {
         return RtsInput { view, now, ..Default::default() };
     };
+    let fingers: Vec<Finger> = input
+        .touches()
+        .iter()
+        .map(|t| Finger { id: t.id, at: Vec2::new(t.position.0, t.position.1), started: t.just_started, ended: t.just_ended })
+        .collect();
+    let mouse_pressed = input.is_mouse_button_just_pressed(mouse::LEFT) || input.is_mouse_button_just_pressed(mouse::RIGHT);
     let key = |name: &str| code_from_name(name).is_some_and(|k| input.is_key_pressed(k));
     let (x, y) = input.mouse_position();
+    let cancel = input.is_key_just_pressed(bindings.cancel);
+    let touch = {
+        let mut state = world.get_resource_mut::<RtsTouch>().expect("rts_setup");
+        if !fingers.is_empty() {
+            state.active = true;
+        } else if mouse_pressed {
+            state.active = false;
+        }
+        let active = state.active;
+        let gestures = state.gestures.get_or_insert_with(|| TouchGestures::for_density(density));
+        let touch = active.then(|| gestures.update(&fingers, now));
+        let confirm = std::mem::take(&mut state.confirm);
+        touch.map(|t| (t, confirm))
+    };
+    let input = world.get_resource::<Input>().expect("read above");
     RtsInput {
+        touch: touch.map(|(t, _)| t),
+        confirm: touch.is_some_and(|(_, c)| c),
+        cancel,
         pointer: Vec2::new(x, y),
         view,
         select_pressed: input.is_mouse_button_just_pressed(mouse::LEFT),
@@ -150,9 +203,9 @@ fn snapshot(world: &mut World, dt: f32) -> RtsInput {
         ctrl: key("lctrl") || key("rctrl"),
         digit: (0..=9u8).find(|d| code_from_name(&d.to_string()).is_some_and(|k| input.is_key_just_pressed(k))),
         stop: bindings.stop.is_some_and(|k| input.is_key_just_pressed(k)),
-        cancel: input.is_key_just_pressed(bindings.cancel),
         over_ui,
         now,
+        orders_on_tap: false,
     }
 }
 
@@ -250,6 +303,37 @@ mod tests {
         assert_eq!((order.kind, order.units.as_slice()), (OrderKind::Smart, &units[..2]));
         let Some(OrderTarget::Ground(at)) = order.target else { panic!("{:?}", order.target) };
         assert!(at.distance(Vec3::new(2.0, 0.0, 6.0)) < 0.05, "{at:?}");
+    }
+
+    /// Fingers, through the same `Input` the platform feeds: a tap selects a unit, a tap on the ground
+    /// orders it there, a one-finger drag pans and selects nothing; a mouse press goes back to the
+    /// mouse's rules.
+    #[test]
+    fn a_finger_taps_to_select_and_to_order_and_drags_to_pan() {
+        use gizmo_core::input::touch::TouchPhase;
+        let (mut world, units) = scene();
+        let on = pixel(&world, Vec3::new(-3.0, 0.0, 0.0));
+        frame(&mut world, |i| i.on_touch(1, TouchPhase::Started, on.x, on.y));
+        let tapped = frame(&mut world, |i| i.on_touch(1, TouchPhase::Ended, on.x, on.y));
+        assert!(tapped.selection_changed && tapped.touch.is_some());
+        assert!(world.get_resource::<RtsTouch>().unwrap().active());
+        assert_eq!(world.get_resource::<Selection>().unwrap().entities(), &units[..1]);
+
+        let ground = pixel(&world, Vec3::new(2.0, 0.0, 6.0));
+        frame(&mut world, |i| i.on_touch(2, TouchPhase::Started, ground.x, ground.y));
+        let ordered = frame(&mut world, |i| i.on_touch(2, TouchPhase::Ended, ground.x, ground.y));
+        assert_eq!(ordered.orders.len(), 1, "a tap on the ground orders the unit");
+        let Some(OrderTarget::Ground(at)) = ordered.orders[0].target else { panic!("{:?}", ordered.orders[0].target) };
+        assert!(at.distance(Vec3::new(2.0, 0.0, 6.0)) < 0.05, "{at:?}");
+
+        frame(&mut world, |i| i.on_touch(3, TouchPhase::Started, 100.0, 100.0));
+        let dragged = frame(&mut world, |i| i.on_touch(3, TouchPhase::Moved, 160.0, 100.0));
+        assert_eq!(dragged.touch.map(|t| t.pan), Some(Vec2::new(60.0, 0.0)));
+        let lifted = frame(&mut world, |i| i.on_touch(3, TouchPhase::Ended, 160.0, 100.0));
+        assert!(lifted.orders.is_empty() && !lifted.selection_changed, "a drag only pans");
+
+        frame(&mut world, |i| i.on_mouse_button_pressed(mouse::RIGHT));
+        assert!(!world.get_resource::<RtsTouch>().unwrap().active(), "a mouse again");
     }
 
     /// On hills, a right click lands on the hill drawn under the cursor, not on the plane beneath it

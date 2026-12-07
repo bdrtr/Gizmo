@@ -271,12 +271,16 @@ pub struct Placing {
     pub routed: bool,
     /// The ground it needs (a harbour the shore).
     pub footing: Footing,
+    /// On a touch screen, the cell the finger left it over: where its ghost stands (a line's other
+    /// end) and what the confirm button puts down, the finger being on the button by then. `None` with
+    /// a mouse, which is always over the ground it means.
+    pub held: Option<(i32, i32)>,
 }
 
 impl Placing {
     /// One building of `kind` and footprint `size`, put down by a click.
     pub fn new(kind: u32, size: (u32, u32)) -> Self {
-        Self { kind, size, line: false, anchor: None, routed: false, footing: Footing::Land }
+        Self { kind, size, line: false, anchor: None, routed: false, footing: Footing::Land, held: None }
     }
 
     /// The same, standing on `footing` (a harbour on the shore).
@@ -287,20 +291,25 @@ impl Placing {
 
     /// Pieces of `kind`, one cell each, laid as a line by a drag.
     pub fn line(kind: u32) -> Self {
-        Self { kind, size: (1, 1), line: true, anchor: None, routed: false, footing: Footing::Land }
+        Self { kind, size: (1, 1), line: true, anchor: None, routed: false, footing: Footing::Land, held: None }
     }
 
     /// A bridge of `kind`, `width` cells wide, laid by a drag from one bank to the other across at
     /// most `longest` cells of water: one building, as long as the crossing
     /// ([`PlacementGrid::span`]).
     pub fn span(kind: u32, width: u32, longest: u32) -> Self {
-        Self { kind, size: (width, width), line: true, anchor: None, routed: false, footing: Footing::Across { longest } }
+        Self { kind, size: (width, width), line: true, anchor: None, routed: false, footing: Footing::Across { longest }, held: None }
     }
 
     /// Pieces of `kind` laid by a drag along the shortest way round what is in the way, a cell
     /// each: a road (straight across the open, bending round buildings, trees and walls).
     pub fn route(kind: u32) -> Self {
         Self { routed: true, ..Self::line(kind) }
+    }
+
+    /// Where a touch left it ([`held`](Self::held)), as a point on the ground: that cell's centre.
+    pub fn held_at(&self, grid: &PlacementGrid) -> Option<Vec3> {
+        self.held.map(|(x, z)| grid.centre_of(CellRect { x, z, width: 1, depth: 1 }))
     }
 
     /// The longest way a routed line looks for, cells.
