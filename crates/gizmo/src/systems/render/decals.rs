@@ -92,7 +92,7 @@ pub fn prepare_forward_decals(world: &World, renderer: &mut crate::renderer::Ren
     if decals.is_empty() {
         renderer.scene.forward_decal_spheres.clear();
         if renderer.scene.set_forward_decals(false) {
-            crate::renderer::pipeline::rebuild_pipelines(renderer);
+            crate::renderer::pipeline::rebuild_forward_pipelines(renderer);
         }
         return;
     }
@@ -142,6 +142,6 @@ pub fn prepare_forward_decals(world: &World, renderer: &mut crate::renderer::Ren
     renderer.scene.forward_decals.upload(&renderer.queue, &gpu);
     renderer.scene.forward_decal_spheres = spheres;
     if renderer.scene.set_forward_decals(!gpu.is_empty()) {
-        crate::renderer::pipeline::rebuild_pipelines(renderer);
+        crate::renderer::pipeline::rebuild_forward_pipelines(renderer);
     }
 }

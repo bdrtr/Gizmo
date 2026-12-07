@@ -50,6 +50,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A phone no longer holds its frame while the lit pipelines are built again.** The forward-only path builds
+  them for what a scene has (a sun's shadow, kinds of light, rain, decals, probes) and built them again in the
+  frame when that changed, through the hot reload's `rebuild_pipelines`, which builds everything: on an Adreno
+  618 that was 11 s when Sovereignty started a match and its sun came in, and Android ended the app (ANR,
+  "waited 8001ms for MotionEvent"). A change now builds only the lit pipelines, on a thread of their own
+  (`rebuild_forward_pipelines`), the frames drawing with the ones they have until `poll_forward_pipelines`
+  puts the new ones in (5.6 s later on that phone, the game answering meanwhile). The browser still builds at
+  once.
+
 - **Crowd characters stand on an Adreno phone.** The baked poses were an `array<mat4x4<f32>>` in a storage
   buffer, and an Adreno 618 (driver V@0502) read it wrongly: every crowd character (Sovereignty's villagers)
   was drawn flattened across the ground, where SwiftShader and the desktop drew it standing. Every shader

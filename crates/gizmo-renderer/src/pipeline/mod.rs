@@ -3,6 +3,7 @@
 //! build_scene_pipelines, rebuild_pipelines, load_shader) is re-exported unchanged from this
 //! module.
 
+mod forward_build;
 pub(crate) mod layouts;
 mod pipelines;
 // `pub(crate)` for `compose_module`: the layout contract tests parse what the pipeline composes,
@@ -17,6 +18,7 @@ pub use shaders::{load_shader_composed_web, load_shader_composed_web_with};
 
 use layouts::{build_layouts, LayoutRefs};
 use pipelines::{build_core_pipelines, build_shadow_pipelines};
+pub use forward_build::{poll_forward_pipelines, rebuild_forward_pipelines};
 pub use pipelines::{CorePipelines, DecalRedraw};
 pub(crate) use pipelines::{forward_pipeline, lit_set, shadow_pipeline, with_fog_weight};
 use uniforms::{build_global_uniforms, build_shadow_resources};
@@ -44,8 +46,9 @@ pub struct LitSet {
 /// Sahne render durumu — pipeline'lar, shadow, skeleton ve global bind group'lar
 pub struct SceneState {
     /// The forward pipelines every surface kind is drawn with — lit, unlit, baked-lit, the sky, water,
-    /// mirrors, glass, the grid ([`CorePipelines`]). Rebuilt whole when a shader changes or the forward
-    /// path's lights change (`rebuild_scene_pipelines`).
+    /// mirrors, glass, the grid ([`CorePipelines`]). Rebuilt whole when a shader changes
+    /// ([`rebuild_pipelines`]); on the forward-only path, off the frame when what the scene has changes
+    /// ([`rebuild_forward_pipelines`]).
     pub core: CorePipelines,
     /// Depth-only, for rendering into the shadow cascades: a mesh that closes, by its front faces —
     /// what the light meets first (see `pipelines::build_shadow_pipelines`).
@@ -94,6 +97,12 @@ pub struct SceneState {
     /// Whether the forward-only path builds its decal redraw (`DECALS`, [`DecalRedraw`]): while a frame
     /// draws a decal ([`set_forward_decals`](Self::set_forward_decals)). The lit pipelines never have it.
     pub(crate) forward_decals_drawn: bool,
+    /// What [`core`](Self::core) is built for — on the forward-only path the key the scene asked for
+    /// when it was last built, which a build off the frame changes when it is put in
+    /// ([`rebuild_forward_pipelines`]).
+    pub(crate) forward_built: forward_build::ForwardKey,
+    /// That build, while it is on its way.
+    pub(crate) forward_build: Option<forward_build::ForwardBuild>,
     /// The forward-only path's decals — their textures' array, the decals themselves and the
     /// sampler, on its group 0 at bindings 15–17 ([`crate::decal::ForwardDecals`]). A texel until a
     /// frame draws a decal ([`ensure_forward_decals`](Self::ensure_forward_decals)). The desktop
@@ -1202,6 +1211,8 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         forward_lights: LightShape::default(),
         forward_rain: false,
         forward_decals_drawn: false,
+        forward_built: forward_build::ForwardKey::default(),
+        forward_build: None,
         forward_decals,
         forward_decal_spheres: Vec::new(),
         behind_fallback,
@@ -1456,6 +1467,9 @@ pub fn rebuild_pipelines(renderer: &mut crate::Renderer) {
         cut_out: shadow_cut_out_pipelines,
     } = build_shadow_pipelines(device, &layouts);
     renderer.scene.core = core_pipelines;
+    // (built for what the scene asks now: a build off the frame for an older key is let go)
+    renderer.scene.forward_built = renderer.scene.forward_key();
+    renderer.scene.forward_build = None;
     renderer.scene.shadow_pipeline = shadow_pipeline;
     renderer.scene.shadow_open_pipeline = shadow_open_pipeline;
     renderer.scene.shadow_cut_out_pipelines = shadow_cut_out_pipelines;

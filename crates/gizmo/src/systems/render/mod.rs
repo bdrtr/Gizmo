@@ -781,7 +781,7 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
                 def.irradiance.set_reflection(&renderer.device, &renderer.queue, None);
             }
             if forward_only && renderer.scene.set_forward_reflections(&renderer.device, &renderer.queue, None) {
-                crate::renderer::pipeline::rebuild_pipelines(renderer);
+                crate::renderer::pipeline::rebuild_forward_pipelines(renderer);
             }
         }
         return;
@@ -911,7 +911,7 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
     // Probes appearing or going on the forward-only path build its lit pipelines again with `PROBES` on
     // or off, so a scene without them pays nothing.
     if probes_toggled {
-        crate::renderer::pipeline::rebuild_pipelines(renderer);
+        crate::renderer::pipeline::rebuild_forward_pipelines(renderer);
     }
     if pending.is_empty() {
         return;

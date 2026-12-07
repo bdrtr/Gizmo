@@ -2919,6 +2919,8 @@ flippers, and survives being sent to the background. What stood in the way, all 
   On the Redmi Note 12 Pro (Adreno 618) every crowd character then drew flattened across the ground:
   the driver read the baked poses' `mat4x4` array in a storage buffer wrongly. Read as `vec4` columns
   now, and a test keeps matrices out of the phone's storage buffers. Closed.
+  Starting a match then killed the app (ANR): the sun coming in had the forward path build every
+  pipeline again in the frame, 11 s on that phone. Closed: only the lit ones, off the frame.
   Open: the pack is held in memory whole (77 MB of models for Sovereignty, each GLB carrying its atlas).
 - **Open:** one APK per game (`pinbol`, `nisanci`), each a host crate; `aarch64` only. (The CI `android` job builds, lints and uploads the APK; the render budget
   is 1280 × 720 pixels' worth, four times the browser's.)

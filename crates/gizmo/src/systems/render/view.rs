@@ -579,9 +579,11 @@ fn upload_scene(renderer: &mut Renderer, setup: &SceneSetup, has_rain_map: bool,
         let kinds = renderer.scene.set_forward_lights(crate::renderer::pipeline::LightShape::of(lights));
         // And the rain's terms only while the scene is wet (`SceneState::set_forward_rain`).
         let rain = renderer.scene.set_forward_rain(renderer.wetness.is_some() || renderer.rainfall.is_some());
+        // Off the frame: a phone takes seconds over them (`rebuild_forward_pipelines`).
         if sun || local || kinds || rain {
-            crate::renderer::pipeline::rebuild_pipelines(renderer);
+            crate::renderer::pipeline::rebuild_forward_pipelines(renderer);
         }
+        crate::renderer::pipeline::poll_forward_pipelines(renderer);
     }
     for (i, layer) in local_shadow_layers.iter().enumerate() {
         renderer.queue.write_buffer(
