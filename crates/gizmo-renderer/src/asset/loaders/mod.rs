@@ -28,6 +28,7 @@ mod skeleton;
 // Submodule helpers invoked (unqualified) by `load_gltf_from_import` below.
 use animation::parse_animations;
 use images::{classify_gltf_image_srgb, upload_gltf_images};
+pub(crate) use images::{GltfImageKey, GpuImage};
 use material::build_gltf_materials;
 use skeleton::parse_skeletons;
 
@@ -174,7 +175,7 @@ impl super::AssetManager {
         // as sRGB while data maps (normal/MR/AO) stay linear, then upload.
         self.ensure_material_defaults(device, queue);
         let srgb_flags = classify_gltf_image_srgb(&document, images.len());
-        let gpu_images = upload_gltf_images(device, queue, file_path, &images, &srgb_flags);
+        let gpu_images = upload_gltf_images(device, queue, file_path, &images, &srgb_flags, &mut self.gltf_images);
         // Each image by its name (`gltf_image_key`), in the colour space it was uploaded in: what a
         // glTF material's description names, so it resolves to these same textures.
         for (index, (image, srgb)) in gpu_images.iter().zip(&srgb_flags).enumerate() {

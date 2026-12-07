@@ -50,6 +50,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An image several glTF files embed is one texture.** Every file's images were uploaded as its own, so a
+  game whose pipeline embeds its palette atlas in each model (Sovereignty: one 1024² atlas, 5.6 MB on the GPU
+  with its mips) paid for it once per model file loaded — hundreds of MB over a match, on a phone too. The
+  asset manager now keys a glTF image by its pixels (a 128-bit hash of them as RGBA8), its size and the colour
+  space it is read in, and a file embedding one already loaded gets that texture
+  (`AssetManager::gltf_texture_count` says how many there are). In Sovereignty's bench, 10 of its 11 model
+  files shared the first one's atlas.
+
 - **The strategy overlays sit on their units when the interface is scaled.** `rts_overlays` put a health bar
   and the dragged box at window pixels straight into `Val::Px`, which the UI takes as layout pixels and
   multiplies by the `UiScale` on the display's density: right on a desktop, where that is 1, and off by it

@@ -77,8 +77,10 @@ fn convert_image_to_rgba8(image: &gltf::image::Data, idx: usize, file_path: &str
 }
 
 /// A GPU-resident glTF image.  Holds the [`wgpu::Texture`] alongside its view so
-/// the texture outlives every material bind group that references the view.
-pub(super) struct GpuImage {
+/// the texture outlives every material bind group that references the view. A clone is the same
+/// texture: what two files with the same image share ([`GltfImageKey`]).
+#[derive(Clone)]
+pub(crate) struct GpuImage {
     // Kept alive so views remain valid; not read directly.
     #[allow(dead_code)]
     texture: wgpu::Texture,
@@ -109,16 +111,51 @@ pub(super) fn classify_gltf_image_srgb(document: &gltf::Document, num_images: us
     is_srgb
 }
 
+/// What makes two glTF images one texture: the same pixels (a 128-bit hash of them as RGBA8), the
+/// same size, read in the same colour space. Files exported from one pipeline embed the same
+/// atlas each (a game's palette, 1024² — 5.6 MB on the GPU with its mips, per file loaded, until
+/// 2026-12-08); keyed so, they share one upload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct GltfImageKey {
+    pixels: [u64; 2],
+    width: u32,
+    height: u32,
+    srgb: bool,
+}
+
+/// Two independent FxHash-style passes over the bytes as words: not a cryptographic hash — no file
+/// is out to collide with another — but 128 bits, so two different images of a game's few hundred
+/// never share one by chance. About 0.5 ms for a 1024² image.
+fn pixels_hash(bytes: &[u8]) -> [u64; 2] {
+    const K: [u64; 2] = [0x517c_c1b7_2722_0a95, 0x9e37_79b9_7f4a_7c15];
+    let mut h = [bytes.len() as u64, !(bytes.len() as u64)];
+    let mut mix = |w: u64| {
+        h[0] = (h[0].rotate_left(5) ^ w).wrapping_mul(K[0]);
+        h[1] = (h[1].rotate_left(23) ^ w.rotate_left(32)).wrapping_mul(K[1]);
+    };
+    let (words, rest) = bytes.as_chunks::<8>();
+    for word in words {
+        mix(u64::from_le_bytes(*word));
+    }
+    let mut tail = [0u8; 8];
+    tail[..rest.len()].copy_from_slice(rest);
+    mix(u64::from_le_bytes(tail));
+    h
+}
+
 /// Upload every glTF image to the GPU with the correct colour space, returning
-/// index-aligned [`GpuImage`]s.
+/// index-aligned [`GpuImage`]s. An image already in `shared` — the same pixels, size and colour
+/// space, from any file loaded before — is that texture, not uploaded again; a new one is added.
 pub(super) fn upload_gltf_images(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     file_path: &str,
     images: &[gltf::image::Data],
     srgb_flags: &[bool],
+    shared: &mut std::collections::HashMap<GltfImageKey, GpuImage>,
 ) -> Vec<GpuImage> {
     let mut out = Vec::with_capacity(images.len());
+    let mut reused = 0usize;
 
     // Bütün dosyanın mip blit'leri TEK komut tamponunda toplanıyor, ve blitter'lar (dolayısıyla
     // pipeline derlemeleri) format başına BİR kez kuruluyor. Doku başına encoder + pipeline,
@@ -140,7 +177,14 @@ pub(super) fn upload_gltf_images(
             depth_or_array_layers: 1,
         };
 
-        let format = if srgb_flags.get(i).copied().unwrap_or(true) {
+        let srgb = srgb_flags.get(i).copied().unwrap_or(true);
+        let key = GltfImageKey { pixels: pixels_hash(&rgba), width, height, srgb };
+        if let Some(known) = shared.get(&key) {
+            out.push(known.clone());
+            reused += 1;
+            continue;
+        }
+        let format = if srgb {
             wgpu::TextureFormat::Rgba8UnormSrgb
         } else {
             wgpu::TextureFormat::Rgba8Unorm
@@ -188,7 +232,12 @@ pub(super) fn upload_gltf_images(
         }
 
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        out.push(GpuImage { texture, view });
+        let image = GpuImage { texture, view };
+        shared.insert(key, image.clone());
+        out.push(image);
+    }
+    if reused > 0 {
+        tracing::debug!(file = file_path, reused, of = images.len(), "glTF images shared with files loaded before");
     }
 
     // Boş bir komut tamponunu submit etmek zararsız ama gereksiz; 1×1 doku dizilerinde
@@ -202,4 +251,43 @@ pub(super) fn upload_gltf_images(
     }
 
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(pixel: [u8; 4]) -> gltf::image::Data {
+        gltf::image::Data { pixels: pixel.repeat(16 * 16), format: gltf::image::Format::R8G8B8A8, width: 16, height: 16 }
+    }
+
+    /// Two files embedding the same atlas — what every model of a game's pipeline does — upload it
+    /// once: the second file's image is the first's texture. A different image, or the same read
+    /// in the other colour space, is a texture of its own.
+    #[test]
+    fn the_same_image_in_two_files_is_uploaded_once() {
+        let _gpu = crate::test_gpu::gpu_lock();
+        let Some((device, queue)) = pollster::block_on(crate::test_gpu::headless_device()) else {
+            eprintln!("no usable GPU adapter; skipping");
+            return;
+        };
+        let (atlas, other) = (image([200, 120, 40, 255]), image([10, 20, 30, 255]));
+        let mut shared = std::collections::HashMap::new();
+        upload_gltf_images(&device, &queue, "house.glb", std::slice::from_ref(&atlas), &[true], &mut shared);
+        assert_eq!(shared.len(), 1);
+        let second = upload_gltf_images(&device, &queue, "barracks.glb", &[atlas.clone(), other], &[true, true], &mut shared);
+        assert_eq!((second.len(), shared.len()), (2, 2), "the atlas again, and one new image");
+        upload_gltf_images(&device, &queue, "normals.glb", &[atlas], &[false], &mut shared);
+        assert_eq!(shared.len(), 3, "the same pixels read as linear data are another texture");
+    }
+
+    #[test]
+    fn the_hash_tells_one_texel_apart() {
+        let a = image([1, 2, 3, 4]);
+        let mut b = a.pixels.clone();
+        b[777] ^= 1;
+        assert_ne!(pixels_hash(&a.pixels), pixels_hash(&b));
+        assert_eq!(pixels_hash(&a.pixels), pixels_hash(&a.pixels.clone()));
+        assert_ne!(pixels_hash(&[0; 7]), pixels_hash(&[0; 8]), "the length counts");
+    }
 }

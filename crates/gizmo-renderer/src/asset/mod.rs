@@ -419,6 +419,9 @@ pub struct AssetManager {
     material_cache: std::collections::HashMap<String, Arc<wgpu::BindGroup>>,
     /// Imported glTF scenes by the path asked for ([`gltf_scene`](Self::gltf_scene)).
     gltf_scenes: std::collections::HashMap<String, Arc<loaders::GltfSceneAsset>>,
+    /// Every texture glTF files have brought, by what it is: a file embedding an image an earlier
+    /// file did shares that texture ([`gltf_texture_count`](Self::gltf_texture_count)).
+    gltf_images: std::collections::HashMap<loaders::GltfImageKey, loaders::GpuImage>,
     /// Lazily created magenta octahedron used while async loads are in flight.
     placeholder_mesh: Option<Mesh>,
     /// Lazily created shared default maps for the textured-PBR material bind group.
@@ -466,6 +469,7 @@ impl AssetManager {
             base_colour_views: std::collections::HashMap::new(),
             material_cache: std::collections::HashMap::new(),
             gltf_scenes: std::collections::HashMap::new(),
+            gltf_images: std::collections::HashMap::new(),
             placeholder_mesh: None,
             material_defaults: None,
             path_to_uuid: std::collections::HashMap::new(),
@@ -727,6 +731,13 @@ impl AssetManager {
     pub fn retain_data_meshes(&mut self, live: &[usize]) {
         debug_assert!(live.windows(2).all(|w| w[0] < w[1]), "`live` must be sorted and deduplicated");
         self.data_meshes.retain(|key, _| live.binary_search(key).is_ok());
+    }
+
+    /// How many textures the glTF files loaded so far are drawn with: an image several files embed
+    /// counts once.
+    #[must_use]
+    pub fn gltf_texture_count(&self) -> usize {
+        self.gltf_images.len()
     }
 
     /// How many `MeshData` uploads the cache holds.
