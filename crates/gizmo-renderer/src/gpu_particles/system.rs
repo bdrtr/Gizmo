@@ -107,7 +107,8 @@ impl GpuParticleSystem {
                 color: [0.0, 0.0, 0.0, 0.0],
                 size_start: 0.0,
                 size_end: 0.0,
-                _padding: [0.0; 2],
+                gravity_scale: 1.0,
+                _padding: 0.0,
             });
         }
 
@@ -300,7 +301,8 @@ impl GpuParticleSystem {
     }
 
     /// Where the particles alive now can be, as a box (its two corners): spanned by where each was born
-    /// and where its speed could take it over its life, since the set was last idle. `None` while it is
+    /// and where its speed, its share of the gravity and the drag could take it over its life
+    /// ([`reach`]), since the set was last idle. `None` while it is
     /// idle. What the frame's level of detail measures a camera's distance from — not the world's origin,
     /// which a city or a level far from it would have stood every particle past.
     #[must_use]
@@ -392,13 +394,15 @@ impl GpuParticleSystem {
         let start = self.ring_head.fetch_add(count, std::sync::atomic::Ordering::Relaxed);
         if let Ok(mut c) = self.clock.lock() {
             let longest = new_particles.iter().map(|p| p.max_life).fold(0.0f32, f32::max);
-            // Where these can be over their lives: where each starts, and where its speed could take it.
+            // Where these can be over their lives: where each starts, and where its speed, its share
+            // of the gravity and the drag could take it.
             let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
             for p in new_particles {
                 for k in 0..3 {
-                    let end = p.position[k] + p.velocity[k] * p.max_life.max(0.0);
-                    lo[k] = lo[k].min(p.position[k]).min(end);
-                    hi[k] = hi[k].max(p.position[k]).max(end);
+                    let accel = if k == 1 { -self.gravity * p.gravity_scale } else { 0.0 };
+                    let (low, high) = reach(p.position[k], p.velocity[k], accel, self.drag, p.max_life.max(0.0));
+                    lo[k] = lo[k].min(low);
+                    hi[k] = hi[k].max(high);
                 }
             }
             c.spawned(longest, (lo, hi));
@@ -640,6 +644,41 @@ pub fn generate_smoke_atlas(tiles: u32, tile_px: u32) -> (Vec<u8>, u32) {
     (data, size)
 }
 
+/// Where a particle can be over `life` seconds along one axis, as the lowest and the highest point:
+/// from `start` at `velocity`, under a constant `accel` (m/s²) and the system's `drag` — the motion
+/// the compute pass steps, `dv/dt = accel − drag·v`, without the swirl, the flow and the obstacles.
+///
+/// The box this spans used to be where each particle started and where its first speed would take
+/// it in a straight line: a falling spark's was its whole life's fall short, and smoke that rises
+/// (a negative [`GpuParticle::gravity_scale`]) was outside its own box.
+#[must_use]
+pub fn reach(start: f32, velocity: f32, accel: f32, drag: f32, life: f32) -> (f32, f32) {
+    let at = |t: f32| {
+        if drag > 1e-6 {
+            let terminal = accel / drag;
+            start + terminal * t + (velocity - terminal) * (1.0 - (-drag * t).exp()) / drag
+        } else {
+            start + velocity * t + 0.5 * accel * t * t
+        }
+    };
+    // Where it turns back, if it does within its life: the speed is zero there.
+    let turn = if drag > 1e-6 {
+        let ratio = accel / (accel - drag * velocity);
+        (ratio > 0.0 && ratio < 1.0).then(|| -ratio.ln() / drag)
+    } else {
+        (accel != 0.0).then(|| -velocity / accel).filter(|t| *t > 0.0)
+    };
+    let end = at(life);
+    let mut lo = start.min(end);
+    let mut hi = start.max(end);
+    if let Some(t) = turn.filter(|t| *t < life) {
+        let x = at(t);
+        lo = lo.min(x);
+        hi = hi.max(x);
+    }
+    (lo, hi)
+}
+
 /// `count` particles bursting from `center` with up to `force` m/s and an upward bias, in
 /// `base_color` — what [`GpuParticleSystem::spawn_explosion`] puts out, made on the CPU so a frame
 /// can hand them to the draw (the facade's `ParticleSpawns`) instead of writing the GPU ring itself.
@@ -672,7 +711,8 @@ pub fn explosion_particles(center: [f32; 3], count: u32, base_color: [f32; 4], f
             color: base_color,
             size_start: 0.1 + rand::random::<f32>() * 0.2,
             size_end: 0.0,
-            _padding: [0.0; 2],
+            gravity_scale: 1.0,
+            _padding: 0.0,
         });
     }
     new_particles
@@ -808,6 +848,82 @@ mod tests {
                 assert_eq!(stepped, i < 2, "slot {i}: stepped {stepped}, in the span {}", i < 2);
             }
         });
+    }
+
+    /// A particle's share of the gravity is what pulls it: at 1 it falls, at 0 it floats where it
+    /// was, below 0 it rises — and the system's box ([`GpuParticleSystem::region`]) holds where
+    /// each went. Every particle fell alike before 2026-12-08, so smoke could not rise.
+    #[test]
+    fn a_particle_falls_floats_or_rises_by_its_gravity_scale() {
+        let _gpu = crate::test_gpu::gpu_lock();
+        pollster::block_on(async {
+            let Some((device, queue)) = setup_headless_gpu().await else {
+                tracing::info!("Skipping GPU test: no wgpu adapter found");
+                return;
+            };
+            let layout = dummy_global_layout(&device);
+            let mut system =
+                GpuParticleSystem::new(&device, 64, &layout, wgpu::TextureFormat::Rgba8UnormSrgb);
+            let at = |gravity_scale: f32| GpuParticle {
+                position: [0.0, 10.0, 0.0],
+                life: 0.0,
+                velocity: [0.0; 3],
+                max_life: 5.0,
+                color: [1.0; 4],
+                size_start: 1.0,
+                size_end: 1.0,
+                gravity_scale,
+                _padding: 0.0,
+            };
+            system.spawn_particles(&queue, &[at(1.0), at(0.0), at(-0.2)]);
+            system.update_params(&queue, 1.0 / 60.0, 0.0);
+            system.set_span(&queue, 0, 3);
+            for _ in 0..60 {
+                let mut encoder =
+                    device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+                system.compute_pass(&mut encoder, system.active_particles);
+                queue.submit(Some(encoder.finish()));
+            }
+            let after: Vec<GpuParticle> =
+                read_buffer(&device, &queue, &system.particles_buffer).await;
+            let heights: Vec<f32> = after.iter().take(3).map(|p| p.position[1]).collect();
+            assert!(heights[0] < 7.0, "a whole gravity's particle fell a second's worth: {heights:?}");
+            assert!((heights[1] - 10.0).abs() < 1e-4, "a weightless particle floated: {heights:?}");
+            assert!(heights[2] > 10.5, "a negative gravity's particle rose: {heights:?}");
+            let (lo, hi) = system.region().expect("three particles alive");
+            assert!(lo.y <= heights[0] && hi.y >= heights[2], "the box {lo:?}..{hi:?} holds them: {heights:?}");
+        });
+    }
+
+    /// [`reach`] holds the path the compute pass steps — a spark thrown up and falling back, smoke
+    /// climbing, a stone with no drag — and no more than a step's worth beyond it.
+    #[test]
+    fn reach_spans_the_stepped_path() {
+        let cases = [
+            (2.0, -9.81, 0.8, 1.5),
+            (0.0, 1.5, 0.8, 4.0),
+            (-1.0, 2.0, 0.8, 3.0),
+            (3.0, -9.81, 0.0, 1.0),
+            (1.0, 0.0, 0.8, 2.0),
+        ];
+        for (velocity, accel, drag, life) in cases {
+            // The compute pass's step: the velocity first, then the position.
+            let dt = 1.0 / 1000.0;
+            let (mut x, mut v, mut lo, mut hi) = (5.0f32, velocity, 5.0f32, 5.0f32);
+            let mut t = 0.0;
+            while t < life {
+                v += accel * dt;
+                v -= v * drag * dt;
+                x += v * dt;
+                lo = lo.min(x);
+                hi = hi.max(x);
+                t += dt;
+            }
+            let (r_lo, r_hi) = reach(5.0, velocity, accel, drag, life);
+            let slack = 0.02;
+            assert!(r_lo <= lo + slack && r_hi >= hi - slack, "{velocity} m/s, {accel} m/s², drag {drag}: reach {r_lo}..{r_hi}, stepped {lo}..{hi}");
+            assert!(r_lo >= lo - slack && r_hi <= hi + slack, "{velocity} m/s, {accel} m/s², drag {drag}: reach {r_lo}..{r_hi} is wider than {lo}..{hi}");
+        }
     }
 }
 

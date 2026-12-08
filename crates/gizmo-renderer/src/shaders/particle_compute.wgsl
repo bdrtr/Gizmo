@@ -6,7 +6,8 @@ struct Particle {
     color: vec4<f32>,
     size_start: f32,
     size_end: f32,
-    padding: vec2<f32>,
+    gravity_scale: f32, // how much of the gravity pulls it: 1 falls, 0 floats, below 0 rises
+    padding: f32,
 }
 
 struct SimParams {
@@ -80,7 +81,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     p.life += params.dt;
     
     // Physics
-    p.velocity.y -= params.global_gravity * params.dt;
+    p.velocity.y -= params.global_gravity * p.gravity_scale * params.dt;
     
     let speed = length(p.velocity);
     if (speed > 0.0) {

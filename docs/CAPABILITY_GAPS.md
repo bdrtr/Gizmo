@@ -2200,6 +2200,24 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
   still loads), and for a name without an extension the error lists the primitive keys. GPU-tested:
   two requests share one buffer, collection forgets it; not inserting into the cache fails it.
 
+### C16ba. Smoke that rises (2026-12-08, Sovereignty's phase 7: chimney smoke and engine steam)
+
+- ~~**Every particle fell alike.**~~ **Closed 2026-12-08.** The GPU particles' gravity was one
+  number for the whole system (`GpuParticleSystem::gravity`, 9.81), so smoke could only be thrown up
+  and fall back: Sovereignty's burning buildings, thrown up at 2.2 m/s, had their smoke back in the
+  roof within a quarter of a second. `GpuParticle::gravity_scale` (in what was padding) and
+  `ParticleEmitter::gravity_scale` (default 1, saved; a scene from before reads 1) give each
+  particle its share: 1 falls as before, 0 floats, below 0 rises, at `-scale × gravity / drag` once
+  the drag has caught up. GPU-tested: three particles at 1, 0 and −0.2 fall, stay and rise; without
+  the shader's change the weightless one fell with the others.
+- ~~**The particles' box (`GpuParticleSystem::region`, what the level of detail measures from) was
+  their first speed in a straight line.**~~ **Closed the same day.** A falling spark's box stopped
+  short of its fall, and rising smoke would have been outside its own. It is now where the motion
+  the compute pass steps can take each particle (`reach`: the gravity's share and the drag,
+  turning points included); tested against the stepped path.
+- **Open:** a particle is darkened by what the screen-space fog of war says of the ground behind it,
+  not of where it is: smoke rising from a seen chimney against unexplored ground is drawn black.
+
 ### C16aq. What a click lands on, before and after the click (2026-11-30, Sovereignty)
 
 Sovereignty's playtest: villagers sent to a tree or a foundation gave no hint of what they would do

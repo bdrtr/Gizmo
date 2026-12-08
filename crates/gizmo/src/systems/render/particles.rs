@@ -218,7 +218,8 @@ fn particle(emitter: &ParticleEmitter, origin: Vec3, rng: &mut gizmo_math::Rng) 
         color: emitter.color_start.into(),
         size_start: emitter.size_start,
         size_end: emitter.size_end,
-        _padding: [0.0; 2],
+        gravity_scale: emitter.gravity_scale,
+        _padding: 0.0,
     }
 }
 
@@ -278,5 +279,20 @@ mod tests {
         stream.burst(5000);
         emit(&mut stream, Vec3::ZERO, 0.0, &mut rng, &mut out);
         assert_eq!(out.len(), MAX_BURST as usize, "a burst is capped");
+    }
+
+    /// An emitter's share of the gravity is its particles': smoke that rises, sparks that fall as
+    /// they always did.
+    #[test]
+    fn an_emitters_gravity_scale_is_its_particles() {
+        let mut rng = gizmo_math::Rng::new(1);
+        let mut out = Vec::new();
+        let mut smoke = ParticleEmitter::one_shot(4);
+        smoke.gravity_scale = -0.15;
+        emit(&mut smoke, Vec3::ZERO, 1.0 / 60.0, &mut rng, &mut out);
+        let mut sparks = ParticleEmitter::one_shot(3);
+        emit(&mut sparks, Vec3::ZERO, 1.0 / 60.0, &mut rng, &mut out);
+        let scales: Vec<f32> = out.iter().map(|p| p.gravity_scale).collect();
+        assert_eq!(scales, [-0.15, -0.15, -0.15, -0.15, 1.0, 1.0, 1.0]);
     }
 }

@@ -927,7 +927,8 @@ fn a_texture_camera_where_the_frames_camera_stands_draws_the_frames_picture() {
                 color: [1.0, 1.0, 1.0, 1.0],
                 size_start: 0.12,
                 size_end: 0.12,
-                _padding: [0.0; 2],
+                gravity_scale: 1.0,
+                _padding: 0.0,
             })
             .collect();
         renderer.gpu_particles.as_ref().expect("checked above").spawn_particles(&renderer.queue, &particles);
@@ -1455,7 +1456,8 @@ fn a_view_draws_what_the_frames_step_simulated() {
             color: [1.0, 1.0, 1.0, 1.0],
             size_start: 0.2,
             size_end: 0.2,
-            _padding: [0.0; 2],
+            gravity_scale: 1.0,
+            _padding: 0.0,
         };
         renderer.gpu_particles.as_ref().expect("checked above").spawn_particles(&renderer.queue, &[alive]);
         draw_ahead_of_views(&game, &mut renderer, SimulationDetail::Full);

@@ -27,9 +27,13 @@ pub struct GpuParticle {
     pub size_start: f32,
     /// Billboard size at death; the shader interpolates between the two over the particle's age.
     pub size_end: f32,
+    /// How much of the system's gravity ([`GpuParticleSystem::gravity`](super::GpuParticleSystem::gravity))
+    /// pulls it: `1` falls as every particle did before this, `0` floats, below `0` rises — smoke and
+    /// steam, which climb at `-gravity_scale × gravity / drag` once the drag has caught up.
+    pub gravity_scale: f32,
     /// Padding to 64 bytes — and to a whole `vec4` attribute slot, since the sizes are read as
     /// one.
-    pub _padding: [f32; 2],
+    pub _padding: f32,
 }
 
 impl GpuParticle {

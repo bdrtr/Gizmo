@@ -71,7 +71,8 @@ fn emit_smoke(t: f32) -> Vec<GpuParticle> {
             color: [0.9, 0.92, 1.0, 0.55],
             size_start: 0.35,
             size_end: 1.7, // ömür boyunca büyür (duman yayılır)
-            _padding: [0.0; 2],
+            gravity_scale: 1.0,
+            _padding: 0.0,
         });
     }
     v

@@ -204,7 +204,8 @@ pub(super) fn update(world: &mut World, state: &mut DemoState, dt: f32, input: &
                                 color: [0.55, 0.45, 0.35, 0.5], // Brownish dust
                                 size_start: 0.2 + rand::random::<f32>() * 0.2, // Very small
                                 size_end: 0.8 + rand::random::<f32>() * 0.4, // Small dissipation
-                                _padding: [0.0; 2],
+                                gravity_scale: 1.0,
+                                _padding: 0.0,
                             });
                         }
 

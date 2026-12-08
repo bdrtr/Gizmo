@@ -992,7 +992,8 @@ fn showcase_gpu() -> impl FnMut(&World, &mut Renderer) + Send + 'static {
                     ], // Parlak renkli
                     size_start: 0.5,
                     size_end: 0.01,
-                    _padding: [0.0; 2],
+                    gravity_scale: 1.0,
+                    _padding: 0.0,
                 });
             }
             particles.spawn_particles(&renderer.queue, &new_particles);

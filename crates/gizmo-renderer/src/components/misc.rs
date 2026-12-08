@@ -378,11 +378,11 @@ mod lod_tests {
     }
 }
 
-/// A CPU-driven particle emitter: how fast to spawn, and what each particle starts and ends as.
-///
-/// Distinct from the GPU particle system in [`crate::gpu_particles`] — this one spawns ECS
-/// entities, so each particle is inspectable and scriptable, at a scale of hundreds rather than
-/// hundreds of thousands.
+/// A particle emitter: how fast to spawn, and what each particle starts and ends as. The frame's
+/// preparation turns what it owes into particles of the GPU particle system
+/// ([`crate::gpu_particles`]), at the emitter entity's own transform; they are simulated and drawn
+/// there. (This said it spawned ECS entities, one a particle, until 2026-12-08: it has not for a
+/// long time.)
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct ParticleEmitter {
     /// Particles spawned per second. `0` emits only [`burst`](Self::burst)s.
@@ -415,6 +415,13 @@ pub struct ParticleEmitter {
     pub color_start: gizmo_math::Vec4,
     /// Tint at death. Fading out is done by ending at zero alpha.
     pub color_end: gizmo_math::Vec4,
+    /// How much of the particle system's gravity pulls its particles: `1` (the default) falls,
+    /// `0` floats, below `0` rises — smoke and steam. With the system's drag they climb at
+    /// `-gravity_scale × gravity / drag` once it has caught up (with the defaults, 9.81 and 0.8,
+    /// `-0.1` climbs at about 1.2 m/s). Every particle fell alike until 2026-12-08, so smoke could
+    /// only be thrown up and fall back.
+    #[serde(default = "full_gravity")]
+    pub gravity_scale: f32,
     /// The texture each particle is drawn with; `None` draws an untextured billboard.
     pub texture_source: Option<String>,
     /// While false the emitter spawns nothing. Existing particles still live out their lifespan.
@@ -425,6 +432,12 @@ impl Default for ParticleEmitter {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// [`ParticleEmitter::gravity_scale`] in a scene saved before it existed: the whole gravity, as
+/// every particle had then.
+fn full_gravity() -> f32 {
+    1.0
 }
 
 impl ParticleEmitter {
@@ -444,6 +457,7 @@ impl ParticleEmitter {
             size_end: 0.1,
             color_start: gizmo_math::Vec4::new(1.0, 0.5, 0.1, 1.0),
             color_end: gizmo_math::Vec4::new(1.0, 0.2, 0.0, 0.0),
+            gravity_scale: 1.0,
             texture_source: None,
             is_active: true,
         }

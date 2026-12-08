@@ -7428,7 +7428,8 @@ fn a_smoke_splits_the_volumetric_air_as_a_pane_does() {
                         color: [0.4, 0.4, 0.45, 1.0],
                         size_start: 0.35,
                         size_end: 0.35,
-                        _padding: [0.0; 2],
+                        gravity_scale: 1.0,
+                        _padding: 0.0,
                     })
                     .collect::<Vec<_>>(),
             ),
@@ -18176,7 +18177,8 @@ fn particles_far_from_the_worlds_origin_reach_the_frame() {
                     color: [1.0, 0.6, 0.2, 1.0],
                     size_start: 0.3,
                     size_end: 0.3,
-                    _padding: [0.0; 2],
+                    gravity_scale: 1.0,
+                    _padding: 0.0,
                 })
                 .collect();
             particles.spawn_particles(&renderer.queue, &batch);
@@ -18247,7 +18249,8 @@ fn a_lit_particle_is_lit_by_the_lights_round_it_and_dark_where_none_reaches() {
                     color: [1.0, 1.0, 1.0, 0.9],
                     size_start: 0.3,
                     size_end: 0.3,
-                    _padding: [0.0; 2],
+                    gravity_scale: 1.0,
+                    _padding: 0.0,
                 });
             }
         }
