@@ -2252,6 +2252,47 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16bj. A run kept as its commands, and played again (2026-12-08, Sovereignty's roadmap [MOTOR #9]; `tekrar`)
+
+~~**Nothing recorded a simulation's commands.**~~ **Closed.** A strategy game whose simulation changes
+only through commands at fixed steps replays bit for bit from its start and its commands; what it
+kept was its own list, and nothing said when a replay had stopped playing the same (a game changed
+since, a command lost) — it would quietly show another match. `PlaybackData` records a window's
+input frame by frame, which is not a simulation's orders.
+
+- **`gizmo_core::replay`** — in `gizmo-core`, beside `input`'s records: no renderer, no window, a
+  server keeps one. `Replay<H, C>`: the game's header `H` (what to set up — map, seed, players,
+  version), every command `C` with the step it was applied at (`Stamped`), the state hash every so
+  many steps (`Checkpoint`) and the last step. The engine hashes nothing: the hash is the game's,
+  over what its simulation owns.
+- **`Recorder`**: `record(step, command)` as each is applied, `stepped(step, hash)` after each step —
+  a checkpoint every `every` steps, the hash asked for only then. A step that goes back is refused
+  (`ReplayError::OutOfOrder`).
+- **`Playback`**: `due(step)` gives the commands to apply at a step in their recorded order (and any
+  stamped earlier not yet given), `check(step, hash)` compares a checkpoint and returns a
+  `Divergence` (the step, the hash recorded and the one found) when the run plays differently,
+  `finished`, `progress`, `checked`.
+- **Kept as text**: `to_ron` / `from_ron`, `save` / `load` — a command to a line. The container's
+  own `FORMAT` is read first and a replay of another refused before its body is read
+  (`ReplayError::Version`); one of other types is `ReplayError::Format`.
+- **Speed is the game's clock**, not the replay's: the frame's time times the speed, in integer
+  nanoseconds, is the steps to run; `tekrar` watches at ×1, ×2 and ×4 that way.
+
+Tests: `gizmo_core::replay` (a run played again ends the same and matches every checkpoint; kept as
+text and read back; a command changed caught at the first checkpoint after it; a lost one caught;
+commands come out at their step and a step passed over gives its own late; steps that go back
+refused and a hash asked for only at a checkpoint; another container format or other types
+refused). `tekrar --test`: a minute of twelve tokens under an autopilot's orders recorded (1 200
+steps, 178 orders, 60 checkpoints, 14 kB of text), read back from text equal, watched at 60 frames a
+second at ×1, ×2, ×4 in 3 600, 1 800 and 900 frames with all 60 checkpoints matched and the recorded
+end; one order moved by a centimetre stops the playback at the first checkpoint after it, one order
+dropped likewise.
+
+Not done: replays across platforms (the design's server-less lockstep and cross-platform replay are
+a later item — floating point differs between machines); seeking backwards (a replay plays forward
+from its start; snapshots to jump back to are the game's saved games, not this); compression (a
+minute is 14 kB of text — an hour's match some hundreds of kB).
+
 ### C16bi. A minimap (2026-12-06, Sovereignty's roadmap [MOTOR #7]; `harita`)
 
 ~~**There was no minimap.**~~ **Closed.** A screen sprite could show pixels a game wrote at runtime

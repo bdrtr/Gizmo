@@ -63,6 +63,7 @@ pub mod query;
 pub mod registry;
 
 pub mod relationship;
+pub mod replay;
 pub mod system;
 pub mod time;
 pub mod timer;
