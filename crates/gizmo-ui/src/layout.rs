@@ -331,10 +331,49 @@ impl UiContext {
             .map(|(&entity, &node_id)| (entity, node_id))
             .collect();
         for (entity, node_id) in stale {
+            // (its node may have been renewed meanwhile, as a hidden box that listed another)
+            let node_id = self.entity_to_node.get(&entity).copied().unwrap_or(node_id);
+            self.unlist(node_id);
             let _ = self.taffy.remove(node_id);
             self.entity_to_node.remove(&entity);
             self.with_children.remove(&entity);
         }
+    }
+
+    /// Renews every hidden box that still lists `node` among the absolutely placed boxes it
+    /// positioned (taffy's "hoisted" children), before `node` goes.
+    ///
+    /// taffy's rounding pass reaches an absolutely placed box only through that list, and walks it
+    /// for hidden boxes too. A box laid out again writes its list afresh, but a hidden one
+    /// (`Display::None`, or inside one) goes through taffy's hidden path, which leaves the list as
+    /// the last visible layout wrote it: once a box on it is removed, the rounding pass walks into a
+    /// node that is gone and panics ("invalid SlotMap key used"). A renewed box lists nothing.
+    fn unlist(&mut self, node: NodeId) {
+        while let Some(holder) = self.stale_holder(node) {
+            if self.renew(holder, None, false).is_none() {
+                break;
+            }
+        }
+    }
+
+    /// The nearest hidden box above `node` that lists it as a box it positioned.
+    fn stale_holder(&self, node: NodeId) -> Option<NodeId> {
+        let mut above = Vec::new();
+        let mut at = self.taffy.parent(node);
+        while let Some(p) = at {
+            above.push(p);
+            at = self.taffy.parent(p);
+        }
+        // (from the top: everything below a hidden box is laid out as hidden)
+        let mut hidden = false;
+        let mut found = None;
+        for &a in above.iter().rev() {
+            hidden |= self.taffy.style(a).is_ok_and(|s| s.display == taffy::Display::None);
+            if hidden && self.taffy.hoisted_children(a).is_ok_and(|l| l.contains(&node)) {
+                found = Some(a);
+            }
+        }
+        found
     }
 
     /// Replaces `entity`'s children in the layout tree. Child ids with no layout
@@ -356,7 +395,7 @@ impl UiContext {
             .collect();
         if taffy_children.is_empty() {
             if self.with_children.remove(&entity) {
-                self.renew_leaf(entity, node_id);
+                self.renew(node_id, Some(entity), true);
                 return;
             }
         } else {
@@ -368,25 +407,37 @@ impl UiContext {
         }
     }
 
-    /// Replaces `entity`'s node `old` with a new childless one of the same style and content size, at
-    /// the same index under the same parent. (See [`Self::set_children`] for why.)
-    fn renew_leaf(&mut self, entity: Entity, old: NodeId) {
-        let Ok(style) = self.taffy.style(old).cloned() else { return };
+    /// Replaces the node `old` (`entity`'s, if known) with a new one of the same style and content
+    /// size, at the same index under the same parent, and with the children that are still its own
+    /// unless `leaf`. A new node lists no absolutely placed boxes. (See [`Self::set_children`] and
+    /// [`Self::unlist`] for why.)
+    fn renew(&mut self, old: NodeId, entity: Option<Entity>, leaf: bool) -> Option<NodeId> {
+        // (first: renewing a hidden box above may move `old` under a new parent)
+        self.unlist(old);
+        let style = self.taffy.style(old).ok()?.clone();
         let content = self.taffy.get_node_context(old).copied();
+        let mut kids = if leaf { Vec::new() } else { self.taffy.children(old).unwrap_or_default() };
+        kids.retain(|&k| self.taffy.parent(k) == Some(old));
         let place = self.taffy.parent(old).and_then(|p| {
             let kids = self.taffy.children(p).ok()?;
             Some((p, kids.iter().position(|&k| k == old)?))
         });
+        let entity = entity.or_else(|| self.entity_to_node.iter().find_map(|(&e, &n)| (n == old).then_some(e)));
         let _ = self.taffy.remove(old);
-        self.entity_to_node.remove(&entity);
-        let Ok(new) = self.taffy.new_leaf(style) else { return };
+        if let Some(e) = entity {
+            self.entity_to_node.remove(&e);
+        }
+        let new = self.taffy.new_with_children(style, &kids).ok()?;
         if content.is_some() {
             let _ = self.taffy.set_node_context(new, content);
         }
         if let Some((parent, index)) = place {
             let _ = self.taffy.insert_child_at_index(parent, index, new);
         }
-        self.entity_to_node.insert(entity, new);
+        if let Some(e) = entity {
+            self.entity_to_node.insert(e, new);
+        }
+        Some(new)
     }
 
     /// Computes layout for the subtree rooted at `entity`, against the current

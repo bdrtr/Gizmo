@@ -995,6 +995,83 @@ mod tests {
         assert_vec2(node_of(&world, root).size, 200.0, 200.0);
     }
 
+    /// The same, in the frame its parent is hidden: an absolutely placed screen-filling box under an
+    /// absolutely placed root loses its absolutely placed children as the root goes `Display::None`.
+    #[test]
+    fn a_box_that_loses_its_children_as_its_parent_hides_lays_out_again() {
+        use crate::components::{Display, PositionType};
+        let (mut world, mut schedule) = make_world();
+        let whole = UiRect { left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0) };
+        let abs = |inset: UiRect| Style { position_type: PositionType::Absolute, inset, ..Default::default() };
+        let root = world.spawn();
+        world.add_component(root, abs(whole));
+        world.add_component(root, Node::default());
+        let shade = world.spawn();
+        world.add_component(shade, abs(whole));
+        world.add_component(shade, Node::default());
+        world.add_component(shade, Parent(root));
+        world.add_component(root, Children(vec![shade]));
+        let strips: Vec<Entity> = (0..3)
+            .map(|i| {
+                let k = world.spawn();
+                let mut st = abs(UiRect { left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(i as f32 * 10.0), bottom: Val::Auto });
+                st.height = Val::Px(30.0);
+                world.add_component(k, st);
+                world.add_component(k, Node::default());
+                world.add_component(k, Parent(shade));
+                k
+            })
+            .collect();
+        world.add_component(shade, Children(strips.clone()));
+        schedule.run(&mut world, 0.016);
+        for &k in &strips {
+            world.despawn(k);
+        }
+        world.add_component(shade, Children(Vec::new()));
+        world.add_component(root, Style { display: Display::None, ..abs(whole) });
+        schedule.run(&mut world, 0.016);
+        schedule.run(&mut world, 0.016);
+        world.add_component(root, abs(whole));
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, shade).size, 1280.0, 720.0);
+    }
+
+    /// The same for a hidden box in the flow, not a root: its absolutely placed child goes while it
+    /// is hidden, and comes back laid out when it shows again.
+    #[test]
+    fn a_hidden_box_whose_absolute_child_goes_lays_out_again() {
+        use crate::components::{Display, PositionType};
+        let (mut world, mut schedule) = make_world();
+        let root = world.spawn();
+        world.add_component(root, column_style(400.0, 300.0));
+        world.add_component(root, Node::default());
+        let panel = world.spawn();
+        world.add_component(panel, sized_style(200.0, 100.0));
+        world.add_component(panel, Node::default());
+        world.add_component(panel, Parent(root));
+        world.add_component(root, Children(vec![panel]));
+        let mut abs = sized_style(20.0, 20.0);
+        abs.position_type = PositionType::Absolute;
+        abs.inset = UiRect { left: Val::Px(5.0), top: Val::Px(7.0), ..UiRect::ZERO };
+        let (tip, keep) = (world.spawn(), world.spawn());
+        for k in [tip, keep] {
+            world.add_component(k, abs);
+            world.add_component(k, Node::default());
+            world.add_component(k, Parent(panel));
+        }
+        world.add_component(panel, Children(vec![tip, keep]));
+        schedule.run(&mut world, 0.016);
+        world.add_component(panel, Style { display: Display::None, ..sized_style(200.0, 100.0) });
+        schedule.run(&mut world, 0.016);
+        world.despawn(tip);
+        world.add_component(panel, Children(vec![keep]));
+        schedule.run(&mut world, 0.016);
+        world.add_component(panel, sized_style(200.0, 100.0));
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, keep).position, 5.0, 7.0);
+        assert_vec2(node_of(&world, keep).size, 20.0, 20.0);
+    }
+
     #[test]
     fn a_scrolled_lists_end_keeps_its_last_rows_bottom_margin() {
         use crate::components::Scroll;
