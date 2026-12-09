@@ -1227,6 +1227,9 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     let mut laps = Laps::start();
     // A `DespawnAfter` with no `LifetimePlugin` used to pile entities up in silence; say so, once.
     crate::systems::lifetime::warn_if_inert(world);
+    // The order the UI's trees are painted in, from this world's allocator (a copy's differs).
+    #[cfg(feature = "ui")]
+    text::order_ui_roots(world);
     // One step of object-motion history per frame, however many views then draw it.
     renderer.motion_history.begin_frame();
     // **A terrain is a recipe, and the mesh built from it is what gets drawn.** A loaded scene

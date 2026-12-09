@@ -2,15 +2,15 @@ use super::Entity;
 use std::collections::{HashSet, VecDeque};
 
 /// Raw state of the entity id allocator: the id high-water mark, the per-slot generation
-/// counters and the free list.
+/// counters and birth numbers, and the free list.
 ///
 /// Exposed so callers can lock once and scan every slot instead of paying a lock per
 /// entity. Every field is public and every field is load-bearing — writing one without
 /// maintaining the others corrupts liveness checks for the whole world.
 ///
 /// Invariants:
-/// - `generations.len() == next_entity_id` — exactly one generation counter per id ever
-///   handed out, indexed by the id itself.
+/// - `generations.len() == births.len() == next_entity_id` — exactly one generation counter
+///   and one birth number per id ever handed out, indexed by the id itself.
 /// - `free_set` holds exactly the ids in `free_ids`; the set is what keeps `free_ids`
 ///   duplicate-free.
 /// - An id is currently occupied iff `id < next_entity_id && !free_set.contains(&id)`.
@@ -30,6 +30,16 @@ pub struct EntityAllocatorState {
     /// it is the generation the slot's next occupant will be born with, not the one its
     /// last occupant had.
     pub generations: Vec<u32>,
+
+    /// The order each slot's occupant was handed out in, indexed by [`Entity::id`]: the value
+    /// [`next_birth`](Self::next_birth) had when it was. Ids do not tell it — a recycled id is
+    /// an old number, and an [`Entity`] compares by its generation first — so whatever must
+    /// follow spawn order (the UI paints its trees that way) reads this, through
+    /// [`Entities::birth`].
+    pub births: Vec<u64>,
+
+    /// The birth number the next id handed out gets: how many have been, fresh or recycled.
+    pub next_birth: u64,
 
     /// Ids available for reuse, oldest freed first: [`Entities::free`] pushes to the back,
     /// [`Entities::reserve_entity`] pops from the front.
@@ -86,6 +96,8 @@ impl Entities {
             state: std::sync::Mutex::new(EntityAllocatorState {
                 next_entity_id: 0,
                 generations: Vec::new(),
+                births: Vec::new(),
+                next_birth: 0,
                 free_ids: VecDeque::new(),
                 free_set: HashSet::new(),
             }),
@@ -106,6 +118,8 @@ impl Entities {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.next_entity_id = 0;
         state.generations.clear();
+        state.births.clear();
+        state.next_birth = 0;
         state.free_ids.clear();
         state.free_set.clear();
     }
@@ -129,8 +143,11 @@ impl Entities {
     /// consumed and the poisoned lock is recovered by every later call.
     pub fn reserve_entity(&self) -> Entity {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let birth = state.next_birth;
+        state.next_birth += 1;
         if let Some(id) = state.free_ids.pop_front() {
             state.free_set.remove(&id);
+            state.births[id as usize] = birth;
             let gen = state.generations[id as usize];
             Entity::new(id, gen)
         } else {
@@ -142,6 +159,7 @@ impl Entities {
                 .checked_add(1)
                 .expect("EntityAllocator: entity ID alanı tükendi (u32::MAX)");
             state.generations.push(0);
+            state.births.push(birth);
             Entity::new(id, 0)
         }
     }
@@ -161,19 +179,25 @@ impl Entities {
             // `Entity::INVALID`'s id; reserving it would also leave no high-water mark past it.
             return Err(entity);
         }
+        let birth = state.next_birth;
         if id >= state.next_entity_id {
             for skipped in state.next_entity_id..id {
                 state.generations.push(0);
+                state.births.push(0);
                 state.free_set.insert(skipped);
                 state.free_ids.push_back(skipped);
             }
             state.generations.push(entity.generation());
+            state.births.push(birth);
+            state.next_birth += 1;
             state.next_entity_id = id + 1;
             return Ok(());
         }
         if state.free_set.remove(&id) {
             state.free_ids.retain(|&free| free != id);
             state.generations[id as usize] = entity.generation();
+            state.births[id as usize] = birth;
+            state.next_birth += 1;
             return Ok(());
         }
         Err(Entity::new(id, state.generations[id as usize]))
@@ -231,11 +255,45 @@ impl Entities {
         let id = entity.id() as usize;
         id < state.generations.len() && state.generations[id] == entity.generation()
     }
+
+    /// When `entity` was handed out, among every id this allocator has handed out — an earlier
+    /// one has a smaller number, whatever their ids (a recycled id is an old, small number) —
+    /// or `None` for a handle that is not [alive](Self::is_alive). Takes the lock: for many
+    /// entities, lock [`state`](Self::state) once and read
+    /// [`births`](EntityAllocatorState::births).
+    pub fn birth(&self, entity: Entity) -> Option<u64> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let id = entity.id() as usize;
+        (id < state.generations.len() && state.generations[id] == entity.generation()).then(|| state.births[id])
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Birth numbers follow the order ids are handed out in, a recycled id's too: it is an old,
+    /// small id at a higher generation, so neither its id nor its `Entity`'s order says it came
+    /// last. A retired handle has no birth; a cleared allocator counts from 0 again.
+    #[test]
+    fn a_recycled_id_is_born_after_every_earlier_one() {
+        let entities = Entities::new();
+        let (a, b) = (entities.reserve_entity(), entities.reserve_entity());
+        assert!(entities.free(a));
+        let c = entities.reserve_entity();
+        let d = entities.reserve_entity();
+        assert_eq!(c.id(), a.id(), "the freed id comes back");
+        assert!(c > d, "an Entity orders by its generation first: {c:?} after {d:?}");
+        let births: Vec<_> = [b, c, d].iter().map(|&e| entities.birth(e).expect("alive")).collect();
+        assert_eq!(births, [1, 2, 3]);
+        assert_eq!(entities.birth(a), None, "retired");
+        // A mirror's exact reservation is born in turn too.
+        let mirrored = Entity::new(9, 4);
+        entities.reserve_exact(mirrored).expect("past the high-water mark");
+        assert_eq!(entities.birth(mirrored), Some(4));
+        entities.clear();
+        assert_eq!(entities.birth(entities.reserve_entity()), Some(0));
+    }
 
     #[test]
     fn reserve_entity_panics_on_id_exhaustion() {

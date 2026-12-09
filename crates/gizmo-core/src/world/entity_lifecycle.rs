@@ -956,6 +956,7 @@ impl World {
             .expect("Entities resource not initialized");
         let mut state = entities.state.lock().unwrap_or_else(|e| e.into_inner());
         state.generations.shrink_to_fit();
+        state.births.shrink_to_fit();
         state.free_ids.shrink_to_fit();
         state.free_set.shrink_to_fit();
         drop(state);

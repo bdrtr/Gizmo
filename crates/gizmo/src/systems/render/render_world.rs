@@ -340,7 +340,9 @@ pub fn render_extractor() -> Extractor {
         .component::<crate::ui::Dropdown>()
         .component::<crate::ui::Tooltip>()
         .resource::<crate::ui::UiScale>()
-        .resource::<crate::ui::TextCaretClock>();
+        .resource::<crate::ui::TextCaretClock>()
+        // (the trees' order, from the game world's allocator: `order_ui_roots`)
+        .resource::<super::text::UiRoots>();
     extractor
 }
 
@@ -376,6 +378,7 @@ mod render_world_tests {
         ("FluidState", "the water's link to the solver, kept by `fluid_scene_system` for a save to read; the draw reads the solver"),
         ("MeasuredFonts", "the faces `publish_text_measure` last installed the UI's text measure over, read on the game world after the draw"),
         ("WindowInfo", "the window's size, read by `text_caret_hit` — the text fields' press test, which the UI's systems run on the game world"),
+        ("Entities", "the game world's allocator, its birth numbers handed over as `UiRoots` by `order_ui_roots`; a copy's allocator hands the same ids out in another order"),
     ];
 
     /// Every `.rs` file under `dir`, the files that are test modules as a whole left out, each other

@@ -166,6 +166,12 @@ tone mapping, so it is exposed and bloomed with the rest of the frame: right for
 the first thing to revisit when there is a post-tonemap pass to hang UI on. **No z-order**: the
 paint order was global — every background, then every glyph — so a label was always above every
 panel (**closed 2026-11-02:** `ZIndex`, inherited down the tree, paints and hit-tests layer by layer;
+within a layer, trees in the order they were spawned — by the game world's allocator's birth
+numbers (`Entities::birth`, handed to a render world's copy as `UiRoots`) since 2026-12-09; by
+`Entity` before, which orders a recycled id (a higher
+generation) after every fresh one, so a screen spawned after another was taken off painted its
+first nodes over its later ones: Sovereignty's match settings had their panel over their own Start
+and Back;
 only the front layer under the cursor is hovered; an absolutely-positioned root now honours its
 `inset`, which it silently ignored, so a dialog can be placed at all); and no widget beyond "a box with a colour and a label". (Keyboard and gamepad focus
 exist since 2026-11-02 — `UiNavigation` — and so does clipping: a node with `ClipContent` cuts its

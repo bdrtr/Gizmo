@@ -339,10 +339,19 @@ fn tree_order(world: &World) -> Vec<Entity> {
     let parent_node = |id: Entity| {
         parents.get(id).filter(|p| world.is_alive(p.0)).map(|p| p.0).filter(|p| nodes.get(*p).is_some())
     };
-    // A node whose parent is not a node starts a tree of its own. Ids order the trees: spawned
-    // earlier, painted earlier.
-    let mut roots: Vec<Entity> = world.query::<(Entity, &crate::ui::Node)>().iter().map(|(entity, _)| entity).filter(|&id| parent_node(id).is_none()).collect();
-    roots.sort_unstable();
+    // A node whose parent is not a node starts a tree of its own; the trees are painted in the
+    // order their roots were spawned ([`UiRoots`]), any the game world's order does not hold yet
+    // after them.
+    let roots = match world.get_resource::<UiRoots>() {
+        Some(ordered) => {
+            let now: std::collections::BTreeSet<Entity> = ui_roots(world).into_iter().collect();
+            let mut roots: Vec<Entity> = ordered.0.iter().copied().filter(|e| now.contains(e)).collect();
+            let known: std::collections::HashSet<Entity> = roots.iter().copied().collect();
+            roots.extend(now.into_iter().filter(|e| !known.contains(e)));
+            roots
+        }
+        None => roots_by_birth(world),
+    };
     let total = world.query::<(Entity, &crate::ui::Node)>().iter().count();
     let mut order = Vec::with_capacity(total);
     let mut stack: Vec<Entity> = roots.into_iter().rev().collect();
@@ -359,6 +368,47 @@ fn tree_order(world: &World) -> Vec<Entity> {
         }
     }
     order
+}
+
+/// The UI's trees in the order their roots were spawned: what [`tree_order`] paints them in. Worked
+/// out on the game world by [`order_ui_roots`], from its allocator, for a draw that may run on a
+/// copy of it ([`RenderWorld`](super::RenderWorld)), whose allocator handed the same ids out in the
+/// order it copied them.
+#[cfg(feature = "ui")]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UiRoots(pub Vec<Entity>);
+
+/// Writes [`UiRoots`] (only when it changed, so a copy clones it only then). Spawned earlier,
+/// painted earlier — by the allocator's birth numbers, not by the ids: a recycled id is an old,
+/// small one, and an `Entity` orders by its generation first, so a screen spawned after another
+/// was taken off painted its first nodes (the recycled ids) over its later ones (until 2026-12-09:
+/// a game's panel over its own buttons).
+#[cfg(feature = "ui")]
+pub fn order_ui_roots(world: &mut World) {
+    let roots = roots_by_birth(world);
+    if world.get_resource::<UiRoots>().is_none_or(|r| r.0 != roots) {
+        world.insert_resource(UiRoots(roots));
+    }
+}
+
+/// The UI's root nodes — a node whose parent is not a node — by their birth numbers.
+#[cfg(feature = "ui")]
+fn roots_by_birth(world: &World) -> Vec<Entity> {
+    let entities = world.get_resource::<crate::core::entity::allocator::Entities>();
+    let state = entities.as_ref().map(|e| e.state.lock().unwrap_or_else(|p| p.into_inner()));
+    let birth = |e: Entity| state.as_ref().and_then(|s| s.births.get(e.id() as usize).copied()).unwrap_or(u64::MAX);
+    let mut roots: Vec<(u64, Entity)> = ui_roots(world).into_iter().map(|e| (birth(e), e)).collect();
+    roots.sort_unstable();
+    roots.into_iter().map(|(_, e)| e).collect()
+}
+
+/// Every UI node whose parent is not a node, in no order.
+#[cfg(feature = "ui")]
+fn ui_roots(world: &World) -> Vec<Entity> {
+    let nodes = world.query::<&crate::ui::Node>();
+    let parents = world.query::<&crate::core::component::Parent>();
+    let is_root = |id: Entity| parents.get(id).filter(|p| world.is_alive(p.0)).is_none_or(|p| nodes.get(p.0).is_none());
+    world.query::<(Entity, &crate::ui::Node)>().iter().map(|(entity, _)| entity).filter(|&id| is_root(id)).collect()
 }
 
 /// The [`UiScale`](crate::ui::UiScale) factor for labels on UI boxes, or `None` when it is `1`
@@ -1324,6 +1374,54 @@ mod clip_tests {
         world.add_child(slot, item);
         let ids: Vec<Entity> = ui_boxes(&world).iter().map(|b| b.0).collect();
         assert_eq!(ids, vec![slot, second, item, other]);
+    }
+
+    /// Trees are painted in the order they were spawned, a screen spawned after another was taken
+    /// off too: its first nodes get the freed ids back, at a higher generation, and ordered by
+    /// `Entity` they came after its later, fresh ones — a game's panel was painted over its own
+    /// buttons (2026-12-09).
+    #[test]
+    fn a_screen_spawned_after_another_is_painted_in_its_spawn_order() {
+        let mut world = World::new();
+        let box_at = |world: &mut World, x: f32| world.spawn_bundle((node(x, 0.0, 10.0, 10.0), crate::ui::BackgroundColor(Vec4::ONE)));
+        let menu: Vec<Entity> = (0..3).map(|i| box_at(&mut world, i as f32)).collect();
+        // (taken off last to first: its ids come back in the other order)
+        for e in menu.into_iter().rev() {
+            world.despawn(e);
+        }
+        // Three recycled ids, then two fresh ones.
+        let screen: Vec<Entity> = (0..5).map(|i| box_at(&mut world, 10.0 * i as f32)).collect();
+        assert!(screen[0] > screen[4], "the panel's recycled id orders after the fresh ones");
+        let ids: Vec<Entity> = ui_boxes(&world).iter().map(|b| b.0).collect();
+        assert_eq!(ids, screen);
+    }
+
+    /// The same, drawn from a render world's copy: its allocator hands the ids out in the order it
+    /// copies them, so the order is worked out on the game world and handed over (`UiRoots`).
+    #[test]
+    fn a_copy_paints_the_trees_in_the_game_worlds_spawn_order() {
+        let mut world = World::new();
+        let box_at = |world: &mut World, x: f32| world.spawn_bundle((node(x, 0.0, 10.0, 10.0), crate::ui::BackgroundColor(Vec4::ONE)));
+        let menu: Vec<Entity> = (0..3).map(|i| box_at(&mut world, i as f32)).collect();
+        // (taken off last to first: its ids come back in the other order)
+        for e in menu.into_iter().rev() {
+            world.despawn(e);
+        }
+        // Boxes and buttons, two tables, which a copy fills one after the other.
+        let screen: Vec<Entity> = (0..5)
+            .map(|i| {
+                let e = box_at(&mut world, 10.0 * i as f32);
+                if i % 2 == 1 {
+                    world.add_component(e, crate::ui::Clicked(false));
+                }
+                e
+            })
+            .collect();
+        order_ui_roots(&mut world);
+        let mut copy = World::new();
+        super::super::render_world::render_extractor().run(&mut world, &mut copy);
+        let ids: Vec<Entity> = ui_boxes(&copy).iter().map(|b| b.0).collect();
+        assert_eq!(ids, screen);
     }
 
     /// A `UiTransform`'s opacity fades a box and everything under it — background, extra parts,
