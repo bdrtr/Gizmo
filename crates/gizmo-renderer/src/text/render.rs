@@ -196,6 +196,8 @@ pub struct TextRenderer {
     box_clip: [f32; 4],
     /// The next boxes' borders are dashed ([`set_box_dashed`](Self::set_box_dashed)).
     box_dashed: bool,
+    /// How much of the next boxes' borders is drawn ([`set_box_arc`](Self::set_box_arc)).
+    box_arc: f32,
     /// A rounded clip for everything queued next — rect and corner radii ([`set_round_clip`](Self::set_round_clip)).
     round_clip: Option<([f32; 4], [f32; 4])>,
     /// Shared with whatever measures text away from the renderer ([`shared_library`](Self::shared_library));
@@ -373,6 +375,7 @@ impl TextRenderer {
             frosted_layers: Vec::new(),
             box_clip: NO_CLIP,
             box_dashed: false,
+            box_arc: 1.0,
             round_clip: None,
             library: std::sync::Arc::new(FontLibrary::new()),
             atlas,
@@ -603,11 +606,18 @@ impl TextRenderer {
         self.box_clip = NO_CLIP;
         self.round_clip = None;
         self.box_dashed = false;
+        self.box_arc = 1.0;
     }
 
     /// The borders of the boxes queued from now on are dashed (CSS's `border-style: dashed`), until turned off.
     pub fn set_box_dashed(&mut self, dashed: bool) {
         self.box_dashed = dashed;
+    }
+
+    /// Of the borders of the boxes queued from now on only the first `turn` (0 to 1) clockwise from the top
+    /// centre is drawn, its ends rounded — a progress ring on a round box; 1 or more: all of it.
+    pub fn set_box_arc(&mut self, turn: f32) {
+        self.box_arc = turn;
     }
 
     /// The window-pixel rectangle `[min, max]` the styled boxes and shadows queued next are cut to — the box
@@ -861,7 +871,8 @@ impl TextRenderer {
             uv,
             color: fill.to_array(),
             origin: [1.0, axis_id, backdrop.map_or(0.0, |b| b.1), -1.0],
-            style: [size.x, size.y, if self.box_dashed { 1.0 } else { 0.0 }, 0.0],
+            // (`w` 1 + the part of the turn drawn, 0 for the whole border)
+            style: [size.x, size.y, if self.box_dashed { 1.0 } else { 0.0 }, if self.box_arc < 1.0 { 1.0 + self.box_arc.max(0.0) } else { 0.0 }],
             border: border.to_array(),
             color2: fill_end.to_array(),
             clip: self.box_clip,

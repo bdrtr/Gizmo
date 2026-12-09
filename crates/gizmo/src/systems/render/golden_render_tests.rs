@@ -21658,6 +21658,56 @@ fn a_ui_dashed_border_runs_three_on_two_off() {
     });
 }
 
+/// `BorderArc` cuts a round box's border to a progress ring: a quarter is lit from the top round to the right
+/// (the pixel at 45° from the top) and dark beyond it (135°, 225°); the whole border lights all four, none of
+/// it none; the ends are rounded (just before the top centre, inside the start's cap, is lit).
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_ui_border_arc_draws_part_of_a_ring() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        // (the ring's band at 45°, 135°, 225°, 315° from the top, clockwise, and just left of the top centre)
+        async fn ring(arc: Option<f32>) -> [u8; 5] {
+            let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+            renderer.taa = None;
+            let mut world = World::new();
+            world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+            world.spawn_bundle((
+                crate::ui::Node { position: gizmo_math::Vec2::ZERO, size: gizmo_math::Vec2::splat(128.0), visible: true, ..Default::default() },
+                crate::ui::BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 1.0)),
+                crate::ui::ZIndex(1000),
+            ));
+            let e = world.spawn_bundle((
+                crate::ui::Node { position: gizmo_math::Vec2::splat(24.0), size: gizmo_math::Vec2::splat(80.0), visible: true, border: Vec4::splat(8.0), ..Default::default() },
+                crate::ui::BorderColor(Vec4::ONE),
+                crate::ui::BorderRadius::all(40.0),
+                crate::ui::ZIndex(1001),
+            ));
+            if let Some(a) = arc {
+                world.add_component(e, crate::ui::BorderArc(a));
+            }
+            let f = render_world(&mut renderer, &mut world).await;
+            // (the band's middle is 36 from the centre (64, 64): 25 across and down at 45°)
+            let at = |x: usize, y: usize| f[(y * 128 + x) * 4];
+            [at(89, 39), at(89, 89), at(39, 89), at(39, 39), at(62, 28)]
+        }
+        let whole = ring(None).await;
+        assert!(whole.iter().all(|&v| v > 200), "the whole ring: {whole:?}");
+        let quarter = ring(Some(0.25)).await;
+        assert!(quarter[0] > 200 && quarter[1] < 30 && quarter[2] < 30 && quarter[3] < 30, "a quarter, top to right: {quarter:?}");
+        assert!(quarter[4] > 200, "the start's rounded cap reaches back past the top centre: {quarter:?}");
+        let none = ring(Some(0.0)).await;
+        assert!(none.iter().all(|&v| v < 30), "none of it: {none:?}");
+    });
+}
+
 /// A tooltip that is up is drawn: a dark box beside the pointer with light glyphs in it, in
 /// its element's font — and with an empty text nothing changes.
 #[test]

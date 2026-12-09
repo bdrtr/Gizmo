@@ -196,6 +196,7 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
     world.register_component_type::<UiCursor>();
     world.register_component_type::<Outline>();
     world.register_component_type::<BorderStyle>();
+    world.register_component_type::<BorderArc>();
 
     world.insert_resource(UiContext::new());
     world.insert_resource(text_input::TextCaretClock::default());

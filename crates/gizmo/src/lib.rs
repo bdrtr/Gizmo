@@ -265,6 +265,7 @@ fn register_facade_components(reg: &mut scene::registry::SceneRegistry) {
         reg_or_warn!(gizmo_ui::BorderColor, "BorderColor");
         reg_or_warn!(gizmo_ui::BorderRadius, "BorderRadius");
         reg_or_warn!(gizmo_ui::BorderStyle, "BorderStyle");
+        reg_or_warn!(gizmo_ui::BorderArc, "BorderArc");
         reg_or_warn!(gizmo_ui::BoxShadow, "BoxShadow");
         reg_or_warn!(gizmo_ui::ContentSize, "ContentSize");
         reg_or_warn!(gizmo_ui::Outline, "Outline");

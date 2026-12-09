@@ -1293,6 +1293,13 @@ pub enum BorderStyle {
     Dashed,
 }
 
+/// Only part of a node's border is drawn: the first `0` (a fraction of the turn, 0 to 1) clockwise from the
+/// top centre, its two ends rounded — an SVG circle's stroke with `stroke-dasharray` / `stroke-dashoffset`
+/// and `stroke-linecap: round`. On a round box (radius half its side) with a transparent fill it is a
+/// progress ring; the fill is not cut. 1 or more draws the whole border, 0 or less none of it.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BorderArc(pub f32);
+
 /// A line around a node, outside its border box — CSS's `outline`: `width` pixels wide, `offset` pixels out
 /// from the box, in `color`. It follows the box's rounded corners as browsers draw it (each corner's radius grown
 /// by `offset + width`; a square corner stays square) and takes no room in the layout. Drawn with the node's own
@@ -1660,7 +1667,7 @@ pub struct UiRoot;
 /// pointer or the world. Ignored on a node with a parent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SafeAreaRoot;
-gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, SafeAreaRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur, UiCursor, Outline, BorderStyle);
+gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, SafeAreaRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur, UiCursor, Outline, BorderStyle, BorderArc);
 
 #[cfg(test)]
 mod tests {

@@ -223,8 +223,27 @@ fn dash_mask(p: vec2<f32>, half: vec2<f32>, r4: vec4<f32>, w: f32) -> f32 {
     return clamp(min(t, dash - t) + 0.5, 0.0, 1.0);
 }
 
+// How much of a border cut to an arc is drawn at `p` (the box `half` round its centre, border `w` wide): the first
+// `turn` of it clockwise from the top centre, both ends rounded — a circle's stroke with `stroke-linecap: round`,
+// the caps centred on the middle of the border.
+fn arc_mask(p: vec2<f32>, half: vec2<f32>, w: f32, turn: f32) -> f32 {
+    if (turn <= 0.0) {
+        return 0.0;
+    }
+    let tau = 6.28318531;
+    let t = fract(atan2(p.x, -p.y) / tau + 1.0);
+    let len = tau * max(length(p), 1e-3);
+    var m = clamp(min(t, turn - t) * len + 0.5, 0.0, 1.0);
+    let rc = max(min(half.x, half.y) - w * 0.5, 0.0);
+    let a = vec2<f32>(0.0, -rc);
+    let b = vec2<f32>(sin(turn * tau), -cos(turn * tau)) * rc;
+    let cap = max(clamp(w * 0.5 - length(p - a) + 0.5, 0.0, 1.0), clamp(w * 0.5 - length(p - b) + 0.5, 0.0, 1.0));
+    return max(m, cap);
+}
+
 // A styled box: the fill's vertical gradient, the border painted over it inside the edge, rounded
-// corners, antialiased over a pixel. `style.z` 1: the border is dashed.
+// corners, antialiased over a pixel. `style.z` 1: the border is dashed; `style.w` 1 + t: only the first t of
+// the border's turn is drawn (`arc_mask`).
 fn styled_box(in: VertexOutput) -> vec4<f32> {
     let size = in.style.xy;
     let p = (in.local - vec2<f32>(0.5)) * size;
@@ -271,6 +290,9 @@ fn styled_box(in: VertexOutput) -> vec4<f32> {
         var in_border = clamp(d_in + 0.5, 0.0, 1.0) * in.border.a;
         if (in.style.z > 0.5) {
             in_border = in_border * dash_mask(p, size * 0.5, in.radii, max(max(w.x, w.y), max(w.z, w.w)));
+        }
+        if (in.style.w >= 1.0) {
+            in_border = in_border * arc_mask(p, size * 0.5, max(max(w.x, w.y), max(w.z, w.w)), in.style.w - 1.0);
         }
         let a = in_border + fill.a * (1.0 - in_border);
         // (over the fill as the page paints it: in the display encoding, premultiplied)
