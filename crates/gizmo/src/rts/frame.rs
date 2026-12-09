@@ -493,6 +493,30 @@ mod tests {
         assert!(world.query::<&Style>().iter().any(|s| s.inset.left == Val::Px(50.0) && s.width == Val::Px(100.0)), "the box from 50 to 150");
     }
 
+    /// A unit's health bar is painted under the HUD, though it is spawned after it: a panel the
+    /// unit walks behind keeps its buttons clear (Sovereignty, 2026-12-09: the selection panel
+    /// striped with its army's bars).
+    #[test]
+    fn a_health_bar_is_painted_under_the_hud() {
+        use crate::rts::{BarMode, HealthBar, RtsStyle};
+        let (mut world, units) = scene();
+        rts_setup(&mut world);
+        let panel = world.spawn_bundle(gizmo_ui::NodeBundle::default());
+        world.get_resource_mut::<RtsStyle>().unwrap().bars = BarMode::Always;
+        world.add_component(units[0], HealthBar { fraction: 0.5 });
+        super::super::rts_overlays(&mut world);
+        let bar = world
+            .query::<(Entity, &gizmo_ui::Style)>()
+            .iter()
+            .find(|(_, s)| s.position_type == gizmo_ui::PositionType::Absolute && s.height == gizmo_ui::Val::Px(5.0))
+            .map(|(e, _)| e)
+            .expect("a bar");
+        let fill = world.query::<&gizmo_core::component::Children>().get(bar).and_then(|c| c.0.first().copied()).expect("its fill");
+        let hud = gizmo_ui::ui_layer(&world, panel);
+        assert!(gizmo_ui::ui_layer(&world, bar) < hud, "the bar under the panel");
+        assert!(gizmo_ui::ui_layer(&world, fill) < hud, "its fill too");
+    }
+
     /// What is under the pointer is what a click there would pick: the unit, then nothing over the
     /// ground beside it.
     #[test]

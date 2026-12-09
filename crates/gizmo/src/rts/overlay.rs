@@ -105,6 +105,8 @@ pub(super) const ORDER_MARK_MESH: &str = "torus_1_0.13_32_4";
 const MARK_GROUND: (f32, f32) = (1.1, 0.3);
 /// The mark around a thing: how much wider than its ring it starts.
 const MARK_AROUND: f32 = 1.6;
+/// The health bars' [`ZIndex`] layer: under the HUD's default `0`.
+pub(super) const BAR_LAYER: i32 = -1;
 
 /// Brings the overlays up to date. Call it after [`rts_frame`](super::rts_frame) and the game's
 /// update, before the frame is drawn. The game needs the `UiPlugin` for bars and the box.
@@ -223,6 +225,10 @@ fn bars(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], 
                 ..Default::default()
             });
             world.add_child(back, fill);
+            // Under the game's HUD (layer 0): a unit walking behind a panel must not paint its bar
+            // over the panel's buttons — and a bar spawned after the HUD otherwise did (Sovereignty,
+            // 2026-12-09: the selection panel striped with its army's bars).
+            world.add_component(world.live(back).expect("just spawned"), ZIndex(BAR_LAYER));
             (back, fill)
         });
         // Above the entity's head: twice its centre height.
