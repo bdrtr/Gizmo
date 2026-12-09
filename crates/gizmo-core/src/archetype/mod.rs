@@ -1185,11 +1185,8 @@ mod tests {
         assert_eq!(arch.len(), 1);
         for cell in &arch.columns {
             // SAFETY: a shared read of a length; no `&mut Column` is alive here.
-            assert_eq!(
-                unsafe { (*cell.get()).len() },
-                arch.len(),
-                "column/entities desync"
-            );
+            let len = unsafe { (*cell.get()).len() };
+            assert_eq!(len, arch.len(), "column/entities desync");
         }
         assert_eq!(
             arch.entities()[0].id(),
@@ -1259,11 +1256,8 @@ mod tests {
         assert_eq!(arch.len(), 0);
         for cell in &arch.columns {
             // SAFETY: a shared read of a length.
-            assert_eq!(
-                unsafe { (*cell.get()).len() },
-                0,
-                "a column outlived the clear"
-            );
+            let len = unsafe { (*cell.get()).len() };
+            assert_eq!(len, 0, "a column outlived the clear");
         }
     }
 
@@ -1345,11 +1339,8 @@ mod tests {
         assert_eq!(arch.len(), 1);
         for cell in &arch.columns {
             // SAFETY: a shared read of a length.
-            assert_eq!(
-                unsafe { (*cell.get()).len() },
-                1,
-                "a half-grown column survived"
-            );
+            let len = unsafe { (*cell.get()).len() };
+            assert_eq!(len, 1, "a half-grown column survived");
         }
     }
 }

@@ -116,9 +116,8 @@ pub fn wheel_visual_system(world: &World, _dt: f32) {
                 let (scale, rotation, _) = (chain * t).to_scale_rotation_translation();
                 // SAFETY: an exclusive system — the scheduler runs a `fn(&World, f32)` alone, and no
                 // other view of `WheelVisual` is alive here (the list above was collected).
-                if let Some(mut w) =
-                    unsafe { world.query_unchecked::<&mut WheelVisual>() }.get_mut(entity)
-                {
+                let mut wheels = unsafe { world.query_unchecked::<&mut WheelVisual>() };
+                if let Some(mut w) = wheels.get_mut(entity) {
                     w.rest = Some((rotation, scale));
                 }
                 (rotation, scale)

@@ -68,11 +68,14 @@ fn every_shader_override_is_under_demo_assets_and_names_its_own_file() {
             for (literal, before) in wgsl_literals(line) {
                 // A path handed to a shader loader — on the call's line or as an argument on its own
                 // line under it — or read from disk directly. Not the copy compiled in, nor a name
-                // naga_oil composes by (`file_path`), nor a test's source path.
+                // naga_oil composes by (`file_path`), nor a test's source path. A comment above that
+                // names the loader is not a call: rustfmt put `deferred_lighting.wgsl` of a
+                // compiled-in table on its own line two lines under one, and this read it as an
+                // override.
                 let loader_above = before.trim().is_empty()
                     && lines[i.saturating_sub(3)..i]
                         .iter()
-                        .any(|l| l.contains("load_shader"));
+                        .any(|l| !l.trim_start().starts_with("//") && l.contains("load_shader"));
                 let read = before.trim_end().ends_with("read_to_string(");
                 if is_include(&before) || !(before.contains("load_shader") || loader_above || read)
                 {

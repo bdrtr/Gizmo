@@ -1144,20 +1144,36 @@ mod tests {
                     continue;
                 }
                 for block in ["SceneUniforms {", "PostProcessUniforms {"] {
-                    // `-> SceneUniforms {` opens a function's body, not a literal.
-                    if !line.contains(block) || line.contains(&format!("-> {block}")) {
+                    let Some(at) = line.find(block) else {
+                        continue;
+                    };
+                    // `-> SceneUniforms {` opens a function's body, not a literal, and so does
+                    // `-> crate::renderer::PostProcessUniforms {`: an arrow anywhere before it.
+                    if line[..at].contains("->") {
                         continue;
                     }
                     // Partial literals are the sanctioned form: `..Default::default()` fills
                     // whatever this site does not name, including fields added tomorrow.
                     // On one line, `Uniforms { a, ..base }`, the same thing.
-                    let rest = &line[line.find(block).unwrap_or(0)..];
+                    let rest = &line[at..];
                     let one_line = rest.contains(", ..") || rest.contains("{ ..");
-                    let partial = one_line
-                        || lines[i..]
-                            .iter()
-                            .take_while(|l| !l.trim_start().starts_with('}'))
-                            .any(|l| l.trim_start().starts_with(".."));
+                    // Over several lines, a `..` one brace deep: the literal's own fields. Its end
+                    // is found by counting braces, not at the first line that starts with `}` —
+                    // a field set by `if … {` over lines puts a `} else {` in the middle of it.
+                    let mut partial = one_line;
+                    let mut depth = 0i32;
+                    for (k, l) in lines[i..].iter().enumerate() {
+                        if k > 0 && depth == 1 && l.trim_start().starts_with("..") {
+                            partial = true;
+                            break;
+                        }
+                        let counted = if k == 0 { rest } else { l };
+                        depth += counted.matches('{').count() as i32;
+                        depth -= counted.matches('}').count() as i32;
+                        if depth <= 0 {
+                            break;
+                        }
+                    }
                     if !partial {
                         offenders.push(format!(
                             "{}:{} — exhaustive `{block}` literal",
