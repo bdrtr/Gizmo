@@ -293,6 +293,26 @@ struct SinkEnvironment {
 
 // ======================== AUDIO MANAGER ========================
 
+/// The mix of an [`AudioManager::offline`]: what no device plays, pulled by its owner.
+pub struct OfflineMix {
+    out: limiter::MasterOut,
+    channels: u16,
+}
+
+impl OfflineMix {
+    /// The mix's channels: a frame is this many samples.
+    #[must_use]
+    pub fn channels(&self) -> u16 {
+        self.channels
+    }
+
+    /// The next `frames` frames of the mix, their channels interleaved: silence where nothing
+    /// plays. What the manager started before the call is in it, from where it started.
+    pub fn pull(&mut self, frames: usize) -> Vec<f32> {
+        (0..frames * usize::from(self.channels)).map(|_| self.out.next().unwrap_or(0.0)).collect()
+    }
+}
+
 /// Resource that owns the audio output device and manages loaded sounds and
 /// active playback sinks (both global and 3D spatial).
 pub struct AudioManager {
@@ -497,6 +517,22 @@ impl AudioManager {
                 Err(AudioError::Backend(e.to_string()))
             }
         }
+    }
+
+    /// A manager with no device: its mix — every bus, the environment, the equalizer, the
+    /// compressor and the limiter, as a device would hear them — comes out of the returned
+    /// [`OfflineMix`], as fast as its owner pulls it. A film's soundtrack is made so: each frame
+    /// drawn, the frame's length of sound pulled, the two in step whatever the frames took to draw.
+    ///
+    /// # Panics
+    ///
+    /// If `channels` or `sample_rate` is zero.
+    #[must_use]
+    pub fn offline(channels: u16, sample_rate: u32) -> (Self, OfflineMix) {
+        let channels = std::num::NonZero::new(channels).expect("an offline mix has a channel");
+        let rate = std::num::NonZero::new(sample_rate).expect("an offline mix has a sample rate");
+        let (manager, out) = Self::on_output(channels, rate);
+        (manager, OfflineMix { out, channels: channels.get() })
     }
 
     /// A manager whose mix comes out of the returned source instead of a device: what
@@ -1753,6 +1789,24 @@ mod device_free_tests {
         m.seek(id, 0.2).unwrap();
         assert!(pull(&mut out, 800).iter().all(|&s| s == 0.0), "a paused sound stays paused when sought");
         assert!(m.seek(u64::MAX, 1.0).is_err());
+    }
+
+    /// An offline manager's mix is what its owner pulls: silence before anything plays, a sound
+    /// started between two pulls in the second, both channels of a stereo mix carrying it, and
+    /// the frames asked for, interleaved.
+    #[test]
+    fn an_offline_mix_is_pulled_by_its_owner() {
+        let (mut m, mut mix) = AudioManager::offline(2, RATE);
+        let tone: Vec<f32> = (0..RATE).map(|i| 0.5 * (i as f32 * 2.0 * std::f32::consts::PI * 440.0 / RATE as f32).sin()).collect();
+        m.load_samples("tone", &tone, RATE);
+        assert_eq!(mix.channels(), 2);
+        let before = mix.pull(400);
+        assert_eq!(before.len(), 800, "400 frames of two samples");
+        assert!(before.iter().all(|&s| s == 0.0), "nothing plays yet");
+        m.play("tone").unwrap();
+        let after = mix.pull(800);
+        let (left, right): (Vec<f32>, Vec<f32>) = after.chunks(2).map(|f| (f[0], f[1])).unzip();
+        assert!(energy(&left) > 1.0 && energy(&right) > 1.0, "the tone in both channels: {} {}", energy(&left), energy(&right));
     }
 
     /// A sound started on a muted bus is silent from its first sample. Until 2026-11-26 a sound

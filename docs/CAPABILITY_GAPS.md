@@ -2258,6 +2258,23 @@ Five gaps, closed:
   (Sovereignty keeps one spacing for every unit for now: with riders spread out instead of stacked,
   its spearmen lost a fight they used to win — a balance question, not the engine's.)
 
+### C16bk. Sound with no device, pulled by its owner (2026-12-09, Sovereignty's showcase; `ritim`)
+
+A game filmed with no window (Sovereignty's showcase: `GpuFrames`, each frame read back and handed
+to `ffmpeg`) was silent: its sound went to the output device, if there was one, at the device's
+pace — not the film's, which draws a frame in whatever time the GPU takes. And a headless `--test`
+could not hear: `ritim --test` judged its notes by the frame clock, so the clock its test checked
+was not the one its window plays by (the music's position).
+
+- ~~**No mix without a device.**~~ **Closed 2026-12-09.** `AudioManager::offline(channels, rate)`
+  is the manager with nothing playing it, and an `OfflineMix` its owner pulls: `pull(frames)` is
+  the next so many frames of the whole mix (buses, reverb, the master's equalizer, compressor and
+  limiter), channels interleaved — a frame's length after each frame, and the sound keeps step
+  with the pictures however long they take. A sound's `position` follows what was pulled.
+  Tested device-free (silence before a sound, both channels after it); `ritim --test` now plays
+  its music into one and judges every note by the music's position, as its window does, and
+  fails if the music is not heard.
+
 ### C16bj. A run kept as its commands, and played again (2026-12-08, Sovereignty's roadmap [MOTOR #9]; `tekrar`)
 
 ~~**Nothing recorded a simulation's commands.**~~ **Closed.** A strategy game whose simulation changes

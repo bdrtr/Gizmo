@@ -8,7 +8,7 @@ impl<State: 'static> App<State> {
     /// is why `new` cannot fail and why a builder method may be called in any order after it.
     ///
     /// The engine's panic hook is installed here (in a browser also what lets sound start at the first
-    /// click, [`web::resume_audio_on_gesture`](crate::web::resume_audio_on_gesture)), and [`AssetPlugin`] is
+    /// click, `web::resume_audio_on_gesture`: a module only the browser's build has, so no link), and [`AssetPlugin`] is
     /// added so the renderer's asset collections exist before any setup hook runs.
     pub fn new(title: &str, width: u32, height: u32) -> Self {
         crate::setup_panic_hook();

@@ -26,10 +26,16 @@
 //!   belleğini sıfırlıyor, döngü motorun kendi kaynağı (`Looping`: sonda aynı baytları yeniden
 //!   çözüyor, atlamayı parçanın uzunluğuna göre sarıyor), ve her çözücü uzunluğu ve atlanabilirliği
 //!   bilerek kuruluyor.
+//! - **Aygıt olmadan ses duyulamıyordu.** `--test` pencere de ses kartı da açmadan oynar; müzik
+//!   çalmadığı için notalar kare saatine göre değerlendiriliyordu — yani testin sınadığı saat
+//!   oyunun penceredeki saati değildi. **Kapatıldı:** `AudioManager::offline` aygıtı olmayan bir
+//!   yönetici veriyor, karışımını sahibi çekiyor (`OfflineMix::pull`); `--test` şarkıyı ona çalıp
+//!   her kare kare boyu ses çekiyor ve notaları penceredeki gibi müziğin konumuna göre
+//!   değerlendiriyor. Bir oyunun tanıtım filmi sesini de böyle alır.
 //!
 //! ## Ortam değişkenleri
 //!   * `RITIM_OTO=1` — kendi kendine oynar (her notaya tam zamanında basar; `ritim --test` pencere
-//!     açmadan bir şarkıyı böyle, bir şarkıyı hiç basmadan oynar)
+//!     ve ses kartı açmadan bir şarkıyı böyle, bir şarkıyı hiç basmadan oynar)
 //!   * `GIZMO_FONT=<yol>` — HUD fontu
 
 use gizmo::audio::AudioManager;
@@ -105,8 +111,8 @@ fn lane_x(lane: usize) -> f32 {
 }
 
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
-/// `sound` kapalıyken ses aygıtı açılmaz; saat o zaman oyunun kendi saati.
-fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
+/// Müzik `audio`ya çalar; yoksa saat oyunun kendi saati.
+fn setup(world: &mut World, font: FontId, audio: Option<AudioManager>) -> Game {
     world.spawn_bundle((
         Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_x(-0.5)),
         GlobalTransform::default(),
@@ -159,7 +165,7 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     // Müzik: sentezlenmiş bir döngü; notalar onun vuruşlarına göre.
     let (samples, loop_len) = song();
     let mut music = None;
-    if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
+    if let Some(mut audio) = audio {
         audio.load_samples("sarki", &samples, RATE);
         music = audio.play_looped("sarki").ok();
         world.insert_resource(audio);
@@ -186,31 +192,40 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     }
 }
 
-/// Bir şarkı boyunca oynar (`auto`: her notaya tam zamanında basar, değilse hiç basmaz);
-/// mükemmel, iyi, kaçan nota sayıları ve toplam.
-fn play_song(auto: bool) -> (u32, u32, u32, usize) {
+/// Bir şarkı boyunca oynar (`auto`: her notaya tam zamanında basar, değilse hiç basmaz), müziği
+/// aygıtsız bir yöneticiye çalıp her kare kare boyu sesini çekerek: saat penceredeki gibi müziğin
+/// konumu. Mükemmel, iyi, kaçan nota sayıları, toplam ve sesi duyulan karelerin oranı.
+fn play_song(auto: bool) -> (u32, u32, u32, usize, f32) {
+    const FPS: u32 = 60;
     let mut world = World::new();
-    let mut game = setup(&mut world, HeadlessFrames::font(), false);
+    let (audio, mut mix) = AudioManager::offline(2, RATE);
+    let mut game = setup(&mut world, HeadlessFrames::font(), Some(audio));
     game.auto = auto;
     let last = game.notes.iter().map(|n| n.t).fold(0.0, f32::max);
     let total = game.notes.len();
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world).add_plugin(UiPlugin).add_plugin(gizmo::systems::lifetime::LifetimePlugin);
+    let (mut frames, mut heard) = (0u32, 0u32);
     while run.elapsed < last + 2.0 {
-        run.frame(1.0 / 60.0, update);
+        run.frame(1.0 / FPS as f32, update);
+        let sound = mix.pull((RATE / FPS) as usize);
+        frames += 1;
+        heard += u32::from(sound.iter().any(|s| s.abs() > 1e-3));
     }
     let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
-    (game.perfect, game.good, game.missed, total)
+    (game.perfect, game.good, game.missed, total, heard as f32 / frames.max(1) as f32)
 }
 
-/// `--test`: pencere açmadan iki şarkı. Her notaya tam zamanında basan otomatik oyuncu hiçbirini
-/// kaçırmamalı; hiç basmayan hepsini kaçırmalı.
+/// `--test`: pencere ve ses kartı açmadan iki şarkı, müziğin konumuna göre. Her notaya tam
+/// zamanında basan otomatik oyuncu hiçbirini kaçırmamalı; hiç basmayan hepsini kaçırmalı; müzik
+/// karelerin neredeyse hepsinde duyulmalı.
 fn self_test() -> bool {
-    let (perfect, good, missed, total) = play_song(true);
-    let (_, _, idle_missed, _) = play_song(false);
-    let ok = total > 0 && missed == 0 && perfect + good == total as u32 && idle_missed == total as u32;
+    let (perfect, good, missed, total, heard) = play_song(true);
+    let (_, _, idle_missed, _, _) = play_song(false);
+    let ok = total > 0 && missed == 0 && perfect + good == total as u32 && idle_missed == total as u32 && heard > 0.9;
     println!(
-        "ritim --test: {total} nota; otomatik {perfect} mükemmel, {good} iyi, {missed} kaçtı; hiç basmayan {idle_missed} kaçırdı → {}",
+        "ritim --test: {total} nota; otomatik {perfect} mükemmel, {good} iyi, {missed} kaçtı; hiç basmayan {idle_missed} kaçırdı; müzik karelerin %{:.0}'inde duyuldu → {}",
+        heard * 100.0,
         if ok { "tamam" } else { "BAŞARISIZ" }
     );
     ok
@@ -232,7 +247,7 @@ fn main() {
                     cam.projection = ProjectionMode::OrthographicFit { width: 7.0, height: 9.0 };
                 }
             }
-            let game = setup(scene.world, font, true);
+            let game = setup(scene.world, font, AudioManager::new().ok());
             scene.world.insert_resource(game);
         })
         .replace_update(update)
