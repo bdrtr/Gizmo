@@ -12,7 +12,7 @@ keywords = ["gamedev", "terrain", "heightfield", "heightmap", "gizmo"]
 categories = ["game-development"]
 
 [dependencies]
-gizmo-math = { path = "../gizmo-math", version = "0.11.0" }
+gizmo-math = { path = "../gizmo-math", version = "0.12.0" }
 # The collider of a field (`HeightField::collider`). Without its ECS: a field is data, and a
 # server that steps a simulation on it has no use for components.
-gizmo-physics-core = { path = "../gizmo-physics-core", version = "0.11.0", default-features = false }
+gizmo-physics-core = { path = "../gizmo-physics-core", version = "0.12.0", default-features = false }

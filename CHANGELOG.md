@@ -48,6 +48,53 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-10
+
+Five weeks and 734 commits since `0.11.0`. Most of it came from games again, and from one above all:
+Aevum, a real-time strategy game played on the desktop, in the browser and on an Android phone —
+the strategy layer, the styled UI and text, the browser's files and the phone's screen below are
+what it asked for. The MSRV is unchanged (**1.96**). The minor moves because public signatures did,
+the ECS's queries most of all: read the **Changed** and **Removed** sections before upgrading.
+
+What arrived, in short:
+
+- **ECS:** `Query` has Bevy's shape — `for x in &q`, a filter as its second parameter, `&mut T` for a
+  writable term, `Entity` as a term and `Query::get` taking one; `Parent` and `Children` hold
+  `Entity`; `World::run_system`.
+- **Strategy games:** the `gizmo-rts` crate and `gizmo::rts` — selection, control groups, orders and
+  building placement, with a mouse or with fingers; a fog of war and a minimap.
+- **UI (`gizmo-ui`):** styled boxes — each corner and side its own, angled and radial gradients,
+  frosted glass, shadows, clipping — blended in display space as a browser composites a page; text
+  fields that scroll, use the clipboard and edit as a browser's do; a classic scrollbar; labels
+  that size their boxes; logical pixels (`DisplayScale`) and the `SafeArea`.
+- **Text:** shaping and bidi, lines that break where each script allows, several sizes, faces and
+  colours in one text, vertical text, `letter-spacing` and `line-height`, a text's gradient and
+  shadows, `Text::max_lines`.
+- **Rendering:** rain — falling, splashing, rippling the water, beading on or shed by a surface,
+  dry under cover; a lens flare with anamorphic streaks; local exposure; screen-space reflections
+  that are glossy, reach far down a street and cost a third less; planar reflections; occlusion
+  culling; a mip-chain bloom; textures a game writes while it runs and `TexturePool`; vertices
+  packed to 60 bytes from 104; a renderer that starts in half the time; a render budget and a
+  frame-rate cap (`FrameLimit`).
+- **Physics:** the substep rate is a choice, and at any of them bodies land, joints hold and nothing
+  tunnels; big piles solved on every thread, an island's blocks four at a time with SIMD; cloth and
+  soft bodies four times faster, bit for bit; soft bodies you can drop, stand and stack;
+  `ExternalForce`.
+- **Browser and Android:** asset files read the same on the desktop and in the browser
+  (`gizmo::core::vfs`), a game's own files in IndexedDB; the browser and the phone draw the
+  volumetric light, decals, the GPU particles and the fluid; the games as an installable Android
+  app that fills the screen and survives the screen going off.
+- **Audio, assets, editor:** buses that sum their sounds, carry a reverb and send to each other;
+  glTF compressed by gltfpack or gltf-transform; assets renamed and moved with their identity.
+- **Games:** thirty-nine new games and scenarios, `sabir`, `bilardo`, `zar` and `ray` among them;
+  70 demos play themselves headlessly (`--test`) where 9 did in `0.11.0`, and
+  `scripts/game-tests.py` makes them a gate.
+
+Not everything that arrived has an entry of its own below: navigation on water (`Travel`), fleets
+riding a swell (`Afloat`, `Swell`), rails (`RailNetwork`), what each player sees (`SightGrid`),
+armies drawn as crowds (`CrowdAnimation`) and a frame timed on the GPU with no window
+(`GpuFrames`) are described in `docs/STATUS.md` and their crates' docs.
+
 ### Fixed
 
 - **An image several glTF files embed is one texture.** Every file's images were uploaded as its own, so a
