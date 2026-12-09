@@ -123,7 +123,7 @@ cargo clippy --workspace --all-features --all-targets -- -D warnings \
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --exclude demo --exclude demo-web
 ```
 
-`-D warnings` is a real gate. The two `-A` exemptions are grandfathered architectural lints (a **ratchet**: new lint kinds break CI; the exempt list only shrinks). `rustfmt` is checked **report-only** in CI — the tree is not yet fully fmt-clean, so a `cargo fmt` diff will not fail CI, but don't reflow unrelated code.
+`-D warnings` is a real gate. The two `-A` exemptions are grandfathered architectural lints (a **ratchet**: new lint kinds break CI; the exempt list only shrinks). `rustfmt` is a gate too (since 2026-12-10): run `cargo fmt --all` before committing. The style is `rustfmt.toml`'s — the defaults, 100 columns, `style_edition` pinned — and a hand-laid table keeps its layout under `#[rustfmt::skip]`. The whole tree was formatted in one commit, listed in `.git-blame-ignore-revs`; `git config blame.ignoreRevsFile .git-blame-ignore-revs` once per clone makes `git blame` skip it.
 
 ```bash
 # Feature-pair gate (CI job "Feature powerset"). RUN THIS after touching any `#[cfg(feature)]`,

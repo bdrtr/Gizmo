@@ -1,0 +1,8 @@
+# Commits that only reformat. `git blame` looks through them once a clone runs
+#
+#     git config blame.ignoreRevsFile .git-blame-ignore-revs
+#
+# and GitHub's blame view reads this file by itself.
+
+# style: cargo fmt --all, the whole tree, once (2026-12-10)
+11fb5319be413f42af2c299ffe755a988c3c0086

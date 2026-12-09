@@ -54,7 +54,7 @@ jobs:
       - name: Test gizmo-net (feature-gated backends)
         run: cargo test --locked -p gizmo-net --no-fail-fast --features client-server,rollback
 
-  # ── Lint: rustfmt (report-only) + clippy (-D warnings, ratcheted) ─────────
+  # ── Lint: rustfmt + clippy (-D warnings, ratcheted) ──────────────────────
   lint:
     name: Lint (fmt + clippy)
     runs-on: ubuntu-latest
@@ -67,10 +67,10 @@ jobs:
       - name: Install Linux dependencies
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config libwayland-dev libxkbcommon-dev
       - uses: Swatinem/rust-cache@v2
-      # Report-only: kod tabanı henüz tam rustfmt uyumlu değil (kademeli temizlenecek).
-      - name: Rustfmt check (report-only)
+      # A gate since 2026-12-10, when the tree was formatted in one commit (listed in
+      # .git-blame-ignore-revs). The style is rustfmt.toml's: the defaults, style_edition pinned.
+      - name: Rustfmt check
         run: cargo fmt --all --check
-        continue-on-error: true
       # `-D warnings` gerçek bir kapıdır. Mevcut (grandfather'lı) lint'ler `-A` ile
       # muaf tutulur — bu bir RATCHET: YENİ lint türleri CI'yı kırar, mevcut backlog
       # zamanla temizlendikçe ilgili `-A` satırı kaldırılır.

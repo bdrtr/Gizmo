@@ -41,6 +41,9 @@ finding out from a red badge.
 cargo clippy --workspace --all-features --all-targets -- -D warnings \
   -A clippy::too_many_arguments -A clippy::type_complexity
 
+# Formatting, a gate too: rustfmt.toml's style.
+cargo fmt --all --check
+
 # Determinism and stability: a tower collapse run three times, hashes must match.
 cargo run --release -p demo --bin headless_stress_test
 
@@ -52,10 +55,10 @@ cargo hack check -p gizmo-engine --feature-powerset --depth 2 --no-dev-deps
 cargo deny --all-features check
 ```
 
-CI additionally runs a three-OS test matrix, an MSRV check (Rust 1.92), a WASM build,
-and Miri over the ECS's unsafe surface. `rustfmt` is report-only — the tree is not yet
-fmt-clean, so a formatting diff will not fail your PR, but please don't reflow code you
-aren't otherwise touching.
+CI additionally runs a three-OS test matrix, an MSRV check (Rust 1.96), a WASM build,
+and Miri over the ECS's unsafe surface. The tree was formatted once, in a commit listed in
+`.git-blame-ignore-revs`: `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes
+`git blame` look through it.
 
 ## How changes are expected to land
 
