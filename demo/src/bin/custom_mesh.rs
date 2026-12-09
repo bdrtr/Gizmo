@@ -163,6 +163,7 @@ fn input_handler(
 /// serer.
 fn cube_vertices(zoomed: bool) -> Vec<Vertex> {
     // Yüz başına: dört köşe (sırayla sol-alt, sağ-alt, sağ-üst, sol-üst) ve yüzün normali.
+    #[rustfmt::skip]
     const FACES: [([[f32; 3]; 4], [f32; 3]); 6] = [
         // üst (+y)
         ([[-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5]], [0.0, 1.0, 0.0]),

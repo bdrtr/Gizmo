@@ -1,0 +1,4 @@
+# rustfmt's defaults (100 columns), with the style edition pinned so that a toolchain update cannot
+# reflow the tree. `cargo fmt --all --check` is a CI gate since 2026-12-10: docs/ENGINE.md §3, the
+# table of CI gates. A hand-laid table keeps its layout under `#[rustfmt::skip]`.
+style_edition = "2021"

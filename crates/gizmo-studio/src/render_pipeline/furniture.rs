@@ -33,6 +33,7 @@ fn selection_boxes(world: &World, editor_state: &EditorState, lines: &mut gizmo:
     let global_transforms = world.query::<&gizmo::physics::components::GlobalTransform>();
 
     const ORANGE: [f32; 4] = [1.0, 0.5, 0.0, 1.0];
+    #[rustfmt::skip]
     const EDGES: [(usize, usize); 12] = [
         (0,1),(1,2),(2,3),(3,0),
         (4,5),(5,6),(6,7),(7,4),

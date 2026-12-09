@@ -66,7 +66,7 @@ pub fn draw_material_section(
                         // --- Material Type Dropdown ---
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new("Shader Mode:").strong());
-                            
+
                             let mut current_type = mat.material_type;
                             egui::ComboBox::from_id_salt(format!("mat_type_{}", entity_id.id()))
                                 .selected_text(format!("{:?}", current_type))
@@ -83,9 +83,9 @@ pub fn draw_material_section(
                                 });
                             mat.material_type = current_type;
                         });
-                        
+
                         ui.separator();
-                        
+
                         // --- Albedo Color ---
                         ui.horizontal_wrapped(|ui| {
                             key.diamond(ui, "albedo");
@@ -110,7 +110,7 @@ pub fn draw_material_section(
                                 super::key::fit_slider(ui);
                                 ui.add(egui::Slider::new(&mut mat.metallic, 0.0..=1.0));
                             });
-                            
+
                             ui.horizontal_wrapped(|ui| {
                                 key.diamond(ui, "roughness");
                                 ui.label("Roughness:");
