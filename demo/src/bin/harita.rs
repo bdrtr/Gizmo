@@ -375,11 +375,9 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             send(world, &mut game, Vec2::new(at.x, at.z));
         }
     }
-    let pan = [(KeyCode::KeyW, Vec2::NEG_Y), (KeyCode::KeyS, Vec2::Y), (KeyCode::KeyA, Vec2::NEG_X), (KeyCode::KeyD, Vec2::X)]
-        .iter()
-        .filter(|(k, _)| input.is_key_pressed(*k as u32))
-        .map(|(_, d)| *d)
-        .sum::<Vec2>();
+    // `move_axis`: WASD and the left stick, the diagonal no faster. Forward (W) is up the map, -z.
+    let (mx, my) = input.move_axis();
+    let pan = Vec2::new(mx, -my);
     let focus = game.focus + pan * PAN_SPEED * dt;
     look_at(&mut game, focus);
     place_camera(world, &game);
