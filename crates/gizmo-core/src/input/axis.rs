@@ -288,7 +288,10 @@ mod tests {
         // Past the 0.15 radial deadzone, and not at full tilt: the walk case.
         input.on_gamepad_axis(id, GamepadAxis::LeftStickY, 0.6);
         let (_, y) = input.move_axis();
-        assert!(y > 0.0 && y < 1.0, "a half-tilted stick should walk, got {y}");
+        assert!(
+            y > 0.0 && y < 1.0,
+            "a half-tilted stick should walk, got {y}"
+        );
 
         // A key on top of it reaches full speed and no further.
         input.on_key_pressed(MoveKeys::WASD.forward);

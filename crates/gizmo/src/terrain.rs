@@ -33,5 +33,6 @@ pub use gizmo_terrain::*;
 
 #[cfg(feature = "render")]
 pub use gizmo_renderer::ground::{
-    ground_material, ground_vertices, paint_colour, GroundError, GroundLayer, GroundNormals, GroundSurface, HeightCover, Variation,
+    ground_material, ground_vertices, paint_colour, GroundError, GroundLayer, GroundNormals,
+    GroundSurface, HeightCover, Variation,
 };

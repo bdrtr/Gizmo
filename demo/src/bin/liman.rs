@@ -47,8 +47,8 @@ use gizmo::core::input::Input;
 use gizmo::physics::Velocity;
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
-use gizmo::rts::{CellRect, Footing, PlacementGrid};
 use gizmo::renderer::text::FontId;
+use gizmo::rts::{CellRect, Footing, PlacementGrid};
 use gizmo::simple::{sync_transforms, SimpleAppExt, SimpleSceneState};
 
 /// Kara `x < 36`, sığlık `36 ≤ x < 40`, deniz `x ≥ 40`.
@@ -114,7 +114,15 @@ fn placement() -> PlacementGrid {
         for z in -60..60 {
             if surface(x, z) != Surface::Land {
                 let (cx, cz) = g.cell_at(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5));
-                g.set_water(CellRect { x: cx, z: cz, width: 1, depth: 1 }, true);
+                g.set_water(
+                    CellRect {
+                        x: cx,
+                        z: cz,
+                        width: 1,
+                        depth: 1,
+                    },
+                    true,
+                );
             }
         }
     }
@@ -131,7 +139,12 @@ fn footings() -> [bool; 9] {
     let harbour = |x: f32, z: f32| g.fits(at(x, z, 6), Footing::Shore);
     let house = |x: f32, z: f32| g.fits(at(x, z, 4), Footing::Land);
     let cell = |x: f32, z: f32| g.cell_at(Vec3::new(x, 0.0, z));
-    let bridge = |from: (f32, f32), to: (f32, f32), longest: u32| g.fits(g.span(cell(from.0, from.1), cell(to.0, to.1), 3, longest), Footing::Across { longest });
+    let bridge = |from: (f32, f32), to: (f32, f32), longest: u32| {
+        g.fits(
+            g.span(cell(from.0, from.1), cell(to.0, to.1), 3, longest),
+            Footing::Across { longest },
+        )
+    };
     [
         harbour(SHALLOWS_FROM as f32, 30.0),
         harbour(0.0, 30.0),
@@ -163,9 +176,17 @@ struct Harbour {
 
 fn spawn(world: &mut World, kind: Kind, at: Vec3, target: Vec3, visual: bool) -> Entity {
     let agent = match kind {
-        Kind::Boat => NavAgent::new(3.5, 8.0, 0.8).with_travel(Travel::ShallowDraught).with_avoidance(0.9, 2.0).with_separation(2.0, 1.2),
-        Kind::Galleon => NavAgent::new(4.0, 5.0, 1.5).with_travel(Travel::DeepDraught).with_avoidance(3.0, 4.0).with_separation(6.0, 1.5),
-        Kind::Soldier => NavAgent::new(3.0, 12.0, 0.4).with_separation(0.8, 1.2).yielding(),
+        Kind::Boat => NavAgent::new(3.5, 8.0, 0.8)
+            .with_travel(Travel::ShallowDraught)
+            .with_avoidance(0.9, 2.0)
+            .with_separation(2.0, 1.2),
+        Kind::Galleon => NavAgent::new(4.0, 5.0, 1.5)
+            .with_travel(Travel::DeepDraught)
+            .with_avoidance(3.0, 4.0)
+            .with_separation(6.0, 1.5),
+        Kind::Soldier => NavAgent::new(3.0, 12.0, 0.4)
+            .with_separation(0.8, 1.2)
+            .yielding(),
     };
     let mut agent = agent;
     agent.set_target(target);
@@ -187,7 +208,10 @@ fn spawn(world: &mut World, kind: Kind, at: Vec3, target: Vec3, visual: bool) ->
         };
         world.add_component(e, GlobalTransform::default());
         world.add_component(e, MeshSource("standard_cube".into()));
-        world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex(colour).to_vec4(), 0.8, 0.0));
+        world.add_component(
+            e,
+            MaterialDesc::new().with_pbr(Color::srgb_hex(colour).to_vec4(), 0.8, 0.0),
+        );
         world.add_component(e, MeshRenderer::new());
     }
     e
@@ -198,14 +222,26 @@ fn spawn_harbour(world: &mut World, visual: bool) -> Harbour {
     world.insert_resource(FlowFields::default());
     // Kayıklar ırmak ağzının önünde, sığlıkta; her biri ırmağın başında kendi yerine.
     for i in 0..BOATS {
-        let at = Vec3::new(38.5 + (i % 2) as f32 * 4.0, 0.0, -7.0 + (i / 2) as f32 * 4.0);
+        let at = Vec3::new(
+            38.5 + (i % 2) as f32 * 4.0,
+            0.0,
+            -7.0 + (i / 2) as f32 * 4.0,
+        );
         let target = Vec3::new(UPRIVER - 3.0 * i as f32, 0.0, 0.0);
         spawn(world, Kind::Boat, at, target, visual);
     }
     // Askerler ırmağın kuzeyinde; geçitten güneye.
     for i in 0..SOLDIERS {
-        let at = Vec3::new(-14.0 + (i % 5) as f32 * 1.5, 0.0, 14.0 + (i / 5) as f32 * 1.5);
-        let target = Vec3::new(-14.0 + (i % 5) as f32 * 1.5, 0.0, -14.0 - (i / 5) as f32 * 1.5);
+        let at = Vec3::new(
+            -14.0 + (i % 5) as f32 * 1.5,
+            0.0,
+            14.0 + (i / 5) as f32 * 1.5,
+        );
+        let target = Vec3::new(
+            -14.0 + (i % 5) as f32 * 1.5,
+            0.0,
+            -14.0 - (i / 5) as f32 * 1.5,
+        );
         spawn(world, Kind::Soldier, at, target, visual);
     }
     // İki kalyon çifti, karşılıklı.
@@ -217,14 +253,30 @@ fn spawn_harbour(world: &mut World, visual: bool) -> Harbour {
         pairs.push((a, b));
     }
     // Irmağın başına gönderilen kalyon: yolu yok.
-    let stranded = spawn(world, Kind::Galleon, Vec3::new(60.0, 0.0, 0.0), Vec3::new(UPRIVER, 0.0, 0.0), visual);
-    Harbour { aground: 0, waded: 0, closest: f32::MAX, pairs, stranded: Some(stranded) }
+    let stranded = spawn(
+        world,
+        Kind::Galleon,
+        Vec3::new(60.0, 0.0, 0.0),
+        Vec3::new(UPRIVER, 0.0, 0.0),
+        visual,
+    );
+    Harbour {
+        aground: 0,
+        waded: 0,
+        closest: f32::MAX,
+        pairs,
+        stranded: Some(stranded),
+    }
 }
 
 /// Bir adım: yapay zekâ, hızın konuma işlenmesi, zeminin denetimi.
 fn step(world: &mut World, harbour: &mut Harbour, dt: f32) {
     gizmo::ai::system::ai_frame(world, dt);
-    let moves: Vec<(Entity, Vec3)> = world.query::<(Entity, &Velocity)>().iter().map(|(e, v)| (e, v.linear)).collect();
+    let moves: Vec<(Entity, Vec3)> = world
+        .query::<(Entity, &Velocity)>()
+        .iter()
+        .map(|(e, v)| (e, v.linear))
+        .collect();
     {
         let mut ts = world.query_mut::<&mut Transform>();
         for (e, v) in moves {
@@ -261,7 +313,9 @@ fn arrived(world: &World, harbour: &Harbour) -> (usize, usize, usize) {
         if Some(e) == harbour.stranded {
             continue;
         }
-        let there = ts.get(e).is_some_and(|t| t.position.distance(u.target) < 2.0);
+        let there = ts
+            .get(e)
+            .is_some_and(|t| t.position.distance(u.target) < 2.0);
         match (u.kind, there) {
             (Kind::Boat, true) => n.0 += 1,
             (Kind::Galleon, true) => n.1 += 1,
@@ -289,10 +343,18 @@ fn self_test() -> bool {
     let grid = world.get_resource::<NavGrid>().unwrap();
     // Irmağın başına kayıkla asker indirilecek kıyı.
     let landing = grid.landing_near(Vec3::new(UPRIVER, 0.0, 10.0), Travel::ShallowDraught, 12);
-    let landing_ok = landing.is_some_and(|(water, shore)| grid.walkable_as(water, Mover::new(Travel::ShallowDraught, None)) && grid.is_shore(shore));
-    let no_landing_for_a_galleon = grid.landing_near(Vec3::new(UPRIVER, 0.0, 10.0), Travel::DeepDraught, 12).is_none();
-    let stranded_ok = stranded.is_some_and(|(p, failed)| failed && grid.surface_at_world(p) == Surface::Deep);
-    let finite = world.query::<&Transform>().iter().all(|t| t.position.is_finite());
+    let landing_ok = landing.is_some_and(|(water, shore)| {
+        grid.walkable_as(water, Mover::new(Travel::ShallowDraught, None)) && grid.is_shore(shore)
+    });
+    let no_landing_for_a_galleon = grid
+        .landing_near(Vec3::new(UPRIVER, 0.0, 10.0), Travel::DeepDraught, 12)
+        .is_none();
+    let stranded_ok =
+        stranded.is_some_and(|(p, failed)| failed && grid.surface_at_world(p) == Surface::Deep);
+    let finite = world
+        .query::<&Transform>()
+        .iter()
+        .all(|t| t.position.is_finite());
     let footings = footings();
     let footings_ok = footings == FOOTINGS;
     let ok = harbour.aground == 0
@@ -332,7 +394,8 @@ fn main() {
         .with_simple_scene(|scene, _state| {
             let font = load_font(scene.renderer);
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.1)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.1)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.95, 0.88), 1.8, LightRole::Sun),
             ));
@@ -344,22 +407,70 @@ fn main() {
                 ..Default::default()
             });
             // Zemin: her yüzey kendi rengiyle, sıra sıra şeritler.
-            let tile = |world: &mut World, x0: f32, x1: f32, z0: f32, z1: f32, colour: &str, y: f32| {
-                world.spawn_bundle((
-                    Transform::new(Vec3::new((x0 + x1) * 0.5, y, (z0 + z1) * 0.5)).with_scale(Vec3::new((x1 - x0) * 0.5, 0.05, (z1 - z0) * 0.5)),
-                    GlobalTransform::default(),
-                    MeshSource("standard_cube".into()),
-                    MaterialDesc::new().with_pbr(Color::srgb_hex(colour).to_vec4(), 0.9, 0.0),
-                    MeshRenderer::new(),
-                ));
-            };
-            tile(scene.world, -100.0, SHALLOWS_FROM as f32, -60.0, 60.0, "#6B8E3D", -0.06);
-            tile(scene.world, SHALLOWS_FROM as f32, SEA_FROM as f32, -60.0, 60.0, "#4FA3C7", -0.06);
-            tile(scene.world, SEA_FROM as f32, 100.0, -60.0, 60.0, "#1E4F7A", -0.06);
-            tile(scene.world, RIVER_FROM as f32, SHALLOWS_FROM as f32, RIVER_Z.0 as f32, RIVER_Z.1 as f32, "#4FA3C7", -0.02);
-            tile(scene.world, FORD_X.0 as f32, FORD_X.1 as f32, RIVER_Z.0 as f32, RIVER_Z.1 as f32, "#B8A77A", -0.01);
+            let tile =
+                |world: &mut World, x0: f32, x1: f32, z0: f32, z1: f32, colour: &str, y: f32| {
+                    world.spawn_bundle((
+                        Transform::new(Vec3::new((x0 + x1) * 0.5, y, (z0 + z1) * 0.5))
+                            .with_scale(Vec3::new((x1 - x0) * 0.5, 0.05, (z1 - z0) * 0.5)),
+                        GlobalTransform::default(),
+                        MeshSource("standard_cube".into()),
+                        MaterialDesc::new().with_pbr(Color::srgb_hex(colour).to_vec4(), 0.9, 0.0),
+                        MeshRenderer::new(),
+                    ));
+                };
+            tile(
+                scene.world,
+                -100.0,
+                SHALLOWS_FROM as f32,
+                -60.0,
+                60.0,
+                "#6B8E3D",
+                -0.06,
+            );
+            tile(
+                scene.world,
+                SHALLOWS_FROM as f32,
+                SEA_FROM as f32,
+                -60.0,
+                60.0,
+                "#4FA3C7",
+                -0.06,
+            );
+            tile(
+                scene.world,
+                SEA_FROM as f32,
+                100.0,
+                -60.0,
+                60.0,
+                "#1E4F7A",
+                -0.06,
+            );
+            tile(
+                scene.world,
+                RIVER_FROM as f32,
+                SHALLOWS_FROM as f32,
+                RIVER_Z.0 as f32,
+                RIVER_Z.1 as f32,
+                "#4FA3C7",
+                -0.02,
+            );
+            tile(
+                scene.world,
+                FORD_X.0 as f32,
+                FORD_X.1 as f32,
+                RIVER_Z.0 as f32,
+                RIVER_Z.1 as f32,
+                "#B8A77A",
+                -0.01,
+            );
             let harbour = spawn_harbour(scene.world, true);
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
             scene.world.insert_resource(Game { harbour, hud });
         })
         .replace_update(update)
@@ -368,13 +479,21 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     if input.is_mouse_button_just_pressed(1) {
         if let Some(p) = gizmo::pointer::cursor_on_plane(world, Vec3::ZERO, Vec3::Y) {
             let p = Vec3::new(p.x, 0.0, p.z);
-            let wet = world.get_resource::<NavGrid>().is_some_and(|g| g.surface_at_world(p).is_water());
-            let ordered: Vec<Entity> =
-                world.query::<(Entity, &Unit)>().iter().filter(|(_, u)| (u.kind == Kind::Boat) == wet && u.kind != Kind::Galleon).map(|(e, _)| e).collect();
+            let wet = world
+                .get_resource::<NavGrid>()
+                .is_some_and(|g| g.surface_at_world(p).is_water());
+            let ordered: Vec<Entity> = world
+                .query::<(Entity, &Unit)>()
+                .iter()
+                .filter(|(_, u)| (u.kind == Kind::Boat) == wet && u.kind != Kind::Galleon)
+                .map(|(e, _)| e)
+                .collect();
             for e in ordered {
                 if let Some(mut a) = world.query_mut::<&mut NavAgent>().get_mut(e) {
                     a.set_target(p);
@@ -383,7 +502,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         }
     }
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
-        let gone: Vec<Entity> = world.query::<(Entity, &Unit)>().iter().map(|(e, _)| e).collect();
+        let gone: Vec<Entity> = world
+            .query::<(Entity, &Unit)>()
+            .iter()
+            .map(|(e, _)| e)
+            .collect();
         for id in gone {
             if let Some(e) = world.live(id) {
                 world.despawn(e);

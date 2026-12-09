@@ -72,9 +72,14 @@ fn workspace() -> PathBuf {
 fn graph() -> BTreeMap<String, Vec<String>> {
     let mut out = BTreeMap::new();
     let dir = workspace().join("crates");
-    for entry in std::fs::read_dir(&dir).expect("crates/ is readable").flatten() {
+    for entry in std::fs::read_dir(&dir)
+        .expect("crates/ is readable")
+        .flatten()
+    {
         let manifest = entry.path().join("Cargo.toml");
-        let Ok(text) = std::fs::read_to_string(&manifest) else { continue };
+        let Ok(text) = std::fs::read_to_string(&manifest) else {
+            continue;
+        };
 
         let mut name = String::new();
         let mut deps = Vec::new();
@@ -87,7 +92,11 @@ fn graph() -> BTreeMap<String, Vec<String>> {
             }
             if section == "[package]" {
                 if let Some(rest) = t.strip_prefix("name") {
-                    name = rest.trim_start_matches([' ', '=']).trim().trim_matches('"').to_string();
+                    name = rest
+                        .trim_start_matches([' ', '='])
+                        .trim()
+                        .trim_matches('"')
+                        .to_string();
                 }
             }
             // Only real dependencies: dev-dependencies are not part of the published surface, and
@@ -121,7 +130,11 @@ fn no_stage_a_crate_depends_on_a_stage_b_crate() {
         }
         for dep in deps {
             // A path dependency on the facade is spelled `gizmo`; the package is `gizmo-engine`.
-            let dep_name = if dep == "gizmo" { "gizmo-engine" } else { dep.as_str() };
+            let dep_name = if dep == "gizmo" {
+                "gizmo-engine"
+            } else {
+                dep.as_str()
+            };
             if STAGE_B.contains(&dep_name) {
                 violations.push(format!(
                     "{name} (Stage A, may go 1.x) depends on {dep} (Stage B, stays 0.y) — it \
@@ -131,7 +144,11 @@ fn no_stage_a_crate_depends_on_a_stage_b_crate() {
         }
     }
 
-    assert!(violations.is_empty(), "staging violated:\n  {}", violations.join("\n  "));
+    assert!(
+        violations.is_empty(),
+        "staging violated:\n  {}",
+        violations.join("\n  ")
+    );
 }
 
 /// Every crate is classified. A new one has to be put in a stage, which is the moment to think
@@ -157,11 +174,18 @@ fn every_crate_is_in_exactly_one_stage() {
          ENGINE.md §4:\n  {}",
         unclassified.join("\n  ")
     );
-    assert!(both.is_empty(), "listed in both stages: {}", both.join(", "));
+    assert!(
+        both.is_empty(),
+        "listed in both stages: {}",
+        both.join(", ")
+    );
 
     // And the lists do not name crates that no longer exist.
     for name in STAGE_A.iter().chain(STAGE_B.iter()) {
-        assert!(graph.contains_key(*name), "`{name}` is staged here and has no manifest");
+        assert!(
+            graph.contains_key(*name),
+            "`{name}` is staged here and has no manifest"
+        );
     }
 }
 
@@ -172,7 +196,12 @@ fn every_crate_is_in_exactly_one_stage() {
 fn the_two_root_crates_depend_on_nothing_of_ours() {
     let graph = graph();
     for root in ["gizmo-math", "gizmo-core"] {
-        let deps = graph.get(root).unwrap_or_else(|| panic!("{root} has no manifest"));
-        assert!(deps.is_empty(), "{root} now depends on {deps:?} — it is supposed to be the floor");
+        let deps = graph
+            .get(root)
+            .unwrap_or_else(|| panic!("{root} has no manifest"));
+        assert!(
+            deps.is_empty(),
+            "{root} now depends on {deps:?} — it is supposed to be the floor"
+        );
     }
 }

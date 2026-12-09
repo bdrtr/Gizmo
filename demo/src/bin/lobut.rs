@@ -54,7 +54,9 @@ use gizmo::physics::{Collider, CollisionEvent, CollisionEventType, RigidBody, Ve
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{HeadlessFrames, sync_transforms, FixedPhysics, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 use gizmo::winit::keyboard::KeyCode;
 
 const PHYSICS_HZ: u32 = 240;
@@ -107,19 +109,39 @@ struct Game {
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 /// `sound` kapalıyken ses aygıtı açılmaz.
 fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
-
     // Kulvar: zemin, iki yan ray, arka çukurun duvarı. Hepsi statik kutu.
     let wood = MaterialDesc::new().with_pbr(Vec4::new(0.78, 0.6, 0.38, 1.0), 0.35, 0.0);
     let rail = MaterialDesc::new().with_pbr(Vec4::new(0.25, 0.25, 0.3, 1.0), 0.6, 0.3);
-    spawn_static(world, Vec3::new(0.0, -0.1, -9.5), Vec3::new(LANE_HALF, 0.1, 10.5), wood.clone());
-    spawn_static(world, Vec3::new(0.0, -0.3, -21.0), Vec3::new(LANE_HALF + 0.6, 0.1, 1.0), rail.clone());
-    spawn_static(world, Vec3::new(0.0, 0.4, -22.0), Vec3::new(LANE_HALF + 0.6, 0.6, 0.1), rail.clone());
+    spawn_static(
+        world,
+        Vec3::new(0.0, -0.1, -9.5),
+        Vec3::new(LANE_HALF, 0.1, 10.5),
+        wood.clone(),
+    );
+    spawn_static(
+        world,
+        Vec3::new(0.0, -0.3, -21.0),
+        Vec3::new(LANE_HALF + 0.6, 0.1, 1.0),
+        rail.clone(),
+    );
+    spawn_static(
+        world,
+        Vec3::new(0.0, 0.4, -22.0),
+        Vec3::new(LANE_HALF + 0.6, 0.6, 0.1),
+        rail.clone(),
+    );
     for x in [-(LANE_HALF + 0.05), LANE_HALF + 0.05] {
-        spawn_static(world, Vec3::new(x, 0.1, -9.5), Vec3::new(0.05, 0.2, 10.5), rail.clone());
+        spawn_static(
+            world,
+            Vec3::new(x, 0.1, -9.5),
+            Vec3::new(0.05, 0.2, 10.5),
+            rail.clone(),
+        );
     }
 
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.9)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.9)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.95, 0.85), 2.5, LightRole::Sun),
     ));
@@ -137,23 +159,48 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
         ..Default::default()
     });
 
-    let hud = world
-        .spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),))
-        ;
-    let banner = world
-        .spawn_bundle((Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.35), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.35), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
 
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("tok", Blip::new(Wave::Noise, 2400.0, 0.09).with_slide(600.0).with_volume(0.6).wav());
-        audio.load_sound_bytes("yuvarlan", Blip::new(Wave::Noise, 300.0, 0.6).with_slide(120.0).with_volume(0.15).wav());
-        audio.load_sound_bytes("strike", Blip::new(Wave::Square, 523.0, 0.5).with_slide(1046.0).with_volume(0.25).wav());
+        audio.load_sound_bytes(
+            "tok",
+            Blip::new(Wave::Noise, 2400.0, 0.09)
+                .with_slide(600.0)
+                .with_volume(0.6)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "yuvarlan",
+            Blip::new(Wave::Noise, 300.0, 0.6)
+                .with_slide(120.0)
+                .with_volume(0.15)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "strike",
+            Blip::new(Wave::Square, 523.0, 0.5)
+                .with_slide(1046.0)
+                .with_volume(0.25)
+                .wav(),
+        );
         world.insert_resource(audio);
     }
 
-    let auto_shot = std::env::var("LOBUT_AT").ok().and_then(|v| v.parse::<f32>().ok());
+    let auto_shot = std::env::var("LOBUT_AT")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok());
     let mut game = Game {
         physics: FixedPhysics::new(PHYSICS_HZ),
         phase: Phase2::Aiming,
@@ -192,7 +239,13 @@ fn bowl(power: f32, offset: f32, angle: f32, frames_to_play: u32) -> (Vec<u32>, 
         }
         run.frame(1.0 / 60.0, update);
     }
-    (run.world.get_resource::<Game>().map(|g| g.scores.clone()).unwrap_or_default(), run.elapsed)
+    (
+        run.world
+            .get_resource::<Game>()
+            .map(|g| g.scores.clone())
+            .unwrap_or_default(),
+        run.elapsed,
+    )
 }
 
 /// `--test`: pencere açmadan üç sınama. Atış yokken on lobut beş saniye ayakta durmalı (ince,
@@ -211,7 +264,10 @@ fn self_test() -> bool {
     let (wide, _) = bowl(0.85, edge, -0.08, 1);
     let (game, time) = bowl(0.85, 0.0, 0.0, FRAMES);
     let total: u32 = game.iter().sum();
-    let ok = fell_alone == 0 && wide.first().is_some_and(|&d| d < 10) && game.len() == FRAMES as usize && total >= 30;
+    let ok = fell_alone == 0
+        && wide.first().is_some_and(|&d| d < 10)
+        && game.len() == FRAMES as usize
+        && total >= 30;
     println!(
         "lobut --test: 5 s kendi kendine devrilen {fell_alone}; kenardan dışa atış {:?}; ortadan atışlarla {FRAMES} çerçeve {game:?} = {total} ({time:.0} s) → {}",
         wide.first(),
@@ -306,11 +362,17 @@ fn knocked(tf: &Transform) -> bool {
 
 fn count_knocked(world: &World) -> u32 {
     let tfs = world.query::<&Transform>();
-    world.query::<(Entity, &Pin)>().iter().filter(|(entity, _)| tfs.get(*entity).is_some_and(knocked)).count() as u32
+    world
+        .query::<(Entity, &Pin)>()
+        .iter()
+        .filter(|(entity, _)| tfs.get(*entity).is_some_and(knocked))
+        .count() as u32
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
 
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         game.frame = 1;
@@ -323,7 +385,8 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     match game.phase {
         Phase2::Aiming => {
             let (x, _) = input.move_axis();
-            game.offset = (game.offset + x * 1.2 * dt).clamp(-(LANE_HALF - BALL_R - 0.05), LANE_HALF - BALL_R - 0.05);
+            game.offset = (game.offset + x * 1.2 * dt)
+                .clamp(-(LANE_HALF - BALL_R - 0.05), LANE_HALF - BALL_R - 0.05);
             let left = input.is_key_pressed(KeyCode::ArrowLeft as u32) as i32 as f32;
             let right = input.is_key_pressed(KeyCode::ArrowRight as u32) as i32 as f32;
             game.angle = (game.angle + (left - right) * 0.25 * dt).clamp(-0.08, 0.08);
@@ -346,10 +409,17 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         Phase2::Rolling(t) => {
             let ball_z = {
                 let tfs = world.query::<&Transform>();
-                world.query::<(Entity, &Ball)>().iter().find_map(|(entity, _)| tfs.get(entity).map(|t| t.position.z))
+                world
+                    .query::<(Entity, &Ball)>()
+                    .iter()
+                    .find_map(|(entity, _)| tfs.get(entity).map(|t| t.position.z))
             };
             let gone = ball_z.is_none_or(|z| z < PIN_Z - 2.0);
-            game.phase = if gone || t > 7.0 { Phase2::Settling(0.0) } else { Phase2::Rolling(t + dt) };
+            game.phase = if gone || t > 7.0 {
+                Phase2::Settling(0.0)
+            } else {
+                Phase2::Rolling(t + dt)
+            };
         }
         Phase2::Settling(t) => {
             if t < 2.0 {
@@ -365,9 +435,38 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     sync_transforms(world);
     if std::env::var_os("LOBUT_LOG").is_some() {
         let tfs = world.query::<&Transform>();
-        let p: Vec<String> = world.query::<(Entity, &Pin)>().iter().take(3).filter_map(|(entity, _)| tfs.get(entity)).map(|t| format!("({:.2},{:.2},{:.2} up{:.2})", t.position.x, t.position.y, t.position.z, (t.rotation * Vec3::Y).y)).collect();
-        let b: Vec<String> = world.query::<(Entity, &Ball)>().iter().filter_map(|(entity, _)| tfs.get(entity)).map(|t| format!("({:.2},{:.2},{:.2})", t.position.x, t.position.y, t.position.z)).collect();
-        eprintln!("LOG {:?} pins {} ball {}", game.phase, p.join(" "), b.join(" "));
+        let p: Vec<String> = world
+            .query::<(Entity, &Pin)>()
+            .iter()
+            .take(3)
+            .filter_map(|(entity, _)| tfs.get(entity))
+            .map(|t| {
+                format!(
+                    "({:.2},{:.2},{:.2} up{:.2})",
+                    t.position.x,
+                    t.position.y,
+                    t.position.z,
+                    (t.rotation * Vec3::Y).y
+                )
+            })
+            .collect();
+        let b: Vec<String> = world
+            .query::<(Entity, &Ball)>()
+            .iter()
+            .filter_map(|(entity, _)| tfs.get(entity))
+            .map(|t| {
+                format!(
+                    "({:.2},{:.2},{:.2})",
+                    t.position.x, t.position.y, t.position.z
+                )
+            })
+            .collect();
+        eprintln!(
+            "LOG {:?} pins {} ball {}",
+            game.phase,
+            p.join(" "),
+            b.join(" ")
+        );
     }
     follow_ball(world, &game);
     draw_hud(world, &game);
@@ -383,7 +482,12 @@ fn finish_roll(world: &mut World, game: &mut Game) {
         // Devrilenleri kaldır; ayaktakiler yerinde kalır.
         let fallen: Vec<Entity> = {
             let tfs = world.query::<&Transform>();
-            world.query::<(Entity, &Pin)>().iter().filter(|(entity, _)| tfs.get(*entity).is_some_and(knocked)).map(|(entity, _)| entity).collect()
+            world
+                .query::<(Entity, &Pin)>()
+                .iter()
+                .filter(|(entity, _)| tfs.get(*entity).is_some_and(knocked))
+                .map(|(entity, _)| entity)
+                .collect()
         };
         for id in fallen {
             world.despawn(id);
@@ -392,7 +496,11 @@ fn finish_roll(world: &mut World, game: &mut Game) {
         game.phase = Phase2::Aiming;
         return;
     }
-    let total = if game.roll == 1 { down } else { game.first_roll + down };
+    let total = if game.roll == 1 {
+        down
+    } else {
+        game.first_roll + down
+    };
     if game.roll == 1 && down == 10 {
         play(world, "strike");
     }
@@ -413,14 +521,21 @@ fn finish_roll(world: &mut World, game: &mut Game) {
 fn follow_ball(world: &mut World, game: &Game) {
     let ball = {
         let tfs = world.query::<&Transform>();
-        world.query::<(Entity, &Ball)>().iter().find_map(|(entity, _)| tfs.get(entity).map(|t| t.position))
+        world
+            .query::<(Entity, &Ball)>()
+            .iter()
+            .find_map(|(entity, _)| tfs.get(entity).map(|t| t.position))
     };
     let target_z = match (game.phase, ball) {
         (Phase2::Rolling(_), Some(p)) => (p.z + 3.2).max(PIN_Z + 4.5),
         (Phase2::Settling(_), _) => PIN_Z + 4.5,
         _ => BALL_Z + 3.2,
     };
-    let cams: Vec<Entity> = world.query::<(Entity, &Camera)>().iter().map(|(entity, _)| entity).collect();
+    let cams: Vec<Entity> = world
+        .query::<(Entity, &Camera)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     let mut tfs = world.query_mut::<&mut Transform>();
     for id in cams {
         if let Some(mut t) = tfs.get_mut(id) {
@@ -431,13 +546,21 @@ fn follow_ball(world: &mut World, game: &Game) {
 }
 
 /// Top bir lobuta, ya da lobut lobuta yeni çarptığında bir "tok".
-fn clatter(events: EventReader<CollisionEvent>, pins: Query<(), With<Pin>>, audio: Option<ResMut<AudioManager>>) {
+fn clatter(
+    events: EventReader<CollisionEvent>,
+    pins: Query<(), With<Pin>>,
+    audio: Option<ResMut<AudioManager>>,
+) {
     let Some(mut audio) = audio else { return };
     let is_pin = |id: Entity| pins.get(id).is_some();
     let hits = events
         .iter()
         .filter(|e| e.event_type == CollisionEventType::Started)
-        .filter(|e| [e.entity_a, e.entity_b].iter().any(|h| pins.entity(h.id()).is_some_and(is_pin)))
+        .filter(|e| {
+            [e.entity_a, e.entity_b]
+                .iter()
+                .any(|h| pins.entity(h.id()).is_some_and(is_pin))
+        })
         .filter(|e| e.contact_points.iter().any(|p| p.normal_impulse > 0.4))
         .count();
     for _ in 0..hits.min(3) {
@@ -476,7 +599,6 @@ fn draw_hud(world: &mut World, game: &Game) {
         };
     }
 }
-
 
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {
     // A font the machine has (`GIZMO_FONT`, or the platform's usual faces); without one, the

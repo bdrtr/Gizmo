@@ -96,7 +96,9 @@ fn run_penetrating(mass: f32, steps: usize, initial_penetration: f32) -> Readout
     let mut late_speed = 0.0_f32;
 
     for step in 0..steps {
-        world.step(DT).expect("the step must not fail in this scene");
+        world
+            .step(DT)
+            .expect("the step must not fail in this scene");
         let y = world.transforms[body].position.y;
         max_sink = max_sink.max(rest_y - y);
         if step >= steps * 3 / 4 {

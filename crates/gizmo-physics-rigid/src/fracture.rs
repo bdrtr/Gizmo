@@ -523,13 +523,7 @@ impl PreFracturedCache {
 
     /// Pre-calculates fracture chunks for an entity and stores them in the cache.
     /// This should be called during a loading screen.
-    pub fn pre_fracture(
-        &mut self,
-        entity: BodyHandle,
-        extents: Vec3,
-        num_pieces: u32,
-        seed: u64,
-    ) {
+    pub fn pre_fracture(&mut self, entity: BodyHandle, extents: Vec3, num_pieces: u32, seed: u64) {
         let chunks = voronoi_shatter(extents, num_pieces, seed);
         self.cache.insert(entity, chunks);
     }
@@ -590,10 +584,12 @@ impl PreFracturedCache {
 
             let hull = gizmo_physics_core::quickhull::compute_convex_hull(&chunk.vertices);
             let collider = gizmo_physics_core::Collider::from_shape(
-                gizmo_physics_core::ColliderShape::ConvexHull(gizmo_physics_core::ConvexHullShape {
-                    vertices: std::sync::Arc::new(hull.vertices),
-                    faces: std::sync::Arc::new(hull.faces),
-                }),
+                gizmo_physics_core::ColliderShape::ConvexHull(
+                    gizmo_physics_core::ConvexHullShape {
+                        vertices: std::sync::Arc::new(hull.vertices),
+                        faces: std::sync::Arc::new(hull.faces),
+                    },
+                ),
             );
 
             rb.update_inertia_from_collider(&collider);
@@ -627,7 +623,10 @@ mod tests {
         let flat = voronoi_shatter(Vec3::new(1.0, 0.0, 1.0), 6, 42);
         assert!(!flat.is_empty(), "flat box should still produce chunks");
         let neg = voronoi_shatter(Vec3::new(-1.0, 0.5, 0.0), 4, 7);
-        assert!(!neg.is_empty(), "negative/zero extents must be handled, not panic");
+        assert!(
+            !neg.is_empty(),
+            "negative/zero extents must be handled, not panic"
+        );
         // Sanity: a normal box still shatters.
         assert!(!voronoi_shatter(Vec3::splat(1.0), 8, 1).is_empty());
     }
@@ -693,14 +692,7 @@ mod tests {
     /// under a large impact force — the `force/mass` blow-up is clamped by MAX_EXPLOSION_DV.
     #[test]
     fn explosion_velocity_clamped_for_tiny_chunks() {
-        let tetra = || {
-            vec![
-                Vec3::ZERO,
-                Vec3::X * 0.1,
-                Vec3::Y * 0.1,
-                Vec3::Z * 0.1,
-            ]
-        };
+        let tetra = || vec![Vec3::ZERO, Vec3::X * 0.1, Vec3::Y * 0.1, Vec3::Z * 0.1];
         let big = ProceduralChunk {
             vertices: tetra(),
             normals: vec![],
@@ -723,12 +715,22 @@ mod tests {
         let tr = Transform::new(Vec3::ZERO);
         let body = RigidBody::new(10.0, true);
         let out = cache
-            .get_fracture_chunks(e, &tr, &body, &Velocity::default(), Vec3::new(0.0, 5.0, 0.0), 1.0e6)
+            .get_fracture_chunks(
+                e,
+                &tr,
+                &body,
+                &Velocity::default(),
+                Vec3::new(0.0, 5.0, 0.0),
+                1.0e6,
+            )
             .unwrap();
 
         assert_eq!(out.len(), 2);
         for (_rb, _t, _c, v, _chunk) in &out {
-            assert!(v.linear.is_finite() && v.angular.is_finite(), "hız sonlu olmalı");
+            assert!(
+                v.linear.is_finite() && v.angular.is_finite(),
+                "hız sonlu olmalı"
+            );
             assert!(
                 v.linear.length() < 100.0,
                 "patlama hızı makul sınırda olmalı (clamp), oldu: {}",
@@ -761,7 +763,12 @@ mod determinism_tests {
         generate_fracture_chunks(&t, &rb, &v, extents, pieces, impact, force, seed)
             .into_iter()
             .map(|(body, transform, _collider, vel, chunk)| {
-                (transform.position, vel.linear, vel.angular, body.mass + chunk.volume)
+                (
+                    transform.position,
+                    vel.linear,
+                    vel.angular,
+                    body.mass + chunk.volume,
+                )
             })
             .collect()
     }
@@ -781,9 +788,21 @@ mod determinism_tests {
         assert_eq!(a.len(), b.len(), "chunk count must be reproducible");
         for (i, (x, y)) in a.iter().zip(b.iter()).enumerate() {
             assert_eq!(x.0.to_array(), y.0.to_array(), "chunk {i} position drifted");
-            assert_eq!(x.1.to_array(), y.1.to_array(), "chunk {i} linear velocity drifted");
-            assert_eq!(x.2.to_array(), y.2.to_array(), "chunk {i} angular velocity drifted");
-            assert_eq!(x.3.to_bits(), y.3.to_bits(), "chunk {i} mass/volume drifted");
+            assert_eq!(
+                x.1.to_array(),
+                y.1.to_array(),
+                "chunk {i} linear velocity drifted"
+            );
+            assert_eq!(
+                x.2.to_array(),
+                y.2.to_array(),
+                "chunk {i} angular velocity drifted"
+            );
+            assert_eq!(
+                x.3.to_bits(),
+                y.3.to_bits(),
+                "chunk {i} mass/volume drifted"
+            );
         }
     }
 

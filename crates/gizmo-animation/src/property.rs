@@ -133,15 +133,31 @@ pub enum PropertyError {
 impl std::fmt::Display for PropertyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            PropertyError::Unknown(name) => write!(f, "no animatable property is registered as `{name}`"),
-            PropertyError::NameTaken { name, component } => {
-                write!(f, "property `{name}` is already registered, for `{component}`")
+            PropertyError::Unknown(name) => {
+                write!(f, "no animatable property is registered as `{name}`")
             }
-            PropertyError::KindMismatch { name, expected, got: Some(got) } => {
+            PropertyError::NameTaken { name, component } => {
+                write!(
+                    f,
+                    "property `{name}` is already registered, for `{component}`"
+                )
+            }
+            PropertyError::KindMismatch {
+                name,
+                expected,
+                got: Some(got),
+            } => {
                 write!(f, "property `{name}` is a {expected}, not a {got}")
             }
-            PropertyError::KindMismatch { name, expected, got: None } => {
-                write!(f, "property `{name}` is a {expected}, and was given no property value")
+            PropertyError::KindMismatch {
+                name,
+                expected,
+                got: None,
+            } => {
+                write!(
+                    f,
+                    "property `{name}` is a {expected}, and was given no property value"
+                )
             }
             PropertyError::MissingComponent(name) => {
                 write!(f, "the entity has no component for property `{name}`")
@@ -248,7 +264,11 @@ impl PropertyRegistry {
         let mut first_error = None;
         for (i, lane) in ["x", "y", "z", "w"].into_iter().enumerate().take(V::LANES) {
             let lane_name = format!("{name}.{lane}");
-            match self.insert::<C, f32>(&lane_name, move |c| get(c).lane(i), move |c, v| set(c, get(c).with_lane(i, v))) {
+            match self.insert::<C, f32>(
+                &lane_name,
+                move |c| get(c).lane(i),
+                move |c, v| set(c, get(c).with_lane(i, v)),
+            ) {
                 Ok(()) => {
                     let index = self.by_name[&lane_name];
                     self.entries[index].lane = Some((whole, i));
@@ -273,7 +293,10 @@ impl PropertyRegistry {
             return if e.component == component && e.kind == V::KIND {
                 Ok(())
             } else {
-                Err(PropertyError::NameTaken { name: name.to_owned(), component: e.component_name.to_owned() })
+                Err(PropertyError::NameTaken {
+                    name: name.to_owned(),
+                    component: e.component_name.to_owned(),
+                })
             };
         }
         let entry = Entry {
@@ -289,7 +312,9 @@ impl PropertyRegistry {
                 let mut q = world.query_mut::<&mut C>();
                 let mut written = 0;
                 for &(e, value) in items {
-                    let Some(v) = V::from_value(value) else { continue };
+                    let Some(v) = V::from_value(value) else {
+                        continue;
+                    };
                     if let Some(mut c) = q.get_mut(e) {
                         if get(&c) != v {
                             set(&mut c, v);
@@ -343,11 +368,24 @@ impl PropertyRegistry {
     ///
     /// [`PropertyError::Unknown`], [`PropertyError::KindMismatch`], or
     /// [`PropertyError::MissingComponent`] when the entity is dead or lacks the component.
-    pub fn set(&self, world: &mut World, entity: Entity, name: &str, value: InterpolatedValue) -> Result<bool, PropertyError> {
-        let &i = self.by_name.get(name).ok_or_else(|| PropertyError::Unknown(name.to_owned()))?;
+    pub fn set(
+        &self,
+        world: &mut World,
+        entity: Entity,
+        name: &str,
+        value: InterpolatedValue,
+    ) -> Result<bool, PropertyError> {
+        let &i = self
+            .by_name
+            .get(name)
+            .ok_or_else(|| PropertyError::Unknown(name.to_owned()))?;
         let entry = &self.entries[i];
         if value.kind() != Some(entry.kind) {
-            return Err(PropertyError::KindMismatch { name: name.to_owned(), expected: entry.kind, got: value.kind() });
+            return Err(PropertyError::KindMismatch {
+                name: name.to_owned(),
+                expected: entry.kind,
+                got: value.kind(),
+            });
         }
         if world.get_component_ptr(entity, entry.component).is_none() {
             return Err(PropertyError::MissingComponent(name.to_owned()));
@@ -357,7 +395,11 @@ impl PropertyRegistry {
 
     /// Every property of a component `entity` has, as `(name, kind)`, in registration order —
     /// what an editor offers to key.
-    pub fn properties_of<'a>(&'a self, world: &'a World, entity: Entity) -> impl Iterator<Item = (&'a str, PropertyKind)> + 'a {
+    pub fn properties_of<'a>(
+        &'a self,
+        world: &'a World,
+        entity: Entity,
+    ) -> impl Iterator<Item = (&'a str, PropertyKind)> + 'a {
         self.entries
             .iter()
             .filter(move |e| world.get_component_ptr(entity, e.component).is_some())
@@ -395,17 +437,31 @@ impl PropertyRegistry {
     /// Entry `index`'s field: the whole vector's entry and the lane for a lane entry, itself and
     /// `None` otherwise.
     pub(crate) fn field_of(&self, index: usize) -> (usize, Option<usize>) {
-        self.entries[index].lane.map_or((index, None), |(whole, lane)| (whole, Some(lane)))
+        self.entries[index]
+            .lane
+            .map_or((index, None), |(whole, lane)| (whole, Some(lane)))
     }
 
     /// Entry `index`'s current value on `entity`.
-    pub(crate) fn get_at(&self, index: usize, world: &World, entity: Entity) -> Option<InterpolatedValue> {
+    pub(crate) fn get_at(
+        &self,
+        index: usize,
+        world: &World,
+        entity: Entity,
+    ) -> Option<InterpolatedValue> {
         self.entries.get(index).and_then(|e| (e.get)(world, entity))
     }
 
     /// Applies a batch of samples to entry `index`; how many fields it wrote.
-    pub(crate) fn apply_at(&self, index: usize, world: &mut World, items: &[(Entity, InterpolatedValue)]) -> usize {
-        self.entries.get(index).map_or(0, |e| (e.apply)(world, items))
+    pub(crate) fn apply_at(
+        &self,
+        index: usize,
+        world: &mut World,
+        items: &[(Entity, InterpolatedValue)],
+    ) -> usize {
+        self.entries
+            .get(index)
+            .map_or(0, |e| (e.apply)(world, items))
     }
 }
 
@@ -427,15 +483,23 @@ mod tests {
 
     fn registry() -> PropertyRegistry {
         let mut r = PropertyRegistry::default();
-        r.register::<Glow, f32>("Glow.power", |g| g.power, |g, v| g.power = v).unwrap();
-        r.register_lanes::<Glow, Vec4>("Glow.tint", |g| g.tint, |g, v| g.tint = v).unwrap();
+        r.register::<Glow, f32>("Glow.power", |g| g.power, |g, v| g.power = v)
+            .unwrap();
+        r.register_lanes::<Glow, Vec4>("Glow.tint", |g| g.tint, |g, v| g.tint = v)
+            .unwrap();
         r
     }
 
     fn world_with_glow() -> (World, Entity) {
         let mut world = World::new();
         let e = world.spawn();
-        world.add_component(e, Glow { power: 1.0, tint: Vec4::new(0.1, 0.2, 0.3, 0.4) });
+        world.add_component(
+            e,
+            Glow {
+                power: 1.0,
+                tint: Vec4::new(0.1, 0.2, 0.3, 0.4),
+            },
+        );
         (world, e)
     }
 
@@ -445,18 +509,48 @@ mod tests {
         let (mut world, e) = world_with_glow();
         assert_eq!(r.kind("Glow.power"), Some(PropertyKind::Scalar));
         assert_eq!(r.kind("Glow.tint"), Some(PropertyKind::Vector4));
-        assert_eq!(r.get(&world, e, "Glow.power"), Some(InterpolatedValue::Scalar(1.0)));
-        assert_eq!(r.set(&mut world, e, "Glow.power", InterpolatedValue::Scalar(7.5)), Ok(true));
+        assert_eq!(
+            r.get(&world, e, "Glow.power"),
+            Some(InterpolatedValue::Scalar(1.0))
+        );
+        assert_eq!(
+            r.set(&mut world, e, "Glow.power", InterpolatedValue::Scalar(7.5)),
+            Ok(true)
+        );
         assert_eq!(world.get::<Glow>(e).unwrap().power, 7.5);
         let tint = Vec4::new(1.0, 0.5, 0.25, 1.0);
-        assert_eq!(r.set(&mut world, e, "Glow.tint", InterpolatedValue::Vector4(tint)), Ok(true));
-        assert_eq!(r.get(&world, e, "Glow.tint"), Some(InterpolatedValue::Vector4(tint)));
-        assert_eq!(r.set(&mut world, e, "Glow.tint", InterpolatedValue::Vector4(tint)), Ok(false), "equal: not written");
+        assert_eq!(
+            r.set(&mut world, e, "Glow.tint", InterpolatedValue::Vector4(tint)),
+            Ok(true)
+        );
+        assert_eq!(
+            r.get(&world, e, "Glow.tint"),
+            Some(InterpolatedValue::Vector4(tint))
+        );
+        assert_eq!(
+            r.set(&mut world, e, "Glow.tint", InterpolatedValue::Vector4(tint)),
+            Ok(false),
+            "equal: not written"
+        );
         assert_eq!(r.names().count(), 6, "power, tint and tint's four lanes");
         let listed: Vec<_> = r.properties_of(&world, e).map(|(n, _)| n).collect();
-        assert_eq!(listed, ["Glow.power", "Glow.tint", "Glow.tint.x", "Glow.tint.y", "Glow.tint.z", "Glow.tint.w"]);
+        assert_eq!(
+            listed,
+            [
+                "Glow.power",
+                "Glow.tint",
+                "Glow.tint.x",
+                "Glow.tint.y",
+                "Glow.tint.z",
+                "Glow.tint.w"
+            ]
+        );
         let bare = world.spawn();
-        assert_eq!(r.properties_of(&world, bare).count(), 0, "only components the entity has");
+        assert_eq!(
+            r.properties_of(&world, bare).count(),
+            0,
+            "only components the entity has"
+        );
     }
 
     #[test]
@@ -464,24 +558,58 @@ mod tests {
         let r = registry();
         let (mut world, e) = world_with_glow();
         assert_eq!(r.kind("Glow.tint.w"), Some(PropertyKind::Scalar));
-        assert_eq!(r.get(&world, e, "Glow.tint.z"), Some(InterpolatedValue::Scalar(0.3)));
-        assert_eq!(r.set(&mut world, e, "Glow.tint.w", InterpolatedValue::Scalar(0.9)), Ok(true));
-        assert_eq!(world.get::<Glow>(e).unwrap().tint, Vec4::new(0.1, 0.2, 0.3, 0.9));
-        assert_eq!(r.set(&mut world, e, "Glow.tint.x", InterpolatedValue::Scalar(0.6)), Ok(true));
-        assert_eq!(world.get::<Glow>(e).unwrap().tint, Vec4::new(0.6, 0.2, 0.3, 0.9));
-        assert_eq!(world.get::<Glow>(e).unwrap().power, 1.0, "another field is untouched");
+        assert_eq!(
+            r.get(&world, e, "Glow.tint.z"),
+            Some(InterpolatedValue::Scalar(0.3))
+        );
+        assert_eq!(
+            r.set(&mut world, e, "Glow.tint.w", InterpolatedValue::Scalar(0.9)),
+            Ok(true)
+        );
+        assert_eq!(
+            world.get::<Glow>(e).unwrap().tint,
+            Vec4::new(0.1, 0.2, 0.3, 0.9)
+        );
+        assert_eq!(
+            r.set(&mut world, e, "Glow.tint.x", InterpolatedValue::Scalar(0.6)),
+            Ok(true)
+        );
+        assert_eq!(
+            world.get::<Glow>(e).unwrap().tint,
+            Vec4::new(0.6, 0.2, 0.3, 0.9)
+        );
+        assert_eq!(
+            world.get::<Glow>(e).unwrap().power,
+            1.0,
+            "another field is untouched"
+        );
     }
 
     #[test]
     fn reregister_is_idempotent_conflict_is_name_taken() {
         let mut r = registry();
-        assert_eq!(r.register::<Glow, f32>("Glow.power", |g| g.power, |g, v| g.power = v), Ok(()));
-        assert_eq!(r.register_lanes::<Glow, Vec4>("Glow.tint", |g| g.tint, |g, v| g.tint = v), Ok(()));
+        assert_eq!(
+            r.register::<Glow, f32>("Glow.power", |g| g.power, |g, v| g.power = v),
+            Ok(())
+        );
+        assert_eq!(
+            r.register_lanes::<Glow, Vec4>("Glow.tint", |g| g.tint, |g, v| g.tint = v),
+            Ok(())
+        );
         assert_eq!(r.len(), 6, "nothing was added twice");
-        let other = r.register::<Other, f32>("Glow.power", |o| o.0, |o, v| o.0 = v).unwrap_err();
-        assert!(matches!(&other, PropertyError::NameTaken { name, component } if name == "Glow.power" && component.contains("Glow")));
-        let kind = r.register::<Glow, Vec4>("Glow.power", |g| g.tint, |g, v| g.tint = v).unwrap_err();
-        assert!(matches!(kind, PropertyError::NameTaken { .. }), "same component, another kind");
+        let other = r
+            .register::<Other, f32>("Glow.power", |o| o.0, |o, v| o.0 = v)
+            .unwrap_err();
+        assert!(
+            matches!(&other, PropertyError::NameTaken { name, component } if name == "Glow.power" && component.contains("Glow"))
+        );
+        let kind = r
+            .register::<Glow, Vec4>("Glow.power", |g| g.tint, |g, v| g.tint = v)
+            .unwrap_err();
+        assert!(
+            matches!(kind, PropertyError::NameTaken { .. }),
+            "same component, another kind"
+        );
         assert!(!other.to_string().is_empty());
     }
 
@@ -493,12 +621,39 @@ mod tests {
         let (mut world, e) = world_with_glow();
         let t1 = world.begin_change_frame(0);
         world.begin_change_frame(t1);
-        assert_eq!(world.query_filtered::<(Entity, &Glow), Changed<Glow>>().iter().count(), 0, "nothing written yet");
-        assert_eq!(r.set(&mut world, e, "Glow.power", InterpolatedValue::Scalar(2.0)), Ok(true));
-        assert_eq!(world.query_filtered::<(Entity, &Glow), Changed<Glow>>().iter().count(), 1, "a real change is seen");
+        assert_eq!(
+            world
+                .query_filtered::<(Entity, &Glow), Changed<Glow>>()
+                .iter()
+                .count(),
+            0,
+            "nothing written yet"
+        );
+        assert_eq!(
+            r.set(&mut world, e, "Glow.power", InterpolatedValue::Scalar(2.0)),
+            Ok(true)
+        );
+        assert_eq!(
+            world
+                .query_filtered::<(Entity, &Glow), Changed<Glow>>()
+                .iter()
+                .count(),
+            1,
+            "a real change is seen"
+        );
         world.begin_change_frame(t1 + 1);
-        assert_eq!(r.set(&mut world, e, "Glow.power", InterpolatedValue::Scalar(2.0)), Ok(false));
-        assert_eq!(world.query_filtered::<(Entity, &Glow), Changed<Glow>>().iter().count(), 0, "an equal value is not a change");
+        assert_eq!(
+            r.set(&mut world, e, "Glow.power", InterpolatedValue::Scalar(2.0)),
+            Ok(false)
+        );
+        assert_eq!(
+            world
+                .query_filtered::<(Entity, &Glow), Changed<Glow>>()
+                .iter()
+                .count(),
+            0,
+            "an equal value is not a change"
+        );
     }
 
     #[test]
@@ -510,22 +665,47 @@ mod tests {
             Err(PropertyError::Unknown("Glow.nope".into()))
         );
         assert_eq!(
-            r.set(&mut world, e, "Glow.power", InterpolatedValue::Vector2(Vec2::ONE)),
-            Err(PropertyError::KindMismatch { name: "Glow.power".into(), expected: PropertyKind::Scalar, got: Some(PropertyKind::Vector2) })
+            r.set(
+                &mut world,
+                e,
+                "Glow.power",
+                InterpolatedValue::Vector2(Vec2::ONE)
+            ),
+            Err(PropertyError::KindMismatch {
+                name: "Glow.power".into(),
+                expected: PropertyKind::Scalar,
+                got: Some(PropertyKind::Vector2)
+            })
         );
         assert!(matches!(
-            r.set(&mut world, e, "Glow.power", InterpolatedValue::Translation(Vec3::ZERO)),
+            r.set(
+                &mut world,
+                e,
+                "Glow.power",
+                InterpolatedValue::Translation(Vec3::ZERO)
+            ),
             Err(PropertyError::KindMismatch { got: None, .. })
         ));
         let bare = world.spawn();
         assert_eq!(
-            r.set(&mut world, bare, "Glow.power", InterpolatedValue::Scalar(1.0)),
+            r.set(
+                &mut world,
+                bare,
+                "Glow.power",
+                InterpolatedValue::Scalar(1.0)
+            ),
             Err(PropertyError::MissingComponent("Glow.power".into()))
         );
         assert_eq!(r.get(&world, bare, "Glow.power"), None);
         world.despawn(e);
-        assert!(matches!(r.set(&mut world, e, "Glow.power", InterpolatedValue::Scalar(1.0)), Err(PropertyError::MissingComponent(_))));
-        for err in [PropertyError::Unknown("a".into()), PropertyError::MissingComponent("a".into())] {
+        assert!(matches!(
+            r.set(&mut world, e, "Glow.power", InterpolatedValue::Scalar(1.0)),
+            Err(PropertyError::MissingComponent(_))
+        ));
+        for err in [
+            PropertyError::Unknown("a".into()),
+            PropertyError::MissingComponent("a".into()),
+        ] {
             assert!(!err.to_string().is_empty());
         }
     }

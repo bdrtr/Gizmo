@@ -72,7 +72,9 @@ fn main() {
                     quad.clone(),
                     // `with_unlit` hem gölgelemeyi kapatır hem — alfa 1'in altındaysa —
                     // malzemeyi saydam kovaya alır; ışıksızlık ve harmanlama tek çağrıda.
-                    Material::new(texture.clone()).with_unlit(albedo).with_double_sided(true),
+                    Material::new(texture.clone())
+                        .with_unlit(albedo)
+                        .with_double_sided(true),
                     MeshRenderer::new(),
                 ));
             }

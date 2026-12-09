@@ -23,24 +23,69 @@ use gizmo::renderer::gltf_model::GltfModel;
 /// Gömülü modeller: oyunun onları çağırdığı yol, ve baytları.
 pub(super) const EMBEDDED: [(&str, &[u8]); 23] = [
     (KNIGHT.0, include_bytes!("../../assets/kaykit/Knight.glb")),
-    (VILLAGERS[0].0, include_bytes!("../../assets/kaykit/Rogue.glb")),
-    (VILLAGERS[1].0, include_bytes!("../../assets/kaykit/Mage.glb")),
-    (VILLAGERS[2].0, include_bytes!("../../assets/kaykit/Barbarian.glb")),
+    (
+        VILLAGERS[0].0,
+        include_bytes!("../../assets/kaykit/Rogue.glb"),
+    ),
+    (
+        VILLAGERS[1].0,
+        include_bytes!("../../assets/kaykit/Mage.glb"),
+    ),
+    (
+        VILLAGERS[2].0,
+        include_bytes!("../../assets/kaykit/Barbarian.glb"),
+    ),
     (SHEEP.0, include_bytes!("../../assets/quaternius/Sheep.glb")),
     (DEER.0, include_bytes!("../../assets/quaternius/Deer.glb")),
-    (CARS[0], include_bytes!("../../assets/kaykit-city/car_sedan.glb")),
-    (CARS[1], include_bytes!("../../assets/kaykit-city/car_hatchback.glb")),
-    (CARS[2], include_bytes!("../../assets/kaykit-city/car_taxi.glb")),
+    (
+        CARS[0],
+        include_bytes!("../../assets/kaykit-city/car_sedan.glb"),
+    ),
+    (
+        CARS[1],
+        include_bytes!("../../assets/kaykit-city/car_hatchback.glb"),
+    ),
+    (
+        CARS[2],
+        include_bytes!("../../assets/kaykit-city/car_taxi.glb"),
+    ),
     (BOAT, include_bytes!("../../assets/kenney/boat-speed-a.glb")),
-    (TREES[0], include_bytes!("../../assets/kaykit-medieval/tree_single_A.glb")),
-    (TREES[1], include_bytes!("../../assets/kaykit-medieval/tree_single_B.glb")),
-    (ROCKS[0].0, include_bytes!("../../assets/kaykit-medieval/rock_single_A.glb")),
-    (ROCKS[1].0, include_bytes!("../../assets/kaykit-medieval/rock_single_B.glb")),
-    (ROCKS[2].0, include_bytes!("../../assets/kaykit-medieval/rock_single_C.glb")),
-    (HOUSES[0].0, include_bytes!("../../assets/kaykit-medieval/building_home_A_red.glb")),
-    (HOUSES[1].0, include_bytes!("../../assets/kaykit-medieval/building_home_B_blue.glb")),
-    (WELL.0, include_bytes!("../../assets/kaykit-medieval/building_well_blue.glb")),
-    (GROUND[0], include_bytes!("../../assets/ambientcg/grass.jpg")),
+    (
+        TREES[0],
+        include_bytes!("../../assets/kaykit-medieval/tree_single_A.glb"),
+    ),
+    (
+        TREES[1],
+        include_bytes!("../../assets/kaykit-medieval/tree_single_B.glb"),
+    ),
+    (
+        ROCKS[0].0,
+        include_bytes!("../../assets/kaykit-medieval/rock_single_A.glb"),
+    ),
+    (
+        ROCKS[1].0,
+        include_bytes!("../../assets/kaykit-medieval/rock_single_B.glb"),
+    ),
+    (
+        ROCKS[2].0,
+        include_bytes!("../../assets/kaykit-medieval/rock_single_C.glb"),
+    ),
+    (
+        HOUSES[0].0,
+        include_bytes!("../../assets/kaykit-medieval/building_home_A_red.glb"),
+    ),
+    (
+        HOUSES[1].0,
+        include_bytes!("../../assets/kaykit-medieval/building_home_B_blue.glb"),
+    ),
+    (
+        WELL.0,
+        include_bytes!("../../assets/kaykit-medieval/building_well_blue.glb"),
+    ),
+    (
+        GROUND[0],
+        include_bytes!("../../assets/ambientcg/grass.jpg"),
+    ),
     (GROUND[1], include_bytes!("../../assets/ambientcg/dirt.jpg")),
     (GROUND[2], include_bytes!("../../assets/ambientcg/rock.jpg")),
     (GROUND[3], include_bytes!("../../assets/ambientcg/snow.jpg")),
@@ -48,8 +93,13 @@ pub(super) const EMBEDDED: [(&str, &[u8]); 23] = [
 ];
 
 /// Arazinin dokuları: çim, toprak, kaya, kar, kum.
-pub(super) const GROUND: [&str; 5] =
-    ["dunya/zemin/grass.jpg", "dunya/zemin/dirt.jpg", "dunya/zemin/rock.jpg", "dunya/zemin/snow.jpg", "dunya/zemin/sand.jpg"];
+pub(super) const GROUND: [&str; 5] = [
+    "dunya/zemin/grass.jpg",
+    "dunya/zemin/dirt.jpg",
+    "dunya/zemin/rock.jpg",
+    "dunya/zemin/snow.jpg",
+    "dunya/zemin/sand.jpg",
+];
 
 /// Arazinin görünüşü: motorun katmanlı zemini (`gizmo::terrain::GroundSurface`), dokular `GROUND`'un
 /// sırasıyla — çim (geniş, yavaş açık-koyu lekeleriyle, toprak dokusundan), toprak, kaya (dik yamaçta
@@ -65,7 +115,12 @@ pub(super) fn ground_surface() -> GroundSurface {
         GroundLayer::new(0.95),
     ])
     .with_tile(4.0)
-    .with_cover(HeightCover { layer: 4, full_at: su::WATER + 0.3, none_at: su::WATER + 1.4, replaces: vec![0, 1] })
+    .with_cover(HeightCover {
+        layer: 4,
+        full_at: su::WATER + 0.3,
+        none_at: su::WATER + 1.4,
+        replaces: vec![0, 1],
+    })
 }
 
 /// Göllerin gölgelendiricisi (`su.wgsl`).
@@ -76,7 +131,11 @@ pub(super) const WATER_WGSL: &str = include_str!("su.wgsl");
 pub(super) struct WaterLook(pub(super) MaterialDesc);
 
 pub(super) fn water_look(surface: gizmo::renderer::custom_material::SurfaceId) -> WaterLook {
-    let mut look = MaterialDesc::new().with_pbr(Vec4::ONE, 0.04, 0.0).with_transmission(1.0).with_ior(1.33).with_thickness(0.4);
+    let mut look = MaterialDesc::new()
+        .with_pbr(Vec4::ONE, 0.04, 0.0)
+        .with_transmission(1.0)
+        .with_ior(1.33)
+        .with_thickness(0.4);
     look.material_type = gizmo::renderer::components::MaterialType::CustomSurface(surface);
     WaterLook(look)
 }
@@ -94,13 +153,20 @@ pub(super) fn ground_look(surface: gizmo::renderer::custom_material::SurfaceId) 
 /// karakterleri.
 pub(super) const KNIGHT: (&str, f32) = ("dunya/kaykit/Knight.glb", 2.31);
 /// Köylülerin modelleri.
-pub(super) const VILLAGERS: [(&str, f32); 3] =
-    [("dunya/kaykit/Rogue.glb", 2.31), ("dunya/kaykit/Mage.glb", 2.31), ("dunya/kaykit/Barbarian.glb", 2.31)];
+pub(super) const VILLAGERS: [(&str, f32); 3] = [
+    ("dunya/kaykit/Rogue.glb", 2.31),
+    ("dunya/kaykit/Mage.glb", 2.31),
+    ("dunya/kaykit/Barbarian.glb", 2.31),
+];
 /// Hayvanlar, ve kendi birimlerindeki boyları (yürürken, ayaktan başın tepesine; ölçülen).
 pub(super) const SHEEP: (&str, f32) = ("dunya/quaternius/Sheep.glb", 4.2);
 pub(super) const DEER: (&str, f32) = ("dunya/quaternius/Deer.glb", 4.26);
 /// Arabalar: aynı tekerlek düzeni (iz 0,352, dingil arası 0,5, yarıçap 0,072, kendi biriminde).
-pub(super) const CARS: [&str; 3] = ["dunya/city/car_sedan.glb", "dunya/city/car_hatchback.glb", "dunya/city/car_taxi.glb"];
+pub(super) const CARS: [&str; 3] = [
+    "dunya/city/car_sedan.glb",
+    "dunya/city/car_hatchback.glb",
+    "dunya/city/car_taxi.glb",
+];
 /// Kayık: 1,78 × 3,38 birimlik sürat teknesi.
 pub(super) const BOAT: &str = "dunya/kenney/boat-speed-a.glb";
 /// Arabaların büyütmesi: 0,94 birimlik sedan 4,3 m.
@@ -111,11 +177,21 @@ pub(super) const CAR_SCALE: f32 = 4.6;
 /// arka sağ). Model 180° dönük; onun solu aracın solu, önü aracın önü.
 pub(super) fn bind_wheels(world: &mut World) {
     use gizmo::physics::WheelVisual;
-    const ORDER: [&str; 4] = ["_wheel_front_left", "_wheel_front_right", "_wheel_rear_left", "_wheel_rear_right"];
+    const ORDER: [&str; 4] = [
+        "_wheel_front_left",
+        "_wheel_front_right",
+        "_wheel_rear_left",
+        "_wheel_rear_right",
+    ];
     let found: Vec<(Entity, usize)> = world
         .query::<(Entity, &gizmo::core::EntityName)>()
         .iter()
-        .filter_map(|(e, n)| ORDER.iter().position(|suffix| n.0.ends_with(suffix)).map(|i| (e, i)))
+        .filter_map(|(e, n)| {
+            ORDER
+                .iter()
+                .position(|suffix| n.0.ends_with(suffix))
+                .map(|i| (e, i))
+        })
         .filter(|(e, _)| world.get::<WheelVisual>(*e).is_none())
         .collect();
     for (e, i) in found {
@@ -124,24 +200,56 @@ pub(super) fn bind_wheels(world: &mut World) {
 }
 
 /// Ağaçlar: kendi birimlerinde 1,1 boyunda (dibi 0,1 toprağın altında).
-pub(super) const TREES: [&str; 2] = ["dunya/medieval/tree_single_A.glb", "dunya/medieval/tree_single_B.glb"];
+pub(super) const TREES: [&str; 2] = [
+    "dunya/medieval/tree_single_A.glb",
+    "dunya/medieval/tree_single_B.glb",
+];
 pub(super) const TREE_HEIGHT: f32 = 1.1;
 /// Kayalar ve kendi birimlerindeki yarı genişlikleri, boyları: (x, y, z).
 pub(super) const ROCKS: [(&str, Vec3); 3] = [
-    ("dunya/medieval/rock_single_A.glb", Vec3::new(0.15, 0.07, 0.15)),
-    ("dunya/medieval/rock_single_B.glb", Vec3::new(0.14, 0.13, 0.13)),
-    ("dunya/medieval/rock_single_C.glb", Vec3::new(0.18, 0.19, 0.17)),
+    (
+        "dunya/medieval/rock_single_A.glb",
+        Vec3::new(0.15, 0.07, 0.15),
+    ),
+    (
+        "dunya/medieval/rock_single_B.glb",
+        Vec3::new(0.14, 0.13, 0.13),
+    ),
+    (
+        "dunya/medieval/rock_single_C.glb",
+        Vec3::new(0.18, 0.19, 0.17),
+    ),
 ];
 /// Köy evleri ve kuyu, kendi birimlerindeki yarı genişlikleri ve boyları: (x, y, z), dibi 0'da.
 pub(super) const HOUSES: [(&str, Vec3); 2] = [
-    ("dunya/medieval/building_home_A_red.glb", Vec3::new(0.4, 0.93, 0.47)),
-    ("dunya/medieval/building_home_B_blue.glb", Vec3::new(0.44, 1.28, 0.55)),
+    (
+        "dunya/medieval/building_home_A_red.glb",
+        Vec3::new(0.4, 0.93, 0.47),
+    ),
+    (
+        "dunya/medieval/building_home_B_blue.glb",
+        Vec3::new(0.44, 1.28, 0.55),
+    ),
 ];
-pub(super) const WELL: (&str, Vec3) = ("dunya/medieval/building_well_blue.glb", Vec3::new(0.34, 0.83, 0.38));
+pub(super) const WELL: (&str, Vec3) = (
+    "dunya/medieval/building_well_blue.glb",
+    Vec3::new(0.34, 0.83, 0.38),
+);
 
 /// `parent`'ın çocuğu olarak bir model: `at`'ta, `turn` dönük, `scale` ölçekli.
-pub(super) fn place(world: &mut World, parent: Entity, model: &str, at: Vec3, turn: Quat, scale: Vec3) -> Entity {
-    let e = world.spawn_bundle((Transform::new(at).with_rotation(turn).with_scale(scale), GlobalTransform::default(), GltfModel::new(model)));
+pub(super) fn place(
+    world: &mut World,
+    parent: Entity,
+    model: &str,
+    at: Vec3,
+    turn: Quat,
+    scale: Vec3,
+) -> Entity {
+    let e = world.spawn_bundle((
+        Transform::new(at).with_rotation(turn).with_scale(scale),
+        GlobalTransform::default(),
+        GltfModel::new(model),
+    ));
     world.add_child(parent, e);
     e
 }
@@ -176,9 +284,16 @@ mod tests {
     #[test]
     fn the_ground_textures_decode() {
         for path in GROUND {
-            let bytes = EMBEDDED.iter().find(|(p, _)| *p == path).map(|(_, b)| *b).unwrap_or_else(|| panic!("{path} is not embedded"));
+            let bytes = EMBEDDED
+                .iter()
+                .find(|(p, _)| *p == path)
+                .map(|(_, b)| *b)
+                .unwrap_or_else(|| panic!("{path} is not embedded"));
             let image = image_size(bytes).unwrap_or_else(|| panic!("{path} is not a JPEG"));
-            assert!(image.0 == image.1 && image.0.is_power_of_two(), "{path} is {image:?}");
+            assert!(
+                image.0 == image.1 && image.0.is_power_of_two(),
+                "{path} is {image:?}"
+            );
         }
     }
 

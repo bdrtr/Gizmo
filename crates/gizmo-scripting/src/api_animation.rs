@@ -12,8 +12,8 @@
 //! documentation names "the Lua `PlayAnimation` command" while explaining why a failed clip lookup
 //! is logged, which is how far the assumption had spread.
 
-use gizmo_core::Entity;
 use crate::commands::{CommandQueue, ScriptCommand};
+use gizmo_core::Entity;
 use gizmo_core::World;
 use mlua::prelude::*;
 use std::sync::Arc;
@@ -124,7 +124,10 @@ pub fn update_animation_read_api(lua: &Lua, world: &World) -> Result<(), LuaErro
 
     let states = lua.create_table()?;
     let players = world.query::<&gizmo_animation::skeletal::AnimationPlayer>();
-    for (entity, _) in world.query::<(Entity, &gizmo_animation::skeletal::AnimationPlayer)>().iter() {
+    for (entity, _) in world
+        .query::<(Entity, &gizmo_animation::skeletal::AnimationPlayer)>()
+        .iter()
+    {
         if let Some(player) = players.get(entity) {
             let state = lua.create_table()?;
             state.set("time", player.current_time)?;
@@ -175,22 +178,37 @@ mod tests {
         let cmds = cq.drain();
         assert_eq!(cmds.len(), 3);
         match &cmds[0] {
-            ScriptCommand::PlayAnimation { id, name, blend, loop_anim } => {
+            ScriptCommand::PlayAnimation {
+                id,
+                name,
+                blend,
+                loop_anim,
+            } => {
                 assert_eq!((*id, name.as_str()), (1, "run"));
-                assert!((blend - DEFAULT_BLEND).abs() < 1e-6, "unnamed blend is the default");
+                assert!(
+                    (blend - DEFAULT_BLEND).abs() < 1e-6,
+                    "unnamed blend is the default"
+                );
                 assert!(*loop_anim, "a clip a script just names is a looping one");
             }
             other => panic!("beklenen PlayAnimation, gelen {other:?}"),
         }
         match &cmds[1] {
-            ScriptCommand::PlayAnimation { id, name, blend, loop_anim } => {
+            ScriptCommand::PlayAnimation {
+                id,
+                name,
+                blend,
+                loop_anim,
+            } => {
                 assert_eq!((*id, name.as_str()), (2, "punch"));
                 assert!((blend - 0.05).abs() < 1e-6);
                 assert!(!*loop_anim, "a one-shot must stay a one-shot");
             }
             other => panic!("beklenen PlayAnimation, gelen {other:?}"),
         }
-        assert!(matches!(cmds[2], ScriptCommand::SetAnimationSpeed(1, s) if (s - 1.5).abs() < 1e-6));
+        assert!(
+            matches!(cmds[2], ScriptCommand::SetAnimationSpeed(1, s) if (s - 1.5).abs() < 1e-6)
+        );
     }
 
     /// The read helpers answer safely for an entity with no player: `nil`, `nil`, `false`.

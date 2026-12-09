@@ -91,8 +91,13 @@ impl fmt::Display for ReplayError {
         match self {
             ReplayError::Io(e) => write!(f, "replay: {e}"),
             ReplayError::Format(e) => write!(f, "replay: not a replay of this game: {e}"),
-            ReplayError::Version { found, expected } => write!(f, "replay: written by container format {found}, this reads {expected}"),
-            ReplayError::OutOfOrder { step, after } => write!(f, "replay: step {step} recorded after step {after}"),
+            ReplayError::Version { found, expected } => write!(
+                f,
+                "replay: written by container format {found}, this reads {expected}"
+            ),
+            ReplayError::OutOfOrder { step, after } => {
+                write!(f, "replay: step {step} recorded after step {after}")
+            }
         }
     }
 }
@@ -118,21 +123,34 @@ pub struct Divergence {
 
 impl fmt::Display for Divergence {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the replay plays differently from step {} on (state hash {:016x}, recorded {:016x})", self.step, self.found, self.recorded)
+        write!(
+            f,
+            "the replay plays differently from step {} on (state hash {:016x}, recorded {:016x})",
+            self.step, self.found, self.recorded
+        )
     }
 }
 
 impl<H, C> Replay<H, C> {
     /// An empty replay of a run set up as `header` says, before its first step.
     pub fn new(header: H) -> Self {
-        Self { format: FORMAT, header, commands: Vec::new(), checkpoints: Vec::new(), last_step: 0 }
+        Self {
+            format: FORMAT,
+            header,
+            commands: Vec::new(),
+            checkpoints: Vec::new(),
+            last_step: 0,
+        }
     }
 }
 
 impl<H: Serialize, C: Serialize> Replay<H, C> {
     /// The replay as RON, a command to a line.
     pub fn to_ron(&self) -> Result<String, ReplayError> {
-        let config = ron::ser::PrettyConfig::new().depth_limit(2).separate_tuple_members(false).enumerate_arrays(false);
+        let config = ron::ser::PrettyConfig::new()
+            .depth_limit(2)
+            .separate_tuple_members(false)
+            .enumerate_arrays(false);
         ron::ser::to_string_pretty(self, config).map_err(|e| ReplayError::Format(e.to_string()))
     }
 
@@ -151,9 +169,14 @@ impl<H: DeserializeOwned, C: DeserializeOwned> Replay<H, C> {
         }
         // Only the version first, every other field passed over: a later container's body may not
         // parse as this one's.
-        let found = ron::from_str::<Format>(text).map(|f| f.format).map_err(|e| ReplayError::Format(e.to_string()))?;
+        let found = ron::from_str::<Format>(text)
+            .map(|f| f.format)
+            .map_err(|e| ReplayError::Format(e.to_string()))?;
         if found != FORMAT {
-            return Err(ReplayError::Version { found, expected: FORMAT });
+            return Err(ReplayError::Version {
+                found,
+                expected: FORMAT,
+            });
         }
         ron::from_str(text).map_err(|e| ReplayError::Format(e.to_string()))
     }
@@ -174,13 +197,21 @@ pub struct Recorder<H, C> {
 impl<H, C> Recorder<H, C> {
     /// Records a run set up as `header` says, with a checkpoint every `every` steps (at least 1).
     pub fn new(header: H, every: u64) -> Self {
-        Self { replay: Replay::new(header), every: every.max(1) }
+        Self {
+            replay: Replay::new(header),
+            every: every.max(1),
+        }
     }
 
     /// `command`, applied at `step`. Refused if stamped before a command or a step already
     /// recorded: a replay's steps never go back.
     pub fn record(&mut self, step: u64, command: C) -> Result<(), ReplayError> {
-        let after = self.replay.commands.last().map_or(0, |c| c.step).max(self.replay.last_step);
+        let after = self
+            .replay
+            .commands
+            .last()
+            .map_or(0, |c| c.step)
+            .max(self.replay.last_step);
         if step < after {
             return Err(ReplayError::OutOfOrder { step, after });
         }
@@ -192,11 +223,18 @@ impl<H, C> Recorder<H, C> {
     /// which is asked for then only. Refused for a step before the last.
     pub fn stepped(&mut self, step: u64, hash: impl FnOnce() -> u64) -> Result<(), ReplayError> {
         if step < self.replay.last_step {
-            return Err(ReplayError::OutOfOrder { step, after: self.replay.last_step });
+            return Err(ReplayError::OutOfOrder {
+                step,
+                after: self.replay.last_step,
+            });
         }
         self.replay.last_step = step;
-        if step.is_multiple_of(self.every) && self.replay.checkpoints.last().is_none_or(|c| c.step < step) {
-            self.replay.checkpoints.push(Checkpoint { step, hash: hash() });
+        if step.is_multiple_of(self.every)
+            && self.replay.checkpoints.last().is_none_or(|c| c.step < step)
+        {
+            self.replay
+                .checkpoints
+                .push(Checkpoint { step, hash: hash() });
         }
         Ok(())
     }
@@ -225,7 +263,12 @@ pub struct Playback<H, C> {
 impl<H, C> Playback<H, C> {
     /// Plays `replay` from its first step.
     pub fn new(replay: Replay<H, C>) -> Self {
-        Self { replay, next: 0, next_check: 0, checked: 0 }
+        Self {
+            replay,
+            next: 0,
+            next_check: 0,
+            checked: 0,
+        }
     }
 
     /// What the run was set up as.
@@ -256,11 +299,21 @@ impl<H, C> Playback<H, C> {
         while self.next_check < points.len() && points[self.next_check].step < step {
             self.next_check += 1;
         }
-        let Some(point) = points.get(self.next_check).filter(|p| p.step == step).copied() else { return Ok(()) };
+        let Some(point) = points
+            .get(self.next_check)
+            .filter(|p| p.step == step)
+            .copied()
+        else {
+            return Ok(());
+        };
         self.next_check += 1;
         let found = hash();
         if found != point.hash {
-            return Err(Divergence { step, recorded: point.hash, found });
+            return Err(Divergence {
+                step,
+                recorded: point.hash,
+                found,
+            });
         }
         self.checked += 1;
         Ok(())
@@ -310,7 +363,12 @@ mod tests {
 
     impl Sim {
         fn new(setup: &Setup) -> Self {
-            Self { counters: (0..setup.counters as i64).map(|i| i * setup.seed as i64).collect(), step: 0 }
+            Self {
+                counters: (0..setup.counters as i64)
+                    .map(|i| i * setup.seed as i64)
+                    .collect(),
+                step: 0,
+            }
         }
 
         fn apply(&mut self, order: &Order) {
@@ -342,15 +400,27 @@ mod tests {
 
     /// A run of `steps` with orders from a fixed sequence, recorded.
     fn recorded(steps: u64) -> (Replay<Setup, Order>, u64) {
-        let setup = Setup { counters: 8, seed: 7 };
+        let setup = Setup {
+            counters: 8,
+            seed: 7,
+        };
         let mut sim = Sim::new(&setup);
         let mut recorder = Recorder::new(setup, 50);
         let mut dice: u64 = 1;
         for _ in 0..steps {
             let step = sim.step + 1;
             for _ in 0..(dice % 3) {
-                dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-                let order = if dice.is_multiple_of(5) { Order::Swap((dice >> 8) as usize % 8, (dice >> 16) as usize % 8) } else { Order::Add { counter: (dice >> 8) as usize % 8, by: (dice >> 20) as i64 % 100 } };
+                dice = dice
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                let order = if dice.is_multiple_of(5) {
+                    Order::Swap((dice >> 8) as usize % 8, (dice >> 16) as usize % 8)
+                } else {
+                    Order::Add {
+                        counter: (dice >> 8) as usize % 8,
+                        by: (dice >> 20) as i64 % 100,
+                    }
+                };
                 sim.apply(&order);
                 recorder.record(step, order).unwrap();
             }
@@ -389,7 +459,10 @@ mod tests {
     fn a_replay_kept_as_text_reads_back_the_same_and_plays_the_same() {
         let (replay, end) = recorded(300);
         let text = replay.to_ron().unwrap();
-        assert!(text.lines().count() > replay.commands.len(), "a command to a line");
+        assert!(
+            text.lines().count() > replay.commands.len(),
+            "a command to a line"
+        );
         let back: Replay<Setup, Order> = Replay::from_ron(&text).unwrap();
         assert_eq!(back, replay);
         assert_eq!(played(back).map(|r| r.0), Ok(end));
@@ -404,7 +477,11 @@ mod tests {
     #[test]
     fn a_command_changed_is_caught_at_the_first_checkpoint_after_it() {
         let (mut replay, _) = recorded(1000);
-        let i = replay.commands.iter().position(|c| c.step > 420 && matches!(c.command, Order::Add { .. })).unwrap();
+        let i = replay
+            .commands
+            .iter()
+            .position(|c| c.step > 420 && matches!(c.command, Order::Add { .. }))
+            .unwrap();
         let at = replay.commands[i].step;
         if let Order::Add { by, .. } = &mut replay.commands[i].command {
             *by += 1;
@@ -426,13 +503,36 @@ mod tests {
     #[test]
     fn commands_come_out_at_their_step_in_order_and_a_step_passed_over_gives_its_own_late() {
         let mut replay = Replay::new(());
-        replay.commands = vec![Stamped { step: 1, command: 'a' }, Stamped { step: 1, command: 'b' }, Stamped { step: 3, command: 'c' }, Stamped { step: 5, command: 'd' }];
+        replay.commands = vec![
+            Stamped {
+                step: 1,
+                command: 'a',
+            },
+            Stamped {
+                step: 1,
+                command: 'b',
+            },
+            Stamped {
+                step: 3,
+                command: 'c',
+            },
+            Stamped {
+                step: 5,
+                command: 'd',
+            },
+        ];
         replay.last_step = 6;
         let mut playback = Playback::new(replay);
-        let given = |p: &mut Playback<(), char>, step| p.due(step).iter().map(|c| c.command).collect::<String>();
+        let given = |p: &mut Playback<(), char>, step| {
+            p.due(step).iter().map(|c| c.command).collect::<String>()
+        };
         assert_eq!(given(&mut playback, 1), "ab");
         assert_eq!(given(&mut playback, 2), "");
-        assert_eq!(given(&mut playback, 4), "c", "step 3 passed over: its command at 4");
+        assert_eq!(
+            given(&mut playback, 4),
+            "c",
+            "step 3 passed over: its command at 4"
+        );
         assert_eq!(given(&mut playback, 5), "d");
         assert_eq!(given(&mut playback, 6), "");
         assert!(!playback.finished(5) && playback.finished(6));
@@ -443,30 +543,64 @@ mod tests {
     fn steps_that_go_back_are_refused_and_a_checkpoint_hash_is_asked_for_only_at_one() {
         let mut recorder: Recorder<(), u8> = Recorder::new((), 10);
         recorder.record(3, 1).unwrap();
-        assert!(matches!(recorder.record(2, 1), Err(ReplayError::OutOfOrder { step: 2, after: 3 })));
+        assert!(matches!(
+            recorder.record(2, 1),
+            Err(ReplayError::OutOfOrder { step: 2, after: 3 })
+        ));
         let mut asked = 0;
         for step in 1..=25 {
-            recorder.stepped(step, || {
-                asked += 1;
-                step * 7
-            })
-            .unwrap();
+            recorder
+                .stepped(step, || {
+                    asked += 1;
+                    step * 7
+                })
+                .unwrap();
         }
         assert_eq!(asked, 2, "at steps 10 and 20");
-        assert!(matches!(recorder.stepped(24, || 0), Err(ReplayError::OutOfOrder { .. })));
-        assert!(matches!(recorder.record(24, 1), Err(ReplayError::OutOfOrder { step: 24, after: 25 })));
+        assert!(matches!(
+            recorder.stepped(24, || 0),
+            Err(ReplayError::OutOfOrder { .. })
+        ));
+        assert!(matches!(
+            recorder.record(24, 1),
+            Err(ReplayError::OutOfOrder {
+                step: 24,
+                after: 25
+            })
+        ));
         let replay = recorder.finish();
-        assert_eq!(replay.checkpoints, [Checkpoint { step: 10, hash: 70 }, Checkpoint { step: 20, hash: 140 }]);
+        assert_eq!(
+            replay.checkpoints,
+            [
+                Checkpoint { step: 10, hash: 70 },
+                Checkpoint {
+                    step: 20,
+                    hash: 140
+                }
+            ]
+        );
         assert_eq!(replay.last_step, 25);
     }
 
     #[test]
     fn a_replay_of_another_container_format_or_of_other_types_is_refused() {
         let (replay, _) = recorded(60);
-        let text = replay.to_ron().unwrap().replacen(&format!("format: {FORMAT}"), "format: 99", 1);
-        assert!(matches!(Replay::<Setup, Order>::from_ron(&text), Err(ReplayError::Version { found: 99, expected: FORMAT })));
+        let text = replay
+            .to_ron()
+            .unwrap()
+            .replacen(&format!("format: {FORMAT}"), "format: 99", 1);
+        assert!(matches!(
+            Replay::<Setup, Order>::from_ron(&text),
+            Err(ReplayError::Version {
+                found: 99,
+                expected: FORMAT
+            })
+        ));
         let other = Replay::<Setup, String>::from_ron(&replay.to_ron().unwrap());
         assert!(matches!(other, Err(ReplayError::Format(_))), "{other:?}");
-        assert!(matches!(Replay::<Setup, Order>::from_ron("not a replay"), Err(ReplayError::Format(_))));
+        assert!(matches!(
+            Replay::<Setup, Order>::from_ron("not a replay"),
+            Err(ReplayError::Format(_))
+        ));
     }
 }

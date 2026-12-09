@@ -40,7 +40,10 @@ impl Plane {
     /// A culling test must never invent a boundary. The fallback used to be `+Z, d = 0` — a real
     /// plane through the origin — so a frustum whose far plane came out degenerate culled every
     /// object with `z < 0`, which is half of any world.
-    pub const UNBOUNDED: Self = Self { normal: Vec3A::ZERO, distance: f32::INFINITY };
+    pub const UNBOUNDED: Self = Self {
+        normal: Vec3A::ZERO,
+        distance: f32::INFINITY,
+    };
 
     /// Constructs a plane from raw (possibly unnormalized) coefficients `(x, y, z, w)`.
     /// Normalizes so that `normal` is always unit-length.
@@ -154,12 +157,12 @@ impl Frustum {
         let [r0, r1, r2, r3] = [r0, r1, r2, r3].map(Vec4::as_dvec4);
         Self {
             planes: [
-                Plane::between(r3, r0, 1.0),  // Left:   w + x ≥ 0
-                Plane::between(r3, r0, -1.0), // Right:  w - x ≥ 0
-                Plane::between(r3, r1, 1.0),  // Bottom: w + y ≥ 0
-                Plane::between(r3, r1, -1.0), // Top:    w - y ≥ 0
+                Plane::between(r3, r0, 1.0),          // Left:   w + x ≥ 0
+                Plane::between(r3, r0, -1.0),         // Right:  w - x ≥ 0
+                Plane::between(r3, r1, 1.0),          // Bottom: w + y ≥ 0
+                Plane::between(r3, r1, -1.0),         // Top:    w - y ≥ 0
                 Plane::between(DVec4::ZERO, r2, 1.0), // Near: z ≥ 0 (Z∈[0,1])
-                Plane::between(r3, r2, -1.0), // Far:    w - z ≥ 0
+                Plane::between(r3, r2, -1.0),         // Far:    w - z ≥ 0
             ],
         }
     }
@@ -389,7 +392,12 @@ impl ShadowReach {
         let l = light.normalize_or(Vec3A::NEG_Y);
         let u = l.any_orthonormal_vector();
         let v = l.cross(u);
-        let hull = convex_hull(corners.iter().map(|c| glam::Vec2::new(c.dot(u), c.dot(v))).collect());
+        let hull = convex_hull(
+            corners
+                .iter()
+                .map(|c| glam::Vec2::new(c.dot(u), c.dot(v)))
+                .collect(),
+        );
         Self { u, v, hull }
     }
 
@@ -438,9 +446,15 @@ fn convex_hull(mut points: Vec<glam::Vec2>) -> Vec<glam::Vec2> {
     let mut hull: Vec<glam::Vec2> = Vec::with_capacity(points.len() * 2);
     for pass in 0..2 {
         let start = hull.len();
-        let ordered: Box<dyn Iterator<Item = &glam::Vec2>> = if pass == 0 { Box::new(points.iter()) } else { Box::new(points.iter().rev()) };
+        let ordered: Box<dyn Iterator<Item = &glam::Vec2>> = if pass == 0 {
+            Box::new(points.iter())
+        } else {
+            Box::new(points.iter().rev())
+        };
         for &p in ordered {
-            while hull.len() >= start + 2 && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0 {
+            while hull.len() >= start + 2
+                && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0
+            {
                 hull.pop();
             }
             hull.push(p);
@@ -457,14 +471,19 @@ mod shadow_reach_tests {
 
     /// A camera at (0, 10, 10) looking down at the origin, seeing 40 m deep.
     fn view() -> (Mat4, Frustum) {
-        let vp = Mat4::perspective_rh(0.8, 1.6, 0.5, 40.0) * Mat4::look_at_rh(Vec3::new(0.0, 10.0, 10.0), Vec3::ZERO, Vec3::Y);
+        let vp = Mat4::perspective_rh(0.8, 1.6, 0.5, 40.0)
+            * Mat4::look_at_rh(Vec3::new(0.0, 10.0, 10.0), Vec3::ZERO, Vec3::Y);
         (vp, Frustum::from_matrix(&vp))
     }
 
     fn corners(vp: Mat4) -> [Vec3A; 8] {
         let inv = vp.inverse();
         std::array::from_fn(|i| {
-            let ndc = Vec3::new(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { 0.0 } else { 1.0 });
+            let ndc = Vec3::new(
+                if i & 1 == 0 { -1.0 } else { 1.0 },
+                if i & 2 == 0 { -1.0 } else { 1.0 },
+                if i & 4 == 0 { 0.0 } else { 1.0 },
+            );
             Vec3A::from(inv.project_point3(ndc))
         })
     }
@@ -481,11 +500,20 @@ mod shadow_reach_tests {
         let down = ShadowReach::new(corners(vp), Vec3A::NEG_Y);
         assert!(down.may_shadow(cube(Vec3::ZERO)));
         let above = cube(Vec3::new(0.0, 60.0, 0.0));
-        assert!(!f.intersects_aabb(above) && down.may_shadow(above), "out of view, its shadow falls into it");
+        assert!(
+            !f.intersects_aabb(above) && down.may_shadow(above),
+            "out of view, its shadow falls into it"
+        );
         let beside = cube(Vec3::new(60.0, 0.0, 0.0));
-        assert!(!f.intersects_aabb(beside) && !down.may_shadow(beside), "its shadow lands beside the view");
+        assert!(
+            !f.intersects_aabb(beside) && !down.may_shadow(beside),
+            "its shadow lands beside the view"
+        );
         let slant = ShadowReach::new(corners(vp), Vec3A::new(-1.0, -0.2, 0.0));
-        assert!(slant.may_shadow(beside), "slanted toward the view, it reaches it");
+        assert!(
+            slant.may_shadow(beside),
+            "slanted toward the view, it reaches it"
+        );
     }
 
     /// Never "no" where the line through the box's centre along the light enters the view: sampled.
@@ -506,16 +534,26 @@ mod shadow_reach_tests {
             let at = Vec3::new(next() * 70.0, next() * 40.0, next() * 70.0);
             // (the box's centre along the line, against every plane: a box test can say "in" for a box that is
             // only beside a corner)
-            let inside = |p: Vec3| f.planes.iter().all(|pl| pl.signed_distance(Vec3A::from(p)) >= 0.0);
+            let inside = |p: Vec3| {
+                f.planes
+                    .iter()
+                    .all(|pl| pl.signed_distance(Vec3A::from(p)) >= 0.0)
+            };
             let enters = (-3000..3000).any(|i| inside(at + dir * i as f32 * 0.05));
             if reach.may_shadow(cube(at)) {
                 kept += 1;
             } else {
                 culled += 1;
-                assert!(!enters, "culled a caster at {at} whose line along {dir} enters the view");
+                assert!(
+                    !enters,
+                    "culled a caster at {at} whose line along {dir} enters the view"
+                );
             }
         }
-        assert!(culled > 300 && kept > 300, "it decides both ways: {kept} kept, {culled} culled");
+        assert!(
+            culled > 300 && kept > 300,
+            "it decides both ways: {kept} kept, {culled} culled"
+        );
     }
 }
 
@@ -547,7 +585,11 @@ mod tests {
         // A zero normal names no plane: it bounds nothing rather than falling back to a real one.
         let p = Plane::from_coefficients(0.0, 0.0, 0.0, 1.0);
         assert_eq!(p, Plane::UNBOUNDED);
-        for at in [Vec3A::new(0.0, 0.0, -1.0e6), Vec3A::new(3.0, -2.0, 1.0e6), Vec3A::ZERO] {
+        for at in [
+            Vec3A::new(0.0, 0.0, -1.0e6),
+            Vec3A::new(3.0, -2.0, 1.0e6),
+            Vec3A::ZERO,
+        ] {
             assert!(p.signed_distance(at) >= 0.0);
         }
     }
@@ -572,18 +614,34 @@ mod tests {
     fn a_wide_depth_range_keeps_what_is_in_front() {
         let cam = Vec3::new(0.0, 60.0, 80.0);
         let forward = Vec3::new(0.0, -0.12, -1.0).normalize();
-        for (near, far) in [(0.1, 20_000.0), (0.01, 100_000.0), (0.5, 20_000.0), (0.1, 2_000.0)] {
-            let vp = Mat4::perspective_rh(1.2, 16.0 / 9.0, near, far) * Mat4::look_to_rh(cam, forward, Vec3::Y);
+        for (near, far) in [
+            (0.1, 20_000.0),
+            (0.01, 100_000.0),
+            (0.5, 20_000.0),
+            (0.1, 2_000.0),
+        ] {
+            let vp = Mat4::perspective_rh(1.2, 16.0 / 9.0, near, far)
+                * Mat4::look_to_rh(cam, forward, Vec3::Y);
             let f = Frustum::from_matrix(&vp);
             for ahead in [10.0f32, 100.0, 1_000.0, 0.9 * far] {
                 let at = cam + forward * ahead;
                 let b = Aabb::new(at - Vec3::splat(1.0), at + Vec3::splat(1.0));
-                assert!(f.intersects_aabb(b), "near {near}, far {far}: a box {ahead} m ahead was culled");
+                assert!(
+                    f.intersects_aabb(b),
+                    "near {near}, far {far}: a box {ahead} m ahead was culled"
+                );
             }
             // And behind, beside and above it, still out.
-            for off in [cam - forward * 50.0, cam + Vec3::new(5_000.0, 0.0, -10.0), cam + Vec3::new(0.0, 5_000.0, -10.0)] {
+            for off in [
+                cam - forward * 50.0,
+                cam + Vec3::new(5_000.0, 0.0, -10.0),
+                cam + Vec3::new(0.0, 5_000.0, -10.0),
+            ] {
                 let b = Aabb::new(off - Vec3::splat(1.0), off + Vec3::splat(1.0));
-                assert!(!f.intersects_aabb(b), "near {near}, far {far}: a box at {off} was kept");
+                assert!(
+                    !f.intersects_aabb(b),
+                    "near {near}, far {far}: a box at {off} was kept"
+                );
             }
         }
     }
@@ -591,11 +649,18 @@ mod tests {
     /// Where the depth range is narrow enough for the far plane to be known, it still culls.
     #[test]
     fn a_narrow_depth_range_still_culls_past_the_far_plane() {
-        let vp = Mat4::perspective_rh(1.0, 1.0, 0.1, 100.0) * Mat4::look_to_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
+        let vp = Mat4::perspective_rh(1.0, 1.0, 0.1, 100.0)
+            * Mat4::look_to_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
         let f = Frustum::from_matrix(&vp);
         assert_ne!(f.planes()[5], Plane::UNBOUNDED);
-        assert!(f.intersects_aabb(Aabb::new(Vec3::new(-1.0, -1.0, -91.0), Vec3::new(1.0, 1.0, -89.0))));
-        assert!(!f.intersects_aabb(Aabb::new(Vec3::new(-1.0, -1.0, -151.0), Vec3::new(1.0, 1.0, -149.0))));
+        assert!(f.intersects_aabb(Aabb::new(
+            Vec3::new(-1.0, -1.0, -91.0),
+            Vec3::new(1.0, 1.0, -89.0)
+        )));
+        assert!(!f.intersects_aabb(Aabb::new(
+            Vec3::new(-1.0, -1.0, -151.0),
+            Vec3::new(1.0, 1.0, -149.0)
+        )));
     }
 
     // --- Visibility ---
@@ -704,4 +769,3 @@ mod tests {
         assert_eq!(unmasked, masked);
     }
 }
-

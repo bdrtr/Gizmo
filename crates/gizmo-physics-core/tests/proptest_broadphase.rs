@@ -16,9 +16,9 @@
 //!
 //! Bir çift kaçarsa proptest girdiyi otomatik küçültüp minimal karşı-örneği verir.
 
-use gizmo_physics_core::BodyHandle;
 use gizmo_math::{Aabb, Vec3};
 use gizmo_physics_core::broadphase::DynamicAabbTree;
+use gizmo_physics_core::BodyHandle;
 use proptest::prelude::*;
 use std::collections::HashSet;
 

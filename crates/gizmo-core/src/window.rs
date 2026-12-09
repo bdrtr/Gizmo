@@ -195,13 +195,21 @@ impl CursorOptions {
     /// Free and visible — the window's own behaviour.
     #[must_use]
     pub const fn free() -> Self {
-        Self { grab: CursorGrab::None, visible: true, shape: CursorShape::Default }
+        Self {
+            grab: CursorGrab::None,
+            visible: true,
+            shape: CursorShape::Default,
+        }
     }
 
     /// Held in place and hidden: what mouse-look wants.
     #[must_use]
     pub const fn mouse_look() -> Self {
-        Self { grab: CursorGrab::Locked, visible: false, shape: CursorShape::Default }
+        Self {
+            grab: CursorGrab::Locked,
+            visible: false,
+            shape: CursorShape::Default,
+        }
     }
 
     /// Replaces the grab mode.
@@ -228,7 +236,9 @@ impl CursorOptions {
 
 /// What the cursor looks like — CSS's `cursor`. The platform draws each named shape in its own
 /// style; [`Custom`](Self::Custom) is an image the game registered in [`CursorImages`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 #[non_exhaustive]
 pub enum CursorShape {
     /// The platform's arrow (`default`).
@@ -285,7 +295,12 @@ impl CursorImage {
     ///
     /// # Errors
     /// See [`CursorImageError`].
-    pub fn new(rgba: Vec<u8>, width: u16, height: u16, hotspot: (u16, u16)) -> Result<Self, CursorImageError> {
+    pub fn new(
+        rgba: Vec<u8>,
+        width: u16,
+        height: u16,
+        hotspot: (u16, u16),
+    ) -> Result<Self, CursorImageError> {
         if width == 0 || height == 0 {
             return Err(CursorImageError::Empty);
         }
@@ -294,12 +309,24 @@ impl CursorImage {
         }
         let expected = usize::from(width) * usize::from(height) * 4;
         if rgba.len() != expected {
-            return Err(CursorImageError::WrongLength { expected, actual: rgba.len() });
+            return Err(CursorImageError::WrongLength {
+                expected,
+                actual: rgba.len(),
+            });
         }
         if hotspot.0 >= width || hotspot.1 >= height {
-            return Err(CursorImageError::HotspotOutside { hotspot, width, height });
+            return Err(CursorImageError::HotspotOutside {
+                hotspot,
+                width,
+                height,
+            });
         }
-        Ok(Self { rgba, width, height, hotspot })
+        Ok(Self {
+            rgba,
+            width,
+            height,
+            hotspot,
+        })
     }
 
     /// The largest side a cursor image may have: what every desktop platform draws (Windows and
@@ -343,11 +370,24 @@ impl std::fmt::Display for CursorImageError {
         match self {
             Self::Empty => write!(f, "a cursor image has no pixels"),
             Self::TooLarge { width, height } => {
-                write!(f, "a {width} × {height} cursor image is over {} pixels on a side", CursorImage::MAX_SIDE)
+                write!(
+                    f,
+                    "a {width} × {height} cursor image is over {} pixels on a side",
+                    CursorImage::MAX_SIDE
+                )
             }
-            Self::WrongLength { expected, actual } => write!(f, "a cursor image of {actual} bytes, not {expected}"),
-            Self::HotspotOutside { hotspot, width, height } => {
-                write!(f, "the hotspot {hotspot:?} is outside the {width} × {height} cursor image")
+            Self::WrongLength { expected, actual } => {
+                write!(f, "a cursor image of {actual} bytes, not {expected}")
+            }
+            Self::HotspotOutside {
+                hotspot,
+                width,
+                height,
+            } => {
+                write!(
+                    f,
+                    "the hotspot {hotspot:?} is outside the {width} × {height} cursor image"
+                )
             }
         }
     }
@@ -480,8 +520,14 @@ pub struct Clipboard {
 
 impl Clipboard {
     /// A clipboard read by `read` and written by `write`.
-    pub fn new(read: impl Fn() -> Option<String> + Send + Sync + 'static, write: impl Fn(&str) + Send + Sync + 'static) -> Self {
-        Self { read: std::sync::Arc::new(read), write: std::sync::Arc::new(write) }
+    pub fn new(
+        read: impl Fn() -> Option<String> + Send + Sync + 'static,
+        write: impl Fn(&str) + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            read: std::sync::Arc::new(read),
+            write: std::sync::Arc::new(write),
+        }
     }
 
     /// One held in memory, for a test: what was written is what is read.
@@ -489,11 +535,14 @@ impl Clipboard {
     pub fn in_memory() -> Self {
         let held = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
         let w = held.clone();
-        Self::new(move || held.lock().ok()?.clone(), move |s| {
-            if let Ok(mut h) = w.lock() {
-                *h = Some(s.to_string());
-            }
-        })
+        Self::new(
+            move || held.lock().ok()?.clone(),
+            move |s| {
+                if let Ok(mut h) = w.lock() {
+                    *h = Some(s.to_string());
+                }
+            },
+        )
     }
 
     /// Its text, when it holds text.
@@ -533,19 +582,40 @@ mod display_scale_tests {
     /// ids; the hovered node's shape wins over the game's, and with no node the game's shows.
     #[test]
     fn cursor_images_are_checked_and_the_hovered_node_wins() {
-        assert_eq!(CursorImage::new(vec![], 0, 2, (0, 0)), Err(CursorImageError::Empty));
-        assert_eq!(CursorImage::new(vec![0; 12], 2, 2, (0, 0)), Err(CursorImageError::WrongLength { expected: 16, actual: 12 }));
-        assert!(matches!(CursorImage::new(vec![0; 16], 2, 2, (2, 0)), Err(CursorImageError::HotspotOutside { .. })));
-        assert!(matches!(CursorImage::new(vec![0; 257 * 4], 257, 1, (0, 0)), Err(CursorImageError::TooLarge { .. })));
+        assert_eq!(
+            CursorImage::new(vec![], 0, 2, (0, 0)),
+            Err(CursorImageError::Empty)
+        );
+        assert_eq!(
+            CursorImage::new(vec![0; 12], 2, 2, (0, 0)),
+            Err(CursorImageError::WrongLength {
+                expected: 16,
+                actual: 12
+            })
+        );
+        assert!(matches!(
+            CursorImage::new(vec![0; 16], 2, 2, (2, 0)),
+            Err(CursorImageError::HotspotOutside { .. })
+        ));
+        assert!(matches!(
+            CursorImage::new(vec![0; 257 * 4], 257, 1, (0, 0)),
+            Err(CursorImageError::TooLarge { .. })
+        ));
         let mut images = CursorImages::default();
         let a = images.add(CursorImage::new(vec![1; 16], 2, 2, (1, 1)).unwrap());
         let b = images.add(CursorImage::new(vec![2; 4], 1, 1, (0, 0)).unwrap());
         assert_ne!(a, b);
-        assert_eq!(images.get(a).map(|i| (i.rgba[0], i.hotspot)), Some((1, (1, 1))));
+        assert_eq!(
+            images.get(a).map(|i| (i.rgba[0], i.hotspot)),
+            Some((1, (1, 1)))
+        );
         assert_eq!(images.get(b).map(|i| i.rgba[0]), Some(2));
         let game = CursorOptions::default().with_shape(CursorShape::Crosshair);
         assert_eq!(HoverCursor(None).over(game), CursorShape::Crosshair);
-        assert_eq!(HoverCursor(Some(CursorShape::Pointer)).over(game), CursorShape::Pointer);
+        assert_eq!(
+            HoverCursor(Some(CursorShape::Pointer)).over(game),
+            CursorShape::Pointer
+        );
         assert_eq!(CursorOptions::default().shape, CursorShape::Default);
     }
 }

@@ -72,7 +72,9 @@ pub fn oxygen_system(world: &World, dt: f32) {
 
     // SAFETY: exclusive `fn(&World, f32)` sistemi — scheduler tek başına çalıştırır; `Oxygen` ve
     // `Transform` ayrı bileşen tipleri, alias yok.
-    let query = unsafe { world.query_filtered_unchecked::<(gizmo_core::Entity, &mut Oxygen, &Transform), Without<IsDeleted>>() };
+    let query = unsafe {
+        world.query_filtered_unchecked::<(gizmo_core::Entity, &mut Oxygen, &Transform), Without<IsDeleted>>()
+    };
     {
         let mut query = query;
         for (entity, mut oxy, transform) in query.iter_mut() {
@@ -124,18 +126,30 @@ mod tests {
         world.add_component(diver, Transform::new(Vec3::new(0.0, -5.0, 0.0))); // kafa -4.4 → suda
         world.add_component(
             diver,
-            Oxygen { current: 20.0, max: 20.0, depletion_rate: 2.0, refill_rate: 5.0, head_offset: 0.6 },
+            Oxygen {
+                current: 20.0,
+                max: 20.0,
+                depletion_rate: 2.0,
+                refill_rate: 5.0,
+                head_offset: 0.6,
+            },
         );
         let dt = 1.0 / 60.0;
         for _ in 0..60 {
             oxygen_system(&world, dt); // 1 sn batık
         }
         let o = world.query::<&Oxygen>().get(diver).unwrap().current;
-        assert!(o < 20.0 - 1.5, "batıkken oksijen tükenmeli (~2/sn), bulundu {o}");
+        assert!(
+            o < 20.0 - 1.5,
+            "batıkken oksijen tükenmeli (~2/sn), bulundu {o}"
+        );
 
         // Yüzeye taşı (kafa +2.6 → havada) → dolmalı.
-        world.query_mut::<&mut Transform>().get_mut(diver).unwrap().position =
-            Vec3::new(0.0, 2.0, 0.0);
+        world
+            .query_mut::<&mut Transform>()
+            .get_mut(diver)
+            .unwrap()
+            .position = Vec3::new(0.0, 2.0, 0.0);
         for _ in 0..60 {
             oxygen_system(&world, dt);
         }
@@ -148,11 +162,19 @@ mod tests {
     /// `max <= 0` (division by zero) by returning 0.0 instead of NaN/Inf.
     #[test]
     fn fraction_clamps_and_guards_zero_max() {
-        let mk = |current, max| Oxygen { current, max, ..Default::default() };
+        let mk = |current, max| Oxygen {
+            current,
+            max,
+            ..Default::default()
+        };
         assert!((mk(45.0, 45.0).fraction() - 1.0).abs() < 1e-6, "full → 1.0");
         assert!((mk(10.0, 20.0).fraction() - 0.5).abs() < 1e-6, "half → 0.5");
         assert_eq!(mk(30.0, 20.0).fraction(), 1.0, "over-full clamps to 1.0");
-        assert_eq!(mk(-5.0, 20.0).fraction(), 0.0, "negative current clamps to 0.0");
+        assert_eq!(
+            mk(-5.0, 20.0).fraction(),
+            0.0,
+            "negative current clamps to 0.0"
+        );
         // Division-by-zero guard.
         let f = mk(5.0, 0.0).fraction();
         assert_eq!(f, 0.0, "max <= 0 → 0.0, not NaN");
@@ -164,7 +186,11 @@ mod tests {
     /// just above zero.
     #[test]
     fn is_empty_boundary_at_zero() {
-        let mk = |current| Oxygen { current, max: 10.0, ..Default::default() };
+        let mk = |current| Oxygen {
+            current,
+            max: 10.0,
+            ..Default::default()
+        };
         assert!(mk(0.0).is_empty(), "exactly empty counts as empty");
         assert!(mk(-0.5).is_empty(), "negative counts as empty");
         assert!(!mk(0.001).is_empty(), "a sliver of air is not empty");
@@ -179,7 +205,13 @@ mod tests {
         world.add_component(e, Transform::new(Vec3::ZERO));
         world.add_component(
             e,
-            Oxygen { current: 1.0, max: 10.0, depletion_rate: 1.0, refill_rate: 100.0, head_offset: 0.6 },
+            Oxygen {
+                current: 1.0,
+                max: 10.0,
+                depletion_rate: 1.0,
+                refill_rate: 100.0,
+                head_offset: 0.6,
+            },
         );
         for _ in 0..600 {
             oxygen_system(&world, 1.0 / 60.0); // 100/s × 10s ≫ max, must still cap
@@ -197,7 +229,13 @@ mod tests {
         world.add_component(diver, Transform::new(Vec3::new(0.0, -10.0, 0.0))); // head -9.4 → suda
         world.add_component(
             diver,
-            Oxygen { current: 2.0, max: 10.0, depletion_rate: 100.0, refill_rate: 1.0, head_offset: 0.6 },
+            Oxygen {
+                current: 2.0,
+                max: 10.0,
+                depletion_rate: 100.0,
+                refill_rate: 1.0,
+                head_offset: 0.6,
+            },
         );
         for _ in 0..600 {
             oxygen_system(&world, 1.0 / 60.0);
@@ -214,7 +252,13 @@ mod tests {
         let mut world = world_with_water();
         let diver = world.spawn();
         world.add_component(diver, Transform::new(Vec3::new(0.0, -5.0, 0.0))); // submerged
-        world.add_component(diver, Oxygen { current: 5.0, ..Default::default() });
+        world.add_component(
+            diver,
+            Oxygen {
+                current: 5.0,
+                ..Default::default()
+            },
+        );
         oxygen_system(&world, 0.0);
         oxygen_system(&world, -1.0);
         let o = world.query::<&Oxygen>().get(diver).unwrap().current;
@@ -228,7 +272,13 @@ mod tests {
         let mut world = World::new();
         let e = world.spawn();
         world.add_component(e, Transform::new(Vec3::ZERO));
-        world.add_component(e, Oxygen { current: 5.0, ..Default::default() });
+        world.add_component(
+            e,
+            Oxygen {
+                current: 5.0,
+                ..Default::default()
+            },
+        );
         for _ in 0..60 {
             oxygen_system(&world, 1.0 / 60.0);
         }

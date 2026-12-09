@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use gizmo_core::component::StorageType;
 use gizmo_core::component_key::ComponentKey;
-use gizmo_core::dynamic::{ComponentDescriptor, DynamicComponentError, DynamicQuery, DynamicSystem};
+use gizmo_core::dynamic::{
+    ComponentDescriptor, DynamicComponentError, DynamicQuery, DynamicSystem,
+};
 use gizmo_core::prelude::*;
 use gizmo_core::system::{IntoSystem, System};
 use gizmo_core::world::CloneEntityError;
@@ -17,18 +19,23 @@ struct Position(f32);
 gizmo_core::impl_component!(Position);
 
 fn f32_component(world: &mut World, name: &str) -> ComponentKey {
-    world.register_component(ComponentDescriptor::new(name, Layout::new::<f32>())).expect("a new name")
+    world
+        .register_component(ComponentDescriptor::new(name, Layout::new::<f32>()))
+        .expect("a new name")
 }
 
 fn insert_f32(world: &mut World, entity: Entity, key: ComponentKey, value: f32) {
     let mut value = value;
     // SAFETY: an aligned `f32`, the layout every component here is registered with; plain data.
-    unsafe { world.insert_by_key(entity, key, (&raw mut value).cast()) }.expect("alive and registered");
+    unsafe { world.insert_by_key(entity, key, (&raw mut value).cast()) }
+        .expect("alive and registered");
 }
 
 fn read_f32(world: &World, entity: Entity, key: ComponentKey) -> Option<f32> {
     // SAFETY: every component read here was registered as an `f32`.
-    world.get_component_ptr(entity, key).map(|p| unsafe { *p.cast::<f32>() })
+    world
+        .get_component_ptr(entity, key)
+        .map(|p| unsafe { *p.cast::<f32>() })
 }
 
 /// The whole life of a runtime component: stored, found by a query, read back, replaced, removed, and
@@ -45,18 +52,30 @@ fn a_runtime_component_is_stored_queried_replaced_and_removed() {
 
     let all = DynamicQuery::builder().read(health).build(&world).unwrap();
     let mut sum = 0.0;
-    all.iter(&world).for_each(|row| sum += unsafe { *row.ptr(0).cast::<f32>() });
-    assert_eq!(sum, 60.0, "every entity with Health, across the two archetypes it is in");
+    all.iter(&world)
+        .for_each(|row| sum += unsafe { *row.ptr(0).cast::<f32>() });
+    assert_eq!(
+        sum, 60.0,
+        "every entity with Health, across the two archetypes it is in"
+    );
 
     insert_f32(&mut world, a, health, 11.0);
-    assert_eq!(read_f32(&world, a, health), Some(11.0), "an insert over an existing value replaces it");
+    assert_eq!(
+        read_f32(&world, a, health),
+        Some(11.0),
+        "an insert over an existing value replaces it"
+    );
 
     assert!(world.remove_by_key(a, health));
     assert!(!world.remove_by_key(a, health), "nothing left to remove");
     assert_eq!(read_f32(&world, a, health), None);
     world.despawn(c);
     assert_eq!(all.iter(&world).count(), 1, "only b keeps one");
-    assert_eq!(read_f32(&world, b, health), Some(20.0), "and the migrations did not disturb its value");
+    assert_eq!(
+        read_f32(&world, b, health),
+        Some(20.0),
+        "and the migrations did not disturb its value"
+    );
     assert_eq!(world.get::<Position>(b), Some(&Position(1.0)));
 }
 
@@ -76,7 +95,9 @@ unsafe fn clone_boxed(src: *const u8, dst: *mut u8, count: usize) {
         // SAFETY: `src` holds a live `*mut u64`; `dst` has room for `count` pointers.
         unsafe {
             let value = **src.cast::<*mut u64>();
-            dst.cast::<*mut u64>().add(i).write(Box::into_raw(Box::new(value)));
+            dst.cast::<*mut u64>()
+                .add(i)
+                .write(Box::into_raw(Box::new(value)));
         }
     }
 }
@@ -89,7 +110,9 @@ fn insert_boxed(world: &mut World, entity: Entity, key: ComponentKey, value: u64
 
 fn read_boxed(world: &World, entity: Entity, key: ComponentKey) -> Option<u64> {
     // SAFETY: the component's value is a live `*mut u64`.
-    world.get_component_ptr(entity, key).map(|p| unsafe { **p.cast::<*mut u64>() })
+    world
+        .get_component_ptr(entity, key)
+        .map(|p| unsafe { **p.cast::<*mut u64>() })
 }
 
 /// Drop glue runs once for every value the world lets go of — replaced, removed, despawned, or dropped
@@ -105,7 +128,9 @@ fn drop_and_clone_glue_run_once_per_value() {
             let mut world = World::new();
             // SAFETY: `drop_boxed` and `clone_boxed` are this component's glue: a `*mut u64` from a `Box`.
             let descriptor = unsafe {
-                ComponentDescriptor::new("Boxed", layout).with_drop(drop_boxed).with_clone(clone_boxed)
+                ComponentDescriptor::new("Boxed", layout)
+                    .with_drop(drop_boxed)
+                    .with_clone(clone_boxed)
             }
             .with_storage(storage);
             let boxed = world.register_component(descriptor).unwrap();
@@ -114,23 +139,47 @@ fn drop_and_clone_glue_run_once_per_value() {
             insert_boxed(&mut world, b, boxed, 2);
             insert_boxed(&mut world, c, boxed, 3);
             insert_boxed(&mut world, a, boxed, 4); // replaces 1
-            assert_eq!(DROPS.load(Ordering::SeqCst), 1, "{storage:?}: the replaced value");
+            assert_eq!(
+                DROPS.load(Ordering::SeqCst),
+                1,
+                "{storage:?}: the replaced value"
+            );
             assert_eq!(read_boxed(&world, a, boxed), Some(4));
             world.add_component(b, Position(0.0)); // a migration moves the value, does not drop it
-            assert_eq!(DROPS.load(Ordering::SeqCst), 1, "{storage:?}: a move is not a drop");
+            assert_eq!(
+                DROPS.load(Ordering::SeqCst),
+                1,
+                "{storage:?}: a move is not a drop"
+            );
             assert!(world.remove_by_key(b, boxed));
-            assert_eq!(DROPS.load(Ordering::SeqCst), 2, "{storage:?}: the removed value");
+            assert_eq!(
+                DROPS.load(Ordering::SeqCst),
+                2,
+                "{storage:?}: the removed value"
+            );
             world.despawn(c);
-            assert_eq!(DROPS.load(Ordering::SeqCst), 3, "{storage:?}: the despawned value");
+            assert_eq!(
+                DROPS.load(Ordering::SeqCst),
+                3,
+                "{storage:?}: the despawned value"
+            );
 
             let clones = world.clone_entity(a.id(), 2).expect("it has clone glue");
             assert_eq!(CLONES.load(Ordering::SeqCst), 2, "{storage:?}");
             for clone in clones {
-                assert_eq!(read_boxed(&world, clone, boxed), Some(4), "{storage:?}: the clone's own copy");
+                assert_eq!(
+                    read_boxed(&world, clone, boxed),
+                    Some(4),
+                    "{storage:?}: the clone's own copy"
+                );
             }
         }
         // a and its two clones went with the world.
-        assert_eq!(DROPS.load(Ordering::SeqCst), 6, "{storage:?}: every value, once");
+        assert_eq!(
+            DROPS.load(Ordering::SeqCst),
+            6,
+            "{storage:?}: every value, once"
+        );
     }
 }
 
@@ -143,7 +192,9 @@ fn clone_entity_copies_plain_bytes_and_refuses_what_it_cannot_clone() {
     let plain = world.spawn();
     insert_f32(&mut world, plain, speed, 3.5);
     let clones = world.clone_entity(plain.id(), 2).unwrap();
-    assert!(clones.iter().all(|&e| read_f32(&world, e, speed) == Some(3.5)));
+    assert!(clones
+        .iter()
+        .all(|&e| read_f32(&world, e, speed) == Some(3.5)));
 
     // Its own drop glue, not `drop_boxed`: tests run in parallel, and that one's counter belongs to
     // `drop_and_clone_glue_run_once_per_value`.
@@ -153,14 +204,22 @@ fn clone_entity_copies_plain_bytes_and_refuses_what_it_cannot_clone() {
     }
     // SAFETY: `free_boxed` is the glue of a `*mut u64` from a `Box`.
     let owning = world
-        .register_component(unsafe { ComponentDescriptor::new("Owning", Layout::new::<*mut u64>()).with_drop(free_boxed) })
+        .register_component(unsafe {
+            ComponentDescriptor::new("Owning", Layout::new::<*mut u64>()).with_drop(free_boxed)
+        })
         .unwrap();
     let holder = world.spawn();
     insert_boxed(&mut world, holder, owning, 9);
     let before = world.entity_count();
-    assert_eq!(world.clone_entity(holder.id(), 1), Err(CloneEntityError::NotCloneable(owning)));
+    assert_eq!(
+        world.clone_entity(holder.id(), 1),
+        Err(CloneEntityError::NotCloneable(owning))
+    );
     assert_eq!(world.entity_count(), before, "nothing was made");
-    assert_eq!(world.clone_entity(u32::MAX, 1), Err(CloneEntityError::NoSuchEntity(u32::MAX)));
+    assert_eq!(
+        world.clone_entity(u32::MAX, 1),
+        Err(CloneEntityError::NoSuchEntity(u32::MAX))
+    );
 }
 
 /// A name is a runtime component's identity within a world, and is found again by it; another world
@@ -206,7 +265,12 @@ struct Aligned([u8; 16]);
 #[test]
 fn values_are_aligned_to_the_layout() {
     let mut world = World::new();
-    let wide = world.register_component(ComponentDescriptor::new("Wide", Layout::from_size_align(4, 16).unwrap())).unwrap();
+    let wide = world
+        .register_component(ComponentDescriptor::new(
+            "Wide",
+            Layout::from_size_align(4, 16).unwrap(),
+        ))
+        .unwrap();
     assert_eq!(world.component_info(wide).unwrap().layout.size(), 16);
     for i in 0..5 {
         let e = world.spawn();
@@ -230,13 +294,51 @@ fn values_are_aligned_to_the_layout() {
 fn the_builder_refuses_what_a_typed_query_cannot_express() {
     let mut world = World::new();
     let hp = f32_component(&mut world, "Hp");
-    let id = world.register_component(ComponentDescriptor::new("Id", Layout::new::<u32>()).immutable()).unwrap();
+    let id = world
+        .register_component(ComponentDescriptor::new("Id", Layout::new::<u32>()).immutable())
+        .unwrap();
     let conflict = Err(DynamicComponentError::Conflict(hp));
-    assert_eq!(DynamicQuery::builder().write(hp).read(hp).build(&world).map(|_| ()), conflict);
-    assert_eq!(DynamicQuery::builder().write(hp).write(hp).build(&world).map(|_| ()), conflict);
-    assert_eq!(DynamicQuery::builder().write(hp).changed(hp).build(&world).map(|_| ()), conflict);
-    assert!(DynamicQuery::builder().read(hp).read(hp).changed(hp).build(&world).is_ok(), "reads share");
-    assert!(DynamicQuery::builder().write(hp).with(hp).build(&world).is_ok(), "`with` touches no memory");
+    assert_eq!(
+        DynamicQuery::builder()
+            .write(hp)
+            .read(hp)
+            .build(&world)
+            .map(|_| ()),
+        conflict
+    );
+    assert_eq!(
+        DynamicQuery::builder()
+            .write(hp)
+            .write(hp)
+            .build(&world)
+            .map(|_| ()),
+        conflict
+    );
+    assert_eq!(
+        DynamicQuery::builder()
+            .write(hp)
+            .changed(hp)
+            .build(&world)
+            .map(|_| ()),
+        conflict
+    );
+    assert!(
+        DynamicQuery::builder()
+            .read(hp)
+            .read(hp)
+            .changed(hp)
+            .build(&world)
+            .is_ok(),
+        "reads share"
+    );
+    assert!(
+        DynamicQuery::builder()
+            .write(hp)
+            .with(hp)
+            .build(&world)
+            .is_ok(),
+        "`with` touches no memory"
+    );
     assert_eq!(
         DynamicQuery::builder().write(id).build(&world).map(|_| ()),
         Err(DynamicComponentError::Immutable(id))
@@ -244,7 +346,10 @@ fn the_builder_refuses_what_a_typed_query_cannot_express() {
     assert!(DynamicQuery::builder().read(id).build(&world).is_ok());
     let position = ComponentKey::of::<Position>();
     assert_eq!(
-        DynamicQuery::builder().read(position).build(&world).map(|_| ()),
+        DynamicQuery::builder()
+            .read(position)
+            .build(&world)
+            .map(|_| ()),
         Err(DynamicComponentError::NotRegistered(position)),
         "a type is known once registered"
     );
@@ -258,7 +363,9 @@ fn one_query_mixes_types_and_runtime_components_in_both_storages() {
     for storage in [StorageType::Table, StorageType::SparseSet] {
         let mut world = World::new();
         let tag = world
-            .register_component(ComponentDescriptor::new("Tag", Layout::new::<()>()).with_storage(storage))
+            .register_component(
+                ComponentDescriptor::new("Tag", Layout::new::<()>()).with_storage(storage),
+            )
             .unwrap();
         let weight = f32_component(&mut world, "Weight");
         let mut expected = Vec::new();
@@ -268,7 +375,10 @@ fn one_query_mixes_types_and_runtime_components_in_both_storages() {
             insert_f32(&mut world, e, weight, 2.0 * i as f32);
             if i % 2 == 0 {
                 // SAFETY: a zero-sized component; the pointer is aligned and nothing is read.
-                unsafe { world.insert_by_key(e, tag, std::ptr::NonNull::<u8>::dangling().as_ptr()) }.unwrap();
+                unsafe {
+                    world.insert_by_key(e, tag, std::ptr::NonNull::<u8>::dangling().as_ptr())
+                }
+                .unwrap();
             } else {
                 expected.push(e);
             }
@@ -322,7 +432,11 @@ fn a_dynamic_system_is_scheduled_and_change_tracked_like_a_typed_one() {
     });
 
     let seen = Arc::new(AtomicUsize::new(0));
-    let changed = DynamicQuery::builder().read(fuel).changed(fuel).build(&world).unwrap();
+    let changed = DynamicQuery::builder()
+        .read(fuel)
+        .changed(fuel)
+        .build(&world)
+        .unwrap();
     let counter = seen.clone();
     let watcher = DynamicSystem::new(vec![changed], move |queries, _| {
         counter.fetch_add(queries.rows(0).count(), Ordering::SeqCst);
@@ -330,25 +444,41 @@ fn a_dynamic_system_is_scheduled_and_change_tracked_like_a_typed_one() {
 
     let watch_access = watcher.access_info();
     let burn_access = burner.access_info();
-    assert!(!burn_access.is_compatible_with(&watch_access), "a write and a tick read of Fuel");
+    assert!(
+        !burn_access.is_compatible_with(&watch_access),
+        "a write and a tick read of Fuel"
+    );
     assert_eq!(burn_access.component_writes, vec![fuel]);
 
     let mut schedule = Schedule::new();
     schedule.add_systems(burner.label("burn"));
     schedule.add_systems(watcher.after("burn"));
     schedule.run(&mut world, 1.0);
-    assert_eq!(seen.load(Ordering::SeqCst), 3, "the first run sees every insert and write");
+    assert_eq!(
+        seen.load(Ordering::SeqCst),
+        3,
+        "the first run sees every insert and write"
+    );
     schedule.run(&mut world, 1.0);
     assert_eq!(seen.load(Ordering::SeqCst), 6, "each write once more");
     *burns.lock().unwrap() = false;
     schedule.run(&mut world, 1.0);
-    assert_eq!(seen.load(Ordering::SeqCst), 6, "nothing written, nothing seen");
-    assert!(tanks.iter().all(|&t| read_f32(&world, t, fuel) == Some(8.0)));
+    assert_eq!(
+        seen.load(Ordering::SeqCst),
+        6,
+        "nothing written, nothing seen"
+    );
+    assert!(tanks
+        .iter()
+        .all(|&t| read_f32(&world, t, fuel) == Some(8.0)));
 
     // A typed writer of a type and a dynamic write of the same type are one write.
     world.register_component_type::<Position>();
     let dynamic = DynamicSystem::new(
-        vec![DynamicQuery::builder().write(ComponentKey::of::<Position>()).build(&world).unwrap()],
+        vec![DynamicQuery::builder()
+            .write(ComponentKey::of::<Position>())
+            .build(&world)
+            .unwrap()],
         |_, _| {},
     );
     fn typed(mut q: Query<&mut Position>) {
@@ -367,7 +497,12 @@ fn hooks_hear_a_runtime_component() {
     let hp = f32_component(&mut world, "Hp");
     let log = Arc::new(Mutex::new(Vec::new()));
     let hooks = world.component_hooks_mut(hp);
-    for (list, name) in [(&mut hooks.on_add, "add"), (&mut hooks.on_set, "set"), (&mut hooks.on_replace, "replace"), (&mut hooks.on_remove, "remove")] {
+    for (list, name) in [
+        (&mut hooks.on_add, "add"),
+        (&mut hooks.on_set, "set"),
+        (&mut hooks.on_replace, "replace"),
+        (&mut hooks.on_remove, "remove"),
+    ] {
         let log = log.clone();
         list.push(Box::new(move |_, _| log.lock().unwrap().push(name)));
     }
@@ -375,5 +510,8 @@ fn hooks_hear_a_runtime_component() {
     insert_f32(&mut world, e, hp, 1.0);
     insert_f32(&mut world, e, hp, 2.0);
     world.remove_by_key(e, hp);
-    assert_eq!(*log.lock().unwrap(), ["add", "set", "set", "replace", "remove"]);
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["add", "set", "set", "replace", "remove"]
+    );
 }

@@ -1,21 +1,20 @@
-use criterion::Criterion;
-use gizmo_core::{
-    world::World,
-    query::Query,
-};
 use super::common::*;
+use criterion::Criterion;
+use gizmo_core::{query::Query, world::World};
 
 pub fn bench_simple_iter(c: &mut Criterion) {
     let mut world = World::new();
 
-    world.spawn_batch((0..10_000).map(|_| {
-        (
-            Transform(Mat4::ONE),
-            Position(Vec3::ZERO), // Replace Vec3::X with ZERO since my mock struct doesn't have X
-            Rotation(Vec3::ZERO),
-            Velocity(Vec3::ONE),
-        )
-    })).count();
+    world
+        .spawn_batch((0..10_000).map(|_| {
+            (
+                Transform(Mat4::ONE),
+                Position(Vec3::ZERO), // Replace Vec3::X with ZERO since my mock struct doesn't have X
+                Rotation(Vec3::ZERO),
+                Velocity(Vec3::ONE),
+            )
+        }))
+        .count();
 
     let mut query = world.query_mut::<(&Velocity, &mut Position)>();
     query.iter_mut().for_each(|_| {}); // Warmup
@@ -23,9 +22,9 @@ pub fn bench_simple_iter(c: &mut Criterion) {
     c.bench_function("simple_iter", |b| {
         b.iter(|| {
             for (velocity, mut position) in query.iter_mut() {
-                position.0.0[0] += velocity.0.0[0];
-                position.0.0[1] += velocity.0.0[1];
-                position.0.0[2] += velocity.0.0[2];
+                position.0 .0[0] += velocity.0 .0[0];
+                position.0 .0[1] += velocity.0 .0[1];
+                position.0 .0[2] += velocity.0 .0[2];
             }
         });
     });
@@ -34,14 +33,16 @@ pub fn bench_simple_iter(c: &mut Criterion) {
 pub fn bench_contiguous_iter(c: &mut Criterion) {
     let mut world = World::new();
 
-    world.spawn_batch((0..10_000).map(|_| {
-        (
-            Transform(Mat4::ONE),
-            Position(Vec3::ZERO),
-            Rotation(Vec3::ZERO),
-            Velocity(Vec3::ONE),
-        )
-    })).count();
+    world
+        .spawn_batch((0..10_000).map(|_| {
+            (
+                Transform(Mat4::ONE),
+                Position(Vec3::ZERO),
+                Rotation(Vec3::ZERO),
+                Velocity(Vec3::ONE),
+            )
+        }))
+        .count();
 
     let mut query = world.query_mut::<(&Velocity, &mut Position)>();
     query.iter_mut().for_each(|_| {}); // Warmup
@@ -52,9 +53,9 @@ pub fn bench_contiguous_iter(c: &mut Criterion) {
             for (velocity_slice, position_slice) in iter {
                 assert!(velocity_slice.len() == position_slice.len());
                 for (v, p) in velocity_slice.iter().zip(position_slice.iter_mut()) {
-                    p.0.0[0] += v.0.0[0];
-                    p.0.0[1] += v.0.0[1];
-                    p.0.0[2] += v.0.0[2];
+                    p.0 .0[0] += v.0 .0[0];
+                    p.0 .0[1] += v.0 .0[1];
+                    p.0 .0[2] += v.0 .0[2];
                 }
             }
         });
@@ -68,14 +69,16 @@ pub fn bench_contiguous_iter_avx2(c: &mut Criterion) {
 
     let mut world = World::new();
 
-    world.spawn_batch((0..10_000).map(|_| {
-        (
-            Transform(Mat4::ONE),
-            Position(Vec3::ZERO),
-            Rotation(Vec3::ZERO),
-            Velocity(Vec3::ONE),
-        )
-    })).count();
+    world
+        .spawn_batch((0..10_000).map(|_| {
+            (
+                Transform(Mat4::ONE),
+                Position(Vec3::ZERO),
+                Rotation(Vec3::ZERO),
+                Velocity(Vec3::ONE),
+            )
+        }))
+        .count();
 
     let mut query = world.query_mut::<(&Velocity, &mut Position)>();
     query.iter_mut().for_each(|_| {}); // Warmup
@@ -84,9 +87,9 @@ pub fn bench_contiguous_iter_avx2(c: &mut Criterion) {
     unsafe fn exec(position: &mut [Position], velocity: &[Velocity]) {
         assert!(position.len() == velocity.len());
         for i in 0..position.len() {
-            position[i].0.0[0] += velocity[i].0.0[0];
-            position[i].0.0[1] += velocity[i].0.0[1];
-            position[i].0.0[2] += velocity[i].0.0[2];
+            position[i].0 .0[0] += velocity[i].0 .0[0];
+            position[i].0 .0[1] += velocity[i].0 .0[1];
+            position[i].0 .0[2] += velocity[i].0 .0[2];
         }
     }
 
@@ -107,14 +110,16 @@ pub fn bench_contiguous_iter_avx2(c: &mut Criterion) {
 pub fn bench_for_each_iter(c: &mut Criterion) {
     let mut world = World::new();
 
-    world.spawn_batch((0..10_000).map(|_| {
-        (
-            Transform(Mat4::ONE),
-            Position(Vec3::ZERO),
-            Rotation(Vec3::ZERO),
-            Velocity(Vec3::ONE),
-        )
-    })).count();
+    world
+        .spawn_batch((0..10_000).map(|_| {
+            (
+                Transform(Mat4::ONE),
+                Position(Vec3::ZERO),
+                Rotation(Vec3::ZERO),
+                Velocity(Vec3::ONE),
+            )
+        }))
+        .count();
 
     let mut query = world.query_mut::<(&Velocity, &mut Position)>();
     query.iter_mut().for_each(|_| {}); // Warmup
@@ -122,9 +127,9 @@ pub fn bench_for_each_iter(c: &mut Criterion) {
     c.bench_function("for_each_iter", |b| {
         b.iter(|| {
             query.iter_mut().for_each(|(velocity, mut position)| {
-                position.0.0[0] += velocity.0.0[0];
-                position.0.0[1] += velocity.0.0[1];
-                position.0.0[2] += velocity.0.0[2];
+                position.0 .0[0] += velocity.0 .0[0];
+                position.0 .0[1] += velocity.0 .0[1];
+                position.0 .0[2] += velocity.0 .0[2];
             });
         });
     });
@@ -163,14 +168,16 @@ pub fn bench_cache_locality_loss(c: &mut Criterion) {
 pub fn bench_bypass_change_detection(c: &mut Criterion) {
     let mut world = World::new();
 
-    world.spawn_batch((0..10_000).map(|_| {
-        (
-            Transform(Mat4::ONE),
-            Position(Vec3::ZERO),
-            Rotation(Vec3::ZERO),
-            Velocity(Vec3::ONE),
-        )
-    })).count();
+    world
+        .spawn_batch((0..10_000).map(|_| {
+            (
+                Transform(Mat4::ONE),
+                Position(Vec3::ZERO),
+                Rotation(Vec3::ZERO),
+                Velocity(Vec3::ONE),
+            )
+        }))
+        .count();
 
     let mut query = world.query_mut::<(&Velocity, &mut Position)>();
     query.iter_mut().for_each(|_| {}); // Warmup
@@ -179,9 +186,9 @@ pub fn bench_bypass_change_detection(c: &mut Criterion) {
         b.iter(|| {
             for (velocity, mut position) in query.iter_mut() {
                 let p = position.bypass_change_detection();
-                p.0.0[0] += velocity.0.0[0];
-                p.0.0[1] += velocity.0.0[1];
-                p.0.0[2] += velocity.0.0[2];
+                p.0 .0[0] += velocity.0 .0[0];
+                p.0 .0[1] += velocity.0 .0[1];
+                p.0 .0[2] += velocity.0 .0[2];
             }
         });
     });
@@ -190,20 +197,22 @@ pub fn bench_bypass_change_detection(c: &mut Criterion) {
 pub fn bench_system_iter(c: &mut Criterion) {
     let mut world = World::new();
 
-    world.spawn_batch((0..10_000).map(|_| {
-        (
-            Transform(Mat4::ONE),
-            Position(Vec3::ZERO),
-            Rotation(Vec3::ZERO),
-            Velocity(Vec3::ONE),
-        )
-    })).count();
+    world
+        .spawn_batch((0..10_000).map(|_| {
+            (
+                Transform(Mat4::ONE),
+                Position(Vec3::ZERO),
+                Rotation(Vec3::ZERO),
+                Velocity(Vec3::ONE),
+            )
+        }))
+        .count();
 
     fn query_system(mut query: Query<(&Velocity, &mut Position)>) {
         for (velocity, mut position) in query.iter_mut() {
-            position.0.0[0] += velocity.0.0[0];
-            position.0.0[1] += velocity.0.0[1];
-            position.0.0[2] += velocity.0.0[2];
+            position.0 .0[0] += velocity.0 .0[0];
+            position.0 .0[1] += velocity.0 .0[1];
+            position.0 .0[2] += velocity.0 .0[2];
         }
     }
 

@@ -127,8 +127,14 @@ impl Plugin for PhysicsPlugin {
             // Kept, not replaced: see the type's docs. A rate asked of the plugin that the kept
             // world does not run at is reported by the step, where it is also caught for a world
             // a setup inserts later.
-            let kept = app.world.get_resource::<PhysicsWorld>().map(|p| (p.substep_rate(), p.integrator.gravity));
-            tracing::info!(?kept, "[Plugin] PhysicsPlugin keeps the app's own PhysicsWorld (substep rate, gravity)");
+            let kept = app
+                .world
+                .get_resource::<PhysicsWorld>()
+                .map(|p| (p.substep_rate(), p.integrator.gravity));
+            tracing::info!(
+                ?kept,
+                "[Plugin] PhysicsPlugin keeps the app's own PhysicsWorld (substep rate, gravity)"
+            );
         } else {
             tracing::info!(gravity = ?self.gravity, substep_rate = self.substep_rate(), "[Plugin] PhysicsPlugin builds its PhysicsWorld");
             app.world.remove_resource::<DefaultPhysicsWorld>();
@@ -160,20 +166,26 @@ impl Plugin for PhysicsPlugin {
         // Bodies drawn between their steps (`systems::interpolation`): the poses either side of each
         // step, and the frame's coefficient once a frame after the steps. After `physics_step` is
         // registered, for the same reason as the collider above: the edges bind to a label that exists.
-        app.world.insert_resource(crate::systems::interpolation::InterpolationHistory::default());
+        app.world
+            .insert_resource(crate::systems::interpolation::InterpolationHistory::default());
         app.schedule.add_di_system(
-            gizmo_core::system::SystemConfig::new(Box::new(crate::systems::interpolation::InterpolationBeginSystem))
-                .label("interpolation_begin")
-                .before("physics_step"),
+            gizmo_core::system::SystemConfig::new(Box::new(
+                crate::systems::interpolation::InterpolationBeginSystem,
+            ))
+            .label("interpolation_begin")
+            .before("physics_step"),
         );
         app.schedule.add_di_system(
-            gizmo_core::system::SystemConfig::new(Box::new(crate::systems::interpolation::InterpolationEndSystem))
-                .label("interpolation_end")
-                .after("physics_step"),
+            gizmo_core::system::SystemConfig::new(Box::new(
+                crate::systems::interpolation::InterpolationEndSystem,
+            ))
+            .label("interpolation_end")
+            .after("physics_step"),
         );
-        app.update_schedule.add_di_system(gizmo_core::system::SystemConfig::new(Box::new(
-            crate::systems::interpolation::InterpolationAlphaSystem,
-        )));
+        app.update_schedule
+            .add_di_system(gizmo_core::system::SystemConfig::new(Box::new(
+                crate::systems::interpolation::InterpolationAlphaSystem,
+            )));
     }
 }
 
@@ -186,7 +198,8 @@ impl Plugin for TransformPlugin {
     fn build(&self, app: &mut dyn gizmo_app::AppLike) {
         let app = app.parts_mut();
         // (so that the run below walks only the trees something changed in)
-        app.world.insert_resource(crate::systems::transform::PropagationState::default());
+        app.world
+            .insert_resource(crate::systems::transform::PropagationState::default());
         // Per-frame, not per fixed step — and this is an ordering fix as much as a cost one.
         //
         // These ran in the fixed-timestep schedule, so they propagated `0..N` times per
@@ -232,14 +245,25 @@ mod tests {
     #[test]
     fn the_plugin_builds_its_world_at_the_asked_rate() {
         for hz in [60, 120, 240, 480] {
-            let plugin = PhysicsPlugin::new().with_gravity(Vec3::new(0.0, -1.62, 0.0)).with_substep_rate(hz).expect("a rate a world accepts");
+            let plugin = PhysicsPlugin::new()
+                .with_gravity(Vec3::new(0.0, -1.62, 0.0))
+                .with_substep_rate(hz)
+                .expect("a rate a world accepts");
             assert_eq!(plugin.substep_rate(), hz);
             let run = HeadlessFrames::new(World::new()).add_plugin(plugin);
-            let built = run.world.get_resource::<PhysicsWorld>().map(|p| (p.substep_rate(), p.integrator.gravity));
+            let built = run
+                .world
+                .get_resource::<PhysicsWorld>()
+                .map(|p| (p.substep_rate(), p.integrator.gravity));
             assert_eq!(built, Some((hz, Vec3::new(0.0, -1.62, 0.0))));
         }
         let run = HeadlessFrames::new(World::new()).add_plugin(PhysicsPlugin::default());
-        assert_eq!(run.world.get_resource::<PhysicsWorld>().map(|p| p.substep_rate()), Some(DEFAULT_SUBSTEP_RATE));
+        assert_eq!(
+            run.world
+                .get_resource::<PhysicsWorld>()
+                .map(|p| p.substep_rate()),
+            Some(DEFAULT_SUBSTEP_RATE)
+        );
     }
 
     /// A rate no world accepts is refused when it is asked for, with the world's own error.
@@ -251,8 +275,12 @@ mod tests {
                 "{hz} Hz was accepted"
             );
         }
-        assert!(PhysicsPlugin::new().with_substep_rate(*SUBSTEP_RATES.start()).is_ok());
-        assert!(PhysicsPlugin::new().with_substep_rate(*SUBSTEP_RATES.end()).is_ok());
+        assert!(PhysicsPlugin::new()
+            .with_substep_rate(*SUBSTEP_RATES.start())
+            .is_ok());
+        assert!(PhysicsPlugin::new()
+            .with_substep_rate(*SUBSTEP_RATES.end())
+            .is_ok());
     }
 
     /// **A world the game made is kept, not replaced.** It is the game's — its rate, its gravity —
@@ -263,21 +291,37 @@ mod tests {
     fn the_games_own_world_is_kept_and_a_different_asked_rate_is_reported() {
         let games = || {
             let mut world = World::new();
-            world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -1.62, 0.0)).with_substep_rate(120).expect("in range"));
+            world.insert_resource(
+                PhysicsWorld::new()
+                    .with_gravity(Vec3::new(0.0, -1.62, 0.0))
+                    .with_substep_rate(120)
+                    .expect("in range"),
+            );
             world
         };
         let run = HeadlessFrames::new(games()).add_plugin(PhysicsPlugin::default());
-        let kept = run.world.get_resource::<PhysicsWorld>().map(|p| (p.substep_rate(), p.integrator.gravity));
+        let kept = run
+            .world
+            .get_resource::<PhysicsWorld>()
+            .map(|p| (p.substep_rate(), p.integrator.gravity));
         assert_eq!(kept, Some((120, Vec3::new(0.0, -1.62, 0.0))));
 
-        let mut run = HeadlessFrames::new(games()).add_plugin(PhysicsPlugin::new().with_substep_rate(60).expect("in range"));
+        let mut run = HeadlessFrames::new(games()).add_plugin(
+            PhysicsPlugin::new()
+                .with_substep_rate(60)
+                .expect("in range"),
+        );
         let errors = crate::systems::physics::errors_during(|| {
             for _ in 0..10 {
                 run.frame(1.0 / 60.0, |_, _, _, _| {});
             }
         });
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].contains("asked for 60 Hz") && errors[0].contains("120 Hz"), "{}", errors[0]);
+        assert!(
+            errors[0].contains("asked for 60 Hz") && errors[0].contains("120 Hz"),
+            "{}",
+            errors[0]
+        );
     }
 
     /// **The fixed tick and the world's rate are checked against each other.** At the default 60 Hz
@@ -285,7 +329,11 @@ mod tests {
     #[test]
     fn a_world_rate_that_is_not_a_multiple_of_the_tick_is_reported() {
         let errors = |hz: u32| {
-            let mut run = HeadlessFrames::new(World::new()).add_plugin(PhysicsPlugin::new().with_substep_rate(hz).expect("in range"));
+            let mut run = HeadlessFrames::new(World::new()).add_plugin(
+                PhysicsPlugin::new()
+                    .with_substep_rate(hz)
+                    .expect("in range"),
+            );
             crate::systems::physics::errors_during(|| {
                 for _ in 0..30 {
                     run.frame(1.0 / 60.0, |_, _, _, _| {});
@@ -294,7 +342,11 @@ mod tests {
         };
         let at_90 = errors(90);
         assert_eq!(at_90.len(), 1, "{at_90:?}");
-        assert!(at_90[0].contains("90 Hz") && at_90[0].contains("60 Hz or 120 Hz"), "{}", at_90[0]);
+        assert!(
+            at_90[0].contains("90 Hz") && at_90[0].contains("60 Hz or 120 Hz"),
+            "{}",
+            at_90[0]
+        );
         assert!(errors(120).is_empty());
     }
 }

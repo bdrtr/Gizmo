@@ -124,7 +124,12 @@ pub struct LocalShadowLayer {
 
 impl Default for LocalShadowLayer {
     fn default() -> Self {
-        Self { view_proj: Mat4::IDENTITY, near: LOCAL_SHADOW_NEAR, far: 1.0, texel_per_metre: 0.0 }
+        Self {
+            view_proj: Mat4::IDENTITY,
+            near: LOCAL_SHADOW_NEAR,
+            far: 1.0,
+            texel_per_metre: 0.0,
+        }
     }
 }
 
@@ -160,7 +165,11 @@ pub struct LocalShadows {
 impl Default for LocalShadows {
     /// No light casts.
     fn default() -> Self {
-        Self { layers: [LocalShadowLayer::default(); MAX_LOCAL_SHADOW_LAYERS], layer_count: 0, entries: [0; MAX_LIGHTS] }
+        Self {
+            layers: [LocalShadowLayer::default(); MAX_LOCAL_SHADOW_LAYERS],
+            layer_count: 0,
+            entries: [0; MAX_LIGHTS],
+        }
     }
 }
 
@@ -179,27 +188,46 @@ impl LocalShadows {
             let free = MAX_LOCAL_SHADOW_LAYERS - out.layer_count;
             let first = out.layer_count;
             match caster {
-                LocalShadowCaster::Spot { outer_angle, .. } if outer_angle.is_nan() || outer_angle <= 1e-4 => continue,
-                LocalShadowCaster::Spot { position, direction, outer_angle, radius }
-                    if outer_angle <= SPOT_FRUSTUM_MAX_ANGLE =>
+                LocalShadowCaster::Spot { outer_angle, .. }
+                    if outer_angle.is_nan() || outer_angle <= 1e-4 =>
                 {
+                    continue
+                }
+                LocalShadowCaster::Spot {
+                    position,
+                    direction,
+                    outer_angle,
+                    radius,
+                } if outer_angle <= SPOT_FRUSTUM_MAX_ANGLE => {
                     let direction = direction.normalize_or_zero();
-                    if free < 1 || !position.is_finite() || direction == Vec3::ZERO || !radius.is_finite() {
+                    if free < 1
+                        || !position.is_finite()
+                        || direction == Vec3::ZERO
+                        || !radius.is_finite()
+                    {
                         continue;
                     }
                     // Any axis square to the cone's will do; this one only has to not be parallel.
-                    let up = if direction.y.abs() < 0.99 { Vec3::Y } else { Vec3::X };
+                    let up = if direction.y.abs() < 0.99 {
+                        Vec3::Y
+                    } else {
+                        Vec3::X
+                    };
                     out.layers[first] =
                         LocalShadowLayer::new(position, direction, up, outer_angle.tan(), radius);
                     out.layer_count += 1;
                     out.entries[slot] = first as u32 + 1;
                 }
-                LocalShadowCaster::Spot { position, radius, .. } | LocalShadowCaster::Omni { position, radius } => {
+                LocalShadowCaster::Spot {
+                    position, radius, ..
+                }
+                | LocalShadowCaster::Omni { position, radius } => {
                     if free < CUBE_FACES.len() || !position.is_finite() || !radius.is_finite() {
                         continue;
                     }
                     for (face, (forward, up)) in CUBE_FACES.iter().enumerate() {
-                        out.layers[first + face] = LocalShadowLayer::new(position, *forward, *up, 1.0, radius);
+                        out.layers[first + face] =
+                            LocalShadowLayer::new(position, *forward, *up, 1.0, radius);
                     }
                     out.layer_count += CUBE_FACES.len();
                     out.entries[slot] = (first as u32 + 1) | LOCAL_SHADOW_CUBE;
@@ -216,12 +244,15 @@ impl LocalShadows {
     #[must_use]
     pub fn with_contact_shadows(mut self, lights: impl IntoIterator<Item = (usize, f32)>) -> Self {
         for (slot, metres) in lights {
-            let Some(entry) = self.entries.get_mut(slot) else { continue };
+            let Some(entry) = self.entries.get_mut(slot) else {
+                continue;
+            };
             if metres.is_nan() || metres <= 0.0 || metres.is_infinite() {
                 continue;
             }
             let millimetres = (metres * 1000.0).round().min(65_535.0) as u32;
-            *entry = (*entry & !(0xFFFF << CONTACT_SHADOW_SHIFT)) | (millimetres << CONTACT_SHADOW_SHIFT);
+            *entry = (*entry & !(0xFFFF << CONTACT_SHADOW_SHIFT))
+                | (millimetres << CONTACT_SHADOW_SHIFT);
         }
         self
     }
@@ -289,7 +320,11 @@ impl LocalShadowMaps {
         let layers = layers.max(1);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("local_shadow_layers"),
-            size: wgpu::Extent3d { width: res, height: res, depth_or_array_layers: layers },
+            size: wgpu::Extent3d {
+                width: res,
+                height: res,
+                depth_or_array_layers: layers,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -315,7 +350,11 @@ impl LocalShadowMaps {
                 })
             })
             .collect();
-        Self { texture, view, layer_views }
+        Self {
+            texture,
+            view,
+            layer_views,
+        }
     }
 
     /// How many layers it holds.
@@ -339,7 +378,10 @@ mod tests {
     }
 
     fn omni() -> LocalShadowCaster {
-        LocalShadowCaster::Omni { position: Vec3::new(0.0, 3.0, 0.0), radius: 10.0 }
+        LocalShadowCaster::Omni {
+            position: Vec3::new(0.0, 3.0, 0.0),
+            radius: 10.0,
+        }
     }
 
     /// Where `p` lands in `layer`: uv in 0..1 across the layer, and NDC depth.
@@ -354,9 +396,17 @@ mod tests {
     fn shader_face(d: Vec3) -> usize {
         let a = d.abs();
         if a.x >= a.y && a.x >= a.z {
-            if d.x >= 0.0 { 0 } else { 1 }
+            if d.x >= 0.0 {
+                0
+            } else {
+                1
+            }
         } else if a.y >= a.z {
-            if d.y >= 0.0 { 2 } else { 3 }
+            if d.y >= 0.0 {
+                2
+            } else {
+                3
+            }
         } else if d.z >= 0.0 {
             4
         } else {
@@ -367,13 +417,30 @@ mod tests {
     /// A spot within the single-layer limit takes one layer; a point light, and a spot past it, six.
     #[test]
     fn each_shape_takes_the_layers_it_needs() {
-        let plan = LocalShadows::plan([(0, spot(40.0)), (1, omni()), (2, spot(85.0)), (3, spot(79.0))]);
+        let plan = LocalShadows::plan([
+            (0, spot(40.0)),
+            (1, omni()),
+            (2, spot(85.0)),
+            (3, spot(79.0)),
+        ]);
         assert_eq!(plan.layers().len(), 1 + 6 + 6 + 1);
         assert_eq!(plan.entry(0), 1, "the spot's one layer is layer 0");
-        assert_eq!(plan.entry(1), 2 | LOCAL_SHADOW_CUBE, "the point light's cube starts at layer 1");
-        assert_eq!(plan.entry(2), 8 | LOCAL_SHADOW_CUBE, "a spot past 80° casts through a cube too");
+        assert_eq!(
+            plan.entry(1),
+            2 | LOCAL_SHADOW_CUBE,
+            "the point light's cube starts at layer 1"
+        );
+        assert_eq!(
+            plan.entry(2),
+            8 | LOCAL_SHADOW_CUBE,
+            "a spot past 80° casts through a cube too"
+        );
         assert_eq!(plan.entry(3), 14, "one just inside it through one layer");
-        assert_eq!(plan.entry(4), 0, "a light that asked for nothing casts nothing");
+        assert_eq!(
+            plan.entry(4),
+            0,
+            "a light that asked for nothing casts nothing"
+        );
     }
 
     /// The pool is shared in rank order: a light that does not fit is skipped, and a smaller one
@@ -389,7 +456,11 @@ mod tests {
         for i in 0..5 {
             assert_eq!(plan.entry(i), (6 * i as u32 + 1) | LOCAL_SHADOW_CUBE);
         }
-        assert_eq!(plan.entry(5), 0, "a sixth cube does not fit in the two layers left");
+        assert_eq!(
+            plan.entry(5),
+            0,
+            "a sixth cube does not fit in the two layers left"
+        );
         assert_eq!(plan.entry(6), 31, "the spot after it takes layer 30");
         assert_eq!(plan.entry(7), 32, "and the next one layer 31");
         assert_eq!(plan.entry(8), 0, "and then there are none");
@@ -400,11 +471,49 @@ mod tests {
     #[test]
     fn a_caster_that_cannot_be_projected_casts_nothing() {
         let bad = [
-            (0, LocalShadowCaster::Omni { position: Vec3::NAN, radius: 5.0 }),
-            (1, LocalShadowCaster::Spot { position: Vec3::ZERO, direction: Vec3::ZERO, outer_angle: 0.5, radius: 5.0 }),
-            (2, LocalShadowCaster::Spot { position: Vec3::ZERO, direction: Vec3::Y, outer_angle: 0.5, radius: f32::INFINITY }),
-            (3, LocalShadowCaster::Spot { position: Vec3::ZERO, direction: Vec3::Y, outer_angle: 0.0, radius: 5.0 }),
-            (4, LocalShadowCaster::Spot { position: Vec3::ZERO, direction: Vec3::Y, outer_angle: f32::NAN, radius: 5.0 }),
+            (
+                0,
+                LocalShadowCaster::Omni {
+                    position: Vec3::NAN,
+                    radius: 5.0,
+                },
+            ),
+            (
+                1,
+                LocalShadowCaster::Spot {
+                    position: Vec3::ZERO,
+                    direction: Vec3::ZERO,
+                    outer_angle: 0.5,
+                    radius: 5.0,
+                },
+            ),
+            (
+                2,
+                LocalShadowCaster::Spot {
+                    position: Vec3::ZERO,
+                    direction: Vec3::Y,
+                    outer_angle: 0.5,
+                    radius: f32::INFINITY,
+                },
+            ),
+            (
+                3,
+                LocalShadowCaster::Spot {
+                    position: Vec3::ZERO,
+                    direction: Vec3::Y,
+                    outer_angle: 0.0,
+                    radius: 5.0,
+                },
+            ),
+            (
+                4,
+                LocalShadowCaster::Spot {
+                    position: Vec3::ZERO,
+                    direction: Vec3::Y,
+                    outer_angle: f32::NAN,
+                    radius: 5.0,
+                },
+            ),
             (MAX_LIGHTS, omni()),
         ];
         let plan = LocalShadows::plan(bad);
@@ -421,15 +530,24 @@ mod tests {
         let layer = plan.layers()[0];
         let apex = Vec3::new(1.0, 4.0, -2.0);
         let (u, v, near_z) = project(&layer, apex + Vec3::NEG_Y * 2.0);
-        assert!((u - 0.5).abs() < 1e-5 && (v - 0.5).abs() < 1e-5, "the axis lands at ({u}, {v})");
+        assert!(
+            (u - 0.5).abs() < 1e-5 && (v - 0.5).abs() < 1e-5,
+            "the axis lands at ({u}, {v})"
+        );
         let (_, _, far_z) = project(&layer, apex + Vec3::NEG_Y * 8.0);
-        assert!(0.0 < near_z && near_z < far_z && far_z < 1.0, "depths {near_z} then {far_z}");
+        assert!(
+            0.0 < near_z && near_z < far_z && far_z < 1.0,
+            "depths {near_z} then {far_z}"
+        );
         // On the cone's edge, 3 m out: inside, the margin short of the border.
         let edge = apex + 3.0 * (Vec3::NEG_Y * angle.cos() + Vec3::X * angle.sin());
         let (u, v, _) = project(&layer, edge);
         let reach = (u - 0.5).abs().max((v - 0.5).abs());
         let margin = LOCAL_SHADOW_MARGIN_TEXELS / LOCAL_SHADOW_RES as f32;
-        assert!((reach - (0.5 - margin)).abs() < margin * 0.01, "the cone's edge lands at ({u}, {v})");
+        assert!(
+            (reach - (0.5 - margin)).abs() < margin * 0.01,
+            "the cone's edge lands at ({u}, {v})"
+        );
     }
 
     /// For every direction around a point light, the face the shader picks is a layer that holds
@@ -451,7 +569,9 @@ mod tests {
             seen[face] = true;
             let (u, v, z) = project(&plan.layers()[face], centre + d);
             assert!(
-                (margin..=1.0 - margin).contains(&u) && (margin..=1.0 - margin).contains(&v) && (0.0..1.0).contains(&z),
+                (margin..=1.0 - margin).contains(&u)
+                    && (margin..=1.0 - margin).contains(&v)
+                    && (0.0..1.0).contains(&z),
                 "direction {d} picks face {face}, where it lands at ({u}, {v}, {z})"
             );
         }
@@ -469,21 +589,47 @@ mod tests {
         let (a, _, _) = project(&layer, centre + Vec3::new(5.0, 0.0, 0.0));
         let (b, _, _) = project(&layer, centre + Vec3::new(5.0, 0.0, width));
         let texels = (a - b).abs() * LOCAL_SHADOW_RES as f32;
-        assert!((texels - 1.0).abs() < 1e-3, "one texel width moved {texels} texels");
+        assert!(
+            (texels - 1.0).abs() < 1e-3,
+            "one texel width moved {texels} texels"
+        );
     }
 
     /// A light's contact-shadow length rides its entry above its layers, and leaves them as they are;
     /// a light that casts no map gets one too.
     #[test]
     fn a_contact_shadow_length_rides_the_entry_above_the_layers() {
-        let plan = LocalShadows::plan([(1, LocalShadowCaster::Omni { position: Vec3::ZERO, radius: 5.0 })])
-            .with_contact_shadows([(1, 0.25), (3, 1.5), (4, -1.0), (5, f32::NAN), (MAX_LIGHTS, 1.0)]);
-        assert_eq!(plan.entry(1) & LOCAL_SHADOW_FIRST_MASK, 1, "the cube's first layer, as it was");
+        let plan = LocalShadows::plan([(
+            1,
+            LocalShadowCaster::Omni {
+                position: Vec3::ZERO,
+                radius: 5.0,
+            },
+        )])
+        .with_contact_shadows([
+            (1, 0.25),
+            (3, 1.5),
+            (4, -1.0),
+            (5, f32::NAN),
+            (MAX_LIGHTS, 1.0),
+        ]);
+        assert_eq!(
+            plan.entry(1) & LOCAL_SHADOW_FIRST_MASK,
+            1,
+            "the cube's first layer, as it was"
+        );
         assert_ne!(plan.entry(1) & LOCAL_SHADOW_CUBE, 0, "still a cube");
-        assert_eq!((plan.entry(1) >> CONTACT_SHADOW_SHIFT) & 0xFFFF, 250, "25 cm in millimetres");
-        assert_eq!(plan.entry(3), 1500 << CONTACT_SHADOW_SHIFT, "a light with no map: no layers, a length");
+        assert_eq!(
+            (plan.entry(1) >> CONTACT_SHADOW_SHIFT) & 0xFFFF,
+            250,
+            "25 cm in millimetres"
+        );
+        assert_eq!(
+            plan.entry(3),
+            1500 << CONTACT_SHADOW_SHIFT,
+            "a light with no map: no layers, a length"
+        );
         assert_eq!(plan.entry(4), 0, "a negative length is none");
         assert_eq!(plan.entry(5), 0, "and not a number is none");
     }
-
 }

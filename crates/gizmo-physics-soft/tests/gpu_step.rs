@@ -56,7 +56,8 @@ type Body = (BodyHandle, SoftBodyMesh, Transform);
 /// A 1 m block of 2×2×2 cells and 8 kg with its lowest corner at `min`, stretched by 30 % along x
 /// after its rest shape was taken, so it springs back.
 fn stretched_block(min: Vec3, youngs_modulus: f32) -> SoftBodyMesh {
-    let mut sb = SoftBodyMesh::block(min, Vec3::ONE, [2, 2, 2], 8.0, youngs_modulus, 0.3).expect("a valid block");
+    let mut sb = SoftBodyMesh::block(min, Vec3::ONE, [2, 2, 2], 8.0, youngs_modulus, 0.3)
+        .expect("a valid block");
     for node in &mut sb.nodes {
         node.position.x = min.x + (node.position.x - min.x) * 1.3;
     }
@@ -65,24 +66,42 @@ fn stretched_block(min: Vec3, youngs_modulus: f32) -> SoftBodyMesh {
 
 /// Steps the same bodies on the CPU and on the GPU, `frames` steps of `dt` cut into `substeps`,
 /// and returns the two results.
-fn both(gpu: &mut GpuCompute, bodies: Vec<SoftBodyMesh>, colliders: &[(BodyHandle, Transform, Collider)], gravity: Vec3, frames: usize) -> (Vec<SoftBodyMesh>, Vec<SoftBodyMesh>) {
+fn both(
+    gpu: &mut GpuCompute,
+    bodies: Vec<SoftBodyMesh>,
+    colliders: &[(BodyHandle, Transform, Collider)],
+    gravity: Vec3,
+    frames: usize,
+) -> (Vec<SoftBodyMesh>, Vec<SoftBodyMesh>) {
     let dt = 1.0 / 60.0;
-    let substeps = bodies.iter().map(|b| b.stable_substeps(dt)).max().unwrap_or(1);
+    let substeps = bodies
+        .iter()
+        .map(|b| b.stable_substeps(dt))
+        .max()
+        .unwrap_or(1);
     let h = dt / substeps as f32;
     let mut cpu = bodies.clone();
-    let mut on_gpu: Vec<Body> = bodies.into_iter().map(|b| (BodyHandle::from_id(0), b, Transform::default())).collect();
+    let mut on_gpu: Vec<Body> = bodies
+        .into_iter()
+        .map(|b| (BodyHandle::from_id(0), b, Transform::default()))
+        .collect();
     for _ in 0..frames * substeps {
         for b in &mut cpu {
             b.step(h, gravity, colliders);
         }
-        gpu.step_soft_bodies(&mut on_gpu, colliders, h, gravity).expect("a GPU step");
+        gpu.step_soft_bodies(&mut on_gpu, colliders, h, gravity)
+            .expect("a GPU step");
     }
     (cpu, on_gpu.into_iter().map(|(_, b, _)| b).collect())
 }
 
 /// The largest distance between a node on one side and the same node on the other.
 fn apart(a: &SoftBodyMesh, b: &SoftBodyMesh) -> f32 {
-    a.nodes.iter().zip(&b.nodes).map(|(a, b)| a.position.distance(b.position)).fold(0.0, f32::max)
+    a.nodes
+        .iter()
+        .zip(&b.nodes)
+        .map(|(a, b)| a.position.distance(b.position))
+        .fold(0.0, f32::max)
 }
 
 /// How far apart the two paths may end while nothing touches anything. Measured on this machine:
@@ -104,11 +123,20 @@ fn two_materials_in_one_step_each_keep_their_own() {
     let Some(mut gpu) = gpu() else { return };
     let soft = stretched_block(Vec3::new(0.0, 2.0, 0.0), 1.0e3);
     let stiff = stretched_block(Vec3::new(4.0, 2.0, 0.0), 2.0e4);
-    let (cpu, on_gpu) = both(&mut gpu, vec![soft.clone(), stiff.clone()], &[], Vec3::ZERO, 20);
+    let (cpu, on_gpu) = both(
+        &mut gpu,
+        vec![soft.clone(), stiff.clone()],
+        &[],
+        Vec3::ZERO,
+        20,
+    );
     for (i, name) in ["soft", "stiff"].into_iter().enumerate() {
         let gap = apart(&cpu[i], &on_gpu[i]);
         eprintln!("{name}: {gap} m apart");
-        assert!(gap < TOLERANCE, "the {name} block is {gap} m from the CPU's");
+        assert!(
+            gap < TOLERANCE,
+            "the {name} block is {gap} m from the CPU's"
+        );
     }
     // The control: the stiff block given the soft one's material — what the old shader did — ends
     // far from where it should, so the comparison above can tell the two apart.
@@ -117,7 +145,10 @@ fn two_materials_in_one_step_each_keep_their_own() {
     wrong.lambda = soft.lambda;
     let (as_soft, _) = both(&mut gpu, vec![wrong], &[], Vec3::ZERO, 20);
     let control = apart(&as_soft[0], &cpu[1]);
-    assert!(control > 100.0 * TOLERANCE, "a stiff block with a soft material ends only {control} m from the right one");
+    assert!(
+        control > 100.0 * TOLERANCE,
+        "a stiff block with a soft material ends only {control} m from the right one"
+    );
 }
 
 /// A block falling from below y = 0.1 m onto a floor at y = −3: it falls past where the shader had
@@ -131,20 +162,54 @@ fn a_block_falls_past_y_0_1_onto_the_floor_there_is() {
         Transform::new(Vec3::new(0.0, -3.5, 0.0)),
         Collider::box_collider(Vec3::new(10.0, 0.5, 10.0)),
     );
-    let block = SoftBodyMesh::block(Vec3::new(0.0, -1.0, 0.0), Vec3::ONE, [2, 2, 2], 8.0, 2.0e3, 0.3).expect("a valid block");
+    let block = SoftBodyMesh::block(
+        Vec3::new(0.0, -1.0, 0.0),
+        Vec3::ONE,
+        [2, 2, 2],
+        8.0,
+        2.0e3,
+        0.3,
+    )
+    .expect("a valid block");
     let gravity = Vec3::new(0.0, -9.81, 0.0);
     // Half a second: falling, a metre below where the old floor was, not yet down.
-    let (cpu, on_gpu) = both(&mut gpu, vec![block.clone()], std::slice::from_ref(&floor), gravity, 30);
+    let (cpu, on_gpu) = both(
+        &mut gpu,
+        vec![block.clone()],
+        std::slice::from_ref(&floor),
+        gravity,
+        30,
+    );
     let gap = apart(&cpu[0], &on_gpu[0]);
-    let lowest = on_gpu[0].nodes.iter().map(|n| n.position.y).fold(f32::INFINITY, f32::min);
+    let lowest = on_gpu[0]
+        .nodes
+        .iter()
+        .map(|n| n.position.y)
+        .fold(f32::INFINITY, f32::min);
     eprintln!("falling block: {gap} m apart, lowest node at {lowest}");
-    assert!(lowest < -2.0, "half a second down, the block is still falling; its lowest node is at {lowest}");
-    assert!(gap < TOLERANCE, "in the air the GPU's block is {gap} m from the CPU's");
+    assert!(
+        lowest < -2.0,
+        "half a second down, the block is still falling; its lowest node is at {lowest}"
+    );
+    assert!(
+        gap < TOLERANCE,
+        "in the air the GPU's block is {gap} m from the CPU's"
+    );
     // A second and a half: down, and bouncing on the floor.
     let (cpu, on_gpu) = both(&mut gpu, vec![block], &[floor], gravity, 90);
     let gap = apart(&cpu[0], &on_gpu[0]);
-    let lowest = on_gpu[0].nodes.iter().map(|n| n.position.y).fold(f32::INFINITY, f32::min);
+    let lowest = on_gpu[0]
+        .nodes
+        .iter()
+        .map(|n| n.position.y)
+        .fold(f32::INFINITY, f32::min);
     eprintln!("landed block: {gap} m apart, lowest node at {lowest}");
-    assert!((lowest - (-3.0)).abs() < 0.1, "the block is on the floor at y = −3; its lowest node is at {lowest}");
-    assert!(gap < AFTER_CONTACT, "on the floor the GPU's block is {gap} m from the CPU's");
+    assert!(
+        (lowest - (-3.0)).abs() < 0.1,
+        "the block is on the floor at y = −3; its lowest node is at {lowest}"
+    );
+    assert!(
+        gap < AFTER_CONTACT,
+        "on the floor the GPU's block is {gap} m from the CPU's"
+    );
 }

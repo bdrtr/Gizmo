@@ -34,22 +34,42 @@ pub fn default_scene_registry() -> SceneRegistry {
         .expect("built-in component 'Hitbox' registration must not conflict");
     reg.register_serializable::<gizmo_physics_core::components::Hurtbox>("Hurtbox")
         .expect("built-in component 'Hurtbox' registration must not conflict");
-    reg.register_serializable::<gizmo_physics_core::components::FighterController>("FighterController")
-        .expect("built-in component 'FighterController' registration must not conflict");
+    reg.register_serializable::<gizmo_physics_core::components::FighterController>(
+        "FighterController",
+    )
+    .expect("built-in component 'FighterController' registration must not conflict");
     // Physics and play, saved (scene fidelity, 2026-11-14): what a body is made of,
     // what moves it and what breaks it.
     macro_rules! builtin {
         ($ty:ty, $name:literal) => {
-            reg.register_serializable::<$ty>($name)
-                .expect(concat!("built-in component '", $name, "' registration must not conflict"));
+            reg.register_serializable::<$ty>($name).expect(concat!(
+                "built-in component '",
+                $name,
+                "' registration must not conflict"
+            ));
         };
     }
-    builtin!(gizmo_physics_core::components::PhysicsMaterial, "PhysicsMaterial");
-    builtin!(gizmo_physics_core::components::CharacterController, "CharacterController");
+    builtin!(
+        gizmo_physics_core::components::PhysicsMaterial,
+        "PhysicsMaterial"
+    );
+    builtin!(
+        gizmo_physics_core::components::CharacterController,
+        "CharacterController"
+    );
     builtin!(gizmo_physics_rigid::components::Breakable, "Breakable");
-    builtin!(gizmo_physics_rigid::components::KinematicTarget, "KinematicTarget");
-    builtin!(gizmo_physics_rigid::components::ExternalForce, "ExternalForce");
-    builtin!(gizmo_physics_rigid::components::EnvironmentForce, "EnvironmentForce");
+    builtin!(
+        gizmo_physics_rigid::components::KinematicTarget,
+        "KinematicTarget"
+    );
+    builtin!(
+        gizmo_physics_rigid::components::ExternalForce,
+        "ExternalForce"
+    );
+    builtin!(
+        gizmo_physics_rigid::components::EnvironmentForce,
+        "EnvironmentForce"
+    );
 
     // NOTE: scripting's `Script` component is registered separately by the layer
     // that owns both scenes and scripting (app / editor / facade), via
@@ -136,7 +156,11 @@ mod tests {
     fn default_registry_name_order_is_sorted_and_deterministic() {
         let a = default_scene_registry();
         let b = default_scene_registry();
-        assert_eq!(a.all_names(), b.all_names(), "registry order must be reproducible");
+        assert_eq!(
+            a.all_names(),
+            b.all_names(),
+            "registry order must be reproducible"
+        );
 
         let names = a.all_names();
         let mut sorted = names.clone();

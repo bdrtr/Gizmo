@@ -1,26 +1,45 @@
-
+use super::key::RowKey;
 use crate::editor_state::EditorState;
 use egui;
 use gizmo_core::World;
 use gizmo_math::Vec4;
 use gizmo_renderer::components::Material;
-use super::key::RowKey;
-
 
 /// A colour in linear HDR — emission, ambient — which a colour picker would clamp to 1: a channel
 /// at a time.
-fn hdr_row(ui: &mut egui::Ui, key: RowKey<'_>, field: &str, label: &str, value: &mut gizmo_math::Vec3) {
+fn hdr_row(
+    ui: &mut egui::Ui,
+    key: RowKey<'_>,
+    field: &str,
+    label: &str,
+    value: &mut gizmo_math::Vec3,
+) {
     ui.horizontal_wrapped(|ui| {
         key.diamond(ui, field);
         ui.label(label);
-        for (channel, v) in ["R", "G", "B"].into_iter().zip([&mut value.x, &mut value.y, &mut value.z]) {
-            ui.add(egui::DragValue::new(v).speed(0.01).range(0.0..=f32::MAX).prefix(channel));
+        for (channel, v) in
+            ["R", "G", "B"]
+                .into_iter()
+                .zip([&mut value.x, &mut value.y, &mut value.z])
+        {
+            ui.add(
+                egui::DragValue::new(v)
+                    .speed(0.01)
+                    .range(0.0..=f32::MAX)
+                    .prefix(channel),
+            );
         }
     });
 }
 
 /// A colour that is a fraction of the light passing — a tint: picked.
-fn tint_row(ui: &mut egui::Ui, key: RowKey<'_>, field: &str, label: &str, value: &mut gizmo_math::Vec3) {
+fn tint_row(
+    ui: &mut egui::Ui,
+    key: RowKey<'_>,
+    field: &str,
+    label: &str,
+    value: &mut gizmo_math::Vec3,
+) {
     ui.horizontal_wrapped(|ui| {
         key.diamond(ui, field);
         ui.label(label);
@@ -32,7 +51,15 @@ fn tint_row(ui: &mut egui::Ui, key: RowKey<'_>, field: &str, label: &str, value:
 }
 
 /// One number on a slider.
-fn slider(ui: &mut egui::Ui, key: RowKey<'_>, field: &str, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, hint: &str) {
+fn slider(
+    ui: &mut egui::Ui,
+    key: RowKey<'_>,
+    field: &str,
+    label: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    hint: &str,
+) {
     ui.horizontal_wrapped(|ui| {
         key.diamond(ui, field);
         ui.label(label);
@@ -53,7 +80,12 @@ pub fn draw_material_section(
     state: &mut EditorState,
 ) {
     let state = std::cell::RefCell::new(state);
-    let key = RowKey { world, state: &state, entity: entity_id, component: "Material" };
+    let key = RowKey {
+        world,
+        state: &state,
+        entity: entity_id,
+        component: "Material",
+    };
     let maps_key = key.of("Material.maps");
     // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
     let mut materials = unsafe { world.query_unchecked::<&mut Material>() };
@@ -272,24 +304,36 @@ pub fn draw_material_section(
     }
 }
 
-
-
 /// One texture slot: its name and path, a drop target for an image dragged from the asset browser,
 /// and a button that clears it. `Some(new)` when the slot changed this frame.
-fn texture_slot(ui: &mut egui::Ui, state: &mut EditorState, label: &str, current: Option<&str>) -> Option<Option<String>> {
+fn texture_slot(
+    ui: &mut egui::Ui,
+    state: &mut EditorState,
+    label: &str,
+    current: Option<&str>,
+) -> Option<Option<String>> {
     asset_slot(ui, state, label, current, &[".png", ".jpg", ".jpeg"])
 }
 
 /// One asset slot: its name and path, a drop target for a file of one of `extensions` dragged from
 /// the asset browser, and a button that clears it. `Some(new)` when the slot changed this frame.
-pub(crate) fn asset_slot(ui: &mut egui::Ui, state: &mut EditorState, label: &str, current: Option<&str>, extensions: &[&str]) -> Option<Option<String>> {
+pub(crate) fn asset_slot(
+    ui: &mut egui::Ui,
+    state: &mut EditorState,
+    label: &str,
+    current: Option<&str>,
+    extensions: &[&str],
+) -> Option<Option<String>> {
     let mut result = None;
     ui.horizontal(|ui| {
         let width = (ui.available_width() - 28.0).max(60.0);
-        let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
         let mut stroke = egui::Color32::from_rgb(50, 50, 50);
         if let Some(dragged) = state.dragged_asset.clone() {
-            let accepted = extensions.iter().any(|ext| dragged.to_lowercase().ends_with(ext));
+            let accepted = extensions
+                .iter()
+                .any(|ext| dragged.to_lowercase().ends_with(ext));
             if accepted && response.hovered() {
                 stroke = egui::Color32::YELLOW;
                 if ui.input(|i| i.pointer.any_released()) {
@@ -299,10 +343,21 @@ pub(crate) fn asset_slot(ui: &mut egui::Ui, state: &mut EditorState, label: &str
                 }
             }
         }
-        ui.painter().rect_stroke(rect, 2, egui::Stroke::new(1.0_f32, stroke), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            rect,
+            2,
+            egui::Stroke::new(1.0_f32, stroke),
+            egui::StrokeKind::Inside,
+        );
         let (text, color) = match current {
-            Some(path) => (format!("{label}: {path}"), egui::Color32::from_rgb(100, 200, 255)),
-            None => (format!("{label}: (Doku Sürükle & Bırak)"), egui::Color32::GRAY),
+            Some(path) => (
+                format!("{label}: {path}"),
+                egui::Color32::from_rgb(100, 200, 255),
+            ),
+            None => (
+                format!("{label}: (Doku Sürükle & Bırak)"),
+                egui::Color32::GRAY,
+            ),
         };
         ui.painter().with_clip_rect(rect).text(
             rect.left_center() + egui::vec2(8.0, 0.0),
@@ -311,7 +366,11 @@ pub(crate) fn asset_slot(ui: &mut egui::Ui, state: &mut EditorState, label: &str
             egui::FontId::proportional(12.0),
             color,
         );
-        if ui.add_enabled(current.is_some(), egui::Button::new("×").small()).on_hover_text("Clear").clicked() {
+        if ui
+            .add_enabled(current.is_some(), egui::Button::new("×").small())
+            .on_hover_text("Clear")
+            .clicked()
+        {
             result = Some(None);
         }
     });
@@ -329,15 +388,31 @@ mod tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device");
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[] });
-        Material::new(Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &layout, entries: &[] })))
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("a noop device");
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[],
+        });
+        Material::new(Arc::new(device.create_bind_group(
+            &wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &layout,
+                entries: &[],
+            },
+        )))
     }
 
     fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
@@ -355,15 +430,30 @@ mod tests {
 
     /// One frame of the material section, with the pointer at `pointer` (released there, if
     /// `release`), and the texts it painted.
-    fn frame(ctx: &egui::Context, world: &World, entity: gizmo_core::entity::Entity, state: &mut EditorState, pointer: Option<egui::Pos2>, release: bool) -> (Vec<String>, Vec<(String, egui::Rect)>) {
+    fn frame(
+        ctx: &egui::Context,
+        world: &World,
+        entity: gizmo_core::entity::Entity,
+        state: &mut EditorState,
+        pointer: Option<egui::Pos2>,
+        release: bool,
+    ) -> (Vec<String>, Vec<(String, egui::Rect)>) {
         let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 2000.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(420.0, 2000.0),
+            )),
             ..Default::default()
         };
         if let Some(p) = pointer {
             input.events.push(egui::Event::PointerMoved(p));
             if release {
-                input.events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+                input.events.push(egui::Event::PointerButton {
+                    pos: p,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Default::default(),
+                });
             }
         }
         let mut slots = Vec::new();
@@ -372,12 +462,17 @@ mod tests {
         });
         fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
             match shape {
-                egui::Shape::Text(t) => out.push((t.galley.text().to_string(), shape.visual_bounding_rect())),
+                egui::Shape::Text(t) => {
+                    out.push((t.galley.text().to_string(), shape.visual_bounding_rect()))
+                }
                 egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
                 _ => {}
             }
         }
-        output.shapes.iter().for_each(|c| walk(&c.shape, &mut slots));
+        output
+            .shapes
+            .iter()
+            .for_each(|c| walk(&c.shape, &mut slots));
         let t = texts(&output.shapes);
         output.drop_without_applying_deltas();
         (t, slots)
@@ -397,18 +492,41 @@ mod tests {
         // A first frame to open the section (egui lays a collapsing header out over two frames).
         frame(&ctx, &world, entity, &mut state, None, false);
         let (before, slots) = frame(&ctx, &world, entity, &mut state, None, false);
-        for slot in ["Normal", "Metallic-Roughness", "Emissive", "Occlusion", "Lightmap"] {
-            assert!(before.iter().any(|t| t.starts_with(&format!("{slot}:"))), "no {slot} slot in the material section: {before:?}");
+        for slot in [
+            "Normal",
+            "Metallic-Roughness",
+            "Emissive",
+            "Occlusion",
+            "Lightmap",
+        ] {
+            assert!(
+                before.iter().any(|t| t.starts_with(&format!("{slot}:"))),
+                "no {slot} slot in the material section: {before:?}"
+            );
         }
-        assert!(!before.iter().any(|t| t.contains("Lightmap intensity")), "an intensity for a lightmap the material has not got");
+        assert!(
+            !before.iter().any(|t| t.contains("Lightmap intensity")),
+            "an intensity for a lightmap the material has not got"
+        );
 
-        let at = slots.iter().find(|(t, _)| t.starts_with("Lightmap:")).map(|(_, r)| r.center()).expect("the lightmap slot");
+        let at = slots
+            .iter()
+            .find(|(t, _)| t.starts_with("Lightmap:"))
+            .map(|(_, r)| r.center())
+            .expect("the lightmap slot");
         state.dragged_asset = Some("demo/assets/baked/room_lightmap.png".into());
         frame(&ctx, &world, entity, &mut state, Some(at), false);
         frame(&ctx, &world, entity, &mut state, Some(at), true);
         let maps = world.query::<&Material>().get(entity).unwrap().maps.clone();
-        assert_eq!(maps.lightmap.as_deref(), Some("demo/assets/baked/room_lightmap.png"), "the drop did not set the lightmap");
+        assert_eq!(
+            maps.lightmap.as_deref(),
+            Some("demo/assets/baked/room_lightmap.png"),
+            "the drop did not set the lightmap"
+        );
         let (after, _) = frame(&ctx, &world, entity, &mut state, None, false);
-        assert!(after.iter().any(|t| t.contains("Lightmap intensity")), "no intensity for the lightmap the material has now: {after:?}");
+        assert!(
+            after.iter().any(|t| t.contains("Lightmap intensity")),
+            "no intensity for the lightmap the material has now: {after:?}"
+        );
     }
 }

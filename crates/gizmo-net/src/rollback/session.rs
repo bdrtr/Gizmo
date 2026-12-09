@@ -67,10 +67,13 @@ pub struct LoopbackTransport {
     sent: u32,
 }
 
-type LoopbackQueue = std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<(u32, NetworkPacket)>>>;
+type LoopbackQueue =
+    std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<(u32, NetworkPacket)>>>;
 
 /// The queue, even if a thread panicked holding it — a test transport has nothing to protect.
-fn lock_queue(q: &LoopbackQueue) -> std::sync::MutexGuard<'_, std::collections::VecDeque<(u32, NetworkPacket)>> {
+fn lock_queue(
+    q: &LoopbackQueue,
+) -> std::sync::MutexGuard<'_, std::collections::VecDeque<(u32, NetworkPacket)>> {
     q.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -99,8 +102,20 @@ impl LoopbackTransport {
         let a = Arc::new(Mutex::new(VecDeque::new()));
         let b = Arc::new(Mutex::new(VecDeque::new()));
         (
-            Self { inbox: a.clone(), outbox: b.clone(), lag, drop_modulo, sent: 0 },
-            Self { inbox: b, outbox: a, lag, drop_modulo, sent: 0 },
+            Self {
+                inbox: a.clone(),
+                outbox: b.clone(),
+                lag,
+                drop_modulo,
+                sent: 0,
+            },
+            Self {
+                inbox: b,
+                outbox: a,
+                lag,
+                drop_modulo,
+                sent: 0,
+            },
         )
     }
 }
@@ -257,7 +272,15 @@ impl<T: Transport> RollbackSession<T> {
         max_rollback: u64,
         fixed_dt: f32,
     ) -> Self {
-        Self::with_state(world, (), transport, local_id, remote_id, max_rollback, fixed_dt)
+        Self::with_state(
+            world,
+            (),
+            transport,
+            local_id,
+            remote_id,
+            max_rollback,
+            fixed_dt,
+        )
     }
 }
 
@@ -362,7 +385,13 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
             h.write_u32(fixed_dt.to_bits());
             h.finish()
         });
-        NetworkPacket::Hello { protocol: ROLLBACK_PROTOCOL, player: self.local_id, expects: self.remote_id, world: start, answer }
+        NetworkPacket::Hello {
+            protocol: ROLLBACK_PROTOCOL,
+            player: self.local_id,
+            expects: self.remote_id,
+            world: start,
+            answer,
+        }
     }
 
     /// The peer's opening against this one's, which it is answered with unless it is an answer
@@ -382,17 +411,33 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
             return;
         }
         self.handshake = if protocol != ROLLBACK_PROTOCOL {
-            Handshake::Refused(Mismatch::Protocol { ours: ROLLBACK_PROTOCOL, theirs: protocol })
+            Handshake::Refused(Mismatch::Protocol {
+                ours: ROLLBACK_PROTOCOL,
+                theirs: protocol,
+            })
         } else if (player, expects) != (self.remote_id, self.local_id) {
-            Handshake::Refused(Mismatch::Players { ours: (self.local_id, self.remote_id), theirs: (player, expects) })
+            Handshake::Refused(Mismatch::Players {
+                ours: (self.local_id, self.remote_id),
+                theirs: (player, expects),
+            })
         } else if world != ours {
-            Handshake::Refused(Mismatch::World { ours, theirs: world })
+            Handshake::Refused(Mismatch::World {
+                ours,
+                theirs: world,
+            })
         } else {
             Handshake::Agreed
         };
         match self.handshake {
-            Handshake::Refused(why) => tracing::error!(?why, "the rollback peer will not step alike; the session stops"),
-            _ => tracing::info!(local_id = self.local_id, remote_id = self.remote_id, "rollback peers agree"),
+            Handshake::Refused(why) => tracing::error!(
+                ?why,
+                "the rollback peer will not step alike; the session stops"
+            ),
+            _ => tracing::info!(
+                local_id = self.local_id,
+                remote_id = self.remote_id,
+                "rollback peers agree"
+            ),
         }
     }
 
@@ -405,7 +450,8 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
     /// and the two never agreed again. In steady play this hovers around the one-way lag in
     /// ticks; a peer far ahead of that should wait — [`try_advance`](Self::try_advance) does.
     pub fn frames_ahead(&self) -> u64 {
-        self.tick.saturating_sub(self.remote_tick.map_or(0, |t| t + 1))
+        self.tick
+            .saturating_sub(self.remote_tick.map_or(0, |t| t + 1))
     }
 
     /// Drains the transport without simulating: stores the remote inputs that arrived and notes
@@ -420,7 +466,14 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
         }
         let t = self.tick;
         for pkt in self.transport.poll() {
-            if let NetworkPacket::Hello { protocol, player, expects, world, answer } = pkt {
+            if let NetworkPacket::Hello {
+                protocol,
+                player,
+                expects,
+                world,
+                answer,
+            } = pkt
+            {
                 self.heard((protocol, player, expects), world, answer);
                 continue;
             }
@@ -432,7 +485,10 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
                     || predicted.joystick_x != ri.joystick_x
                     || predicted.joystick_y != ri.joystick_y;
                 if diverged && ri.tick < t {
-                    self.pending_rollback = Some(self.pending_rollback.map_or(ri.tick, |cur| cur.min(ri.tick)));
+                    self.pending_rollback = Some(
+                        self.pending_rollback
+                            .map_or(ri.tick, |cur| cur.min(ri.tick)),
+                    );
                 }
             }
         }
@@ -447,8 +503,18 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
     /// held back to the slower one. Pick `max_lead` above the one-way lag in ticks (a 50 ms
     /// link is 3 ticks at 60 Hz) and below `max_rollback`, so a late input can always still be
     /// rolled back to.
-    pub fn try_advance(&mut self, local_input: PlayerInput, apply: &ApplyInput, max_lead: u64) -> bool {
-        self.try_advance_with(local_input, &|w, _, p, i| apply(w, p, i), &|_, _| {}, max_lead)
+    pub fn try_advance(
+        &mut self,
+        local_input: PlayerInput,
+        apply: &ApplyInput,
+        max_lead: u64,
+    ) -> bool {
+        self.try_advance_with(
+            local_input,
+            &|w, _, p, i| apply(w, p, i),
+            &|_, _| {},
+            max_lead,
+        )
     }
 
     /// [`try_advance`](Self::try_advance) for a session with game state: `apply` may change the
@@ -514,7 +580,12 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
     /// each re-simulated one — and is where a game decides what the step meant (a goal, a
     /// round's end), so a rollback decides it again.
     #[tracing::instrument(skip_all, name = "rollback_advance")]
-    pub fn advance_with(&mut self, mut local_input: PlayerInput, apply: &ApplyInputWith<'_, S>, rule: &StepRule<'_, S>) {
+    pub fn advance_with(
+        &mut self,
+        mut local_input: PlayerInput,
+        apply: &ApplyInputWith<'_, S>,
+        rule: &StepRule<'_, S>,
+    ) {
         if matches!(self.handshake, Handshake::Refused(_)) {
             // Still answering: the peer may not have heard why yet.
             self.poll_remote();
@@ -544,7 +615,8 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
                 self.world.restore_snapshot(&snap);
                 self.state = state;
                 for rt in target..t {
-                    self.snaps.insert(rt, (self.world.snapshot(), self.state.clone()));
+                    self.snaps
+                        .insert(rt, (self.world.snapshot(), self.state.clone()));
                     let li = self.local_buf.get_or_predict(rt);
                     let rr = self.remote_buf.get_or_predict(rt);
                     self.simulate_tick(rt, &li, &rr, apply, rule);
@@ -567,7 +639,8 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
         }
 
         // t'nin başını kaydet, iki oyuncunun girdisini uygula, ilerle.
-        self.snaps.insert(t, (self.world.snapshot(), self.state.clone()));
+        self.snaps
+            .insert(t, (self.world.snapshot(), self.state.clone()));
         let ri = self.remote_buf.get_or_predict(t);
         self.simulate_tick(t, &local_input, &ri, apply, rule);
         self.tick += 1;
@@ -583,9 +656,9 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gizmo_physics_rigid::BodyHandle;
     use gizmo_math::Vec3;
     use gizmo_physics_core::{Collider, Transform};
+    use gizmo_physics_rigid::BodyHandle;
     use gizmo_physics_rigid::{PhysicsWorld, RigidBody, Velocity};
 
     const DT: f32 = 1.0 / 60.0;
@@ -593,23 +666,36 @@ mod tests {
     // player 0 → cisim idx 1, player 1 → cisim idx 2 (zemin idx 0). Bağımsız cisimler →
     // uygulama sırası önemsiz (komütatif).
     fn body_of(player_id: u32) -> usize {
-        if player_id == 0 { 1 } else { 2 }
+        if player_id == 0 {
+            1
+        } else {
+            2
+        }
     }
 
     fn build_scene() -> PhysicsWorld {
         let mut w = PhysicsWorld::new();
         let mut g = RigidBody::new_static();
         g.wake_up();
-        w.add_body(BodyHandle::from_id(0), g, Transform::new(Vec3::new(0.0, -1.0, 0.0)),
-            Velocity::default(), Collider::box_collider(Vec3::new(20.0, 1.0, 20.0)));
+        w.add_body(
+            BodyHandle::from_id(0),
+            g,
+            Transform::new(Vec3::new(0.0, -1.0, 0.0)),
+            Velocity::default(),
+            Collider::box_collider(Vec3::new(20.0, 1.0, 20.0)),
+        );
         for id in 1..=3u32 {
             let mut rb = RigidBody::new(1.0, true);
             rb.wake_up();
             let col = Collider::box_collider(Vec3::splat(0.5));
             rb.update_inertia_from_collider(&col);
-            w.add_body(BodyHandle::from_id(id), rb,
+            w.add_body(
+                BodyHandle::from_id(id),
+                rb,
                 Transform::new(Vec3::new(id as f32 * 1.02 - 1.5, 0.5, 0.0)),
-                Velocity::default(), col);
+                Velocity::default(),
+                col,
+            );
         }
         w
     }
@@ -625,7 +711,12 @@ mod tests {
 
     fn input_for(player: u32, tick: usize) -> PlayerInput {
         let r = (tick.wrapping_mul(if player == 0 { 2654435761 } else { 40503 }) >> 20) % 7;
-        PlayerInput { tick: tick as u64, buttons: 0, joystick_x: (r as i8 - 3) * 30, joystick_y: 0 }
+        PlayerInput {
+            tick: tick as u64,
+            buttons: 0,
+            joystick_x: (r as i8 - 3) * 30,
+            joystick_y: 0,
+        }
     }
 
     /// Two sessions over a pair, `b_world` for the second peer; both driven with `try_advance`
@@ -635,7 +726,10 @@ mod tests {
         b_ids: (u32, u32),
         drop_modulo: u32,
         frames: usize,
-    ) -> (RollbackSession<LoopbackTransport>, RollbackSession<LoopbackTransport>) {
+    ) -> (
+        RollbackSession<LoopbackTransport>,
+        RollbackSession<LoopbackTransport>,
+    ) {
         let (mut ta, mut tb) = LoopbackTransport::pair(2, drop_modulo);
         // One packet out of each first, so with every second one dropped each peer's first
         // opening is the one lost.
@@ -656,8 +750,16 @@ mod tests {
     #[test]
     fn peers_set_up_alike_agree_and_play() {
         let (a, b) = opening(build_scene(), (1, 0), 2, 40);
-        assert_eq!((a.handshake(), b.handshake()), (Handshake::Agreed, Handshake::Agreed));
-        assert!(a.tick > 20 && b.tick > 20, "agreed but held: ticks {} and {}", a.tick, b.tick);
+        assert_eq!(
+            (a.handshake(), b.handshake()),
+            (Handshake::Agreed, Handshake::Agreed)
+        );
+        assert!(
+            a.tick > 20 && b.tick > 20,
+            "agreed but held: ticks {} and {}",
+            a.tick,
+            b.tick
+        );
     }
 
     /// A peer whose world would step differently — another substep rate, gravity or solver
@@ -670,15 +772,25 @@ mod tests {
         let mut iterations = build_scene();
         iterations.solver.iterations += 1;
         let differences = [
-            ("substep rate", build_scene().with_substep_rate(120).unwrap()),
-            ("gravity", build_scene().with_gravity(Vec3::new(0.0, -9.0, 0.0))),
+            (
+                "substep rate",
+                build_scene().with_substep_rate(120).unwrap(),
+            ),
+            (
+                "gravity",
+                build_scene().with_gravity(Vec3::new(0.0, -9.0, 0.0)),
+            ),
             ("solver iterations", iterations),
             ("a body's mass", heavier),
         ];
         for (what, b_world) in differences {
             let (a, b) = opening(b_world, (1, 0), 0, 30);
             for (peer, s) in [("a", &a), ("b", &b)] {
-                assert!(matches!(s.handshake(), Handshake::Refused(Mismatch::World { .. })), "{what}: {peer} {:?}", s.handshake());
+                assert!(
+                    matches!(s.handshake(), Handshake::Refused(Mismatch::World { .. })),
+                    "{what}: {peer} {:?}",
+                    s.handshake()
+                );
                 assert_eq!(s.tick, 0, "{what}: {peer} simulated with a peer it refused");
             }
         }
@@ -688,8 +800,17 @@ mod tests {
     #[test]
     fn peers_whose_ids_do_not_mirror_are_refused() {
         let (a, b) = opening(build_scene(), (0, 1), 0, 30);
-        assert_eq!(a.handshake(), Handshake::Refused(Mismatch::Players { ours: (0, 1), theirs: (0, 1) }));
-        assert!(matches!(b.handshake(), Handshake::Refused(Mismatch::Players { .. })));
+        assert_eq!(
+            a.handshake(),
+            Handshake::Refused(Mismatch::Players {
+                ours: (0, 1),
+                theirs: (0, 1)
+            })
+        );
+        assert!(matches!(
+            b.handshake(),
+            Handshake::Refused(Mismatch::Players { .. })
+        ));
         assert_eq!((a.tick, b.tick), (0, 0));
     }
 
@@ -721,7 +842,10 @@ mod tests {
             a.try_advance(input_for(0, f), apply_fn, 8);
             b.advance(input_for(1, f), apply_fn);
         }
-        assert_eq!((a.handshake(), b.handshake()), (Handshake::Agreed, Handshake::Agreed));
+        assert_eq!(
+            (a.handshake(), b.handshake()),
+            (Handshake::Agreed, Handshake::Agreed)
+        );
         assert!(a.tick > 0);
     }
 
@@ -731,15 +855,30 @@ mod tests {
     fn advance_stops_once_the_peer_is_refused() {
         let (ta, tb) = LoopbackTransport::pair(3, 0);
         let mut a = RollbackSession::new(build_scene(), LosesOpenings(ta, 5), 0, 1, 32, DT);
-        let mut b = RollbackSession::new(build_scene().with_substep_rate(120).unwrap(), LosesOpenings(tb, 0), 1, 0, 32, DT);
+        let mut b = RollbackSession::new(
+            build_scene().with_substep_rate(120).unwrap(),
+            LosesOpenings(tb, 0),
+            1,
+            0,
+            32,
+            DT,
+        );
         let apply_fn: &ApplyInput = &apply;
         for f in 0..40 {
             a.advance(input_for(0, f), apply_fn);
             b.advance(input_for(1, f), apply_fn);
         }
         for (peer, s) in [("a", &a), ("b", &b)] {
-            assert!(matches!(s.handshake(), Handshake::Refused(Mismatch::World { .. })), "{peer}: {:?}", s.handshake());
-            assert!(s.tick > 0 && s.tick < 40, "{peer} ran {} ticks: it should run until it heard, then stop", s.tick);
+            assert!(
+                matches!(s.handshake(), Handshake::Refused(Mismatch::World { .. })),
+                "{peer}: {:?}",
+                s.handshake()
+            );
+            assert!(
+                s.tick > 0 && s.tick < 40,
+                "{peer} ran {} ticks: it should run until it heard, then stop",
+                s.tick
+            );
         }
     }
 
@@ -752,8 +891,16 @@ mod tests {
         // Ground truth: tek dünya, her tick İKİ oyuncunun gerçek girdisiyle.
         let mut gt = build_scene();
         for t in 0..total {
-            let i0 = if t < N { input_for(0, t) } else { PlayerInput::empty(t as u64) };
-            let i1 = if t < N { input_for(1, t) } else { PlayerInput::empty(t as u64) };
+            let i0 = if t < N {
+                input_for(0, t)
+            } else {
+                PlayerInput::empty(t as u64)
+            };
+            let i1 = if t < N {
+                input_for(1, t)
+            } else {
+                PlayerInput::empty(t as u64)
+            };
             apply(&mut gt, 0, &i0);
             apply(&mut gt, 1, &i1);
             gt.step(DT).ok();
@@ -767,15 +914,27 @@ mod tests {
         let apply_fn: &ApplyInput = &apply;
 
         for t in 0..total {
-            let ia = if t < N { input_for(0, t) } else { PlayerInput::empty(t as u64) };
-            let ib = if t < N { input_for(1, t) } else { PlayerInput::empty(t as u64) };
+            let ia = if t < N {
+                input_for(0, t)
+            } else {
+                PlayerInput::empty(t as u64)
+            };
+            let ib = if t < N {
+                input_for(1, t)
+            } else {
+                PlayerInput::empty(t as u64)
+            };
             a.advance(ia, apply_fn);
             b.advance(ib, apply_fn);
         }
 
         // Her iki peer birbirine VE ground-truth'a yakınsamalı (senkron).
         assert_eq!(a.state_hash(), b.state_hash(), "iki peer ayrıştı (desync)");
-        assert_eq!(a.state_hash(), truth, "peer A ground-truth'a yakınsamadı (lag/loss sonrası)");
+        assert_eq!(
+            a.state_hash(),
+            truth,
+            "peer A ground-truth'a yakınsamadı (lag/loss sonrası)"
+        );
     }
 
     /// One peer starts `late` frames after the other; both play `N` ticks of real input then
@@ -786,8 +945,16 @@ mod tests {
         let total = N + 40;
         let mut gt = build_scene();
         for t in 0..total {
-            let i0 = if t < N { input_for(0, t) } else { PlayerInput::empty(t as u64) };
-            let i1 = if t < N { input_for(1, t) } else { PlayerInput::empty(t as u64) };
+            let i0 = if t < N {
+                input_for(0, t)
+            } else {
+                PlayerInput::empty(t as u64)
+            };
+            let i1 = if t < N {
+                input_for(1, t)
+            } else {
+                PlayerInput::empty(t as u64)
+            };
             apply(&mut gt, 0, &i0);
             apply(&mut gt, 1, &i1);
             gt.step(DT).ok();
@@ -797,7 +964,11 @@ mod tests {
         let mut b = RollbackSession::new(build_scene(), tb, 1, 0, 32, DT);
         let apply_fn: &ApplyInput = &apply;
         let input = |player: u32, t: u64| {
-            if (t as usize) < N { input_for(player, t as usize) } else { PlayerInput::empty(t) }
+            if (t as usize) < N {
+                input_for(player, t as usize)
+            } else {
+                PlayerInput::empty(t)
+            }
         };
         let step = |s: &mut RollbackSession<LoopbackTransport>, player: u32| {
             let i = input(player, s.tick);
@@ -830,7 +1001,10 @@ mod tests {
     fn a_peer_that_starts_late_desyncs_without_time_sync() {
         // The measurement behind `try_advance`: 50 frames late against a 32-tick window.
         let (a, b, _) = late_start(50, None);
-        assert_ne!(a, b, "expected the plain advance to desync after a late start");
+        assert_ne!(
+            a, b,
+            "expected the plain advance to desync after a late start"
+        );
     }
 
     #[test]
@@ -870,7 +1044,12 @@ mod tests {
         }
     }
     fn shove_input(player: u32, t: u64) -> PlayerInput {
-        PlayerInput { tick: t, buttons: 0, joystick_x: if player == 0 && t < PUSH { 127 } else { 0 }, joystick_y: 0 }
+        PlayerInput {
+            tick: t,
+            buttons: 0,
+            joystick_x: if player == 0 && t < PUSH { 127 } else { 0 },
+            joystick_y: 0,
+        }
     }
     #[derive(Clone, Debug, PartialEq)]
     struct Goals {
@@ -879,7 +1058,10 @@ mod tests {
     }
     impl Default for Goals {
         fn default() -> Self {
-            Self { count: 0, max_x: f32::NEG_INFINITY }
+            Self {
+                count: 0,
+                max_x: f32::NEG_INFINITY,
+            }
         }
     }
     fn goal_line(w: &mut PhysicsWorld, g: &mut Goals) {
@@ -903,7 +1085,11 @@ mod tests {
             gt.step(DT).ok();
             goal_line(&mut gt, &mut truth);
         }
-        assert_eq!(truth.count, 0, "the real run must not score (it reached {:.2})", truth.max_x);
+        assert_eq!(
+            truth.count, 0,
+            "the real run must not score (it reached {:.2})",
+            truth.max_x
+        );
         let (ta, tb) = LoopbackTransport::pair(12, 0);
         let mut a = RollbackSession::with_state(build_scene(), Goals::default(), ta, 1, 0, 32, DT);
         let mut b = RollbackSession::with_state(build_scene(), Goals::default(), tb, 0, 1, 32, DT);
@@ -913,8 +1099,14 @@ mod tests {
             a.advance_with(shove_input(1, t), &shove, &goal_line);
             predicted_a_goal |= a.state.count == 1;
         }
-        assert!(predicted_a_goal, "the scenario must score on the prediction, or it tests nothing");
-        assert_eq!(a.state, truth, "a goal scored on a prediction outlived the rollback");
+        assert!(
+            predicted_a_goal,
+            "the scenario must score on the prediction, or it tests nothing"
+        );
+        assert_eq!(
+            a.state, truth,
+            "a goal scored on a prediction outlived the rollback"
+        );
         assert_eq!(b.state, truth);
         assert_eq!(a.state_hash(), gt.state_hash());
     }
@@ -962,7 +1154,10 @@ mod tests {
     fn loopback_delivers_one_way_across_the_pair() {
         let (mut a, mut b) = LoopbackTransport::pair(0, 0);
         a.send(&ping(1));
-        assert!(a.poll().is_empty(), "gönderen kendi paketini almamalı (tek yönlü)");
+        assert!(
+            a.poll().is_empty(),
+            "gönderen kendi paketini almamalı (tek yönlü)"
+        );
         let got = b.poll();
         assert_eq!(got.len(), 1);
         assert_eq!(ping_ts(&got[0]), 1);
@@ -997,6 +1192,10 @@ mod tests {
         for ts in 1..=5 {
             a.send(&ping(ts));
         }
-        assert_eq!(b.poll().len(), 5, "drop_modulo=0 iken hiçbir paket düşmemeli");
+        assert_eq!(
+            b.poll().len(),
+            5,
+            "drop_modulo=0 iken hiçbir paket düşmemeli"
+        );
     }
 }

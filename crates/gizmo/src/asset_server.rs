@@ -73,7 +73,10 @@ impl AssetServer {
     /// what lets a scene be built before its geometry has arrived.
     pub fn load_mesh(&mut self, path: &str) -> Handle<Mesh> {
         if let Some(handle) = self.mesh_paths.get(path) {
-            tracing::trace!(path, "load_mesh: önbellek isabeti, mevcut handle döndürülüyor");
+            tracing::trace!(
+                path,
+                "load_mesh: önbellek isabeti, mevcut handle döndürülüyor"
+            );
             return handle.clone();
         }
         let handle = crate::core::asset::Handle::weak(crate::core::asset::HandleId::new());
@@ -105,7 +108,9 @@ pub fn asset_server_update_system(
             // Check if mesh needs reloading
             if let Some(handle) = server.mesh_paths.get(&path_str) {
                 tracing::info!(path = %path_str, "AssetWatcher: mesh diskte değişti, yeniden yükleniyor (hot-reload)");
-                server.loader.request_obj_load(path_str.clone(), handle.id.0);
+                server
+                    .loader
+                    .request_obj_load(path_str.clone(), handle.id.0);
             }
         }
     }
@@ -149,7 +154,10 @@ pub fn asset_server_update_system(
         return;
     }
 
-    tracing::debug!(obj_count, "asset_server_update: tamamlanan OBJ mesh'leri GPU'ya yükleniyor");
+    tracing::debug!(
+        obj_count,
+        "asset_server_update: tamamlanan OBJ mesh'leri GPU'ya yükleniyor"
+    );
     for obj in completed.objs {
         let mesh_source = format!("obj:{}", obj.path);
         tracing::trace!(
@@ -163,7 +171,9 @@ pub fn asset_server_update_system(
             .device()
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(&format!("Obj VBuf: {}", obj.path)),
-                contents: bytemuck::cast_slice(&crate::renderer::gpu_types::pack_vertices(&obj.vertices)),
+                contents: bytemuck::cast_slice(&crate::renderer::gpu_types::pack_vertices(
+                    &obj.vertices,
+                )),
                 usage: wgpu::BufferUsages::VERTEX,
             });
         let mesh = Mesh::new(

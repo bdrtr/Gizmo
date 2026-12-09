@@ -1,11 +1,11 @@
 use core::{fmt::Write, hint::black_box, iter, time::Duration};
 
-use std::collections::HashMap;
 use bevy_reflect::map::{DynamicMap, Map};
 use criterion::{
-    criterion_group, criterion_main, measurement::Measurement, AxisScale, BatchSize, BenchmarkGroup, BenchmarkId,
-    Criterion, PlotConfiguration, Throughput,
+    criterion_group, criterion_main, measurement::Measurement, AxisScale, BatchSize,
+    BenchmarkGroup, BenchmarkId, Criterion, PlotConfiguration, Throughput,
 };
+use std::collections::HashMap;
 
 macro_rules! bench {
     ($name:expr) => {

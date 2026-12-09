@@ -52,7 +52,11 @@ impl SavedFluid {
         Self {
             positions: particles.iter().map(|p| p.position).collect(),
             velocities: particles.iter().map(|p| p.velocity).collect(),
-            phases: if phases.iter().all(|&p| p == 0) { Vec::new() } else { phases },
+            phases: if phases.iter().all(|&p| p == 0) {
+                Vec::new()
+            } else {
+                phases
+            },
             leftover,
         }
     }
@@ -77,8 +81,17 @@ impl SavedFluid {
 
 impl FluidState {
     /// Links it to `fluid`'s particles, the first `count` of them, and its clock.
-    pub fn link(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, fluid: &super::GpuFluidSystem, count: u32) {
-        let same = self.link.as_ref().is_some_and(|l| l.count == count && l.buffer == fluid.particles_buffer);
+    pub fn link(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        fluid: &super::GpuFluidSystem,
+        count: u32,
+    ) {
+        let same = self
+            .link
+            .as_ref()
+            .is_some_and(|l| l.count == count && l.buffer == fluid.particles_buffer);
         if !same {
             self.link = Some(FluidLink {
                 device: device.clone(),
@@ -93,7 +106,9 @@ impl FluidState {
     /// The water a scene file brought, taken once — to be given to the solver — as particles at
     /// `rest_density`, and the time its clock still owed. `None` when there is none waiting.
     pub fn take_saved(&mut self, rest_density: f32) -> Option<(Vec<FluidParticle>, f32)> {
-        self.saved.take().map(|s| (s.particles(rest_density), s.leftover))
+        self.saved
+            .take()
+            .map(|s| (s.particles(rest_density), s.leftover))
     }
 
     /// Whether water from a scene file is waiting to be given to the solver.
@@ -106,13 +121,19 @@ impl FluidState {
         match &self.link {
             Some(l) => {
                 let size = l.count as u64 * std::mem::size_of::<FluidParticle>() as u64;
-                let leftover = f32::from_bits(l.leftover.load(std::sync::atomic::Ordering::Relaxed));
+                let leftover =
+                    f32::from_bits(l.leftover.load(std::sync::atomic::Ordering::Relaxed));
                 if size == 0 {
                     return Ok(Some(Arc::new(SavedFluid::of(&[], leftover))));
                 }
                 let bytes = super::system::read_buffer(&l.device, &l.queue, &l.buffer, size)
-                    .ok_or_else(|| "the fluid's particles could not be read back from the GPU".to_string())?;
-                Ok(Some(Arc::new(SavedFluid::of(bytemuck::cast_slice(&bytes), leftover))))
+                    .ok_or_else(|| {
+                        "the fluid's particles could not be read back from the GPU".to_string()
+                    })?;
+                Ok(Some(Arc::new(SavedFluid::of(
+                    bytemuck::cast_slice(&bytes),
+                    leftover,
+                ))))
             }
             None => Ok(self.saved.clone()),
         }
@@ -131,7 +152,10 @@ impl serde::Serialize for FluidState {
 impl<'de> serde::Deserialize<'de> for FluidState {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let saved = SavedFluid::deserialize(deserializer)?;
-        Ok(Self { link: None, saved: (!saved.positions.is_empty()).then(|| Arc::new(saved)) })
+        Ok(Self {
+            link: None,
+            saved: (!saved.positions.is_empty()).then(|| Arc::new(saved)),
+        })
     }
 }
 
@@ -171,10 +195,16 @@ mod tests {
         assert_eq!(leftover, 0.004, "the clock's owed time");
         assert_eq!(back.len(), 5);
         for (a, b) in ps.iter().zip(&back) {
-            assert_eq!((a.position, a.velocity, a.phase), (b.position, b.velocity, b.phase));
+            assert_eq!(
+                (a.position, a.velocity, a.phase),
+                (b.position, b.velocity, b.phase)
+            );
         }
         assert!(!state.has_saved(), "the saved water is given once");
         let plain = ron::to_string(&SavedFluid::of(&ps[..2], 0.0)).unwrap();
-        assert!(!plain.contains("phases"), "all-water phases are left out: {plain}");
+        assert!(
+            !plain.contains("phases"),
+            "all-water phases are left out: {plain}"
+        );
     }
 }

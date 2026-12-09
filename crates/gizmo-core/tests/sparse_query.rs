@@ -11,8 +11,8 @@
 //! Bu testler, motorun kendi bileşenleri Table kullandığından, latent ama güvenli-koddan
 //! ulaşılabilen public-API hatasını tetikler.
 
-use gizmo_core::Entity;
 use gizmo_core::component::StorageType;
+use gizmo_core::Entity;
 use gizmo_core::{Component, With, Without, World};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,7 +40,11 @@ fn bare_read_query_skips_entities_without_sparse_component() {
     let q = world.query::<(Entity, &SparseTag)>();
     let mut got: Vec<(u32, i32)> = q.iter().map(|(entity, c)| (entity.id(), c.0)).collect();
     got.sort();
-    assert_eq!(got, vec![(a.id(), 10)], "yalnız SparseTag taşıyan entity ziyaret edilmeli");
+    assert_eq!(
+        got,
+        vec![(a.id(), 10)],
+        "yalnız SparseTag taşıyan entity ziyaret edilmeli"
+    );
 }
 
 #[test]
@@ -61,7 +65,11 @@ fn bare_mut_query_skips_entities_without_sparse_component() {
 
     let q = world.query::<&SparseTag>();
     let vals: Vec<i32> = q.iter().map(|c| c.0).collect();
-    assert_eq!(vals, vec![11], "yalnız mevcut sparse bileşen mutasyona uğramalı, b'de OOB olmamalı");
+    assert_eq!(
+        vals,
+        vec![11],
+        "yalnız mevcut sparse bileşen mutasyona uğramalı, b'de OOB olmamalı"
+    );
     let _ = b;
 }
 
@@ -98,14 +106,22 @@ fn with_and_without_respect_sparse_presence() {
         let q = world.query_filtered::<&Tableish, With<SparseTag>>();
         let mut vals: Vec<i32> = q.iter().map(|t| t.0).collect();
         vals.sort();
-        assert_eq!(vals, vec![1, 3], "With<sparse> yalnız bileşeni taşıyanları eşlemeli");
+        assert_eq!(
+            vals,
+            vec![1, 3],
+            "With<sparse> yalnız bileşeni taşıyanları eşlemeli"
+        );
     }
 
     // Without<SparseTag>: yalnız b eşlenmeli.
     {
         let q = world.query_filtered::<&Tableish, Without<SparseTag>>();
         let vals: Vec<i32> = q.iter().map(|t| t.0).collect();
-        assert_eq!(vals, vec![2], "Without<sparse> yalnız bileşeni TAŞIMAYANLARI eşlemeli");
+        assert_eq!(
+            vals,
+            vec![2],
+            "Without<sparse> yalnız bileşeni TAŞIMAYANLARI eşlemeli"
+        );
     }
 }
 
@@ -123,6 +139,10 @@ fn tuple_query_with_sparse_and_table_components() {
     let q = world.query::<(&SparseTag, &Tableish)>();
     let mut got: Vec<(i32, i32)> = q.iter().map(|(s, t)| (s.0, t.0)).collect();
     got.sort();
-    assert_eq!(got, vec![(5, 50)], "tuple yalnız her iki bileşeni taşıyan entity'yi vermeli");
+    assert_eq!(
+        got,
+        vec![(5, 50)],
+        "tuple yalnız her iki bileşeni taşıyan entity'yi vermeli"
+    );
     let _ = b;
 }

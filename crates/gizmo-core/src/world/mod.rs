@@ -3,9 +3,9 @@
 //! Everything the simulation owns lives here. Structural changes — spawning, despawning,
 //! adding or removing a component — move entities between archetypes and invalidate row
 //! indices, which is why systems that need them defer through `Commands` instead.
-use crate::component_key::ComponentKey;
 use crate::archetype::index::ArchetypeIndex;
 use crate::archetype::{ComponentInfo, EntityLocation};
+use crate::component_key::ComponentKey;
 use crate::entity::Entity;
 
 use std::any::TypeId;
@@ -66,8 +66,7 @@ pub struct World {
     despawn_hooks: Vec<DespawnHook>,
     entities_to_despawn: Vec<Entity>,
     is_despawning: bool,
-    pub(crate) entity_observers:
-        HashMap<TypeId, Box<dyn crate::observer::EntityObserverMap>>,
+    pub(crate) entity_observers: HashMap<TypeId, Box<dyn crate::observer::EntityObserverMap>>,
     /// Listeners for events that belong to no entity and no component type — the third door,
     /// keyed only by the event's own `TypeId`. See [`World::observe_global`].
     ///
@@ -183,7 +182,10 @@ impl World {
     /// route for a type with hooks: a hook is only worth having if every path reaches it.
     pub(crate) fn has_hooks(&self, type_id: ComponentKey) -> bool {
         self.component_hooks.get(&type_id).is_some_and(|h| {
-            !h.on_add.is_empty() || !h.on_set.is_empty() || !h.on_replace.is_empty() || !h.on_remove.is_empty()
+            !h.on_add.is_empty()
+                || !h.on_set.is_empty()
+                || !h.on_replace.is_empty()
+                || !h.on_remove.is_empty()
         })
     }
 
@@ -394,17 +396,16 @@ mod tests {
         assert_eq!(l2.row + 1, l3.row);
     }
 
-
     #[test]
     fn spawn_despawn_generation() {
         let mut world = World::new();
         let e1 = world.spawn();
         world.despawn(e1);
-        
+
         let e2 = world.spawn(); // aynı id, farklı generation
         assert_eq!(e1.id(), e2.id());
         assert_ne!(e1.generation(), e2.generation());
-        
+
         // Eski handle artık geçersiz
         assert!(!world.is_alive(e1));
         assert!(world.is_alive(e2));
@@ -418,14 +419,17 @@ mod tests {
 
         let mut world = World::new();
         world.register_component_type::<TestComp>();
-        
-        let e1 = world.spawn(); world.add_component(e1, TestComp(1));
-        let e2 = world.spawn(); world.add_component(e2, TestComp(2));
-        let e3 = world.spawn(); world.add_component(e3, TestComp(3));
-        
+
+        let e1 = world.spawn();
+        world.add_component(e1, TestComp(1));
+        let e2 = world.spawn();
+        world.add_component(e2, TestComp(2));
+        let e3 = world.spawn();
+        world.add_component(e3, TestComp(3));
+
         // e2'yi despawn et — e3 onun yerine swap_remove ile gelir
         world.despawn(e2);
-        
+
         // e3 hâlâ erişilebilir olmalı
         let comps = world.query::<&TestComp>();
         let val = comps.get(e3).unwrap();
@@ -445,17 +449,17 @@ mod tests {
         let mut world = World::new();
         world.register_component_type::<TestCompI32>();
         world.register_component_type::<TestCompF32>();
-        
+
         let e = world.spawn();
         world.add_component(e, TestCompI32(10));
-        
+
         let loc1 = world.entity_location(e.id());
-        
+
         world.add_component(e, TestCompF32(2.5));
-        
+
         let loc2 = world.entity_location(e.id());
         assert_ne!(loc1.archetype_id, loc2.archetype_id);
-        
+
         assert_eq!(world.query::<&TestCompI32>().get(e).unwrap().0, 10);
         assert_eq!(world.query::<&TestCompF32>().get(e).unwrap().0, 2.5);
     }
@@ -520,7 +524,10 @@ mod tests {
 
         let stranger = world.spawn();
         // The premise, asserted rather than assumed: the id really does come back identical.
-        assert_eq!(stranger, doomed, "a clear resets generations, so the handle is reused exactly");
+        assert_eq!(
+            stranger, doomed,
+            "a clear resets generations, so the handle is reused exactly"
+        );
 
         world.apply_commands();
 
@@ -561,7 +568,10 @@ mod tests {
             let set = &world.sparse_sets[&crate::component_key::ComponentKey::of::<SparseE>()];
             assert_eq!(set.sparse.len(), 0, "an emptied index truncates to nothing");
             assert_eq!(set.dense.len(), 0);
-            assert_eq!(set.dense.capacity, 0, "and the blob gave its allocation back");
+            assert_eq!(
+                set.dense.capacity, 0,
+                "and the blob gave its allocation back"
+            );
         }
 
         // The set is kept rather than dropped, so this must be an ordinary insert into the same
@@ -606,7 +616,10 @@ mod tests {
         world.apply_commands();
 
         let fresh = world.spawn();
-        assert_eq!(fresh, survivor, "ids restart, so this is the same handle the second command holds");
+        assert_eq!(
+            fresh, survivor,
+            "ids restart, so this is the same handle the second command holds"
+        );
         assert!(
             world.query_entity::<&Late>(fresh).is_none(),
             "the command queued behind the clear must not have run — and must certainly not \
@@ -635,7 +648,10 @@ mod tests {
         world.clear_entities();
 
         let stranger = world.spawn();
-        assert_eq!(stranger, doomed, "a clear resets generations, so the handle is reused exactly");
+        assert_eq!(
+            stranger, doomed,
+            "a clear resets generations, so the handle is reused exactly"
+        );
 
         world.apply_commands();
 
@@ -806,9 +822,7 @@ mod tests {
         });
 
         // Three bundles, so the append loop below the first spawn really runs.
-        let spawned: Vec<Entity> = world
-            .spawn_batch((0..3).map(Suicidal))
-            .collect();
+        let spawned: Vec<Entity> = world.spawn_batch((0..3).map(Suicidal)).collect();
 
         // Reaching this line at all is the assertion.
         assert_eq!(spawned.len(), 3, "every bundle is still accounted for");
@@ -991,15 +1005,25 @@ mod tests {
         let stranger = world.spawn();
         world.add_component(stranger, B(3));
 
-        assert_eq!(world.archetype_index.archetypes.len(), 3, "0 = {{}}, 1 = {{A}}, 2 = {{B}}");
-        assert!(world.archetype_index.archetypes[1].is_empty(), "archetype 1 is the GC's target");
+        assert_eq!(
+            world.archetype_index.archetypes.len(),
+            3,
+            "0 = {{}}, 1 = {{A}}, 2 = {{B}}"
+        );
+        assert!(
+            world.archetype_index.archetypes[1].is_empty(),
+            "archetype 1 is the GC's target"
+        );
 
         // THE TWO SHAPES THE RENUMBERING MUST NOT TOUCH.
         // (1) an orphaned row: listed in archetype 2, location says nothing at all.
         world.entity_locations[orphan.id() as usize] = crate::archetype::EntityLocation::INVALID;
         // (2) a row whose id has been recycled: still listed in archetype 2, but the location
         //     now belongs to the live entity that took the id back, and names another archetype.
-        let elsewhere = crate::archetype::EntityLocation { archetype_id: 0, row: 7 };
+        let elsewhere = crate::archetype::EntityLocation {
+            archetype_id: 0,
+            row: 7,
+        };
         world.entity_locations[stranger.id() as usize] = elsewhere;
 
         world
@@ -1013,7 +1037,8 @@ mod tests {
              `query_entity` would index that row with no bounds check",
         );
         assert_eq!(
-            world.entity_locations[stranger.id() as usize], elsewhere,
+            world.entity_locations[stranger.id() as usize],
+            elsewhere,
             "the GC renumbered a location that never named the archetype it moved, so a live \
              entity that recycled this id now points at the wrong archetype",
         );
@@ -1082,7 +1107,10 @@ mod tests {
 
         world.despawn(victim);
 
-        assert_inv(&world, "after a despawn whose sparse on_remove hook touched the world");
+        assert_inv(
+            &world,
+            "after a despawn whose sparse on_remove hook touched the world",
+        );
         // The survivors keep their own values: nothing was dragged anywhere.
         assert_eq!(world.query_entity::<&Late>(a).map(|c| c.0), Some(10));
         assert_eq!(world.query_entity::<&Late>(tail).map(|c| c.0), Some(12));
@@ -1149,9 +1177,7 @@ mod tests {
         impl crate::component::Component for Loud {}
         impl Drop for Loud {
             fn drop(&mut self) {
-                if self.0 == "BOOM"
-                    && ARMED.swap(false, std::sync::atomic::Ordering::SeqCst)
-                {
+                if self.0 == "BOOM" && ARMED.swap(false, std::sync::atomic::Ordering::SeqCst) {
                     panic!("Loud::drop");
                 }
             }
@@ -1173,7 +1199,10 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.add_bundle(victim, (Loud("x"), Tag));
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         // Reaching this line at all is most of the assertion — before the fix the world was
         // internally inconsistent and the next structural touch read a row that was gone.
@@ -1204,9 +1233,7 @@ mod tests {
         impl crate::component::Component for Carried {}
         impl Drop for Carried {
             fn drop(&mut self) {
-                if self.0 == "BOOM"
-                    && BOOM_ARMED.swap(false, std::sync::atomic::Ordering::SeqCst)
-                {
+                if self.0 == "BOOM" && BOOM_ARMED.swap(false, std::sync::atomic::Ordering::SeqCst) {
                     panic!("Carried::drop");
                 }
             }
@@ -1245,7 +1272,10 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.add_bundle(victim, (Carried("x"), Added("payload".to_string())));
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         assert_inv(&world, "after an abandoned migration");
         // The bundle's own `Added` is dropped once as the unwind carries the bundle away.
@@ -1288,7 +1318,10 @@ mod tests {
         };
         world.despawn(e);
         world.apply_commands();
-        assert_inv(&world, "after flushing a deferred spawn that was despawned first");
+        assert_inv(
+            &world,
+            "after flushing a deferred spawn that was despawned first",
+        );
 
         // …and the id is now free, so the next spawn takes it back. `flush_spawn` appended a row
         // for it a moment ago without consulting the allocator, so the archetype can end up
@@ -1297,7 +1330,12 @@ mod tests {
         assert_inv(&world, "after the freed id was recycled by a later spawn");
         assert!(world.is_alive(reused));
         assert_eq!(
-            Some(world.query::<&crate::component::EntityName>().iter().count()),
+            Some(
+                world
+                    .query::<&crate::component::EntityName>()
+                    .iter()
+                    .count()
+            ),
             Some(0),
             "sanity: nothing invented a component"
         );
@@ -1347,16 +1385,29 @@ mod tests {
         world.compact();
 
         let set = &world.sparse_sets[&set_id];
-        assert_eq!(set.sparse.len(), 1, "trailing absent entries are pure absence and must go");
-        assert!(set.sparse.capacity() < before, "and the allocation must actually shrink");
+        assert_eq!(
+            set.sparse.len(),
+            1,
+            "trailing absent entries are pure absence and must go"
+        );
+        assert!(
+            set.sparse.capacity() < before,
+            "and the allocation must actually shrink"
+        );
         // The other three arrays hold one row each and always did — `len` alone would stay green
         // if their `shrink_to_fit` calls were deleted, because it was never the length that was
         // wasted there but the capacity a million pushes doubled their way to.
         assert_eq!(set.dense.len(), 1);
         assert_eq!(set.entities.len(), 1);
         assert_eq!(set.ticks.len(), 1);
-        assert!(set.entities.capacity() < before, "entities kept its grown capacity");
-        assert!(set.ticks.capacity() < before, "ticks kept its grown capacity");
+        assert!(
+            set.entities.capacity() < before,
+            "entities kept its grown capacity"
+        );
+        assert!(
+            set.ticks.capacity() < before,
+            "ticks kept its grown capacity"
+        );
         assert!(set.dense.capacity < before, "dense kept its grown capacity");
 
         // The survivor is still reachable — a truncation that went one entry too far would
@@ -1399,11 +1450,26 @@ mod tests {
         for &e in &ents[1..] {
             world.despawn(e);
         }
-        assert_eq!(world.entity_locations.len(), N, "premise: the list is as long as the largest id");
+        assert_eq!(
+            world.entity_locations.len(),
+            N,
+            "premise: the list is as long as the largest id"
+        );
         world.compact();
-        assert_eq!(world.entity_locations.len(), 1, "every slot past the survivor is invalid and goes");
-        assert!(world.entity_locations.capacity() < N, "and the allocation shrinks");
-        assert_eq!(world.query_entity::<&T>(ents[0]).map(|c| c.0), Some(0), "the survivor keeps its row");
+        assert_eq!(
+            world.entity_locations.len(),
+            1,
+            "every slot past the survivor is invalid and goes"
+        );
+        assert!(
+            world.entity_locations.capacity() < N,
+            "and the allocation shrinks"
+        );
+        assert_eq!(
+            world.query_entity::<&T>(ents[0]).map(|c| c.0),
+            Some(0),
+            "the survivor keeps its row"
+        );
 
         // Recycled ids, all past the cut.
         let again: Vec<_> = (0..N).map(|_| world.spawn()).collect();
@@ -1420,8 +1486,16 @@ mod tests {
         for (i, &e) in again.iter().enumerate() {
             let t = world.query_entity::<&T>(e).map(|c| c.0);
             let s = world.query_entity::<&S>(e).map(|c| c.0);
-            assert_eq!(t, (i % 2 != 0).then_some(i as i32), "entity {i}'s table component");
-            assert_eq!(s, (i % 3 != 0).then_some(i as i32), "entity {i}'s sparse component");
+            assert_eq!(
+                t,
+                (i % 2 != 0).then_some(i as i32),
+                "entity {i}'s table component"
+            );
+            assert_eq!(
+                s,
+                (i % 3 != 0).then_some(i as i32),
+                "entity {i}'s sparse component"
+            );
         }
         assert_eq!(world.query::<&T>().iter().count(), 1 + N / 2);
         for &e in &again {
@@ -1484,7 +1558,9 @@ mod tests {
         world.compact();
 
         assert_eq!(
-            world.sparse_sets[&crate::component_key::ComponentKey::of::<SparseP>()].sparse.len(),
+            world.sparse_sets[&crate::component_key::ComponentKey::of::<SparseP>()]
+                .sparse
+                .len(),
             1,
             "the index is now SHORTER than the live id range — the state under test"
         );
@@ -1542,7 +1618,11 @@ mod tests {
             N,
             "the surviving entry sits at the far end; the index has to reach it"
         );
-        assert_eq!(set.dense.len(), 1, "…while the dense side holds exactly one row");
+        assert_eq!(
+            set.dense.len(),
+            1,
+            "…while the dense side holds exactly one row"
+        );
         assert_eq!(
             world.query_entity::<&SparseH>(ents[N - 1]).map(|c| c.0),
             Some(N as i32 - 1),
@@ -1617,7 +1697,11 @@ mod tests {
         for (t, s) in query.iter_mut() {
             found = Some((t.0, s.0));
         }
-        assert_eq!(found, Some((7, 9)), "add_bundle must route the sparse component");
+        assert_eq!(
+            found,
+            Some((7, 9)),
+            "add_bundle must route the sparse component"
+        );
     }
 
     // Regression: remove_bundle only rearranged archetype (table) columns; a
@@ -1723,7 +1807,11 @@ mod tests {
 
         let e = world.spawn();
         world.add_component(e, SparseC(5));
-        assert_eq!(ADDS.load(Ordering::SeqCst), 1, "sanity: a first attach fires on_add");
+        assert_eq!(
+            ADDS.load(Ordering::SeqCst),
+            1,
+            "sanity: a first attach fires on_add"
+        );
 
         world.clear_entities();
 
@@ -1846,11 +1934,11 @@ mod tests {
 
         let mut world = World::new();
         world.register_component_type::<TestCompI32>();
-        
+
         let e = world.spawn();
         world.add_component(e, TestCompI32(1));
         world.add_component(e, TestCompI32(99)); // overwrite
-        
+
         assert_eq!(world.query::<&TestCompI32>().get(e).unwrap().0, 99);
     }
 
@@ -1867,14 +1955,18 @@ mod tests {
         let mut world = World::new();
         world.register_component_type::<TestCompI32>();
         world.register_component_type::<TestCompF32>();
-        
-        let e1 = world.spawn(); world.add_component(e1, TestCompI32(1)); world.add_component(e1, TestCompF32(1.0));
-        let e2 = world.spawn(); world.add_component(e2, TestCompI32(2)); world.add_component(e2, TestCompF32(2.0));
-        
+
+        let e1 = world.spawn();
+        world.add_component(e1, TestCompI32(1));
+        world.add_component(e1, TestCompF32(1.0));
+        let e2 = world.spawn();
+        world.add_component(e2, TestCompI32(2));
+        world.add_component(e2, TestCompF32(2.0));
+
         let loc1 = world.entity_location(e1.id());
         let loc2 = world.entity_location(e2.id());
         assert_eq!(loc1.archetype_id, loc2.archetype_id);
-        
+
         assert!(world.archetype_index.archetypes.len() < 5);
     }
 
@@ -1899,15 +1991,20 @@ mod tests {
         world.register_component_type::<TestCompI32>();
         world.register_component_type::<TestCompF32>();
         world.register_component_type::<TestCompBool>();
-        
-        let e1 = world.spawn(); world.add_component(e1, TestCompI32(1)); world.add_component(e1, TestCompF32(1.0));
-        let e2 = world.spawn(); world.add_component(e2, TestCompI32(2)); world.add_component(e2, TestCompBool(true));
-        let e3 = world.spawn(); world.add_component(e3, TestCompI32(3)); // sadece i32
-        
+
+        let e1 = world.spawn();
+        world.add_component(e1, TestCompI32(1));
+        world.add_component(e1, TestCompF32(1.0));
+        let e2 = world.spawn();
+        world.add_component(e2, TestCompI32(2));
+        world.add_component(e2, TestCompBool(true));
+        let e3 = world.spawn();
+        world.add_component(e3, TestCompI32(3)); // sadece i32
+
         // i32 query'si 3 entity'yi de bulmalı
         let count = world.query::<&TestCompI32>().iter().count();
         assert_eq!(count, 3);
-        
+
         // (i32, f32) query'si sadece e1'i bulmalı
         let count = world.query::<(&TestCompI32, &TestCompF32)>().iter().count();
         assert_eq!(count, 1);
@@ -1921,10 +2018,12 @@ mod tests {
 
         let mut world = World::new();
         world.register_component_type::<TestCompI32>();
-        
-        let e1 = world.spawn(); world.add_component(e1, TestCompI32(1));
-        let e2 = world.spawn(); world.add_component(e2, TestCompI32(2));
-        
+
+        let e1 = world.spawn();
+        world.add_component(e1, TestCompI32(1));
+        let e2 = world.spawn();
+        world.add_component(e2, TestCompI32(2));
+
         // Query ile tüm i32'leri iki katına çıkar
         {
             let mut q = world.query_mut::<&mut TestCompI32>();
@@ -1932,7 +2031,7 @@ mod tests {
                 val.0 *= 2;
             }
         }
-        
+
         assert_eq!(world.query::<&TestCompI32>().get(e1).unwrap().0, 2);
         assert_eq!(world.query::<&TestCompI32>().get(e2).unwrap().0, 4);
     }

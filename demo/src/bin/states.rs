@@ -65,7 +65,9 @@ fn main() {
         .add_state(AppState::Menu)
         // Oyuna girişte küpü kur. `DespawnOnExit` çıkışta onu kendisi toplar.
         .on_enter(AppState::InGame, |world| {
-            let Some(assets) = world.get_resource::<GameAssets>().map(|a| a.clone()) else { return };
+            let Some(assets) = world.get_resource::<GameAssets>().map(|a| a.clone()) else {
+                return;
+            };
             world.spawn_bundle((
                 Transform::new(Vec3::new(0.0, 0.5, 0.0)).with_scale(Vec3::splat(0.5)),
                 GlobalTransform::default(),
@@ -141,11 +143,7 @@ fn main() {
 }
 
 /// Yalnız `InGame`'de koşar: küpü ok tuşlarıyla gezdirir.
-fn movement(
-    mut cubes: Query<&mut Transform, With<Player>>,
-    input: Res<Input>,
-    time: Res<Time>,
-) {
+fn movement(mut cubes: Query<&mut Transform, With<Player>>, input: Res<Input>, time: Res<Time>) {
     let (x, z) = input.move_axis_with(MoveKeys::ARROWS);
     if x == 0.0 && z == 0.0 {
         return;

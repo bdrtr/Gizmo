@@ -1,10 +1,10 @@
-use gizmo_physics_core::{Collider, Transform};
+use gizmo_math::{Quat, Vec3};
 use gizmo_physics_core::components::PhysicsMaterial;
-use gizmo_physics_rigid::components::{RigidBody, Velocity};
-use gizmo_physics_rigid::world::Weather;
 use gizmo_physics_core::raycast::{Ray, RaycastHit};
 use gizmo_physics_core::BodyHandle;
-use gizmo_math::{Quat, Vec3};
+use gizmo_physics_core::{Collider, Transform};
+use gizmo_physics_rigid::components::{RigidBody, Velocity};
+use gizmo_physics_rigid::world::Weather;
 
 // ============================================================
 // PACEJKA MF — Kombine Slip Modeli (MF 5.2 benzeri)
@@ -110,7 +110,15 @@ pub fn pacejka_combined_with_floor(
     normal_load: f32,
     sliding_grip_floor: f32,
 ) -> (f32, f32) {
-    combined(long, lat, slip_ratio, slip_angle, normal_load, sliding_grip_floor, 1.0)
+    combined(
+        long,
+        lat,
+        slip_ratio,
+        slip_angle,
+        normal_load,
+        sliding_grip_floor,
+        1.0,
+    )
 }
 
 /// [`pacejka_combined_with_floor`] with the longitudinal force counted `fx_weight` times into the
@@ -127,7 +135,15 @@ pub fn pacejka_combined_weighted(
     sliding_grip_floor: f32,
     fx_weight: f32,
 ) -> (f32, f32) {
-    combined(long, lat, slip_ratio, slip_angle, normal_load, sliding_grip_floor, fx_weight)
+    combined(
+        long,
+        lat,
+        slip_ratio,
+        slip_angle,
+        normal_load,
+        sliding_grip_floor,
+        fx_weight,
+    )
 }
 
 /// Combined Pacejka: compute the longitudinal and lateral forces together,
@@ -139,7 +155,15 @@ pub fn pacejka_combined(
     slip_angle: f32,
     normal_load: f32,
 ) -> (f32, f32) {
-    combined(long, lat, slip_ratio, slip_angle, normal_load, DEFAULT_SLIDING_GRIP_FLOOR, 1.0)
+    combined(
+        long,
+        lat,
+        slip_ratio,
+        slip_angle,
+        normal_load,
+        DEFAULT_SLIDING_GRIP_FLOOR,
+        1.0,
+    )
 }
 
 fn combined(
@@ -499,7 +523,7 @@ pub struct AeroPackage {
     /// **world** velocity — not against its forward axis, so it also resists sideways slides.
     /// Below 0.1 m/s the direction is zeroed rather than normalising a near-zero vector, which
     /// is why a stationary car feels no drag at all. Never scaled by ground effect.
-    pub drag_coefficient: f32,     // Cd
+    pub drag_coefficient: f32, // Cd
     /// Dimensionless lift coefficient Cl, applied along the chassis' **local up** axis. A
     /// negative value is therefore downforce. Because the axis is local rather than world, an
     /// inverted car gets its downforce pointing at the sky.
@@ -511,15 +535,15 @@ pub struct AeroPackage {
     /// −1 to −3.
     ///
     /// Unlike drag, this term is multiplied by the ground-effect factor.
-    pub lift_coefficient: f32,     // Cl (negatif = downforce)
+    pub lift_coefficient: f32, // Cl (negatif = downforce)
     /// Reference area in square metres, shared by both the drag and the lift term. There is no
     /// separate wing area — scaling this scales grip and top speed together.
-    pub frontal_area: f32,         // m²
+    pub frontal_area: f32, // m²
     /// Point the combined drag + lift force is applied at, in metres in chassis-local space,
     /// measured from the `Transform` origin. Its offset from the centre of mass is what turns
     /// aero into a pitch/yaw moment rather than a pure translation; land it exactly on the
     /// centre of mass and aero produces no moment at all.
-    pub center_of_pressure: Vec3,  // CoM'dan offset (yerel)
+    pub center_of_pressure: Vec3, // CoM'dan offset (yerel)
     /// Nominal ride height in metres at which ground effect would begin.
     ///
     /// **Has no effect for any value ≥ 1 mm.** `update_vehicle` does not measure real
@@ -560,7 +584,7 @@ impl Default for AeroPackage {
         Self {
             drag_coefficient: 0.32,
             lift_coefficient: 0.0, // nothing the car was not given
-            frontal_area: 2.2,      // m²
+            frontal_area: 2.2,     // m²
             center_of_pressure: Vec3::new(0.0, 0.3, 0.2),
             ground_effect_height: 0.15,
             ground_effect_multiplier: 1.8,
@@ -791,7 +815,7 @@ pub struct VehicleController {
     /// bias. Above 0.01 it also enables the wheel-lock snap, which zeroes a wheel's spin when
     /// one step of brake torque would otherwise reverse it — that is what stops the wheels
     /// juddering backwards under heavy braking. Counts as driver input for the wake check.
-    pub brake_input: f32,    // 0..1
+    pub brake_input: f32, // 0..1
     /// Steering, −1..1, multiplied by [`max_steering_angle`] to give the nominal steer angle.
     /// Positive steers **right** under this engine's `−Z` forward / `+X` right convention — the
     /// sign a stick, `move_axis` or the D key gives, so input passes through unchanged. (Until
@@ -859,7 +883,7 @@ pub struct VehicleController {
     /// `0.5·m·r²` by more than an order of magnitude. That is what stops a driven wheel from
     /// snapping straight to the redline off the line; in a tall gear the ratio shrinks and the
     /// engine picks up more freely. Undriven wheels never see it.
-    pub flywheel_inertia: f32,   // kg·m²
+    pub flywheel_inertia: f32, // kg·m²
     /// The drivetrain layout (FWD/RWD/AWD) — torque distribution and RPM derivation follow it.
     pub drivetrain: Drivetrain,
     /// Input: torque added at the crank on top of the curve, in N·m — a nitro shot, a turbo's
@@ -937,7 +961,13 @@ impl VehicleController {
             (Vec3::new(-x, 0.0, z), Axle::Rear, true),
             (Vec3::new(x, 0.0, z), Axle::Rear, false),
         ] {
-            car.add_wheel(Wheel { attachment_local_pos: pos, axle_type, is_left, radius, ..Default::default() });
+            car.add_wheel(Wheel {
+                attachment_local_pos: pos,
+                axle_type,
+                is_left,
+                radius,
+                ..Default::default()
+            });
         }
         car.tuning.track_width = track_width;
         car.tuning.wheelbase = wheelbase;
@@ -995,7 +1025,9 @@ impl VehicleController {
     /// is the last step's answer).
     pub fn fuel_is_cut(&self) -> bool {
         let t = &self.tuning;
-        let Some(cut) = t.fuel_cut_rpm else { return false };
+        let Some(cut) = t.fuel_cut_rpm else {
+            return false;
+        };
         if self.fuel_cut {
             self.engine_rpm >= t.fuel_resume_rpm.unwrap_or(cut)
         } else {
@@ -1011,7 +1043,10 @@ impl VehicleController {
     /// [`overrun_share`](VehicleTuning::overrun_share).
     pub fn engine_brake_torque(&self) -> f32 {
         let t = &self.tuning;
-        if t.engine_brake_curve.is_empty() || self.shift_remaining > 0.0 || self.engine_rpm <= t.idle_rpm {
+        if t.engine_brake_curve.is_empty()
+            || self.shift_remaining > 0.0
+            || self.engine_rpm <= t.idle_rpm
+        {
             return 0.0;
         }
         let curve = Self::torque_from_curve(&t.engine_brake_curve, self.engine_rpm);
@@ -1099,7 +1134,11 @@ impl VehicleController {
         };
         self.reverse_input = on;
         if changed {
-            tracing::debug!(reverse = on, gear = self.current_gear, "[Vehicle] reverse toggled");
+            tracing::debug!(
+                reverse = on,
+                gear = self.current_gear,
+                "[Vehicle] reverse toggled"
+            );
         }
     }
 
@@ -1118,10 +1157,18 @@ impl VehicleController {
         let speed = self.current_speed_kmh;
         let (throttle, brake, reverse) = if axis > 0.0 {
             // Ahead: brake first if rolling back.
-            if speed < -STILL_KMH { (0.0, axis, true) } else { (axis, 0.0, false) }
+            if speed < -STILL_KMH {
+                (0.0, axis, true)
+            } else {
+                (axis, 0.0, false)
+            }
         } else if axis < 0.0 {
             // Back: brake first if rolling ahead.
-            if speed > STILL_KMH { (0.0, -axis, false) } else { (-axis, 0.0, true) }
+            if speed > STILL_KMH {
+                (0.0, -axis, false)
+            } else {
+                (-axis, 0.0, true)
+            }
         } else {
             (0.0, 0.0, self.reverse_input)
         };
@@ -1221,9 +1268,18 @@ mod tests {
         let at_idle = vc.engine_torque();
         vc.engine_rpm = max;
         let at_redline = vc.engine_torque();
-        assert!(at_idle < peak, "idle torque {at_idle} must be below peak {peak}");
-        assert!(at_redline < peak, "redline torque {at_redline} must be below peak {peak}");
-        assert!(at_idle > 0.0 && at_redline > 0.0, "curve stays positive across the band");
+        assert!(
+            at_idle < peak,
+            "idle torque {at_idle} must be below peak {peak}"
+        );
+        assert!(
+            at_redline < peak,
+            "redline torque {at_redline} must be below peak {peak}"
+        );
+        assert!(
+            at_idle > 0.0 && at_redline > 0.0,
+            "curve stays positive across the band"
+        );
     }
 
     /// Torque scales linearly with throttle and is exactly zero at closed throttle.
@@ -1290,7 +1346,10 @@ mod tests {
         for &(rpm, nm) in &vc.tuning.torque_curve.clone() {
             vc.engine_rpm = rpm;
             let got = vc.engine_torque();
-            assert!((got - nm).abs() < 1e-3, "at {rpm} rpm expected {nm}, got {got}");
+            assert!(
+                (got - nm).abs() < 1e-3,
+                "at {rpm} rpm expected {nm}, got {got}"
+            );
         }
 
         // Half way between two points is half way between their values.
@@ -1321,13 +1380,19 @@ mod tests {
         vc.tuning.torque_curve = vec![(1000.0, 100.0), (5000.0, 300.0), (7000.0, 120.0)];
 
         vc.engine_rpm = 0.0;
-        assert!((vc.engine_torque() - 100.0).abs() < 1e-3, "below the first point holds it");
+        assert!(
+            (vc.engine_torque() - 100.0).abs() < 1e-3,
+            "below the first point holds it"
+        );
         vc.engine_rpm = 500.0;
         assert!((vc.engine_torque() - 100.0).abs() < 1e-3);
 
         vc.engine_rpm = 20_000.0;
         let over = vc.engine_torque();
-        assert!((over - 120.0).abs() < 1e-3, "far past the last point holds it, got {over}");
+        assert!(
+            (over - 120.0).abs() < 1e-3,
+            "far past the last point holds it, got {over}"
+        );
         assert!(over > 0.0, "and never goes negative");
     }
 
@@ -1351,10 +1416,12 @@ mod tests {
             // The bell path is unchanged: reproduce it here rather than trusting the reading.
             let t = &bell.tuning;
             let ratio = (rpm - t.idle_rpm).max(0.0) / (t.max_rpm - t.idle_rpm).max(1.0);
-            let want = t.max_engine_torque
-                * (1.0 - (ratio - 0.4).powi(2) * 2.5).clamp(0.05, 1.0)
-                * 0.7;
-            assert!((b - want).abs() < 1e-3, "at {rpm} rpm bell gave {b}, expected {want}");
+            let want =
+                t.max_engine_torque * (1.0 - (ratio - 0.4).powi(2) * 2.5).clamp(0.05, 1.0) * 0.7;
+            assert!(
+                (b - want).abs() < 1e-3,
+                "at {rpm} rpm bell gave {b}, expected {want}"
+            );
             // …and a filled curve takes the other branch, so the two disagree.
             assert!((measured.engine_torque() - 999.0 * 0.7).abs() < 1e-3);
         }
@@ -1374,8 +1441,14 @@ mod tests {
         let half = vc.engine_torque();
         vc.throttle_input = 1.0;
         let full = vc.engine_torque();
-        assert!((full - 2.0 * half).abs() < 1e-3, "full {full} ≈ 2·half {half}");
-        assert!((full - 300.0).abs() < 1e-3, "3500 rpm is the midpoint: {full}");
+        assert!(
+            (full - 2.0 * half).abs() < 1e-3,
+            "full {full} ≈ 2·half {half}"
+        );
+        assert!(
+            (full - 300.0).abs() < 1e-3,
+            "3500 rpm is the midpoint: {full}"
+        );
     }
 
     /// Degenerate curves do not panic and do not produce a negative or infinite torque: one
@@ -1388,18 +1461,33 @@ mod tests {
         vc.tuning.torque_curve = vec![(3000.0, 250.0)];
         for rpm in [0.0, 3000.0, 9000.0] {
             vc.engine_rpm = rpm;
-            assert!((vc.engine_torque() - 250.0).abs() < 1e-3, "one point is a flat curve");
+            assert!(
+                (vc.engine_torque() - 250.0).abs() < 1e-3,
+                "one point is a flat curve"
+            );
         }
 
-        vc.tuning.torque_curve = vec![(1000.0, 100.0), (4000.0, 200.0), (4000.0, 300.0), (6000.0, 50.0)];
+        vc.tuning.torque_curve = vec![
+            (1000.0, 100.0),
+            (4000.0, 200.0),
+            (4000.0, 300.0),
+            (6000.0, 50.0),
+        ];
         vc.engine_rpm = 4000.0;
         let at_dup = vc.engine_torque();
-        assert!(at_dup.is_finite() && at_dup > 0.0, "a repeated rpm must not divide by zero");
+        assert!(
+            at_dup.is_finite() && at_dup > 0.0,
+            "a repeated rpm must not divide by zero"
+        );
 
         vc.tuning.torque_curve = vec![(1000.0, -50.0), (6000.0, -10.0)];
         for rpm in [500.0, 3000.0, 9000.0] {
             vc.engine_rpm = rpm;
-            assert_eq!(vc.engine_torque(), 0.0, "a negative table never brakes the car");
+            assert_eq!(
+                vc.engine_torque(),
+                0.0,
+                "a negative table never brakes the car"
+            );
         }
     }
 
@@ -1438,7 +1526,10 @@ mod tests {
         let mut vc = VehicleController::new();
         vc.current_gear = 4;
         vc.set_reverse(false);
-        assert_eq!(vc.current_gear, 4, "disengaging reverse from a forward gear keeps it");
+        assert_eq!(
+            vc.current_gear, 4,
+            "disengaging reverse from a forward gear keeps it"
+        );
         assert!(!vc.reverse_input);
 
         vc.set_reverse(true);
@@ -1463,11 +1554,17 @@ mod tests {
 
         // Still over-rev, but cooldown active → no shift.
         vc.auto_shift_tick(0.1);
-        assert_eq!(vc.current_gear, 3, "cooldown must block a back-to-back upshift");
+        assert_eq!(
+            vc.current_gear, 3,
+            "cooldown must block a back-to-back upshift"
+        );
 
         // A large dt clears the remaining cooldown; the same tick then upshifts.
         vc.auto_shift_tick(1.0);
-        assert_eq!(vc.current_gear, 4, "after cooldown elapses, over-rev upshifts again");
+        assert_eq!(
+            vc.current_gear, 4,
+            "after cooldown elapses, over-rev upshifts again"
+        );
     }
 
     /// Below `downshift_rpm` the box shifts down — but never below gear 2 (the first
@@ -1484,7 +1581,10 @@ mod tests {
         let mut vc = VehicleController::new(); // gear 2
         vc.engine_rpm = vc.tuning.downshift_rpm - 500.0;
         vc.auto_shift_tick(1.0 / 60.0);
-        assert_eq!(vc.current_gear, 2, "must not auto-shift below first forward gear");
+        assert_eq!(
+            vc.current_gear, 2,
+            "must not auto-shift below first forward gear"
+        );
     }
 
     /// Guards: auto-shift is skipped in reverse and when disabled, is clamped at the
@@ -1544,13 +1644,19 @@ mod tests {
         let fz = 4000.0_f32;
 
         // Zero slip → zero force.
-        assert!(p.calculate_force(0.0, fz).abs() < 1e-6, "no slip → no force");
+        assert!(
+            p.calculate_force(0.0, fz).abs() < 1e-6,
+            "no slip → no force"
+        );
 
         // Odd symmetry.
         let f_pos = p.calculate_force(0.12, fz);
         let f_neg = p.calculate_force(-0.12, fz);
         assert!(f_pos > 0.0, "positive slip → positive force, got {f_pos}");
-        assert!((f_pos + f_neg).abs() < 1e-4, "force must be odd: {f_pos} vs {f_neg}");
+        assert!(
+            (f_pos + f_neg).abs() < 1e-4,
+            "force must be odd: {f_pos} vs {f_neg}"
+        );
 
         // Linear in normal load (the sin(...) term is load-independent).
         let f_1k = p.calculate_force(0.1, 1000.0);
@@ -1580,24 +1686,35 @@ mod tests {
     fn lorentzian_weighting_floor_symmetry_and_monotonicity() {
         let p = PacejkaParams::default();
 
-        assert_eq!(p.weighting_lorentzian(0.0, DEFAULT_SLIDING_GRIP_FLOOR), 1.0, "no cross-slip → full grip preserved");
+        assert_eq!(
+            p.weighting_lorentzian(0.0, DEFAULT_SLIDING_GRIP_FLOOR),
+            1.0,
+            "no cross-slip → full grip preserved"
+        );
 
         // Even in the argument.
         assert!(
-            (p.weighting_lorentzian(0.05, DEFAULT_SLIDING_GRIP_FLOOR) - p.weighting_lorentzian(-0.05, DEFAULT_SLIDING_GRIP_FLOOR)).abs() < 1e-6,
+            (p.weighting_lorentzian(0.05, DEFAULT_SLIDING_GRIP_FLOOR)
+                - p.weighting_lorentzian(-0.05, DEFAULT_SLIDING_GRIP_FLOOR))
+            .abs()
+                < 1e-6,
             "weighting must be even"
         );
 
         // Monotone decreasing (until the floor) as the other axis slips more.
         assert!(
-            p.weighting_lorentzian(0.02, DEFAULT_SLIDING_GRIP_FLOOR) > p.weighting_lorentzian(0.1, DEFAULT_SLIDING_GRIP_FLOOR),
+            p.weighting_lorentzian(0.02, DEFAULT_SLIDING_GRIP_FLOOR)
+                > p.weighting_lorentzian(0.1, DEFAULT_SLIDING_GRIP_FLOOR),
             "more cross-slip → less grip"
         );
 
         // Floored at 0.35, capped at 1.0, everywhere.
         for s in [0.0_f32, 0.1, 1.0, 10.0, 1000.0, -500.0] {
             let w = p.weighting_lorentzian(s, DEFAULT_SLIDING_GRIP_FLOOR);
-            assert!((0.35 - 1e-9..=1.0 + 1e-9).contains(&w), "weighting {w} out of [0.35, 1] at {s}");
+            assert!(
+                (0.35 - 1e-9..=1.0 + 1e-9).contains(&w),
+                "weighting {w} out of [0.35, 1] at {s}"
+            );
         }
         assert!(
             (p.weighting_lorentzian(1000.0, DEFAULT_SLIDING_GRIP_FLOOR) - 0.35).abs() < 1e-6,

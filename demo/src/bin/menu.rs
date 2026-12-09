@@ -56,8 +56,8 @@
 //! ## Ortam değişkenleri
 //!   * `GIZMO_FONT=<yol>` — font
 
-use gizmo::audio::synth::{Blip, Wave};
 use gizmo::app::save::SaveData;
+use gizmo::audio::synth::{Blip, Wave};
 use gizmo::audio::AudioManager;
 use gizmo::core::hierarchy::HierarchyExt;
 use gizmo::core::input::Input;
@@ -67,8 +67,8 @@ use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::text::FontId;
 use gizmo::simple::{HeadlessFrames, SimpleAppExt, SimpleSceneState};
 use gizmo::ui::{
-    AlignItems, BackgroundColor, ButtonBundle, Clicked, FlexDirection, Interaction, JustifyContent, NodeBundle, Style,
-    TextInput, UiNavigation, UiPlugin, UiRect, Val,
+    AlignItems, BackgroundColor, ButtonBundle, Clicked, FlexDirection, Interaction, JustifyContent,
+    NodeBundle, Style, TextInput, UiNavigation, UiPlugin, UiRect, Val,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -129,7 +129,10 @@ fn pad(freqs: [f32; 3]) -> Vec<f32> {
     (0..(2.0 * RATE) as usize)
         .map(|i| {
             let t = i as f32 / RATE;
-            let tone: f32 = freqs.iter().map(|f| (std::f32::consts::TAU * f * t).sin()).sum();
+            let tone: f32 = freqs
+                .iter()
+                .map(|f| (std::f32::consts::TAU * f * t).sin())
+                .sum();
             tone / 3.0 * 0.18 * (0.75 + 0.25 * (std::f32::consts::TAU * 0.5 * t).sin())
         })
         .collect()
@@ -146,7 +149,6 @@ fn fill(i: Interaction) -> Vec4 {
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 /// `sound` kapalıyken ses aygıtı açılmaz.
 fn setup(world: &mut World, font: FontId, sound: bool) -> Menu {
-
     // Arkada yavaşça dönen bir şey olsun.
     world.spawn_bundle((
         Transform::new(Vec3::new(2.5, 0.0, 0.0)),
@@ -154,15 +156,20 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Menu {
         MeshSource("cone".into()),
         MaterialDesc::new().with_pbr(Vec4::new(0.85, 0.5, 0.25, 1.0), 0.4, 0.2),
         MeshRenderer::new(),
-        Tween::to_rotation(Quat::from_rotation_y(std::f32::consts::PI), 4.0).repeating(gizmo::renderer::tween::Repeat::PingPong),
+        Tween::to_rotation(Quat::from_rotation_y(std::f32::consts::PI), 4.0)
+            .repeating(gizmo::renderer::tween::Repeat::PingPong),
     ));
     world.spawn_bundle((
         Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_x(-0.8)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun),
     ));
-    world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 0.5, 6.0), yaw: -std::f32::consts::FRAC_PI_2, primary: true, ..Default::default() });
-
+    world.spawn_bundle(CameraBundle {
+        position: Vec3::new(0.0, 0.5, 6.0),
+        yaw: -std::f32::consts::FRAC_PI_2,
+        primary: true,
+        ..Default::default()
+    });
 
     // Sütun: dört düğme.
     let column = world.spawn_bundle(NodeBundle {
@@ -182,14 +189,22 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Menu {
     // Ayarlar bir önceki oturumdan.
     let save = SaveData::open("gizmo_menu");
     let volume = save.get::<u32>("volume").unwrap_or(50).min(100);
-    let mode = if save.get::<bool>("fullscreen").unwrap_or(false) { WindowMode::Fullscreen } else { WindowMode::Windowed };
+    let mode = if save.get::<bool>("fullscreen").unwrap_or(false) {
+        WindowMode::Fullscreen
+    } else {
+        WindowMode::Windowed
+    };
     world.insert_resource(mode);
 
     // İsim alanı: `Text`'in kendi içeriği yer tutucu; yazılınca değer gösteriliyor.
     // Dil: kayıtlıysa o, değilse sistemin dili, o da yoksa Türkçe.
     let mut locale = Locale::new("tr");
-    locale.load_json("tr", STRINGS_TR).expect("the Turkish table is valid JSON");
-    locale.load_json("en", STRINGS_EN).expect("the English table is valid JSON");
+    locale
+        .load_json("tr", STRINGS_TR)
+        .expect("the Turkish table is valid JSON");
+    locale
+        .load_json("en", STRINGS_EN)
+        .expect("the English table is valid JSON");
     let language = save
         .get::<String>("language")
         .or_else(Locale::system_language)
@@ -201,17 +216,26 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Menu {
     // Başlık sütunun ilk öğesi: pencereye iğnelenmiş bir başlık, kısa bir pencerede
     // dikeyde ortalanan düğmelerin üstüne biniyordu.
     let title = world.spawn_bundle(NodeBundle {
-        style: Style { height: Val::Px(90.0), ..Default::default() },
+        style: Style {
+            height: Val::Px(90.0),
+            ..Default::default()
+        },
         background_color: BackgroundColor(Vec4::ZERO),
         ..Default::default()
     });
-    world.add_component(title, Text::screen("GIZMO", font, 72.0, Vec2::ZERO).with_anchor(TextAnchor::Center));
+    world.add_component(
+        title,
+        Text::screen("GIZMO", font, 72.0, Vec2::ZERO).with_anchor(TextAnchor::Center),
+    );
     world.add_child(column, title);
 
     let mut field = TextInput::new(16);
     field.value = save.get::<String>("name").unwrap_or_default();
     let name_field = world.spawn_bundle(ButtonBundle {
-        style: Style { height: Val::Px(52.0), ..Default::default() },
+        style: Style {
+            height: Val::Px(52.0),
+            ..Default::default()
+        },
         background_color: BackgroundColor(fill(Interaction::None)),
         ..Default::default()
     });
@@ -239,18 +263,27 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Menu {
         (Action::Quit, LocalizedText::new("menu.quit")),
     ] {
         let button = world.spawn_bundle(ButtonBundle {
-            style: Style { height: Val::Px(52.0), ..Default::default() },
+            style: Style {
+                height: Val::Px(52.0),
+                ..Default::default()
+            },
             background_color: BackgroundColor(fill(Interaction::None)),
             ..Default::default()
         });
         world.add_component(button, MenuButton(action));
-        world.add_component(button, Text::screen("", font, 24.0, Vec2::ZERO).with_anchor(TextAnchor::Center));
+        world.add_component(
+            button,
+            Text::screen("", font, 24.0, Vec2::ZERO).with_anchor(TextAnchor::Center),
+        );
         world.add_component(button, label);
         world.add_child(column, button);
         if action == Action::Fullscreen {
             // Açık mı kapalı mı, solundaki onay kutusu söylüyor (`Toggle`); her tık onu da
             // çeviriyor, aşağıdaki işleyici pencereyi.
-            world.add_component(button, gizmo::ui::Toggle::new(mode == WindowMode::Fullscreen));
+            world.add_component(
+                button,
+                gizmo::ui::Toggle::new(mode == WindowMode::Fullscreen),
+            );
         }
         if action == Action::Difficulty {
             // Bir açılır liste: tıklayınca altında seçenekler açılıyor; odaktayken ←/→
@@ -276,16 +309,22 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Menu {
         first.get_or_insert(button);
     }
 
-    let banner = world
-        .spawn_bundle((
-            Text::pinned_at("", font, 32.0, Vec2::new(0.62, 0.85), Vec2::ZERO).with_anchor(TextAnchor::Center).with_align(TextAlign::Center),
-            // Her yeni duyuru harf harf yazılıyor.
-            Typewriter::new(40.0),
-        ))
-        ;
+    let banner = world.spawn_bundle((
+        Text::pinned_at("", font, 32.0, Vec2::new(0.62, 0.85), Vec2::ZERO)
+            .with_anchor(TextAnchor::Center)
+            .with_align(TextAlign::Center),
+        // Her yeni duyuru harf harf yazılıyor.
+        Typewriter::new(40.0),
+    ));
     world.spawn_bundle((
-        Text::pinned("", font, 18.0, TextAnchor::BottomRight, Vec2::new(-16.0, -16.0))
-            .with_color(Vec4::new(0.7, 0.72, 0.78, 1.0)),
+        Text::pinned(
+            "",
+            font,
+            18.0,
+            TextAnchor::BottomRight,
+            Vec2::new(-16.0, -16.0),
+        )
+        .with_color(Vec4::new(0.7, 0.72, 0.78, 1.0)),
         LocalizedText::new("menu.hint"),
     ));
 
@@ -297,7 +336,10 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Menu {
 
     let mut music = None;
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("tik", Blip::new(Wave::Sine, 880.0, 0.05).with_volume(0.5).wav());
+        audio.load_sound_bytes(
+            "tik",
+            Blip::new(Wave::Sine, 880.0, 0.05).with_volume(0.5).wav(),
+        );
         audio.mixer_mut().set_master_gain(volume as f32 / 100.0);
         audio.load_samples("menu", &pad([220.0, 261.5, 330.0]), 44_100);
         audio.load_samples("oyun", &pad([196.0, 247.0, 293.5]), 44_100);
@@ -306,7 +348,14 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Menu {
     }
     let volume_button = slider.expect("the volume button was built");
     let difficulty = difficulty.expect("the difficulty list was built");
-    Menu { volume, banner, volume_button, difficulty, music, in_game: false }
+    Menu {
+        volume,
+        banner,
+        volume_button,
+        difficulty,
+        music,
+        in_game: false,
+    }
 }
 
 /// `--test`: pencere açmadan menüyü yalnız klavyeyle gezer — Enter odaktakini seçer, ↓ bir
@@ -333,7 +382,10 @@ fn self_test() -> bool {
     for _ in 0..12 {
         tap(&mut run, KeyCode::Enter);
         started |= run.world.get_resource::<Menu>().is_some_and(|m| m.in_game);
-        fullscreen |= run.world.get_resource::<WindowMode>().is_some_and(|m| *m == WindowMode::Fullscreen);
+        fullscreen |= run
+            .world
+            .get_resource::<WindowMode>()
+            .is_some_and(|m| *m == WindowMode::Fullscreen);
         translated |= language(&run.world) != start_language;
         quit = run.world.get_resource::<AppExit>().is_some();
         if quit {
@@ -371,7 +423,9 @@ fn volume_label(v: u32) -> LocalizedText {
 
 // Esc bir metin alanını bırakıyor; çıkış Çıkış düğmesinde.
 fn update(world: &mut World, _state: &mut SimpleSceneState, _dt: f32, _input: &Input) {
-    let Some(mut menu) = world.remove_resource::<Menu>() else { return };
+    let Some(mut menu) = world.remove_resource::<Menu>() else {
+        return;
+    };
 
     // İsim alanı: Enter ile gönderildiyse kaydet ve selamla.
     let submitted: Option<String> = world
@@ -381,11 +435,19 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, _dt: f32, _input: &I
         .map(|f| f.value.clone());
     if let Some(name) = submitted {
         remember("name", &name);
-        set_banner(world, menu.banner, LocalizedText::new("menu.hello").with_arg("name", name));
+        set_banner(
+            world,
+            menu.banner,
+            LocalizedText::new("menu.hello").with_arg("name", name),
+        );
     }
 
     // Düğme renkleri: odak `Hovered` olarak geliyor, yani üzerine gelme rengi odak rengi de.
-    let states: Vec<(Entity, Interaction)> = world.query::<(Entity, &Interaction)>().iter().map(|(entity, i)| (entity, *i)).collect();
+    let states: Vec<(Entity, Interaction)> = world
+        .query::<(Entity, &Interaction)>()
+        .iter()
+        .map(|(entity, i)| (entity, *i))
+        .collect();
     for (id, i) in states {
         if let Some(mut bg) = world.query_mut::<&mut BackgroundColor>().get_mut(id) {
             bg.0 = fill(i);
@@ -393,7 +455,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, _dt: f32, _input: &I
     }
 
     // Ses kaydırıcısı: değiştikçe uygula; bir sürükleme bitince ya da klavyeyle bir adımda kaydet.
-    if let Some(slider) = world.query::<&gizmo::ui::Slider>().get(menu.volume_button).copied() {
+    if let Some(slider) = world
+        .query::<&gizmo::ui::Slider>()
+        .get(menu.volume_button)
+        .copied()
+    {
         if slider.just_changed() {
             set_volume(world, &mut menu, (slider.value * 100.0).round() as u32);
         }
@@ -414,14 +480,23 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, _dt: f32, _input: &I
 
     let clicked: Vec<(Entity, Action)> = {
         let clicks = world.query::<&Clicked>();
-        world.query::<(Entity, &MenuButton)>().iter().filter(|(entity, _)| clicks.get(*entity).is_some_and(|c| c.0)).map(|(entity, b)| (entity, b.0)).collect()
+        world
+            .query::<(Entity, &MenuButton)>()
+            .iter()
+            .filter(|(entity, _)| clicks.get(*entity).is_some_and(|c| c.0))
+            .map(|(entity, b)| (entity, b.0))
+            .collect()
     };
     for (id, action) in clicked {
         let label = match action {
             Action::Start => {
                 // Öbür parçaya geç: yenisi sessizden açılıyor, eskisi kısılıp duruyor.
                 menu.in_game = !menu.in_game;
-                let (track, text) = if menu.in_game { ("oyun", "menu.started") } else { ("menu", "menu.back") };
+                let (track, text) = if menu.in_game {
+                    ("oyun", "menu.started")
+                } else {
+                    ("menu", "menu.back")
+                };
                 if let Some(mut audio) = world.get_resource_mut::<AudioManager>() {
                     menu.music = audio.crossfade(menu.music, track, 1.5).ok().or(menu.music);
                 }
@@ -429,7 +504,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, _dt: f32, _input: &I
                 None
             }
             Action::Fullscreen => {
-                let next = match world.get_resource::<WindowMode>().map(|m| *m).unwrap_or_default() {
+                let next = match world
+                    .get_resource::<WindowMode>()
+                    .map(|m| *m)
+                    .unwrap_or_default()
+                {
                     WindowMode::Windowed => WindowMode::Fullscreen,
                     _ => WindowMode::Windowed,
                 };
@@ -442,14 +521,21 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, _dt: f32, _input: &I
             // Dili çevir: her `LocalizedText` bir sonraki karede yeni dilde.
             Action::Language => {
                 let options = world.get_resource_mut::<Locale>().map(|mut locale| {
-                    let next = if locale.language() == "tr" { "en" } else { "tr" };
+                    let next = if locale.language() == "tr" {
+                        "en"
+                    } else {
+                        "tr"
+                    };
                     locale.set_language(next);
                     remember("language", &next);
                     difficulty_options(Some(&locale))
                 });
                 // Listenin seçenekleri de yeni dilde.
                 if let Some(options) = options {
-                    if let Some(mut d) = world.query_mut::<&mut gizmo::ui::Dropdown>().get_mut(menu.difficulty) {
+                    if let Some(mut d) = world
+                        .query_mut::<&mut gizmo::ui::Dropdown>()
+                        .get_mut(menu.difficulty)
+                    {
                         d.options = options;
                     }
                 }
@@ -484,9 +570,14 @@ fn difficulty_options(locale: Option<&Locale>) -> Vec<String> {
 fn set_volume(world: &mut World, menu: &mut Menu, v: u32) {
     menu.volume = v.min(100);
     if let Some(mut audio) = world.get_resource_mut::<AudioManager>() {
-        audio.mixer_mut().set_master_gain(menu.volume as f32 / 100.0);
+        audio
+            .mixer_mut()
+            .set_master_gain(menu.volume as f32 / 100.0);
     }
-    if let Some(mut t) = world.query_mut::<&mut LocalizedText>().get_mut(menu.volume_button) {
+    if let Some(mut t) = world
+        .query_mut::<&mut LocalizedText>()
+        .get_mut(menu.volume_button)
+    {
         *t = volume_label(menu.volume);
     }
 }
@@ -511,7 +602,6 @@ fn set_banner(world: &mut World, id: Entity, text: LocalizedText) {
         world.add_component(e, text);
     }
 }
-
 
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {
     // A font the machine has (`GIZMO_FONT`, or the platform's usual faces); without one, the

@@ -52,7 +52,10 @@ pub fn handle_studio_input(
 /// the light it stands for. Now the icon selects its light, as a camera's handle selects its camera.
 fn is_editor_entity(world: &World, id: Entity) -> bool {
     let root = find_selection_root(world, id);
-    let marked = world.query::<&gizmo::core::component::EditorOnly>().get(root).is_some();
+    let marked = world
+        .query::<&gizmo::core::component::EditorOnly>()
+        .get(root)
+        .is_some();
     let names = world.query::<&gizmo::core::component::EntityName>();
     gizmo::core::component::is_editor_only(marked, names.get(root).map(|n| n.0.as_str()))
 }
@@ -126,7 +129,8 @@ fn find_closest_hit(world: &World, ray: &Ray, player_id: Entity) -> Option<Entit
 
     for (entity, t) in world.query::<(Entity, &Transform)>().iter() {
         // Filtreleme: Kamera, gizli, editör objeleri
-        if entity == player_id || is_hidden.get(entity).is_some() || is_editor_entity(world, entity) {
+        if entity == player_id || is_hidden.get(entity).is_some() || is_editor_entity(world, entity)
+        {
             continue;
         }
 
@@ -182,19 +186,30 @@ fn compute_entity_obb(
     } else {
         let col = colliders.get(id)?;
         let aabb = col.compute_aabb(Vec3::ZERO, gizmo::math::Quat::IDENTITY);
-        extents = Vec3::new(aabb.half_extents().x, aabb.half_extents().y, aabb.half_extents().z);
+        extents = Vec3::new(
+            aabb.half_extents().x,
+            aabb.half_extents().y,
+            aabb.half_extents().z,
+        );
     }
 
     // Global transform üzerinden pozisyon, rotasyon, scale al
     let (g_pos, g_rot, g_scale) = if let Some(gt) = global_transforms.get(id) {
         gizmo::renderer::decompose_mat4(gt.matrix)
     } else {
-        (local_transform.position, local_transform.rotation, local_transform.scale)
+        (
+            local_transform.position,
+            local_transform.rotation,
+            local_transform.scale,
+        )
     };
 
     // Renderer: model = global_transform * center_offset
     // center_offset'i OBB merkezine ekle (visual mesh ile aynı pozisyon)
-    let mesh_center_offset = meshes.get(id).map(|m| m.center_offset).unwrap_or(Vec3::ZERO);
+    let mesh_center_offset = meshes
+        .get(id)
+        .map(|m| m.center_offset)
+        .unwrap_or(Vec3::ZERO);
     let total_local_offset = local_offset + mesh_center_offset;
 
     Some(ObbInfo {
@@ -334,12 +349,12 @@ mod tests {
     // spawn entities and drive the actual picking/selection logic. Private helpers
     // (`find_selection_root`, `is_editor_entity`, `compute_entity_obb`) are reachable
     // because this module is a descendant of the one that defines them.
-    use gizmo::core::Entity;
     use super::{
         build_ray, compute_entity_obb, find_selection_root, is_editor_entity,
         perform_rubber_band_selection,
     };
     use gizmo::core::component::{EntityName, Parent};
+    use gizmo::core::Entity;
     use gizmo::math::{Quat, Vec3};
     use gizmo::physics::components::{GlobalTransform, Transform};
     use gizmo::physics::Collider;
@@ -354,7 +369,10 @@ mod tests {
 
     fn spawn_camera(world: &mut World, pos: Vec3, yaw: f32, pitch: f32) -> Entity {
         let e = world.spawn();
-        world.add_component(e, Transform::new(pos).with_rotation(Camera::rotation_from(yaw, pitch)));
+        world.add_component(
+            e,
+            Transform::new(pos).with_rotation(Camera::rotation_from(yaw, pitch)),
+        );
         world.add_component(e, make_camera());
         e
     }
@@ -370,14 +388,32 @@ mod tests {
         let cam_id = spawn_camera(&mut world, Vec3::new(2.0, 3.0, 4.0), -FRAC_PI_2, 0.0);
 
         let ray = build_ray(&world, cam_id, 0.0, 0.0, 1.0, 1.0).expect("ray built");
-        assert!(ray.is_valid(), "ray direction must be unit-length and finite");
+        assert!(
+            ray.is_valid(),
+            "ray direction must be unit-length and finite"
+        );
         assert!(ray.origin.is_finite());
 
         let forward = Camera::forward_from(-FRAC_PI_2, 0.0);
         let d = ray.direction;
-        assert!((d.x - forward.x).abs() < 1e-3, "dir.x={} fwd.x={}", d.x, forward.x);
-        assert!((d.y - forward.y).abs() < 1e-3, "dir.y={} fwd.y={}", d.y, forward.y);
-        assert!((d.z - forward.z).abs() < 1e-3, "dir.z={} fwd.z={}", d.z, forward.z);
+        assert!(
+            (d.x - forward.x).abs() < 1e-3,
+            "dir.x={} fwd.x={}",
+            d.x,
+            forward.x
+        );
+        assert!(
+            (d.y - forward.y).abs() < 1e-3,
+            "dir.y={} fwd.y={}",
+            d.y,
+            forward.y
+        );
+        assert!(
+            (d.z - forward.z).abs() < 1e-3,
+            "dir.z={} fwd.z={}",
+            d.z,
+            forward.z
+        );
     }
 
     /// Screen top vs bottom must tilt the ray up vs down (NDC +Y is up in WGPU),
@@ -388,14 +424,32 @@ mod tests {
         let mut world = World::new();
         let cam_id = spawn_camera(&mut world, Vec3::ZERO, -FRAC_PI_2, 0.0);
 
-        let up = build_ray(&world, cam_id, 0.0, 0.5, 1.0, 1.0).unwrap().direction;
-        let down = build_ray(&world, cam_id, 0.0, -0.5, 1.0, 1.0).unwrap().direction;
-        assert!(up.y > down.y, "top-of-screen ray must aim higher: {} vs {}", up.y, down.y);
+        let up = build_ray(&world, cam_id, 0.0, 0.5, 1.0, 1.0)
+            .unwrap()
+            .direction;
+        let down = build_ray(&world, cam_id, 0.0, -0.5, 1.0, 1.0)
+            .unwrap()
+            .direction;
+        assert!(
+            up.y > down.y,
+            "top-of-screen ray must aim higher: {} vs {}",
+            up.y,
+            down.y
+        );
 
         // For yaw=-PI/2 the camera-right axis is +X, so screen-right tilts +X.
-        let right = build_ray(&world, cam_id, 0.5, 0.0, 1.0, 1.0).unwrap().direction;
-        let left = build_ray(&world, cam_id, -0.5, 0.0, 1.0, 1.0).unwrap().direction;
-        assert!(right.x > left.x, "screen-right ray must aim +X: {} vs {}", right.x, left.x);
+        let right = build_ray(&world, cam_id, 0.5, 0.0, 1.0, 1.0)
+            .unwrap()
+            .direction;
+        let left = build_ray(&world, cam_id, -0.5, 0.0, 1.0, 1.0)
+            .unwrap()
+            .direction;
+        assert!(
+            right.x > left.x,
+            "screen-right ray must aim +X: {} vs {}",
+            right.x,
+            left.x
+        );
     }
 
     /// build_ray short-circuits to None when the entity lacks a Camera OR a Transform
@@ -467,17 +521,26 @@ mod tests {
         let grid = named(&mut world, "Editor Grid");
         world.add_component(grid, EditorOnly);
         world.add_component(grid, Parent(guidelines));
-        assert!(is_editor_entity(&world, grid), "the grid, under the editor's guidelines");
+        assert!(
+            is_editor_entity(&world, grid),
+            "the grid, under the editor's guidelines"
+        );
         // The legacy name rule still holds for scenes written before the marker.
         let unmarked = named(&mut world, "Editor Grid");
         assert!(is_editor_entity(&world, unmarked));
 
         let sun = named(&mut world, "Directional Light");
-        assert!(!is_editor_entity(&world, sun), "a scene light is scene content, whatever it is called");
+        assert!(
+            !is_editor_entity(&world, sun),
+            "a scene light is scene content, whatever it is called"
+        );
         let icon = named(&mut world, "Editor Light Icon 1");
         world.add_component(icon, EditorOnly);
         world.add_component(icon, Parent(sun));
-        assert!(!is_editor_entity(&world, icon), "the icon is clicked, and selects its light");
+        assert!(
+            !is_editor_entity(&world, icon),
+            "the icon is clicked, and selects its light"
+        );
         assert_eq!(find_selection_root(&world, icon), sun);
 
         let cube = named(&mut world, "Default Cube");
@@ -509,7 +572,10 @@ mod tests {
         assert!((obb.half_extents - Vec3::new(0.5, 0.5, 0.5)).length() < 1e-4);
         // No GlobalTransform present → OBB inherits the identity local rotation.
         let dot = obb.rotation.dot(Quat::IDENTITY).abs();
-        assert!((dot - 1.0).abs() < 1e-4, "rotation should be identity, dot={dot}");
+        assert!(
+            (dot - 1.0).abs() < 1e-4,
+            "rotation should be identity, dot={dot}"
+        );
     }
 
     /// Non-uniform scale must multiply the half-extents component-wise while leaving
@@ -539,13 +605,21 @@ mod tests {
         let instance = gizmo::wgpu::Instance::new(gizmo::wgpu::InstanceDescriptor {
             backends: gizmo::wgpu::Backends::NOOP,
             backend_options: gizmo::wgpu::BackendOptions {
-                noop: gizmo::wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: gizmo::wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..gizmo::wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&gizmo::wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        let (device, _queue) = pollster::block_on(adapter.request_device(&gizmo::wgpu::DeviceDescriptor::default())).expect("a noop device");
+        let adapter = pollster::block_on(
+            instance.request_adapter(&gizmo::wgpu::RequestAdapterOptions::default()),
+        )
+        .expect("the noop adapter");
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&gizmo::wgpu::DeviceDescriptor::default()))
+                .expect("a noop device");
 
         let mut world = World::new();
         let mut meshes = gizmo::core::asset::Assets::<gizmo::renderer::components::Mesh>::new();
@@ -556,8 +630,16 @@ mod tests {
         world.add_component(e, handle);
 
         let obb = obb_of(&world, e).expect("a mesh held by handle yields an OBB");
-        assert!((obb.center - Vec3::new(3.0, 0.0, 0.0)).length() < 1e-4, "{:?}", obb.center);
-        assert!((obb.half_extents - Vec3::ONE).length() < 1e-4, "{:?}", obb.half_extents);
+        assert!(
+            (obb.center - Vec3::new(3.0, 0.0, 0.0)).length() < 1e-4,
+            "{:?}",
+            obb.center
+        );
+        assert!(
+            (obb.half_extents - Vec3::ONE).length() < 1e-4,
+            "{:?}",
+            obb.half_extents
+        );
     }
 
     #[test]
@@ -591,10 +673,16 @@ mod tests {
 
         // NDC top (+1 y) maps to the TOP pixel row (min y) because y is flipped.
         let (_, top_y) = ndc_to_screen(0.0, 1.0, rect);
-        assert!((top_y - 50.0).abs() < 1e-3, "top of NDC must map to top pixel: {top_y}");
+        assert!(
+            (top_y - 50.0).abs() < 1e-3,
+            "top of NDC must map to top pixel: {top_y}"
+        );
         // NDC bottom (-1 y) maps to the BOTTOM pixel row.
         let (_, bot_y) = ndc_to_screen(0.0, -1.0, rect);
-        assert!((bot_y - 650.0).abs() < 1e-3, "bottom of NDC must map to bottom pixel: {bot_y}");
+        assert!(
+            (bot_y - 650.0).abs() < 1e-3,
+            "bottom of NDC must map to bottom pixel: {bot_y}"
+        );
 
         // NDC left/right map to the rect's left/right edges (x is NOT flipped).
         assert!((ndc_to_screen(-1.0, 0.0, rect).0 - 100.0).abs() < 1e-3);
@@ -613,7 +701,10 @@ mod tests {
     fn box_select_state(rect_w: f32, rect_h: f32) -> gizmo::editor::EditorState {
         let mut ed = gizmo::editor::EditorState::default();
         let cam = make_camera();
-        ed.camera.view = Some(Camera::view(Vec3::ZERO, Camera::rotation_from(-FRAC_PI_2, 0.0)));
+        ed.camera.view = Some(Camera::view(
+            Vec3::ZERO,
+            Camera::rotation_from(-FRAC_PI_2, 0.0),
+        ));
         ed.camera.proj = Some(cam.get_projection(rect_w / rect_h));
         ed.scene_view_rect = Some(gizmo::egui::Rect::from_min_size(
             gizmo::egui::pos2(0.0, 0.0),
@@ -649,13 +740,19 @@ mod tests {
         );
 
         let ids: Vec<u32> = ed.selection.entities.iter().map(|e| e.id()).collect();
-        assert!(ids.contains(&in_front), "the object in front of the camera should be selected");
+        assert!(
+            ids.contains(&in_front),
+            "the object in front of the camera should be selected"
+        );
         assert!(
             !ids.contains(&behind),
             "an object BEHIND the camera projects to a screen point too — `clip.w <= 0` is the \
              only thing keeping it out of the box"
         );
-        assert!(!ids.contains(&cam.id()), "the camera being looked through is never a target");
+        assert!(
+            !ids.contains(&cam.id()),
+            "the camera being looked through is never a target"
+        );
     }
 
     /// A box over one half of the screen takes only what falls in that half.
@@ -679,8 +776,14 @@ mod tests {
         );
 
         let ids: Vec<u32> = ed.selection.entities.iter().map(|e| e.id()).collect();
-        assert!(ids.contains(&right), "the object on the right half should be selected");
-        assert!(!ids.contains(&left), "the object on the left half should not");
+        assert!(
+            ids.contains(&right),
+            "the object on the right half should be selected"
+        );
+        assert!(
+            !ids.contains(&left),
+            "the object on the left half should not"
+        );
     }
 
     /// The corners may arrive in any order — dragging up-left is the same box as down-right.
@@ -710,9 +813,18 @@ mod tests {
         );
 
         let a: Vec<u32> = forwards.selection.entities.iter().map(|e| e.id()).collect();
-        let b: Vec<u32> = backwards.selection.entities.iter().map(|e| e.id()).collect();
+        let b: Vec<u32> = backwards
+            .selection
+            .entities
+            .iter()
+            .map(|e| e.id())
+            .collect();
         assert!(a.contains(&target) && b.contains(&target));
-        assert_eq!(a.len(), b.len(), "dragging the other way must select the same set");
+        assert_eq!(
+            a.len(),
+            b.len(),
+            "dragging the other way must select the same set"
+        );
     }
 
     /// Without ctrl the box REPLACES the selection; with ctrl it adds to it.
@@ -723,15 +835,24 @@ mod tests {
         let right = spawn_solid(&mut world, Vec3::new(4.0, 0.0, -10.0));
         let left = spawn_solid(&mut world, Vec3::new(-4.0, 0.0, -10.0));
 
-        let left_half = (gizmo::math::Vec2::new(0.0, 0.0), gizmo::math::Vec2::new(400.0, 600.0));
-        let right_half = (gizmo::math::Vec2::new(400.0, 0.0), gizmo::math::Vec2::new(800.0, 600.0));
+        let left_half = (
+            gizmo::math::Vec2::new(0.0, 0.0),
+            gizmo::math::Vec2::new(400.0, 600.0),
+        );
+        let right_half = (
+            gizmo::math::Vec2::new(400.0, 0.0),
+            gizmo::math::Vec2::new(800.0, 600.0),
+        );
 
         // Plain drag over the right half, then a plain drag over the left: only the left survives.
         let mut ed = box_select_state(800.0, 600.0);
         perform_rubber_band_selection(&mut world, &mut ed, right_half.0, right_half.1, cam, false);
         perform_rubber_band_selection(&mut world, &mut ed, left_half.0, left_half.1, cam, false);
         let ids: Vec<u32> = ed.selection.entities.iter().map(|e| e.id()).collect();
-        assert!(ids.contains(&left) && !ids.contains(&right), "a plain drag replaces");
+        assert!(
+            ids.contains(&left) && !ids.contains(&right),
+            "a plain drag replaces"
+        );
 
         // Same two drags with ctrl on the second: both survive.
         let mut ed = box_select_state(800.0, 600.0);
@@ -782,7 +903,10 @@ mod tests {
             cam,
             false,
         );
-        assert!(ed.selection.entities.is_empty(), "a hidden entity must not be box-selected");
+        assert!(
+            ed.selection.entities.is_empty(),
+            "a hidden entity must not be box-selected"
+        );
     }
 
     /// Boxing a child selects its ROOT — the same rule clicking one follows, so the two ways of

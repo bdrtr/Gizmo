@@ -18,8 +18,8 @@
 //! Rung 1-7 GEÇER (koruma). `ccd_hole_*` rungları BİLİNEN AÇIKLARI belgeler ve
 //! `#[ignore]`'dur (CI'yi kırmadan sınırı kilitler; `--ignored` ile çalıştırılır).
 
-use gizmo_core::Entity;
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 use gizmo_math::Vec3;
 use gizmo_physics_core::components::{CombineMode, PhysicsMaterial};
 use gizmo_physics_core::{Collider, Transform};
@@ -60,7 +60,10 @@ fn wall(world: &mut World, cx: f32, half_thick: f32) -> u32 {
     world.add_component(e, Transform::new(Vec3::new(cx, 0.0, 0.0)));
     world.add_component(e, RigidBody::new_static());
     world.add_component(e, Velocity::default());
-    world.add_component(e, Collider::box_collider(Vec3::new(half_thick, 5.0, 5.0)).with_material(sticky()));
+    world.add_component(
+        e,
+        Collider::box_collider(Vec3::new(half_thick, 5.0, 5.0)).with_material(sticky()),
+    );
     e.id()
 }
 
@@ -88,7 +91,10 @@ fn box_bullet(world: &mut World, x0: f32, speed: f32, r: f32, ccd: bool) -> Enti
     world.add_component(e, Transform::new(Vec3::new(x0, 0.0, 0.0)));
     world.add_component(e, rb);
     world.add_component(e, Velocity::new(Vec3::new(speed, 0.0, 0.0)));
-    world.add_component(e, Collider::box_collider(Vec3::splat(r)).with_material(sticky()));
+    world.add_component(
+        e,
+        Collider::box_collider(Vec3::splat(r)).with_material(sticky()),
+    );
     e
 }
 
@@ -102,7 +108,11 @@ fn run(world: &World, id: Entity, steps: usize) -> (f32, f32, f32) {
         peak = peak.max(x);
     }
     let fx = world.query::<&Transform>().get(id).unwrap().position.x;
-    let fv = world.query::<&Velocity>().get(id).map(|v| v.linear.x).unwrap_or(0.0);
+    let fv = world
+        .query::<&Velocity>()
+        .get(id)
+        .map(|v| v.linear.x)
+        .unwrap_or(0.0);
     (peak, fx, fv)
 }
 
@@ -119,18 +129,27 @@ fn ccd_r1_slow_body_stops_at_thick_wall_without_ccd() {
     // konumu YERÇEKİMSİZ yatay çarpışmada belirsizdir — e=0 hız sıfırlanınca soft-step
     // geri-kazanımı küçük bir geri hızla cismi yüzeyden uzaklaştırır, geri çeken kuvvet
     // yok → birkaç dm geride uyur. Bu ayrık davranış; merdivenin konusu değil.)
-    assert!(peak < 0.0, "yavaş cisim duvar merkezini geçmemeli, tepe_x={peak}");
+    assert!(
+        peak < 0.0,
+        "yavaş cisim duvar merkezini geçmemeli, tepe_x={peak}"
+    );
     assert!(fx < -0.5, "duvar ön yüzüne (x=-0.5) girmemeli, fx={fx}");
     // Geri-kayma sınırı: tam warm-start (warm_start_factor=1.0, dinlenen-istif blow-up'ını
     // çözen prensipli fix) bu YERÇEKİMSİZ/SÜRTÜNMESİZ senaryodaki soft-step geri-kazanım
     // artefaktını hafifçe büyüttü (~-1.5 → -1.68). Bağlanmış ve sönmeyen bir artefakt (gerçek
     // sahneler yerçekimi/sürtünmeyle sönümler); merdivenin konusu tünelleme, dinlenme kalitesi
     // değil. Sınır -2.0'a genişletildi (hâlâ başlangıca -3.0 savrulmayı yakalar).
-    assert!(fx > -2.0, "duvarın makul yakınında durmalı (savrulmamalı), fx={fx}");
+    assert!(
+        fx > -2.0,
+        "duvarın makul yakınında durmalı (savrulmamalı), fx={fx}"
+    );
     // İleri hareketi kesilmeli — Rung 2'deki tünelleyen +2400 ile keskin karşıtlık.
     // (Küçük geri kayma ~0.3 m/s soft-step geri-kazanım artefaktıdır; yerçekimi/sürtünme
     //  olmadığı için sönmez. Merdivenin konusu tünelleme, dinlenme kalitesi değil.)
-    assert!(fv < 0.5, "duvar merminin ileri hareketini durdurmalı, vx={fv}");
+    assert!(
+        fv < 0.5,
+        "duvar merminin ileri hareketini durdurmalı, vx={fv}"
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -145,7 +164,10 @@ fn ccd_r2_a_fast_body_without_ccd_does_not_tunnel_a_thin_wall() {
     wall(&mut w, 0.0, 0.02); // ince: yakalama bandı 2·(0.02+0.05)=0.14 m
     let b = bullet(&mut w, -5.0, 2400.0, 0.05, false); // 10 m/alt-adım ≫ 0.14
     let (peak, _, _) = run(&w, b, 30);
-    assert!(peak < 0.0, "CCD'siz mach cisim de duvar merkezinden önce durmalı, tepe_x={peak}");
+    assert!(
+        peak < 0.0,
+        "CCD'siz mach cisim de duvar merkezinden önce durmalı, tepe_x={peak}"
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -157,8 +179,14 @@ fn ccd_r3_ccd_prevents_thin_wall_tunnel() {
     wall(&mut w, 0.0, 0.02);
     let b = bullet(&mut w, -5.0, 2400.0, 0.05, true); // CCD AÇIK
     let (peak, fx, fv) = run(&w, b, 240);
-    assert!(peak < 0.0, "CCD cismi duvar merkezinden önce durdurmalı, tepe_x={peak}");
-    assert!(fx < 0.0 && fx > -0.6, "ön yüzün hemen kısasında dinlenmeli, fx={fx}");
+    assert!(
+        peak < 0.0,
+        "CCD cismi duvar merkezinden önce durdurmalı, tepe_x={peak}"
+    );
+    assert!(
+        fx < 0.0 && fx > -0.6,
+        "ön yüzün hemen kısasında dinlenmeli, fx={fx}"
+    );
     assert!(fv.abs() < 2.0, "~dinlenmeye yavaşlamalı, vx={fv}");
 }
 
@@ -172,14 +200,20 @@ fn ccd_r4_speed_sweep_ccd_holds_where_discrete_fails() {
     let band = 2.0 * (half + r); // 0.14
     for &speed in &[300.0_f32, 1200.0, 3000.0] {
         let d = speed / 240.0;
-        assert!(d > band, "test öncülü: {speed} m/s ayrığı aşmalı (d={d} > bant={band})");
+        assert!(
+            d > band,
+            "test öncülü: {speed} m/s ayrığı aşmalı (d={d} > bant={band})"
+        );
 
         // CCD KAPALI → artık o da tutar (hızlı yaklaşan çift kendiliğinden temas alıyor, `closes_fast`)
         let mut w = scene();
         wall(&mut w, 0.0, half);
         let off = bullet(&mut w, -5.0, speed, r, false);
         let (peak_off, _, _) = run(&w, off, 20);
-        assert!(peak_off < half, "CCD'siz {speed} m/s de tutmalı, tepe={peak_off}");
+        assert!(
+            peak_off < half,
+            "CCD'siz {speed} m/s de tutmalı, tepe={peak_off}"
+        );
 
         // CCD AÇIK → tutar
         let mut w2 = scene();
@@ -202,7 +236,10 @@ fn ccd_r5_shape_thickness_matrix_ccd_holds() {
         let s = bullet(&mut w, -5.0, 1500.0, 0.05, true);
         let (peak, fx, _) = run(&w, s, 240);
         assert!(peak < half, "küre CCD tutmalı (half={half}), tepe={peak}");
-        assert!(fx < 0.0, "küre yakın tarafta dinlenmeli (half={half}), fx={fx}");
+        assert!(
+            fx < 0.0,
+            "küre yakın tarafta dinlenmeli (half={half}), fx={fx}"
+        );
 
         // A box bullet: on a thin wall GJK's distance once degenerated and only the backstop held
         // it; the speculative contact does, now that the distance is exact.
@@ -210,7 +247,10 @@ fn ccd_r5_shape_thickness_matrix_ccd_holds() {
         wall(&mut w2, 0.0, half);
         let bx = box_bullet(&mut w2, -5.0, 1500.0, 0.05, true);
         let (peak2, _, _) = run(&w2, bx, 240);
-        assert!(peak2 < 0.0, "kutu CCD merkezi geçmemeli (half={half}), tepe={peak2}");
+        assert!(
+            peak2 < 0.0,
+            "kutu CCD merkezi geçmemeli (half={half}), tepe={peak2}"
+        );
     }
 }
 
@@ -231,7 +271,10 @@ fn ccd_r6_kinematic_fast_body_does_not_tunnel() {
     w.add_component(e, Velocity::new(Vec3::new(1200.0, 0.0, 0.0)));
     w.add_component(e, Collider::sphere(0.05).with_material(sticky()));
     let (peak, _, _) = run(&w, e, 240);
-    assert!(peak < 0.0, "kinematik CCD cismi tünellememeli, tepe_x={peak}");
+    assert!(
+        peak < 0.0,
+        "kinematik CCD cismi tünellememeli, tepe_x={peak}"
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -251,7 +294,10 @@ fn ccd_r7_fast_body_vs_sleeping_target_does_not_tunnel() {
 
     let b = bullet(&mut w, -5.0, 2400.0, 0.05, true);
     let (peak, _, _) = run(&w, b, 120);
-    assert!(peak < 0.0, "mermi uyuyan engelle yakalanmalı, tepe_x={peak}");
+    assert!(
+        peak < 0.0,
+        "mermi uyuyan engelle yakalanmalı, tepe_x={peak}"
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -278,7 +324,10 @@ fn ccd_r8_fast_body_vs_dynamic_awake_thin_plate_does_not_tunnel() {
 
     let b = bullet(&mut w, -8.0, 2336.0, 0.0995, true);
     let (peak, _, _) = run(&w, b, 120);
-    assert!(peak < 0.05, "uyanık dinamik plakadan geçmemeli, tepe_x={peak}");
+    assert!(
+        peak < 0.05,
+        "uyanık dinamik plakadan geçmemeli, tepe_x={peak}"
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

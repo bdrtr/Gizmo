@@ -51,14 +51,23 @@ pub fn fluid_settings(sim: &FluidSimulation) -> FluidSettings {
 /// for as many particles as it asks ([`Renderer::fluid_or_build`]), and kept; a renderer whose
 /// scenes never have one never pays for it.
 pub fn fluid_scene_system(world: &mut World, renderer: &mut Renderer, dt: f32) {
-    let sims: Vec<(Entity, FluidSimulation)> = world.query::<(Entity, &FluidSimulation)>().iter().map(|(e, s)| (e, s.clone())).collect();
+    let sims: Vec<(Entity, FluidSimulation)> = world
+        .query::<(Entity, &FluidSimulation)>()
+        .iter()
+        .map(|(e, s)| (e, s.clone()))
+        .collect();
     if let Some((_, sim)) = sims.first() {
         renderer.fluid_or_build(sim.particles);
     }
-    let Some(fluid) = renderer.gpu_fluid.as_mut() else { return };
+    let Some(fluid) = renderer.gpu_fluid.as_mut() else {
+        return;
+    };
     let settings = match sims.first() {
         Some((_, sim)) => fluid_settings(sim),
-        None => FluidSettings { particles: 0, ..fluid.settings() },
+        None => FluidSettings {
+            particles: 0,
+            ..fluid.settings()
+        },
     };
     fluid.apply_settings(&renderer.device, &renderer.queue, settings);
     // **The water itself.** What a scene file brought goes back into the solver after the settings
@@ -85,7 +94,12 @@ pub fn fluid_scene_system(world: &mut World, renderer: &mut Renderer, dt: f32) {
         return;
     }
 
-    let interactors: Vec<(Entity, FluidInteractor, gizmo_math::Vec3, Option<gizmo_math::Vec3>)> = {
+    let interactors: Vec<(
+        Entity,
+        FluidInteractor,
+        gizmo_math::Vec3,
+        Option<gizmo_math::Vec3>,
+    )> = {
         let globals = world.query::<&GlobalTransform>();
         #[cfg(feature = "physics")]
         let velocities = world.query::<&gizmo_physics_rigid::components::Velocity>();
@@ -108,12 +122,17 @@ pub fn fluid_scene_system(world: &mut World, renderer: &mut Renderer, dt: f32) {
         state.warned_second_fluid = true;
     }
     if interactors.len() > MAX_FLUID_COLLIDERS && !state.warned_too_many_interactors {
-        tracing::warn!(interactors = interactors.len(), max = MAX_FLUID_COLLIDERS, "[Fluid] more FluidInteractors than the solver holds; the rest are not in the water");
+        tracing::warn!(
+            interactors = interactors.len(),
+            max = MAX_FLUID_COLLIDERS,
+            "[Fluid] more FluidInteractors than the solver holds; the rest are not in the water"
+        );
         state.warned_too_many_interactors = true;
     }
     let mut colliders = Vec::with_capacity(interactors.len().min(MAX_FLUID_COLLIDERS));
     let mut seen = std::collections::HashMap::with_capacity(interactors.len());
-    let mut in_water: Vec<(Entity, FluidInteractor, gizmo_math::Vec3)> = Vec::with_capacity(colliders.capacity());
+    let mut in_water: Vec<(Entity, FluidInteractor, gizmo_math::Vec3)> =
+        Vec::with_capacity(colliders.capacity());
     for (entity, interactor, at, moving) in interactors.into_iter().take(MAX_FLUID_COLLIDERS) {
         let velocity = moving.unwrap_or_else(|| match state.last_position.get(&entity) {
             Some(was) if dt > 0.0 => (at - *was) / dt,
@@ -125,13 +144,21 @@ pub fn fluid_scene_system(world: &mut World, renderer: &mut Renderer, dt: f32) {
     }
     state.last_position = seen;
     drop(state);
-    let Some(fluid) = renderer.gpu_fluid.as_ref() else { return };
+    let Some(fluid) = renderer.gpu_fluid.as_ref() else {
+        return;
+    };
     fluid.set_colliders(&renderer.queue, &colliders);
     #[cfg(feature = "physics")]
     {
         let pushed = lift(world, renderer, &colliders, &in_water);
-        let before = std::mem::replace(&mut world.get_resource_mut_or_default::<FluidSceneState>().pushed, pushed.clone());
-        let mut forces = world.query_mut::<&mut gizmo_physics_rigid::components::EnvironmentForce>();
+        let before = std::mem::replace(
+            &mut world
+                .get_resource_mut_or_default::<FluidSceneState>()
+                .pushed,
+            pushed.clone(),
+        );
+        let mut forces =
+            world.query_mut::<&mut gizmo_physics_rigid::components::EnvironmentForce>();
         for gone in before.into_iter().filter(|e| !pushed.contains(e)) {
             if let Some(mut f) = forces.get_mut(gone) {
                 *f = gizmo_physics_rigid::components::EnvironmentForce::default();
@@ -154,23 +181,43 @@ pub const FLUID_DRAG_PER_SECOND: f32 = 2.0;
 /// [`FLUID_DRAG_PER_SECOND`] × its mass × its velocity × the share against its motion. A factor of 0
 /// is a body the water does not lift at all, and has no force; one out of the water has none.
 #[cfg(feature = "physics")]
-fn lift(world: &mut World, renderer: &Renderer, colliders: &[FluidCollider], in_water: &[(Entity, FluidInteractor, gizmo_math::Vec3)]) -> Vec<Entity> {
+fn lift(
+    world: &mut World,
+    renderer: &Renderer,
+    colliders: &[FluidCollider],
+    in_water: &[(Entity, FluidInteractor, gizmo_math::Vec3)],
+) -> Vec<Entity> {
     use gizmo_physics_rigid::components::{EnvironmentForce, RigidBody};
-    let Some(fluid) = renderer.gpu_fluid.as_ref() else { return Vec::new() };
+    let Some(fluid) = renderer.gpu_fluid.as_ref() else {
+        return Vec::new();
+    };
     let bodies: Vec<Option<f32>> = {
         let rbs = world.query::<&RigidBody>();
-        in_water.iter().map(|(e, i, _)| rbs.get(*e).filter(|rb| rb.is_dynamic() && i.buoyancy_factor != 0.0).map(|rb| rb.mass)).collect()
+        in_water
+            .iter()
+            .map(|(e, i, _)| {
+                rbs.get(*e)
+                    .filter(|rb| rb.is_dynamic() && i.buoyancy_factor != 0.0)
+                    .map(|rb| rb.mass)
+            })
+            .collect()
     };
     if bodies.iter().all(Option::is_none) {
         return Vec::new();
     }
-    let Some(wet) = fluid.count_wetting(&renderer.device, &renderer.queue, colliders) else { return Vec::new() };
+    let Some(wet) = fluid.count_wetting(&renderer.device, &renderer.queue, colliders) else {
+        return Vec::new();
+    };
     let mut pushed = Vec::new();
     let g = fluid.settings().gravity;
     for (((entity, interactor, velocity), mass), share) in in_water.iter().zip(&bodies).zip(&wet) {
         let Some(mass) = *mass else { continue };
-        let force = gizmo_math::Vec3::Y * (interactor.buoyancy_factor * mass * g * share) - *velocity * (FLUID_DRAG_PER_SECOND * mass * share);
-        let push = EnvironmentForce { force, torque: gizmo_math::Vec3::ZERO };
+        let force = gizmo_math::Vec3::Y * (interactor.buoyancy_factor * mass * g * share)
+            - *velocity * (FLUID_DRAG_PER_SECOND * mass * share);
+        let push = EnvironmentForce {
+            force,
+            torque: gizmo_math::Vec3::ZERO,
+        };
         pushed.push(*entity);
         let mut forces = world.query_mut::<&mut EnvironmentForce>();
         match forces.get_mut(*entity) {
@@ -206,7 +253,15 @@ mod tests {
         renderer.ssr = None;
         let hdr = renderer.post.hdr_texture.format();
         let (w, h) = (renderer.config.width, renderer.config.height);
-        renderer.gpu_fluid = Some(GpuFluidSystem::new(&renderer.device, &renderer.queue, pool, &renderer.scene.global_bind_group_layout, hdr, w, h));
+        renderer.gpu_fluid = Some(GpuFluidSystem::new(
+            &renderer.device,
+            &renderer.queue,
+            pool,
+            &renderer.scene.global_bind_group_layout,
+            hdr,
+            w,
+            h,
+        ));
         renderer
     }
 
@@ -223,7 +278,13 @@ mod tests {
 
     fn particles(renderer: &Renderer) -> Vec<crate::renderer::gpu_fluid::FluidParticle> {
         let fluid = renderer.gpu_fluid.as_ref().unwrap();
-        fluid.read_particles(&renderer.device, &renderer.queue, fluid.settings().particles).expect("read back")
+        fluid
+            .read_particles(
+                &renderer.device,
+                &renderer.queue,
+                fluid.settings().particles,
+            )
+            .expect("read back")
     }
 
     /// **No fluid is built until a scene has one, and then with room for what it asks.** A larger
@@ -245,24 +306,53 @@ mod tests {
             renderer.ssr = None;
             let mut world = World::new();
             step(&mut world, &mut renderer, 1);
-            assert!(renderer.gpu_fluid.is_none(), "a scene with no water built a fluid");
+            assert!(
+                renderer.gpu_fluid.is_none(),
+                "a scene with no water built a fluid"
+            );
 
             let mut sim = FluidSimulation::default();
             sim.particles = 2_000;
             let water = world.spawn_bundle((sim,));
-            let pool = |r: &Renderer| r.gpu_fluid.as_ref().map(|f| (f.num_particles, f.active_particles));
+            let pool = |r: &Renderer| {
+                r.gpu_fluid
+                    .as_ref()
+                    .map(|f| (f.num_particles, f.active_particles))
+            };
             step(&mut world, &mut renderer, 1);
-            assert_eq!(pool(&renderer), Some((2_000, 2_000)), "the fluid is not built as large as the scene asked");
-            let ask = |world: &mut World, n| world.query_mut::<&mut FluidSimulation>().get_mut(water).unwrap().particles = n;
+            assert_eq!(
+                pool(&renderer),
+                Some((2_000, 2_000)),
+                "the fluid is not built as large as the scene asked"
+            );
+            let ask = |world: &mut World, n| {
+                world
+                    .query_mut::<&mut FluidSimulation>()
+                    .get_mut(water)
+                    .unwrap()
+                    .particles = n
+            };
             ask(&mut world, 3_000);
             step(&mut world, &mut renderer, 1);
-            assert_eq!(pool(&renderer), Some((3_000, 3_000)), "a larger ask did not build it larger");
+            assert_eq!(
+                pool(&renderer),
+                Some((3_000, 3_000)),
+                "a larger ask did not build it larger"
+            );
             ask(&mut world, 1_000);
             step(&mut world, &mut renderer, 1);
-            assert_eq!(pool(&renderer), Some((3_000, 1_000)), "a smaller ask built it again");
+            assert_eq!(
+                pool(&renderer),
+                Some((3_000, 1_000)),
+                "a smaller ask built it again"
+            );
             world.remove_component::<FluidSimulation>(water);
             step(&mut world, &mut renderer, 1);
-            assert_eq!(pool(&renderer), Some((3_000, 0)), "with the water gone the fluid ran on or was dropped");
+            assert_eq!(
+                pool(&renderer),
+                Some((3_000, 0)),
+                "with the water gone the fluid ran on or was dropped"
+            );
         });
     }
 
@@ -272,8 +362,15 @@ mod tests {
     #[test]
     fn the_scene_render_stage_leaves_the_fluid_alone() {
         let src = include_str!("mod.rs");
-        let stage = src.split("fn with_scene_render(self) -> Self {").nth(1).and_then(|r| r.split("\n    }").next()).expect("with_scene_render");
-        assert!(!stage.contains(concat!("renderer.gpu_fluid", " = None")), "with_scene_render takes the fluid away again");
+        let stage = src
+            .split("fn with_scene_render(self) -> Self {")
+            .nth(1)
+            .and_then(|r| r.split("\n    }").next())
+            .expect("with_scene_render");
+        assert!(
+            !stage.contains(concat!("renderer.gpu_fluid", " = None")),
+            "with_scene_render takes the fluid away again"
+        );
     }
 
     /// **A `FluidSimulation` is the fluid that runs, and without one there is none.** The solver's
@@ -293,7 +390,11 @@ mod tests {
             let mut renderer = renderer_with_pool(8_000).await;
             let mut world = World::new();
             step(&mut world, &mut renderer, 1);
-            assert_eq!(renderer.gpu_fluid.as_ref().unwrap().active_particles, 0, "a fluid ran in a scene with none");
+            assert_eq!(
+                renderer.gpu_fluid.as_ref().unwrap().active_particles,
+                0,
+                "a fluid ran in a scene with none"
+            );
 
             let mut sim = FluidSimulation::default();
             sim.bounds_min = Vec3::new(2.0, 1.0, -1.5);
@@ -306,14 +407,26 @@ mod tests {
             step(&mut world, &mut renderer, 20);
 
             let fluid = renderer.gpu_fluid.as_ref().unwrap();
-            assert_eq!(fluid.active_particles, 3_000, "not as many particles as the scene asked for");
-            let params = fluid.read_params(&renderer.device, &renderer.queue).expect("params");
+            assert_eq!(
+                fluid.active_particles, 3_000,
+                "not as many particles as the scene asked for"
+            );
+            let params = fluid
+                .read_params(&renderer.device, &renderer.queue)
+                .expect("params");
             assert_eq!(params.bounds_min, [2.0, 1.0, -1.5]);
             assert_eq!(params.bounds_max, [5.0, 4.0, 1.5]);
             assert_eq!((params.relaxation, params.rest_density), (300.0, 900.0));
-            assert!((params.mass - 900.0 * (0.1f32 * 0.77).powi(3)).abs() < 1e-5, "mass {}", params.mass);
+            assert!(
+                (params.mass - 900.0 * (0.1f32 * 0.77).powi(3)).abs() < 1e-5,
+                "mass {}",
+                params.mass
+            );
             let ps = particles(&renderer);
-            assert!(ps.iter().all(|p| p.phase != 0xFFFF_FFFF), "some of the water was never placed");
+            assert!(
+                ps.iter().all(|p| p.phase != 0xFFFF_FFFF),
+                "some of the water was never placed"
+            );
             for p in &ps {
                 let at = Vec3::from_array(p.position);
                 assert!(at.is_finite(), "a particle left the simulation: {at:?}");
@@ -323,16 +436,34 @@ mod tests {
                 );
             }
             let mean_y = ps.iter().map(|p| p.position[1]).sum::<f32>() / ps.len() as f32;
-            assert!(mean_y < 2.0, "the water does not stand on the floor of its box (mean height {mean_y})");
+            assert!(
+                mean_y < 2.0,
+                "the water does not stand on the floor of its box (mean height {mean_y})"
+            );
 
-            world.query_mut::<&mut FluidSimulation>().get_mut(water).unwrap().relaxation = 900.0;
+            world
+                .query_mut::<&mut FluidSimulation>()
+                .get_mut(water)
+                .unwrap()
+                .relaxation = 900.0;
             step(&mut world, &mut renderer, 1);
             let fluid = renderer.gpu_fluid.as_ref().unwrap();
-            assert_eq!(fluid.read_params(&renderer.device, &renderer.queue).unwrap().relaxation, 900.0, "an edit did not reach the solver");
+            assert_eq!(
+                fluid
+                    .read_params(&renderer.device, &renderer.queue)
+                    .unwrap()
+                    .relaxation,
+                900.0,
+                "an edit did not reach the solver"
+            );
 
             world.remove_component::<FluidSimulation>(water);
             step(&mut world, &mut renderer, 1);
-            assert_eq!(renderer.gpu_fluid.as_ref().unwrap().active_particles, 0, "the fluid ran on with its component gone");
+            assert_eq!(
+                renderer.gpu_fluid.as_ref().unwrap().active_particles,
+                0,
+                "the fluid ran on with its component gone"
+            );
         });
     }
 
@@ -350,7 +481,9 @@ mod tests {
         }
         let centre = Vec3::new(0.0, 0.25, 0.0);
         let inside = |ps: &[crate::renderer::gpu_fluid::FluidParticle], r: f32| {
-            ps.iter().filter(|p| (Vec3::from_array(p.position) - centre).length() < r).count()
+            ps.iter()
+                .filter(|p| (Vec3::from_array(p.position) - centre).length() < r)
+                .count()
         };
         pollster::block_on(async {
             let mut sim = FluidSimulation::default();
@@ -370,7 +503,13 @@ mod tests {
                         world.add_component(ball, FluidInteractor::sphere(0.3));
                     }
                     step(&mut world, &mut renderer, 90);
-                    let n = renderer.gpu_fluid.as_ref().unwrap().read_params(&renderer.device, &renderer.queue).unwrap().num_colliders;
+                    let n = renderer
+                        .gpu_fluid
+                        .as_ref()
+                        .unwrap()
+                        .read_params(&renderer.device, &renderer.queue)
+                        .unwrap()
+                        .num_colliders;
                     (particles(&renderer), n)
                 }
             };
@@ -378,7 +517,10 @@ mod tests {
             let (with, one) = pool(true).await;
             assert_eq!((none, one), (0, 1), "the solver's obstacle count");
             let full = inside(&without, 0.25);
-            assert!(full > 20, "the pool has no water where the ball goes ({full}) — the test would prove nothing");
+            assert!(
+                full > 20,
+                "the pool has no water where the ball goes ({full}) — the test would prove nothing"
+            );
             let left = inside(&with, 0.25);
             assert!(left * 10 <= full, "the ball did not push the water out: {left} particles inside it, {full} without it");
         });
@@ -398,7 +540,8 @@ mod tests {
             eprintln!("skipping: no usable GPU adapter");
             return;
         }
-        let path = std::env::temp_dir().join(format!("gizmo-fluid-reopen-{}.scene", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("gizmo-fluid-reopen-{}.scene", std::process::id()));
         let path = path.to_string_lossy().into_owned();
         pollster::block_on(async {
             let mut sim = FluidSimulation::default();
@@ -423,33 +566,58 @@ mod tests {
                     p
                 })
                 .collect();
-            renderer.gpu_fluid.as_ref().unwrap().write_particles(&renderer.queue, &dam);
+            renderer
+                .gpu_fluid
+                .as_ref()
+                .unwrap()
+                .write_particles(&renderer.queue, &dam);
             step(&mut world, &mut renderer, 25);
-            crate::scene::SceneData::save(&world, &path, &crate::full_scene_registry()).expect("saves");
+            crate::scene::SceneData::save(&world, &path, &crate::full_scene_registry())
+                .expect("saves");
             let caught = particles(&renderer);
 
             let mut reopened_renderer = renderer_with_pool(4_000).await;
             let mut reopened = World::new();
             reopened.insert_resource(gizmo_core::time::Time::new());
-            crate::scene::SceneData::load_into(&path, &mut reopened, &crate::full_scene_registry()).expect("loads");
+            crate::scene::SceneData::load_into(&path, &mut reopened, &crate::full_scene_registry())
+                .expect("loads");
             prepare_frame(&mut reopened, &mut reopened_renderer);
             let back = particles(&reopened_renderer);
             for (a, b) in caught.iter().zip(&back) {
-                assert_eq!((a.position, a.velocity), (b.position, b.velocity), "a particle came back somewhere else");
+                assert_eq!(
+                    (a.position, a.velocity),
+                    (b.position, b.velocity),
+                    "a particle came back somewhere else"
+                );
             }
-            let spread = |ps: &[crate::renderer::gpu_fluid::FluidParticle]| ps.iter().map(|p| p.position[1]).fold(0.0f32, f32::max);
-            assert!(spread(&caught) > 0.6, "the water was not caught in motion (top {})", spread(&caught));
+            let spread = |ps: &[crate::renderer::gpu_fluid::FluidParticle]| {
+                ps.iter().map(|p| p.position[1]).fold(0.0f32, f32::max)
+            };
+            assert!(
+                spread(&caught) > 0.6,
+                "the water was not caught in motion (top {})",
+                spread(&caught)
+            );
 
             assert_eq!(
                 reopened_renderer.gpu_fluid.as_ref().unwrap().leftover(),
                 renderer.gpu_fluid.as_ref().unwrap().leftover(),
                 "the reopened water's clock owes another part of a step"
             );
-            assert!(renderer.gpu_fluid.as_ref().unwrap().leftover() > 0.0, "the save did not fall part way through a step");
+            assert!(
+                renderer.gpu_fluid.as_ref().unwrap().leftover() > 0.0,
+                "the save did not fall part way through a step"
+            );
             step(&mut world, &mut renderer, 10);
             step(&mut reopened, &mut reopened_renderer, 10);
             let (a, b) = (particles(&renderer), particles(&reopened_renderer));
-            let worst = a.iter().zip(&b).map(|(p, q)| (Vec3::from_array(p.position) - Vec3::from_array(q.position)).length()).fold(0.0f32, f32::max);
+            let worst = a
+                .iter()
+                .zip(&b)
+                .map(|(p, q)| {
+                    (Vec3::from_array(p.position) - Vec3::from_array(q.position)).length()
+                })
+                .fold(0.0f32, f32::max);
             assert_eq!(worst, 0.0, "the reopened water went on otherwise: a particle {worst} m from where the original's is");
         });
         let _ = std::fs::remove_file(&path);
@@ -481,13 +649,23 @@ mod tests {
                     let mut world = World::new();
                     world.spawn_bundle((sim,));
                     step(&mut world, &mut renderer, 1);
-                    let dam: Vec<_> = particles(&renderer).into_iter().enumerate().map(|(i, mut p)| {
-                        let (x, y, z) = ((i % 10) as f32, ((i / 10) % 40) as f32, (i / 400) as f32);
-                        p.position = [-0.95 + x * 0.077, 0.05 + y * 0.077, -0.45 + z * 0.077];
-                        p.predicted_position = p.position; p.velocity = [0.0;3];
-                        p
-                    }).collect();
-                    renderer.gpu_fluid.as_ref().unwrap().write_particles(&renderer.queue, &dam);
+                    let dam: Vec<_> = particles(&renderer)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, mut p)| {
+                            let (x, y, z) =
+                                ((i % 10) as f32, ((i / 10) % 40) as f32, (i / 400) as f32);
+                            p.position = [-0.95 + x * 0.077, 0.05 + y * 0.077, -0.45 + z * 0.077];
+                            p.predicted_position = p.position;
+                            p.velocity = [0.0; 3];
+                            p
+                        })
+                        .collect();
+                    renderer
+                        .gpu_fluid
+                        .as_ref()
+                        .unwrap()
+                        .write_particles(&renderer.queue, &dam);
                     let mut out = Vec::new();
                     for n in [1usize, 5, 10, 20] {
                         step(&mut world, &mut renderer, n);
@@ -498,11 +676,23 @@ mod tests {
             };
             let (a, b) = (run().await, run().await);
             for (k, (x, y)) in a.iter().zip(&b).enumerate() {
-                let worst = x.iter().zip(y).map(|(p, q)| (Vec3::from_array(p.position) - Vec3::from_array(q.position)).length()).fold(0.0f32, f32::max);
-                assert_eq!(worst, 0.0, "checkpoint {k}: the two runs are {worst} m apart");
+                let worst = x
+                    .iter()
+                    .zip(y)
+                    .map(|(p, q)| {
+                        (Vec3::from_array(p.position) - Vec3::from_array(q.position)).length()
+                    })
+                    .fold(0.0f32, f32::max);
+                assert_eq!(
+                    worst, 0.0,
+                    "checkpoint {k}: the two runs are {worst} m apart"
+                );
             }
             let top = a[3].iter().map(|p| p.position[1]).fold(0.0f32, f32::max);
-            assert!(top < 3.0 && a[3].iter().any(|p| p.position[0] > 0.0), "the dam did not break — the water did not move");
+            assert!(
+                top < 3.0 && a[3].iter().any(|p| p.position[0] > 0.0),
+                "the dam did not break — the water did not move"
+            );
         });
     }
 
@@ -533,7 +723,13 @@ mod tests {
             sim.bounds_max = Vec3::new(1.0, 2.5, 1.0);
             sim.particles = 8_000;
             world.spawn_bundle((sim,));
-            world.spawn_bundle((Transform::new(Vec3::ZERO), GlobalTransform::default(), RigidBody::new(0.0, false), Velocity::default(), Collider::plane(Vec3::Y, 0.0)));
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO),
+                GlobalTransform::default(),
+                RigidBody::new(0.0, false),
+                Velocity::default(),
+                Collider::plane(Vec3::Y, 0.0),
+            ));
             let ball = |world: &mut World, x: f32, factor: f32| {
                 let col = Collider::sphere(0.15);
                 let mut rb = RigidBody::new(1.0, true);
@@ -547,7 +743,11 @@ mod tests {
                     FluidInteractor::sphere(0.15).with_buoyancy(factor),
                 ))
             };
-            let balls = [ball(&mut world, -0.55, 0.0), ball(&mut world, 0.0, 1.0), ball(&mut world, 0.55, 3.0)];
+            let balls = [
+                ball(&mut world, -0.55, 0.0),
+                ball(&mut world, 0.0, 1.0),
+                ball(&mut world, 0.55, 3.0),
+            ];
             let surface = |r: &Renderer| {
                 let mut ys: Vec<f32> = particles(r).iter().map(|p| p.position[1]).collect();
                 ys.sort_by(f32::total_cmp);
@@ -562,9 +762,18 @@ mod tests {
             let (sunk, neutral, floating) = (y(balls[0]), y(balls[1]), y(balls[2]));
             let top = surface(&renderer);
             eprintln!("surface {top}, balls at {sunk} / {neutral} / {floating}");
-            assert!(sunk < 0.25, "the ball the water does not lift is not on the floor: {sunk}");
-            assert!(floating > top - 0.2, "the buoyant ball does not float at the surface ({top}): {floating}");
-            assert!(sunk < neutral && neutral < floating, "the three are not in buoyancy order: {sunk} / {neutral} / {floating}");
+            assert!(
+                sunk < 0.25,
+                "the ball the water does not lift is not on the floor: {sunk}"
+            );
+            assert!(
+                floating > top - 0.2,
+                "the buoyant ball does not float at the surface ({top}): {floating}"
+            );
+            assert!(
+                sunk < neutral && neutral < floating,
+                "the three are not in buoyancy order: {sunk} / {neutral} / {floating}"
+            );
         });
     }
 
@@ -593,12 +802,19 @@ mod tests {
                     world.insert_resource(gizmo_core::time::Time::new());
                     world.spawn_bundle((sim,));
                     prepare_frame(&mut world, &mut renderer);
-                    let lifted: Vec<_> = particles(&renderer).into_iter().map(|mut p| {
-                        p.position[1] += 0.3;
-                        p.predicted_position = p.position;
-                        p
-                    }).collect();
-                    renderer.gpu_fluid.as_ref().unwrap().write_particles(&renderer.queue, &lifted);
+                    let lifted: Vec<_> = particles(&renderer)
+                        .into_iter()
+                        .map(|mut p| {
+                            p.position[1] += 0.3;
+                            p.predicted_position = p.position;
+                            p
+                        })
+                        .collect();
+                    renderer
+                        .gpu_fluid
+                        .as_ref()
+                        .unwrap()
+                        .write_particles(&renderer.queue, &lifted);
                     for &(dt, paused) in frames {
                         {
                             let mut t = world.get_resource_mut::<gizmo_core::time::Time>().unwrap();
@@ -611,13 +827,29 @@ mod tests {
                     (lifted, particles(&renderer))
                 }
             };
-            let (start, paused) = run(&[(1.0 / 60.0, true), (1.0 / 60.0, true), (1.0 / 30.0, true)]).await;
-            assert!(start.iter().zip(&paused).all(|(a, b)| a.position == b.position), "the water moved under pause");
+            let (start, paused) =
+                run(&[(1.0 / 60.0, true), (1.0 / 60.0, true), (1.0 / 30.0, true)]).await;
+            assert!(
+                start
+                    .iter()
+                    .zip(&paused)
+                    .all(|(a, b)| a.position == b.position),
+                "the water moved under pause"
+            );
             let (_, one_long) = run(&[(1.0 / 30.0, false)]).await;
             let (_, two_short) = run(&[(1.0 / 60.0, false), (1.0 / 60.0, false)]).await;
-            assert!(start.iter().zip(&one_long).any(|(a, b)| a.position != b.position), "the water did not move at all");
             assert!(
-                one_long.iter().zip(&two_short).all(|(a, b)| a.position == b.position),
+                start
+                    .iter()
+                    .zip(&one_long)
+                    .any(|(a, b)| a.position != b.position),
+                "the water did not move at all"
+            );
+            assert!(
+                one_long
+                    .iter()
+                    .zip(&two_short)
+                    .all(|(a, b)| a.position == b.position),
                 "a frame of 1/30 s is not the same water as two of 1/60 s"
             );
         });

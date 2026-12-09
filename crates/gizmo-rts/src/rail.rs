@@ -58,7 +58,15 @@ struct Stretch {
 impl RailNetwork {
     /// No track, on a grid of `cell`-metre cells whose cell `(0, 0)` has its corner at `origin`.
     pub fn new(origin: Vec2, cell: f32) -> Self {
-        Self { origin, cell, track: BTreeSet::new(), nodes: BTreeSet::new(), stretches: Vec::new(), on: BTreeMap::new(), version: 0 }
+        Self {
+            origin,
+            cell,
+            track: BTreeSet::new(),
+            nodes: BTreeSet::new(),
+            stretches: Vec::new(),
+            on: BTreeMap::new(),
+            version: 0,
+        }
     }
 
     /// Lays track on `cell` (nothing if there is some).
@@ -119,12 +127,19 @@ impl RailNetwork {
 
     /// The world point at the centre of `cell`, on the ground (`y` 0).
     pub fn centre_of(&self, cell: Cell) -> Vec3 {
-        Vec3::new(self.origin.x + (cell.0 as f32 + 0.5) * self.cell, 0.0, self.origin.y + (cell.1 as f32 + 0.5) * self.cell)
+        Vec3::new(
+            self.origin.x + (cell.0 as f32 + 0.5) * self.cell,
+            0.0,
+            self.origin.y + (cell.1 as f32 + 0.5) * self.cell,
+        )
     }
 
     /// The cell a world point falls in.
     pub fn cell_at(&self, at: Vec3) -> Cell {
-        (((at.x - self.origin.x) / self.cell).floor() as i32, ((at.z - self.origin.y) / self.cell).floor() as i32)
+        (
+            ((at.x - self.origin.x) / self.cell).floor() as i32,
+            ((at.z - self.origin.y) / self.cell).floor() as i32,
+        )
     }
 
     /// The shortest way along the track from `from` to `to`, both included, each cell beside the
@@ -159,13 +174,21 @@ impl RailNetwork {
     }
 
     fn neighbours(&self, (x, z): Cell) -> impl Iterator<Item = Cell> + '_ {
-        SIDES.iter().map(move |(dx, dz)| (x + dx, z + dz)).filter(|n| self.track.contains(n))
+        SIDES
+            .iter()
+            .map(move |(dx, dz)| (x + dx, z + dz))
+            .filter(|n| self.track.contains(n))
     }
 
     /// Finds the nodes and the stretches again, after the track changed.
     fn reshape(&mut self) {
         self.version += 1;
-        self.nodes = self.track.iter().copied().filter(|&c| self.neighbours(c).count() != 2).collect();
+        self.nodes = self
+            .track
+            .iter()
+            .copied()
+            .filter(|&c| self.neighbours(c).count() != 2)
+            .collect();
         self.stretches.clear();
         self.on.clear();
         let cells: Vec<Cell> = self.track.iter().copied().collect();
@@ -209,7 +232,10 @@ impl RailNetwork {
                 return Walk::To(at, cells);
             }
             cells.push(at);
-            let next = self.neighbours(at).find(|&n| n != prev).expect("a cell between two others has a way on");
+            let next = self
+                .neighbours(at)
+                .find(|&n| n != prev)
+                .expect("a cell between two others has a way on");
             (prev, at) = (at, next);
         }
     }
@@ -220,7 +246,12 @@ impl RailNetwork {
         let &(id, at) = self.on.get(&path[i])?;
         let s = &self.stretches[id];
         let last = s.cells.len() - 1;
-        let place = |c: &Cell| self.on.get(c).filter(|(sid, _)| *sid == id).map(|&(_, p)| p);
+        let place = |c: &Cell| {
+            self.on
+                .get(c)
+                .filter(|(sid, _)| *sid == id)
+                .map(|&(_, p)| p)
+        };
         // Along the stretch, from one of its cells to the next.
         if let Some(next) = path.get(i + 1).and_then(place) {
             return Some((id, next > at));
@@ -230,7 +261,11 @@ impl RailNetwork {
         }
         // On it at one cell only: in from an end, or out to one.
         let forward = match (i.checked_sub(1).map(|p| path[p]), path.get(i + 1)) {
-            (Some(prev), _) if at == 0 && prev == s.ends.0 && (last > 0 || s.ends.0 != s.ends.1) => true,
+            (Some(prev), _)
+                if at == 0 && prev == s.ends.0 && (last > 0 || s.ends.0 != s.ends.1) =>
+            {
+                true
+            }
             (Some(prev), _) if at == last && prev == s.ends.1 => false,
             (_, Some(&next)) => at == last && next == s.ends.1,
             _ => true,
@@ -296,7 +331,13 @@ type Through = (Option<Cell>, Option<Cell>);
 impl RailTraffic {
     /// No wagons; those that come keep `gap` metres apart.
     pub fn new(gap: f32) -> Self {
-        Self { gap, wagons: BTreeMap::new(), booked: BTreeMap::new(), held: BTreeMap::new(), version: 0 }
+        Self {
+            gap,
+            wagons: BTreeMap::new(),
+            booked: BTreeMap::new(),
+            held: BTreeMap::new(),
+            version: 0,
+        }
     }
 
     /// Puts wagon `id` on the track at `cell`, standing, running at `speed` metres a second once
@@ -306,7 +347,17 @@ impl RailTraffic {
             return false;
         }
         self.remove(id);
-        self.wagons.insert(id, Wagon { path: vec![cell], along: 0.0, speed, passes: false, clear_to: 0, going: Going::Idle });
+        self.wagons.insert(
+            id,
+            Wagon {
+                path: vec![cell],
+                along: 0.0,
+                speed,
+                passes: false,
+                clear_to: 0,
+                going: Going::Idle,
+            },
+        );
         true
     }
 
@@ -334,11 +385,19 @@ impl RailTraffic {
     /// the node ahead, and goes on from there. Whether there is a way: when there is none it stops
     /// at that node.
     pub fn send(&mut self, net: &RailNetwork, id: u32, to: Cell) -> bool {
-        let Some(w) = self.wagons.get(&id) else { return false };
+        let Some(w) = self.wagons.get(&id) else {
+            return false;
+        };
         let i = w.index(net.cell);
         let on_cell = (w.along - i as f32 * net.cell).abs() < 1e-3;
         // Where the new way starts: here when standing on a cell, else the next node ahead.
-        let from = if on_cell { i } else { (i + 1..w.path.len()).find(|&j| net.is_node(w.path[j])).unwrap_or(w.path.len() - 1) };
+        let from = if on_cell {
+            i
+        } else {
+            (i + 1..w.path.len())
+                .find(|&j| net.is_node(w.path[j]))
+                .unwrap_or(w.path.len() - 1)
+        };
         let mut path: Vec<Cell> = w.path[..=from].to_vec();
         let found = net.route(path[from], to);
         if let Some(way) = &found {
@@ -355,7 +414,13 @@ impl RailTraffic {
         w.path = path;
         w.along = along;
         w.clear_to = from;
-        w.going = if w.path.len() > from + 1 { Going::Waiting } else if from > i { Going::Moving } else { Going::Idle };
+        w.going = if w.path.len() > from + 1 {
+            Going::Waiting
+        } else if from > i {
+            Going::Moving
+        } else {
+            Going::Idle
+        };
         found.is_some()
     }
 
@@ -376,7 +441,9 @@ impl RailTraffic {
 
     /// The cell wagon `id` is on or has last passed.
     pub fn cell(&self, net: &RailNetwork, id: u32) -> Option<Cell> {
-        self.wagons.get(&id).map(|w| w.path[w.index(net.cell).min(w.path.len() - 1)])
+        self.wagons
+            .get(&id)
+            .map(|w| w.path[w.index(net.cell).min(w.path.len() - 1)])
     }
 
     /// Every wagon's id, in order.
@@ -417,12 +484,20 @@ impl RailTraffic {
             let last = w.path.len() - 1;
             let along = w.along.min(last as f32 * net.cell);
             w.along = along;
-            let next = (i + 1..=last).find(|&j| net.is_node(w.path[j])).unwrap_or(last);
+            let next = (i + 1..=last)
+                .find(|&j| net.is_node(w.path[j]))
+                .unwrap_or(last);
             let on_cell = (along - i as f32 * net.cell).abs() < 1e-3;
             let to = if on_cell { i } else { next };
             w.clear_to = to;
             if w.going != Going::Idle {
-                w.going = if last > to { Going::Waiting } else if to > i { Going::Moving } else { Going::Idle };
+                w.going = if last > to {
+                    Going::Waiting
+                } else if to > i {
+                    Going::Moving
+                } else {
+                    Going::Idle
+                };
             }
             let path = w.path.clone();
             for (s, forward) in (i..to).filter_map(|k| net.booking(&path, k)) {
@@ -433,15 +508,25 @@ impl RailTraffic {
 
     /// Books every stretch left on wagon `id`'s route beyond where it is cleared to, all or none.
     fn try_book(&mut self, net: &RailNetwork, id: u32) {
-        let Some(w) = self.wagons.get(&id) else { return };
+        let Some(w) = self.wagons.get(&id) else {
+            return;
+        };
         let last = w.path.len() - 1;
         if w.going == Going::Idle || w.clear_to >= last {
             return;
         }
-        let wanted: Vec<(usize, bool)> = (w.clear_to..last).filter_map(|k| net.booking(&w.path, k)).collect();
+        let wanted: Vec<(usize, bool)> = (w.clear_to..last)
+            .filter_map(|k| net.booking(&w.path, k))
+            .collect();
         let passes = w.passes;
         let against = wanted.iter().any(|&(s, forward)| {
-            self.booked.get(&s).is_some_and(|on| on.iter().any(|&(other, way)| other != id && way != forward && !(passes && self.wagons.get(&other).is_some_and(|o| o.passes))))
+            self.booked.get(&s).is_some_and(|on| {
+                on.iter().any(|&(other, way)| {
+                    other != id
+                        && way != forward
+                        && !(passes && self.wagons.get(&other).is_some_and(|o| o.passes))
+                })
+            })
         });
         if against {
             return;
@@ -456,8 +541,12 @@ impl RailTraffic {
 
     /// Runs wagon `id` on, unless a wagon too near ahead holds it.
     fn run(&mut self, net: &RailNetwork, id: u32, dt: f32) {
-        let Some(w) = self.wagons.get(&id) else { return };
-        if w.going != Going::Moving && !(w.going == Going::Waiting && w.clear_to > w.index(net.cell)) {
+        let Some(w) = self.wagons.get(&id) else {
+            return;
+        };
+        if w.going != Going::Moving
+            && !(w.going == Going::Waiting && w.clear_to > w.index(net.cell))
+        {
             return;
         }
         let mut limit = w.clear_to as f32 * net.cell;
@@ -471,11 +560,20 @@ impl RailTraffic {
                 continue;
             }
             let through = (k.checked_sub(1).map(|p| path[p]), path.get(k + 1).copied());
-            let mine = self.held.get(&c).is_some_and(|on| on.iter().any(|&(o, _)| o == id));
+            let mine = self
+                .held
+                .get(&c)
+                .is_some_and(|on| on.iter().any(|&(o, _)| o == id));
             // Through it the same way, or the very way back when both may pass: shared.
             let reverse = (through.1, through.0);
             let other_way = self.held.get(&c).is_some_and(|on| {
-                on.iter().any(|&(o, way)| o != id && way != through && !(way == reverse && w.passes && self.wagons.get(&o).is_some_and(|o| o.passes)))
+                on.iter().any(|&(o, way)| {
+                    o != id
+                        && way != through
+                        && !(way == reverse
+                            && w.passes
+                            && self.wagons.get(&o).is_some_and(|o| o.passes))
+                })
             });
             if !mine && other_way {
                 limit = limit.min(at - self.gap);
@@ -502,11 +600,16 @@ impl RailTraffic {
             // One standing at the end of the line, or where this one stops, is at the platform:
             // they stand there together.
             let stands = other.path[other.index(net.cell).min(other.path.len() - 1)];
-            if other_id == id || (other.going != Going::Moving && (net.is_end(stands) || Some(&stands) == w.path.last())) {
+            if other_id == id
+                || (other.going != Going::Moving
+                    && (net.is_end(stands) || Some(&stands) == w.path.last()))
+            {
                 continue;
             }
             let at = point(net, other);
-            if there.distance(at) >= self.gap || (w.passes && other.passes && facing.dot(heading(net, other)) < -0.5) {
+            if there.distance(at) >= self.gap
+                || (w.passes && other.passes && facing.dot(heading(net, other)) < -0.5)
+            {
                 continue;
             }
             let ahead = facing.dot(at - here) > 1e-4 || (here.distance(at) < 1e-3 && other_id < id);
@@ -534,14 +637,24 @@ impl RailTraffic {
         // Nodes a gap behind, and stretches left behind, are free again.
         let path = w.path.clone();
         let behind = w.along - self.gap;
-        let passed: BTreeSet<Cell> = path.iter().enumerate().filter(|&(k, c)| k as f32 * net.cell < behind && !path[k..].iter().skip(1).any(|d| d == c)).map(|(_, &c)| c).collect();
+        let passed: BTreeSet<Cell> = path
+            .iter()
+            .enumerate()
+            .filter(|&(k, c)| {
+                k as f32 * net.cell < behind && !path[k..].iter().skip(1).any(|d| d == c)
+            })
+            .map(|(_, &c)| c)
+            .collect();
         for (c, on) in self.held.iter_mut() {
             if passed.contains(c) {
                 on.retain(|(other, _)| *other != id);
             }
         }
         self.held.retain(|_, on| !on.is_empty());
-        let keep: BTreeSet<usize> = (i..last).filter_map(|k| net.booking(&path, k)).map(|(s, _)| s).collect();
+        let keep: BTreeSet<usize> = (i..last)
+            .filter_map(|k| net.booking(&path, k))
+            .map(|(s, _)| s)
+            .collect();
         for (s, on) in self.booked.iter_mut() {
             if !keep.contains(s) {
                 on.retain(|(other, _)| *other != id);
@@ -572,7 +685,9 @@ impl RailTraffic {
 fn point(net: &RailNetwork, w: &Wagon) -> Vec3 {
     let i = w.index(net.cell).min(w.path.len() - 1);
     let a = net.centre_of(w.path[i]);
-    let Some(&next) = w.path.get(i + 1) else { return a };
+    let Some(&next) = w.path.get(i + 1) else {
+        return a;
+    };
     let t = ((w.along - i as f32 * net.cell) / net.cell).clamp(0.0, 1.0);
     a.lerp(net.centre_of(next), t)
 }
@@ -602,7 +717,12 @@ mod tests {
         net
     }
 
-    fn run(traffic: &mut RailTraffic, net: &RailNetwork, seconds: f32, mut each: impl FnMut(&RailTraffic)) {
+    fn run(
+        traffic: &mut RailTraffic,
+        net: &RailNetwork,
+        seconds: f32,
+        mut each: impl FnMut(&RailTraffic),
+    ) {
         for _ in 0..(seconds * 20.0) as u32 {
             traffic.step(net, 0.05);
             each(traffic);
@@ -614,13 +734,24 @@ mod tests {
         // A line with a branch off its middle: three ends and a switch, three stretches.
         let mut net = line(9);
         net.lay_all((1..5).map(|z| (4, z)));
-        assert!(net.is_node((0, 0)) && net.is_node((8, 0)) && net.is_node((4, 0)) && net.is_node((4, 4)));
+        assert!(
+            net.is_node((0, 0))
+                && net.is_node((8, 0))
+                && net.is_node((4, 0))
+                && net.is_node((4, 4))
+        );
         assert_eq!(net.stretch_count(), 3);
         assert!(!net.is_node((2, 0)));
         // A loop alone gets a node of its own.
         let mut ring = self::net();
         ring.lay_all([(0, 0), (1, 0), (1, 1), (0, 1)]);
-        assert_eq!((ring.stretch_count(), ring.cells().filter(|&c| ring.is_node(c)).count()), (1, 1));
+        assert_eq!(
+            (
+                ring.stretch_count(),
+                ring.cells().filter(|&c| ring.is_node(c)).count()
+            ),
+            (1, 1)
+        );
         // An L is one stretch.
         let mut l = line(4);
         l.lay_all([(3, 1), (3, 2)]);
@@ -634,7 +765,9 @@ mod tests {
         let way = net.route((0, 0), (3, 2)).expect("joined");
         assert_eq!(way.len(), 6 + 4);
         assert!(way.iter().all(|&c| net.has(c)));
-        assert!(way.windows(2).all(|w| (w[0].0 - w[1].0).abs() + (w[0].1 - w[1].1).abs() == 1));
+        assert!(way
+            .windows(2)
+            .all(|w| (w[0].0 - w[1].0).abs() + (w[0].1 - w[1].1).abs() == 1));
         net.lift((5, 1));
         assert_eq!(net.route((0, 0), (3, 2)), None, "the line is cut");
         assert_eq!(net.route((0, 0), (9, 9)), None, "no track there");
@@ -648,7 +781,11 @@ mod tests {
         assert!(!traffic.add(&net, 2, (0, 3), 4.0), "no track there");
         assert!(traffic.send(&net, 1, (10, 0)));
         run(&mut traffic, &net, 4.9, |_| {});
-        assert_eq!(traffic.going(1), Some(Going::Moving), "20 m at 4 m/s takes 5 s");
+        assert_eq!(
+            traffic.going(1),
+            Some(Going::Moving),
+            "20 m at 4 m/s takes 5 s"
+        );
         run(&mut traffic, &net, 0.2, |_| {});
         assert_eq!(traffic.going(1), Some(Going::Idle));
         assert_eq!(traffic.position(&net, 1), Some(net.centre_of((10, 0))));
@@ -674,7 +811,10 @@ mod tests {
             }
         });
         assert!(closest >= 3.9, "the faster one stays behind: {closest}");
-        assert_eq!((traffic.going(1), traffic.going(2)), (Some(Going::Idle), Some(Going::Idle)));
+        assert_eq!(
+            (traffic.going(1), traffic.going(2)),
+            (Some(Going::Idle), Some(Going::Idle))
+        );
     }
 
     /// On a single line, the wagon sent second waits at its end until the other is through; wagons
@@ -700,13 +840,19 @@ mod tests {
                     both_out = true;
                     closest = closest.min(a.distance(b));
                 }
-                if done == 0.0 && tr.going(1) == Some(Going::Idle) && tr.going(2) == Some(Going::Idle) {
+                if done == 0.0
+                    && tr.going(1) == Some(Going::Idle)
+                    && tr.going(2) == Some(Going::Idle)
+                {
                     done = t;
                 }
             });
             assert!(done > 0.0, "both arrive");
             if passes {
-                assert!(both_out && done < 6.5, "they pass on the line: done in {done} s");
+                assert!(
+                    both_out && done < 6.5,
+                    "they pass on the line: done in {done} s"
+                );
             } else {
                 assert!(!both_out, "never on the line together");
                 assert!(done > 11.0, "one after the other: {done} s");
@@ -726,10 +872,17 @@ mod tests {
         traffic.send(&net, 2, (5, 5));
         let mut closest = f32::MAX;
         run(&mut traffic, &net, 10.0, |t| {
-            closest = closest.min(t.position(&net, 1).unwrap().distance(t.position(&net, 2).unwrap()));
+            closest = closest.min(
+                t.position(&net, 1)
+                    .unwrap()
+                    .distance(t.position(&net, 2).unwrap()),
+            );
         });
         assert!(closest >= 3.0, "{closest}");
-        assert_eq!((traffic.going(1), traffic.going(2)), (Some(Going::Idle), Some(Going::Idle)));
+        assert_eq!(
+            (traffic.going(1), traffic.going(2)),
+            (Some(Going::Idle), Some(Going::Idle))
+        );
     }
 
     /// The track cut ahead of a wagon: it stops at the last track before the gap; sent somewhere
@@ -744,7 +897,10 @@ mod tests {
         net.lift((10, 0));
         run(&mut traffic, &net, 10.0, |_| {});
         let at = traffic.position(&net, 1).unwrap();
-        assert!(at.x <= net.centre_of((9, 0)).x + 1e-3 && at.x > 10.0, "short of the gap: {at}");
+        assert!(
+            at.x <= net.centre_of((9, 0)).x + 1e-3 && at.x > 10.0,
+            "short of the gap: {at}"
+        );
         assert!(!traffic.send(&net, 1, (15, 0)), "no way over it");
     }
 
@@ -777,10 +933,22 @@ mod tests {
         traffic.send(&net, 2, (2, 0));
         run(&mut traffic, &net, 0.5, |_| {});
         traffic.send(&net, 1, (11, 0));
-        assert_eq!(traffic.going(1), Some(Going::Waiting), "the line is booked the other way");
+        assert_eq!(
+            traffic.going(1),
+            Some(Going::Waiting),
+            "the line is booked the other way"
+        );
         run(&mut traffic, &net, 12.0, |_| {});
-        assert_eq!(traffic.position(&net, 2), Some(net.centre_of((2, 0))), "in beside it");
-        assert_eq!(traffic.position(&net, 1), Some(net.centre_of((11, 0))), "then away");
+        assert_eq!(
+            traffic.position(&net, 2),
+            Some(net.centre_of((2, 0))),
+            "in beside it"
+        );
+        assert_eq!(
+            traffic.position(&net, 1),
+            Some(net.centre_of((11, 0))),
+            "then away"
+        );
     }
 
     /// Wagons that may pass go through a switch both ways at once, branch to main line and back,
@@ -790,7 +958,12 @@ mod tests {
         let mut net = line(21);
         net.lay_all((1..=10).map(|z| (10, z)));
         let mut traffic = RailTraffic::new(4.0);
-        let ends = [((0, 0), (10, 10)), ((10, 10), (0, 0)), ((20, 0), (10, 10)), ((10, 10), (20, 0))];
+        let ends = [
+            ((0, 0), (10, 10)),
+            ((10, 10), (0, 0)),
+            ((20, 0), (10, 10)),
+            ((10, 10), (20, 0)),
+        ];
         for (id, &(from, to)) in ends.iter().enumerate() {
             traffic.add(&net, id as u32, from, 5.0);
             traffic.set_passes(id as u32, true);
@@ -798,7 +971,11 @@ mod tests {
         }
         run(&mut traffic, &net, 15.0, |_| {});
         for (id, &(_, to)) in ends.iter().enumerate() {
-            assert_eq!(traffic.position(&net, id as u32), Some(net.centre_of(to)), "wagon {id} arrived");
+            assert_eq!(
+                traffic.position(&net, id as u32),
+                Some(net.centre_of(to)),
+                "wagon {id} arrived"
+            );
         }
     }
 
@@ -813,7 +990,11 @@ mod tests {
                 traffic.add(&net, id, from, 3.0 + id as f32 * 0.5);
             }
             for id in 0..6u32 {
-                traffic.send(&net, id, [(20, 0), (0, 0), (10, 6), (10, -6)][id as usize % 4]);
+                traffic.send(
+                    &net,
+                    id,
+                    [(20, 0), (0, 0), (10, 6), (10, -6)][id as usize % 4],
+                );
             }
             run(&mut traffic, &net, 30.0, |_| {});
             traffic
@@ -821,5 +1002,3 @@ mod tests {
         assert_eq!(play(), play());
     }
 }
-
-

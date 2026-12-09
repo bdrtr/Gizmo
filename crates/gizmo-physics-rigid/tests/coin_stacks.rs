@@ -24,25 +24,48 @@ fn stacks_of_coins_stand() {
     let mut standing = 0;
     for _ in 0..STACKS {
         let mut w = PhysicsWorld::new();
-        w.add_body(BodyHandle::from_id(1), RigidBody::new_static(), Transform::new(Vec3::new(0.0, -0.05, 0.0)), Velocity::default(), Collider::box_collider(Vec3::new(0.2, 0.05, 0.2)));
+        w.add_body(
+            BodyHandle::from_id(1),
+            RigidBody::new_static(),
+            Transform::new(Vec3::new(0.0, -0.05, 0.0)),
+            Velocity::default(),
+            Collider::box_collider(Vec3::new(0.2, 0.05, 0.2)),
+        );
         for k in 0..COINS {
             let mut rb = RigidBody::new(0.005, true);
             rb.update_inertia_from_collider(&coin);
             // Each a little off the one under it, turned anyhow about its axis.
-            let mut t = Transform::new(Vec3::new(0.004 * (rnd(&mut seed) - 0.5), half + (2.0 * half + 2e-4) * k as f32, 0.004 * (rnd(&mut seed) - 0.5)));
+            let mut t = Transform::new(Vec3::new(
+                0.004 * (rnd(&mut seed) - 0.5),
+                half + (2.0 * half + 2e-4) * k as f32,
+                0.004 * (rnd(&mut seed) - 0.5),
+            ));
             t.rotation = Quat::from_rotation_y(6.3 * rnd(&mut seed));
-            w.add_body(BodyHandle::from_id(10 + k as u32), rb, t, Velocity::default(), coin.clone());
+            w.add_body(
+                BodyHandle::from_id(10 + k as u32),
+                rb,
+                t,
+                Velocity::default(),
+                coin.clone(),
+            );
         }
         for _ in 0..300 {
             w.step(1.0 / 60.0).unwrap();
         }
-        let top = w.entity_index_map.get(&(10 + COINS as u32 - 1)).copied().unwrap();
+        let top = w
+            .entity_index_map
+            .get(&(10 + COINS as u32 - 1))
+            .copied()
+            .unwrap();
         if w.transforms[top].position.y > 0.85 * tall {
             standing += 1;
         }
     }
     // 19 of 20 now; none before.
-    assert!(standing >= 18, "{standing} of {STACKS} stacks of {COINS} coins stand");
+    assert!(
+        standing >= 18,
+        "{standing} of {STACKS} stacks of {COINS} coins stand"
+    );
 }
 
 /// A stack of coins put down square comes to rest and sleeps. A contact took the impulse it had in
@@ -56,20 +79,41 @@ fn a_square_stack_of_coins_sleeps() {
     let coin = Collider::cylinder(0.012, half);
     for coins in [3usize, 5] {
         let mut w = PhysicsWorld::new();
-        w.add_body(BodyHandle::from_id(1), RigidBody::new_static(), Transform::new(Vec3::new(0.0, -0.05, 0.0)), Velocity::default(), Collider::box_collider(Vec3::new(0.2, 0.05, 0.2)));
+        w.add_body(
+            BodyHandle::from_id(1),
+            RigidBody::new_static(),
+            Transform::new(Vec3::new(0.0, -0.05, 0.0)),
+            Velocity::default(),
+            Collider::box_collider(Vec3::new(0.2, 0.05, 0.2)),
+        );
         for k in 0..coins {
             let mut rb = RigidBody::new(0.005, true);
             rb.update_inertia_from_collider(&coin);
-            w.add_body(BodyHandle::from_id(10 + k as u32), rb, Transform::new(Vec3::new(0.0, half + 2.0 * half * k as f32, 0.0)), Velocity::default(), coin.clone());
+            w.add_body(
+                BodyHandle::from_id(10 + k as u32),
+                rb,
+                Transform::new(Vec3::new(0.0, half + 2.0 * half * k as f32, 0.0)),
+                Velocity::default(),
+                coin.clone(),
+            );
         }
         let mut peak = 0.0f32;
         for _ in 0..120 {
             w.step(1.0 / 60.0).unwrap();
             for k in 0..coins {
-                peak = peak.max(w.velocities[w.entity_index_map.get(&(10 + k as u32)).copied().unwrap()].angular.length());
+                peak = peak.max(
+                    w.velocities[w.entity_index_map.get(&(10 + k as u32)).copied().unwrap()]
+                        .angular
+                        .length(),
+                );
             }
         }
         assert!(peak < 0.01, "{coins} coins: rocked at {peak} rad/s");
-        assert!((0..coins).all(|k| w.rigid_bodies[w.entity_index_map.get(&(10 + k as u32)).copied().unwrap()].is_sleeping), "{coins} coins: not asleep");
+        assert!(
+            (0..coins).all(|k| w.rigid_bodies
+                [w.entity_index_map.get(&(10 + k as u32)).copied().unwrap()]
+            .is_sleeping),
+            "{coins} coins: not asleep"
+        );
     }
 }

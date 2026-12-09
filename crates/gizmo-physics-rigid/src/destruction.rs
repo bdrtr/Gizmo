@@ -105,10 +105,10 @@ impl DestructionSystem {
 #[allow(clippy::field_reassign_with_default)] // testlerde Default sonrası alan atama okunabilirlik için
 mod tests {
     use super::*;
-    use gizmo_physics_core::{CollisionEvent, CollisionEventType, ContactPoint, ContactPoints};
     use crate::components::RigidBody;
-    use gizmo_physics_core::BodyHandle;
     use gizmo_math::Vec3;
+    use gizmo_physics_core::BodyHandle;
+    use gizmo_physics_core::{CollisionEvent, CollisionEventType, ContactPoint, ContactPoints};
 
     fn setup_world() -> PhysicsWorld {
         let mut world = PhysicsWorld::new();

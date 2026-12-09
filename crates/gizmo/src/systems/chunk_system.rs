@@ -169,7 +169,12 @@ pub fn open_world_chunk_system<F, U>(
 fn hold_bodies_over_unloaded_chunks(world: &mut World) {
     use gizmo_physics_core::components::Transform;
     use gizmo_physics_rigid::components::{BodyType, RigidBody, Velocity};
-    let Some(active) = world.get_resource::<ChunkManager>().map(|m| m.active_chunks.clone()) else { return };
+    let Some(active) = world
+        .get_resource::<ChunkManager>()
+        .map(|m| m.active_chunks.clone())
+    else {
+        return;
+    };
     if active.is_empty() {
         return;
     }
@@ -178,9 +183,14 @@ fn hold_bodies_over_unloaded_chunks(world: &mut World) {
         let frozen = world.query::<&ChunkFrozen>();
         let mut hold = Vec::new();
         let mut free = Vec::new();
-        for (e, body, t) in world.query::<(gizmo_core::Entity, &RigidBody, &Transform)>().iter() {
+        for (e, body, t) in world
+            .query::<(gizmo_core::Entity, &RigidBody, &Transform)>()
+            .iter()
+        {
             match frozen.get(e) {
-                None if body.is_dynamic() && !loaded(t.position) => hold.push((e, Some(body.body_type))),
+                None if body.is_dynamic() && !loaded(t.position) => {
+                    hold.push((e, Some(body.body_type)))
+                }
                 // Still held: kept at rest, whatever wrote a velocity into it since (a kinematic
                 // body moves by its velocity).
                 Some(_) if !loaded(t.position) => hold.push((e, None)),
@@ -225,19 +235,41 @@ mod tests {
         use gizmo_physics_rigid::components::{BodyType, RigidBody, Velocity};
         let mut world = World::new();
         let parked = Vec3::new(5.0, 3.0, 5.0);
-        let car = world.spawn_bundle((Transform::new(parked), RigidBody::new(900.0, true), Velocity::new(Vec3::new(0.0, -2.0, 0.0))));
-        let stone = world.spawn_bundle((Transform::new(Vec3::new(5.0, 0.0, 6.0)), RigidBody::new_static()));
-        let step = |world: &mut World, at: Vec3| open_world_chunk_system(world, at, |_, _| {}, |_, _, _| {});
+        let car = world.spawn_bundle((
+            Transform::new(parked),
+            RigidBody::new(900.0, true),
+            Velocity::new(Vec3::new(0.0, -2.0, 0.0)),
+        ));
+        let stone = world.spawn_bundle((
+            Transform::new(Vec3::new(5.0, 0.0, 6.0)),
+            RigidBody::new_static(),
+        ));
+        let step = |world: &mut World, at: Vec3| {
+            open_world_chunk_system(world, at, |_, _| {}, |_, _, _| {})
+        };
         step(&mut world, Vec3::ZERO);
-        assert!(world.get::<ChunkFrozen>(car).is_none(), "its chunk is loaded");
+        assert!(
+            world.get::<ChunkFrozen>(car).is_none(),
+            "its chunk is loaded"
+        );
         // Walk 1 km away: chunk (0, 0) unloads.
         step(&mut world, Vec3::new(1000.0, 0.0, 0.0));
-        assert_eq!(world.get::<ChunkFrozen>(car).map(|f| f.body_type), Some(BodyType::Dynamic));
+        assert_eq!(
+            world.get::<ChunkFrozen>(car).map(|f| f.body_type),
+            Some(BodyType::Dynamic)
+        );
         assert!(world.get::<RigidBody>(car).unwrap().is_kinematic());
         assert_eq!(world.get::<Velocity>(car).unwrap().linear, Vec3::ZERO);
-        assert!(world.get::<ChunkFrozen>(stone).is_none(), "a static body is never held");
+        assert!(
+            world.get::<ChunkFrozen>(stone).is_none(),
+            "a static body is never held"
+        );
         // Something writes a velocity meanwhile: the next frame takes it away again.
-        world.query_mut::<&mut Velocity>().get_mut(car).unwrap().linear = Vec3::X;
+        world
+            .query_mut::<&mut Velocity>()
+            .get_mut(car)
+            .unwrap()
+            .linear = Vec3::X;
         step(&mut world, Vec3::new(1001.0, 0.0, 0.0));
         assert_eq!(world.get::<Velocity>(car).unwrap().linear, Vec3::ZERO);
         // Back: dynamic and awake.
@@ -261,15 +293,27 @@ mod tests {
     #[test]
     fn world_pos_to_chunk_is_floor_based_for_negatives() {
         // floor(-0.01/100)=floor(-0.0001)=-1 (truncation değil floor)
-        assert_eq!(ChunkManager::world_pos_to_chunk(Vec3::new(-0.01, 0.0, -0.01)), (-1, -1));
-        assert_eq!(ChunkManager::world_pos_to_chunk(Vec3::new(-100.0, 0.0, -250.0)), (-1, -3));
+        assert_eq!(
+            ChunkManager::world_pos_to_chunk(Vec3::new(-0.01, 0.0, -0.01)),
+            (-1, -1)
+        );
+        assert_eq!(
+            ChunkManager::world_pos_to_chunk(Vec3::new(-100.0, 0.0, -250.0)),
+            (-1, -3)
+        );
     }
 
     #[test]
     fn world_pos_to_chunk_boundary_is_half_open() {
         // tam CHUNK_SIZE bir üst chunk'a geçer; hemen altı önceki chunk'ta kalır
-        assert_eq!(ChunkManager::world_pos_to_chunk(Vec3::new(100.0, 0.0, 100.0)), (1, 1));
-        assert_eq!(ChunkManager::world_pos_to_chunk(Vec3::new(99.999, 0.0, 99.999)), (0, 0));
+        assert_eq!(
+            ChunkManager::world_pos_to_chunk(Vec3::new(100.0, 0.0, 100.0)),
+            (1, 1)
+        );
+        assert_eq!(
+            ChunkManager::world_pos_to_chunk(Vec3::new(99.999, 0.0, 99.999)),
+            (0, 0)
+        );
     }
 
     #[test]
@@ -281,9 +325,18 @@ mod tests {
 
     #[test]
     fn chunk_to_world_pos_returns_chunk_center_on_y0() {
-        assert_eq!(ChunkManager::chunk_to_world_pos((0, 0)), Vec3::new(50.0, 0.0, 50.0));
-        assert_eq!(ChunkManager::chunk_to_world_pos((1, 2)), Vec3::new(150.0, 0.0, 250.0));
-        assert_eq!(ChunkManager::chunk_to_world_pos((-1, -1)), Vec3::new(-50.0, 0.0, -50.0));
+        assert_eq!(
+            ChunkManager::chunk_to_world_pos((0, 0)),
+            Vec3::new(50.0, 0.0, 50.0)
+        );
+        assert_eq!(
+            ChunkManager::chunk_to_world_pos((1, 2)),
+            Vec3::new(150.0, 0.0, 250.0)
+        );
+        assert_eq!(
+            ChunkManager::chunk_to_world_pos((-1, -1)),
+            Vec3::new(-50.0, 0.0, -50.0)
+        );
     }
 
     #[test]

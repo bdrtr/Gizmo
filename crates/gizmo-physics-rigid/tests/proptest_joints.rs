@@ -9,8 +9,8 @@
 //! Bu testler Faz 0'da düzeltilen eklem-efektif-kütle / Fixed-eklem-zincir
 //! buglarının regresyonunu rastgele konfigürasyonlarda yakalar.
 
-use gizmo_physics_core::BodyHandle;
 use gizmo_math::Vec3;
+use gizmo_physics_core::BodyHandle;
 use gizmo_physics_core::{Collider, Transform};
 use gizmo_physics_rigid::{Joint, PhysicsWorld, RigidBody, Velocity};
 use proptest::prelude::*;

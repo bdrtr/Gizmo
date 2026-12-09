@@ -43,8 +43,8 @@
 //! assert!(world.query::<&AutoBoxCollider>().get(plank).is_none());
 //! ```
 
-use gizmo_core::Entity;
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 use gizmo_math::Vec3;
 use gizmo_physics_core::{BoxShape, Collider, ColliderShape, Transform};
 use gizmo_physics_rigid::components::RigidBody;
@@ -149,9 +149,9 @@ impl gizmo_core::system::System for AutoBoxColliderSystem {
             // RigidBody GEREKTİRMEZ → trigger-only (RigidBody'siz) kutular da boyutlanır.
             // SAFETY: exclusive sistem; scheduler bu çalışırken disjoint mutable erişim garanti eder.
             let mut q = unsafe {
-            world
+                world
                 .query_filtered_unchecked::<(Entity, &Transform, &mut Collider, &AutoBoxCollider), Added<AutoBoxCollider>>()
-        };
+            };
             for (id, t, mut col, cfg) in q.iter_mut() {
                 // Savunma: bir küre/kapsül collider'ı ASLA kutuya dönüştürme.
                 if !matches!(col.shape, ColliderShape::Box(_)) {
@@ -181,9 +181,9 @@ impl gizmo_core::system::System for AutoBoxColliderSystem {
             // SAFETY: scheduled system; RigidBody is the only mutable view and nothing else in
             // this pass holds one, so the borrow `query_unchecked` skips cannot be violated here.
             let mut q = unsafe {
-            world
+                world
                 .query_filtered_unchecked::<(&Transform, &mut RigidBody, &Collider, &AutoBoxCollider), Added<AutoBoxCollider>>()
-        };
+            };
             for (t, mut rb, col, cfg) in q.iter_mut() {
                 // Pass 1 ile SİMETRİ: kutu-olmayan collider'a takılı işarette Pass 1 şekli
                 // KORUDU (atladı); burada da inertia'yı EZME — yoksa collider küre kalır ama
@@ -280,7 +280,10 @@ mod tests {
 
         // "update hook" (fizikten SONRA): marker'lı statik spawn'la.
         let e = world.spawn();
-        world.add_component(e, Transform::new(Vec3::ZERO).with_scale(Vec3::new(12.0, 0.6, 10.0)));
+        world.add_component(
+            e,
+            Transform::new(Vec3::ZERO).with_scale(Vec3::new(12.0, 0.6, 10.0)),
+        );
         world.add_component(e, Collider::box_collider(Vec3::ONE));
         world.add_component(e, RigidBody::new_static());
         world.add_component(e, AutoBoxCollider::new());
@@ -308,7 +311,10 @@ mod tests {
         let mut world = world_with_commands();
         world.insert_resource(ProbeCapture::default());
         let e = world.spawn();
-        world.add_component(e, Transform::new(Vec3::ZERO).with_scale(Vec3::new(2.0, 3.0, 4.0)));
+        world.add_component(
+            e,
+            Transform::new(Vec3::ZERO).with_scale(Vec3::new(2.0, 3.0, 4.0)),
+        );
         world.add_component(e, Collider::box_collider(Vec3::ONE));
         world.add_component(e, RigidBody::new(1.0, true));
         world.add_component(e, AutoBoxCollider::new());
@@ -337,7 +343,10 @@ mod tests {
     fn resolves_box_from_scale_and_derives_inertia() {
         let mut world = world_with_commands();
         let e = world.spawn();
-        world.add_component(e, Transform::new(Vec3::ZERO).with_scale(Vec3::new(2.0, 3.0, 4.0)));
+        world.add_component(
+            e,
+            Transform::new(Vec3::ZERO).with_scale(Vec3::new(2.0, 3.0, 4.0)),
+        );
         world.add_component(e, Collider::box_collider(Vec3::ONE)); // yer-tutucu
         world.add_component(e, RigidBody::new(10.0, true));
         world.add_component(e, AutoBoxCollider::new());
@@ -390,7 +399,10 @@ mod tests {
     fn runs_once_via_added_gate_without_commands() {
         let mut world = World::new(); // CommandQueue YOK → işaret kalır
         let e = world.spawn();
-        world.add_component(e, Transform::new(Vec3::ZERO).with_scale(Vec3::new(2.0, 2.0, 2.0)));
+        world.add_component(
+            e,
+            Transform::new(Vec3::ZERO).with_scale(Vec3::new(2.0, 2.0, 2.0)),
+        );
         world.add_component(e, Collider::box_collider(Vec3::ONE));
         world.add_component(e, RigidBody::new(1.0, true));
         world.add_component(e, AutoBoxCollider::new());
@@ -398,14 +410,19 @@ mod tests {
         world.begin_change_frame(0);
         AutoBoxColliderSystem.run(&world, 0.016);
         // Commands yok → işaret hâlâ orada
-        assert!(world.query::<&AutoBoxCollider>().get(e).is_some(), "işaret kalmalı");
+        assert!(
+            world.query::<&AutoBoxCollider>().get(e).is_some(),
+            "işaret kalmalı"
+        );
 
         // Frame 2: birileri collider'ı bozsun, sonra sistem YENİDEN çalışsın.
         // Added artık tetiklenmediği için collider dokunulmamış kalmalı.
         {
             let mut q = world.query_mut::<&mut Collider>();
             let mut c = q.get_mut(e).unwrap();
-            c.shape = ColliderShape::Box(BoxShape { half_extents: Vec3::splat(9.0) });
+            c.shape = ColliderShape::Box(BoxShape {
+                half_extents: Vec3::splat(9.0),
+            });
         }
         let prev = world.tick;
         world.begin_change_frame(prev);
@@ -434,7 +451,10 @@ mod tests {
         world.apply_commands();
 
         let col = world.query::<&Collider>().get(e).cloned().unwrap();
-        assert!(matches!(col.shape, ColliderShape::Sphere(_)), "küre korunmalı");
+        assert!(
+            matches!(col.shape, ColliderShape::Sphere(_)),
+            "küre korunmalı"
+        );
     }
 
     /// A degenerate (zero) scale axis must be clamped to MIN_HE — no zero-thickness box.
@@ -442,7 +462,10 @@ mod tests {
     fn degenerate_scale_is_clamped() {
         let mut world = world_with_commands();
         let e = world.spawn();
-        world.add_component(e, Transform::new(Vec3::ZERO).with_scale(Vec3::new(0.0, 2.0, 3.0)));
+        world.add_component(
+            e,
+            Transform::new(Vec3::ZERO).with_scale(Vec3::new(0.0, 2.0, 3.0)),
+        );
         world.add_component(e, Collider::box_collider(Vec3::ONE));
         world.add_component(e, RigidBody::new(1.0, true));
         world.add_component(e, AutoBoxCollider::new());
@@ -553,6 +576,9 @@ mod tests {
             Vec3::new(3.0, 2.0, 1.0)
         );
         // sıfır → MIN_HE
-        assert_eq!(derived_box_half_extents(Vec3::ZERO, Vec3::ONE), Vec3::splat(MIN_HE));
+        assert_eq!(
+            derived_box_half_extents(Vec3::ZERO, Vec3::ONE),
+            Vec3::splat(MIN_HE)
+        );
     }
 }

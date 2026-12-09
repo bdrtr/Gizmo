@@ -49,7 +49,6 @@ impl JointSolver {
                 &mut joint.scratch,
                 row::LIN,
             );
-
         }
 
         // Angular lock — a genuine Fixed joint must ALSO prevent relative rotation.
@@ -73,18 +72,19 @@ impl JointSolver {
         if matches!(joint.data, JointData::Fixed) {
             for (i, axis) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
                 self.apply_angular_constraint(
-                        rigid_bodies,
-                        transforms,
-                        velocities,
-                        idx_a,
-                        idx_b,
-                        axis,
-                        0.0,
-                        dt,
-                        f32::NEG_INFINITY,
-                        f32::INFINITY,
-                        &mut joint.scratch, row::ANG + i,
-                    );
+                    rigid_bodies,
+                    transforms,
+                    velocities,
+                    idx_a,
+                    idx_b,
+                    axis,
+                    0.0,
+                    dt,
+                    f32::NEG_INFINITY,
+                    f32::INFINITY,
+                    &mut joint.scratch,
+                    row::ANG + i,
+                );
             }
         }
     }

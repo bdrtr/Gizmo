@@ -35,7 +35,9 @@ pub fn handle_input_and_scene_view(
             transforms.get(state.editor_camera),
             cameras.get(state.editor_camera),
         ) {
-            editor_state.camera.view = Some(gizmo::renderer::components::Camera::view(t.position, t.rotation));
+            editor_state.camera.view = Some(gizmo::renderer::components::Camera::view(
+                t.position, t.rotation,
+            ));
             editor_state.camera.proj = Some(cam.get_projection(aspect));
         }
     }
@@ -65,7 +67,6 @@ pub fn handle_input_and_scene_view(
             );
         }
     }
-
 
     // GIZMO DEBUG RENDERER: Spawn and Despawn logic
     // Zamanlayıcısı dolanları sil

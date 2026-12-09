@@ -1,7 +1,7 @@
-use std::hint::black_box;
 use criterion::{criterion_group, criterion_main, Criterion};
 use gizmo_math::frustum::{Frustum, Plane};
 use glam::{Quat, Vec3A};
+use std::hint::black_box;
 
 pub fn intersects_obb(c: &mut Criterion) {
     let mut group = c.benchmark_group("frustum_intersects");
@@ -29,7 +29,9 @@ pub fn intersects_obb(c: &mut Criterion) {
 
     assert!(frustum.intersects_sphere(sphere_center, sphere_radius));
     group.bench_function("frustum_intersects_sphere", |b| {
-        b.iter(|| black_box(frustum.intersects_sphere(black_box(sphere_center), black_box(sphere_radius))));
+        b.iter(|| {
+            black_box(frustum.intersects_sphere(black_box(sphere_center), black_box(sphere_radius)))
+        });
     });
 
     assert!(frustum.intersects_obb(center, half_extents, rotation));

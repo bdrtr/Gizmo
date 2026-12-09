@@ -1,9 +1,9 @@
-use gizmo_physics_core::{Collider, Transform, ColliderShape};
+use gizmo_math::Vec3;
 use gizmo_physics_core::components::CharacterController;
-use gizmo_physics_rigid::components::Velocity;
 use gizmo_physics_core::raycast::{Ray, Raycast};
 use gizmo_physics_core::BodyHandle;
-use gizmo_math::Vec3;
+use gizmo_physics_core::{Collider, ColliderShape, Transform};
+use gizmo_physics_rigid::components::Velocity;
 
 /// How far, in metres, a character's feet may already be *below* a one-way platform's top and
 /// still be caught by it. Covers float rounding at an exact landing; anything deeper means the
@@ -50,7 +50,10 @@ fn blocks(
 pub(crate) fn character_dims(collider: &Collider) -> (f32, f32) {
     match &collider.shape {
         ColliderShape::Capsule(c) => (c.half_height * 2.0 + c.radius * 2.0, c.radius),
-        ColliderShape::Box(b) => (b.half_extents.y * 2.0, b.half_extents.x.min(b.half_extents.z)),
+        ColliderShape::Box(b) => (
+            b.half_extents.y * 2.0,
+            b.half_extents.x.min(b.half_extents.z),
+        ),
         ColliderShape::Sphere(s) => (s.radius * 2.0, s.radius),
         ColliderShape::Cylinder(c) => (c.half_height * 2.0, c.radius),
         // A cone's widest point is its base, which is what a character sweeps with.
@@ -82,7 +85,17 @@ pub fn update_character(
     water_surface_y: Option<f32>,
     dt: f32,
 ) {
-    update_character_with_hits(_entity, kcc, transform, vel, collider, colliders, water_surface_y, dt, &mut Vec::new());
+    update_character_with_hits(
+        _entity,
+        kcc,
+        transform,
+        vel,
+        collider,
+        colliders,
+        water_surface_y,
+        dt,
+        &mut Vec::new(),
+    );
 }
 
 /// [`update_character`], also reporting what the character walked into: each body that stopped
@@ -102,7 +115,18 @@ pub fn update_character_with_hits(
     dt: f32,
     hits: &mut Vec<(BodyHandle, Vec3)>,
 ) {
-    step_character(_entity, kcc, transform, vel, collider, colliders, None, water_surface_y, dt, hits);
+    step_character(
+        _entity,
+        kcc,
+        transform,
+        vel,
+        collider,
+        colliders,
+        None,
+        water_surface_y,
+        dt,
+        hits,
+    );
 }
 
 /// [`update_character_with_hits`] with each collider's world box given (`aabbs[i]` is
@@ -125,7 +149,18 @@ pub(crate) fn update_character_prefiltered(
     hits: &mut Vec<(BodyHandle, Vec3)>,
 ) {
     debug_assert_eq!(colliders.len(), aabbs.len());
-    step_character(entity, kcc, transform, vel, collider, colliders, Some(aabbs), water_surface_y, dt, hits);
+    step_character(
+        entity,
+        kcc,
+        transform,
+        vel,
+        collider,
+        colliders,
+        Some(aabbs),
+        water_surface_y,
+        dt,
+        hits,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -152,7 +187,9 @@ fn step_character(
 
     let grounded_threshold = radius + 0.1;
 
-    let (near_colliders, near_triggers) = nearby_colliders(_entity, kcc, transform, colliders, aabbs, height, radius, dt);
+    let (near_colliders, near_triggers) = nearby_colliders(
+        _entity, kcc, transform, colliders, aabbs, height, radius, dt,
+    );
 
     let dropping = kcc.drop_through_timer > 0.0;
     let (ground_dist, ground_normal) = ground_below(&ray, &near_colliders, radius, vel, dropping);
@@ -191,7 +228,16 @@ fn step_character(
         }
         kcc.is_submerged = true;
         kcc.is_grounded = false;
-        swim_step(kcc, transform, vel, &near_colliders, height, radius, surface_y, dt);
+        swim_step(
+            kcc,
+            transform,
+            vel,
+            &near_colliders,
+            height,
+            radius,
+            surface_y,
+            dt,
+        );
         record_triggers(kcc, transform, collider, &near_triggers);
         return;
     }
@@ -200,13 +246,34 @@ fn step_character(
     }
     kcc.is_submerged = false;
 
-    land_step(kcc, transform, vel, _entity, ground_dist, grounded_threshold, radius, dropping, dt);
+    land_step(
+        kcc,
+        transform,
+        vel,
+        _entity,
+        ground_dist,
+        grounded_threshold,
+        radius,
+        dropping,
+        dt,
+    );
 
     let desired_move = horizontal_move(kcc, ground_normal, _entity);
     vel.linear.x = desired_move.x;
     vel.linear.z = desired_move.z;
 
-    transform.position = slide_along_walls(kcc, transform.position, vel, &near_colliders, _entity, height, radius, dropping, dt, hits);
+    transform.position = slide_along_walls(
+        kcc,
+        transform.position,
+        vel,
+        &near_colliders,
+        _entity,
+        height,
+        radius,
+        dropping,
+        dt,
+        hits,
+    );
     record_triggers(kcc, transform, collider, &near_triggers);
 }
 
@@ -222,7 +289,10 @@ fn nearby_colliders<'a>(
     height: f32,
     radius: f32,
     dt: f32,
-) -> (Vec<&'a (BodyHandle, Transform, Collider)>, Vec<&'a (BodyHandle, Transform, Collider)>) {
+) -> (
+    Vec<&'a (BodyHandle, Transform, Collider)>,
+    Vec<&'a (BodyHandle, Transform, Collider)>,
+) {
     // AABB pre-filter: gather colliders near the character
     let max_move_dist =
         (kcc.target_velocity.length() + kcc.gravity * dt + kcc.jump_speed) * dt * 2.0;
@@ -241,7 +311,9 @@ fn nearby_colliders<'a>(
         }
         let aabb = match aabbs {
             Some(boxes) => boxes[i],
-            None => col_data.2.compute_aabb(col_data.1.position, col_data.1.rotation),
+            None => col_data
+                .2
+                .compute_aabb(col_data.1.position, col_data.1.rotation),
         };
         if char_aabb.intersects(aabb) {
             if col_data.2.is_trigger {
@@ -256,7 +328,13 @@ fn nearby_colliders<'a>(
 
 /// The nearest ground under the feet that holds the character, `(distance, normal)`; `f32::MAX`
 /// and zero with none.
-fn ground_below(ray: &Ray, near_colliders: &[&(BodyHandle, Transform, Collider)], radius: f32, vel: &Velocity, dropping: bool) -> (f32, Vec3) {
+fn ground_below(
+    ray: &Ray,
+    near_colliders: &[&(BodyHandle, Transform, Collider)],
+    radius: f32,
+    vel: &Velocity,
+    dropping: bool,
+) -> (f32, Vec3) {
     let mut ground_dist = f32::MAX;
     let mut ground_normal = Vec3::ZERO;
 
@@ -345,7 +423,11 @@ fn land_step(
 
 /// The horizontal move this step: the input along the ground on a walkable slope, or the slide down
 /// a steep one.
-fn horizontal_move(kcc: &CharacterController, mut ground_normal: Vec3, _entity: BodyHandle) -> Vec3 {
+fn horizontal_move(
+    kcc: &CharacterController,
+    mut ground_normal: Vec3,
+    _entity: BodyHandle,
+) -> Vec3 {
     let mut desired_move = kcc.target_velocity;
 
     if kcc.is_grounded {
@@ -407,13 +489,33 @@ fn slide_along_walls(
 
         let move_dir = final_delta.normalize_or_zero();
 
-        let (hit, min_t, closest_n, closest_ent) =
-            sweep_walls(current_pos, move_dir, move_dist, near_colliders, height, radius, vel, dropping);
+        let (hit, min_t, closest_n, closest_ent) = sweep_walls(
+            current_pos,
+            move_dir,
+            move_dist,
+            near_colliders,
+            height,
+            radius,
+            vel,
+            dropping,
+        );
 
         if hit {
             // Attempt Step Climbing
             let climbed = if kcc.is_grounded && kcc.step_height > 0.0 {
-                try_step_up(kcc, current_pos, move_dir, move_dist, min_t, closest_n, near_colliders, height, radius, vel, dropping)
+                try_step_up(
+                    kcc,
+                    current_pos,
+                    move_dir,
+                    move_dist,
+                    min_t,
+                    closest_n,
+                    near_colliders,
+                    height,
+                    radius,
+                    vel,
+                    dropping,
+                )
             } else {
                 None
             };
@@ -501,16 +603,15 @@ fn sweep_walls(
         // A hit further than this step's move past the character's surface stops nothing.
         let reach = move_dist + radius + 0.05;
         for (col_ent, col_trans, col) in near_colliders {
-            if let Some((d, n)) = Raycast::ray_shape_within(&move_ray, &col.shape, col_trans, reach) {
+            if let Some((d, n)) = Raycast::ray_shape_within(&move_ray, &col.shape, col_trans, reach)
+            {
                 // The character's surface sits `radius` ahead of its center. Clamp
                 // the surface distance to 0 so a contact or slightly-penetrating hit
                 // (`d - radius <= 0`, common exactly at contact where FP rounding
                 // makes it a hair negative) still BLOCKS (min_t → 0) instead of being
                 // rejected by an `actual_d >= 0` test — which let the body walk
                 // straight through the wall.
-                if d >= 0.0
-                    && blocks(col, col_trans, d, n, radius, vel.linear, i == 0, dropping)
-                {
+                if d >= 0.0 && blocks(col, col_trans, d, n, radius, vel.linear, i == 0, dropping) {
                     let actual_d = (d - radius).max(0.0);
                     if actual_d < move_dist * local_min_t {
                         local_min_t = actual_d / move_dist;
@@ -567,12 +668,13 @@ fn try_step_up(
         let mut step_normal = Vec3::ZERO;
 
         for (_col_ent, col_trans, col) in near_colliders {
-            if let Some((d, n)) =
-                Raycast::ray_shape_within(&step_down_ray, &col.shape, col_trans, kcc.step_height + STEP_SKIN)
-            {
-                if d < step_dist
-                    && blocks(col, col_trans, d, n, 0.0, vel.linear, true, dropping)
-                {
+            if let Some((d, n)) = Raycast::ray_shape_within(
+                &step_down_ray,
+                &col.shape,
+                col_trans,
+                kcc.step_height + STEP_SKIN,
+            ) {
+                if d < step_dist && blocks(col, col_trans, d, n, 0.0, vel.linear, true, dropping) {
                     step_dist = d;
                     step_normal = n;
                 }
@@ -661,7 +763,10 @@ fn swim_step(
         let mut min_t = 1.0;
         let mut closest_n = Vec3::ZERO;
         let mut hit = false;
-        for (i, h) in [-height * 0.5 + radius, 0.0, height * 0.5 - radius].into_iter().enumerate() {
+        for (i, h) in [-height * 0.5 + radius, 0.0, height * 0.5 - radius]
+            .into_iter()
+            .enumerate()
+        {
             let origin = current + Vec3::new(0.0, h, 0.0);
             let move_ray = Ray::new(origin, dir);
             for (_e, ct, c) in near_colliders {
@@ -740,8 +845,16 @@ mod tests {
         let ground = box_collider(50.0, 0.5, 50.0);
         let step = box_collider(25.0, 0.075, 50.0);
         let colliders = vec![
-            (BodyHandle::from_id(1), Transform::new(Vec3::new(0.0, -0.5, 0.0)), ground),
-            (BodyHandle::from_id(2), Transform::new(Vec3::new(26.0, 0.075, 0.0)), step),
+            (
+                BodyHandle::from_id(1),
+                Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+                ground,
+            ),
+            (
+                BodyHandle::from_id(2),
+                Transform::new(Vec3::new(26.0, 0.075, 0.0)),
+                step,
+            ),
         ];
 
         // Start just short of the step face so a single frame's move reaches it.
@@ -757,7 +870,16 @@ mod tests {
             ..Default::default()
         };
 
-        update_character(entity, &mut kcc, &mut transform, &mut vel, &collider, &colliders, None, dt);
+        update_character(
+            entity,
+            &mut kcc,
+            &mut transform,
+            &mut vel,
+            &collider,
+            &colliders,
+            None,
+            dt,
+        );
 
         let advanced = transform.position.x - start.x;
         let intended = speed * dt;
@@ -774,7 +896,10 @@ mod tests {
             advanced <= intended * 1.2,
             "step-up overshoot: advanced {advanced} > intended {intended} (×1.2 tol)"
         );
-        assert!(advanced > 0.0, "character should still move forward, got {advanced}");
+        assert!(
+            advanced > 0.0,
+            "character should still move forward, got {advanced}"
+        );
     }
 
     /// **`step_height` is the tallest ledge climbed, measured from the feet.** A capsule (radius
@@ -790,21 +915,48 @@ mod tests {
             // Thick enough that the probe, cast a little ahead of the character, lands on its top.
             let block = box_collider(0.3, ledge * 0.5, 5.0);
             let colliders = vec![
-                (BodyHandle::from_id(1), Transform::new(Vec3::new(0.0, -0.5, 0.0)), ground),
-                (BodyHandle::from_id(2), Transform::new(Vec3::new(1.5, ledge * 0.5, 0.0)), block),
+                (
+                    BodyHandle::from_id(1),
+                    Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+                    ground,
+                ),
+                (
+                    BodyHandle::from_id(2),
+                    Transform::new(Vec3::new(1.5, ledge * 0.5, 0.0)),
+                    block,
+                ),
             ];
             let mut transform = Transform::new(Vec3::new(0.5, 0.9, 0.0));
             let mut vel = Velocity::new(Vec3::ZERO);
-            let mut kcc = CharacterController { target_velocity: Vec3::new(3.0, 0.0, 0.0), is_grounded: true, ..Default::default() };
+            let mut kcc = CharacterController {
+                target_velocity: Vec3::new(3.0, 0.0, 0.0),
+                is_grounded: true,
+                ..Default::default()
+            };
             for _ in 0..90 {
-                update_character(entity, &mut kcc, &mut transform, &mut vel, &collider, &colliders, None, 1.0 / 60.0);
+                update_character(
+                    entity,
+                    &mut kcc,
+                    &mut transform,
+                    &mut vel,
+                    &collider,
+                    &colliders,
+                    None,
+                    1.0 / 60.0,
+                );
             }
             transform.position
         };
         let kerb = walk(0.25);
-        assert!(kerb.x > 2.2, "a 0.25 m ledge (under step_height 0.3) is stepped over: centre at {kerb:?}");
+        assert!(
+            kerb.x > 2.2,
+            "a 0.25 m ledge (under step_height 0.3) is stepped over: centre at {kerb:?}"
+        );
         let railing = walk(0.54);
-        assert!(railing.x < 1.2 && railing.y < 1.0, "a 0.54 m railing stops the character: centre at {railing:?}");
+        assert!(
+            railing.x < 1.2 && railing.y < 1.0,
+            "a 0.54 m railing stops the character: centre at {railing:?}"
+        );
     }
 
     /// A character walking into a solid wall must be stopped at its surface, not let
@@ -822,8 +974,16 @@ mod tests {
         // A 4 m-tall wall whose near face is at x = 2.0 (too tall to step over).
         let wall = box_collider(0.5, 2.0, 10.0);
         let colliders = vec![
-            (BodyHandle::from_id(1), Transform::new(Vec3::new(0.0, -0.5, 0.0)), ground),
-            (BodyHandle::from_id(2), Transform::new(Vec3::new(2.5, 1.0, 0.0)), wall),
+            (
+                BodyHandle::from_id(1),
+                Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+                ground,
+            ),
+            (
+                BodyHandle::from_id(2),
+                Transform::new(Vec3::new(2.5, 1.0, 0.0)),
+                wall,
+            ),
         ];
 
         let mut transform = Transform::new(Vec3::new(1.0, 0.9, 0.0));
@@ -836,7 +996,16 @@ mod tests {
         let dt = 1.0 / 60.0;
         // Walk into the wall for two seconds — far more than enough to reach it.
         for _ in 0..120 {
-            update_character(entity, &mut kcc, &mut transform, &mut vel, &collider, &colliders, None, dt);
+            update_character(
+                entity,
+                &mut kcc,
+                &mut transform,
+                &mut vel,
+                &collider,
+                &colliders,
+                None,
+                dt,
+            );
         }
 
         // The front surface (centre + radius) must not pass the wall face at x = 2.0,
@@ -868,8 +1037,16 @@ mod tests {
             "slide direction must descend, got y={}",
             slide_dir.y
         );
-        assert!(slide_dir.z.abs() < 1e-5, "no lateral z drift, got z={}", slide_dir.z);
-        assert!(slide_dir.x > 0.0, "should slide toward +x (downhill), got x={}", slide_dir.x);
+        assert!(
+            slide_dir.z.abs() < 1e-5,
+            "no lateral z drift, got z={}",
+            slide_dir.z
+        );
+        assert!(
+            slide_dir.x > 0.0,
+            "should slide toward +x (downhill), got x={}",
+            slide_dir.x
+        );
 
         // The slide direction must lie in the slope plane (perpendicular to normal).
         assert!(
@@ -904,7 +1081,9 @@ mod tests {
             ..Default::default()
         });
         // İçeride (y=-5): batık, yüzey 0, derinlik 5.
-        let s = pw.water_at(Vec3::new(0.0, -5.0, 0.0)).expect("zone içinde → Some");
+        let s = pw
+            .water_at(Vec3::new(0.0, -5.0, 0.0))
+            .expect("zone içinde → Some");
         assert_eq!(s.surface_y, 0.0);
         assert!((s.depth - 5.0).abs() < 1e-4);
         assert_eq!(s.density, 1025.0);
@@ -927,13 +1106,19 @@ mod tests {
         let mut pw = PhysicsWorld::new();
         // Derin karanlık zone (yüzey y=-10) + üstte sığ turkuaz zone (yüzey y=0).
         pw.fluid_zones.push(FluidZone {
-            shape: ZoneShape::Box { min: Vec3::new(-9.0, -50.0, -9.0), max: Vec3::new(9.0, -10.0, 9.0) },
+            shape: ZoneShape::Box {
+                min: Vec3::new(-9.0, -50.0, -9.0),
+                max: Vec3::new(9.0, -10.0, 9.0),
+            },
             fog_color: [0.0, 0.02, 0.05],
             fog_density: 0.3,
             ..Default::default()
         });
         pw.fluid_zones.push(FluidZone {
-            shape: ZoneShape::Box { min: Vec3::new(-9.0, -50.0, -9.0), max: Vec3::new(9.0, 0.0, 9.0) },
+            shape: ZoneShape::Box {
+                min: Vec3::new(-9.0, -50.0, -9.0),
+                max: Vec3::new(9.0, 0.0, 9.0),
+            },
             fog_color: [0.1, 0.4, 0.5],
             fog_density: 0.05,
             ..Default::default()
@@ -941,7 +1126,11 @@ mod tests {
         // Her iki zone da y=-20'yi içeriyor; en üst yüzeyli (y=0, turkuaz) kazanır.
         let s = pw.water_at(Vec3::new(0.0, -20.0, 0.0)).expect("Some");
         assert_eq!(s.surface_y, 0.0);
-        assert!((s.fog_density - 0.05).abs() < 1e-6, "üst zone'un fog'u dönmeli, {}", s.fog_density);
+        assert!(
+            (s.fog_density - 0.05).abs() < 1e-6,
+            "üst zone'un fog'u dönmeli, {}",
+            s.fog_density
+        );
         assert!((s.fog_color[1] - 0.4).abs() < 1e-6);
     }
 
@@ -959,7 +1148,16 @@ mod tests {
         let mut kcc = CharacterController::default(); // target_velocity = 0
         let dt = 1.0 / 60.0;
         for _ in 0..120 {
-            update_character(entity, &mut kcc, &mut transform, &mut vel, &collider, &colliders, Some(surface_y), dt);
+            update_character(
+                entity,
+                &mut kcc,
+                &mut transform,
+                &mut vel,
+                &collider,
+                &colliders,
+                Some(surface_y),
+                dt,
+            );
         }
         assert!(kcc.is_submerged, "batık bayrağı set olmalı");
         assert!(
@@ -990,7 +1188,16 @@ mod tests {
         };
         let dt = 1.0 / 60.0;
         for _ in 0..60 {
-            update_character(entity, &mut kcc, &mut transform, &mut vel, &collider, &colliders, Some(surface_y), dt);
+            update_character(
+                entity,
+                &mut kcc,
+                &mut transform,
+                &mut vel,
+                &collider,
+                &colliders,
+                Some(surface_y),
+                dt,
+            );
         }
         assert!(
             transform.position.x > start.x + 0.5,
@@ -1026,7 +1233,16 @@ mod tests {
         };
         let dt = 1.0 / 60.0;
         for _ in 0..120 {
-            update_character(entity, &mut kcc, &mut transform, &mut vel, &collider, &colliders, Some(surface_y), dt);
+            update_character(
+                entity,
+                &mut kcc,
+                &mut transform,
+                &mut vel,
+                &collider,
+                &colliders,
+                Some(surface_y),
+                dt,
+            );
         }
         assert!(
             transform.position.x <= 1.7 + 0.05,
@@ -1045,12 +1261,16 @@ mod tests {
         let collider = box_collider(0.3, 0.9, 0.3);
         // The lake bed, rising 1 in 5 toward +X: its top crosses the surface (y = 0) near x = 2.5.
         let tilt = (4.0f32 / 20.0).atan();
-        let shore = Transform::new(Vec3::new(0.0, -1.0, 0.0)).with_rotation(gizmo_math::Quat::from_rotation_z(tilt));
+        let shore = Transform::new(Vec3::new(0.0, -1.0, 0.0))
+            .with_rotation(gizmo_math::Quat::from_rotation_z(tilt));
         let colliders = vec![(BodyHandle::from_id(1), shore, box_collider(12.0, 0.5, 5.0))];
         let surface_y = 0.0;
         let mut transform = Transform::new(Vec3::new(-6.0, -0.5, 0.0));
         let mut vel = Velocity::new(Vec3::ZERO);
-        let mut kcc = CharacterController { target_velocity: Vec3::new(3.0, 0.0, 0.0), ..Default::default() };
+        let mut kcc = CharacterController {
+            target_velocity: Vec3::new(3.0, 0.0, 0.0),
+            ..Default::default()
+        };
         let dt = 1.0 / 60.0;
         let mut swam = false;
         for _ in 0..(60 * 10) {
@@ -1060,11 +1280,24 @@ mod tests {
             if transform.position.x > 7.0 {
                 kcc.target_velocity = Vec3::ZERO;
             }
-            update_character(entity, &mut kcc, &mut transform, &mut vel, &collider, &colliders, water, dt);
+            update_character(
+                entity,
+                &mut kcc,
+                &mut transform,
+                &mut vel,
+                &collider,
+                &colliders,
+                water,
+                dt,
+            );
             swam |= kcc.is_submerged;
         }
         assert!(swam, "it started out swimming in deep water");
-        assert!(transform.position.x > 6.0 && transform.position.y > surface_y, "still in the lake at {:?}", transform.position);
+        assert!(
+            transform.position.x > 6.0 && transform.position.y > surface_y,
+            "still in the lake at {:?}",
+            transform.position
+        );
         assert!(!kcc.is_submerged);
     }
 
@@ -1072,10 +1305,22 @@ mod tests {
     /// bottom at 2.4) over the character's head, `one_way` or solid.
     fn platform_scene(one_way: bool) -> Vec<(BodyHandle, Transform, Collider)> {
         let platform = box_collider(2.0, 0.1, 0.5);
-        let platform = if one_way { platform.one_way(Vec3::Y) } else { platform };
+        let platform = if one_way {
+            platform.one_way(Vec3::Y)
+        } else {
+            platform
+        };
         vec![
-            (BodyHandle::from_id(1), Transform::new(Vec3::new(0.0, -0.5, 0.0)), box_collider(50.0, 0.5, 0.5)),
-            (BodyHandle::from_id(2), Transform::new(Vec3::new(0.0, 2.5, 0.0)), platform),
+            (
+                BodyHandle::from_id(1),
+                Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+                box_collider(50.0, 0.5, 0.5),
+            ),
+            (
+                BodyHandle::from_id(2),
+                Transform::new(Vec3::new(0.0, 2.5, 0.0)),
+                platform,
+            ),
         ]
     }
 
@@ -1091,11 +1336,23 @@ mod tests {
         let collider = box_collider(0.3, 0.9, 0.3);
         let mut transform = Transform::new(Vec3::new(0.0, centre_y, 0.0));
         let mut vel = Velocity::new(Vec3::ZERO);
-        let mut kcc = CharacterController { jump_speed, ..Default::default() };
+        let mut kcc = CharacterController {
+            jump_speed,
+            ..Default::default()
+        };
         let dt = 1.0 / 60.0;
         for frame in 0..(seconds / dt) as usize {
             each(frame, &mut kcc);
-            update_character(BodyHandle::from_id(0), &mut kcc, &mut transform, &mut vel, &collider, colliders, None, dt);
+            update_character(
+                BodyHandle::from_id(0),
+                &mut kcc,
+                &mut transform,
+                &mut vel,
+                &collider,
+                colliders,
+                None,
+                dt,
+            );
         }
         (transform, kcc)
     }
@@ -1115,12 +1372,27 @@ mod tests {
     fn a_character_jumps_up_through_a_one_way_platform_and_lands_on_it() {
         // 8 m/s rises 3.26 m: the feet clear the top (2.6) with room to spare.
         let (t, kcc) = run_character(&platform_scene(true), 0.9, 8.0, 3.0, jump_at_10);
-        assert!(kcc.is_grounded, "should end standing, at y = {}", t.position.y);
-        assert!((t.position.y - 3.5).abs() < 0.02, "feet on the platform top: centre y = {} (3.5)", t.position.y);
-        assert_eq!(t.position.z, 0.0, "a side-on character must stay in its plane");
+        assert!(
+            kcc.is_grounded,
+            "should end standing, at y = {}",
+            t.position.y
+        );
+        assert!(
+            (t.position.y - 3.5).abs() < 0.02,
+            "feet on the platform top: centre y = {} (3.5)",
+            t.position.y
+        );
+        assert_eq!(
+            t.position.z, 0.0,
+            "a side-on character must stay in its plane"
+        );
 
         let (t, _) = run_character(&platform_scene(false), 0.9, 8.0, 3.0, jump_at_10);
-        assert!((t.position.y - 0.9).abs() < 0.02, "a solid platform must stop it: centre y = {} (0.9)", t.position.y);
+        assert!(
+            (t.position.y - 0.9).abs() < 0.02,
+            "a solid platform must stop it: centre y = {} (0.9)",
+            t.position.y
+        );
     }
 
     /// A jump that gets the feet only part of the way into the platform must fall back, not be
@@ -1134,7 +1406,11 @@ mod tests {
         // foot-sphere centre (feet + 0.3) above its top.
         let (t, kcc) = run_character(&platform_scene(true), 0.9, 6.95, 3.0, jump_at_10);
         assert!(kcc.is_grounded);
-        assert!((t.position.y - 0.9).abs() < 0.02, "should be back on the ground: centre y = {} (0.9)", t.position.y);
+        assert!(
+            (t.position.y - 0.9).abs() < 0.02,
+            "should be back on the ground: centre y = {} (0.9)",
+            t.position.y
+        );
     }
 
     /// `drop_through_timer` lets a character standing on a one-way platform fall through it to
@@ -1149,14 +1425,26 @@ mod tests {
         };
         let (t, kcc) = run_character(&platform_scene(true), 3.5, 5.0, 2.5, request);
         assert!(kcc.is_grounded);
-        assert!((t.position.y - 0.9).abs() < 0.02, "should have dropped to the ground: centre y = {} (0.9)", t.position.y);
+        assert!(
+            (t.position.y - 0.9).abs() < 0.02,
+            "should have dropped to the ground: centre y = {} (0.9)",
+            t.position.y
+        );
 
         let (t, _) = run_character(&platform_scene(true), 3.5, 5.0, 2.5, |_, _| {});
-        assert!((t.position.y - 3.5).abs() < 0.02, "without a request it stays up: centre y = {} (3.5)", t.position.y);
+        assert!(
+            (t.position.y - 3.5).abs() < 0.02,
+            "without a request it stays up: centre y = {} (3.5)",
+            t.position.y
+        );
 
         // On a solid platform the request changes nothing.
         let (t, _) = run_character(&platform_scene(false), 3.5, 5.0, 2.5, request);
-        assert!((t.position.y - 3.5).abs() < 0.02, "a solid platform ignores the request: centre y = {} (3.5)", t.position.y);
+        assert!(
+            (t.position.y - 3.5).abs() < 0.02,
+            "a solid platform ignores the request: centre y = {} (3.5)",
+            t.position.y
+        );
     }
 
     /// A one-way platform's sides do not block: a character walks straight through one at waist
@@ -1167,17 +1455,35 @@ mod tests {
             let slab = box_collider(0.5, 0.1, 0.5);
             let slab = if one_way { slab.one_way(Vec3::Y) } else { slab };
             vec![
-                (BodyHandle::from_id(1), Transform::new(Vec3::new(0.0, -0.5, 0.0)), box_collider(50.0, 0.5, 0.5)),
+                (
+                    BodyHandle::from_id(1),
+                    Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+                    box_collider(50.0, 0.5, 0.5),
+                ),
                 // Waist height (0.8–1.0, across the body's middle sweep ray at 0.9 — the
                 // controller sweeps three rays, and a slab between them is missed even when
                 // solid), near face at x = 2.5.
-                (BodyHandle::from_id(2), Transform::new(Vec3::new(3.0, 0.9, 0.0)), slab),
+                (
+                    BodyHandle::from_id(2),
+                    Transform::new(Vec3::new(3.0, 0.9, 0.0)),
+                    slab,
+                ),
             ]
         };
-        let walk = |_: usize, kcc: &mut CharacterController| kcc.target_velocity = Vec3::new(3.0, 0.0, 0.0);
+        let walk = |_: usize, kcc: &mut CharacterController| {
+            kcc.target_velocity = Vec3::new(3.0, 0.0, 0.0)
+        };
         let (t, _) = run_character(&scene(true), 0.9, 5.0, 2.0, walk);
-        assert!(t.position.x > 5.5, "should walk through: x = {}", t.position.x);
+        assert!(
+            t.position.x > 5.5,
+            "should walk through: x = {}",
+            t.position.x
+        );
         let (t, _) = run_character(&scene(false), 0.9, 5.0, 2.0, walk);
-        assert!(t.position.x < 2.3, "a solid slab stops it: x = {}", t.position.x);
+        assert!(
+            t.position.x < 2.3,
+            "a solid slab stops it: x = {}",
+            t.position.x
+        );
     }
 }

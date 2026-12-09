@@ -85,12 +85,7 @@ impl gizmo_core::system::System for SpinSystem {
         {
             // SAFETY: exclusive sistem; Spin ve Transform ayrı bileşen tipleri (disjoint),
             // scheduler bu çalışırken başka mutable alias vermez.
-            let mut q = unsafe {
-            world.query_unchecked::<(
-                &mut Spin,
-                &mut Transform,
-            )>()
-        };
+            let mut q = unsafe { world.query_unchecked::<(&mut Spin, &mut Transform)>() };
             for (mut spin, mut t) in q.iter_mut() {
                 spin.angle += spin.angular_velocity * dt;
                 t.rotation = spin.rest_rotation * Quat::from_axis_angle(spin.axis, spin.angle);

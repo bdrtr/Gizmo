@@ -55,7 +55,10 @@ impl MeshData {
     /// nothing.
     #[must_use]
     pub fn new(vertices: impl Into<Arc<[Vertex]>>) -> Self {
-        Self { vertices: vertices.into(), changing: false }
+        Self {
+            vertices: vertices.into(),
+            changing: false,
+        }
     }
 
     /// [`new`](Self::new) for geometry that is **replaced every frame or so**: a pool of
@@ -68,7 +71,10 @@ impl MeshData {
     /// closedness test 0.05 — every frame, for each pool.
     #[must_use]
     pub fn changing(vertices: impl Into<Arc<[Vertex]>>) -> Self {
-        Self { vertices: vertices.into(), changing: true }
+        Self {
+            vertices: vertices.into(),
+            changing: true,
+        }
     }
 
     /// Whether it was made with [`changing`](Self::changing): uploaded flat, without analysis.
@@ -85,7 +91,10 @@ impl MeshData {
 
     /// The same mesh with a second UV set laid out for a lightmap ([`crate::lightmap_uv::unwrap`]):
     /// what a mesh made in code needs before it can be baked and drawn lightmapped.
-    pub fn with_lightmap_uvs(&self, settings: &crate::lightmap_uv::UnwrapSettings) -> Result<Self, crate::lightmap_uv::UnwrapError> {
+    pub fn with_lightmap_uvs(
+        &self,
+        settings: &crate::lightmap_uv::UnwrapSettings,
+    ) -> Result<Self, crate::lightmap_uv::UnwrapError> {
         let mut vertices = self.vertices.to_vec();
         crate::lightmap_uv::unwrap(&mut vertices, settings)?;
         Ok(Self::new(vertices))
@@ -120,8 +129,14 @@ impl MeshData {
     /// A ribbon through `points` (on the ground plane, XZ) laid on `ground(x, z)` — a road, a
     /// track, a bridge deck: see [`ribbon_data`](crate::asset::primitives::ribbon::ribbon_data).
     #[must_use]
-    pub fn ribbon(points: &[Vec2], ribbon: &crate::asset::primitives::ribbon::Ribbon, ground: &dyn Fn(f32, f32) -> f32) -> Self {
-        Self::new(crate::asset::primitives::ribbon::ribbon_data(points, ribbon, ground))
+    pub fn ribbon(
+        points: &[Vec2],
+        ribbon: &crate::asset::primitives::ribbon::Ribbon,
+        ground: &dyn Fn(f32, f32) -> f32,
+    ) -> Self {
+        Self::new(crate::asset::primitives::ribbon::ribbon_data(
+            points, ribbon, ground,
+        ))
     }
 
     /// A closed 2-D profile swept round the Y axis — see
@@ -166,7 +181,9 @@ impl MeshData {
     /// A capsule about Y: a cylinder of length `depth` with a hemisphere of `radius` on each end.
     #[must_use]
     pub fn capsule(radius: f32, depth: f32, latitudes: u32, longitudes: u32) -> Self {
-        Self::new(AssetManager::capsule_data(radius, depth, latitudes, longitudes))
+        Self::new(AssetManager::capsule_data(
+            radius, depth, latitudes, longitudes,
+        ))
     }
 }
 
@@ -203,7 +220,11 @@ impl From<MeshData> for MeshDataFile {
         let v = data.vertices();
         let d = Vertex::default();
         // A channel's values, or nothing when every vertex holds the default there.
-        fn channel<T: Copy + PartialEq>(v: &[Vertex], default: T, get: impl Fn(&Vertex) -> T) -> Vec<T> {
+        fn channel<T: Copy + PartialEq>(
+            v: &[Vertex],
+            default: T,
+            get: impl Fn(&Vertex) -> T,
+        ) -> Vec<T> {
             if v.iter().all(|x| get(x) == default) {
                 Vec::new()
             } else {
@@ -239,11 +260,15 @@ impl TryFrom<MeshDataFile> for MeshData {
             ("lightmap_uvs", file.lightmap_uvs.len()),
         ] {
             if len != 0 && len != n {
-                return Err(format!("a MeshData's {name} hold {len} values for {n} positions"));
+                return Err(format!(
+                    "a MeshData's {name} hold {len} values for {n} positions"
+                ));
             }
         }
         if !n.is_multiple_of(3) {
-            return Err(format!("a MeshData is a triangle list, and {n} positions are not whole triangles"));
+            return Err(format!(
+                "a MeshData is a triangle list, and {n} positions are not whole triangles"
+            ));
         }
         let d = Vertex::default();
         fn pick<T: Copy>(list: &[T], i: usize, default: T) -> T {
@@ -261,7 +286,10 @@ impl TryFrom<MeshDataFile> for MeshData {
                 lightmap_uv: pick(&file.lightmap_uvs, i, d.lightmap_uv),
             })
             .collect();
-        Ok(Self { vertices: vertices.into(), changing: file.changing })
+        Ok(Self {
+            vertices: vertices.into(),
+            changing: file.changing,
+        })
     }
 }
 
@@ -299,7 +327,11 @@ mod tests {
         let data = MeshData::new(vertices);
         let text = ron::to_string(&data).expect("writes");
         let back: MeshData = ron::from_str(&text).expect("reads");
-        assert_eq!(bytes(&back), bytes(&data), "a vertex changed on the way through a scene file");
+        assert_eq!(
+            bytes(&back),
+            bytes(&data),
+            "a vertex changed on the way through a scene file"
+        );
     }
 
     /// A channel every vertex holds at its default is not written: a plain extrusion is its
@@ -309,7 +341,10 @@ mod tests {
         let plain = star();
         let text = ron::to_string(&plain).expect("writes");
         for absent in ["colors", "joints", "weights", "tangents", "lightmap_uvs"] {
-            assert!(!text.contains(absent), "{absent} written for a mesh that has none: {text}");
+            assert!(
+                !text.contains(absent),
+                "{absent} written for a mesh that has none: {text}"
+            );
         }
         assert!(text.contains("positions") && text.contains("normals"));
         let back: MeshData = ron::from_str(&text).expect("reads");
@@ -319,9 +354,16 @@ mod tests {
     /// What a hand-edited or damaged file can hold is an error, not a mesh with holes in it.
     #[test]
     fn a_damaged_mesh_is_refused() {
-        let two_colours = "(positions: [(0,0,0), (1,0,0), (0,1,0)], colors: [(1,1,1,1), (1,0,0,1)])";
-        let error = ron::from_str::<MeshData>(two_colours).expect_err("two colours for three positions");
-        assert!(error.to_string().contains("colors hold 2 values for 3 positions"), "{error}");
+        let two_colours =
+            "(positions: [(0,0,0), (1,0,0), (0,1,0)], colors: [(1,1,1,1), (1,0,0,1)])";
+        let error =
+            ron::from_str::<MeshData>(two_colours).expect_err("two colours for three positions");
+        assert!(
+            error
+                .to_string()
+                .contains("colors hold 2 values for 3 positions"),
+            "{error}"
+        );
         let not_triangles = "(positions: [(0,0,0), (1,0,0)])";
         assert!(ron::from_str::<MeshData>(not_triangles).is_err());
     }
@@ -330,9 +372,19 @@ mod tests {
     #[test]
     fn changing_survives_a_scene_file() {
         let text = ron::to_string(&MeshData::changing(star().vertices().to_vec())).expect("writes");
-        assert!(ron::from_str::<MeshData>(&text).expect("reads").is_changing(), "{text}");
+        assert!(
+            ron::from_str::<MeshData>(&text)
+                .expect("reads")
+                .is_changing(),
+            "{text}"
+        );
         let plain = ron::to_string(&star()).expect("writes");
-        assert!(!plain.contains("changing") && !ron::from_str::<MeshData>(&plain).expect("reads").is_changing());
+        assert!(
+            !plain.contains("changing")
+                && !ron::from_str::<MeshData>(&plain)
+                    .expect("reads")
+                    .is_changing()
+        );
     }
 
     #[test]
@@ -341,13 +393,20 @@ mod tests {
         let b = a.clone();
         let c = MeshData::cylinder(1.0, 2.0, 12);
         assert!(a.same_allocation(&b) && a.key() == b.key());
-        assert!(!a.same_allocation(&c), "two builds are two meshes, even when equal");
+        assert!(
+            !a.same_allocation(&c),
+            "two builds are two meshes, even when equal"
+        );
         assert_eq!(a.vertices().len(), c.vertices().len());
     }
 
     #[test]
     fn every_builder_makes_a_triangle_list() {
-        let outline = [Vec2::new(-1.0, -1.0), Vec2::new(1.0, -1.0), Vec2::new(0.0, 1.0)];
+        let outline = [
+            Vec2::new(-1.0, -1.0),
+            Vec2::new(1.0, -1.0),
+            Vec2::new(0.0, 1.0),
+        ];
         for (name, m) in [
             ("sphere", MeshData::sphere(1.0, 8, 12)),
             ("cylinder", MeshData::cylinder(1.0, 2.0, 12)),
@@ -356,8 +415,15 @@ mod tests {
             ("extrude", MeshData::extrude(&outline, 0.5).unwrap()),
             ("sweep", MeshData::sweep(&outline, 2.0, 12).unwrap()),
         ] {
-            assert!(!m.vertices().is_empty() && m.vertices().len() % 3 == 0, "{name}: {}", m.vertices().len());
+            assert!(
+                !m.vertices().is_empty() && m.vertices().len() % 3 == 0,
+                "{name}: {}",
+                m.vertices().len()
+            );
         }
-        assert!(MeshData::extrude(&outline[..2], 0.5).is_none(), "a two-point outline is not a shape");
+        assert!(
+            MeshData::extrude(&outline[..2], 0.5).is_none(),
+            "a two-point outline is not a shape"
+        );
     }
 }

@@ -93,7 +93,11 @@ impl GpuCompute {
         let entry = |binding: u32, ty: wgpu::BufferBindingType| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
+            ty: wgpu::BindingType::Buffer {
+                ty,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
             count: None,
         };
         let read = wgpu::BufferBindingType::Storage { read_only: true };
@@ -119,19 +123,36 @@ impl GpuCompute {
             compilation_options: Default::default(),
             cache: None,
         });
-        Self { device, queue, pipeline, bind_group_layout, buffers: None }
+        Self {
+            device,
+            queue,
+            pipeline,
+            bind_group_layout,
+            buffers: None,
+        }
     }
 
     /// The buffers, grown to hold `nodes` nodes and `elements` elements: to the larger of what is
     /// needed, twice what was there, and 1024.
     fn buffers_for(&mut self, nodes: usize, elements: usize) -> &Buffers {
-        let fits = self.buffers.as_ref().is_some_and(|b| b.node_capacity >= nodes && b.element_capacity >= elements);
+        let fits = self
+            .buffers
+            .as_ref()
+            .is_some_and(|b| b.node_capacity >= nodes && b.element_capacity >= elements);
         if !fits {
-            let (old_nodes, old_elements) = self.buffers.as_ref().map_or((0, 0), |b| (b.node_capacity, b.element_capacity));
+            let (old_nodes, old_elements) = self
+                .buffers
+                .as_ref()
+                .map_or((0, 0), |b| (b.node_capacity, b.element_capacity));
             let node_capacity = nodes.max(old_nodes * 2).max(1024);
             let element_capacity = elements.max(old_elements * 2).max(1024);
             let buffer = |label: &str, size: usize, usage: wgpu::BufferUsages| {
-                self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size as u64, usage, mapped_at_creation: false })
+                self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size: size as u64,
+                    usage,
+                    mapped_at_creation: false,
+                })
             };
             let positions = buffer(
                 "Soft Body Positions",
@@ -162,13 +183,34 @@ impl GpuCompute {
                 label: Some("Soft Body Bind Group"),
                 layout: &self.bind_group_layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: positions.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: elements.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 2, resource: params.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 3, resource: forces.as_entire_binding() },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: positions.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: elements.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: params.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: forces.as_entire_binding(),
+                    },
                 ],
             });
-            self.buffers = Some(Buffers { node_capacity, element_capacity, positions, elements, params, forces, staging, bind_group });
+            self.buffers = Some(Buffers {
+                node_capacity,
+                element_capacity,
+                positions,
+                elements,
+                params,
+                forces,
+                staging,
+                bind_group,
+            });
         }
         self.buffers.as_ref().expect("just made")
     }
@@ -187,14 +229,25 @@ impl GpuCompute {
     /// (the device was lost, say). Either way the meshes are left as they were.
     pub fn step_soft_bodies(
         &mut self,
-        soft_bodies: &mut [(BodyHandle, SoftBodyMesh, gizmo_physics_core::components::Transform)],
-        rigid_colliders: &[(BodyHandle, gizmo_physics_core::components::Transform, gizmo_physics_core::components::Collider)],
+        soft_bodies: &mut [(
+            BodyHandle,
+            SoftBodyMesh,
+            gizmo_physics_core::components::Transform,
+        )],
+        rigid_colliders: &[(
+            BodyHandle,
+            gizmo_physics_core::components::Transform,
+            gizmo_physics_core::components::Collider,
+        )],
         dt: f32,
         gravity: Vec3,
     ) -> Result<(), crate::SoftBodyError> {
         let mut sink = Vec::new();
         self.step_soft_bodies_coupled(soft_bodies, rigid_colliders, &[], &mut sink, dt, gravity)?;
-        debug_assert!(sink.is_empty(), "an empty reaction table can only produce immovable contacts");
+        debug_assert!(
+            sink.is_empty(),
+            "an empty reaction table can only produce immovable contacts"
+        );
         Ok(())
     }
 
@@ -207,8 +260,16 @@ impl GpuCompute {
     /// As [`step_soft_bodies`](Self::step_soft_bodies).
     pub fn step_soft_bodies_coupled(
         &mut self,
-        soft_bodies: &mut [(BodyHandle, SoftBodyMesh, gizmo_physics_core::components::Transform)],
-        rigid_colliders: &[(BodyHandle, gizmo_physics_core::components::Transform, gizmo_physics_core::components::Collider)],
+        soft_bodies: &mut [(
+            BodyHandle,
+            SoftBodyMesh,
+            gizmo_physics_core::components::Transform,
+        )],
+        rigid_colliders: &[(
+            BodyHandle,
+            gizmo_physics_core::components::Transform,
+            gizmo_physics_core::components::Collider,
+        )],
         reactions: &[(BodyHandle, RigidReaction)],
         out_impulses: &mut Vec<RigidImpulse>,
         dt: f32,
@@ -219,10 +280,18 @@ impl GpuCompute {
         let mut positions: Vec<[f32; 4]> = Vec::new();
         let mut elements: Vec<GpuTetrahedron> = Vec::new();
         for (_, sb, _) in soft_bodies.iter() {
-            let base = u32::try_from(positions.len()).map_err(|_| crate::SoftBodyError::NodeOffsetOverflow)?;
-            base.checked_add(u32::try_from(sb.nodes.len()).map_err(|_| crate::SoftBodyError::NodeOffsetOverflow)?)
-                .ok_or(crate::SoftBodyError::NodeOffsetOverflow)?;
-            positions.extend(sb.nodes.iter().map(|n| [n.position.x, n.position.y, n.position.z, 0.0]));
+            let base = u32::try_from(positions.len())
+                .map_err(|_| crate::SoftBodyError::NodeOffsetOverflow)?;
+            base.checked_add(
+                u32::try_from(sb.nodes.len())
+                    .map_err(|_| crate::SoftBodyError::NodeOffsetOverflow)?,
+            )
+            .ok_or(crate::SoftBodyError::NodeOffsetOverflow)?;
+            positions.extend(
+                sb.nodes
+                    .iter()
+                    .map(|n| [n.position.x, n.position.y, n.position.z, 0.0]),
+            );
             elements.extend(sb.elements.iter().map(|e| GpuTetrahedron {
                 indices: e.node_indices.map(|i| i + base),
                 inv_rest_matrix_col0: e.inv_rest_matrix.x_axis.into(),
@@ -239,7 +308,11 @@ impl GpuCompute {
         }
 
         // 2. The forces, on the GPU.
-        let forces = if elements.is_empty() { Vec::new() } else { self.element_forces(&positions, &elements)? };
+        let forces = if elements.is_empty() {
+            Vec::new()
+        } else {
+            self.element_forces(&positions, &elements)?
+        };
 
         // 3. The rest of each body's step, on the CPU, as a CPU step takes it.
         let mut first = 0;
@@ -247,13 +320,20 @@ impl GpuCompute {
             let mine = &forces[first * 4..(first + sb.elements.len()) * 4];
             first += sb.elements.len();
             let mut node_forces = sb.weights(gravity);
-            let pushed = sb.elements.iter().zip(mine.as_chunks::<4>().0).map(|(e, f)| {
-                if f[0][3] == 0.0 {
-                    return None; // crushed past `J_EPS`
-                }
-                let force = |k: usize| Vec3::new(f[k][0], f[k][1], f[k][2]);
-                crate::soft_body::finite_forces(e.node_indices.map(|i| i as usize), [force(0), force(1), force(2), force(3)])
-            });
+            let pushed = sb
+                .elements
+                .iter()
+                .zip(mine.as_chunks::<4>().0)
+                .map(|(e, f)| {
+                    if f[0][3] == 0.0 {
+                        return None; // crushed past `J_EPS`
+                    }
+                    let force = |k: usize| Vec3::new(f[k][0], f[k][1], f[k][2]);
+                    crate::soft_body::finite_forces(
+                        e.node_indices.map(|i| i as usize),
+                        [force(0), force(1), force(2), force(3)],
+                    )
+                });
             crate::soft_body::add_element_forces(&mut node_forces, pushed);
             sb.advance_nodes(&node_forces, dt, rigid_colliders, reactions, out_impulses);
         }
@@ -262,8 +342,15 @@ impl GpuCompute {
 
     /// Uploads the nodes and elements, runs the force pass and reads its result back: four
     /// `[x, y, z, pushes]` per element.
-    fn element_forces(&mut self, positions: &[[f32; 4]], elements: &[GpuTetrahedron]) -> Result<Vec<[f32; 4]>, crate::SoftBodyError> {
-        let params = GpuParameters { num_elements: elements.len() as u32, pad: [0; 3] };
+    fn element_forces(
+        &mut self,
+        positions: &[[f32; 4]],
+        elements: &[GpuTetrahedron],
+    ) -> Result<Vec<[f32; 4]>, crate::SoftBodyError> {
+        let params = GpuParameters {
+            num_elements: elements.len() as u32,
+            pad: [0; 3],
+        };
         let pipeline = self.pipeline.clone();
         let (device, queue) = (self.device.clone(), self.queue.clone());
         let buffers = self.buffers_for(positions.len(), elements.len());
@@ -271,9 +358,14 @@ impl GpuCompute {
         queue.write_buffer(&buffers.elements, 0, bytemuck::cast_slice(elements));
         queue.write_buffer(&buffers.params, 0, bytemuck::bytes_of(&params));
         let bytes = (elements.len() * FORCES_PER_ELEMENT) as u64;
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Soft Body Forces") });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Soft Body Forces"),
+        });
         {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("Soft Body Forces"), timestamp_writes: None });
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Soft Body Forces"),
+                timestamp_writes: None,
+            });
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &buffers.bind_group, &[]);
             pass.dispatch_workgroups(params.num_elements.div_ceil(64), 1, 1);
@@ -288,15 +380,24 @@ impl GpuCompute {
             let _ = tx.send(r);
         });
         device
-            .poll(wgpu::PollType::Wait { submission_index: Some(submitted), timeout: None })
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submitted),
+                timeout: None,
+            })
             .map_err(|e| crate::SoftBodyError::ReadbackFailed(e.to_string()))?;
         match rx.recv() {
             Ok(Ok(())) => {}
             Ok(Err(e)) => return Err(crate::SoftBodyError::ReadbackFailed(e.to_string())),
-            Err(_) => return Err(crate::SoftBodyError::ReadbackFailed("the mapping never answered".to_string())),
+            Err(_) => {
+                return Err(crate::SoftBodyError::ReadbackFailed(
+                    "the mapping never answered".to_string(),
+                ))
+            }
         }
         let forces = {
-            let mapped = slice.get_mapped_range().map_err(|e| crate::SoftBodyError::ReadbackFailed(e.to_string()))?;
+            let mapped = slice
+                .get_mapped_range()
+                .map_err(|e| crate::SoftBodyError::ReadbackFailed(e.to_string()))?;
             bytemuck::cast_slice::<u8, [f32; 4]>(&mapped).to_vec()
         };
         buffers.staging.unmap();

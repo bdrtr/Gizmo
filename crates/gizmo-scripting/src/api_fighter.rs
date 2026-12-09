@@ -6,8 +6,8 @@
 //! and the counters the engine's fight clock spends — plus the input-buffer history combo
 //! recognition walks.
 
-use gizmo_core::Entity;
 use crate::commands::{CommandQueue, ScriptCommand};
+use gizmo_core::Entity;
 use gizmo_core::World;
 use mlua::prelude::*;
 use std::sync::Arc;
@@ -15,96 +15,95 @@ use std::sync::Arc;
 /// Registers the fighter API functions with Lua.
 pub fn register_fighter_api(lua: &Lua, command_queue: Arc<CommandQueue>) -> Result<(), LuaError> {
     crate::api_table::register_protected(lua, "fighter", |fighter_table| {
+        // The engine writes these every frame (`update_fighter_read_api`); Lua reads them through the
+        // helpers below. Same shape as `entity._positions` and friends: `table[entity_id] = value`.
+        fighter_table.raw_set("_buffers", lua.create_table()?)?;
+        fighter_table.raw_set("_state", lua.create_table()?)?;
+        fighter_table.raw_set("_hits", lua.create_table()?)?;
 
-    // The engine writes these every frame (`update_fighter_read_api`); Lua reads them through the
-    // helpers below. Same shape as `entity._positions` and friends: `table[entity_id] = value`.
-    fighter_table.raw_set("_buffers", lua.create_table()?)?;
-    fighter_table.raw_set("_state", lua.create_table()?)?;
-    fighter_table.raw_set("_hits", lua.create_table()?)?;
+        // === SET FIGHTER MOVE ===
+        //
+        // `hitstun` and `hitstop` are optional trailing arguments: a move that does not name them
+        // keeps the 20/5 every Lua-authored move used to be stuck with, so calls written before they
+        // existed behave identically. They are the move's own numbers — what it inflicts when it
+        // lands — and the script authoring the move is the only thing that knows them.
+        {
+            let cq = command_queue.clone();
+            fighter_table.raw_set(
+                "set_move",
+                lua.create_function(
+                    move |_,
+                          (id, name, startup, active, recovery, damage, hitstun, hitstop): (
+                        u32,
+                        String,
+                        u32,
+                        u32,
+                        u32,
+                        f32,
+                        Option<u32>,
+                        Option<u32>,
+                    )| {
+                        let defaults =
+                            gizmo_physics_core::components::fighter::FrameData::default();
+                        cq.push(ScriptCommand::SetFighterMove {
+                            id,
+                            name,
+                            startup,
+                            active,
+                            recovery,
+                            damage,
+                            hitstun: hitstun.unwrap_or(defaults.hitstun),
+                            hitstop: hitstop.unwrap_or(defaults.hitstop),
+                        });
+                        Ok(())
+                    },
+                )?,
+            )?;
+        }
 
-    // === SET FIGHTER MOVE ===
-    //
-    // `hitstun` and `hitstop` are optional trailing arguments: a move that does not name them
-    // keeps the 20/5 every Lua-authored move used to be stuck with, so calls written before they
-    // existed behave identically. They are the move's own numbers — what it inflicts when it
-    // lands — and the script authoring the move is the only thing that knows them.
-    {
-        let cq = command_queue.clone();
-        fighter_table.raw_set(
-            "set_move",
-            lua.create_function(
-                move |_,
-                      (id, name, startup, active, recovery, damage, hitstun, hitstop): (
-                    u32,
-                    String,
-                    u32,
-                    u32,
-                    u32,
-                    f32,
-                    Option<u32>,
-                    Option<u32>,
-                )| {
-                    let defaults = gizmo_physics_core::components::fighter::FrameData::default();
-                    cq.push(ScriptCommand::SetFighterMove {
-                        id,
-                        name,
-                        startup,
-                        active,
-                        recovery,
-                        damage,
-                        hitstun: hitstun.unwrap_or(defaults.hitstun),
-                        hitstop: hitstop.unwrap_or(defaults.hitstop),
-                    });
+        // === SET HEALTH ===
+        //
+        // The write that makes `HitEvent` usable: the engine reports a hit and its damage, and this is
+        // how the script spends it. An assignment rather than a subtraction because the script reads
+        // `fighter.state(id).health` and decides — a maximum, a floor at zero, armour, a block that
+        // halves it — and none of that is the engine's to guess.
+        {
+            let cq = command_queue.clone();
+            fighter_table.raw_set(
+                "set_health",
+                lua.create_function(move |_, (id, health): (u32, f32)| {
+                    cq.push(ScriptCommand::SetFighterHealth(id, health));
                     Ok(())
-                },
-            )?,
-        )?;
-    }
+                })?,
+            )?;
+        }
 
-    // === SET HEALTH ===
-    //
-    // The write that makes `HitEvent` usable: the engine reports a hit and its damage, and this is
-    // how the script spends it. An assignment rather than a subtraction because the script reads
-    // `fighter.state(id).health` and decides — a maximum, a floor at zero, armour, a block that
-    // halves it — and none of that is the engine's to guess.
-    {
-        let cq = command_queue.clone();
-        fighter_table.raw_set(
-            "set_health",
-            lua.create_function(move |_, (id, health): (u32, f32)| {
-                cq.push(ScriptCommand::SetFighterHealth(id, health));
-                Ok(())
-            })?,
-        )?;
-    }
+        // === APPLY HITSTOP ===
+        {
+            let cq = command_queue.clone();
+            fighter_table.raw_set(
+                "apply_hitstop",
+                lua.create_function(move |_, (id, frames): (u32, u32)| {
+                    cq.push(ScriptCommand::ApplyHitstop(id, frames));
+                    Ok(())
+                })?,
+            )?;
+        }
 
-    // === APPLY HITSTOP ===
-    {
-        let cq = command_queue.clone();
-        fighter_table.raw_set(
-            "apply_hitstop",
-            lua.create_function(move |_, (id, frames): (u32, u32)| {
-                cq.push(ScriptCommand::ApplyHitstop(id, frames));
-                Ok(())
-            })?,
-        )?;
-    }
+        // === APPLY HITSTUN ===
+        {
+            let cq = command_queue.clone();
+            fighter_table.raw_set(
+                "apply_hitstun",
+                lua.create_function(move |_, (id, frames): (u32, u32)| {
+                    cq.push(ScriptCommand::ApplyHitstun(id, frames));
+                    Ok(())
+                })?,
+            )?;
+        }
 
-    // === APPLY HITSTUN ===
-    {
-        let cq = command_queue.clone();
-        fighter_table.raw_set(
-            "apply_hitstun",
-            lua.create_function(move |_, (id, frames): (u32, u32)| {
-                cq.push(ScriptCommand::ApplyHitstun(id, frames));
-                Ok(())
-            })?,
-        )?;
-    }
-
-
-    // Lua tarafında kombo kontrol eden yardımcı fonksiyon
-    lua.load(
+        // Lua tarafında kombo kontrol eden yardımcı fonksiyon
+        lua.load(
         r#"
         function fighter.state(id)
             return fighter._state[id]
@@ -232,7 +231,10 @@ pub fn update_fighter_read_api(lua: &Lua, world: &World) -> Result<(), LuaError>
     }
 
     let controllers = world.query::<&gizmo_physics_core::components::FighterController>();
-    for (entity, _) in world.query::<(Entity, &gizmo_physics_core::components::FighterController)>().iter() {
+    for (entity, _) in world
+        .query::<(Entity, &gizmo_physics_core::components::FighterController)>()
+        .iter()
+    {
         if let Some(fighter) = controllers.get(entity) {
             let state = lua.create_table()?;
             state.set("player_id", fighter.player_id)?;
@@ -597,7 +599,16 @@ mod tests {
         let cmds = cq.drain();
         assert_eq!(cmds.len(), 3);
         match &cmds[0] {
-            ScriptCommand::SetFighterMove { id, name, startup, active, recovery, damage, hitstun, hitstop } => {
+            ScriptCommand::SetFighterMove {
+                id,
+                name,
+                startup,
+                active,
+                recovery,
+                damage,
+                hitstun,
+                hitstop,
+            } => {
                 assert_eq!(*id, 1);
                 assert_eq!(name, "jab");
                 assert_eq!((*startup, *active, *recovery), (3, 2, 8));
@@ -715,12 +726,48 @@ mod tests {
         ];
 
         let cases: &[(&str, &[Frame<'_>], &[&str], usize, bool)] = &[
-            ("çeyrek daire, basma kenarlarıyla", qcf, &["Down", "Right", "LightPunch"], 5, true),
-            ("aynı girdiler ters sırada", qcf, &["LightPunch", "Right", "Down"], 5, false),
-            ("üçünü birlikte TUTMAK", held, &["Down", "Right", "LightPunch"], 5, false),
-            ("tutulanların ters sırası", held, &["LightPunch", "Right", "Down"], 5, false),
-            ("tam sınırda boşluk", gap_exact, &["Down", "LightPunch"], 2, true),
-            ("sınırın bir üstünde boşluk", gap_over, &["Down", "LightPunch"], 2, false),
+            (
+                "çeyrek daire, basma kenarlarıyla",
+                qcf,
+                &["Down", "Right", "LightPunch"],
+                5,
+                true,
+            ),
+            (
+                "aynı girdiler ters sırada",
+                qcf,
+                &["LightPunch", "Right", "Down"],
+                5,
+                false,
+            ),
+            (
+                "üçünü birlikte TUTMAK",
+                held,
+                &["Down", "Right", "LightPunch"],
+                5,
+                false,
+            ),
+            (
+                "tutulanların ters sırası",
+                held,
+                &["LightPunch", "Right", "Down"],
+                5,
+                false,
+            ),
+            (
+                "tam sınırda boşluk",
+                gap_exact,
+                &["Down", "LightPunch"],
+                2,
+                true,
+            ),
+            (
+                "sınırın bir üstünde boşluk",
+                gap_over,
+                &["Down", "LightPunch"],
+                2,
+                false,
+            ),
             ("boş kombo", qcf, &[], 5, false),
         ];
 

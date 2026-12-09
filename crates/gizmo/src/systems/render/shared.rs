@@ -11,13 +11,13 @@
 //! the camera" and "cull shadow casters against the light frustum, not the camera
 //! frustum" fixes both had to be duplicated). This module single-sources it.
 
-use gizmo_core::Entity;
 use crate::core::World;
 use crate::math::{Vec3, Vec4};
 use crate::renderer::components::{DirectionalLight, LightRole, PointLight, RectLight, SpotLight};
 use crate::renderer::gpu_types::LightData;
 use crate::renderer::local_shadows::{LocalShadowCaster, LocalShadows};
 use crate::renderer::MAX_LIGHTS;
+use gizmo_core::Entity;
 use gizmo_physics_core::components::{GlobalTransform, Transform};
 
 /// The authored look of the camera the game renders from, or `None` if it carries none.
@@ -40,7 +40,10 @@ pub fn active_camera_grade(world: &World) -> Option<crate::renderer::components:
 }
 
 /// [`active_camera_grade`] for a given camera — what each view of a split screen is graded by.
-pub fn camera_grade(world: &World, camera: Entity) -> Option<crate::renderer::components::PostProcess> {
+pub fn camera_grade(
+    world: &World,
+    camera: Entity,
+) -> Option<crate::renderer::components::PostProcess> {
     world
         .query::<&crate::renderer::components::PostProcess>()
         .get(camera)
@@ -178,7 +181,10 @@ pub fn collect_scene_lights(
         // both draw loops use, an ancestor's hide included). Lights were not asked: a hidden lamp
         // went on lighting the room from nothing, and so did a deleted one — the editor's delete
         // hides what it deletes and the entity lives on until the next collection.
-        hidden: super::hidden::collect_hidden(world, &world.query::<&gizmo_core::component::Children>()),
+        hidden: super::hidden::collect_hidden(
+            world,
+            &world.query::<&gizmo_core::component::Children>(),
+        ),
     };
 
     // Every light in the scene, not just the first MAX_LIGHTS: the cap is applied by the ranking
@@ -248,16 +254,20 @@ impl LightView<'_> {
         if !self.frustum.intersects_sphere(pos, radius.max(0.0)) {
             return None;
         }
-        Some(((self.cam_pos.distance(pos) - radius).max(0.0), intensity * radius))
+        Some((
+            (self.cam_pos.distance(pos) - radius).max(0.0),
+            intensity * radius,
+        ))
     }
 }
 
 /// The point lights that reach the frame, into `out`.
 fn point_lights(world: &World, view: &LightView, out: &mut Vec<Candidate>) {
-
     let q = world.query::<(Entity, &PointLight)>();
     for (e, light) in q.iter() {
-        let Some((pos, rot)) = view.world_tf(e) else { continue };
+        let Some((pos, rot)) = view.world_tf(e) else {
+            continue;
+        };
         let Some((surface_dist, reach)) = view.score(pos, light.intensity, light.radius) else {
             continue;
         };
@@ -268,12 +278,24 @@ fn point_lights(world: &World, view: &LightView, out: &mut Vec<Candidate>) {
             data: LightData {
                 position: [pos.x, pos.y, pos.z, light.intensity],
                 color: [light.color.x, light.color.y, light.color.z, light.radius],
-                direction: if light.source_length > 0.0 { [axis.x, axis.y, axis.z, 0.0] } else { [0.0, -1.0, 0.0, 0.0] },
+                direction: if light.source_length > 0.0 {
+                    [axis.x, axis.y, axis.z, 0.0]
+                } else {
+                    [0.0, -1.0, 0.0, 0.0]
+                },
                 // params.y = 0 → PointLight; params.z = source radius, params.w = tube length
                 // (both 0 = a point).
-                params: [0.0, 0.0, light.source_radius.max(0.0), light.source_length.max(0.0)],
+                params: [
+                    0.0,
+                    0.0,
+                    light.source_radius.max(0.0),
+                    light.source_length.max(0.0),
+                ],
             },
-            shadow: light.casts_shadows.then_some(LocalShadowCaster::Omni { position: pos, radius: light.radius }),
+            shadow: light.casts_shadows.then_some(LocalShadowCaster::Omni {
+                position: pos,
+                radius: light.radius,
+            }),
             contact: light.contact_shadow_length,
             surface_dist,
             reach,
@@ -284,10 +306,17 @@ fn point_lights(world: &World, view: &LightView, out: &mut Vec<Candidate>) {
 }
 
 /// The spot lights whose cone reaches the frame, into `out`.
-fn spot_lights(world: &World, view: &LightView, cookies: &crate::renderer::cookies::CookieTable, out: &mut Vec<Candidate>) {
+fn spot_lights(
+    world: &World,
+    view: &LightView,
+    cookies: &crate::renderer::cookies::CookieTable,
+    out: &mut Vec<Candidate>,
+) {
     let q = world.query::<(Entity, &SpotLight)>();
     for (e, light) in q.iter() {
-        let Some((pos, rot)) = view.world_tf(e) else { continue };
+        let Some((pos, rot)) = view.world_tf(e) else {
+            continue;
+        };
         let dir = rot.mul_vec3(Vec3::new(0.0, 0.0, -1.0)).normalize();
         // The shaders compare the cone against `dot(-L, spot_dir)` (a cosine), so the
         // cutoffs must be COSINES of the cone angles — every lighting shader documents
@@ -313,7 +342,11 @@ fn spot_lights(world: &World, view: &LightView, cookies: &crate::renderer::cooki
                     light.outer_angle.cos(),
                     1.0,
                     light.source_radius.max(0.0),
-                    light.cookie.as_deref().and_then(|c| cookies.layer(c)).map_or(0.0, |l| l as f32 + 1.0),
+                    light
+                        .cookie
+                        .as_deref()
+                        .and_then(|c| cookies.layer(c))
+                        .map_or(0.0, |l| l as f32 + 1.0),
                 ],
             },
             shadow: light.casts_shadows.then_some(LocalShadowCaster::Spot {
@@ -335,7 +368,9 @@ fn spot_lights(world: &World, view: &LightView, cookies: &crate::renderer::cooki
 fn rect_lights(world: &World, view: &LightView, out: &mut Vec<Candidate>) {
     let q = world.query::<(Entity, &RectLight)>();
     for (e, light) in q.iter() {
-        let Some((pos, rot)) = view.world_tf(e) else { continue };
+        let Some((pos, rot)) = view.world_tf(e) else {
+            continue;
+        };
         let Some((surface_dist, reach)) = view.score(pos, light.intensity, light.radius) else {
             continue;
         };
@@ -348,11 +383,19 @@ fn rect_lights(world: &World, view: &LightView, out: &mut Vec<Candidate>) {
                 // axes from it, which one vec4 could not carry as vectors.
                 direction: [rot.x, rot.y, rot.z, rot.w],
                 // params.y = 3 → RectLight; params.zw = half width, half height.
-                params: [0.0, 3.0, light.width.max(0.0) * 0.5, light.height.max(0.0) * 0.5],
+                params: [
+                    0.0,
+                    3.0,
+                    light.width.max(0.0) * 0.5,
+                    light.height.max(0.0) * 0.5,
+                ],
             },
             // From its centre, every way: the cube's faces behind the panel are drawn and never
             // looked up, as nothing behind it is lit.
-            shadow: light.casts_shadows.then_some(LocalShadowCaster::Omni { position: pos, radius: light.radius }),
+            shadow: light.casts_shadows.then_some(LocalShadowCaster::Omni {
+                position: pos,
+                radius: light.radius,
+            }),
             contact: light.contact_shadow_length,
             surface_dist,
             reach,
@@ -380,7 +423,9 @@ fn fill_lights(world: &World, view: &LightView, out: &mut Vec<Candidate>) {
             sun_seen = true;
             continue;
         }
-        let Some((_, rot)) = view.world_tf(e) else { continue };
+        let Some((_, rot)) = view.world_tf(e) else {
+            continue;
+        };
         let dir = rot.mul_vec3(Vec3::new(0.0, 0.0, -1.0)).normalize_or_zero();
         if dir == Vec3::ZERO || !light.intensity.is_finite() {
             continue;
@@ -450,7 +495,13 @@ fn pack(candidates: Vec<Candidate>) -> Packed {
         lights[num_lights] = c.data;
         num_lights += 1;
     }
-    Packed { lights, num_lights: num_lights as u32, unbaked_lights, shadow_casters, contact_shadows }
+    Packed {
+        lights,
+        num_lights: num_lights as u32,
+        unbaked_lights,
+        shadow_casters,
+        contact_shadows,
+    }
 }
 
 /// The scene's sun, as the frame reads it.
@@ -536,8 +587,16 @@ impl SceneSetup {
     #[must_use]
     pub fn shadow_view_projs(&self) -> Vec<gizmo_math::Mat4> {
         let drawn = crate::renderer::csm::CASCADES_DRAWN;
-        let cascades: &[gizmo_math::Mat4] = if self.draws_cascades() { &self.cascade_view_projs[..drawn] } else { &[] };
-        cascades.iter().copied().chain(self.local_shadows.layers().iter().map(|l| l.view_proj)).collect()
+        let cascades: &[gizmo_math::Mat4] = if self.draws_cascades() {
+            &self.cascade_view_projs[..drawn]
+        } else {
+            &[]
+        };
+        cascades
+            .iter()
+            .copied()
+            .chain(self.local_shadows.layers().iter().map(|l| l.view_proj))
+            .collect()
     }
 }
 
@@ -591,7 +650,12 @@ pub struct SceneSetupInputs {
 /// out of here is everything downstream: the deferred G-buffer recorder and the editor's forward
 /// recorder genuinely differ, and merging those is not the goal.
 pub fn collect_scene_setup(world: &World, inputs: &SceneSetupInputs) -> SceneSetup {
-    let lights = collect_scene_lights(world, inputs.camera.position, inputs.camera.view_proj, &inputs.light_cookies);
+    let lights = collect_scene_lights(
+        world,
+        inputs.camera.position,
+        inputs.camera.view_proj,
+        &inputs.light_cookies,
+    );
 
     // The sun's cascades, fitted whether or not there is a sun — `sun_dir` is the collector's
     // down-vector then — and drawn and read only when there is one (`SceneSetup::draws_cascades`).
@@ -599,9 +663,17 @@ pub fn collect_scene_setup(world: &World, inputs: &SceneSetupInputs) -> SceneSet
     // lookup asks for the sun first, so nothing ever read them, and a light that should cast now
     // says so itself (`casts_shadows`).
     // As deep as this view sees into what the last frame drew, where the settings fit them to it.
-    let seen = inputs.scene_extent.filter(|_| inputs.shadow_settings.fit_to_scene).and_then(|extent| {
-        crate::renderer::seen_depth(inputs.camera.view_proj, inputs.camera.position, inputs.camera.forward, extent)
-    });
+    let seen = inputs
+        .scene_extent
+        .filter(|_| inputs.shadow_settings.fit_to_scene)
+        .and_then(|extent| {
+            crate::renderer::seen_depth(
+                inputs.camera.view_proj,
+                inputs.camera.position,
+                inputs.camera.forward,
+                extent,
+            )
+        });
     let cascades = crate::renderer::compute_directional_cascades_with(
         inputs.camera.position,
         inputs.camera.forward,
@@ -632,7 +704,12 @@ pub fn collect_scene_setup(world: &World, inputs: &SceneSetupInputs) -> SceneSet
             let at = Vec3::new(l.position[0], l.position[1], l.position[2]);
             // A spot's (type 1) by its cone (`spot_bounds`; `params.x` is the outer cosine).
             let (center, radius) = if l.params[1] == 1.0 {
-                spot_bounds(at, Vec3::new(l.direction[0], l.direction[1], l.direction[2]), l.color[3], l.params[0].clamp(-1.0, 1.0).acos())
+                spot_bounds(
+                    at,
+                    Vec3::new(l.direction[0], l.direction[1], l.direction[2]),
+                    l.color[3],
+                    l.params[0].clamp(-1.0, 1.0).acos(),
+                )
             } else {
                 (at, l.color[3])
             };
@@ -651,7 +728,11 @@ pub fn collect_scene_setup(world: &World, inputs: &SceneSetupInputs) -> SceneSet
     let clusters = if inputs.decals.is_empty() {
         clusters
     } else {
-        clusters.with_decals(crate::renderer::clustered::assign_decals(grid, cluster_view, &inputs.decals))
+        clusters.with_decals(crate::renderer::clustered::assign_decals(
+            grid,
+            cluster_view,
+            &inputs.decals,
+        ))
     };
     if clusters.dropped > 0 {
         tracing::debug!(
@@ -684,9 +765,16 @@ pub fn collect_scene_setup(world: &World, inputs: &SceneSetupInputs) -> SceneSet
                 // A view that draws no cascades says it has no shadow range, which every lookup reads
                 // as "past the shadows, lit" — instead of reading whatever the maps held from the last
                 // view that drew them.
-                cascade_splits: if inputs.sun_shadow_maps { cascades.splits } else { [0.0; 4] },
+                cascade_splits: if inputs.sun_shadow_maps {
+                    cascades.splits
+                } else {
+                    [0.0; 4]
+                },
                 local: local_shadows,
-                bias_scale: [inputs.shadow_settings.depth_bias, inputs.shadow_settings.normal_offset],
+                bias_scale: [
+                    inputs.shadow_settings.depth_bias,
+                    inputs.shadow_settings.normal_offset,
+                ],
                 resolution: inputs.shadow_settings.resolution,
             },
             environment: inputs.environment,
@@ -721,24 +809,40 @@ mod tests {
         world.add_component(bulb, PointLight::new(Vec3::ONE, 5.0, 4.0));
         world.add_component(bulb, Parent(lamp));
         world.add_component(lamp, Children(vec![bulb]));
-        let lit = |w: &World| collect_scene_lights(w, Vec3::ZERO, wide_view(), &Default::default()).num_lights;
+        let lit = |w: &World| {
+            collect_scene_lights(w, Vec3::ZERO, wide_view(), &Default::default()).num_lights
+        };
         assert_eq!(lit(&world), 1, "premise: the bulb lights");
         world.add_component(lamp, IsHidden);
-        assert_eq!(lit(&world), 0, "the lamp is hidden, and its bulb went on lighting");
+        assert_eq!(
+            lit(&world),
+            0,
+            "the lamp is hidden, and its bulb went on lighting"
+        );
         world.remove_component::<IsHidden>(lamp);
         world.add_component(bulb, IsHidden);
         assert_eq!(lit(&world), 0, "the bulb itself is hidden");
 
         let first = world.spawn();
         world.add_component(first, Transform::new(Vec3::ZERO));
-        world.add_component(first, DirectionalLight::new(Vec3::new(1.0, 0.0, 0.0), 1.0, LightRole::Sun));
+        world.add_component(
+            first,
+            DirectionalLight::new(Vec3::new(1.0, 0.0, 0.0), 1.0, LightRole::Sun),
+        );
         let second = world.spawn();
         world.add_component(second, Transform::new(Vec3::ZERO));
-        world.add_component(second, DirectionalLight::new(Vec3::new(0.0, 1.0, 0.0), 2.0, LightRole::Sun));
+        world.add_component(
+            second,
+            DirectionalLight::new(Vec3::new(0.0, 1.0, 0.0), 2.0, LightRole::Sun),
+        );
         world.add_component(first, IsHidden);
         let scene = collect_scene_lights(&world, Vec3::ZERO, wide_view(), &Default::default());
         assert!(scene.has_sun);
-        assert_eq!(scene.sun_col, Vec4::new(0.0, 1.0, 0.0, 2.0), "the shown sun is the sun");
+        assert_eq!(
+            scene.sun_col,
+            Vec4::new(0.0, 1.0, 0.0, 2.0),
+            "the shown sun is the sun"
+        );
         assert_eq!(scene.num_lights, 0, "and it is not also a fill light");
     }
 
@@ -748,7 +852,8 @@ mod tests {
     /// cube, and would silently cull almost everything here).
     fn wide_view() -> gizmo_math::Mat4 {
         let view = gizmo_math::Mat4::look_at_rh(Vec3::ZERO, Vec3::Z, Vec3::Y);
-        let proj = gizmo_math::Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, 0.1, 20_000.0);
+        let proj =
+            gizmo_math::Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, 0.1, 20_000.0);
         proj * view
     }
 
@@ -772,7 +877,11 @@ mod tests {
             collect_scene_lights(&world, Vec3::ZERO, wide_view(), &table).lights[0].params[3]
         };
         assert_eq!(pack(Some("window.png")), 2.0, "layer 1 → 2");
-        assert_eq!(pack(Some("leaves.png")), 1.0, "layer 0 → 1, distinct from no cookie");
+        assert_eq!(
+            pack(Some("leaves.png")),
+            1.0,
+            "layer 0 → 1, distinct from no cookie"
+        );
         assert_eq!(pack(Some("missing.png")), 0.0, "not resident → no cookie");
         assert_eq!(pack(None), 0.0);
     }
@@ -786,17 +895,40 @@ mod tests {
         let mut world = World::new();
         let e = world.spawn();
         let rot = gizmo_math::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
-        world.add_component(e, Transform::new(Vec3::new(0.0, 1.0, 0.0)).with_rotation(rot));
+        world.add_component(
+            e,
+            Transform::new(Vec3::new(0.0, 1.0, 0.0)).with_rotation(rot),
+        );
         world.add_component(e, RectLight::new(Vec3::ONE, 4.0, 10.0, 2.0, 0.5));
-        let l = collect_scene_lights(&world, Vec3::new(0.0, 0.0, 5.0), wide_view(), &Default::default());
+        let l = collect_scene_lights(
+            &world,
+            Vec3::new(0.0, 0.0, 5.0),
+            wide_view(),
+            &Default::default(),
+        );
         assert_eq!(l.num_lights, 1);
         let d = l.lights[0];
         assert_eq!(d.params[1], 3.0, "params.y == 3 marks a rectangle light");
-        assert_eq!([d.params[2], d.params[3]], [1.0, 0.25], "half width, half height");
-        let q = gizmo_math::Quat::from_xyzw(d.direction[0], d.direction[1], d.direction[2], d.direction[3]);
+        assert_eq!(
+            [d.params[2], d.params[3]],
+            [1.0, 0.25],
+            "half width, half height"
+        );
+        let q = gizmo_math::Quat::from_xyzw(
+            d.direction[0],
+            d.direction[1],
+            d.direction[2],
+            d.direction[3],
+        );
         let emit = q * Vec3::new(0.0, 0.0, -1.0);
-        assert!(emit.distance(Vec3::new(0.0, -1.0, 0.0)) < 1e-5, "the panel faces down: {emit:?}");
-        assert!(l.shadow_casters.is_empty(), "a rectangle light that does not ask casts nothing");
+        assert!(
+            emit.distance(Vec3::new(0.0, -1.0, 0.0)) < 1e-5,
+            "the panel faces down: {emit:?}"
+        );
+        assert!(
+            l.shadow_casters.is_empty(),
+            "a rectangle light that does not ask casts nothing"
+        );
     }
 
     #[test]
@@ -805,7 +937,12 @@ mod tests {
         let e = world.spawn();
         // Turned to face the view (+Z): a spot pointing away from it lights nothing on screen, and is
         // not a candidate (`spot_bounds`).
-        world.add_component(e, GlobalTransform { matrix: gizmo_math::Mat4::from_rotation_y(std::f32::consts::PI) });
+        world.add_component(
+            e,
+            GlobalTransform {
+                matrix: gizmo_math::Mat4::from_rotation_y(std::f32::consts::PI),
+            },
+        );
         // inner_angle = 0.4 rad, outer_angle = 0.6 rad (radians, ctor clamps inner ≤ outer).
         world.add_component(e, SpotLight::new(Vec3::ONE, 10.0, 30.0, 0.4, 0.6));
 
@@ -849,7 +986,10 @@ mod tests {
 
         let l = collect_scene_lights(&world, Vec3::ZERO, wide_view(), &Default::default());
         assert_eq!(l.num_lights, 2);
-        assert_eq!(l.lights[0].params[1], 1.0, "the nearby spot outranks the distant point");
+        assert_eq!(
+            l.lights[0].params[1], 1.0,
+            "the nearby spot outranks the distant point"
+        );
         assert_eq!(l.lights[1].params[1], 0.0);
         // Spot position came from its Transform (GlobalTransform-less) fallback.
         assert_eq!(l.lights[0].position, [1.0, 2.0, 3.0, 7.0]);
@@ -864,11 +1004,19 @@ mod tests {
         use crate::renderer::components::{DirectionalLight, LightRole};
         let eye = Vec3::new(0.0, 2.3, 2.3);
         let forward = Vec3::new(0.0, -(0.85f32).sin(), -(0.85f32).cos());
-        let view_proj = gizmo_math::Mat4::perspective_rh(std::f32::consts::FRAC_PI_4, 0.45, 0.1, 2000.0)
-            * gizmo_math::Mat4::look_at_rh(eye, eye + forward, Vec3::Y);
+        let view_proj =
+            gizmo_math::Mat4::perspective_rh(std::f32::consts::FRAC_PI_4, 0.45, 0.1, 2000.0)
+                * gizmo_math::Mat4::look_at_rh(eye, eye + forward, Vec3::Y);
         let table = crate::math::Aabb::new(Vec3::new(-0.7, -0.1, -1.3), Vec3::new(0.7, 0.15, 1.3));
         let inputs = |fit: bool, scene_extent: Option<crate::math::Aabb>| SceneSetupInputs {
-            camera: crate::renderer::CameraFrame { view_proj, position: eye, forward, near: 0.1, far: 2000.0, exposure: 1.0 },
+            camera: crate::renderer::CameraFrame {
+                view_proj,
+                position: eye,
+                forward,
+                near: 0.1,
+                far: 2000.0,
+                exposure: 1.0,
+            },
             aspect: 0.45,
             cam_fov: std::f32::consts::FRAC_PI_4,
             environment: Default::default(),
@@ -882,17 +1030,39 @@ mod tests {
         };
         let mut world = World::new();
         let sun = world.spawn();
-        world.add_component(sun, Transform::new(Vec3::ZERO).with_rotation(gizmo_math::Quat::from_rotation_x(-1.0)));
+        world.add_component(
+            sun,
+            Transform::new(Vec3::ZERO).with_rotation(gizmo_math::Quat::from_rotation_x(-1.0)),
+        );
         world.add_component(sun, DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun));
-        let reach = |inputs: SceneSetupInputs| collect_scene_setup(&world, &inputs).frame.shadows.cascade_splits[3];
+        let reach = |inputs: SceneSetupInputs| {
+            collect_scene_setup(&world, &inputs)
+                .frame
+                .shadows
+                .cascade_splits[3]
+        };
 
-        let seen = crate::renderer::seen_depth(view_proj, eye, forward, table).expect("the table is in view");
-        assert_eq!(reach(inputs(true, Some(table))), crate::renderer::fitted_reach(seen));
-        assert!(reach(inputs(true, Some(table))) < 8.0, "{}", reach(inputs(true, Some(table))));
-        assert_eq!(reach(inputs(false, Some(table))), crate::renderer::SHADOW_DISTANCE);
+        let seen = crate::renderer::seen_depth(view_proj, eye, forward, table)
+            .expect("the table is in view");
+        assert_eq!(
+            reach(inputs(true, Some(table))),
+            crate::renderer::fitted_reach(seen)
+        );
+        assert!(
+            reach(inputs(true, Some(table))) < 8.0,
+            "{}",
+            reach(inputs(true, Some(table)))
+        );
+        assert_eq!(
+            reach(inputs(false, Some(table))),
+            crate::renderer::SHADOW_DISTANCE
+        );
         assert_eq!(reach(inputs(true, None)), crate::renderer::SHADOW_DISTANCE);
         let behind = crate::math::Aabb::new(Vec3::new(-1.0, 0.0, 5.0), Vec3::new(1.0, 1.0, 7.0));
-        assert_eq!(reach(inputs(true, Some(behind))), crate::renderer::SHADOW_DISTANCE);
+        assert_eq!(
+            reach(inputs(true, Some(behind))),
+            crate::renderer::SHADOW_DISTANCE
+        );
     }
 
     /// The frame's shadow maps are the sun's cascades only when there is a sun — every lookup of
@@ -923,13 +1093,23 @@ mod tests {
         let mut world = World::new();
         let spot = world.spawn();
         world.add_component(spot, Transform::new(Vec3::new(0.0, 2.0, 5.0)));
-        world.add_component(spot, SpotLight::new(Vec3::ONE, 7.0, 20.0, 0.3, 0.5).with_shadows());
+        world.add_component(
+            spot,
+            SpotLight::new(Vec3::ONE, 7.0, 20.0, 0.3, 0.5).with_shadows(),
+        );
         let dark = collect_scene_setup(&world, &inputs);
         assert!(!dark.draws_cascades(), "no sun, no cascades");
-        assert_eq!(dark.shadow_view_projs(), vec![dark.local_shadows.layers()[0].view_proj], "the spot's layer alone");
+        assert_eq!(
+            dark.shadow_view_projs(),
+            vec![dark.local_shadows.layers()[0].view_proj],
+            "the spot's layer alone"
+        );
 
         let sun = world.spawn();
-        world.add_component(sun, Transform::new(Vec3::ZERO).with_rotation(gizmo_math::Quat::from_rotation_x(-1.0)));
+        world.add_component(
+            sun,
+            Transform::new(Vec3::ZERO).with_rotation(gizmo_math::Quat::from_rotation_x(-1.0)),
+        );
         world.add_component(sun, DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun));
         let lit = collect_scene_setup(&world, &inputs);
         assert!(lit.draws_cascades());
@@ -938,16 +1118,43 @@ mod tests {
         // (`csm::CASCADES_DRAWN`). This said 4, and panicked on the forward-only path, where no one
         // ran it until 2026-11-23.
         let drawn = crate::renderer::csm::CASCADES_DRAWN;
-        assert_eq!(maps[..drawn], lit.cascade_view_projs[..drawn], "the cascades first, in pass order");
-        assert_eq!(maps[drawn..], [lit.local_shadows.layers()[0].view_proj], "then the spot's layer");
+        assert_eq!(
+            maps[..drawn],
+            lit.cascade_view_projs[..drawn],
+            "the cascades first, in pass order"
+        );
+        assert_eq!(
+            maps[drawn..],
+            [lit.local_shadows.layers()[0].view_proj],
+            "then the spot's layer"
+        );
 
         // The forward-only path — the browser's, a phone's — draws the sun's cascades and no local
         // light's layer: it plans none, and keeps no off-screen object for them.
-        let phone = collect_scene_setup(&world, &SceneSetupInputs { local_shadow_maps: false, light_cookies: Default::default(), decals: Vec::new(), ..inputs });
+        let phone = collect_scene_setup(
+            &world,
+            &SceneSetupInputs {
+                local_shadow_maps: false,
+                light_cookies: Default::default(),
+                decals: Vec::new(),
+                ..inputs
+            },
+        );
         assert!(phone.draws_cascades() && phone.local_shadows.layers().is_empty());
-        assert_eq!(phone.shadow_view_projs(), phone.cascade_view_projs[..drawn].to_vec(), "the cascades alone");
+        assert_eq!(
+            phone.shadow_view_projs(),
+            phone.cascade_view_projs[..drawn].to_vec(),
+            "the cascades alone"
+        );
         // A path that draws neither plans neither, sun or not.
-        let none = collect_scene_setup(&world, &SceneSetupInputs { sun_shadow_maps: false, local_shadow_maps: false, ..inputs });
+        let none = collect_scene_setup(
+            &world,
+            &SceneSetupInputs {
+                sun_shadow_maps: false,
+                local_shadow_maps: false,
+                ..inputs
+            },
+        );
         assert!(!none.draws_cascades() && none.shadow_view_projs().is_empty());
     }
 
@@ -960,16 +1167,25 @@ mod tests {
         let mut world = World::new();
         let far_point = world.spawn();
         world.add_component(far_point, Transform::new(Vec3::new(0.0, 0.0, 40.0)));
-        world.add_component(far_point, PointLight::new(Vec3::ONE, 5.0, 10.0).with_shadows());
+        world.add_component(
+            far_point,
+            PointLight::new(Vec3::ONE, 5.0, 10.0).with_shadows(),
+        );
         let near_spot = world.spawn();
         world.add_component(near_spot, Transform::new(Vec3::new(0.0, 1.0, 3.0)));
-        world.add_component(near_spot, SpotLight::new(Vec3::ONE, 7.0, 20.0, 0.3, 0.5).with_shadows());
+        world.add_component(
+            near_spot,
+            SpotLight::new(Vec3::ONE, 7.0, 20.0, 0.3, 0.5).with_shadows(),
+        );
         let quiet = world.spawn();
         world.add_component(quiet, Transform::new(Vec3::new(0.0, 0.0, 10.0)));
         world.add_component(quiet, PointLight::new(Vec3::ONE, 5.0, 4.0));
         let panel = world.spawn();
         world.add_component(panel, Transform::new(Vec3::new(2.0, 0.0, 20.0)));
-        world.add_component(panel, RectLight::new(Vec3::ONE, 4.0, 6.0, 1.0, 1.0).with_shadows());
+        world.add_component(
+            panel,
+            RectLight::new(Vec3::ONE, 4.0, 6.0, 1.0, 1.0).with_shadows(),
+        );
 
         let l = collect_scene_lights(&world, Vec3::ZERO, wide_view(), &Default::default());
         assert_eq!(l.num_lights, 4);
@@ -986,8 +1202,20 @@ mod tests {
                         radius: 20.0
                     }
                 ),
-                (slot_of(20.0), LocalShadowCaster::Omni { position: Vec3::new(2.0, 0.0, 20.0), radius: 6.0 }),
-                (slot_of(40.0), LocalShadowCaster::Omni { position: Vec3::new(0.0, 0.0, 40.0), radius: 10.0 }),
+                (
+                    slot_of(20.0),
+                    LocalShadowCaster::Omni {
+                        position: Vec3::new(2.0, 0.0, 20.0),
+                        radius: 6.0
+                    }
+                ),
+                (
+                    slot_of(40.0),
+                    LocalShadowCaster::Omni {
+                        position: Vec3::new(0.0, 0.0, 40.0),
+                        radius: 10.0
+                    }
+                ),
             ],
             "in rank order, the quiet light left out"
         );
@@ -1003,7 +1231,10 @@ mod tests {
 
     /// The z coordinates in the frame's light array, in order.
     fn selected_z(l: &SceneLights) -> Vec<f32> {
-        l.lights[..l.num_lights as usize].iter().map(|d| d.position[2]).collect()
+        l.lights[..l.num_lights as usize]
+            .iter()
+            .map(|d| d.position[2])
+            .collect()
     }
 
     /// **A spot's bounds hold everything it lights, and nothing behind it.** Points spread through the
@@ -1012,22 +1243,39 @@ mod tests {
     /// is then the smaller.
     #[test]
     fn a_spot_s_bounds_hold_its_cone_and_nothing_behind_it() {
-        let (at, dir, radius) = (Vec3::new(1.0, 2.0, 3.0), Vec3::new(0.0, -0.3, -1.0).normalize(), 45.0);
+        let (at, dir, radius) = (
+            Vec3::new(1.0, 2.0, 3.0),
+            Vec3::new(0.0, -0.3, -1.0).normalize(),
+            45.0,
+        );
         for outer in [0.1f32, 0.45, 0.65, 1.0] {
             let (centre, r) = spot_bounds(at, dir, radius, outer);
-            assert!(r < radius, "{outer}: smaller than the light's own sphere: {r}");
+            assert!(
+                r < radius,
+                "{outer}: smaller than the light's own sphere: {r}"
+            );
             let side = dir.cross(Vec3::Y).normalize();
             for k in 0..=20 {
                 let angle = outer * k as f32 / 20.0;
                 let ray = gizmo_math::Quat::from_axis_angle(side, angle) * dir;
                 for t in [0.0, 0.3, 0.7, 1.0] {
                     let p = at + ray * radius * t;
-                    assert!(p.distance(centre) <= r * 1.0001, "{outer}: {p} at {angle} rad, {t} of the reach, is outside");
+                    assert!(
+                        p.distance(centre) <= r * 1.0001,
+                        "{outer}: {p} at {angle} rad, {t} of the reach, is outside"
+                    );
                 }
             }
-            assert!((at - dir).distance(centre) > r, "{outer}: a point behind the light is outside");
+            assert!(
+                (at - dir).distance(centre) > r,
+                "{outer}: a point behind the light is outside"
+            );
         }
-        assert_eq!(spot_bounds(at, dir, radius, 1.1), (at, radius), "wider than 60°: the light's own sphere");
+        assert_eq!(
+            spot_bounds(at, dir, radius, 1.1),
+            (at, radius),
+            "wider than 60°: the light's own sphere"
+        );
     }
 
     /// **The lights a baked-lit surface takes direct light from come first**, in rank order, and the
@@ -1044,12 +1292,26 @@ mod tests {
             world.add_component(e, PointLight::new(Vec3::ONE, 5.0, 0.5).in_bake());
         }
         let headlight = point_at(&mut world, 6.0);
-        world.add_component(headlight, PointLight::new(Vec3::ONE, 5.0, 0.5).with_shadows());
+        world.add_component(
+            headlight,
+            PointLight::new(Vec3::ONE, 5.0, 0.5).with_shadows(),
+        );
 
         let l = collect_scene_lights(&world, Vec3::ZERO, wide_view(), &Default::default());
-        assert_eq!(selected_z(&l), vec![6.0, 1.0, 3.0], "the headlight first, then the lamps nearest first");
+        assert_eq!(
+            selected_z(&l),
+            vec![6.0, 1.0, 3.0],
+            "the headlight first, then the lamps nearest first"
+        );
         assert_eq!(l.unbaked_lights, 1);
-        assert_eq!(l.shadow_casters.iter().map(|(slot, _)| *slot).collect::<Vec<_>>(), vec![0], "its shadow from its slot");
+        assert_eq!(
+            l.shadow_casters
+                .iter()
+                .map(|(slot, _)| *slot)
+                .collect::<Vec<_>>(),
+            vec![0],
+            "its shadow from its slot"
+        );
 
         // With none in the bake, the order is the rank alone.
         let mut world = World::new();
@@ -1079,7 +1341,9 @@ mod tests {
         assert_eq!(l.num_lights as usize, MAX_LIGHTS, "the array is full");
         assert_eq!(
             selected_z(&l),
-            (1..=MAX_LIGHTS).map(|i| i as f32 * 100.0).collect::<Vec<_>>(),
+            (1..=MAX_LIGHTS)
+                .map(|i| i as f32 * 100.0)
+                .collect::<Vec<_>>(),
             "the nearest MAX_LIGHTS survive, nearest first"
         );
     }
@@ -1114,7 +1378,11 @@ mod tests {
         }
         let after = collect_scene_lights(&world, Vec3::ZERO, wide_view(), &Default::default());
 
-        assert_eq!(selected_z(&before), selected_z(&after), "same world, same ten lights");
+        assert_eq!(
+            selected_z(&before),
+            selected_z(&after),
+            "same world, same ten lights"
+        );
         assert_eq!(before.shadow_casters, after.shadow_casters);
     }
 
@@ -1136,7 +1404,10 @@ mod tests {
 
         let l = collect_scene_lights(&world, Vec3::ZERO, wide_view(), &Default::default());
         assert_eq!(l.num_lights as usize, MAX_LIGHTS);
-        assert_eq!(l.lights[0].params[1], 1.0, "the spot at the camera is lit, and ranks first");
+        assert_eq!(
+            l.lights[0].params[1], 1.0,
+            "the spot at the camera is lit, and ranks first"
+        );
         assert!(
             !selected_z(&l).contains(&furthest),
             "the furthest point light is the one that gives up its slot: {:?}",
@@ -1156,14 +1427,20 @@ mod tests {
             point_at(&mut world, -50.0); // camera looks down +Z, so this is behind it
             collect_scene_lights(&world, Vec3::ZERO, wide_view(), &Default::default())
         };
-        assert_eq!(behind.num_lights, 0, "a light behind the camera lights nothing on screen");
+        assert_eq!(
+            behind.num_lights, 0,
+            "a light behind the camera lights nothing on screen"
+        );
 
         let in_front = {
             let mut world = World::new();
             point_at(&mut world, 50.0);
             collect_scene_lights(&world, Vec3::ZERO, wide_view(), &Default::default())
         };
-        assert_eq!(in_front.num_lights, 1, "the same light in view must be collected");
+        assert_eq!(
+            in_front.num_lights, 1,
+            "the same light in view must be collected"
+        );
 
         // The cull errs toward keeping: a light behind the camera whose radius reaches across it
         // still lights what is in front, so it must survive.

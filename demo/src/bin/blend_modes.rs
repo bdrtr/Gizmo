@@ -135,13 +135,19 @@ fn main() {
                     // Arka planın önünde koyu bir şerit: kiplerin farkı açık ve koyu zeminde
                     // ayrı ayrı okunur.
                     scene.world.spawn_bundle((
-                        Transform::new(Vec3::new(0.0, -0.9, -3.5)).with_scale(Vec3::new(14.0, 1.6, 0.1)),
+                        Transform::new(Vec3::new(0.0, -0.9, -3.5))
+                            .with_scale(Vec3::new(14.0, 1.6, 0.1)),
                         GlobalTransform::default(),
                         cube.clone(),
                         Material::new(white.clone()).with_unlit(Vec4::new(0.05, 0.06, 0.12, 1.0)),
                         MeshRenderer::new(),
                     ));
-                    let modes = [BlendMode::Alpha, BlendMode::Additive, BlendMode::Multiply, BlendMode::Premultiplied];
+                    let modes = [
+                        BlendMode::Alpha,
+                        BlendMode::Additive,
+                        BlendMode::Multiply,
+                        BlendMode::Premultiplied,
+                    ];
                     for (i, mode) in modes.into_iter().enumerate() {
                         scene.world.spawn_bundle((
                             Transform::new(Vec3::new(-3.3 + 2.2 * i as f32, 0.0, 0.0))

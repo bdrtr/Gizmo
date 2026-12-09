@@ -98,7 +98,13 @@ fn decode_bytes_group(data: &[u8], pos: usize, out: &mut [u8], bits: u32) -> usi
     }
 }
 
-fn decode_bytes(data: &[u8], mut pos: usize, end: usize, out: &mut [u8], bits: &[u32]) -> Result<usize, DecodeError> {
+fn decode_bytes(
+    data: &[u8],
+    mut pos: usize,
+    end: usize,
+    out: &mut [u8],
+    bits: &[u32],
+) -> Result<usize, DecodeError> {
     let size = out.len();
     debug_assert!(size.is_multiple_of(BYTE_GROUP_SIZE));
     let header_size = (size / BYTE_GROUP_SIZE).div_ceil(4);
@@ -120,7 +126,16 @@ fn decode_bytes(data: &[u8], mut pos: usize, end: usize, out: &mut [u8], bits: &
 
 /// The deltas of one four-byte channel of a block back into vertices: per byte (`width` 1), per
 /// 16-bit lane (2), or 32-bit xor with a rotation (4, version 1).
-fn decode_deltas(buffer: &[u8], transposed: &mut [u8], k: usize, vertex_count: usize, vertex_size: usize, last: &[u8], width: usize, xor_rot: Option<u32>) {
+fn decode_deltas(
+    buffer: &[u8],
+    transposed: &mut [u8],
+    k: usize,
+    vertex_count: usize,
+    vertex_size: usize,
+    last: &[u8],
+    width: usize,
+    xor_rot: Option<u32>,
+) {
     let mut lane = 0;
     while lane < 4 {
         let src = &buffer[lane * vertex_count..];
@@ -137,7 +152,11 @@ fn decode_deltas(buffer: &[u8], transposed: &mut [u8], k: usize, vertex_count: u
             v = match xor_rot {
                 Some(rot) => v.rotate_left(rot) ^ p,
                 None => {
-                    let mask = if width == 4 { u32::MAX } else { (1u32 << (8 * width)) - 1 };
+                    let mask = if width == 4 {
+                        u32::MAX
+                    } else {
+                        (1u32 << (8 * width)) - 1
+                    };
                     let un = (0u32.wrapping_sub(v & 1)) ^ (v >> 1);
                     un.wrapping_add(p) & mask
                 }
@@ -173,7 +192,11 @@ fn decode_vertex_block(
     let control = pos;
     pos += control_size;
     for k in (0..vertex_size).step_by(4) {
-        let ctrl_byte = if version == 0 { 0 } else { data[control + k / 4] };
+        let ctrl_byte = if version == 0 {
+            0
+        } else {
+            data[control + k / 4]
+        };
         for j in 0..4 {
             let ctrl = (ctrl_byte >> (j * 2)) & 3;
             let dst = &mut buffer[j * vertex_count..j * vertex_count + aligned];
@@ -187,27 +210,67 @@ fn decode_vertex_block(
                 }
                 2 => dst[..vertex_count].fill(0),
                 _ => {
-                    let bits: &[u32] = if version == 0 { &BITS_V0 } else { &BITS_V1[ctrl as usize..] };
+                    let bits: &[u32] = if version == 0 {
+                        &BITS_V0
+                    } else {
+                        &BITS_V1[ctrl as usize..]
+                    };
                     pos = decode_bytes(data, pos, end, dst, bits)?;
                 }
             }
         }
-        let channel = if version == 0 { 0 } else { channels.map_or(0, |c| c[k / 4]) };
+        let channel = if version == 0 {
+            0
+        } else {
+            channels.map_or(0, |c| c[k / 4])
+        };
         match channel & 3 {
-            0 => decode_deltas(&buffer, &mut transposed, k, vertex_count, vertex_size, last, 1, None),
-            1 => decode_deltas(&buffer, &mut transposed, k, vertex_count, vertex_size, last, 2, None),
-            2 => decode_deltas(&buffer, &mut transposed, k, vertex_count, vertex_size, last, 4, Some((32 - (channel as u32 >> 4)) & 31)),
+            0 => decode_deltas(
+                &buffer,
+                &mut transposed,
+                k,
+                vertex_count,
+                vertex_size,
+                last,
+                1,
+                None,
+            ),
+            1 => decode_deltas(
+                &buffer,
+                &mut transposed,
+                k,
+                vertex_count,
+                vertex_size,
+                last,
+                2,
+                None,
+            ),
+            2 => decode_deltas(
+                &buffer,
+                &mut transposed,
+                k,
+                vertex_count,
+                vertex_size,
+                last,
+                4,
+                Some((32 - (channel as u32 >> 4)) & 31),
+            ),
             _ => return Err(DecodeError::Invalid),
         }
     }
     out[..vertex_count * vertex_size].copy_from_slice(&transposed);
-    last[..vertex_size].copy_from_slice(&transposed[vertex_size * (vertex_count - 1)..vertex_size * vertex_count]);
+    last[..vertex_size]
+        .copy_from_slice(&transposed[vertex_size * (vertex_count - 1)..vertex_size * vertex_count]);
     Ok(pos)
 }
 
 /// `meshopt_decodeVertexBuffer`: `vertex_count` vertices of `vertex_size` bytes (a multiple of
 /// four, at most 256).
-pub fn decode_vertex_buffer(vertex_count: usize, vertex_size: usize, buffer: &[u8]) -> Result<Vec<u8>, DecodeError> {
+pub fn decode_vertex_buffer(
+    vertex_count: usize,
+    vertex_size: usize,
+    buffer: &[u8],
+) -> Result<Vec<u8>, DecodeError> {
     if vertex_size == 0 || vertex_size > 256 || !vertex_size.is_multiple_of(4) {
         return Err(DecodeError::Invalid);
     }
@@ -226,7 +289,11 @@ pub fn decode_vertex_buffer(vertex_count: usize, vertex_size: usize, buffer: &[u
     }
     let mut pos = 1;
     let tail_size = vertex_size + if version == 0 { 0 } else { vertex_size / 4 };
-    let tail_min = if version == 0 { TAIL_MIN_SIZE_V0 } else { TAIL_MIN_SIZE_V1 };
+    let tail_min = if version == 0 {
+        TAIL_MIN_SIZE_V0
+    } else {
+        TAIL_MIN_SIZE_V1
+    };
     let tail_pad = tail_size.max(tail_min);
     if end - pos < tail_pad {
         return Err(DecodeError::Truncated);
@@ -234,12 +301,23 @@ pub fn decode_vertex_buffer(vertex_count: usize, vertex_size: usize, buffer: &[u
     let tail = end - tail_size;
     let mut last = [0u8; 256];
     last[..vertex_size].copy_from_slice(&buffer[tail..tail + vertex_size]);
-    let channels = (version != 0).then(|| &buffer[tail + vertex_size..tail + vertex_size + vertex_size / 4]);
+    let channels =
+        (version != 0).then(|| &buffer[tail + vertex_size..tail + vertex_size + vertex_size / 4]);
     let block = vertex_block_size(vertex_size);
     let mut offset = 0;
     while offset < vertex_count {
         let size = block.min(vertex_count - offset);
-        pos = decode_vertex_block(buffer, pos, end, &mut out[offset * vertex_size..], size, vertex_size, &mut last, channels, version)?;
+        pos = decode_vertex_block(
+            buffer,
+            pos,
+            end,
+            &mut out[offset * vertex_size..],
+            size,
+            vertex_size,
+            &mut last,
+            channels,
+            version,
+        )?;
         offset += size;
     }
     if end - pos != tail_pad {
@@ -333,7 +411,11 @@ pub fn decode_index_buffer(index_count: usize, buffer: &[u8]) -> Result<Vec<u32>
                 next += fec0 as u32;
                 push_v(&mut verts, &mut vo, c, fec0);
             } else {
-                c = if fec != 15 { last.wrapping_add((fec - (fec ^ 3)) as u32) } else { decode_index(buffer, &mut data, last) };
+                c = if fec != 15 {
+                    last.wrapping_add((fec - (fec ^ 3)) as u32)
+                } else {
+                    decode_index(buffer, &mut data, last)
+                };
                 last = c;
                 push_v(&mut verts, &mut vo, c, true);
             }
@@ -481,7 +563,14 @@ fn round_i(v: f32) -> i32 {
     (v + if v >= 0.0 { 0.5 } else { -0.5 }) as i32
 }
 
-fn oct<T: Copy>(data: &mut [u8], count: usize, read: impl Fn(&[u8], usize) -> i32, write: impl Fn(&mut [u8], usize, i32), size: usize, bits: u32) {
+fn oct<T: Copy>(
+    data: &mut [u8],
+    count: usize,
+    read: impl Fn(&[u8], usize) -> i32,
+    write: impl Fn(&mut [u8], usize, i32),
+    size: usize,
+    bits: u32,
+) {
     let max = ((1i32 << (bits - 1)) - 1) as f32;
     for i in 0..count {
         let base = i * 4 * size;
@@ -502,12 +591,24 @@ fn oct<T: Copy>(data: &mut [u8], count: usize, read: impl Fn(&[u8], usize) -> i3
 
 /// Undoes `filter` on `count` decoded elements of `stride` bytes, in place (the reference
 /// decoder's `meshopt_decodeFilter*`).
-pub fn decode_filter(filter: Filter, data: &mut [u8], count: usize, stride: usize) -> Result<(), DecodeError> {
+pub fn decode_filter(
+    filter: Filter,
+    data: &mut [u8],
+    count: usize,
+    stride: usize,
+) -> Result<(), DecodeError> {
     match filter {
         Filter::None => Ok(()),
         Filter::Octahedral => {
             match stride {
-                4 => oct::<i8>(data, count, |d, o| d[o] as i8 as i32, |d, o, v| d[o] = v as i8 as u8, 1, 8),
+                4 => oct::<i8>(
+                    data,
+                    count,
+                    |d, o| d[o] as i8 as i32,
+                    |d, o, v| d[o] = v as i8 as u8,
+                    1,
+                    8,
+                ),
                 8 => oct::<i16>(
                     data,
                     count,
@@ -527,7 +628,8 @@ pub fn decode_filter(filter: Filter, data: &mut [u8], count: usize, stride: usiz
             let scale = 1.0 / 2f32.sqrt();
             for i in 0..count {
                 let o = i * 8;
-                let r = |k: usize| i16::from_le_bytes([data[o + 2 * k], data[o + 2 * k + 1]]) as i32;
+                let r =
+                    |k: usize| i16::from_le_bytes([data[o + 2 * k], data[o + 2 * k + 1]]) as i32;
                 let (c0, c1, c2, c3) = (r(0), r(1), r(2), r(3));
                 let sf = c3 | 3;
                 let ss = scale / sf as f32;
@@ -541,7 +643,9 @@ pub fn decode_filter(filter: Filter, data: &mut [u8], count: usize, stride: usiz
                 let zf = round_i(z * 32767.0);
                 let wf = (w * 32767.0 + 0.5) as i32;
                 let qc = (c3 & 3) as usize;
-                let mut put = |k: usize, v: i32| data[o + 2 * k..o + 2 * k + 2].copy_from_slice(&(v as i16).to_le_bytes());
+                let mut put = |k: usize, v: i32| {
+                    data[o + 2 * k..o + 2 * k + 2].copy_from_slice(&(v as i16).to_le_bytes())
+                };
                 put((qc + 1) & 3, xf);
                 put((qc + 2) & 3, yf);
                 put((qc + 3) & 3, zf);
@@ -571,8 +675,20 @@ pub fn decode_filter(filter: Filter, data: &mut [u8], count: usize, stride: usiz
                 _ => return Err(DecodeError::Invalid),
             };
             let max = ((1u32 << bits) - 1) as f32;
-            let rd = |d: &[u8], o: usize| if size == 1 { d[o] as i32 } else { u16::from_le_bytes([d[o], d[o + 1]]) as i32 };
-            let sx = |v: i32| if size == 1 { v as u8 as i8 as i32 } else { v as u16 as i16 as i32 };
+            let rd = |d: &[u8], o: usize| {
+                if size == 1 {
+                    d[o] as i32
+                } else {
+                    u16::from_le_bytes([d[o], d[o + 1]]) as i32
+                }
+            };
+            let sx = |v: i32| {
+                if size == 1 {
+                    v as u8 as i8 as i32
+                } else {
+                    v as u16 as i16 as i32
+                }
+            };
             for i in 0..count {
                 let o = i * 4 * size;
                 let mut as_ = rd(data, o + 3 * size);
@@ -589,7 +705,12 @@ pub fn decode_filter(filter: Filter, data: &mut [u8], count: usize, stride: usiz
                 let mut a = rd(data, o + 3 * size);
                 a = ((a << 1) & as_) | (a & 1);
                 let ss = max / as_ as f32;
-                let vals = [(r as f32 * ss + 0.5) as i32, (g as f32 * ss + 0.5) as i32, (b as f32 * ss + 0.5) as i32, (a as f32 * ss + 0.5) as i32];
+                let vals = [
+                    (r as f32 * ss + 0.5) as i32,
+                    (g as f32 * ss + 0.5) as i32,
+                    (b as f32 * ss + 0.5) as i32,
+                    (a as f32 * ss + 0.5) as i32,
+                ];
                 for (k, v) in vals.into_iter().enumerate() {
                     if size == 1 {
                         data[o + k] = v as u8;

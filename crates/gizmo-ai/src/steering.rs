@@ -53,20 +53,34 @@ pub fn seek_velocity(current_pos: Vec3, target_pos: Vec3, max_speed: f32) -> Vec
 
 /// The velocity [`arrive`] wants: toward `target_pos`, at `max_speed` outside `slowing_radius` and
 /// slower in proportion to the distance inside it; zero within 0.01 m.
-pub fn arrive_velocity(current_pos: Vec3, target_pos: Vec3, max_speed: f32, slowing_radius: f32) -> Vec3 {
+pub fn arrive_velocity(
+    current_pos: Vec3,
+    target_pos: Vec3,
+    max_speed: f32,
+    slowing_radius: f32,
+) -> Vec3 {
     let to_target = target_pos - current_pos;
     let distance = to_target.length();
     if distance < 0.01 {
         return Vec3::ZERO;
     }
-    let speed = if distance < slowing_radius { max_speed * (distance / slowing_radius) } else { max_speed };
+    let speed = if distance < slowing_radius {
+        max_speed * (distance / slowing_radius)
+    } else {
+        max_speed
+    };
     to_target / distance * speed
 }
 
 /// The velocity [`separate`] wants: away from the neighbours inside `separation_radius`, at up to
 /// `max_speed` (each neighbour pushes with `radius / distance − 1`, the sum capped at 1). Zero when
 /// none is inside.
-pub fn separation_velocity(current_pos: Vec3, neighbors: &[Vec3], separation_radius: f32, max_speed: f32) -> Vec3 {
+pub fn separation_velocity(
+    current_pos: Vec3,
+    neighbors: &[Vec3],
+    separation_radius: f32,
+    max_speed: f32,
+) -> Vec3 {
     let mut push = Vec3::ZERO;
     for &neighbor in neighbors {
         let diff = current_pos - neighbor;
@@ -476,8 +490,14 @@ pub fn combined_steering(
     if let Some(target) = target_pos {
         total_force += seek(current_pos, target, current_vel, max_speed, max_force) * weights.seek;
         if weights.arrive > 0.0 {
-            total_force += arrive(current_pos, target, current_vel, max_speed, max_force, weights.slowing_radius)
-                * weights.arrive;
+            total_force += arrive(
+                current_pos,
+                target,
+                current_vel,
+                max_speed,
+                max_force,
+                weights.slowing_radius,
+            ) * weights.arrive;
         }
     }
 
@@ -573,13 +593,22 @@ mod tests {
     fn alignment_matches_speed_so_a_braking_flock_stops() {
         let slow = [(Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.1, 0.0, 0.0))];
         let s = alignment(Vec3::ZERO, Vec3::ZERO, &slow, 3.0, 2.0, 100.0);
-        assert!((s - Vec3::new(0.1, 0.0, 0.0)).length() < 1e-6, "asks for the flock's 0.1 m/s, got {s:?}");
+        assert!(
+            (s - Vec3::new(0.1, 0.0, 0.0)).length() < 1e-6,
+            "asks for the flock's 0.1 m/s, got {s:?}"
+        );
         let fast = [(Vec3::new(1.0, 0.0, 0.0), Vec3::new(9.0, 0.0, 0.0))];
         let s = alignment(Vec3::ZERO, Vec3::ZERO, &fast, 3.0, 2.0, 100.0);
-        assert!((s.length() - 2.0).abs() < 1e-6, "capped at max_speed, got {s:?}");
+        assert!(
+            (s.length() - 2.0).abs() < 1e-6,
+            "capped at max_speed, got {s:?}"
+        );
 
         // Two agents walking side by side, each braking (−0.8 v), aligned with each other.
-        let mut agents = [(Vec3::ZERO, Vec3::new(0.5, 0.0, 0.0)), (Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.5, 0.0, 0.0))];
+        let mut agents = [
+            (Vec3::ZERO, Vec3::new(0.5, 0.0, 0.0)),
+            (Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.5, 0.0, 0.0)),
+        ];
         let dt = 1.0 / 60.0;
         for _ in 0..600 {
             let before = agents;
@@ -591,7 +620,10 @@ mod tests {
             }
         }
         let speed = agents[0].1.length().max(agents[1].1.length());
-        assert!(speed < 0.01, "ten seconds of braking stops an aligned pair: {speed:.3} m/s");
+        assert!(
+            speed < 0.01,
+            "ten seconds of braking stops an aligned pair: {speed:.3} m/s"
+        );
     }
 
     /// The push falls to nothing at the radius — no jump as a neighbour or an obstacle crosses it —
@@ -601,15 +633,45 @@ mod tests {
     #[test]
     fn separation_and_avoidance_fall_to_zero_at_the_radius_and_ignore_scale() {
         let (speed, force) = (2.0, 1000.0);
-        let sep = |d: f32, r: f32| separate(Vec3::ZERO, Vec3::ZERO, &[Vec3::new(d, 0.0, 0.0)], r, speed, force).length();
-        let avoid = |d: f32, r: f32| avoid_obstacles(Vec3::ZERO, Vec3::ZERO, &[(Vec3::new(d, 0.0, 0.0), r)], speed, force).length();
+        let sep = |d: f32, r: f32| {
+            separate(
+                Vec3::ZERO,
+                Vec3::ZERO,
+                &[Vec3::new(d, 0.0, 0.0)],
+                r,
+                speed,
+                force,
+            )
+            .length()
+        };
+        let avoid = |d: f32, r: f32| {
+            avoid_obstacles(
+                Vec3::ZERO,
+                Vec3::ZERO,
+                &[(Vec3::new(d, 0.0, 0.0), r)],
+                speed,
+                force,
+            )
+            .length()
+        };
         for push in [&sep as &dyn Fn(f32, f32) -> f32, &avoid] {
-            assert!(push(1.19, 1.2) < 0.02 * speed, "just inside the radius: {:.3}", push(1.19, 1.2));
-            assert!((push(0.6, 1.2) - speed).abs() < 1e-4, "full speed at half the radius: {:.3}", push(0.6, 1.2));
+            assert!(
+                push(1.19, 1.2) < 0.02 * speed,
+                "just inside the radius: {:.3}",
+                push(1.19, 1.2)
+            );
+            assert!(
+                (push(0.6, 1.2) - speed).abs() < 1e-4,
+                "full speed at half the radius: {:.3}",
+                push(0.6, 1.2)
+            );
             assert!(push(0.9, 1.2) > push(1.1, 1.2), "closer pushes harder");
             // Ten times the size, the same push.
             for (d, r) in [(0.3, 1.2), (0.9, 1.2), (1.1, 1.2)] {
-                assert!((push(d, r) - push(10.0 * d, 10.0 * r)).abs() < 1e-4, "scale-free at d = {d}");
+                assert!(
+                    (push(d, r) - push(10.0 * d, 10.0 * r)).abs() < 1e-4,
+                    "scale-free at d = {d}"
+                );
             }
         }
     }
@@ -618,17 +680,38 @@ mod tests {
     /// target term was always a seek: with the seek weight at zero the agent never moved.
     #[test]
     fn the_arrive_weight_brings_an_agent_to_a_stop_on_its_target() {
-        let weights = SteeringWeights { seek: 0.0, arrive: 1.0, ..Default::default() };
+        let weights = SteeringWeights {
+            seek: 0.0,
+            arrive: 1.0,
+            ..Default::default()
+        };
         let target = Vec3::new(6.0, 0.0, 0.0);
         let (mut pos, mut vel) = (Vec3::ZERO, Vec3::ZERO);
         let dt = 1.0 / 60.0;
         for _ in 0..60 * 20 {
-            let steer = combined_steering(pos, vel, Some(target), &[], &[], &weights, 3.0, 6.0, (1.0, 1.0, 1.0));
+            let steer = combined_steering(
+                pos,
+                vel,
+                Some(target),
+                &[],
+                &[],
+                &weights,
+                3.0,
+                6.0,
+                (1.0, 1.0, 1.0),
+            );
             vel = (vel + steer * dt).clamp_length_max(3.0);
             pos += vel * dt;
         }
-        assert!(pos.distance(target) < 0.05 && vel.length() < 0.05, "stopped on the target: at {pos:?}, {vel:?}");
-        assert_eq!(SteeringWeights::default().arrive, 0.0, "off by default, as it was in effect");
+        assert!(
+            pos.distance(target) < 0.05 && vel.length() < 0.05,
+            "stopped on the target: at {pos:?}, {vel:?}"
+        );
+        assert_eq!(
+            SteeringWeights::default().arrive,
+            0.0,
+            "off by default, as it was in effect"
+        );
     }
 
     #[test]
@@ -676,10 +759,19 @@ mod tests {
         };
 
         // Agent exactly on its target.
-        finite(seek(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 10.0, 100.0), "seek@target");
-        finite(arrive(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 10.0, 100.0, 5.0), "arrive@target");
+        finite(
+            seek(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 10.0, 100.0),
+            "seek@target",
+        );
+        finite(
+            arrive(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 10.0, 100.0, 5.0),
+            "arrive@target",
+        );
         // arrive with a zero slowing radius (no divide-by-zero).
-        finite(arrive(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 10.0, 100.0, 0.0), "arrive/zero-radius");
+        finite(
+            arrive(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 10.0, 100.0, 0.0),
+            "arrive/zero-radius",
+        );
 
         // Obstacle / neighbour coincident with the agent (dist == 0).
         finite(
@@ -700,8 +792,10 @@ mod tests {
             alignment(
                 Vec3::ZERO,
                 Vec3::ZERO,
-                &[(Vec3::new(1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)),
-                  (Vec3::new(-1.0, 0.0, 0.0), Vec3::new(-1.0, 0.0, 0.0))],
+                &[
+                    (Vec3::new(1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)),
+                    (Vec3::new(-1.0, 0.0, 0.0), Vec3::new(-1.0, 0.0, 0.0)),
+                ],
                 5.0,
                 10.0,
                 100.0,

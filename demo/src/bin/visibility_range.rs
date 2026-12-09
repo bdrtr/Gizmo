@@ -230,7 +230,11 @@ fn measure(
             "uzaklık {:.1} m · eşik {:.1} m · beklenen: {}",
             report.distance,
             report.threshold,
-            if report.distance > report.threshold { "LOD1" } else { "LOD0" }
+            if report.distance > report.threshold {
+                "LOD1"
+            } else {
+                "LOD0"
+            }
         );
     }
 }

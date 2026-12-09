@@ -1,9 +1,6 @@
-use criterion::Criterion;
-use gizmo_core::{
-    world::World,
-    entity::Entity,
-};
 use super::common::*;
+use criterion::Criterion;
+use gizmo_core::{entity::Entity, world::World};
 
 const SIZES: [usize; 5] = [100, 316, 1000, 3162, 10000];
 
@@ -20,9 +17,9 @@ fn make_entity(rng: &mut impl rand::RngExt, size: usize) -> Entity {
 
 pub fn entity_set_build_and_lookup(c: &mut Criterion) {
     use chacha20::ChaCha8Rng;
+    use criterion::Throughput;
     use rand::SeedableRng;
     use std::collections::HashSet;
-    use criterion::Throughput;
 
     let mut group = c.benchmark_group("entity_hash");
     for size in SIZES {
@@ -31,13 +28,21 @@ pub fn entity_set_build_and_lookup(c: &mut Criterion) {
             Vec::from_iter(core::iter::repeat_with(|| make_entity(&mut rng, size)).take(size));
 
         group.throughput(Throughput::Elements(size as u64));
-        group.bench_function(criterion::BenchmarkId::new("entity_set_build", size), |bencher| {
-            bencher.iter_with_large_drop(|| HashSet::<Entity>::from_iter(entities.iter().copied()));
-        });
-        group.bench_function(criterion::BenchmarkId::new("entity_set_lookup_hit", size), |bencher| {
-            let set = HashSet::<Entity>::from_iter(entities.iter().copied());
-            bencher.iter(|| entities.iter().copied().filter(|e| set.contains(e)).count());
-        });
+        group.bench_function(
+            criterion::BenchmarkId::new("entity_set_build", size),
+            |bencher| {
+                bencher.iter_with_large_drop(|| {
+                    HashSet::<Entity>::from_iter(entities.iter().copied())
+                });
+            },
+        );
+        group.bench_function(
+            criterion::BenchmarkId::new("entity_set_lookup_hit", size),
+            |bencher| {
+                let set = HashSet::<Entity>::from_iter(entities.iter().copied());
+                bencher.iter(|| entities.iter().copied().filter(|e| set.contains(e)).count());
+            },
+        );
         group.bench_function(
             criterion::BenchmarkId::new("entity_set_lookup_miss_id", size),
             |bencher| {
@@ -503,7 +508,10 @@ pub fn query_get(criterion: &mut Criterion) {
         group.bench_function(format!("{entity_count}_entities_table"), |bencher| {
             let mut world = World::new();
             let mut entities: Vec<_> = world
-                .spawn_batch(std::iter::repeat_n((Table::default(),), entity_count as usize))
+                .spawn_batch(std::iter::repeat_n(
+                    (Table::default(),),
+                    entity_count as usize,
+                ))
                 .collect();
             use rand::SeedableRng;
             let mut rng = chacha20::ChaCha8Rng::seed_from_u64(42);
@@ -528,7 +536,10 @@ pub fn query_get(criterion: &mut Criterion) {
         group.bench_function(format!("{entity_count}_entities_sparse"), |bencher| {
             let mut world = World::new();
             let mut entities: Vec<_> = world
-                .spawn_batch(std::iter::repeat_n((Sparse::default(),), entity_count as usize))
+                .spawn_batch(std::iter::repeat_n(
+                    (Sparse::default(),),
+                    entity_count as usize,
+                ))
                 .collect();
             use rand::SeedableRng;
             let mut rng = chacha20::ChaCha8Rng::seed_from_u64(42);
@@ -582,8 +593,20 @@ pub fn query_get_components_mut_5(criterion: &mut Criterion) {
 
     for entity_count in RANGE.map(|i| i * 10_000) {
         group.bench_function(format!("5_components_{entity_count}_entities"), |bencher| {
-            let (mut world, entities) = setup_wide::<(WideTable<0>, WideTable<1>, WideTable<2>, WideTable<3>, WideTable<4>)>(entity_count);
-            let mut query = world.query_mut::<(&mut WideTable<0>, &mut WideTable<1>, &mut WideTable<2>, &mut WideTable<3>, &mut WideTable<4>)>();
+            let (mut world, entities) = setup_wide::<(
+                WideTable<0>,
+                WideTable<1>,
+                WideTable<2>,
+                WideTable<3>,
+                WideTable<4>,
+            )>(entity_count);
+            let mut query = world.query_mut::<(
+                &mut WideTable<0>,
+                &mut WideTable<1>,
+                &mut WideTable<2>,
+                &mut WideTable<3>,
+                &mut WideTable<4>,
+            )>();
             bencher.iter(|| {
                 for entity in &entities {
                     assert!(query.get_mut(*entity).is_some());
@@ -601,15 +624,40 @@ pub fn query_get_components_mut_10(criterion: &mut Criterion) {
     group.measurement_time(core::time::Duration::from_secs(4));
 
     for entity_count in RANGE.map(|i| i * 10_000) {
-        group.bench_function(format!("10_components_{entity_count}_entities"), |bencher| {
-            let (mut world, entities) = setup_wide::<(WideTable<0>, WideTable<1>, WideTable<2>, WideTable<3>, WideTable<4>, WideTable<5>, WideTable<6>, WideTable<7>, WideTable<8>, WideTable<9>)>(entity_count);
-            let mut query = world.query_mut::<(&mut WideTable<0>, &mut WideTable<1>, &mut WideTable<2>, &mut WideTable<3>, &mut WideTable<4>, &mut WideTable<5>, &mut WideTable<6>, &mut WideTable<7>, &mut WideTable<8>, &mut WideTable<9>)>();
-            bencher.iter(|| {
-                for entity in &entities {
-                    assert!(query.get_mut(*entity).is_some());
-                }
-            });
-        });
+        group.bench_function(
+            format!("10_components_{entity_count}_entities"),
+            |bencher| {
+                let (mut world, entities) = setup_wide::<(
+                    WideTable<0>,
+                    WideTable<1>,
+                    WideTable<2>,
+                    WideTable<3>,
+                    WideTable<4>,
+                    WideTable<5>,
+                    WideTable<6>,
+                    WideTable<7>,
+                    WideTable<8>,
+                    WideTable<9>,
+                )>(entity_count);
+                let mut query = world.query_mut::<(
+                    &mut WideTable<0>,
+                    &mut WideTable<1>,
+                    &mut WideTable<2>,
+                    &mut WideTable<3>,
+                    &mut WideTable<4>,
+                    &mut WideTable<5>,
+                    &mut WideTable<6>,
+                    &mut WideTable<7>,
+                    &mut WideTable<8>,
+                    &mut WideTable<9>,
+                )>();
+                bencher.iter(|| {
+                    for entity in &entities {
+                        assert!(query.get_mut(*entity).is_some());
+                    }
+                });
+            },
+        );
     }
 
     group.finish();

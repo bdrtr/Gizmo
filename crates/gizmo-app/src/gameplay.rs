@@ -58,10 +58,12 @@ pub fn register_gameplay_physics_systems(schedule: &mut Schedule) {
             .before("physics_step_system"),
     );
     schedule.add_di_system(
-        SystemConfig::new(Box::new(gizmo_physics_dynamics::character_controller_system))
-            .in_phase(Phase::Physics)
-            .label("character_controller_system")
-            .before("physics_step_system"),
+        SystemConfig::new(Box::new(
+            gizmo_physics_dynamics::character_controller_system,
+        ))
+        .in_phase(Phase::Physics)
+        .label("character_controller_system")
+        .before("physics_step_system"),
     );
     schedule.add_di_system(
         SystemConfig::new(Box::new(gizmo_physics_dynamics::fighter_frame_system))

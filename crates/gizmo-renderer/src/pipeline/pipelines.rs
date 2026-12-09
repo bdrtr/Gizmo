@@ -138,7 +138,12 @@ impl DecalRedraw {
     /// The redraw of an opaque lit draw that [`SceneState::lit_pipeline`](super::SceneState::lit_pipeline)
     /// gave the same `lobes`, `details` and `double_sided`.
     #[must_use]
-    pub fn pipeline(&self, lobes: bool, details: bool, double_sided: bool) -> &wgpu::RenderPipeline {
+    pub fn pipeline(
+        &self,
+        lobes: bool,
+        details: bool,
+        double_sided: bool,
+    ) -> &wgpu::RenderPipeline {
         match (lobes, double_sided) {
             (true, sided) => &self.lobes[usize::from(sided)],
             (false, true) => &self.render_double_sided,
@@ -163,7 +168,18 @@ pub(crate) fn forward_pipeline(
     blend: Option<wgpu::BlendState>,
     polygon_mode: wgpu::PolygonMode,
 ) -> wgpu::RenderPipeline {
-    forward_pipeline_against(device, layout, module, entry, label, depth_write, cull, blend, polygon_mode, wgpu::CompareFunction::LessEqual)
+    forward_pipeline_against(
+        device,
+        layout,
+        module,
+        entry,
+        label,
+        depth_write,
+        cull,
+        blend,
+        polygon_mode,
+        wgpu::CompareFunction::LessEqual,
+    )
 }
 
 /// A forward draw's blend, with what it does to the HDR target's alpha: there, the alpha is how much the fog of
@@ -174,15 +190,27 @@ pub(crate) fn forward_pipeline(
 /// adds or multiplies light covers nothing and keeps what is there. The colour is blended as `blend` says.
 pub(crate) fn with_fog_weight(blend: Option<wgpu::BlendState>) -> Option<wgpu::BlendState> {
     use wgpu::{BlendComponent, BlendFactor, BlendOperation};
-    let weighted = |dst_factor| BlendComponent { src_factor: BlendFactor::Constant, dst_factor, operation: BlendOperation::Add };
+    let weighted = |dst_factor| BlendComponent {
+        src_factor: BlendFactor::Constant,
+        dst_factor,
+        operation: BlendOperation::Add,
+    };
     Some(match blend {
-        None => wgpu::BlendState { color: BlendComponent::REPLACE, alpha: weighted(BlendFactor::Zero) },
-        Some(b) if b.color.dst_factor == BlendFactor::OneMinusSrcAlpha => {
-            wgpu::BlendState { color: b.color, alpha: weighted(BlendFactor::OneMinusSrcAlpha) }
-        }
+        None => wgpu::BlendState {
+            color: BlendComponent::REPLACE,
+            alpha: weighted(BlendFactor::Zero),
+        },
+        Some(b) if b.color.dst_factor == BlendFactor::OneMinusSrcAlpha => wgpu::BlendState {
+            color: b.color,
+            alpha: weighted(BlendFactor::OneMinusSrcAlpha),
+        },
         Some(b) => wgpu::BlendState {
             color: b.color,
-            alpha: BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add },
+            alpha: BlendComponent {
+                src_factor: BlendFactor::Zero,
+                dst_factor: BlendFactor::One,
+                operation: BlendOperation::Add,
+            },
         },
     })
 }
@@ -287,7 +315,10 @@ pub(crate) fn depth_only_pipeline(
 /// The layout of a pipeline drawn from `shader.wgsl`'s lit entry points. On the desktop path it is the
 /// five groups every forward pipeline has plus the irradiance volume's at 5, for the reflection probes
 /// (`#ifdef PROBES`); the forward-only path has four groups and puts the probes on group 0.
-pub(super) fn lit_pipeline_layout(device: &wgpu::Device, layouts: &LayoutRefs) -> wgpu::PipelineLayout {
+pub(super) fn lit_pipeline_layout(
+    device: &wgpu::Device,
+    layouts: &LayoutRefs,
+) -> wgpu::PipelineLayout {
     #[cfg(not(gizmo_forward_only))]
     let groups = [
         Some(layouts.global),
@@ -298,7 +329,12 @@ pub(super) fn lit_pipeline_layout(device: &wgpu::Device, layouts: &LayoutRefs) -
         Some(layouts.indirect), // 5
     ];
     #[cfg(gizmo_forward_only)]
-    let groups = [Some(layouts.global), Some(layouts.texture), Some(layouts.skeleton), Some(layouts.instance)];
+    let groups = [
+        Some(layouts.global),
+        Some(layouts.texture),
+        Some(layouts.skeleton),
+        Some(layouts.instance),
+    ];
     device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Lit Forward Pipeline Layout"),
         bind_group_layouts: &groups,
@@ -318,11 +354,51 @@ pub(crate) fn lit_set(
     let alpha = Some(wgpu::BlendState::ALPHA_BLENDING);
     let fill = wgpu::PolygonMode::Fill;
     super::LitSet {
-        render: forward_pipeline(device, layout, module, "fs_main", &format!("Render Pipeline ({name})"), true, Some(wgpu::Face::Back), OPAQUE, fill),
-        render_double_sided: forward_pipeline(device, layout, module, "fs_main", &format!("Render TwoSided Pipeline ({name})"), true, None, OPAQUE, fill),
-        transparent: forward_pipeline(device, layout, module, "fs_main", &format!("Transparent Pipeline ({name})"), false, None, alpha, fill),
+        render: forward_pipeline(
+            device,
+            layout,
+            module,
+            "fs_main",
+            &format!("Render Pipeline ({name})"),
+            true,
+            Some(wgpu::Face::Back),
+            OPAQUE,
+            fill,
+        ),
+        render_double_sided: forward_pipeline(
+            device,
+            layout,
+            module,
+            "fs_main",
+            &format!("Render TwoSided Pipeline ({name})"),
+            true,
+            None,
+            OPAQUE,
+            fill,
+        ),
+        transparent: forward_pipeline(
+            device,
+            layout,
+            module,
+            "fs_main",
+            &format!("Transparent Pipeline ({name})"),
+            false,
+            None,
+            alpha,
+            fill,
+        ),
         blend: crate::components::BlendMode::VARIANTS.map(|mode| {
-            forward_pipeline(device, layout, module, lit_fragment_entry(mode), &format!("Transparent Pipeline ({mode:?}, {name})"), false, None, Some(mode.state()), fill)
+            forward_pipeline(
+                device,
+                layout,
+                module,
+                lit_fragment_entry(mode),
+                &format!("Transparent Pipeline ({mode:?}, {name})"),
+                false,
+                None,
+                Some(mode.state()),
+                fill,
+            )
         }),
     }
 }
@@ -357,9 +433,23 @@ pub(super) fn build_core_pipelines(
     let layouts = ForwardLayouts::new(device, layouts);
     // `DECALS` is the redraw's alone (`DecalRedraw`).
     let scene = SceneDefs::new(probes, sun_shadows, local_light_maps, lights, false, rain);
-    let decal_redraw = (cfg!(gizmo_forward_only) && decals).then(|| decal_redraw(device, &layouts, &SceneDefs::new(probes, sun_shadows, local_light_maps, lights, true, rain)));
-    let LitPipelines { render, render_double_sided, wireframe, transparent, blend_lit, lobes, render_details, transmissive } =
-        lit_pipelines(device, &layouts, &scene);
+    let decal_redraw = (cfg!(gizmo_forward_only) && decals).then(|| {
+        decal_redraw(
+            device,
+            &layouts,
+            &SceneDefs::new(probes, sun_shadows, local_light_maps, lights, true, rain),
+        )
+    });
+    let LitPipelines {
+        render,
+        render_double_sided,
+        wireframe,
+        transparent,
+        blend_lit,
+        lobes,
+        render_details,
+        transmissive,
+    } = lit_pipelines(device, &layouts, &scene);
     let UnlitPipelines {
         unlit,
         unlit_blended,
@@ -371,8 +461,15 @@ pub(super) fn build_core_pipelines(
         baked_lit_transparent,
         baked_lit_depth,
     } = unlit_pipelines(device, &layouts.plain, &scene);
-    let ScenePipelines { sky, backdrop, water, water_double_sided, water_mirror, mirror, grid } =
-        scene_pipelines(device, &layouts.plain);
+    let ScenePipelines {
+        sky,
+        backdrop,
+        water,
+        water_double_sided,
+        water_mirror,
+        mirror,
+        grid,
+    } = scene_pipelines(device, &layouts.plain);
     CorePipelines {
         render,
         render_double_sided,
@@ -405,17 +502,49 @@ pub(super) fn build_core_pipelines(
 /// Builds [`DecalRedraw`] from `scene`'s defs, which have `DECALS` on.
 fn decal_redraw(device: &wgpu::Device, layouts: &ForwardLayouts, scene: &SceneDefs) -> DecalRedraw {
     let redraw = |module: &wgpu::ShaderModule, label: &str, cull: Option<wgpu::Face>| {
-        forward_pipeline_against(device, &layouts.lit, module, "fs_main", label, false, cull, OPAQUE, wgpu::PolygonMode::Fill, wgpu::CompareFunction::Equal)
+        forward_pipeline_against(
+            device,
+            &layouts.lit,
+            module,
+            "fs_main",
+            label,
+            false,
+            cull,
+            OPAQUE,
+            wgpu::PolygonMode::Fill,
+            wgpu::CompareFunction::Equal,
+        )
     };
-    let plain = path_shader(device, "shader.wgsl", LIT_WGSL, "Decal Shader", &scene.lit(&[]));
-    let details = path_shader(device, "shader.wgsl", LIT_WGSL, "Decal Shader With Details", &scene.lit(&["DETAILS"]));
-    let lobes = path_shader(device, "shader.wgsl", LIT_WGSL, "Decal Shader With Lobes", &scene.lit(&["DETAILS", "LOBES"]));
+    let plain = path_shader(
+        device,
+        "shader.wgsl",
+        LIT_WGSL,
+        "Decal Shader",
+        &scene.lit(&[]),
+    );
+    let details = path_shader(
+        device,
+        "shader.wgsl",
+        LIT_WGSL,
+        "Decal Shader With Details",
+        &scene.lit(&["DETAILS"]),
+    );
+    let lobes = path_shader(
+        device,
+        "shader.wgsl",
+        LIT_WGSL,
+        "Decal Shader With Lobes",
+        &scene.lit(&["DETAILS", "LOBES"]),
+    );
     let back = Some(wgpu::Face::Back);
     DecalRedraw {
         render: redraw(&plain, "Decal Redraw", back),
         render_details: redraw(&details, "Decal Redraw (details)", back),
         render_double_sided: redraw(&details, "Decal Redraw TwoSided", None),
-        lobes: [redraw(&lobes, "Decal Redraw (lobes)", back), redraw(&lobes, "Decal Redraw TwoSided (lobes)", None)],
+        lobes: [
+            redraw(&lobes, "Decal Redraw (lobes)", back),
+            redraw(&lobes, "Decal Redraw TwoSided (lobes)", None),
+        ],
     }
 }
 
@@ -446,7 +575,11 @@ impl ForwardLayouts {
                 Some(layouts.instance),
                 sixth,
             ];
-            let groups = if sixth.is_some() { &groups[..] } else { &groups[..5] };
+            let groups = if sixth.is_some() {
+                &groups[..]
+            } else {
+                &groups[..5]
+            };
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: groups,
@@ -472,7 +605,11 @@ impl ForwardLayouts {
             ],
             immediate_size: 0,
         });
-        Self { lit: plain.clone(), wire: plain.clone(), plain }
+        Self {
+            lit: plain.clone(),
+            wire: plain.clone(),
+            plain,
+        }
     }
 }
 
@@ -490,7 +627,14 @@ struct SceneDefs {
 }
 
 impl SceneDefs {
-    fn new(probes: super::ProbeShape, sun_shadows: bool, local_light_maps: bool, lights: super::LightShape, decals: bool, rain: bool) -> Self {
+    fn new(
+        probes: super::ProbeShape,
+        sun_shadows: bool,
+        local_light_maps: bool,
+        lights: super::LightShape,
+        decals: bool,
+        rain: bool,
+    ) -> Self {
         if !cfg!(gizmo_forward_only) {
             return Self::default();
         }
@@ -498,14 +642,32 @@ impl SceneDefs {
         let [local, sized, rect] = lights.defs();
         Self {
             probes: probes.defs().to_vec(),
-            lights: vec![("SUN_SHADOWS", on(sun_shadows)), ("LOCAL_LIGHT_MAPS", on(local_light_maps)), local, sized, rect, ("DECALS", on(decals)), ("RAIN", on(rain))],
+            lights: vec![
+                ("SUN_SHADOWS", on(sun_shadows)),
+                ("LOCAL_LIGHT_MAPS", on(local_light_maps)),
+                local,
+                sized,
+                rect,
+                ("DECALS", on(decals)),
+                ("RAIN", on(rain)),
+            ],
         }
     }
 
     /// A lit shader's: the probes and the lights, then `extra`.
-    fn lit(&self, extra: &[&'static str]) -> Vec<(&'static str, naga_oil::compose::ShaderDefValue)> {
-        let extra = extra.iter().map(|name| (*name, naga_oil::compose::ShaderDefValue::Bool(true)));
-        self.probes.iter().chain(&self.lights).copied().chain(extra).collect()
+    fn lit(
+        &self,
+        extra: &[&'static str],
+    ) -> Vec<(&'static str, naga_oil::compose::ShaderDefValue)> {
+        let extra = extra
+            .iter()
+            .map(|name| (*name, naga_oil::compose::ShaderDefValue::Bool(true)));
+        self.probes
+            .iter()
+            .chain(&self.lights)
+            .copied()
+            .chain(extra)
+            .collect()
     }
 }
 
@@ -521,7 +683,13 @@ fn path_shader(
     label: &str,
     defs: &[(&str, naga_oil::compose::ShaderDefValue)],
 ) -> wgpu::ShaderModule {
-    super::shaders::load_shader_composed_with(device, &format!("demo/assets/shaders/{file}"), source, label, defs)
+    super::shaders::load_shader_composed_with(
+        device,
+        &format!("demo/assets/shaders/{file}"),
+        source,
+        label,
+        defs,
+    )
 }
 
 #[cfg(gizmo_forward_only)]
@@ -534,7 +702,12 @@ fn path_shader(
 ) -> wgpu::ShaderModule {
     // (`GIZMO_SHADER_DIR`'s copy, if it has one: the desktop reads `demo/assets/shaders` above)
     let copy = super::shaders::shader_dir_copy(file);
-    super::shaders::load_shader_composed_web_with(device, copy.as_deref().unwrap_or(source), label, defs)
+    super::shaders::load_shader_composed_web_with(
+        device,
+        copy.as_deref().unwrap_or(source),
+        label,
+        defs,
+    )
 }
 
 /// A filled pipeline drawing `module`'s `fs_main`: what all but two of the forward pipelines are.
@@ -547,7 +720,17 @@ fn filled(
     cull: Option<wgpu::Face>,
     blend: Option<wgpu::BlendState>,
 ) -> wgpu::RenderPipeline {
-    forward_pipeline(device, layout, module, "fs_main", label, depth_write, cull, blend, wgpu::PolygonMode::Fill)
+    forward_pipeline(
+        device,
+        layout,
+        module,
+        "fs_main",
+        label,
+        depth_write,
+        cull,
+        blend,
+        wgpu::PolygonMode::Fill,
+    )
 }
 
 /// The order of [`CorePipelines::on_top_unlit`].
@@ -578,17 +761,35 @@ struct LitPipelines {
 /// plain surface does not pay for what another needs: the plain shader, `DETAILS` for a
 /// double-sided, blended or cut-out draw (`render_details`), and `LOBES` for a material's
 /// anisotropy, clear coat and subsurface (`lobes`). See `SceneState::lit_pipeline`.
-fn lit_pipelines(device: &wgpu::Device, layouts: &ForwardLayouts, scene: &SceneDefs) -> LitPipelines {
+fn lit_pipelines(
+    device: &wgpu::Device,
+    layouts: &ForwardLayouts,
+    scene: &SceneDefs,
+) -> LitPipelines {
     let shader = path_shader(device, "shader.wgsl", LIT_WGSL, "Shader", &scene.lit(&[]));
     // The middle tier on the forward-only path. On the desktop it is the one shader there is.
     #[cfg(gizmo_forward_only)]
-    let details_module = path_shader(device, "shader.wgsl", LIT_WGSL, "Lit Shader With Details", &scene.lit(&["DETAILS"]));
+    let details_module = path_shader(
+        device,
+        "shader.wgsl",
+        LIT_WGSL,
+        "Lit Shader With Details",
+        &scene.lit(&["DETAILS"]),
+    );
     #[cfg(gizmo_forward_only)]
     let details = &details_module;
     #[cfg(not(gizmo_forward_only))]
     let details = &shader;
     #[cfg(gizmo_forward_only)]
-    let render_details = Some(filled(device, &layouts.lit, details, "Render Pipeline (details)", true, Some(wgpu::Face::Back), OPAQUE));
+    let render_details = Some(filled(
+        device,
+        &layouts.lit,
+        details,
+        "Render Pipeline (details)",
+        true,
+        Some(wgpu::Face::Back),
+        OPAQUE,
+    ));
     #[cfg(not(gizmo_forward_only))]
     let render_details = None;
     // The forward-only path's second set: the same states as `render`, `render_double_sided`,
@@ -597,7 +798,13 @@ fn lit_pipelines(device: &wgpu::Device, layouts: &ForwardLayouts, scene: &SceneD
     let lobes = Some(lit_set(
         device,
         &layouts.lit,
-        &path_shader(device, "shader.wgsl", LIT_WGSL, "Lit Shader With Lobes", &scene.lit(&["DETAILS", "LOBES"])),
+        &path_shader(
+            device,
+            "shader.wgsl",
+            LIT_WGSL,
+            "Lit Shader With Lobes",
+            &scene.lit(&["DETAILS", "LOBES"]),
+        ),
         "lobes",
     ));
     #[cfg(not(gizmo_forward_only))]
@@ -627,12 +834,34 @@ fn lit_pipelines(device: &wgpu::Device, layouts: &ForwardLayouts, scene: &SceneD
     // desktop lit pipeline: a phone that draws glass has already chosen to pay for a copy of the
     // frame. No blend, since what shows through is part of what it computes. (`DETAILS` and `LOBES`
     // are the desktop's anyway.)
-    let glass = path_shader(device, "shader.wgsl", LIT_WGSL, "Glass Shader", &scene.lit(&["DETAILS", "LOBES", "TRANSMISSION"]));
+    let glass = path_shader(
+        device,
+        "shader.wgsl",
+        LIT_WGSL,
+        "Glass Shader",
+        &scene.lit(&["DETAILS", "LOBES", "TRANSMISSION"]),
+    );
     let alpha = Some(wgpu::BlendState::ALPHA_BLENDING);
     LitPipelines {
         // See `OPAQUE`: on every path, as in the G-buffer.
-        render: filled(device, &layouts.lit, &shader, "Render Pipeline", true, Some(wgpu::Face::Back), OPAQUE),
-        render_double_sided: filled(device, &layouts.lit, details, "Render TwoSided Pipeline", true, None, OPAQUE),
+        render: filled(
+            device,
+            &layouts.lit,
+            &shader,
+            "Render Pipeline",
+            true,
+            Some(wgpu::Face::Back),
+            OPAQUE,
+        ),
+        render_double_sided: filled(
+            device,
+            &layouts.lit,
+            details,
+            "Render TwoSided Pipeline",
+            true,
+            None,
+            OPAQUE,
+        ),
         wireframe: forward_pipeline(
             device,
             &layouts.wire,
@@ -643,9 +872,21 @@ fn lit_pipelines(device: &wgpu::Device, layouts: &ForwardLayouts, scene: &SceneD
             None,
             alpha,
             // WebGPU/WebGL2 PolygonMode::Line desteklemiyor
-            if cfg!(gizmo_forward_only) { wgpu::PolygonMode::Fill } else { wgpu::PolygonMode::Line },
+            if cfg!(gizmo_forward_only) {
+                wgpu::PolygonMode::Fill
+            } else {
+                wgpu::PolygonMode::Line
+            },
         ),
-        transparent: filled(device, &layouts.lit, details, "Transparent Pipeline", false, None, alpha),
+        transparent: filled(
+            device,
+            &layouts.lit,
+            details,
+            "Transparent Pipeline",
+            false,
+            None,
+            alpha,
+        ),
         // Same state as `transparent` (no depth write, no culling), each mode's blend.
         blend_lit: crate::components::BlendMode::VARIANTS.map(|mode| {
             forward_pipeline(
@@ -663,8 +904,24 @@ fn lit_pipelines(device: &wgpu::Device, layouts: &ForwardLayouts, scene: &SceneD
         lobes,
         render_details,
         transmissive: [
-            filled(device, &layouts.lit, &glass, "Glass Pipeline", true, Some(wgpu::Face::Back), None),
-            filled(device, &layouts.lit, &glass, "Glass TwoSided Pipeline", true, None, None),
+            filled(
+                device,
+                &layouts.lit,
+                &glass,
+                "Glass Pipeline",
+                true,
+                Some(wgpu::Face::Back),
+                None,
+            ),
+            filled(
+                device,
+                &layouts.lit,
+                &glass,
+                "Glass TwoSided Pipeline",
+                true,
+                None,
+                None,
+            ),
         ],
     }
 }
@@ -683,7 +940,11 @@ struct UnlitPipelines {
 }
 
 /// The unlit and baked-lit surfaces, on `layout` (no probe group).
-fn unlit_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, scene: &SceneDefs) -> UnlitPipelines {
+fn unlit_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    scene: &SceneDefs,
+) -> UnlitPipelines {
     let unlit = path_shader(device, "unlit.wgsl", UNLIT_WGSL, "Unlit Shader", &[]);
     // Unlit that may discard, on the forward-only path. Blended unlit draws take it too: they are small,
     // and a crossfade reaches them. On the desktop path it is the one unlit shader there is.
@@ -700,12 +961,26 @@ fn unlit_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, scene: 
     #[cfg(not(gizmo_forward_only))]
     let keeps = &unlit;
     #[cfg(gizmo_forward_only)]
-    let unlit_keeps = Some(filled(device, layout, keeps, "Unlit Pipeline (may discard)", true, None, OPAQUE));
+    let unlit_keeps = Some(filled(
+        device,
+        layout,
+        keeps,
+        "Unlit Pipeline (may discard)",
+        true,
+        None,
+        OPAQUE,
+    ));
     #[cfg(not(gizmo_forward_only))]
     let unlit_keeps = None;
     // With the lit shader's lights on the forward-only path (`SceneState::forward_lights`,
     // `forward_local_light_maps`): what the water on a wet baked-lit surface reflects (`water_glints`).
-    let baked = path_shader(device, "baked_lit.wgsl", include_str!("../shaders/baked_lit.wgsl"), "Baked-Lit Shader", &scene.lights);
+    let baked = path_shader(
+        device,
+        "baked_lit.wgsl",
+        include_str!("../shaders/baked_lit.wgsl"),
+        "Baked-Lit Shader",
+        &scene.lights,
+    );
     let opaque_state = baked_lit_state(false);
     let blended_state = baked_lit_state(true);
     let alpha = Some(wgpu::BlendState::ALPHA_BLENDING);
@@ -716,10 +991,27 @@ fn unlit_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, scene: 
         // and a pane that wrote depth hid whatever blended draw came after it from behind — a water
         // surface painted after the ripples on it (`MeshRenderer::render_order`) was cut out around them.
         // It wrote depth until 2026-11-27, kept from the opaque pipeline it came out of.
-        unlit_blended: filled(device, layout, keeps, "Unlit Pipeline (blended)", false, None, alpha),
+        unlit_blended: filled(
+            device,
+            layout,
+            keeps,
+            "Unlit Pipeline (blended)",
+            false,
+            None,
+            alpha,
+        ),
         unlit_keeps,
-        blend_unlit: crate::components::BlendMode::VARIANTS
-            .map(|mode| filled(device, layout, keeps, &format!("Unlit Pipeline ({mode:?})"), false, None, Some(mode.state()))),
+        blend_unlit: crate::components::BlendMode::VARIANTS.map(|mode| {
+            filled(
+                device,
+                layout,
+                keeps,
+                &format!("Unlit Pipeline ({mode:?})"),
+                false,
+                None,
+                Some(mode.state()),
+            )
+        }),
         on_top_unlit: ON_TOP_MODES.map(|mode| {
             forward_pipeline_against(
                 device,
@@ -737,9 +1029,25 @@ fn unlit_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, scene: 
         // Backface-culled and opaque, unlike `unlit`. Baked-lit geometry is a solid world rather
         // than a decal or a billboard, so both halves of that are free wins: no blend, and no
         // second pass over every triangle facing away.
-        baked_lit: filled(device, layout, &baked, "Baked-Lit Pipeline", opaque_state.depth_write, opaque_state.cull, opaque_state.blend),
+        baked_lit: filled(
+            device,
+            layout,
+            &baked,
+            "Baked-Lit Pipeline",
+            opaque_state.depth_write,
+            opaque_state.cull,
+            opaque_state.blend,
+        ),
         // A double-sided baked-lit material's: the same, culling nothing.
-        baked_lit_double_sided: filled(device, layout, &baked, "Baked-Lit TwoSided Pipeline", opaque_state.depth_write, None, opaque_state.blend),
+        baked_lit_double_sided: filled(
+            device,
+            layout,
+            &baked,
+            "Baked-Lit TwoSided Pipeline",
+            opaque_state.depth_write,
+            None,
+            opaque_state.blend,
+        ),
         // …but "a solid world" is not all of it. A decal, a skid mark or a glass pane is
         // baked-lit too, and every other stage already treated those as transparent: the
         // batcher sorts them back-to-front, the z-prepass and the shadow pass skip them. Only
@@ -757,8 +1065,20 @@ fn unlit_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, scene: 
             blended_state.blend,
         ),
         baked_lit_depth: [
-            depth_only_pipeline(device, layout, &baked, "Baked-Lit Depth Pipeline", opaque_state.cull),
-            depth_only_pipeline(device, layout, &baked, "Baked-Lit Depth TwoSided Pipeline", None),
+            depth_only_pipeline(
+                device,
+                layout,
+                &baked,
+                "Baked-Lit Depth Pipeline",
+                opaque_state.cull,
+            ),
+            depth_only_pipeline(
+                device,
+                layout,
+                &baked,
+                "Baked-Lit Depth TwoSided Pipeline",
+                None,
+            ),
         ],
     }
 }
@@ -786,10 +1106,34 @@ fn scene_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> Scen
         "Water Mirror Shader",
         &[("PLANAR", naga_oil::compose::ShaderDefValue::Bool(true))],
     );
-    let mirror = path_shader(device, "planar_mirror.wgsl", include_str!("../shaders/planar_mirror.wgsl"), "Planar Mirror Shader", &[]);
-    let sky = path_shader(device, "sky.wgsl", include_str!("../shaders/sky.wgsl"), "Sky Shader", &[]);
-    let backdrop_shader = path_shader(device, "backdrop.wgsl", include_str!("../shaders/backdrop.wgsl"), "Backdrop Shader", &[]);
-    let grid = path_shader(device, "grid.wgsl", include_str!("../shaders/grid.wgsl"), "Grid Shader", &[]);
+    let mirror = path_shader(
+        device,
+        "planar_mirror.wgsl",
+        include_str!("../shaders/planar_mirror.wgsl"),
+        "Planar Mirror Shader",
+        &[],
+    );
+    let sky = path_shader(
+        device,
+        "sky.wgsl",
+        include_str!("../shaders/sky.wgsl"),
+        "Sky Shader",
+        &[],
+    );
+    let backdrop_shader = path_shader(
+        device,
+        "backdrop.wgsl",
+        include_str!("../shaders/backdrop.wgsl"),
+        "Backdrop Shader",
+        &[],
+    );
+    let grid = path_shader(
+        device,
+        "grid.wgsl",
+        include_str!("../shaders/grid.wgsl"),
+        "Grid Shader",
+        &[],
+    );
     let alpha = Some(wgpu::BlendState::ALPHA_BLENDING);
     let backdrop = crate::backdrop::backdrop_state();
     ScenePipelines {
@@ -799,20 +1143,60 @@ fn scene_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> Scen
         // cannot occlude the world), no culling (a panel or an inside-out dome), and alpha
         // blending (so a cut-out skyline edge survives). The remaining property — drawn first
         // — belongs to the batcher, which is the only place that knows the frame's draw order.
-        backdrop: filled(device, layout, &backdrop_shader, "Backdrop Pipeline", backdrop.depth_write, backdrop.cull, backdrop.blend),
+        backdrop: filled(
+            device,
+            layout,
+            &backdrop_shader,
+            "Backdrop Pipeline",
+            backdrop.depth_write,
+            backdrop.cull,
+            backdrop.blend,
+        ),
         // Alpha-blended AND depth-writing, which the transparent pipeline is not. Water is a
         // surface rather than a pane: what is under it should be occluded by it, and two water
         // batches at different depths should resolve against each other rather than against the
         // order the batcher happened to drain them in.
-        water: filled(device, layout, &water, "Water Pipeline", true, Some(wgpu::Face::Back), alpha),
+        water: filled(
+            device,
+            layout,
+            &water,
+            "Water Pipeline",
+            true,
+            Some(wgpu::Face::Back),
+            alpha,
+        ),
         // `Material::with_double_sided` on water is not the no-op it is on the transparent
         // pipeline (which is built `cull_mode: None` already): the water pipeline culls back
         // faces, so a swimmer looking up at the surface sees nothing without this variant.
-        water_double_sided: filled(device, layout, &water, "Water Double-Sided Pipeline", true, None, alpha),
+        water_double_sided: filled(
+            device,
+            layout,
+            &water,
+            "Water Double-Sided Pipeline",
+            true,
+            None,
+            alpha,
+        ),
         // Double-sided whatever the material says: there is a capture only from above, and a wave's
         // far side is hidden by its near one in the depth test.
-        water_mirror: filled(device, layout, &water_mirror, "Water Mirror Pipeline", true, None, alpha),
-        mirror: filled(device, layout, &mirror, "Planar Mirror Pipeline", true, Some(wgpu::Face::Back), None),
+        water_mirror: filled(
+            device,
+            layout,
+            &water_mirror,
+            "Water Mirror Pipeline",
+            true,
+            None,
+            alpha,
+        ),
+        mirror: filled(
+            device,
+            layout,
+            &mirror,
+            "Planar Mirror Pipeline",
+            true,
+            Some(wgpu::Face::Back),
+            None,
+        ),
         grid: filled(device, layout, &grid, "Grid Pipeline", false, None, alpha),
     }
 }
@@ -842,21 +1226,56 @@ pub(super) struct ShadowPipelines {
 /// plane facing the sun cast nothing (0 shadow pixels against a cube's 236, measured 2026-11-11). The
 /// local lights' layers draw every mesh by both faces: a light can be inside a solid, which its front
 /// faces alone would let it shine out of.
-pub(super) fn build_shadow_pipelines(device: &wgpu::Device, layouts: &LayoutRefs) -> ShadowPipelines {
+pub(super) fn build_shadow_pipelines(
+    device: &wgpu::Device,
+    layouts: &LayoutRefs,
+) -> ShadowPipelines {
     use naga_oil::compose::ShaderDefValue::Bool;
     let source = include_str!("../shaders/shadow.wgsl");
     let plain = path_shader(device, "shadow.wgsl", source, "Shadow Shader", &[]);
-    let cut = path_shader(device, "shadow.wgsl", source, "Shadow Cut-Out Shader", &[("CUT_OUT", Bool(true))]);
-    let groups = [layouts.shadow_pass, layouts.texture, layouts.skeleton, layouts.instance];
+    let cut = path_shader(
+        device,
+        "shadow.wgsl",
+        source,
+        "Shadow Cut-Out Shader",
+        &[("CUT_OUT", Bool(true))],
+    );
+    let groups = [
+        layouts.shadow_pass,
+        layouts.texture,
+        layouts.skeleton,
+        layouts.instance,
+    ];
     let front = Some(wgpu::Face::Back);
     ShadowPipelines {
         plain: [
             shadow_pipeline(device, groups, &plain, front, false, "Shadow Pipeline"),
-            shadow_pipeline(device, groups, &plain, None, false, "Shadow Pipeline (both faces)"),
+            shadow_pipeline(
+                device,
+                groups,
+                &plain,
+                None,
+                false,
+                "Shadow Pipeline (both faces)",
+            ),
         ],
         cut_out: [
-            shadow_pipeline(device, groups, &cut, front, true, "Shadow Pipeline (cut-outs)"),
-            shadow_pipeline(device, groups, &cut, None, true, "Shadow Pipeline (cut-outs, both faces)"),
+            shadow_pipeline(
+                device,
+                groups,
+                &cut,
+                front,
+                true,
+                "Shadow Pipeline (cut-outs)",
+            ),
+            shadow_pipeline(
+                device,
+                groups,
+                &cut,
+                None,
+                true,
+                "Shadow Pipeline (cut-outs, both faces)",
+            ),
         ],
     }
 }
@@ -957,7 +1376,10 @@ mod tests {
             "a blended layer must not write depth: the batcher sorts these back-to-front and \
              a depth write would let the nearest one occlude the ones drawn after it"
         );
-        assert_eq!(t.cull, None, "a one-plane decal must be visible from both sides");
+        assert_eq!(
+            t.cull, None,
+            "a one-plane decal must be visible from both sides"
+        );
     }
 
     // The other half: nothing about the opaque world may change. These are the exact values
@@ -967,7 +1389,11 @@ mod tests {
         let o = baked_lit_state(false);
         assert_eq!(o.blend, None, "opaque baked-lit must stay unblended");
         assert!(o.depth_write, "opaque baked-lit must keep writing depth");
-        assert_eq!(o.cull, Some(wgpu::Face::Back), "opaque baked-lit must stay backface-culled");
+        assert_eq!(
+            o.cull,
+            Some(wgpu::Face::Back),
+            "opaque baked-lit must stay backface-culled"
+        );
     }
 
     /// **The forward-only path's room, measured by wgpu** — the browser's and the phone's, where
@@ -984,14 +1410,27 @@ mod tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        let limits = wgpu::Limits { max_bind_groups: 4, max_sampled_textures_per_shader_stage: 16, ..wgpu::Limits::default() };
-        let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_limits: limits, ..Default::default() }))
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        let limits = wgpu::Limits {
+            max_bind_groups: 4,
+            max_sampled_textures_per_shader_stage: 16,
+            ..wgpu::Limits::default()
+        };
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                required_limits: limits,
+                ..Default::default()
+            }))
             .expect("a noop device");
         let layouts = crate::pipeline::layouts::build_layouts(&device);
         let room = (0..=16u32)
@@ -1009,10 +1448,18 @@ mod tests {
                     })
                     .collect();
                 let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-                let probe = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("room"), entries: &entries });
+                let probe = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("room"),
+                    entries: &entries,
+                });
                 let _layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("forward-only, skeleton swapped"),
-                    bind_group_layouts: &[Some(&layouts.global), Some(&layouts.texture), Some(&probe), Some(&layouts.instance)],
+                    bind_group_layouts: &[
+                        Some(&layouts.global),
+                        Some(&layouts.texture),
+                        Some(&probe),
+                        Some(&layouts.instance),
+                    ],
                     immediate_size: 0,
                 });
                 pollster::block_on(scope.pop()).is_none()
@@ -1020,7 +1467,10 @@ mod tests {
             .last()
             .unwrap_or(0);
         eprintln!("the forward-only layout has room for {room} more sampled textures");
-        assert!(room >= 1, "the forward-only layout has room for {room} more sampled textures of 16");
+        assert!(
+            room >= 1,
+            "the forward-only layout has room for {room} more sampled textures of 16"
+        );
     }
 
     /// **Room for another material map, measured by wgpu.** WebGPU allows 16 sampled textures a
@@ -1036,15 +1486,28 @@ mod tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
         // WebGPU's 16 a stage, and enough groups for the native forward pass's six.
-        let limits = wgpu::Limits { max_bind_groups: 6, max_sampled_textures_per_shader_stage: 16, ..wgpu::Limits::default() };
-        let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_limits: limits, ..Default::default() }))
+        let limits = wgpu::Limits {
+            max_bind_groups: 6,
+            max_sampled_textures_per_shader_stage: 16,
+            ..wgpu::Limits::default()
+        };
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                required_limits: limits,
+                ..Default::default()
+            }))
             .expect("a noop device");
         let layouts = crate::pipeline::layouts::build_layouts(&device);
         let indirect = crate::irradiance::IrradianceState::layout(&device);
@@ -1063,7 +1526,10 @@ mod tests {
                     })
                     .collect();
                 let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-                let probe = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("room"), entries: &entries });
+                let probe = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("room"),
+                    entries: &entries,
+                });
                 let _layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("lit, skeleton swapped"),
                     bind_group_layouts: &[
@@ -1082,7 +1548,10 @@ mod tests {
             .unwrap_or(0);
         // 3 until 2026-11-18, when the texture pool's array (material binding 8) took one; the
         // forward-only layout has the same two left (`the_forward_only_layout_fits_webgpu`).
-        assert!(room >= 2, "the forward lit layout has room for {room} more sampled textures of 16");
+        assert!(
+            room >= 2,
+            "the forward lit layout has room for {room} more sampled textures of 16"
+        );
         eprintln!("the forward lit layout has room for {room} more sampled textures");
     }
 }

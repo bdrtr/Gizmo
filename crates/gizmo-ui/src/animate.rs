@@ -7,10 +7,10 @@
 //! card. A [`UiTransform`] is applied **after** layout, the way a CSS `transform` is: the box and
 //! everything in it is drawn and hit-tested where it is moved to, and nothing around it reflows.
 
-use gizmo_core::Entity;
 use gizmo_core::commands::Commands;
 use gizmo_core::query::Query;
 use gizmo_core::system::Res;
+use gizmo_core::Entity;
 use gizmo_math::{Ease, Vec2};
 
 /// Where a UI box is drawn relative to where the layout put it, and how opaque it is.
@@ -37,7 +37,11 @@ pub struct UiTransform {
 
 impl Default for UiTransform {
     fn default() -> Self {
-        Self { translation: Vec2::ZERO, opacity: 1.0, scale: 1.0 }
+        Self {
+            translation: Vec2::ZERO,
+            opacity: 1.0,
+            scale: 1.0,
+        }
     }
 }
 
@@ -95,13 +99,19 @@ impl UiTween {
     /// Moves the translation to `to` in `seconds`.
     #[must_use]
     pub fn translation(to: Vec2, seconds: f32) -> Self {
-        Self { translation: Some(to), ..Self::new(seconds) }
+        Self {
+            translation: Some(to),
+            ..Self::new(seconds)
+        }
     }
 
     /// Fades the opacity to `to` in `seconds`.
     #[must_use]
     pub fn opacity(to: f32, seconds: f32) -> Self {
-        Self { opacity: Some(to.clamp(0.0, 1.0)), ..Self::new(seconds) }
+        Self {
+            opacity: Some(to.clamp(0.0, 1.0)),
+            ..Self::new(seconds)
+        }
     }
 
     /// Also moves the translation to `to`, on the same clock.
@@ -114,7 +124,10 @@ impl UiTween {
     /// Scales to `to` in `seconds`.
     #[must_use]
     pub fn scale(to: f32, seconds: f32) -> Self {
-        Self { scale: Some(to), ..Self::new(seconds) }
+        Self {
+            scale: Some(to),
+            ..Self::new(seconds)
+        }
     }
 
     /// Also scales to `to`, on the same clock.
@@ -169,14 +182,22 @@ impl UiTween {
         let from_s = *self.from_scale.get_or_insert(t.scale);
         self.elapsed += dt;
         let done = self.elapsed >= self.seconds;
-        let k = if done { 1.0 } else { self.ease.apply(self.elapsed / self.seconds) };
+        let k = if done {
+            1.0
+        } else {
+            self.ease.apply(self.elapsed / self.seconds)
+        };
         let before = *t;
         if let Some(to) = self.translation {
             t.translation = if done { to } else { from_t + (to - from_t) * k };
         }
         if let Some(to) = self.opacity {
             // Overshooting curves may carry a position past its target; an opacity stays in range.
-            t.opacity = if done { to } else { (from_o + (to - from_o) * k).clamp(0.0, 1.0) };
+            t.opacity = if done {
+                to
+            } else {
+                (from_o + (to - from_o) * k).clamp(0.0, 1.0)
+            };
         }
         if let Some(to) = self.scale {
             t.scale = if done { to } else { from_s + (to - from_s) * k };
@@ -223,32 +244,62 @@ mod tests {
 
     #[test]
     fn a_tween_waits_eases_from_where_it_starts_and_lands_exactly() {
-        let mut t = UiTransform { translation: Vec2::new(100.0, 0.0), opacity: 1.0, ..Default::default() };
-        let mut tw = UiTween::translation(Vec2::ZERO, 1.0).and_opacity(0.0).with_delay(0.5);
+        let mut t = UiTransform {
+            translation: Vec2::new(100.0, 0.0),
+            opacity: 1.0,
+            ..Default::default()
+        };
+        let mut tw = UiTween::translation(Vec2::ZERO, 1.0)
+            .and_opacity(0.0)
+            .with_delay(0.5);
         assert!(!tw.step(&mut t, 0.3), "still waiting");
         // Moved meanwhile (a drag): the tween starts from here, not from where it was added.
         t.translation = Vec2::new(200.0, 0.0);
         // 0.3 more: 0.1 past the wait, so 0.1 s in.
         assert!(tw.step(&mut t, 0.3));
-        assert!((t.translation.x - 180.0).abs() < 1e-3, "{:?}", t.translation);
+        assert!(
+            (t.translation.x - 180.0).abs() < 1e-3,
+            "{:?}",
+            t.translation
+        );
         assert!((t.opacity - 0.9).abs() < 1e-5);
         tw.step(&mut t, 0.4);
         assert!((t.translation.x - 100.0).abs() < 1e-3);
         assert!(!tw.is_finished());
         tw.step(&mut t, 0.75);
         assert!(tw.is_finished());
-        assert_eq!(t, UiTransform { translation: Vec2::ZERO, opacity: 0.0, ..Default::default() }, "lands exactly");
+        assert_eq!(
+            t,
+            UiTransform {
+                translation: Vec2::ZERO,
+                opacity: 0.0,
+                ..Default::default()
+            },
+            "lands exactly"
+        );
         assert!(!tw.step(&mut t, 0.1), "a finished tween writes nothing");
     }
 
     #[test]
     fn only_the_named_fields_move_and_opacity_stays_in_range() {
-        let mut t = UiTransform { translation: Vec2::new(5.0, 5.0), opacity: 0.5, ..Default::default() };
+        let mut t = UiTransform {
+            translation: Vec2::new(5.0, 5.0),
+            opacity: 0.5,
+            ..Default::default()
+        };
         let mut tw = UiTween::opacity(1.0, 1.0).with_ease(Ease::OutBack);
         for _ in 0..9 {
             tw.step(&mut t, 0.1);
-            assert!(t.opacity <= 1.0, "an overshooting curve took opacity to {}", t.opacity);
-            assert_eq!(t.translation, Vec2::new(5.0, 5.0), "translation was not asked for");
+            assert!(
+                t.opacity <= 1.0,
+                "an overshooting curve took opacity to {}",
+                t.opacity
+            );
+            assert_eq!(
+                t.translation,
+                Vec2::new(5.0, 5.0),
+                "translation was not asked for"
+            );
         }
         // A zero-length tween lands on its first step.
         let mut tw = UiTween::translation(Vec2::ONE, 0.0);

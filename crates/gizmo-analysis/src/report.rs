@@ -93,10 +93,8 @@ impl Analyzer {
                     continue; // yukarıda özetlendi
                 }
                 let _ = write!(s, "║ [{group}] ");
-                let parts: Vec<String> = entries
-                    .iter()
-                    .map(|(n, v)| format!("{n}={v:.3}"))
-                    .collect();
+                let parts: Vec<String> =
+                    entries.iter().map(|(n, v)| format!("{n}={v:.3}")).collect();
                 let _ = writeln!(s, "{}", parts.join("  "));
             }
         }
@@ -234,7 +232,15 @@ impl Analyzer {
                 let dur_us = (sp.end_ns.saturating_sub(sp.start_ns)) as f64 / 1000.0;
                 args.clear();
                 let _ = write!(args, "\"frame\":{}", f.frame);
-                crate::util::write_trace_event(&mut s, sp.name, "gizmo", 1, ts_us, dur_us, Some(&args));
+                crate::util::write_trace_event(
+                    &mut s,
+                    sp.name,
+                    "gizmo",
+                    1,
+                    ts_us,
+                    dur_us,
+                    Some(&args),
+                );
             }
         }
         s.push_str("],\"displayTimeUnit\":\"ms\"}");
@@ -305,7 +311,10 @@ mod tests {
         }
         let csv = a.to_csv();
         let lines: Vec<&str> = csv.lines().collect();
-        assert_eq!(lines[0], "frame,timestamp_ms,frame_ms,entities,archetypes,component_bytes,resources");
+        assert_eq!(
+            lines[0],
+            "frame,timestamp_ms,frame_ms,entities,archetypes,component_bytes,resources"
+        );
         assert_eq!(lines.len(), 4, "header + 3 data rows");
         assert!(lines[1].starts_with("0,"), "first data row is frame 0");
         assert!(lines[3].starts_with("2,"), "last data row is frame 2");
@@ -316,7 +325,10 @@ mod tests {
     #[test]
     fn csv_is_bounded_by_history_config() {
         let w = world_with(1);
-        let mut a = Analyzer::with_config(AnalysisConfig { history_frames: 2, ..Default::default() });
+        let mut a = Analyzer::with_config(AnalysisConfig {
+            history_frames: 2,
+            ..Default::default()
+        });
         for _ in 0..5 {
             a.collect(&w);
         }
@@ -332,7 +344,13 @@ mod tests {
         let json = a.to_json();
         assert!(json.starts_with('{') && json.ends_with('}'));
         assert!(braces_balanced(&json), "unbalanced braces/brackets: {json}");
-        for key in ["\"frame\":", "\"estimated_fps\":", "\"ecs\":", "\"archetypes\":", "\"metrics\":"] {
+        for key in [
+            "\"frame\":",
+            "\"estimated_fps\":",
+            "\"ecs\":",
+            "\"archetypes\":",
+            "\"metrics\":",
+        ] {
             assert!(json.contains(key), "missing {key} in JSON");
         }
         // Entity count from the world surfaces in the ecs block.
@@ -348,8 +366,14 @@ mod tests {
         assert!(trace.starts_with("{\"traceEvents\":["));
         assert!(trace.ends_with("],\"displayTimeUnit\":\"ms\"}"));
         assert!(braces_balanced(&trace), "unbalanced trace JSON: {trace}");
-        assert!(trace.contains("\"name\":\"solver_step\""), "span must appear as an event");
-        assert!(trace.contains("\"frame\":0"), "event carries its owning frame in args");
+        assert!(
+            trace.contains("\"name\":\"solver_step\""),
+            "span must appear as an event"
+        );
+        assert!(
+            trace.contains("\"frame\":0"),
+            "event carries its owning frame in args"
+        );
     }
 
     #[test]
@@ -359,7 +383,10 @@ mod tests {
         w.insert_resource(FrameProfiler::new());
         let mut a = Analyzer::new();
         a.collect(&w);
-        assert_eq!(a.to_chrome_trace(), "{\"traceEvents\":[],\"displayTimeUnit\":\"ms\"}");
+        assert_eq!(
+            a.to_chrome_trace(),
+            "{\"traceEvents\":[],\"displayTimeUnit\":\"ms\"}"
+        );
     }
 
     #[test]

@@ -349,7 +349,10 @@ mod tests {
         accumulate_impulse(&mut out, &mk(a, Vec3::X * 2.0, Vec3::Y));
         accumulate_impulse(&mut out, &mk(b, Vec3::Z, Vec3::ZERO));
         // A static surface: nothing owed, so no entry at all.
-        accumulate_impulse(&mut out, &mk(BodyHandle::from_id(11), Vec3::ZERO, Vec3::ZERO));
+        accumulate_impulse(
+            &mut out,
+            &mk(BodyHandle::from_id(11), Vec3::ZERO, Vec3::ZERO),
+        );
 
         assert_eq!(out.len(), 2, "one entry per pushed body: {out:?}");
         assert_eq!(out[0].body, a, "first-touch order must be preserved");

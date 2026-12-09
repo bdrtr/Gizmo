@@ -45,7 +45,11 @@ struct Pose {
 
 impl Pose {
     fn of(t: &Transform) -> Self {
-        Self { position: t.position, rotation: t.rotation, scale: t.scale }
+        Self {
+            position: t.position,
+            rotation: t.rotation,
+            scale: t.scale,
+        }
     }
 
     fn blend(self, to: Pose, alpha: f32) -> Mat4 {
@@ -87,7 +91,12 @@ impl InterpolationHistory {
                 self.entries.resize(slot + 1, None);
             }
             let pose = Pose::of(&transform);
-            self.entries[slot] = Some(Entry { generation: entity.generation(), step, before: pose, after: pose });
+            self.entries[slot] = Some(Entry {
+                generation: entity.generation(),
+                step,
+                before: pose,
+                after: pose,
+            });
         }
     }
 
@@ -105,7 +114,11 @@ impl InterpolationHistory {
 
     /// How far into the next step this frame is drawn, 0..1: the driver's leftover time over its step.
     pub fn set_alpha(&mut self, alpha: f32) {
-        self.alpha = if alpha.is_finite() { alpha.clamp(0.0, 1.0) } else { 0.0 };
+        self.alpha = if alpha.is_finite() {
+            alpha.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
     }
 
     /// The coefficient last set.
@@ -144,7 +157,11 @@ fn moving_bodies(world: &World) -> Vec<(Entity, Transform)> {
         let bodies = world.query::<&RigidBody>();
         moving.extend(
             world
-                .query_filtered::<(Entity, &gizmo_physics_core::components::CharacterController, &Transform), Live>()
+                .query_filtered::<(
+                    Entity,
+                    &gizmo_physics_core::components::CharacterController,
+                    &Transform,
+                ), Live>()
                 .iter()
                 .filter(|(e, _, _)| bodies.get(*e).is_none())
                 .map(|(e, _, t)| (e, *t)),
@@ -157,15 +174,21 @@ fn moving_bodies(world: &World) -> Vec<(Entity, Transform)> {
 /// without an [`InterpolationHistory`].
 #[must_use]
 pub fn render_overrides(world: &World) -> Vec<(Entity, Mat4)> {
-    let Some(history) = world.get_resource::<InterpolationHistory>() else { return Vec::new() };
+    let Some(history) = world.get_resource::<InterpolationHistory>() else {
+        return Vec::new();
+    };
     let alpha = history.alpha;
     let transforms = world.query::<&Transform>();
     let globals = world.query::<&GlobalTransform>();
     let children = world.query::<&gizmo_core::component::Children>();
     let mut out = Vec::new();
     for (entity, _) in moving_bodies(world) {
-        let Some(entry) = history.current(entity) else { continue };
-        let (Some(t), Some(g)) = (transforms.get(entity), globals.get(entity)) else { continue };
+        let Some(entry) = history.current(entity) else {
+            continue;
+        };
+        let (Some(t), Some(g)) = (transforms.get(entity), globals.get(entity)) else {
+            continue;
+        };
         // Moved since the step recorded it: drawn where it is.
         if Pose::of(t) != entry.after || entry.before == entry.after {
             continue;
@@ -180,7 +203,10 @@ pub fn render_overrides(world: &World) -> Vec<(Entity, Mat4)> {
         out.push((entity, drawn));
         // Its descendants move with it, by the same change; a descendant that is a body of its own
         // is drawn by its own entry.
-        let mut stack: Vec<Entity> = children.get(entity).map(|c| c.0.clone()).unwrap_or_default();
+        let mut stack: Vec<Entity> = children
+            .get(entity)
+            .map(|c| c.0.clone())
+            .unwrap_or_default();
         let mut seen = std::collections::HashSet::new();
         while let Some(child) = stack.pop() {
             if !seen.insert(child) || history.current(child).is_some() {
@@ -204,8 +230,12 @@ pub fn render_overrides(world: &World) -> Vec<(Entity, Mat4)> {
 #[must_use]
 pub fn drawn_transform(world: &World, entity: Entity) -> Option<Transform> {
     let t = *world.get::<Transform>(entity)?;
-    let Some(history) = world.get_resource::<InterpolationHistory>() else { return Some(t) };
-    let Some(entry) = history.current(entity) else { return Some(t) };
+    let Some(history) = world.get_resource::<InterpolationHistory>() else {
+        return Some(t);
+    };
+    let Some(entry) = history.current(entity) else {
+        return Some(t);
+    };
     if Pose::of(&t) != entry.after {
         return Some(t);
     }
@@ -287,8 +317,12 @@ impl gizmo_core::system::System for InterpolationAlphaSystem {
     }
 
     fn run(&mut self, world: &World, _dt: f32) {
-        let alpha = world.get_resource::<gizmo_core::time::PhysicsTime>().map(|t| t.alpha());
-        if let (Some(alpha), Some(mut history)) = (alpha, world.get_resource_mut::<InterpolationHistory>()) {
+        let alpha = world
+            .get_resource::<gizmo_core::time::PhysicsTime>()
+            .map(|t| t.alpha());
+        if let (Some(alpha), Some(mut history)) =
+            (alpha, world.get_resource_mut::<InterpolationHistory>())
+        {
             history.set_alpha(alpha);
         }
     }
@@ -312,7 +346,13 @@ mod tests {
         world.add_component(body, Transform::new(Vec3::new(0.0, 5.0, 0.0)));
         world.add_component(body, GlobalTransform::default());
         world.add_component(body, RigidBody::new(1.0, false));
-        world.add_component(body, Velocity { linear: Vec3::new(speed, 0.0, 0.0), ..Default::default() });
+        world.add_component(
+            body,
+            Velocity {
+                linear: Vec3::new(speed, 0.0, 0.0),
+                ..Default::default()
+            },
+        );
         world.add_component(body, Collider::sphere(0.5));
         (world, body)
     }
@@ -323,13 +363,23 @@ mod tests {
             .iter()
             .find(|(e, _)| *e == entity)
             .map(|(_, m)| m.w_axis.x)
-            .unwrap_or_else(|| world.get::<GlobalTransform>(entity).unwrap().matrix.w_axis.x)
+            .unwrap_or_else(|| {
+                world
+                    .get::<GlobalTransform>(entity)
+                    .unwrap()
+                    .matrix
+                    .w_axis
+                    .x
+            })
     }
 
     /// How much the per-frame step varies: the largest and smallest frame-to-frame advance.
     fn spread(xs: &[f32]) -> (f32, f32) {
         let steps: Vec<f32> = xs.windows(2).map(|w| w[1] - w[0]).collect();
-        (steps.iter().copied().fold(f32::MIN, f32::max), steps.iter().copied().fold(f32::MAX, f32::min))
+        (
+            steps.iter().copied().fold(f32::MIN, f32::max),
+            steps.iter().copied().fold(f32::MAX, f32::min),
+        )
     }
 
     /// **At 144 Hz a body stepped at 60 Hz is drawn moving evenly.** Its `Transform` holds each step's
@@ -349,16 +399,23 @@ mod tests {
         let (raw, drawn) = (&raw[30..], &drawn[30..]);
         let ((raw_max, raw_min), (max, min)) = (spread(raw), spread(drawn));
         eprintln!("per-frame advance: raw {raw_min:.4}..{raw_max:.4}, drawn {min:.4}..{max:.4} (even: {:.4})", 6.0 / 144.0);
-        assert!(raw_min < 1e-6 && raw_max > 0.09, "the raw pose should hold and jump: {raw_min}..{raw_max}");
+        assert!(
+            raw_min < 1e-6 && raw_max > 0.09,
+            "the raw pose should hold and jump: {raw_min}..{raw_max}"
+        );
         let even = 6.0 / 144.0;
-        assert!((max - even).abs() < even * 0.05 && (min - even).abs() < even * 0.05, "drawn unevenly: {min}..{max} against {even}");
+        assert!(
+            (max - even).abs() < even * 0.05 && (min - even).abs() < even * 0.05,
+            "drawn unevenly: {min}..{max} against {even}"
+        );
     }
 
     /// The same through `PhysicsPlugin`, the fixed schedule and `PhysicsTime`.
     #[test]
     fn the_physics_plugin_draws_a_body_evenly_at_144() {
         let (world, body) = moving_body(6.0);
-        let mut run = crate::simple::HeadlessFrames::new(world).add_plugin(crate::plugins::PhysicsPlugin::new().with_gravity(Vec3::ZERO));
+        let mut run = crate::simple::HeadlessFrames::new(world)
+            .add_plugin(crate::plugins::PhysicsPlugin::new().with_gravity(Vec3::ZERO));
         let mut drawn = Vec::new();
         for _ in 0..288 {
             run.frame(1.0 / 144.0, |w, _, _, _| sync_transforms(w));
@@ -367,7 +424,10 @@ mod tests {
         let (max, min) = spread(&drawn[30..]);
         let even = 6.0 / 144.0;
         eprintln!("plugin, per-frame advance: drawn {min:.4}..{max:.4} (even {even:.4})");
-        assert!((max - even).abs() < even * 0.05 && (min - even).abs() < even * 0.05, "drawn unevenly: {min}..{max} against {even}");
+        assert!(
+            (max - even).abs() < even * 0.05 && (min - even).abs() < even * 0.05,
+            "drawn unevenly: {min}..{max} against {even}"
+        );
     }
 
     /// **A walking character is drawn evenly too.** A `CharacterController` has no `RigidBody`, and
@@ -390,7 +450,11 @@ mod tests {
         world.add_component(walker, Collider::capsule(0.35, 0.55));
         world.add_component(
             walker,
-            gizmo_physics_core::components::CharacterController { target_velocity: Vec3::new(6.0, 0.0, 0.0), speed: 6.0, ..Default::default() },
+            gizmo_physics_core::components::CharacterController {
+                target_velocity: Vec3::new(6.0, 0.0, 0.0),
+                speed: 6.0,
+                ..Default::default()
+            },
         );
         let mut physics = FixedPhysics::new(60);
         let mut drawn = Vec::new();
@@ -402,7 +466,10 @@ mod tests {
         let (max, min) = spread(&drawn[60..]);
         let even = 6.0 / 144.0;
         assert!(drawn[287] > 10.0, "it walked: {}", drawn[287]);
-        assert!((max - even).abs() < even * 0.1 && (min - even).abs() < even * 0.1, "drawn unevenly: {min}..{max} against {even}");
+        assert!(
+            (max - even).abs() < even * 0.1 && (min - even).abs() < even * 0.1,
+            "drawn unevenly: {min}..{max} against {even}"
+        );
     }
 
     /// A body moved outside the step — a teleport in the update — is drawn where it is, not swept
@@ -414,9 +481,16 @@ mod tests {
         for _ in 0..10 {
             physics.advance(&mut world, 1.0 / 144.0);
         }
-        world.query_mut::<&mut Transform>().get_mut(body).unwrap().position = Vec3::new(100.0, 5.0, 0.0);
+        world
+            .query_mut::<&mut Transform>()
+            .get_mut(body)
+            .unwrap()
+            .position = Vec3::new(100.0, 5.0, 0.0);
         sync_transforms(&mut world);
-        assert!(render_overrides(&world).iter().all(|(e, _)| *e != body), "the teleported body was blended");
+        assert!(
+            render_overrides(&world).iter().all(|(e, _)| *e != body),
+            "the teleported body was blended"
+        );
         assert_eq!(drawn_x(&world, body), 100.0);
     }
 
@@ -432,14 +506,24 @@ mod tests {
             sync_transforms(&mut world);
             let drawn = drawn_transform(&world, body).unwrap();
             if frame == 100 {
-                let overridden = render_overrides(&world).into_iter().find(|(e, _)| *e == body).unwrap().1;
-                assert!((overridden.w_axis.truncate() - drawn.position).length() < 1e-5, "the draw and the follower disagree");
+                let overridden = render_overrides(&world)
+                    .into_iter()
+                    .find(|(e, _)| *e == body)
+                    .unwrap()
+                    .1;
+                assert!(
+                    (overridden.w_axis.truncate() - drawn.position).length() < 1e-5,
+                    "the draw and the follower disagree"
+                );
             }
             xs.push(drawn.position.x);
         }
         let (max, min) = spread(&xs[30..]);
         let even = 6.0 / 144.0;
-        assert!((max - even).abs() < even * 0.05 && (min - even).abs() < even * 0.05, "a follower would shake: {min}..{max}");
+        assert!(
+            (max - even).abs() < even * 0.05 && (min - even).abs() < even * 0.05,
+            "a follower would shake: {min}..{max}"
+        );
     }
 
     /// What is under a body moves with it: a child is drawn by the body's change, the hierarchy not
@@ -457,9 +541,22 @@ mod tests {
         }
         sync_transforms(&mut world);
         let overrides = render_overrides(&world);
-        let body_at = overrides.iter().find(|(e, _)| *e == body).expect("the body is blended").1.w_axis;
-        let child_at = overrides.iter().find(|(e, _)| *e == child).expect("its child moves with it").1.w_axis;
-        assert!((child_at.x - body_at.x).abs() < 1e-5 && (child_at.y - body_at.y - 1.0).abs() < 1e-5, "{body_at} {child_at}");
+        let body_at = overrides
+            .iter()
+            .find(|(e, _)| *e == body)
+            .expect("the body is blended")
+            .1
+            .w_axis;
+        let child_at = overrides
+            .iter()
+            .find(|(e, _)| *e == child)
+            .expect("its child moves with it")
+            .1
+            .w_axis;
+        assert!(
+            (child_at.x - body_at.x).abs() < 1e-5 && (child_at.y - body_at.y - 1.0).abs() < 1e-5,
+            "{body_at} {child_at}"
+        );
     }
 
     /// The blended poses go in for the draw and back out after, exactly; `Transform` is never written.
@@ -471,11 +568,18 @@ mod tests {
             physics.advance(&mut world, 1.0 / 144.0);
         }
         sync_transforms(&mut world);
-        let (global, local) = (world.get::<GlobalTransform>(body).unwrap().matrix, *world.get::<Transform>(body).unwrap());
+        let (global, local) = (
+            world.get::<GlobalTransform>(body).unwrap().matrix,
+            *world.get::<Transform>(body).unwrap(),
+        );
         let overrides = render_overrides(&world);
         assert!(!overrides.is_empty());
         let replaced = apply_overrides(&mut world, &overrides);
-        assert_ne!(world.get::<GlobalTransform>(body).unwrap().matrix, global, "nothing was drawn blended");
+        assert_ne!(
+            world.get::<GlobalTransform>(body).unwrap().matrix,
+            global,
+            "nothing was drawn blended"
+        );
         restore(&mut world, &replaced);
         assert_eq!(world.get::<GlobalTransform>(body).unwrap().matrix, global);
         assert_eq!(*world.get::<Transform>(body).unwrap(), local);
@@ -487,21 +591,37 @@ mod tests {
     fn the_history_leaves_the_simulation_alone() {
         let run = |history: bool| {
             let (mut world, body) = moving_body(3.0);
-            world.add_component(body, Velocity { linear: Vec3::new(3.0, 1.0, -2.0), angular: Vec3::new(0.3, 0.1, 0.2), ..Default::default() });
+            world.add_component(
+                body,
+                Velocity {
+                    linear: Vec3::new(3.0, 1.0, -2.0),
+                    angular: Vec3::new(0.3, 0.1, 0.2),
+                    ..Default::default()
+                },
+            );
             if history {
                 world.insert_resource(InterpolationHistory::default());
             }
             for _ in 0..120 {
                 if history {
-                    world.get_resource_mut::<InterpolationHistory>().unwrap().begin_step(&world);
+                    world
+                        .get_resource_mut::<InterpolationHistory>()
+                        .unwrap()
+                        .begin_step(&world);
                 }
                 crate::systems::cpu_physics_step_system(&world, 1.0 / 60.0);
                 if history {
-                    world.get_resource_mut::<InterpolationHistory>().unwrap().end_step(&world);
+                    world
+                        .get_resource_mut::<InterpolationHistory>()
+                        .unwrap()
+                        .end_step(&world);
                 }
             }
             let t = *world.get::<Transform>(body).unwrap();
-            (t.position.to_array().map(f32::to_bits), t.rotation.to_array().map(f32::to_bits))
+            (
+                t.position.to_array().map(f32::to_bits),
+                t.rotation.to_array().map(f32::to_bits),
+            )
         };
         assert_eq!(run(true), run(false));
     }

@@ -26,95 +26,98 @@ fn sanitize_dim(v: f32) -> f32 {
 /// Registers the physics API functions with Lua.
 pub fn register_physics_api(lua: &Lua, command_queue: Arc<CommandQueue>) -> Result<(), LuaError> {
     crate::api_table::register_protected(lua, "physics", |physics_table| {
+        // === KUVVET UYGULA ===
+        {
+            let cq = command_queue.clone();
+            physics_table.raw_set(
+                "apply_force",
+                lua.create_function(move |_, (id, fx, fy, fz): (u32, f32, f32, f32)| {
+                    cq.push(ScriptCommand::ApplyForce(id, Vec3::new(fx, fy, fz)));
+                    Ok(())
+                })?,
+            )?;
+        }
 
-    // === KUVVET UYGULA ===
-    {
-        let cq = command_queue.clone();
-        physics_table.raw_set(
-            "apply_force",
-            lua.create_function(move |_, (id, fx, fy, fz): (u32, f32, f32, f32)| {
-                cq.push(ScriptCommand::ApplyForce(id, Vec3::new(fx, fy, fz)));
-                Ok(())
-            })?,
-        )?;
-    }
+        // === İMPULS UYGULA ===
+        {
+            let cq = command_queue.clone();
+            physics_table.raw_set(
+                "apply_impulse",
+                lua.create_function(move |_, (id, ix, iy, iz): (u32, f32, f32, f32)| {
+                    cq.push(ScriptCommand::ApplyImpulse(id, Vec3::new(ix, iy, iz)));
+                    Ok(())
+                })?,
+            )?;
+        }
 
-    // === İMPULS UYGULA ===
-    {
-        let cq = command_queue.clone();
-        physics_table.raw_set(
-            "apply_impulse",
-            lua.create_function(move |_, (id, ix, iy, iz): (u32, f32, f32, f32)| {
-                cq.push(ScriptCommand::ApplyImpulse(id, Vec3::new(ix, iy, iz)));
-                Ok(())
-            })?,
-        )?;
-    }
+        // === RIGIDBODY EKLE ===
+        {
+            let cq = command_queue.clone();
+            physics_table.raw_set(
+                "add_rigidbody",
+                lua.create_function(
+                    // Contact friction/restitution live on the collider material, not
+                    // the body, so `add_rigidbody` no longer takes them.
+                    move |_, (id, mass, use_gravity): (u32, f32, bool)| {
+                        cq.push(ScriptCommand::AddRigidBody {
+                            id,
+                            mass,
+                            use_gravity,
+                        });
+                        Ok(())
+                    },
+                )?,
+            )?;
+        }
 
-    // === RIGIDBODY EKLE ===
-    {
-        let cq = command_queue.clone();
-        physics_table.raw_set(
-            "add_rigidbody",
-            lua.create_function(
-                // Contact friction/restitution live on the collider material, not
-                // the body, so `add_rigidbody` no longer takes them.
-                move |_, (id, mass, use_gravity): (u32, f32, bool)| {
-                    cq.push(ScriptCommand::AddRigidBody {
+        // === COLLIDER EKLE ===
+        {
+            let cq = command_queue.clone();
+            physics_table.raw_set(
+                "add_box_collider",
+                lua.create_function(move |_, (id, hx, hy, hz): (u32, f32, f32, f32)| {
+                    cq.push(ScriptCommand::AddBoxCollider {
                         id,
-                        mass,
-                        use_gravity,
+                        hx: sanitize_dim(hx),
+                        hy: sanitize_dim(hy),
+                        hz: sanitize_dim(hz),
                     });
                     Ok(())
-                },
-            )?,
-        )?;
-    }
+                })?,
+            )?;
+        }
 
-    // === COLLIDER EKLE ===
-    {
-        let cq = command_queue.clone();
-        physics_table.raw_set(
-            "add_box_collider",
-            lua.create_function(move |_, (id, hx, hy, hz): (u32, f32, f32, f32)| {
-                cq.push(ScriptCommand::AddBoxCollider {
-                    id,
-                    hx: sanitize_dim(hx),
-                    hy: sanitize_dim(hy),
-                    hz: sanitize_dim(hz),
-                });
-                Ok(())
-            })?,
-        )?;
-    }
+        // Friction and restitution live on the collider's material. When they left `add_rigidbody`
+        // (they are not the body's), nothing in Lua took them over: every collider a script made
+        // bounced at the default 0.3 and could not be made bouncier, nor slippery.
+        {
+            let cq = command_queue.clone();
+            physics_table.raw_set(
+                "set_material",
+                lua.create_function(move |_, (id, friction, restitution): (u32, f32, f32)| {
+                    cq.push(ScriptCommand::SetColliderMaterial {
+                        id,
+                        friction,
+                        restitution,
+                    });
+                    Ok(())
+                })?,
+            )?;
+        }
 
-    // Friction and restitution live on the collider's material. When they left `add_rigidbody`
-    // (they are not the body's), nothing in Lua took them over: every collider a script made
-    // bounced at the default 0.3 and could not be made bouncier, nor slippery.
-    {
-        let cq = command_queue.clone();
-        physics_table.raw_set(
-            "set_material",
-            lua.create_function(move |_, (id, friction, restitution): (u32, f32, f32)| {
-                cq.push(ScriptCommand::SetColliderMaterial { id, friction, restitution });
-                Ok(())
-            })?,
-        )?;
-    }
-
-    {
-        let cq = command_queue.clone();
-        physics_table.raw_set(
-            "add_sphere_collider",
-            lua.create_function(move |_, (id, radius): (u32, f32)| {
-                cq.push(ScriptCommand::AddSphereCollider {
-                    id,
-                    radius: sanitize_dim(radius),
-                });
-                Ok(())
-            })?,
-        )?;
-    }
+        {
+            let cq = command_queue.clone();
+            physics_table.raw_set(
+                "add_sphere_collider",
+                lua.create_function(move |_, (id, radius): (u32, f32)| {
+                    cq.push(ScriptCommand::AddSphereCollider {
+                        id,
+                        radius: sanitize_dim(radius),
+                    });
+                    Ok(())
+                })?,
+            )?;
+        }
 
         Ok(())
     })
@@ -186,14 +189,11 @@ const GROUND_PROBE_HEIGHT: f32 = 10_000.0;
 /// (`PhysicsWorld::persisting_contact_events`, off by default): otherwise a collision is its
 /// `"enter"` and its `"exit"`.
 #[tracing::instrument(skip_all, name = "script_physics_read")]
-pub fn update_physics_api(
-    lua: &Lua,
-    world: &gizmo_core::World,
-) -> Result<(), LuaError> {
+pub fn update_physics_api(lua: &Lua, world: &gizmo_core::World) -> Result<(), LuaError> {
     // The real table, not the global: the global is a read-only proxy so a script cannot
     // rewrite the API (see `api_table`), and the engine's per-frame writes go behind it.
     let physics_table = crate::api_table::raw(lua, "physics")?;
-    
+
     let triggers = lua.create_table()?;
     let collisions = lua.create_table()?;
 
@@ -204,12 +204,21 @@ pub fn update_physics_api(
     let logged = world
         .try_get_resource_mut::<gizmo_physics_rigid::system::PhysicsEventLog>()
         .ok()
-        .map(|mut log| (std::mem::take(&mut log.triggers), std::mem::take(&mut log.collisions)));
+        .map(|mut log| {
+            (
+                std::mem::take(&mut log.triggers),
+                std::mem::take(&mut log.collisions),
+            )
+        });
 
-    if let Ok(physics_world) = world.try_get_resource::<gizmo_physics_rigid::world::PhysicsWorld>() {
+    if let Ok(physics_world) = world.try_get_resource::<gizmo_physics_rigid::world::PhysicsWorld>()
+    {
         let (trigger_events, collision_events) = match logged {
             Some(events) => events,
-            None => (physics_world.trigger_events().to_vec(), physics_world.collision_events().to_vec()),
+            None => (
+                physics_world.trigger_events().to_vec(),
+                physics_world.collision_events().to_vec(),
+            ),
         };
         // Trigger (Tetikleyici) Olayları
         for (i, t_event) in trigger_events.iter().enumerate() {
@@ -224,7 +233,7 @@ pub fn update_physics_api(
             ev.set("status", status)?;
             triggers.set(i + 1, ev)?;
         }
-        
+
         // Fiziksel Çarpışma Olayları
         for (i, c_event) in collision_events.iter().enumerate() {
             let ev = lua.create_table()?;
@@ -253,7 +262,7 @@ pub fn update_physics_api(
     // Her frame listeleri güncelle
     physics_table.raw_set("triggers", triggers)?;
     physics_table.raw_set("collisions", collisions)?;
-    
+
     Ok(())
 }
 
@@ -261,8 +270,8 @@ pub fn update_physics_api(
 mod tests {
     use super::*;
     use gizmo_core::World;
+    use gizmo_physics_core::collision::{CollisionEvent, CollisionEventType, TriggerEvent};
     use gizmo_physics_rigid::world::PhysicsWorld;
-    use gizmo_physics_core::collision::{TriggerEvent, CollisionEvent, CollisionEventType};
     use mlua::Lua;
 
     /// With the host's event log in the world, the lists are the log's — every step since the last
@@ -279,11 +288,25 @@ mod tests {
             event_type: CollisionEventType::Started,
         };
         // Two steps' events, logged.
-        world.insert_resource(gizmo_physics_rigid::system::PhysicsEventLog { triggers: vec![enter(2), enter(3)], collisions: Vec::new() });
+        world.insert_resource(gizmo_physics_rigid::system::PhysicsEventLog {
+            triggers: vec![enter(2), enter(3)],
+            collisions: Vec::new(),
+        });
         update_physics_api(&lua, &world).unwrap();
-        let count = |lua: &Lua| lua.load("return #physics.triggers").eval::<usize>().unwrap();
+        let count = |lua: &Lua| {
+            lua.load("return #physics.triggers")
+                .eval::<usize>()
+                .unwrap()
+        };
         assert_eq!(count(&lua), 2, "both steps' entries");
-        assert!(world.get_resource::<gizmo_physics_rigid::system::PhysicsEventLog>().unwrap().triggers.is_empty(), "taken");
+        assert!(
+            world
+                .get_resource::<gizmo_physics_rigid::system::PhysicsEventLog>()
+                .unwrap()
+                .triggers
+                .is_empty(),
+            "taken"
+        );
         update_physics_api(&lua, &world).unwrap();
         assert_eq!(count(&lua), 0, "and not handed over again");
     }
@@ -345,14 +368,22 @@ mod tests {
         let cq = Arc::new(CommandQueue::new());
         register_physics_api(&lua, cq.clone()).unwrap();
         // hx negative, hy NaN (0/0), hz valid — script typo hardening.
-        lua.load("physics.add_box_collider(1, -5.0, 0/0, 2.0)").exec().unwrap();
+        lua.load("physics.add_box_collider(1, -5.0, 0/0, 2.0)")
+            .exec()
+            .unwrap();
 
         let cmds = cq.drain();
         assert_eq!(cmds.len(), 1);
         match &cmds[0] {
             ScriptCommand::AddBoxCollider { hx, hy, hz, .. } => {
-                assert!(hx.is_finite() && *hx > 0.0, "negative hx must be clamped, got {hx}");
-                assert!(hy.is_finite() && *hy > 0.0, "NaN hy must be clamped, got {hy}");
+                assert!(
+                    hx.is_finite() && *hx > 0.0,
+                    "negative hx must be clamped, got {hx}"
+                );
+                assert!(
+                    hy.is_finite() && *hy > 0.0,
+                    "NaN hy must be clamped, got {hy}"
+                );
                 assert_eq!(*hz, 2.0, "valid hz must pass through untouched");
             }
             other => panic!("expected AddBoxCollider, got {other:?}"),
@@ -364,13 +395,18 @@ mod tests {
         let lua = Lua::new();
         let cq = Arc::new(CommandQueue::new());
         register_physics_api(&lua, cq.clone()).unwrap();
-        lua.load("physics.add_sphere_collider(7, -3.0)").exec().unwrap();
+        lua.load("physics.add_sphere_collider(7, -3.0)")
+            .exec()
+            .unwrap();
 
         let cmds = cq.drain();
         assert_eq!(cmds.len(), 1);
         match &cmds[0] {
             ScriptCommand::AddSphereCollider { radius, .. } => {
-                assert!(radius.is_finite() && *radius > 0.0, "radius clamped, got {radius}");
+                assert!(
+                    radius.is_finite() && *radius > 0.0,
+                    "radius clamped, got {radius}"
+                );
             }
             other => panic!("expected AddSphereCollider, got {other:?}"),
         }
@@ -396,10 +432,18 @@ mod tests {
 
         let cmds = cq.drain();
         assert_eq!(cmds.len(), 3);
-        assert!(matches!(cmds[0], ScriptCommand::ApplyForce(1, f) if f == Vec3::new(0.0, -9.8, 0.0)));
-        assert!(matches!(cmds[1], ScriptCommand::ApplyImpulse(1, i) if i == Vec3::new(10.0, 0.0, 0.0)));
+        assert!(
+            matches!(cmds[0], ScriptCommand::ApplyForce(1, f) if f == Vec3::new(0.0, -9.8, 0.0))
+        );
+        assert!(
+            matches!(cmds[1], ScriptCommand::ApplyImpulse(1, i) if i == Vec3::new(10.0, 0.0, 0.0))
+        );
         match cmds[2] {
-            ScriptCommand::AddRigidBody { id, mass, use_gravity } => {
+            ScriptCommand::AddRigidBody {
+                id,
+                mass,
+                use_gravity,
+            } => {
                 assert_eq!(id, 1);
                 assert!((mass - 2.5).abs() < 1e-6);
                 assert!(use_gravity);
@@ -414,7 +458,9 @@ mod tests {
         let lua = Lua::new();
         let cq = Arc::new(CommandQueue::new());
         register_physics_api(&lua, cq.clone()).unwrap();
-        lua.load("physics.add_box_collider(1, 0.5, 1.0, 2.0)").exec().unwrap();
+        lua.load("physics.add_box_collider(1, 0.5, 1.0, 2.0)")
+            .exec()
+            .unwrap();
 
         let cmds = cq.drain();
         match &cmds[0] {

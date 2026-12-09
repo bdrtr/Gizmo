@@ -1,12 +1,12 @@
-use gizmo::prelude::*;
 use crate::state::DebugAssets;
+use gizmo::prelude::*;
 
 /// Updates the editor's own gizmos for this frame: the transform handles on the selection and
 /// the outline drawn around it.
 pub fn update_editor_gizmos(world: &mut World, state: &crate::state::StudioState) {
     let mut to_spawn = Vec::new();
     let mut existing_gizmos = Vec::new();
-    
+
     let is_playing = if let Some(ed) = world.get_resource::<gizmo::editor::EditorState>() {
         ed.is_playing()
     } else {
@@ -20,7 +20,7 @@ pub fn update_editor_gizmos(world: &mut World, state: &crate::state::StudioState
         let dir_lights = world.query::<&gizmo::renderer::components::DirectionalLight>();
         let names = world.query::<&gizmo::core::component::EntityName>();
         let children_storage = world.query::<&gizmo::core::component::Children>();
-        
+
         let mut check_entity = |id: Entity, gizmo_name: &str| {
             let mut has_gizmo = false;
             if let Some(children) = children_storage.get(id) {
@@ -45,7 +45,7 @@ pub fn update_editor_gizmos(world: &mut World, state: &crate::state::StudioState
 
         for e in world.iter_alive_entities() {
             let id = e;
-            
+
             // Skip the Editor Camera
             if id == state.editor_camera {
                 continue;
@@ -67,7 +67,9 @@ pub fn update_editor_gizmos(world: &mut World, state: &crate::state::StudioState
     // Toggle visibility based on play mode
     for gizmo_id in existing_gizmos {
         if let Some(ent) = world.live(gizmo_id) {
-            let is_hidden = world.query::<&gizmo::core::component::IsHidden>().contains(gizmo_id);
+            let is_hidden = world
+                .query::<&gizmo::core::component::IsHidden>()
+                .contains(gizmo_id);
             if is_playing && !is_hidden {
                 world.add_component(ent, gizmo::core::component::IsHidden);
             } else if !is_playing && is_hidden {
@@ -81,7 +83,9 @@ pub fn update_editor_gizmos(world: &mut World, state: &crate::state::StudioState
         let names = world.query::<&gizmo::core::component::EntityName>();
         let hidden = world.query::<&gizmo::core::component::IsHidden>();
         let markers = world.query::<&gizmo::core::component::EditorOnly>();
-        let editor_entities: Vec<Entity> = world.query::<(Entity, &gizmo::core::component::EntityName)>().iter()
+        let editor_entities: Vec<Entity> = world
+            .query::<(Entity, &gizmo::core::component::EntityName)>()
+            .iter()
             .filter(|(entity, name)| {
                 // The editor camera is furniture too, but hiding it would hide what play mode
                 // draws from — so it is the one deliberate exception, kept as its own clause.
@@ -98,7 +102,9 @@ pub fn update_editor_gizmos(world: &mut World, state: &crate::state::StudioState
 
         for eid in editor_entities {
             if let Some(ent) = world.live(eid) {
-                let is_hidden = world.query::<&gizmo::core::component::IsHidden>().contains(eid);
+                let is_hidden = world
+                    .query::<&gizmo::core::component::IsHidden>()
+                    .contains(eid);
                 if is_playing && !is_hidden {
                     world.add_component(ent, gizmo::core::component::IsHidden);
                 } else if !is_playing && is_hidden {
@@ -112,21 +118,27 @@ pub fn update_editor_gizmos(world: &mut World, state: &crate::state::StudioState
         return;
     }
 
-let pending_assets = world.get_resource::<DebugAssets>().map(|a| (a.cube.clone(), a.sphere.clone(), a.white_tex.clone()));
+    let pending_assets = world
+        .get_resource::<DebugAssets>()
+        .map(|a| (a.cube.clone(), a.sphere.clone(), a.white_tex.clone()));
     if let Some((cube_mesh, sphere_mesh, white_tex)) = pending_assets {
         for (parent_id, name) in to_spawn {
             let gizmo_ent = world.spawn();
             world.add_component(gizmo_ent, gizmo::core::component::EntityName(name.clone()));
-            
+
             // Choose mesh based on gizmo name
             let is_light = name.contains("Light");
             let is_camera = name.contains("Camera");
-            
-            let mesh = if is_light { sphere_mesh.clone() } else { cube_mesh.clone() };
+
+            let mesh = if is_light {
+                sphere_mesh.clone()
+            } else {
+                cube_mesh.clone()
+            };
             world.add_component(gizmo_ent, mesh);
-            
+
             world.add_component(gizmo_ent, gizmo::renderer::components::MeshRenderer::new());
-            
+
             let color = if is_light {
                 gizmo::math::Vec4::new(1.0, 0.9, 0.2, 1.0) // Yellow-ish
             } else if is_camera {
@@ -134,8 +146,11 @@ let pending_assets = world.get_resource::<DebugAssets>().map(|a| (a.cube.clone()
             } else {
                 gizmo::math::Vec4::new(1.0, 1.0, 1.0, 1.0)
             };
-            world.add_component(gizmo_ent, gizmo::prelude::Material::new(white_tex.clone()).with_unlit(color));
-            
+            world.add_component(
+                gizmo_ent,
+                gizmo::prelude::Material::new(white_tex.clone()).with_unlit(color),
+            );
+
             // Create a small box for the gizmo
             let mut trans = gizmo::physics::components::Transform::new(gizmo::math::Vec3::ZERO);
             if is_camera {
@@ -144,34 +159,39 @@ let pending_assets = world.get_resource::<DebugAssets>().map(|a| (a.cube.clone()
                 trans.scale = gizmo::math::Vec3::new(0.4, 0.4, 0.4);
             }
             world.add_component(gizmo_ent, trans);
-            world.add_component(gizmo_ent, gizmo::physics::components::GlobalTransform::default());
+            world.add_component(
+                gizmo_ent,
+                gizmo::physics::components::GlobalTransform::default(),
+            );
             if let Some(parent) = world.live(parent_id) {
                 world.add_component(gizmo_ent, gizmo::core::component::Parent(parent));
             }
-            
+
             // Ensure collider for raycast picking
-            world.add_component(gizmo_ent, gizmo::physics::Collider::box_collider(gizmo::math::Vec3::new(0.4, 0.4, 0.4)));
+            world.add_component(
+                gizmo_ent,
+                gizmo::physics::Collider::box_collider(gizmo::math::Vec3::new(0.4, 0.4, 0.4)),
+            );
 
             // If we are playing, hide it immediately
             if is_playing {
                 world.add_component(gizmo_ent, gizmo::core::component::IsHidden);
             }
 
-            
             let has_children_comp = {
-                world.query::<&gizmo::core::component::Children>().contains(parent_id)
+                world
+                    .query::<&gizmo::core::component::Children>()
+                    .contains(parent_id)
             };
 
             if has_children_comp {
-                let mut children_storage = world.query_mut::<&mut gizmo::core::component::Children>();
+                let mut children_storage =
+                    world.query_mut::<&mut gizmo::core::component::Children>();
                 if let Some(mut ch) = children_storage.get_mut(parent_id) {
                     ch.0.push(gizmo_ent);
                 }
             } else if let Some(ent) = world.live(parent_id) {
-                world.add_component(
-                    ent, 
-                    gizmo::core::component::Children(vec![gizmo_ent])
-                );
+                world.add_component(ent, gizmo::core::component::Children(vec![gizmo_ent]));
             }
         }
     }

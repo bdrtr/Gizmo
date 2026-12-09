@@ -73,23 +73,38 @@ pub fn bench(frames: usize) -> bool {
             display: None,
         });
         if let Ok(adapter) = instance
-            .request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() })
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                ..Default::default()
+            })
             .await
         {
             let info = adapter.get_info();
-            println!("dunya --bench: {} ({:?}, {:?}), {WIDTH}×{HEIGHT}", info.name, info.backend, info.device_type);
+            println!(
+                "dunya --bench: {} ({:?}, {:?}), {WIDTH}×{HEIGHT}",
+                info.name, info.backend, info.device_type
+            );
         }
         let mut renderer = Renderer::new_headless(WIDTH, HEIGHT, None).await;
         {
-            let mut assets = renderer.asset_manager.write().unwrap_or_else(|p| p.into_inner());
+            let mut assets = renderer
+                .asset_manager
+                .write()
+                .unwrap_or_else(|p| p.into_inner());
             for (path, bytes) in modeller::EMBEDDED {
-                assets.embedded_assets.insert(path.to_string(), std::borrow::Cow::Borrowed(bytes));
+                assets
+                    .embedded_assets
+                    .insert(path.to_string(), std::borrow::Cow::Borrowed(bytes));
             }
         }
         let mut world = World::new();
-        let ground = renderer.add_ground_surface("dunya_arazi", &modeller::ground_surface()).unwrap_or_else(|e| panic!("{e}"));
+        let ground = renderer
+            .add_ground_surface("dunya_arazi", &modeller::ground_surface())
+            .unwrap_or_else(|e| panic!("{e}"));
         world.insert_resource(modeller::ground_look(ground));
-        let water = renderer.add_surface_material("dunya_su", modeller::WATER_WGSL).unwrap_or_else(|e| panic!("{e}"));
+        let water = renderer
+            .add_surface_material("dunya_su", modeller::WATER_WGSL)
+            .unwrap_or_else(|e| panic!("{e}"));
         world.insert_resource(modeller::water_look(water));
         // Pencereli oyunun kurduğu gibi (`with_simple_scene`'in varsayılanları): bunlar kapalı.
         renderer.gpu_physics = None;
@@ -141,7 +156,11 @@ pub fn bench(frames: usize) -> bool {
         let font = renderer.default_font();
         // `DUNYA_BENCH_OFF=ground`: arazi düz renkli PBR — dokulu yüzeyinin payını görmek için.
         if off("ground") {
-            world.insert_resource(modeller::GroundLook(MaterialDesc::new().with_pbr(Vec4::new(0.3, 0.5, 0.2, 1.0), 0.9, 0.0)));
+            world.insert_resource(modeller::GroundLook(MaterialDesc::new().with_pbr(
+                Vec4::new(0.3, 0.5, 0.2, 1.0),
+                0.9,
+                0.0,
+            )));
         }
         let mut game = setup(&mut world, font, true);
         // `DUNYA_BENCH_NOMAP=1`: küçük harita kapalı — ikinci kameranın payını görmek için.
@@ -150,10 +169,17 @@ pub fn bench(frames: usize) -> bool {
         }
         world.insert_resource(gizmo::renderer::Gizmos::default());
         world.insert_resource(Time::new());
-        world.insert_resource(gizmo::core::window::WindowInfo { width: WIDTH as f32, height: HEIGHT as f32 });
+        world.insert_resource(gizmo::core::window::WindowInfo {
+            width: WIDTH as f32,
+            height: HEIGHT as f32,
+        });
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("dunya bench frame"),
-            size: wgpu::Extent3d { width: WIDTH, height: HEIGHT, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: WIDTH,
+                height: HEIGHT,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -199,30 +225,56 @@ pub fn bench(frames: usize) -> bool {
             }
             let t2 = std::time::Instant::now();
             frame_settings(&world, &mut renderer);
-            let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("dunya bench") });
-            gizmo::systems::render::default_render_pass(&mut world, &mut encoder, &view, &mut renderer);
+            let mut encoder =
+                renderer
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("dunya bench"),
+                    });
+            gizmo::systems::render::default_render_pass(
+                &mut world,
+                &mut encoder,
+                &view,
+                &mut renderer,
+            );
             let t3 = std::time::Instant::now();
             renderer.queue.submit(Some(encoder.finish()));
-            let _ = renderer.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+            let _ = renderer.device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            });
             let t4 = std::time::Instant::now();
             game = world.remove_resource::<Game>().expect("oyun");
             if let Some(mut p) = world.get_resource_mut::<FrameProfiler>() {
                 p.end_frame();
             }
-            let s = Sample { game: ms(t1 - t0), load: ms(t2 - t1), encode: ms(t3 - t2), gpu: ms(t4 - t3) };
+            let s = Sample {
+                game: ms(t1 - t0),
+                load: ms(t2 - t1),
+                encode: ms(t3 - t2),
+                gpu: ms(t4 - t3),
+            };
             // İlk saniye ölçülmüyor: varlıklar yükleniyor, boru hatları derleniyor.
             if frame >= 60 {
                 samples.push(s);
                 window.push(s);
             }
             if window.len() == 120 {
-                let what = if game.driving.is_some() { "arabada" } else { "yaya" };
+                let what = if game.driving.is_some() {
+                    "arabada"
+                } else {
+                    "yaya"
+                };
                 println!("dunya --bench [{what}, kare {frame}]: {}", summary(&window));
                 window.clear();
             }
         }
         world.insert_resource(game);
-        println!("dunya --bench: toplam {} kare: {}", samples.len(), summary(&samples));
+        println!(
+            "dunya --bench: toplam {} kare: {}",
+            samples.len(),
+            summary(&samples)
+        );
         if let Some(s) = world.get_resource::<RenderStats>() {
             println!(
                 "dunya --bench: son kare: çizim çağrısı {} · üçgen {:.2} M · örnek {} · gölge {} geçiş, {} örnek",
@@ -235,29 +287,75 @@ pub fn bench(frames: usize) -> bool {
         }
         if let Some(p) = world.get_resource::<FrameProfiler>() {
             let n = p.history().len().min(600);
-            let parts = ["render.sync", "render.models", "render.animation", "render.effects", "render.viewports", "render.ahead", "render.mirrors", "render.camera"]
-                .iter()
-                .map(|k| format!("{} {:.2}", k.trim_start_matches("render."), p.avg_scope_ms(k, n)))
-                .collect::<Vec<_>>()
-                .join(" · ");
+            let parts = [
+                "render.sync",
+                "render.models",
+                "render.animation",
+                "render.effects",
+                "render.viewports",
+                "render.ahead",
+                "render.mirrors",
+                "render.camera",
+            ]
+            .iter()
+            .map(|k| {
+                format!(
+                    "{} {:.2}",
+                    k.trim_start_matches("render."),
+                    p.avg_scope_ms(k, n)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
             println!("dunya --bench: motorun karesi (CPU, ms): {parts}");
             // Görünüm başına (ana görünüm ve harita birlikte, kare başına toplam).
-            let per_frame = |name: &str| p.history().iter().rev().take(n).flat_map(|f| f.scopes.iter()).filter(|s| s.name == name).map(|s| s.duration_ms()).sum::<f64>().max(0.0) / n as f64;
-            let views = ["view.setup", "view.batch", "view.shadows", "view.geometry", "view.forward", "view.ui", "view.post", "view.submit"]
-                .iter()
-                .map(|k| format!("{} {:.2}", k.trim_start_matches("view."), per_frame(k)))
-                .collect::<Vec<_>>()
-                .join(" · ");
+            let per_frame = |name: &str| {
+                p.history()
+                    .iter()
+                    .rev()
+                    .take(n)
+                    .flat_map(|f| f.scopes.iter())
+                    .filter(|s| s.name == name)
+                    .map(|s| s.duration_ms())
+                    .sum::<f64>()
+                    .max(0.0)
+                    / n as f64
+            };
+            let views = [
+                "view.setup",
+                "view.batch",
+                "view.shadows",
+                "view.geometry",
+                "view.forward",
+                "view.ui",
+                "view.post",
+                "view.submit",
+            ]
+            .iter()
+            .map(|k| format!("{} {:.2}", k.trim_start_matches("view."), per_frame(k)))
+            .collect::<Vec<_>>()
+            .join(" · ");
             println!("dunya --bench: görünümlerin kodlaması (CPU, kare başına ms): {views}");
-            let gpu = ["gpu.shadows", "gpu.geometry", "gpu.ssao", "gpu.forward", "gpu.ui", "gpu.post", "gpu.between"]
-                .iter()
-                .map(|k| format!("{} {:.2}", k.trim_start_matches("gpu."), per_frame(k)))
-                .collect::<Vec<_>>()
-                .join(" · ");
+            let gpu = [
+                "gpu.shadows",
+                "gpu.geometry",
+                "gpu.ssao",
+                "gpu.forward",
+                "gpu.ui",
+                "gpu.post",
+                "gpu.between",
+            ]
+            .iter()
+            .map(|k| format!("{} {:.2}", k.trim_start_matches("gpu."), per_frame(k)))
+            .collect::<Vec<_>>()
+            .join(" · ");
             println!("dunya --bench: GPU'da görünümler (kare başına ms): {gpu}");
         }
         if let Some(r) = olcum::report(&world) {
-            println!("dunya --bench: oyunun adımları: {}", r.lines().skip(1).collect::<Vec<_>>().join(" | "));
+            println!(
+                "dunya --bench: oyunun adımları: {}",
+                r.lines().skip(1).collect::<Vec<_>>().join(" | ")
+            );
         }
         true
     })

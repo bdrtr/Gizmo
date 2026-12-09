@@ -27,20 +27,19 @@ impl crate::asset::AssetManager {
         // Üstten bakışta CCW (sağ-el normali = +Y) → Ccw+Back-cull pipeline'ında
         // üstten görünür. (Eskiden CW idi → düzlem üstten bakınca culllanıyordu.)
         vec![
-            vtx(a.0, a.1), vtx(c.0, c.1), vtx(b.0, b.1), // Üçgen 1: A→C→B
-            vtx(a.0, a.1), vtx(d.0, d.1), vtx(c.0, c.1), // Üçgen 2: A→D→C
+            vtx(a.0, a.1),
+            vtx(c.0, c.1),
+            vtx(b.0, b.1), // Üçgen 1: A→C→B
+            vtx(a.0, a.1),
+            vtx(d.0, d.1),
+            vtx(c.0, c.1), // Üçgen 2: A→D→C
         ]
     }
 
     /// A square in the XZ plane, facing up.
     pub fn create_plane(device: &wgpu::Device, size: f32) -> Mesh {
         let vertices = Self::plane_data(size);
-        Mesh::new_indexed(
-            device,
-            &vertices,
-            Vec3::ZERO,
-            format!("plane_{}", size),
-        )
+        Mesh::new_indexed(device, &vertices, Vec3::ZERO, format!("plane_{}", size))
     }
 
     /// The same square, cut into `segments`×`segments` cells. Pure data.
@@ -175,22 +174,23 @@ impl crate::asset::AssetManager {
                 normal: [0.0, 1.0, 0.0],
                 tex_coords: [0.0, 0.0],
                 joint_indices: [0; 4],
-                joint_weights: [0.0; 4], ..Default::default()
+                joint_weights: [0.0; 4],
+                ..Default::default()
             });
         }
 
-        Mesh::new_indexed(
-            device,
-            &vertices,
-            Vec3::ZERO,
-            "editor_grid".to_string(),
-        )
+        Mesh::new_indexed(device, &vertices, Vec3::ZERO, "editor_grid".to_string())
     }
 
     /// Builds a 2D sprite quad (in the XY plane, parallel to the camera).
     /// With an orthographic projection this is what makes 2D games possible.
     pub fn create_sprite_quad(device: &wgpu::Device, width: f32, height: f32) -> Mesh {
-        Mesh::new_indexed(device, &Self::sprite_quad_data(width, height), Vec3::ZERO, format!("sprite_quad_{width}_{height}"))
+        Mesh::new_indexed(
+            device,
+            &Self::sprite_quad_data(width, height),
+            Vec3::ZERO,
+            format!("sprite_quad_{width}_{height}"),
+        )
     }
 
     /// [`create_sprite_quad`](Self::create_sprite_quad)'s triangle list.
@@ -208,7 +208,8 @@ impl crate::asset::AssetManager {
                 normal: [0.0, 0.0, 1.0],
                 tex_coords: [0.0, 1.0],
                 joint_indices: def_j,
-                joint_weights: def_w, ..Default::default()
+                joint_weights: def_w,
+                ..Default::default()
             },
             Vertex {
                 position: [hw, -hh, 0.0],
@@ -216,7 +217,8 @@ impl crate::asset::AssetManager {
                 normal: [0.0, 0.0, 1.0],
                 tex_coords: [1.0, 1.0],
                 joint_indices: def_j,
-                joint_weights: def_w, ..Default::default()
+                joint_weights: def_w,
+                ..Default::default()
             },
             Vertex {
                 position: [hw, hh, 0.0],
@@ -224,7 +226,8 @@ impl crate::asset::AssetManager {
                 normal: [0.0, 0.0, 1.0],
                 tex_coords: [1.0, 0.0],
                 joint_indices: def_j,
-                joint_weights: def_w, ..Default::default()
+                joint_weights: def_w,
+                ..Default::default()
             },
             Vertex {
                 position: [hw, hh, 0.0],
@@ -232,7 +235,8 @@ impl crate::asset::AssetManager {
                 normal: [0.0, 0.0, 1.0],
                 tex_coords: [1.0, 0.0],
                 joint_indices: def_j,
-                joint_weights: def_w, ..Default::default()
+                joint_weights: def_w,
+                ..Default::default()
             },
             Vertex {
                 position: [-hw, hh, 0.0],
@@ -240,7 +244,8 @@ impl crate::asset::AssetManager {
                 normal: [0.0, 0.0, 1.0],
                 tex_coords: [0.0, 0.0],
                 joint_indices: def_j,
-                joint_weights: def_w, ..Default::default()
+                joint_weights: def_w,
+                ..Default::default()
             },
             Vertex {
                 position: [-hw, -hh, 0.0],
@@ -248,7 +253,8 @@ impl crate::asset::AssetManager {
                 normal: [0.0, 0.0, 1.0],
                 tex_coords: [0.0, 1.0],
                 joint_indices: def_j,
-                joint_weights: def_w, ..Default::default()
+                joint_weights: def_w,
+                ..Default::default()
             },
         ];
 

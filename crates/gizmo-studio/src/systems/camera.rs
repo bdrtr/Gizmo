@@ -23,8 +23,12 @@ pub fn handle_camera(
     // SAFETY: exclusive `&mut World`; Transform and Camera are distinct component types.
     let mut transforms = unsafe { world.query_unchecked::<&mut Transform>() };
     // SAFETY: as above — Camera is a distinct component type from Transform.
-    let mut cameras = unsafe { world.query_unchecked::<&mut gizmo::renderer::components::Camera>() };
-    let (Some(mut t), Some(_)) = (transforms.get_mut(state.editor_camera), cameras.get_mut(state.editor_camera)) else {
+    let mut cameras =
+        unsafe { world.query_unchecked::<&mut gizmo::renderer::components::Camera>() };
+    let (Some(mut t), Some(_)) = (
+        transforms.get_mut(state.editor_camera),
+        cameras.get_mut(state.editor_camera),
+    ) else {
         return;
     };
     // The editor camera thinks in yaw/pitch; its aim is the rotation, read here and written back at
@@ -54,11 +58,20 @@ pub fn handle_camera(
         .normalize();
     let up = gizmo::math::Vec3::new(0.0, 1.0, 0.0);
 
-    let move_dir = if is_playing { gizmo::math::Vec3::ZERO } else { fly_direction(input, prefs.fly_active, right, forward, up) };
+    let move_dir = if is_playing {
+        gizmo::math::Vec3::ZERO
+    } else {
+        fly_direction(input, prefs.fly_active, right, forward, up)
+    };
 
     // Eğer kullanıcı manuel olarak kamerayı hareket ettirirse, odaklanmayı iptal et
     let mut focus_target = prefs.focus_target;
-    if move_dir.length_squared() > 0.0 || look_delta.is_some() || pan_delta.is_some() || orbit_delta.is_some() || scroll_delta != 0.0 {
+    if move_dir.length_squared() > 0.0
+        || look_delta.is_some()
+        || pan_delta.is_some()
+        || orbit_delta.is_some()
+        || scroll_delta != 0.0
+    {
         focus_target = None;
         if let Some(mut es) = world.get_resource_mut::<EditorState>() {
             es.camera.focus_target = None;
@@ -66,7 +79,15 @@ pub fn handle_camera(
     }
 
     if let Some(target) = focus_target {
-        if approach_focus(&mut t, &mut yaw, &mut pitch, target, forward, camera_focus_distance, dt) {
+        if approach_focus(
+            &mut t,
+            &mut yaw,
+            &mut pitch,
+            target,
+            forward,
+            camera_focus_distance,
+            dt,
+        ) {
             if let Some(mut es) = world.get_resource_mut::<EditorState>() {
                 es.camera.focus_target = None;
             }
@@ -85,7 +106,14 @@ pub fn handle_camera(
 
     // 4. Alt + Sol Tık Orbit (Etrafında Dönme)
     if let Some(orbit) = orbit_delta {
-        orbit_about_pivot(&mut t, &mut yaw, &mut pitch, orbit, forward, camera_focus_distance);
+        orbit_about_pivot(
+            &mut t,
+            &mut yaw,
+            &mut pitch,
+            orbit,
+            forward,
+            camera_focus_distance,
+        );
     }
 
     // 4.5 Viewport eksen gizmo'sundan gelen bakış isteği.
@@ -268,12 +296,17 @@ fn approach_focus(
 ) -> bool {
     let diff = target - t.position;
     let dist_to_target = diff.length();
-    let dir = if dist_to_target > 0.001 { diff / dist_to_target } else { forward };
+    let dir = if dist_to_target > 0.001 {
+        diff / dist_to_target
+    } else {
+        forward
+    };
 
     // Hedef tam tepedeyse yaw belirsiz; mevcut yaw devralınıyor, ki odaklanma nesneyi
     // ortalarken sahneyi bir de kendi etrafında döndürmesin.
     let (desired_yaw, desired_pitch) =
-        gizmo::renderer::components::Camera::yaw_pitch_from_forward(dir, *yaw).unwrap_or((*yaw, *pitch));
+        gizmo::renderer::components::Camera::yaw_pitch_from_forward(dir, *yaw)
+            .unwrap_or((*yaw, *pitch));
 
     let yaw_diff = shortest_yaw_diff(desired_yaw, *yaw);
 
@@ -289,7 +322,9 @@ fn approach_focus(
     // Pozisyonu yumuşakça lerple
     t.position = t.position.lerp(desired_pos, step);
 
-    t.position.distance(desired_pos) < 0.1 && yaw_diff.abs() < 0.05 && (desired_pitch - *pitch).abs() < 0.05
+    t.position.distance(desired_pos) < 0.1
+        && yaw_diff.abs() < 0.05
+        && (desired_pitch - *pitch).abs() < 0.05
 }
 
 /// Alt + left drag: the camera orbits the point `focus_distance` in front of it.
@@ -314,8 +349,10 @@ fn orbit_about_pivot(
     // `R_y(yaw)·R_x(pitch)·Z` ile kuruluyordu — kameranın bakışı değil — ve yörünge
     // pivotun etrafında dönmüyordu.)
     t.position = pivot
-        - gizmo::renderer::components::Camera::forward_from(*yaw, pitch.clamp(-89.0_f32.to_radians(), 89.0_f32.to_radians()))
-            * focus_distance;
+        - gizmo::renderer::components::Camera::forward_from(
+            *yaw,
+            pitch.clamp(-89.0_f32.to_radians(), 89.0_f32.to_radians()),
+        ) * focus_distance;
 }
 
 /// The viewport axis gizmo's request to look along `dir`.
@@ -324,16 +361,26 @@ fn orbit_about_pivot(
 /// the direction changes — what the orbit does, with a target direction instead of a delta.
 /// Turned in place, the thing you were looking at would leave the screen, and a view cube's one
 /// job is to look at it.
-fn look_along(t: &mut Transform, yaw: &mut f32, pitch: &mut f32, dir: gizmo::math::Vec3, focus_distance: f32) {
-    if let Some((new_yaw, new_pitch)) = gizmo::renderer::components::Camera::yaw_pitch_from_forward(dir, *yaw) {
+fn look_along(
+    t: &mut Transform,
+    yaw: &mut f32,
+    pitch: &mut f32,
+    dir: gizmo::math::Vec3,
+    focus_distance: f32,
+) {
+    if let Some((new_yaw, new_pitch)) =
+        gizmo::renderer::components::Camera::yaw_pitch_from_forward(dir, *yaw)
+    {
         let max_pitch = 89.0_f32.to_radians();
         let new_pitch = new_pitch.clamp(-max_pitch, max_pitch);
         // Pivot güncel yaw/pitch'ten kuruluyor, fonksiyonun başındaki `forward`dan
         // değil: orbit bu kareyi çoktan döndürmüş olabilir.
-        let pivot = t.position + gizmo::renderer::components::Camera::forward_from(*yaw, *pitch) * focus_distance;
+        let pivot = t.position
+            + gizmo::renderer::components::Camera::forward_from(*yaw, *pitch) * focus_distance;
         *yaw = new_yaw;
         *pitch = new_pitch;
-        t.position = pivot - gizmo::renderer::components::Camera::forward_from(*yaw, *pitch) * focus_distance;
+        t.position = pivot
+            - gizmo::renderer::components::Camera::forward_from(*yaw, *pitch) * focus_distance;
     }
 }
 
@@ -370,7 +417,13 @@ fn fixed_views(input: &Input, yaw: &mut f32, pitch: &mut f32) {
 }
 
 /// Ctrl + 0..9 saves the camera as that bookmark; 0..9 alone goes back to it.
-fn camera_bookmarks(world: &World, input: &Input, t: &mut Transform, yaw: &mut f32, pitch: &mut f32) {
+fn camera_bookmarks(
+    world: &World,
+    input: &Input,
+    t: &mut Transform,
+    yaw: &mut f32,
+    pitch: &mut f32,
+) {
     let digits = [
         gizmo::winit::keyboard::KeyCode::Digit0,
         gizmo::winit::keyboard::KeyCode::Digit1,
@@ -422,7 +475,10 @@ mod tests {
         let mut distance = 0.2;
         let moved = zoom(&mut distance, 5000.0);
         assert_eq!(distance, 0.1);
-        assert!((moved - 0.1).abs() < 1e-6, "moved {moved}, the distance lost 0.1");
+        assert!(
+            (moved - 0.1).abs() < 1e-6,
+            "moved {moved}, the distance lost 0.1"
+        );
         let mut far = 10.0;
         let step = zoom(&mut far, 10.0);
         assert!((step - 0.3).abs() < 1e-5 && (far - 9.7).abs() < 1e-5);
@@ -438,7 +494,11 @@ mod tests {
         let forward = Camera::forward_from(yaw, pitch);
         approach_focus(&mut t, &mut yaw, &mut pitch, target, forward, 5.0, 0.5);
         let spot = target - Camera::forward_from(yaw, pitch) * 5.0;
-        assert!(t.position.distance(spot) < 1e-3, "the camera is at {:?}, its spot is {spot:?}", t.position);
+        assert!(
+            t.position.distance(spot) < 1e-3,
+            "the camera is at {:?}, its spot is {spot:?}",
+            t.position
+        );
     }
 
     #[test]
@@ -454,11 +514,17 @@ mod tests {
         // current near +PI, desired just past -PI (i.e. wrapped) → tiny step, sign flips.
         let d = shortest_yaw_diff(-PI + 0.1, PI - 0.1);
         assert!(d.abs() < PI, "must be the short arc, got {d}");
-        assert!((d - 0.2).abs() < 1e-4, "expected ~+0.2 shortest step, got {d}");
+        assert!(
+            (d - 0.2).abs() < 1e-4,
+            "expected ~+0.2 shortest step, got {d}"
+        );
 
         // A near-full-turn desired collapses to a near-zero move.
         let d2 = shortest_yaw_diff(TAU - 0.05, 0.0);
-        assert!((d2 - (-0.05)).abs() < 1e-4, "full turn should be ~-0.05, got {d2}");
+        assert!(
+            (d2 - (-0.05)).abs() < 1e-4,
+            "full turn should be ~-0.05, got {d2}"
+        );
     }
 
     /// The wrapped delta is always in (-PI, PI], regardless of how many turns apart
@@ -469,11 +535,13 @@ mod tests {
         for &a in &samples {
             for &b in &samples {
                 let d = shortest_yaw_diff(a, b);
-                assert!(d > -PI - 1e-4 && d <= PI + 1e-4, "diff({a},{b})={d} out of range");
+                assert!(
+                    d > -PI - 1e-4 && d <= PI + 1e-4,
+                    "diff({a},{b})={d} out of range"
+                );
             }
         }
     }
-
 
     use gizmo::math::Vec3;
     use gizmo::renderer::components::Camera;
@@ -495,7 +563,8 @@ mod tests {
     #[test]
     fn yaw_pitch_from_forward_round_trips_through_forward_from() {
         for dir in AXES {
-            let (yaw, pitch) = Camera::yaw_pitch_from_forward(dir, 0.0).expect("an axis is a direction");
+            let (yaw, pitch) =
+                Camera::yaw_pitch_from_forward(dir, 0.0).expect("an axis is a direction");
             let back = Camera::forward_from(yaw, pitch);
             // `forward_from` holds pitch just off vertical, so ±Y cannot come back exact; a dot
             // product of 1 - 5e-7 is that clamp and nothing else.
@@ -519,7 +588,10 @@ mod tests {
         }
         // ...and a direction that *does* determine yaw must ignore the hint entirely.
         let (yaw, _) = Camera::yaw_pitch_from_forward(Vec3::X, 1.234).expect("a direction");
-        assert!(yaw.abs() < 1e-6, "+X is yaw 0 regardless of where we were, got {yaw}");
+        assert!(
+            yaw.abs() < 1e-6,
+            "+X is yaw 0 regardless of where we were, got {yaw}"
+        );
     }
 
     #[test]

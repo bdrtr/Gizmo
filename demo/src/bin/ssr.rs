@@ -143,7 +143,9 @@ const TOGGLE_EVERY: u32 = 60;
 /// Ayar turu: her adım bir alanı varsayılanından uzağa itiyor.
 const KNOBS: [(&str, fn(&mut gizmo::renderer::ssr::SsrParams)); 6] = [
     ("varsayılan", |_| {}),
-    ("pürüz eşiği 0,0 (kapalı)", |p| p.roughness_cutoff = 0.0),
+    ("pürüz eşiği 0,0 (kapalı)", |p| {
+        p.roughness_cutoff = 0.0
+    }),
     ("kalınlık 0,001", |p| p.thickness = 0.001),
     ("kalınlık 12,0", |p| p.thickness = 12.0),
     ("başlangıç offseti 3,0", |p| p.start_offset = 3.0),

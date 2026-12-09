@@ -2,8 +2,8 @@
 //! and the per-material bind group. Extracted verbatim from `loaders.rs` (pure move).
 //! `build_gltf_materials` is called from `load_gltf_from_import`.
 
-use super::*;
 use super::images::GpuImage;
+use super::*;
 
 /// glTF sampler settings resolved to wgpu enums. Hashable so identical
 /// configurations across materials share a single `wgpu::Sampler`.
@@ -106,12 +106,22 @@ fn material_sampler_key(material: &gltf::Material) -> SamplerKey {
 /// factors only (a material's anisotropy runs along the mesh's tangent).
 fn gltf_coat_and_anisotropy(material: &gltf::Material<'_>) -> (Option<(f32, f32)>, Option<f32>) {
     let number = |extension: &gltf::json::Value, field: &str, default: f32| {
-        extension.get(field).and_then(gltf::json::Value::as_f64).map_or(default, |v| v as f32)
+        extension
+            .get(field)
+            .and_then(gltf::json::Value::as_f64)
+            .map_or(default, |v| v as f32)
     };
     let coat = material
         .extension_value("KHR_materials_clearcoat")
-        .map(|c| (number(c, "clearcoatFactor", 0.0), number(c, "clearcoatRoughnessFactor", 0.0)));
-    let anisotropy = material.extension_value("KHR_materials_anisotropy").map(|a| number(a, "anisotropyStrength", 0.0));
+        .map(|c| {
+            (
+                number(c, "clearcoatFactor", 0.0),
+                number(c, "clearcoatRoughnessFactor", 0.0),
+            )
+        });
+    let anisotropy = material
+        .extension_value("KHR_materials_anisotropy")
+        .map(|a| number(a, "anisotropyStrength", 0.0));
     (coat, anisotropy)
 }
 
@@ -429,11 +439,20 @@ mod tests {
     #[test]
     fn emissive_strength_scales_factor() {
         // Absent extension → factor unchanged.
-        assert_eq!(emissive_with_strength([1.0, 0.5, 0.0], None), [1.0, 0.5, 0.0]);
+        assert_eq!(
+            emissive_with_strength([1.0, 0.5, 0.0], None),
+            [1.0, 0.5, 0.0]
+        );
         // Strength multiplies each channel (HDR glow).
-        assert_eq!(emissive_with_strength([1.0, 0.5, 0.25], Some(4.0)), [4.0, 2.0, 1.0]);
+        assert_eq!(
+            emissive_with_strength([1.0, 0.5, 0.25], Some(4.0)),
+            [4.0, 2.0, 1.0]
+        );
         // Zero strength kills emission.
-        assert_eq!(emissive_with_strength([1.0, 1.0, 1.0], Some(0.0)), [0.0, 0.0, 0.0]);
+        assert_eq!(
+            emissive_with_strength([1.0, 1.0, 1.0], Some(0.0)),
+            [0.0, 0.0, 0.0]
+        );
     }
 
     #[test]
@@ -453,13 +472,23 @@ mod tests {
         let doc = gltf::Gltf::from_slice(json.as_bytes()).expect("parse");
         let got: Vec<f32> = doc
             .materials()
-            .map(|m| gltf_reflectance(m.ior(), m.specular().map(|s| (s.specular_factor(), s.specular_color_factor()))))
+            .map(|m| {
+                gltf_reflectance(
+                    m.ior(),
+                    m.specular()
+                        .map(|s| (s.specular_factor(), s.specular_color_factor())),
+                )
+            })
             .collect();
         let close = |a: f32, b: f32| (a - b).abs() < 1e-5;
         assert!(close(got[0], 0.04), "no extension is ior 1.5: {}", got[0]);
         assert!(close(got[1], 1.0 / 9.0), "ior 2: {}", got[1]);
         assert!(close(got[2], 0.02), "half the specular: {}", got[2]);
-        assert!(close(got[3], 1.0 / 9.0), "a green tint leaves the number to the index: {}", got[3]);
+        assert!(
+            close(got[3], 1.0 / 9.0),
+            "a green tint leaves the number to the index: {}",
+            got[3]
+        );
     }
 
     /// `KHR_materials_clearcoat` and `KHR_materials_anisotropy` are read from the extension JSON: the
@@ -478,28 +507,62 @@ mod tests {
           ]
         }"#;
         let doc = gltf::Gltf::from_slice(json.as_bytes()).expect("parse");
-        let got: Vec<_> = doc.materials().map(|m| gltf_coat_and_anisotropy(&m)).collect();
+        let got: Vec<_> = doc
+            .materials()
+            .map(|m| gltf_coat_and_anisotropy(&m))
+            .collect();
         assert_eq!(got[0], (None, None));
         assert_eq!(got[1], (Some((1.0, 0.3)), None));
-        assert_eq!(got[2], (Some((0.5, 0.0)), None), "a roughness left out is glTF's 0");
+        assert_eq!(
+            got[2],
+            (Some((0.5, 0.0)), None),
+            "a roughness left out is glTF's 0"
+        );
         assert_eq!(got[3], (None, Some(0.7)));
     }
 
     #[test]
     fn sampler_filter_and_wrap_converters() {
         use gltf::texture::{MagFilter, MinFilter, WrappingMode};
-        assert_eq!(wrap_to_wgpu(WrappingMode::ClampToEdge), wgpu::AddressMode::ClampToEdge);
-        assert_eq!(wrap_to_wgpu(WrappingMode::MirroredRepeat), wgpu::AddressMode::MirrorRepeat);
-        assert_eq!(wrap_to_wgpu(WrappingMode::Repeat), wgpu::AddressMode::Repeat);
+        assert_eq!(
+            wrap_to_wgpu(WrappingMode::ClampToEdge),
+            wgpu::AddressMode::ClampToEdge
+        );
+        assert_eq!(
+            wrap_to_wgpu(WrappingMode::MirroredRepeat),
+            wgpu::AddressMode::MirrorRepeat
+        );
+        assert_eq!(
+            wrap_to_wgpu(WrappingMode::Repeat),
+            wgpu::AddressMode::Repeat
+        );
 
-        assert_eq!(mag_to_wgpu(Some(MagFilter::Nearest)), wgpu::FilterMode::Nearest);
-        assert_eq!(mag_to_wgpu(Some(MagFilter::Linear)), wgpu::FilterMode::Linear);
+        assert_eq!(
+            mag_to_wgpu(Some(MagFilter::Nearest)),
+            wgpu::FilterMode::Nearest
+        );
+        assert_eq!(
+            mag_to_wgpu(Some(MagFilter::Linear)),
+            wgpu::FilterMode::Linear
+        );
         assert_eq!(mag_to_wgpu(None), wgpu::FilterMode::Linear);
 
-        assert_eq!(min_to_wgpu(Some(MinFilter::Nearest)), wgpu::FilterMode::Nearest);
-        assert_eq!(min_to_wgpu(Some(MinFilter::NearestMipmapLinear)), wgpu::FilterMode::Nearest);
-        assert_eq!(min_to_wgpu(Some(MinFilter::Linear)), wgpu::FilterMode::Linear);
-        assert_eq!(min_to_wgpu(Some(MinFilter::LinearMipmapLinear)), wgpu::FilterMode::Linear);
+        assert_eq!(
+            min_to_wgpu(Some(MinFilter::Nearest)),
+            wgpu::FilterMode::Nearest
+        );
+        assert_eq!(
+            min_to_wgpu(Some(MinFilter::NearestMipmapLinear)),
+            wgpu::FilterMode::Nearest
+        );
+        assert_eq!(
+            min_to_wgpu(Some(MinFilter::Linear)),
+            wgpu::FilterMode::Linear
+        );
+        assert_eq!(
+            min_to_wgpu(Some(MinFilter::LinearMipmapLinear)),
+            wgpu::FilterMode::Linear
+        );
         assert_eq!(min_to_wgpu(None), wgpu::FilterMode::Linear);
     }
 

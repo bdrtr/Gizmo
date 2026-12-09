@@ -353,12 +353,24 @@ mod tests {
         assert!((down.at(t) - Vec3A::new(1.0, 0.0, 2.0)).length() < 1e-6);
         // From below, and with an unnormalised normal: same distance.
         let up = Ray::new(Vec3A::new(0.0, -3.0, 0.0), Vec3A::Y);
-        assert!((up.intersect_plane(Vec3A::ZERO, Vec3A::new(0.0, 4.0, 0.0)).unwrap() - 3.0).abs() < 1e-6);
+        assert!(
+            (up.intersect_plane(Vec3A::ZERO, Vec3A::new(0.0, 4.0, 0.0))
+                .unwrap()
+                - 3.0)
+                .abs()
+                < 1e-6
+        );
         // Parallel to it, and with the plane behind.
-        assert!(Ray::new(Vec3A::new(0.0, 1.0, 0.0), Vec3A::X).intersect_plane(Vec3A::ZERO, Vec3A::Y).is_none());
-        assert!(Ray::new(Vec3A::new(0.0, 1.0, 0.0), Vec3A::Y).intersect_plane(Vec3A::ZERO, Vec3A::Y).is_none());
+        assert!(Ray::new(Vec3A::new(0.0, 1.0, 0.0), Vec3A::X)
+            .intersect_plane(Vec3A::ZERO, Vec3A::Y)
+            .is_none());
+        assert!(Ray::new(Vec3A::new(0.0, 1.0, 0.0), Vec3A::Y)
+            .intersect_plane(Vec3A::ZERO, Vec3A::Y)
+            .is_none());
         // A tilted plane: x + y = 2 along +X from the origin is at x = 2.
-        let t = Ray::new(Vec3A::ZERO, Vec3A::X).intersect_plane(Vec3A::new(2.0, 0.0, 0.0), Vec3A::new(1.0, 1.0, 0.0)).unwrap();
+        let t = Ray::new(Vec3A::ZERO, Vec3A::X)
+            .intersect_plane(Vec3A::new(2.0, 0.0, 0.0), Vec3A::new(1.0, 1.0, 0.0))
+            .unwrap();
         assert!((t - 2.0).abs() < 1e-5, "{t}");
     }
 
@@ -456,32 +468,41 @@ mod tests {
         // MIN yüzü: X ekseninde paralel (dir X=0), kaynak X = min.x = -1.
         let ray_min = Ray::new(Vec3::new(-1.0, -5.0, 0.0), Vec3::Y);
         let t_min = ray_min.intersect_aabb(aabb);
-        assert!(t_min.is_some(), "min yüzeyine değen paralel ışın isabet etmeli");
+        assert!(
+            t_min.is_some(),
+            "min yüzeyine değen paralel ışın isabet etmeli"
+        );
         assert!((t_min.unwrap() - 4.0).abs() < 1e-5);
 
         // MAX yüzü: simetrik olarak kaynak X = max.x = 1 de isabet etmeli.
         let ray_max = Ray::new(Vec3::new(1.0, -5.0, 0.0), Vec3::Y);
         let t_max = ray_max.intersect_aabb(aabb);
-        assert!(t_max.is_some(), "max yüzeyine değen paralel ışın isabet etmeli");
+        assert!(
+            t_max.is_some(),
+            "max yüzeyine değen paralel ışın isabet etmeli"
+        );
         assert!((t_max.unwrap() - 4.0).abs() < 1e-5);
 
         // Sınırın hemen dışı (X = -1.001) paralel ışında ıska olmalı.
         let ray_out = Ray::new(Vec3::new(-1.001, -5.0, 0.0), Vec3::Y);
-        assert!(ray_out.intersect_aabb(aabb).is_none(), "sınır dışı paralel ışın ıska olmalı");
+        assert!(
+            ray_out.intersect_aabb(aabb).is_none(),
+            "sınır dışı paralel ışın ıska olmalı"
+        );
     }
     #[test]
     fn test_ray_from_ndc() {
         let view = glam::Mat4::look_at_rh(
             Vec3::new(0.0, 0.0, 10.0), // Camera at Z=10
-            Vec3::ZERO,                 // Looking at origin
-            Vec3::Y,                    // Up is Y
+            Vec3::ZERO,                // Looking at origin
+            Vec3::Y,                   // Up is Y
         );
         let proj = glam::Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, 0.1, 100.0);
         let view_proj_inv = (proj * view).inverse();
 
         // Center pixel (NDC = 0,0)
         let ray_center = Ray::from_ndc(glam::Vec2::new(0.0, 0.0), view_proj_inv);
-        
+
         // Origins usually lie on the near plane.
         // The camera is at Z=10, looking at Z=0. Direction should be -Z.
         assert!((ray_center.direction.z - (-1.0)).abs() < 1e-5);
@@ -554,7 +575,9 @@ mod tests {
     fn a_ray_through_the_middle_hits_at_the_right_distance() {
         let (a, b, c) = tri();
         let ray = Ray::new(Vec3::new(0.25, 0.25, -3.0), Vec3::Z);
-        let t = ray.intersect_triangle(a, b, c).expect("straight through the face");
+        let t = ray
+            .intersect_triangle(a, b, c)
+            .expect("straight through the face");
         assert!((t - 3.0).abs() < 1e-5, "t = {t}");
     }
 

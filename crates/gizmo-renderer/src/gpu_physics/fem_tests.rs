@@ -36,7 +36,8 @@ mod tests {
         });
         receiver.recv().unwrap().unwrap();
 
-        let data = buffer_slice.get_mapped_range()
+        let data = buffer_slice
+            .get_mapped_range()
             // wgpu 30 made this fallible; the range is the whole buffer we just mapped, so a
             // failure here is a programming error rather than a runtime condition.
             .expect("a just-mapped buffer's full range is always valid");
@@ -175,13 +176,13 @@ mod tests {
                 _pad0: 0,
                 _pad1: 0,
                 position: [0.0, 0.0, 0.0, 0.0], // Düzlem üzerindeki bir nokta
-                normal: [0.0, 1.0, 0.0, 0.0],    // Yukarı bakan normal
+                normal: [0.0, 1.0, 0.0, 0.0],   // Yukarı bakan normal
             }];
 
             let params = GpuFemParams {
                 properties: [0.1, 1.0, 1.0, 0.9], // dt=0.1, damping=0.9
                 gravity: [0.0, 0.0, 0.0, 0.0],    // Yerçekimi yok (sadece hızı test ediyoruz)
-                counts: [2, 0, 1, 0],              // 2 node, 0 element, 1 collider
+                counts: [2, 0, 1, 0],             // 2 node, 0 element, 1 collider
             };
 
             let fem_system = GpuFemSystem::new(&device, &nodes, &elements, &colliders, &params);
@@ -205,11 +206,17 @@ mod tests {
             // --- Node 0 Test (Serbest Düşüş, Y=2.0 → zeminin üstünde) ---
             let n0 = &result_nodes[0];
             // Beklenen: velocity *= damping → -10.0 * 0.9 = -9.0
-            assert!((n0.velocity_fixed[1] - (-9.0)).abs() < 0.001,
-                "Node 0 velocity Y: expected -9.0, got {}", n0.velocity_fixed[1]);
+            assert!(
+                (n0.velocity_fixed[1] - (-9.0)).abs() < 0.001,
+                "Node 0 velocity Y: expected -9.0, got {}",
+                n0.velocity_fixed[1]
+            );
             // Beklenen: pos = 2.0 + (-9.0 * 0.1) = 1.1
-            assert!((n0.position_mass[1] - 1.1).abs() < 0.001,
-                "Node 0 position Y: expected 1.1, got {}", n0.position_mass[1]);
+            assert!(
+                (n0.position_mass[1] - 1.1).abs() < 0.001,
+                "Node 0 position Y: expected 1.1, got {}",
+                n0.position_mass[1]
+            );
 
             // --- Node 1 Test (Zemin Çarpışması, Y=-1.0) ---
             let n1 = &result_nodes[1];
@@ -221,15 +228,27 @@ mod tests {
             //     normal_vel = (0, -9.0, 0)
             //     tangent_vel = (4.5, 0, 4.5)
             //     velocity = tangent * 0.8 - normal * 0.2 = (3.6, 1.8, 3.6)
-            assert!((n1.velocity_fixed[1] - 1.8).abs() < 0.01,
-                "Node 1 velocity Y: expected 1.8 (bounce), got {}", n1.velocity_fixed[1]);
-            assert!((n1.velocity_fixed[0] - 3.6).abs() < 0.01,
-                "Node 1 velocity X: expected 3.6 (friction), got {}", n1.velocity_fixed[0]);
-            assert!((n1.velocity_fixed[2] - 3.6).abs() < 0.01,
-                "Node 1 velocity Z: expected 3.6 (friction), got {}", n1.velocity_fixed[2]);
+            assert!(
+                (n1.velocity_fixed[1] - 1.8).abs() < 0.01,
+                "Node 1 velocity Y: expected 1.8 (bounce), got {}",
+                n1.velocity_fixed[1]
+            );
+            assert!(
+                (n1.velocity_fixed[0] - 3.6).abs() < 0.01,
+                "Node 1 velocity X: expected 3.6 (friction), got {}",
+                n1.velocity_fixed[0]
+            );
+            assert!(
+                (n1.velocity_fixed[2] - 3.6).abs() < 0.01,
+                "Node 1 velocity Z: expected 3.6 (friction), got {}",
+                n1.velocity_fixed[2]
+            );
             // Pozisyon Y = 0.0 olmalı (zemine sıfırlanmalı)
-            assert!((n1.position_mass[1] - 0.0).abs() < 0.01,
-                "Node 1 position Y: expected 0.0, got {}", n1.position_mass[1]);
+            assert!(
+                (n1.position_mass[1] - 0.0).abs() < 0.01,
+                "Node 1 position Y: expected 0.0, got {}",
+                n1.position_mass[1]
+            );
         });
     }
 

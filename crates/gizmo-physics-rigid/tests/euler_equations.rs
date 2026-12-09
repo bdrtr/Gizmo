@@ -14,14 +14,23 @@ use gizmo_physics_rigid::{PhysicsWorld, RigidBody, Velocity};
 const HALF: Vec3 = Vec3::new(1.0, 0.5, 0.2);
 
 fn spun(hz: u32, omega: Vec3, shape: Collider) -> PhysicsWorld {
-    let mut w = PhysicsWorld::new().with_gravity(Vec3::ZERO).with_substep_rate(hz).unwrap();
+    let mut w = PhysicsWorld::new()
+        .with_gravity(Vec3::ZERO)
+        .with_substep_rate(hz)
+        .unwrap();
     let mut rb = RigidBody::new(1.0, true);
     rb.update_inertia_from_collider(&shape);
     rb.angular_damping = 0.0;
     rb.linear_damping = 0.0;
     let mut v = Velocity::new(Vec3::ZERO);
     v.angular = omega;
-    w.add_body(BodyHandle::from_id(0), rb, Transform::new(Vec3::ZERO), v, shape);
+    w.add_body(
+        BodyHandle::from_id(0),
+        rb,
+        Transform::new(Vec3::ZERO),
+        v,
+        shape,
+    );
     w
 }
 
@@ -71,7 +80,10 @@ fn a_box_spun_about_its_intermediate_axis_flips_as_eulers_equations_say() {
         rb.local_inertia
     };
     let expected = reference_flips(inertia, omega, 10.0);
-    assert!(expected.len() >= 2, "premise: it flips over and back in ten seconds: {expected:?}");
+    assert!(
+        expected.len() >= 2,
+        "premise: it flips over and back in ten seconds: {expected:?}"
+    );
     for (hz, timing) in [(60u32, 0.06f32), (240, 0.03)] {
         let mut w = spun(hz, omega, shape.clone());
         let (l0, e0) = (momentum(&w), energy(&w));
@@ -88,11 +100,26 @@ fn a_box_spun_about_its_intermediate_axis_flips_as_eulers_equations_say() {
             worst_l = worst_l.max((momentum(&w).length() - l0.length()).abs() / l0.length());
             worst_e = worst_e.max((energy(&w) - e0).abs() / e0);
         }
-        assert!(worst_e < 1e-3, "{hz} Hz: the energy moved {:.3} %", worst_e * 100.0);
-        assert!(worst_l < 1e-3, "{hz} Hz: |L| moved {:.3} %", worst_l * 100.0);
-        assert_eq!(flips.len(), expected.len(), "{hz} Hz: flipped at {flips:?}, Euler's equations at {expected:?}");
+        assert!(
+            worst_e < 1e-3,
+            "{hz} Hz: the energy moved {:.3} %",
+            worst_e * 100.0
+        );
+        assert!(
+            worst_l < 1e-3,
+            "{hz} Hz: |L| moved {:.3} %",
+            worst_l * 100.0
+        );
+        assert_eq!(
+            flips.len(),
+            expected.len(),
+            "{hz} Hz: flipped at {flips:?}, Euler's equations at {expected:?}"
+        );
         for (k, (got, want)) in flips.iter().zip(&expected).enumerate() {
-            assert!((got - want).abs() <= timing * want.max(1.0), "{hz} Hz: flip {k} at {got:.3} s, Euler's equations at {want:.3} s");
+            assert!(
+                (got - want).abs() <= timing * want.max(1.0),
+                "{hz} Hz: flip {k} at {got:.3} s, Euler's equations at {want:.3} s"
+            );
         }
     }
 }
@@ -102,7 +129,10 @@ fn a_box_spun_about_its_intermediate_axis_flips_as_eulers_equations_say() {
 #[test]
 fn a_cube_and_a_principal_spin_turn_on_unchanged() {
     for (shape, omega) in [
-        (Collider::box_collider(Vec3::splat(0.5)), Vec3::new(1.0, 2.0, 3.0)),
+        (
+            Collider::box_collider(Vec3::splat(0.5)),
+            Vec3::new(1.0, 2.0, 3.0),
+        ),
         (Collider::sphere(0.5), Vec3::new(-4.0, 0.5, 2.0)),
         (Collider::box_collider(HALF), Vec3::new(0.0, 0.0, 7.0)),
     ] {

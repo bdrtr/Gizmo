@@ -96,7 +96,11 @@ impl Color {
     pub fn srgb(r: f32, g: f32, b: f32) -> Self {
         let decode = |c: f32| {
             let c = c.clamp(0.0, 1.0);
-            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
         };
         Color(Vec4::new(decode(r), decode(g), decode(b), 1.0))
     }
@@ -181,11 +185,24 @@ mod tests {
     #[test]
     fn srgb_constructors_decode_to_linear() {
         let close = |a: f32, b: f32| (a - b).abs() < 1e-4;
-        assert_eq!(Color::srgb(0.0, 1.0, 0.0), Color::rgb(0.0, 1.0, 0.0), "0 and 1 are fixed points");
-        assert!(close(Color::srgb(0.04, 0.0, 0.0).0.x, 0.04 / 12.92), "the linear toe");
-        assert!(close(Color::srgb(0.5, 0.0, 0.0).0.x, 0.21404), "the power segment");
+        assert_eq!(
+            Color::srgb(0.0, 1.0, 0.0),
+            Color::rgb(0.0, 1.0, 0.0),
+            "0 and 1 are fixed points"
+        );
+        assert!(
+            close(Color::srgb(0.04, 0.0, 0.0).0.x, 0.04 / 12.92),
+            "the linear toe"
+        );
+        assert!(
+            close(Color::srgb(0.5, 0.0, 0.0).0.x, 0.21404),
+            "the power segment"
+        );
         let c = Color::srgb_hex("#80808040");
-        assert!(close(c.0.x, 0.21586) && close(c.0.w, 64.0 / 255.0), "hex decodes the colour, not the alpha: {c:?}");
+        assert!(
+            close(c.0.x, 0.21586) && close(c.0.w, 64.0 / 255.0),
+            "hex decodes the colour, not the alpha: {c:?}"
+        );
         assert_eq!(Color::srgb_hex("FFFFFF"), Color::WHITE);
     }
 
@@ -209,7 +226,10 @@ mod tests {
 
     #[test]
     fn rgb8_maps_255_to_one_and_0_to_zero() {
-        assert_eq!(Color::rgb8(255, 0, 128).0, Vec4::new(1.0, 0.0, 128.0 / 255.0, 1.0));
+        assert_eq!(
+            Color::rgb8(255, 0, 128).0,
+            Vec4::new(1.0, 0.0, 128.0 / 255.0, 1.0)
+        );
         // sınır: 0 ve 255 tam uçlar
         assert_eq!(Color::rgb8(0, 0, 0), Color::BLACK);
         assert_eq!(Color::rgb8(255, 255, 255), Color::WHITE);
@@ -268,9 +288,19 @@ mod tests {
 
     #[test]
     fn hex_round_trips_within_one_lsb() {
-        for c in [Color::RED, Color::ORANGE, Color::rgb8(17, 200, 99), Color::rgba(0.3, 0.6, 0.9, 0.4)] {
+        for c in [
+            Color::RED,
+            Color::ORANGE,
+            Color::rgb8(17, 200, 99),
+            Color::rgba(0.3, 0.6, 0.9, 0.4),
+        ] {
             let back = Color::hex(&c.to_hex());
-            for (a, b) in [(c.0.x, back.0.x), (c.0.y, back.0.y), (c.0.z, back.0.z), (c.0.w, back.0.w)] {
+            for (a, b) in [
+                (c.0.x, back.0.x),
+                (c.0.y, back.0.y),
+                (c.0.z, back.0.z),
+                (c.0.w, back.0.w),
+            ] {
                 assert!((a - b).abs() <= 1.0 / 255.0 + 1e-6, "{a} vs {b}");
             }
         }

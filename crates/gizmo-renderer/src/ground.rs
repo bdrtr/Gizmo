@@ -58,7 +58,11 @@ impl GroundLayer {
     /// A layer of this roughness, read from above at two scales, with no variation.
     #[must_use]
     pub fn new(roughness: f32) -> Self {
-        Self { roughness, triplanar: false, variation: None }
+        Self {
+            roughness,
+            triplanar: false,
+            variation: None,
+        }
     }
 
     /// Read triplanar instead: from the sides as well, by the slope.
@@ -95,7 +99,12 @@ impl Variation {
     /// Patches from `source`'s texture, 32 tiles across, from 0.75 to 1.2 of the layer's colour.
     #[must_use]
     pub fn from_layer(source: u32) -> Self {
-        Self { source, scale: 0.031, dark: 0.75, light: 1.2 }
+        Self {
+            source,
+            scale: 0.031,
+            dark: 0.75,
+            light: 1.2,
+        }
     }
 }
 
@@ -148,8 +157,14 @@ pub enum GroundError {
 impl std::fmt::Display for GroundError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Layers(n) => write!(f, "a ground has 1 to {MAX_GROUND_LAYERS} layers; this one has {n}"),
-            Self::NoSuchLayer(layer) => write!(f, "a ground setting names layer {layer}, which the ground does not have"),
+            Self::Layers(n) => write!(
+                f,
+                "a ground has 1 to {MAX_GROUND_LAYERS} layers; this one has {n}"
+            ),
+            Self::NoSuchLayer(layer) => write!(
+                f,
+                "a ground setting names layer {layer}, which the ground does not have"
+            ),
             Self::Setting(what) => write!(f, "the ground's {what} is not a usable number"),
             Self::Surface(e) => write!(f, "the ground surface: {e}"),
         }
@@ -169,7 +184,13 @@ impl GroundSurface {
     /// height — `dunya`'s measured settings.
     #[must_use]
     pub fn new(layers: impl IntoIterator<Item = GroundLayer>) -> Self {
-        Self { layers: layers.into_iter().collect(), tile: 4.0, far_scale: 0.23, far_mix: 0.35, cover: None }
+        Self {
+            layers: layers.into_iter().collect(),
+            tile: 4.0,
+            far_scale: 0.23,
+            far_mix: 0.35,
+            cover: None,
+        }
     }
 
     /// With one texture covering `metres`.
@@ -197,8 +218,20 @@ impl GroundSurface {
         if n == 0 || n > MAX_GROUND_LAYERS as usize {
             return Err(GroundError::Layers(n));
         }
-        let layer = |l: u32| if (l as usize) < n { Ok(l) } else { Err(GroundError::NoSuchLayer(l)) };
-        let number = |v: f32, what| if v.is_finite() { Ok(v) } else { Err(GroundError::Setting(what)) };
+        let layer = |l: u32| {
+            if (l as usize) < n {
+                Ok(l)
+            } else {
+                Err(GroundError::NoSuchLayer(l))
+            }
+        };
+        let number = |v: f32, what| {
+            if v.is_finite() {
+                Ok(v)
+            } else {
+                Err(GroundError::Setting(what))
+            }
+        };
         if !(self.tile > 0.0 && self.tile.is_finite()) {
             return Err(GroundError::Setting("tile"));
         }
@@ -212,15 +245,22 @@ impl GroundSurface {
         let mut cover = String::new();
         if let Some(c) = &self.cover {
             let laid = layer(c.layer)?;
-            let (full, none) = (number(c.full_at, "cover's full height")?, number(c.none_at, "cover's none height")?);
+            let (full, none) = (
+                number(c.full_at, "cover's full height")?,
+                number(c.none_at, "cover's none height")?,
+            );
             if full == none {
                 return Err(GroundError::Setting("cover's heights, which are equal"));
             }
-            cover.push_str(&format!("let c = cover(p.y, {none:?}, {full:?});\n    var moved = 0.0;\n"));
+            cover.push_str(&format!(
+                "let c = cover(p.y, {none:?}, {full:?});\n    var moved = 0.0;\n"
+            ));
             for &r in &c.replaces {
                 let r = layer(r)?;
                 if r != laid {
-                    cover.push_str(&format!("    moved += w[{r}] * c;\n    w[{r}] = w[{r}] * (1.0 - c);\n"));
+                    cover.push_str(&format!(
+                        "    moved += w[{r}] * c;\n    w[{r}] = w[{r}] * (1.0 - c);\n"
+                    ));
                 }
             }
             cover.push_str(&format!("    w[{laid}] += moved;"));
@@ -228,7 +268,11 @@ impl GroundSurface {
 
         let mut layers = String::new();
         for (i, l) in self.layers.iter().enumerate() {
-            let read = if l.triplanar { format!("triplanar({i}, planes)") } else { format!("two_scales({i}, uv, dx, dy)") };
+            let read = if l.triplanar {
+                format!("triplanar({i}, planes)")
+            } else {
+                format!("two_scales({i}, uv, dx, dy)")
+            };
             let varied = match l.variation {
                 Some(v) => format!(
                     " * variation({}, uv, dx, dy, {:?}, {:?}, {:?})",
@@ -245,7 +289,10 @@ impl GroundSurface {
             ));
         }
 
-        Ok(TEMPLATE.replace("// @settings", &settings).replace("// @cover", &cover).replace("// @layers", &layers))
+        Ok(TEMPLATE
+            .replace("// @settings", &settings)
+            .replace("// @cover", &cover)
+            .replace("// @layers", &layers))
     }
 }
 
@@ -254,8 +301,13 @@ impl GroundSurface {
 /// array at binding 5. They are drawn at the size of the largest, so give them one size; colours,
 /// read as sRGB.
 #[must_use]
-pub fn ground_material<S: Into<String>>(surface: SurfaceId, textures: impl IntoIterator<Item = S>) -> MaterialDesc {
-    let mut material = MaterialDesc::new().with_pbr(gizmo_math::Vec4::ONE, 0.9, 0.0).with_maps(MaterialMaps::default().with_surface(textures));
+pub fn ground_material<S: Into<String>>(
+    surface: SurfaceId,
+    textures: impl IntoIterator<Item = S>,
+) -> MaterialDesc {
+    let mut material = MaterialDesc::new()
+        .with_pbr(gizmo_math::Vec4::ONE, 0.9, 0.0)
+        .with_maps(MaterialMaps::default().with_surface(textures));
     material.material_type = MaterialType::CustomSurface(surface);
     material
 }
@@ -288,10 +340,18 @@ pub fn paint_colour(weights: &[f32]) -> [f32; 4] {
 ///
 /// When `paint` is on another grid than `field`.
 #[must_use]
-pub fn ground_vertices(field: &HeightField, paint: Option<&GroundPaint>, normals: GroundNormals) -> Vec<Vertex> {
+pub fn ground_vertices(
+    field: &HeightField,
+    paint: Option<&GroundPaint>,
+    normals: GroundNormals,
+) -> Vec<Vertex> {
     let grid = field.grid();
     if let Some(p) = paint {
-        assert_eq!(p.grid(), grid, "the paint is on another grid than the field");
+        assert_eq!(
+            p.grid(),
+            grid,
+            "the paint is on another grid than the field"
+        );
     }
     let mut out = Vec::with_capacity((grid.cols() as usize - 1) * (grid.rows() as usize - 1) * 6);
     for row in 0..grid.rows() - 1 {
@@ -327,7 +387,11 @@ impl crate::Renderer {
     ///
     /// [`GroundError`] for a setting out of range; [`GroundError::Surface`] if the shader does not
     /// compose, which is the engine's bug.
-    pub fn add_ground_surface(&mut self, label: &str, surface: &GroundSurface) -> Result<SurfaceId, GroundError> {
+    pub fn add_ground_surface(
+        &mut self,
+        label: &str,
+        surface: &GroundSurface,
+    ) -> Result<SurfaceId, GroundError> {
         let wgsl = surface.wgsl()?;
         Ok(self.add_solid_surface_material(label, &wgsl)?)
     }
@@ -348,7 +412,12 @@ mod tests {
             GroundLayer::new(0.55),
             GroundLayer::new(0.95),
         ])
-        .with_cover(HeightCover { layer: 4, full_at: 3.8, none_at: 4.9, replaces: vec![0, 1] })
+        .with_cover(HeightCover {
+            layer: 4,
+            full_at: 3.8,
+            none_at: 4.9,
+            replaces: vec![0, 1],
+        })
     }
 
     /// **The ground composes into every shader a surface is drawn with**, on both paths — the
@@ -358,28 +427,59 @@ mod tests {
     fn the_ground_surface_composes_into_every_shader() {
         use crate::pipeline::shaders::{native_render_defs, try_compose_wgsl, web_render_defs};
         use naga_oil::compose::ShaderDefValue::Bool;
-        let with = |mut defs: std::collections::HashMap<String, naga_oil::compose::ShaderDefValue>, extra: &[&str]| {
-            defs.insert("CUSTOM_SURFACE".to_string(), Bool(true));
-            for def in extra {
-                defs.insert((*def).to_string(), Bool(true));
-            }
-            defs
-        };
-        let (gbuffer, lit, shadow) = (include_str!("shaders/gbuffer.wgsl"), include_str!("shaders/shader.wgsl"), include_str!("shaders/shadow.wgsl"));
+        let with =
+            |mut defs: std::collections::HashMap<String, naga_oil::compose::ShaderDefValue>,
+             extra: &[&str]| {
+                defs.insert("CUSTOM_SURFACE".to_string(), Bool(true));
+                for def in extra {
+                    defs.insert((*def).to_string(), Bool(true));
+                }
+                defs
+            };
+        let (gbuffer, lit, shadow) = (
+            include_str!("shaders/gbuffer.wgsl"),
+            include_str!("shaders/shader.wgsl"),
+            include_str!("shaders/shadow.wgsl"),
+        );
         for ground in [GroundSurface::new([GroundLayer::new(0.9)]), every_kind()] {
             let wgsl = ground.wgsl().expect("valid settings");
-            assert!(["// @settings", "// @cover", "// @layers"].iter().all(|m| !wgsl.contains(m)), "a marker was left unfilled");
+            assert!(
+                ["// @settings", "// @cover", "// @layers"]
+                    .iter()
+                    .all(|m| !wgsl.contains(m)),
+                "a marker was left unfilled"
+            );
             let cases = [
                 (gbuffer, with(native_render_defs(), &[]), "desktop G-buffer"),
                 (lit, with(native_render_defs(), &[]), "desktop lit"),
-                (lit, with(native_render_defs(), &["TRANSMISSION"]), "desktop glass"),
-                (shadow, with(native_render_defs(), &["CUT_OUT"]), "shadow, cut out"),
-                (lit, with(web_render_defs(), &["DETAILS"]), "forward-only lit"),
-                (lit, with(web_render_defs(), &["DETAILS", "LOBES"]), "forward-only lobes"),
+                (
+                    lit,
+                    with(native_render_defs(), &["TRANSMISSION"]),
+                    "desktop glass",
+                ),
+                (
+                    shadow,
+                    with(native_render_defs(), &["CUT_OUT"]),
+                    "shadow, cut out",
+                ),
+                (
+                    lit,
+                    with(web_render_defs(), &["DETAILS"]),
+                    "forward-only lit",
+                ),
+                (
+                    lit,
+                    with(web_render_defs(), &["DETAILS", "LOBES"]),
+                    "forward-only lobes",
+                ),
             ];
             for (source, defs, name) in cases {
-                let composed = try_compose_wgsl(source, name, defs, Some(&wgsl)).unwrap_or_else(|e| panic!("{name}: {e}\n{wgsl}"));
-                assert!(composed.contains("t_ground"), "{name} lost the ground's textures");
+                let composed = try_compose_wgsl(source, name, defs, Some(&wgsl))
+                    .unwrap_or_else(|e| panic!("{name}: {e}\n{wgsl}"));
+                assert!(
+                    composed.contains("t_ground"),
+                    "{name} lost the ground's textures"
+                );
             }
         }
     }
@@ -388,23 +488,49 @@ mod tests {
     #[test]
     fn each_layer_is_read_by_its_kind() {
         let wgsl = every_kind().wgsl().unwrap();
-        assert!(wgsl.contains("triplanar(2, planes)") && wgsl.contains("two_scales(3, uv, dx, dy)"));
+        assert!(
+            wgsl.contains("triplanar(2, planes)") && wgsl.contains("two_scales(3, uv, dx, dy)")
+        );
         assert!(wgsl.contains("variation(1, uv, dx, dy, 0.031, 0.75, 1.2)"));
-        assert!(wgsl.contains("w[4] += moved") && wgsl.contains("w[1] = w[1] * (1.0 - c)") && !wgsl.contains("w[2] = w[2] * (1.0 - c)"));
+        assert!(
+            wgsl.contains("w[4] += moved")
+                && wgsl.contains("w[1] = w[1] * (1.0 - c)")
+                && !wgsl.contains("w[2] = w[2] * (1.0 - c)")
+        );
         let one = GroundSurface::new([GroundLayer::new(0.9)]).wgsl().unwrap();
         assert!(one.contains("w[0] > SEEN") && !one.contains("w[1] > SEEN"));
     }
 
     #[test]
     fn a_ground_out_of_range_is_refused() {
-        assert_eq!(GroundSurface::new(Vec::new()).wgsl(), Err(GroundError::Layers(0)));
-        assert_eq!(GroundSurface::new([GroundLayer::new(0.5); 6]).wgsl(), Err(GroundError::Layers(6)));
-        let varied = GroundSurface::new([GroundLayer::new(0.5).with_variation(Variation::from_layer(3))]);
+        assert_eq!(
+            GroundSurface::new(Vec::new()).wgsl(),
+            Err(GroundError::Layers(0))
+        );
+        assert_eq!(
+            GroundSurface::new([GroundLayer::new(0.5); 6]).wgsl(),
+            Err(GroundError::Layers(6))
+        );
+        let varied =
+            GroundSurface::new([GroundLayer::new(0.5).with_variation(Variation::from_layer(3))]);
         assert_eq!(varied.wgsl(), Err(GroundError::NoSuchLayer(3)));
-        let covered = GroundSurface::new([GroundLayer::new(0.5); 2]).with_cover(HeightCover { layer: 1, full_at: 0.0, none_at: 1.0, replaces: vec![2] });
+        let covered = GroundSurface::new([GroundLayer::new(0.5); 2]).with_cover(HeightCover {
+            layer: 1,
+            full_at: 0.0,
+            none_at: 1.0,
+            replaces: vec![2],
+        });
         assert_eq!(covered.wgsl(), Err(GroundError::NoSuchLayer(2)));
-        assert!(matches!(GroundSurface::new([GroundLayer::new(0.5)]).with_tile(0.0).wgsl(), Err(GroundError::Setting(_))));
-        assert!(matches!(GroundSurface::new([GroundLayer::new(f32::NAN)]).wgsl(), Err(GroundError::Setting(_))));
+        assert!(matches!(
+            GroundSurface::new([GroundLayer::new(0.5)])
+                .with_tile(0.0)
+                .wgsl(),
+            Err(GroundError::Setting(_))
+        ));
+        assert!(matches!(
+            GroundSurface::new([GroundLayer::new(f32::NAN)]).wgsl(),
+            Err(GroundError::Setting(_))
+        ));
     }
 
     /// The mesh is the field's surface: every vertex on it, its weights the paint's, and the
@@ -431,7 +557,10 @@ mod tests {
             }
         }
         let bare = ground_vertices(&field, None, GroundNormals::Faceted);
-        assert!(bare.iter().all(|v| v.color == [0.0; 4]), "no paint is all layer 0");
+        assert!(
+            bare.iter().all(|v| v.color == [0.0; 4]),
+            "no paint is all layer 0"
+        );
     }
 
     trait WeightsAt {

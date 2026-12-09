@@ -113,7 +113,9 @@ pub fn create_fluid_pipelines(
         bind_group_layouts: &[Some(&compute_bind_group_layout)],
         immediate_size: 0,
     });
-    let stage = |label: &str, entry: &str| compute_pipeline(device, label, &pipeline_layout, &compute_shader, entry);
+    let stage = |label: &str, entry: &str| {
+        compute_pipeline(device, label, &pipeline_layout, &compute_shader, entry)
+    };
 
     let pipeline_clear = stage("fluid_clear", "clear_grid");
     let pipeline_hash = stage("fluid_hash", "hash_pass");
@@ -133,7 +135,8 @@ pub fn create_fluid_pipelines(
     let pipeline_classify = stage("Fluid Classify Particles", "classify_particles");
 
     // SSFR Layouts
-    let (particle_render_bg_layout, blur_bind_group_layout, composite_bind_group_layout) = surface_layouts(device);
+    let (particle_render_bg_layout, blur_bind_group_layout, composite_bind_group_layout) =
+        surface_layouts(device);
 
     // SSFR Shaders
     let depth_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -157,7 +160,10 @@ pub fn create_fluid_pipelines(
 
     let ssfr_render_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("SSFR Render Layout"),
-        bind_group_layouts: &[Some(global_bind_group_layout), Some(&particle_render_bg_layout)],
+        bind_group_layouts: &[
+            Some(global_bind_group_layout),
+            Some(&particle_render_bg_layout),
+        ],
         immediate_size: 0,
     });
 
@@ -201,11 +207,15 @@ pub fn create_fluid_pipelines(
         bind_group_layouts: &[Some(&blur_bind_group_layout)],
         immediate_size: 0,
     });
-    let pipeline_blur = compute_pipeline(device, "SSFR Blur", &blur_layout, &blur_shader, "blur_main");
+    let pipeline_blur =
+        compute_pipeline(device, "SSFR Blur", &blur_layout, &blur_shader, "blur_main");
 
     let composite_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Composite Layout"),
-        bind_group_layouts: &[Some(global_bind_group_layout), Some(&composite_bind_group_layout)],
+        bind_group_layouts: &[
+            Some(global_bind_group_layout),
+            Some(&composite_bind_group_layout),
+        ],
         immediate_size: 0,
     });
     let pipeline_composite = surface_pipeline(
@@ -312,31 +322,43 @@ fn simulation_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 /// The surface passes' layouts: the particles the splats read, the blur's group (the depth in,
 /// the smoothed depth out, its parameters) and the composite's (depth, thickness, scene colour and
 /// their samplers).
-fn surface_layouts(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::BindGroupLayout) {
+fn surface_layouts(
+    device: &wgpu::Device,
+) -> (
+    wgpu::BindGroupLayout,
+    wgpu::BindGroupLayout,
+    wgpu::BindGroupLayout,
+) {
     use crate::descriptors::{buffer_entry, texture_2d_entry};
-    let particle_render_bg_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("SSFR Particle BG Layout"),
-        entries: &[buffer_entry(1, wgpu::ShaderStages::VERTEX, wgpu::BufferBindingType::Storage { read_only: true })],
-    });
+    let particle_render_bg_layout =
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("SSFR Particle BG Layout"),
+            entries: &[buffer_entry(
+                1,
+                wgpu::ShaderStages::VERTEX,
+                wgpu::BufferBindingType::Storage { read_only: true },
+            )],
+        });
 
     let compute = wgpu::ShaderStages::COMPUTE;
-    let blur_bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("SSFR Blur BG Layout"),
-        entries: &[
-            texture_2d_entry(0, compute, false),
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: compute,
-                ty: wgpu::BindingType::StorageTexture {
-                    access: wgpu::StorageTextureAccess::WriteOnly,
-                    format: wgpu::TextureFormat::Rgba16Float,
-                    view_dimension: wgpu::TextureViewDimension::D2,
+    let blur_bind_group_layout =
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("SSFR Blur BG Layout"),
+            entries: &[
+                texture_2d_entry(0, compute, false),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: compute,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
                 },
-                count: None,
-            },
-            buffer_entry(2, compute, wgpu::BufferBindingType::Uniform),
-        ],
-    });
+                buffer_entry(2, compute, wgpu::BufferBindingType::Uniform),
+            ],
+        });
 
     let fragment = wgpu::ShaderStages::FRAGMENT;
     let sampler = |binding| wgpu::BindGroupLayoutEntry {
@@ -345,17 +367,22 @@ fn surface_layouts(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::BindG
         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
         count: None,
     };
-    let composite_bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("SSFR Composite BG Layout"),
-        entries: &[
-            texture_2d_entry(0, fragment, false),
-            sampler(1),
-            texture_2d_entry(2, fragment, false),
-            sampler(3),
-            texture_2d_entry(4, fragment, true),
-        ],
-    });
-    (particle_render_bg_layout, blur_bind_group_layout, composite_bind_group_layout)
+    let composite_bind_group_layout =
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("SSFR Composite BG Layout"),
+            entries: &[
+                texture_2d_entry(0, fragment, false),
+                sampler(1),
+                texture_2d_entry(2, fragment, false),
+                sampler(3),
+                texture_2d_entry(4, fragment, true),
+            ],
+        });
+    (
+        particle_render_bg_layout,
+        blur_bind_group_layout,
+        composite_bind_group_layout,
+    )
 }
 
 /// One of the surface's screen passes: `vs_main` and `fs_main` of `shader`, no vertex buffers,
@@ -384,7 +411,10 @@ fn surface_pipeline(
             compilation_options: Default::default(),
             targets: &[Some(target)],
         }),
-        primitive: wgpu::PrimitiveState { topology, ..Default::default() },
+        primitive: wgpu::PrimitiveState {
+            topology,
+            ..Default::default()
+        },
         depth_stencil,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,

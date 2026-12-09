@@ -5,8 +5,16 @@ use gizmo_core::logger::{self, LogLevel};
 pub fn ui_console(ui: &mut egui::Ui, state: &mut EditorState) {
     // Konsol sekmeleri (Engine vs Build)
     ui.horizontal(|ui| {
-        ui.selectable_value(&mut state.console.mode, ConsoleMode::EngineLogs, "📝 Motor Logları");
-        ui.selectable_value(&mut state.console.mode, ConsoleMode::BuildOutput, "🔨 Derleme Çıktısı");
+        ui.selectable_value(
+            &mut state.console.mode,
+            ConsoleMode::EngineLogs,
+            "📝 Motor Logları",
+        );
+        ui.selectable_value(
+            &mut state.console.mode,
+            ConsoleMode::BuildOutput,
+            "🔨 Derleme Çıktısı",
+        );
     });
     ui.separator();
 
@@ -66,7 +74,9 @@ fn draw_engine_logs(ui: &mut egui::Ui, state: &mut EditorState) {
 
         ui.label("🔍");
         let response = ui.text_edit_singleline(&mut state.console.filter_text);
-        if response.changed() { filter_changed = true; }
+        if response.changed() {
+            filter_changed = true;
+        }
     });
 
     ui.separator();
@@ -82,7 +92,10 @@ fn draw_engine_logs(ui: &mut egui::Ui, state: &mut EditorState) {
 
             for log in logs {
                 // Trace and debug lines count and filter with info: the routine ones.
-                let routine = matches!(log.level, LogLevel::Trace | LogLevel::Debug | LogLevel::Info);
+                let routine = matches!(
+                    log.level,
+                    LogLevel::Trace | LogLevel::Debug | LogLevel::Info
+                );
                 match log.level {
                     LogLevel::Trace | LogLevel::Debug | LogLevel::Info => info_cnt += 1,
                     LogLevel::Warning => warn_cnt += 1,
@@ -90,10 +103,18 @@ fn draw_engine_logs(ui: &mut egui::Ui, state: &mut EditorState) {
                 }
 
                 // Filtering pass
-                if !state.console.show_info && routine { continue; }
-                if !state.console.show_warn && log.level == LogLevel::Warning { continue; }
-                if !state.console.show_error && log.level == LogLevel::Error { continue; }
-                if !filter_lower.is_empty() && !log.message.to_lowercase().contains(&filter_lower) { continue; }
+                if !state.console.show_info && routine {
+                    continue;
+                }
+                if !state.console.show_warn && log.level == LogLevel::Warning {
+                    continue;
+                }
+                if !state.console.show_error && log.level == LogLevel::Error {
+                    continue;
+                }
+                if !filter_lower.is_empty() && !log.message.to_lowercase().contains(&filter_lower) {
+                    continue;
+                }
 
                 state.console.cached_logs.push(log.clone());
             }
@@ -119,9 +140,19 @@ fn draw_engine_logs(ui: &mut egui::Ui, state: &mut EditorState) {
                     let (text_color, bg_color, icon) = match log.level {
                         // From the palette, not invented here — and warnings are amber, matching
                         // both their own `⚠` icon and the `⚠` labels elsewhere in the editor.
-                        LogLevel::Trace => (crate::theme::palette::TEXT_DIM, egui::Color32::TRANSPARENT, "·"),
-                        LogLevel::Debug => (crate::theme::palette::TEXT_MUTED, egui::Color32::TRANSPARENT, "·"),
-                        LogLevel::Info => (crate::theme::palette::TEXT, egui::Color32::TRANSPARENT, "ℹ"),
+                        LogLevel::Trace => (
+                            crate::theme::palette::TEXT_DIM,
+                            egui::Color32::TRANSPARENT,
+                            "·",
+                        ),
+                        LogLevel::Debug => (
+                            crate::theme::palette::TEXT_MUTED,
+                            egui::Color32::TRANSPARENT,
+                            "·",
+                        ),
+                        LogLevel::Info => {
+                            (crate::theme::palette::TEXT, egui::Color32::TRANSPARENT, "ℹ")
+                        }
                         LogLevel::Warning => (
                             crate::theme::palette::WARNING,
                             crate::theme::palette::WARNING_WASH,
@@ -135,19 +166,31 @@ fn draw_engine_logs(ui: &mut egui::Ui, state: &mut EditorState) {
                     };
 
                     let text = format!("[{}] {} {}", log.timestamp, icon, log.message);
-                    
+
                     let frame = egui::Frame::new()
                         .fill(bg_color)
                         .inner_margin(egui::Margin::symmetric(4, 2));
-                        
-                    let response = frame.show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(egui::RichText::new(&text).color(text_color).family(egui::FontFamily::Monospace))
-                    }).response;
 
-                    let interact_response = ui.interact(response.rect, response.id.with("interact"), egui::Sense::click());
+                    let response = frame
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                egui::RichText::new(&text)
+                                    .color(text_color)
+                                    .family(egui::FontFamily::Monospace),
+                            )
+                        })
+                        .response;
+
+                    let interact_response = ui.interact(
+                        response.rect,
+                        response.id.with("interact"),
+                        egui::Sense::click(),
+                    );
                     if interact_response.clicked() {
-                        ui.output_mut(|o| o.commands.push(egui::OutputCommand::CopyText(text.clone())));
+                        ui.output_mut(|o| {
+                            o.commands.push(egui::OutputCommand::CopyText(text.clone()))
+                        });
                     }
                     interact_response.on_hover_text("Tıkla: Panoya kopyala");
                 }
@@ -239,7 +282,10 @@ mod console_colour_tests {
             }
         }
         let mut painted = Vec::new();
-        output.shapes.iter().for_each(|s| collect(&s.shape, &mut painted));
+        output
+            .shapes
+            .iter()
+            .for_each(|s| collect(&s.shape, &mut painted));
         output.drop_without_applying_deltas();
 
         let colour_of = |needle: &str| {

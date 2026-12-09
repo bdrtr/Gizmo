@@ -90,7 +90,8 @@ mod schedule_choice_tests {
                 let mut end = line.len();
                 let mut i = 0;
                 while i + 1 < bytes.len() {
-                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':') {
+                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':')
+                    {
                         end = i;
                         break;
                     }

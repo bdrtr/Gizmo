@@ -41,7 +41,14 @@ pub struct CameraShake {
 
 impl Default for CameraShake {
     fn default() -> Self {
-        Self { trauma: 0.0, time: 0.0, decay: 1.0, max_offset: 0.3, max_angle: 0.05, frequency: 18.0 }
+        Self {
+            trauma: 0.0,
+            time: 0.0,
+            decay: 1.0,
+            max_offset: 0.3,
+            max_angle: 0.05,
+            frequency: 18.0,
+        }
     }
 }
 
@@ -88,7 +95,11 @@ impl CameraShake {
         }
         let t = self.time * self.frequency;
         let offset = Vec3::new(noise(t, 0), noise(t, 1), 0.0) * (self.max_offset * k);
-        (offset, noise(t, 2) * self.max_angle * k, noise(t, 3) * self.max_angle * k)
+        (
+            offset,
+            noise(t, 2) * self.max_angle * k,
+            noise(t, 3) * self.max_angle * k,
+        )
     }
 }
 
@@ -144,12 +155,20 @@ mod tests {
             let (o, yaw, pitch) = full.sample();
             assert!(o.x.abs() <= 0.3 + 1e-6 && o.y.abs() <= 0.3 + 1e-6 && o.z == 0.0);
             assert!(yaw.abs() <= 0.05 + 1e-6 && pitch.abs() <= 0.05 + 1e-6);
-            assert!((o - last).length() < 0.3, "a jump of {} in one frame", (o - last).length());
+            assert!(
+                (o - last).length() < 0.3,
+                "a jump of {} in one frame",
+                (o - last).length()
+            );
             last = o;
             peak_full = peak_full.max(o.length());
             peak_half = peak_half.max(half.sample().0.length());
         }
         assert!(peak_full > 0.15, "it does shake: peak {peak_full}");
-        assert!((peak_half / peak_full - 0.25).abs() < 1e-3, "half trauma, quarter shake: {}", peak_half / peak_full);
+        assert!(
+            (peak_half / peak_full - 0.25).abs() < 1e-3,
+            "half trauma, quarter shake: {}",
+            peak_half / peak_full
+        );
     }
 }

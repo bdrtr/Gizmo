@@ -58,10 +58,18 @@ struct Args {
 
 impl Args {
     fn parse() -> Self {
-        let mut args = Self { inline: false, cubes: 20_000, work_ms: 0.0, frames: 600, warmup: 180, vsync: false };
+        let mut args = Self {
+            inline: false,
+            cubes: 20_000,
+            work_ms: 0.0,
+            frames: 600,
+            warmup: 180,
+            vsync: false,
+        };
         let mut it = std::env::args().skip(1);
         while let Some(a) = it.next() {
-            let mut value = |name: &str| it.next().unwrap_or_else(|| panic!("{name} needs a value"));
+            let mut value =
+                |name: &str| it.next().unwrap_or_else(|| panic!("{name} needs a value"));
             match a.as_str() {
                 "--inline" => args.inline = true,
                 "--vsync" => args.vsync = true,
@@ -107,7 +115,12 @@ impl RenderStage for Timed {
         self.inner.prepare(world, renderer);
     }
 
-    fn draw(&mut self, encoder: &mut gizmo::wgpu::CommandEncoder, view: &gizmo::wgpu::TextureView, renderer: &mut Renderer) {
+    fn draw(
+        &mut self,
+        encoder: &mut gizmo::wgpu::CommandEncoder,
+        view: &gizmo::wgpu::TextureView,
+        renderer: &mut Renderer,
+    ) {
         self.inner.draw(encoder, view, renderer);
         if let Some(started) = self.started {
             if let Ok(mut l) = self.latencies.lock() {
@@ -142,8 +155,13 @@ fn main() {
                 Vec4::new(0.45, 0.90, 0.45, 1.0),
             ];
             let materials: Vec<Handle<Material>> = {
-                let mut assets = scene.world.get_resource_mut_or_default::<Assets<Material>>();
-                colours.iter().map(|c| assets.add(Material::new(white.clone()).with_pbr(*c, 0.5, 0.0))).collect()
+                let mut assets = scene
+                    .world
+                    .get_resource_mut_or_default::<Assets<Material>>();
+                colours
+                    .iter()
+                    .map(|c| assets.add(Material::new(white.clone()).with_pbr(*c, 0.5, 0.0)))
+                    .collect()
             };
             let cube = scene
                 .world
@@ -154,7 +172,10 @@ fn main() {
             let spacing = 1.6;
             let half = side as f32 * spacing * 0.5;
             for i in 0..args.cubes {
-                let (x, z) = ((i % side) as f32 * spacing - half, (i / side) as f32 * spacing - half);
+                let (x, z) = (
+                    (i % side) as f32 * spacing - half,
+                    (i / side) as f32 * spacing - half,
+                );
                 scene.world.spawn_bundle((
                     Transform::new(Vec3::new(x, 0.0, z)),
                     GlobalTransform::default(),
@@ -169,7 +190,11 @@ fn main() {
                 intensity: 2.4,
                 ..Default::default()
             });
-            scene.spawn_camera(state, Vec3::new(0.0, half * 0.9 + 10.0, half * 1.1 + 10.0), Vec3::ZERO);
+            scene.spawn_camera(
+                state,
+                Vec3::new(0.0, half * 0.9 + 10.0, half * 1.1 + 10.0),
+                Vec3::ZERO,
+            );
             scene.world.insert_resource(FrameStart(Instant::now()));
             scene.world.insert_resource(Bench {
                 args,
@@ -183,18 +208,29 @@ fn main() {
         .add_update_system(turn.in_phase(Phase::Update))
         // The end of the frame's update: the last hook to run before the sync point.
         .add_update_hook(|world, _state, _dt, _input| measure(world))
-        .set_render_stage(Timed { inner: RenderWorld::new(), started: None, latencies });
-    app.with_render_thread(!args.inline).run().expect("the application failed to run");
+        .set_render_stage(Timed {
+            inner: RenderWorld::new(),
+            started: None,
+            latencies,
+        });
+    app.with_render_thread(!args.inline)
+        .run()
+        .expect("the application failed to run");
 }
 
 fn start_frame(mut start: ResMut<FrameStart>) {
     start.0 = Instant::now();
 }
 
-fn turn(time: Res<gizmo::core::time::Time>, bench: Res<Bench>, mut cubes: Query<(&Spin, &mut Transform)>) {
+fn turn(
+    time: Res<gizmo::core::time::Time>,
+    bench: Res<Bench>,
+    mut cubes: Query<(&Spin, &mut Transform)>,
+) {
     let t = time.elapsed() as f32;
     for (spin, mut transform) in cubes.iter_mut() {
-        transform.rotation = Quat::from_rotation_y(t + spin.0) * Quat::from_rotation_x(0.5 * t + spin.0);
+        transform.rotation =
+            Quat::from_rotation_y(t + spin.0) * Quat::from_rotation_x(0.5 * t + spin.0);
     }
     // The rest of a game's update, as plain CPU time.
     if bench.args.work_ms > 0.0 {
@@ -207,7 +243,9 @@ fn turn(time: Res<gizmo::core::time::Time>, bench: Res<Bench>, mut cubes: Query<
 
 fn measure(world: &mut World) {
     let now = Instant::now();
-    let Some(mut bench) = world.remove_resource::<Bench>() else { return };
+    let Some(mut bench) = world.remove_resource::<Bench>() else {
+        return;
+    };
     bench.frame += 1;
     if bench.frame == bench.args.warmup {
         // Measured from here: what was drawn before was warm-up.
@@ -222,7 +260,11 @@ fn measure(world: &mut World) {
     }
     bench.last = Some(now);
     if bench.frame >= bench.args.warmup + bench.args.frames {
-        let latencies = bench.latencies.lock().map(|l| l.clone()).unwrap_or_default();
+        let latencies = bench
+            .latencies
+            .lock()
+            .map(|l| l.clone())
+            .unwrap_or_default();
         let a = bench.args;
         println!(
             "render_thread mode={} cubes={} work={:.1}ms vsync={} | frame median {:.3} ms p95 {:.3} ms ({:.1} fps) | latency median {:.3} ms p95 {:.3} ms",

@@ -22,7 +22,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gizmo_animation::skeletal::{evaluate_bound, AnimationClip, AnimationPlayer, ClipBinding, SkeletonHierarchy};
+use gizmo_animation::skeletal::{
+    evaluate_bound, AnimationClip, AnimationPlayer, ClipBinding, SkeletonHierarchy,
+};
 use gizmo_core::{Entity, World};
 use gizmo_math::Mat4;
 use wgpu::util::DeviceExt;
@@ -79,23 +81,46 @@ pub struct CrowdBakes(pub HashMap<String, Arc<CrowdBake>>);
 /// Uploads `poses` and makes the skeleton bind group that reads them.
 #[must_use]
 pub fn upload(renderer: &crate::Renderer, poses: &BakedPoses) -> CrowdBake {
-    let matrices: Vec<[[f32; 4]; 4]> =
-        if poses.matrices.is_empty() { vec![Mat4::IDENTITY.to_cols_array_2d()] } else { poses.matrices.iter().map(|m| m.to_cols_array_2d()).collect() };
-    let buffer = renderer.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("crowd_bake"),
-        contents: bytemuck::cast_slice(&matrices),
-        usage: wgpu::BufferUsages::STORAGE,
-    });
+    let matrices: Vec<[[f32; 4]; 4]> = if poses.matrices.is_empty() {
+        vec![Mat4::IDENTITY.to_cols_array_2d()]
+    } else {
+        poses
+            .matrices
+            .iter()
+            .map(|m| m.to_cols_array_2d())
+            .collect()
+    };
+    let buffer = renderer
+        .device
+        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("crowd_bake"),
+            contents: bytemuck::cast_slice(&matrices),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
     let uniform = renderer.scene.identity_joints.clone();
-    let bind_group = renderer.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("crowd_skeleton_bind_group"),
-        layout: &renderer.scene.skeleton_bind_group_layout,
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: buffer.as_entire_binding() },
-        ],
-    });
-    CrowdBake { clips: poses.clips.clone(), fps: poses.fps, joints: poses.joints, bind_group: Arc::new(bind_group), uniform }
+    let bind_group = renderer
+        .device
+        .create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("crowd_skeleton_bind_group"),
+            layout: &renderer.scene.skeleton_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: buffer.as_entire_binding(),
+                },
+            ],
+        });
+    CrowdBake {
+        clips: poses.clips.clone(),
+        fps: poses.fps,
+        joints: poses.joints,
+        bind_group: Arc::new(bind_group),
+        uniform,
+    }
 }
 
 /// The skeleton a mesh of a crowd model is drawn with: the bake's bind group, shared, and the
@@ -103,8 +128,17 @@ pub fn upload(renderer: &crate::Renderer, poses: &BakedPoses) -> CrowdBake {
 /// it shows, written each frame by [`update_crowd_frames`].
 #[must_use]
 pub fn crowd_skeleton(bake: &CrowdBake, hierarchy: Arc<SkeletonHierarchy>) -> Skeleton {
-    let locals = hierarchy.joints.iter().map(|j| j.local_bind_transform).collect();
-    let mut skeleton = Skeleton::new(bake.bind_group.clone(), bake.uniform.clone(), hierarchy, locals);
+    let locals = hierarchy
+        .joints
+        .iter()
+        .map(|j| j.local_bind_transform)
+        .collect();
+    let mut skeleton = Skeleton::new(
+        bake.bind_group.clone(),
+        bake.uniform.clone(),
+        hierarchy,
+        locals,
+    );
     skeleton.crowd_frame = [1.0, 1.0, 0.0, bake.joints as f32];
     skeleton
 }
@@ -115,18 +149,40 @@ pub fn crowd_skeleton(bake: &CrowdBake, hierarchy: Arc<SkeletonHierarchy>) -> Sk
 /// (`resolve_gltf_models`). A model it cannot draw that way is left posed live, with a warning: a
 /// state machine or edited clips drive it, or it has no skeleton or clips.
 pub(crate) fn build(world: &mut World, renderer: &crate::Renderer, root: Entity, path: &str) {
-    let clips = world.query::<&AnimationPlayer>().get(root).map(|p| p.animations.clone()).filter(|c| !c.is_empty());
-    let driven_otherwise = world.query::<&gizmo_animation::skeletal::AnimationStateMachine>().get(root).is_some()
-        || world.query::<&crate::gltf_model::GltfClipEdits>().get(root).is_some();
-    let skeleton = world.query::<&Skeleton>().get(root).map(|s| (s.hierarchy.clone(), s.buffer.clone()));
-    let (Some(clips), Some((hierarchy, posed_into)), false) = (clips, skeleton, driven_otherwise) else {
+    let clips = world
+        .query::<&AnimationPlayer>()
+        .get(root)
+        .map(|p| p.animations.clone())
+        .filter(|c| !c.is_empty());
+    let driven_otherwise = world
+        .query::<&gizmo_animation::skeletal::AnimationStateMachine>()
+        .get(root)
+        .is_some()
+        || world
+            .query::<&crate::gltf_model::GltfClipEdits>()
+            .get(root)
+            .is_some();
+    let skeleton = world
+        .query::<&Skeleton>()
+        .get(root)
+        .map(|s| (s.hierarchy.clone(), s.buffer.clone()));
+    let (Some(clips), Some((hierarchy, posed_into)), false) = (clips, skeleton, driven_otherwise)
+    else {
         tracing::warn!(path, entity = root.id(), "[crowd] the model cannot be drawn as a crowd (no clips or skeleton, or a state machine or edited clips drive it): posed live");
         return;
     };
-    let cached = world.get_resource::<CrowdBakes>().and_then(|b| b.0.get(path).cloned());
+    let cached = world
+        .get_resource::<CrowdBakes>()
+        .and_then(|b| b.0.get(path).cloned());
     let bake = cached.unwrap_or_else(|| {
         let poses = bake(&hierarchy, &clips, BAKE_FPS);
-        tracing::info!(path, clips = poses.clips.len(), joints = poses.joints, poses = poses.matrices.len() / poses.joints.max(1) as usize, "[crowd] model baked");
+        tracing::info!(
+            path,
+            clips = poses.clips.len(),
+            joints = poses.joints,
+            poses = poses.matrices.len() / poses.joints.max(1) as usize,
+            "[crowd] model baked"
+        );
         let made = Arc::new(upload(renderer, &poses));
         if world.get_resource::<CrowdBakes>().is_none() {
             world.insert_resource(CrowdBakes::default());
@@ -143,7 +199,10 @@ pub(crate) fn build(world: &mut World, renderer: &crate::Renderer, root: Entity,
         let skeletons = world.query::<&Skeleton>();
         let mut walk: Vec<Entity> = children.get(root).map(|c| c.0.clone()).unwrap_or_default();
         while let Some(e) = walk.pop() {
-            if skeletons.get(e).is_some_and(|s| Arc::ptr_eq(&s.buffer, &posed_into)) {
+            if skeletons
+                .get(e)
+                .is_some_and(|s| Arc::ptr_eq(&s.buffer, &posed_into))
+            {
                 members.push(e);
             }
             if let Some(c) = children.get(e) {
@@ -163,7 +222,12 @@ pub fn update_crowd_frames(world: &mut World) {
     let frames: Vec<(Vec<Entity>, [f32; 4])> = world
         .query::<(&Crowd, &AnimationPlayer)>()
         .iter()
-        .map(|(crowd, player)| (crowd.members.clone(), frame(&crowd.bake.clips, crowd.bake.fps, crowd.bake.joints, player)))
+        .map(|(crowd, player)| {
+            (
+                crowd.members.clone(),
+                frame(&crowd.bake.clips, crowd.bake.fps, crowd.bake.joints, player),
+            )
+        })
         .collect();
     let mut skeletons = world.query_mut::<&mut Skeleton>();
     for (members, lane) in frames {
@@ -212,7 +276,11 @@ pub fn bake(hierarchy: &SkeletonHierarchy, clips: &[AnimationClip], fps: f32) ->
     let mut baked = Vec::with_capacity(clips.len());
     let mut row = 0u32;
     for clip in clips {
-        let frames = if clip.duration > 0.0 { (clip.duration * fps).ceil() as u32 + 1 } else { 1 };
+        let frames = if clip.duration > 0.0 {
+            (clip.duration * fps).ceil() as u32 + 1
+        } else {
+            1
+        };
         let binding = ClipBinding::new(clip, hierarchy);
         for f in 0..frames {
             let time = (f as f32 / fps).min(clip.duration.max(0.0));
@@ -222,13 +290,31 @@ pub fn bake(hierarchy: &SkeletonHierarchy, clips: &[AnimationClip], fps: f32) ->
                 .collect();
             let globals = hierarchy.calculate_global_matrices(&locals);
             matrices.extend(
-                hierarchy.joints.iter().take(joints).enumerate().map(|(j, joint)| globals.get(j).map_or(Mat4::IDENTITY, |g| *g * joint.inverse_bind_matrix)),
+                hierarchy
+                    .joints
+                    .iter()
+                    .take(joints)
+                    .enumerate()
+                    .map(|(j, joint)| {
+                        globals
+                            .get(j)
+                            .map_or(Mat4::IDENTITY, |g| *g * joint.inverse_bind_matrix)
+                    }),
             );
         }
-        baked.push(BakedClip { first: row, frames, duration: clip.duration });
+        baked.push(BakedClip {
+            first: row,
+            frames,
+            duration: clip.duration,
+        });
         row += frames;
     }
-    BakedPoses { joints: joints as u32, fps, clips: baked, matrices }
+    BakedPoses {
+        joints: joints as u32,
+        fps,
+        clips: baked,
+        matrices,
+    }
 }
 
 /// What `player` shows now, as an instance's `skin`: `[1 + a row, 1 + another, how far from the
@@ -240,14 +326,26 @@ pub fn bake(hierarchy: &SkeletonHierarchy, clips: &[AnimationClip], fps: f32) ->
 /// first clip's first pose: never a skeleton's, which a crowd's is not posed into.
 #[must_use]
 pub fn frame(clips: &[BakedClip], fps: f32, joints: u32, player: &AnimationPlayer) -> [f32; 4] {
-    let lane = |a: u32, b: u32, t: f32| [(a + 1) as f32, (b + 1) as f32, t.clamp(0.0, 1.0), joints as f32];
+    let lane = |a: u32, b: u32, t: f32| {
+        [
+            (a + 1) as f32,
+            (b + 1) as f32,
+            t.clamp(0.0, 1.0),
+            joints as f32,
+        ]
+    };
     let Some(clip) = clips.get(player.active_animation) else {
         return lane(0, 0, 0.0);
     };
     // A fade in flight: the nearest pose of the clip going out and of the one coming in.
     if let Some(from) = player.prev_animation.and_then(|p| clips.get(p)) {
         if player.blend_duration > 0.0 && player.blend_time < player.blend_duration {
-            let out = from.first + nearest(from, fps, sample_time(player.prev_time, from.duration, player.loop_anim));
+            let out = from.first
+                + nearest(
+                    from,
+                    fps,
+                    sample_time(player.prev_time, from.duration, player.loop_anim),
+                );
             let into = clip.first + nearest(clip, fps, player.current_time);
             return lane(out, into, player.blend_time / player.blend_duration);
         }
@@ -267,7 +365,11 @@ fn between(clip: &BakedClip, fps: f32, time: f32) -> (u32, u32, f32) {
     }
     // The last pose is at the clip's end, which may be less than a whole step after the one before.
     let (from, to) = (f as f32 / fps, (next as f32 / fps).min(clip.duration));
-    let t = if to > from { (time - from) / (to - from) } else { 0.0 };
+    let t = if to > from {
+        (time - from) / (to - from)
+    } else {
+        0.0
+    };
     (f, next, t)
 }
 
@@ -299,18 +401,22 @@ mod tests {
 
     /// A two-joint arm: a shoulder at the origin and a forearm a metre above it.
     fn arm() -> Arc<SkeletonHierarchy> {
-        let joint = |name: &str, node_index, parent_index, local: Vec3, global: Vec3| SkeletonJoint {
-            name: name.into(),
-            node_index,
-            inverse_bind_matrix: Mat4::from_translation(-global),
-            parent_index,
-            local_bind_transform: Mat4::from_translation(local),
-            bind_translation: local,
-            bind_rotation: Quat::IDENTITY,
-            bind_scale: Vec3::ONE,
-        };
+        let joint =
+            |name: &str, node_index, parent_index, local: Vec3, global: Vec3| SkeletonJoint {
+                name: name.into(),
+                node_index,
+                inverse_bind_matrix: Mat4::from_translation(-global),
+                parent_index,
+                local_bind_transform: Mat4::from_translation(local),
+                bind_translation: local,
+                bind_rotation: Quat::IDENTITY,
+                bind_scale: Vec3::ONE,
+            };
         Arc::new(SkeletonHierarchy {
-            joints: vec![joint("shoulder", 0, None, Vec3::ZERO, Vec3::ZERO), joint("forearm", 1, Some(0), Vec3::Y, Vec3::Y)],
+            joints: vec![
+                joint("shoulder", 0, None, Vec3::ZERO, Vec3::ZERO),
+                joint("forearm", 1, Some(0), Vec3::Y, Vec3::Y),
+            ],
             root_transform: Mat4::IDENTITY,
         })
     }
@@ -321,13 +427,19 @@ mod tests {
             target_node: node,
             target_node_name: Some(name.to_string()),
             interpolation: InterpolationMode::Linear,
-            keyframes: vec![Keyframe::new(0.0, Quat::IDENTITY), Keyframe::new(duration, Quat::from_rotation_z(angle))],
+            keyframes: vec![
+                Keyframe::new(0.0, Quat::IDENTITY),
+                Keyframe::new(duration, Quat::from_rotation_z(angle)),
+            ],
         };
         AnimationClip {
             name: "wave".into(),
             duration,
             translations: Vec::new(),
-            rotations: vec![turn(1, "forearm", std::f32::consts::FRAC_PI_2), turn(0, "shoulder", std::f32::consts::FRAC_PI_4)],
+            rotations: vec![
+                turn(1, "forearm", std::f32::consts::FRAC_PI_2),
+                turn(0, "shoulder", std::f32::consts::FRAC_PI_4),
+            ],
             scales: Vec::new(),
         }
     }
@@ -340,10 +452,27 @@ mod tests {
         let clips: Arc<[AnimationClip]> = Arc::from(vec![wave(1.0), wave(0.71)]);
         let baked = bake(&arm(), &clips, BAKE_FPS);
         assert_eq!(baked.joints, 2);
-        assert_eq!(baked.clips, vec![BakedClip { first: 0, frames: 31, duration: 1.0 }, BakedClip { first: 31, frames: 23, duration: 0.71 }]);
+        assert_eq!(
+            baked.clips,
+            vec![
+                BakedClip {
+                    first: 0,
+                    frames: 31,
+                    duration: 1.0
+                },
+                BakedClip {
+                    first: 31,
+                    frames: 23,
+                    duration: 0.71
+                }
+            ]
+        );
         assert_eq!(baked.matrices.len(), (31 + 23) * 2);
         for m in &baked.matrices[..2] {
-            assert!(m.abs_diff_eq(Mat4::IDENTITY, 1e-5), "the bind pose skins as identity: {m:?}");
+            assert!(
+                m.abs_diff_eq(Mat4::IDENTITY, 1e-5),
+                "the bind pose skins as identity: {m:?}"
+            );
         }
 
         let (device, queue) = noop_device();
@@ -354,22 +483,46 @@ mod tests {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
-        let poses = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 64, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+        let poses = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 64,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
         let group = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: poses.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: poses.as_entire_binding(),
+                },
             ],
         }));
         for (clip, frame) in [(0usize, 7u32), (0, 15), (0, 29), (1, 13), (1, 22)] {
             let mut world = World::new();
             let hierarchy = arm();
-            let locals = hierarchy.joints.iter().map(|j| j.local_bind_transform).collect();
+            let locals = hierarchy
+                .joints
+                .iter()
+                .map(|j| j.local_bind_transform)
+                .collect();
             let e = world.spawn();
-            world.add_component(e, Skeleton::new(group.clone(), uniform.clone(), hierarchy.clone(), locals));
-            let player = AnimationPlayer { active_animation: clip, loop_anim: false, speed: 1.0, animations: clips.clone(), ..Default::default() };
+            world.add_component(
+                e,
+                Skeleton::new(group.clone(), uniform.clone(), hierarchy.clone(), locals),
+            );
+            let player = AnimationPlayer {
+                active_animation: clip,
+                loop_anim: false,
+                speed: 1.0,
+                animations: clips.clone(),
+                ..Default::default()
+            };
             world.add_component(e, player);
             let time = (frame as f32 / BAKE_FPS).min(clips[clip].duration);
             crate::animation_system::animation_update_system(&mut world, time, &queue);
@@ -377,7 +530,11 @@ mod tests {
             let row = (baked.clips[clip].first + frame) as usize * 2;
             for (j, joint) in hierarchy.joints.iter().enumerate() {
                 let live = skeleton.global_poses[j] * joint.inverse_bind_matrix;
-                assert!(live.abs_diff_eq(baked.matrices[row + j], 1e-5), "clip {clip} pose {frame} joint {j}: live {live:?}, baked {:?}", baked.matrices[row + j]);
+                assert!(
+                    live.abs_diff_eq(baked.matrices[row + j], 1e-5),
+                    "clip {clip} pose {frame} joint {j}: live {live:?}, baked {:?}",
+                    baked.matrices[row + j]
+                );
             }
         }
     }
@@ -385,37 +542,95 @@ mod tests {
     /// **An instance shows the poses either side of its playhead, and through a fade the two clips'.**
     #[test]
     fn a_player_shows_the_poses_either_side_of_its_playhead() {
-        let clips = [BakedClip { first: 0, frames: 31, duration: 1.0 }, BakedClip { first: 31, frames: 23, duration: 0.71 }];
-        let at = |clip: usize, time: f32| AnimationPlayer { active_animation: clip, current_time: time, loop_anim: true, ..Default::default() };
+        let clips = [
+            BakedClip {
+                first: 0,
+                frames: 31,
+                duration: 1.0,
+            },
+            BakedClip {
+                first: 31,
+                frames: 23,
+                duration: 0.71,
+            },
+        ];
+        let at = |clip: usize, time: f32| AnimationPlayer {
+            active_animation: clip,
+            current_time: time,
+            loop_anim: true,
+            ..Default::default()
+        };
         let lane = |p: &AnimationPlayer| frame(&clips, 30.0, 2, p);
         let close = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4);
         // On a pose: it, and the next, not at all toward it.
-        assert!(close(lane(&at(0, 0.5)), [16.0, 17.0, 0.0, 2.0]), "{:?}", lane(&at(0, 0.5)));
+        assert!(
+            close(lane(&at(0, 0.5)), [16.0, 17.0, 0.0, 2.0]),
+            "{:?}",
+            lane(&at(0, 0.5))
+        );
         // A third of the way to the next.
-        assert!(close(lane(&at(0, 0.51)), [16.0, 17.0, 0.3, 2.0]), "{:?}", lane(&at(0, 0.51)));
+        assert!(
+            close(lane(&at(0, 0.51)), [16.0, 17.0, 0.3, 2.0]),
+            "{:?}",
+            lane(&at(0, 0.51))
+        );
         // The last step of a clip whose end is not a whole step on: 0.70 to 0.71, halfway.
-        assert!(close(lane(&at(1, 0.705)), [53.0, 54.0, 0.5, 2.0]), "{:?}", lane(&at(1, 0.705)));
+        assert!(
+            close(lane(&at(1, 0.705)), [53.0, 54.0, 0.5, 2.0]),
+            "{:?}",
+            lane(&at(1, 0.705))
+        );
         // At its end, all the way to its last pose.
-        assert!(close(lane(&at(1, 0.71)), [53.0, 54.0, 1.0, 2.0]), "{:?}", lane(&at(1, 0.71)));
+        assert!(
+            close(lane(&at(1, 0.71)), [53.0, 54.0, 1.0, 2.0]),
+            "{:?}",
+            lane(&at(1, 0.71))
+        );
         // A third of a fade from the first clip's pose at 0.5 s into the second's at its start.
         let mut fading = at(1, 0.0);
-        (fading.prev_animation, fading.prev_time, fading.blend_time, fading.blend_duration) = (Some(0), 0.5, 0.05, 0.15);
-        assert!(close(lane(&fading), [16.0, 32.0, 1.0 / 3.0, 2.0]), "{:?}", lane(&fading));
+        (
+            fading.prev_animation,
+            fading.prev_time,
+            fading.blend_time,
+            fading.blend_duration,
+        ) = (Some(0), 0.5, 0.05, 0.15);
+        assert!(
+            close(lane(&fading), [16.0, 32.0, 1.0 / 3.0, 2.0]),
+            "{:?}",
+            lane(&fading)
+        );
         // A fade over: the clip alone.
         fading.blend_time = 0.15;
-        assert!(close(lane(&fading), [32.0, 33.0, 0.0, 2.0]), "{:?}", lane(&fading));
+        assert!(
+            close(lane(&fading), [32.0, 33.0, 0.0, 2.0]),
+            "{:?}",
+            lane(&fading)
+        );
         // A clip the bake does not have: the first pose, never the unposed skeleton's.
-        assert!(close(lane(&at(5, 0.0)), [1.0, 1.0, 0.0, 2.0]), "{:?}", lane(&at(5, 0.0)));
+        assert!(
+            close(lane(&at(5, 0.0)), [1.0, 1.0, 0.0, 2.0]),
+            "{:?}",
+            lane(&at(5, 0.0))
+        );
     }
 
     /// wgpu's noop backend: buffers and bind groups with no GPU, so the test runs in CI.
     fn noop_device() -> (wgpu::Device, wgpu::Queue) {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
-            backend_options: wgpu::BackendOptions { noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() }, ..Default::default() },
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device")
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .expect("a noop device")
     }
 }

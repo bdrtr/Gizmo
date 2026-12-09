@@ -1,7 +1,7 @@
-use std::sync::Arc;
 use crate::clip::AnimationClip;
-use std::collections::HashMap;
 use gizmo_core::entity::Entity;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Component that drives an [`AnimationClip`] of keyed tracks over time — Godot's
 /// `AnimationPlayer` for a node's position, rotation and scale and for its components' fields: a
@@ -120,7 +120,11 @@ impl AnimationPlayer {
     /// completes at the clip start (`elapsed_time <= 0`) instead of running
     /// unbounded-negative with `playing` stuck true.
     pub fn advance(&mut self, dt: f32, duration: f32) {
-        let safe_speed = if self.speed.is_finite() { self.speed } else { 1.0 };
+        let safe_speed = if self.speed.is_finite() {
+            self.speed
+        } else {
+            1.0
+        };
         self.elapsed_time += dt * safe_speed;
 
         if self.looping {
@@ -148,7 +152,10 @@ impl AnimationPlayer {
             if self.elapsed_time <= 0.0 {
                 self.elapsed_time = 0.0;
                 self.playing = false;
-                tracing::debug!(duration, "[Animation] reverse clip reached start; playback stopped");
+                tracing::debug!(
+                    duration,
+                    "[Animation] reverse clip reached start; playback stopped"
+                );
             }
         } else if self.elapsed_time >= duration {
             self.elapsed_time = duration;
@@ -189,7 +196,10 @@ mod tests {
         p.elapsed_time = 0.0;
         p.advance(1.0, 1.0); // lands exactly on duration
         assert_eq!(p.elapsed_time, 1.0);
-        assert!(!p.playing, "non-looping clip must stop the instant it reaches duration");
+        assert!(
+            !p.playing,
+            "non-looping clip must stop the instant it reaches duration"
+        );
     }
 
     #[test]
@@ -198,7 +208,10 @@ mod tests {
         p.elapsed_time = 0.0;
         p.advance(1.0, 2.0); // still mid-clip
         assert_eq!(p.elapsed_time, 1.0);
-        assert!(p.playing, "clip must keep playing before it reaches duration");
+        assert!(
+            p.playing,
+            "clip must keep playing before it reaches duration"
+        );
     }
 
     #[test]
@@ -215,7 +228,10 @@ mod tests {
         let mut p = AnimationPlayer::new().looping(true);
         p.elapsed_time = 0.0;
         p.advance(1.5, 1.0);
-        assert!((p.elapsed_time - 0.5).abs() < 1e-6, "looping time must wrap into [0, duration)");
+        assert!(
+            (p.elapsed_time - 0.5).abs() < 1e-6,
+            "looping time must wrap into [0, duration)"
+        );
         assert!(p.playing);
     }
 
@@ -244,8 +260,14 @@ mod tests {
         let mut p = AnimationPlayer::new().looping(false).with_speed(-1.0);
         p.elapsed_time = 0.5;
         p.advance(1.0, 2.0); // 0.5 - 1.0 = -0.5 → clamp to 0 and stop
-        assert_eq!(p.elapsed_time, 0.0, "reverse non-looping must clamp to the start");
-        assert!(!p.playing, "reverse non-looping must stop when it reaches the start");
+        assert_eq!(
+            p.elapsed_time, 0.0,
+            "reverse non-looping must clamp to the start"
+        );
+        assert!(
+            !p.playing,
+            "reverse non-looping must stop when it reaches the start"
+        );
     }
 
     #[test]
@@ -256,7 +278,10 @@ mod tests {
         p.elapsed_time = 0.0;
         p.advance(1.0, 2.0);
         assert_eq!(p.elapsed_time, 0.0);
-        assert!(p.playing, "speed==0 must keep playing, not trip the reverse-stop branch");
+        assert!(
+            p.playing,
+            "speed==0 must keep playing, not trip the reverse-stop branch"
+        );
     }
 
     // ── Playback control state transitions ─────────────────────────────
@@ -301,7 +326,11 @@ mod tests {
         let mut p = AnimationPlayer::new().looping(false).with_speed(2.0);
         p.elapsed_time = 0.0;
         p.advance(0.5, 10.0);
-        assert!((p.elapsed_time - 1.0).abs() < 1e-6, "got {}", p.elapsed_time);
+        assert!(
+            (p.elapsed_time - 1.0).abs() < 1e-6,
+            "got {}",
+            p.elapsed_time
+        );
         assert!(p.playing);
     }
 
@@ -312,7 +341,11 @@ mod tests {
         let mut p = AnimationPlayer::new().looping(true);
         p.elapsed_time = 0.0;
         p.advance(2.7, 1.0);
-        assert!((p.elapsed_time - 0.7).abs() < 1e-5, "got {}", p.elapsed_time);
+        assert!(
+            (p.elapsed_time - 0.7).abs() < 1e-5,
+            "got {}",
+            p.elapsed_time
+        );
         assert!(p.playing);
     }
 
@@ -323,7 +356,10 @@ mod tests {
         let mut p = AnimationPlayer::new().looping(true);
         p.elapsed_time = 0.0;
         p.advance(0.5, 0.0);
-        assert!(p.elapsed_time.is_finite(), "must not become NaN on zero-length clip");
+        assert!(
+            p.elapsed_time.is_finite(),
+            "must not become NaN on zero-length clip"
+        );
         assert_eq!(p.elapsed_time, 0.5);
     }
 }

@@ -112,36 +112,40 @@ fn main() {
             // Gökyüzü: içe bakan bir küp + `with_skybox`. Bu, `sky.wgsl` yolunu açıyor.
             // `GIZMO_ATMO_NOSKY=1` ile hiç doğurulmuyor — kontrol koşusu.
             if std::env::var("GIZMO_ATMO_NOSKY").is_err() {
-            let probe = AssetManager::create_inverted_cube(device);
-            gizmo::gizmo_log!(
-                Info,
-                "ters küp: {} köşe · sınırlar min {:?} maks {:?} · merkez kayması {:?}",
-                probe.vertex_count,
-                (probe.bounds.min.x, probe.bounds.min.y, probe.bounds.min.z),
-                (probe.bounds.max.x, probe.bounds.max.y, probe.bounds.max.z),
-                (probe.center_offset.x, probe.center_offset.y, probe.center_offset.z)
-            );
-            scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_scale(Vec3::splat(
-                    std::env::var("GIZMO_ATMO_SKYSCALE")
-                        .ok()
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(400.0f32),
-                )),
-                // `GIZMO_ATMO_NORMALCUBE=1`: ters küp yerine sıradan küp — ayırıcı deney.
-                if std::env::var("GIZMO_ATMO_NORMALCUBE").is_ok() {
-                    AssetManager::create_cube(device)
-                } else {
-                    AssetManager::create_inverted_cube(device)
-                },
-                // `GIZMO_ATMO_UNLIT=1`: aynı küp, ama Unlit malzemeyle. Ayırıcı deney.
-                if std::env::var("GIZMO_ATMO_UNLIT").is_ok() {
-                    Material::new(white.clone()).with_unlit(Vec4::new(0.20, 0.35, 0.75, 1.0))
-                } else {
-                    Material::new(white.clone()).with_skybox()
-                },
-                MeshRenderer::new(),
-            ));
+                let probe = AssetManager::create_inverted_cube(device);
+                gizmo::gizmo_log!(
+                    Info,
+                    "ters küp: {} köşe · sınırlar min {:?} maks {:?} · merkez kayması {:?}",
+                    probe.vertex_count,
+                    (probe.bounds.min.x, probe.bounds.min.y, probe.bounds.min.z),
+                    (probe.bounds.max.x, probe.bounds.max.y, probe.bounds.max.z),
+                    (
+                        probe.center_offset.x,
+                        probe.center_offset.y,
+                        probe.center_offset.z
+                    )
+                );
+                scene.world.spawn_bundle((
+                    Transform::new(Vec3::ZERO).with_scale(Vec3::splat(
+                        std::env::var("GIZMO_ATMO_SKYSCALE")
+                            .ok()
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(400.0f32),
+                    )),
+                    // `GIZMO_ATMO_NORMALCUBE=1`: ters küp yerine sıradan küp — ayırıcı deney.
+                    if std::env::var("GIZMO_ATMO_NORMALCUBE").is_ok() {
+                        AssetManager::create_cube(device)
+                    } else {
+                        AssetManager::create_inverted_cube(device)
+                    },
+                    // `GIZMO_ATMO_UNLIT=1`: aynı küp, ama Unlit malzemeyle. Ayırıcı deney.
+                    if std::env::var("GIZMO_ATMO_UNLIT").is_ok() {
+                        Material::new(white.clone()).with_unlit(Vec4::new(0.20, 0.35, 0.75, 1.0))
+                    } else {
+                        Material::new(white.clone()).with_skybox()
+                    },
+                    MeshRenderer::new(),
+                ));
             }
 
             // Yer: ortam ışığının okunacağı yüzey. Gölgede kalan tarafı preset'e tepki vermeli.

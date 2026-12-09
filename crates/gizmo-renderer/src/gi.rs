@@ -139,7 +139,11 @@ impl SHCoeffs {
     /// The coefficients back from [`to_gpu_data`](Self::to_gpu_data)'s layout.
     pub fn from_gpu_data(data: &[f32; 28]) -> Self {
         let v = |i: usize| Vec3::new(data[i], data[i + 1], data[i + 2]);
-        Self { l0: v(0), l1: [v(3), v(6), v(9)], l2: [v(12), v(15), v(18), v(21), v(24)] }
+        Self {
+            l0: v(0),
+            l1: [v(3), v(6), v(9)],
+            l2: [v(12), v(15), v(18), v(21), v(24)],
+        }
     }
 
     /// A flat float array ready to be uploaded to the GPU (27 floats).
@@ -327,15 +331,33 @@ mod tests {
         sh.add_directional_light(ahead, Vec3::splat(2.0));
         let lambert = 2.0 / std::f32::consts::PI;
         let facing = sh.evaluate(ahead).x;
-        assert!((facing / lambert - 1.0).abs() < 0.07, "head-on {facing} against Lambert's {lambert}");
+        assert!(
+            (facing / lambert - 1.0).abs() < 0.07,
+            "head-on {facing} against Lambert's {lambert}"
+        );
         let side = ahead.cross(Vec3::X).normalize();
-        assert!(sh.evaluate(side).x < 0.1 * lambert, "side-on {}", sh.evaluate(side).x);
-        assert!(sh.evaluate(-ahead).x < 0.07 * lambert, "behind {}", sh.evaluate(-ahead).x);
+        assert!(
+            sh.evaluate(side).x < 0.1 * lambert,
+            "side-on {}",
+            sh.evaluate(side).x
+        );
+        assert!(
+            sh.evaluate(-ahead).x < 0.07 * lambert,
+            "behind {}",
+            sh.evaluate(-ahead).x
+        );
 
         let mut sky = SHCoeffs::default();
         sky.add_ambient(Vec3::new(0.3, 0.2, 0.1));
         for n in [Vec3::X, Vec3::NEG_Y, ahead] {
-            assert!((sky.evaluate(n) - Vec3::new(0.3, 0.2, 0.1)).abs().max_element() < 1e-4, "{n}: {}", sky.evaluate(n));
+            assert!(
+                (sky.evaluate(n) - Vec3::new(0.3, 0.2, 0.1))
+                    .abs()
+                    .max_element()
+                    < 1e-4,
+                "{n}: {}",
+                sky.evaluate(n)
+            );
         }
     }
 
@@ -376,7 +398,9 @@ mod tests {
 
         // Light from overhead, warm, and a faint sky, into every probe.
         for probe in &mut grid.probes {
-            probe.coeffs.add_directional_light(Vec3::Y, Vec3::new(1.0, 0.9, 0.7) * 2.0);
+            probe
+                .coeffs
+                .add_directional_light(Vec3::Y, Vec3::new(1.0, 0.9, 0.7) * 2.0);
             probe.coeffs.add_ambient(Vec3::new(0.1, 0.1, 0.15));
             probe.is_baked = true;
         }
@@ -385,7 +409,10 @@ mod tests {
         let sampled = grid.sample(Vec3::new(0.0, 2.5, 0.0));
         let up_irr = sampled.evaluate(Vec3::new(0.0, 1.0, 0.0));
         let down_irr = sampled.evaluate(Vec3::new(0.0, -1.0, 0.0));
-        assert!(up_irr.x > 0.0, "Bake sonrası yukarı bakan yüzey aydınlık olmalı");
+        assert!(
+            up_irr.x > 0.0,
+            "Bake sonrası yukarı bakan yüzey aydınlık olmalı"
+        );
         assert!(
             up_irr.x > down_irr.x,
             "Yukarıdan gelen güneş: yukarı bakan yüzey ({}) aşağıdan ({}) daha aydınlık olmalı",
@@ -448,7 +475,10 @@ mod tests {
 
         let data = sh.to_gpu_data();
         let back = SHCoeffs::from_gpu_data(&data);
-        assert_eq!((back.l0, back.l1[0], back.l2[4]), (sh.l0, sh.l1[0], sh.l2[4]));
+        assert_eq!(
+            (back.l0, back.l1[0], back.l2[4]),
+            (sh.l0, sh.l1[0], sh.l2[4])
+        );
         assert_eq!(data[0], 0.5);
         assert_eq!(data[1], 0.6);
         assert_eq!(data[2], 0.7);

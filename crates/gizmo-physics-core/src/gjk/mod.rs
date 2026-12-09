@@ -12,7 +12,9 @@
 //! `simplex`, expansion in `epa`, per-shape support in `support`.
 
 use crate::collision::ContactPoint;
-use crate::components::{BoxShape, CapsuleShape, ColliderShape, ConeShape, CylinderShape, SphereShape};
+use crate::components::{
+    BoxShape, CapsuleShape, ColliderShape, ConeShape, CylinderShape, SphereShape,
+};
 use gizmo_math::Vec3;
 
 const EPA_TOLERANCE: f32 = 0.001;
@@ -60,7 +62,11 @@ impl Gjk {
         let support = |dir: Vec3| {
             let sa = Self::support_point(shape_a, pos_a, rot_a, dir);
             let sb = Self::support_point(shape_b, pos_b, rot_b, -dir);
-            SupportPoint { v: sa - sb, a: sa, b: sb }
+            SupportPoint {
+                v: sa - sb,
+                a: sa,
+                b: sb,
+            }
         };
 
         Self::gjk_with_simplex(support).is_some()
@@ -90,7 +96,11 @@ impl Gjk {
         let support = |dir: Vec3| {
             let sa = Self::support_point(shape_a, pos_a, rot_a, dir);
             let sb = Self::support_point(shape_b, pos_b, rot_b, -dir);
-            SupportPoint { v: sa - sb, a: sa, b: sb }
+            SupportPoint {
+                v: sa - sb,
+                a: sa,
+                b: sb,
+            }
         };
 
         if let Some(simplex) = Self::gjk_with_simplex(support) {
@@ -115,7 +125,6 @@ impl Gjk {
             None
         }
     }
-
 }
 
 // god-file Tier 3 round-2 bölmesi: GJK/EPA metodları alt-modüllerde
@@ -145,7 +154,11 @@ mod tests {
     impl BoxCase {
         fn new(seed: &mut u32) -> Self {
             let mut u = || seeded(seed);
-            let half = Vec3::new(0.025 + 20.0 * u() * u(), 0.025 + 20.0 * u() * u(), 0.025 + 20.0 * u() * u());
+            let half = Vec3::new(
+                0.025 + 20.0 * u() * u(),
+                0.025 + 20.0 * u() * u(),
+                0.025 + 20.0 * u() * u(),
+            );
             let turn = Quat::from_euler(gizmo_math::EulerRot::XYZ, 6.3 * u(), 6.3 * u(), 6.3 * u());
             let at = Vec3::new(10.0 * u() - 5.0, 10.0 * u() - 5.0, 10.0 * u() - 5.0);
             Self { half, turn, at }
@@ -165,9 +178,16 @@ mod tests {
             (p - p.clamp(-self.half, self.half)).length()
         }
 
-        fn gjk_against(&self, shape: &crate::components::ColliderShape, pos: Vec3, rot: Quat) -> f32 {
+        fn gjk_against(
+            &self,
+            shape: &crate::components::ColliderShape,
+            pos: Vec3,
+            rot: Quat,
+        ) -> f32 {
             let bx = crate::components::Collider::box_collider(self.half).shape;
-            Gjk::shape_distance(shape, pos, rot, &bx, self.at, self.turn).unwrap().0
+            Gjk::shape_distance(shape, pos, rot, &bx, self.at, self.turn)
+                .unwrap()
+                .0
         }
     }
 
@@ -191,8 +211,16 @@ mod tests {
             if exact <= 1e-4 {
                 continue;
             }
-            let d = case.gjk_against(&Collider::sphere(r).shape, case.at + case.turn * centre_local, Quat::IDENTITY);
-            assert!((d - exact).abs() <= 2e-4, "a {r} m ball against a box of half extents {:?}: GJK {d}, exact {exact}", case.half);
+            let d = case.gjk_against(
+                &Collider::sphere(r).shape,
+                case.at + case.turn * centre_local,
+                Quat::IDENTITY,
+            );
+            assert!(
+                (d - exact).abs() <= 2e-4,
+                "a {r} m ball against a box of half extents {:?}: GJK {d}, exact {exact}",
+                case.half
+            );
         }
     }
 
@@ -207,7 +235,11 @@ mod tests {
         let mut seed = 13u32;
         for _ in 0..2000 {
             let case = BoxCase::new(&mut seed);
-            let small = Vec3::new(0.02 + 0.6 * seeded(&mut seed), 0.02 + 0.6 * seeded(&mut seed), 0.02 + 0.6 * seeded(&mut seed));
+            let small = Vec3::new(
+                0.02 + 0.6 * seeded(&mut seed),
+                0.02 + 0.6 * seeded(&mut seed),
+                0.02 + 0.6 * seeded(&mut seed),
+            );
             let gap = 0.0005 + 2.0 * seeded(&mut seed) * seeded(&mut seed);
             let centre_local = case.outside(&mut seed, gap);
             // Pushed out by its own half extents along the side it is on, so it clears the box.
@@ -217,8 +249,16 @@ mod tests {
             if exact <= 1e-4 {
                 continue;
             }
-            let d = case.gjk_against(&Collider::box_collider(small).shape, case.at + case.turn * centre_local, case.turn);
-            assert!((d - exact).abs() <= 2e-4, "a box of half extents {small:?} against one of {:?}: GJK {d}, exact {exact}", case.half);
+            let d = case.gjk_against(
+                &Collider::box_collider(small).shape,
+                case.at + case.turn * centre_local,
+                case.turn,
+            );
+            assert!(
+                (d - exact).abs() <= 2e-4,
+                "a box of half extents {small:?} against one of {:?}: GJK {d}, exact {exact}",
+                case.half
+            );
         }
         let mut seed = 17u32;
         for _ in 0..2000 {
@@ -230,10 +270,21 @@ mod tests {
             if exact <= 1e-4 {
                 continue;
             }
-            let (ball, bx) = (Collider::sphere(r).shape, Collider::box_collider(case.half).shape);
+            let (ball, bx) = (
+                Collider::sphere(r).shape,
+                Collider::box_collider(case.half).shape,
+            );
             let centre = case.at + case.turn * centre_local;
-            let (d, _) = Gjk::distance(|v: Vec3| Gjk::support_point(&ball, centre, Quat::IDENTITY, v) - Gjk::support_point(&bx, case.at, case.turn, -v)).unwrap();
-            assert!((d - exact).abs() <= 1e-3, "a {r} m ball, whole, against a box of half extents {:?}: GJK {d}, exact {exact}", case.half);
+            let (d, _) = Gjk::distance(|v: Vec3| {
+                Gjk::support_point(&ball, centre, Quat::IDENTITY, v)
+                    - Gjk::support_point(&bx, case.at, case.turn, -v)
+            })
+            .unwrap();
+            assert!(
+                (d - exact).abs() <= 1e-3,
+                "a {r} m ball, whole, against a box of half extents {:?}: GJK {d}, exact {exact}",
+                case.half
+            );
         }
     }
 
@@ -246,8 +297,16 @@ mod tests {
         let mut seed = 11u32;
         for _ in 0..2000 {
             let case = BoxCase::new(&mut seed);
-            let (r, half_height) = (0.02 + 0.4 * seeded(&mut seed), 0.05 + 3.0 * seeded(&mut seed));
-            let rot = Quat::from_euler(gizmo_math::EulerRot::XYZ, 6.3 * seeded(&mut seed), 6.3 * seeded(&mut seed), 0.0);
+            let (r, half_height) = (
+                0.02 + 0.4 * seeded(&mut seed),
+                0.05 + 3.0 * seeded(&mut seed),
+            );
+            let rot = Quat::from_euler(
+                gizmo_math::EulerRot::XYZ,
+                6.3 * seeded(&mut seed),
+                6.3 * seeded(&mut seed),
+                0.0,
+            );
             let gap = 0.0005 + 2.0 * seeded(&mut seed) * seeded(&mut seed);
             // The capsule's nearest end placed `gap + r` off the box, the rest of it leaning away
             // or across: the exact distance is measured, not assumed.
@@ -255,13 +314,21 @@ mod tests {
             let axis_world = rot * Vec3::Y;
             let axis_local = case.turn.inverse() * axis_world;
             let outward = end_local - end_local.clamp(-case.half, case.half);
-            let away = if axis_local.dot(outward) >= 0.0 { 1.0 } else { -1.0 };
+            let away = if axis_local.dot(outward) >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
             let centre_local = end_local + axis_local * (away * half_height);
             let along = |t: f32| case.distance_local(centre_local + axis_local * t);
             let (mut lo, mut hi) = (-half_height, half_height);
             for _ in 0..200 {
                 let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
-                if along(m1) < along(m2) { hi = m2 } else { lo = m1 }
+                if along(m1) < along(m2) {
+                    hi = m2
+                } else {
+                    lo = m1
+                }
             }
             let exact = along(0.5 * (lo + hi)) - r;
             if exact <= 1e-4 {
@@ -354,11 +421,40 @@ mod tests {
 
     /// A step of a ball falling at `speed` towards whatever is below it, `gap` above it, in both pair
     /// orders: the contact (ball first) and the contact (surface first).
-    fn falling_ball(surface: &ColliderShape, surface_at: Vec3, ball_at: Vec3, velocity: Vec3) -> (Option<ContactPoint>, Option<ContactPoint>) {
+    fn falling_ball(
+        surface: &ColliderShape,
+        surface_at: Vec3,
+        ball_at: Vec3,
+        velocity: Vec3,
+    ) -> (Option<ContactPoint>, Option<ContactPoint>) {
         let ball = ColliderShape::Sphere(SphereShape { radius: 0.3 });
         let dt = 1.0 / 60.0;
-        let ball_first = Gjk::speculative_contact(&ball, ball_at, Quat::IDENTITY, velocity, 1.0, surface, surface_at, Quat::IDENTITY, Vec3::ZERO, 0.0, dt);
-        let surface_first = Gjk::speculative_contact(surface, surface_at, Quat::IDENTITY, Vec3::ZERO, 0.0, &ball, ball_at, Quat::IDENTITY, velocity, 1.0, dt);
+        let ball_first = Gjk::speculative_contact(
+            &ball,
+            ball_at,
+            Quat::IDENTITY,
+            velocity,
+            1.0,
+            surface,
+            surface_at,
+            Quat::IDENTITY,
+            Vec3::ZERO,
+            0.0,
+            dt,
+        );
+        let surface_first = Gjk::speculative_contact(
+            surface,
+            surface_at,
+            Quat::IDENTITY,
+            Vec3::ZERO,
+            0.0,
+            &ball,
+            ball_at,
+            Quat::IDENTITY,
+            velocity,
+            1.0,
+            dt,
+        );
         (ball_first, surface_first)
     }
 
@@ -370,15 +466,40 @@ mod tests {
     fn a_heightfield_gives_a_speculative_contact_from_its_triangles() {
         let field = crate::components::Collider::heightfield(vec![0.0; 25], 5, 5, Vec3::ONE).shape;
         // 5 cm above the flat field, falling 10 cm this step.
-        let (ball_first, surface_first) = falling_ball(&field, Vec3::ZERO, Vec3::new(0.3, 0.35, 0.2), Vec3::new(0.0, -6.0, 0.0));
+        let (ball_first, surface_first) = falling_ball(
+            &field,
+            Vec3::ZERO,
+            Vec3::new(0.3, 0.35, 0.2),
+            Vec3::new(0.0, -6.0, 0.0),
+        );
         let c = ball_first.expect("the ball reaches the ground this step");
-        assert!(c.normal.dot(-Vec3::Y) > 0.99, "ball → ground points down: {:?}", c.normal);
-        assert!((c.penetration + 0.04).abs() < 2e-3, "it may close the 5 cm gap less the 1 cm skin: {}", c.penetration);
+        assert!(
+            c.normal.dot(-Vec3::Y) > 0.99,
+            "ball → ground points down: {:?}",
+            c.normal
+        );
+        assert!(
+            (c.penetration + 0.04).abs() < 2e-3,
+            "it may close the 5 cm gap less the 1 cm skin: {}",
+            c.penetration
+        );
         let c = surface_first.expect("the same contact, the other way round");
-        assert!(c.normal.dot(Vec3::Y) > 0.99, "ground → ball points up: {:?}", c.normal);
+        assert!(
+            c.normal.dot(Vec3::Y) > 0.99,
+            "ground → ball points up: {:?}",
+            c.normal
+        );
         // Moving along the ground, not onto it: nothing to stop.
-        let (sideways, _) = falling_ball(&field, Vec3::ZERO, Vec3::new(0.3, 0.35, 0.2), Vec3::new(6.0, 0.0, 0.0));
-        assert!(sideways.is_none(), "a ball moving along the ground got a contact: {sideways:?}");
+        let (sideways, _) = falling_ball(
+            &field,
+            Vec3::ZERO,
+            Vec3::new(0.3, 0.35, 0.2),
+            Vec3::new(6.0, 0.0, 0.0),
+        );
+        assert!(
+            sideways.is_none(),
+            "a ball moving along the ground got a contact: {sideways:?}"
+        );
     }
 
     /// **A triangle mesh's speculative contact comes from its triangles, not from its hull.** A
@@ -389,19 +510,45 @@ mod tests {
     fn a_concave_mesh_gives_speculative_contacts_from_its_triangles_only() {
         // Floor at y = 0 (x, z in ±2), walls at x = ±2 up to y = 3.
         let v = vec![
-            Vec3::new(-2.0, 0.0, -2.0), Vec3::new(2.0, 0.0, -2.0), Vec3::new(2.0, 0.0, 2.0), Vec3::new(-2.0, 0.0, 2.0),
-            Vec3::new(-2.0, 3.0, -2.0), Vec3::new(-2.0, 3.0, 2.0), Vec3::new(2.0, 3.0, -2.0), Vec3::new(2.0, 3.0, 2.0),
+            Vec3::new(-2.0, 0.0, -2.0),
+            Vec3::new(2.0, 0.0, -2.0),
+            Vec3::new(2.0, 0.0, 2.0),
+            Vec3::new(-2.0, 0.0, 2.0),
+            Vec3::new(-2.0, 3.0, -2.0),
+            Vec3::new(-2.0, 3.0, 2.0),
+            Vec3::new(2.0, 3.0, -2.0),
+            Vec3::new(2.0, 3.0, 2.0),
         ];
         let i = vec![0, 2, 1, 0, 3, 2, 0, 4, 5, 0, 5, 3, 1, 2, 7, 1, 7, 6];
         let trough = crate::components::Collider::trimesh(v, i).shape;
         // In the middle, 1.5 m above the floor, moving across: nothing within reach.
-        let (middle, _) = falling_ball(&trough, Vec3::ZERO, Vec3::new(0.0, 1.5, 0.0), Vec3::new(6.0, 0.0, 0.0));
-        assert!(middle.is_none(), "a contact in the middle of the trough, against its hull: {middle:?}");
+        let (middle, _) = falling_ball(
+            &trough,
+            Vec3::ZERO,
+            Vec3::new(0.0, 1.5, 0.0),
+            Vec3::new(6.0, 0.0, 0.0),
+        );
+        assert!(
+            middle.is_none(),
+            "a contact in the middle of the trough, against its hull: {middle:?}"
+        );
         // 5 cm above the floor, falling onto it.
-        let (ball_first, surface_first) = falling_ball(&trough, Vec3::ZERO, Vec3::new(0.0, 0.35, 0.0), Vec3::new(0.0, -6.0, 0.0));
+        let (ball_first, surface_first) = falling_ball(
+            &trough,
+            Vec3::ZERO,
+            Vec3::new(0.0, 0.35, 0.0),
+            Vec3::new(0.0, -6.0, 0.0),
+        );
         let c = ball_first.expect("the ball reaches the floor this step");
-        assert!(c.normal.dot(-Vec3::Y) > 0.99, "ball → floor points down: {:?}", c.normal);
-        assert!(surface_first.is_some_and(|c| c.normal.dot(Vec3::Y) > 0.99), "the other way round: {surface_first:?}");
+        assert!(
+            c.normal.dot(-Vec3::Y) > 0.99,
+            "ball → floor points down: {:?}",
+            c.normal
+        );
+        assert!(
+            surface_first.is_some_and(|c| c.normal.dot(Vec3::Y) > 0.99),
+            "the other way round: {surface_first:?}"
+        );
     }
 
     /// **A plane's speculative contact is measured, not taken from a support function** — a plane
@@ -409,12 +556,31 @@ mod tests {
     #[test]
     fn a_plane_gives_a_speculative_contact() {
         let plane = crate::components::Collider::plane(Vec3::Y, 0.0).shape;
-        let (ball_first, surface_first) = falling_ball(&plane, Vec3::ZERO, Vec3::new(4.0, 0.35, -3.0), Vec3::new(0.0, -6.0, 0.0));
+        let (ball_first, surface_first) = falling_ball(
+            &plane,
+            Vec3::ZERO,
+            Vec3::new(4.0, 0.35, -3.0),
+            Vec3::new(0.0, -6.0, 0.0),
+        );
         let c = ball_first.expect("the ball reaches the plane this step");
-        assert!(c.normal.dot(-Vec3::Y) > 0.99 && (c.penetration + 0.04).abs() < 2e-3, "{c:?}");
-        assert!(surface_first.is_some_and(|c| c.normal.dot(Vec3::Y) > 0.99), "the other way round: {surface_first:?}");
-        let (away, _) = falling_ball(&plane, Vec3::ZERO, Vec3::new(4.0, 0.35, -3.0), Vec3::new(0.0, 6.0, 0.0));
-        assert!(away.is_none(), "a ball leaving the plane got a contact: {away:?}");
+        assert!(
+            c.normal.dot(-Vec3::Y) > 0.99 && (c.penetration + 0.04).abs() < 2e-3,
+            "{c:?}"
+        );
+        assert!(
+            surface_first.is_some_and(|c| c.normal.dot(Vec3::Y) > 0.99),
+            "the other way round: {surface_first:?}"
+        );
+        let (away, _) = falling_ball(
+            &plane,
+            Vec3::ZERO,
+            Vec3::new(4.0, 0.35, -3.0),
+            Vec3::new(0.0, 6.0, 0.0),
+        );
+        assert!(
+            away.is_none(),
+            "a ball leaving the plane got a contact: {away:?}"
+        );
     }
 
     #[test]
@@ -450,7 +616,9 @@ mod tests {
     #[test]
     fn a_speculative_contact_inside_the_skin_closes_the_rest_and_is_still_negative() {
         let ball = ColliderShape::Sphere(SphereShape { radius: 0.3 });
-        let floor = ColliderShape::Box(BoxShape { half_extents: Vec3::new(5.0, 0.1, 5.0) });
+        let floor = ColliderShape::Box(BoxShape {
+            half_extents: Vec3::new(5.0, 0.1, 5.0),
+        });
         let c = Gjk::speculative_contact(
             &floor,
             Vec3::new(0.0, -0.1, 0.0),
@@ -465,8 +633,16 @@ mod tests {
             1.0 / 60.0,
         )
         .expect("5 mm away at 1 m/s: it arrives this step");
-        assert!(c.penetration < 0.0, "a 5 mm gap read as touching: {}", c.penetration);
-        assert!((c.penetration + 0.005).abs() < 5e-4, "inside the skin it closes the 5 mm: {}", c.penetration);
+        assert!(
+            c.penetration < 0.0,
+            "a 5 mm gap read as touching: {}",
+            c.penetration
+        );
+        assert!(
+            (c.penetration + 0.005).abs() < 5e-4,
+            "inside the skin it closes the 5 mm: {}",
+            c.penetration
+        );
     }
 
     /// The repro that motivated rewriting CA: a swept box with a LATERAL OFFSET.
@@ -502,7 +678,10 @@ mod tests {
                 (toi - 0.2).abs() < 5e-3,
                 "z={z}: TOI {toi} should be 0.2 (face contact at x=4.5)"
             );
-            assert!(normal.x < -0.99, "z={z}: impact normal should be -x, got {normal:?}");
+            assert!(
+                normal.x < -0.99,
+                "z={z}: impact normal should be -x, got {normal:?}"
+            );
         }
 
         // Beyond the combined half-extents there is no z-overlap: a genuine miss.
@@ -517,7 +696,10 @@ mod tests {
             Vec3::ZERO,
             1.0,
         );
-        assert!(miss.is_none(), "a sweep that passes beside the box must report no hit");
+        assert!(
+            miss.is_none(),
+            "a sweep that passes beside the box must report no hit"
+        );
     }
 
     /// Analytic oracle. Sphere-sphere TOI has a closed form, so this pins the numeric
@@ -558,16 +740,27 @@ mod tests {
             let vel = Vec3::new(20.0, 0.0, 0.0);
             let start = Vec3::new(0.0, 0.0, z);
             let (toi, _) = Gjk::conservative_advancement(
-                &shape, start, Quat::IDENTITY, vel, &shape,
-                Vec3::new(5.0, 0.0, 0.0), Quat::IDENTITY, Vec3::ZERO, 1.0,
+                &shape,
+                start,
+                Quat::IDENTITY,
+                vel,
+                &shape,
+                Vec3::new(5.0, 0.0, 0.0),
+                Quat::IDENTITY,
+                Vec3::ZERO,
+                1.0,
             )
             .expect("impact");
 
             let just_before = start + vel * (toi - 1e-3).max(0.0);
             assert!(
                 !Gjk::test_collision(
-                    &shape, just_before, Quat::IDENTITY,
-                    &shape, Vec3::new(5.0, 0.0, 0.0), Quat::IDENTITY
+                    &shape,
+                    just_before,
+                    Quat::IDENTITY,
+                    &shape,
+                    Vec3::new(5.0, 0.0, 0.0),
+                    Quat::IDENTITY
                 ),
                 "z={z}: the shapes must still be apart just before the reported TOI"
             );
@@ -583,8 +776,15 @@ mod tests {
         });
         for vel in [Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0)] {
             let (toi, _) = Gjk::conservative_advancement(
-                &shape, Vec3::ZERO, Quat::IDENTITY, vel,
-                &shape, Vec3::new(0.3, 0.0, 0.0), Quat::IDENTITY, Vec3::ZERO, 1.0,
+                &shape,
+                Vec3::ZERO,
+                Quat::IDENTITY,
+                vel,
+                &shape,
+                Vec3::new(0.3, 0.0, 0.0),
+                Quat::IDENTITY,
+                Vec3::ZERO,
+                1.0,
             )
             .unwrap_or_else(|| panic!("overlapping at t=0 with vel={vel:?} is a hit, not a miss"));
             assert_eq!(toi, 0.0);
@@ -598,11 +798,20 @@ mod tests {
         let shape = ColliderShape::Sphere(SphereShape { radius: 0.5 });
         // A at x=-5 closing at 10 u/s touches at t = 0.9 exactly.
         let hit = Gjk::conservative_advancement(
-            &shape, Vec3::new(-5.0, 0.0, 0.0), Quat::IDENTITY, Vec3::new(10.0, 0.0, 0.0),
-            &shape, Vec3::new(5.0, 0.0, 0.0), Quat::IDENTITY, Vec3::ZERO,
+            &shape,
+            Vec3::new(-5.0, 0.0, 0.0),
+            Quat::IDENTITY,
+            Vec3::new(10.0, 0.0, 0.0),
+            &shape,
+            Vec3::new(5.0, 0.0, 0.0),
+            Quat::IDENTITY,
+            Vec3::ZERO,
             0.9,
         );
-        assert!(hit.is_some(), "a contact exactly at max_t must not be dropped");
+        assert!(
+            hit.is_some(),
+            "a contact exactly at max_t must not be dropped"
+        );
     }
 
     #[test]
@@ -625,11 +834,17 @@ mod tests {
             2.0,
         );
         let (toi, normal) = hit.expect("CA must find the sphere-sphere impact within max_t");
-        assert!((toi - 0.9).abs() < 0.02, "TOI wrong: {toi} (expected ≈ 0.9)");
+        assert!(
+            (toi - 0.9).abs() < 0.02,
+            "TOI wrong: {toi} (expected ≈ 0.9)"
+        );
         // Was `normal.x.abs() > 0.99`, which the `Vec3::X` fallback `distance()` emits for a
         // near-zero gap satisfies just as well — a vacuous assertion. The true B→A axis is
         // -X, so pin the sign: this is what proves the `reliable_n` carry-back works.
-        assert!(normal.x < -0.99, "impact normal must be -x (B→A), got {normal:?}");
+        assert!(
+            normal.x < -0.99,
+            "impact normal must be -x (B→A), got {normal:?}"
+        );
 
         // Separating (moving apart) ⇒ no impact.
         let miss = Gjk::conservative_advancement(
@@ -643,7 +858,10 @@ mod tests {
             Vec3::ZERO,
             2.0,
         );
-        assert!(miss.is_none(), "separating spheres must not report an impact");
+        assert!(
+            miss.is_none(),
+            "separating spheres must not report an impact"
+        );
     }
 
     #[test]
@@ -662,7 +880,11 @@ mod tests {
             a: Vec3::ZERO,
             b: Vec3::ZERO,
         };
-        let simplex = [mk(0.0, 0.0, -0.01), mk(1.0, 0.0, -0.01), mk(0.0, 1.0, -0.01)];
+        let simplex = [
+            mk(0.0, 0.0, -0.01),
+            mk(1.0, 0.0, -0.01),
+            mk(0.0, 1.0, -0.01),
+        ];
         let n = Gjk::compute_face_normal(&simplex, 0, 1, 2);
         assert!(
             n.z > 0.9,

@@ -29,7 +29,9 @@ pub fn setup_studio_scene(
 
     // Custom Skybox or proper horizon color
     world.insert_resource(asset_manager);
-    world.insert_resource(gizmo::core::asset::Assets::<gizmo::renderer::components::Mesh>::default());
+    world.insert_resource(gizmo::core::asset::Assets::<
+        gizmo::renderer::components::Mesh,
+    >::default());
 
     let cam = spawn_editor_camera(world);
     let game_cam = spawn_game_camera(world);
@@ -67,7 +69,11 @@ pub fn setup_studio_scene(
 }
 
 /// The default sun, with its icon: three crossed bars, editor furniture under it.
-fn spawn_sun(world: &mut World, renderer: &gizmo::renderer::Renderer, white_tex: &std::sync::Arc<gizmo::wgpu::BindGroup>) {
+fn spawn_sun(
+    world: &mut World,
+    renderer: &gizmo::renderer::Renderer,
+    white_tex: &std::sync::Arc<gizmo::wgpu::BindGroup>,
+) {
     // Light (Güneş objesini görselleştir)
     let light = world.spawn();
     world.add_component(
@@ -81,7 +87,10 @@ fn spawn_sun(world: &mut World, renderer: &gizmo::renderer::Renderer, white_tex:
             -std::f32::consts::FRAC_PI_4,
         )),
     );
-    world.add_component(light, gizmo::physics::components::GlobalTransform::default());
+    world.add_component(
+        light,
+        gizmo::physics::components::GlobalTransform::default(),
+    );
     world.add_component(
         light,
         gizmo::renderer::components::DirectionalLight::new(
@@ -92,31 +101,46 @@ fn spawn_sun(world: &mut World, renderer: &gizmo::renderer::Renderer, white_tex:
     );
 
     // Light Icon (Kesişen prizmalar ile yıldız/güneş imgesi)
-    let icons = [Vec3::new(0.04, 0.6, 0.04), Vec3::new(0.6, 0.04, 0.04), Vec3::new(0.04, 0.04, 0.6)]
-        .into_iter()
-        .zip(1..)
-        .map(|(scale, n)| {
-            let icon = world.spawn();
-            world.add_component(icon, gizmo::core::component::EntityName(format!("Editor Light Icon {n}")));
-            world.add_component(icon, Transform::new(Vec3::ZERO).with_scale(scale));
-            world.add_component(icon, gizmo::physics::components::GlobalTransform::default());
-            world.add_component(icon, gizmo::renderer::asset::AssetManager::create_cube(&renderer.device));
-            world.add_component(
-                icon,
-                gizmo::prelude::Material::new(white_tex.clone()).with_unlit(Vec4::new(1.0, 0.8, 0.1, 1.0)),
-            );
-            world.add_component(icon, gizmo::renderer::components::MeshRenderer::new());
-            world.add_component(icon, gizmo::core::component::Parent(light));
-            world.add_component(icon, gizmo::core::component::EditorOnly);
-            icon
-        })
-        .collect();
+    let icons = [
+        Vec3::new(0.04, 0.6, 0.04),
+        Vec3::new(0.6, 0.04, 0.04),
+        Vec3::new(0.04, 0.04, 0.6),
+    ]
+    .into_iter()
+    .zip(1..)
+    .map(|(scale, n)| {
+        let icon = world.spawn();
+        world.add_component(
+            icon,
+            gizmo::core::component::EntityName(format!("Editor Light Icon {n}")),
+        );
+        world.add_component(icon, Transform::new(Vec3::ZERO).with_scale(scale));
+        world.add_component(icon, gizmo::physics::components::GlobalTransform::default());
+        world.add_component(
+            icon,
+            gizmo::renderer::asset::AssetManager::create_cube(&renderer.device),
+        );
+        world.add_component(
+            icon,
+            gizmo::prelude::Material::new(white_tex.clone())
+                .with_unlit(Vec4::new(1.0, 0.8, 0.1, 1.0)),
+        );
+        world.add_component(icon, gizmo::renderer::components::MeshRenderer::new());
+        world.add_component(icon, gizmo::core::component::Parent(light));
+        world.add_component(icon, gizmo::core::component::EditorOnly);
+        icon
+    })
+    .collect();
 
     world.add_component(light, gizmo::core::component::Children(icons));
 }
 
 /// The editor's guidelines: a root, and under it the grid.
-fn spawn_guidelines(world: &mut World, renderer: &gizmo::renderer::Renderer, white_tex: &std::sync::Arc<gizmo::wgpu::BindGroup>) {
+fn spawn_guidelines(
+    world: &mut World,
+    renderer: &gizmo::renderer::Renderer,
+    white_tex: &std::sync::Arc<gizmo::wgpu::BindGroup>,
+) {
     // Editor Gizmos Root Node
     let gizmo_root = world.spawn();
     world.add_component(
@@ -124,7 +148,10 @@ fn spawn_guidelines(world: &mut World, renderer: &gizmo::renderer::Renderer, whi
         gizmo::core::component::EntityName("Editor Guidelines".to_string()),
     );
     world.add_component(gizmo_root, Transform::new(Vec3::ZERO));
-    world.add_component(gizmo_root, gizmo::physics::components::GlobalTransform::default());
+    world.add_component(
+        gizmo_root,
+        gizmo::physics::components::GlobalTransform::default(),
+    );
     // Everything under this root is editor furniture. The marker is per-entity rather than
     // inherited because batching sees components, not ancestry — see `EditorOnly`.
     world.add_component(gizmo_root, gizmo::core::component::EditorOnly);
@@ -137,7 +164,10 @@ fn spawn_guidelines(world: &mut World, renderer: &gizmo::renderer::Renderer, whi
         gizmo::core::component::EntityName("Editor Grid".to_string()),
     );
     world.add_component(grid_entity, Transform::new(Vec3::ZERO));
-    world.add_component(grid_entity, gizmo::physics::components::GlobalTransform::default());
+    world.add_component(
+        grid_entity,
+        gizmo::physics::components::GlobalTransform::default(),
+    );
     world.add_component(grid_entity, gizmo::core::component::Parent(gizmo_root));
 
     let grid_mesh =
@@ -161,19 +191,29 @@ fn spawn_guidelines(world: &mut World, renderer: &gizmo::renderer::Renderer, whi
     // tam kalbinde 0 GPU sızıntısı ile çizilmektedir! Bu yüzden gereksiz Transform küplerini sildik.
 
     // Attach all children to root
-    world.add_component(gizmo_root, gizmo::core::component::Children(vec![grid_entity]));
+    world.add_component(
+        gizmo_root,
+        gizmo::core::component::Children(vec![grid_entity]),
+    );
 }
 
 /// The default cube, to have something to interact with: solid, since a collider on its own is
 /// static geometry.
-fn spawn_default_cube(world: &mut World, renderer: &gizmo::renderer::Renderer, white_tex: &std::sync::Arc<gizmo::wgpu::BindGroup>) {
+fn spawn_default_cube(
+    world: &mut World,
+    renderer: &gizmo::renderer::Renderer,
+    white_tex: &std::sync::Arc<gizmo::wgpu::BindGroup>,
+) {
     let cube1 = world.spawn();
     world.add_component(
         cube1,
         gizmo::core::component::EntityName("Default Cube".to_string()),
     );
     world.add_component(cube1, Transform::new(Vec3::new(0.0, 0.0, 0.0))); // Tam Merkez!
-    world.add_component(cube1, gizmo::physics::components::GlobalTransform::default());
+    world.add_component(
+        cube1,
+        gizmo::physics::components::GlobalTransform::default(),
+    );
     world.add_component(
         cube1,
         gizmo::renderer::asset::AssetManager::create_cube(&renderer.device),
@@ -223,17 +263,14 @@ fn spawn_editor_camera(world: &mut World) -> Entity {
     );
     world.add_component(
         cam,
-        Transform::new(Vec3::new(0.0, 8.0, 18.0))
-            .with_rotation(gizmo::renderer::components::Camera::rotation_from(-std::f32::consts::FRAC_PI_2, -0.4)),
+        Transform::new(Vec3::new(0.0, 8.0, 18.0)).with_rotation(
+            gizmo::renderer::components::Camera::rotation_from(-std::f32::consts::FRAC_PI_2, -0.4),
+        ),
     );
     world.add_component(cam, gizmo::physics::components::GlobalTransform::default());
     world.add_component(
         cam,
-        gizmo::renderer::components::Camera::new(
-            60.0_f32.to_radians(),
-            0.1,
-            1000.0,
-            true),
+        gizmo::renderer::components::Camera::new(60.0_f32.to_radians(), 0.1, 1000.0, true),
     );
     cam
 }
@@ -255,10 +292,14 @@ fn spawn_game_camera(world: &mut World) -> Entity {
             .unwrap_or((0.0, 0.0));
     world.add_component(
         game_cam,
-        Transform::new(game_cam_pos)
-            .with_rotation(gizmo::renderer::components::Camera::rotation_from(game_cam_yaw, game_cam_pitch)),
+        Transform::new(game_cam_pos).with_rotation(
+            gizmo::renderer::components::Camera::rotation_from(game_cam_yaw, game_cam_pitch),
+        ),
     );
-    world.add_component(game_cam, gizmo::physics::components::GlobalTransform::default());
+    world.add_component(
+        game_cam,
+        gizmo::physics::components::GlobalTransform::default(),
+    );
     world.add_component(
         game_cam,
         gizmo::renderer::components::Camera::new(
@@ -272,7 +313,11 @@ fn spawn_game_camera(world: &mut World) -> Entity {
 }
 
 /// The meshes the ➕ menu's primitives are spawned with.
-fn insert_debug_assets(world: &mut World, renderer: &gizmo::renderer::Renderer, white_tex: &std::sync::Arc<gizmo::wgpu::BindGroup>) {
+fn insert_debug_assets(
+    world: &mut World,
+    renderer: &gizmo::renderer::Renderer,
+    white_tex: &std::sync::Arc<gizmo::wgpu::BindGroup>,
+) {
     // Every dimension here comes from `PrimitiveSize`, which the spawned colliders read too —
     // see the type's own note for what happened when they were two separate numbers.
     use crate::state::PrimitiveSize as PS;
@@ -314,7 +359,8 @@ fn component_registry() -> gizmo::core::ComponentRegistry {
     // lights for ever. Three entries rather than one "Light" section with a type switch, because
     // that is the shape the editor already has: `PointLight` is its own entry and
     // `inspector/light.rs` is already one section per type.
-    let _ = component_registry.register::<gizmo::renderer::components::DirectionalLight>("DirectionalLight");
+    let _ = component_registry
+        .register::<gizmo::renderer::components::DirectionalLight>("DirectionalLight");
     let _ = component_registry.register::<gizmo::renderer::components::SpotLight>("SpotLight");
     let _ = component_registry.register::<gizmo::renderer::components::RectLight>("RectLight");
     // The authored look. Reachable from the ➕ menu as well as from the environment panel's own
@@ -327,25 +373,31 @@ fn component_registry() -> gizmo::core::ComponentRegistry {
     let _ = component_registry.register::<gizmo::renderer::components::Sprite>("Sprite");
     let _ = component_registry.register::<gizmo::renderer::components::Text>("Text");
     let _ = component_registry.register::<gizmo::scripting::Script>("Script");
-    let _ = component_registry.register::<gizmo::renderer::components::ParticleEmitter>("ParticleEmitter");
+    let _ = component_registry
+        .register::<gizmo::renderer::components::ParticleEmitter>("ParticleEmitter");
     let _ = component_registry.register::<gizmo::prelude::AudioSource>("AudioSource");
     let _ = component_registry.register::<gizmo::renderer::components::Terrain>("Terrain");
     let _ = component_registry.register::<gizmo::physics::components::Hitbox>("Hitbox");
     let _ = component_registry.register::<gizmo::physics::components::Hurtbox>("Hurtbox");
-    let _ = component_registry.register::<gizmo::renderer::components::BoneAttachment>("BoneAttachment");
-    let _ = component_registry.register::<gizmo::physics::components::fighter::FighterController>("FighterController");
+    let _ = component_registry
+        .register::<gizmo::renderer::components::BoneAttachment>("BoneAttachment");
+    let _ = component_registry
+        .register::<gizmo::physics::components::fighter::FighterController>("FighterController");
     let _ = component_registry.register::<gizmo::ai::components::NavAgent>("NavAgent");
     let _ = component_registry.register::<gizmo::ai::BehaviorTree>("BehaviorTree");
     // The scene's fluid and what stands in it: both reach the GPU solver through the frame
     // preparation, so adding one here is what puts water in the scene.
-    let _ = component_registry.register::<gizmo::physics::components::FluidSimulation>("FluidSimulation");
-    let _ = component_registry.register::<gizmo::renderer::components::FluidInteractor>("FluidInteractor");
+    let _ = component_registry
+        .register::<gizmo::physics::components::FluidSimulation>("FluidSimulation");
+    let _ = component_registry
+        .register::<gizmo::renderer::components::FluidInteractor>("FluidInteractor");
     // The limbs the engine bends: added from ➕ and edited in the inspector's generic rows — a
     // chain's tip bone by name, its target and pole as world points, its weight.
     let _ = component_registry.register::<gizmo::renderer::ik::IkChains>("IkChains");
     // Keyed transforms and fields — a door, a platform, a camera move, a pulsing lamp — which the
     // ANIMATION tab keys.
-    let _ = component_registry.register::<gizmo::renderer::keyed_animation::KeyedAnimationPlayer>("KeyedAnimationPlayer");
+    let _ = component_registry
+        .register::<gizmo::renderer::keyed_animation::KeyedAnimationPlayer>("KeyedAnimationPlayer");
     component_registry
 }
 
@@ -358,7 +410,10 @@ fn insert_script_engine(world: &mut World) {
             tracing::info!("🚀 Gizmo Studio Script Motoru Başlatıldı.");
             world.insert_resource(engine);
         }
-        Err(error) => tracing::error!(?error, "❌ Gizmo Studio Script Motoru Başlatılamadı — scriptler çalışmayacak"),
+        Err(error) => tracing::error!(
+            ?error,
+            "❌ Gizmo Studio Script Motoru Başlatılamadı — scriptler çalışmayacak"
+        ),
     }
 }
 

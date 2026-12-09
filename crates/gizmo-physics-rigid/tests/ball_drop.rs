@@ -26,14 +26,24 @@ fn rest_of_a_drop(floor: Collider, radius: f32) -> Vec3 {
         world.tick += 1;
         physics_step_system(&world, 1.0 / 60.0);
     }
-    world.query::<&Transform>().get(ball).map(|t| t.position).expect("the ball")
+    world
+        .query::<&Transform>()
+        .get(ball)
+        .map(|t| t.position)
+        .expect("the ball")
 }
 
 #[test]
 fn a_ball_dropped_straight_rests_where_it_fell() {
     let corners: Vec<Vec3> = [-1.0f32, 1.0]
         .iter()
-        .flat_map(|&x| [-1.0f32, 1.0].iter().flat_map(move |&y| [-1.0f32, 1.0].iter().map(move |&z| Vec3::new(5.0 * x, 0.2 * y, 5.0 * z))))
+        .flat_map(|&x| {
+            [-1.0f32, 1.0].iter().flat_map(move |&y| {
+                [-1.0f32, 1.0]
+                    .iter()
+                    .map(move |&z| Vec3::new(5.0 * x, 0.2 * y, 5.0 * z))
+            })
+        })
         .collect();
     for (name, floor) in [
         ("box", Collider::box_collider(Vec3::new(5.0, 0.2, 5.0))),
@@ -42,8 +52,15 @@ fn a_ball_dropped_straight_rests_where_it_fell() {
     ] {
         for radius in [0.25, 0.5] {
             let at = rest_of_a_drop(floor.clone(), radius);
-            assert!(at.x.abs() < 1e-3 && at.z.abs() < 1e-3, "on a {name}, a {radius} m ball rolled to {at}");
-            assert!((at.y - (0.2 + radius)).abs() < 0.01, "on a {name}, a {radius} m ball rests on its top: y {}", at.y);
+            assert!(
+                at.x.abs() < 1e-3 && at.z.abs() < 1e-3,
+                "on a {name}, a {radius} m ball rolled to {at}"
+            );
+            assert!(
+                (at.y - (0.2 + radius)).abs() < 0.01,
+                "on a {name}, a {radius} m ball rests on its top: y {}",
+                at.y
+            );
         }
     }
 }

@@ -92,7 +92,10 @@ pub fn open_audio_device(world: &mut World) -> bool {
             true
         }
         Err(e) => {
-            log::warn!("[Audio] Çıkış cihazı açılamadı — sahne sessiz kalacak: {}", e);
+            log::warn!(
+                "[Audio] Çıkış cihazı açılamadı — sahne sessiz kalacak: {}",
+                e
+            );
             world
                 .get_resource_mut_or_default::<AudioLoadState>()
                 .device_failed = true;
@@ -363,5 +366,4 @@ mod tests {
         assert!(manager.is_playing(sink), "and ▶ brings it back");
         manager.stop_all();
     }
-
 }

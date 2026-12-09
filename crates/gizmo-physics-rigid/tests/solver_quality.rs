@@ -204,7 +204,10 @@ fn scene_tower_on_ground(n: usize, ground_half: f32) -> (PhysicsWorld, Vec<usize
         );
     }
     let bodies: Vec<usize> = (1..=n).collect();
-    let origins = bodies.iter().map(|&i| world.transforms[i].position).collect();
+    let origins = bodies
+        .iter()
+        .map(|&i| world.transforms[i].position)
+        .collect();
     (world, bodies, origins)
 }
 
@@ -227,7 +230,10 @@ fn scene_raft(n: u32) -> (PhysicsWorld, Vec<usize>, Vec<Vec3>) {
         );
     }
     let bodies: Vec<usize> = (1..=n as usize).collect();
-    let origins = bodies.iter().map(|&i| world.transforms[i].position).collect();
+    let origins = bodies
+        .iter()
+        .map(|&i| world.transforms[i].position)
+        .collect();
     (world, bodies, origins)
 }
 
@@ -272,7 +278,10 @@ fn scene_floating_lattice(n: u32) -> (PhysicsWorld, Vec<usize>, Vec<Vec3>) {
         );
     }
     let bodies: Vec<usize> = (1..=n as usize).collect();
-    let origins = bodies.iter().map(|&i| world.transforms[i].position).collect();
+    let origins = bodies
+        .iter()
+        .map(|&i| world.transforms[i].position)
+        .collect();
     (world, bodies, origins)
 }
 
@@ -307,7 +316,11 @@ fn scene_crate_pile_spaced(
                 add_box(
                     &mut world,
                     id,
-                    Vec3::new(x as f32 * lateral_spacing, 0.5 + y as f32, z as f32 * lateral_spacing),
+                    Vec3::new(
+                        x as f32 * lateral_spacing,
+                        0.5 + y as f32,
+                        z as f32 * lateral_spacing,
+                    ),
                     0.5,
                     no_bounce,
                 );
@@ -316,7 +329,10 @@ fn scene_crate_pile_spaced(
         }
     }
     let bodies: Vec<usize> = (1..id as usize).collect();
-    let origins = bodies.iter().map(|&i| world.transforms[i].position).collect();
+    let origins = bodies
+        .iter()
+        .map(|&i| world.transforms[i].position)
+        .collect();
     (world, bodies, origins)
 }
 
@@ -374,7 +390,10 @@ fn scene_compressed_free_chain_spaced(
     let bodies: Vec<usize> = (1..=n).collect();
     world.velocities[bodies[0]].linear = Vec3::new(1.0, 0.0, 0.0);
     world.velocities[bodies[n - 1]].linear = Vec3::new(-1.0, 0.0, 0.0);
-    let origins = bodies.iter().map(|&i| world.transforms[i].position).collect();
+    let origins = bodies
+        .iter()
+        .map(|&i| world.transforms[i].position)
+        .collect();
     (world, bodies, origins)
 }
 
@@ -413,7 +432,15 @@ fn trace(label: &str, world: &mut PhysicsWorld, bodies: &[usize], origins: &[Vec
     eprintln!("\n=== {label} ===");
     eprintln!(
         "{:>6}  {:>10}  {:>10}  {:>10}  {:>8}  {:>10}  {:>9}  {:>12}  {:>6}",
-        "frame", "max|v|", "lean", "tilt(deg)", "contacts", "pen_max", "pen_mean", "energy", "asleep"
+        "frame",
+        "max|v|",
+        "lean",
+        "tilt(deg)",
+        "contacts",
+        "pen_max",
+        "pen_mean",
+        "energy",
+        "asleep"
     );
     for f in 0..frames {
         world.step(DT).ok();
@@ -663,7 +690,9 @@ fn sweep_ladder_tower() {
 #[ignore = "measurement, not a gate — prints a table (~3 min)"]
 fn sweep_ladder_tower_split_impulse() {
     const GROUNDS: [f32; 3] = [20.0, 100.0, 200.0];
-    eprintln!("\n=== tower on SPLIT-IMPULSE: quality vs sweep count (1500 frames, |v| bound 0.5) ===");
+    eprintln!(
+        "\n=== tower on SPLIT-IMPULSE: quality vs sweep count (1500 frames, |v| bound 0.5) ==="
+    );
     eprintln!(
         "{:>3}  {:>7}  {:>9}  {:>12}  {:>11}  {:>11}  {:>11}",
         "N", "sweeps", "blew/3", "earliest", "worst|v|", "worst_lean", "worst_pen"
@@ -716,7 +745,9 @@ fn sweep_ladder_tower_split_impulse() {
 #[test]
 #[ignore = "measurement, not a gate — prints a table"]
 fn sweep_ladder_raft() {
-    eprintln!("\n=== raft: depenetration quality vs sweep count (zero gravity, KE from nothing) ===");
+    eprintln!(
+        "\n=== raft: depenetration quality vs sweep count (zero gravity, KE from nothing) ==="
+    );
     eprintln!(
         "{:>4}  {:>7}  {:>12}  {:>12}  {:>11}  {:>11}  {:>10}",
         "N", "sweeps", "KE@1", "KE@30", "pen@1", "pen@30", "peak|v|"
@@ -738,7 +769,13 @@ fn sweep_ladder_raft() {
             }
             eprintln!(
                 "{:>4}  {:>7}  {:>12.2}  {:>12.2}  {:>11.6}  {:>11.6}  {:>10.3}",
-                n, sweeps, first.energy, last.energy, first.max_penetration, last.max_penetration, peak_v,
+                n,
+                sweeps,
+                first.energy,
+                last.energy,
+                first.max_penetration,
+                last.max_penetration,
+                peak_v,
             );
         }
     }
@@ -1029,7 +1066,10 @@ fn verify_wide_pile_collapse() {
 #[ignore = "measurement, not a gate"]
 fn can_sweeps_save_the_wide_pile() {
     eprintln!("\n=== 4x12x4 crate block vs sweep count (3000 frames, ground 20) ===");
-    eprintln!("{:>7}  {:>12}  {:>11}  {:>11}", "sweeps", "blew_up_at", "peak|v|", "peak_lean");
+    eprintln!(
+        "{:>7}  {:>12}  {:>11}  {:>11}",
+        "sweeps", "blew_up_at", "peak|v|", "peak_lean"
+    );
     for sweeps in [28usize, 46, 96] {
         let (mut world, bodies, origins) = scene_crate_pile(4, 12);
         solver_with_exact_sweeps(&mut world, sweeps);
@@ -1124,7 +1164,9 @@ fn sweep_throttling_is_visible_to_this_file() {
     solver_with_exact_sweeps(&mut starved_world, 4);
     let bad = chain_conservation(&mut starved_world, &bodies, 600);
 
-    let good_rest = good.frames_to_rest.expect("default config must settle the chain");
+    let good_rest = good
+        .frames_to_rest
+        .expect("default config must settle the chain");
     match bad.frames_to_rest {
         // Either it never settles inside the window, or it takes far longer. Both are visible;
         // what would be invisible is settling just as fast, and that is the failure.
@@ -1283,11 +1325,19 @@ fn audit_effective_sweeps_per_scene() {
             depth,
             islands,
             sweeps,
-            if islands > 0 { sweeps as f32 / islands as f32 } else { 0.0 }
+            if islands > 0 {
+                sweeps as f32 / islands as f32
+            } else {
+                0.0
+            }
         );
     };
 
-    for (label, n) in [("tower N=16", 16usize), ("tower N=24", 24), ("tower N=32", 32)] {
+    for (label, n) in [
+        ("tower N=16", 16usize),
+        ("tower N=24", 24),
+        ("tower N=32", 32),
+    ] {
         let (mut w, _, _) = scene_tower(n);
         for _ in 0..90 {
             w.step(DT).ok();
@@ -1358,7 +1408,11 @@ fn does_required_sweep_count_depend_on_width() {
         }
         probe.step(DT).ok();
         let (depth, sweeps, islands) = policy_readout(&probe);
-        let policy = if islands > 0 { sweeps as f32 / islands as f32 } else { 0.0 };
+        let policy = if islands > 0 {
+            sweeps as f32 / islands as f32
+        } else {
+            0.0
+        };
 
         let mut survives_from: Option<usize> = None;
         for s in SWEEPS {
@@ -1366,7 +1420,9 @@ fn does_required_sweep_count_depend_on_width() {
                 let (mut world, bodies, origins) = scene_crate_pile(side, height);
                 world.colliders[0] = Collider::box_collider(Vec3::new(g, 1.0, g));
                 solver_with_exact_sweeps(&mut world, s);
-                run(&mut world, &bodies, &origins, 3000, 0.5).blew_up_at.is_none()
+                run(&mut world, &bodies, &origins, 3000, 0.5)
+                    .blew_up_at
+                    .is_none()
             });
             if all_ok {
                 survives_from = Some(s);
@@ -1439,7 +1495,14 @@ fn one_column_stands_and_two_do_not() {
     eprintln!("\n=== height 12, default solver, one column vs two (3000 frames) ===");
     eprintln!(
         "{:>10}  {:>16}  {:>8}  {:>12}  {:>12}  {:>11}  {:>10}  {:>10}",
-        "block", "lateral", "ground", "blew_up_at", "awake-only", "peak|v|", "trip_lean", "trip_tilt"
+        "block",
+        "lateral",
+        "ground",
+        "blew_up_at",
+        "awake-only",
+        "peak|v|",
+        "trip_lean",
+        "trip_tilt"
     );
     for (side, spacing, label) in [
         (1u32, 1.0f32, "n/a"),
@@ -1557,7 +1620,10 @@ fn does_a_bigger_ground_degrade_the_contact() {
     };
 
     for (pose_label, pose) in [
-        ("exact contact", (Vec3::new(0.0, 0.5, 0.0), gizmo_math::Quat::IDENTITY)),
+        (
+            "exact contact",
+            (Vec3::new(0.0, 0.5, 0.0), gizmo_math::Quat::IDENTITY),
+        ),
         ("settled", settled),
     ] {
         let reference = contacts_after_one_substep(1.0, pose);
@@ -1578,11 +1644,20 @@ fn does_a_bigger_ground_degrade_the_contact() {
         for h in [1.0f32, 5.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0] {
             let got = contacts_after_one_substep(h, pose);
             let pts = format!("{:?}", got.iter().map(|c| c.0).collect::<Vec<_>>());
-            let pts = if pts.len() > 34 { format!("{}…", &pts[..33]) } else { pts };
+            let pts = if pts.len() > 34 {
+                format!("{}…", &pts[..33])
+            } else {
+                pts
+            };
             if got.len() != reference.len() {
                 eprintln!(
                     "{:>12.0}  {:>8}  {:>14}  {:>14}  {:>14}  {:>34}",
-                    h, got.len(), "(count differs)", "-", "-", pts
+                    h,
+                    got.len(),
+                    "(count differs)",
+                    "-",
+                    "-",
+                    pts
                 );
                 continue;
             }
@@ -1598,7 +1673,12 @@ fn does_a_bigger_ground_degrade_the_contact() {
             }
             eprintln!(
                 "{:>12.0}  {:>8}  {:>14.3e}  {:>14.3e}  {:>14.3e}  {:>34}",
-                h, got.len(), d_lat, d_nrm, d_pen, pts
+                h,
+                got.len(),
+                d_lat,
+                d_nrm,
+                d_pen,
+                pts
             );
         }
     }
@@ -1626,11 +1706,17 @@ fn where_is_the_fast_collapse_band() {
         "{:>10}  {:>26}  {:>26}  {:>17}",
         "gap (m)", "ground 20  (frame/|v|/lean)", "ground 200 (frame/|v|/lean)", "note"
     );
-    for gap in [0.0f32, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.05, 0.1, 0.2] {
+    for gap in [
+        0.0f32, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.05, 0.1, 0.2,
+    ] {
         let mut cells = Vec::new();
         for g in [20.0f32, 200.0] {
             let (mut world, bodies, origins) = scene_crate_pile_spaced(2, 12, 1.0 + gap);
-            assert_eq!(bodies.len(), 2 * 12 * 2, "the block must be built before it is measured");
+            assert_eq!(
+                bodies.len(),
+                2 * 12 * 2,
+                "the block must be built before it is measured"
+            );
             world.colliders[0] = Collider::box_collider(Vec3::new(g, 1.0, g));
             let r = run(&mut world, &bodies, &origins, 3000, 0.5);
             cells.push(format!(
@@ -1648,7 +1734,11 @@ fn where_is_the_fast_collapse_band() {
             gap,
             cells[0],
             cells[1],
-            if (gap - 0.02).abs() < 1e-6 { "= warm-start tol" } else { "" }
+            if (gap - 0.02).abs() < 1e-6 {
+                "= warm-start tol"
+            } else {
+                ""
+            }
         );
     }
 }
@@ -1818,7 +1908,11 @@ fn what_does_a_manifold_look_like_when_it_is_born() {
                 if birth.is_none() {
                     birth = Some((
                         ev.contact_points.len(),
-                        ev.contact_points.iter().next().map(|c| c.point).unwrap_or(Vec3::ZERO),
+                        ev.contact_points
+                            .iter()
+                            .next()
+                            .map(|c| c.point)
+                            .unwrap_or(Vec3::ZERO),
                     ));
                 }
                 steady = ev.contact_points.len();
@@ -1835,7 +1929,9 @@ fn what_does_a_manifold_look_like_when_it_is_born() {
     }
 
     for h in [1.0f32, 200.0] {
-        eprintln!("\n=== box dropped onto a ground of half-extent {h}: first 3 frames, every event ===");
+        eprintln!(
+            "\n=== box dropped onto a ground of half-extent {h}: first 3 frames, every event ==="
+        );
         let mut world = PhysicsWorld::new();
         add_ground_sized(&mut world, h);
         add_box(
@@ -1899,8 +1995,13 @@ fn what_does_a_manifold_look_like_when_it_is_born() {
 #[test]
 #[ignore = "measurement, not a gate — long (~4 min)"]
 fn does_the_fast_collapse_follow_the_warm_start_tolerance() {
-    eprintln!("\n=== 2x12x2 on ground 20: collapse frame vs (lateral gap, warm-start tolerance) ===");
-    eprintln!("{:>10}  {:>14}  {:>14}  {:>14}", "gap (m)", "tol 0.02 (def)", "tol 0.05", "tol 0.002");
+    eprintln!(
+        "\n=== 2x12x2 on ground 20: collapse frame vs (lateral gap, warm-start tolerance) ==="
+    );
+    eprintln!(
+        "{:>10}  {:>14}  {:>14}  {:>14}",
+        "gap (m)", "tol 0.02 (def)", "tol 0.05", "tol 0.002"
+    );
     for gap in [0.01f32, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06] {
         let mut cells = Vec::new();
         for tol in [0.02f32, 0.05, 0.002] {
@@ -1953,7 +2054,13 @@ fn does_the_fast_collapse_follow_the_warm_start_tolerance() {
 #[ignore = "measurement, not a gate — prints a trace"]
 fn is_the_frame_70_event_really_a_collapse() {
     let (mut world, bodies, origins) = scene_crate_pile_spaced(2, 12, 1.02);
-    trace("2x12x2, 2cm gap, ground 20", &mut world, &bodies, &origins, 400);
+    trace(
+        "2x12x2, 2cm gap, ground 20",
+        &mut world,
+        &bodies,
+        &origins,
+        400,
+    );
 }
 
 /// Does the off-centre birth contact actually deliver a BIGGER kick on a bigger ground?
@@ -2087,7 +2194,9 @@ fn is_the_lean_slip_or_rotation() {
 
         // One column's worth of body indices, bottom to top: the x=0,z=0 column. scene_crate_pile
         // lays out y outermost, then x, then z, so the column stride is side*side.
-        let column: Vec<usize> = (0..12).map(|y| bodies[(y * side * side) as usize]).collect();
+        let column: Vec<usize> = (0..12)
+            .map(|y| bodies[(y * side * side) as usize])
+            .collect();
 
         eprintln!("\n=== {label} on ground {ground}: lean decomposition ===");
         eprintln!(
@@ -2172,7 +2281,9 @@ fn is_the_lean_slip_or_rotation() {
 #[test]
 #[ignore = "measurement, not a gate — prints a table"]
 fn does_a_settled_contact_jitter_more_on_a_bigger_ground() {
-    eprintln!("\n=== settled 2-box stack, per-frame jitter of the GROUND interface (600 frames) ===");
+    eprintln!(
+        "\n=== settled 2-box stack, per-frame jitter of the GROUND interface (600 frames) ==="
+    );
     eprintln!(
         "{:>10}  {:>16}  {:>16}  {:>16}",
         "ground", "Σ|Δpoint|", "Σ|Δpenetration|", "max|Δpoint|"
@@ -2296,7 +2407,9 @@ fn does_a_settled_contact_jitter_more_on_a_bigger_ground() {
 #[test]
 #[ignore = "measurement, not a gate — long (~6 min)"]
 fn is_ground_size_a_mechanism_or_just_a_seed() {
-    eprintln!("\n=== 1x12x1, default solver, 3000 frames: outcome vs tiny ground perturbations ===");
+    eprintln!(
+        "\n=== 1x12x1, default solver, 3000 frames: outcome vs tiny ground perturbations ==="
+    );
     eprintln!(
         "{:>12}  {:>12}  {:>11}  {:>11}",
         "ground half", "blew_up_at", "peak|v|", "peak_lean"
@@ -2563,7 +2676,10 @@ fn does_sleep_cycling_re_derive_degenerate_manifolds() {
                     if ev.contact_points.len() == 1 {
                         degenerate += 1;
                     }
-                    if matches!(ev.event_type, gizmo_physics_core::CollisionEventType::Started) {
+                    if matches!(
+                        ev.event_type,
+                        gizmo_physics_core::CollisionEventType::Started
+                    ) {
                         started += 1;
                     }
                 }
@@ -2856,7 +2972,10 @@ fn does_block_regularization_drive_the_convergence_cost() {
                 let (mut world, bodies, origins) = scene_crate_pile(side, 12);
                 world.colliders[0] = Collider::box_collider(Vec3::new(g, 1.0, g));
                 world.solver.block_regularization = reg;
-                if run(&mut world, &bodies, &origins, 3000, 0.5).blew_up_at.is_some() {
+                if run(&mut world, &bodies, &origins, 3000, 0.5)
+                    .blew_up_at
+                    .is_some()
+                {
                     collapses += 1;
                 }
             }
@@ -2908,7 +3027,10 @@ fn what_does_the_rewind_history_cost() {
                 depth,
                 elapsed,
                 world.history.len(),
-                format!("{:.1} MB", (world.history.len() * n * per_body) as f64 / 1.0e6)
+                format!(
+                    "{:.1} MB",
+                    (world.history.len() * n * per_body) as f64 / 1.0e6
+                )
             );
         }
     }
@@ -3155,7 +3277,10 @@ fn observables_read_a_resting_box_correctly() {
         last = observe(&world, &bodies, &origins);
     }
     assert!(last.max_speed < 0.05, "a lone resting box moved: {last:?}");
-    assert!(last.lean < 1e-3, "a lone resting box drifted sideways: {last:?}");
+    assert!(
+        last.lean < 1e-3,
+        "a lone resting box drifted sideways: {last:?}"
+    );
     assert!(
         last.tilt.to_degrees() < 1.0,
         "a lone resting box tilted: {last:?}"
@@ -3176,4 +3301,3 @@ fn observables_read_a_resting_box_correctly() {
         "no contacts observed and the box is not asleep — the reader is blind: {last:?}"
     );
 }
-

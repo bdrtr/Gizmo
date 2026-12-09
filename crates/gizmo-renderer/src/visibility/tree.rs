@@ -292,7 +292,10 @@ impl RenderAabbTree {
     /// under a candidate-list loop is geometry that never appears again.
     pub fn insert(&mut self, key: u32, world_aabb: Aabb) -> bool {
         if key == NO_KEY {
-            debug_assert!(false, "RenderAabbTree: NO_KEY is reserved and cannot be indexed");
+            debug_assert!(
+                false,
+                "RenderAabbTree: NO_KEY is reserved and cannot be indexed"
+            );
             return false;
         }
         if world_aabb.is_empty() {
@@ -379,7 +382,8 @@ impl RenderAabbTree {
         let new_parent = self.alloc_node();
 
         self.nodes[new_parent as usize].parent = old_parent;
-        self.nodes[new_parent as usize].aabb = merge(&leaf_aabb, &self.nodes[sibling as usize].aabb);
+        self.nodes[new_parent as usize].aabb =
+            merge(&leaf_aabb, &self.nodes[sibling as usize].aabb);
         self.nodes[new_parent as usize].height = self.nodes[sibling as usize].height + 1;
         self.nodes[new_parent as usize].left = sibling;
         self.nodes[new_parent as usize].right = leaf;
@@ -435,10 +439,13 @@ impl RenderAabbTree {
         while index != NIL {
             let left = self.nodes[index as usize].left;
             let right = self.nodes[index as usize].right;
-            self.nodes[index as usize].height =
-                1 + self.nodes[left as usize].height.max(self.nodes[right as usize].height);
-            self.nodes[index as usize].aabb =
-                merge(&self.nodes[left as usize].aabb, &self.nodes[right as usize].aabb);
+            self.nodes[index as usize].height = 1 + self.nodes[left as usize]
+                .height
+                .max(self.nodes[right as usize].height);
+            self.nodes[index as usize].aabb = merge(
+                &self.nodes[left as usize].aabb,
+                &self.nodes[right as usize].aabb,
+            );
             index = self.balance(index);
             index = self.nodes[index as usize].parent;
         }
@@ -537,12 +544,18 @@ impl RenderAabbTree {
         self.nodes[up as usize].parent = c;
         self.nodes[down as usize].parent = a;
 
-        self.nodes[a as usize].aabb = merge(&self.nodes[b as usize].aabb, &self.nodes[down as usize].aabb);
-        self.nodes[c as usize].aabb = merge(&self.nodes[a as usize].aabb, &self.nodes[up as usize].aabb);
-        self.nodes[a as usize].height =
-            1 + self.nodes[b as usize].height.max(self.nodes[down as usize].height);
-        self.nodes[c as usize].height =
-            1 + self.nodes[a as usize].height.max(self.nodes[up as usize].height);
+        self.nodes[a as usize].aabb = merge(
+            &self.nodes[b as usize].aabb,
+            &self.nodes[down as usize].aabb,
+        );
+        self.nodes[c as usize].aabb =
+            merge(&self.nodes[a as usize].aabb, &self.nodes[up as usize].aabb);
+        self.nodes[a as usize].height = 1 + self.nodes[b as usize]
+            .height
+            .max(self.nodes[down as usize].height);
+        self.nodes[c as usize].height = 1 + self.nodes[a as usize]
+            .height
+            .max(self.nodes[up as usize].height);
         c
     }
 
@@ -576,12 +589,18 @@ impl RenderAabbTree {
         self.nodes[up as usize].parent = b;
         self.nodes[down as usize].parent = a;
 
-        self.nodes[a as usize].aabb = merge(&self.nodes[c as usize].aabb, &self.nodes[down as usize].aabb);
-        self.nodes[b as usize].aabb = merge(&self.nodes[a as usize].aabb, &self.nodes[up as usize].aabb);
-        self.nodes[a as usize].height =
-            1 + self.nodes[c as usize].height.max(self.nodes[down as usize].height);
-        self.nodes[b as usize].height =
-            1 + self.nodes[a as usize].height.max(self.nodes[up as usize].height);
+        self.nodes[a as usize].aabb = merge(
+            &self.nodes[c as usize].aabb,
+            &self.nodes[down as usize].aabb,
+        );
+        self.nodes[b as usize].aabb =
+            merge(&self.nodes[a as usize].aabb, &self.nodes[up as usize].aabb);
+        self.nodes[a as usize].height = 1 + self.nodes[c as usize]
+            .height
+            .max(self.nodes[down as usize].height);
+        self.nodes[b as usize].height = 1 + self.nodes[a as usize]
+            .height
+            .max(self.nodes[up as usize].height);
         b
     }
 
@@ -749,14 +768,23 @@ impl RenderAabbTree {
     pub fn validate(&self) {
         assert_eq!(
             self.keys.len(),
-            self.keys.iter().collect::<std::collections::HashSet<_>>().len(),
+            self.keys
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
             "duplicate key in the dense key list"
         );
         for (pos, &k) in self.keys.iter().enumerate() {
-            assert_eq!(self.key_pos[k as usize] as usize, pos, "key_pos disagrees for key {k}");
+            assert_eq!(
+                self.key_pos[k as usize] as usize, pos,
+                "key_pos disagrees for key {k}"
+            );
             let leaf = self.leaf_of[k as usize];
             assert!(leaf != NIL, "key {k} is listed live but has no leaf");
-            assert_eq!(self.nodes[leaf as usize].key, k, "leaf {leaf} holds the wrong key");
+            assert_eq!(
+                self.nodes[leaf as usize].key, k,
+                "leaf {leaf} holds the wrong key"
+            );
         }
         if self.root != NIL {
             let seen = self.validate_node(self.root, NIL);
@@ -776,7 +804,10 @@ impl RenderAabbTree {
         if n.is_leaf() {
             assert_eq!(n.height, 0, "leaf {idx}: height must be 0");
             assert_ne!(n.key, NO_KEY, "leaf {idx}: no key");
-            assert_eq!(self.leaf_of[n.key as usize], idx, "leaf {idx}: leaf_of disagrees");
+            assert_eq!(
+                self.leaf_of[n.key as usize], idx,
+                "leaf {idx}: leaf_of disagrees"
+            );
             assert_eq!(n.right, NIL, "leaf {idx}: half a child");
             return 1;
         }
@@ -786,7 +817,9 @@ impl RenderAabbTree {
         assert_eq!(n.key, NO_KEY, "internal node {idx}: carries a key");
         assert_eq!(
             n.height,
-            1 + self.nodes[l as usize].height.max(self.nodes[r as usize].height),
+            1 + self.nodes[l as usize]
+                .height
+                .max(self.nodes[r as usize].height),
             "node {idx}: wrong height"
         );
         // The geometric invariant the whole cull rests on.

@@ -23,10 +23,16 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
     /// default filters exclude when they apply — listed the first time they are asked for.
     fn matching(&self) -> &[usize] {
         self.matching_archetypes.get_or_init(|| {
-            let m = self.world.archetype_index.matching_archetypes(Self::static_type(), <(D, F)>::matches_archetype);
+            let m = self
+                .world
+                .archetype_index
+                .matching_archetypes(Self::static_type(), <(D, F)>::matches_archetype);
             if self.default_filtered {
                 let archetypes = &self.world.archetype_index.archetypes;
-                m.iter().copied().filter(|&idx| !self.world.default_query_filters.excludes(&archetypes[idx])).collect()
+                m.iter()
+                    .copied()
+                    .filter(|&idx| !self.world.default_query_filters.excludes(&archetypes[idx]))
+                    .collect()
             } else {
                 m
             }
@@ -41,7 +47,8 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
             return m.binary_search(&idx).is_ok();
         }
         let arch = &self.world.archetype_index.archetypes[idx];
-        <(D, F)>::matches_archetype(arch) && !(self.default_filtered && self.world.default_query_filters.excludes(arch))
+        <(D, F)>::matches_archetype(arch)
+            && !(self.default_filtered && self.world.default_query_filters.excludes(arch))
     }
 
     /// [`new`](Self::new), plus the world's [`DefaultQueryFilters`](crate::query::DefaultQueryFilters).
@@ -62,7 +69,8 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
         query.ref_tick = ref_tick;
         // (no filters registered at all — every world that never asked for the feature — or this
         // query opting out: nothing to narrow)
-        query.default_filtered = !world.default_query_filters.is_empty() && !<(D, F)>::ignores_default_filters();
+        query.default_filtered =
+            !world.default_query_filters.is_empty() && !<(D, F)>::ignores_default_filters();
         query
     }
 
@@ -167,10 +175,10 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
     where
         Func: Fn((u32, D::Item<'_>)) + Send + Sync,
     {
-        #[cfg(not(target_arch = "wasm32"))]
-        use rayon::prelude::*;
         #[cfg(target_arch = "wasm32")]
         use crate::parallel_compat::*;
+        #[cfg(not(target_arch = "wasm32"))]
+        use rayon::prelude::*;
 
         // Pointer taşıyıcı wrapper — Güvenlidir çünkü Query::new() check_aliasing yapmıştır
         #[derive(Copy, Clone)]
@@ -539,13 +547,16 @@ impl<const K: usize> Subsets<K> {
         let current = self.next?;
         let mut following = current;
         // The rightmost position that can still move: position `i` tops out at `n - K + i`.
-        self.next = (0..K).rev().find(|&i| following[i] < self.n - K + i).map(|i| {
-            following[i] += 1;
-            for j in i + 1..K {
-                following[j] = following[j - 1] + 1;
-            }
-            following
-        });
+        self.next = (0..K)
+            .rev()
+            .find(|&i| following[i] < self.n - K + i)
+            .map(|i| {
+                following[i] += 1;
+                for j in i + 1..K {
+                    following[j] = following[j - 1] + 1;
+                }
+                following
+            });
         Some(current)
     }
 
@@ -573,7 +584,9 @@ pub struct QueryCombinations<'a, 'w, D: QueryData + ReadOnlyQuery, F: QueryFilte
     subsets: Subsets<K>,
 }
 
-impl<'a, 'w, D: QueryData + ReadOnlyQuery, F: QueryFilter, const K: usize> Iterator for QueryCombinations<'a, 'w, D, F, K> {
+impl<'a, 'w, D: QueryData + ReadOnlyQuery, F: QueryFilter, const K: usize> Iterator
+    for QueryCombinations<'a, 'w, D, F, K>
+{
     type Item = [D::Item<'a>; K];
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -662,10 +675,7 @@ mod combination_tests {
         for n in [0u32, 1, 2, 3, 5, 8] {
             let w = world_with(n);
             let q = w.query::<&Tag>();
-            let pairs: Vec<(u32, u32)> = q
-                .iter_combinations()
-                .map(|[a, b]| (a.0, b.0))
-                .collect();
+            let pairs: Vec<(u32, u32)> = q.iter_combinations().map(|[a, b]| (a.0, b.0)).collect();
 
             let expected = (n as usize * (n as usize).saturating_sub(1)) / 2;
             assert_eq!(pairs.len(), expected, "n = {n}: wrong number of pairs");
@@ -675,12 +685,18 @@ mod combination_tests {
             }
 
             // Unordered: (a,b) and (b,a) are the same pair and only one may appear.
-            let mut seen: Vec<(u32, u32)> =
-                pairs.iter().map(|&(a, b)| if a < b { (a, b) } else { (b, a) }).collect();
+            let mut seen: Vec<(u32, u32)> = pairs
+                .iter()
+                .map(|&(a, b)| if a < b { (a, b) } else { (b, a) })
+                .collect();
             seen.sort_unstable();
             let before = seen.len();
             seen.dedup();
-            assert_eq!(before, seen.len(), "n = {n}: a pair appeared more than once");
+            assert_eq!(
+                before,
+                seen.len(),
+                "n = {n}: a pair appeared more than once"
+            );
         }
     }
 
@@ -693,8 +709,16 @@ mod combination_tests {
         let w = world_with(4);
         let q = w.query::<(crate::entity::Entity, &Tag)>();
         for [(ea, a), (eb, b)] in q.iter_combinations() {
-            assert_eq!(q.get(ea).expect("a resolves").1 .0, a.0, "first handle, wrong item");
-            assert_eq!(q.get(eb).expect("b resolves").1 .0, b.0, "second handle, wrong item");
+            assert_eq!(
+                q.get(ea).expect("a resolves").1 .0,
+                a.0,
+                "first handle, wrong item"
+            );
+            assert_eq!(
+                q.get(eb).expect("b resolves").1 .0,
+                b.0,
+                "second handle, wrong item"
+            );
         }
     }
 
@@ -710,16 +734,27 @@ mod combination_tests {
         fn check<const K: usize>(n: u32) {
             let w = world_with(n);
             let q = w.query::<&Tag>();
-            let mut seen: Vec<[u32; K]> = q.iter_combinations::<K>().map(|c| c.map(|t| t.0)).collect();
+            let mut seen: Vec<[u32; K]> =
+                q.iter_combinations::<K>().map(|c| c.map(|t| t.0)).collect();
             assert_eq!(seen.len(), c(n as usize, K), "n = {n}, K = {K}");
             for combo in &seen {
-                assert!(combo.windows(2).all(|p| p[0] != p[1]), "a row repeated: {combo:?}");
+                assert!(
+                    combo.windows(2).all(|p| p[0] != p[1]),
+                    "a row repeated: {combo:?}"
+                );
             }
             seen.sort_unstable();
             let before = seen.len();
             seen.dedup();
-            assert_eq!(before, seen.len(), "n = {n}, K = {K}: a combination came twice");
-            assert_eq!(q.iter_combinations::<K>().size_hint().1, Some(c(n as usize, K)));
+            assert_eq!(
+                before,
+                seen.len(),
+                "n = {n}, K = {K}: a combination came twice"
+            );
+            assert_eq!(
+                q.iter_combinations::<K>().size_hint().1,
+                Some(c(n as usize, K))
+            );
         }
         for n in 0..7 {
             check::<0>(n);
@@ -751,7 +786,16 @@ mod combination_tests {
         let got: Vec<u32> = q.iter().map(|t| t.0).collect();
         // Tag starts at the row number. Row i is first in C(4-i, 2) triples, middle in i*(4-i),
         // last in C(i, 2).
-        assert_eq!(got, vec![600, 1 + 3 * 100 + 3 * 10, 2 + 100 + 4 * 10 + 1, 3 + 3 * 10 + 3, 4 + 6]);
+        assert_eq!(
+            got,
+            vec![
+                600,
+                1 + 3 * 100 + 3 * 10,
+                2 + 100 + 4 * 10 + 1,
+                3 + 3 * 10 + 3,
+                4 + 6
+            ]
+        );
     }
 
     /// Both halves are writable, and each write lands on **its own** entity.
@@ -816,7 +860,10 @@ mod combination_tests {
                 }
                 out
             };
-            assert_eq!(readonly, mutable, "n = {n}: the two versions disagree about pairs");
+            assert_eq!(
+                readonly, mutable,
+                "n = {n}: the two versions disagree about pairs"
+            );
         }
     }
 
@@ -842,7 +889,11 @@ mod combination_tests {
         let mut values: Vec<u32> = q.iter().map(|t| t.0).collect();
         values.sort_unstable();
         // 1 is in pairs (0,1) and (1,2) → ×4; 2 is in (0,2) and (1,2) → ×4.
-        assert_eq!(values, vec![0, 4, 8], "a write was not visible to the following pair");
+        assert_eq!(
+            values,
+            vec![0, 4, 8],
+            "a write was not visible to the following pair"
+        );
     }
 
     /// `size_hint`'s upper bound has to hold, or a caller that pre-allocates from it under-sizes.

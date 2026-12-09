@@ -199,7 +199,11 @@ impl GpuParticleSystem {
     fn empty_flipbook_texture(device: &wgpu::Device) -> wgpu::Texture {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some("particle_flipbook_default"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -256,7 +260,11 @@ impl GpuParticleSystem {
     ) {
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("particle_flipbook_atlas"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -277,7 +285,11 @@ impl GpuParticleSystem {
                 bytes_per_row: Some(4 * width),
                 rows_per_image: Some(height),
             },
-            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
         );
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
         self.flipbook_bind_group = Self::build_flipbook_bind_group(
@@ -311,7 +323,12 @@ impl GpuParticleSystem {
         if c.idle() {
             return None;
         }
-        c.region.map(|(lo, hi)| (gizmo_math::Vec3::from_array(lo), gizmo_math::Vec3::from_array(hi)))
+        c.region.map(|(lo, hi)| {
+            (
+                gizmo_math::Vec3::from_array(lo),
+                gizmo_math::Vec3::from_array(hi),
+            )
+        })
     }
 
     /// Whether nothing spawned so far can still be alive — no spawn yet, or the elapsed time is
@@ -334,7 +351,10 @@ impl GpuParticleSystem {
         if let Ok(mut c) = self.clock.lock() {
             c.now = time;
         }
-        let count = self.obstacles.len().min(crate::gpu_particles::types::MAX_PARTICLE_OBSTACLES);
+        let count = self
+            .obstacles
+            .len()
+            .min(crate::gpu_particles::types::MAX_PARTICLE_OBSTACLES);
         let mut obstacles = [[0.0f32; 4]; crate::gpu_particles::types::MAX_PARTICLE_OBSTACLES];
         obstacles[..count].copy_from_slice(&self.obstacles[..count]);
         let params = ParticleSimParams {
@@ -373,7 +393,12 @@ impl GpuParticleSystem {
     /// a test drawing the same prepared frame again) or drawn from a copy that was not refreshed
     /// would otherwise put the same particles out every time. `batch` must be new per frame of
     /// spawns and never 0.
-    pub fn spawn_batch(&self, queue: &wgpu::Queue, batch: u64, new_particles: &[GpuParticle]) -> bool {
+    pub fn spawn_batch(
+        &self,
+        queue: &wgpu::Queue,
+        batch: u64,
+        new_particles: &[GpuParticle],
+    ) -> bool {
         use std::sync::atomic::Ordering;
         if self.uploaded_batch.swap(batch, Ordering::Relaxed) == batch {
             return false;
@@ -391,16 +416,31 @@ impl GpuParticleSystem {
 
         let count = new_particles.len() as u32;
         // Where in the ring's whole history this spawn starts: the live span is counted from it.
-        let start = self.ring_head.fetch_add(count, std::sync::atomic::Ordering::Relaxed);
+        let start = self
+            .ring_head
+            .fetch_add(count, std::sync::atomic::Ordering::Relaxed);
         if let Ok(mut c) = self.clock.lock() {
-            let longest = new_particles.iter().map(|p| p.max_life).fold(0.0f32, f32::max);
+            let longest = new_particles
+                .iter()
+                .map(|p| p.max_life)
+                .fold(0.0f32, f32::max);
             // Where these can be over their lives: where each starts, and where its speed, its share
             // of the gravity and the drag could take it.
             let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
             for p in new_particles {
                 for k in 0..3 {
-                    let accel = if k == 1 { -self.gravity * p.gravity_scale } else { 0.0 };
-                    let (low, high) = reach(p.position[k], p.velocity[k], accel, self.drag, p.max_life.max(0.0));
+                    let accel = if k == 1 {
+                        -self.gravity * p.gravity_scale
+                    } else {
+                        0.0
+                    };
+                    let (low, high) = reach(
+                        p.position[k],
+                        p.velocity[k],
+                        accel,
+                        self.drag,
+                        p.max_life.max(0.0),
+                    );
                     lo[k] = lo[k].min(low);
                     hi[k] = hi[k].max(high);
                 }
@@ -437,7 +477,9 @@ impl GpuParticleSystem {
     #[must_use]
     pub fn live_span(&self) -> (u32, u32) {
         let head = self.ring_head.load(std::sync::atomic::Ordering::Relaxed);
-        let Ok(mut c) = self.clock.lock() else { return (0, self.max_particles) };
+        let Ok(mut c) = self.clock.lock() else {
+            return (0, self.max_particles);
+        };
         match c.oldest_live() {
             None => (0, 0),
             Some(start) => {
@@ -504,11 +546,26 @@ impl GpuParticleSystem {
             label: Some("particle_depth_bind_group"),
             layout: &self.pipelines.depth_bind_group_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(depth_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: clusters.0.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: clusters.1.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&cookies.view) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&cookies.sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: clusters.0.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: clusters.1.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&cookies.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&cookies.sampler),
+                },
             ],
         })
     }
@@ -525,7 +582,10 @@ impl GpuParticleSystem {
         if self.active_particles == 0 {
             return;
         }
-        tracing::trace!(active_particles = self.active_particles, "[GpuParticles] drawing billboards");
+        tracing::trace!(
+            active_particles = self.active_particles,
+            "[GpuParticles] drawing billboards"
+        );
         rpass.set_pipeline(&self.pipelines.render_pipeline);
         rpass.set_bind_group(0, global_bind_group, &[]);
         rpass.set_bind_group(1, depth_bind_group, &[]); // soft particles: sahne derinliği
@@ -564,7 +624,10 @@ impl GpuParticleSystem {
         base_color: [f32; 4],
         force: f32,
     ) {
-        self.spawn_particles(queue, &explosion_particles(center, count, base_color, force));
+        self.spawn_particles(
+            queue,
+            &explosion_particles(center, count, base_color, force),
+        );
     }
 }
 
@@ -666,7 +729,9 @@ pub fn reach(start: f32, velocity: f32, accel: f32, drag: f32, life: f32) -> (f3
         let ratio = accel / (accel - drag * velocity);
         (ratio > 0.0 && ratio < 1.0).then(|| -ratio.ln() / drag)
     } else {
-        (accel != 0.0).then(|| -velocity / accel).filter(|t| *t > 0.0)
+        (accel != 0.0)
+            .then(|| -velocity / accel)
+            .filter(|t| *t > 0.0)
     };
     let end = at(life);
     let mut lo = start.min(end);
@@ -683,7 +748,12 @@ pub fn reach(start: f32, velocity: f32, accel: f32, drag: f32, life: f32) -> (f3
 /// `base_color` — what [`GpuParticleSystem::spawn_explosion`] puts out, made on the CPU so a frame
 /// can hand them to the draw (the facade's `ParticleSpawns`) instead of writing the GPU ring itself.
 #[must_use]
-pub fn explosion_particles(center: [f32; 3], count: u32, base_color: [f32; 4], force: f32) -> Vec<GpuParticle> {
+pub fn explosion_particles(
+    center: [f32; 3],
+    count: u32,
+    base_color: [f32; 4],
+    force: f32,
+) -> Vec<GpuParticle> {
     let mut new_particles = Vec::with_capacity(count as usize);
     for _ in 0..count {
         let u: f32 = rand::random();
@@ -751,7 +821,8 @@ mod tests {
             timeout: None,
         });
         rx.recv().unwrap().unwrap();
-        let data = slice.get_mapped_range()
+        let data = slice
+            .get_mapped_range()
             // wgpu 30 made this fallible; the range is the whole buffer we just mapped, so a
             // failure here is a programming error rather than a runtime condition.
             .expect("a just-mapped buffer's full range is always valid");
@@ -816,7 +887,11 @@ mod tests {
             // With the old life==max_life bug the shader's dead branch returns
             // immediately and life would be unchanged — a clean discriminator.
             system.update_params(&queue, 1.0 / 60.0, 0.0);
-            assert_eq!(system.live_span(), (0, 8), "the live span is the eight spawned");
+            assert_eq!(
+                system.live_span(),
+                (0, 8),
+                "the live span is the eight spawned"
+            );
             system.set_span(&queue, 0, 8);
             let mut encoder =
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
@@ -845,7 +920,12 @@ mod tests {
                 read_buffer(&device, &queue, &system.particles_buffer).await;
             for i in 0..8 {
                 let stepped = spanned[i].life > after[i].life;
-                assert_eq!(stepped, i < 2, "slot {i}: stepped {stepped}, in the span {}", i < 2);
+                assert_eq!(
+                    stepped,
+                    i < 2,
+                    "slot {i}: stepped {stepped}, in the span {}",
+                    i < 2
+                );
             }
         });
     }
@@ -887,11 +967,23 @@ mod tests {
             let after: Vec<GpuParticle> =
                 read_buffer(&device, &queue, &system.particles_buffer).await;
             let heights: Vec<f32> = after.iter().take(3).map(|p| p.position[1]).collect();
-            assert!(heights[0] < 7.0, "a whole gravity's particle fell a second's worth: {heights:?}");
-            assert!((heights[1] - 10.0).abs() < 1e-4, "a weightless particle floated: {heights:?}");
-            assert!(heights[2] > 10.5, "a negative gravity's particle rose: {heights:?}");
+            assert!(
+                heights[0] < 7.0,
+                "a whole gravity's particle fell a second's worth: {heights:?}"
+            );
+            assert!(
+                (heights[1] - 10.0).abs() < 1e-4,
+                "a weightless particle floated: {heights:?}"
+            );
+            assert!(
+                heights[2] > 10.5,
+                "a negative gravity's particle rose: {heights:?}"
+            );
             let (lo, hi) = system.region().expect("three particles alive");
-            assert!(lo.y <= heights[0] && hi.y >= heights[2], "the box {lo:?}..{hi:?} holds them: {heights:?}");
+            assert!(
+                lo.y <= heights[0] && hi.y >= heights[2],
+                "the box {lo:?}..{hi:?} holds them: {heights:?}"
+            );
         });
     }
 
@@ -965,14 +1057,19 @@ impl ParticleClock {
     /// `max_life` seconds.
     fn batch(&mut self, start: u32, max_life: f32) {
         // The same frame of slack as `spawned`.
-        self.batches.push_back((start, self.now + max_life.max(0.0) + 0.1));
+        self.batches
+            .push_back((start, self.now + max_life.max(0.0) + 0.1));
     }
 
     /// Where the oldest spawn that can still have a particle alive started; the dead ones before it are
     /// forgotten. A later spawn can die first: it stays until the ones before it have gone, and the
     /// span covers it, dead, as it covers whatever lies between live ones.
     fn oldest_live(&mut self) -> Option<u32> {
-        while self.batches.front().is_some_and(|&(_, dies)| self.now > dies) {
+        while self
+            .batches
+            .front()
+            .is_some_and(|&(_, dies)| self.now > dies)
+        {
             self.batches.pop_front();
         }
         self.batches.front().map(|&(start, _)| start)
@@ -1006,10 +1103,18 @@ mod clock_tests {
         let mut c = ParticleClock::default();
         c.spawned(1.0, ([500.0, 0.0, 400.0], [501.0, 2.0, 401.0]));
         c.spawned(1.0, ([490.0, 0.0, 405.0], [491.0, 1.0, 406.0]));
-        assert_eq!(c.region, Some(([490.0, 0.0, 400.0], [501.0, 2.0, 406.0])), "a car's trail: the region spans it");
+        assert_eq!(
+            c.region,
+            Some(([490.0, 0.0, 400.0], [501.0, 2.0, 406.0])),
+            "a car's trail: the region spans it"
+        );
         c.now = 5.0;
         c.spawned(1.0, ([0.0; 3], [1.0; 3]));
-        assert_eq!(c.region, Some(([0.0; 3], [1.0; 3])), "after the last died, it starts again where the next is born");
+        assert_eq!(
+            c.region,
+            Some(([0.0; 3], [1.0; 3])),
+            "after the last died, it starts again where the next is born"
+        );
     }
 
     /// The live span starts at the oldest spawn that can still have a particle alive: a stream of
@@ -1024,7 +1129,10 @@ mod clock_tests {
         }
         // At t = 119/60 the spawns of the last 1.1 s (1 s and the frame of slack) are alive.
         let oldest = c.oldest_live().expect("alive");
-        assert!((520..=540).contains(&oldest), "the oldest live spawn started at {oldest}");
+        assert!(
+            (520..=540).contains(&oldest),
+            "the oldest live spawn started at {oldest}"
+        );
         c.now = 10.0;
         assert_eq!(c.oldest_live(), None, "all of them have died");
         // A long-lived spawn holds the span open behind shorter ones after it.
@@ -1032,6 +1140,10 @@ mod clock_tests {
         c.now = 10.5;
         c.batch(5100, 0.1);
         c.now = 11.0;
-        assert_eq!(c.oldest_live(), Some(5000), "the five-second spawn is alive");
+        assert_eq!(
+            c.oldest_live(),
+            Some(5000),
+            "the five-second spawn is alive"
+        );
     }
 }

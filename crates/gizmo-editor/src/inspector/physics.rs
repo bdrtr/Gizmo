@@ -1,10 +1,8 @@
-
 use crate::editor_state::EditorState;
 use egui;
 use gizmo_core::World;
 use gizmo_physics_core::Collider;
 use gizmo_physics_rigid::components::{BodyType, RigidBody, Velocity};
-
 
 /// The velocity rows: linear and angular, editable while the simulation is stopped.
 pub fn draw_velocity_section(
@@ -91,7 +89,6 @@ pub fn draw_velocity_section(
     }
 }
 
-
 /// The rigid-body rows: mass, damping, gravity, and the sleep state.
 pub fn draw_rigidbody_section(
     ui: &mut egui::Ui,
@@ -152,7 +149,6 @@ pub fn draw_rigidbody_section(
         }
     }
 }
-
 
 /// The collider rows: its shape's dimensions, its material and its layer.
 pub fn draw_collider_section(
@@ -269,7 +265,6 @@ pub fn draw_collider_section(
     }
 }
 
-
 /// The joint rows: what this entity is jointed to, and the limits of that joint.
 pub fn draw_joint_section(
     ui: &mut egui::Ui,
@@ -277,7 +272,8 @@ pub fn draw_joint_section(
     entity_id: gizmo_core::entity::Entity,
     _state: &mut EditorState,
 ) {
-    let physics_world_res = world.try_get_resource_mut::<gizmo_physics_rigid::world::PhysicsWorld>();
+    let physics_world_res =
+        world.try_get_resource_mut::<gizmo_physics_rigid::world::PhysicsWorld>();
     if let Ok(mut physics_world) = physics_world_res {
         // Physics keys joints by body id (the opaque BodyHandle); map the selected
         // ECS entity into that handle space once for comparisons and construction.
@@ -301,13 +297,23 @@ pub fn draw_joint_section(
                     if joint.entity_a == body_id || joint.entity_b == body_id {
                         ui.group(|ui| {
                             ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(format!("Tip: {}", joint.joint_type())).strong());
-                                if ui.button(egui::RichText::new("🗑 Sil").color(egui::Color32::RED)).clicked() {
+                                ui.label(
+                                    egui::RichText::new(format!("Tip: {}", joint.joint_type()))
+                                        .strong(),
+                                );
+                                if ui
+                                    .button(egui::RichText::new("🗑 Sil").color(egui::Color32::RED))
+                                    .clicked()
+                                {
                                     remove_joint = true;
                                 }
                             });
 
-                            let other_id = if joint.entity_a == body_id { joint.entity_b.id() } else { joint.entity_a.id() };
+                            let other_id = if joint.entity_a == body_id {
+                                joint.entity_b.id()
+                            } else {
+                                joint.entity_a.id()
+                            };
                             ui.label(format!("Bağlı Obje: [{}]", other_id));
 
                             ui.horizontal(|ui| {
@@ -321,7 +327,10 @@ pub fn draw_joint_section(
                             ui.checkbox(&mut joint.collision_enabled, "Kendi Aralarında Çarpışma");
 
                             if joint.is_broken {
-                                ui.label(egui::RichText::new("⚠️ BAĞLANTI KOPTU (BROKEN)").color(egui::Color32::RED));
+                                ui.label(
+                                    egui::RichText::new("⚠️ BAĞLANTI KOPTU (BROKEN)")
+                                        .color(egui::Color32::RED),
+                                );
                             }
 
                             ui.separator();
@@ -330,9 +339,25 @@ pub fn draw_joint_section(
                                     ui.label("Sabit bağlantı (ayarı yok)");
                                 }
                                 gizmo_physics_rigid::joints::JointData::Spring(spring) => {
-                                    ui.horizontal(|ui| { ui.label("Sertlik:"); ui.add(egui::DragValue::new(&mut spring.stiffness).speed(1.0)); });
-                                    ui.horizontal(|ui| { ui.label("Sönümleme:"); ui.add(egui::DragValue::new(&mut spring.damping).speed(0.1)); });
-                                    ui.horizontal(|ui| { ui.label("Dinlenme Boyu:"); ui.add(egui::DragValue::new(&mut spring.rest_length).speed(0.1)); });
+                                    ui.horizontal(|ui| {
+                                        ui.label("Sertlik:");
+                                        ui.add(
+                                            egui::DragValue::new(&mut spring.stiffness).speed(1.0),
+                                        );
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.label("Sönümleme:");
+                                        ui.add(
+                                            egui::DragValue::new(&mut spring.damping).speed(0.1),
+                                        );
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.label("Dinlenme Boyu:");
+                                        ui.add(
+                                            egui::DragValue::new(&mut spring.rest_length)
+                                                .speed(0.1),
+                                        );
+                                    });
                                 }
                                 gizmo_physics_rigid::joints::JointData::Hinge(hinge) => {
                                     ui.horizontal(|ui| {
@@ -343,8 +368,22 @@ pub fn draw_joint_section(
                                     });
                                     ui.checkbox(&mut hinge.use_motor, "Motor Kullan");
                                     if hinge.use_motor {
-                                        ui.horizontal(|ui| { ui.label("Hedef Hız:"); ui.add(egui::DragValue::new(&mut hinge.motor_target_velocity).speed(0.1)); });
-                                        ui.horizontal(|ui| { ui.label("Maks Güç:"); ui.add(egui::DragValue::new(&mut hinge.motor_max_force).speed(1.0)); });
+                                        ui.horizontal(|ui| {
+                                            ui.label("Hedef Hız:");
+                                            ui.add(
+                                                egui::DragValue::new(
+                                                    &mut hinge.motor_target_velocity,
+                                                )
+                                                .speed(0.1),
+                                            );
+                                        });
+                                        ui.horizontal(|ui| {
+                                            ui.label("Maks Güç:");
+                                            ui.add(
+                                                egui::DragValue::new(&mut hinge.motor_max_force)
+                                                    .speed(1.0),
+                                            );
+                                        });
                                     }
                                 }
                                 gizmo_physics_rigid::joints::JointData::Slider(slider) => {
@@ -356,14 +395,32 @@ pub fn draw_joint_section(
                                     });
                                     ui.checkbox(&mut slider.use_limits, "Limit Kullan");
                                     if slider.use_limits {
-                                        ui.horizontal(|ui| { ui.label("Min:"); ui.add(egui::DragValue::new(&mut slider.lower_limit).speed(0.1)); });
-                                        ui.horizontal(|ui| { ui.label("Max:"); ui.add(egui::DragValue::new(&mut slider.upper_limit).speed(0.1)); });
+                                        ui.horizontal(|ui| {
+                                            ui.label("Min:");
+                                            ui.add(
+                                                egui::DragValue::new(&mut slider.lower_limit)
+                                                    .speed(0.1),
+                                            );
+                                        });
+                                        ui.horizontal(|ui| {
+                                            ui.label("Max:");
+                                            ui.add(
+                                                egui::DragValue::new(&mut slider.upper_limit)
+                                                    .speed(0.1),
+                                            );
+                                        });
                                     }
                                 }
                                 gizmo_physics_rigid::joints::JointData::BallSocket(ball) => {
                                     ui.checkbox(&mut ball.use_cone_limit, "Koni Limiti Kullan");
                                     if ball.use_cone_limit {
-                                        ui.horizontal(|ui| { ui.label("Açı (Radyan):"); ui.add(egui::DragValue::new(&mut ball.cone_limit_angle).speed(0.01)); });
+                                        ui.horizontal(|ui| {
+                                            ui.label("Açı (Radyan):");
+                                            ui.add(
+                                                egui::DragValue::new(&mut ball.cone_limit_angle)
+                                                    .speed(0.01),
+                                            );
+                                        });
                                     }
                                 }
                                 _ => {
@@ -384,15 +441,17 @@ pub fn draw_joint_section(
                 ui.label("➕ Yeni Bağlantı Ekle");
                 let target_id_str_id = ui.id().with("j_target");
                 let joint_type_idx_id = ui.id().with("j_type");
-                
-                let mut target_id_str = ui.data_mut(|d| d.get_temp::<String>(target_id_str_id).unwrap_or_default());
-                let mut type_idx = ui.data_mut(|d| d.get_temp::<usize>(joint_type_idx_id).unwrap_or(0));
-                
+
+                let mut target_id_str =
+                    ui.data_mut(|d| d.get_temp::<String>(target_id_str_id).unwrap_or_default());
+                let mut type_idx =
+                    ui.data_mut(|d| d.get_temp::<usize>(joint_type_idx_id).unwrap_or(0));
+
                 ui.horizontal(|ui| {
                     ui.label("Hedef Obje ID:");
                     ui.text_edit_singleline(&mut target_id_str);
                 });
-                
+
                 egui::ComboBox::from_label("Bağlantı Tipi")
                     .selected_text(match type_idx {
                         0 => "Fixed (Sabit)",
@@ -411,7 +470,7 @@ pub fn draw_joint_section(
                         ui.selectable_value(&mut type_idx, 4, "Spring (Yay)");
                         ui.selectable_value(&mut type_idx, 5, "Distance/Rope (İp)");
                     });
-                    
+
                 ui.data_mut(|d| d.insert_temp(target_id_str_id, target_id_str.clone()));
                 ui.data_mut(|d| d.insert_temp(joint_type_idx_id, type_idx));
 
@@ -419,13 +478,54 @@ pub fn draw_joint_section(
                     if let Ok(target_id) = target_id_str.parse::<u32>() {
                         let target_body = gizmo_physics_rigid::BodyHandle::from_id(target_id);
                         let new_joint = match type_idx {
-                            0 => gizmo_physics_rigid::joints::Joint::fixed(body_id, target_body, gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ZERO),
-                            1 => gizmo_physics_rigid::joints::Joint::hinge(body_id, target_body, gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ZERO, gizmo_math::Vec3::Y),
-                            2 => gizmo_physics_rigid::joints::Joint::ball_socket(body_id, target_body, gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ZERO),
-                            3 => gizmo_physics_rigid::joints::Joint::slider(body_id, target_body, gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ZERO, gizmo_math::Vec3::Y),
-                            4 => gizmo_physics_rigid::joints::Joint::spring(body_id, target_body, gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ZERO, 1.0, 10.0, 1.0),
-                            5 => gizmo_physics_rigid::joints::Joint::rope(body_id, target_body, gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ZERO, 2.0),
-                            _ => gizmo_physics_rigid::joints::Joint::fixed(body_id, target_body, gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ZERO),
+                            0 => gizmo_physics_rigid::joints::Joint::fixed(
+                                body_id,
+                                target_body,
+                                gizmo_math::Vec3::ZERO,
+                                gizmo_math::Vec3::ZERO,
+                            ),
+                            1 => gizmo_physics_rigid::joints::Joint::hinge(
+                                body_id,
+                                target_body,
+                                gizmo_math::Vec3::ZERO,
+                                gizmo_math::Vec3::ZERO,
+                                gizmo_math::Vec3::Y,
+                            ),
+                            2 => gizmo_physics_rigid::joints::Joint::ball_socket(
+                                body_id,
+                                target_body,
+                                gizmo_math::Vec3::ZERO,
+                                gizmo_math::Vec3::ZERO,
+                            ),
+                            3 => gizmo_physics_rigid::joints::Joint::slider(
+                                body_id,
+                                target_body,
+                                gizmo_math::Vec3::ZERO,
+                                gizmo_math::Vec3::ZERO,
+                                gizmo_math::Vec3::Y,
+                            ),
+                            4 => gizmo_physics_rigid::joints::Joint::spring(
+                                body_id,
+                                target_body,
+                                gizmo_math::Vec3::ZERO,
+                                gizmo_math::Vec3::ZERO,
+                                1.0,
+                                10.0,
+                                1.0,
+                            ),
+                            5 => gizmo_physics_rigid::joints::Joint::rope(
+                                body_id,
+                                target_body,
+                                gizmo_math::Vec3::ZERO,
+                                gizmo_math::Vec3::ZERO,
+                                2.0,
+                            ),
+                            _ => gizmo_physics_rigid::joints::Joint::fixed(
+                                body_id,
+                                target_body,
+                                gizmo_math::Vec3::ZERO,
+                                gizmo_math::Vec3::ZERO,
+                            ),
                         };
                         physics_world.joints.push(new_joint);
                     }
@@ -433,5 +533,3 @@ pub fn draw_joint_section(
             });
     }
 }
-
-

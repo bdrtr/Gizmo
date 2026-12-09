@@ -58,13 +58,16 @@ impl Renderer {
         base: Option<&str>,
         maps: &crate::components::MaterialMaps,
     ) -> Arc<wgpu::BindGroup> {
-        self.asset_manager.write().unwrap_or_else(|p| p.into_inner()).load_material(
-            &self.device,
-            &self.queue,
-            &self.scene.texture_bind_group_layout,
-            base,
-            maps,
-        )
+        self.asset_manager
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .load_material(
+                &self.device,
+                &self.queue,
+                &self.scene.texture_bind_group_layout,
+                base,
+                maps,
+            )
     }
 
     /// Writes a texture the game fills while it runs — see
@@ -73,16 +76,25 @@ impl Renderer {
     ///
     /// # Errors
     /// A zero side, or pixels that are not `width × height × 4` bytes.
-    pub fn write_data_texture(&self, key: &str, rgba: &[u8], width: u32, height: u32) -> Result<bool, crate::asset::AssetError> {
-        self.asset_manager.write().unwrap_or_else(|p| p.into_inner()).write_data_texture(
-            &self.device,
-            &self.queue,
-            &self.scene.texture_bind_group_layout,
-            key,
-            rgba,
-            width,
-            height,
-        )
+    pub fn write_data_texture(
+        &self,
+        key: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<bool, crate::asset::AssetError> {
+        self.asset_manager
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .write_data_texture(
+                &self.device,
+                &self.queue,
+                &self.scene.texture_bind_group_layout,
+                key,
+                rgba,
+                width,
+                height,
+            )
     }
 
     /// Loads a texture from disk (including the BC7 pipeline).
@@ -105,7 +117,12 @@ impl Renderer {
     /// Through `AssetManager::assemble_single_texture_bind_group`, as every other single-texture
     /// material: until 2026-11-18 it built its own seven-entry group, which the layout's eighth
     /// entry (the lightmap) made invalid — the terrain's and the editor's stand-in white material.
-    pub fn create_texture(&self, rgba_bytes: &[u8], width: u32, height: u32) -> std::sync::Arc<wgpu::BindGroup> {
+    pub fn create_texture(
+        &self,
+        rgba_bytes: &[u8],
+        width: u32,
+        height: u32,
+    ) -> std::sync::Arc<wgpu::BindGroup> {
         let mip_level_count = crate::texture_quality::mip_level_count(width, height);
         let size = wgpu::Extent3d {
             width,
@@ -156,14 +173,16 @@ impl Renderer {
             wgpu::FilterMode::Linear,
             mip_level_count > 1,
         );
-        self.asset_manager.write().unwrap_or_else(std::sync::PoisonError::into_inner).assemble_single_texture_bind_group(
-            &self.device,
-            &self.queue,
-            &self.scene.texture_bind_group_layout,
-            &view,
-            &sampler,
-            "texture_bind_group",
-        )
+        self.asset_manager
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .assemble_single_texture_bind_group(
+                &self.device,
+                &self.queue,
+                &self.scene.texture_bind_group_layout,
+                &view,
+                &sampler,
+                "texture_bind_group",
+            )
     }
-
 }

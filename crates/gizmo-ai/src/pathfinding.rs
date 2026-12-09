@@ -54,7 +54,9 @@ impl GridPos {
 /// depths follow a strategy game's map: a sea's [`Deep`](Surface::Deep) water, the
 /// [`Shallow`](Surface::Shallow)s along its coast and in rivers, and the [`Ford`](Surface::Ford)s
 /// where a river can be waded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub enum Surface {
     /// Dry ground: walked, never sailed.
     #[default]
@@ -82,7 +84,9 @@ impl Surface {
 /// | [`Land`](Travel::Land) | yes | yes | — | — |
 /// | [`ShallowDraught`](Travel::ShallowDraught) | — | yes | yes | yes |
 /// | [`DeepDraught`](Travel::DeepDraught) | — | — | — | yes |
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub enum Travel {
     /// On foot, hoof or wheel: dry land and fords.
     #[default]
@@ -100,7 +104,10 @@ impl Travel {
         matches!(
             (self, surface),
             (Travel::Land, Surface::Land | Surface::Ford)
-                | (Travel::ShallowDraught, Surface::Ford | Surface::Shallow | Surface::Deep)
+                | (
+                    Travel::ShallowDraught,
+                    Surface::Ford | Surface::Shallow | Surface::Deep
+                )
                 | (Travel::DeepDraught, Surface::Deep)
         )
     }
@@ -291,7 +298,9 @@ impl NavGrid {
     /// building stands, and where a transport puts its passengers ashore.
     pub fn is_shore(&self, cell: GridPos) -> bool {
         self.walkable_as(cell, Mover::land(None))
-            && Self::around(cell).any(|n| self.in_bounds(n) && matches!(self.surface_at(n), Surface::Shallow | Surface::Deep))
+            && Self::around(cell).any(|n| {
+                self.in_bounds(n) && matches!(self.surface_at(n), Surface::Shallow | Surface::Deep)
+            })
     }
 
     /// The shore cell ([`is_shore`](Self::is_shore)) nearest `world_pos`, ring by ring out to
@@ -309,7 +318,12 @@ impl NavGrid {
     /// `(the water cell the boat goes to, the shore cell its passengers step onto)`, the water cell
     /// the one of the shore's neighbours nearest `world_pos`. `None` when no shore that near is
     /// reached by such water.
-    pub fn landing_near(&self, world_pos: Vec3, travel: Travel, max_rings: i32) -> Option<(GridPos, GridPos)> {
+    pub fn landing_near(
+        &self,
+        world_pos: Vec3,
+        travel: Travel,
+        max_rings: i32,
+    ) -> Option<(GridPos, GridPos)> {
         let boat = Mover::new(travel, None);
         let target = self.world_to_grid(world_pos);
         let water = |shore: GridPos| {
@@ -318,15 +332,28 @@ impl NavGrid {
                 .min_by_key(|n| (n.x - target.x).pow(2) + (n.z - target.z).pow(2))
         };
         let landing = |c: GridPos| self.is_shore(c) && water(c).is_some();
-        let shore = if landing(target) { Some(target) } else { self.nearest_where(target, max_rings, landing) }?;
+        let shore = if landing(target) {
+            Some(target)
+        } else {
+            self.nearest_where(target, max_rings, landing)
+        }?;
         Some((water(shore)?, shore))
     }
 
     /// The eight cells around `cell` on its layer, straight ones first.
     fn around(cell: GridPos) -> impl Iterator<Item = GridPos> {
-        [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (-1, 1), (1, -1)]
-            .into_iter()
-            .map(move |(dx, dz)| GridPos::new(cell.x + dx, cell.y, cell.z + dz))
+        [
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (-1, -1),
+            (-1, 1),
+            (1, -1),
+        ]
+        .into_iter()
+        .map(move |(dx, dz)| GridPos::new(cell.x + dx, cell.y, cell.z + dz))
     }
 
     fn in_bounds(&self, pos: GridPos) -> bool {
@@ -369,7 +396,11 @@ impl NavGrid {
     /// What a step into `to` costs a route, in tenths of a straight cell's crossing time at plain
     /// speed: 100 straight, 140 diagonal, over the speed of the ground stepped onto.
     pub(crate) fn step_cost(&self, from: GridPos, to: GridPos) -> u32 {
-        let length = if to.x != from.x && to.z != from.z { 140.0 } else { 100.0 };
+        let length = if to.x != from.x && to.z != from.z {
+            140.0
+        } else {
+            100.0
+        };
         ((length / self.speed_at(to)).round() as u32).max(1)
     }
 
@@ -434,17 +465,15 @@ impl NavGrid {
     /// Each side is clamped to [`NavGrid::MAX_FIT_CELLS`]; a level larger than that is covered
     /// from its centre outwards and the rest is out of bounds (reported at warn level). Raise
     /// `cell_size` to cover more ground with the same cell count.
-    pub fn fitted_to(
-        cell_size: f32,
-        physics: &gizmo_physics_rigid::world::PhysicsWorld,
-    ) -> Self {
+    pub fn fitted_to(cell_size: f32, physics: &gizmo_physics_rigid::world::PhysicsWorld) -> Self {
         let cell_size = if cell_size > 0.0 { cell_size } else { 1.0 };
         let mut min = Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY);
         let mut max = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
         let mut measured = 0usize;
 
         for i in 0..physics.entities.len() {
-            if physics.rigid_bodies[i].body_type == gizmo_physics_rigid::components::BodyType::Dynamic
+            if physics.rigid_bodies[i].body_type
+                == gizmo_physics_rigid::components::BodyType::Dynamic
                 || is_half_space(&physics.colliders[i])
             {
                 continue;
@@ -466,7 +495,12 @@ impl NavGrid {
                 cell_size,
                 "[AI] NavGrid: ölçülecek statik geometri yok — dünya merkezine varsayılan ızgara"
             );
-            return Self::centred_on(cell_size, Self::FALLBACK_CELLS, Self::FALLBACK_CELLS, Vec3::ZERO);
+            return Self::centred_on(
+                cell_size,
+                Self::FALLBACK_CELLS,
+                Self::FALLBACK_CELLS,
+                Vec3::ZERO,
+            );
         }
 
         let pad = Self::FIT_PADDING_CELLS as f32 * cell_size;
@@ -647,7 +681,10 @@ impl NavGrid {
     /// cover, now bounded by `width · height · (2 · LAYER_LIMIT + 1)`, so this is still an
     /// on-demand rebuild rather than a per-frame operation. Native builds rasterise on scoped
     /// threads, one per chunk of `max(1, entity_count / 8)` bodies.
-    pub fn update_from_physics_world(&mut self, physics: &gizmo_physics_rigid::world::PhysicsWorld) {
+    pub fn update_from_physics_world(
+        &mut self,
+        physics: &gizmo_physics_rigid::world::PhysicsWorld,
+    ) {
         let cell_size = self.cell_size;
         let entity_count = physics.entities.len();
         let bounds = GridBounds {
@@ -724,7 +761,6 @@ impl NavGrid {
         );
     }
 }
-
 
 /// Is this collider an infinite half-space?
 ///
@@ -843,7 +879,11 @@ impl Scratch {
     }
 
     fn g(&self, i: usize, stamp: u32) -> u32 {
-        if self.seen[i] == stamp { self.g[i] } else { u32::MAX }
+        if self.seen[i] == stamp {
+            self.g[i]
+        } else {
+            u32::MAX
+        }
     }
 
     fn from(&self, i: usize, stamp: u32) -> Option<usize> {
@@ -923,7 +963,12 @@ impl NavGrid {
     }
 
     /// [`nearest_walkable`](Self::nearest_walkable) for an agent carrying `key`.
-    pub fn nearest_walkable_for(&self, pos: GridPos, max_rings: i32, key: Option<u32>) -> Option<GridPos> {
+    pub fn nearest_walkable_for(
+        &self,
+        pos: GridPos,
+        max_rings: i32,
+        key: Option<u32>,
+    ) -> Option<GridPos> {
         self.nearest_walkable_as(pos, max_rings, Mover::land(key))
     }
 
@@ -935,7 +980,12 @@ impl NavGrid {
 
     /// The cell nearest `pos` that `wanted` accepts, ring by ring out to `max_rings` (not `pos`
     /// itself): within a ring the nearest in a straight line, the first in scan order on a tie.
-    fn nearest_where(&self, pos: GridPos, max_rings: i32, wanted: impl Fn(GridPos) -> bool) -> Option<GridPos> {
+    fn nearest_where(
+        &self,
+        pos: GridPos,
+        max_rings: i32,
+        wanted: impl Fn(GridPos) -> bool,
+    ) -> Option<GridPos> {
         for r in 1..=max_rings {
             let mut best: Option<(i32, GridPos)> = None;
             for dz in -r..=r {
@@ -996,14 +1046,24 @@ impl NavGrid {
     }
 
     /// [`find_path`](Self::find_path) for an agent carrying `key`: through the gates it opens.
-    pub fn find_path_for(&self, start_world: Vec3, end_world: Vec3, key: Option<u32>) -> Option<Vec<Vec3>> {
+    pub fn find_path_for(
+        &self,
+        start_world: Vec3,
+        end_world: Vec3,
+        key: Option<u32>,
+    ) -> Option<Vec<Vec3>> {
         self.find_path_as(start_world, end_world, Mover::land(key))
     }
 
     /// [`find_path`](Self::find_path) for `who`: over the ground its [`Travel`] crosses — a boat's
     /// route keeps to the water deep enough for it — and through the gates it opens.
     #[tracing::instrument(skip_all, name = "navgrid_find_path")]
-    pub fn find_path_as(&self, start_world: Vec3, end_world: Vec3, who: Mover) -> Option<Vec<Vec3>> {
+    pub fn find_path_as(
+        &self,
+        start_world: Vec3,
+        end_world: Vec3,
+        who: Mover,
+    ) -> Option<Vec<Vec3>> {
         let start = self.world_to_grid(start_world);
         let end = self.world_to_grid(end_world);
         // From inside a blocked cell, from the nearest open one. Until 2026-11-22 there was no route
@@ -1012,7 +1072,8 @@ impl NavGrid {
         let start = if self.walkable_as(start, who) {
             start
         } else {
-            self.nearest_walkable_as(start, Self::START_SNAP_CELLS, who).unwrap_or(start)
+            self.nearest_walkable_as(start, Self::START_SNAP_CELLS, who)
+                .unwrap_or(start)
         };
 
         if !self.walkable_as(end, who) || !self.walkable_as(start, who) {
@@ -1150,12 +1211,22 @@ impl NavGrid {
     }
 
     /// [`find_smooth_path`](Self::find_smooth_path) for an agent carrying `key`.
-    pub fn find_smooth_path_for(&self, start_world: Vec3, end_world: Vec3, key: Option<u32>) -> Option<Vec<Vec3>> {
+    pub fn find_smooth_path_for(
+        &self,
+        start_world: Vec3,
+        end_world: Vec3,
+        key: Option<u32>,
+    ) -> Option<Vec<Vec3>> {
         self.find_smooth_path_as(start_world, end_world, Mover::land(key))
     }
 
     /// [`find_smooth_path`](Self::find_smooth_path) for `who` (see [`find_path_as`](Self::find_path_as)).
-    pub fn find_smooth_path_as(&self, start_world: Vec3, end_world: Vec3, who: Mover) -> Option<Vec<Vec3>> {
+    pub fn find_smooth_path_as(
+        &self,
+        start_world: Vec3,
+        end_world: Vec3,
+        who: Mover,
+    ) -> Option<Vec<Vec3>> {
         let mut raw = self.find_path_as(start_world, end_world, who)?;
         if let Some(last) = raw.last_mut() {
             // Keep the layer's height; the point on the ground is the one asked for.
@@ -1186,13 +1257,25 @@ impl NavGrid {
 
     /// [`smooth_path`](Self::smooth_path) for an agent carrying `key`: a gate it opens is seen
     /// through.
-    pub fn smooth_path_for(&self, from: Vec3, path: &[Vec3], clearance: f32, key: Option<u32>) -> Vec<Vec3> {
+    pub fn smooth_path_for(
+        &self,
+        from: Vec3,
+        path: &[Vec3],
+        clearance: f32,
+        key: Option<u32>,
+    ) -> Vec<Vec3> {
         self.smooth_path_as(from, path, clearance, Mover::land(key))
     }
 
     /// [`smooth_path`](Self::smooth_path) for `who`: a line is clear when every cell it crosses is
     /// one `who` can be on.
-    pub fn smooth_path_as(&self, from: Vec3, path: &[Vec3], clearance: f32, who: Mover) -> Vec<Vec3> {
+    pub fn smooth_path_as(
+        &self,
+        from: Vec3,
+        path: &[Vec3],
+        clearance: f32,
+        who: Mover,
+    ) -> Vec<Vec3> {
         // Only the corners can be kept: a waypoint in the middle of a straight run is skipped by
         // any line that reaches the run's end. Dropping them first leaves the line-of-sight scan
         // a handful of candidates instead of every cell centre (measured, 1000 routes on a
@@ -1208,8 +1291,14 @@ impl NavGrid {
             // or, on fast ground, until it would be slower than the route.
             let mut reach = i;
             // The route's time from the anchor to `path[reach]`.
-            let mut route = if timed { self.line_time(anchor, path[i]) } else { 0.0 };
-            while reach + 1 < path.len() && self.line_is_clear_as(anchor, path[reach + 1], clearance, who) {
+            let mut route = if timed {
+                self.line_time(anchor, path[i])
+            } else {
+                0.0
+            };
+            while reach + 1 < path.len()
+                && self.line_is_clear_as(anchor, path[reach + 1], clearance, who)
+            {
                 if timed {
                     let further = route + self.line_time(path[reach], path[reach + 1]);
                     if self.line_time(anchor, path[reach + 1]) > further * 1.001 + 1e-4 {
@@ -1236,7 +1325,9 @@ impl NavGrid {
         }
         let samples = (len / (self.cell_size * 0.25)).ceil().max(1.0) as usize;
         let piece = len / samples as f32;
-        (0..samples).map(|k| piece / self.speed_at_world(a + d * ((k as f32 + 0.5) / samples as f32))).sum()
+        (0..samples)
+            .map(|k| piece / self.speed_at_world(a + d * ((k as f32 + 0.5) / samples as f32)))
+            .sum()
     }
 
     /// `path` without the waypoints where it carries straight on — each kept one is where the
@@ -1271,13 +1362,22 @@ impl NavGrid {
         let samples = (len / (self.cell_size * 0.25)).ceil() as usize;
         (0..=samples).all(|k| {
             let p = a + d * (k as f32 / samples as f32);
-            [Vec3::ZERO, side, -side].iter().all(|o| self.walkable_as(self.world_to_grid(Vec3::new(p.x + o.x, a.y, p.z + o.z)), who))
+            [Vec3::ZERO, side, -side].iter().all(|o| {
+                self.walkable_as(
+                    self.world_to_grid(Vec3::new(p.x + o.x, a.y, p.z + o.z)),
+                    who,
+                )
+            })
         })
     }
 
     /// The HashMap A* `find_path` replaced, kept to prove the dense one returns the same routes.
     #[cfg(test)]
-    pub(crate) fn find_path_reference(&self, start_world: Vec3, end_world: Vec3) -> Option<Vec<Vec3>> {
+    pub(crate) fn find_path_reference(
+        &self,
+        start_world: Vec3,
+        end_world: Vec3,
+    ) -> Option<Vec<Vec3>> {
         let start = self.world_to_grid(start_world);
         let end = self.world_to_grid(end_world);
 
@@ -1295,7 +1395,8 @@ impl NavGrid {
         }
 
         let mut open_set = BinaryHeap::new();
-        let mut came_from: std::collections::HashMap<GridPos, GridPos> = std::collections::HashMap::new();
+        let mut came_from: std::collections::HashMap<GridPos, GridPos> =
+            std::collections::HashMap::new();
         let mut g_score: std::collections::HashMap<GridPos, u32> = std::collections::HashMap::new();
         let mut closed_set: HashSet<GridPos> = HashSet::new();
 
@@ -1394,21 +1495,33 @@ mod tests {
         }
         let inside = Vec3::new(5.5, 0.0, 5.5);
         assert!(!grid.is_walkable(grid.world_to_grid(inside)));
-        let path = grid.find_path(inside, Vec3::new(10.5, 0.0, 5.5)).expect("a route out of the wall");
+        let path = grid
+            .find_path(inside, Vec3::new(10.5, 0.0, 5.5))
+            .expect("a route out of the wall");
         let first = grid.world_to_grid(path[0]);
-        assert!(grid.is_walkable(first), "the route starts in the wall: {first:?}");
-        assert!((first.x - 5).abs() <= 1 && (first.z - 5).abs() <= 1, "the route does not start next to the agent: {first:?}");
+        assert!(
+            grid.is_walkable(first),
+            "the route starts in the wall: {first:?}"
+        );
+        assert!(
+            (first.x - 5).abs() <= 1 && (first.z - 5).abs() <= 1,
+            "the route does not start next to the agent: {first:?}"
+        );
         // Enclosed beyond the snap: still no route, rather than a jump across the map.
         let mut sealed = NavGrid::new(1.0, 20, 20);
         sealed.needs_rebuild = false;
         for x in 0..20i32 {
             for z in 0..20i32 {
-                if (x - 10).abs() <= NavGrid::START_SNAP_CELLS + 1 && (z - 10).abs() <= NavGrid::START_SNAP_CELLS + 1 {
+                if (x - 10).abs() <= NavGrid::START_SNAP_CELLS + 1
+                    && (z - 10).abs() <= NavGrid::START_SNAP_CELLS + 1
+                {
                     sealed.add_obstacle_world(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5));
                 }
             }
         }
-        assert!(sealed.find_path(Vec3::new(10.5, 0.0, 10.5), Vec3::new(0.5, 0.0, 0.5)).is_none());
+        assert!(sealed
+            .find_path(Vec3::new(10.5, 0.0, 10.5), Vec3::new(0.5, 0.0, 0.5))
+            .is_none());
     }
 
     /// The dense-array A* returns exactly the HashMap A*'s routes — same cells, same order, same
@@ -1423,7 +1536,11 @@ mod tests {
             let mut g = NavGrid::centred_on(1.0, 64, 48, Vec3::ZERO);
             g.needs_rebuild = false;
             for _ in 0..((64.0 * 48.0 * density) as usize) {
-                g.add_obstacle_world(Vec3::new(rng.range(-32.0..32.0), 0.0, rng.range(-24.0..24.0)));
+                g.add_obstacle_world(Vec3::new(
+                    rng.range(-32.0..32.0),
+                    0.0,
+                    rng.range(-24.0..24.0),
+                ));
             }
             let mut queries: Vec<(Vec3, Vec3)> = (0..120)
                 .map(|_| {
@@ -1442,20 +1559,25 @@ mod tests {
                 let from = if g.is_walkable(start) {
                     a
                 } else {
-                    g.nearest_walkable(start, NavGrid::START_SNAP_CELLS).map_or(a, |p| g.grid_to_world(p))
+                    g.nearest_walkable(start, NavGrid::START_SNAP_CELLS)
+                        .map_or(a, |p| g.grid_to_world(p))
                 };
-                assert_eq!(g.find_path(a, b), g.find_path_reference(from, b), "{a:?} → {b:?} at density {density}");
+                assert_eq!(
+                    g.find_path(a, b),
+                    g.find_path_reference(from, b),
+                    "{a:?} → {b:?} at density {density}"
+                );
                 compared += 1;
             }
         }
         assert_eq!(compared, 369);
     }
 
-    use gizmo_physics_core::BodyHandle;
     use gizmo_physics_core::components::Collider;
+    use gizmo_physics_core::components::Transform as PhysTransform;
+    use gizmo_physics_core::BodyHandle;
     use gizmo_physics_rigid::components::{RigidBody, Velocity};
     use gizmo_physics_rigid::world::PhysicsWorld;
-    use gizmo_physics_core::components::Transform as PhysTransform;
 
     /// A physics world holding one static body with `collider` at `pos`.
     fn static_world(collider: Collider, pos: Vec3) -> PhysicsWorld {
@@ -1478,12 +1600,22 @@ mod tests {
     // Verify a returned path is actually walkable & connected: every waypoint is a
     // walkable cell, consecutive cells are 4/8-neighbours, and it ends at `end`.
     fn assert_valid_path(grid: &NavGrid, start: GridPos, end: GridPos, path: &[Vec3]) {
-        assert!(!path.is_empty(), "path should have at least the destination");
+        assert!(
+            !path.is_empty(),
+            "path should have at least the destination"
+        );
         let cells: Vec<GridPos> = path.iter().map(|w| grid.world_to_grid(*w)).collect();
-        assert_eq!(*cells.last().unwrap(), end, "path must end at the destination");
+        assert_eq!(
+            *cells.last().unwrap(),
+            end,
+            "path must end at the destination"
+        );
         let mut prev = start;
         for &c in &cells {
-            assert!(grid.is_walkable(c), "path steps onto a non-walkable cell {c:?}");
+            assert!(
+                grid.is_walkable(c),
+                "path steps onto a non-walkable cell {c:?}"
+            );
             let dx = (c.x - prev.x).abs();
             let dz = (c.z - prev.z).abs();
             assert!(
@@ -1497,18 +1629,32 @@ mod tests {
     #[test]
     fn straight_path_is_optimal_length() {
         let grid = NavGrid::new(1.0, 20, 20);
-        let path = grid.find_path(center(0, 5), center(5, 5)).expect("path exists");
+        let path = grid
+            .find_path(center(0, 5), center(5, 5))
+            .expect("path exists");
         // 5 cells east, no diagonals needed → exactly 5 steps (start excluded).
-        assert_eq!(path.len(), 5, "straight path should be 5 steps, got {}", path.len());
+        assert_eq!(
+            path.len(),
+            5,
+            "straight path should be 5 steps, got {}",
+            path.len()
+        );
         assert_valid_path(&grid, GridPos::new(0, 0, 5), GridPos::new(5, 0, 5), &path);
     }
 
     #[test]
     fn diagonal_path_is_optimal_length() {
         let grid = NavGrid::new(1.0, 20, 20);
-        let path = grid.find_path(center(0, 0), center(5, 5)).expect("path exists");
+        let path = grid
+            .find_path(center(0, 0), center(5, 5))
+            .expect("path exists");
         // Pure diagonal → 5 diagonal steps.
-        assert_eq!(path.len(), 5, "diagonal path should be 5 steps, got {}", path.len());
+        assert_eq!(
+            path.len(),
+            5,
+            "diagonal path should be 5 steps, got {}",
+            path.len()
+        );
         assert_valid_path(&grid, GridPos::new(0, 0, 0), GridPos::new(5, 0, 5), &path);
     }
 
@@ -1519,15 +1665,25 @@ mod tests {
         let mut grid = NavGrid::new(1.0, 24, 12);
         let at = |x: i32, z: i32| Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5);
         let straight = grid.find_path(at(1, 5), at(22, 5)).expect("open ground");
-        assert!(straight.iter().all(|p| (p.z - 5.5).abs() < 0.01), "plain ground: straight along z = 5");
+        assert!(
+            straight.iter().all(|p| (p.z - 5.5).abs() < 0.01),
+            "plain ground: straight along z = 5"
+        );
         for x in 0..24 {
             grid.set_speed_world(at(x, 8), 3.0);
         }
         assert_eq!(grid.speed_at_world(at(10, 8)), 3.0);
         let path = grid.find_path(at(1, 5), at(22, 5)).expect("open ground");
-        assert!(path.iter().any(|p| (p.z - 8.5).abs() < 0.01), "it takes the road: {path:?}");
+        assert!(
+            path.iter().any(|p| (p.z - 8.5).abs() < 0.01),
+            "it takes the road: {path:?}"
+        );
         grid.set_speed_world(at(10, 8), 1.0);
-        assert_eq!(grid.speed_at_world(at(10, 8)), 1.0, "speed 1 is plain ground again");
+        assert_eq!(
+            grid.speed_at_world(at(10, 8)),
+            1.0,
+            "speed 1 is plain ground again"
+        );
     }
 
     /// The straightened route keeps to the road the raw one took: the line straight across is clear
@@ -1537,12 +1693,16 @@ mod tests {
     fn a_straightened_route_keeps_to_its_road() {
         let mut grid = NavGrid::new(1.0, 40, 12);
         let at = |x: f32, z: f32| Vec3::new(x, 0.0, z);
-        let plain = grid.find_smooth_path(at(1.5, 3.5), at(38.5, 3.5)).expect("open ground");
+        let plain = grid
+            .find_smooth_path(at(1.5, 3.5), at(38.5, 3.5))
+            .expect("open ground");
         assert_eq!(plain.len(), 1, "plain ground: one straight line, {plain:?}");
         for x in 0..40 {
             grid.set_speed_world(at(x as f32 + 0.5, 6.5), 3.0);
         }
-        let route = grid.find_smooth_path(at(1.5, 3.5), at(38.5, 3.5)).expect("open ground");
+        let route = grid
+            .find_smooth_path(at(1.5, 3.5), at(38.5, 3.5))
+            .expect("open ground");
         // Where the route crosses x = 20 it is on the road (z 6..7).
         let mut prev = at(1.5, 3.5);
         let mid = route
@@ -1554,12 +1714,24 @@ mod tests {
                 crossed.then_some(z)
             })
             .expect("it crosses x = 20");
-        assert!((6.0..7.0).contains(&mid), "on the road at x = 20: z {mid}, route {route:?}");
+        assert!(
+            (6.0..7.0).contains(&mid),
+            "on the road at x = 20: z {mid}, route {route:?}"
+        );
         let time = |r: &[Vec3]| {
             let mut from = at(1.5, 3.5);
-            r.iter().map(|&p| std::mem::replace(&mut from, p)).zip(r.iter()).map(|(a, &b)| grid.line_time(a, b)).sum::<f32>()
+            r.iter()
+                .map(|&p| std::mem::replace(&mut from, p))
+                .zip(r.iter())
+                .map(|(a, &b)| grid.line_time(a, b))
+                .sum::<f32>()
         };
-        assert!(time(&route) < time(&plain) * 0.6, "the road is the quicker way: {} s against {} s", time(&route), time(&plain));
+        assert!(
+            time(&route) < time(&plain) * 0.6,
+            "the road is the quicker way: {} s against {} s",
+            time(&route),
+            time(&plain)
+        );
     }
 
     #[test]
@@ -1571,7 +1743,9 @@ mod tests {
         }
         let start = GridPos::new(1, 0, 4);
         let end = GridPos::new(6, 0, 4);
-        let path = grid.find_path(center(1, 4), center(6, 4)).expect("path around wall exists");
+        let path = grid
+            .find_path(center(1, 4), center(6, 4))
+            .expect("path around wall exists");
         assert_valid_path(&grid, start, end, &path);
         // The path must never step on the wall.
         for w in &path {
@@ -1615,13 +1789,24 @@ mod tests {
     fn an_end_in_an_obstacle_returns_none_and_a_start_in_one_is_led_out() {
         let mut grid = NavGrid::new(1.0, 20, 20);
         grid.obstacles.insert(GridPos::new(5, 0, 5));
-        assert!(grid.find_path(center(0, 0), center(5, 5)).is_none(), "end in wall");
+        assert!(
+            grid.find_path(center(0, 0), center(5, 5)).is_none(),
+            "end in wall"
+        );
         // A start in a wall searches from the nearest open cell (`START_SNAP_CELLS`), and the route
         // begins there.
-        let out = grid.find_path(center(5, 5), center(0, 0)).expect("a start in a wall is led out");
-        assert!(grid.is_walkable(grid.world_to_grid(out[0])), "start in wall");
+        let out = grid
+            .find_path(center(5, 5), center(0, 0))
+            .expect("a start in a wall is led out");
+        assert!(
+            grid.is_walkable(grid.world_to_grid(out[0])),
+            "start in wall"
+        );
         // Out-of-bounds target too.
-        assert!(grid.find_path(center(0, 0), center(50, 50)).is_none(), "end out of bounds");
+        assert!(
+            grid.find_path(center(0, 0), center(50, 50)).is_none(),
+            "end out of bounds"
+        );
     }
 
     /// **The floor is not an obstacle, and a rebuild that meets one must still finish.**
@@ -1660,7 +1845,9 @@ mod tests {
     fn a_smooth_route_ends_where_it_was_asked_to() {
         let grid = NavGrid::centred_on(1.0, 16, 16, Vec3::ZERO);
         let to = Vec3::new(4.1, 0.0, 2.9);
-        let route = grid.find_smooth_path(Vec3::new(-3.5, 0.0, -3.5), to).expect("open grid");
+        let route = grid
+            .find_smooth_path(Vec3::new(-3.5, 0.0, -3.5), to)
+            .expect("open grid");
         let end = *route.last().expect("a route of more than one cell");
         assert_eq!((end.x, end.z), (to.x, to.z));
     }
@@ -1719,7 +1906,10 @@ mod tests {
     /// coordinates, and does not let one ground plane decide its size.
     #[test]
     fn a_fitted_grid_covers_the_static_geometry_it_measured() {
-        let mut physics = static_world(Collider::box_collider(Vec3::splat(1.0)), Vec3::new(-20.0, 0.0, -20.0));
+        let mut physics = static_world(
+            Collider::box_collider(Vec3::splat(1.0)),
+            Vec3::new(-20.0, 0.0, -20.0),
+        );
         physics.add_body(
             BodyHandle::from_id(2),
             RigidBody::new_static(),
@@ -1760,14 +1950,15 @@ mod tests {
         assert!(grid.is_walkable(grid.world_to_grid(Vec3::new(-30.0, 0.0, -30.0))));
     }
 
-
     fn route_length(from: Vec3, path: &[Vec3]) -> f32 {
         let mut at = from;
-        path.iter().map(|p| {
-            let d = (*p - at).length();
-            at = *p;
-            d
-        }).sum()
+        path.iter()
+            .map(|p| {
+                let d = (*p - at).length();
+                at = *p;
+                d
+            })
+            .sum()
     }
 
     /// On an open grid a route off the eight directions is a staircase of cell centres; the
@@ -1778,7 +1969,13 @@ mod tests {
         let (from, to) = (Vec3::new(0.5, 0.0, 0.5), Vec3::new(9.5, 0.0, 3.5));
         let raw = grid.find_path(from, to).unwrap();
         let smooth = grid.find_smooth_path(from, to).unwrap();
-        eprintln!("raw {} waypoints {:.2} m, smooth {} waypoints {:.2} m", raw.len(), route_length(from, &raw), smooth.len(), route_length(from, &smooth));
+        eprintln!(
+            "raw {} waypoints {:.2} m, smooth {} waypoints {:.2} m",
+            raw.len(),
+            route_length(from, &raw),
+            smooth.len(),
+            route_length(from, &smooth)
+        );
         assert_eq!(smooth.len(), 1, "{smooth:?}");
         assert_eq!((smooth[0].x, smooth[0].z), (to.x, to.z));
         assert!(raw.len() > 5);
@@ -1795,16 +1992,23 @@ mod tests {
         let (from, to) = (Vec3::new(2.5, 0.0, 2.5), Vec3::new(8.5, 0.0, 2.5));
         let raw = grid.find_path(from, to).unwrap();
         let smooth = grid.find_smooth_path(from, to).unwrap();
-        assert!(smooth.len() < raw.len(), "{} vs {} waypoints", smooth.len(), raw.len());
+        assert!(
+            smooth.len() < raw.len(),
+            "{} vs {} waypoints",
+            smooth.len(),
+            raw.len()
+        );
         assert!(route_length(from, &smooth) < route_length(from, &raw) - 0.5);
         let mut at = from;
         for p in &smooth {
             for k in 0..=40 {
                 let q = at + (*p - at) * (k as f32 / 40.0);
-                assert!(grid.is_walkable(grid.world_to_grid(q)), "the route crosses a wall at {q:?}");
+                assert!(
+                    grid.is_walkable(grid.world_to_grid(q)),
+                    "the route crosses a wall at {q:?}"
+                );
             }
             at = *p;
         }
     }
 }
-

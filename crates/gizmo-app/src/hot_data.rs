@@ -56,7 +56,11 @@ pub struct HotData<T> {
 
 impl<T> std::fmt::Debug for HotData<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HotData").field("paths", &self.paths).field("version", &self.version).field("error", &self.error).finish()
+        f.debug_struct("HotData")
+            .field("paths", &self.paths)
+            .field("version", &self.version)
+            .field("error", &self.error)
+            .finish()
     }
 }
 
@@ -161,34 +165,57 @@ pub struct DataReloaded<T> {
 
 impl<T> Clone for DataReloaded<T> {
     fn clone(&self) -> Self {
-        Self { version: self.version, _of: std::marker::PhantomData }
+        Self {
+            version: self.version,
+            _of: std::marker::PhantomData,
+        }
     }
 }
 
 impl<T> std::fmt::Debug for DataReloaded<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DataReloaded").field("version", &self.version).finish()
+        f.debug_struct("DataReloaded")
+            .field("version", &self.version)
+            .finish()
     }
 }
 
 /// Polls the world's [`HotData<T>`] resource (nothing without one). A reload is logged at `info`
 /// and sent as [`DataReloaded<T>`], readable next frame; a refused file is logged at `warn` with the
 /// loader's message, and the last good value stays.
-pub fn poll_resource<T: Send + Sync + 'static>(world: &mut gizmo_core::World, dt: f32) -> Option<Reload> {
+pub fn poll_resource<T: Send + Sync + 'static>(
+    world: &mut gizmo_core::World,
+    dt: f32,
+) -> Option<Reload> {
     world.init_events::<DataReloaded<T>>();
     let (outcome, version, files) = {
         let mut data = world.get_resource_mut::<HotData<T>>()?;
         let outcome = data.poll(dt)?;
-        (outcome, data.version(), data.paths().iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "))
+        (
+            outcome,
+            data.version(),
+            data.paths()
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", "),
+        )
     };
     match &outcome {
         Reload::Reloaded => {
             tracing::info!(version, files = %files, "data reloaded");
-            if let Some(mut events) = world.get_resource_mut::<gizmo_core::event::Events<DataReloaded<T>>>() {
-                events.send(DataReloaded { version, _of: std::marker::PhantomData });
+            if let Some(mut events) =
+                world.get_resource_mut::<gizmo_core::event::Events<DataReloaded<T>>>()
+            {
+                events.send(DataReloaded {
+                    version,
+                    _of: std::marker::PhantomData,
+                });
             }
         }
-        Reload::Failed(message) => tracing::warn!(files = %files, "data not reloaded, the last good value stays: {message}"),
+        Reload::Failed(message) => {
+            tracing::warn!(files = %files, "data not reloaded, the last good value stays: {message}")
+        }
     }
     Some(outcome)
 }
@@ -199,7 +226,10 @@ fn stamps(paths: &[PathBuf]) -> Vec<Option<Stamp>> {
 
 fn stamp(path: &Path) -> Option<Stamp> {
     let meta = std::fs::metadata(path).ok()?;
-    Some(Stamp { len: meta.len(), modified: meta.modified().ok() })
+    Some(Stamp {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    })
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -209,11 +239,14 @@ mod tests {
     /// A loader for tests: the file's text as a number.
     fn number(paths: &[PathBuf]) -> Result<i64, String> {
         let text = std::fs::read_to_string(&paths[0]).map_err(|e| e.to_string())?;
-        text.trim().parse().map_err(|_| format!("\"{}\" is not a number", text.trim()))
+        text.trim()
+            .parse()
+            .map_err(|_| format!("\"{}\" is not a number", text.trim()))
     }
 
     fn temp_file(name: &str, text: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("gizmo_hot_data_{}_{name}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("gizmo_hot_data_{}_{name}", std::process::id()));
         std::fs::write(&path, text).unwrap();
         path
     }
@@ -223,7 +256,10 @@ mod tests {
     fn rewrite(path: &Path, text: &str, tick: u64) {
         std::fs::write(path, text).unwrap();
         let file = std::fs::File::options().write(true).open(path).unwrap();
-        file.set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + tick)).unwrap();
+        file.set_modified(
+            SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + tick),
+        )
+        .unwrap();
     }
 
     #[test]
@@ -247,14 +283,21 @@ mod tests {
         let mut data = HotData::load([&path], number).unwrap().with_interval(0.0);
         rewrite(&path, "seven", 1);
         data.poll(0.1);
-        assert_eq!(data.poll(0.1), Some(Reload::Failed("\"seven\" is not a number".into())));
+        assert_eq!(
+            data.poll(0.1),
+            Some(Reload::Failed("\"seven\" is not a number".into()))
+        );
         assert_eq!((*data.get(), data.version()), (7, 0), "the old value stays");
         assert_eq!(data.error(), Some("\"seven\" is not a number"));
 
         rewrite(&path, "8", 2);
         data.poll(0.1);
         assert_eq!(data.poll(0.1), Some(Reload::Reloaded));
-        assert_eq!((*data.get(), data.error()), (8, None), "a good save clears the error");
+        assert_eq!(
+            (*data.get(), data.error()),
+            (8, None),
+            "a good save clears the error"
+        );
         std::fs::remove_file(&path).ok();
     }
 
@@ -278,10 +321,18 @@ mod tests {
         world.insert_resource(HotData::load([&path], number).unwrap().with_interval(0.0));
         rewrite(&path, "30", 1);
         assert_eq!(poll_resource::<i64>(&mut world, 0.1), None);
-        assert_eq!(poll_resource::<i64>(&mut world, 0.1), Some(Reload::Reloaded));
+        assert_eq!(
+            poll_resource::<i64>(&mut world, 0.1),
+            Some(Reload::Reloaded)
+        );
         world.update_events();
-        let events = world.get_resource::<gizmo_core::event::Events<DataReloaded<i64>>>().unwrap();
-        assert_eq!(events.iter().map(|e| e.version).collect::<Vec<_>>(), vec![1]);
+        let events = world
+            .get_resource::<gizmo_core::event::Events<DataReloaded<i64>>>()
+            .unwrap();
+        assert_eq!(
+            events.iter().map(|e| e.version).collect::<Vec<_>>(),
+            vec![1]
+        );
         drop(events);
         assert_eq!(*world.get_resource::<HotData<i64>>().unwrap().get(), 30);
         std::fs::remove_file(&path).ok();

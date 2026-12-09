@@ -21,7 +21,11 @@ use gizmo_physics_rigid::system::physics_step_system;
 use gizmo_physics_rigid::world::PhysicsWorld;
 
 fn material() -> PhysicsMaterial {
-    PhysicsMaterial { rolling_friction: 0.4, restitution: 0.1, ..Default::default() }
+    PhysicsMaterial {
+        rolling_friction: 0.4,
+        restitution: 0.1,
+        ..Default::default()
+    }
 }
 
 /// How far a 0.2 m ball sent at 1 m/s over `ground` goes before it stops, and how many frames
@@ -60,17 +64,33 @@ fn roll(ground: Collider, ground_at: Vec3, ccd: bool) -> (f32, usize) {
         }
     }
     let p = world.query::<&Transform>().get(b).unwrap().position;
-    (Vec3::new(p.x - start.x, 0.0, p.z - start.z).length(), stopped.unwrap_or(usize::MAX))
+    (
+        Vec3::new(p.x - start.x, 0.0, p.z - start.z).length(),
+        stopped.unwrap_or(usize::MAX),
+    )
 }
 
 fn grounds() -> [(&'static str, Collider, Vec3); 3] {
     [
-        ("a box floor", Collider::box_collider(Vec3::new(10.0, 0.5, 10.0)), Vec3::new(0.0, -0.5, 0.0)),
-        ("terrain", Collider::heightfield(vec![0.0; 41 * 41], 41, 41, Vec3::splat(0.5)), Vec3::ZERO),
+        (
+            "a box floor",
+            Collider::box_collider(Vec3::new(10.0, 0.5, 10.0)),
+            Vec3::new(0.0, -0.5, 0.0),
+        ),
+        (
+            "terrain",
+            Collider::heightfield(vec![0.0; 41 * 41], 41, 41, Vec3::splat(0.5)),
+            Vec3::ZERO,
+        ),
         (
             "a mesh",
             Collider::trimesh(
-                vec![Vec3::new(-10.0, 0.0, -10.0), Vec3::new(10.0, 0.0, -10.0), Vec3::new(10.0, 0.0, 10.0), Vec3::new(-10.0, 0.0, 10.0)],
+                vec![
+                    Vec3::new(-10.0, 0.0, -10.0),
+                    Vec3::new(10.0, 0.0, -10.0),
+                    Vec3::new(10.0, 0.0, 10.0),
+                    Vec3::new(-10.0, 0.0, 10.0),
+                ],
                 vec![0, 2, 1, 0, 3, 2],
             ),
             Vec3::ZERO,
@@ -83,8 +103,17 @@ fn a_ccd_ball_rolls_to_a_stop_as_one_without_ccd_does() {
     for (name, ground, at) in grounds() {
         let (plain, plain_frames) = roll(ground.clone(), at, false);
         let (ccd, ccd_frames) = roll(ground, at, true);
-        assert!(plain_frames < 60, "premise on {name}: without CCD it stops within a second ({plain_frames} frames)");
-        assert!(ccd_frames < 60, "on {name} the CCD ball rolled for {ccd_frames} frames, without CCD {plain_frames}");
-        assert!((ccd - plain).abs() < 0.1, "on {name} the CCD ball went {ccd:.3} m, without CCD {plain:.3} m");
+        assert!(
+            plain_frames < 60,
+            "premise on {name}: without CCD it stops within a second ({plain_frames} frames)"
+        );
+        assert!(
+            ccd_frames < 60,
+            "on {name} the CCD ball rolled for {ccd_frames} frames, without CCD {plain_frames}"
+        );
+        assert!(
+            (ccd - plain).abs() < 0.1,
+            "on {name} the CCD ball went {ccd:.3} m, without CCD {plain:.3} m"
+        );
     }
 }

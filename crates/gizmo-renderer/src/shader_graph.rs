@@ -271,22 +271,40 @@ pub enum NodeKind {
 }
 
 const fn value(name: &'static str, ty: ValueType, v: f32) -> InputSlot {
-    InputSlot { name, ty: SlotType::Fixed(ty), default: InputDefault::Value([v, v, v, v]) }
+    InputSlot {
+        name,
+        ty: SlotType::Fixed(ty),
+        default: InputDefault::Value([v, v, v, v]),
+    }
 }
 
 const fn any(name: &'static str, v: f32) -> InputSlot {
-    InputSlot { name, ty: SlotType::Any, default: InputDefault::Value([v, v, v, v]) }
+    InputSlot {
+        name,
+        ty: SlotType::Any,
+        default: InputDefault::Value([v, v, v, v]),
+    }
 }
 
 const fn engine(name: &'static str, ty: ValueType) -> InputSlot {
-    InputSlot { name, ty: SlotType::Fixed(ty), default: InputDefault::Engine }
+    InputSlot {
+        name,
+        ty: SlotType::Fixed(ty),
+        default: InputDefault::Engine,
+    }
 }
 
 const fn out(name: &'static str, ty: ValueType) -> OutputSlot {
-    OutputSlot { name, ty: SlotType::Fixed(ty) }
+    OutputSlot {
+        name,
+        ty: SlotType::Fixed(ty),
+    }
 }
 
-const RESULT: &[OutputSlot] = &[OutputSlot { name: "result", ty: SlotType::Any }];
+const RESULT: &[OutputSlot] = &[OutputSlot {
+    name: "result",
+    ty: SlotType::Any,
+}];
 const FLOAT_RESULT: &[OutputSlot] = &[out("result", ValueType::Float)];
 const UNARY: &[InputSlot] = &[any("in", 0.0)];
 
@@ -298,14 +316,61 @@ impl NodeKind {
     pub fn catalogue() -> Vec<NodeKind> {
         use NodeKind::*;
         vec![
-            Uv, WorldPosition, WorldNormal, ViewDirection, VertexColor, Time, CameraPosition, ScreenPosition,
-            Material, Standard, Texture, NormalMap, MetallicRoughnessMap, EmissiveMap, OcclusionMap, SurfaceTexture(0),
-            Float(1.0), Vector2([0.0, 0.0]), Vector3([0.0, 0.0, 0.0]), Color([1.0, 1.0, 1.0, 1.0]),
-            Add, Subtract, Multiply, Divide, Power, Minimum, Maximum, Modulo,
-            Abs, Floor, Ceil, Fract, Sin, Cos, Sqrt, Exp, Negate, OneMinus, Saturate,
-            Lerp, Clamp, Step, Smoothstep, Remap,
-            Normalize, Length, Distance, Dot, Cross, Split, Combine, TangentToWorld,
-            Fresnel, Checker, Noise,
+            Uv,
+            WorldPosition,
+            WorldNormal,
+            ViewDirection,
+            VertexColor,
+            Time,
+            CameraPosition,
+            ScreenPosition,
+            Material,
+            Standard,
+            Texture,
+            NormalMap,
+            MetallicRoughnessMap,
+            EmissiveMap,
+            OcclusionMap,
+            SurfaceTexture(0),
+            Float(1.0),
+            Vector2([0.0, 0.0]),
+            Vector3([0.0, 0.0, 0.0]),
+            Color([1.0, 1.0, 1.0, 1.0]),
+            Add,
+            Subtract,
+            Multiply,
+            Divide,
+            Power,
+            Minimum,
+            Maximum,
+            Modulo,
+            Abs,
+            Floor,
+            Ceil,
+            Fract,
+            Sin,
+            Cos,
+            Sqrt,
+            Exp,
+            Negate,
+            OneMinus,
+            Saturate,
+            Lerp,
+            Clamp,
+            Step,
+            Smoothstep,
+            Remap,
+            Normalize,
+            Length,
+            Distance,
+            Dot,
+            Cross,
+            Split,
+            Combine,
+            TangentToWorld,
+            Fresnel,
+            Checker,
+            Noise,
         ]
     }
 
@@ -316,14 +381,16 @@ impl NodeKind {
         use NodeKind::*;
         match self {
             Output => "Output",
-            Uv | WorldPosition | WorldNormal | ViewDirection | VertexColor | Time | CameraPosition | ScreenPosition
-            | Material | Standard | Texture | NormalMap | MetallicRoughnessMap | EmissiveMap | OcclusionMap | SurfaceTexture(_) => "Input",
+            Uv | WorldPosition | WorldNormal | ViewDirection | VertexColor | Time
+            | CameraPosition | ScreenPosition | Material | Standard | Texture | NormalMap
+            | MetallicRoughnessMap | EmissiveMap | OcclusionMap | SurfaceTexture(_) => "Input",
             Float(_) | Vector2(_) | Vector3(_) | Color(_) => "Constant",
-            Add | Subtract | Multiply | Divide | Power | Minimum | Maximum | Modulo | Abs | Floor | Ceil | Fract
-            | Sin | Cos | Sqrt | Exp | Negate | OneMinus | Saturate | Lerp | Clamp | Step | Smoothstep | Remap => {
-                "Math"
+            Add | Subtract | Multiply | Divide | Power | Minimum | Maximum | Modulo | Abs
+            | Floor | Ceil | Fract | Sin | Cos | Sqrt | Exp | Negate | OneMinus | Saturate
+            | Lerp | Clamp | Step | Smoothstep | Remap => "Math",
+            Normalize | Length | Distance | Dot | Cross | Split | Combine | TangentToWorld => {
+                "Vector"
             }
-            Normalize | Length | Distance | Dot | Cross | Split | Combine | TangentToWorld => "Vector",
             Fresnel | Checker | Noise => "Pattern",
         }
     }
@@ -397,59 +464,131 @@ impl NodeKind {
     pub fn inputs(&self) -> &'static [InputSlot] {
         use NodeKind::*;
         match self {
-            Output => const { &[
-                engine("albedo", V3),
-                engine("alpha", F),
-                engine("roughness", F),
-                engine("metallic", F),
-                engine("emissive", V3),
-                engine("normal", V3),
-            ] },
-            Uv | WorldPosition | WorldNormal | ViewDirection | VertexColor | Time | CameraPosition
-            | ScreenPosition | Material | Standard | Float(_) | Vector2(_) | Vector3(_) | Color(_) => &[],
-            Texture => const { &[InputSlot { name: "uv", ty: SlotType::Fixed(V2), default: InputDefault::MaterialUv }] },
-            NormalMap => const {
-                &[
-                    InputSlot { name: "uv", ty: SlotType::Fixed(V2), default: InputDefault::MaterialUv },
-                    value("strength", F, 1.0),
-                ]
-            },
-            MetallicRoughnessMap | EmissiveMap | OcclusionMap | SurfaceTexture(_) => const {
-                &[InputSlot { name: "uv", ty: SlotType::Fixed(V2), default: InputDefault::MaterialUv }]
-            },
+            Output => {
+                const {
+                    &[
+                        engine("albedo", V3),
+                        engine("alpha", F),
+                        engine("roughness", F),
+                        engine("metallic", F),
+                        engine("emissive", V3),
+                        engine("normal", V3),
+                    ]
+                }
+            }
+            Uv | WorldPosition | WorldNormal | ViewDirection | VertexColor | Time
+            | CameraPosition | ScreenPosition | Material | Standard | Float(_) | Vector2(_)
+            | Vector3(_) | Color(_) => &[],
+            Texture => {
+                const {
+                    &[InputSlot {
+                        name: "uv",
+                        ty: SlotType::Fixed(V2),
+                        default: InputDefault::MaterialUv,
+                    }]
+                }
+            }
+            NormalMap => {
+                const {
+                    &[
+                        InputSlot {
+                            name: "uv",
+                            ty: SlotType::Fixed(V2),
+                            default: InputDefault::MaterialUv,
+                        },
+                        value("strength", F, 1.0),
+                    ]
+                }
+            }
+            MetallicRoughnessMap | EmissiveMap | OcclusionMap | SurfaceTexture(_) => {
+                const {
+                    &[InputSlot {
+                        name: "uv",
+                        ty: SlotType::Fixed(V2),
+                        default: InputDefault::MaterialUv,
+                    }]
+                }
+            }
             Add | Subtract => const { &[any("a", 0.0), any("b", 0.0)] },
             Multiply | Divide => const { &[any("a", 1.0), any("b", 1.0)] },
             Power => const { &[any("base", 1.0), any("exponent", 1.0)] },
             Minimum | Maximum => const { &[any("a", 0.0), any("b", 0.0)] },
             Modulo => const { &[any("a", 0.0), any("b", 1.0)] },
-            Abs | Floor | Ceil | Fract | Sin | Cos | Sqrt | Exp | Negate | OneMinus | Saturate | Normalize
-            | Length => UNARY,
+            Abs | Floor | Ceil | Fract | Sin | Cos | Sqrt | Exp | Negate | OneMinus | Saturate
+            | Normalize | Length => UNARY,
             Lerp => const { &[any("a", 0.0), any("b", 1.0), any("t", 0.5)] },
             Clamp => const { &[any("in", 0.0), any("min", 0.0), any("max", 1.0)] },
             Step => const { &[any("edge", 0.5), any("in", 0.0)] },
             Smoothstep => const { &[any("edge0", 0.0), any("edge1", 1.0), any("in", 0.0)] },
-            Remap => const { &[any("in", 0.0), any("from min", 0.0), any("from max", 1.0), any("to min", 0.0), any("to max", 1.0)] },
+            Remap => {
+                const {
+                    &[
+                        any("in", 0.0),
+                        any("from min", 0.0),
+                        any("from max", 1.0),
+                        any("to min", 0.0),
+                        any("to max", 1.0),
+                    ]
+                }
+            }
             Distance | Dot => const { &[any("a", 0.0), any("b", 0.0)] },
             Cross => const { &[value("a", V3, 0.0), value("b", V3, 0.0)] },
             Split => UNARY,
-            Combine => const { &[value("x", F, 0.0), value("y", F, 0.0), value("z", F, 0.0), value("w", F, 0.0)] },
-            TangentToWorld => const { &[InputSlot {
-                name: "tangent",
-                ty: SlotType::Fixed(V3),
-                default: InputDefault::Value([0.0, 0.0, 1.0, 0.0]),
-            }] },
-            Fresnel => const { &[
-                value("power", F, 5.0),
-                InputSlot { name: "normal", ty: SlotType::Fixed(V3), default: InputDefault::WorldNormal },
-            ] },
-            Checker => const { &[
-                InputSlot { name: "uv", ty: SlotType::Fixed(V2), default: InputDefault::Uv },
-                value("scale", F, 8.0),
-            ] },
-            Noise => const { &[
-                InputSlot { name: "position", ty: SlotType::Fixed(V3), default: InputDefault::WorldPosition },
-                value("scale", F, 1.0),
-            ] },
+            Combine => {
+                const {
+                    &[
+                        value("x", F, 0.0),
+                        value("y", F, 0.0),
+                        value("z", F, 0.0),
+                        value("w", F, 0.0),
+                    ]
+                }
+            }
+            TangentToWorld => {
+                const {
+                    &[InputSlot {
+                        name: "tangent",
+                        ty: SlotType::Fixed(V3),
+                        default: InputDefault::Value([0.0, 0.0, 1.0, 0.0]),
+                    }]
+                }
+            }
+            Fresnel => {
+                const {
+                    &[
+                        value("power", F, 5.0),
+                        InputSlot {
+                            name: "normal",
+                            ty: SlotType::Fixed(V3),
+                            default: InputDefault::WorldNormal,
+                        },
+                    ]
+                }
+            }
+            Checker => {
+                const {
+                    &[
+                        InputSlot {
+                            name: "uv",
+                            ty: SlotType::Fixed(V2),
+                            default: InputDefault::Uv,
+                        },
+                        value("scale", F, 8.0),
+                    ]
+                }
+            }
+            Noise => {
+                const {
+                    &[
+                        InputSlot {
+                            name: "position",
+                            ty: SlotType::Fixed(V3),
+                            default: InputDefault::WorldPosition,
+                        },
+                        value("scale", F, 1.0),
+                    ]
+                }
+            }
         }
     }
 
@@ -465,21 +604,29 @@ impl NodeKind {
             ViewDirection => const { &[out("direction", V3)] },
             VertexColor => const { &[out("color", V3)] },
             Time => const { &[out("seconds", F)] },
-            Material => const { &[
-                out("albedo", V3),
-                out("alpha", F),
-                out("roughness", F),
-                out("metallic", F),
-                out("emissive", V3),
-            ] },
-            Standard => const { &[
-                out("albedo", V3),
-                out("alpha", F),
-                out("roughness", F),
-                out("metallic", F),
-                out("emissive", V3),
-                out("normal", V3),
-            ] },
+            Material => {
+                const {
+                    &[
+                        out("albedo", V3),
+                        out("alpha", F),
+                        out("roughness", F),
+                        out("metallic", F),
+                        out("emissive", V3),
+                    ]
+                }
+            }
+            Standard => {
+                const {
+                    &[
+                        out("albedo", V3),
+                        out("alpha", F),
+                        out("roughness", F),
+                        out("metallic", F),
+                        out("emissive", V3),
+                        out("normal", V3),
+                    ]
+                }
+            }
             Texture => const { &[out("rgb", V3), out("a", F)] },
             NormalMap => const { &[out("normal", V3)] },
             MetallicRoughnessMap => const { &[out("roughness", F), out("metallic", F)] },
@@ -490,9 +637,9 @@ impl NodeKind {
             Vector2(_) => const { &[out("value", V2)] },
             Vector3(_) => const { &[out("value", V3)] },
             Color(_) => const { &[out("rgb", V3), out("a", F)] },
-            Add | Subtract | Multiply | Divide | Power | Minimum | Maximum | Modulo | Abs | Floor | Ceil
-            | Fract | Sin | Cos | Sqrt | Exp | Negate | OneMinus | Saturate | Lerp | Clamp | Step
-            | Smoothstep | Remap | Normalize => RESULT,
+            Add | Subtract | Multiply | Divide | Power | Minimum | Maximum | Modulo | Abs
+            | Floor | Ceil | Fract | Sin | Cos | Sqrt | Exp | Negate | OneMinus | Saturate
+            | Lerp | Clamp | Step | Smoothstep | Remap | Normalize => RESULT,
             Length | Distance | Dot | Fresnel | Checker | Noise => FLOAT_RESULT,
             Cross | TangentToWorld => const { &[out("result", V3)] },
             Split => const { &[out("x", F), out("y", F), out("z", F), out("w", F)] },
@@ -589,12 +736,25 @@ impl std::fmt::Display for GraphError {
             Self::OutputRemoved => write!(f, "the surface output node cannot be removed"),
             Self::NoSuchNode(id) => write!(f, "no node {}", id.0),
             Self::NoSuchSlot { node, slot, input } => {
-                write!(f, "node {} has no {} slot {slot}", node.0, if *input { "input" } else { "output" })
+                write!(
+                    f,
+                    "node {} has no {} slot {slot}",
+                    node.0,
+                    if *input { "input" } else { "output" }
+                )
             }
-            Self::InputLinkedTwice { node, input } => write!(f, "input {input} of node {} has two links", node.0),
+            Self::InputLinkedTwice { node, input } => {
+                write!(f, "input {input} of node {} has two links", node.0)
+            }
             Self::Cycle(id) => write!(f, "the links run in a loop through node {}", id.0),
-            Self::NotFinite(id) => write!(f, "node {} holds a value that is not a finite number", id.0),
-            Self::NoSuchTexture { node, index } => write!(f, "node {} samples texture {index} of a graph that has fewer", node.0),
+            Self::NotFinite(id) => {
+                write!(f, "node {} holds a value that is not a finite number", id.0)
+            }
+            Self::NoSuchTexture { node, index } => write!(
+                f,
+                "node {} samples texture {index} of a graph that has fewer",
+                node.0
+            ),
         }
     }
 }
@@ -623,8 +783,17 @@ impl ShaderGraph {
     /// The output node alone: draws as the engine's material does.
     #[must_use]
     pub fn new() -> Self {
-        let output = GraphNode { id: NodeId(0), kind: NodeKind::Output, position: [0.0, 0.0], values: Vec::new() };
-        Self { nodes: vec![output], links: Vec::new(), textures: Vec::new() }
+        let output = GraphNode {
+            id: NodeId(0),
+            kind: NodeKind::Output,
+            position: [0.0, 0.0],
+            values: Vec::new(),
+        };
+        Self {
+            nodes: vec![output],
+            links: Vec::new(),
+            textures: Vec::new(),
+        }
     }
 
     /// The graph's own textures, by index: what its [`NodeKind::SurfaceTexture`] nodes sample.
@@ -703,7 +872,12 @@ impl ShaderGraph {
                 _ => [0.0; 4],
             })
             .collect();
-        self.nodes.push(GraphNode { id, kind, position, values });
+        self.nodes.push(GraphNode {
+            id,
+            kind,
+            position,
+            values,
+        });
         id
     }
 
@@ -714,7 +888,11 @@ impl ShaderGraph {
     /// [`GraphError::OutputRemoved`] for the output node, [`GraphError::NoSuchNode`] for an id that is
     /// not in the graph.
     pub fn remove(&mut self, id: NodeId) -> Result<(), GraphError> {
-        let index = self.nodes.iter().position(|n| n.id == id).ok_or(GraphError::NoSuchNode(id))?;
+        let index = self
+            .nodes
+            .iter()
+            .position(|n| n.id == id)
+            .ok_or(GraphError::NoSuchNode(id))?;
         if self.nodes[index].kind == NodeKind::Output && self.output() == Ok(id) {
             return Err(GraphError::OutputRemoved);
         }
@@ -744,7 +922,9 @@ impl ShaderGraph {
             }
         }
         node.kind = kind;
-        self.links.retain(|l| !(l.to == id && l.input >= inputs) && !(l.from == id && l.output >= outputs));
+        self.links.retain(|l| {
+            !(l.to == id && l.input >= inputs) && !(l.from == id && l.output >= outputs)
+        });
         Ok(())
     }
 
@@ -754,26 +934,48 @@ impl ShaderGraph {
     ///
     /// [`GraphError::NoSuchNode`], [`GraphError::NoSuchSlot`], and [`GraphError::Cycle`] when `from`
     /// already depends on `to` (or is `to`): the graph is left as it was.
-    pub fn connect(&mut self, from: NodeId, output: usize, to: NodeId, input: usize) -> Result<(), GraphError> {
+    pub fn connect(
+        &mut self,
+        from: NodeId,
+        output: usize,
+        to: NodeId,
+        input: usize,
+    ) -> Result<(), GraphError> {
         let source = self.node(from).ok_or(GraphError::NoSuchNode(from))?;
         if output >= source.kind.outputs().len() {
-            return Err(GraphError::NoSuchSlot { node: from, slot: output, input: false });
+            return Err(GraphError::NoSuchSlot {
+                node: from,
+                slot: output,
+                input: false,
+            });
         }
         let target = self.node(to).ok_or(GraphError::NoSuchNode(to))?;
         if input >= target.kind.inputs().len() {
-            return Err(GraphError::NoSuchSlot { node: to, slot: input, input: true });
+            return Err(GraphError::NoSuchSlot {
+                node: to,
+                slot: input,
+                input: true,
+            });
         }
         if self.depends_on(from, to) {
             return Err(GraphError::Cycle(to));
         }
         self.links.retain(|l| !(l.to == to && l.input == input));
-        self.links.push(Link { from, output, to, input });
+        self.links.push(Link {
+            from,
+            output,
+            to,
+            input,
+        });
         Ok(())
     }
 
     /// Removes the link into input `input` of `to`, returning it.
     pub fn disconnect(&mut self, to: NodeId, input: usize) -> Option<Link> {
-        let index = self.links.iter().position(|l| l.to == to && l.input == input)?;
+        let index = self
+            .links
+            .iter()
+            .position(|l| l.to == to && l.input == input)?;
         Some(self.links.remove(index))
     }
 
@@ -823,23 +1025,38 @@ impl ShaderGraph {
     fn compile(&self) -> Result<Compiled, GraphError> {
         let output = self.output()?;
         if let Some((node, index)) = self.nodes.iter().find_map(|n| match n.kind {
-            NodeKind::SurfaceTexture(index) if index as usize >= self.textures.len() => Some((n.id, index)),
+            NodeKind::SurfaceTexture(index) if index as usize >= self.textures.len() => {
+                Some((n.id, index))
+            }
             _ => None,
         }) {
             return Err(GraphError::NoSuchTexture { node, index });
         }
         let mut into: HashMap<(NodeId, usize), Link> = HashMap::new();
         for link in &self.links {
-            let source = self.node(link.from).ok_or(GraphError::NoSuchNode(link.from))?;
+            let source = self
+                .node(link.from)
+                .ok_or(GraphError::NoSuchNode(link.from))?;
             if link.output >= source.kind.outputs().len() {
-                return Err(GraphError::NoSuchSlot { node: link.from, slot: link.output, input: false });
+                return Err(GraphError::NoSuchSlot {
+                    node: link.from,
+                    slot: link.output,
+                    input: false,
+                });
             }
             let target = self.node(link.to).ok_or(GraphError::NoSuchNode(link.to))?;
             if link.input >= target.kind.inputs().len() {
-                return Err(GraphError::NoSuchSlot { node: link.to, slot: link.input, input: true });
+                return Err(GraphError::NoSuchSlot {
+                    node: link.to,
+                    slot: link.input,
+                    input: true,
+                });
             }
             if into.insert((link.to, link.input), *link).is_some() {
-                return Err(GraphError::InputLinkedTwice { node: link.to, input: link.input });
+                return Err(GraphError::InputLinkedTwice {
+                    node: link.to,
+                    input: link.input,
+                });
             }
         }
 
@@ -848,7 +1065,10 @@ impl ShaderGraph {
         let mut state: HashMap<NodeId, bool> = HashMap::new(); // false = on the path, true = done
         self.visit(output, &into, &mut state, &mut order)?;
 
-        let mut compiled = Compiled { types: HashMap::new(), wgsl: String::new() };
+        let mut compiled = Compiled {
+            types: HashMap::new(),
+            wgsl: String::new(),
+        };
         let mut body = String::new();
         let mut noise = false;
         for id in order {
@@ -872,9 +1092,15 @@ impl ShaderGraph {
                             Some((literal(&v[..ty.width()], id)?, ty))
                         }
                         InputDefault::Uv => Some(("input.uv".to_string(), ValueType::Vec2)),
-                        InputDefault::MaterialUv => Some(("surface_uv(input.uv)".to_string(), ValueType::Vec2)),
-                        InputDefault::WorldNormal => Some(("normalize(input.N)".to_string(), ValueType::Vec3)),
-                        InputDefault::WorldPosition => Some(("input.world_position".to_string(), ValueType::Vec3)),
+                        InputDefault::MaterialUv => {
+                            Some(("surface_uv(input.uv)".to_string(), ValueType::Vec2))
+                        }
+                        InputDefault::WorldNormal => {
+                            Some(("normalize(input.N)".to_string(), ValueType::Vec3))
+                        }
+                        InputDefault::WorldPosition => {
+                            Some(("input.world_position".to_string(), ValueType::Vec3))
+                        }
                         InputDefault::Engine => None,
                     },
                 });
@@ -909,7 +1135,10 @@ impl ShaderGraph {
                     }
                     match slot.name {
                         "albedo" => {
-                            let _ = writeln!(body, "    surface.base_color = {arg};\n    surface.albedo = {arg};");
+                            let _ = writeln!(
+                                body,
+                                "    surface.base_color = {arg};\n    surface.albedo = {arg};"
+                            );
                         }
                         "normal" => {
                             let _ = writeln!(body, "    surface.N = normalize({arg});");
@@ -917,7 +1146,8 @@ impl ShaderGraph {
                         // The ranges the engine's material keeps them in: a roughness of 0 is a
                         // GGX lobe of zero width, and a metalness outside 0..1 is no material.
                         "roughness" => {
-                            let _ = writeln!(body, "    surface.roughness = clamp({arg}, 0.05, 1.0);");
+                            let _ =
+                                writeln!(body, "    surface.roughness = clamp({arg}, 0.05, 1.0);");
                         }
                         "metallic" => {
                             let _ = writeln!(body, "    surface.metallic = saturate({arg});");
@@ -1037,7 +1267,10 @@ pub fn resolve_surface_graphs(world: &mut gizmo_core::World, renderer: &mut crat
             .collect()
     };
     for (entity, graph) in stale {
-        let previous = world.query::<&ResolvedSurfaceGraph>().get(entity).and_then(|r| r.surface);
+        let previous = world
+            .query::<&ResolvedSurfaceGraph>()
+            .get(entity)
+            .and_then(|r| r.surface);
         let surface = match renderer.surface_for_graph(&graph) {
             Ok(id) => Some(id),
             Err(error) => {
@@ -1047,7 +1280,9 @@ pub fn resolve_surface_graphs(world: &mut gizmo_core::World, renderer: &mut crat
         };
         // A graph that stopped building gives back the engine's material, not a released surface.
         if surface.is_none() {
-            if let (Some(old), Some(mut material)) = (previous, world.query_mut::<&mut Material>().get_mut(entity)) {
+            if let (Some(old), Some(mut material)) =
+                (previous, world.query_mut::<&mut Material>().get_mut(entity))
+            {
                 if material.material_type == MaterialType::CustomSurface(old) {
                     material.material_type = MaterialType::Pbr;
                 }
@@ -1067,7 +1302,9 @@ pub fn resolve_surface_graphs(world: &mut gizmo_core::World, renderer: &mut crat
             .collect()
     };
     for (entity, surface) in removed {
-        if let (Some(id), Some(mut material)) = (surface, world.query_mut::<&mut Material>().get_mut(entity)) {
+        if let (Some(id), Some(mut material)) =
+            (surface, world.query_mut::<&mut Material>().get_mut(entity))
+        {
             if material.material_type == MaterialType::CustomSurface(id) {
                 material.material_type = MaterialType::Pbr;
                 // And its textures, which were the graph's.
@@ -1100,7 +1337,9 @@ pub fn resolve_surface_graphs(world: &mut gizmo_core::World, renderer: &mut crat
             }
         }
     }
-    renderer.custom_materials.release_graph_surfaces_except(&used);
+    renderer
+        .custom_materials
+        .release_graph_surfaces_except(&used);
 }
 
 struct Compiled {
@@ -1140,7 +1379,10 @@ fn float(v: f32, node: NodeId) -> Result<String, GraphError> {
 }
 
 fn literal(values: &[f32], node: NodeId) -> Result<String, GraphError> {
-    let parts = values.iter().map(|v| float(*v, node)).collect::<Result<Vec<_>, _>>()?;
+    let parts = values
+        .iter()
+        .map(|v| float(*v, node))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(match parts.len() {
         1 => parts[0].clone(),
         n => format!("vec{n}<f32>({})", parts.join(", ")),
@@ -1166,7 +1408,13 @@ fn convert(expr: &str, from: ValueType, to: ValueType) -> String {
 
 /// The expressions a node's outputs are, from its converted inputs; statements it needs first go
 /// into `body`.
-fn node_exprs(node: &GraphNode, id: NodeId, a: &[String], any: ValueType, body: &mut String) -> Result<Vec<String>, GraphError> {
+fn node_exprs(
+    node: &GraphNode,
+    id: NodeId,
+    a: &[String],
+    any: ValueType,
+    body: &mut String,
+) -> Result<Vec<String>, GraphError> {
     use NodeKind::*;
     let one = |s: &str| vec![s.to_string()];
     let vector = any.width() > 1;
@@ -1309,7 +1557,8 @@ mod tests {
     fn compose_everywhere(wgsl: &str) -> Vec<String> {
         let gbuffer = include_str!("shaders/gbuffer.wgsl");
         let lit = include_str!("shaders/shader.wgsl");
-        let with = |mut defs: HashMap<String, naga_oil::compose::ShaderDefValue>, extra: &[&str]| {
+        let with = |mut defs: HashMap<String, naga_oil::compose::ShaderDefValue>,
+                    extra: &[&str]| {
             defs.insert("CUSTOM_SURFACE".to_string(), Bool(true));
             for def in extra {
                 defs.insert((*def).to_string(), Bool(true));
@@ -1317,15 +1566,34 @@ mod tests {
             defs
         };
         let cases = [
-            (gbuffer, with(native_render_defs(), &[]), "graph: desktop G-buffer"),
+            (
+                gbuffer,
+                with(native_render_defs(), &[]),
+                "graph: desktop G-buffer",
+            ),
             (lit, with(native_render_defs(), &[]), "graph: desktop lit"),
-            (lit, with(native_render_defs(), &["TRANSMISSION"]), "graph: desktop glass"),
-            (lit, with(web_render_defs(), &["DETAILS"]), "graph: forward-only lit"),
-            (lit, with(web_render_defs(), &["DETAILS", "LOBES", "TRANSMISSION"]), "graph: forward-only glass"),
+            (
+                lit,
+                with(native_render_defs(), &["TRANSMISSION"]),
+                "graph: desktop glass",
+            ),
+            (
+                lit,
+                with(web_render_defs(), &["DETAILS"]),
+                "graph: forward-only lit",
+            ),
+            (
+                lit,
+                with(web_render_defs(), &["DETAILS", "LOBES", "TRANSMISSION"]),
+                "graph: forward-only glass",
+            ),
         ];
         cases
             .into_iter()
-            .map(|(source, defs, name)| try_compose_wgsl(source, name, defs, Some(wgsl)).unwrap_or_else(|e| panic!("{name}: {e}\n{wgsl}")))
+            .map(|(source, defs, name)| {
+                try_compose_wgsl(source, name, defs, Some(wgsl))
+                    .unwrap_or_else(|e| panic!("{name}: {e}\n{wgsl}"))
+            })
             .collect()
     }
 
@@ -1333,9 +1601,14 @@ mod tests {
     /// returns `standard_surface` untouched, and it composes everywhere a surface is drawn.
     #[test]
     fn the_empty_graph_is_the_engines_material() {
-        let wgsl = ShaderGraph::new().to_wgsl().expect("the empty graph compiles");
+        let wgsl = ShaderGraph::new()
+            .to_wgsl()
+            .expect("the empty graph compiles");
         assert!(wgsl.contains("var surface = standard_surface(input);"));
-        assert!(!wgsl.contains("surface.albedo ="), "an empty graph overrides something:\n{wgsl}");
+        assert!(
+            !wgsl.contains("surface.albedo ="),
+            "an empty graph overrides something:\n{wgsl}"
+        );
         compose_everywhere(&wgsl);
     }
 
@@ -1351,7 +1624,11 @@ mod tests {
         let mut sum: Option<(NodeId, usize)> = None;
         let catalogue = NodeKind::catalogue();
         let names: std::collections::HashSet<&str> = catalogue.iter().map(NodeKind::name).collect();
-        assert_eq!(names.len(), catalogue.len(), "the catalogue names a kind twice");
+        assert_eq!(
+            names.len(),
+            catalogue.len(),
+            "the catalogue names a kind twice"
+        );
         // What its Surface Texture node samples.
         graph.add_texture("pattern.png");
         for kind in catalogue {
@@ -1369,7 +1646,12 @@ mod tests {
         // And the other outputs of the surface, each from something.
         let (last, slot) = sum.unwrap();
         graph.connect(last, slot, output, 0).unwrap();
-        let noise = graph.nodes().iter().find(|n| n.kind == NodeKind::Noise).unwrap().id;
+        let noise = graph
+            .nodes()
+            .iter()
+            .find(|n| n.kind == NodeKind::Noise)
+            .unwrap()
+            .id;
         for input in 1..6 {
             graph.connect(noise, 0, output, input).unwrap();
         }
@@ -1390,32 +1672,50 @@ mod tests {
         let node = graph.add(NodeKind::SurfaceTexture(1), [0.0, 0.0]);
         graph.connect(node, 0, output, 0).unwrap();
         assert_eq!(graph.add_texture("grass.png"), 0);
-        assert_eq!(graph.to_wgsl(), Err(GraphError::NoSuchTexture { node, index: 1 }));
+        assert_eq!(
+            graph.to_wgsl(),
+            Err(GraphError::NoSuchTexture { node, index: 1 })
+        );
         assert_eq!(graph.add_texture("rock.png"), 1);
         let wgsl = graph.to_wgsl().expect("compiles with a second texture");
-        assert!(wgsl.contains("textureSample(t_surface, s_diffuse,") && wgsl.contains(", 1i)"), "{wgsl}");
+        assert!(
+            wgsl.contains("textureSample(t_surface, s_diffuse,") && wgsl.contains(", 1i)"),
+            "{wgsl}"
+        );
         compose_everywhere(&wgsl);
         assert!(graph.set_texture(1, "sand.png"));
         assert_eq!(graph.textures(), ["grass.png", "sand.png"]);
         assert_eq!(graph.remove_last_texture().as_deref(), Some("sand.png"));
-        assert!(graph.to_wgsl().is_err(), "a node sampling the texture taken away does not build");
+        assert!(
+            graph.to_wgsl().is_err(),
+            "a node sampling the texture taken away does not build"
+        );
         // A saved graph with no textures reads as one, and one with them keeps them.
         let mut with = ShaderGraph::new();
         with.add_texture("a.png");
         let json = serde_json::to_string(&with).unwrap();
         assert_eq!(serde_json::from_str::<ShaderGraph>(&json).unwrap(), with);
         let none = serde_json::to_string(&ShaderGraph::new()).unwrap();
-        assert!(!none.contains("textures"), "an empty list is not written: {none}");
+        assert!(
+            !none.contains("textures"),
+            "an empty list is not written: {none}"
+        );
     }
 
     /// A link joins any two types: a float spreads, a longer vector is cut short, a shorter one is
     /// padded with zeros.
     #[test]
     fn links_convert_between_widths() {
-        assert_eq!(convert("x", ValueType::Float, ValueType::Vec3), "vec3<f32>(x)");
+        assert_eq!(
+            convert("x", ValueType::Float, ValueType::Vec3),
+            "vec3<f32>(x)"
+        );
         assert_eq!(convert("x", ValueType::Vec4, ValueType::Vec3), "(x).xyz");
         assert_eq!(convert("x", ValueType::Vec3, ValueType::Float), "(x).x");
-        assert_eq!(convert("x", ValueType::Vec2, ValueType::Vec4), "vec4<f32>(x, 0.0, 0.0)");
+        assert_eq!(
+            convert("x", ValueType::Vec2, ValueType::Vec4),
+            "vec4<f32>(x, 0.0, 0.0)"
+        );
         assert_eq!(convert("x", ValueType::Vec2, ValueType::Vec2), "x");
 
         // A math node takes the widest of what reaches it: a colour times a float is a colour, and an
@@ -1427,9 +1727,19 @@ mod tests {
         graph.connect(color, 0, multiply, 0).unwrap();
         graph.connect(multiply, 0, NodeId(0), 0).unwrap();
         let wgsl = graph.to_wgsl().unwrap();
-        assert!(wgsl.contains("let n1_0: vec3<f32> = vec3<f32>(0.9f, 0.05f, 0.05f);") && wgsl.contains("n1_0 * vec3<f32>(0.5f)"), "{wgsl}");
-        assert!(wgsl.contains("surface.albedo = n2_0;") && wgsl.contains("surface.base_color = n2_0;"), "{wgsl}");
-        assert_eq!(graph.output_types().unwrap()[&(multiply, 0)], ValueType::Vec3);
+        assert!(
+            wgsl.contains("let n1_0: vec3<f32> = vec3<f32>(0.9f, 0.05f, 0.05f);")
+                && wgsl.contains("n1_0 * vec3<f32>(0.5f)"),
+            "{wgsl}"
+        );
+        assert!(
+            wgsl.contains("surface.albedo = n2_0;") && wgsl.contains("surface.base_color = n2_0;"),
+            "{wgsl}"
+        );
+        assert_eq!(
+            graph.output_types().unwrap()[&(multiply, 0)],
+            ValueType::Vec3
+        );
     }
 
     /// **A loop is refused when it is made, and caught when it comes from a file.** `connect` leaves
@@ -1447,7 +1757,12 @@ mod tests {
         assert_eq!(graph.connect(a, 0, a, 1), Err(GraphError::Cycle(a)));
         assert_eq!(graph, before);
 
-        graph.links.push(Link { from: b, output: 0, to: a, input: 1 });
+        graph.links.push(Link {
+            from: b,
+            output: 0,
+            to: a,
+            input: 1,
+        });
         assert!(matches!(graph.to_wgsl(), Err(GraphError::Cycle(_))));
     }
 
@@ -1456,15 +1771,48 @@ mod tests {
     fn a_broken_graph_says_what_is_wrong() {
         let mut graph = ShaderGraph::new();
         let f = graph.add(NodeKind::Float(1.0), [0.0, 0.0]);
-        graph.links.push(Link { from: NodeId(99), output: 0, to: NodeId(0), input: 1 });
+        graph.links.push(Link {
+            from: NodeId(99),
+            output: 0,
+            to: NodeId(0),
+            input: 1,
+        });
         assert_eq!(graph.to_wgsl(), Err(GraphError::NoSuchNode(NodeId(99))));
         graph.links.clear();
-        graph.links.push(Link { from: f, output: 3, to: NodeId(0), input: 1 });
-        assert_eq!(graph.to_wgsl(), Err(GraphError::NoSuchSlot { node: f, slot: 3, input: false }));
+        graph.links.push(Link {
+            from: f,
+            output: 3,
+            to: NodeId(0),
+            input: 1,
+        });
+        assert_eq!(
+            graph.to_wgsl(),
+            Err(GraphError::NoSuchSlot {
+                node: f,
+                slot: 3,
+                input: false
+            })
+        );
         graph.links.clear();
-        graph.links.push(Link { from: f, output: 0, to: NodeId(0), input: 1 });
-        graph.links.push(Link { from: f, output: 0, to: NodeId(0), input: 1 });
-        assert_eq!(graph.to_wgsl(), Err(GraphError::InputLinkedTwice { node: NodeId(0), input: 1 }));
+        graph.links.push(Link {
+            from: f,
+            output: 0,
+            to: NodeId(0),
+            input: 1,
+        });
+        graph.links.push(Link {
+            from: f,
+            output: 0,
+            to: NodeId(0),
+            input: 1,
+        });
+        assert_eq!(
+            graph.to_wgsl(),
+            Err(GraphError::InputLinkedTwice {
+                node: NodeId(0),
+                input: 1
+            })
+        );
         graph.links.pop();
         graph.node_mut(f).unwrap().kind = NodeKind::Float(f32::NAN);
         assert_eq!(graph.to_wgsl(), Err(GraphError::NotFinite(f)));
@@ -1491,8 +1839,19 @@ mod tests {
         graph.connect(sin, 0, NodeId(0), 2).unwrap();
         graph.connect(color, 0, NodeId(0), 0).unwrap();
         graph.remove(sin).unwrap();
-        assert_eq!(graph.links(), &[Link { from: color, output: 0, to: NodeId(0), input: 0 }]);
-        assert_eq!(graph.node(color).unwrap().kind, NodeKind::Color([1.0, 0.0, 0.0, 1.0]));
+        assert_eq!(
+            graph.links(),
+            &[Link {
+                from: color,
+                output: 0,
+                to: NodeId(0),
+                input: 0
+            }]
+        );
+        assert_eq!(
+            graph.node(color).unwrap().kind,
+            NodeKind::Color([1.0, 0.0, 0.0, 1.0])
+        );
         assert!(!graph.to_wgsl().unwrap().contains("surface.roughness ="));
         // The next node gets a new id, not the removed one's neighbour's.
         assert!(graph.add(NodeKind::Time, [0.0, 0.0]) > color);
@@ -1537,6 +1896,9 @@ mod tests {
         let mut graph = ShaderGraph::new();
         let noise = graph.add(NodeKind::Noise, [0.0, 0.0]);
         let wgsl = graph.to_wgsl().unwrap();
-        assert!(!wgsl.contains("shader_graph_noise") && !wgsl.contains(&var(noise, 0)), "{wgsl}");
+        assert!(
+            !wgsl.contains("shader_graph_noise") && !wgsl.contains(&var(noise, 0)),
+            "{wgsl}"
+        );
     }
 }

@@ -7,15 +7,13 @@ use mlua::prelude::*;
 /// Registers the time API functions with Lua.
 pub fn register_time_api(lua: &Lua) -> Result<(), LuaError> {
     crate::api_table::register_protected(lua, "time", |time_table| {
+        time_table.raw_set("_dt", 0.0f32)?;
+        time_table.raw_set("_elapsed", 0.0f32)?;
+        time_table.raw_set("_fps", 60.0f32)?;
 
-    time_table.raw_set("_dt", 0.0f32)?;
-    time_table.raw_set("_elapsed", 0.0f32)?;
-    time_table.raw_set("_fps", 60.0f32)?;
-
-
-    // Lua helper fonksiyonları
-    lua.load(
-        r#"
+        // Lua helper fonksiyonları
+        lua.load(
+            r#"
         function time.dt()
             return time._dt
         end
@@ -28,8 +26,8 @@ pub fn register_time_api(lua: &Lua) -> Result<(), LuaError> {
             return time._fps
         end
     "#,
-    )
-    .exec()?;
+        )
+        .exec()?;
 
         Ok(())
     })

@@ -5,8 +5,8 @@
 mod cuboid;
 /// Extrusion and sweeping: one machine, and the 2-D outlines it eats.
 pub mod extrude;
-pub mod ribbon;
 mod flat;
+pub mod ribbon;
 mod round;
 mod terrain;
 
@@ -49,7 +49,8 @@ mod winding_tests {
             if geo.length() < 1e-9 {
                 continue;
             }
-            let n_avg = Vec3::from(tri[0].normal) + Vec3::from(tri[1].normal) + Vec3::from(tri[2].normal);
+            let n_avg =
+                Vec3::from(tri[0].normal) + Vec3::from(tri[1].normal) + Vec3::from(tri[2].normal);
             let d = geo.normalize().dot(n_avg.normalize());
             assert!(
                 d > 0.0,
@@ -98,7 +99,10 @@ mod winding_tests {
             assert_eq!(a.normal, b.normal);
         }
         // And zero is clamped to one rather than producing an empty mesh.
-        assert_eq!(AssetManager::plane_subdivided_data(4.0, 0).len(), plain.len());
+        assert_eq!(
+            AssetManager::plane_subdivided_data(4.0, 0).len(),
+            plain.len()
+        );
     }
 
     /// Everything the extruder builds is checked by the same rule as every hand-written builder.
@@ -210,14 +214,23 @@ mod geometry_tests {
     #[test]
     fn terrain_height_at_is_the_drawn_surface() {
         let (cols, rows) = (5u32, 4u32);
-        let heights: Vec<f32> = (0..cols * rows).map(|i| ((i * 37 % 11) as f32) / 10.0).collect();
+        let heights: Vec<f32> = (0..cols * rows)
+            .map(|i| ((i * 37 % 11) as f32) / 10.0)
+            .collect();
         let tris = AssetManager::terrain_triangles(&heights, cols, rows, 8.0, 6.0, 3.0);
         for t in tris.chunks(3) {
             let p: Vec<Vec3> = t.iter().map(|v| Vec3::from(v.position)).collect();
             let mid = (p[0] + p[1] + p[2]) / 3.0;
             for q in [p[0], p[1], p[2], mid] {
-                let h = AssetManager::terrain_height_at(&heights, cols, rows, 8.0, 6.0, 3.0, q.x, q.z);
-                assert!((h - q.y).abs() < 1e-4, "at ({}, {}): {h} against the drawn {}", q.x, q.z, q.y);
+                let h =
+                    AssetManager::terrain_height_at(&heights, cols, rows, 8.0, 6.0, 3.0, q.x, q.z);
+                assert!(
+                    (h - q.y).abs() < 1e-4,
+                    "at ({}, {}): {h} against the drawn {}",
+                    q.x,
+                    q.z,
+                    q.y
+                );
             }
         }
     }
@@ -233,11 +246,23 @@ mod geometry_tests {
         assert!(!verts.is_empty() && verts.len().is_multiple_of(3));
         for v in &verts {
             let p = Vec3::from(v.position);
-            assert!((p.length() - r).abs() < 1e-3, "vertex off the sphere: {:?}", v.position);
+            assert!(
+                (p.length() - r).abs() < 1e-3,
+                "vertex off the sphere: {:?}",
+                v.position
+            );
             let n = Vec3::from(v.normal);
-            assert!((n.length() - 1.0).abs() < 1e-3, "normal not unit: {:?}", v.normal);
+            assert!(
+                (n.length() - 1.0).abs() < 1e-3,
+                "normal not unit: {:?}",
+                v.normal
+            );
             // On a sphere the outward normal is the position direction.
-            assert!(p.normalize().dot(n) > 0.99, "normal not outward at {:?}", v.position);
+            assert!(
+                p.normalize().dot(n) > 0.99,
+                "normal not outward at {:?}",
+                v.position
+            );
         }
     }
 
@@ -254,12 +279,26 @@ mod geometry_tests {
         let half = h / 2.0;
         let verts = AssetManager::cylinder_data(r, h, 24);
         for v in &verts {
-            assert!(radial(v.position) <= r + 1e-3, "outside radius: {:?}", v.position);
-            assert!(v.position[1].abs() <= half + 1e-3, "outside height: {:?}", v.position);
+            assert!(
+                radial(v.position) <= r + 1e-3,
+                "outside radius: {:?}",
+                v.position
+            );
+            assert!(
+                v.position[1].abs() <= half + 1e-3,
+                "outside height: {:?}",
+                v.position
+            );
         }
         // Both end caps are generated (a vertex touches each extreme y).
-        assert!(verts.iter().any(|v| (v.position[1] - half).abs() < 1e-4), "top cap missing");
-        assert!(verts.iter().any(|v| (v.position[1] + half).abs() < 1e-4), "bottom cap missing");
+        assert!(
+            verts.iter().any(|v| (v.position[1] - half).abs() < 1e-4),
+            "top cap missing"
+        );
+        assert!(
+            verts.iter().any(|v| (v.position[1] + half).abs() < 1e-4),
+            "bottom cap missing"
+        );
     }
 
     #[test]
@@ -269,7 +308,9 @@ mod geometry_tests {
         let verts = AssetManager::cone_data(r, h, 20);
         // Apex sits on the axis at +half_h.
         assert!(
-            verts.iter().any(|v| (v.position[1] - half).abs() < 1e-4 && radial(v.position) < 1e-4),
+            verts
+                .iter()
+                .any(|v| (v.position[1] - half).abs() < 1e-4 && radial(v.position) < 1e-4),
             "apex not found at (0,{half},0)"
         );
         for v in &verts {
@@ -285,8 +326,16 @@ mod geometry_tests {
         let verts = AssetManager::capsule_data(r, d, 8, 12);
         assert!(!verts.is_empty());
         for v in &verts {
-            assert!(v.position[1].abs() <= max_y + 1e-3, "capsule too tall: {:?}", v.position);
-            assert!(radial(v.position) <= r + 1e-3, "capsule too wide: {:?}", v.position);
+            assert!(
+                v.position[1].abs() <= max_y + 1e-3,
+                "capsule too tall: {:?}",
+                v.position
+            );
+            assert!(
+                radial(v.position) <= r + 1e-3,
+                "capsule too wide: {:?}",
+                v.position
+            );
         }
     }
 
@@ -294,7 +343,11 @@ mod geometry_tests {
     fn plane_and_circle_span_their_declared_extent_in_the_xz_plane() {
         let plane = AssetManager::plane_data(4.0); // spans [−2, 2] in x and z
         for v in &plane {
-            assert!(v.position[1].abs() < 1e-6, "plane not flat: {:?}", v.position);
+            assert!(
+                v.position[1].abs() < 1e-6,
+                "plane not flat: {:?}",
+                v.position
+            );
             assert!(v.position[0].abs() <= 2.0 + 1e-6 && v.position[2].abs() <= 2.0 + 1e-6);
         }
         assert!(plane.iter().any(|v| (v.position[0] - 2.0).abs() < 1e-6));
@@ -302,8 +355,16 @@ mod geometry_tests {
 
         let circle = AssetManager::circle_data(1.5, 16);
         for v in &circle {
-            assert!(v.position[1].abs() < 1e-6, "circle not flat: {:?}", v.position);
-            assert!(radial(v.position) <= 1.5 + 1e-4, "circle exceeds radius: {:?}", v.position);
+            assert!(
+                v.position[1].abs() < 1e-6,
+                "circle not flat: {:?}",
+                v.position
+            );
+            assert!(
+                radial(v.position) <= 1.5 + 1e-4,
+                "circle exceeds radius: {:?}",
+                v.position
+            );
         }
     }
 }

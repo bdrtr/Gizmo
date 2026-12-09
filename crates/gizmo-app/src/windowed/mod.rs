@@ -74,10 +74,17 @@ impl super::Plugin for AssetPlugin {
         app.world.insert_resource(gizmo_core::asset::Assets::<
             gizmo_renderer::components::Material,
         >::new());
-        if app.world.get_resource::<gizmo_renderer::asset::AssetManager>().is_none() {
-            app.world.insert_resource(gizmo_renderer::asset::AssetManager::new());
+        if app
+            .world
+            .get_resource::<gizmo_renderer::asset::AssetManager>()
+            .is_none()
+        {
+            app.world
+                .insert_resource(gizmo_renderer::asset::AssetManager::new());
         }
-        tracing::info!("[AssetPlugin] Assets<Mesh> + Assets<Material> + AssetManager kaynakları eklendi");
+        tracing::info!(
+            "[AssetPlugin] Assets<Mesh> + Assets<Material> + AssetManager kaynakları eklendi"
+        );
     }
 }
 
@@ -175,7 +182,8 @@ pub struct App<State: 'static = ()> {
     /// whatever it is (the pointer came back into the window, where `egui_winit` re-sets its own).
     applied_cursor: Option<AppliedCursor>,
     /// The game's cursor images as the platform's cursors, made the first time each is shown.
-    custom_cursors: std::collections::HashMap<gizmo_core::window::CursorImageId, winit::window::CustomCursor>,
+    custom_cursors:
+        std::collections::HashMap<gizmo_core::window::CursorImageId, winit::window::CustomCursor>,
     /// The window mode last applied — see `apply_window_mode`; `None` applies the next one whatever
     /// it is (Android, where the system can bring the bars back behind the app's back).
     applied_mode: Option<gizmo_core::window::WindowMode>,
@@ -204,7 +212,10 @@ impl<State: 'static> std::fmt::Debug for App<State> {
         ds.field("window_title", &self.window_title)
             .field("window_size", &self.window_size)
             .field("setup_fn", &self.setup_fn.as_ref().map(|_| "<closure>"))
-            .field("update_fns", &format!("<{} closures>", self.update_fns.len()))
+            .field(
+                "update_fns",
+                &format!("<{} closures>", self.update_fns.len()),
+            )
             .field("render", &self.render.name())
             .field("input_fn", &self.input_fn.as_ref().map(|_| "<closure>"));
         #[cfg(feature = "egui")]
@@ -222,8 +233,8 @@ impl<State: 'static> std::fmt::Debug for App<State> {
 }
 
 mod builder;
-mod lifecycle;
 mod event;
+mod lifecycle;
 mod pacing;
 mod pipeline;
 mod stage;
@@ -273,7 +284,11 @@ pub(crate) enum CursorLook {
 impl AppliedCursor {
     /// A new window's cursor: free, visible, the arrow.
     pub(crate) fn initial() -> Self {
-        Self { grab: gizmo_core::window::CursorGrab::None, visible: true, look: CursorLook::Shape(gizmo_core::window::CursorShape::Default) }
+        Self {
+            grab: gizmo_core::window::CursorGrab::None,
+            visible: true,
+            look: CursorLook::Shape(gizmo_core::window::CursorShape::Default),
+        }
     }
 }
 

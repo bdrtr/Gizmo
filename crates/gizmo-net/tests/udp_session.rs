@@ -32,7 +32,13 @@ fn world() -> PhysicsWorld {
         let col = Collider::sphere(0.5);
         let mut rb = RigidBody::new(1.0, true);
         rb.update_inertia_from_collider(&col);
-        w.add_body(BodyHandle::from_id(id), rb, Transform::new(Vec3::new(id as f32 * 2.0 - 3.0, 0.5, 0.0)), Velocity::default(), col);
+        w.add_body(
+            BodyHandle::from_id(id),
+            rb,
+            Transform::new(Vec3::new(id as f32 * 2.0 - 3.0, 0.5, 0.0)),
+            Velocity::default(),
+            col,
+        );
     }
     w
 }
@@ -46,8 +52,17 @@ fn apply(w: &mut PhysicsWorld, player: u32, input: &PlayerInput) {
 }
 
 fn input(player: u32, t: u64) -> PlayerInput {
-    let x = if t < 90 { (((t * 7 + player as u64 * 13) % 9) as i8 - 4) * 30 } else { 0 };
-    PlayerInput { tick: t, buttons: 0, joystick_x: x, joystick_y: 0 }
+    let x = if t < 90 {
+        (((t * 7 + player as u64 * 13) % 9) as i8 - 4) * 30
+    } else {
+        0
+    };
+    PlayerInput {
+        tick: t,
+        buttons: 0,
+        joystick_x: x,
+        joystick_y: 0,
+    }
 }
 
 /// Two sessions over two sockets agree on the state of the same match played in one world.
@@ -91,7 +106,11 @@ fn two_peers_over_real_udp_agree() {
         std::thread::sleep(std::time::Duration::from_micros(300));
     }
     assert_eq!(a.state_hash(), b.state_hash(), "the peers disagree");
-    assert_eq!(a.state_hash(), truth.state_hash(), "the peers agree, but not on the real match");
+    assert_eq!(
+        a.state_hash(),
+        truth.state_hash(),
+        "the peers agree, but not on the real match"
+    );
 }
 
 /// Once the peer is known, a packet from anyone else is not the peer's input.
@@ -105,10 +124,18 @@ fn a_stranger_cannot_speak_for_the_peer() {
     b.set_remote(addr_a);
     let mut stranger = stranger;
     stranger.set_remote(addr_a);
-    let forged = NetworkPacket::Input(PlayerInput { tick: 0, buttons: 1, joystick_x: 127, joystick_y: 0 });
+    let forged = NetworkPacket::Input(PlayerInput {
+        tick: 0,
+        buttons: 1,
+        joystick_x: 127,
+        joystick_y: 0,
+    });
     stranger.send(&forged);
     std::thread::sleep(std::time::Duration::from_millis(20));
-    assert!(a.poll().is_empty(), "a packet from a stranger was taken as the peer's");
+    assert!(
+        a.poll().is_empty(),
+        "a packet from a stranger was taken as the peer's"
+    );
     b.send(&NetworkPacket::Input(PlayerInput::empty(0)));
     std::thread::sleep(std::time::Duration::from_millis(20));
     assert_eq!(a.poll().len(), 1, "the peer's own packet must still arrive");

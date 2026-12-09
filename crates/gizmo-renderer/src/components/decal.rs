@@ -42,7 +42,10 @@ pub fn sync_decals(world: &mut gizmo_core::World, renderer: &crate::Renderer) {
     let (missing, stale): (Vec<(Entity, DecalDesc)>, Vec<(Entity, DecalDesc)>) = {
         let decals = world.query::<&Decal>();
         let descs = world.query::<&DecalDesc>();
-        let assets = renderer.asset_manager.read().unwrap_or_else(|p| p.into_inner());
+        let assets = renderer
+            .asset_manager
+            .read()
+            .unwrap_or_else(|p| p.into_inner());
         let missing = world
             .query::<(Entity, &DecalDesc)>()
             .iter()
@@ -56,9 +59,13 @@ pub fn sync_decals(world: &mut gizmo_core::World, renderer: &crate::Renderer) {
                 let before = descs.get(e);
                 // The texture's name only changes with the bind group; keep the one a description
                 // already holds when the bind group is not one this renderer can name.
-                let texture_source =
-                    assets.texture_source_of(&decal.bind_group).or_else(|| before.and_then(|d| d.texture_source.clone()));
-                let now = DecalDesc { texture_source, color: decal.color };
+                let texture_source = assets
+                    .texture_source_of(&decal.bind_group)
+                    .or_else(|| before.and_then(|d| d.texture_source.clone()));
+                let now = DecalDesc {
+                    texture_source,
+                    color: decal.color,
+                };
                 (before != Some(&now)).then_some((e, now))
             })
             .collect();

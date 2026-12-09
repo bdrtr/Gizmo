@@ -182,7 +182,11 @@ fn main() {
                             "{} küp · ortadaki {} tanesi: {}",
                             TOTAL,
                             DISABLE_TO - DISABLE_FROM,
-                            if r.disabled_now { "DEVRE DIŞI" } else { "açık" }
+                            if r.disabled_now {
+                                "DEVRE DIŞI"
+                            } else {
+                                "açık"
+                            }
                         ));
                         ui.separator();
                         ui.monospace(format!("sıradan sistem          : {} varlık", r.filtered));
@@ -222,14 +226,19 @@ fn toggle(world: &mut gizmo::core::World, input: &Input) {
     drop(report);
 
     let mut ids: Vec<Entity> = world
-        .query::<(Entity, &Spinner)>().iter().map(|(entity, _)| entity).collect();
+        .query::<(Entity, &Spinner)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     ids.sort_unstable();
     for (index, id) in ids.iter().enumerate() {
         if !(DISABLE_FROM..DISABLE_TO).contains(&index) {
             continue;
         }
         // Nesil kontrollü: uydurma yok.
-        let Some(entity) = world.entity((*id).id()) else { continue };
+        let Some(entity) = world.entity((*id).id()) else {
+            continue;
+        };
         if now {
             world.add_component(entity, Disabled);
         } else {

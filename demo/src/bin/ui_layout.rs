@@ -46,8 +46,8 @@ use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
 use gizmo::ui::{
-    AlignItems, BackgroundColor, ButtonBundle, Clicked, ClipContent, FlexDirection, Interaction, JustifyContent,
-    NodeBundle, Scroll, Style, UiPlugin, UiRect, Val,
+    AlignItems, BackgroundColor, ButtonBundle, Clicked, ClipContent, FlexDirection, Interaction,
+    JustifyContent, NodeBundle, Scroll, Style, UiPlugin, UiRect, Val,
 };
 
 /// Bir düğmenin etiketi ve kaç kez tıklandığı.
@@ -60,10 +60,19 @@ gizmo::core::impl_component!(Counter);
 
 /// Kaydırılan listenin satırları.
 const ROWS: [&str; 12] = [
-    "Kirmizi kup", "Yesil kup", "Mavi kup", "Isik", "Kamera", "Zemin",
-    "Ses", "Parcacik", "Yazi", "Pencere", "Liste", "Son satir",
+    "Kirmizi kup",
+    "Yesil kup",
+    "Mavi kup",
+    "Isik",
+    "Kamera",
+    "Zemin",
+    "Ses",
+    "Parcacik",
+    "Yazi",
+    "Pencere",
+    "Liste",
+    "Son satir",
 ];
-
 
 /// Düğmenin durumuna göre dolgu rengi. Tek yerde, çünkü hem kurulum hem güncelleme kullanıyor.
 fn fill(interaction: Interaction) -> Vec4 {
@@ -143,7 +152,9 @@ fn main() {
                         .with_anchor(anchor)
                         .with_color(Vec4::new(0.94, 0.95, 0.97, 1.0)),
                 );
-                scene.world.add_component(button, Counter { label, clicks: 0 });
+                scene
+                    .world
+                    .add_component(button, Counter { label, clicks: 0 });
                 scene.world.add_component(button, ClipContent);
                 scene.world.add_child(root, button);
             }
@@ -152,7 +163,12 @@ fn main() {
             let window = scene.world.spawn_bundle(NodeBundle {
                 style: Style {
                     position_type: gizmo::ui::PositionType::Absolute,
-                    inset: UiRect { left: Val::Px(300.0), top: Val::Px(40.0), right: Val::Auto, bottom: Val::Auto },
+                    inset: UiRect {
+                        left: Val::Px(300.0),
+                        top: Val::Px(40.0),
+                        right: Val::Auto,
+                        bottom: Val::Auto,
+                    },
                     width: Val::Px(260.0),
                     height: Val::Px(140.0),
                     ..Default::default()
@@ -163,14 +179,20 @@ fn main() {
             scene.world.add_component(window, gizmo::ui::ZIndex(1));
             scene.world.add_component(
                 window,
-                Text::screen("Pencere\n(ZIndex 1)", font, 22.0, Vec2::ZERO).with_anchor(TextAnchor::Center),
+                Text::screen("Pencere\n(ZIndex 1)", font, 22.0, Vec2::ZERO)
+                    .with_anchor(TextAnchor::Center),
             );
 
             // Kutusundan uzun bir liste: on iki satır, altısı görünüyor, tekerlek gerisini getiriyor.
             let list = scene.world.spawn_bundle(NodeBundle {
                 style: Style {
                     position_type: gizmo::ui::PositionType::Absolute,
-                    inset: UiRect { left: Val::Px(16.0), top: Val::Px(120.0), right: Val::Auto, bottom: Val::Auto },
+                    inset: UiRect {
+                        left: Val::Px(16.0),
+                        top: Val::Px(120.0),
+                        right: Val::Auto,
+                        bottom: Val::Auto,
+                    },
                     width: Val::Px(220.0),
                     height: Val::Px(6.0 * 40.0 + 8.0),
                     flex_direction: FlexDirection::Column,
@@ -184,7 +206,11 @@ fn main() {
             scene.world.add_component(list, Scroll::default());
             for (i, label) in ROWS.iter().enumerate() {
                 let row = scene.world.spawn_bundle(ButtonBundle {
-                    style: Style { width: Val::Percent(100.0), height: Val::Px(36.0), ..Default::default() },
+                    style: Style {
+                        width: Val::Percent(100.0),
+                        height: Val::Px(36.0),
+                        ..Default::default()
+                    },
                     background_color: BackgroundColor(fill(Interaction::None)),
                     ..Default::default()
                 });
@@ -219,7 +245,11 @@ fn main() {
 /// `gizmo-ui`'nin belgeleri bunu eksik olarak sayıyor.
 fn recolor_buttons(world: &mut World) {
     let states: Vec<(Entity, Interaction)> = {
-        world.query::<(Entity, &Interaction)>().iter().map(|(entity, i)| (entity, *i)).collect()
+        world
+            .query::<(Entity, &Interaction)>()
+            .iter()
+            .map(|(entity, i)| (entity, *i))
+            .collect()
     };
     let mut colors = world.query_mut::<&mut BackgroundColor>();
     for (id, interaction) in states {
@@ -231,11 +261,18 @@ fn recolor_buttons(world: &mut World) {
 
 /// Tıklanan düğmenin sayacını artırır ve etiketine yazar. `Clicked` tam bir kare `true`.
 fn count_clicks(world: &mut World) {
-    let hits: Vec<Entity> = world.query::<(Entity, &Clicked)>().iter().filter(|(_, c)| c.0).map(|(entity, _)| entity).collect();
+    let hits: Vec<Entity> = world
+        .query::<(Entity, &Clicked)>()
+        .iter()
+        .filter(|(_, c)| c.0)
+        .map(|(entity, _)| entity)
+        .collect();
     for id in hits {
         let text = {
             let mut counters = world.query_mut::<&mut Counter>();
-            let Some(mut c) = counters.get_mut(id) else { continue };
+            let Some(mut c) = counters.get_mut(id) else {
+                continue;
+            };
             c.clicks += 1;
             format!("{} ({})", c.label, c.clicks)
         };

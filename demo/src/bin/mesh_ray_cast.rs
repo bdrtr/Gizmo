@@ -105,7 +105,8 @@ fn main() {
             let eye = Vec3::new(0.0, 0.0, 6.0);
             let eye_rot = Camera::rotation_from(0.0, 0.0);
             let viewport = (1280.0f32, 720.0f32);
-            let centre_ray = camera.screen_to_ray((viewport.0 * 0.5, viewport.1 * 0.5), viewport, eye, eye_rot);
+            let centre_ray =
+                camera.screen_to_ray((viewport.0 * 0.5, viewport.1 * 0.5), viewport, eye, eye_rot);
             let forward = Camera::front(eye_rot);
             // `Ray::direction` `Vec3A`; karşılaştırmadan önce `Vec3`'e indiriliyor.
             let ray_dir = Vec3::from(centre_ray.direction).normalize();
@@ -116,7 +117,8 @@ fn main() {
 
             // Köşelerden atılan ışınlar: yatay açı gerçekten fov'a uyuyor mu.
             let left_ray = camera.screen_to_ray((0.0, viewport.1 * 0.5), viewport, eye, eye_rot);
-            let right_ray = camera.screen_to_ray((viewport.0, viewport.1 * 0.5), viewport, eye, eye_rot);
+            let right_ray =
+                camera.screen_to_ray((viewport.0, viewport.1 * 0.5), viewport, eye, eye_rot);
             let span = Vec3::from(left_ray.direction)
                 .normalize()
                 .dot(Vec3::from(right_ray.direction).normalize())
@@ -124,8 +126,8 @@ fn main() {
                 .acos()
                 .to_degrees();
             // Yatay fov = 2·atan(tan(dikey_fov/2) · en_boy)
-            let expected = 2.0
-                * ((60_f32.to_radians() * 0.5).tan() * (viewport.0 / viewport.1)).atan();
+            let expected =
+                2.0 * ((60_f32.to_radians() * 0.5).tan() * (viewport.0 / viewport.1)).atan();
             lines.push(format!(
                 "kenardan kenara açı {span:.3}° · beklenen yatay fov {:.3}° · sapma {:.4}°",
                 expected.to_degrees(),
@@ -149,7 +151,8 @@ fn main() {
             // O sayı üçgenlemenin değil, test koşumunun kusuruydu.
             for i in 0..61 {
                 let a = i as f32 / 61.0 * std::f32::consts::TAU + 0.0371;
-                let origin = sphere_centre + Vec3::new(a.cos(), (a * 0.7).sin() * 0.6, a.sin()) * 5.0;
+                let origin =
+                    sphere_centre + Vec3::new(a.cos(), (a * 0.7).sin() * 0.6, a.sin()) * 5.0;
                 let dir = (sphere_centre - origin).normalize();
                 let analytic = ray_sphere(origin, dir, sphere_centre, R);
                 let triangulated = ray_sphere_mesh(origin, dir, sphere_centre, R, STACKS, SLICES);
@@ -161,12 +164,15 @@ fn main() {
                     samples += 1;
                 }
             }
-            let mean = if samples > 0 { total / samples as f32 } else { 0.0 };
+            let mean = if samples > 0 {
+                total / samples as f32
+            } else {
+                0.0
+            };
             diffs.sort_by(|a, b| a.partial_cmp(b).expect("NaN fark olamaz"));
             let median = diffs.get(diffs.len() / 2).copied().unwrap_or(0.0);
             // Kürenin tepe noktasında beklenen sarkma: R·(1 − cos(π / 2·stacks)).
-            let expected_sag = R
-                * (1.0 - (std::f32::consts::PI / (2.0 * STACKS as f32)).cos());
+            let expected_sag = R * (1.0 - (std::f32::consts::PI / (2.0 * STACKS as f32)).cos());
             lines.push(format!(
                 "{samples} ışın · analitik küre ile {STACKS}x{SLICES} üçgenlenmiş küre arasında"
             ));
@@ -267,8 +273,7 @@ fn ray_sphere_mesh(
     let at = |i: u32, j: u32| -> Vec3 {
         let phi = i as f32 / stacks as f32 * PI;
         let theta = j as f32 / slices as f32 * TAU;
-        centre
-            + Vec3::new(phi.sin() * theta.cos(), phi.cos(), phi.sin() * theta.sin()) * radius
+        centre + Vec3::new(phi.sin() * theta.cos(), phi.cos(), phi.sin() * theta.sin()) * radius
     };
     let mut best: Option<f32> = None;
     for i in 0..stacks {

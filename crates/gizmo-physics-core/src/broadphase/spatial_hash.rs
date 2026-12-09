@@ -69,7 +69,12 @@ impl SpatialHash {
 
     /// [`insert`](Self::insert) for a body that moved by `displacement` this step: forwards to
     /// [`DynamicAabbTree::insert_moving`], whose leaf reaches ahead along the motion.
-    pub fn insert_moving(&mut self, entity: BodyHandle, aabb: Aabb, displacement: gizmo_math::Vec3) {
+    pub fn insert_moving(
+        &mut self,
+        entity: BodyHandle,
+        aabb: Aabb,
+        displacement: gizmo_math::Vec3,
+    ) {
         if self.tree.holds(entity, &aabb) {
             return;
         }
@@ -177,7 +182,6 @@ impl SpatialHash {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,22 +202,45 @@ mod tests {
         hash.insert_static(wall, cube(3.0, 0.5));
 
         assert!(hash.holds_moving(mover, &cube(0.0, 0.5)));
-        assert!(!hash.holds_moving(mover, &cube(2.0, 0.5)), "a box well outside the leaf is not held");
-        assert!(!hash.holds_static(mover, &cube(0.0, 0.5)), "the mover is not in the static tree");
+        assert!(
+            !hash.holds_moving(mover, &cube(2.0, 0.5)),
+            "a box well outside the leaf is not held"
+        );
+        assert!(
+            !hash.holds_static(mover, &cube(0.0, 0.5)),
+            "the mover is not in the static tree"
+        );
         assert!(hash.holds_static(wall, &cube(3.0, 0.5)));
-        assert!(!hash.holds_moving(wall, &cube(3.0, 0.5)), "the wall is not in the moving tree");
+        assert!(
+            !hash.holds_moving(wall, &cube(3.0, 0.5)),
+            "the wall is not in the moving tree"
+        );
 
-        let asked: Vec<bool> = [0.0, 0.3, 0.6, 2.0].iter().map(|&x| hash.holds_moving(mover, &cube(x, 0.5))).collect();
+        let asked: Vec<bool> = [0.0, 0.3, 0.6, 2.0]
+            .iter()
+            .map(|&x| hash.holds_moving(mover, &cube(x, 0.5)))
+            .collect();
         for i in 10..60 {
-            hash.insert_moving(BodyHandle::from_id(i), cube(i as f32 * 0.37 - 9.0, 0.4), Vec3::new(0.0, 0.2, 0.0));
+            hash.insert_moving(
+                BodyHandle::from_id(i),
+                cube(i as f32 * 0.37 - 9.0, 0.4),
+                Vec3::new(0.0, 0.2, 0.0),
+            );
         }
         for i in (10..60).step_by(3) {
             hash.remove(BodyHandle::from_id(i));
         }
         for i in 10..30 {
-            hash.insert_moving(BodyHandle::from_id(i), cube(i as f32 * -0.41 + 4.0, 0.4), Vec3::ZERO);
+            hash.insert_moving(
+                BodyHandle::from_id(i),
+                cube(i as f32 * -0.41 + 4.0, 0.4),
+                Vec3::ZERO,
+            );
         }
-        let again: Vec<bool> = [0.0, 0.3, 0.6, 2.0].iter().map(|&x| hash.holds_moving(mover, &cube(x, 0.5))).collect();
+        let again: Vec<bool> = [0.0, 0.3, 0.6, 2.0]
+            .iter()
+            .map(|&x| hash.holds_moving(mover, &cube(x, 0.5)))
+            .collect();
         assert_eq!(asked, again);
         assert!(hash.holds_static(wall, &cube(3.0, 0.5)));
     }

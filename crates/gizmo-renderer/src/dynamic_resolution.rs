@@ -50,7 +50,10 @@ impl DynamicResolution {
     /// Frames fitted to `budget` milliseconds of GPU time, drawn at no less than half the frame's size.
     #[must_use]
     pub fn new(budget: f32) -> Self {
-        Self { budget: budget.max(0.1), min_scale: 0.5 }
+        Self {
+            budget: budget.max(0.1),
+            min_scale: 0.5,
+        }
     }
 
     /// The same, drawn at no less than `scale` of the frame's size.
@@ -80,7 +83,16 @@ pub(crate) struct ScaleFollower {
 
 impl ScaleFollower {
     pub(crate) fn new(settings: DynamicResolution) -> Self {
-        Self { settings, factor: 1.0, sum: 0.0, count: 0, calm: 0, fits: 0, wait: TRY, since_up: u32::MAX }
+        Self {
+            settings,
+            factor: 1.0,
+            sum: 0.0,
+            count: 0,
+            calm: 0,
+            fits: 0,
+            wait: TRY,
+            since_up: u32::MAX,
+        }
     }
 
     /// The factor on the game's scale now.
@@ -117,14 +129,24 @@ impl ScaleFollower {
         // The least factor: where the scale reaches the floor.
         let least = (self.settings.min_scale / chosen.max(1e-3)).min(1.0);
         let step = |f: f32| (f / STEP).round() * STEP;
-        self.calm = if average < budget * ROOM { self.calm + 1 } else { 0 };
-        self.fits = if average < budget * FITS { self.fits + 1 } else { 0 };
+        self.calm = if average < budget * ROOM {
+            self.calm + 1
+        } else {
+            0
+        };
+        self.fits = if average < budget * FITS {
+            self.fits + 1
+        } else {
+            0
+        };
         self.since_up = self.since_up.saturating_add(1);
         if average > budget && self.factor > least + 1e-4 {
             // Down by what the pixels would take back (time over budget, as a share of the frame's pixels,
             // the scale's square) — at least a step, at most four.
             let want = self.factor * (budget / average).sqrt();
-            self.factor = step(want).clamp(self.factor - 4.0 * STEP, self.factor - STEP).max(least);
+            self.factor = step(want)
+                .clamp(self.factor - 4.0 * STEP, self.factor - STEP)
+                .max(least);
             // A try that did not fit: the next waits twice as long.
             if self.since_up <= 2 {
                 self.wait = (self.wait * 2).min(TRY_MAX);
@@ -166,8 +188,17 @@ mod tests {
             let ms = cost(&f);
             f.update(&[ms], 1.0);
         }
-        assert!(cost(&f) <= 30.0 * 1.02, "it fits: {} ms at {}", cost(&f), f.scale(1.0));
-        assert!(f.scale(1.0) >= 0.75, "and not far below what fits: {}", f.scale(1.0));
+        assert!(
+            cost(&f) <= 30.0 * 1.02,
+            "it fits: {} ms at {}",
+            cost(&f),
+            f.scale(1.0)
+        );
+        assert!(
+            f.scale(1.0) >= 0.75,
+            "and not far below what fits: {}",
+            f.scale(1.0)
+        );
         assert_eq!((f.factor() / STEP).round() * STEP, f.factor(), "in steps");
     }
 
@@ -182,7 +213,10 @@ mod tests {
         assert_eq!(f.factor(), low, "not before it has waited");
         run(&mut f, 10.0, 2000, 0.8);
         assert_eq!(f.factor(), 1.0);
-        assert!((f.scale(0.8) - 0.8).abs() < 1e-6, "the game's scale is the ceiling");
+        assert!(
+            (f.scale(0.8) - 0.8).abs() < 1e-6,
+            "the game's scale is the ceiling"
+        );
     }
 
     /// Never under the floor, whatever the GPU takes; and the floor is never above the game's own scale.
@@ -192,7 +226,10 @@ mod tests {
         run(&mut f, 500.0, 1000, 0.67);
         assert!((f.scale(0.67) - 0.5).abs() < 1e-3, "{}", f.scale(0.67));
         let g = ScaleFollower::new(DynamicResolution::new(16.0).with_min_scale(0.9));
-        assert!((g.scale(0.67) - 0.67).abs() < 1e-6, "a floor above the game's scale leaves it alone");
+        assert!(
+            (g.scale(0.67) - 0.67).abs() < 1e-6,
+            "a floor above the game's scale leaves it alone"
+        );
     }
 
     /// After a long calm, a heavy stretch is seen within a window — the past does not dilute it.

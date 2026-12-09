@@ -92,13 +92,20 @@ pub fn ui_animation(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
             return;
         }
         empty(ui, "Seçili varlıkta animasyon oynatıcısı yok.");
-        if ui.button("＋ Dönüşüm animasyonu").on_hover_text("Bu varlığın konumunu, dönüşünü ve ölçeğini anahtarla").clicked() {
+        if ui
+            .button("＋ Dönüşüm animasyonu")
+            .on_hover_text("Bu varlığın konumunu, dönüşünü ve ölçeğini anahtarla")
+            .clicked()
+        {
             state.add_component_request = Some((entity, "KeyedAnimationPlayer".into()));
         }
         return;
     };
     let Some(clip) = player.current_clip().cloned() else {
-        empty(ui, "Oynatıcıda etkin klip yok (active_animation aralık dışında olabilir).");
+        empty(
+            ui,
+            "Oynatıcıda etkin klip yok (active_animation aralık dışında olabilir).",
+        );
         return;
     };
 
@@ -127,7 +134,17 @@ pub fn ui_animation(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
         if y + ROW > rect.bottom() {
             break; // out of panel; the scroll story belongs to a later pass
         }
-        pending_redraw |= track_row(ui, &painter, &timeline, i, y, row, &mut player, state, entity);
+        pending_redraw |= track_row(
+            ui,
+            &painter,
+            &timeline,
+            i,
+            y,
+            row,
+            &mut player,
+            state,
+            entity,
+        );
     }
 
     playhead_and_scrub(ui, &painter, &timeline, &mut player, state);
@@ -139,11 +156,24 @@ pub fn ui_animation(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
 }
 
 /// The header: clip name, position, and the loop toggle.
-fn header(ui: &mut egui::Ui, clip: &gizmo_renderer::AnimationClip, player: &mut gizmo_renderer::components::AnimationPlayer, duration: f32) {
+fn header(
+    ui: &mut egui::Ui,
+    clip: &gizmo_renderer::AnimationClip,
+    player: &mut gizmo_renderer::components::AnimationPlayer,
+    duration: f32,
+) {
     // ── Header: clip name, position, transport ───────────────────────────────────────────────
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("A N I M A T I O N").size(10.0).color(TEXT_MUTED));
-        ui.label(egui::RichText::new(&clip.name).size(11.0).color(TEXT_BRIGHT));
+        ui.label(
+            egui::RichText::new("A N I M A T I O N")
+                .size(10.0)
+                .color(TEXT_MUTED),
+        );
+        ui.label(
+            egui::RichText::new(&clip.name)
+                .size(11.0)
+                .color(TEXT_BRIGHT),
+        );
         ui.label(
             egui::RichText::new(format!("{:.2} / {:.2} s", player.current_time, duration))
                 .size(10.0)
@@ -228,11 +258,18 @@ pub(crate) struct Timeline {
 impl Timeline {
     /// Room for `rows` tracks and the ruler, and its painter; `None` when the panel is too narrow for
     /// a timeline to mean anything.
-    pub(crate) fn lay_out(ui: &mut egui::Ui, rows: usize, duration: f32) -> Option<(Timeline, egui::Painter)> {
+    pub(crate) fn lay_out(
+        ui: &mut egui::Ui,
+        rows: usize,
+        duration: f32,
+    ) -> Option<(Timeline, egui::Painter)> {
         let visible_rows = rows.max(1);
         let wanted = ROW * (visible_rows as f32 + 1.0); // +1 for the ruler
         let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), wanted.min(ui.available_height().max(ROW * 2.0))),
+            egui::vec2(
+                ui.available_width(),
+                wanted.min(ui.available_height().max(ROW * 2.0)),
+            ),
             egui::Sense::hover(),
         );
         let painter = ui.painter_at(rect);
@@ -244,7 +281,14 @@ impl Timeline {
             egui::pos2(rect.left() + GUTTER + MARK, rect.top()),
             egui::pos2(rect.right() - MARK, rect.bottom()),
         );
-        (lane.width() >= 40.0).then_some((Timeline { rect, lane, duration }, painter))
+        (lane.width() >= 40.0).then_some((
+            Timeline {
+                rect,
+                lane,
+                duration,
+            },
+            painter,
+        ))
     }
 
     /// The lane's x for time `t`, held inside the lane.
@@ -259,8 +303,10 @@ impl Timeline {
 
     /// Row `i`'s rect at `y`, the odd rows shaded.
     pub(crate) fn row(&self, painter: &egui::Painter, i: usize, y: f32) -> egui::Rect {
-        let row_rect =
-            egui::Rect::from_min_size(egui::pos2(self.rect.left(), y), egui::vec2(self.rect.width(), ROW));
+        let row_rect = egui::Rect::from_min_size(
+            egui::pos2(self.rect.left(), y),
+            egui::vec2(self.rect.width(), ROW),
+        );
         if i % 2 == 1 {
             painter.rect_filled(row_rect, 0.0, CHROME);
         }
@@ -271,7 +317,10 @@ impl Timeline {
     pub(crate) fn playhead(&self, painter: &egui::Painter, time: f32) {
         let head_x = self.x_of(time);
         painter.line_segment(
-            [egui::pos2(head_x, self.rect.top()), egui::pos2(head_x, self.rect.bottom())],
+            [
+                egui::pos2(head_x, self.rect.top()),
+                egui::pos2(head_x, self.rect.bottom()),
+            ],
             egui::Stroke::new(1.0_f32, TEXT_BRIGHT),
         );
     }
@@ -290,7 +339,13 @@ impl Timeline {
 }
 
 /// A keyframe's mark: bright while dragged or under the pointer, light and larger while selected.
-pub(crate) fn key_mark(painter: &egui::Painter, centre: egui::Pos2, dragged: bool, hovered: bool, selected: bool) {
+pub(crate) fn key_mark(
+    painter: &egui::Painter,
+    centre: egui::Pos2,
+    dragged: bool,
+    hovered: bool,
+    selected: bool,
+) {
     let colour = if dragged || hovered {
         TEXT_BRIGHT
     } else if selected {
@@ -298,7 +353,12 @@ pub(crate) fn key_mark(painter: &egui::Painter, centre: egui::Pos2, dragged: boo
     } else {
         ACCENT
     };
-    diamond(painter, centre, if selected { MARK + 1.0 } else { MARK }, colour);
+    diamond(
+        painter,
+        centre,
+        if selected { MARK + 1.0 } else { MARK },
+        colour,
+    );
 }
 
 /// The ruler: a tick per second, labelled.
@@ -321,7 +381,10 @@ pub(crate) fn draw_ruler(painter: &egui::Painter, timeline: &Timeline) {
     for s in 0..=(timeline.duration.ceil() as i32) {
         let x = timeline.x_of(s as f32);
         painter.line_segment(
-            [egui::pos2(x, rect.top() + ROW - 4.0), egui::pos2(x, rect.top() + ROW)],
+            [
+                egui::pos2(x, rect.top() + ROW - 4.0),
+                egui::pos2(x, rect.top() + ROW),
+            ],
             egui::Stroke::new(1.0_f32, BORDER_HOT),
         );
         painter.text(
@@ -359,7 +422,11 @@ fn track_row(
         TEXT_BODY,
     );
     for (k, t) in row.times.iter().enumerate() {
-        let here = KeyframeRef { channel: row.channel, track: row.track, keyframe: k };
+        let here = KeyframeRef {
+            channel: row.channel,
+            track: row.track,
+            keyframe: k,
+        };
         let centre = egui::pos2(timeline.x_of(*t), row_rect.center().y);
         // A diamond is 7 px across; a hit area that small is a dexterity test, so the
         // interactive rect is deliberately larger than the mark it stands for.
@@ -381,7 +448,13 @@ fn track_row(
         }
 
         let is_dragged = state.anim_edit.dragging == Some(here);
-        key_mark(painter, centre, is_dragged, resp.hovered(), state.anim_edit.selected == Some(here));
+        key_mark(
+            painter,
+            centre,
+            is_dragged,
+            resp.hovered(),
+            state.anim_edit.selected == Some(here),
+        );
 
         if is_dragged {
             if let Some(pos) = resp.interact_pointer_pos() {
@@ -390,7 +463,10 @@ fn track_row(
                 // holding the old index would grab a DIFFERENT keyframe on the next frame of
                 // the same drag — the key you are holding would swap under the cursor.
                 if let Some(landed) = retime(player, row.channel, row.track, k, t_new) {
-                    state.anim_edit.dragging = Some(KeyframeRef { keyframe: landed, ..here });
+                    state.anim_edit.dragging = Some(KeyframeRef {
+                        keyframe: landed,
+                        ..here
+                    });
                     state.anim_edit.selected = state.anim_edit.dragging;
                     pending_redraw = true;
                 }
@@ -399,11 +475,13 @@ fn track_row(
         if resp.drag_stopped() {
             if let Some(before) = state.anim_drag_original.take() {
                 let after = player.animations.clone();
-                state.history.push(crate::history::EditorAction::AnimationClipsChanged {
-                    entity,
-                    before,
-                    after,
-                });
+                state
+                    .history
+                    .push(crate::history::EditorAction::AnimationClipsChanged {
+                        entity,
+                        before,
+                        after,
+                    });
                 state.has_unsaved_changes = true;
             }
             state.anim_edit.dragging = None;
@@ -476,11 +554,13 @@ fn delete_key(
     if !remove(player, channel, track, keyframe) {
         return false;
     }
-    state.history.push(crate::history::EditorAction::AnimationClipsChanged {
-        entity,
-        before,
-        after: player.animations.clone(),
-    });
+    state
+        .history
+        .push(crate::history::EditorAction::AnimationClipsChanged {
+            entity,
+            before,
+            after: player.animations.clone(),
+        });
     state.has_unsaved_changes = true;
     state.anim_edit.selected = None;
     true
@@ -517,8 +597,14 @@ fn retime(
     time: f32,
 ) -> Option<usize> {
     edit_active_clip(player, |clip| match channel {
-        TrackChannel::Translation => clip.translations.get_mut(track)?.retime_keyframe(keyframe, time),
-        TrackChannel::Rotation => clip.rotations.get_mut(track)?.retime_keyframe(keyframe, time),
+        TrackChannel::Translation => clip
+            .translations
+            .get_mut(track)?
+            .retime_keyframe(keyframe, time),
+        TrackChannel::Rotation => clip
+            .rotations
+            .get_mut(track)?
+            .retime_keyframe(keyframe, time),
         TrackChannel::Scale => clip.scales.get_mut(track)?.retime_keyframe(keyframe, time),
     })
     .flatten()
@@ -631,7 +717,11 @@ pub(crate) fn diamond(painter: &egui::Painter, c: egui::Pos2, r: f32, color: egu
 /// they say which of the three things is missing rather than going blank.
 pub(crate) fn empty(ui: &mut egui::Ui, why: &str) {
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("A N I M A T I O N").size(10.0).color(TEXT_MUTED));
+        ui.label(
+            egui::RichText::new("A N I M A T I O N")
+                .size(10.0)
+                .color(TEXT_MUTED),
+        );
         ui.label(egui::RichText::new(why).size(10.0).color(TEXT_DIM));
     });
 }
@@ -704,7 +794,10 @@ mod tests {
     #[test]
     fn float_noise_does_not_count_as_movement() {
         let vals = vec![Vec3::new(0.0, 2.0, 3.0), Vec3::new(5e-7, 2.0, 3.0)];
-        assert_ne!(vals[0].x, vals[1].x, "the fixture must actually differ in f32");
+        assert_ne!(
+            vals[0].x, vals[1].x,
+            "the fixture must actually differ in f32"
+        );
         assert_eq!(varying_axes(&vals), [false; 3]);
         assert_eq!(axis_suffix(varying_axes(&vals)), CONST_SUFFIX);
     }
@@ -714,10 +807,18 @@ mod tests {
     /// far above it. Comparing neighbours would call a track that travels a full unit "const".
     #[test]
     fn a_slow_ramp_is_movement_even_though_every_step_is_noise() {
-        let vals: Vec<Vec3> = (0..2000).map(|i| Vec3::new(0.0, i as f32 * 5e-7, 0.0)).collect();
+        let vals: Vec<Vec3> = (0..2000)
+            .map(|i| Vec3::new(0.0, i as f32 * 5e-7, 0.0))
+            .collect();
         let step = vals[1].y - vals[0].y;
-        assert!(step < AXIS_EPS, "each step must be below the threshold, got {step}");
-        assert!(vals.last().unwrap().y > 1e-4, "...and the total must be far above it");
+        assert!(
+            step < AXIS_EPS,
+            "each step must be below the threshold, got {step}"
+        );
+        assert!(
+            vals.last().unwrap().y > 1e-4,
+            "...and the total must be far above it"
+        );
         assert_eq!(varying_axes(&vals), [false, true, false]);
     }
 
@@ -743,7 +844,11 @@ mod tests {
     #[test]
     fn an_empty_track_moves_on_nothing() {
         assert_eq!(varying_axes(&[]), [false; 3]);
-        assert_eq!(varying_axes(&[Vec3::ONE]), [false; 3], "a single key is a constant");
+        assert_eq!(
+            varying_axes(&[Vec3::ONE]),
+            [false; 3],
+            "a single key is a constant"
+        );
     }
 
     /// The timeline says when the pointer is over it, so the host's Delete stands down and only the
@@ -757,9 +862,14 @@ mod tests {
         state.select_exclusive(e);
         let ctx = egui::Context::default();
         let frame = |state: &mut crate::EditorState, at: egui::Pos2| {
-            let input = egui::RawInput { events: vec![egui::Event::PointerMoved(at)], ..Default::default() };
+            let input = egui::RawInput {
+                events: vec![egui::Event::PointerMoved(at)],
+                ..Default::default()
+            };
             ctx.run_ui(input, |ui| {
-                let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 200.0))));
+                let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(
+                    egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 200.0)),
+                ));
                 super::ui_animation(&mut panel, &world, state);
             })
             .drop_without_applying_deltas();
@@ -784,20 +894,44 @@ mod tests {
         let mut state = crate::EditorState::default();
         let ctx = egui::Context::default();
         let frame = |state: &mut crate::EditorState, events: Vec<egui::Event>| {
-            ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
-                let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 200.0))));
-                super::ui_animation(&mut panel, &world, state);
-            })
+            ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(
+                        egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 200.0)),
+                    ));
+                    super::ui_animation(&mut panel, &world, state);
+                },
+            )
             .drop_without_applying_deltas();
         };
         state.select_exclusive(a);
         frame(&mut state, vec![]);
-        state.anim_edit.selected = Some(crate::editor_state::KeyframeRef { channel: TrackChannel::Translation, track: 0, keyframe: 0 });
+        state.anim_edit.selected = Some(crate::editor_state::KeyframeRef {
+            channel: TrackChannel::Translation,
+            track: 0,
+            keyframe: 0,
+        });
 
         state.select_exclusive(b);
-        let delete = egui::Event::Key { key: egui::Key::Delete, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
-        frame(&mut state, vec![egui::Event::PointerMoved(egui::pos2(300.0, 50.0)), delete]);
-        let keys = world.query::<&AnimationPlayer>().get(b).map(|p| p.animations[0].translations[0].keyframes.len());
+        let delete = egui::Event::Key {
+            key: egui::Key::Delete,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        frame(
+            &mut state,
+            vec![egui::Event::PointerMoved(egui::pos2(300.0, 50.0)), delete],
+        );
+        let keys = world
+            .query::<&AnimationPlayer>()
+            .get(b)
+            .map(|p| p.animations[0].translations[0].keyframes.len());
         assert_eq!(keys, Some(3), "B lost a key that was selected on A");
         assert_eq!(state.anim_edit.selected, None);
         assert_eq!(state.anim_edit.owner, Some(b));
@@ -815,7 +949,10 @@ mod tests {
 
         assert_eq!(landed, Some(2), "the key must report where it landed");
         assert_eq!(times(&p), vec![1.0, 2.0, 5.0]);
-        assert_eq!(p.animations[0].duration, 5.0, "duration must cover the new last key");
+        assert_eq!(
+            p.animations[0].duration, 5.0,
+            "duration must cover the new last key"
+        );
         assert!(
             !std::sync::Arc::ptr_eq(&original, &p.animations),
             "the player must be holding a fresh Arc, not a mutated shared one"
@@ -861,7 +998,11 @@ mod tests {
         assert_eq!(retime(&mut p, TrackChannel::Translation, 0, 0, 5.0), None);
         assert!(!remove(&mut p, TrackChannel::Translation, 0, 0));
         p.active_animation = 0;
-        assert_eq!(times(&p), vec![0.0, 1.0], "the clip must be exactly as it was");
+        assert_eq!(
+            times(&p),
+            vec![0.0, 1.0],
+            "the clip must be exactly as it was"
+        );
     }
 
     /// A channel the clip has no tracks in, and a track index past the end: both are reachable

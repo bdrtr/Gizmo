@@ -28,7 +28,10 @@ const MOVERS: usize = 292;
 struct Lcg(u64);
 impl Lcg {
     fn next_f32(&mut self) -> f32 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((self.0 >> 33) as f32) / (u32::MAX >> 1) as f32
     }
     fn range(&mut self, lo: f32, hi: f32) -> f32 {
@@ -60,7 +63,8 @@ impl Scene {
             let hx = rng.range(0.5, 6.0);
             let hy = rng.range(0.5, 4.0);
             let hz = rng.range(0.5, 6.0);
-            s.local.push(Aabb::new(Vec3::new(-hx, -hy, -hz), Vec3::new(hx, hy, hz)));
+            s.local
+                .push(Aabb::new(Vec3::new(-hx, -hy, -hz), Vec3::new(hx, hy, hz)));
             s.models.push(Mat4::from_translation(Vec3::new(
                 rng.range(-half, half),
                 rng.range(0.0, 100.0),
@@ -126,7 +130,13 @@ impl Scene {
         let cascades: Vec<Frustum> = cascade_vp.iter().map(Frustum::from_matrix).collect();
         assert_eq!(cascades.len(), CASCADE_COUNT);
 
-        Self { local, models, material, camera, cascades }
+        Self {
+            local,
+            models,
+            material,
+            camera,
+            cascades,
+        }
     }
 
     fn world_aabb(&self, i: usize) -> Aabb {
@@ -430,9 +440,16 @@ fn bench_parts(c: &mut Criterion) {
             for &k in &cand {
                 let i = k as usize;
                 match classify_visibility_world(
-                    &scene.camera, &scene.cascades, scene.world_aabb_shifted(i, 0.0),
-                    scene.material[i], false, 1.0,
-                ) { Visibility::Culled => {} _ => drawn += 1 }
+                    &scene.camera,
+                    &scene.cascades,
+                    scene.world_aabb_shifted(i, 0.0),
+                    scene.material[i],
+                    false,
+                    1.0,
+                ) {
+                    Visibility::Culled => {}
+                    _ => drawn += 1,
+                }
             }
             std::hint::black_box(drawn)
         })
@@ -456,9 +473,16 @@ fn bench_scaling(c: &mut Criterion) {
                 let mut drawn = 0usize;
                 for (i, bx) in boxes.iter().enumerate().take(n) {
                     match classify_visibility_world(
-                        &scene.camera, &scene.cascades, *bx,
-                        scene.material[i], false, 1.0,
-                    ) { Visibility::Culled => {} _ => drawn += 1 }
+                        &scene.camera,
+                        &scene.cascades,
+                        *bx,
+                        scene.material[i],
+                        false,
+                        1.0,
+                    ) {
+                        Visibility::Culled => {}
+                        _ => drawn += 1,
+                    }
                 }
                 std::hint::black_box(drawn)
             })
@@ -492,9 +516,16 @@ fn bench_scaling(c: &mut Criterion) {
                     let i = k as usize;
                     let dx = if i < movers { shift } else { 0.0 };
                     match classify_visibility_world(
-                        &scene.camera, &scene.cascades, scene.world_aabb_shifted(i, dx),
-                        scene.material[i], false, 1.0,
-                    ) { Visibility::Culled => {} _ => drawn += 1 }
+                        &scene.camera,
+                        &scene.cascades,
+                        scene.world_aabb_shifted(i, dx),
+                        scene.material[i],
+                        false,
+                        1.0,
+                    ) {
+                        Visibility::Culled => {}
+                        _ => drawn += 1,
+                    }
                 }
                 std::hint::black_box(drawn)
             })
@@ -503,5 +534,14 @@ fn bench_scaling(c: &mut Criterion) {
     g.finish();
 }
 
-criterion_group!(benches, bench_linear, bench_linear_full, bench_indexed, bench_build, bench_masked, bench_parts, bench_scaling);
+criterion_group!(
+    benches,
+    bench_linear,
+    bench_linear_full,
+    bench_indexed,
+    bench_build,
+    bench_masked,
+    bench_parts,
+    bench_scaling
+);
 criterion_main!(benches);

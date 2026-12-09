@@ -160,7 +160,16 @@ impl Rope {
     ///
     /// **Why it exists.** A rope knew the floor at `y = 0` and nothing else, so one dropped on a
     /// crate fell through it. The ECS driver (`rope_step_system`) passes the world's colliders.
-    pub fn step_with_colliders(&mut self, dt: f32, gravity: Vec3, colliders: &[(gizmo_physics_core::BodyHandle, gizmo_physics_core::Transform, gizmo_physics_core::Collider)]) {
+    pub fn step_with_colliders(
+        &mut self,
+        dt: f32,
+        gravity: Vec3,
+        colliders: &[(
+            gizmo_physics_core::BodyHandle,
+            gizmo_physics_core::Transform,
+            gizmo_physics_core::Collider,
+        )],
+    ) {
         if dt <= 0.0 {
             return;
         }
@@ -227,7 +236,9 @@ impl Rope {
                     continue;
                 }
                 for (_, t, c) in colliders {
-                    if let Some((out, n)) = crate::cloth::project_point_out(node.position, skin, &c.shape, t) {
+                    if let Some((out, n)) =
+                        crate::cloth::project_point_out(node.position, skin, &c.shape, t)
+                    {
                         let v = node.position - node.prev_position;
                         let into = v.dot(n).min(0.0);
                         node.position = out;
@@ -268,7 +279,7 @@ mod tests {
             3,
             0.5,
             1.0,
-            true,  // fix_start
+            true, // fix_start
             false,
         );
         let fixed_pos = rope.nodes[0].position;
@@ -295,11 +306,17 @@ mod tests {
         assert_eq!(rope.nodes.len(), 5, "num_segments + 1 nodes");
         for (i, n) in rope.nodes.iter().enumerate() {
             let expected = start + Vec3::new(i as f32 * 0.5, 0.0, 0.0);
-            assert!(n.position.abs_diff_eq(expected, 1e-6), "node {i} misplaced: {:?}", n.position);
+            assert!(
+                n.position.abs_diff_eq(expected, 1e-6),
+                "node {i} misplaced: {:?}",
+                n.position
+            );
             assert!(n.prev_position.abs_diff_eq(expected, 1e-6));
         }
         // fix_start pins node 0 only.
-        assert!(rope.nodes[0].is_fixed && rope.nodes[0].inv_mass == 0.0 && rope.nodes[0].mass == 0.0);
+        assert!(
+            rope.nodes[0].is_fixed && rope.nodes[0].inv_mass == 0.0 && rope.nodes[0].mass == 0.0
+        );
         for n in &rope.nodes[1..] {
             assert!(!n.is_fixed);
             assert!((n.inv_mass - 0.5).abs() < 1e-6, "inv_mass = 1/mass");
@@ -317,9 +334,21 @@ mod tests {
     #[test]
     fn rope_new_normalizes_direction() {
         // Direction magnitude 3, but spacing must stay at segment_length = 1.
-        let rope = Rope::new(Vec3::ZERO, Vec3::new(0.0, 3.0, 0.0), 2, 1.0, 1.0, false, false);
-        assert!(rope.nodes[1].position.abs_diff_eq(Vec3::new(0.0, 1.0, 0.0), 1e-6));
-        assert!(rope.nodes[2].position.abs_diff_eq(Vec3::new(0.0, 2.0, 0.0), 1e-6));
+        let rope = Rope::new(
+            Vec3::ZERO,
+            Vec3::new(0.0, 3.0, 0.0),
+            2,
+            1.0,
+            1.0,
+            false,
+            false,
+        );
+        assert!(rope.nodes[1]
+            .position
+            .abs_diff_eq(Vec3::new(0.0, 1.0, 0.0), 1e-6));
+        assert!(rope.nodes[2]
+            .position
+            .abs_diff_eq(Vec3::new(0.0, 2.0, 0.0), 1e-6));
     }
 
     /// A zero direction has no defined orientation (`normalize_or_zero` → 0), collapsing every
@@ -329,7 +358,10 @@ mod tests {
         let start = Vec3::new(4.0, 5.0, 6.0);
         let rope = Rope::new(start, Vec3::ZERO, 3, 1.0, 1.0, false, false);
         for n in &rope.nodes {
-            assert!(n.position.abs_diff_eq(start, 1e-6), "all nodes collapse to start");
+            assert!(
+                n.position.abs_diff_eq(start, 1e-6),
+                "all nodes collapse to start"
+            );
         }
     }
 
@@ -369,11 +401,25 @@ mod tests {
     #[test]
     fn free_node_below_floor_is_clamped() {
         // Single-node rope (num_segments = 0) → no links, isolates the floor clamp.
-        let mut rope = Rope::new(Vec3::new(0.0, -2.0, 0.0), Vec3::X, 0, 1.0, 1.0, false, false);
+        let mut rope = Rope::new(
+            Vec3::new(0.0, -2.0, 0.0),
+            Vec3::X,
+            0,
+            1.0,
+            1.0,
+            false,
+            false,
+        );
         assert_eq!(rope.nodes.len(), 1);
         rope.step(1.0 / 60.0, Vec3::ZERO);
-        assert!((rope.nodes[0].position.y - 0.0).abs() < 1e-6, "must clamp to floor");
-        assert!((rope.nodes[0].prev_position.y - 0.0).abs() < 1e-6, "vertical velocity zeroed");
+        assert!(
+            (rope.nodes[0].position.y - 0.0).abs() < 1e-6,
+            "must clamp to floor"
+        );
+        assert!(
+            (rope.nodes[0].prev_position.y - 0.0).abs() < 1e-6,
+            "vertical velocity zeroed"
+        );
     }
 
     /// An overstretched link is pulled back to `link_length`. With full stiffness (compliance
@@ -389,7 +435,10 @@ mod tests {
 
         rope.step(1.0 / 60.0, Vec3::ZERO);
         let d = (rope.nodes[0].position - rope.nodes[1].position).length();
-        assert!((d - 1.0).abs() < 1e-3, "link must converge to rest length, got {d}");
+        assert!(
+            (d - 1.0).abs() < 1e-3,
+            "link must converge to rest length, got {d}"
+        );
     }
 
     /// Two identical ropes stepped identically stay bit-identical (deterministic solver).
@@ -410,15 +459,38 @@ mod tests {
     #[test]
     fn a_rope_lies_on_a_crate() {
         use gizmo_physics_core::{BodyHandle, Collider, Transform};
-        let crate_ = (BodyHandle::from_id(1), Transform::new(Vec3::new(0.0, 0.5, 0.0)), Collider::box_collider(Vec3::splat(0.5)));
-        let mut rope = Rope::new(Vec3::new(-1.0, 2.0, 0.0), Vec3::X, 10, 0.2, 0.05, false, false);
+        let crate_ = (
+            BodyHandle::from_id(1),
+            Transform::new(Vec3::new(0.0, 0.5, 0.0)),
+            Collider::box_collider(Vec3::splat(0.5)),
+        );
+        let mut rope = Rope::new(
+            Vec3::new(-1.0, 2.0, 0.0),
+            Vec3::X,
+            10,
+            0.2,
+            0.05,
+            false,
+            false,
+        );
         for _ in 0..180 {
-            rope.step_with_colliders(1.0 / 60.0, Vec3::new(0.0, -9.81, 0.0), std::slice::from_ref(&crate_));
+            rope.step_with_colliders(
+                1.0 / 60.0,
+                Vec3::new(0.0, -9.81, 0.0),
+                std::slice::from_ref(&crate_),
+            );
         }
         let middle = rope.nodes[5].position;
-        assert!((middle.y - (1.0 + rope.thickness * 0.5)).abs() < 0.05, "the middle of the rope is at y {:.3}", middle.y);
+        assert!(
+            (middle.y - (1.0 + rope.thickness * 0.5)).abs() < 0.05,
+            "the middle of the rope is at y {:.3}",
+            middle.y
+        );
         let end = rope.nodes[0].position;
-        assert!(end.y < 0.9, "the free end hangs down over the side: y {:.3}", end.y);
+        assert!(
+            end.y < 0.9,
+            "the free end hangs down over the side: y {:.3}",
+            end.y
+        );
     }
 }
-

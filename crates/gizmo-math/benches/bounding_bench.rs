@@ -1,6 +1,6 @@
 use bevy_math::{
     bounding::{Aabb3d, BoundingSphere, BoundingVolume},
-    Vec3, Vec3A, Quat, Isometry3d,
+    Isometry3d, Quat, Vec3, Vec3A,
 };
 use core::hint::black_box;
 use criterion::{criterion_group, criterion_main, Criterion};

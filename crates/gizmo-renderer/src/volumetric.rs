@@ -1,4 +1,3 @@
-
 use crate::pipeline::{load_shader_composed, SceneState};
 
 /// The six numbers that shape the volumetric march.
@@ -178,7 +177,10 @@ impl VolumetricState {
         });
 
         let march_divisor = DEFAULT_MARCH_DIVISOR;
-        let (march_w, march_h) = ((width / march_divisor).max(1), (height / march_divisor).max(1));
+        let (march_w, march_h) = (
+            (width / march_divisor).max(1),
+            (height / march_divisor).max(1),
+        );
         let (volumetric_texture, volumetric_view) = Self::mk_tex(device, march_w, march_h);
         let (behind_texture, behind_view) = Self::mk_tex(device, march_w, march_h);
         let (veil_depth_texture, veil_depth_view) = Self::mk_veil_depth(device, width, height);
@@ -205,8 +207,20 @@ impl VolumetricState {
             &veil_depth_view,
         );
 
-        let apply_bind_group = Self::mk_apply_bg(device, &apply_bgl, &volumetric_view, &linear_sampler, depth_view);
-        let behind_apply_bind_group = Self::mk_apply_bg(device, &apply_bgl, &behind_view, &linear_sampler, depth_view);
+        let apply_bind_group = Self::mk_apply_bg(
+            device,
+            &apply_bgl,
+            &volumetric_view,
+            &linear_sampler,
+            depth_view,
+        );
+        let behind_apply_bind_group = Self::mk_apply_bg(
+            device,
+            &apply_bgl,
+            &behind_view,
+            &linear_sampler,
+            depth_view,
+        );
 
         let veil_pass_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("volumetric veil pass"),
@@ -217,7 +231,10 @@ impl VolumetricState {
         let veil_pass = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("volumetric veil pass bg"),
             layout: &scene.shadow_pass_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: veil_pass_buffer.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: veil_pass_buffer.as_entire_binding(),
+            }],
         });
 
         let volumetric_pipeline = Self::mk_volumetric_pipeline(device, scene, &volumetric_bgl);
@@ -268,7 +285,8 @@ impl VolumetricState {
     /// a sun (`sun`), or any light (`lights`). True until a frame says otherwise.
     pub fn set_frame_scatters(&mut self, sun: bool, lights: bool) {
         let p = &self.params;
-        self.scatters = (sun && p.sun_scatter > 0.0) || (lights && (p.bulb_scatter > 0.0 || p.sun_scatter > 0.0));
+        self.scatters = (sun && p.sun_scatter > 0.0)
+            || (lights && (p.bulb_scatter > 0.0 || p.sun_scatter > 0.0));
     }
 
     /// Whether the veil's target has to be drawn this frame although nothing blends: to clear what an
@@ -286,7 +304,12 @@ impl VolumetricState {
     /// Marches one pixel of `divisor` × `divisor` of the frame's (1 – 8; [`DEFAULT_MARCH_DIVISOR`] as built), rebuilding the
     /// targets when it changes. The march's cost is its pixels: 4 is a quarter of 2's. `nfsu2-gizmo`'s
     /// lamp-lit streets took 4.3 ms of haze at 2 (1080p, AMD 780M).
-    pub fn set_march_divisor(&mut self, device: &wgpu::Device, depth_view: &wgpu::TextureView, divisor: u32) {
+    pub fn set_march_divisor(
+        &mut self,
+        device: &wgpu::Device,
+        depth_view: &wgpu::TextureView,
+        divisor: u32,
+    ) {
         let divisor = divisor.clamp(1, 8);
         if divisor != self.march_divisor {
             self.march_divisor = divisor;
@@ -297,8 +320,18 @@ impl VolumetricState {
     /// Writes the veil pass's matrix — the view's own, `view_proj`, as its depth was drawn — with the
     /// frame's camera and clock, which a surface that cuts itself by them reads (`ShadowVsUniform`).
     /// Before each view's pass: each view is its own submission.
-    pub fn write_veil_pass(&self, queue: &wgpu::Queue, view_proj: gizmo_math::Mat4, camera: gizmo_math::Vec3, clock: f32) {
-        let uniform = crate::gpu_types::ShadowVsUniform::new(view_proj.to_cols_array_2d(), camera.to_array(), clock);
+    pub fn write_veil_pass(
+        &self,
+        queue: &wgpu::Queue,
+        view_proj: gizmo_math::Mat4,
+        camera: gizmo_math::Vec3,
+        clock: f32,
+    ) {
+        let uniform = crate::gpu_types::ShadowVsUniform::new(
+            view_proj.to_cols_array_2d(),
+            camera.to_array(),
+            clock,
+        );
         queue.write_buffer(&self.veil_pass_buffer, 0, bytemuck::bytes_of(&uniform));
     }
 
@@ -333,8 +366,20 @@ impl VolumetricState {
             &self.veil_depth_view,
         );
 
-        self.apply_bind_group = Self::mk_apply_bg(device, &self.apply_bgl, &self.volumetric_view, &self.linear_sampler, depth_view);
-        self.behind_apply_bind_group = Self::mk_apply_bg(device, &self.apply_bgl, &self.behind_view, &self.linear_sampler, depth_view);
+        self.apply_bind_group = Self::mk_apply_bg(
+            device,
+            &self.apply_bgl,
+            &self.volumetric_view,
+            &self.linear_sampler,
+            depth_view,
+        );
+        self.behind_apply_bind_group = Self::mk_apply_bg(
+            device,
+            &self.apply_bgl,
+            &self.behind_view,
+            &self.linear_sampler,
+            depth_view,
+        );
 
         self.width = width;
         self.height = height;
@@ -366,7 +411,11 @@ impl VolumetricState {
     fn mk_veil_depth(device: &wgpu::Device, w: u32, h: u32) -> (wgpu::Texture, wgpu::TextureView) {
         let t = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("volumetric_veil_depth"),
-            size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w.max(1),
+                height: h.max(1),
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,

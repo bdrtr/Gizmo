@@ -8,7 +8,9 @@ use super::*;
 ///
 /// `Renderer::new` AND `Renderer::resize` both go through this one function; otherwise the first
 /// `Resized` event (when the browser canvas grows) would silently break through the cap.
-pub(crate) fn cap_web_render_size(size: winit::dpi::PhysicalSize<u32>) -> winit::dpi::PhysicalSize<u32> {
+pub(crate) fn cap_web_render_size(
+    size: winit::dpi::PhysicalSize<u32>,
+) -> winit::dpi::PhysicalSize<u32> {
     cap_render_size(size, default_render_budget())
 }
 
@@ -19,7 +21,10 @@ pub(crate) fn default_render_budget() -> Option<u32> {
 }
 
 /// `size` within `budget` pixels (aspect kept); a canvas with no size yet is taken as 1280 × 720.
-pub(crate) fn cap_render_size(mut size: winit::dpi::PhysicalSize<u32>, budget: Option<u32>) -> winit::dpi::PhysicalSize<u32> {
+pub(crate) fn cap_render_size(
+    mut size: winit::dpi::PhysicalSize<u32>,
+    budget: Option<u32>,
+) -> winit::dpi::PhysicalSize<u32> {
     // Boş boyut (WASM'da canvas 0x0 olabilir) → en az 1x1 garanti (native'de de güvenli).
     if size.width == 0 || size.height == 0 {
         size = winit::dpi::PhysicalSize::new(1280, 720);
@@ -41,8 +46,11 @@ pub(crate) const ANDROID_RENDER_PIXELS: u32 = 1280 * 720;
 
 /// The budget this target's reduced path renders at. Chosen with `cfg!` rather than two `#[cfg]`
 /// items, so both budgets are named on every target and neither needs a dead-code allowance.
-const FORWARD_ONLY_RENDER_PIXELS: u32 =
-    if cfg!(target_os = "android") { ANDROID_RENDER_PIXELS } else { WEB_RENDER_PIXELS };
+const FORWARD_ONLY_RENDER_PIXELS: u32 = if cfg!(target_os = "android") {
+    ANDROID_RENDER_PIXELS
+} else {
+    WEB_RENDER_PIXELS
+};
 
 /// `size` scaled down, aspect kept, until it has at most `budget` pixels.
 ///
@@ -51,7 +59,10 @@ const FORWARD_ONLY_RENDER_PIXELS: u32 =
 /// pixels a landscape window got, stretched over a screen three times taller. The same pixel
 /// count for any shape gives it 350 × 657.
 #[cfg_attr(not(gizmo_forward_only), allow(dead_code))]
-pub(crate) fn within_pixel_budget(size: winit::dpi::PhysicalSize<u32>, budget: u32) -> winit::dpi::PhysicalSize<u32> {
+pub(crate) fn within_pixel_budget(
+    size: winit::dpi::PhysicalSize<u32>,
+    budget: u32,
+) -> winit::dpi::PhysicalSize<u32> {
     let pixels = size.width as f64 * size.height as f64;
     if pixels <= budget as f64 {
         return size;
@@ -62,8 +73,6 @@ pub(crate) fn within_pixel_budget(size: winit::dpi::PhysicalSize<u32>, budget: u
         ((size.height as f64 * scale) as u32).max(1),
     )
 }
-
-
 
 /// A renderer begun on a window ([`Renderer::start`]): what touches the window, done, and the GPU to
 /// build the rest on.
@@ -115,7 +124,11 @@ impl Renderer {
     /// `None` where the window went while it was being built ([`suspend_surface`](Self::suspend_surface)
     /// then, and [`resume_surface`](Self::resume_surface) when there is one again). The surface is
     /// configured already ([`start`](Self::start)).
-    pub fn attach_surface(&mut self, instance: wgpu::Instance, surface: Option<wgpu::Surface<'static>>) {
+    pub fn attach_surface(
+        &mut self,
+        instance: wgpu::Instance,
+        surface: Option<wgpu::Surface<'static>>,
+    ) {
         self.instance = Some(instance);
         self.surface = surface;
     }
@@ -255,16 +268,14 @@ impl Renderer {
 
         #[cfg(not(gizmo_forward_only))]
         let (device, queue) = adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    required_features: native_device_features(&adapter),
-                    required_limits: native_device_limits(&adapter),
-                    label: None,
-                    experimental_features: wgpu::ExperimentalFeatures::default(),
-                    memory_hints: wgpu::MemoryHints::default(),
-                    trace: wgpu::Trace::Off,
-                },
-            )
+            .request_device(&wgpu::DeviceDescriptor {
+                required_features: native_device_features(&adapter),
+                required_limits: native_device_limits(&adapter),
+                label: None,
+                experimental_features: wgpu::ExperimentalFeatures::default(),
+                memory_hints: wgpu::MemoryHints::default(),
+                trace: wgpu::Trace::Off,
+            })
             .await
             .unwrap();
 
@@ -272,8 +283,10 @@ impl Renderer {
         let (device, queue) = {
             let mut limits = adapter.limits();
             limits.max_bind_groups = limits.max_bind_groups.max(4);
-            limits.max_storage_buffers_per_shader_stage = limits.max_storage_buffers_per_shader_stage.max(8);
-            limits.max_storage_buffer_binding_size = limits.max_storage_buffer_binding_size.max(128 << 20);
+            limits.max_storage_buffers_per_shader_stage =
+                limits.max_storage_buffers_per_shader_stage.max(8);
+            limits.max_storage_buffer_binding_size =
+                limits.max_storage_buffer_binding_size.max(128 << 20);
 
             // The optional features the adapter has, as the desktop path asks for them (`native_device_features`
             // less the debug wireframe's line polygons): the GPU timer's timestamps, the merged indirect draws'
@@ -282,53 +295,55 @@ impl Renderer {
             // what WebGPU names, and the mask asks for nothing it lacks. A device that refuses them falls back
             // below, to none.
             let optional = adapter.features()
-                & (crate::gpu_timer::GpuTimer::FEATURES | wgpu::Features::INDIRECT_FIRST_INSTANCE | wgpu::Features::MULTIVIEW);
+                & (crate::gpu_timer::GpuTimer::FEATURES
+                    | wgpu::Features::INDIRECT_FIRST_INSTANCE
+                    | wgpu::Features::MULTIVIEW);
             match adapter
-                .request_device(
-                    &wgpu::DeviceDescriptor {
-                        required_features: optional,
-                        required_limits: limits.clone(),
-                        label: None,
-                        experimental_features: wgpu::ExperimentalFeatures::default(),
-                        memory_hints: wgpu::MemoryHints::default(),
-                        trace: wgpu::Trace::Off,
-                    },
-                )
+                .request_device(&wgpu::DeviceDescriptor {
+                    required_features: optional,
+                    required_limits: limits.clone(),
+                    label: None,
+                    experimental_features: wgpu::ExperimentalFeatures::default(),
+                    memory_hints: wgpu::MemoryHints::default(),
+                    trace: wgpu::Trace::Off,
+                })
                 .await
             {
                 Ok(dq) => dq,
                 Err(e) => {
-                    log::warn!("[Renderer] request_device with custom adapter.limits() failed: {:?}", e);
+                    log::warn!(
+                        "[Renderer] request_device with custom adapter.limits() failed: {:?}",
+                        e
+                    );
                     match adapter
-                        .request_device(
-                            &wgpu::DeviceDescriptor {
-                                required_features: wgpu::Features::empty(),
-                                required_limits: wgpu::Limits::downlevel_webgl2_defaults(),
-                                label: None,
-                                experimental_features: wgpu::ExperimentalFeatures::default(),
-                                memory_hints: wgpu::MemoryHints::default(),
-                                trace: wgpu::Trace::Off,
-                            },
-                        )
+                        .request_device(&wgpu::DeviceDescriptor {
+                            required_features: wgpu::Features::empty(),
+                            required_limits: wgpu::Limits::downlevel_webgl2_defaults(),
+                            label: None,
+                            experimental_features: wgpu::ExperimentalFeatures::default(),
+                            memory_hints: wgpu::MemoryHints::default(),
+                            trace: wgpu::Trace::Off,
+                        })
                         .await
                     {
                         Ok(dq) => dq,
                         Err(e2) => {
                             log::warn!("[Renderer] request_device with downlevel_webgl2_defaults failed: {:?}", e2);
                             adapter
-                                .request_device(
-                                    &wgpu::DeviceDescriptor {
-                                        required_features: wgpu::Features::empty(),
-                                        required_limits: wgpu::Limits::default(),
-                                        label: None,
-                                        experimental_features: wgpu::ExperimentalFeatures::default(),
-                                        memory_hints: wgpu::MemoryHints::default(),
-                                        trace: wgpu::Trace::Off,
-                                    },
-                                )
+                                .request_device(&wgpu::DeviceDescriptor {
+                                    required_features: wgpu::Features::empty(),
+                                    required_limits: wgpu::Limits::default(),
+                                    label: None,
+                                    experimental_features: wgpu::ExperimentalFeatures::default(),
+                                    memory_hints: wgpu::MemoryHints::default(),
+                                    trace: wgpu::Trace::Off,
+                                })
                                 .await
                                 .unwrap_or_else(|e3| {
-                                    panic!("Fatal: Failed to request wgpu device on WASM: {:?}", e3);
+                                    panic!(
+                                        "Fatal: Failed to request wgpu device on WASM: {:?}",
+                                        e3
+                                    );
                                 })
                         }
                     }
@@ -354,7 +369,10 @@ impl Renderer {
         }
         // `TEXTURE_BINDING`, where offered, lets the UI's frosted glass read the frame where it is drawn
         // instead of copying it out first (`ui_backdrop`). Asked for on the same terms as `COPY_SRC`.
-        if surface_caps.usages.contains(wgpu::TextureUsages::TEXTURE_BINDING) {
+        if surface_caps
+            .usages
+            .contains(wgpu::TextureUsages::TEXTURE_BINDING)
+        {
             usage |= wgpu::TextureUsages::TEXTURE_BINDING;
         }
 
@@ -380,12 +398,27 @@ impl Renderer {
             // The surface's encoded twin, where the platform lets a frame be viewed that way: the
             // overlay draws the UI through it, so the UI blends in display space, as a browser
             // composites (`crate::overlay`).
-            view_formats: encoded_twin(surface_format, adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS)),
+            view_formats: encoded_twin(
+                surface_format,
+                adapter
+                    .get_downlevel_capabilities()
+                    .flags
+                    .contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS),
+            ),
             desired_maximum_frame_latency: 2,
         };
         surface.configure(&device, &config);
 
-        RendererStart { instance, surface, gpu: RendererGpu { device, queue, config, size } }
+        RendererStart {
+            instance,
+            surface,
+            gpu: RendererGpu {
+                device,
+                queue,
+                config,
+                size,
+            },
+        }
     }
 
     /// Probes whether a GPU adapter is available for headless rendering.
@@ -526,7 +559,10 @@ impl Renderer {
             // the screen — least of all in the headless path the golden tests read.
             color_space: wgpu::SurfaceColorSpace::Auto,
             // The targets an off-screen renderer draws into are made with these (`output_view_formats`).
-            view_formats: encoded_twin(format.unwrap_or(wgpu::TextureFormat::Rgba8UnormSrgb), device.adapter_info().backend != wgpu::Backend::Gl),
+            view_formats: encoded_twin(
+                format.unwrap_or(wgpu::TextureFormat::Rgba8UnormSrgb),
+                device.adapter_info().backend != wgpu::Backend::Gl,
+            ),
             desired_maximum_frame_latency: 2,
         };
 
@@ -543,7 +579,11 @@ impl Renderer {
     ///
     /// This is what the golden-image tests and the screenshot path use: everything works except
     /// presenting, and [`Renderer::surface`](crate::Renderer::surface) stays `None`.
-    pub async fn new_headless(width: u32, height: u32, format: Option<wgpu::TextureFormat>) -> Self {
+    pub async fn new_headless(
+        width: u32,
+        height: u32,
+        format: Option<wgpu::TextureFormat>,
+    ) -> Self {
         let (device, queue) = Self::headless_device().await;
         Self::new_headless_with_device(device, queue, width, height, format)
     }
@@ -580,11 +620,18 @@ impl Renderer {
         // want GPU physics (massive counts, GPU cloth) call [`Renderer::enable_gpu_physics`].
         let gpu_physics: Option<crate::gpu_physics::GpuPhysicsSystem> = None;
         let (debug_renderer, text, sprites) = overlays(&device, &queue, &scene_state);
-        let (deferred, ssao, decal, taa) =
-            deferred_passes(&device, &queue, &scene_state, &depth_texture_view, &post_state.hdr_texture_view, size);
+        let (deferred, ssao, decal, taa) = deferred_passes(
+            &device,
+            &queue,
+            &scene_state,
+            &depth_texture_view,
+            &post_state.hdr_texture_view,
+            size,
+        );
         #[cfg(not(gizmo_forward_only))]
         let empty_irradiance = crate::irradiance::IrradianceState::new(&device);
-        let (local_exposure, auto_exposure, fxaa, cas) = screen_effects(&device, &post_state, &config, size);
+        let (local_exposure, auto_exposure, fxaa, cas) =
+            screen_effects(&device, &post_state, &config, size);
         // Not built until asked for (`Renderer::set_smaa`): its shader is long, and a phone that never turns it
         // on should not compile it three times at every start.
         let smaa = None;
@@ -593,11 +640,17 @@ impl Renderer {
 
         let mut renderer = Self {
             mesh_arena: crate::mesh_arena::MeshArena::new(&device, &queue),
-            texture_pool: crate::texture_pool::TexturePool::new(&device, &queue, &scene_state.texture_bind_group_layout),
+            texture_pool: crate::texture_pool::TexturePool::new(
+                &device,
+                &queue,
+                &scene_state.texture_bind_group_layout,
+            ),
             // A device with `INDIRECT_FIRST_INSTANCE` has indirect execution too: the feature is a
             // desktop's and WebGPU's, and neither WebGL nor any adapter without indirect draws
             // offers it.
-            multi_draw: device.features().contains(wgpu::Features::INDIRECT_FIRST_INSTANCE),
+            multi_draw: device
+                .features()
+                .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE),
             instance: None,
             tonemap_curve: crate::gpu_types::TonemapCurve::Aces,
             tonemap_white_point: 4.0,
@@ -661,7 +714,9 @@ impl Renderer {
             ui_shadow: None,
             sprites,
             named_atlases: std::collections::HashMap::new(),
-            asset_manager: std::sync::Arc::new(std::sync::RwLock::new(crate::asset::AssetManager::new())),
+            asset_manager: std::sync::Arc::new(std::sync::RwLock::new(
+                crate::asset::AssetManager::new(),
+            )),
             web_profile: crate::web_profile::WebProfile::auto(),
             shading_mode: 0,
             // Studio Neutral (1), not Sunset Gold (0): the saturated-orange sunset
@@ -720,8 +775,16 @@ impl Renderer {
 /// the HDR target and the depth, and a frame with none alive steps and draws nothing. The forward-only
 /// path has them since 2026-11-23 (docs/ENGINE.md §3 item 6). The fluid is not built here: it is
 /// built when a scene first has one ([`Renderer::fluid_or_build`]).
-fn gpu_particles(device: &wgpu::Device, scene: &crate::pipeline::SceneState) -> Option<crate::gpu_particles::GpuParticleSystem> {
-    Some(crate::gpu_particles::GpuParticleSystem::new(device, 100_000, &scene.global_bind_group_layout, wgpu::TextureFormat::Rgba16Float))
+fn gpu_particles(
+    device: &wgpu::Device,
+    scene: &crate::pipeline::SceneState,
+) -> Option<crate::gpu_particles::GpuParticleSystem> {
+    Some(crate::gpu_particles::GpuParticleSystem::new(
+        device,
+        100_000,
+        &scene.global_bind_group_layout,
+        wgpu::TextureFormat::Rgba16Float,
+    ))
 }
 
 /// What is drawn over the world into the HDR target, against the main depth buffer: the debug
@@ -735,10 +798,24 @@ fn overlays(
     Option<crate::text::TextRenderer>,
     Option<crate::sprite::SpriteRenderer>,
 ) {
-    let (hdr, depth) = (wgpu::TextureFormat::Rgba16Float, wgpu::TextureFormat::Depth32Float);
+    let (hdr, depth) = (
+        wgpu::TextureFormat::Rgba16Float,
+        wgpu::TextureFormat::Depth32Float,
+    );
     (
-        Some(crate::debug_renderer::GizmoRendererSystem::new(device, &scene.global_bind_group_layout, hdr, depth)),
-        Some(crate::text::TextRenderer::new(device, queue, &scene.global_bind_group_layout, hdr, depth)),
+        Some(crate::debug_renderer::GizmoRendererSystem::new(
+            device,
+            &scene.global_bind_group_layout,
+            hdr,
+            depth,
+        )),
+        Some(crate::text::TextRenderer::new(
+            device,
+            queue,
+            &scene.global_bind_group_layout,
+            hdr,
+            depth,
+        )),
         Some(crate::sprite::SpriteRenderer::new(device, hdr, depth)),
     )
 }
@@ -761,13 +838,30 @@ fn deferred_passes(
     Option<crate::taa::TaaState>,
 ) {
     #[cfg(not(gizmo_forward_only))]
-    let deferred = Some(crate::deferred::DeferredState::new(device, scene, depth, size.width, size.height));
+    let deferred = Some(crate::deferred::DeferredState::new(
+        device,
+        scene,
+        depth,
+        size.width,
+        size.height,
+    ));
     #[cfg(gizmo_forward_only)]
     let deferred: Option<crate::deferred::DeferredState> = None;
-    let ssao = deferred.as_ref().map(|def| crate::ssao::SsaoState::new(device, queue, scene, def, size.width, size.height));
-    let decal = deferred.as_ref().map(|def| crate::decal::DecalState::new(device, scene, def));
+    let ssao = deferred
+        .as_ref()
+        .map(|def| crate::ssao::SsaoState::new(device, queue, scene, def, size.width, size.height));
+    let decal = deferred
+        .as_ref()
+        .map(|def| crate::decal::DecalState::new(device, scene, def));
     let taa = deferred.as_ref().map(|def| {
-        crate::taa::TaaState::new(device, hdr, &def.world_position_view, &def.velocity_view, size.width, size.height)
+        crate::taa::TaaState::new(
+            device,
+            hdr,
+            &def.world_position_view,
+            &def.velocity_view,
+            size.width,
+            size.height,
+        )
     });
     (deferred, ssao, decal, taa)
 }
@@ -786,12 +880,30 @@ fn screen_effects(
     Option<crate::cas::CasState>,
 ) {
     (
-        post.local.as_ref().map(|l| crate::local_exposure::LocalExposureState::new(device, &l.layout)),
+        post.local
+            .as_ref()
+            .map(|l| crate::local_exposure::LocalExposureState::new(device, &l.layout)),
         post.exposure.as_ref().map(|e| {
-            crate::auto_exposure::AutoExposureState::new(device, &post.hdr_texture_view, size.width, size.height, &e.layout)
+            crate::auto_exposure::AutoExposureState::new(
+                device,
+                &post.hdr_texture_view,
+                size.width,
+                size.height,
+                &e.layout,
+            )
         }),
-        Some(crate::fxaa::FxaaState::new(device, config.format, size.width, size.height)),
-        Some(crate::cas::CasState::new(device, config.format, size.width, size.height)),
+        Some(crate::fxaa::FxaaState::new(
+            device,
+            config.format,
+            size.width,
+            size.height,
+        )),
+        Some(crate::cas::CasState::new(
+            device,
+            config.format,
+            size.width,
+            size.height,
+        )),
     )
 }
 
@@ -804,7 +916,9 @@ pub(crate) fn native_device_features(adapter: &wgpu::Adapter) -> wgpu::Features 
     // in one pass (`passes::shadow::clear_sun_layers`), which a driver can do as a fast clear.
     wgpu::Features::POLYGON_MODE_LINE
         | (adapter.features()
-            & (crate::gpu_timer::GpuTimer::FEATURES | wgpu::Features::INDIRECT_FIRST_INSTANCE | wgpu::Features::MULTIVIEW))
+            & (crate::gpu_timer::GpuTimer::FEATURES
+                | wgpu::Features::INDIRECT_FIRST_INSTANCE
+                | wgpu::Features::MULTIVIEW))
 }
 
 /// The limits every native renderer device is asked for.
@@ -819,10 +933,16 @@ pub(crate) fn native_device_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
         max_bind_groups: 6,
         max_storage_buffers_per_shader_stage: 8,
         max_storage_buffer_binding_size: 256 << 20, // 256 MB buffer limit
-        max_color_attachment_bytes_per_sample: adapter.limits().max_color_attachment_bytes_per_sample.clamp(32, 64),
+        max_color_attachment_bytes_per_sample: adapter
+            .limits()
+            .max_color_attachment_bytes_per_sample
+            .clamp(32, 64),
         // The sun's shadow array cleared in one multiview pass (`native_device_features`): a view a layer,
         // the cascades and the rain map's, as many as the adapter allows.
-        max_multiview_view_count: adapter.limits().max_multiview_view_count.min(crate::csm::shadow_array_layers(true) as u32),
+        max_multiview_view_count: adapter
+            .limits()
+            .max_multiview_view_count
+            .min(crate::csm::shadow_array_layers(true) as u32),
         ..wgpu::Limits::default()
     }
 }
@@ -839,10 +959,19 @@ mod budget_tests {
         let phone = within_pixel_budget(PhysicalSize::new(1080, 2400), ANDROID_RENDER_PIXELS);
         let web = within_pixel_budget(PhysicalSize::new(1080, 2400), WEB_RENDER_PIXELS);
         let pixels = |s: PhysicalSize<u32>| s.width * s.height;
-        assert!(pixels(phone) <= ANDROID_RENDER_PIXELS, "{phone:?} is over the budget");
-        assert!(pixels(phone) > 3 * pixels(web), "{phone:?} against the web's {web:?}");
+        assert!(
+            pixels(phone) <= ANDROID_RENDER_PIXELS,
+            "{phone:?} is over the budget"
+        );
+        assert!(
+            pixels(phone) > 3 * pixels(web),
+            "{phone:?} against the web's {web:?}"
+        );
         let aspect = |s: PhysicalSize<u32>| s.width as f32 / s.height as f32;
-        assert!((aspect(phone) - 1080.0 / 2400.0).abs() < 0.01, "{phone:?} lost the screen's shape");
+        assert!(
+            (aspect(phone) - 1080.0 / 2400.0).abs() < 0.01,
+            "{phone:?} lost the screen's shape"
+        );
     }
 
     #[test]
@@ -852,7 +981,11 @@ mod budget_tests {
         assert_eq!((landscape.width, landscape.height), (640, 360));
         assert_eq!((portrait.width, portrait.height), (350, 657));
         let small = PhysicalSize::new(300, 200);
-        assert_eq!(within_pixel_budget(small, WEB_RENDER_PIXELS), small, "a small window is left alone");
+        assert_eq!(
+            within_pixel_budget(small, WEB_RENDER_PIXELS),
+            small,
+            "a small window is left alone"
+        );
     }
 
     /// A game's budget (`Renderer::set_render_budget`) caps the window's size by pixels, aspect kept; none
@@ -864,9 +997,19 @@ mod budget_tests {
         assert_eq!(cap_render_size(window, None), window);
         let full_hd = cap_render_size(PhysicalSize::new(3840, 2160), Some(1920 * 1080));
         assert_eq!((full_hd.width, full_hd.height), (1920, 1080));
-        assert_eq!(cap_render_size(window, Some(1920 * 1080)), window, "within the budget: untouched");
-        assert_eq!(cap_render_size(PhysicalSize::new(0, 0), None), PhysicalSize::new(1280, 720));
-        assert_eq!(default_render_budget(), cfg!(gizmo_forward_only).then_some(FORWARD_ONLY_RENDER_PIXELS));
+        assert_eq!(
+            cap_render_size(window, Some(1920 * 1080)),
+            window,
+            "within the budget: untouched"
+        );
+        assert_eq!(
+            cap_render_size(PhysicalSize::new(0, 0), None),
+            PhysicalSize::new(1280, 720)
+        );
+        assert_eq!(
+            default_render_budget(),
+            cfg!(gizmo_forward_only).then_some(FORWARD_ONLY_RENDER_PIXELS)
+        );
     }
 }
 

@@ -152,7 +152,11 @@ pub(super) fn solve_normal_block_with(
             return [(acc[0] + d).max(0.0), 0.0, 0.0, 0.0];
         }
         let lambda = acc[0] + rhs_in[0] / a00;
-        return if lambda < -1e-7 { [0.0; 4] } else { [lambda, 0.0, 0.0, 0.0] };
+        return if lambda < -1e-7 {
+            [0.0; 4]
+        } else {
+            [lambda, 0.0, 0.0, 0.0]
+        };
     }
     let mut active = [true; 4];
 
@@ -202,7 +206,11 @@ pub(super) fn solve_normal_block_with(
                 // (diagonal) solve, clamped ≥0. Never worse than the old sequential path.
                 let mut lambda = [0.0f32; 4];
                 for i in 0..n {
-                    let d = if a[i][i] > 1e-12 { rhs_in[i] / a[i][i] } else { 0.0 };
+                    let d = if a[i][i] > 1e-12 {
+                        rhs_in[i] / a[i][i]
+                    } else {
+                        0.0
+                    };
                     lambda[i] = (acc[i] + d).max(0.0);
                 }
                 return lambda;
@@ -236,7 +244,11 @@ pub(super) fn solve_normal_block_with(
     let mut lambda = [0.0f32; 4];
     for i in 0..n {
         if active[i] {
-            let d = if a[i][i] > 1e-12 { rhs_in[i] / a[i][i] } else { 0.0 };
+            let d = if a[i][i] > 1e-12 {
+                rhs_in[i] / a[i][i]
+            } else {
+                0.0
+            };
             lambda[i] = (acc[i] + d).max(0.0);
         }
     }
@@ -326,7 +338,11 @@ pub(super) fn solve_island_normals(
         let diag_fallback = |lambda: &mut [f32], active: &[bool]| {
             for i in 0..n {
                 lambda[i] = if active[i] {
-                    let d = if a[i * n + i] > 1e-12 { rhs[i] / a[i * n + i] } else { 0.0 };
+                    let d = if a[i * n + i] > 1e-12 {
+                        rhs[i] / a[i * n + i]
+                    } else {
+                        0.0
+                    };
                     (acc[i] + d).max(0.0)
                 } else {
                     0.0
@@ -408,7 +424,9 @@ mod tests {
         }
         let mut b = [2.0, -3.0, 5.0, 0.0];
         let x = solve_dense(&mut a, &mut b, 3).unwrap();
-        assert!((x[0] - 2.0).abs() < 1e-6 && (x[1] + 3.0).abs() < 1e-6 && (x[2] - 5.0).abs() < 1e-6);
+        assert!(
+            (x[0] - 2.0).abs() < 1e-6 && (x[1] + 3.0).abs() < 1e-6 && (x[2] - 5.0).abs() < 1e-6
+        );
     }
 
     #[test]
@@ -454,7 +472,11 @@ mod tests {
         a[1] = [0.2, 1.0, 0.0, 0.0];
         let rhs = [1.0, -5.0, 0.0, 0.0]; // c1 separating
         let lambda = solve_normal_block(2, &a, &rhs, &[0.0; 4]);
-        assert!(lambda[1].abs() < 1e-6, "separating contact must get λ≈0, got {}", lambda[1]);
+        assert!(
+            lambda[1].abs() < 1e-6,
+            "separating contact must get λ≈0, got {}",
+            lambda[1]
+        );
         assert!((lambda[0] - 1.0).abs() < 1e-4, "λ0={}", lambda[0]); // c0 alone: 1/1
     }
 
@@ -467,12 +489,21 @@ mod tests {
         let rhs = [2.0, 1.5, 0.0, 0.0]; // corner 0 deeper
         let lambda = solve_normal_block(2, &a, &rhs, &[0.0; 4]);
         // Direct solve: Δ = [1.125, 0.625] → both λ>0, deeper corner carries more.
-        assert!(lambda[0] > lambda[1], "deeper corner must carry more impulse: {lambda:?}");
-        assert!(lambda[0] > 0.0 && lambda[1] > 0.0, "both active: {lambda:?}");
+        assert!(
+            lambda[0] > lambda[1],
+            "deeper corner must carry more impulse: {lambda:?}"
+        );
+        assert!(
+            lambda[0] > 0.0 && lambda[1] > 0.0,
+            "both active: {lambda:?}"
+        );
         // Verify A·λ = rhs.
         let r0 = a[0][0] * lambda[0] + a[0][1] * lambda[1] - rhs[0];
         let r1 = a[1][0] * lambda[0] + a[1][1] * lambda[1] - rhs[1];
-        assert!(r0.abs() < 1e-4 && r1.abs() < 1e-4, "residual r0={r0} r1={r1}");
+        assert!(
+            r0.abs() < 1e-4 && r1.abs() < 1e-4,
+            "residual r0={r0} r1={r1}"
+        );
     }
 
     #[test]
@@ -512,8 +543,14 @@ mod tests {
         let acc = [0.0; 3];
         let mut lambda = [0.0f32; 3];
         solve_island_normals(3, &a, &rhs, &acc, &mut lambda);
-        assert!(lambda[1].abs() < 1e-6, "separating middle must clamp: {lambda:?}");
-        assert!(lambda[0] > 0.0 && lambda[2] > 0.0, "ends active: {lambda:?}");
+        assert!(
+            lambda[1].abs() < 1e-6,
+            "separating middle must clamp: {lambda:?}"
+        );
+        assert!(
+            lambda[0] > 0.0 && lambda[2] > 0.0,
+            "ends active: {lambda:?}"
+        );
     }
 
     #[test]
@@ -530,13 +567,16 @@ mod tests {
         let rhs = [1.0, 0.8, 1.2, 0.0];
         let acc = [0.0; 4];
         let block = solve_normal_block(3, &a4, &rhs, &acc);
-        let a_flat = [
-            2.0, 0.5, 0.3, 0.5, 2.0, 0.4, 0.3, 0.4, 2.0,
-        ];
+        let a_flat = [2.0, 0.5, 0.3, 0.5, 2.0, 0.4, 0.3, 0.4, 2.0];
         let mut isl = [0.0f32; 3];
         solve_island_normals(3, &a_flat, &[1.0, 0.8, 1.2], &[0.0; 3], &mut isl);
         for i in 0..3 {
-            assert!((block[i] - isl[i]).abs() < 1e-4, "mismatch at {i}: {} vs {}", block[i], isl[i]);
+            assert!(
+                (block[i] - isl[i]).abs() < 1e-4,
+                "mismatch at {i}: {} vs {}",
+                block[i],
+                isl[i]
+            );
         }
     }
 

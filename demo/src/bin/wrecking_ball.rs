@@ -63,7 +63,8 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> Wrecking {
         DirectionalLight::new(Vec3::new(1.0, 0.97, 0.9), 3.2, LightRole::Sun),
     ));
     world.spawn_bundle((
-        Transform::new(Vec3::new(-1.0, 4.0, 13.0)).with_rotation(Camera::rotation_from(-FRAC_PI_2 + 0.15, -0.18)),
+        Transform::new(Vec3::new(-1.0, 4.0, 13.0))
+            .with_rotation(Camera::rotation_from(-FRAC_PI_2 + 0.15, -0.18)),
         Camera::new(FRAC_PI_3, 0.1, 500.0, true),
     ));
     world.spawn_bundle((
@@ -108,17 +109,15 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> Wrecking {
     // kendine özel bağ → Prefab DEĞİL, doğrudan spawn_bundle.
     let a = 70.0_f32.to_radians();
     let ball_t = Transform::new(pivot + ROPE_LEN * Vec3::new(-a.sin(), -a.cos(), 0.0));
-    let ball = world
-        .spawn_bundle((
-            ball_t,
-            sphere.clone(),
-            Material::new(tex.clone()).with_pbr(Vec4::new(0.25, 0.26, 0.30, 1.0), 0.35, 0.9),
-            MeshRenderer::new(),
-            RigidBodyBundle::dynamic(20.0)
-                .with_collider(Collider::sphere(BALL_R))
-                .with_ccd(),
-        ))
-        ;
+    let ball = world.spawn_bundle((
+        ball_t,
+        sphere.clone(),
+        Material::new(tex.clone()).with_pbr(Vec4::new(0.25, 0.26, 0.30, 1.0), 0.35, 0.9),
+        MeshRenderer::new(),
+        RigidBodyBundle::dynamic(20.0)
+            .with_collider(Collider::sphere(BALL_R))
+            .with_ccd(),
+    ));
     resets.push(BodyReset {
         id: ball,
         transform: ball_t,
@@ -132,14 +131,12 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> Wrecking {
     ));
 
     // İp görseli (her kare pivot↔top yüzeyine gerilir — update'te).
-    let rope_vis = world
-        .spawn_bundle((
-            Transform::new(pivot),
-            cube.clone(),
-            Material::new(tex.clone()).with_pbr(Vec4::new(0.05, 0.05, 0.06, 1.0), 0.7, 0.2),
-            MeshRenderer::new(),
-        ))
-        ;
+    let rope_vis = world.spawn_bundle((
+        Transform::new(pivot),
+        cube.clone(),
+        Material::new(tex.clone()).with_pbr(Vec4::new(0.05, 0.05, 0.06, 1.0), 0.7, 0.2),
+        MeshRenderer::new(),
+    ));
 
     // KUTU DUVARI (topun salınım düzleminde) — tek Prefab blueprint, collider Transform.scale'den.
     let brick = Prefab::new(cube.clone(), Material::new(tex.clone()))

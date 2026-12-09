@@ -154,7 +154,10 @@ fn main() {
         })
         .add_update_system(exposure_input.in_phase(Phase::Update))
         .set_ui(|world, _state, ctx| {
-            let exposure = world.get_resource::<Exposure>().map(|e| e.0).unwrap_or(1.15);
+            let exposure = world
+                .get_resource::<Exposure>()
+                .map(|e| e.0)
+                .unwrap_or(1.15);
             gizmo::egui::Area::new("tone".into())
                 .anchor(gizmo::egui::Align2::LEFT_TOP, [12.0, 12.0])
                 .show(ctx, |ui| {

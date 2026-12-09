@@ -1,8 +1,7 @@
-use crate::component_key::ComponentKey;
 use super::{Entities, World};
 use crate::archetype::EntityLocation;
+use crate::component_key::ComponentKey;
 use crate::entity::Entity;
-
 
 /// Why [`World::clone_entity`] made nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,7 +18,10 @@ impl std::fmt::Display for CloneEntityError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoSuchEntity(id) => write!(f, "entity {id} has no row to clone"),
-            Self::NotCloneable(key) => write!(f, "{key:?} has drop glue and no clone glue, so it cannot be cloned"),
+            Self::NotCloneable(key) => write!(
+                f,
+                "{key:?} has drop glue and no clone glue, so it cannot be cloned"
+            ),
         }
     }
 }
@@ -67,16 +69,24 @@ impl World {
             return;
         }
         let reserve = |world: &World| {
-            world.get_resource::<Entities>().expect("Entities resource not initialized").reserve_exact(entity)
+            world
+                .get_resource::<Entities>()
+                .expect("Entities resource not initialized")
+                .reserve_exact(entity)
         };
         if let Err(occupant) = reserve(self) {
-            assert!(occupant.id() != u32::MAX, "spawn_at: Entity::INVALID cannot be spawned");
+            assert!(
+                occupant.id() != u32::MAX,
+                "spawn_at: Entity::INVALID cannot be spawned"
+            );
             if self.is_alive(occupant) {
                 self.despawn(occupant);
             }
             if let Err(occupant) = reserve(self) {
                 // Reserved but never flushed (a `Commands::spawn` still in its queue): free it.
-                self.get_resource::<Entities>().expect("Entities resource not initialized").free(occupant);
+                self.get_resource::<Entities>()
+                    .expect("Entities resource not initialized")
+                    .free(occupant);
                 reserve(self).expect("spawn_at: the id is free after its occupant was released");
             }
         }
@@ -157,10 +167,13 @@ impl World {
             self.entity_locations
                 .resize(loc_idx + 1, EntityLocation::INVALID);
         }
-        self.set_location(loc_idx, EntityLocation {
-            archetype_id: 0,
-            row,
-        });
+        self.set_location(
+            loc_idx,
+            EntityLocation {
+                archetype_id: 0,
+                row,
+            },
+        );
         tracing::trace!(entity = eid, row, "spawn: entity placed in empty archetype");
     }
 
@@ -196,7 +209,11 @@ impl World {
     /// reserved and not yet flushed); [`CloneEntityError::NotCloneable`] if it carries a component
     /// defined at runtime with drop glue and none to clone with. Nothing is made in either case.
     #[tracing::instrument(skip_all, name = "clone_entity")]
-    pub fn clone_entity(&mut self, source_id: u32, count: usize) -> Result<Vec<Entity>, CloneEntityError> {
+    pub fn clone_entity(
+        &mut self,
+        source_id: u32,
+        count: usize,
+    ) -> Result<Vec<Entity>, CloneEntityError> {
         let loc = match self.entity_locations.get(source_id as usize).copied() {
             Some(l) if l.is_valid() => l,
             _ => return Err(CloneEntityError::NoSuchEntity(source_id)),
@@ -210,8 +227,17 @@ impl World {
         let uncloneable = self.archetype_index.archetypes[arch_id]
             .component_types()
             .into_iter()
-            .chain(self.sparse_sets.iter().filter(|(_, set)| set.contains(source_id)).map(|(&key, _)| key))
-            .find(|key| self.component_infos.get(key).is_some_and(|info| !info.is_cloneable()));
+            .chain(
+                self.sparse_sets
+                    .iter()
+                    .filter(|(_, set)| set.contains(source_id))
+                    .map(|(&key, _)| key),
+            )
+            .find(|key| {
+                self.component_infos
+                    .get(key)
+                    .is_some_and(|info| !info.is_cloneable())
+            });
         if let Some(key) = uncloneable {
             return Err(CloneEntityError::NotCloneable(key));
         }
@@ -248,10 +274,13 @@ impl World {
                 self.entity_locations
                     .resize(idx + 1, EntityLocation::INVALID);
             }
-            self.set_location(idx, EntityLocation {
-                archetype_id: arch_id as u32,
-                row,
-            });
+            self.set_location(
+                idx,
+                EntityLocation {
+                    archetype_id: arch_id as u32,
+                    row,
+                },
+            );
             self.archetype_index.entity_archetype.insert(id, arch_id);
             // NOT: on_spawn çağırmıyoruz çünkü batch_clone_row zaten entity'yi
             // doğru archetype'a ekledi. on_spawn boş archetype'a (0) tekrar eklerdi.
@@ -260,7 +289,8 @@ impl World {
         // batch_clone_row only cloned archetype (table) columns. Deep-clone the
         // source's SparseSet components into every clone too, otherwise clones
         // silently lack them.
-        let sparse_types: Vec<crate::component_key::ComponentKey> = self.sparse_sets.keys().copied().collect();
+        let sparse_types: Vec<crate::component_key::ComponentKey> =
+            self.sparse_sets.keys().copied().collect();
         for tid in sparse_types {
             if let Some(set) = self.sparse_sets.get_mut(&tid) {
                 if set.contains(source_id) {
@@ -328,10 +358,16 @@ impl World {
         // A component with hooks takes the same route, or they would hear about the first entity only.
         let per_entity = <I::Item as crate::component::Bundle>::get_infos()
             .iter()
-            .any(|info| info.storage_type == crate::component::StorageType::SparseSet || self.has_hooks(info.key));
+            .any(|info| {
+                info.storage_type == crate::component::StorageType::SparseSet
+                    || self.has_hooks(info.key)
+            });
         if per_entity {
             let entities: Vec<Entity> = iter.into_iter().map(|b| self.spawn_bundle(b)).collect();
-            tracing::debug!(count = entities.len(), "spawn_batch: per-entity (sparse component or hooks)");
+            tracing::debug!(
+                count = entities.len(),
+                "spawn_batch: per-entity (sparse component or hooks)"
+            );
             return entities.into_iter();
         }
 
@@ -413,7 +449,9 @@ impl World {
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             for bundle in iter {
                 let entity = {
-                    let e_res = self.get_resource::<crate::entity::allocator::Entities>().expect("Entities not init");
+                    let e_res = self
+                        .get_resource::<crate::entity::allocator::Entities>()
+                        .expect("Entities not init");
                     e_res.reserve_entity()
                 };
                 let eid = entity.id();
@@ -421,7 +459,8 @@ impl World {
                 // Grown BEFORE anything fallible, so nothing after the commit can allocate.
                 let loc_idx = eid as usize;
                 if loc_idx >= self.entity_locations.len() {
-                    self.entity_locations.resize(loc_idx + 1, crate::archetype::EntityLocation::INVALID);
+                    self.entity_locations
+                        .resize(loc_idx + 1, crate::archetype::EntityLocation::INVALID);
                 }
 
                 let new_row = {
@@ -439,18 +478,30 @@ impl World {
                     arch.reserve_row();
                     // SAFETY: the archetype was chosen for this bundle's component set and every
                     // column is `row` long, so the bundle appends to each of them exactly once.
-                    unsafe { crate::component::Bundle::write_to_archetype(bundle, arch, row as usize, self.tick); }
+                    unsafe {
+                        crate::component::Bundle::write_to_archetype(
+                            bundle,
+                            arch,
+                            row as usize,
+                            self.tick,
+                        );
+                    }
                     // One store into capacity `reserve_row` already bought: this is the instant
                     // the row exists.
                     arch.commit_staged_row(entity);
                     row
                 };
 
-                self.set_location(loc_idx, crate::archetype::EntityLocation {
-                    archetype_id: target_arch_id as u32,
-                    row: new_row,
-                });
-                self.archetype_index.entity_archetype.insert(eid, target_arch_id);
+                self.set_location(
+                    loc_idx,
+                    crate::archetype::EntityLocation {
+                        archetype_id: target_arch_id as u32,
+                        row: new_row,
+                    },
+                );
+                self.archetype_index
+                    .entity_archetype
+                    .insert(eid, target_arch_id);
 
                 entities.push(entity);
             }
@@ -676,10 +727,17 @@ impl World {
                 }
             }
         }
-        let children: Vec<Entity> =
-            self.query::<&Children>().get(e).map(|c| c.0.clone()).unwrap_or_default();
+        let children: Vec<Entity> = self
+            .query::<&Children>()
+            .get(e)
+            .map(|c| c.0.clone())
+            .unwrap_or_default();
         for child in children {
-            let points_here = self.query::<&Parent>().get(child).map(|p| p.0 == e).unwrap_or(false);
+            let points_here = self
+                .query::<&Parent>()
+                .get(child)
+                .map(|p| p.0 == e)
+                .unwrap_or(false);
             if points_here && child != e && self.is_alive(child) {
                 self.remove_component::<Parent>(child);
             }
@@ -910,7 +968,11 @@ impl World {
         // 3. World seviyesindeki listeleri daraltalım.
         self.entities_to_despawn.shrink_to_fit();
         // Past the last valid slot every slot is `INVALID`, and reads as it when it is not there.
-        let keep = self.entity_locations.iter().rposition(|l| l.is_valid()).map_or(0, |last| last + 1);
+        let keep = self
+            .entity_locations
+            .iter()
+            .rposition(|l| l.is_valid())
+            .map_or(0, |last| last + 1);
         self.entity_locations.truncate(keep);
         self.entity_locations.shrink_to_fit();
 
@@ -1015,7 +1077,11 @@ impl World {
     /// ```
     pub fn despawn_all_with<C: crate::component::Component>(&mut self) -> usize {
         // Önce id'leri topla (query &self ödünç alır), sonra despawn et (&mut self).
-        let ids: Vec<u32> = self.query::<(Entity, &C)>().iter().map(|(entity, _)| entity.id()).collect();
+        let ids: Vec<u32> = self
+            .query::<(Entity, &C)>()
+            .iter()
+            .map(|(entity, _)| entity.id())
+            .collect();
         let n = ids.len();
         for id in ids {
             self.despawn_by_id(id);
@@ -1134,7 +1200,10 @@ impl World {
     /// before [`compact`](Self::compact) cut it.
     #[inline]
     pub(crate) fn location_at(&self, index: usize) -> EntityLocation {
-        self.entity_locations.get(index).copied().unwrap_or(EntityLocation::INVALID)
+        self.entity_locations
+            .get(index)
+            .copied()
+            .unwrap_or(EntityLocation::INVALID)
     }
 
     /// Writes slot `index`, growing the list for a valid location; an invalid one past the end is
@@ -1145,7 +1214,8 @@ impl World {
             if !location.is_valid() {
                 return;
             }
-            self.entity_locations.resize(index + 1, EntityLocation::INVALID);
+            self.entity_locations
+                .resize(index + 1, EntityLocation::INVALID);
         }
         self.entity_locations[index] = location;
     }
@@ -1200,11 +1270,16 @@ mod tests {
             rng % n.max(1)
         };
         for step in 0..4000 {
-            let pick = |handles: &Vec<Entity>, i: u32| handles.get(i as usize % handles.len().max(1)).copied();
+            let pick = |handles: &Vec<Entity>, i: u32| {
+                handles.get(i as usize % handles.len().max(1)).copied()
+            };
             match next(7) {
                 0 | 1 => handles.push(world.spawn()),
                 2 => {
-                    let e = world.get_resource::<Entities>().expect("allocator").reserve_entity();
+                    let e = world
+                        .get_resource::<Entities>()
+                        .expect("allocator")
+                        .reserve_entity();
                     reserved.push(e);
                     handles.push(e);
                 }
@@ -1235,10 +1310,18 @@ mod tests {
             }
             let allocator = world.get_resource::<Entities>().expect("allocator");
             for &e in &handles {
-                assert_eq!(world.is_alive(e), allocator.is_alive(e), "step {step}: {e:?}");
+                assert_eq!(
+                    world.is_alive(e),
+                    allocator.is_alive(e),
+                    "step {step}: {e:?}"
+                );
             }
         }
-        assert!(handles.len() > 1000, "the run handed out handles: {}", handles.len());
+        assert!(
+            handles.len() > 1000,
+            "the run handed out handles: {}",
+            handles.len()
+        );
     }
 
     #[test]
@@ -1248,12 +1331,13 @@ mod tests {
         // `is_alive` is true because the generation is registered in the allocator,
         // but there is no `entity_locations` slot yet — the old raw index panicked.
         let reserved = {
-            let entities = world
-                .get_resource::<Entities>()
-                .expect("Entities resource");
+            let entities = world.get_resource::<Entities>().expect("Entities resource");
             entities.reserve_entity()
         };
-        assert!(world.is_alive(reserved), "a reserved entity is considered alive");
+        assert!(
+            world.is_alive(reserved),
+            "a reserved entity is considered alive"
+        );
 
         world.despawn(reserved); // must not panic (bounds-safe location lookup)
 

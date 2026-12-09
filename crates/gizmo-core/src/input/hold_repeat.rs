@@ -33,7 +33,12 @@ impl HoldRepeat {
     /// A repeat that waits `delay` seconds, then fires every `interval`.
     #[must_use]
     pub fn new(delay: f32, interval: f32) -> Self {
-        Self { delay: delay.max(0.0), interval: interval.max(0.001), held_for: None, next: 0.0 }
+        Self {
+            delay: delay.max(0.0),
+            interval: interval.max(0.001),
+            held_for: None,
+            next: 0.0,
+        }
     }
 
     /// One frame: `held` whether the key is down now. Returns how many times it fires this frame —
@@ -90,7 +95,11 @@ mod tests {
                 fired.push(frame);
             }
         }
-        assert_eq!(fired, vec![0, 32, 48, 64], "frames: the press, 0.5 s, 0.75 s, 1 s");
+        assert_eq!(
+            fired,
+            vec![0, 32, 48, 64],
+            "frames: the press, 0.5 s, 0.75 s, 1 s"
+        );
     }
 
     #[test]

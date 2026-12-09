@@ -1,9 +1,6 @@
-use criterion::Criterion;
-use gizmo_core::{
-    component::Component,
-    world::World,
-};
 use super::common::*;
+use criterion::Criterion;
+use gizmo_core::{component::Component, world::World};
 
 pub fn empty_commands(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("empty_commands");
@@ -36,10 +33,18 @@ pub fn spawn_commands(criterion: &mut Criterion) {
                 for i in 0..entity_count {
                     queue.push(move |world| {
                         let entity = world.spawn();
-                        if i % 2 == 0 { world.add_component(entity, TestA(0.0)); }
-                        if i % 3 == 0 { world.add_component(entity, TestB(0.0)); }
-                        if i % 4 == 0 { world.add_component(entity, TestC(0.0)); }
-                        if i % 5 == 0 { world.despawn(entity); }
+                        if i % 2 == 0 {
+                            world.add_component(entity, TestA(0.0));
+                        }
+                        if i % 3 == 0 {
+                            world.add_component(entity, TestB(0.0));
+                        }
+                        if i % 4 == 0 {
+                            world.add_component(entity, TestC(0.0));
+                        }
+                        if i % 5 == 0 {
+                            world.despawn(entity);
+                        }
                     });
                 }
                 queue.apply(&mut world);
@@ -126,9 +131,13 @@ pub fn fake_commands(criterion: &mut Criterion) {
             bencher.iter(|| {
                 for i in 0..command_count {
                     if core::hint::black_box(i % 2 == 0) {
-                        queue.push(|world| { core::hint::black_box(world); });
+                        queue.push(|world| {
+                            core::hint::black_box(world);
+                        });
                     } else {
-                        queue.push(|world| { core::hint::black_box(world); });
+                        queue.push(|world| {
+                            core::hint::black_box(world);
+                        });
                     }
                 }
                 queue.apply(&mut world);

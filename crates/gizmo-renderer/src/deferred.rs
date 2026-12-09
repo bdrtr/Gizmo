@@ -237,7 +237,8 @@ impl DeferredState {
 
         let seen_bgl = Self::create_seen_layout(device);
         let (seen_texture, seen_view) = Self::create_seen_texture(device, width, height);
-        let seen_bind_group = Self::create_seen_bind_group(device, &seen_bgl, depth_view, &world_position_view);
+        let seen_bind_group =
+            Self::create_seen_bind_group(device, &seen_bgl, depth_view, &world_position_view);
 
         let motion = crate::motion::MotionGpu::new(device, 1024);
         let irradiance = crate::irradiance::IrradianceState::new(device);
@@ -317,16 +318,60 @@ impl DeferredState {
         );
         let back = Some(wgpu::Face::Back);
         let prepass = |cull, discards, label| {
-            Self::create_z_prepass_pipeline(device, scene, motion_layout, &geometry, cull, discards, label)
+            Self::create_z_prepass_pipeline(
+                device,
+                scene,
+                motion_layout,
+                &geometry,
+                cull,
+                discards,
+                label,
+            )
         };
         GeometryPipelines {
             gbuffer: [
-                Self::create_gbuffer_pipeline(device, scene, motion_layout, &geometry, "fs_main", false, back, "GBuffer Pipeline"),
-                Self::create_gbuffer_pipeline(device, scene, motion_layout, &geometry, "fs_main", false, None, "GBuffer TwoSided Pipeline"),
+                Self::create_gbuffer_pipeline(
+                    device,
+                    scene,
+                    motion_layout,
+                    &geometry,
+                    "fs_main",
+                    false,
+                    back,
+                    "GBuffer Pipeline",
+                ),
+                Self::create_gbuffer_pipeline(
+                    device,
+                    scene,
+                    motion_layout,
+                    &geometry,
+                    "fs_main",
+                    false,
+                    None,
+                    "GBuffer TwoSided Pipeline",
+                ),
             ],
             gbuffer_baked: [
-                Self::create_gbuffer_pipeline(device, scene, motion_layout, &geometry, "fs_baked", true, back, "GBuffer Baked Pipeline"),
-                Self::create_gbuffer_pipeline(device, scene, motion_layout, &geometry, "fs_baked", true, None, "GBuffer Baked TwoSided Pipeline"),
+                Self::create_gbuffer_pipeline(
+                    device,
+                    scene,
+                    motion_layout,
+                    &geometry,
+                    "fs_baked",
+                    true,
+                    back,
+                    "GBuffer Baked Pipeline",
+                ),
+                Self::create_gbuffer_pipeline(
+                    device,
+                    scene,
+                    motion_layout,
+                    &geometry,
+                    "fs_baked",
+                    true,
+                    None,
+                    "GBuffer Baked TwoSided Pipeline",
+                ),
             ],
             baked_reflective: {
                 let baked = crate::pipeline::shaders::load_shader_composed_with(
@@ -334,11 +379,28 @@ impl DeferredState {
                     "demo/assets/shaders/baked_lit.wgsl",
                     include_str!("shaders/baked_lit.wgsl"),
                     "Baked-Lit Reflective Shader",
-                    &[("REFLECTION_INPUTS", naga_oil::compose::ShaderDefValue::Bool(true))],
+                    &[(
+                        "REFLECTION_INPUTS",
+                        naga_oil::compose::ShaderDefValue::Bool(true),
+                    )],
                 );
                 [
-                    Self::create_baked_reflective_pipeline(device, scene, motion_layout, &baked, back, "Baked-Lit Reflective Pipeline"),
-                    Self::create_baked_reflective_pipeline(device, scene, motion_layout, &baked, None, "Baked-Lit Reflective TwoSided Pipeline"),
+                    Self::create_baked_reflective_pipeline(
+                        device,
+                        scene,
+                        motion_layout,
+                        &baked,
+                        back,
+                        "Baked-Lit Reflective Pipeline",
+                    ),
+                    Self::create_baked_reflective_pipeline(
+                        device,
+                        scene,
+                        motion_layout,
+                        &baked,
+                        None,
+                        "Baked-Lit Reflective TwoSided Pipeline",
+                    ),
                 ]
             },
             z_prepass: [
@@ -349,10 +411,21 @@ impl DeferredState {
                 prepass(back, true, "Z-Prepass Discard Pipeline"),
                 prepass(None, true, "Z-Prepass Discard TwoSided Pipeline"),
             ],
-            environment_sky: Self::create_environment_sky_pipeline(device, scene, irradiance_layout),
-            lighting: Self::create_lighting_pipeline(device, scene, gbuffer_layout, irradiance_layout),
+            environment_sky: Self::create_environment_sky_pipeline(
+                device,
+                scene,
+                irradiance_layout,
+            ),
+            lighting: Self::create_lighting_pipeline(
+                device,
+                scene,
+                gbuffer_layout,
+                irradiance_layout,
+            ),
             seen: Self::create_seen_pipeline(device, scene, seen_layout),
-            motion: [back, None].map(|cull| Self::create_motion_pipeline(device, scene, motion_layout, &geometry, cull)),
+            motion: [back, None].map(|cull| {
+                Self::create_motion_pipeline(device, scene, motion_layout, &geometry, cull)
+            }),
         }
     }
 
@@ -363,7 +436,17 @@ impl DeferredState {
     /// 2026-11-11, so a hot-reloaded copy of any of the three changed nothing in a running studio,
     /// while the skill that describes hot reload names `deferred_lighting` as what it is for.
     pub fn rebuild_pipelines(&mut self, device: &wgpu::Device, scene: &SceneState) {
-        let GeometryPipelines { gbuffer, gbuffer_baked, baked_reflective, z_prepass, z_prepass_discard, environment_sky, lighting, seen, motion } = Self::create_pipelines(
+        let GeometryPipelines {
+            gbuffer,
+            gbuffer_baked,
+            baked_reflective,
+            z_prepass,
+            z_prepass_discard,
+            environment_sky,
+            lighting,
+            seen,
+            motion,
+        } = Self::create_pipelines(
             device,
             scene,
             &self.motion.layout,
@@ -374,7 +457,10 @@ impl DeferredState {
         [self.gbuffer_pipeline, self.gbuffer_double_sided_pipeline] = gbuffer;
         self.gbuffer_baked_pipelines = gbuffer_baked;
         self.baked_reflective_pipelines = baked_reflective;
-        [self.z_prepass_pipeline, self.z_prepass_double_sided_pipeline] = z_prepass;
+        [
+            self.z_prepass_pipeline,
+            self.z_prepass_double_sided_pipeline,
+        ] = z_prepass;
         self.z_prepass_discard_pipelines = z_prepass_discard;
         self.environment_sky_pipeline = environment_sky;
         self.lighting_pipeline = lighting;
@@ -384,7 +470,13 @@ impl DeferredState {
 
     /// Recreate G-buffer textures and bind groups when the window is resized; `depth_view` is the
     /// frame's depth at the new size.
-    pub fn resize(&mut self, device: &wgpu::Device, depth_view: &wgpu::TextureView, width: u32, height: u32) {
+    pub fn resize(
+        &mut self,
+        device: &wgpu::Device,
+        depth_view: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) {
         if self.width == width && self.height == height {
             return;
         }
@@ -429,7 +521,12 @@ impl DeferredState {
         self.world_tangent_view = world_tangent_view;
         self.gbuf_sampler = gbuf_sampler;
         let (seen_texture, seen_view) = Self::create_seen_texture(device, width, height);
-        self.seen_bind_group = Self::create_seen_bind_group(device, &self.seen_bgl, depth_view, &self.world_position_view);
+        self.seen_bind_group = Self::create_seen_bind_group(
+            device,
+            &self.seen_bgl,
+            depth_view,
+            &self.world_position_view,
+        );
         self.seen_texture = seen_texture;
         self.seen_view = seen_view;
         self.depth_view = depth_view.clone();
@@ -466,10 +563,18 @@ impl DeferredState {
     /// The format of [`seen_view`](Self::seen_view).
     pub const SEEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 
-    fn create_seen_texture(device: &wgpu::Device, width: u32, height: u32) -> (wgpu::Texture, wgpu::TextureView) {
+    fn create_seen_texture(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("deferred_seen"),
-            size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -521,13 +626,23 @@ impl DeferredState {
             label: Some("deferred_seen_bg"),
             layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(depth) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(position) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(position),
+                },
             ],
         })
     }
 
-    fn create_seen_pipeline(device: &wgpu::Device, scene: &SceneState, seen_layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+    fn create_seen_pipeline(
+        device: &wgpu::Device,
+        scene: &SceneState,
+        seen_layout: &wgpu::BindGroupLayout,
+    ) -> wgpu::RenderPipeline {
         let shader = crate::pipeline::shaders::load_shader_composed(
             device,
             "demo/assets/shaders/seen.wgsl",
@@ -767,10 +882,18 @@ impl DeferredState {
         })
     }
 
-    fn create_emissive_texture(device: &wgpu::Device, width: u32, height: u32) -> (wgpu::Texture, wgpu::TextureView) {
+    fn create_emissive_texture(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("gbuf_emissive"),
-            size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -781,10 +904,18 @@ impl DeferredState {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         (texture, view)
     }
-    fn create_velocity_texture(device: &wgpu::Device, width: u32, height: u32) -> (wgpu::Texture, wgpu::TextureView) {
+    fn create_velocity_texture(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("gbuf_velocity"),
-            size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -822,7 +953,7 @@ impl DeferredState {
                 Some(&scene.shadow_bind_group_layout), // 2: shadow (unused in G-pass but slot must exist)
                 Some(&scene.skeleton_bind_group_layout), // 3: skeleton
                 Some(&scene.instance_bind_group_layout), // 4: instances
-                Some(motion_layout),                     // 5: last frame's models + view-projs
+                Some(motion_layout),                   // 5: last frame's models + view-projs
             ],
             immediate_size: 0,
         });
@@ -889,7 +1020,11 @@ impl DeferredState {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(writes_depth),
-                depth_compare: Some(if writes_depth { wgpu::CompareFunction::Less } else { wgpu::CompareFunction::LessEqual }),
+                depth_compare: Some(if writes_depth {
+                    wgpu::CompareFunction::Less
+                } else {
+                    wgpu::CompareFunction::LessEqual
+                }),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
@@ -923,7 +1058,13 @@ impl DeferredState {
             ],
             immediate_size: 0,
         });
-        let target = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
+        let target = |format| {
+            Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })
+        };
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
@@ -989,7 +1130,11 @@ impl DeferredState {
             immediate_size: 0,
         });
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(if cull_mode.is_some() { "Forward Motion Pipeline" } else { "Forward Motion TwoSided Pipeline" }),
+            label: Some(if cull_mode.is_some() {
+                "Forward Motion Pipeline"
+            } else {
+                "Forward Motion TwoSided Pipeline"
+            }),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: shader,
@@ -1018,7 +1163,11 @@ impl DeferredState {
                 depth_write_enabled: Some(false),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState { constant: -4, slope_scale: -1.0, clamp: 0.0 },
+                bias: wgpu::DepthBiasState {
+                    constant: -4,
+                    slope_scale: -1.0,
+                    clamp: 0.0,
+                },
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
@@ -1097,7 +1246,10 @@ impl DeferredState {
             "demo/assets/shaders/environment_sky.wgsl",
             include_str!("shaders/environment_sky.wgsl"),
             "Environment Sky Shader",
-            &[("REFLECTION_GROUP", naga_oil::compose::ShaderDefValue::UInt(1))],
+            &[(
+                "REFLECTION_GROUP",
+                naga_oil::compose::ShaderDefValue::UInt(1),
+            )],
         );
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Environment Sky Layout"),
@@ -1148,7 +1300,10 @@ impl DeferredState {
             "demo/assets/shaders/deferred_lighting.wgsl",
             include_str!("shaders/deferred_lighting.wgsl"),
             "Deferred Lighting Shader",
-            &[("REFLECTION_GROUP", naga_oil::compose::ShaderDefValue::UInt(3))],
+            &[(
+                "REFLECTION_GROUP",
+                naga_oil::compose::ShaderDefValue::UInt(3),
+            )],
         );
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1196,7 +1351,6 @@ impl DeferredState {
         })
     }
 }
-
 
 crate::view_targets::screen_targets! {
     DeferredState => DeferredTargets {

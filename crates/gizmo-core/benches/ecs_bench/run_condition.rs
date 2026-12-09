@@ -1,8 +1,5 @@
 use criterion::Criterion;
-use gizmo_core::{
-    component::Component,
-    world::World,
-};
+use gizmo_core::{component::Component, world::World};
 
 fn yes() -> bool {
     true
@@ -19,7 +16,7 @@ pub fn run_condition_yes(criterion: &mut Criterion) {
     group.measurement_time(core::time::Duration::from_secs(3));
     fn empty() {}
 
-    use gizmo_core::system::{Schedule, DistributiveRunIfExt};
+    use gizmo_core::system::{DistributiveRunIfExt, Schedule};
     for amount in [10, 100, 1_000] {
         let mut schedule = Schedule::new();
         for _ in 0..(amount / 5) {
@@ -42,7 +39,7 @@ pub fn run_condition_no(criterion: &mut Criterion) {
     group.warm_up_time(core::time::Duration::from_millis(500));
     group.measurement_time(core::time::Duration::from_secs(3));
     fn empty() {}
-    use gizmo_core::system::{Schedule, DistributiveRunIfExt};
+    use gizmo_core::system::{DistributiveRunIfExt, Schedule};
     for amount in [10, 100, 1_000] {
         let mut schedule = Schedule::new();
         for _ in 0..(amount / 5) {
@@ -73,13 +70,15 @@ pub fn run_condition_yes_with_query(criterion: &mut Criterion) {
     let yes_with_query = |query: gizmo_core::query::Query<&TestBool>| -> bool {
         query.iter().next().map(|q| q.0).unwrap_or(false)
     };
-    use gizmo_core::system::{Schedule, DistributiveRunIfExt};
+    use gizmo_core::system::{DistributiveRunIfExt, Schedule};
     for amount in [10, 100, 1_000] {
         let mut schedule = Schedule::new();
         for _ in 0..(amount / 5) {
-            schedule.add_system(
-                (empty, empty, empty, empty, empty).distributive_run_if::<(gizmo_core::query::Query<&TestBool>,), _>(yes_with_query),
-            );
+            schedule.add_system((empty, empty, empty, empty, empty).distributive_run_if::<(
+                gizmo_core::query::Query<&TestBool>,
+            ), _>(
+                yes_with_query
+            ));
         }
         // run once to initialize systems
         schedule.run(&mut world, 0.0);
@@ -101,16 +100,16 @@ pub fn run_condition_yes_with_resource(criterion: &mut Criterion) {
     group.warm_up_time(core::time::Duration::from_millis(500));
     group.measurement_time(core::time::Duration::from_secs(3));
     fn empty() {}
-    let yes_with_resource = |res: gizmo_core::system::Res<TestResource>| -> bool {
-        res.0
-    };
-    use gizmo_core::system::{Schedule, DistributiveRunIfExt};
+    let yes_with_resource = |res: gizmo_core::system::Res<TestResource>| -> bool { res.0 };
+    use gizmo_core::system::{DistributiveRunIfExt, Schedule};
     for amount in [10, 100, 1_000] {
         let mut schedule = Schedule::new();
         for _ in 0..(amount / 5) {
-            schedule.add_system(
-                (empty, empty, empty, empty, empty).distributive_run_if::<(gizmo_core::system::Res<TestResource>,), _>(yes_with_resource),
-            );
+            schedule.add_system((empty, empty, empty, empty, empty).distributive_run_if::<(
+                gizmo_core::system::Res<TestResource>,
+            ), _>(
+                yes_with_resource
+            ));
         }
         // run once to initialize systems
         schedule.run(&mut world, 0.0);

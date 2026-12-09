@@ -15,10 +15,10 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-use gizmo::physics::BodyHandle;
 use gizmo::math::Vec3;
 use gizmo::physics::components::{Collider, RigidBody, Transform, Velocity};
 use gizmo::physics::world::PhysicsWorld;
+use gizmo::physics::BodyHandle;
 use std::time::Instant;
 
 fn main() {
@@ -93,21 +93,34 @@ fn main() {
         t_integ += m.integration_ms;
 
         if f == 5 || f == frames / 4 || f == frames / 2 || f == frames - 1 {
-            sleep_at.push((f + 1, world.metrics.sleeping_count, world.metrics.contact_count));
+            sleep_at.push((
+                f + 1,
+                world.metrics.sleeping_count,
+                world.metrics.contact_count,
+            ));
         }
     }
     let total_ms = total_start.elapsed().as_secs_f32() * 1000.0;
 
     let avg_frame = total_ms / frames as f32;
     let stage_sum = t_broad + t_narrow + t_solver + t_integ;
-    let pct = |x: f32| if stage_sum > 0.0 { 100.0 * x / stage_sum } else { 0.0 };
+    let pct = |x: f32| {
+        if stage_sum > 0.0 {
+            100.0 * x / stage_sum
+        } else {
+            0.0
+        }
+    };
 
     // İlk 10 ve son 10 frame ortalaması (uyku optimizasyonunun işi düşürdüğünü gösterir).
     let early: f32 = frame_ms.iter().take(10).sum::<f32>() / 10.0;
     let late: f32 = frame_ms.iter().rev().take(10).sum::<f32>() / 10.0;
 
     println!("\n--- Toplam ---");
-    println!("Toplam: {total_ms:.1} ms | frame ort: {avg_frame:.3} ms ({:.1} FPS bütçesi)", 1000.0 / avg_frame);
+    println!(
+        "Toplam: {total_ms:.1} ms | frame ort: {avg_frame:.3} ms ({:.1} FPS bütçesi)",
+        1000.0 / avg_frame
+    );
     println!("İlk 10 frame ort: {early:.3} ms  →  Son 10 frame ort: {late:.3} ms  (uyku ile {:.1}× hızlanma)", if late > 0.0 { early / late } else { 0.0 });
 
     println!("\n--- Aşama dağılımı (tüm frame'ler toplamı) ---");

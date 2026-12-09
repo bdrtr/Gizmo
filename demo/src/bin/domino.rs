@@ -21,7 +21,9 @@ use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 
 const PHYSICS_HZ: u32 = 120;
 /// Taş sayısı ve yol boyunca aralığı, metre.
@@ -62,10 +64,16 @@ fn path(s: f32) -> (Vec3, f32) {
         (Vec3::new(s, 0.0, 0.0), 0.0)
     } else if s < FIRST_RUN + ARC_RUN {
         let phi = (s - FIRST_RUN) / r;
-        (Vec3::new(FIRST_RUN + r * phi.sin(), 0.0, -r + r * phi.cos()), phi)
+        (
+            Vec3::new(FIRST_RUN + r * phi.sin(), 0.0, -r + r * phi.cos()),
+            phi,
+        )
     } else {
         let phi = std::f32::consts::FRAC_PI_2;
-        (Vec3::new(FIRST_RUN + r, 0.0, -r - (s - FIRST_RUN - ARC_RUN)), phi)
+        (
+            Vec3::new(FIRST_RUN + r, 0.0, -r - (s - FIRST_RUN - ARC_RUN)),
+            phi,
+        )
     }
 }
 
@@ -82,7 +90,8 @@ fn tilt(rotation: Quat) -> f32 {
 
 fn setup(world: &mut World, font: FontId) -> Game {
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.9)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.9)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 3.0, LightRole::Sun),
     ));
@@ -95,7 +104,10 @@ fn setup(world: &mut World, font: FontId) -> Game {
     });
     // Zemin yolun kapladığı yerden, her yanında 3 m payla: aralığı ya da taş sayısını değiştiren
     // biri son taşları boşluğa dikmesin.
-    let (lo, hi) = (0..STONES).map(|i| stone_pose(i).0).fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), p| (lo.min(p), hi.max(p)));
+    let (lo, hi) = (0..STONES).map(|i| stone_pose(i).0).fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(lo, hi), p| (lo.min(p), hi.max(p)),
+    );
     let floor_half = Vec3::new((hi.x - lo.x) * 0.5 + 3.0, 0.1, (hi.z - lo.z) * 0.5 + 3.0);
     let floor_at = Vec3::new((lo.x + hi.x) * 0.5, -0.1, (lo.z + hi.z) * 0.5);
     world.spawn_bundle((
@@ -110,7 +122,9 @@ fn setup(world: &mut World, font: FontId) -> Game {
         let (at, rotation) = stone_pose(i);
         let shade = 0.15 + 0.7 * i as f32 / STONES as f32;
         world.spawn_bundle((
-            Transform::new(at).with_rotation(rotation).with_scale(STONE_HALF),
+            Transform::new(at)
+                .with_rotation(rotation)
+                .with_scale(STONE_HALF),
             GlobalTransform::default(),
             MeshSource("standard_cube".into()),
             MaterialDesc::new().with_pbr(Vec4::new(0.9, shade, 0.2, 1.0), 0.4, 0.0),
@@ -121,7 +135,13 @@ fn setup(world: &mut World, font: FontId) -> Game {
             Stone(i),
         ));
     }
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
     Game {
         physics: FixedPhysics::new(PHYSICS_HZ),
         clock: 0.0,
@@ -148,10 +168,16 @@ fn throw_ball(world: &mut World) {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     game.clock += dt;
     if !game.thrown && game.clock >= THROW_AT {
-        game.asleep_at_throw = world.query::<(&RigidBody, &Stone)>().iter().filter(|(rb, _)| rb.is_sleeping).count();
+        game.asleep_at_throw = world
+            .query::<(&RigidBody, &Stone)>()
+            .iter()
+            .filter(|(rb, _)| rb.is_sleeping)
+            .count();
         throw_ball(world);
         game.thrown = true;
     }
@@ -184,7 +210,12 @@ fn self_test() -> bool {
         run.frame(dt, update);
         let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
         if !game.thrown {
-            let leaning = run.world.query::<(&Transform, &Stone)>().iter().map(|(t, _)| tilt(t.rotation)).fold(0.0f32, f32::max);
+            let leaning = run
+                .world
+                .query::<(&Transform, &Stone)>()
+                .iter()
+                .map(|(t, _)| tilt(t.rotation))
+                .fold(0.0f32, f32::max);
             standing_before_throw &= leaning < 1.0f32.to_radians();
         }
         if game.fell_at.iter().all(Option::is_some) {
@@ -196,7 +227,12 @@ fn self_test() -> bool {
         run.frame(dt, update);
     }
     let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
-    let asleep_after = run.world.query::<(&RigidBody, &Stone)>().iter().filter(|(rb, _)| rb.is_sleeping).count();
+    let asleep_after = run
+        .world
+        .query::<(&RigidBody, &Stone)>()
+        .iter()
+        .filter(|(rb, _)| rb.is_sleeping)
+        .count();
     // Yığının şekli: yaslanan iki taş, aralarındaki dik uzaklık kalınlıklarına inince değer — tabanları
     // `SPACING` aralıklı paralel iki levha için `cos θ = kalınlık / aralık`, ~78.5°. Sonuncusu yerde
     // yatar. Çeyrek çemberde komşular 9° açılı, onun için 3°'lik pay.
@@ -222,10 +258,14 @@ fn self_test() -> bool {
             let (home, _) = stone_pose(s.0);
             let d = t.position - home;
             let away = Vec2::new(d.x, d.z).length();
-            (away > 1.2 || t.position.y < 0.0).then(|| format!("{} ({away:.2} m, y {:.2})", s.0, t.position.y))
+            (away > 1.2 || t.position.y < 0.0)
+                .then(|| format!("{} ({away:.2} m, y {:.2})", s.0, t.position.y))
         })
         .collect();
-    let took = match (game.fell_at.first().copied().flatten(), game.fell_at.last().copied().flatten()) {
+    let took = match (
+        game.fell_at.first().copied().flatten(),
+        game.fell_at.last().copied().flatten(),
+    ) {
         (Some(a), Some(b)) => b - a,
         _ => f32::NAN,
     };

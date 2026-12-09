@@ -6,8 +6,8 @@
 //! uploads the instance buffer, and returns the `DrawItem` list plus how many instances
 //! actually fit the GPU buffer. Pure move out of mod.rs — no behaviour change.
 
-use gizmo_core::Entity;
 use super::*;
+use gizmo_core::Entity;
 
 #[derive(Default)]
 /// The per-frame batching scratch: what was grouped, the instance data for it, and the draw
@@ -106,7 +106,12 @@ fn run((start, len): (u32, u32)) -> std::ops::Range<usize> {
 }
 
 /// Reorders `data[range]` by `order` (indices into the range), through `scratch`.
-fn permute<T: Copy>(data: &mut [T], range: std::ops::Range<usize>, order: &[u32], scratch: &mut Vec<T>) {
+fn permute<T: Copy>(
+    data: &mut [T],
+    range: std::ops::Range<usize>,
+    order: &[u32],
+    scratch: &mut Vec<T>,
+) {
     scratch.clear();
     scratch.extend(order.iter().map(|&i| data[range.start + i as usize]));
     data[range].copy_from_slice(scratch);
@@ -189,7 +194,12 @@ pub fn draws_blended(is_transparent: bool, alpha: f32, alpha_cutoff: f32) -> boo
 /// sub-1.0 albedo alpha (a haze pass over the skyline), and `is_transparent` is inferred from
 /// that alpha — but a backdrop that sorted into the transparent bucket would be painted over
 /// the world it is behind, which is the exact failure the layer exists to prevent.
-pub(crate) fn draw_layer(is_backdrop: bool, is_transmissive: bool, is_transparent: bool, on_top: bool) -> DrawLayer {
+pub(crate) fn draw_layer(
+    is_backdrop: bool,
+    is_transmissive: bool,
+    is_transparent: bool,
+    on_top: bool,
+) -> DrawLayer {
     if on_top {
         DrawLayer::Overlay
     } else if is_backdrop {
@@ -235,9 +245,10 @@ pub(crate) fn cmp_draw_order(a: (DrawLayer, f32), b: (DrawLayer, f32)) -> std::c
         // are composited by paint order alone → farther one first (descending depth).
         Ordering::Equal => match a.0 {
             DrawLayer::Opaque => Ordering::Equal,
-            DrawLayer::Backdrop | DrawLayer::Transmissive | DrawLayer::Transparent | DrawLayer::Overlay => {
-                b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal)
-            }
+            DrawLayer::Backdrop
+            | DrawLayer::Transmissive
+            | DrawLayer::Transparent
+            | DrawLayer::Overlay => b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal),
         },
         different => different,
     }
@@ -336,7 +347,11 @@ fn opaque_order(key: &BatchKey, ranks: &mut Ranks) -> u128 {
     .fold(0u128, |bits, &flag| bits << 1 | u128::from(flag));
     let id = |i: Option<u32>| u128::from(i.map_or(0, |i| i.saturating_add(1)) & 0xFFFF);
     let material = u128::from(ranks.take(key.mat_id));
-    let skeleton = u128::from(key.skeleton_id.map_or(0, |s| ranks.take(s).saturating_add(1)) & 0xF_FFFF);
+    let skeleton = u128::from(
+        key.skeleton_id
+            .map_or(0, |s| ranks.take(s).saturating_add(1))
+            & 0xF_FFFF,
+    );
     let mesh = u128::from(ranks.take(key.vbuf_id));
     route << 116
         | id(key.custom.map(|m| m.0)) << 100
@@ -491,7 +506,11 @@ impl DrawItem {
     /// drawing an item indexed at one and plain at another produces an inconsistent frame — its
     /// most visible form is a shadow that does not match its object. If the branching is spread
     /// out, skipping one site becomes a silent bug.
-    pub(super) fn plan_draw<'a>(&'a self, plan: &mut super::passes::plan::PassPlan<'a>, instances: std::ops::Range<u32>) {
+    pub(super) fn plan_draw<'a>(
+        &'a self,
+        plan: &mut super::passes::plan::PassPlan<'a>,
+        instances: std::ops::Range<u32>,
+    ) {
         plan.set_vertex_buffer(&self.vbuf);
         if let Some(ibuf) = &self.ibuf {
             // Format mesh'ten geliyor: `Mesh::new_indexed` 65536 tekil vertex'e kadar `Uint16`
@@ -507,7 +526,11 @@ impl DrawItem {
                 end += 1;
             }
             if self.ibuf.is_some() {
-                plan.draw_indexed(range.first..range.first + range.count, range.base_vertex, at..end);
+                plan.draw_indexed(
+                    range.first..range.first + range.count,
+                    range.base_vertex,
+                    at..end,
+                );
             } else {
                 plan.draw(range.first..range.first + range.count, at..end);
             }
@@ -642,12 +665,17 @@ impl RenderCache {
     /// The slot this object goes to: the one entity `id` went to last time, if it still holds
     /// `key`; else the map's; else a new batch, which `make` builds from the key, its place among
     /// the opaque world ([`opaque_order`]) and its serial.
-    fn slot_for(&mut self, id: usize, key: BatchKey, make: impl FnOnce(BatchKey, u128, u64) -> BatchData) -> u32 {
-        let hinted = self
-            .hints
-            .get(id)
-            .copied()
-            .filter(|&slot| self.batches.get(slot as usize).is_some_and(|b| b.key == key));
+    fn slot_for(
+        &mut self,
+        id: usize,
+        key: BatchKey,
+        make: impl FnOnce(BatchKey, u128, u64) -> BatchData,
+    ) -> u32 {
+        let hinted = self.hints.get(id).copied().filter(|&slot| {
+            self.batches
+                .get(slot as usize)
+                .is_some_and(|b| b.key == key)
+        });
         if let Some(slot) = hinted {
             return slot;
         }
@@ -657,7 +685,8 @@ impl RenderCache {
                 let slot = self.batches.len() as u32;
                 self.next_serial += 1;
                 let order = opaque_order(&key, &mut self.ranks);
-                self.batches.push(make(key.clone(), order, self.next_serial));
+                self.batches
+                    .push(make(key.clone(), order, self.next_serial));
                 self.slots.insert(key, slot);
                 slot
             }
@@ -690,24 +719,45 @@ fn build_occlusion(
     let materials = world.query::<&Material>();
     let mesh_handles = world.query::<&gizmo_core::asset::Handle<Mesh>>();
     let material_handles = world.query::<&gizmo_core::asset::Handle<Material>>();
-    let mesh_assets = world.try_get_resource::<gizmo_core::asset::Assets<Mesh>>().ok();
-    let material_assets = world.try_get_resource::<gizmo_core::asset::Assets<Material>>().ok();
+    let mesh_assets = world
+        .try_get_resource::<gizmo_core::asset::Assets<Mesh>>()
+        .ok();
+    let material_assets = world
+        .try_get_resource::<gizmo_core::asset::Assets<Material>>()
+        .ok();
 
     let aspect = size.width as f32 / size.height.max(1) as f32;
     let mut buffer = crate::renderer::occlusion::OcclusionBuffer::new(*view_proj, aspect);
-    for (e, occluder) in world.query::<(Entity, &crate::renderer::components::Occluder)>().iter() {
-        let Some(shown) = renderers.get(e) else { continue };
-        if !shown.shadows.visible() || hidden.contains(&e) || pooled.get(e).is_some() || editor_only.get(e).is_some() {
+    for (e, occluder) in world
+        .query::<(Entity, &crate::renderer::components::Occluder)>()
+        .iter()
+    {
+        let Some(shown) = renderers.get(e) else {
+            continue;
+        };
+        if !shown.shadows.visible()
+            || hidden.contains(&e)
+            || pooled.get(e).is_some()
+            || editor_only.get(e).is_some()
+        {
             continue;
         }
-        let Some(trans) = transforms.get(e) else { continue };
-        let mesh = meshes
-            .get(e)
-            .or_else(|| mesh_handles.get(e).and_then(|h| mesh_assets.as_ref().and_then(|a| a.get(h))));
-        let material = materials
-            .get(e)
-            .or_else(|| material_handles.get(e).and_then(|h| material_assets.as_ref().and_then(|a| a.get(h))));
-        let (Some(mesh), Some(material)) = (mesh, material) else { continue };
+        let Some(trans) = transforms.get(e) else {
+            continue;
+        };
+        let mesh = meshes.get(e).or_else(|| {
+            mesh_handles
+                .get(e)
+                .and_then(|h| mesh_assets.as_ref().and_then(|a| a.get(h)))
+        });
+        let material = materials.get(e).or_else(|| {
+            material_handles
+                .get(e)
+                .and_then(|h| material_assets.as_ref().and_then(|a| a.get(h)))
+        });
+        let (Some(mesh), Some(material)) = (mesh, material) else {
+            continue;
+        };
         // Solid means solid: what shows through or has holes cut in it hides nothing.
         if material.is_transparent || material.albedo.w < 0.99 || material.alpha_cutoff > 0.0 {
             continue;
@@ -781,7 +831,10 @@ pub(super) fn collect_draw_items(
     let wire_off = world.query::<&crate::renderer::components::NoWireframe>();
     let wire_colors = world.query::<&crate::renderer::components::WireframeColor>();
     // A view drawn as lines only (`Renderer::wire_only`) has every object's lines.
-    let wire_global = renderer.wire_only || world.get_resource::<super::WireframeConfig>().is_some_and(|c| c.global);
+    let wire_global = renderer.wire_only
+        || world
+            .get_resource::<super::WireframeConfig>()
+            .is_some_and(|c| c.global);
     let wire_any = wire_global || wire_on.iter().next().is_some();
     let reflections = world.query::<&crate::renderer::components::PlanarReflection>();
 
@@ -791,8 +844,10 @@ pub(super) fn collect_draw_items(
     let vertical_scale = unjittered_view_proj.row(1).truncate().length();
     // Every shadow map's LIGHT frustum — shadow casters are culled against these, NOT the camera
     // frustum, so objects outside the view that cast shadows INTO it aren't dropped.
-    let shadow_frusta: Vec<crate::math::Frustum> =
-        shadow_vp.iter().map(crate::math::Frustum::from_matrix).collect();
+    let shadow_frusta: Vec<crate::math::Frustum> = shadow_vp
+        .iter()
+        .map(crate::math::Frustum::from_matrix)
+        .collect();
 
     RENDER_CACHE.with(|rc| {
         let mut cache = rc.borrow_mut();
@@ -858,7 +913,9 @@ pub(super) fn collect_draw_items(
         // failure. See `visibility_index` for why this is opt-in at all: measured, it wins by
         // three orders of magnitude when the cull rate is high and loses when it is not.
         let index_candidates: Option<Vec<u32>> = {
-            let idx = world.try_get_resource::<super::visibility_index::VisibilityIndex>().ok();
+            let idx = world
+                .try_get_resource::<super::visibility_index::VisibilityIndex>()
+                .ok();
             idx.filter(|i| !i.is_empty()).map(|i| {
                 let mut frusta = Vec::with_capacity(1 + shadow_frusta.len());
                 frusta.push(frustum);
@@ -885,7 +942,9 @@ pub(super) fn collect_draw_items(
             )>();
             if let Some(candidates) = index_candidates.as_ref() {
                 for &candidate in candidates {
-                    let Some(e) = q.entity(candidate) else { continue };
+                    let Some(e) = q.entity(candidate) else {
+                        continue;
+                    };
                     let Some(walked) = q.get(e) else { continue };
                     walk.component_entity(cache, renderer, walked);
                 }
@@ -896,22 +955,37 @@ pub(super) fn collect_draw_items(
             }
         }
 
-        let meshes = world.try_get_resource::<gizmo_core::asset::Assets<Mesh>>().ok();
-        let materials = world.try_get_resource::<gizmo_core::asset::Assets<Material>>().ok();
+        let meshes = world
+            .try_get_resource::<gizmo_core::asset::Assets<Mesh>>()
+            .ok();
+        let materials = world
+            .try_get_resource::<gizmo_core::asset::Assets<Material>>()
+            .ok();
 
         if let (Some(meshes), Some(materials)) = (meshes, materials) {
             {
-                let mut q = world.query::<(Entity, &gizmo_core::asset::Handle<Mesh>, &gizmo_physics_core::components::GlobalTransform, &gizmo_core::asset::Handle<Material>)>();
+                let mut q = world.query::<(
+                    Entity,
+                    &gizmo_core::asset::Handle<Mesh>,
+                    &gizmo_physics_core::components::GlobalTransform,
+                    &gizmo_core::asset::Handle<Material>,
+                )>();
                 for (e, h_mesh, trans, h_mat) in q.iter_mut() {
                     if let (Some(mesh), Some(mat)) = (meshes.get(h_mesh), materials.get(h_mat)) {
                         // Read once: it answers several questions below, and each `get` is a lookup.
                         let Some(mesh_renderer) = renderers.get(e) else {
                             continue;
                         };
-                        if pooled_storage.get(e).is_some() || (editor_only.get(e).is_some() && !walk.furniture) {
+                        if pooled_storage.get(e).is_some()
+                            || (editor_only.get(e).is_some() && !walk.furniture)
+                        {
                             continue;
                         }
-                        let picks = crate::renderer::components::LodGroup::pick_faded(lod_groups.get(e), mesh, cam_pos.distance(trans.matrix.w_axis.truncate()));
+                        let picks = crate::renderer::components::LodGroup::pick_faded(
+                            lod_groups.get(e),
+                            mesh,
+                            cam_pos.distance(trans.matrix.w_axis.truncate()),
+                        );
                         for (mesh, fade) in picks.into_iter().flatten() {
                             let obj = Object {
                                 e,
@@ -1028,8 +1102,25 @@ impl Walk<'_> {
     /// One entity of the component form, with what decides how it is walked fetched in the same
     /// query rather than looked up — the lookups, one per component per object, were a good part
     /// of the walk in a large scene.
-    fn component_entity(&mut self, cache: &mut RenderCache, renderer: &mut Renderer, walked: Walked<'_>) {
-        let (e, mesh, trans, mat, mesh_renderer, skeleton, lod_group, reflection, pooled, editor_only, occluder) = walked;
+    fn component_entity(
+        &mut self,
+        cache: &mut RenderCache,
+        renderer: &mut Renderer,
+        walked: Walked<'_>,
+    ) {
+        let (
+            e,
+            mesh,
+            trans,
+            mat,
+            mesh_renderer,
+            skeleton,
+            lod_group,
+            reflection,
+            pooled,
+            editor_only,
+            occluder,
+        ) = walked;
         // Pooled (havuzda pasif) nesneleri render etme. Editor furniture only in an editor's view.
         if pooled.is_some() || (editor_only.is_some() && !self.furniture) {
             return;
@@ -1037,12 +1128,27 @@ impl Walk<'_> {
         // Kept only while nothing about it is decided per frame: a skeleton is posed for its
         // drawn size, and a `LodGroup` picks its mesh by distance.
         let keepable = self.keeping && skeleton.is_none() && lod_group.is_none();
-        if keepable && self.kept_draw(cache, renderer, e, reflection.is_some(), occluder.is_some()) {
+        if keepable && self.kept_draw(cache, renderer, e, reflection.is_some(), occluder.is_some())
+        {
             return;
         }
-        let picks = crate::renderer::components::LodGroup::pick_faded(lod_group, mesh, self.cam_pos.distance(trans.matrix.w_axis.truncate()));
+        let picks = crate::renderer::components::LodGroup::pick_faded(
+            lod_group,
+            mesh,
+            self.cam_pos.distance(trans.matrix.w_axis.truncate()),
+        );
         for (mesh, fade) in picks.into_iter().flatten() {
-            let obj = Object { e, mesh, trans, mat, mesh_renderer, reflection, is_occluder: occluder.is_some(), skeleton, fade };
+            let obj = Object {
+                e,
+                mesh,
+                trans,
+                mat,
+                mesh_renderer,
+                reflection,
+                is_occluder: occluder.is_some(),
+                skeleton,
+                fade,
+            };
             self.process_mesh(cache, renderer, obj, keepable);
         }
     }
@@ -1051,9 +1157,27 @@ impl Walk<'_> {
     /// from its components. Returns whether the entity is done with; `false` leaves it to the whole
     /// way, when it has no entry, or when it is drawn at a detail level whose batch it has not been
     /// to yet or that has been let go.
-    fn kept_draw(&mut self, cache: &mut RenderCache, renderer: &mut Renderer, e: Entity, mirror: bool, is_occluder: bool) -> bool {
-        let Walk { hidden, hidden_any, cam_pos, velocity_read, skip_mirrors, skip_sky, hides_grid, .. } = *self;
-        let Some(kept) = cache.kept.get(e, mirror) else { return false };
+    fn kept_draw(
+        &mut self,
+        cache: &mut RenderCache,
+        renderer: &mut Renderer,
+        e: Entity,
+        mirror: bool,
+        is_occluder: bool,
+    ) -> bool {
+        let Walk {
+            hidden,
+            hidden_any,
+            cam_pos,
+            velocity_read,
+            skip_mirrors,
+            skip_sky,
+            hides_grid,
+            ..
+        } = *self;
+        let Some(kept) = cache.kept.get(e, mirror) else {
+            return false;
+        };
         let p = &kept.prepared;
         if hidden_any && hidden.contains(&e) {
             return true;
@@ -1068,8 +1192,12 @@ impl Walk<'_> {
             return true;
         }
         let lod = p.lod_for(cam_pos);
-        let live = kept.slots[lod]
-            .filter(|&(slot, serial)| cache.batches.get(slot as usize).is_some_and(|b| b.serial == serial));
+        let live = kept.slots[lod].filter(|&(slot, serial)| {
+            cache
+                .batches
+                .get(slot as usize)
+                .is_some_and(|b| b.serial == serial)
+        });
         let (camera_visible, occluded) = match self.seen(p, is_occluder) {
             Seen::Culled => return true,
             Seen::Occluded => {
@@ -1085,7 +1213,9 @@ impl Walk<'_> {
             self.occluded_objects += 1;
         }
         let previous = if velocity_read {
-            renderer.motion_history.previous(e.id(), e.generation(), p.instance.model)
+            renderer
+                .motion_history
+                .previous(e.id(), e.generation(), p.instance.model)
         } else {
             [[0.0; 4]; 4]
         };
@@ -1104,7 +1234,13 @@ impl Walk<'_> {
     /// The whole way for one (entity, mesh): what its components say, worked out from them, then
     /// decided for this view. `keep`: whether the part that does not depend on the view may be
     /// kept for the next collections (`kept`).
-    fn process_mesh(&mut self, cache: &mut RenderCache, renderer: &mut Renderer, obj: Object<'_>, keep: bool) {
+    fn process_mesh(
+        &mut self,
+        cache: &mut RenderCache,
+        renderer: &mut Renderer,
+        obj: Object<'_>,
+        keep: bool,
+    ) {
         let Walk {
             hidden,
             hidden_any,
@@ -1134,7 +1270,14 @@ impl Walk<'_> {
             return;
         }
 
-        let mut prepared = kept::prepare(obj.mesh, obj.trans, obj.mat, mesh_renderer, obj.reflection, cam_pos);
+        let mut prepared = kept::prepare(
+            obj.mesh,
+            obj.trans,
+            obj.mat,
+            mesh_renderer,
+            obj.reflection,
+            cam_pos,
+        );
         let routing = prepared.routing;
         // An irradiance volume's capture is the light bounced off the scene, not the sky's.
         if skip_sky && (routing.is_skybox || routing.is_backdrop) {
@@ -1180,7 +1323,10 @@ impl Walk<'_> {
         // times the projection's vertical scale and the view's height in pixels. `|w|`: a
         // shadow caster behind the camera has a negative one, and is as far as it is.
         if let Some(skeleton) = obj.skeleton {
-            let w = (unjittered_view_proj * world_c.extend(1.0)).w.abs().max(1.0e-3);
+            let w = (unjittered_view_proj * world_c.extend(1.0))
+                .w
+                .abs()
+                .max(1.0e-3);
             let pixels = world_r * vertical_scale * renderer.size.height as f32 / w;
             renderer.skeletons_seen.record(skeleton, pixels);
         }
@@ -1193,7 +1339,11 @@ impl Walk<'_> {
 
         // Borrowed, not cloned: an `Arc` clone is an atomic increment and decrement per
         // drawn object, and only a NEW batch needs its own handle (`or_insert_with` below).
-        let active_vbuf = if use_lod1 { &obj.mesh.lod_vbufs[0] } else { &obj.mesh.vbuf };
+        let active_vbuf = if use_lod1 {
+            &obj.mesh.lod_vbufs[0]
+        } else {
+            &obj.mesh.vbuf
+        };
         // LOD tamponları DÜZLEŞTİRİLMİŞ (`Mesh::new` meshopt çıktısını geri açıyor),
         // yani mesh'in indeksleri tam çözünürlüklü vertex dizisine göre ve LOD1
         // aktifken GEÇERSİZ. Onları burada düşürmek, karışık bir mesh'i indeksli
@@ -1206,11 +1356,17 @@ impl Walk<'_> {
 
         // Where this entity was drawn last frame — the object half of its velocity.
         let previous_model = if velocity_read {
-            renderer.motion_history.previous(obj.e.id(), obj.e.generation(), prepared.instance.model)
+            renderer.motion_history.previous(
+                obj.e.id(),
+                obj.e.generation(),
+                prepared.instance.model,
+            )
         } else {
             [[0.0; 4]; 4]
         };
-        let skel_bg = obj.skeleton.map(|s: &crate::renderer::components::Skeleton| &s.bind_group);
+        let skel_bg = obj
+            .skeleton
+            .map(|s: &crate::renderer::components::Skeleton| &s.bind_group);
 
         // Compute the pass-routing flags up front so they can be part of the
         // batch key (see BatchKey docs) — not just read from the first material.
@@ -1234,11 +1390,19 @@ impl Walk<'_> {
         let is_grid = routing.is_grid;
         // Over everything (`Material::on_top`): an unlit draw's, and blended whatever its alpha says.
         let on_top = obj.mat.on_top && routing.unlit_material && routing.custom.is_none();
-        let is_transparent = draws_blended(obj.mat.is_transparent, obj.mat.albedo.w, obj.mat.alpha_cutoff) || on_top;
+        let is_transparent = draws_blended(
+            obj.mat.is_transparent,
+            obj.mat.albedo.w,
+            obj.mat.alpha_cutoff,
+        ) || on_top;
         // Only a blended draw blends; an opaque one's mode is moot and must not split it
         // from its opaque neighbours.
         let is_transmissive = obj.mat.is_transmissive();
-        let blend_mode = if is_transparent && !is_transmissive { obj.mat.blend_mode } else { Default::default() };
+        let blend_mode = if is_transparent && !is_transmissive {
+            obj.mat.blend_mode
+        } else {
+            Default::default()
+        };
         // Honoured by this path since 2026-08-15. `Material::with_double_sided` has been
         // public all along and only the editor acted on it, so a cloth or a leaf authored
         // double-sided showed both faces in the viewport and lost its back faces in the
@@ -1255,7 +1419,11 @@ impl Walk<'_> {
         let visible_in_camera = shadows.visible();
 
         let wire = (wire_any
-            && crate::renderer::components::draws_wireframe(wire_global, wire_on.get(obj.e).is_some(), wire_off.get(obj.e).is_some()))
+            && crate::renderer::components::draws_wireframe(
+                wire_global,
+                wire_on.get(obj.e).is_some(),
+                wire_off.get(obj.e).is_some(),
+            ))
         .then(|| {
             let color = wire_colors.get(obj.e).map(|c| c.0);
             renderer.scene.wire_color_group(&renderer.device, color)
@@ -1282,7 +1450,11 @@ impl Walk<'_> {
             discards,
             blend_mode,
             on_top,
-            render_order: if is_transparent { mesh_renderer.render_order } else { 0 },
+            render_order: if is_transparent {
+                mesh_renderer.render_order
+            } else {
+                0
+            },
             fog_of_war: mesh_renderer.fog_of_war,
             unlit,
             baked_lit,
@@ -1365,7 +1537,11 @@ impl Walk<'_> {
         // Off screen, in a cascade's box but nowhere its shadow could land in the view: the cascades are fitted to
         // a sphere round the view, which takes in far more than the view can show a shadow on.
         if let Some((maps, reach)) = self.sun.filter(|_| !camera) {
-            let other = self.shadow_frusta.iter().skip(maps).any(|f| f.intersects_aabb(p.aabb));
+            let other = self
+                .shadow_frusta
+                .iter()
+                .skip(maps)
+                .any(|f| f.intersects_aabb(p.aabb));
             if !other && !reach.may_shadow(p.aabb) {
                 return Seen::Culled;
             }
@@ -1384,10 +1560,22 @@ impl Walk<'_> {
                     | crate::renderer::components::MaterialType::Grid
             );
         if !occluded {
-            return Seen::Drawn { camera, occluded: false };
+            return Seen::Drawn {
+                camera,
+                occluded: false,
+            };
         }
-        match crate::renderer::unseen_visibility(self.shadow_frusta, p.aabb, p.material_type, p.material_transparent, p.alpha) {
-            crate::renderer::Visibility::ShadowOnly if p.casts => Seen::Drawn { camera: false, occluded: true },
+        match crate::renderer::unseen_visibility(
+            self.shadow_frusta,
+            p.aabb,
+            p.material_type,
+            p.material_transparent,
+            p.alpha,
+        ) {
+            crate::renderer::Visibility::ShadowOnly if p.casts => Seen::Drawn {
+                camera: false,
+                occluded: true,
+            },
             _ => Seen::Occluded,
         }
     }
@@ -1488,7 +1676,8 @@ fn shadow_run(region_b: usize, (start, len): (u32, u32)) -> std::ops::Range<usiz
 /// overlapping panes of the SAME material composited by ECS iteration order.
 fn sort_blended_back_to_front(cache: &mut RenderCache, cam_pos: Vec3, velocity_read: bool) {
     // The scratch the reorder needs, made once for every batch rather than per batch.
-    let (mut order, mut scratch_instances, mut scratch_ranges) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut order, mut scratch_instances, mut scratch_ranges) =
+        (Vec::new(), Vec::new(), Vec::new());
     for batch in &cache.batches {
         if batch.key.is_transparent || batch.key.is_backdrop {
             let range = run(batch.camera);
@@ -1500,11 +1689,26 @@ fn sort_blended_back_to_front(cache: &mut RenderCache, cam_pos: Vec3, velocity_r
             order.clear();
             order.extend(0..range.len() as u32);
             order.sort_by(|&a, &b| {
-                let (a, b) = (&cache.instances[range.start + a as usize], &cache.instances[range.start + b as usize]);
-                depth(b).partial_cmp(&depth(a)).unwrap_or(std::cmp::Ordering::Equal)
+                let (a, b) = (
+                    &cache.instances[range.start + a as usize],
+                    &cache.instances[range.start + b as usize],
+                );
+                depth(b)
+                    .partial_cmp(&depth(a))
+                    .unwrap_or(std::cmp::Ordering::Equal)
             });
-            permute(&mut cache.instances, range.clone(), &order, &mut scratch_instances);
-            permute(&mut cache.ranges, range.clone(), &order, &mut scratch_ranges);
+            permute(
+                &mut cache.instances,
+                range.clone(),
+                &order,
+                &mut scratch_instances,
+            );
+            permute(
+                &mut cache.ranges,
+                range.clone(),
+                &order,
+                &mut scratch_ranges,
+            );
             // The sort reorders the instances but not their previous models. Neither layer is
             // drawn into the G-buffer, so their velocity is never read — give them none rather
             // than another instance's history.
@@ -1536,22 +1740,47 @@ fn order_casters_spatially(cache: &mut RenderCache, region_b: usize, velocity_re
             if identity(&order) {
                 continue;
             }
-            permute(&mut cache.instances, range.clone(), &order, &mut scratch_instances);
+            permute(
+                &mut cache.instances,
+                range.clone(),
+                &order,
+                &mut scratch_instances,
+            );
             if velocity_read {
-                permute(&mut cache.previous, range.clone(), &order, &mut scratch_models);
+                permute(
+                    &mut cache.previous,
+                    range.clone(),
+                    &order,
+                    &mut scratch_models,
+                );
             }
-            permute(&mut cache.bounds, range.clone(), &order, &mut scratch_bounds);
+            permute(
+                &mut cache.bounds,
+                range.clone(),
+                &order,
+                &mut scratch_bounds,
+            );
             permute(&mut cache.ranges, range, &order, &mut scratch_ranges);
         }
     }
 }
 
 /// One draw item per batch that drew, in compositing order.
-fn build_draw_items(cache: &RenderCache, region_b: usize, cam_pos: Vec3, shadows_drawn: bool) -> Vec<DrawItem> {
+fn build_draw_items(
+    cache: &RenderCache,
+    region_b: usize,
+    cam_pos: Vec3,
+    shadows_drawn: bool,
+) -> Vec<DrawItem> {
     // Sized once: grown push by push it was a chain of reallocations of ~200-byte items every
     // frame — the list is handed to the caller, so it starts empty each time.
-    let mut local_draw_items: Vec<DrawItem> =
-        Vec::with_capacity(cache.batches.iter().filter(|b| b.camera.1 + b.shadow.1 > 0).count());
+    let mut local_draw_items: Vec<DrawItem> = Vec::with_capacity(
+        cache
+            .batches
+            .iter()
+            .filter(|b| b.camera.1 + b.shadow.1 > 0)
+            .count(),
+    );
 
     // Two-region instance layout. Region A = EVERY batch's camera-visible instances;
     // region B (after A) = EVERY batch's shadow-only casters. The old layout
@@ -1564,7 +1793,11 @@ fn build_draw_items(cache: &RenderCache, region_b: usize, cam_pos: Vec3, shadows
     // carries its camera range (first_instance/camera_count) and chunks over both regions,
     // which the shadow passes draw.
 
-    let batches: Vec<&BatchData> = cache.batches.iter().filter(|b| b.camera.1 + b.shadow.1 > 0).collect();
+    let batches: Vec<&BatchData> = cache
+        .batches
+        .iter()
+        .filter(|b| b.camera.1 + b.shadow.1 > 0)
+        .collect();
 
     // Every instance's range, shared by the frame's items.
     let ranges: std::sync::Arc<[MeshRange]> = std::sync::Arc::from(&cache.ranges[..]);
@@ -1613,7 +1846,12 @@ fn build_draw_items(cache: &RenderCache, region_b: usize, cam_pos: Vec3, shadows
             is_transparent: batch.key.is_transparent,
             is_transmissive: batch.key.is_transmissive,
             blend_mode: batch.key.blend_mode,
-            layer: draw_layer(batch.key.is_backdrop, batch.key.is_transmissive, batch.key.is_transparent, batch.key.on_top),
+            layer: draw_layer(
+                batch.key.is_backdrop,
+                batch.key.is_transmissive,
+                batch.key.is_transparent,
+                batch.key.on_top,
+            ),
             on_top: batch.key.on_top,
             render_order: batch.key.render_order,
             fog_of_war: batch.key.fog_of_war,
@@ -1622,14 +1860,20 @@ fn build_draw_items(cache: &RenderCache, region_b: usize, cam_pos: Vec3, shadows
             shadow_chunks: {
                 let mut chunks = Vec::new();
                 if shadows_drawn && batch.key.casts_shadows {
-                    gizmo_renderer::shadow_culling::chunk(&cache.bounds[run(batch.camera)], first_instance, &mut chunks);
+                    gizmo_renderer::shadow_culling::chunk(
+                        &cache.bounds[run(batch.camera)],
+                        first_instance,
+                        &mut chunks,
+                    );
                 }
                 chunks
             },
             sort_depth,
             order: batch.order,
             #[cfg(gizmo_forward_only)]
-            bounds: cache.bounds[run(batch.camera)].iter().fold(crate::math::Aabb::empty(), |all, b| all.merge(*b)),
+            bounds: cache.bounds[run(batch.camera)]
+                .iter()
+                .fold(crate::math::Aabb::empty(), |all, b| all.merge(*b)),
         });
     }
 
@@ -1640,7 +1884,11 @@ fn build_draw_items(cache: &RenderCache, region_b: usize, cam_pos: Vec3, shadows
         let shadow_first_instance = (region_b + batch.shadow.0 as usize) as u32;
         let item = &mut local_draw_items[draw_item_base + i];
         if shadows_drawn && batch.key.casts_shadows {
-            gizmo_renderer::shadow_culling::chunk(&cache.bounds[shadow_run(region_b, batch.shadow)], shadow_first_instance, &mut item.shadow_chunks);
+            gizmo_renderer::shadow_culling::chunk(
+                &cache.bounds[shadow_run(region_b, batch.shadow)],
+                shadow_first_instance,
+                &mut item.shadow_chunks,
+            );
         }
     }
 
@@ -1659,20 +1907,41 @@ fn build_draw_items(cache: &RenderCache, region_b: usize, cam_pos: Vec3, shadows
     // The keys are sorted, not the items: a `DrawItem` is some 200 bytes, and a sort moves what it
     // sorts O(n log n) times — in the static city measurement the sort was a sixth of the
     // collection, most of it `memmove`. The items then move once, into their places.
-    let mut keys: Vec<(DrawLayer, f32, u128, u32, i32)> =
-        local_draw_items.iter().enumerate().map(|(i, item)| (item.layer, item.sort_depth, item.order, i as u32, item.render_order)).collect();
+    let mut keys: Vec<(DrawLayer, f32, u128, u32, i32)> = local_draw_items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            (
+                item.layer,
+                item.sort_depth,
+                item.order,
+                i as u32,
+                item.render_order,
+            )
+        })
+        .collect();
     keys.sort_by(|a, b| {
         a.0.cmp(&b.0)
             .then_with(|| cmp_render_order(a.0, a.4, b.4))
             .then_with(|| cmp_draw_order((a.0, a.1), (b.0, b.1)))
-            .then_with(|| if a.0 == DrawLayer::Opaque { a.2.cmp(&b.2) } else { std::cmp::Ordering::Equal })
+            .then_with(|| {
+                if a.0 == DrawLayer::Opaque {
+                    a.2.cmp(&b.2)
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
     });
     permute_into_order(&mut local_draw_items, keys.iter().map(|k| k.3 as usize));
     local_draw_items
 }
 
 /// Uploads the frame's instances (and their last-frame models) and hands the draw list over.
-fn upload_instances(renderer: &mut Renderer, cache: &mut RenderCache, velocity_read: bool) -> (Vec<DrawItem>, u32) {
+fn upload_instances(
+    renderer: &mut Renderer,
+    cache: &mut RenderCache,
+    velocity_read: bool,
+) -> (Vec<DrawItem>, u32) {
     // Grow the buffer to what this frame actually needs — the same call the editor has always
     // made. The clamp below stays as the guard it was: capacity is now always sufficient, so
     // it truncates nothing, but a slice bound is cheaper than trusting that to stay true.
@@ -1682,7 +1951,11 @@ fn upload_instances(renderer: &mut Renderer, cache: &mut RenderCache, velocity_r
     // meshes the HashMap ordered last. A scene pathological enough for that to matter has a
     // budget problem the renderer should not be papering over by dropping geometry.
     renderer.ensure_instance_capacity(cache.instances.len());
-    if cache.draw_items.iter().any(|item| item.is_transmissive && item.camera_count > 0) {
+    if cache
+        .draw_items
+        .iter()
+        .any(|item| item.is_transmissive && item.camera_count > 0)
+    {
         renderer.ensure_behind_surface();
     }
 
@@ -1706,7 +1979,8 @@ fn upload_instances(renderer: &mut Renderer, cache: &mut RenderCache, velocity_r
     // anything reads the velocity they make.
     if let Some(def) = renderer.deferred.as_mut().filter(|_| velocity_read) {
         let n = instances_slice.len().min(cache.previous.len());
-        def.motion.upload_previous(&renderer.device, &renderer.queue, &cache.previous[..n]);
+        def.motion
+            .upload_previous(&renderer.device, &renderer.queue, &cache.previous[..n]);
     }
 
     // The draw list is handed over, not copied: nothing reads the cache's copy after this, and
@@ -1777,10 +2051,19 @@ mod batch_key_tests {
             mirror: None,
             is_grid: false,
         };
-        let no_cast = BatchKey { casts_shadows: false, ..base.clone() };
-        let shadow_only = BatchKey { visible_in_camera: false, ..base.clone() };
+        let no_cast = BatchKey {
+            casts_shadows: false,
+            ..base.clone()
+        };
+        let shadow_only = BatchKey {
+            visible_in_camera: false,
+            ..base.clone()
+        };
         assert_ne!(base, no_cast, "ShadowCasting::Off must not batch with On");
-        assert_ne!(base, shadow_only, "ShadowCasting::Only must not batch with On");
+        assert_ne!(
+            base, shadow_only,
+            "ShadowCasting::Only must not batch with On"
+        );
         assert_ne!(no_cast, shadow_only, "Off and Only are different batches");
     }
 
@@ -1843,32 +2126,80 @@ mod batch_key_tests {
 
         // The cull mode is a pipeline, not a per-draw state, so a cloth batched with a wall
         // takes the wall's culling — or the wall takes the cloth's, depending on iteration order.
-        let two_sided = BatchKey { is_double_sided: true, ..base.clone() };
-        assert_ne!(base, two_sided, "one-sided and double-sided must be separate batches");
+        let two_sided = BatchKey {
+            is_double_sided: true,
+            ..base.clone()
+        };
+        assert_ne!(
+            base, two_sided,
+            "one-sided and double-sided must be separate batches"
+        );
 
-        assert_ne!(base, transparent, "opaque and transparent must be separate batches");
-        assert_ne!(base, BatchKey { lobes: true, ..base.clone() }, "the two lit pipelines cannot draw one batch");
-        assert_ne!(base, BatchKey { details: true, ..base.clone() }, "nor can the plain tier and the one above it");
+        assert_ne!(
+            base, transparent,
+            "opaque and transparent must be separate batches"
+        );
+        assert_ne!(
+            base,
+            BatchKey {
+                lobes: true,
+                ..base.clone()
+            },
+            "the two lit pipelines cannot draw one batch"
+        );
+        assert_ne!(
+            base,
+            BatchKey {
+                details: true,
+                ..base.clone()
+            },
+            "nor can the plain tier and the one above it"
+        );
         assert_ne!(base, unlit, "PBR and unlit must be separate batches");
         assert_ne!(base, skybox, "PBR and skybox must be separate batches");
-        assert_ne!(unlit, backdrop, "unlit and backdrop must be separate batches");
+        assert_ne!(
+            unlit, backdrop,
+            "unlit and backdrop must be separate batches"
+        );
 
         // Water shares `unlit` with a plain unlit material for the same reason a backdrop does —
         // both mean "not the deferred path" — so these two keys differ in exactly one bool. An
         // untextured water plane and an untextured unlit one also share the cached white-texture
         // bind group, which is the shape this whole test is about.
-        let water = BatchKey { unlit: true, is_water: true, ..base.clone() };
+        let water = BatchKey {
+            unlit: true,
+            is_water: true,
+            ..base.clone()
+        };
         assert_ne!(unlit, water, "unlit and water must be separate batches");
-        assert_ne!(backdrop, water, "backdrop and water must be separate batches");
+        assert_ne!(
+            backdrop, water,
+            "backdrop and water must be separate batches"
+        );
 
         // A game's surface routes exactly as `Pbr` does, so against a `Pbr` material on the same mesh
         // and texture its key differs in nothing else, and neither do two surfaces' keys.
-        let surface = |i| BatchKey { surface: Some(gizmo_renderer::custom_material::SurfaceId(i)), ..base.clone() };
-        assert_ne!(base, surface(0), "PBR and a game's surface must be separate batches");
-        assert_ne!(surface(0), surface(1), "two surfaces must be separate batches");
+        let surface = |i| BatchKey {
+            surface: Some(gizmo_renderer::custom_material::SurfaceId(i)),
+            ..base.clone()
+        };
+        assert_ne!(
+            base,
+            surface(0),
+            "PBR and a game's surface must be separate batches"
+        );
+        assert_ne!(
+            surface(0),
+            surface(1),
+            "two surfaces must be separate batches"
+        );
 
         // Identical routing + shared texture/mesh → same batch (instancing preserved).
-        assert_eq!(base, base.clone(), "identical materials must still batch together");
+        assert_eq!(
+            base,
+            base.clone(),
+            "identical materials must still batch together"
+        );
     }
 }
 
@@ -1881,7 +2212,8 @@ mod transparent_order_tests {
     #[test]
     fn permute_into_order_matches_a_gather() {
         let mut seed = 0x2545_F491u32;
-        let mut orders: Vec<Vec<usize>> = vec![vec![], vec![0], vec![1, 0], vec![2, 0, 1], vec![0, 1, 2, 3]];
+        let mut orders: Vec<Vec<usize>> =
+            vec![vec![], vec![0], vec![1, 0], vec![2, 0, 1], vec![0, 1, 2, 3]];
         for n in [5usize, 17, 64, 1000] {
             let mut order: Vec<usize> = (0..n).collect();
             for i in (1..n).rev() {
@@ -1935,7 +2267,7 @@ mod transparent_order_tests {
     #[test]
     fn opaque_first_then_transparent_back_to_front() {
         let mut items = vec![
-            (Transparent, 5.0),  // near transparent
+            (Transparent, 5.0), // near transparent
             (Opaque, 0.0),
             (Transparent, 20.0), // far transparent
             (Opaque, 0.0),
@@ -1963,7 +2295,10 @@ mod transparent_order_tests {
         a.sort_by(|x, y| cmp_draw_order(*x, *y));
         b.sort_by(|x, y| cmp_draw_order(*x, *y));
         assert_eq!(a, b);
-        assert_eq!(a, vec![(Transparent, 9.0), (Transparent, 3.0), (Transparent, 1.0)]);
+        assert_eq!(
+            a,
+            vec![(Transparent, 9.0), (Transparent, 3.0), (Transparent, 1.0)]
+        );
     }
 
     // ── ITEM 7, property (1): "drawn before the world" ─────────────────────────────────────
@@ -2011,7 +2346,10 @@ mod transparent_order_tests {
         a.sort_by(|x, y| cmp_draw_order(*x, *y));
         b.sort_by(|x, y| cmp_draw_order(*x, *y));
         assert_eq!(a, b, "backdrop order must not depend on insertion order");
-        assert_eq!(a, vec![(Backdrop, 500.0), (Backdrop, 200.0), (Backdrop, 80.0)]);
+        assert_eq!(
+            a,
+            vec![(Backdrop, 500.0), (Backdrop, 200.0), (Backdrop, 80.0)]
+        );
     }
 
     // A backdrop material with a sub-1.0 alpha is still a backdrop. `is_transparent` is
@@ -2023,8 +2361,15 @@ mod transparent_order_tests {
         assert_eq!(draw_layer(true, false, false, false), Backdrop);
         assert_eq!(draw_layer(false, false, true, false), Transparent);
         assert_eq!(draw_layer(false, false, false, false), Opaque);
-        assert_eq!(draw_layer(false, true, true, false), Transmissive, "glass is is_transparent too, and is not blended");
-        assert!(Opaque < Transmissive && Transmissive < Transparent, "the frame is copied after the world");
+        assert_eq!(
+            draw_layer(false, true, true, false),
+            Transmissive,
+            "glass is is_transparent too, and is not blended"
+        );
+        assert!(
+            Opaque < Transmissive && Transmissive < Transparent,
+            "the frame is copied after the world"
+        );
     }
 
     /// A blended draw with a higher render order is painted after a lower one however near the lower one
@@ -2038,9 +2383,24 @@ mod transparent_order_tests {
         assert_eq!(cmp_render_order(Opaque, 5, 0), Ordering::Equal);
         assert_eq!(cmp_render_order(Transmissive, 5, 0), Ordering::Equal);
         // (layer, order, depth): the far water plane (order 1) after the near ripple (order 0).
-        let mut a = [(Transparent, 1, 500.0f32), (Transparent, 0, 10.0), (Transparent, 0, 40.0)];
-        a.sort_by(|x, y| x.0.cmp(&y.0).then_with(|| cmp_render_order(x.0, x.1, y.1)).then_with(|| cmp_draw_order((x.0, x.2), (y.0, y.2))));
-        assert_eq!(a, [(Transparent, 0, 40.0), (Transparent, 0, 10.0), (Transparent, 1, 500.0)]);
+        let mut a = [
+            (Transparent, 1, 500.0f32),
+            (Transparent, 0, 10.0),
+            (Transparent, 0, 40.0),
+        ];
+        a.sort_by(|x, y| {
+            x.0.cmp(&y.0)
+                .then_with(|| cmp_render_order(x.0, x.1, y.1))
+                .then_with(|| cmp_draw_order((x.0, x.2), (y.0, y.2)))
+        });
+        assert_eq!(
+            a,
+            [
+                (Transparent, 0, 40.0),
+                (Transparent, 0, 10.0),
+                (Transparent, 1, 500.0)
+            ]
+        );
     }
 
     /// An on-top draw is last, after everything blended: nothing drawn later may cover it, since it
@@ -2049,9 +2409,22 @@ mod transparent_order_tests {
     fn an_on_top_draw_is_last() {
         assert_eq!(draw_layer(false, false, true, true), Overlay);
         assert!(Transparent < Overlay);
-        let mut a = [(Overlay, 5.0), (Transparent, 1.0), (Overlay, 50.0), (Opaque, 9.0)];
+        let mut a = [
+            (Overlay, 5.0),
+            (Transparent, 1.0),
+            (Overlay, 50.0),
+            (Opaque, 9.0),
+        ];
         a.sort_by(|x, y| cmp_draw_order(*x, *y));
-        assert_eq!(a, [(Opaque, 9.0), (Transparent, 1.0), (Overlay, 50.0), (Overlay, 5.0)]);
+        assert_eq!(
+            a,
+            [
+                (Opaque, 9.0),
+                (Transparent, 1.0),
+                (Overlay, 50.0),
+                (Overlay, 5.0)
+            ]
+        );
     }
 
     // A camera-locked batch's instance translations are offsets FROM THE VIEWER, so the
@@ -2063,7 +2436,11 @@ mod transparent_order_tests {
         let near_panel = [inst_at(0.0, 0.0, -100.0)];
         let far_panel = [inst_at(0.0, 0.0, -400.0)];
 
-        for cam in [Vec3::ZERO, Vec3::new(0.0, 0.0, -900.0), Vec3::new(650.0, 20.0, 480.0)] {
+        for cam in [
+            Vec3::ZERO,
+            Vec3::new(0.0, 0.0, -900.0),
+            Vec3::new(650.0, 20.0, 480.0),
+        ] {
             // The measure the batcher uses for a backdrop ignores `cam` entirely…
             let near = batch_sort_depth(&near_panel, Vec3::ZERO);
             let far = batch_sort_depth(&far_panel, Vec3::ZERO);
@@ -2101,7 +2478,10 @@ mod cutout_routing_tests {
     fn a_translucent_material_without_a_cutoff_blends() {
         assert!(draws_blended(false, 0.5, 0.0));
         assert!(!draws_blended(false, 1.0, 0.0));
-        assert!(draws_blended(true, 1.0, 0.0), "an explicit request always wins");
+        assert!(
+            draws_blended(true, 1.0, 0.0),
+            "an explicit request always wins"
+        );
     }
 
     /// The defect this closes: the cutoff material used to change buckets the moment its alpha

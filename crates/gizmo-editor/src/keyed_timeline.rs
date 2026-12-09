@@ -32,14 +32,20 @@ use crate::theme::palette::*;
 use gizmo_core::{Entity, World};
 use gizmo_physics_core::Transform;
 use gizmo_renderer::keyed_animation::{
-    AnimationClip, InterpolatedValue, Keyframes, PropertyKind, PropertyRegistry, KeyedAnimationPlayer, Track,
+    AnimationClip, InterpolatedValue, KeyedAnimationPlayer, Keyframes, PropertyKind,
+    PropertyRegistry, Track,
 };
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Draws the transform timeline for `entity`'s player; `false` when it has none.
-pub(crate) fn ui_keyed_animation(ui: &mut egui::Ui, world: &World, state: &mut EditorState, entity: Entity) -> bool {
+pub(crate) fn ui_keyed_animation(
+    ui: &mut egui::Ui,
+    world: &World,
+    state: &mut EditorState,
+    entity: Entity,
+) -> bool {
     // SAFETY: the editor UI runs single-threaded inside the egui draw; no concurrent World access.
     let mut players = unsafe { world.query_unchecked::<&mut KeyedAnimationPlayer>() };
     let Some(mut player) = players.get_mut(entity) else {
@@ -54,7 +60,15 @@ pub(crate) fn ui_keyed_animation(ui: &mut egui::Ui, world: &World, state: &mut E
     let registry = world.get_resource::<PropertyRegistry>();
     let registry = registry.as_deref();
 
-    let (key_now, add_property) = header(ui, world, entity, &mut player, clip.as_deref(), duration, registry);
+    let (key_now, add_property) = header(
+        ui,
+        world,
+        entity,
+        &mut player,
+        clip.as_deref(),
+        duration,
+        registry,
+    );
     ui.separator();
 
     if let Some(name) = add_property {
@@ -62,12 +76,23 @@ pub(crate) fn ui_keyed_animation(ui: &mut egui::Ui, world: &World, state: &mut E
         return true;
     }
     if key_now {
-        key_entity_now(ui, world, state, entity, &mut player, clip.as_deref(), registry);
+        key_entity_now(
+            ui,
+            world,
+            state,
+            entity,
+            &mut player,
+            clip.as_deref(),
+            registry,
+        );
         return true;
     }
 
     let Some(clip) = clip else {
-        crate::animation_panel::empty(ui, "Henüz anahtar yok — nesneyi yerleştir, oynatma kafasını kaydır, ◆ Key.");
+        crate::animation_panel::empty(
+            ui,
+            "Henüz anahtar yok — nesneyi yerleştir, oynatma kafasını kaydır, ◆ Key.",
+        );
         return true;
     };
 
@@ -83,7 +108,19 @@ pub(crate) fn ui_keyed_animation(ui: &mut egui::Ui, world: &World, state: &mut E
         if y + ROW > timeline.rect.bottom() {
             break;
         }
-        redraw |= track_row(ui, &painter, &timeline, i, y, track, world, state, entity, &mut player, registry);
+        redraw |= track_row(
+            ui,
+            &painter,
+            &timeline,
+            i,
+            y,
+            track,
+            world,
+            state,
+            entity,
+            &mut player,
+            registry,
+        );
     }
 
     timeline.playhead(&painter, player.elapsed_time);
@@ -179,10 +216,17 @@ fn add_property_now(
 ) {
     if let Some(value) = registry.and_then(|r| r.get(world, entity, name)) {
         let before = player.clip.clone();
-        if let Some(after) = add_property_track(before.as_deref(), player.elapsed_time, name, value) {
+        if let Some(after) = add_property_track(before.as_deref(), player.elapsed_time, name, value)
+        {
             player.clip = Some(Arc::new(after));
             player.target_entities.clear();
-            state.history.push(crate::history::EditorAction::TransformClipChanged { entity, before, after: player.clip.clone() });
+            state
+                .history
+                .push(crate::history::EditorAction::TransformClipChanged {
+                    entity,
+                    before,
+                    after: player.clip.clone(),
+                });
             state.has_unsaved_changes = true;
             ui.ctx().request_repaint();
         }
@@ -211,10 +255,21 @@ fn key_entity_now(
         .collect();
     if transform.is_some() || !values.is_empty() {
         let before = player.clip.clone();
-        let keyed = key_entity(before.as_deref(), player.elapsed_time, transform.as_ref(), &values);
+        let keyed = key_entity(
+            before.as_deref(),
+            player.elapsed_time,
+            transform.as_ref(),
+            &values,
+        );
         player.clip = Some(Arc::new(keyed));
         player.target_entities.clear();
-        state.history.push(crate::history::EditorAction::TransformClipChanged { entity, before, after: player.clip.clone() });
+        state
+            .history
+            .push(crate::history::EditorAction::TransformClipChanged {
+                entity,
+                before,
+                after: player.clip.clone(),
+            });
         state.has_unsaved_changes = true;
         ui.ctx().request_repaint();
     }
@@ -240,7 +295,11 @@ fn track_row(
     let rect = timeline.rect;
     let mut redraw = false;
     let row_rect = timeline.row(painter, i, y);
-    let target = if track.target_name.is_empty() { "this" } else { track.target_name.as_str() };
+    let target = if track.target_name.is_empty() {
+        "this"
+    } else {
+        track.target_name.as_str()
+    };
     let problem = property_problem(registry, world, entity, &player.target_entities, track);
     // The label stays in the gutter, left of the row's ◆: a long property name is cut there —
     // the whole of it on hover — rather than drawn under the ◆ and the keys.
@@ -249,24 +308,39 @@ fn track_row(
         egui::pos2(rect.left(), row_rect.top()),
         egui::pos2(rect.left() + GUTTER - LABEL_RESERVE, row_rect.bottom()),
     );
-    let label = painter.with_clip_rect(gutter.intersect(painter.clip_rect())).text(
-        egui::pos2(rect.left() + 6.0, row_rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        &text,
-        egui::FontId::proportional(10.0),
-        if problem.is_some() { WARNING } else { TEXT_BODY },
-    );
+    let label = painter
+        .with_clip_rect(gutter.intersect(painter.clip_rect()))
+        .text(
+            egui::pos2(rect.left() + 6.0, row_rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            &text,
+            egui::FontId::proportional(10.0),
+            if problem.is_some() {
+                WARNING
+            } else {
+                TEXT_BODY
+            },
+        );
     let cut = label.right() > gutter.right();
     if problem.is_some() || cut {
         let hover = match &problem {
             Some(why) => format!("{text}\n{why}"),
             None => text.clone(),
         };
-        ui.interact(label.intersect(gutter), ui.id().with(("transform_row_problem", i)), egui::Sense::hover()).on_hover_text(hover);
+        ui.interact(
+            label.intersect(gutter),
+            ui.id().with(("transform_row_problem", i)),
+            egui::Sense::hover(),
+        )
+        .on_hover_text(hover);
     }
     // A property row's own ◆: this row alone, at the field's value now.
     if let (Some(name), None) = (track.property.as_deref(), &problem) {
-        let owner = if track.target_name.is_empty() { Some(entity) } else { player.target_entities.get(&track.target_name).copied() };
+        let owner = if track.target_name.is_empty() {
+            Some(entity)
+        } else {
+            player.target_entities.get(&track.target_name).copied()
+        };
         let at = painter.text(
             egui::pos2(rect.left() + GUTTER - 4.0, row_rect.center().y),
             egui::Align2::RIGHT_CENTER,
@@ -275,14 +349,27 @@ fn track_row(
             ACCENT,
         );
         let key = ui
-            .interact(at.expand(2.0), ui.id().with(("transform_row_key", i)), egui::Sense::click())
+            .interact(
+                at.expand(2.0),
+                ui.id().with(("transform_row_key", i)),
+                egui::Sense::click(),
+            )
             .on_hover_text("Key this property at the playhead");
         if key.clicked() {
             if let Some(value) = owner.and_then(|o| registry?.get(world, o, name)) {
                 let before = player.clip.clone();
                 let time = player.elapsed_time;
-                if edit_clip(player, |c| c.tracks.get_mut(i)?.set_key(time, value)).flatten().is_some() {
-                    state.history.push(crate::history::EditorAction::TransformClipChanged { entity, before, after: player.clip.clone() });
+                if edit_clip(player, |c| c.tracks.get_mut(i)?.set_key(time, value))
+                    .flatten()
+                    .is_some()
+                {
+                    state
+                        .history
+                        .push(crate::history::EditorAction::TransformClipChanged {
+                            entity,
+                            before,
+                            after: player.clip.clone(),
+                        });
                     state.has_unsaved_changes = true;
                     redraw = true;
                 }
@@ -290,10 +377,18 @@ fn track_row(
         }
     }
     for (k, t) in track.keyframe_timestamps.iter().enumerate() {
-        let here = KeyframeRef { channel: TrackChannel::Translation, track: i, keyframe: k };
+        let here = KeyframeRef {
+            channel: TrackChannel::Translation,
+            track: i,
+            keyframe: k,
+        };
         let centre = egui::pos2(timeline.x_of(*t), row_rect.center().y);
         let hit = egui::Rect::from_center_size(centre, egui::vec2(HIT, ROW));
-        let resp = ui.interact(hit, ui.id().with(("transform_key", i, k)), egui::Sense::click_and_drag());
+        let resp = ui.interact(
+            hit,
+            ui.id().with(("transform_key", i, k)),
+            egui::Sense::click_and_drag(),
+        );
         if resp.drag_started() {
             state.anim_edit.dragging = Some(here);
             state.anim_edit.selected = Some(here);
@@ -303,12 +398,25 @@ fn track_row(
             state.anim_edit.selected = Some(here);
         }
         let dragged = state.anim_edit.dragging == Some(here);
-        key_mark(painter, centre, dragged, resp.hovered(), state.anim_edit.selected == Some(here));
+        key_mark(
+            painter,
+            centre,
+            dragged,
+            resp.hovered(),
+            state.anim_edit.selected == Some(here),
+        );
         if dragged {
             if let Some(pos) = resp.interact_pointer_pos() {
                 // The index follows the key: a retime can carry it past its neighbours.
-                if let Some(landed) = edit_clip(player, |c| c.tracks.get_mut(i)?.retime_key(k, timeline.time_at(pos.x))).flatten() {
-                    state.anim_edit.dragging = Some(KeyframeRef { keyframe: landed, ..here });
+                if let Some(landed) = edit_clip(player, |c| {
+                    c.tracks.get_mut(i)?.retime_key(k, timeline.time_at(pos.x))
+                })
+                .flatten()
+                {
+                    state.anim_edit.dragging = Some(KeyframeRef {
+                        keyframe: landed,
+                        ..here
+                    });
                     state.anim_edit.selected = state.anim_edit.dragging;
                     redraw = true;
                 }
@@ -316,7 +424,13 @@ fn track_row(
         }
         if resp.drag_stopped() {
             if let Some(before) = state.transform_drag_original.take() {
-                state.history.push(crate::history::EditorAction::TransformClipChanged { entity, before, after: player.clip.clone() });
+                state
+                    .history
+                    .push(crate::history::EditorAction::TransformClipChanged {
+                        entity,
+                        before,
+                        after: player.clip.clone(),
+                    });
                 state.has_unsaved_changes = true;
             }
             state.anim_edit.dragging = None;
@@ -366,7 +480,11 @@ fn property_problem(
     if track.keyframes.kind() != Some(kind) {
         return Some(format!("`{name}` is a {kind}; this track's keys are not"));
     }
-    let target = if track.target_name.is_empty() { Some(entity) } else { resolved.get(&track.target_name).copied() };
+    let target = if track.target_name.is_empty() {
+        Some(entity)
+    } else {
+        resolved.get(&track.target_name).copied()
+    };
     match target {
         Some(t) if registry.get(world, t, name).is_none() => {
             let component = name.split('.').next().unwrap_or(name);
@@ -386,14 +504,27 @@ pub(crate) fn property_choices(
     clip: Option<&AnimationClip>,
 ) -> Vec<(String, PropertyKind)> {
     let tracked = |name: &str| {
-        clip.is_some_and(|c| c.tracks.iter().any(|t| t.target_name.is_empty() && t.property.as_deref() == Some(name)))
+        clip.is_some_and(|c| {
+            c.tracks
+                .iter()
+                .any(|t| t.target_name.is_empty() && t.property.as_deref() == Some(name))
+        })
     };
-    registry.properties_of(world, entity).filter(|(n, _)| !tracked(n)).map(|(n, k)| (n.to_owned(), k)).collect()
+    registry
+        .properties_of(world, entity)
+        .filter(|(n, _)| !tracked(n))
+        .map(|(n, k)| (n.to_owned(), k))
+        .collect()
 }
 
 /// `clip` (a new one when there is none) with a track for `property` of the player's own entity,
 /// keyed once at `time` with `value`; `None` when `value` is not a property value.
-pub(crate) fn add_property_track(clip: Option<&AnimationClip>, time: f32, property: &str, value: InterpolatedValue) -> Option<AnimationClip> {
+pub(crate) fn add_property_track(
+    clip: Option<&AnimationClip>,
+    time: f32,
+    property: &str,
+    value: InterpolatedValue,
+) -> Option<AnimationClip> {
     let kind = value.kind()?;
     let mut track = Track::property("", property, Vec::new(), Keyframes::empty(kind)).ok()?;
     track.set_key(time, value)?;
@@ -405,8 +536,17 @@ pub(crate) fn add_property_track(clip: Option<&AnimationClip>, time: f32, proper
 /// `clip` (a new one when there is none) with `property` of the player's own entity keyed at `time`
 /// to `value`: into its track when it has one, into a new track when not. `None` when `value` is not
 /// a property value or not of the track's kind.
-pub(crate) fn key_property(clip: Option<&AnimationClip>, time: f32, property: &str, value: InterpolatedValue) -> Option<AnimationClip> {
-    let tracked = clip.and_then(|c| c.tracks.iter().position(|t| t.target_name.is_empty() && t.property.as_deref() == Some(property)));
+pub(crate) fn key_property(
+    clip: Option<&AnimationClip>,
+    time: f32,
+    property: &str,
+    value: InterpolatedValue,
+) -> Option<AnimationClip> {
+    let tracked = clip.and_then(|c| {
+        c.tracks
+            .iter()
+            .position(|t| t.target_name.is_empty() && t.property.as_deref() == Some(property))
+    });
     match (clip, tracked) {
         (Some(clip), Some(i)) => {
             let mut clip = clip.clone();
@@ -445,7 +585,11 @@ pub(crate) fn key_entity(
 ) -> AnimationClip {
     let mut clip = clip.cloned().unwrap_or_else(new_clip);
     for (name, value) in properties {
-        if let Some(track) = clip.tracks.iter_mut().find(|t| t.target_name.is_empty() && t.property.as_deref() == Some(name.as_str())) {
+        if let Some(track) = clip
+            .tracks
+            .iter_mut()
+            .find(|t| t.target_name.is_empty() && t.property.as_deref() == Some(name.as_str()))
+        {
             track.set_key(time, *value);
         }
     }
@@ -458,11 +602,9 @@ pub(crate) fn key_entity(
         InterpolatedValue::Scale(transform.scale),
     ];
     for value in values {
-        match clip
-            .tracks
-            .iter_mut()
-            .find(|t| t.target_name.is_empty() && t.property.is_none() && same_channel(&t.keyframes, &value))
-        {
+        match clip.tracks.iter_mut().find(|t| {
+            t.target_name.is_empty() && t.property.is_none() && same_channel(&t.keyframes, &value)
+        }) {
             Some(track) => {
                 track.set_key(time, value);
             }
@@ -483,7 +625,10 @@ pub(crate) fn key_entity(
 }
 
 /// The player's clip with `edit` applied, put back whole (the clip is shared behind an `Arc`).
-fn edit_clip<R>(player: &mut KeyedAnimationPlayer, edit: impl FnOnce(&mut AnimationClip) -> R) -> Option<R> {
+fn edit_clip<R>(
+    player: &mut KeyedAnimationPlayer,
+    edit: impl FnOnce(&mut AnimationClip) -> R,
+) -> Option<R> {
     let mut clip = (**player.clip.as_ref()?).clone();
     let out = edit(&mut clip);
     player.clip = Some(Arc::new(clip));
@@ -492,11 +637,26 @@ fn edit_clip<R>(player: &mut KeyedAnimationPlayer, edit: impl FnOnce(&mut Animat
 }
 
 /// Removes key `k` of track `track`, recording the undo; whether there was one.
-fn remove_key(player: &mut KeyedAnimationPlayer, state: &mut EditorState, entity: Entity, track: usize, k: usize) -> bool {
+fn remove_key(
+    player: &mut KeyedAnimationPlayer,
+    state: &mut EditorState,
+    entity: Entity,
+    track: usize,
+    k: usize,
+) -> bool {
     let before = player.clip.clone();
-    let removed = edit_clip(player, |c| c.tracks.get_mut(track).is_some_and(|t| t.remove_key(k))).unwrap_or(false);
+    let removed = edit_clip(player, |c| {
+        c.tracks.get_mut(track).is_some_and(|t| t.remove_key(k))
+    })
+    .unwrap_or(false);
     if removed {
-        state.history.push(crate::history::EditorAction::TransformClipChanged { entity, before, after: player.clip.clone() });
+        state
+            .history
+            .push(crate::history::EditorAction::TransformClipChanged {
+                entity,
+                before,
+                after: player.clip.clone(),
+            });
         state.has_unsaved_changes = true;
         state.anim_edit.selected = None;
     }
@@ -509,20 +669,32 @@ mod tests {
     use egui::{Event, PointerButton, Pos2};
     use gizmo_math::Vec3;
 
-    fn frame(ctx: &egui::Context, world: &World, state: &mut EditorState, events: Vec<Event>) -> egui::FullOutput {
+    fn frame(
+        ctx: &egui::Context,
+        world: &World,
+        state: &mut EditorState,
+        events: Vec<Event>,
+    ) -> egui::FullOutput {
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(900.0, 300.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                Pos2::ZERO,
+                egui::vec2(900.0, 300.0),
+            )),
             events,
             ..Default::default()
         };
-        ctx.run_ui(input, |ui| crate::animation_panel::ui_animation(ui, world, state))
+        ctx.run_ui(input, |ui| {
+            crate::animation_panel::ui_animation(ui, world, state)
+        })
     }
 
     /// Every text the frame painted, with where.
     fn texts(output: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
         fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
             match shape {
-                egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+                egui::Shape::Text(t) => {
+                    out.push((t.galley.text().to_string(), t.visual_bounding_rect()))
+                }
                 egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
                 _ => {}
             }
@@ -537,10 +709,19 @@ mod tests {
     /// Clicks the text `label` the last frame painted.
     fn click(ctx: &egui::Context, world: &World, state: &mut EditorState, label: &str) {
         let shown = frame(ctx, world, state, vec![]);
-        let at = texts(&shown).into_iter().find(|(t, _)| t == label).map(|(_, r)| r.center()).unwrap_or_else(|| panic!("no `{label}` drawn"));
+        let at = texts(&shown)
+            .into_iter()
+            .find(|(t, _)| t == label)
+            .map(|(_, r)| r.center())
+            .unwrap_or_else(|| panic!("no `{label}` drawn"));
         shown.drop_without_applying_deltas();
         frame(ctx, world, state, vec![Event::PointerMoved(at)]).drop_without_applying_deltas();
-        let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let press = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
         frame(ctx, world, state, vec![press(true)]).drop_without_applying_deltas();
         frame(ctx, world, state, vec![press(false)]).drop_without_applying_deltas();
     }
@@ -578,22 +759,42 @@ mod tests {
         }
         click(&ctx, &world, &mut state, "◆ Key");
 
-        let clip = world.get::<KeyedAnimationPlayer>(e).and_then(|p| p.clip.clone()).expect("a clip was made");
+        let clip = world
+            .get::<KeyedAnimationPlayer>(e)
+            .and_then(|p| p.clip.clone())
+            .expect("a clip was made");
         assert_eq!(clip.tracks.len(), 3, "position, rotation, scale");
-        assert!(clip.tracks.iter().all(|t| t.keyframe_timestamps == vec![0.0, 1.0] && t.target_name.is_empty()));
-        assert_eq!(translation_at(&world, e, 0.5), Some(Vec3::new(2.0, 0.0, 0.0)));
+        assert!(clip
+            .tracks
+            .iter()
+            .all(|t| t.keyframe_timestamps == vec![0.0, 1.0] && t.target_name.is_empty()));
+        assert_eq!(
+            translation_at(&world, e, 0.5),
+            Some(Vec3::new(2.0, 0.0, 0.0))
+        );
         let drawn = frame(&ctx, &world, &mut state, vec![]);
         let labels: Vec<String> = texts(&drawn).into_iter().map(|(t, _)| t).collect();
         drawn.drop_without_applying_deltas();
         for row in ["this  position", "this  rotation", "this  scale"] {
-            assert!(labels.iter().any(|l| l == row), "`{row}` is not drawn: {labels:?}");
+            assert!(
+                labels.iter().any(|l| l == row),
+                "`{row}` is not drawn: {labels:?}"
+            );
         }
 
         state.history.undo(&mut world);
-        let keys = world.get::<KeyedAnimationPlayer>(e).and_then(|p| p.clip.as_ref().map(|c| c.tracks[0].keyframe_timestamps.clone()));
+        let keys = world.get::<KeyedAnimationPlayer>(e).and_then(|p| {
+            p.clip
+                .as_ref()
+                .map(|c| c.tracks[0].keyframe_timestamps.clone())
+        });
         assert_eq!(keys, Some(vec![0.0]), "undone: the first key alone");
         state.history.redo(&mut world);
-        assert_eq!(translation_at(&world, e, 1.0), Some(Vec3::new(4.0, 0.0, 0.0)), "redone");
+        assert_eq!(
+            translation_at(&world, e, 1.0),
+            Some(Vec3::new(4.0, 0.0, 0.0)),
+            "redone"
+        );
     }
 
     // ── Property tracks ───────────────────────────────────────────────────────────────────────
@@ -605,7 +806,10 @@ mod tests {
     fn lamp(intensity: f32) -> (World, Entity, EditorState) {
         let mut world = World::new();
         let mut registry = PropertyRegistry::default();
-        assert!(gizmo_renderer::keyed_animation::engine_properties(&mut registry).is_empty(), "the engine's names");
+        assert!(
+            gizmo_renderer::keyed_animation::engine_properties(&mut registry).is_empty(),
+            "the engine's names"
+        );
         world.insert_resource(registry);
         let e = world.spawn();
         world.add_component(e, Transform::new(Vec3::ZERO));
@@ -624,7 +828,9 @@ mod tests {
     }
 
     fn clip_of(world: &World, e: Entity) -> Option<Arc<AnimationClip>> {
-        world.get::<KeyedAnimationPlayer>(e).and_then(|p| p.clip.clone())
+        world
+            .get::<KeyedAnimationPlayer>(e)
+            .and_then(|p| p.clip.clone())
     }
 
     fn set_playhead(world: &mut World, e: Entity, t: f32) {
@@ -643,19 +849,37 @@ mod tests {
         click(&ctx, &world, &mut state, "+ Property");
         let shown = labels(&ctx, &world, &mut state);
         for wanted in ["PointLight", "intensity", "radius", "color"] {
-            assert!(shown.iter().any(|l| l == wanted), "`{wanted}` is not offered: {shown:?}");
+            assert!(
+                shown.iter().any(|l| l == wanted),
+                "`{wanted}` is not offered: {shown:?}"
+            );
         }
         for unwanted in ["Camera", "fov", "Material", "albedo", "Sprite"] {
-            assert!(!shown.iter().any(|l| l == unwanted), "`{unwanted}` is offered, and the entity has none: {shown:?}");
+            assert!(
+                !shown.iter().any(|l| l == unwanted),
+                "`{unwanted}` is offered, and the entity has none: {shown:?}"
+            );
         }
 
         let registry = world.get_resource::<PropertyRegistry>().unwrap();
         let all = property_choices(&registry, &world, e, None);
-        assert!(all.iter().all(|(n, _)| n.starts_with("PointLight.")), "{all:?}");
-        let tracked = add_property_track(None, 0.0, "PointLight.intensity", InterpolatedValue::Scalar(1.0)).unwrap();
+        assert!(
+            all.iter().all(|(n, _)| n.starts_with("PointLight.")),
+            "{all:?}"
+        );
+        let tracked = add_property_track(
+            None,
+            0.0,
+            "PointLight.intensity",
+            InterpolatedValue::Scalar(1.0),
+        )
+        .unwrap();
         let rest = property_choices(&registry, &world, e, Some(&tracked));
         assert_eq!(rest.len(), all.len() - 1);
-        assert!(!rest.iter().any(|(n, _)| n == "PointLight.intensity"), "already tracked");
+        assert!(
+            !rest.iter().any(|(n, _)| n == "PointLight.intensity"),
+            "already tracked"
+        );
     }
 
     /// **Picking a property makes its track with one key, at the playhead, of the field's value now**
@@ -676,7 +900,10 @@ mod tests {
         assert_eq!(t.keyframes.value(0), InterpolatedValue::Scalar(3.0));
         assert_eq!(state.history.undo_stack().len(), 1, "one undo entry");
         let drawn = labels(&ctx, &world, &mut state);
-        assert!(drawn.iter().any(|l| l == "this  PointLight.intensity"), "the row is drawn under its name: {drawn:?}");
+        assert!(
+            drawn.iter().any(|l| l == "this  PointLight.intensity"),
+            "the row is drawn under its name: {drawn:?}"
+        );
         state.history.undo(&mut world);
         assert!(clip_of(&world, e).is_none(), "undone: no clip again");
     }
@@ -686,7 +913,13 @@ mod tests {
     #[test]
     fn key_button_records_transform_and_existing_property_tracks() {
         let (mut world, e, mut state) = lamp(1.0);
-        let start = add_property_track(None, 0.0, "PointLight.intensity", InterpolatedValue::Scalar(1.0)).unwrap();
+        let start = add_property_track(
+            None,
+            0.0,
+            "PointLight.intensity",
+            InterpolatedValue::Scalar(1.0),
+        )
+        .unwrap();
         if let Some(mut p) = world.query_mut::<&mut KeyedAnimationPlayer>().get_mut(e) {
             p.clip = Some(Arc::new(start));
         }
@@ -700,7 +933,11 @@ mod tests {
         let light = clip.tracks.iter().find(|t| t.property.is_some()).unwrap();
         assert_eq!(light.keyframe_timestamps, vec![0.0, 1.0]);
         assert_eq!(light.sample(0.5), InterpolatedValue::Scalar(3.5));
-        assert_eq!(clip.tracks.len(), 4, "the property track, and position, rotation, scale made now");
+        assert_eq!(
+            clip.tracks.len(),
+            4,
+            "the property track, and position, rotation, scale made now"
+        );
         assert_eq!(state.history.undo_stack().len(), 1, "one undo entry");
 
         // The row's own ◆, at 2 s with the light at 2: that track gets a key, the others do not.
@@ -718,7 +955,15 @@ mod tests {
         assert_eq!(state.history.undo_stack().len(), 2);
 
         // The pure function: a property with no track is not given one by ◆ Key.
-        let keyed = key_entity(None, 0.0, None, &[("PointLight.intensity".into(), InterpolatedValue::Scalar(1.0))]);
+        let keyed = key_entity(
+            None,
+            0.0,
+            None,
+            &[(
+                "PointLight.intensity".into(),
+                InterpolatedValue::Scalar(1.0),
+            )],
+        );
         assert!(keyed.tracks.is_empty());
     }
 
@@ -727,17 +972,23 @@ mod tests {
         fn walk(shape: &egui::Shape, label: &str, out: &mut Option<egui::Color32>) {
             match shape {
                 egui::Shape::Text(t) if t.galley.text() == label => {
-                    *out = Some(
-                        t.override_text_color
-                            .unwrap_or_else(|| t.galley.job.sections.first().map_or(t.fallback_color, |s| s.format.color)),
-                    )
+                    *out = Some(t.override_text_color.unwrap_or_else(|| {
+                        t.galley
+                            .job
+                            .sections
+                            .first()
+                            .map_or(t.fallback_color, |s| s.format.color)
+                    }))
                 }
                 egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, label, out)),
                 _ => {}
             }
         }
         let mut out = None;
-        output.shapes.iter().for_each(|s| walk(&s.shape, label, &mut out));
+        output
+            .shapes
+            .iter()
+            .for_each(|s| walk(&s.shape, label, &mut out));
         out
     }
 
@@ -746,9 +997,19 @@ mod tests {
     #[test]
     fn unresolved_property_row_draws_warning() {
         let (mut world, e, mut state) = lamp(1.0);
-        let mut clip = add_property_track(None, 0.0, "PointLight.intensity", InterpolatedValue::Scalar(1.0)).unwrap();
-        clip.tracks.push(Track::property("", "Nope.field", vec![0.0], Keyframes::Scalar(vec![1.0])).unwrap());
-        clip.tracks.push(Track::property("", "Camera.fov", vec![0.0], Keyframes::Scalar(vec![1.0])).unwrap());
+        let mut clip = add_property_track(
+            None,
+            0.0,
+            "PointLight.intensity",
+            InterpolatedValue::Scalar(1.0),
+        )
+        .unwrap();
+        clip.tracks.push(
+            Track::property("", "Nope.field", vec![0.0], Keyframes::Scalar(vec![1.0])).unwrap(),
+        );
+        clip.tracks.push(
+            Track::property("", "Camera.fov", vec![0.0], Keyframes::Scalar(vec![1.0])).unwrap(),
+        );
         if let Some(mut p) = world.query_mut::<&mut KeyedAnimationPlayer>().get_mut(e) {
             p.clip = Some(Arc::new(clip));
         }
@@ -756,7 +1017,10 @@ mod tests {
         let shown = frame(&ctx, &world, &mut state, vec![]);
         assert_eq!(colour_of(&shown, "this  Nope.field"), Some(WARNING));
         assert_eq!(colour_of(&shown, "this  Camera.fov"), Some(WARNING));
-        assert_eq!(colour_of(&shown, "this  PointLight.intensity"), Some(TEXT_BODY));
+        assert_eq!(
+            colour_of(&shown, "this  PointLight.intensity"),
+            Some(TEXT_BODY)
+        );
         shown.drop_without_applying_deltas();
 
         let registry = world.get_resource::<PropertyRegistry>().unwrap();
@@ -773,7 +1037,14 @@ mod tests {
     #[test]
     fn long_property_label_is_clipped_to_the_gutter() {
         let (mut world, e, mut state) = lamp(1.0);
-        world.add_component(e, gizmo_renderer::components::DirectionalLight::new(Vec3::ONE, 1.0, gizmo_renderer::components::LightRole::Sun));
+        world.add_component(
+            e,
+            gizmo_renderer::components::DirectionalLight::new(
+                Vec3::ONE,
+                1.0,
+                gizmo_renderer::components::LightRole::Sun,
+            ),
+        );
         let name = "DirectionalLight.contact_shadow_length";
         let clip = add_property_track(None, 0.0, name, InterpolatedValue::Scalar(0.1)).unwrap();
         if let Some(mut p) = world.query_mut::<&mut KeyedAnimationPlayer>().get_mut(e) {
@@ -786,16 +1057,26 @@ mod tests {
             .shapes
             .iter()
             .filter_map(|c| match &c.shape {
-                egui::Shape::Text(t) if t.galley.text() == label => Some((t.visual_bounding_rect(), c.clip_rect)),
+                egui::Shape::Text(t) if t.galley.text() == label => {
+                    Some((t.visual_bounding_rect(), c.clip_rect))
+                }
                 _ => None,
             })
             .collect();
         assert_eq!(clipped.len(), 1, "the row's label is painted once");
         let (text, clip) = clipped[0];
-        let diamond = texts(&shown).into_iter().find(|(t, r)| t == "◆" && (r.center().y - text.center().y).abs() < 2.0);
+        let diamond = texts(&shown)
+            .into_iter()
+            .find(|(t, r)| t == "◆" && (r.center().y - text.center().y).abs() < 2.0);
         let (_, diamond) = diamond.expect("the property row has its own ◆");
-        assert!(text.right() > diamond.left(), "the name is long enough to matter: {text:?} vs ◆ {diamond:?}");
-        assert!(clip.right() <= diamond.left(), "the label is clipped left of the ◆: clip {clip:?}, ◆ {diamond:?}");
+        assert!(
+            text.right() > diamond.left(),
+            "the name is long enough to matter: {text:?} vs ◆ {diamond:?}"
+        );
+        assert!(
+            clip.right() <= diamond.left(),
+            "the label is clipped left of the ◆: clip {clip:?}, ◆ {diamond:?}"
+        );
         shown.drop_without_applying_deltas();
     }
 
@@ -805,6 +1086,9 @@ mod tests {
         let a = key_entity(None, 0.5, Some(&Transform::new(Vec3::X)), &[]);
         let b = key_entity(Some(&a), 0.5, Some(&Transform::new(Vec3::Y)), &[]);
         assert!(b.tracks.iter().all(|t| t.keyframe_timestamps.len() == 1));
-        assert_eq!(b.tracks[0].sample(0.5), InterpolatedValue::Translation(Vec3::Y));
+        assert_eq!(
+            b.tracks[0].sample(0.5),
+            InterpolatedValue::Translation(Vec3::Y)
+        );
     }
 }

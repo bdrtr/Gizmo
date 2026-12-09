@@ -62,7 +62,14 @@ pub struct LocalExposureSettings {
 
 impl Default for LocalExposureSettings {
     fn default() -> Self {
-        Self { highlight_contrast: 1.0, shadow_contrast: 1.0, pivot: 0.18, detail: 1.0, blur_cells: 1.5, blur_bins: 1.0 }
+        Self {
+            highlight_contrast: 1.0,
+            shadow_contrast: 1.0,
+            pivot: 0.18,
+            detail: 1.0,
+            blur_cells: 1.5,
+            blur_bins: 1.0,
+        }
     }
 }
 
@@ -80,7 +87,12 @@ impl LocalParams {
     fn new(settings: &LocalExposureSettings, on: bool) -> Self {
         Self {
             grid: [0, 0, BINS, CELL],
-            range: [LOG2_RANGE.0, LOG2_RANGE.1, settings.blur_cells.max(0.0), settings.blur_bins.max(0.0)],
+            range: [
+                LOG2_RANGE.0,
+                LOG2_RANGE.1,
+                settings.blur_cells.max(0.0),
+                settings.blur_bins.max(0.0),
+            ],
             shape: [
                 settings.highlight_contrast.max(0.0),
                 settings.shadow_contrast.max(0.0),
@@ -127,7 +139,11 @@ pub fn composite_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             wgpu::BindGroupLayoutEntry {
                 binding: 2,
                 visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
                 count: None,
             },
         ],
@@ -149,7 +165,11 @@ fn grid_sampler(device: &wgpu::Device) -> wgpu::Sampler {
 fn grid_texture(device: &wgpu::Device, label: &str, size: [u32; 3]) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: size[2] },
+        size: wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: size[2],
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D3,
@@ -159,14 +179,29 @@ fn grid_texture(device: &wgpu::Device, label: &str, size: [u32; 3]) -> wgpu::Tex
     })
 }
 
-fn composite_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, grid: &wgpu::TextureView, sampler: &wgpu::Sampler, params: &wgpu::Buffer) -> wgpu::BindGroup {
+fn composite_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    grid: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+    params: &wgpu::Buffer,
+) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("local_exposure_composite"),
         layout,
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(grid) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-            wgpu::BindGroupEntry { binding: 2, resource: params.as_entire_binding() },
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(grid),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: params.as_entire_binding(),
+            },
         ],
     })
 }
@@ -174,14 +209,19 @@ fn composite_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, grid: 
 /// The neutral group 5: a one-texel grid and parameters that say "off".
 pub fn build_binding(device: &wgpu::Device) -> LocalExposureBinding {
     let layout = composite_layout(device);
-    let grid = grid_texture(device, "local_exposure_neutral_grid", [1, 1, 1]).create_view(&Default::default());
+    let grid = grid_texture(device, "local_exposure_neutral_grid", [1, 1, 1])
+        .create_view(&Default::default());
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("local_exposure_neutral_params"),
         contents: bytemuck::bytes_of(&LocalParams::new(&LocalExposureSettings::default(), false)),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let neutral_bind_group = composite_group(device, &layout, &grid, &grid_sampler(device), &params);
-    LocalExposureBinding { layout, neutral_bind_group }
+    let neutral_bind_group =
+        composite_group(device, &layout, &grid, &grid_sampler(device), &params);
+    LocalExposureBinding {
+        layout,
+        neutral_bind_group,
+    }
 }
 
 /// One grid, for one frame size: its two textures (built into the first, blurred back and forth), the
@@ -225,7 +265,11 @@ impl LocalExposureState {
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
                 count: None,
             }],
         });
@@ -272,7 +316,11 @@ impl LocalExposureState {
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
             ],
@@ -303,7 +351,10 @@ impl LocalExposureState {
         let params_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("local_exposure_params"),
             layout: &params_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: params_buffer.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: params_buffer.as_entire_binding(),
+            }],
         });
         let axis_buffers = [[1i32, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]].map(|axis| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -336,40 +387,90 @@ impl LocalExposureState {
             let dims = [size[0].div_ceil(CELL), size[1].div_ceil(CELL), BINS];
             let a = grid_texture(device, "local_exposure_grid_a", dims);
             let b = grid_texture(device, "local_exposure_grid_b", dims);
-            let (va, vb) = (a.create_view(&Default::default()), b.create_view(&Default::default()));
+            let (va, vb) = (
+                a.create_view(&Default::default()),
+                b.create_view(&Default::default()),
+            );
             // x: a → b, y: b → a, bins: a → b. The result is in b.
             let blur = |from: &wgpu::TextureView, to: &wgpu::TextureView, axis: &wgpu::Buffer| {
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("local_exposure_blur"),
                     layout: &self.blur_layout,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(from) },
-                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(to) },
-                        wgpu::BindGroupEntry { binding: 4, resource: axis.as_entire_binding() },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::TextureView(from),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: wgpu::BindingResource::TextureView(to),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: axis.as_entire_binding(),
+                        },
                     ],
                 })
             };
-            let blur_groups = [blur(&va, &vb, &self.axis_buffers[0]), blur(&vb, &va, &self.axis_buffers[1]), blur(&va, &vb, &self.axis_buffers[2])];
-            let composite = composite_group(device, &self.composite_layout, &vb, &self.sampler, &self.params_buffer);
-            self.grid = Some(Grid { size, dims, a, blur_groups, composite });
+            let blur_groups = [
+                blur(&va, &vb, &self.axis_buffers[0]),
+                blur(&vb, &va, &self.axis_buffers[1]),
+                blur(&va, &vb, &self.axis_buffers[2]),
+            ];
+            let composite = composite_group(
+                device,
+                &self.composite_layout,
+                &vb,
+                &self.sampler,
+                &self.params_buffer,
+            );
+            self.grid = Some(Grid {
+                size,
+                dims,
+                a,
+                blur_groups,
+                composite,
+            });
         }
-        queue.write_buffer(&self.params_buffer, 0, bytemuck::bytes_of(&LocalParams::new(&self.settings, true)));
+        queue.write_buffer(
+            &self.params_buffer,
+            0,
+            bytemuck::bytes_of(&LocalParams::new(&self.settings, true)),
+        );
     }
 
     /// Records the grid's build from `hdr_view` and its three blurs. After [`prepare`](Self::prepare),
     /// with the scene in the HDR target, before the composite reads
     /// [`composite_bind_group`](Self::composite_bind_group).
-    pub fn record(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, hdr_view: &wgpu::TextureView) {
-        let Some(grid) = self.grid.as_ref() else { return };
+    pub fn record(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        hdr_view: &wgpu::TextureView,
+    ) {
+        let Some(grid) = self.grid.as_ref() else {
+            return;
+        };
         let build_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("local_exposure_build"),
             layout: &self.build_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(hdr_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&grid.a.create_view(&Default::default())) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(hdr_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &grid.a.create_view(&Default::default()),
+                    ),
+                },
             ],
         });
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("local_exposure"), timestamp_writes: None });
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("local_exposure"),
+            timestamp_writes: None,
+        });
         pass.set_bind_group(0, &self.params_group, &[]);
         pass.set_pipeline(&self.build_pipeline);
         pass.set_bind_group(1, &build_group, &[]);
@@ -377,7 +478,11 @@ impl LocalExposureState {
         pass.set_pipeline(&self.blur_pipeline);
         for group in &grid.blur_groups {
             pass.set_bind_group(1, group, &[]);
-            pass.dispatch_workgroups(grid.dims[0].div_ceil(4), grid.dims[1].div_ceil(4), grid.dims[2].div_ceil(4));
+            pass.dispatch_workgroups(
+                grid.dims[0].div_ceil(4),
+                grid.dims[1].div_ceil(4),
+                grid.dims[2].div_ceil(4),
+            );
         }
     }
 

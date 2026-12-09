@@ -30,8 +30,8 @@
 //! ## Kontroller
 //!   * **Sağ-tık + fare** — bak · **WASDQE** — kamera · **Shift** — hızlı hareket
 
-use gizmo::core::system::{IntoSystemConfig, Phase, Res, ResMut};
 use gizmo::core::query::Query;
+use gizmo::core::system::{IntoSystemConfig, Phase, Res, ResMut};
 use gizmo::core::time::PhysicsTime;
 use gizmo::prelude::*;
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
@@ -126,12 +126,20 @@ fn main() {
                     ui.label(format!(
                         "sabit dt: {:.4} s  ({:.0} Hz)",
                         stats.fixed_dt,
-                        if stats.fixed_dt > 0.0 { 1.0 / stats.fixed_dt } else { 0.0 }
+                        if stats.fixed_dt > 0.0 {
+                            1.0 / stats.fixed_dt
+                        } else {
+                            0.0
+                        }
                     ));
                     ui.label(format!(
                         "kare dt : {:.4} s  ({:.0} FPS)",
                         stats.frame_dt,
-                        if stats.frame_dt > 0.0 { 1.0 / stats.frame_dt } else { 0.0 }
+                        if stats.frame_dt > 0.0 {
+                            1.0 / stats.frame_dt
+                        } else {
+                            0.0
+                        }
                     ));
                     ui.label(format!(
                         "toplam: {} sabit adım / {} kare",
@@ -141,14 +149,21 @@ fn main() {
                     ui.label("kare başına sabit adım:");
                     let total: u32 = stats.histogram.iter().sum::<u32>().max(1);
                     for (i, count) in stats.histogram.iter().enumerate() {
-                        let label = if i == 3 { "3+".to_string() } else { i.to_string() };
+                        let label = if i == 3 {
+                            "3+".to_string()
+                        } else {
+                            i.to_string()
+                        };
                         ui.label(format!(
                             "  {label} adım: {count}  (%{:.1})",
                             *count as f32 / total as f32 * 100.0
                         ));
                     }
                     ui.separator();
-                    ui.label(format!("alpha (son adımdan beri biriken): {:.3}", stats.alpha));
+                    ui.label(format!(
+                        "alpha (son adımdan beri biriken): {:.3}",
+                        stats.alpha
+                    ));
                 });
         })
         .run()

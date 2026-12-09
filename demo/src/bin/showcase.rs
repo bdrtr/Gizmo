@@ -130,11 +130,7 @@ fn main() {
             );
             world.add_component(
                 cam_entity,
-                Camera::new(
-                    std::f32::consts::FRAC_PI_3,
-                    0.1,
-                    5000.0,
-                    true),
+                Camera::new(std::f32::consts::FRAC_PI_3, 0.1, 5000.0, true),
             );
             world.add_component(cam_entity, EntityName("Kamera".into()));
             game.cam_id = cam_entity;
@@ -320,7 +316,10 @@ fn main() {
                 trans.update_local_matrix();
             }
 
-            if let Some(mut light) = world.query_mut::<&mut DirectionalLight>().get_mut(state.sun_id) {
+            if let Some(mut light) = world
+                .query_mut::<&mut DirectionalLight>()
+                .get_mut(state.sun_id)
+            {
                 if !is_day {
                     // Gece: Ay ışığı (mavi/karanlık)
                     light.color = Vec3::new(0.1, 0.2, 0.4);
@@ -356,7 +355,10 @@ fn main() {
             let orbit_radius = 5.0;
             let speed = 2.0;
 
-            if let Some(mut trans) = world.query_mut::<&mut Transform>().get_mut(state.light_1_id) {
+            if let Some(mut trans) = world
+                .query_mut::<&mut Transform>()
+                .get_mut(state.light_1_id)
+            {
                 let angle = state.time * speed;
                 trans.position = pillar_pos
                     + Vec3::new(
@@ -366,7 +368,10 @@ fn main() {
                     );
                 trans.update_local_matrix();
             }
-            if let Some(mut trans) = world.query_mut::<&mut Transform>().get_mut(state.light_2_id) {
+            if let Some(mut trans) = world
+                .query_mut::<&mut Transform>()
+                .get_mut(state.light_2_id)
+            {
                 let angle = state.time * speed + 2.094; // 120 derece ofset
                 trans.position = pillar_pos
                     + Vec3::new(
@@ -376,7 +381,10 @@ fn main() {
                     );
                 trans.update_local_matrix();
             }
-            if let Some(mut trans) = world.query_mut::<&mut Transform>().get_mut(state.light_3_id) {
+            if let Some(mut trans) = world
+                .query_mut::<&mut Transform>()
+                .get_mut(state.light_3_id)
+            {
                 let angle = state.time * speed + 4.188; // 240 derece ofset
                 trans.position = pillar_pos
                     + Vec3::new(
@@ -535,7 +543,10 @@ fn main() {
             look.dof_focus_dist = state.dof_focus_dist;
             look.dof_focus_range = state.dof_focus_range;
             look.dof_blur_size = state.dof_blur_size;
-            let current = world.query::<&gizmo::renderer::components::PostProcess>().get(state.cam_id).copied();
+            let current = world
+                .query::<&gizmo::renderer::components::PostProcess>()
+                .get(state.cam_id)
+                .copied();
             if current != Some(look) {
                 if let Some(cam) = world.live(state.cam_id) {
                     world.add_component(cam, look);
@@ -764,7 +775,9 @@ impl GpuControls {
 fn showcase_gpu() -> impl FnMut(&World, &mut Renderer) + Send + 'static {
     let mut grabbed: Option<usize> = None;
     move |game, renderer| {
-        let Some(controls) = game.get_resource::<GpuControls>().map(|c| *c) else { return };
+        let Some(controls) = game.get_resource::<GpuControls>().map(|c| *c) else {
+            return;
+        };
         // GPU fiziğinin adımı ve oyuncunun kuvvetleri (gönderim ve geri okuma karenin hazırlığında)
         if let Some(physics) = renderer.gpu_physics.as_mut() {
             // The step stays 1/60 s: the slider's slow motion reaches the bodies through the game's
@@ -860,8 +873,7 @@ fn showcase_gpu() -> impl FnMut(&World, &mut Renderer) + Send + 'static {
                             // SADECE hedefe ulaştıklarında fren ve yerçekimi sıfırlaması uygula ki orada havada asılı kalsınlar
                             if dist_to_target < 4.0 {
                                 box_data.velocity[0] *= 0.8;
-                                box_data.velocity[1] =
-                                    box_data.velocity[1] * 0.8 + (9.81 * 0.016); // Yerçekimine karşı gelip havada tutar
+                                box_data.velocity[1] = box_data.velocity[1] * 0.8 + (9.81 * 0.016); // Yerçekimine karşı gelip havada tutar
                                 box_data.velocity[2] *= 0.8;
                             }
 

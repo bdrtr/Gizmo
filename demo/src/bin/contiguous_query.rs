@@ -273,14 +273,11 @@ fn measure(
 ///
 /// Paniği yakalamak burada meşru: motorun kendi koyduğu, belgelenmiş bir koruma bu, bozulmuş bir
 /// durum değil. Panik kancası ölçüm süresince susturuluyor ki günlük kirlenmesin.
-fn probe_row_filter(
-    query: &Query<'_, &Sample, gizmo::core::query::Changed<Sample>>,
-) -> String {
+fn probe_row_filter(query: &Query<'_, &Sample, gizmo::core::query::Changed<Sample>>) -> String {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        query.iter_chunks().count()
-    }));
+    let outcome =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| query.iter_chunks().count()));
     std::panic::set_hook(previous);
     match outcome {
         Ok(n) => format!("PANİKLEMEDİ, {n} dilim döndü"),

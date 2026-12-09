@@ -34,7 +34,10 @@ fn box_box_ref_b_penetration_not_inflated() {
     let hb = Vec3::splat(1.0);
 
     let contacts = NarrowPhase::box_box(pos_a, rot_a, ha, pos_b, rot_b, hb);
-    assert!(!contacts.is_empty(), "overlapping boxes must produce contacts");
+    assert!(
+        !contacts.is_empty(),
+        "overlapping boxes must produce contacts"
+    );
 
     let n = contacts[0].normal;
     assert!(
@@ -44,11 +47,18 @@ fn box_box_ref_b_penetration_not_inflated() {
 
     // SAT interval overlap along the contact normal = A's max extent − B's min extent.
     let extent = |rot: Quat, h: Vec3| {
-        let a = [rot.mul_vec3(Vec3::X), rot.mul_vec3(Vec3::Y), rot.mul_vec3(Vec3::Z)];
+        let a = [
+            rot.mul_vec3(Vec3::X),
+            rot.mul_vec3(Vec3::Y),
+            rot.mul_vec3(Vec3::Z),
+        ];
         a[0].dot(n).abs() * h.x + a[1].dot(n).abs() * h.y + a[2].dot(n).abs() * h.z
     };
     let overlap = (pos_a.dot(n) + extent(rot_a, ha)) - (pos_b.dot(n) - extent(rot_b, hb));
-    assert!(overlap > 0.0, "boxes must actually overlap along the normal");
+    assert!(
+        overlap > 0.0,
+        "boxes must actually overlap along the normal"
+    );
 
     let max_pen = contacts
         .iter()
@@ -250,19 +260,47 @@ fn box_box_rotated_manifold_is_the_overlap_and_its_deepest_point_is_the_mtv() {
     // scored against A's support plane — which gave B's far corner, 7 cm into A, a depth of 1.17 m.
     // Uniform, and not the overlap (2026-11-10).
     let rot = Quat::from_rotation_y(std::f32::consts::FRAC_PI_6); // 30°
-    let a_first = NarrowPhase::box_box(Vec3::ZERO, rot, Vec3::splat(1.0), Vec3::new(1.2, 0.0, 0.0), Quat::IDENTITY, Vec3::splat(1.0));
-    let b_first = NarrowPhase::box_box(Vec3::new(1.2, 0.0, 0.0), Quat::IDENTITY, Vec3::splat(1.0), Vec3::ZERO, rot, Vec3::splat(1.0));
-    for (label, contacts, normal) in [("A first", &a_first, Vec3::X), ("B first", &b_first, -Vec3::X)] {
+    let a_first = NarrowPhase::box_box(
+        Vec3::ZERO,
+        rot,
+        Vec3::splat(1.0),
+        Vec3::new(1.2, 0.0, 0.0),
+        Quat::IDENTITY,
+        Vec3::splat(1.0),
+    );
+    let b_first = NarrowPhase::box_box(
+        Vec3::new(1.2, 0.0, 0.0),
+        Quat::IDENTITY,
+        Vec3::splat(1.0),
+        Vec3::ZERO,
+        rot,
+        Vec3::splat(1.0),
+    );
+    for (label, contacts, normal) in [
+        ("A first", &a_first, Vec3::X),
+        ("B first", &b_first, -Vec3::X),
+    ] {
         assert_eq!(contacts.len(), 4, "{label}: {contacts:?}");
         let mut depths: Vec<f32> = contacts.iter().map(|c| c.penetration).collect();
         depths.sort_by(f32::total_cmp);
         for (depth, expected) in depths.iter().zip([0.3768, 0.3768, 1.166, 1.166]) {
-            assert!((depth - expected).abs() < 0.01, "{label}: depths {depths:?}, expected two at 0.377 and two at the MTV 1.166");
+            assert!(
+                (depth - expected).abs() < 0.01,
+                "{label}: depths {depths:?}, expected two at 0.377 and two at the MTV 1.166"
+            );
         }
         for c in contacts.iter() {
-            assert!(c.normal.dot(normal) > 0.999, "{label}: normal {:?}", c.normal);
+            assert!(
+                c.normal.dot(normal) > 0.999,
+                "{label}: normal {:?}",
+                c.normal
+            );
             if c.penetration > 1.0 {
-                assert!((c.point.x - 1.366).abs() < 0.01 && (c.point.z - 0.366).abs() < 0.01, "{label}: the deep points are A's corner edge, got {:?}", c.point);
+                assert!(
+                    (c.point.x - 1.366).abs() < 0.01 && (c.point.z - 0.366).abs() < 0.01,
+                    "{label}: the deep points are A's corner edge, got {:?}",
+                    c.point
+                );
             }
         }
     }
@@ -381,7 +419,10 @@ fn sphere_sphere_coincident_centres_returns_none() {
     // Identical centres would divide by a ~zero distance; the d2 < 1e-10 guard must
     // return None rather than a NaN normal.
     let c = NarrowPhase::sphere_sphere(Vec3::ZERO, 1.0, Vec3::ZERO, 1.0);
-    assert!(c.is_none(), "coincident spheres must not yield a NaN normal");
+    assert!(
+        c.is_none(),
+        "coincident spheres must not yield a NaN normal"
+    );
 }
 
 #[test]
@@ -407,8 +448,14 @@ fn shape_plane_capsule_penetrates_with_downward_normal() {
         half_height: 1.0,
     });
     // Lowest point sits at y = 1.0 - (half_height + radius) = -0.5.
-    let c = NarrowPhase::shape_plane(&shape, Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY, Vec3::Y, 0.0)
-        .expect("capsule dips below the plane");
+    let c = NarrowPhase::shape_plane(
+        &shape,
+        Vec3::new(0.0, 1.0, 0.0),
+        Quat::IDENTITY,
+        Vec3::Y,
+        0.0,
+    )
+    .expect("capsule dips below the plane");
     assert!((c.penetration - 0.5).abs() < 1e-4, "pen {}", c.penetration);
     assert!((c.normal + Vec3::Y).length() < 1e-4, "normal must be -Y");
 }
@@ -480,11 +527,13 @@ fn box_box_overlap_agrees_with_the_manifold_builder() {
             let d = i as f32 * 0.15; // 0.0 .. 2.85, through the 1.0 (or 1.2 rotated) boundary
             for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
                 let pos_b = axis * d;
-                let boolean = NarrowPhase::box_box_overlap(Vec3::ZERO, rot_a, half, pos_b, rot, half);
+                let boolean =
+                    NarrowPhase::box_box_overlap(Vec3::ZERO, rot_a, half, pos_b, rot, half);
                 let manifold =
                     !NarrowPhase::box_box(Vec3::ZERO, rot_a, half, pos_b, rot, half).is_empty();
                 assert_eq!(
-                    boolean, manifold,
+                    boolean,
+                    manifold,
                     "d={d} axis={axis:?} rotated={}: boolean {boolean}, manifold {manifold}",
                     rot != Quat::IDENTITY
                 );
@@ -532,14 +581,29 @@ fn flat_field(n: u32) -> ColliderShape {
 #[test]
 fn a_tilted_box_sunk_into_terrain_is_pushed_up_not_through() {
     let field = flat_field(11);
-    let bx = ColliderShape::Box(BoxShape { half_extents: Vec3::new(1.0, 0.25, 2.0) });
-    let contacts = NarrowPhase::test_collision_manifold(&bx, Vec3::new(0.3, 0.5, 0.0), Quat::from_rotation_x(0.35), &field, Vec3::ZERO, Quat::IDENTITY);
+    let bx = ColliderShape::Box(BoxShape {
+        half_extents: Vec3::new(1.0, 0.25, 2.0),
+    });
+    let contacts = NarrowPhase::test_collision_manifold(
+        &bx,
+        Vec3::new(0.3, 0.5, 0.0),
+        Quat::from_rotation_x(0.35),
+        &field,
+        Vec3::ZERO,
+        Quat::IDENTITY,
+    );
     assert!(!contacts.is_empty(), "the box is in the ground");
     for c in &contacts {
-        assert!(c.normal.dot(-Vec3::Y) > 0.999, "box → ground must point down (box pushed up): {c:?}");
+        assert!(
+            c.normal.dot(-Vec3::Y) > 0.999,
+            "box → ground must point down (box pushed up): {c:?}"
+        );
     }
     let deepest = contacts.iter().map(|c| c.penetration).fold(0.0, f32::max);
-    assert!((deepest - 0.4195).abs() < 0.01, "as deep as its lowest corner is below the ground: {deepest}");
+    assert!(
+        (deepest - 0.4195).abs() < 0.01,
+        "as deep as its lowest corner is below the ground: {deepest}"
+    );
 }
 
 /// **Where two fields meet, both push up.** A world is tiled out of fields; a body across the
@@ -547,11 +611,15 @@ fn a_tilted_box_sunk_into_terrain_is_pushed_up_not_through() {
 #[test]
 fn a_body_across_the_seam_of_two_fields_is_pushed_up_by_both() {
     let field = flat_field(11); // x, z in [-5, 5]
-    let bx = ColliderShape::Box(BoxShape { half_extents: Vec3::new(1.0, 0.25, 2.0) });
+    let bx = ColliderShape::Box(BoxShape {
+        half_extents: Vec3::new(1.0, 0.25, 2.0),
+    });
     // Tilted 30° about x, nose down across the seam at z = 0 between fields at z = -5 and z = +5.
     let (at, rot) = (Vec3::new(0.0, 0.6, 0.1), Quat::from_rotation_x(0.5));
     for field_at in [Vec3::new(0.0, 0.0, -5.0), Vec3::new(0.0, 0.0, 5.0)] {
-        for c in NarrowPhase::test_collision_manifold(&bx, at, rot, &field, field_at, Quat::IDENTITY) {
+        for c in
+            NarrowPhase::test_collision_manifold(&bx, at, rot, &field, field_at, Quat::IDENTITY)
+        {
             assert!(c.normal.dot(-Vec3::Y) > 0.999, "field at {field_at}: {c:?}");
         }
     }
@@ -566,10 +634,20 @@ fn a_ball_on_a_ridge_rests_on_its_edge() {
     let heights: Vec<f32> = (0..5).flat_map(|_| [0.0, 1.0, 0.0]).collect();
     let field = crate::components::Collider::heightfield(heights, 5, 3, Vec3::ONE).shape;
     let ball = ColliderShape::Sphere(crate::components::SphereShape { radius: 0.3 });
-    let contacts = NarrowPhase::test_collision_manifold(&ball, Vec3::new(0.0, 1.28, 0.25), Quat::IDENTITY, &field, Vec3::ZERO, Quat::IDENTITY);
+    let contacts = NarrowPhase::test_collision_manifold(
+        &ball,
+        Vec3::new(0.0, 1.28, 0.25),
+        Quat::IDENTITY,
+        &field,
+        Vec3::ZERO,
+        Quat::IDENTITY,
+    );
     assert!(!contacts.is_empty(), "the ball sits 2 cm into the crest");
     for c in &contacts {
-        assert!(c.normal.dot(-Vec3::Y) > 0.99, "pushed straight up off the crest, not along a slope: {c:?}");
+        assert!(
+            c.normal.dot(-Vec3::Y) > 0.99,
+            "pushed straight up off the crest, not along a slope: {c:?}"
+        );
         assert!((c.penetration - 0.02).abs() < 2e-3, "{c:?}");
     }
 }
@@ -580,7 +658,11 @@ fn flat_mesh(n: i32, facing_down: bool) -> ColliderShape {
     let mut idx = Vec::new();
     for j in 0..=n {
         for i in 0..=n {
-            v.push(Vec3::new(i as f32 - n as f32 / 2.0, 0.0, j as f32 - n as f32 / 2.0));
+            v.push(Vec3::new(
+                i as f32 - n as f32 / 2.0,
+                0.0,
+                j as f32 - n as f32 / 2.0,
+            ));
         }
     }
     let row = (n + 1) as u32;
@@ -602,16 +684,31 @@ fn flat_mesh(n: i32, facing_down: bool) -> ColliderShape {
 /// axis, which is what a plate on its own answered.
 #[test]
 fn a_tilted_box_sunk_into_a_mesh_is_pushed_up_whatever_its_winding() {
-    let bx = ColliderShape::Box(BoxShape { half_extents: Vec3::new(1.0, 0.25, 2.0) });
+    let bx = ColliderShape::Box(BoxShape {
+        half_extents: Vec3::new(1.0, 0.25, 2.0),
+    });
     for facing_down in [false, true] {
         let mesh = flat_mesh(10, facing_down);
-        let contacts = NarrowPhase::test_collision_manifold(&bx, Vec3::new(0.3, 0.5, 0.0), Quat::from_rotation_x(0.35), &mesh, Vec3::ZERO, Quat::IDENTITY);
+        let contacts = NarrowPhase::test_collision_manifold(
+            &bx,
+            Vec3::new(0.3, 0.5, 0.0),
+            Quat::from_rotation_x(0.35),
+            &mesh,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+        );
         assert!(!contacts.is_empty(), "the box is in the mesh");
         for c in &contacts {
-            assert!(c.normal.dot(-Vec3::Y) > 0.999, "facing down {facing_down}: box → mesh must point down: {c:?}");
+            assert!(
+                c.normal.dot(-Vec3::Y) > 0.999,
+                "facing down {facing_down}: box → mesh must point down: {c:?}"
+            );
         }
         let deepest = contacts.iter().map(|c| c.penetration).fold(0.0, f32::max);
-        assert!((deepest - 0.4195).abs() < 0.01, "facing down {facing_down}: {deepest}");
+        assert!(
+            (deepest - 0.4195).abs() < 0.01,
+            "facing down {facing_down}: {deepest}"
+        );
     }
 }
 
@@ -621,16 +718,30 @@ fn a_tilted_box_sunk_into_a_mesh_is_pushed_up_whatever_its_winding() {
 fn a_ball_on_a_mesh_ridge_rests_on_its_edge() {
     // A tent: crest along z at x = 0, height 1, sides down to x = ±1.
     let v = vec![
-        Vec3::new(-1.0, 0.0, -2.0), Vec3::new(0.0, 1.0, -2.0), Vec3::new(1.0, 0.0, -2.0),
-        Vec3::new(-1.0, 0.0, 2.0), Vec3::new(0.0, 1.0, 2.0), Vec3::new(1.0, 0.0, 2.0),
+        Vec3::new(-1.0, 0.0, -2.0),
+        Vec3::new(0.0, 1.0, -2.0),
+        Vec3::new(1.0, 0.0, -2.0),
+        Vec3::new(-1.0, 0.0, 2.0),
+        Vec3::new(0.0, 1.0, 2.0),
+        Vec3::new(1.0, 0.0, 2.0),
     ];
     let idx = vec![0, 3, 4, 0, 4, 1, 1, 4, 5, 1, 5, 2];
     let tent = crate::components::Collider::trimesh(v, idx).shape;
     let ball = ColliderShape::Sphere(crate::components::SphereShape { radius: 0.3 });
-    let contacts = NarrowPhase::test_collision_manifold(&ball, Vec3::new(0.0, 1.28, 0.25), Quat::IDENTITY, &tent, Vec3::ZERO, Quat::IDENTITY);
+    let contacts = NarrowPhase::test_collision_manifold(
+        &ball,
+        Vec3::new(0.0, 1.28, 0.25),
+        Quat::IDENTITY,
+        &tent,
+        Vec3::ZERO,
+        Quat::IDENTITY,
+    );
     assert!(!contacts.is_empty(), "the ball sits 2 cm into the crest");
     for c in &contacts {
-        assert!(c.normal.dot(-Vec3::Y) > 0.99, "pushed straight up off the crest, not along a slope: {c:?}");
+        assert!(
+            c.normal.dot(-Vec3::Y) > 0.99,
+            "pushed straight up off the crest, not along a slope: {c:?}"
+        );
     }
 }
 
@@ -641,13 +752,38 @@ fn a_ball_on_a_mesh_ridge_rests_on_its_edge() {
 #[test]
 fn a_capsule_over_a_box_edge_keeps_its_touching_contact() {
     let s = 0.261_084_17;
-    let capsule = ColliderShape::Capsule(crate::components::CapsuleShape { radius: s * 0.5, half_height: s });
-    let cube = ColliderShape::Box(BoxShape { half_extents: Vec3::splat(s) });
-    let (pa, qa) = (Vec3::new(2.840_365_2, -3.163_487_4, -2.024_427_4), Quat::from_xyzw(-0.172_071_28, 0.402_052_13, -0.496_161_67, 0.750_046_1));
-    let (pb, qb) = (Vec3::new(2.795_484_8, -3.093_446_3, -1.330_310_2), Quat::from_xyzw(-0.501_061_3, 0.811_769_96, -0.163_374_65, 0.251_546_83));
-    let contacts = NarrowPhase::test_collision_manifold(&capsule, pa, qa.normalize(), &cube, pb, qb.normalize());
-    let deepest = contacts.iter().map(|c| c.penetration).fold(f32::NEG_INFINITY, f32::max);
-    assert!(deepest >= 0.0, "the deepest of {} contacts is {deepest}", contacts.len());
+    let capsule = ColliderShape::Capsule(crate::components::CapsuleShape {
+        radius: s * 0.5,
+        half_height: s,
+    });
+    let cube = ColliderShape::Box(BoxShape {
+        half_extents: Vec3::splat(s),
+    });
+    let (pa, qa) = (
+        Vec3::new(2.840_365_2, -3.163_487_4, -2.024_427_4),
+        Quat::from_xyzw(-0.172_071_28, 0.402_052_13, -0.496_161_67, 0.750_046_1),
+    );
+    let (pb, qb) = (
+        Vec3::new(2.795_484_8, -3.093_446_3, -1.330_310_2),
+        Quat::from_xyzw(-0.501_061_3, 0.811_769_96, -0.163_374_65, 0.251_546_83),
+    );
+    let contacts = NarrowPhase::test_collision_manifold(
+        &capsule,
+        pa,
+        qa.normalize(),
+        &cube,
+        pb,
+        qb.normalize(),
+    );
+    let deepest = contacts
+        .iter()
+        .map(|c| c.penetration)
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        deepest >= 0.0,
+        "the deepest of {} contacts is {deepest}",
+        contacts.len()
+    );
 }
 
 /// A coin on a coin touches along a patch of the lower one's top, not at one point: clipped to the
@@ -656,17 +792,40 @@ fn a_capsule_over_a_box_edge_keeps_its_touching_contact() {
 #[test]
 fn a_coin_on_a_coin_touches_along_a_patch_whatever_their_turn() {
     use crate::components::CylinderShape;
-    let coin = ColliderShape::Cylinder(CylinderShape { radius: 0.012, half_height: 0.0015 });
+    let coin = ColliderShape::Cylinder(CylinderShape {
+        radius: 0.012,
+        half_height: 0.0015,
+    });
     for (offset, yaw) in [(0.0f32, 0.0f32), (0.004, 0.3), (0.008, 1.1), (0.015, 2.0)] {
         let upper = Vec3::new(offset, 0.003 - 1e-4, 0.0);
-        let contacts = NarrowPhase::test_collision_manifold(&coin, upper, Quat::from_rotation_y(yaw), &coin, Vec3::ZERO, Quat::from_rotation_y(-yaw));
-        assert!(contacts.len() >= 3, "offset {offset}, yaw {yaw}: {} points", contacts.len());
+        let contacts = NarrowPhase::test_collision_manifold(
+            &coin,
+            upper,
+            Quat::from_rotation_y(yaw),
+            &coin,
+            Vec3::ZERO,
+            Quat::from_rotation_y(-yaw),
+        );
+        assert!(
+            contacts.len() >= 3,
+            "offset {offset}, yaw {yaw}: {} points",
+            contacts.len()
+        );
         // The points span the upper coin's centre over the lower one: a patch it can rest on.
-        let (lo, hi) = contacts.iter().fold((f32::MAX, f32::MIN), |(lo, hi), c| (lo.min(c.point.x), hi.max(c.point.x)));
+        let (lo, hi) = contacts.iter().fold((f32::MAX, f32::MIN), |(lo, hi), c| {
+            (lo.min(c.point.x), hi.max(c.point.x))
+        });
         let centre = upper.x.min(0.012);
-        assert!(lo < centre && centre < hi, "offset {offset}, yaw {yaw}: points span x {lo}..{hi}");
+        assert!(
+            lo < centre && centre < hi,
+            "offset {offset}, yaw {yaw}: points span x {lo}..{hi}"
+        );
         for c in &contacts {
-            assert!(c.normal.y.abs() > 0.99, "offset {offset}, yaw {yaw}: normal {:?}", c.normal);
+            assert!(
+                c.normal.y.abs() > 0.99,
+                "offset {offset}, yaw {yaw}: normal {:?}",
+                c.normal
+            );
         }
     }
 }

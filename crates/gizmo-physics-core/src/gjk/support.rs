@@ -35,7 +35,10 @@ impl Gjk {
                 tracing::error!(
                     "Heightfield reached GJK support_point; terrain is dispatched per cell (returning ZERO)"
                 );
-                debug_assert!(false, "Heightfield must be dispatched per cell, not through GJK");
+                debug_assert!(
+                    false,
+                    "Heightfield must be dispatched per cell, not through GJK"
+                );
                 Vec3::ZERO
             }
             ColliderShape::TriMesh(tm) => {
@@ -228,8 +231,12 @@ mod tests {
         let s = Gjk::support_point(&shape, Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.0, 1.0, 1.0));
         assert!((s - Vec3::new(1.0, 2.0, 3.0)).length() < 1e-5, "{s:?}");
         // -X+Y-Z → the (-1,+2,-3) corner.
-        let s2 =
-            Gjk::support_point(&shape, Vec3::ZERO, Quat::IDENTITY, Vec3::new(-1.0, 0.5, -0.2));
+        let s2 = Gjk::support_point(
+            &shape,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::new(-1.0, 0.5, -0.2),
+        );
         assert!((s2 - Vec3::new(-1.0, 2.0, -3.0)).length() < 1e-5, "{s2:?}");
     }
 
@@ -240,7 +247,7 @@ mod tests {
         });
         let pos = Vec3::new(5.0, 0.0, 0.0);
         let rot = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2); // 90° about Z
-        // Farthest point along world +X must sit one half-extent beyond the centre.
+                                                                      // Farthest point along world +X must sit one half-extent beyond the centre.
         let s = Gjk::support_point(&shape, pos, rot, Vec3::X);
         assert!(
             (s.x - 6.0).abs() < 1e-5,
@@ -254,7 +261,10 @@ mod tests {
         let pos = Vec3::new(1.0, 1.0, 1.0);
         let rot = Quat::from_rotation_x(0.9); // must not matter for a sphere
         let s = Gjk::support_point(&shape, pos, rot, Vec3::Z);
-        assert!((s - (pos + Vec3::new(0.0, 0.0, 2.0))).length() < 1e-5, "{s:?}");
+        assert!(
+            (s - (pos + Vec3::new(0.0, 0.0, 2.0))).length() < 1e-5,
+            "{s:?}"
+        );
     }
 
     #[test]
@@ -266,12 +276,18 @@ mod tests {
         // Straight up → the centre of the top face, not a point 0.5 above it: a cylinder has no
         // cap. (A capsule of the same numbers answers (0, 2.5, 0) here.)
         let up = Gjk::support_point(&shape, Vec3::ZERO, Quat::IDENTITY, Vec3::Y);
-        assert!((up - Vec3::new(0.0, 2.0, 0.0)).length() < 1e-5, "got {up:?}");
+        assert!(
+            (up - Vec3::new(0.0, 2.0, 0.0)).length() < 1e-5,
+            "got {up:?}"
+        );
 
         // Sideways → the rim: full radius out, and on one of the two ends.
         let side = Gjk::support_point(&shape, Vec3::ZERO, Quat::IDENTITY, Vec3::X);
         assert!((side.x - 0.5).abs() < 1e-5, "radius out, got {side:?}");
-        assert!((side.y.abs() - 2.0).abs() < 1e-5, "and on an end, got {side:?}");
+        assert!(
+            (side.y.abs() - 2.0).abs() < 1e-5,
+            "and on an end, got {side:?}"
+        );
 
         // Diagonally → the rim on the end the direction points at.
         let diag = Gjk::support_point(
@@ -328,7 +344,10 @@ mod tests {
         assert!((up - Vec3::new(0.0, 2.5, 0.0)).length() < 1e-5, "{up:?}");
         // -Y → bottom cap (0,-2,0) - radius = (0,-2.5,0).
         let down = Gjk::support_point(&shape, Vec3::ZERO, Quat::IDENTITY, -Vec3::Y);
-        assert!((down - Vec3::new(0.0, -2.5, 0.0)).length() < 1e-5, "{down:?}");
+        assert!(
+            (down - Vec3::new(0.0, -2.5, 0.0)).length() < 1e-5,
+            "{down:?}"
+        );
     }
 
     #[test]

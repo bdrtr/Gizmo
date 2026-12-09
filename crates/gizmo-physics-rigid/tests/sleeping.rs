@@ -6,8 +6,8 @@
 //!  * island inşa sırası DETERMINISTIK (en küçük manifold indisine göre sıralı),
 //!  * uyuyan yığının üstüne düşen cisim yığını uyandırıp ÜSTÜNDE durmalı (tünelleme yok).
 
-use gizmo_physics_core::BodyHandle;
 use gizmo_math::Vec3;
+use gizmo_physics_core::BodyHandle;
 use gizmo_physics_core::{Collider, ContactManifold, ContactPoint, Transform};
 use gizmo_physics_rigid::{IslandManager, Joint, PhysicsWorld, RigidBody, Velocity};
 
@@ -28,7 +28,13 @@ fn add_box(world: &mut PhysicsWorld, id: u32, pos: Vec3) {
     rb.wake_up();
     let col = Collider::box_collider(Vec3::splat(0.5));
     rb.update_inertia_from_collider(&col);
-    world.add_body(BodyHandle::from_id(id), rb, Transform::new(pos), Velocity::default(), col);
+    world.add_body(
+        BodyHandle::from_id(id),
+        rb,
+        Transform::new(pos),
+        Velocity::default(),
+        col,
+    );
 }
 
 #[test]
@@ -132,7 +138,10 @@ fn island_build_order_is_deterministic_sorted() {
         .collect();
     let mut sorted = firsts.clone();
     sorted.sort_unstable();
-    assert_eq!(firsts, sorted, "island sırası min-indise göre sıralı değil: {firsts:?}");
+    assert_eq!(
+        firsts, sorted,
+        "island sırası min-indise göre sıralı değil: {firsts:?}"
+    );
 }
 
 #[test]
@@ -168,7 +177,10 @@ fn dropped_box_wakes_and_rests_on_sleeping_stack() {
         "düşen kutu uyuyan yığını uyandıramadı / içinden geçti: y={y3}"
     );
     // Sıra korundu (tünelleme yok).
-    let (y1, y2) = (world.transforms[1].position.y, world.transforms[2].position.y);
+    let (y1, y2) = (
+        world.transforms[1].position.y,
+        world.transforms[2].position.y,
+    );
     assert!(
         y2 > y1 + 0.3 && y3 > y2 + 0.3,
         "yığın sırası bozuldu: y1={y1} y2={y2} y3={y3}"
@@ -194,7 +206,12 @@ fn a_box_at_rest_under_a_stronger_gravity_falls_asleep() {
                 break;
             }
         }
-        let frame = asleep_at.unwrap_or_else(|| panic!("g = {g}: the box never slept in 4 s (|v| = {})", world.velocities[1].linear.length()));
+        let frame = asleep_at.unwrap_or_else(|| {
+            panic!(
+                "g = {g}: the box never slept in 4 s (|v| = {})",
+                world.velocities[1].linear.length()
+            )
+        });
         // `SLEEP_TIME` after it came to rest: it starts resting, so well inside a second.
         assert!(frame < 60, "g = {g}: asleep only at frame {frame}");
     }
@@ -208,7 +225,11 @@ fn the_time_to_fall_asleep_is_a_duration() {
     assert_eq!(RigidBody::sleep_steps(1.0 / 120.0), 30);
     assert_eq!(RigidBody::sleep_steps(1.0 / 60.0), 15);
     assert_eq!(RigidBody::sleep_steps(1.0), 1, "never less than one step");
-    assert_eq!(PhysicsWorld::new().sleep_steps(), 60, "the default world keeps its quarter second");
+    assert_eq!(
+        PhysicsWorld::new().sleep_steps(),
+        60,
+        "the default world keeps its quarter second"
+    );
 }
 
 /// A body still being pushed out of something does not fall asleep: a contact deeper than the slop
@@ -220,8 +241,16 @@ fn the_time_to_fall_asleep_is_a_duration() {
 fn a_body_still_pushed_out_of_the_floor_does_not_fall_asleep() {
     use gizmo_physics_core::{BodyHandle, NarrowPhase};
     for hz in [60u32, 240] {
-        let mut w = gizmo_physics_rigid::PhysicsWorld::new().with_substep_rate(hz).unwrap();
-        w.add_body(BodyHandle::from_id(1), RigidBody::new_static(), Transform::new(Vec3::new(0.0, -0.5, 0.0)), Velocity::default(), Collider::box_collider(Vec3::new(10.0, 0.5, 10.0)));
+        let mut w = gizmo_physics_rigid::PhysicsWorld::new()
+            .with_substep_rate(hz)
+            .unwrap();
+        w.add_body(
+            BodyHandle::from_id(1),
+            RigidBody::new_static(),
+            Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+            Velocity::default(),
+            Collider::box_collider(Vec3::new(10.0, 0.5, 10.0)),
+        );
         let c = Collider::box_collider(Vec3::splat(0.2));
         let mut rb = RigidBody::new(64.0, true);
         rb.update_inertia_from_collider(&c);
@@ -229,19 +258,41 @@ fn a_body_still_pushed_out_of_the_floor_does_not_fall_asleep() {
         let mut at = Transform::new(Vec3::ZERO);
         at.rotation = gizmo_math::Quat::from_rotation_z(tilt);
         // The lowest corner 12 mm in.
-        let lowest = [-1.0f32, 1.0].iter().flat_map(|&x| [-1.0f32, 1.0].map(move |y| at.rotation * Vec3::new(0.2 * x, 0.2 * y, 0.0))).map(|p| p.y).fold(f32::MAX, f32::min);
+        let lowest = [-1.0f32, 1.0]
+            .iter()
+            .flat_map(|&x| {
+                [-1.0f32, 1.0].map(move |y| at.rotation * Vec3::new(0.2 * x, 0.2 * y, 0.0))
+            })
+            .map(|p| p.y)
+            .fold(f32::MAX, f32::min);
         at.position.y = -lowest - 0.012;
-        w.add_body(BodyHandle::from_id(2), rb, at, Velocity::default(), c.clone());
+        w.add_body(
+            BodyHandle::from_id(2),
+            rb,
+            at,
+            Velocity::default(),
+            c.clone(),
+        );
         let slop = w.solver.slop;
         for frame in 0..600 {
             w.step(1.0 / 60.0).unwrap();
             if w.rigid_bodies[1].is_sleeping {
                 let t = w.transforms[1];
-                let deepest = NarrowPhase::test_collision_manifold(&c.shape, t.position, t.rotation, &w.colliders[0].shape, w.transforms[0].position, w.transforms[0].rotation)
-                    .iter()
-                    .map(|p| p.penetration)
-                    .fold(0.0f32, f32::max);
-                assert!(deepest <= slop + 1e-3, "{hz} Hz: asleep at frame {frame} with a contact {deepest} deep");
+                let deepest = NarrowPhase::test_collision_manifold(
+                    &c.shape,
+                    t.position,
+                    t.rotation,
+                    &w.colliders[0].shape,
+                    w.transforms[0].position,
+                    w.transforms[0].rotation,
+                )
+                .iter()
+                .map(|p| p.penetration)
+                .fold(0.0f32, f32::max);
+                assert!(
+                    deepest <= slop + 1e-3,
+                    "{hz} Hz: asleep at frame {frame} with a contact {deepest} deep"
+                );
                 let left = (t.rotation * Vec3::Y).angle_between(Vec3::Y);
                 assert!(left < 0.005, "{hz} Hz: asleep {left} rad over");
                 break;

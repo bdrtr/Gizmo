@@ -1,18 +1,20 @@
+use super::common::*;
 use criterion::Criterion;
 use gizmo_core::world::World;
-use super::common::*;
 
 // 5. Heavy Compute
 pub fn bench_heavy_compute(c: &mut Criterion) {
     let mut world = World::new();
-    world.spawn_batch((0..1_000).map(|_| {
-        (
-            Transform(Mat4::ONE),
-            Position(Vec3::ONE),
-            Rotation(Vec3::ONE),
-            Velocity(Vec3::ONE),
-        )
-    })).count();
+    world
+        .spawn_batch((0..1_000).map(|_| {
+            (
+                Transform(Mat4::ONE),
+                Position(Vec3::ONE),
+                Rotation(Vec3::ONE),
+                Velocity(Vec3::ONE),
+            )
+        }))
+        .count();
 
     c.bench_function("heavy_compute_par", |b| {
         b.iter(|| {
@@ -20,9 +22,9 @@ pub fn bench_heavy_compute(c: &mut Criterion) {
             query.par_for_each_mut(|(mut pos, mut mat)| {
                 for _ in 0..100 {
                     // simulate inverse matrix
-                    mat.0.0[0] *= 0.99;
+                    mat.0 .0[0] *= 0.99;
                 }
-                pos.0.0[0] *= mat.0.0[0];
+                pos.0 .0[0] *= mat.0 .0[0];
             });
         });
     });

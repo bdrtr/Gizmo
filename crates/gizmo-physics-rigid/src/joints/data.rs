@@ -1,5 +1,5 @@
-use gizmo_physics_core::BodyHandle;
 use gizmo_math::{Quat, Vec3};
+use gizmo_physics_core::BodyHandle;
 use serde::{Deserialize, Serialize};
 
 /// Solver scratch belonging to ONE solver pass: the per-row accumulated λ and the pass's NET
@@ -314,7 +314,10 @@ impl JointData {
     pub(crate) fn take_state(&mut self) -> (f32, Option<Quat>) {
         match self {
             JointData::Hinge(d) => (std::mem::take(&mut d.current_angle), None),
-            JointData::Slider(d) => (std::mem::take(&mut d.current_position), d.initial_relative_rotation.take()),
+            JointData::Slider(d) => (
+                std::mem::take(&mut d.current_position),
+                d.initial_relative_rotation.take(),
+            ),
             JointData::BallSocket(d) => (0.0, d.initial_relative_rotation.take()),
             JointData::D6(d) => (0.0, d.initial_relative_rotation.take()),
             JointData::Fixed | JointData::Spring(_) | JointData::Distance(_) => (0.0, None),
@@ -1089,7 +1092,14 @@ impl Joint {
         local_anchor_b: Vec3,
         length: f32,
     ) -> Self {
-        Self::distance(entity_a, entity_b, local_anchor_a, local_anchor_b, 0.0, length)
+        Self::distance(
+            entity_a,
+            entity_b,
+            local_anchor_a,
+            local_anchor_b,
+            0.0,
+            length,
+        )
     }
 
     /// Generic 6-DOF joint. Starts fully locked (a weld); set `data.linear[i]` /
@@ -1183,7 +1193,13 @@ impl Joint {
     /// so `1.0` is the threshold. 0 for an unbreakable joint (infinite thresholds).
     #[must_use]
     pub fn load(&self) -> f32 {
-        let part = |carried: f32, limit: f32| if limit.is_finite() && limit > 0.0 { carried / limit } else { 0.0 };
+        let part = |carried: f32, limit: f32| {
+            if limit.is_finite() && limit > 0.0 {
+                carried / limit
+            } else {
+                0.0
+            }
+        };
         part(self.scratch.force, self.break_force).max(part(self.scratch.torque, self.break_torque))
     }
 

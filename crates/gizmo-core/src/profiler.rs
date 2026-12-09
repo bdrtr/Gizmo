@@ -26,10 +26,10 @@
 //! assert!(frame.scopes[0].duration_ms() >= 0.0);
 //! ```
 
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 /// A single profiling scope — its start and end time.
 #[derive(Debug, Clone)]
@@ -356,12 +356,23 @@ mod tests {
         profiler.record_scope("draw", std::time::Duration::from_micros(4_500));
         profiler.end_frame();
         let frame = profiler.last_frame().expect("a frame");
-        let draw = frame.scopes.iter().find(|s| s.name == "draw").expect("the draw scope");
-        assert!((draw.duration_ms() - 4.5).abs() < 1e-6, "{}", draw.duration_ms());
+        let draw = frame
+            .scopes
+            .iter()
+            .find(|s| s.name == "draw")
+            .expect("the draw scope");
+        assert!(
+            (draw.duration_ms() - 4.5).abs() < 1e-6,
+            "{}",
+            draw.duration_ms()
+        );
         assert!((profiler.avg_scope_ms("draw", 1) - 4.5).abs() < 1e-6);
         profiler.enabled = false;
         profiler.record_scope("draw", std::time::Duration::from_millis(1));
-        assert!(profiler.current_scopes.is_empty(), "a disabled profiler recorded a scope");
+        assert!(
+            profiler.current_scopes.is_empty(),
+            "a disabled profiler recorded a scope"
+        );
     }
 
     #[test]

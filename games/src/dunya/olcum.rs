@@ -20,10 +20,24 @@ use gizmo::renderer::components::RenderStats;
 /// Ortalamanın alındığı kare sayısı (profilci 300 kare tutuyor).
 const WINDOW: usize = 120;
 /// Oyunun ölçülen adımları, göstergedeki sırasıyla.
-const STEPS: [&str; 9] = ["hücreler", "canlılar", "fizik", "beden", "kristal", "panel", "harita", "ses", "hud"];
+const STEPS: [&str; 9] = [
+    "hücreler",
+    "canlılar",
+    "fizik",
+    "beden",
+    "kristal",
+    "panel",
+    "harita",
+    "ses",
+    "hud",
+];
 /// Fiziğin kısımları (motorun `FixedPhysics`'i ölçüyor), adım başına; göstergede kare başına toplam.
-const PHYSICS: [(&str, &str); 4] =
-    [("physics.vehicles", "araçlar"), ("physics.characters", "karakterler"), ("physics.step", "katı cisim"), ("physics.history", "geçmiş")];
+const PHYSICS: [(&str, &str); 4] = [
+    ("physics.vehicles", "araçlar"),
+    ("physics.characters", "karakterler"),
+    ("physics.step", "katı cisim"),
+    ("physics.history", "geçmiş"),
+];
 
 pub(super) struct Meter {
     text: Entity,
@@ -37,14 +51,29 @@ pub(super) fn install(world: &mut World, font: FontId) -> Meter {
     if world.get_resource::<FrameProfiler>().is_none() {
         world.insert_resource(FrameProfiler::new());
     }
-    let text = world.spawn_bundle((Text::pinned("", font, 16.0, TextAnchor::BottomLeft, Vec2::new(16.0, -16.0))
-        .with_color(Vec4::new(1.0, 1.0, 0.75, 1.0)),));
+    let text = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        16.0,
+        TextAnchor::BottomLeft,
+        Vec2::new(16.0, -16.0),
+    )
+    .with_color(Vec4::new(1.0, 1.0, 0.75, 1.0)),));
     let log = std::env::var("GIZMO_PROFILE").is_ok_and(|v| v != "0");
-    Meter { text, shown: false, log, log_in: 5.0 }
+    Meter {
+        text,
+        shown: false,
+        log,
+        log_in: 5.0,
+    }
 }
 
 /// `f`'i ölçer ve profilciye `name` adıyla yazar.
-pub(super) fn timed<R>(world: &mut World, name: &'static str, f: impl FnOnce(&mut World) -> R) -> R {
+pub(super) fn timed<R>(
+    world: &mut World,
+    name: &'static str,
+    f: impl FnOnce(&mut World) -> R,
+) -> R {
     let start = gizmo::core::time::Instant::now();
     let r = f(world);
     if let Some(mut p) = world.get_resource_mut::<FrameProfiler>() {
@@ -61,27 +90,69 @@ pub(super) fn report(world: &World) -> Option<String> {
         return None;
     }
     let frame = p.avg_frame_ms(n);
-    let worst = p.history().iter().rev().take(n).map(|f| f.total_ms).fold(0.0, f64::max);
+    let worst = p
+        .history()
+        .iter()
+        .rev()
+        .take(n)
+        .map(|f| f.total_ms)
+        .fold(0.0, f64::max);
     let part = |name: &str| p.avg_scope_ms(name, n);
-    let mut steps: Vec<(&str, f64)> = STEPS.iter().map(|s| (*s, part(s))).filter(|(_, ms)| *ms > 0.0).collect();
+    let mut steps: Vec<(&str, f64)> = STEPS
+        .iter()
+        .map(|s| (*s, part(s)))
+        .filter(|(_, ms)| *ms > 0.0)
+        .collect();
     steps.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let steps = steps.iter().take(5).map(|(s, ms)| format!("{s} {ms:.1}")).collect::<Vec<_>>().join(" · ");
+    let steps = steps
+        .iter()
+        .take(5)
+        .map(|(s, ms)| format!("{s} {ms:.1}"))
+        .collect::<Vec<_>>()
+        .join(" · ");
     // Fiziğin kısımları kare başına: bir karede birkaç adım olabiliyor.
-    let per_frame = |name: &str| p.history().iter().rev().take(n).flat_map(|f| f.scopes.iter()).filter(|s| s.name == name).map(|s| s.duration_ms()).sum::<f64>().max(0.0) / n as f64;
-    let physics = PHYSICS.iter().map(|(k, label)| format!("{label} {:.1}", per_frame(k))).collect::<Vec<_>>().join(" · ");
+    let per_frame = |name: &str| {
+        p.history()
+            .iter()
+            .rev()
+            .take(n)
+            .flat_map(|f| f.scopes.iter())
+            .filter(|s| s.name == name)
+            .map(|s| s.duration_ms())
+            .sum::<f64>()
+            .max(0.0)
+            / n as f64
+    };
+    let physics = PHYSICS
+        .iter()
+        .map(|(k, label)| format!("{label} {:.1}", per_frame(k)))
+        .collect::<Vec<_>>()
+        .join(" · ");
     // Motorun karesinin CPU'su: eşitleme, iskelet animasyonu, kamera görünümleri (harita dahil),
     // görünümlerin arayüzü ve metni.
-    let engine = [("render.sync", "eşitleme"), ("render.animation", "animasyon"), ("view.batch", "gruplama"), ("view.ui", "arayüz")]
-        .iter()
-        .map(|(k, label)| format!("{label} {:.1}", per_frame(k)))
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let engine = [
+        ("render.sync", "eşitleme"),
+        ("render.animation", "animasyon"),
+        ("view.batch", "gruplama"),
+        ("view.ui", "arayüz"),
+    ]
+    .iter()
+    .map(|(k, label)| format!("{label} {:.1}", per_frame(k)))
+    .collect::<Vec<_>>()
+    .join(" · ");
     // GPU'da (motorun zaman damgaları, birkaç kare geriden; desteklemeyen aygıtta boş).
-    let gpu = [("gpu.shadows", "gölge"), ("gpu.geometry", "geometri"), ("gpu.ssao", "ssao"), ("gpu.forward", "ileri"), ("gpu.ui", "arayüz"), ("gpu.post", "son işleme")]
-        .iter()
-        .map(|(k, label)| format!("{label} {:.1}", per_frame(k)))
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let gpu = [
+        ("gpu.shadows", "gölge"),
+        ("gpu.geometry", "geometri"),
+        ("gpu.ssao", "ssao"),
+        ("gpu.forward", "ileri"),
+        ("gpu.ui", "arayüz"),
+        ("gpu.post", "son işleme"),
+    ]
+    .iter()
+    .map(|(k, label)| format!("{label} {:.1}", per_frame(k)))
+    .collect::<Vec<_>>()
+    .join(" · ");
     let stats = world
         .get_resource::<RenderStats>()
         .map(|s| {
@@ -109,7 +180,11 @@ pub(super) fn update(world: &mut World, meter: &mut Meter, toggle: bool, dt: f32
     if toggle {
         meter.shown = !meter.shown;
     }
-    let text = if meter.shown { report(world).unwrap_or_default() } else { String::new() };
+    let text = if meter.shown {
+        report(world).unwrap_or_default()
+    } else {
+        String::new()
+    };
     set_text(world, meter.text, &text);
     if meter.log {
         meter.log_in -= dt;

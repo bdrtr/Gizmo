@@ -78,7 +78,11 @@ fn awake_count(w: &PhysicsWorld) -> usize {
 #[test]
 fn waking_travels_the_whole_chain_in_one_step() {
     let mut w = sleeping_chain();
-    assert_eq!(awake_count(&w), 0, "precondition: the chain starts fully asleep");
+    assert_eq!(
+        awake_count(&w),
+        0,
+        "precondition: the chain starts fully asleep"
+    );
 
     // Disturb the DEEPEST link — the far end from the anchor.
     let last = LINKS as usize;

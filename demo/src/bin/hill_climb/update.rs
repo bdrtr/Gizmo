@@ -1,8 +1,13 @@
+use super::{DemoState, PendingDecal};
 use gizmo::physics::world::PhysicsWorld;
 use gizmo::prelude::*;
-use super::{DemoState, PendingDecal};
 
-pub(super) fn update(world: &mut World, state: &mut DemoState, dt: f32, input: &gizmo::core::input::Input) {
+pub(super) fn update(
+    world: &mut World,
+    state: &mut DemoState,
+    dt: f32,
+    input: &gizmo::core::input::Input,
+) {
     let mut is_console_open = false;
     if let Some(console_state) = world.get_resource::<gizmo::core::cvar::DevConsoleState>() {
         is_console_open = console_state.is_open;
@@ -78,9 +83,8 @@ pub(super) fn update(world: &mut World, state: &mut DemoState, dt: f32, input: &
     {
         // Air Control and Inputs
         // SAFETY: single-threaded demo; VehicleController, RigidBody, Velocity are distinct component types and never alias.
-        let mut q_v = unsafe {
-        world.query_unchecked::<&mut gizmo::physics::vehicle::VehicleController>()
-    };
+        let mut q_v =
+            unsafe { world.query_unchecked::<&mut gizmo::physics::vehicle::VehicleController>() };
         if let Some(mut vehicle) = q_v.get_mut(state.car_entity) {
             let is_reverse = brake > 0.0 && vehicle.current_speed_kmh < 1.0;
             vehicle.set_reverse(is_reverse);
@@ -125,7 +129,9 @@ pub(super) fn update(world: &mut World, state: &mut DemoState, dt: f32, input: &
     // kontrolü yalnızca havadayken devreye girer.
     // Adım, dünyanın kendi alt-adımı (`substep_dt`, varsayılan 1/240 s), elle yazılmış bir 1/240
     // değil: dünya başka bir hızda kurulursa adım onu izler.
-    let substep = world.get_resource::<gizmo::physics::world::PhysicsWorld>().map(|p| p.substep_dt());
+    let substep = world
+        .get_resource::<gizmo::physics::world::PhysicsWorld>()
+        .map(|p| p.substep_dt());
     if let Some(fixed_dt) = substep {
         state.phys_accum += dt.min(0.1);
         let mut steps = 0;
@@ -293,10 +299,13 @@ pub(super) fn update(world: &mut World, state: &mut DemoState, dt: f32, input: &
         if let Some(id) = state.engine_audio_id {
             let speed = car_vel.length();
             let base_pitch = 0.5; // Idle
-            let target_pitch = base_pitch + (speed * 0.05_f32) + (throttle * 0.4_f32).max(brake * 0.4_f32);
+            let target_pitch =
+                base_pitch + (speed * 0.05_f32) + (throttle * 0.4_f32).max(brake * 0.4_f32);
             audio_manager.set_pitch(id, target_pitch);
 
-            let volume = 0.1_f32 + (throttle * 0.3_f32).max(brake * 0.3_f32) + (speed * 0.01_f32).min(0.2_f32);
+            let volume = 0.1_f32
+                + (throttle * 0.3_f32).max(brake * 0.3_f32)
+                + (speed * 0.01_f32).min(0.2_f32);
             audio_manager.set_volume(id, volume);
         }
 

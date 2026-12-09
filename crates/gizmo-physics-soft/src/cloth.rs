@@ -58,13 +58,22 @@ pub(crate) fn project_point_out(
                 let pen = he - local.abs();
                 let (new_local, n_local) = if pen.x <= pen.y && pen.x <= pen.z {
                     let s = if local.x >= 0.0 { 1.0 } else { -1.0 };
-                    (Vec3::new(s * he.x, local.y, local.z), Vec3::new(s, 0.0, 0.0))
+                    (
+                        Vec3::new(s * he.x, local.y, local.z),
+                        Vec3::new(s, 0.0, 0.0),
+                    )
                 } else if pen.y <= pen.z {
                     let s = if local.y >= 0.0 { 1.0 } else { -1.0 };
-                    (Vec3::new(local.x, s * he.y, local.z), Vec3::new(0.0, s, 0.0))
+                    (
+                        Vec3::new(local.x, s * he.y, local.z),
+                        Vec3::new(0.0, s, 0.0),
+                    )
                 } else {
                     let s = if local.z >= 0.0 { 1.0 } else { -1.0 };
-                    (Vec3::new(local.x, local.y, s * he.z), Vec3::new(0.0, 0.0, s))
+                    (
+                        Vec3::new(local.x, local.y, s * he.z),
+                        Vec3::new(0.0, 0.0, s),
+                    )
                 };
                 Some((
                     trans.position + trans.rotation * new_local,
@@ -565,7 +574,12 @@ impl Cloth {
 
     /// Impact velocity (post-predict, post-constraint) BEFORE any collision push; the contacts cleared.
     fn record_impact_velocities(&self, scratch: &mut ContactScratch, sub_dt: f32) {
-        let ContactScratch { impact_vel, contact_normal, contact_body, .. } = scratch;
+        let ContactScratch {
+            impact_vel,
+            contact_normal,
+            contact_body,
+            ..
+        } = scratch;
         for (((node, cn), cb), iv) in self
             .nodes
             .iter()
@@ -584,9 +598,24 @@ impl Cloth {
     }
 
     /// Pass 1 — node contact: each dynamic node projected out of each collider.
-    fn node_contacts(&mut self, colliders: &[(BodyHandle, Transform, Collider)], scratch: &mut ContactScratch, thickness: f32) {
-        let ContactScratch { contact_normal, contact_body, collider_box, .. } = scratch;
-        for ((node, cn), cb) in self.nodes.iter_mut().zip(contact_normal.iter_mut()).zip(contact_body.iter_mut()) {
+    fn node_contacts(
+        &mut self,
+        colliders: &[(BodyHandle, Transform, Collider)],
+        scratch: &mut ContactScratch,
+        thickness: f32,
+    ) {
+        let ContactScratch {
+            contact_normal,
+            contact_body,
+            collider_box,
+            ..
+        } = scratch;
+        for ((node, cn), cb) in self
+            .nodes
+            .iter_mut()
+            .zip(contact_normal.iter_mut())
+            .zip(contact_body.iter_mut())
+        {
             if node.inv_mass == 0.0 {
                 continue;
             }
@@ -605,8 +634,20 @@ impl Cloth {
         }
     }
 
-    fn edge_contacts(&mut self, colliders: &[(BodyHandle, Transform, Collider)], scratch: &mut ContactScratch, thickness: f32) {
-        let ContactScratch { contact_normal, contact_body, edge_push, edge_cnt, collider_box, .. } = scratch;
+    fn edge_contacts(
+        &mut self,
+        colliders: &[(BodyHandle, Transform, Collider)],
+        scratch: &mut ContactScratch,
+        thickness: f32,
+    ) {
+        let ContactScratch {
+            contact_normal,
+            contact_body,
+            edge_push,
+            edge_cnt,
+            collider_box,
+            ..
+        } = scratch;
         // Pass 2 — edge contact: a collider can fit BETWEEN sparse nodes, so a
         // low-resolution cloth (or a coarse "board") would tunnel through if only the
         // nodes were tested. For each edge we find the point ALONG the segment that
@@ -662,8 +703,7 @@ impl Cloth {
                 for k in 1..SAMPLES {
                     let t = k as f32 / SAMPLES as f32;
                     let pt = pa + (pb - pa) * t;
-                    if let Some((new_pt, n)) =
-                        project_point_out(pt, thickness, &col.shape, ctrans)
+                    if let Some((new_pt, n)) = project_point_out(pt, thickness, &col.shape, ctrans)
                     {
                         let pen = (new_pt - pt).length_squared();
                         if best.is_none_or(|(_, _, _, bp)| pen > bp) {
@@ -719,7 +759,12 @@ impl Cloth {
         friction: f32,
         sub_dt: f32,
     ) {
-        let ContactScratch { impact_vel, contact_normal, contact_body, .. } = scratch;
+        let ContactScratch {
+            impact_vel,
+            contact_normal,
+            contact_body,
+            ..
+        } = scratch;
         // Pass 3 — velocity response, ONCE per contacted node: remove the inward normal
         // component of the impact velocity **relative to the body at the contact**
         // (inelastic) and apply friction to the tangential remainder, then rebuild
@@ -738,7 +783,9 @@ impl Cloth {
                 continue;
             }
             if let Some(n) = *cn {
-                let reaction = cb.map_or(crate::coupling::RigidReaction::IMMOVABLE, |b| crate::coupling::reaction_for(reactions, b));
+                let reaction = cb.map_or(crate::coupling::RigidReaction::IMMOVABLE, |b| {
+                    crate::coupling::reaction_for(reactions, b)
+                });
                 let surface = reaction.velocity_at(node.position);
                 let vel = *iv;
                 let rel = vel - surface;
@@ -758,7 +805,8 @@ impl Cloth {
                             point: node.position,
                             normal: n,
                             impulse,
-                            angular_impulse: (node.position - reaction.center_of_mass).cross(impulse),
+                            angular_impulse: (node.position - reaction.center_of_mass)
+                                .cross(impulse),
                         },
                     );
                 }
@@ -824,21 +872,21 @@ struct ContactScratch {
 
 impl ContactScratch {
     fn new(nodes: usize, colliders: &[(BodyHandle, Transform, Collider)], thickness: f32) -> Self {
-    // Where each collider can touch the cloth at all: its world box, grown by the widest reach
-    // any pass below tests with (the edge gate's `2 · thickness`). A node or an edge wholly
-    // outside it cannot be within reach of the shape, so every test below would return
-    // nothing for it — skipping the pair changes no result, it only stops paying for it. The
-    // edge pass's own broad phase was a sphere round the collider's centre, which for a
-    // floor — a 24 × 1 × 24 m box under `sinama`'s cloths — was 17 m wide and let every edge
-    // through to eight samples against the floor, every sub-step: 12 of the scene's 12.5 ms.
-    let reach = Vec3::splat(thickness * 2.0 + 1e-4);
-    let collider_box: Vec<(Vec3, Vec3)> = colliders
-        .iter()
-        .map(|(_, t, c)| {
-            let b = c.compute_aabb(t.position, t.rotation);
-            (Vec3::from(b.min) - reach, Vec3::from(b.max) + reach)
-        })
-        .collect();
+        // Where each collider can touch the cloth at all: its world box, grown by the widest reach
+        // any pass below tests with (the edge gate's `2 · thickness`). A node or an edge wholly
+        // outside it cannot be within reach of the shape, so every test below would return
+        // nothing for it — skipping the pair changes no result, it only stops paying for it. The
+        // edge pass's own broad phase was a sphere round the collider's centre, which for a
+        // floor — a 24 × 1 × 24 m box under `sinama`'s cloths — was 17 m wide and let every edge
+        // through to eight samples against the floor, every sub-step: 12 of the scene's 12.5 ms.
+        let reach = Vec3::splat(thickness * 2.0 + 1e-4);
+        let collider_box: Vec<(Vec3, Vec3)> = colliders
+            .iter()
+            .map(|(_, t, c)| {
+                let b = c.compute_aabb(t.position, t.rotation);
+                (Vec3::from(b.min) - reach, Vec3::from(b.max) + reach)
+            })
+            .collect();
         let mut scratch = ContactScratch {
             impact_vel: Vec::new(),
             contact_normal: Vec::new(),
@@ -878,8 +926,16 @@ mod tests {
     #[test]
     fn a_collider_out_of_reach_is_never_narrow_tested() {
         use super::*;
-        let floor = (BodyHandle::from_id(1), Transform::new(Vec3::new(0.0, -0.5, 0.0)), Collider::box_collider(Vec3::new(12.0, 0.5, 12.0)));
-        let ball = (BodyHandle::from_id(2), Transform::new(Vec3::new(0.8, 2.75, -0.8)), Collider::sphere(0.35));
+        let floor = (
+            BodyHandle::from_id(1),
+            Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+            Collider::box_collider(Vec3::new(12.0, 0.5, 12.0)),
+        );
+        let ball = (
+            BodyHandle::from_id(2),
+            Transform::new(Vec3::new(0.8, 2.75, -0.8)),
+            Collider::sphere(0.35),
+        );
         let make = || {
             let mut c = Cloth::new(12, 12, 0.15, 0.05);
             for node in &mut c.nodes {
@@ -892,16 +948,29 @@ mod tests {
         let tests_for = |colliders: &[(BodyHandle, Transform, Collider)]| {
             let mut c = make();
             NARROW_TESTS.with(|n| n.set(0));
-            c.step_coupled(1.0 / 60.0, Vec3::new(0.0, -9.81, 0.0), 10, colliders, &[], &mut Vec::new());
+            c.step_coupled(
+                1.0 / 60.0,
+                Vec3::new(0.0, -9.81, 0.0),
+                10,
+                colliders,
+                &[],
+                &mut Vec::new(),
+            );
             (NARROW_TESTS.with(|n| n.get()), c)
         };
         let (floor_only, _) = tests_for(std::slice::from_ref(&floor));
-        assert_eq!(floor_only, 0, "the floor 2.5 m below was narrow-tested {floor_only} times");
+        assert_eq!(
+            floor_only, 0,
+            "the floor 2.5 m below was narrow-tested {floor_only} times"
+        );
         let (with_ball, draped) = tests_for(&[floor.clone(), ball.clone()]);
         let (ball_only, alone) = tests_for(std::slice::from_ref(&ball));
         assert!(ball_only > 0, "the ball the cloth touches must be tested");
         assert_eq!(with_ball, ball_only, "the floor added narrow tests");
-        assert_eq!(draped.nodes, alone.nodes, "the floor out of reach changed the cloth");
+        assert_eq!(
+            draped.nodes, alone.nodes,
+            "the floor out of reach changed the cloth"
+        );
     }
 
     use super::*;
@@ -989,10 +1058,17 @@ mod tests {
             min_dist = min_dist.min((node.position - center).length());
         }
         // No node penetrates the sphere surface (radius 1 + thickness 0.02 ≈ 1.02).
-        assert!(min_dist >= 1.0 - 0.02, "cloth penetrated the sphere, min dist={min_dist}");
+        assert!(
+            min_dist >= 1.0 - 0.02,
+            "cloth penetrated the sphere, min dist={min_dist}"
+        );
 
         let c = cloth.nodes[(n * n) / 2].position; // centre node
-        assert!(c.y > 0.6, "cloth centre should drape on top of the sphere, y={}", c.y);
+        assert!(
+            c.y > 0.6,
+            "cloth centre should drape on top of the sphere, y={}",
+            c.y
+        );
         // The centre must HUG the surface (~radius+thickness), NOT be inflated off it. A
         // too-loose bound here would hide the edge-pass over-damping/inflation regression
         // (the edge pass wrongly firing on every fine-cloth chord and pushing nodes outward).
@@ -1008,7 +1084,10 @@ mod tests {
             .iter()
             .map(|nd| ((nd.position - nd.prev_position) / sub_dt).length())
             .fold(0.0_f32, f32::max);
-        assert!(max_speed < 0.5, "fine drape never settled, max node speed={max_speed}");
+        assert!(
+            max_speed < 0.5,
+            "fine drape never settled, max node speed={max_speed}"
+        );
     }
 
     /// A COARSE cloth (nodes farther apart than the sphere) must not tunnel straight
@@ -1036,7 +1115,11 @@ mod tests {
         }
         // The sheet's centre (avg of the 4 nodes) must stay ON/above the sphere, not below it.
         let c = cloth.nodes.iter().fold(Vec3::ZERO, |a, n| a + n.position) / 4.0;
-        assert!(c.y > 0.0, "coarse cloth tunnelled through the sphere, centre y={}", c.y);
+        assert!(
+            c.y > 0.0,
+            "coarse cloth tunnelled through the sphere, centre y={}",
+            c.y
+        );
 
         // …and it must SETTLE, not jitter: after this many steps the fastest node's
         // speed should have decayed. A velocity-preserving edge contact (the earlier bug)
@@ -1054,7 +1137,11 @@ mod tests {
             "coarse cloth never settled on the sphere (jitter), max node speed={max_speed}"
         );
         let c2 = cloth.nodes.iter().fold(Vec3::ZERO, |a, n| a + n.position) / 4.0;
-        assert!(c2.y > 0.0, "coarse cloth slid off the sphere after settling, centre y={}", c2.y);
+        assert!(
+            c2.y > 0.0,
+            "coarse cloth slid off the sphere after settling, centre y={}",
+            c2.y
+        );
     }
 
     /// A cloth sheet must drape over a CAPSULE (axis-aligned along Y) without penetrating —
@@ -1084,11 +1171,17 @@ mod tests {
         }
         // No node may sit inside the capsule (distance to axis-segment < radius).
         for node in &cloth.nodes {
-            assert!(node.position.is_finite(), "cloth node went non-finite on capsule");
+            assert!(
+                node.position.is_finite(),
+                "cloth node went non-finite on capsule"
+            );
             let ay = node.position.y.clamp(-1.0, 1.0);
             let axis_pt = Vec3::new(0.0, ay, 0.0);
             let d = (node.position - axis_pt).length();
-            assert!(d >= 0.6 - 0.03, "cloth penetrated the capsule, dist-to-axis={d}");
+            assert!(
+                d >= 0.6 - 0.03,
+                "cloth penetrated the capsule, dist-to-axis={d}"
+            );
         }
     }
 
@@ -1166,14 +1259,21 @@ mod tests {
             assert!(node.position.is_finite(), "box-straddle went non-finite");
             let p = node.position.abs();
             let inside = p.x < 1.02 && p.y < 1.02 && p.z < 1.02;
-            assert!(!inside, "node was driven INSIDE the box: {:?}", node.position);
+            assert!(
+                !inside,
+                "node was driven INSIDE the box: {:?}",
+                node.position
+            );
         }
         let max_speed = cloth
             .nodes
             .iter()
             .map(|n| ((n.position - n.prev_position) / (dt / 10.0)).length())
             .fold(0.0_f32, f32::max);
-        assert!(max_speed < 1.0, "box-straddle never settled (jitter), max speed={max_speed}");
+        assert!(
+            max_speed < 1.0,
+            "box-straddle never settled (jitter), max speed={max_speed}"
+        );
     }
 
     /// A constraint stretched past `tear_factor` is removed — the cloth rips.
@@ -1212,7 +1312,10 @@ mod tests {
         // Inside, off-centre along +X.
         let (p, n) = project_point_out(Vec3::new(0.5, 0.0, 0.0), thickness, &shape, &t)
             .expect("point inside the sphere must project out");
-        assert!(n.abs_diff_eq(Vec3::X, 1e-5), "outward normal must be +X, got {n:?}");
+        assert!(
+            n.abs_diff_eq(Vec3::X, 1e-5),
+            "outward normal must be +X, got {n:?}"
+        );
         assert!(
             ((p - t.position).length() - (1.0 + thickness)).abs() < 1e-5,
             "must land on radius+thickness, got dist={}",
@@ -1234,7 +1337,10 @@ mod tests {
         let shape = Collider::sphere(1.0).shape;
         let (p, n) = project_point_out(Vec3::ZERO, 0.02, &shape, &t)
             .expect("centre point is inside → must project");
-        assert!(n.abs_diff_eq(Vec3::Y, 1e-6), "degenerate normal must default to +Y");
+        assert!(
+            n.abs_diff_eq(Vec3::Y, 1e-6),
+            "degenerate normal must default to +Y"
+        );
         assert!(p.is_finite() && p.abs_diff_eq(Vec3::new(0.0, 1.02, 0.0), 1e-5));
     }
 
@@ -1247,7 +1353,10 @@ mod tests {
         // (0.9, 0.1, 0.1): closest to the +X face (penetration 0.12 vs 0.92 on y/z).
         let (p, n) = project_point_out(Vec3::new(0.9, 0.1, 0.1), 0.02, &shape, &t)
             .expect("interior point must project");
-        assert!(n.abs_diff_eq(Vec3::X, 1e-6), "normal must be the +X face, got {n:?}");
+        assert!(
+            n.abs_diff_eq(Vec3::X, 1e-6),
+            "normal must be the +X face, got {n:?}"
+        );
         assert!(
             p.abs_diff_eq(Vec3::new(1.02, 0.1, 0.1), 1e-5),
             "must snap the X coord to half_extent+thickness, keeping y/z, got {p:?}"
@@ -1261,12 +1370,16 @@ mod tests {
     #[test]
     fn project_point_out_rotated_box_uses_local_frame() {
         use std::f32::consts::FRAC_PI_2;
-        let t = Transform::new(Vec3::ZERO).with_rotation(gizmo_math::Quat::from_rotation_z(FRAC_PI_2));
+        let t =
+            Transform::new(Vec3::ZERO).with_rotation(gizmo_math::Quat::from_rotation_z(FRAC_PI_2));
         let shape = Collider::box_collider(Vec3::splat(1.0)).shape;
         let (p, n) = project_point_out(Vec3::new(0.1, 0.9, 0.1), 0.02, &shape, &t)
             .expect("interior point must project");
         // Rotated +X face points to world +Y; surface at world y = 1.02.
-        assert!(n.abs_diff_eq(Vec3::Y, 1e-5), "rotated normal must be world +Y, got {n:?}");
+        assert!(
+            n.abs_diff_eq(Vec3::Y, 1e-5),
+            "rotated normal must be world +Y, got {n:?}"
+        );
         assert!(
             p.abs_diff_eq(Vec3::new(0.1, 1.02, 0.1), 1e-5),
             "rotated box must push along its local +X (world +Y), got {p:?}"
@@ -1286,13 +1399,19 @@ mod tests {
         let (pb, nb) = project_point_out(Vec3::new(0.2, 0.0, 0.0), thickness, &shape, &t)
             .expect("body point inside must project");
         assert!(nb.abs_diff_eq(Vec3::X, 1e-6));
-        assert!(pb.abs_diff_eq(Vec3::new(0.52, 0.0, 0.0), 1e-5), "got {pb:?}");
+        assert!(
+            pb.abs_diff_eq(Vec3::new(0.52, 0.0, 0.0), 1e-5),
+            "got {pb:?}"
+        );
 
         // Above the top cap: axis point clamps to y = +1, then pushes up over the dome.
         let (pc, nc) = project_point_out(Vec3::new(0.0, 1.4, 0.0), thickness, &shape, &t)
             .expect("cap point inside must project");
         assert!(nc.abs_diff_eq(Vec3::Y, 1e-6));
-        assert!(pc.abs_diff_eq(Vec3::new(0.0, 1.52, 0.0), 1e-5), "got {pc:?}");
+        assert!(
+            pc.abs_diff_eq(Vec3::new(0.0, 1.52, 0.0), 1e-5),
+            "got {pc:?}"
+        );
 
         // Well outside the capsule → no contact.
         assert!(project_point_out(Vec3::new(2.0, 0.0, 0.0), thickness, &shape, &t).is_none());
@@ -1304,8 +1423,14 @@ mod tests {
     fn collider_bound_matches_shape_and_none_for_plane() {
         assert_eq!(collider_bound(&Collider::sphere(2.0).shape), Some(2.0));
         let boxb = collider_bound(&Collider::box_collider(Vec3::splat(1.0)).shape).unwrap();
-        assert!((boxb - 3.0f32.sqrt()).abs() < 1e-6, "box bound must be |half_extents|");
-        assert_eq!(collider_bound(&Collider::capsule(0.5, 1.0).shape), Some(1.5));
+        assert!(
+            (boxb - 3.0f32.sqrt()).abs() < 1e-6,
+            "box bound must be |half_extents|"
+        );
+        assert_eq!(
+            collider_bound(&Collider::capsule(0.5, 1.0).shape),
+            Some(1.5)
+        );
         assert_eq!(collider_bound(&Collider::plane(Vec3::Y, 0.0).shape), None);
     }
 
@@ -1342,7 +1467,9 @@ mod tests {
         for y in 0..h {
             for x in 0..w {
                 let node = cloth.nodes[y * w + x];
-                assert!(node.position.abs_diff_eq(Vec3::new(x as f32 * sp, y as f32 * sp, 0.0), 1e-6));
+                assert!(node
+                    .position
+                    .abs_diff_eq(Vec3::new(x as f32 * sp, y as f32 * sp, 0.0), 1e-6));
                 assert!((node.inv_mass - 0.5).abs() < 1e-6, "inv_mass = 1/mass");
                 assert_eq!(node.mass, 2.0);
             }
@@ -1443,8 +1570,14 @@ mod tests {
         let after = (cloth.nodes[0].position - cloth.nodes[1].position).length();
 
         assert!((before - 2.0).abs() < 1e-6);
-        assert!(after < before - 0.1, "constraint must contract the pair: {before} -> {after}");
-        assert!(after > 1.0, "must not overshoot past the rest length: {after}");
+        assert!(
+            after < before - 0.1,
+            "constraint must contract the pair: {before} -> {after}"
+        );
+        assert!(
+            after > 1.0,
+            "must not overshoot past the rest length: {after}"
+        );
     }
 
     /// Stepping two identically-constructed cloths with identical inputs yields bit-identical
@@ -1480,8 +1613,8 @@ mod surface_tests {
     fn a_tear_is_a_hole() {
         let mut c = Cloth::new(4, 3, 0.5, 1.0);
         // The vertical link between node (1, 0) and (1, 1): shared by cells (0, 0) and (1, 0).
-        c.constraints.retain(|k| !((k.node_a == 5 && k.node_b == 1) || (k.node_a == 1 && k.node_b == 5)));
+        c.constraints
+            .retain(|k| !((k.node_a == 5 && k.node_b == 1) || (k.node_a == 1 && k.node_b == 5)));
         assert_eq!(c.surface_triangles().len(), (6 - 2) * 2);
     }
 }
-

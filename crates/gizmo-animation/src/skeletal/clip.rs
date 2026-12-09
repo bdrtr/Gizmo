@@ -145,7 +145,6 @@ impl AnimationClip {
     }
 }
 
-
 #[cfg(test)]
 mod editing_tests {
     use super::*;
@@ -205,7 +204,10 @@ mod editing_tests {
         let mut c = clip(10.0, &[0.0, 1.0, 2.0]);
         c.rotations[0].retime_keyframe(2, 1.5).unwrap();
         c.grow_duration_to_fit();
-        assert_eq!(c.duration, 10.0, "padding past the last key is the author's, not ours to drop");
+        assert_eq!(
+            c.duration, 10.0,
+            "padding past the last key is the author's, not ours to drop"
+        );
     }
 
     #[test]
@@ -247,6 +249,9 @@ mod editing_tests {
         let mut c = clip(2.0, &[0.0, 1.0, 2.0]);
         assert!(c.tracks_are_sorted());
         c.rotations[0].retime_keyframe(0, 1.5).unwrap();
-        assert!(c.tracks_are_sorted(), "the retime must restore the order it broke");
+        assert!(
+            c.tracks_are_sorted(),
+            "the retime must restore the order it broke"
+        );
     }
 }

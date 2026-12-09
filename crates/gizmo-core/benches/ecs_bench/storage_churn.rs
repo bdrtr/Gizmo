@@ -1,9 +1,6 @@
-use criterion::Criterion;
-use gizmo_core::{
-    component::Component,
-    world::World,
-};
 use super::common::*;
+use criterion::Criterion;
+use gizmo_core::{component::Component, world::World};
 
 pub fn bench_insert_remove_sparseset(c: &mut Criterion) {
     let mut world = World::new();
@@ -60,15 +57,18 @@ pub fn bench_heavyweight_bundle(c: &mut Criterion) {
         b.iter(|| {
             // O(1) Migration for 7 components at once
             for entity in &entities {
-                world.add_bundle(*entity, (
-                    F::<1>(Mat4::ONE),
-                    F::<2>(Mat4::ONE),
-                    F::<3>(Mat4::ONE),
-                    F::<4>(Mat4::ONE),
-                    F::<5>(Mat4::ONE),
-                    F::<6>(Mat4::ONE),
-                    F::<7>(Mat4::ONE),
-                ));
+                world.add_bundle(
+                    *entity,
+                    (
+                        F::<1>(Mat4::ONE),
+                        F::<2>(Mat4::ONE),
+                        F::<3>(Mat4::ONE),
+                        F::<4>(Mat4::ONE),
+                        F::<5>(Mat4::ONE),
+                        F::<6>(Mat4::ONE),
+                        F::<7>(Mat4::ONE),
+                    ),
+                );
             }
 
             for entity in &entities {

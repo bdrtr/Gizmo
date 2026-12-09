@@ -52,7 +52,11 @@ impl<State: 'static> App<State> {
             custom_cursors: std::collections::HashMap::new(),
             // A desktop window is made windowed. Android's mode is applied on the first frame: there
             // the bars are the system's, and `Fullscreen` is the default (`App::run`).
-            applied_mode: if cfg!(target_os = "android") { None } else { Some(gizmo_core::window::WindowMode::Windowed) },
+            applied_mode: if cfg!(target_os = "android") {
+                None
+            } else {
+                Some(gizmo_core::window::WindowMode::Windowed)
+            },
             #[cfg(feature = "egui")]
             editor: None,
             app_state: None,
@@ -138,7 +142,10 @@ impl<State: 'static> App<State> {
     /// [`gizmo_core::state::add_state`]. Once a frame, before any schedule, a queued
     /// `State::set` is applied and the [`on_exit`](Self::on_exit) / [`on_enter`](Self::on_enter)
     /// hooks run; the first frame enters `initial`.
-    pub fn add_state<S: Clone + PartialEq + Eq + Send + Sync + 'static>(mut self, initial: S) -> Self {
+    pub fn add_state<S: Clone + PartialEq + Eq + Send + Sync + 'static>(
+        mut self,
+        initial: S,
+    ) -> Self {
         gizmo_core::state::add_state(&mut self.world, initial);
         self
     }
@@ -424,14 +431,23 @@ impl<State: 'static> App<State> {
     /// Adds systems to one of the app's schedules: [`Startup`](gizmo_core::system::Startup),
     /// [`Update`](gizmo_core::system::Update) or [`FixedUpdate`](gizmo_core::system::FixedUpdate). `systems`
     /// is one, a tuple of them (no order between them), or `(a, b).chain()`.
-    pub fn add_systems<L: gizmo_core::system::ScheduleLabel, T, C: gizmo_core::system::IntoSystemConfigs<T>>(
+    pub fn add_systems<
+        L: gizmo_core::system::ScheduleLabel,
+        T,
+        C: gizmo_core::system::IntoSystemConfigs<T>,
+    >(
         mut self,
         label: L,
         systems: C,
     ) -> Self {
-        label.with_schedule(&mut self.world, &mut self.schedule, &mut self.update_schedule, |schedule| {
-            systems.into_configs(schedule);
-        });
+        label.with_schedule(
+            &mut self.world,
+            &mut self.schedule,
+            &mut self.update_schedule,
+            |schedule| {
+                systems.into_configs(schedule);
+            },
+        );
         self
     }
 
@@ -472,7 +488,6 @@ impl<State: 'static> App<State> {
         self
     }
 
-    
     /// Registers a system on the **per-frame** schedule: it runs exactly once per rendered
     /// frame, with the real frame `dt`.
     ///
@@ -520,7 +535,7 @@ impl<State: 'static> App<State> {
         self.update_schedule.add_di_system(system);
     }
 
-/// Configures a system set on the fixed-timestep schedule — ordering and run conditions.
+    /// Configures a system set on the fixed-timestep schedule — ordering and run conditions.
     pub fn configure_set(mut self, config: gizmo_core::system::SetConfig) -> Self {
         self.schedule.configure_set(config);
         self
@@ -561,12 +576,18 @@ mod update_hook_tests {
             }
         }
         let app = app().add_plugin(Registers);
-        app.world.get_resource_mut::<gizmo_core::event::Events<Ping>>().unwrap().send(Ping);
+        app.world
+            .get_resource_mut::<gizmo_core::event::Events<Ping>>()
+            .unwrap()
+            .send(Ping);
         let mut app = app.add_event::<Ping>().add_event::<Ping>();
         assert_eq!(app.world.event_queue_count(), 1);
         app.world.update_events();
         assert_eq!(
-            app.world.get_resource::<gizmo_core::event::Events<Ping>>().unwrap().len(),
+            app.world
+                .get_resource::<gizmo_core::event::Events<Ping>>()
+                .unwrap()
+                .len(),
             1,
             "the event sent before the later registrations did not reach a reader"
         );
@@ -577,7 +598,10 @@ mod update_hook_tests {
     /// game that spawned `MeshData` without doing so drew nothing, silently.
     #[test]
     fn every_app_starts_with_an_asset_manager_for_the_loader() {
-        assert!(app().world.get_resource::<gizmo_renderer::asset::AssetManager>().is_some());
+        assert!(app()
+            .world
+            .get_resource::<gizmo_renderer::asset::AssetManager>()
+            .is_some());
     }
 
     #[test]
@@ -603,7 +627,10 @@ mod update_hook_tests {
 
     #[test]
     fn replace_update_clears_the_list_as_set_update_does() {
-        let app = app().add_update_hook(|_, _, _, _| {}).add_update_hook(|_, _, _, _| {}).replace_update(|_, _, _, _| {});
+        let app = app()
+            .add_update_hook(|_, _, _, _| {})
+            .add_update_hook(|_, _, _, _| {})
+            .replace_update(|_, _, _, _| {});
         assert_eq!(app.update_fns.len(), 1);
     }
 

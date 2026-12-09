@@ -301,7 +301,6 @@ pub trait System: Send + Sync {
     }
 }
 
-
 // ==============================================================
 //  ALT MODÜLLER (god-file Tier 3 round-2 bölmesi — verbatim)
 // ==============================================================
@@ -309,20 +308,20 @@ pub trait System: Send + Sync {
 mod condition;
 mod config;
 mod into_system;
-mod pipe;
 /// System parameters — [`Res`], [`ResMut`], [`Query`](crate::Query), `Option<P>`, and the contract
 /// a parameter written elsewhere has to keep (`unsafe impl SystemParam`).
 ///
 /// Public because [`system_param!`](crate::system_param) expands to a path into it; the contents
 /// are also re-exported at [`crate::system`], which is where they should be named from.
 pub mod params;
+mod pipe;
 mod schedule;
 
 pub use condition::*;
 pub use config::*;
 pub use into_system::*;
-pub use pipe::*;
 pub use params::*;
+pub use pipe::*;
 pub use schedule::*;
 
 #[cfg(test)]
@@ -380,7 +379,11 @@ mod tests {
             create_system(names[7], log.clone()),
         ));
         loose.build();
-        assert_eq!(loose.legacy_batches.len(), 1, "unchained, nothing orders them");
+        assert_eq!(
+            loose.legacy_batches.len(),
+            1,
+            "unchained, nothing orders them"
+        );
 
         let log = RunLog::new();
         let mut schedule = Schedule::new();
@@ -410,7 +413,10 @@ mod tests {
             assert_eq!(chained, names, "the chain's order, every frame");
             let mine = ran.iter().position(|n| *n == "s1").unwrap();
             let after = ran.iter().position(|n| *n == "after_mine").unwrap();
-            assert!(after > mine, "a label the chain kept still orders others: {ran:?}");
+            assert!(
+                after > mine,
+                "a label the chain kept still orders others: {ran:?}"
+            );
         }
     }
 
@@ -436,7 +442,11 @@ mod tests {
             }
         }
         fn check(amount: i32) -> Result<(), Overdrawn> {
-            if amount < 0 { Err(Overdrawn(-amount)) } else { Ok(()) }
+            if amount < 0 {
+                Err(Overdrawn(-amount))
+            } else {
+                Ok(())
+            }
         }
         fn spend(budget: Res<Budget>) -> Result<(), Overdrawn> {
             check(budget.0)?;
@@ -455,13 +465,24 @@ mod tests {
         world.insert_resource(Budget(-3));
         schedule.run(&mut world, 0.016);
         schedule.run(&mut world, 0.016);
-        assert_eq!(ERRORS.load(Ordering::SeqCst), 2, "an Err each frame — the system keeps running");
+        assert_eq!(
+            ERRORS.load(Ordering::SeqCst),
+            2,
+            "an Err each frame — the system keeps running"
+        );
         let last = LAST.lock().unwrap().clone();
-        assert!(last.contains("spend") && last.ends_with("overdrawn by 3"), "named and described: {last}");
+        assert!(
+            last.contains("spend") && last.ends_with("overdrawn by 3"),
+            "named and described: {last}"
+        );
 
         world.remove_resource::<SystemErrorHandler>();
         schedule.run(&mut world, 0.016);
-        assert_eq!(ERRORS.load(Ordering::SeqCst), 2, "the default handler logs; it does not call ours");
+        assert_eq!(
+            ERRORS.load(Ordering::SeqCst),
+            2,
+            "the default handler logs; it does not call ours"
+        );
     }
 
     /// A scheduled system turns a query's raw id into a real handle with `Query::entity` — the
@@ -477,7 +498,11 @@ mod tests {
         let first = world.spawn();
         world.despawn(first);
         let doomed = world.spawn();
-        assert_eq!(doomed.id(), first.id(), "a recycled id, so its generation is not 0");
+        assert_eq!(
+            doomed.id(),
+            first.id(),
+            "a recycled id, so its generation is not 0"
+        );
         world.add_component(doomed, Doomed);
         let kept = world.spawn();
 
@@ -485,16 +510,22 @@ mod tests {
         let handles: Arc<Mutex<Vec<Entity>>> = Arc::new(Mutex::new(Vec::new()));
         let seen = handles.clone();
         let mut schedule = Schedule::new();
-        schedule.add_di_system(move |q: Query<(Entity, &Doomed)>, mut commands: crate::commands::Commands| {
-            for (handle, _) in q.iter() {
-                seen.lock().unwrap().push(handle);
-                commands.entity(handle).despawn();
-            }
-        });
+        schedule.add_di_system(
+            move |q: Query<(Entity, &Doomed)>, mut commands: crate::commands::Commands| {
+                for (handle, _) in q.iter() {
+                    seen.lock().unwrap().push(handle);
+                    commands.entity(handle).despawn();
+                }
+            },
+        );
         schedule.run(&mut world, 0.016);
         world.apply_commands();
 
-        assert_eq!(*handles.lock().unwrap(), vec![doomed], "the handle carries the right generation");
+        assert_eq!(
+            *handles.lock().unwrap(),
+            vec![doomed],
+            "the handle carries the right generation"
+        );
         assert!(!world.is_alive(doomed), "and Commands could act on it");
         assert!(world.is_alive(kept));
     }
@@ -547,17 +578,13 @@ mod tests {
         let mut schedule = Schedule::new();
         let log = RunLog::new();
 
-        schedule.add_di_system(
-            create_system("sys_a", log.clone()).in_set::<PhysicsSet>()
-        );
-        schedule.add_di_system(
-            create_system("sys_b", log.clone()).after_set::<PhysicsSet>()
-        );
+        schedule.add_di_system(create_system("sys_a", log.clone()).in_set::<PhysicsSet>());
+        schedule.add_di_system(create_system("sys_b", log.clone()).after_set::<PhysicsSet>());
 
         schedule.configure_set(SetConfig::new::<PhysicsSet>());
 
         schedule.build();
-        
+
         assert_eq!(schedule.legacy_batches.len(), 2);
     }
 
@@ -891,7 +918,9 @@ mod tests {
         impl crate::component::Component for B {}
 
         let mut or_info = AccessInfo::new();
-        <Query<'static, (), Or<Changed<A>, Changed<B>>> as SystemParam>::get_access_info(&mut or_info);
+        <Query<'static, (), Or<Changed<A>, Changed<B>>> as SystemParam>::get_access_info(
+            &mut or_info,
+        );
         assert!(
             or_info.component_reads.contains(&ComponentKey::of::<A>())
                 && or_info.component_reads.contains(&ComponentKey::of::<B>()),

@@ -1,6 +1,6 @@
-use criterion::{Criterion, BatchSize};
-use gizmo_core::world::World;
 use super::common::*;
+use criterion::{BatchSize, Criterion};
+use gizmo_core::world::World;
 
 // 4. Spawn Batch vs Loop
 pub fn bench_spawn_batch(c: &mut Criterion) {

@@ -71,10 +71,15 @@ fn main() {
         .with_simple_scene(|scene, state| {
             let r = &mut *scene.renderer;
             let load = |r: &mut gizmo::renderer::Renderer, (px, w, h): (Vec<u8>, u32, u32), f| {
-                r.load_sprite_rgba(&px, w, h, f).expect("üretilen görüntü yüklenemedi")
+                r.load_sprite_rgba(&px, w, h, f)
+                    .expect("üretilen görüntü yüklenemedi")
             };
             let sky = load(r, sky_gradient(), SpriteFilter::Linear);
-            let far_hills = load(r, hills(128, 32, 0.55, [70, 96, 140]), SpriteFilter::Nearest);
+            let far_hills = load(
+                r,
+                hills(128, 32, 0.55, [70, 96, 140]),
+                SpriteFilter::Nearest,
+            );
             let near_hills = load(r, hills(128, 32, 0.8, [52, 120, 84]), SpriteFilter::Nearest);
             let ground_tiles = load(r, ground_tileset(), SpriteFilter::Nearest);
             let coin = load(r, coin_image(), SpriteFilter::Nearest);
@@ -82,9 +87,7 @@ fn main() {
             let white = load(r, (vec![255; 4], 1, 1), SpriteFilter::Nearest);
 
             let world_sprite = |world: &mut World, pos: Vec3, sprite: Sprite| {
-                world
-                    .spawn_bundle((Transform::new(pos), GlobalTransform::default(), sprite))
-                    
+                world.spawn_bundle((Transform::new(pos), GlobalTransform::default(), sprite))
             };
 
             // Gökyüzü kameraya bağlı: her kare kameranın x'ine taşınıyor (bkz. `update`).
@@ -95,7 +98,9 @@ fn main() {
             );
 
             let mut hills_list = vec![(sky_e, 1.0, 0.0)];
-            for (image, factor, layer, y) in [(far_hills, 0.8, -6, -1.5), (near_hills, 0.5, -5, -2.5)] {
+            for (image, factor, layer, y) in
+                [(far_hills, 0.8, -6, -1.5), (near_hills, 0.5, -5, -2.5)]
+            {
                 for copy in [-1.0, 0.0, 1.0] {
                     let e = world_sprite(
                         scene.world,
@@ -122,7 +127,11 @@ fn main() {
                 .map(|i| {
                     let x = -25.0 + i as f32 * 5.0;
                     let y = GROUND_TOP + 1.2 + (i % 3) as f32 * 0.9;
-                    let e = world_sprite(scene.world, Vec3::new(x, y, 0.5), Sprite::world(coin, Vec2::splat(0.8)).with_layer(1));
+                    let e = world_sprite(
+                        scene.world,
+                        Vec3::new(x, y, 0.5),
+                        Sprite::world(coin, Vec2::splat(0.8)).with_layer(1),
+                    );
                     (e, false)
                 })
                 .collect();
@@ -136,14 +145,21 @@ fn main() {
                     .with_layer(2),
             );
             // 4 karelik şerit, saniyede 10 kare. Hangi aralığın oynayacağını `update` seçiyor.
-            scene.world.add_component(scene.world.live(player).expect("az önce doğdu"), SpriteAnimation::new(4, 1, 0, 3, 10.0));
+            scene.world.add_component(
+                scene.world.live(player).expect("az önce doğdu"),
+                SpriteAnimation::new(4, 1, 0, 3, 10.0),
+            );
 
             // ── HUD ──────────────────────────────────────────────────────────────────────
             let hud = |world: &mut World, sprite: Sprite| world.spawn_bundle((sprite,));
             hud(
                 scene.world,
-                Sprite::screen(white, Vec2::new(BAR_WIDTH + 6.0, 26.0), Vec2::new(16.0, 16.0))
-                    .with_color(Vec4::new(0.05, 0.05, 0.08, 0.85)),
+                Sprite::screen(
+                    white,
+                    Vec2::new(BAR_WIDTH + 6.0, 26.0),
+                    Vec2::new(16.0, 16.0),
+                )
+                .with_color(Vec4::new(0.05, 0.05, 0.08, 0.85)),
             );
             let bar_fill = hud(
                 scene.world,
@@ -155,8 +171,12 @@ fn main() {
                 .map(|i| {
                     hud(
                         scene.world,
-                        Sprite::screen(coin, Vec2::splat(24.0), Vec2::new(16.0 + i as f32 * 28.0, 52.0))
-                            .with_color(Vec4::new(0.25, 0.25, 0.3, 0.8)),
+                        Sprite::screen(
+                            coin,
+                            Vec2::splat(24.0),
+                            Vec2::new(16.0 + i as f32 * 28.0, 52.0),
+                        )
+                        .with_color(Vec4::new(0.25, 0.25, 0.3, 0.8)),
                     )
                 })
                 .collect();
@@ -164,9 +184,13 @@ fn main() {
             scene.spawn_camera(state, Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO);
             let mut camera = None;
             {
-                let mut q = scene.world.query_mut::<(Entity, &mut Camera, &mut Transform)>();
+                let mut q = scene
+                    .world
+                    .query_mut::<(Entity, &mut Camera, &mut Transform)>();
                 for (entity, mut cam, _) in q.iter_mut() {
-                    cam.projection = ProjectionMode::Orthographic { height: VIEW_HEIGHT };
+                    cam.projection = ProjectionMode::Orthographic {
+                        height: VIEW_HEIGHT,
+                    };
                     camera = Some(entity);
                 }
             }
@@ -200,14 +224,20 @@ fn main() {
 }
 
 fn update(world: &mut World, dt: f32, input: &gizmo::core::input::Input) {
-    let Some(mut g) = world.remove_resource::<Game>() else { return };
+    let Some(mut g) = world.remove_resource::<Game>() else {
+        return;
+    };
     g.time += dt;
 
     // Tuşları elle okumak yerine `move_axis`: gamepad'in sol çubuğunu da alıyor. Oklar ikinci
     // bir set; ikisi birden basılıyken hız ikiye katlanmasın diye büyük olan kazanıyor.
     let (wasd, _) = input.move_axis();
     let (arrows, _) = input.move_axis_with(gizmo::core::input::MoveKeys::ARROWS);
-    let dir = if arrows.abs() > wasd.abs() { arrows } else { wasd };
+    let dir = if arrows.abs() > wasd.abs() {
+        arrows
+    } else {
+        wasd
+    };
     let on_ground = g.y <= GROUND_TOP + 1e-4;
     if on_ground && input.is_key_just_pressed(KeyCode::Space as u32) && g.energy > 0.15 {
         g.vy = 9.0;
@@ -280,7 +310,13 @@ fn update(world: &mut World, dt: f32, input: &gizmo::core::input::Input) {
     // Durumdan bir aralık seçiliyor; kareyi motor ilerletiyor. Aynı aralığı her karede seçmek
     // döngüyü bozmaz — `set_run` yalnızca değişince başa sarar.
     if let Some(mut anim) = world.query_mut::<&mut SpriteAnimation>().get_mut(g.player) {
-        let (first, last) = if !on_ground { (3, 3) } else if g.walk_time > 0.0 { (0, 3) } else { (0, 0) };
+        let (first, last) = if !on_ground {
+            (3, 3)
+        } else if g.walk_time > 0.0 {
+            (0, 3)
+        } else {
+            (0, 0)
+        };
         anim.set_run(first, last);
     }
 
@@ -316,7 +352,12 @@ fn sky_gradient() -> (Vec<u8>, u32, u32) {
     image(1, 32, |_, y| {
         let t = y as f32 / 31.0;
         let lerp = |a: f32, b: f32| (a + (b - a) * t) as u8;
-        [lerp(60.0, 250.0), lerp(110.0, 200.0), lerp(200.0, 170.0), 255]
+        [
+            lerp(60.0, 250.0),
+            lerp(110.0, 200.0),
+            lerp(200.0, 170.0),
+            255,
+        ]
     })
 }
 
@@ -327,7 +368,11 @@ fn hills(w: u32, h: u32, height: f32, rgb: [u8; 3]) -> (Vec<u8>, u32, u32) {
         // Tam sayı frekanslar: şeridin iki ucu aynı yükseklikte biter, kopyalar dikişsiz birleşir.
         let crest = 0.5 + 0.25 * (u * 2.0).sin() + 0.15 * (u * 5.0 + 1.0).sin();
         let top = h as f32 * (1.0 - height * crest.clamp(0.1, 1.0));
-        if (y as f32) >= top { [rgb[0], rgb[1], rgb[2], 255] } else { [0, 0, 0, 0] }
+        if (y as f32) >= top {
+            [rgb[0], rgb[1], rgb[2], 255]
+        } else {
+            [0, 0, 0, 0]
+        }
     })
 }
 
@@ -336,7 +381,11 @@ fn ground_tileset() -> (Vec<u8>, u32, u32) {
     image(32, 16, |x, y| {
         if x >= 16 {
             let speck = (x * 5 + y * 11) % 13 == 0;
-            return if speck { [62, 36, 18, 255] } else { [72, 42, 20, 255] };
+            return if speck {
+                [62, 36, 18, 255]
+            } else {
+                [72, 42, 20, 255]
+            };
         }
         let blade = (x * 7 + 3) % 5 == 0;
         match y {
@@ -345,7 +394,11 @@ fn ground_tileset() -> (Vec<u8>, u32, u32) {
             4 if x % 3 == 0 => [80, 170, 70, 255],
             _ => {
                 let speck = (x * 13 + y * 7) % 11 == 0;
-                if speck { [110, 78, 50, 255] } else { [140, 98, 62, 255] }
+                if speck {
+                    [110, 78, 50, 255]
+                } else {
+                    [140, 98, 62, 255]
+                }
             }
         }
     })

@@ -16,8 +16,8 @@
 //!     — it used to be "clear the material's `texture_source`", which put the request stage in the
 //!     business of deleting the field a scene file saves. See `should_request`.
 
-use gizmo_core::Entity;
 use gizmo_core::system::{AccessInfo, System};
+use gizmo_core::Entity;
 use gizmo_core::World;
 use gizmo_physics_core::Transform;
 use gizmo_renderer::components::{Camera, Material};
@@ -63,7 +63,10 @@ fn apply_completed_textures(world: &World) {
     // 2) Her birini GPU'ya yükle → (entity_ids, bind_group), through the game side's
     // `GpuContext`: a streamed texture is a new texture, which is what that context makes.
     let installed: Vec<(Vec<usize>, String, std::sync::Arc<wgpu::BindGroup>)> = {
-        let Some(gpu) = world.get_resource::<gizmo_renderer::GpuContext>().map(|g| g.clone()) else {
+        let Some(gpu) = world
+            .get_resource::<gizmo_renderer::GpuContext>()
+            .map(|g| g.clone())
+        else {
             // GPU yoksa (headless-no-render) uygulanamaz; sessizce bırak.
             return;
         };
@@ -93,7 +96,10 @@ fn apply_completed_textures(world: &World) {
     let mut materials = unsafe { world.query_unchecked::<&mut Material>() };
     for (entity_ids, path, bind_group) in installed {
         for eid in entity_ids {
-            if let Some(mut mat) = materials.entity(eid as u32).and_then(|e| materials.get_mut(e)) {
+            if let Some(mut mat) = materials
+                .entity(eid as u32)
+                .and_then(|e| materials.get_mut(e))
+            {
                 if still_wants(mat.texture_source.as_deref(), &path) && streams(&path, &mat.maps) {
                     mat.bind_group = bind_group.clone();
                     // Its own texture now, not a layer of a pool's array.
@@ -158,7 +164,11 @@ fn request_nearby_textures(world: &World) {
     }
 
     // Aday entity'leri topla (Material read borrow'u ifade sonunda biter).
-    let entities: Vec<Entity> = world.query::<(Entity, &Material)>().iter().map(|(entity, _)| entity).collect();
+    let entities: Vec<Entity> = world
+        .query::<(Entity, &Material)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     let transforms = world.query::<&Transform>();
     let hidden = world.query::<&gizmo_core::component::IsHidden>();
     let Some(mut server) = world.get_resource_mut::<crate::asset_server::AssetServer>() else {
@@ -226,11 +236,24 @@ mod tests {
     fn a_material_with_maps_is_not_streamed() {
         use gizmo_renderer::components::{MaterialDesc, MaterialMaps};
         let plain = MaterialDesc::default();
-        let mapped = MaterialDesc::default().with_maps(MaterialMaps::default().with_normal("n.png", 1.0));
+        let mapped =
+            MaterialDesc::default().with_maps(MaterialMaps::default().with_normal("n.png", 1.0));
         assert!(super::streams("grass.png", &plain.maps));
-        assert!(!super::streams("grass.png", &mapped.maps), "a material with a normal map would lose it to a streamed texture");
-        assert!(!super::streams("gltf:models/car.glb#2", &plain.maps), "an image inside a model is no file to stream");
-        assert!(!super::streams(gizmo_renderer::asset::AssetManager::UV_DEBUG_TEXTURE, &plain.maps), "a generated texture is no file to stream");
+        assert!(
+            !super::streams("grass.png", &mapped.maps),
+            "a material with a normal map would lose it to a streamed texture"
+        );
+        assert!(
+            !super::streams("gltf:models/car.glb#2", &plain.maps),
+            "an image inside a model is no file to stream"
+        );
+        assert!(
+            !super::streams(
+                gizmo_renderer::asset::AssetManager::UV_DEBUG_TEXTURE,
+                &plain.maps
+            ),
+            "a generated texture is no file to stream"
+        );
     }
 
     #[test]
@@ -258,8 +281,14 @@ mod tests {
     fn a_pair_is_asked_for_once_and_a_new_path_is_a_new_question() {
         let mut requested = std::collections::HashSet::new();
 
-        assert!(should_request(&mut requested, Entity::new(7, 0), "rock.png"), "the first frame asks");
-        assert!(!should_request(&mut requested, Entity::new(7, 0), "rock.png"), "and no frame after it does");
+        assert!(
+            should_request(&mut requested, Entity::new(7, 0), "rock.png"),
+            "the first frame asks"
+        );
+        assert!(
+            !should_request(&mut requested, Entity::new(7, 0), "rock.png"),
+            "and no frame after it does"
+        );
 
         assert!(
             should_request(&mut requested, Entity::new(8, 0), "rock.png"),

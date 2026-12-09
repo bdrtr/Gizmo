@@ -50,9 +50,7 @@ const EXCEPTIONS: &[(&str, &str)] = &[];
 /// the campaign that reported the surface clean. Those three letters are now in, at the cost of
 /// needing [`SPELLED_WITH_DIACRITICS`]: they are also how a handful of proper nouns are spelled
 /// in English prose, and this file's own `Möller–Trumbore` was the first casualty.
-const TURKISH_LETTERS: [char; 12] = [
-    'ğ', 'Ğ', 'ş', 'Ş', 'ı', 'İ', 'ç', 'Ç', 'ö', 'Ö', 'ü', 'Ü',
-];
+const TURKISH_LETTERS: [char; 12] = ['ğ', 'Ğ', 'ş', 'Ş', 'ı', 'İ', 'ç', 'Ç', 'ö', 'Ö', 'ü', 'Ü'];
 
 /// Words that carry a Turkish-looking letter and are English prose anyway — proper nouns,
 /// almost always a person's name in an algorithm's.
@@ -259,8 +257,13 @@ fn every_documented_exception_still_applies() {
 /// The detector itself, because a scan that flags nothing passes every budget.
 #[test]
 fn the_detector_tells_the_two_languages_apart() {
-    assert!(is_turkish("Bir noktadaki su örneği: yüzey yüksekliği ve derinlik."));
-    assert!(is_turkish("Çözücü geçişi başına birikmiş λ."), "distinctive letters");
+    assert!(is_turkish(
+        "Bir noktadaki su örneği: yüzey yüksekliği ve derinlik."
+    ));
+    assert!(
+        is_turkish("Çözücü geçişi başına birikmiş λ."),
+        "distinctive letters"
+    );
     assert!(
         is_turkish("Regression: RigidBody var ama Velocity yoksa sessizce"),
         "no distinctive letters, but two function words — a real line from this workspace"

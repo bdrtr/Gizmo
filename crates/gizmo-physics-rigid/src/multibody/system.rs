@@ -1,5 +1,5 @@
-use super::ArticulatedTree;
 use super::aba::compute_aba;
+use super::ArticulatedTree;
 use gizmo_math::Vec3;
 
 /// Entagrates the joints of an articulated tree using Heun's Method (RK2) or Semi-Implicit Euler.
@@ -19,7 +19,7 @@ pub fn step_articulated_trees(trees: &mut [ArticulatedTree], dt: f32, gravity: V
             link.q += link.q_dot * dt;
         }
 
-        // Eğer tree serbest uçan (free-floating) bir base'e sahipse, 
+        // Eğer tree serbest uçan (free-floating) bir base'e sahipse,
         // root'un base_acceleration değerini de v'ye entegre etmeliyiz.
         if !tree.is_fixed_base {
             // (Base ivmesi şu an pass 3'ten çıkarılmıyor, ancak gelecekte floating-base ABA

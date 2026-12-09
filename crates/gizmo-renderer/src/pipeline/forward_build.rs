@@ -95,7 +95,16 @@ impl Layouts {
             indirect: &indirect,
             wire_color: &self.wire_color,
         };
-        build_core_pipelines(device, &refs, key.probes, key.sun_shadows, key.local_light_maps, key.lights, key.decals, key.rain)
+        build_core_pipelines(
+            device,
+            &refs,
+            key.probes,
+            key.sun_shadows,
+            key.local_light_maps,
+            key.lights,
+            key.decals,
+            key.rain,
+        )
     }
 }
 
@@ -114,14 +123,23 @@ pub fn rebuild_forward_pipelines(renderer: &mut Renderer) {
         let layouts = Layouts::of(&renderer.scene);
         let device = renderer.device.clone();
         let (send, done) = std::sync::mpsc::channel();
-        let spawned = std::thread::Builder::new().name("gizmo-forward-pipelines".into()).spawn(move || {
-            // (a receiver gone — a hot reload built everything meanwhile — is no error)
-            let _ = send.send(layouts.build(&device, key));
-        });
+        let spawned = std::thread::Builder::new()
+            .name("gizmo-forward-pipelines".into())
+            .spawn(move || {
+                // (a receiver gone — a hot reload built everything meanwhile — is no error)
+                let _ = send.send(layouts.build(&device, key));
+            });
         match spawned {
             Ok(_) => {
-                renderer.scene.forward_build = Some(ForwardBuild { key, done, started: std::time::Instant::now() });
-                tracing::debug!(?key, "[Pipeline] the forward path's lit pipelines building off the frame");
+                renderer.scene.forward_build = Some(ForwardBuild {
+                    key,
+                    done,
+                    started: std::time::Instant::now(),
+                });
+                tracing::debug!(
+                    ?key,
+                    "[Pipeline] the forward path's lit pipelines building off the frame"
+                );
             }
             Err(error) => {
                 tracing::warn!(%error, "[Pipeline] no thread for the forward path's lit pipelines; built in the frame");
@@ -143,7 +161,9 @@ pub fn rebuild_forward_pipelines(renderer: &mut Renderer) {
 pub fn poll_forward_pipelines(renderer: &mut Renderer) {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let Some(build) = renderer.scene.forward_build.as_ref() else { return };
+        let Some(build) = renderer.scene.forward_build.as_ref() else {
+            return;
+        };
         let core = match build.done.try_recv() {
             Ok(core) => core,
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
@@ -159,7 +179,11 @@ pub fn poll_forward_pipelines(renderer: &mut Renderer) {
         let (key, seconds) = (build.key, build.started.elapsed().as_secs_f32());
         renderer.scene.forward_build = None;
         put_in(renderer, core, key);
-        tracing::info!(seconds, ?key, "[Pipeline] the forward path's lit pipelines built off the frame, put in");
+        tracing::info!(
+            seconds,
+            ?key,
+            "[Pipeline] the forward path's lit pipelines built off the frame, put in"
+        );
         rebuild_forward_pipelines(renderer);
     }
     #[cfg(target_arch = "wasm32")]
@@ -171,7 +195,11 @@ pub fn poll_forward_pipelines(renderer: &mut Renderer) {
 fn put_in(renderer: &mut Renderer, core: CorePipelines, key: ForwardKey) {
     renderer.scene.core = core;
     renderer.scene.forward_built = key;
-    renderer.custom_materials.rebuild_surfaces(&renderer.device, &renderer.scene, renderer.deferred.as_ref());
+    renderer.custom_materials.rebuild_surfaces(
+        &renderer.device,
+        &renderer.scene,
+        renderer.deferred.as_ref(),
+    );
 }
 
 #[cfg(test)]
@@ -189,19 +217,28 @@ mod tests {
         }
         let mut renderer = pollster::block_on(Renderer::new_headless(64, 64, None));
         let before = renderer.scene.forward_built;
-        assert_eq!(before, renderer.scene.forward_key(), "built for what the scene asks at the start");
+        assert_eq!(
+            before,
+            renderer.scene.forward_key(),
+            "built for what the scene asks at the start"
+        );
 
         assert!(renderer.scene.set_forward_rain(true));
         rebuild_forward_pipelines(&mut renderer);
         assert!(renderer.scene.forward_pipelines_building());
-        assert_eq!(renderer.scene.forward_built, before, "the frames go on with the pipelines they have");
+        assert_eq!(
+            renderer.scene.forward_built, before,
+            "the frames go on with the pipelines they have"
+        );
 
         // A second change while the first builds: started only once that one is in.
         assert!(renderer.scene.set_forward_sun_shadows(true));
         rebuild_forward_pipelines(&mut renderer);
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-        while renderer.scene.forward_built != renderer.scene.forward_key() || renderer.scene.forward_pipelines_building() {
+        while renderer.scene.forward_built != renderer.scene.forward_key()
+            || renderer.scene.forward_pipelines_building()
+        {
             assert!(std::time::Instant::now() < deadline, "the builds came in");
             poll_forward_pipelines(&mut renderer);
             std::thread::sleep(std::time::Duration::from_millis(5));

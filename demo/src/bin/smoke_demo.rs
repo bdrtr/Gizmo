@@ -42,7 +42,9 @@ fn main() {
         })
         // Her kare kaynaktan duman püskürt — renderer'ın işi, oyunun saatiyle.
         .set_render_stage(RenderWorld::new().with_settings(|game, renderer| {
-            let t = game.get_resource::<SmokeClock>().map_or(0.0, |clock| clock.0);
+            let t = game
+                .get_resource::<SmokeClock>()
+                .map_or(0.0, |clock| clock.0);
             if let Some(p) = renderer.gpu_particles.as_ref() {
                 p.spawn_particles(&renderer.queue, &emit_smoke(t));
             }

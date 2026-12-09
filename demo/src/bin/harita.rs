@@ -47,8 +47,9 @@ use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::fog_of_war::FogOfWar;
 use gizmo::renderer::sprite::SpriteImageId;
 use gizmo::rts::{
-    camera_footprint, minimap_image, minimap_input, minimap_paint, minimap_place, minimap_show, minimap_spawn, rts_frame, rts_overlays, sight_to_fog_of_war,
-    CellLayout, Minimap, MinimapArea, MinimapCanvas, OrderTarget, SelectMode, Selectable, Selection, SightGrid, SightSource,
+    camera_footprint, minimap_image, minimap_input, minimap_paint, minimap_place, minimap_show,
+    minimap_spawn, rts_frame, rts_overlays, sight_to_fog_of_war, CellLayout, Minimap, MinimapArea,
+    MinimapCanvas, OrderTarget, SelectMode, Selectable, Selection, SightGrid, SightSource,
 };
 use gizmo::simple::{set_text, HeadlessFrames, SimpleAppExt, SimpleSceneState};
 use gizmo::ui::{BorderColor, Style, UiPlugin, UiRect, Val};
@@ -89,7 +90,12 @@ const SOLDIER_SIGHT: f32 = 9.0;
 const SOLDIER_SPEED: f32 = 6.0;
 const SCOUT_SIGHT: f32 = 14.0;
 const SCOUT_SPEED: f32 = 7.0;
-const ROUTE: [Vec2; 4] = [Vec2::new(-40.0, 40.0), Vec2::new(40.0, 40.0), Vec2::new(40.0, -40.0), Vec2::new(-40.0, -40.0)];
+const ROUTE: [Vec2; 4] = [
+    Vec2::new(-40.0, 40.0),
+    Vec2::new(40.0, 40.0),
+    Vec2::new(40.0, -40.0),
+    Vec2::new(-40.0, -40.0),
+];
 /// Enemy patrols: the middle, the half-length along x, the speed.
 const PATROLS: [(Vec2, f32, f32); 5] = [
     (Vec2::new(0.0, 0.0), 15.0, 2.0),
@@ -125,7 +131,9 @@ fn ground(p: Vec2) -> [u8; 4] {
 }
 
 fn on_route(d: f32) -> Vec2 {
-    let total: f32 = (0..ROUTE.len()).map(|i| ROUTE[i].distance(ROUTE[(i + 1) % ROUTE.len()])).sum();
+    let total: f32 = (0..ROUTE.len())
+        .map(|i| ROUTE[i].distance(ROUTE[(i + 1) % ROUTE.len()]))
+        .sum();
     let mut d = d.rem_euclid(total);
     for i in 0..ROUTE.len() {
         let (a, b) = (ROUTE[i], ROUTE[(i + 1) % ROUTE.len()]);
@@ -181,27 +189,86 @@ fn srgb(c: [u8; 4]) -> Vec4 {
 /// The minimap's box: its top-left and size with the border, window pixels.
 fn minimap_rect(window: Vec2) -> (Vec2, Vec2) {
     let size = MINIMAP_PX + 2.0 * BORDER_PX;
-    (Vec2::new(MARGIN_PX, window.y - MARGIN_PX - size), Vec2::splat(size))
+    (
+        Vec2::new(MARGIN_PX, window.y - MARGIN_PX - size),
+        Vec2::splat(size),
+    )
 }
 
 fn window(world: &World) -> Vec2 {
-    world.get_resource::<WindowInfo>().map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width, w.height))
+    world
+        .get_resource::<WindowInfo>()
+        .map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width, w.height))
 }
 
-fn setup(world: &mut World, font: Option<gizmo::renderer::text::FontId>, image: SpriteImageId) -> Game {
+fn setup(
+    world: &mut World,
+    font: Option<gizmo::renderer::text::FontId>,
+    image: SpriteImageId,
+) -> Game {
     let half = MAP * 0.5;
-    spawn_block(world, Vec3::new(0.0, -0.5, 0.0), Vec3::new(half, 0.5, half), srgb(GRASS), "standard_cube");
-    spawn_block(world, Vec3::new(LAKE.x, 0.01, LAKE.y), Vec3::new(LAKE_R + SHORE, 0.01, LAKE_R + SHORE), srgb(SAND), "cylinder");
-    spawn_block(world, Vec3::new(LAKE.x, 0.03, LAKE.y), Vec3::new(LAKE_R, 0.01, LAKE_R), srgb(WATER), "cylinder");
+    spawn_block(
+        world,
+        Vec3::new(0.0, -0.5, 0.0),
+        Vec3::new(half, 0.5, half),
+        srgb(GRASS),
+        "standard_cube",
+    );
+    spawn_block(
+        world,
+        Vec3::new(LAKE.x, 0.01, LAKE.y),
+        Vec3::new(LAKE_R + SHORE, 0.01, LAKE_R + SHORE),
+        srgb(SAND),
+        "cylinder",
+    );
+    spawn_block(
+        world,
+        Vec3::new(LAKE.x, 0.03, LAKE.y),
+        Vec3::new(LAKE_R, 0.01, LAKE_R),
+        srgb(WATER),
+        "cylinder",
+    );
     // The regions' borders, as low walls of stones.
     for i in 1..REGIONS {
         let at = -half + i as f32 * MAP / REGIONS as f32;
-        spawn_block(world, Vec3::new(at, 0.15, 0.0), Vec3::new(0.15, 0.15, half), Vec4::new(0.45, 0.42, 0.38, 1.0), "standard_cube");
-        spawn_block(world, Vec3::new(0.0, 0.15, at), Vec3::new(half, 0.15, 0.15), Vec4::new(0.45, 0.42, 0.38, 1.0), "standard_cube");
+        spawn_block(
+            world,
+            Vec3::new(at, 0.15, 0.0),
+            Vec3::new(0.15, 0.15, half),
+            Vec4::new(0.45, 0.42, 0.38, 1.0),
+            "standard_cube",
+        );
+        spawn_block(
+            world,
+            Vec3::new(0.0, 0.15, at),
+            Vec3::new(half, 0.15, 0.15),
+            Vec4::new(0.45, 0.42, 0.38, 1.0),
+            "standard_cube",
+        );
     }
-    spawn_block(world, Vec3::new(HALL.x, 2.5, HALL.y), Vec3::new(4.0, 2.5, 4.0), srgb(HALL_ICON), "standard_cube");
-    let enemy_hall = spawn_block(world, Vec3::new(ENEMY_HALL.x, 2.5, ENEMY_HALL.y), Vec3::new(4.0, 2.5, 4.0), srgb(ENEMY_HALL_ICON), "standard_cube");
-    let unit = |world: &mut World, colour: [u8; 4]| spawn_block(world, Vec3::ZERO, Vec3::new(0.6, 1.0, 0.6), srgb(colour), "cylinder");
+    spawn_block(
+        world,
+        Vec3::new(HALL.x, 2.5, HALL.y),
+        Vec3::new(4.0, 2.5, 4.0),
+        srgb(HALL_ICON),
+        "standard_cube",
+    );
+    let enemy_hall = spawn_block(
+        world,
+        Vec3::new(ENEMY_HALL.x, 2.5, ENEMY_HALL.y),
+        Vec3::new(4.0, 2.5, 4.0),
+        srgb(ENEMY_HALL_ICON),
+        "standard_cube",
+    );
+    let unit = |world: &mut World, colour: [u8; 4]| {
+        spawn_block(
+            world,
+            Vec3::ZERO,
+            Vec3::new(0.6, 1.0, 0.6),
+            srgb(colour),
+            "cylinder",
+        )
+    };
     let soldiers: Vec<Entity> = (0..6)
         .map(|i| {
             let e = unit(world, MY_ICON);
@@ -212,11 +279,21 @@ fn setup(world: &mut World, font: Option<gizmo::renderer::text::FontId>, image: 
         })
         .collect();
     let scout = unit(world, MY_ICON);
-    let enemies = (0..PATROLS.len()).map(|_| unit(world, ENEMY_ICON)).collect();
+    let enemies = (0..PATROLS.len())
+        .map(|_| unit(world, ENEMY_ICON))
+        .collect();
     let mut fog = FogOfWar::new([0.0; 2], [1.0; 2], 1, 1);
     fog.floor = 0.08;
     world.insert_resource(fog);
-    let hud = font.map(|font| world.spawn_bundle((Text::pinned("", font, 18.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),)));
+    let hud = font.map(|font| {
+        world.spawn_bundle((Text::pinned(
+            "",
+            font,
+            18.0,
+            TextAnchor::TopLeft,
+            Vec2::new(16.0, 16.0),
+        ),))
+    });
     let camera = world.spawn_bundle(CameraBundle {
         position: Vec3::ZERO,
         yaw: -std::f32::consts::FRAC_PI_2,
@@ -234,9 +311,15 @@ fn setup(world: &mut World, font: Option<gizmo::renderer::text::FontId>, image: 
         style.border = UiRect::all(Val::Px(BORDER_PX));
     }
     world.add_component(node, BorderColor(Vec4::new(0.85, 0.75, 0.5, 1.0)));
-    world.get_resource_mut::<Minimap>().expect("spawned").canvas_mut().set_base(ground);
+    world
+        .get_resource_mut::<Minimap>()
+        .expect("spawned")
+        .canvas_mut()
+        .set_base(ground);
 
-    let owners = (0..REGIONS * REGIONS).map(|i| owner(i % REGIONS, i / REGIONS)).collect();
+    let owners = (0..REGIONS * REGIONS)
+        .map(|i| owner(i % REGIONS, i / REGIONS))
+        .collect();
     let sight = SightGrid::centred(CELL, CELLS, CELLS, 1).expect("a grid of cells");
     let mut game = Game {
         sight,
@@ -267,7 +350,10 @@ fn set_at(world: &mut World, e: Entity, at: Vec2) {
 }
 
 fn at_of(world: &World, e: Entity) -> Vec2 {
-    world.query::<&Transform>().get(e).map_or(Vec2::ZERO, |t| Vec2::new(t.position.x, t.position.z))
+    world
+        .query::<&Transform>()
+        .get(e)
+        .map_or(Vec2::ZERO, |t| Vec2::new(t.position.x, t.position.z))
 }
 
 fn show(world: &mut World, e: Entity, shown: bool) {
@@ -293,7 +379,9 @@ fn look_at(game: &mut Game, at: Vec2) {
 
 /// Sends the selected soldiers to `at`, a little apart.
 fn send(world: &World, game: &mut Game, at: Vec2) {
-    let Some(selection) = world.get_resource::<Selection>() else { return };
+    let Some(selection) = world.get_resource::<Selection>() else {
+        return;
+    };
     for (k, e) in selection.entities().iter().enumerate() {
         if let Some(i) = game.soldiers.iter().position(|s| s == e) {
             let a = k as f32 * 2.4;
@@ -308,18 +396,32 @@ fn move_units(world: &mut World, game: &mut Game, dt: f32) {
         set_at(world, game.enemies[i], patrol(i, game.t));
     }
     for i in 0..game.soldiers.len() {
-        let Some(target) = game.targets[i] else { continue };
+        let Some(target) = game.targets[i] else {
+            continue;
+        };
         let at = at_of(world, game.soldiers[i]);
         let step = SOLDIER_SPEED * dt;
-        let next = if at.distance(target) <= step { game.targets[i] = None; target } else { at + (target - at).normalize() * step };
+        let next = if at.distance(target) <= step {
+            game.targets[i] = None;
+            target
+        } else {
+            at + (target - at).normalize() * step
+        };
         set_at(world, game.soldiers[i], next);
     }
 }
 
 /// One sight update, the fog redrawn, enemies shown or hidden, the minimap repainted.
 fn sight_update(world: &mut World, game: &mut Game) {
-    let mut eyes = vec![SightSource::new(HALL, HALL_SIGHT), SightSource::new(on_route(game.walked), SCOUT_SIGHT)];
-    eyes.extend(game.soldiers.iter().map(|&s| SightSource::new(at_of(world, s), SOLDIER_SIGHT)));
+    let mut eyes = vec![
+        SightSource::new(HALL, HALL_SIGHT),
+        SightSource::new(on_route(game.walked), SCOUT_SIGHT),
+    ];
+    eyes.extend(
+        game.soldiers
+            .iter()
+            .map(|&s| SightSource::new(at_of(world, s), SOLDIER_SIGHT)),
+    );
     game.sight.update(ME, eyes);
     if let Some(mut fog) = world.get_resource_mut::<FogOfWar>() {
         sight_to_fog_of_war(&game.sight, ME, SHADES, &mut fog);
@@ -338,7 +440,13 @@ fn sight_update(world: &mut World, game: &mut Game) {
 
 /// The game's layers: who holds what, the fog, icons.
 fn paint(canvas: &mut MinimapCanvas, world: &World, game: &Game) {
-    let regions = CellLayout::new(Vec2::splat(-MAP * 0.5), MAP / REGIONS as f32, REGIONS, REGIONS).expect("regions");
+    let regions = CellLayout::new(
+        Vec2::splat(-MAP * 0.5),
+        MAP / REGIONS as f32,
+        REGIONS,
+        REGIONS,
+    )
+    .expect("regions");
     canvas.tint_cells(regions, &game.owners, &REGION_TINTS);
     canvas.shade_sight(&game.sight, ME, SHADES);
     canvas.icon(HALL, 7, HALL_ICON);
@@ -363,7 +471,9 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     minimap_place(world, at, size);
     let pointer = minimap_input(world);
     let frame = rts_frame(world, dt);
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     if let Some(at) = pointer.look {
         look_at(&mut game, Vec2::new(at.x, at.z));
     }
@@ -418,7 +528,10 @@ fn over(dst: [u8; 4], src: [u8; 4]) -> [u8; 4] {
 }
 
 fn canvas_at(world: &World, at: Vec2) -> [u8; 4] {
-    world.get_resource::<Minimap>().and_then(|m| m.canvas().pixel_at_world(at)).unwrap_or([1, 2, 3, 4])
+    world
+        .get_resource::<Minimap>()
+        .and_then(|m| m.canvas().pixel_at_world(at))
+        .unwrap_or([1, 2, 3, 4])
 }
 
 /// Whether any pixel of the shown picture within one pixel of world point `at` is white.
@@ -429,7 +542,9 @@ fn outlined_near(world: &World, at: Vec2) -> bool {
     (-1..=1).any(|dy| {
         (-1..=1).any(|dx| {
             let (x, y) = (p.x as i32 + dx, p.y as i32 + dy);
-            (0..CANVAS as i32).contains(&x) && (0..CANVAS as i32).contains(&y) && shown[((y * CANVAS as i32 + x) * 4) as usize..][..4] == [255; 4]
+            (0..CANVAS as i32).contains(&x)
+                && (0..CANVAS as i32).contains(&y)
+                && shown[((y * CANVAS as i32 + x) * 4) as usize..][..4] == [255; 4]
         })
     })
 }
@@ -444,13 +559,23 @@ fn near_edge(world: &World) -> Vec2 {
 
 fn self_test() -> bool {
     let mut world = World::new();
-    world.insert_resource(WindowInfo { width: 1280.0, height: 720.0 });
+    world.insert_resource(WindowInfo {
+        width: 1280.0,
+        height: 720.0,
+    });
     let game = setup(&mut world, None, SpriteImageId::placeholder(0));
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world).add_plugin(UiPlugin);
 
     // Fifty seconds of play, the minimap checked at each repaint.
-    let (mut repaints, mut hall_wrong, mut dark_wrong, mut mine_wrong, mut dimmed_wrong, mut dimmed_seen) = (0, 0, 0, 0, 0, 0);
+    let (
+        mut repaints,
+        mut hall_wrong,
+        mut dark_wrong,
+        mut mine_wrong,
+        mut dimmed_wrong,
+        mut dimmed_seen,
+    ) = (0, 0, 0, 0, 0, 0);
     let (mut enemy_wrong, mut enemy_drawn, mut enemy_hidden) = (0, 0, 0);
     let mine_seen = over(GRASS, REGION_TINTS[1]);
     // A point on the scout's loop, in nobody's region, out of every eye once the scout has passed.
@@ -489,48 +614,73 @@ fn self_test() -> bool {
     let on_minimap = |fx: f32, fz: f32| content + Vec2::new(fx, fz) * MINIMAP_PX;
     let before_near = near_edge(&run.world);
     let two: Vec<Entity> = run.world.get_resource::<Game>().unwrap().soldiers[..2].to_vec();
-    run.world.get_resource_mut::<Selection>().unwrap().apply(&two, SelectMode::Replace);
+    run.world
+        .get_resource_mut::<Selection>()
+        .unwrap()
+        .apply(&two, SelectMode::Replace);
     let click = on_minimap(0.75, 0.25);
     run.input.set_mouse_position(click.x, click.y);
-    run.input.on_mouse_button_pressed(gizmo::core::input::mouse::LEFT);
+    run.input
+        .on_mouse_button_pressed(gizmo::core::input::mouse::LEFT);
     run.frame(1.0 / 60.0, update);
     let focus = run.world.get_resource::<Game>().unwrap().focus;
     let focus_ok = focus.distance(Vec2::new(40.0, -40.0)) < 1e-3;
     // Dragged out over the world and let go: had a box started, it would select what is under it.
     run.input.set_mouse_position(640.0, 300.0);
     run.frame(1.0 / 60.0, update);
-    run.input.on_mouse_button_released(gizmo::core::input::mouse::LEFT);
+    run.input
+        .on_mouse_button_released(gizmo::core::input::mouse::LEFT);
     run.frame(1.0 / 60.0, update);
     let kept = run.world.get_resource::<Selection>().unwrap().entities() == two.as_slice();
     let dragged_focus = run.world.get_resource::<Game>().unwrap().focus;
     // The view outline followed the camera: at its new near edge, gone from the old.
     let after_near = near_edge(&run.world);
-    let outline_moved = outlined_near(&run.world, after_near) && !outlined_near(&run.world, before_near) && after_near.distance(before_near) > 20.0;
+    let outline_moved = outlined_near(&run.world, after_near)
+        && !outlined_near(&run.world, before_near)
+        && after_near.distance(before_near) > 20.0;
 
     // A right click on the minimap sends the two selected soldiers there.
     let target = Vec2::new(-20.0, -40.0);
     let order = on_minimap((target.x + 80.0) / MAP, (target.y + 80.0) / MAP);
-    let distance = |w: &World| two.iter().map(|&e| at_of(w, e).distance(target)).sum::<f32>();
+    let distance = |w: &World| {
+        two.iter()
+            .map(|&e| at_of(w, e).distance(target))
+            .sum::<f32>()
+    };
     let far_before = distance(&run.world);
     run.input.set_mouse_position(order.x, order.y);
-    run.input.on_mouse_button_pressed(gizmo::core::input::mouse::RIGHT);
+    run.input
+        .on_mouse_button_pressed(gizmo::core::input::mouse::RIGHT);
     run.frame(1.0 / 60.0, update);
-    run.input.on_mouse_button_released(gizmo::core::input::mouse::RIGHT);
+    run.input
+        .on_mouse_button_released(gizmo::core::input::mouse::RIGHT);
     for _ in 0..180 {
         run.frame(1.0 / 60.0, update);
     }
     let walked = far_before - distance(&run.world);
-    let others_still = run.world.get_resource::<Game>().unwrap().targets[2..].iter().all(Option::is_none);
+    let others_still = run.world.get_resource::<Game>().unwrap().targets[2..]
+        .iter()
+        .all(Option::is_none);
 
     // A click in the world still selects: the camera back over the hall, a click on a soldier.
     let third = run.world.get_resource::<Game>().unwrap().soldiers[3];
     run.world.get_resource_mut::<Game>().unwrap().focus = HALL + Vec2::new(10.0, -10.0);
     run.frame(1.0 / 60.0, update);
-    let world_click = gizmo::pointer::world_to_screen(&run.world, run.world.query::<&Transform>().get(third).expect("a soldier").position).expect("in view");
+    let world_click = gizmo::pointer::world_to_screen(
+        &run.world,
+        run.world
+            .query::<&Transform>()
+            .get(third)
+            .expect("a soldier")
+            .position,
+    )
+    .expect("in view");
     run.input.set_mouse_position(world_click.x, world_click.y);
-    run.input.on_mouse_button_pressed(gizmo::core::input::mouse::LEFT);
+    run.input
+        .on_mouse_button_pressed(gizmo::core::input::mouse::LEFT);
     run.frame(1.0 / 60.0, update);
-    run.input.on_mouse_button_released(gizmo::core::input::mouse::LEFT);
+    run.input
+        .on_mouse_button_released(gizmo::core::input::mouse::LEFT);
     run.frame(1.0 / 60.0, update);
     let selects = run.world.get_resource::<Selection>().unwrap().entities() == [third];
 
@@ -577,7 +727,10 @@ fn repaint_cost(world: &mut World) -> (f64, f64) {
         show_s += t.elapsed().as_secs_f64();
     }
     world.insert_resource(game);
-    (paint_s * 1e6 / f64::from(RUNS), show_s * 1e6 / f64::from(RUNS))
+    (
+        paint_s * 1e6 / f64::from(RUNS),
+        show_s * 1e6 / f64::from(RUNS),
+    )
 }
 
 fn main() {
@@ -591,7 +744,8 @@ fn main() {
             let area = MinimapArea::centred(Vec2::splat(MAP), CANVAS, CANVAS).expect("a map");
             let image = minimap_image(scene.renderer, &area).expect("the minimap's image");
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.8)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.8)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.95, 0.85), 2.4, LightRole::Sun),
             ));

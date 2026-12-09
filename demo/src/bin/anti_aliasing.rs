@@ -91,11 +91,31 @@ impl Default for AaMode {
     fn default() -> Self {
         // Başsız bir karede tuşa basacak kimse yok.
         match std::env::var("GIZMO_AA").as_deref() {
-            Ok("fxaa") => Self { fxaa: true, taa: false, cas: false },
-            Ok("taa") => Self { fxaa: false, taa: true, cas: false },
-            Ok("both") => Self { fxaa: true, taa: true, cas: false },
-            Ok("taa_cas") => Self { fxaa: false, taa: true, cas: true },
-            _ => Self { fxaa: false, taa: false, cas: false },
+            Ok("fxaa") => Self {
+                fxaa: true,
+                taa: false,
+                cas: false,
+            },
+            Ok("taa") => Self {
+                fxaa: false,
+                taa: true,
+                cas: false,
+            },
+            Ok("both") => Self {
+                fxaa: true,
+                taa: true,
+                cas: false,
+            },
+            Ok("taa_cas") => Self {
+                fxaa: false,
+                taa: true,
+                cas: true,
+            },
+            _ => Self {
+                fxaa: false,
+                taa: false,
+                cas: false,
+            },
         }
     }
 }
@@ -134,8 +154,7 @@ fn main() {
             for i in -POSTS / 2..POSTS / 2 {
                 let x = i as f32 * POST_GAP;
                 scene.world.spawn_bundle((
-                    Transform::new(Vec3::new(x, 1.0, -6.0))
-                        .with_scale(Vec3::new(0.03, 1.0, 0.03)),
+                    Transform::new(Vec3::new(x, 1.0, -6.0)).with_scale(Vec3::new(0.03, 1.0, 0.03)),
                     GlobalTransform::default(),
                     cube.clone(),
                     Material::new(white.clone()).with_pbr(Vec4::new(0.9, 0.9, 0.9, 1.0), 0.4, 0.0),

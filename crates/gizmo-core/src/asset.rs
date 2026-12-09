@@ -4,12 +4,12 @@
 //! when its last clone goes away, and [`Assets::process_drops`] then frees the asset — nothing is
 //! freed until that call. A handle outliving its asset dangles in the sense that lookups return
 //! `None`, never in the sense of unsafety.
+use crossbeam_queue::SegQueue;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use crossbeam_queue::SegQueue;
 
 static NEXT_HANDLE_ID: AtomicUsize = AtomicUsize::new(1);
 
@@ -253,7 +253,7 @@ impl<T> Handle<T> {
             _marker: PhantomData,
         }
     }
-    
+
     /// Whether this handle carries no tracker, i.e. it does not contribute to the refcount
     /// that decides when its asset is collected.
     ///
@@ -590,7 +590,11 @@ mod tests {
         let id = handle.id;
 
         assets.process_drops();
-        assert_eq!(assets.data.get(&id).map(|e| &e.asset), Some(&7), "a live handle collects nothing");
+        assert_eq!(
+            assets.data.get(&id).map(|e| &e.asset),
+            Some(&7),
+            "a live handle collects nothing"
+        );
 
         drop(handle);
         assert_eq!(
@@ -614,7 +618,11 @@ mod tests {
 
         drop(handle);
         assets.process_drops();
-        assert_eq!(assets.data.get(&id).map(|e| &e.asset), Some(&1), "one clone is still alive");
+        assert_eq!(
+            assets.data.get(&id).map(|e| &e.asset),
+            Some(&1),
+            "one clone is still alive"
+        );
 
         drop(clone);
         assets.process_drops();

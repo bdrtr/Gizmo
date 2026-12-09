@@ -245,14 +245,22 @@ fn every_preset_leaves_rolling_friction_off() {
 fn the_coefficient_table() {
     for rolling in [0.01, 0.02, 0.05, 0.1, 0.2, 0.4] {
         let mut world = PhysicsWorld::new();
-        let material = PhysicsMaterial { restitution: 0.0, rolling_friction: rolling, ..Default::default() };
+        let material = PhysicsMaterial {
+            restitution: 0.0,
+            rolling_friction: rolling,
+            ..Default::default()
+        };
         ground(&mut world, material);
         let v = 5.0;
         sphere(
             &mut world,
             1,
             Vec3::new(-10.0, R, 0.0),
-            Velocity { linear: Vec3::new(v, 0.0, 0.0), angular: Vec3::new(0.0, 0.0, -v / R), ..Default::default() },
+            Velocity {
+                linear: Vec3::new(v, 0.0, 0.0),
+                angular: Vec3::new(0.0, 0.0, -v / R),
+                ..Default::default()
+            },
             material,
         );
         for _ in 0..120 {
@@ -263,7 +271,11 @@ fn the_coefficient_table() {
         println!(
             "| {rolling} | {decel:.2} m/s² | {:.2} | {} |",
             rolling * 9.81 / 1.4,
-            if pile_moving < AT_REST { "at rest".to_string() } else { format!("moving, {pile_moving:.2} m/s") }
+            if pile_moving < AT_REST {
+                "at rest".to_string()
+            } else {
+                format!("moving, {pile_moving:.2} m/s")
+            }
         );
     }
 }
@@ -279,7 +291,11 @@ fn the_coefficient_table() {
 fn a_rolling_balls_slowdown_does_not_depend_on_its_size() {
     let slowdown = |r: f32| {
         let mut world = PhysicsWorld::new();
-        let material = PhysicsMaterial { restitution: 0.0, rolling_friction: 0.02, ..Default::default() };
+        let material = PhysicsMaterial {
+            restitution: 0.0,
+            rolling_friction: 0.02,
+            ..Default::default()
+        };
         ground(&mut world, material);
         let mut rb = RigidBody::new(0.17, true);
         rb.wake_up();
@@ -290,7 +306,11 @@ fn a_rolling_balls_slowdown_does_not_depend_on_its_size() {
             BodyHandle::from_id(1),
             rb,
             Transform::new(Vec3::new(-10.0, r, 0.0)),
-            Velocity { linear: Vec3::new(v, 0.0, 0.0), angular: Vec3::new(0.0, 0.0, -v / r), ..Default::default() },
+            Velocity {
+                linear: Vec3::new(v, 0.0, 0.0),
+                angular: Vec3::new(0.0, 0.0, -v / r),
+                ..Default::default()
+            },
             col,
         );
         for _ in 0..60 {
@@ -299,6 +319,12 @@ fn a_rolling_balls_slowdown_does_not_depend_on_its_size() {
         v - world.velocities[1].linear.length()
     };
     let (small, large) = (slowdown(0.028_575), slowdown(R));
-    assert!((small - large).abs() < 0.25 * large, "a billiard ball slowed by {small:.3} m/s in a second, a 0.5 m ball by {large:.3}");
-    assert!(small < 0.4, "and gently, as 0.02 says: {small:.3} m/s in a second");
+    assert!(
+        (small - large).abs() < 0.25 * large,
+        "a billiard ball slowed by {small:.3} m/s in a second, a 0.5 m ball by {large:.3}"
+    );
+    assert!(
+        small < 0.4,
+        "and gently, as 0.02 says: {small:.3} m/s in a second"
+    );
 }

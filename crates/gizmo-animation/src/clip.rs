@@ -133,13 +133,27 @@ impl Keyframes {
     #[must_use]
     pub fn value(&self, index: usize) -> InterpolatedValue {
         match self {
-            Keyframes::Translation(v) => v.get(index).map_or(InterpolatedValue::None, |x| InterpolatedValue::Translation(*x)),
-            Keyframes::Rotation(v) => v.get(index).map_or(InterpolatedValue::None, |x| InterpolatedValue::Rotation(*x)),
-            Keyframes::Scale(v) => v.get(index).map_or(InterpolatedValue::None, |x| InterpolatedValue::Scale(*x)),
-            Keyframes::Scalar(v) => v.get(index).map_or(InterpolatedValue::None, |x| InterpolatedValue::Scalar(*x)),
-            Keyframes::Vector2(v) => v.get(index).map_or(InterpolatedValue::None, |x| InterpolatedValue::Vector2(*x)),
-            Keyframes::Vector3(v) => v.get(index).map_or(InterpolatedValue::None, |x| InterpolatedValue::Vector3(*x)),
-            Keyframes::Vector4(v) => v.get(index).map_or(InterpolatedValue::None, |x| InterpolatedValue::Vector4(*x)),
+            Keyframes::Translation(v) => v.get(index).map_or(InterpolatedValue::None, |x| {
+                InterpolatedValue::Translation(*x)
+            }),
+            Keyframes::Rotation(v) => v
+                .get(index)
+                .map_or(InterpolatedValue::None, |x| InterpolatedValue::Rotation(*x)),
+            Keyframes::Scale(v) => v
+                .get(index)
+                .map_or(InterpolatedValue::None, |x| InterpolatedValue::Scale(*x)),
+            Keyframes::Scalar(v) => v
+                .get(index)
+                .map_or(InterpolatedValue::None, |x| InterpolatedValue::Scalar(*x)),
+            Keyframes::Vector2(v) => v
+                .get(index)
+                .map_or(InterpolatedValue::None, |x| InterpolatedValue::Vector2(*x)),
+            Keyframes::Vector3(v) => v
+                .get(index)
+                .map_or(InterpolatedValue::None, |x| InterpolatedValue::Vector3(*x)),
+            Keyframes::Vector4(v) => v
+                .get(index)
+                .map_or(InterpolatedValue::None, |x| InterpolatedValue::Vector4(*x)),
         }
     }
 
@@ -169,7 +183,8 @@ impl Keyframes {
     /// Inserts `value` at `index` when it is of this channel; whether it was.
     fn insert(&mut self, index: usize, value: InterpolatedValue) -> bool {
         match (self, value) {
-            (Keyframes::Translation(v), InterpolatedValue::Translation(x)) | (Keyframes::Scale(v), InterpolatedValue::Scale(x)) => {
+            (Keyframes::Translation(v), InterpolatedValue::Translation(x))
+            | (Keyframes::Scale(v), InterpolatedValue::Scale(x)) => {
                 v.insert(index, x);
                 true
             }
@@ -200,14 +215,25 @@ impl Keyframes {
     /// Replaces the value at `index` when it is of this channel; whether it was.
     fn replace(&mut self, index: usize, value: InterpolatedValue) -> bool {
         match (self, value) {
-            (Keyframes::Translation(v), InterpolatedValue::Translation(x)) | (Keyframes::Scale(v), InterpolatedValue::Scale(x)) => {
+            (Keyframes::Translation(v), InterpolatedValue::Translation(x))
+            | (Keyframes::Scale(v), InterpolatedValue::Scale(x)) => {
                 v.get_mut(index).map(|slot| *slot = x).is_some()
             }
-            (Keyframes::Rotation(v), InterpolatedValue::Rotation(x)) => v.get_mut(index).map(|slot| *slot = x).is_some(),
-            (Keyframes::Scalar(v), InterpolatedValue::Scalar(x)) => v.get_mut(index).map(|slot| *slot = x).is_some(),
-            (Keyframes::Vector2(v), InterpolatedValue::Vector2(x)) => v.get_mut(index).map(|slot| *slot = x).is_some(),
-            (Keyframes::Vector3(v), InterpolatedValue::Vector3(x)) => v.get_mut(index).map(|slot| *slot = x).is_some(),
-            (Keyframes::Vector4(v), InterpolatedValue::Vector4(x)) => v.get_mut(index).map(|slot| *slot = x).is_some(),
+            (Keyframes::Rotation(v), InterpolatedValue::Rotation(x)) => {
+                v.get_mut(index).map(|slot| *slot = x).is_some()
+            }
+            (Keyframes::Scalar(v), InterpolatedValue::Scalar(x)) => {
+                v.get_mut(index).map(|slot| *slot = x).is_some()
+            }
+            (Keyframes::Vector2(v), InterpolatedValue::Vector2(x)) => {
+                v.get_mut(index).map(|slot| *slot = x).is_some()
+            }
+            (Keyframes::Vector3(v), InterpolatedValue::Vector3(x)) => {
+                v.get_mut(index).map(|slot| *slot = x).is_some()
+            }
+            (Keyframes::Vector4(v), InterpolatedValue::Vector4(x)) => {
+                v.get_mut(index).map(|slot| *slot = x).is_some()
+            }
             _ => false,
         }
     }
@@ -221,7 +247,9 @@ impl Keyframes {
             }
         }
         match self {
-            Keyframes::Translation(v) | Keyframes::Scale(v) | Keyframes::Vector3(v) => take(v, index),
+            Keyframes::Translation(v) | Keyframes::Scale(v) | Keyframes::Vector3(v) => {
+                take(v, index)
+            }
             Keyframes::Rotation(v) => take(v, index),
             Keyframes::Scalar(v) => take(v, index),
             Keyframes::Vector2(v) => take(v, index),
@@ -233,7 +261,9 @@ impl Keyframes {
     fn zero(&self) -> InterpolatedValue {
         match self {
             Keyframes::Translation(_) => InterpolatedValue::Translation(Vec3::ZERO),
-            Keyframes::Rotation(_) => InterpolatedValue::Rotation(Quat::from_xyzw(0.0, 0.0, 0.0, 0.0)),
+            Keyframes::Rotation(_) => {
+                InterpolatedValue::Rotation(Quat::from_xyzw(0.0, 0.0, 0.0, 0.0))
+            }
             Keyframes::Scale(_) => InterpolatedValue::Scale(Vec3::ZERO),
             Keyframes::Scalar(_) => InterpolatedValue::Scalar(0.0),
             Keyframes::Vector2(_) => InterpolatedValue::Vector2(Vec2::ZERO),
@@ -324,7 +354,11 @@ impl Track {
         if !time.is_finite() {
             return None;
         }
-        if let Some(i) = self.keyframe_timestamps.iter().position(|t| (t - time).abs() < 1.0e-3) {
+        if let Some(i) = self
+            .keyframe_timestamps
+            .iter()
+            .position(|t| (t - time).abs() < 1.0e-3)
+        {
             return self.keyframes.replace(i, value).then_some(i);
         }
         let i = self.keyframe_timestamps.partition_point(|t| *t < time);
@@ -360,7 +394,10 @@ impl Track {
             return None;
         }
         let value = self.keyframes.value(index);
-        let tangents = self.tangents.as_ref().map(|t| (t.in_tangents.value(index), t.out_tangents.value(index)));
+        let tangents = self
+            .tangents
+            .as_ref()
+            .map(|t| (t.in_tangents.value(index), t.out_tangents.value(index)));
         self.remove_key(index);
         let time = time.max(0.0);
         // Onto another key's time: that key is replaced, as `set_key` does.
@@ -419,9 +456,16 @@ impl Track {
             return Err(TrackError::InvalidPropertyName { name: property });
         }
         if keyframes.kind().is_none() {
-            return Err(TrackError::ChannelMismatch { property: Some(property) });
+            return Err(TrackError::ChannelMismatch {
+                property: Some(property),
+            });
         }
-        Self::checked(target_name.into(), Some(property), keyframe_timestamps, keyframes)
+        Self::checked(
+            target_name.into(),
+            Some(property),
+            keyframe_timestamps,
+            keyframes,
+        )
     }
 
     /// The timestamp checks both constructors share.
@@ -469,7 +513,10 @@ impl Track {
     /// Attach cubic-spline tangents and switch to [`Interpolation::CubicSpline`].
     pub fn with_cubic_tangents(mut self, in_tangents: Keyframes, out_tangents: Keyframes) -> Self {
         self.interpolation = Interpolation::CubicSpline;
-        self.tangents = Some(CubicTangents { in_tangents, out_tangents });
+        self.tangents = Some(CubicTangents {
+            in_tangents,
+            out_tangents,
+        });
         self
     }
 
@@ -557,9 +604,10 @@ impl Track {
                 Some(&val) => InterpolatedValue::Scale(val),
                 None => InterpolatedValue::None,
             },
-            Keyframes::Scalar(_) | Keyframes::Vector2(_) | Keyframes::Vector3(_) | Keyframes::Vector4(_) => {
-                self.keyframes.value(index)
-            }
+            Keyframes::Scalar(_)
+            | Keyframes::Vector2(_)
+            | Keyframes::Vector3(_)
+            | Keyframes::Vector4(_) => self.keyframes.value(index),
         }
     }
 
@@ -617,15 +665,21 @@ impl Track {
     ) -> InterpolatedValue {
         // `effective_interpolation` guarantees tangents are present here.
         let tangents = self.tangents.as_ref().expect("cubic requires tangents");
-        match (&self.keyframes, &tangents.in_tangents, &tangents.out_tangents) {
-            (Keyframes::Translation(v), Keyframes::Translation(in_t), Keyframes::Translation(out_t)) => {
-                match (v.get(idx0), out_t.get(idx0), v.get(idx1), in_t.get(idx1)) {
-                    (Some(&p0), Some(&m0), Some(&p1), Some(&m1)) => InterpolatedValue::Translation(
-                        hermite_vec3(p0, m0 * segment, p1, m1 * segment, factor),
-                    ),
-                    _ => self.interpolate_linear(idx0, idx1, factor),
-                }
-            }
+        match (
+            &self.keyframes,
+            &tangents.in_tangents,
+            &tangents.out_tangents,
+        ) {
+            (
+                Keyframes::Translation(v),
+                Keyframes::Translation(in_t),
+                Keyframes::Translation(out_t),
+            ) => match (v.get(idx0), out_t.get(idx0), v.get(idx1), in_t.get(idx1)) {
+                (Some(&p0), Some(&m0), Some(&p1), Some(&m1)) => InterpolatedValue::Translation(
+                    hermite_vec3(p0, m0 * segment, p1, m1 * segment, factor),
+                ),
+                _ => self.interpolate_linear(idx0, idx1, factor),
+            },
             (Keyframes::Scale(v), Keyframes::Scale(in_t), Keyframes::Scale(out_t)) => {
                 match (v.get(idx0), out_t.get(idx0), v.get(idx1), in_t.get(idx1)) {
                     (Some(&p0), Some(&m0), Some(&p1), Some(&m1)) => InterpolatedValue::Scale(
@@ -644,20 +698,28 @@ impl Track {
                 }
             }
             (Keyframes::Scalar(v), Keyframes::Scalar(in_t), Keyframes::Scalar(out_t)) => {
-                Self::cubic_value(v, in_t, out_t, idx0, idx1, factor, segment)
-                    .map_or_else(|| self.interpolate_linear(idx0, idx1, factor), InterpolatedValue::Scalar)
+                Self::cubic_value(v, in_t, out_t, idx0, idx1, factor, segment).map_or_else(
+                    || self.interpolate_linear(idx0, idx1, factor),
+                    InterpolatedValue::Scalar,
+                )
             }
             (Keyframes::Vector2(v), Keyframes::Vector2(in_t), Keyframes::Vector2(out_t)) => {
-                Self::cubic_value(v, in_t, out_t, idx0, idx1, factor, segment)
-                    .map_or_else(|| self.interpolate_linear(idx0, idx1, factor), InterpolatedValue::Vector2)
+                Self::cubic_value(v, in_t, out_t, idx0, idx1, factor, segment).map_or_else(
+                    || self.interpolate_linear(idx0, idx1, factor),
+                    InterpolatedValue::Vector2,
+                )
             }
             (Keyframes::Vector3(v), Keyframes::Vector3(in_t), Keyframes::Vector3(out_t)) => {
-                Self::cubic_value(v, in_t, out_t, idx0, idx1, factor, segment)
-                    .map_or_else(|| self.interpolate_linear(idx0, idx1, factor), InterpolatedValue::Vector3)
+                Self::cubic_value(v, in_t, out_t, idx0, idx1, factor, segment).map_or_else(
+                    || self.interpolate_linear(idx0, idx1, factor),
+                    InterpolatedValue::Vector3,
+                )
             }
             (Keyframes::Vector4(v), Keyframes::Vector4(in_t), Keyframes::Vector4(out_t)) => {
-                Self::cubic_value(v, in_t, out_t, idx0, idx1, factor, segment)
-                    .map_or_else(|| self.interpolate_linear(idx0, idx1, factor), InterpolatedValue::Vector4)
+                Self::cubic_value(v, in_t, out_t, idx0, idx1, factor, segment).map_or_else(
+                    || self.interpolate_linear(idx0, idx1, factor),
+                    InterpolatedValue::Vector4,
+                )
             }
             // Mismatched value/tangent variants: fall back to linear rather than panic.
             _ => self.interpolate_linear(idx0, idx1, factor),
@@ -666,11 +728,24 @@ impl Track {
 
     /// One value channel's cubic segment, through the generic Hermite basis; `None` when a value
     /// or tangent is missing (the caller falls back to linear).
-    fn cubic_value<T>(v: &[T], in_t: &[T], out_t: &[T], idx0: usize, idx1: usize, factor: f32, segment: f32) -> Option<T>
+    fn cubic_value<T>(
+        v: &[T],
+        in_t: &[T],
+        out_t: &[T],
+        idx0: usize,
+        idx1: usize,
+        factor: f32,
+        segment: f32,
+    ) -> Option<T>
     where
         T: Copy + std::ops::Add<Output = T> + std::ops::Mul<f32, Output = T>,
     {
-        let (p0, m0, p1, m1) = (*v.get(idx0)?, *out_t.get(idx0)?, *v.get(idx1)?, *in_t.get(idx1)?);
+        let (p0, m0, p1, m1) = (
+            *v.get(idx0)?,
+            *out_t.get(idx0)?,
+            *v.get(idx1)?,
+            *in_t.get(idx1)?,
+        );
         Some(hermite(p0, m0 * segment, p1, m1 * segment, factor))
     }
 }
@@ -754,20 +829,49 @@ mod tests {
     /// replaces it; a value of another channel is refused.
     #[test]
     fn keys_are_set_moved_and_removed_in_order() {
-        let mut t = Track::new("", vec![0.0, 1.0], Keyframes::Translation(vec![Vec3::ZERO, Vec3::X])).expect("valid");
-        assert_eq!(t.set_key(0.5, InterpolatedValue::Translation(Vec3::Y)), Some(1));
+        let mut t = Track::new(
+            "",
+            vec![0.0, 1.0],
+            Keyframes::Translation(vec![Vec3::ZERO, Vec3::X]),
+        )
+        .expect("valid");
+        assert_eq!(
+            t.set_key(0.5, InterpolatedValue::Translation(Vec3::Y)),
+            Some(1)
+        );
         assert_eq!(t.keyframe_timestamps, vec![0.0, 0.5, 1.0]);
-        assert_eq!(t.set_key(1.0, InterpolatedValue::Translation(Vec3::Z)), Some(2), "onto 1.0: replaced");
+        assert_eq!(
+            t.set_key(1.0, InterpolatedValue::Translation(Vec3::Z)),
+            Some(2),
+            "onto 1.0: replaced"
+        );
         assert_eq!(t.keyframes.len(), 3);
-        assert_eq!(t.keyframes.value(2), InterpolatedValue::Translation(Vec3::Z));
-        assert_eq!(t.set_key(0.2, InterpolatedValue::Scale(Vec3::ONE)), None, "another channel");
-        assert_eq!(t.retime_key(0, 2.0), Some(2), "the first key moved past the others");
+        assert_eq!(
+            t.keyframes.value(2),
+            InterpolatedValue::Translation(Vec3::Z)
+        );
+        assert_eq!(
+            t.set_key(0.2, InterpolatedValue::Scale(Vec3::ONE)),
+            None,
+            "another channel"
+        );
+        assert_eq!(
+            t.retime_key(0, 2.0),
+            Some(2),
+            "the first key moved past the others"
+        );
         assert_eq!(t.keyframe_timestamps, vec![0.5, 1.0, 2.0]);
-        assert_eq!(t.keyframes.value(2), InterpolatedValue::Translation(Vec3::ZERO));
+        assert_eq!(
+            t.keyframes.value(2),
+            InterpolatedValue::Translation(Vec3::ZERO)
+        );
         assert!(t.remove_key(1));
         assert_eq!(t.keyframe_timestamps, vec![0.5, 2.0]);
         assert!(!t.remove_key(5));
-        assert_eq!(t.sample(1.25), InterpolatedValue::Translation(Vec3::Y * 0.5));
+        assert_eq!(
+            t.sample(1.25),
+            InterpolatedValue::Translation(Vec3::Y * 0.5)
+        );
     }
 
     #[test]
@@ -786,11 +890,23 @@ mod tests {
     #[test]
     fn scale_track_endpoints_and_clamp() {
         let track = scale_track(Interpolation::Linear);
-        assert_eq!(track.sample(0.0), InterpolatedValue::Scale(Vec3::new(1.0, 1.0, 1.0)));
-        assert_eq!(track.sample(1.0), InterpolatedValue::Scale(Vec3::new(2.0, 4.0, 8.0)));
+        assert_eq!(
+            track.sample(0.0),
+            InterpolatedValue::Scale(Vec3::new(1.0, 1.0, 1.0))
+        );
+        assert_eq!(
+            track.sample(1.0),
+            InterpolatedValue::Scale(Vec3::new(2.0, 4.0, 8.0))
+        );
         // Clamp beyond the ends.
-        assert_eq!(track.sample(-5.0), InterpolatedValue::Scale(Vec3::new(1.0, 1.0, 1.0)));
-        assert_eq!(track.sample(9.0), InterpolatedValue::Scale(Vec3::new(2.0, 4.0, 8.0)));
+        assert_eq!(
+            track.sample(-5.0),
+            InterpolatedValue::Scale(Vec3::new(1.0, 1.0, 1.0))
+        );
+        assert_eq!(
+            track.sample(9.0),
+            InterpolatedValue::Scale(Vec3::new(2.0, 4.0, 8.0))
+        );
     }
 
     #[test]
@@ -800,7 +916,10 @@ mod tests {
         let track = scale_track(Interpolation::Step);
         match track.sample(0.5) {
             InterpolatedValue::Scale(s) => {
-                assert!((s - Vec3::new(1.0, 1.0, 1.0)).length() < TOL, "step should hold prev, got {s:?}");
+                assert!(
+                    (s - Vec3::new(1.0, 1.0, 1.0)).length() < TOL,
+                    "step should hold prev, got {s:?}"
+                );
             }
             other => panic!("expected Scale, got {other:?}"),
         }
@@ -825,12 +944,19 @@ mod tests {
             other => panic!("expected Scale, got {other:?}"),
         };
         let linear = Vec3::new(1.5, 2.5, 4.5);
-        assert!((cubic - linear).length() > 0.1, "cubic must differ from linear, got {cubic:?}");
+        assert!(
+            (cubic - linear).length() > 0.1,
+            "cubic must differ from linear, got {cubic:?}"
+        );
 
         // Verify against the hand-computed Hermite value for the X axis.
         // p0=1, m0=4*1 (dt=1), p1=2, m1=0, t=0.5:
         // h00=0.5, h10=0.125, h01=0.5, h11=-0.125 -> 0.5*1 + 0.125*4 + 0.5*2 = 2.0
-        assert!((cubic.x - 2.0).abs() < TOL, "cubic X expected 2.0, got {}", cubic.x);
+        assert!(
+            (cubic.x - 2.0).abs() < TOL,
+            "cubic X expected 2.0, got {}",
+            cubic.x
+        );
     }
 
     #[test]
@@ -854,13 +980,15 @@ mod tests {
     #[test]
     fn track_new_rejects_length_mismatch() {
         // Two timestamps, one value: indexing at sample time would go OOB.
-        let err = Track::new(
-            "bone",
-            vec![0.0, 1.0],
-            Keyframes::Scale(vec![Vec3::ONE]),
-        )
-        .unwrap_err();
-        assert_eq!(err, TrackError::LengthMismatch { timestamps: 2, values: 1 });
+        let err =
+            Track::new("bone", vec![0.0, 1.0], Keyframes::Scale(vec![Vec3::ONE])).unwrap_err();
+        assert_eq!(
+            err,
+            TrackError::LengthMismatch {
+                timestamps: 2,
+                values: 1
+            }
+        );
     }
 
     #[test]
@@ -873,7 +1001,11 @@ mod tests {
                 Keyframes::Scale(vec![Vec3::ONE, Vec3::ONE]),
             )
             .unwrap_err();
-            assert_eq!(err, TrackError::NonFiniteTimestamp { index: idx }, "for {bad}");
+            assert_eq!(
+                err,
+                TrackError::NonFiniteTimestamp { index: idx },
+                "for {bad}"
+            );
         }
     }
 
@@ -920,9 +1052,16 @@ mod tests {
         let track = rotation_track(Interpolation::Linear);
         match track.sample(0.5) {
             InterpolatedValue::Rotation(q) => {
-                assert!((q.length() - 1.0).abs() < TOL, "slerp result must be unit, got {}", q.length());
+                assert!(
+                    (q.length() - 1.0).abs() < TOL,
+                    "slerp result must be unit, got {}",
+                    q.length()
+                );
                 let expected = Quat::from_rotation_y(PI / 4.0);
-                assert!(q.dot(expected).abs() > 0.999, "midpoint should be 45°, got {q:?}");
+                assert!(
+                    q.dot(expected).abs() > 0.999,
+                    "midpoint should be 45°, got {q:?}"
+                );
             }
             other => panic!("expected Rotation, got {other:?}"),
         }
@@ -935,13 +1074,16 @@ mod tests {
         let ends = [
             (0.0_f32, Quat::IDENTITY),
             (1.0, Quat::from_rotation_y(PI / 2.0)),
-            (-3.0, Quat::IDENTITY),               // clamp before start
+            (-3.0, Quat::IDENTITY),                 // clamp before start
             (7.0, Quat::from_rotation_y(PI / 2.0)), // clamp after end
         ];
         for (t, expected) in ends {
             match track.sample(t) {
                 InterpolatedValue::Rotation(q) => {
-                    assert!(q.dot(expected).abs() > 0.9999, "t={t} expected {expected:?}, got {q:?}");
+                    assert!(
+                        q.dot(expected).abs() > 0.9999,
+                        "t={t} expected {expected:?}, got {q:?}"
+                    );
                 }
                 other => panic!("expected Rotation, got {other:?}"),
             }
@@ -961,7 +1103,11 @@ mod tests {
             .with_cubic_tangents(in_t, out_t);
         match track.sample(0.5) {
             InterpolatedValue::Rotation(q) => {
-                assert!((q.length() - 1.0).abs() < 1e-4, "cubic quat must be unit, got {}", q.length());
+                assert!(
+                    (q.length() - 1.0).abs() < 1e-4,
+                    "cubic quat must be unit, got {}",
+                    q.length()
+                );
             }
             other => panic!("expected Rotation, got {other:?}"),
         }
@@ -999,7 +1145,7 @@ mod tests {
         )
         .unwrap();
         track.keyframe_timestamps.push(2.0); // now 3 timestamps, 2 values
-        // t between the 2nd and (phantom) 3rd timestamp → idx1 indexes past the values.
+                                             // t between the 2nd and (phantom) 3rd timestamp → idx1 indexes past the values.
         assert_eq!(track.sample(1.5), InterpolatedValue::None);
     }
 
@@ -1019,7 +1165,10 @@ mod tests {
         );
         match track.sample(0.5) {
             InterpolatedValue::Scale(s) => {
-                assert!((s - Vec3::splat(2.0)).length() < TOL, "expected linear midpoint, got {s:?}");
+                assert!(
+                    (s - Vec3::splat(2.0)).length() < TOL,
+                    "expected linear midpoint, got {s:?}"
+                );
             }
             other => panic!("expected Scale, got {other:?}"),
         }
@@ -1051,12 +1200,15 @@ mod tests {
             tracks: vec![short, long],
             ..Default::default()
         };
-        assert!((clip.duration() - 2.5).abs() < TOL, "got {}", clip.duration());
+        assert!(
+            (clip.duration() - 2.5).abs() < TOL,
+            "got {}",
+            clip.duration()
+        );
         // An empty clip has zero duration (fold starts at 0.0).
         assert_eq!(AnimationClip::default().duration(), 0.0);
     }
 }
-
 
 /// Value channels (property tracks): sampling, the constructors' checks, editing and the saved form.
 #[cfg(test)]
@@ -1064,9 +1216,14 @@ mod value_channels {
     use super::*;
 
     fn scalar(interp: Interpolation) -> Track {
-        Track::property("", "PointLight.intensity", vec![0.0, 2.0], Keyframes::Scalar(vec![1.0, 5.0]))
-            .expect("valid")
-            .with_interpolation(interp)
+        Track::property(
+            "",
+            "PointLight.intensity",
+            vec![0.0, 2.0],
+            Keyframes::Scalar(vec![1.0, 5.0]),
+        )
+        .expect("valid")
+        .with_interpolation(interp)
     }
 
     /// Linear is a lerp, step holds the previous key, and the ends clamp.
@@ -1076,13 +1233,30 @@ mod value_channels {
         assert_eq!(t.sample(0.5), InterpolatedValue::Scalar(2.0));
         assert_eq!(t.sample(-1.0), InterpolatedValue::Scalar(1.0));
         assert_eq!(t.sample(9.0), InterpolatedValue::Scalar(5.0));
-        assert_eq!(scalar(Interpolation::Step).sample(1.9), InterpolatedValue::Scalar(1.0));
-        let v = Track::property("", "Sprite.size", vec![0.0, 1.0], Keyframes::Vector2(vec![Vec2::ZERO, Vec2::new(2.0, 4.0)]))
-            .expect("valid");
-        assert_eq!(v.sample(0.25), InterpolatedValue::Vector2(Vec2::new(0.5, 1.0)));
+        assert_eq!(
+            scalar(Interpolation::Step).sample(1.9),
+            InterpolatedValue::Scalar(1.0)
+        );
+        let v = Track::property(
+            "",
+            "Sprite.size",
+            vec![0.0, 1.0],
+            Keyframes::Vector2(vec![Vec2::ZERO, Vec2::new(2.0, 4.0)]),
+        )
+        .expect("valid");
+        assert_eq!(
+            v.sample(0.25),
+            InterpolatedValue::Vector2(Vec2::new(0.5, 1.0))
+        );
         // Between two equal keys the key itself, exactly (glam's `lerp` would give 0.19999999).
         let c = Vec4::new(0.2, 0.4, 0.6, 1.0);
-        let held = Track::property("", "Sprite.color", vec![0.0, 1.0], Keyframes::Vector4(vec![c, c])).expect("valid");
+        let held = Track::property(
+            "",
+            "Sprite.color",
+            vec![0.0, 1.0],
+            Keyframes::Vector4(vec![c, c]),
+        )
+        .expect("valid");
         assert_eq!(held.sample(0.37), InterpolatedValue::Vector4(c));
     }
 
@@ -1090,58 +1264,119 @@ mod value_channels {
     /// tangents scaled by the segment's length (glTF's convention, as the transform channels).
     #[test]
     fn vector4_cubic_matches_closed_form_hermite() {
-        let (p0, p1) = (Vec4::new(0.0, 1.0, -2.0, 0.5), Vec4::new(4.0, -1.0, 2.0, 1.0));
-        let (m0, m1) = (Vec4::new(1.0, 0.0, 3.0, -2.0), Vec4::new(-1.0, 2.0, 0.0, 0.5));
-        let t = Track::property("", "Material.albedo", vec![1.0, 3.0], Keyframes::Vector4(vec![p0, p1]))
-            .expect("valid")
-            .with_cubic_tangents(Keyframes::Vector4(vec![Vec4::ZERO, m1]), Keyframes::Vector4(vec![m0, Vec4::ZERO]));
+        let (p0, p1) = (
+            Vec4::new(0.0, 1.0, -2.0, 0.5),
+            Vec4::new(4.0, -1.0, 2.0, 1.0),
+        );
+        let (m0, m1) = (
+            Vec4::new(1.0, 0.0, 3.0, -2.0),
+            Vec4::new(-1.0, 2.0, 0.0, 0.5),
+        );
+        let t = Track::property(
+            "",
+            "Material.albedo",
+            vec![1.0, 3.0],
+            Keyframes::Vector4(vec![p0, p1]),
+        )
+        .expect("valid")
+        .with_cubic_tangents(
+            Keyframes::Vector4(vec![Vec4::ZERO, m1]),
+            Keyframes::Vector4(vec![m0, Vec4::ZERO]),
+        );
         let (dt, s) = (2.0_f32, 0.3_f32);
-        let InterpolatedValue::Vector4(got) = t.sample(1.0 + s * dt) else { panic!("a Vector4 sample") };
+        let InterpolatedValue::Vector4(got) = t.sample(1.0 + s * dt) else {
+            panic!("a Vector4 sample")
+        };
         for lane in 0..4 {
             let h00 = 2.0 * s.powi(3) - 3.0 * s * s + 1.0;
             let h10 = s.powi(3) - 2.0 * s * s + s;
             let h01 = -2.0 * s.powi(3) + 3.0 * s * s;
             let h11 = s.powi(3) - s * s;
             let want = h00 * p0[lane] + h10 * m0[lane] * dt + h01 * p1[lane] + h11 * m1[lane] * dt;
-            assert!((got[lane] - want).abs() < 1e-5, "lane {lane}: {} vs {want}", got[lane]);
+            assert!(
+                (got[lane] - want).abs() < 1e-5,
+                "lane {lane}: {} vs {want}",
+                got[lane]
+            );
         }
         // A cubic track missing a tangent degrades to linear, as the transform channels do.
         let mut broken = t.clone();
         broken.tangents.as_mut().unwrap().in_tangents = Keyframes::Vector4(vec![]);
-        assert_eq!(broken.sample(2.0), InterpolatedValue::Vector4(p0 + (p1 - p0) * 0.5));
+        assert_eq!(
+            broken.sample(2.0),
+            InterpolatedValue::Vector4(p0 + (p1 - p0) * 0.5)
+        );
     }
 
     /// Adding value channels must not move a single bit of a translation track's cubic samples:
     /// these are `to_bits` captured from the sampler before the value channels existed.
     #[test]
     fn translation_cubic_is_bit_identical() {
-        let values = Keyframes::Translation(vec![Vec3::new(1.0, -2.0, 0.5), Vec3::new(4.0, 3.0, -1.5)]);
+        let values =
+            Keyframes::Translation(vec![Vec3::new(1.0, -2.0, 0.5), Vec3::new(4.0, 3.0, -1.5)]);
         let in_t = Keyframes::Translation(vec![Vec3::ZERO, Vec3::new(0.3, -1.1, 2.0)]);
         let out_t = Keyframes::Translation(vec![Vec3::new(2.5, 0.7, -0.9), Vec3::ZERO]);
-        let track = Track::new("", vec![0.0, 1.7], values).unwrap().with_cubic_tangents(in_t, out_t);
+        let track = Track::new("", vec![0.0, 1.7], values)
+            .unwrap()
+            .with_cubic_tangents(in_t, out_t);
         let expected: [(f32, [u32; 3]); 3] = [
             (0.3, [0x3fdf167e, 0xbfb2df8f, 0x3d84c043]),
             (0.85, [0x403deb85, 0x3f61eb86, 0xbf8ee148]),
             (1.4, [0x40733def, 0x4035e5d5, 0xbfe40152]),
         ];
         for (t, bits) in expected {
-            let InterpolatedValue::Translation(v) = track.sample(t) else { panic!("a Translation sample") };
-            assert_eq!([v.x.to_bits(), v.y.to_bits(), v.z.to_bits()], bits, "t = {t}");
+            let InterpolatedValue::Translation(v) = track.sample(t) else {
+                panic!("a Translation sample")
+            };
+            assert_eq!(
+                [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()],
+                bits,
+                "t = {t}"
+            );
         }
     }
 
     #[test]
     fn property_track_rejects_transform_keyframes() {
-        let err = Track::property("", "PointLight.intensity", vec![0.0], Keyframes::Translation(vec![Vec3::ZERO])).unwrap_err();
-        assert_eq!(err, TrackError::ChannelMismatch { property: Some("PointLight.intensity".into()) });
+        let err = Track::property(
+            "",
+            "PointLight.intensity",
+            vec![0.0],
+            Keyframes::Translation(vec![Vec3::ZERO]),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            TrackError::ChannelMismatch {
+                property: Some("PointLight.intensity".into())
+            }
+        );
         for bad in ["intensity", "PointLight.", ".intensity", "A..b", ""] {
-            let err = Track::property("", bad, vec![0.0], Keyframes::Scalar(vec![1.0])).unwrap_err();
-            assert_eq!(err, TrackError::InvalidPropertyName { name: bad.into() }, "{bad:?}");
+            let err =
+                Track::property("", bad, vec![0.0], Keyframes::Scalar(vec![1.0])).unwrap_err();
+            assert_eq!(
+                err,
+                TrackError::InvalidPropertyName { name: bad.into() },
+                "{bad:?}"
+            );
         }
-        assert!(Track::property("", "Sprite.color.w", vec![0.0], Keyframes::Scalar(vec![1.0])).is_ok());
+        assert!(Track::property(
+            "",
+            "Sprite.color.w",
+            vec![0.0],
+            Keyframes::Scalar(vec![1.0])
+        )
+        .is_ok());
         // The timestamp checks still run.
-        let err = Track::property("", "A.b", vec![0.0, 1.0], Keyframes::Scalar(vec![1.0])).unwrap_err();
-        assert_eq!(err, TrackError::LengthMismatch { timestamps: 2, values: 1 });
+        let err =
+            Track::property("", "A.b", vec![0.0, 1.0], Keyframes::Scalar(vec![1.0])).unwrap_err();
+        assert_eq!(
+            err,
+            TrackError::LengthMismatch {
+                timestamps: 2,
+                values: 1
+            }
+        );
         assert!(!err.to_string().is_empty());
     }
 
@@ -1156,24 +1391,55 @@ mod value_channels {
     /// cubic track's new key gets zero tangents of the track's own kind.
     #[test]
     fn set_key_retime_remove_on_property_tracks() {
-        let mut t = Track::property("", "Text.color", vec![0.0, 1.0], Keyframes::Vector4(vec![Vec4::ZERO, Vec4::ONE]))
-            .expect("valid")
-            .with_cubic_tangents(Keyframes::Vector4(vec![Vec4::ONE; 2]), Keyframes::Vector4(vec![Vec4::ONE; 2]));
-        assert_eq!(t.set_key(0.5, InterpolatedValue::Vector4(Vec4::splat(0.5))), Some(1));
-        assert_eq!(t.set_key(0.5, InterpolatedValue::Scalar(1.0)), None, "another kind is refused");
+        let mut t = Track::property(
+            "",
+            "Text.color",
+            vec![0.0, 1.0],
+            Keyframes::Vector4(vec![Vec4::ZERO, Vec4::ONE]),
+        )
+        .expect("valid")
+        .with_cubic_tangents(
+            Keyframes::Vector4(vec![Vec4::ONE; 2]),
+            Keyframes::Vector4(vec![Vec4::ONE; 2]),
+        );
+        assert_eq!(
+            t.set_key(0.5, InterpolatedValue::Vector4(Vec4::splat(0.5))),
+            Some(1)
+        );
+        assert_eq!(
+            t.set_key(0.5, InterpolatedValue::Scalar(1.0)),
+            None,
+            "another kind is refused"
+        );
         let tan = t.tangents.as_ref().unwrap();
-        assert_eq!(tan.in_tangents.value(1), InterpolatedValue::Vector4(Vec4::ZERO));
-        assert_eq!(tan.out_tangents.value(1), InterpolatedValue::Vector4(Vec4::ZERO));
+        assert_eq!(
+            tan.in_tangents.value(1),
+            InterpolatedValue::Vector4(Vec4::ZERO)
+        );
+        assert_eq!(
+            tan.out_tangents.value(1),
+            InterpolatedValue::Vector4(Vec4::ZERO)
+        );
         assert_eq!(tan.in_tangents.len(), 3);
         assert_eq!(t.retime_key(0, 2.0), Some(2));
         assert_eq!(t.keyframe_timestamps, vec![0.5, 1.0, 2.0]);
         assert_eq!(t.keyframes.value(2), InterpolatedValue::Vector4(Vec4::ZERO));
-        assert_eq!(t.tangents.as_ref().unwrap().in_tangents.value(2), InterpolatedValue::Vector4(Vec4::ONE), "its tangents moved with it");
+        assert_eq!(
+            t.tangents.as_ref().unwrap().in_tangents.value(2),
+            InterpolatedValue::Vector4(Vec4::ONE),
+            "its tangents moved with it"
+        );
         assert!(t.remove_key(0));
         assert_eq!(t.keyframes.len(), 2);
         assert_eq!(t.tangents.as_ref().unwrap().out_tangents.len(), 2);
 
-        let mut s = Track::property("", "Camera.fov", vec![], Keyframes::empty(PropertyKind::Scalar)).expect("valid");
+        let mut s = Track::property(
+            "",
+            "Camera.fov",
+            vec![],
+            Keyframes::empty(PropertyKind::Scalar),
+        )
+        .expect("valid");
         assert_eq!(s.set_key(1.0, InterpolatedValue::Scalar(60.0)), Some(0));
         assert_eq!(s.keyframes.kind(), Some(PropertyKind::Scalar));
         assert_eq!(s.sample(3.0), InterpolatedValue::Scalar(60.0));
@@ -1187,7 +1453,10 @@ mod value_channels {
         let old = r#"(name: "door", tracks: [(target_name: "", keyframe_timestamps: [0.0, 1.0], keyframes: Translation([(0.0, 0.0, 0.0), (10.0, 0.0, 0.0)]), interpolation: Linear, tangents: None)])"#;
         let clip: AnimationClip = ron::from_str(old).expect("the old format loads");
         assert_eq!(clip.tracks[0].property, None);
-        assert_eq!(clip.tracks[0].sample(0.5), InterpolatedValue::Translation(Vec3::new(5.0, 0.0, 0.0)));
+        assert_eq!(
+            clip.tracks[0].sample(0.5),
+            InterpolatedValue::Translation(Vec3::new(5.0, 0.0, 0.0))
+        );
         let again = ron::to_string(&clip).expect("saves");
         assert!(!again.contains("property"), "{again}");
         let back: AnimationClip = ron::from_str(&again).expect("reloads");
@@ -1199,18 +1468,40 @@ mod value_channels {
         let clip = AnimationClip {
             name: "pulse".into(),
             tracks: vec![
-                Track::new("", vec![0.0, 1.0], Keyframes::Translation(vec![Vec3::ZERO, Vec3::X])).unwrap(),
-                Track::property("lamp", "PointLight.intensity", vec![0.0, 1.0], Keyframes::Scalar(vec![1.0, 3.0]))
-                    .unwrap()
-                    .with_cubic_tangents(Keyframes::Scalar(vec![0.0, 2.0]), Keyframes::Scalar(vec![1.0, 0.0])),
-                Track::property("", "Material.albedo", vec![0.0, 2.0], Keyframes::Vector4(vec![Vec4::ONE, Vec4::ZERO])).unwrap(),
+                Track::new(
+                    "",
+                    vec![0.0, 1.0],
+                    Keyframes::Translation(vec![Vec3::ZERO, Vec3::X]),
+                )
+                .unwrap(),
+                Track::property(
+                    "lamp",
+                    "PointLight.intensity",
+                    vec![0.0, 1.0],
+                    Keyframes::Scalar(vec![1.0, 3.0]),
+                )
+                .unwrap()
+                .with_cubic_tangents(
+                    Keyframes::Scalar(vec![0.0, 2.0]),
+                    Keyframes::Scalar(vec![1.0, 0.0]),
+                ),
+                Track::property(
+                    "",
+                    "Material.albedo",
+                    vec![0.0, 2.0],
+                    Keyframes::Vector4(vec![Vec4::ONE, Vec4::ZERO]),
+                )
+                .unwrap(),
             ],
         };
         let text = ron::to_string(&clip).expect("saves");
         let back: AnimationClip = ron::from_str(&text).expect("loads");
         assert_eq!(back.tracks.len(), 3);
         assert_eq!(back.tracks[0].property, None);
-        assert_eq!(back.tracks[1].property.as_deref(), Some("PointLight.intensity"));
+        assert_eq!(
+            back.tracks[1].property.as_deref(),
+            Some("PointLight.intensity")
+        );
         assert_eq!(back.tracks[1].target_name, "lamp");
         for (a, b) in clip.tracks.iter().zip(&back.tracks) {
             for t in [0.0, 0.3, 0.77, 1.5] {
@@ -1262,7 +1553,10 @@ mod nan_sampling {
     #[test]
     fn a_multi_keyframe_track_still_samples_its_segments() {
         let t = track(vec![0.0, 1.0, 2.0]);
-        assert!(matches!(t.sample(f32::NAN), InterpolatedValue::Translation(_)));
+        assert!(matches!(
+            t.sample(f32::NAN),
+            InterpolatedValue::Translation(_)
+        ));
         assert!(matches!(t.sample(0.5), InterpolatedValue::Translation(_)));
         assert!(matches!(t.sample(-1.0), InterpolatedValue::Translation(_)));
         assert!(matches!(t.sample(99.0), InterpolatedValue::Translation(_)));
@@ -1272,6 +1566,9 @@ mod nan_sampling {
     #[test]
     fn an_empty_track_still_returns_none() {
         assert!(matches!(track(vec![]).sample(0.0), InterpolatedValue::None));
-        assert!(matches!(track(vec![]).sample(f32::NAN), InterpolatedValue::None));
+        assert!(matches!(
+            track(vec![]).sample(f32::NAN),
+            InterpolatedValue::None
+        ));
     }
 }

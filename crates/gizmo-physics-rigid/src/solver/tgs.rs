@@ -1,11 +1,11 @@
 use super::ConstraintSolver;
 use crate::components::{RigidBody, Velocity};
+#[cfg(target_arch = "wasm32")]
+use crate::parallel_compat::*;
 use gizmo_math::{Mat3, Vec3};
 use gizmo_physics_core::ContactManifold;
 #[cfg(not(target_arch = "wasm32"))]
 use rayon::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use crate::parallel_compat::*;
 
 /// Manifolds in an island from which its per-contact preparation runs on several threads
 /// (`prepare_contacts`, `approach_speeds`, `record_sliding`): a 4000-sphere pile's one island
@@ -213,7 +213,10 @@ fn apply_rolling(p: &mut Prepared, velocities: &mut [Velocity]) {
         (p.idx_a, p.idx_b),
         (p.dyn_a, p.dyn_b),
         (p.inv_i_a, p.inv_i_b),
-        (p.rolling, super::rolling_lever(p.r_a, p.r_b, p.normal, (p.dyn_a, p.dyn_b))),
+        (
+            p.rolling,
+            super::rolling_lever(p.r_a, p.r_b, p.normal, (p.dyn_a, p.dyn_b)),
+        ),
         p.acc_n,
         p.acc_r,
     );
@@ -332,7 +335,11 @@ impl ConstraintSolver {
         };
 
         let mut prepared = Self::prepare_contacts(manifolds, pairs, &vn0_off, &vn0, self.slop);
-        let block_groups = if self.block_solver { self.block_groups(&prepared) } else { Vec::new() };
+        let block_groups = if self.block_solver {
+            self.block_groups(&prepared)
+        } else {
+            Vec::new()
+        };
 
         // ── Whole-chain DIRECT solve setup ──
         // For a tall, bucklable chain (support-depth ≥ 5) small enough to solve densely,
@@ -348,7 +355,11 @@ impl ConstraintSolver {
             && self.block_solver
             && island_depth >= 5
             && (2..=Self::DIRECT_SOLVE_CAP).contains(&nprep);
-        let island_a = if use_direct { self.island_delassus(&prepared) } else { Vec::new() };
+        let island_a = if use_direct {
+            self.island_delassus(&prepared)
+        } else {
+            Vec::new()
+        };
         let direct = use_direct.then_some(island_a.as_slice());
         // A large island without joints is swept colour by colour on several threads
         // (`super::parallel`). Decided by the island's size alone, never by the thread count.
@@ -357,7 +368,14 @@ impl ConstraintSolver {
             && between.is_none()
             && self.parallel_island_blocks > 0
             && block_groups.len() >= self.parallel_island_blocks)
-            .then(|| super::parallel::color_blocks(&prepared, &block_groups, island_bodies, velocities.len()));
+            .then(|| {
+                super::parallel::color_blocks(
+                    &prepared,
+                    &block_groups,
+                    island_bodies,
+                    velocities.len(),
+                )
+            });
         // The warm start: in the coloured sweep's first stages for a coloured island, here
         // otherwise. Nothing above reads a velocity but the approach speeds, which are taken
         // before it.
@@ -417,7 +435,16 @@ impl ConstraintSolver {
                 if let Some(between) = between.as_mut() {
                     (between.sweep)(velocities, dp.as_slice(), false);
                 }
-                self.sweep(&mut prepared, &block_groups, direct, velocities, dp.as_slice(), iter % 2 == 1, Some(coeffs), inv_dt);
+                self.sweep(
+                    &mut prepared,
+                    &block_groups,
+                    direct,
+                    velocities,
+                    dp.as_slice(),
+                    iter % 2 == 1,
+                    Some(coeffs),
+                    inv_dt,
+                );
                 for &i in &integrate {
                     dp[i].0 += velocities[i].linear * h;
                     dp[i].1 += velocities[i].angular * h;
@@ -439,11 +466,24 @@ impl ConstraintSolver {
                 .map(|&i| (i, velocities[i]))
                 .collect();
             let _relax = crate::profile::Scope::new(&crate::profile::PHASES.relax);
-            for iter in 0..if coloring.is_some() { 0 } else { self.relax_iterations } {
+            for iter in 0..if coloring.is_some() {
+                0
+            } else {
+                self.relax_iterations
+            } {
                 if let Some(between) = between.as_mut() {
                     (between.sweep)(velocities, dp.as_slice(), true);
                 }
-                self.sweep(&mut prepared, &block_groups, direct, velocities, dp.as_slice(), iter % 2 == 1, None, inv_dt);
+                self.sweep(
+                    &mut prepared,
+                    &block_groups,
+                    direct,
+                    velocities,
+                    dp.as_slice(),
+                    iter % 2 == 1,
+                    None,
+                    inv_dt,
+                );
             }
 
             // ── 5) Pozisyon düzeltmesi = dp − (relaxed hız)·dt ──
@@ -454,7 +494,10 @@ impl ConstraintSolver {
             // sekme hızı `velocities`'tedir; çıkarılması sekme yer-değişimini bu kareye değil
             // SONRAKİ kareye taşır (kararlı). Yalnız aktif dinamik gövdelere uygulanır.
             for (i, swept) in speculative_only {
-                bounces[i] = (velocities[i].linear - swept.linear, velocities[i].angular - swept.angular);
+                bounces[i] = (
+                    velocities[i].linear - swept.linear,
+                    velocities[i].angular - swept.angular,
+                );
                 velocities[i] = swept;
             }
             for &i in island_bodies {
@@ -500,7 +543,6 @@ impl ConstraintSolver {
         pairs: &[Option<super::ContactPair>],
         velocities: &[Velocity],
     ) -> (Vec<usize>, Vec<f32>) {
-
         // ── 0) Restitution için başlangıç yaklaşma hızı (warm-start ÖNCESİ) ──
         // Tek düz tampon + offset tablosu. Eskiden `map(|m| vec![0.0f32; m.contacts.len()])`
         // ile manifold başına bir iç `Vec` ayrılıyordu, yani ada başına substep başına
@@ -520,7 +562,14 @@ impl ConstraintSolver {
         }
         let mut vn0 = vec![0.0f32; vn0_total];
         let speeds = |mid: usize, out: &mut [f32]| {
-            let Some(super::ContactPair { idx_a, idx_b, com_a, com_b, .. }) = pairs[mid] else {
+            let Some(super::ContactPair {
+                idx_a,
+                idx_b,
+                com_a,
+                com_b,
+                ..
+            }) = pairs[mid]
+            else {
                 return;
             };
             for cid in 0..manifolds[mid].contacts.len() {
@@ -537,11 +586,15 @@ impl ConstraintSolver {
             let mut stretches: Vec<(usize, &mut [f32])> = Vec::with_capacity(manifolds.len());
             let mut rest: &mut [f32] = &mut vn0;
             for mid in 0..manifolds.len() {
-                let (this, tail) = std::mem::take(&mut rest).split_at_mut(vn0_off[mid + 1] - vn0_off[mid]);
+                let (this, tail) =
+                    std::mem::take(&mut rest).split_at_mut(vn0_off[mid + 1] - vn0_off[mid]);
                 stretches.push((mid, this));
                 rest = tail;
             }
-            stretches.par_iter_mut().with_min_len(MANIFOLDS_PER_CHUNK).for_each(|(mid, out)| speeds(*mid, out));
+            stretches
+                .par_iter_mut()
+                .with_min_len(MANIFOLDS_PER_CHUNK)
+                .for_each(|(mid, out)| speeds(*mid, out));
         } else {
             for mid in 0..manifolds.len() {
                 speeds(mid, &mut vn0[vn0_off[mid]..vn0_off[mid + 1]]);
@@ -551,9 +604,26 @@ impl ConstraintSolver {
     }
 
     /// The TGS path's warm start: last step's impulses, scaled by `warm_start_factor`.
-    fn warm_start_tgs(&self, manifolds: &[ContactManifold], pairs: &[Option<super::ContactPair>], velocities: &mut [Velocity]) {
+    fn warm_start_tgs(
+        &self,
+        manifolds: &[ContactManifold],
+        pairs: &[Option<super::ContactPair>],
+        velocities: &mut [Velocity],
+    ) {
         for (manifold, pair) in manifolds.iter().zip(pairs) {
-            let Some(super::ContactPair { idx_a, idx_b, inv_m_a, inv_m_b, inv_i_a, inv_i_b, dyn_a, dyn_b, com_a, com_b }) = *pair else {
+            let Some(super::ContactPair {
+                idx_a,
+                idx_b,
+                inv_m_a,
+                inv_m_b,
+                inv_i_a,
+                inv_i_b,
+                dyn_a,
+                dyn_b,
+                com_a,
+                com_b,
+            }) = *pair
+            else {
                 continue;
             };
             for contact in &manifold.contacts {
@@ -575,7 +645,10 @@ impl ConstraintSolver {
 
     /// The bodies with a real (penetrating, `pen0 ≥ 0`) contact: only they take the TGS
     /// position delta.
-    fn real_contact_bodies(manifolds: &[ContactManifold], pairs: &[Option<super::ContactPair>]) -> rustc_hash::FxHashSet<usize> {
+    fn real_contact_bodies(
+        manifolds: &[ContactManifold],
+        pairs: &[Option<super::ContactPair>],
+    ) -> rustc_hash::FxHashSet<usize> {
         // ── 2) GERÇEK (penetran, pen0≥0) teması olan gövdeler ──
         // Yalnız bunlar TGS pozisyon düzeltmesi (dp) alır. Sadece SPECULATIVE (gap, pen0<0)
         // teması olan gövdeler (ör. CCD mermisi) eski yolu kullanır: biased clamp velocity +
@@ -615,112 +688,125 @@ impl ConstraintSolver {
         // tohumlanır, sweep'lerde yerinde güncellenir, sonda geri yazılır.
         let _prep = crate::profile::Scope::new(&crate::profile::PHASES.prepare);
         let fill = |mids: std::ops::Range<usize>, prepared: &mut Vec<Prepared>| {
-        for mid in mids {
-            let Some(super::ContactPair { idx_a, idx_b, inv_m_a, inv_m_b, inv_i_a, inv_i_b, dyn_a, dyn_b, com_a, com_b }) = pairs[mid] else {
-                continue;
-            };
-            if !dyn_a && !dyn_b {
-                continue;
-            }
-            let friction = manifolds[mid].friction;
-            let static_friction = manifolds[mid].static_friction;
-            let restitution = manifolds[mid].restitution;
-            let rolling = manifolds[mid].rolling_friction;
-            let n_contacts = manifolds[mid].contacts.len();
-            let slop = slop.min(manifolds[mid].slop);
-            let level = super::resting_level(&manifolds[mid].contacts, slop);
-            for cid in 0..n_contacts {
-                let ct = manifolds[mid].contacts[cid];
-                let normal = ct.normal;
-                let r_a = ct.point - com_a;
-                let r_b = ct.point - com_b;
-                let r_a_x_n = r_a.cross(normal);
-                let r_b_x_n = r_b.cross(normal);
-                let k_n = inv_m_a
-                    + inv_m_b
-                    + inv_i_a.mul_vec3(r_a_x_n).dot(r_a_x_n)
-                    + inv_i_b.mul_vec3(r_b_x_n).dot(r_b_x_n);
-                if k_n < 1e-8 {
-                    continue;
-                }
-                let (t1, t2) = {
-                    let a = if normal.x.abs() > 0.9 {
-                        Vec3::new(0.0, 1.0, 0.0).cross(normal)
-                    } else {
-                        Vec3::new(1.0, 0.0, 0.0).cross(normal)
-                    }
-                    .normalize();
-                    (a, normal.cross(a))
-                };
-                let eff_mass = |taxis: Vec3| -> f32 {
-                    let rxt_a = r_a.cross(taxis);
-                    let rxt_b = r_b.cross(taxis);
-                    inv_m_a
-                        + inv_m_b
-                        + inv_i_a.mul_vec3(rxt_a).dot(rxt_a)
-                        + inv_i_b.mul_vec3(rxt_b).dot(rxt_b)
-                };
-                let k_t1 = eff_mass(t1);
-                let k_t2 = eff_mass(t2);
-                prepared.push(Prepared {
+            for mid in mids {
+                let Some(super::ContactPair {
                     idx_a,
                     idx_b,
-                    dyn_a,
-                    dyn_b,
                     inv_m_a,
                     inv_m_b,
                     inv_i_a,
                     inv_i_b,
-                    r_a,
-                    r_b,
-                    normal,
-                    k_n,
-                    t1,
-                    t2,
-                    k_t1,
-                    k_t2,
-                    friction,
-                    static_friction,
-                    rolling,
-                    restitution,
-                    pen0: ct.penetration,
-                    level,
-                    slop,
-                    vn0: vn0[vn0_off[mid] + cid],
-                    mid,
-                    cid,
-                    acc_n: ct.normal_impulse,
-                    acc_t: ct.tangent_impulse,
-                    sliding: ct.sliding,
-                    // Not warm-started from the contact: the manifold carries no rolling
-                    // impulse field, so the row starts cold each substep. Rolling resistance
-                    // is a slow, dissipative effect rather than a stiff constraint, so the
-                    // cost of a cold start is a fraction of one substep's decay.
-                    acc_r: Vec3::ZERO,
-                    jac: {
-                        let (rt1_a, rt1_b, rt2_a, rt2_b) = (r_a.cross(t1), r_b.cross(t1), r_a.cross(t2), r_b.cross(t2));
-                        Angular {
-                            normal: normal.into(),
-                            t1: t1.into(),
-                            t2: t2.into(),
-                            rn_a: r_a_x_n.into(),
-                            rn_b: r_b_x_n.into(),
-                            in_a: inv_i_a.mul_vec3(r_a_x_n).into(),
-                            in_b: inv_i_b.mul_vec3(r_b_x_n).into(),
-                            rt1_a: rt1_a.into(),
-                            rt1_b: rt1_b.into(),
-                            it1_a: inv_i_a.mul_vec3(rt1_a).into(),
-                            it1_b: inv_i_b.mul_vec3(rt1_b).into(),
-                            rt2_a: rt2_a.into(),
-                            rt2_b: rt2_b.into(),
-                            it2_a: inv_i_a.mul_vec3(rt2_a).into(),
-                            it2_b: inv_i_b.mul_vec3(rt2_b).into(),
-                            lever: super::rolling_lever(r_a, r_b, normal, (dyn_a, dyn_b)),
+                    dyn_a,
+                    dyn_b,
+                    com_a,
+                    com_b,
+                }) = pairs[mid]
+                else {
+                    continue;
+                };
+                if !dyn_a && !dyn_b {
+                    continue;
+                }
+                let friction = manifolds[mid].friction;
+                let static_friction = manifolds[mid].static_friction;
+                let restitution = manifolds[mid].restitution;
+                let rolling = manifolds[mid].rolling_friction;
+                let n_contacts = manifolds[mid].contacts.len();
+                let slop = slop.min(manifolds[mid].slop);
+                let level = super::resting_level(&manifolds[mid].contacts, slop);
+                for cid in 0..n_contacts {
+                    let ct = manifolds[mid].contacts[cid];
+                    let normal = ct.normal;
+                    let r_a = ct.point - com_a;
+                    let r_b = ct.point - com_b;
+                    let r_a_x_n = r_a.cross(normal);
+                    let r_b_x_n = r_b.cross(normal);
+                    let k_n = inv_m_a
+                        + inv_m_b
+                        + inv_i_a.mul_vec3(r_a_x_n).dot(r_a_x_n)
+                        + inv_i_b.mul_vec3(r_b_x_n).dot(r_b_x_n);
+                    if k_n < 1e-8 {
+                        continue;
+                    }
+                    let (t1, t2) = {
+                        let a = if normal.x.abs() > 0.9 {
+                            Vec3::new(0.0, 1.0, 0.0).cross(normal)
+                        } else {
+                            Vec3::new(1.0, 0.0, 0.0).cross(normal)
                         }
-                    },
-                });
+                        .normalize();
+                        (a, normal.cross(a))
+                    };
+                    let eff_mass = |taxis: Vec3| -> f32 {
+                        let rxt_a = r_a.cross(taxis);
+                        let rxt_b = r_b.cross(taxis);
+                        inv_m_a
+                            + inv_m_b
+                            + inv_i_a.mul_vec3(rxt_a).dot(rxt_a)
+                            + inv_i_b.mul_vec3(rxt_b).dot(rxt_b)
+                    };
+                    let k_t1 = eff_mass(t1);
+                    let k_t2 = eff_mass(t2);
+                    prepared.push(Prepared {
+                        idx_a,
+                        idx_b,
+                        dyn_a,
+                        dyn_b,
+                        inv_m_a,
+                        inv_m_b,
+                        inv_i_a,
+                        inv_i_b,
+                        r_a,
+                        r_b,
+                        normal,
+                        k_n,
+                        t1,
+                        t2,
+                        k_t1,
+                        k_t2,
+                        friction,
+                        static_friction,
+                        rolling,
+                        restitution,
+                        pen0: ct.penetration,
+                        level,
+                        slop,
+                        vn0: vn0[vn0_off[mid] + cid],
+                        mid,
+                        cid,
+                        acc_n: ct.normal_impulse,
+                        acc_t: ct.tangent_impulse,
+                        sliding: ct.sliding,
+                        // Not warm-started from the contact: the manifold carries no rolling
+                        // impulse field, so the row starts cold each substep. Rolling resistance
+                        // is a slow, dissipative effect rather than a stiff constraint, so the
+                        // cost of a cold start is a fraction of one substep's decay.
+                        acc_r: Vec3::ZERO,
+                        jac: {
+                            let (rt1_a, rt1_b, rt2_a, rt2_b) =
+                                (r_a.cross(t1), r_b.cross(t1), r_a.cross(t2), r_b.cross(t2));
+                            Angular {
+                                normal: normal.into(),
+                                t1: t1.into(),
+                                t2: t2.into(),
+                                rn_a: r_a_x_n.into(),
+                                rn_b: r_b_x_n.into(),
+                                in_a: inv_i_a.mul_vec3(r_a_x_n).into(),
+                                in_b: inv_i_b.mul_vec3(r_b_x_n).into(),
+                                rt1_a: rt1_a.into(),
+                                rt1_b: rt1_b.into(),
+                                it1_a: inv_i_a.mul_vec3(rt1_a).into(),
+                                it1_b: inv_i_b.mul_vec3(rt1_b).into(),
+                                rt2_a: rt2_a.into(),
+                                rt2_b: rt2_b.into(),
+                                it2_a: inv_i_a.mul_vec3(rt2_a).into(),
+                                it2_b: inv_i_b.mul_vec3(rt2_b).into(),
+                                lever: super::rolling_lever(r_a, r_b, normal, (dyn_a, dyn_b)),
+                            }
+                        },
+                    });
+                }
             }
-        }
         };
         // A big island's contacts are prepared in parallel, in chunks of manifolds whose results
         // are joined in order: the same rows, the same arithmetic, on as many threads as there are.
@@ -729,7 +815,8 @@ impl ConstraintSolver {
             let parts: Vec<Vec<Prepared>> = (0..manifolds.len().div_ceil(MANIFOLDS_PER_CHUNK))
                 .into_par_iter()
                 .map(|c| {
-                    let mids = c * MANIFOLDS_PER_CHUNK..((c + 1) * MANIFOLDS_PER_CHUNK).min(manifolds.len());
+                    let mids = c * MANIFOLDS_PER_CHUNK
+                        ..((c + 1) * MANIFOLDS_PER_CHUNK).min(manifolds.len());
                     let mut part = Vec::with_capacity(mids.len() * 2);
                     fill(mids, &mut part);
                     part
@@ -778,7 +865,12 @@ impl ConstraintSolver {
 
     /// `block_groups` over the rows `rows` of `prepared`, which start and end on a manifold's edge.
     #[allow(clippy::needless_range_loop)]
-    fn block_groups_in(&self, prepared: &[Prepared], rows: std::ops::Range<usize>, groups: &mut Vec<BlockGroup>) {
+    fn block_groups_in(
+        &self,
+        prepared: &[Prepared],
+        rows: std::ops::Range<usize>,
+        groups: &mut Vec<BlockGroup>,
+    ) {
         // ── Block-solver groups (Stage: manifold block normal solve) ──
         // Each manifold's contacts are CONTIGUOUS in `prepared` (built mid-outer, cid-inner),
         // all sharing the same body pair. Precompute, once, the N×N normal Delassus matrix A
@@ -836,7 +928,11 @@ impl ConstraintSolver {
                         a[r][r] += reg;
                     }
                 }
-                let inv = if n >= 2 { super::block::invert_block(n, &a) } else { None };
+                let inv = if n >= 2 {
+                    super::block::invert_block(n, &a)
+                } else {
+                    None
+                };
                 groups.push(BlockGroup { start, n, a, inv });
                 start += n;
             }
@@ -857,10 +953,7 @@ impl ConstraintSolver {
                     (pi.idx_a, pi.r_a, pi.inv_m_a, pi.inv_i_a, -1.0f32),
                     (pi.idx_b, pi.r_b, pi.inv_m_b, pi.inv_i_b, 1.0f32),
                 ];
-                let ends_j = [
-                    (pj.idx_a, pj.r_a, -1.0f32),
-                    (pj.idx_b, pj.r_b, 1.0f32),
-                ];
+                let ends_j = [(pj.idx_a, pj.r_a, -1.0f32), (pj.idx_b, pj.r_b, 1.0f32)];
                 for &(xi, r_i, inv_m, inv_i, s_i) in &ends_i {
                     for &(xj, r_j, s_j) in &ends_j {
                         if xi == xj {
@@ -903,11 +996,43 @@ impl ConstraintSolver {
             None => (true, (0.0, 1.0, 0.0)),
         };
         if let Some(island_a) = direct {
-            self.tgs_sweep_island(prepared, island_a, velocities, dp, relax, !relax, bias_rate, mass_scale, impulse_scale, inv_dt);
+            self.tgs_sweep_island(
+                prepared,
+                island_a,
+                velocities,
+                dp,
+                relax,
+                !relax,
+                bias_rate,
+                mass_scale,
+                impulse_scale,
+                inv_dt,
+            );
         } else if self.block_solver {
-            self.tgs_sweep_block(prepared, block_groups, velocities, dp, relax, reverse, !relax, bias_rate, inv_dt);
+            self.tgs_sweep_block(
+                prepared,
+                block_groups,
+                velocities,
+                dp,
+                relax,
+                reverse,
+                !relax,
+                bias_rate,
+                inv_dt,
+            );
         } else {
-            self.tgs_sweep_prepared(prepared, velocities, dp, relax, reverse, !relax, bias_rate, mass_scale, impulse_scale, inv_dt);
+            self.tgs_sweep_prepared(
+                prepared,
+                velocities,
+                dp,
+                relax,
+                reverse,
+                !relax,
+                bias_rate,
+                mass_scale,
+                impulse_scale,
+                inv_dt,
+            );
         }
     }
 
@@ -946,7 +1071,12 @@ impl ConstraintSolver {
             let (ra, rb, disp_a, disp_b) = if self.rotating_anchors {
                 let ra = gizmo_math::Quat::from_scaled_axis(dp[p.idx_a].1).mul_vec3(p.r_a);
                 let rb = gizmo_math::Quat::from_scaled_axis(dp[p.idx_b].1).mul_vec3(p.r_b);
-                (ra, rb, dp[p.idx_a].0 + (ra - p.r_a), dp[p.idx_b].0 + (rb - p.r_b))
+                (
+                    ra,
+                    rb,
+                    dp[p.idx_a].0 + (ra - p.r_a),
+                    dp[p.idx_b].0 + (rb - p.r_b),
+                )
             } else {
                 (
                     p.r_a,
@@ -1041,8 +1171,7 @@ impl ConstraintSolver {
                 acc_t2
             };
             // Coulomb budget: μ_s for a contact at rest at the last step's end, μ_d for one sliding (`friction_limit`).
-            let limit =
-                self.friction_limit(p.sliding, p.static_friction, p.friction, new_acc_n);
+            let limit = self.friction_limit(p.sliding, p.static_friction, p.friction, new_acc_n);
             let mag = (new1 * new1 + new2 * new2).sqrt();
             if mag > limit && mag > 1e-12 {
                 let s = limit / mag;
@@ -1097,7 +1226,16 @@ impl ConstraintSolver {
             let run = &mut prepared[g.start..g.start + g.n];
             let (ia, ib) = (run[0].idx_a, run[0].idx_b);
             let mut pair = [velocities[ia], velocities[ib]];
-            self.block_group_step(g, run, &mut pair, (dp[ia], dp[ib]), apply_restitution, use_bias, bias_rate, inv_dt);
+            self.block_group_step(
+                g,
+                run,
+                &mut pair,
+                (dp[ia], dp[ib]),
+                apply_restitution,
+                use_bias,
+                bias_rate,
+                inv_dt,
+            );
             velocities[ia] = pair[0];
             velocities[ib] = pair[1];
         }
@@ -1114,12 +1252,20 @@ impl ConstraintSolver {
     /// tangent plane, scaled by `factor`, handed to the pair as `warm_start_tgs` does for a manifold
     /// — through the row's precomputed `I⁻¹(r×axis)` (`Prepared::jac`).
     pub(super) fn block_warm_start(run: &[Prepared], pair: &mut [Velocity; 2], factor: f32) {
-        let (mut la, mut wa, mut lb, mut wb) =
-            (V::from(pair[0].linear), V::from(pair[0].angular), V::from(pair[1].linear), V::from(pair[1].angular));
+        let (mut la, mut wa, mut lb, mut wb) = (
+            V::from(pair[0].linear),
+            V::from(pair[0].angular),
+            V::from(pair[1].linear),
+            V::from(pair[1].angular),
+        );
         for p in run {
             let j = &p.jac;
             let acc_t = V::from(p.acc_t);
-            let (n, t1, t2) = (p.acc_n * factor, acc_t.dot(j.t1) * factor, acc_t.dot(j.t2) * factor);
+            let (n, t1, t2) = (
+                p.acc_n * factor,
+                acc_t.dot(j.t1) * factor,
+                acc_t.dot(j.t2) * factor,
+            );
             let linear = j.normal * n + j.t1 * t1 + j.t2 * t2;
             if p.dyn_a {
                 la -= linear * p.inv_m_a;
@@ -1130,7 +1276,12 @@ impl ConstraintSolver {
                 wb += j.in_b * n + j.it1_b * t1 + j.it2_b * t2;
             }
         }
-        (pair[0].linear, pair[0].angular, pair[1].linear, pair[1].angular) = (la.into(), wa.into(), lb.into(), wb.into());
+        (
+            pair[0].linear,
+            pair[0].angular,
+            pair[1].linear,
+            pair[1].angular,
+        ) = (la.into(), wa.into(), lb.into(), wb.into());
     }
 
     pub(super) fn block_group_step(
@@ -1145,8 +1296,12 @@ impl ConstraintSolver {
         inv_dt: f32,
     ) {
         let n = g.n;
-        let (mut la, mut wa, mut lb, mut wb) =
-            (V::from(pair[0].linear), V::from(pair[0].angular), V::from(pair[1].linear), V::from(pair[1].angular));
+        let (mut la, mut wa, mut lb, mut wb) = (
+            V::from(pair[0].linear),
+            V::from(pair[0].angular),
+            V::from(pair[1].linear),
+            V::from(pair[1].angular),
+        );
         let mut rhs = [0.0f32; 4];
         let mut acc = [0.0f32; 4];
         let dlin = V::from(dp_b.0 - dp_a.0);
@@ -1233,7 +1388,12 @@ impl ConstraintSolver {
                 wb += j.it1_b * d1 + j.it2_b * d2;
             }
             if p.rolling > 0.0 && p.acc_n > 0.0 {
-                (pair[0].linear, pair[0].angular, pair[1].linear, pair[1].angular) = (la.into(), wa.into(), lb.into(), wb.into());
+                (
+                    pair[0].linear,
+                    pair[0].angular,
+                    pair[1].linear,
+                    pair[1].angular,
+                ) = (la.into(), wa.into(), lb.into(), wb.into());
                 p.acc_r = super::rolling_row(
                     pair,
                     (0, 1),
@@ -1246,7 +1406,12 @@ impl ConstraintSolver {
                 (wa, wb) = (pair[0].angular.into(), pair[1].angular.into());
             }
         }
-        (pair[0].linear, pair[0].angular, pair[1].linear, pair[1].angular) = (la.into(), wa.into(), lb.into(), wb.into());
+        (
+            pair[0].linear,
+            pair[0].angular,
+            pair[1].linear,
+            pair[1].angular,
+        ) = (la.into(), wa.into(), lb.into(), wb.into());
     }
 
     #[allow(clippy::too_many_arguments, clippy::needless_range_loop)]

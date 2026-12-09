@@ -2,8 +2,8 @@
 
 use crate::descriptors::{buffer_entry, fragment_sampler, fragment_texture};
 use wgpu::{
-    BindGroupLayoutEntry as Entry, BufferBindingType as BufferType, SamplerBindingType as Sampler, ShaderStages as Stages,
-    TextureSampleType as Sample, TextureViewDimension as Dim,
+    BindGroupLayoutEntry as Entry, BufferBindingType as BufferType, SamplerBindingType as Sampler,
+    ShaderStages as Stages, TextureSampleType as Sample, TextureViewDimension as Dim,
 };
 
 pub(crate) struct Layouts {
@@ -20,22 +20,42 @@ const FILTERED: Sample = Sample::Float { filterable: true };
 
 pub(crate) fn build_layouts(device: &wgpu::Device) -> Layouts {
     let layout = |label: &str, entries: &[Entry]| {
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries })
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some(label),
+            entries,
+        })
     };
     Layouts {
         global: layout("global_bind_group_layout", &global_entries()),
         shadow: layout("shadow_bind_group_layout", &shadow_entries()),
         // The fragment stage too: a cut-out's (`shadow.wgsl`'s `CUT_OUT`) reads the frame's camera and
         // clock for a game's surface.
-        shadow_pass: layout("shadow_pass_bind_group_layout", &[buffer_entry(0, Stages::VERTEX_FRAGMENT, BufferType::Uniform)]),
+        shadow_pass: layout(
+            "shadow_pass_bind_group_layout",
+            &[buffer_entry(
+                0,
+                Stages::VERTEX_FRAGMENT,
+                BufferType::Uniform,
+            )],
+        ),
         texture: layout("texture_bind_group_layout", &texture_entries()),
         // Binding 1: a crowd model's baked poses (`crate::crowd`); a skeleton posed live binds the
         // renderer's one-matrix stand-in there.
         skeleton: layout(
             "skeleton_bind_group_layout",
-            &[buffer_entry(0, Stages::VERTEX, BufferType::Uniform), buffer_entry(1, Stages::VERTEX, BufferType::Storage { read_only: true })],
+            &[
+                buffer_entry(0, Stages::VERTEX, BufferType::Uniform),
+                buffer_entry(1, Stages::VERTEX, BufferType::Storage { read_only: true }),
+            ],
         ),
-        instance: layout("instance_bind_group_layout", &[buffer_entry(0, Stages::VERTEX, BufferType::Storage { read_only: true })]),
+        instance: layout(
+            "instance_bind_group_layout",
+            &[buffer_entry(
+                0,
+                Stages::VERTEX,
+                BufferType::Storage { read_only: true },
+            )],
+        ),
     }
 }
 
@@ -50,7 +70,11 @@ pub(crate) fn build_layouts(device: &wgpu::Device) -> Layouts {
 fn global_entries() -> Vec<Entry> {
     #[allow(unused_mut)] // The forward-only path adds to it.
     let mut entries = vec![
-        buffer_entry(0, Stages::VERTEX | Stages::FRAGMENT | Stages::COMPUTE, BufferType::Uniform),
+        buffer_entry(
+            0,
+            Stages::VERTEX | Stages::FRAGMENT | Stages::COMPUTE,
+            BufferType::Uniform,
+        ),
         // Cluster table: (offset, count) per cluster. FRAGMENT only — lighting is a fragment-stage
         // job, and a storage buffer visible to the vertex stage spends a slot from a per-stage budget
         // that is 8 on the WebGPU baseline.
@@ -106,7 +130,11 @@ fn global_entries() -> Vec<Entry> {
     #[cfg(gizmo_forward_only)]
     entries.extend([
         fragment_texture(15, Dim::D2Array, FILTERED),
-        buffer_entry(16, Stages::FRAGMENT, BufferType::Storage { read_only: true }),
+        buffer_entry(
+            16,
+            Stages::FRAGMENT,
+            BufferType::Storage { read_only: true },
+        ),
         fragment_sampler(17, Sampler::Filtering),
     ]);
     entries

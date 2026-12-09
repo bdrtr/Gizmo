@@ -189,7 +189,9 @@ fn main() {
                     Health(100.0 - i as f32 * 20.0),
                 ));
                 if i != 1 {
-                    scene.world.add_component(entity, Mana(50.0 + i as f32 * 10.0));
+                    scene
+                        .world
+                        .add_component(entity, Mana(50.0 + i as f32 * 10.0));
                 }
             }
             scene.world.spawn_bundle((
@@ -223,7 +225,10 @@ fn main() {
                 .in_phase(Phase::Update)
                 .after("frames")
                 .run_if(|world: &gizmo::core::World| {
-                    world.get_resource::<FormReport>().map(|r| r.armed).unwrap_or(false)
+                    world
+                        .get_resource::<FormReport>()
+                        .map(|r| r.armed)
+                        .unwrap_or(false)
                 }),
         )
         // Kapatma, doğrudan sistem olarak. Motorun `IntoSystem`'i her `FnMut` için uygulanmış.
@@ -254,7 +259,10 @@ fn main() {
                         ));
                         ui.separator();
                         ui.label("KAPATMA — sistem olarak çalışıyor");
-                        ui.monospace(format!("  koşu {} · taşıdığı değer: {}", r.closure_runs, r.closure_state));
+                        ui.monospace(format!(
+                            "  koşu {} · taşıdığı değer: {}",
+                            r.closure_runs, r.closure_state
+                        ));
                         ui.separator();
                         ui.label("JENERİK — tür başına bir sistem");
                         for line in &r.generic {

@@ -23,20 +23,28 @@ pub struct FrameLimit {
 
 impl Default for FrameLimit {
     fn default() -> Self {
-        Self { max_fps: None, vsync: true }
+        Self {
+            max_fps: None,
+            vsync: true,
+        }
     }
 }
 
 impl FrameLimit {
     /// At most `max_fps` frames a second (`None`, zero or less: no cap), with or without vsync.
     pub fn new(max_fps: Option<f32>, vsync: bool) -> Self {
-        Self { max_fps: max_fps.filter(|f| f.is_finite() && *f > 0.0), vsync }
+        Self {
+            max_fps: max_fps.filter(|f| f.is_finite() && *f > 0.0),
+            vsync,
+        }
     }
 
     /// The shortest time from one frame's start to the next one's; `None` without a cap.
     #[must_use]
     pub fn period(&self) -> Option<Duration> {
-        self.max_fps.filter(|f| f.is_finite() && *f > 0.0).map(|f| Duration::from_secs_f64(1.0 / f64::from(f)))
+        self.max_fps
+            .filter(|f| f.is_finite() && *f > 0.0)
+            .map(|f| Duration::from_secs_f64(1.0 / f64::from(f)))
     }
 }
 
@@ -46,7 +54,12 @@ impl FrameLimit {
 // build with `window` alone would carry this unused and fail `-D warnings` (the feature powerset
 // found it, 2026-11-29).
 #[cfg(any(test, all(feature = "window", feature = "render")))]
-pub(crate) fn next_frame_at<I>(began: I, ended: I, pace: Duration, period: Option<Duration>) -> Option<I>
+pub(crate) fn next_frame_at<I>(
+    began: I,
+    ended: I,
+    pace: Duration,
+    period: Option<Duration>,
+) -> Option<I>
 where
     I: Copy + Ord + std::ops::Add<Duration, Output = I>,
 {
@@ -70,9 +83,20 @@ mod tests {
         let ms = Duration::from_millis;
         let cap = FrameLimit::new(Some(50.0), false).period();
         assert_eq!(cap, Some(ms(20)));
-        assert_eq!(next_frame_at(ms(100), ms(105), Duration::ZERO, cap), Some(ms(120)));
-        assert_eq!(next_frame_at(ms(100), ms(125), Duration::ZERO, cap), None, "a slow frame: the next at once");
-        assert_eq!(next_frame_at(ms(100), ms(105), ms(30), cap), Some(ms(135)), "the pacing asks for more");
+        assert_eq!(
+            next_frame_at(ms(100), ms(105), Duration::ZERO, cap),
+            Some(ms(120))
+        );
+        assert_eq!(
+            next_frame_at(ms(100), ms(125), Duration::ZERO, cap),
+            None,
+            "a slow frame: the next at once"
+        );
+        assert_eq!(
+            next_frame_at(ms(100), ms(105), ms(30), cap),
+            Some(ms(135)),
+            "the pacing asks for more"
+        );
         assert_eq!(next_frame_at(ms(100), ms(105), Duration::ZERO, None), None);
         for f in [0.0, -5.0, f32::INFINITY, f32::NAN] {
             assert_eq!(FrameLimit::new(Some(f), true).period(), None, "{f}");

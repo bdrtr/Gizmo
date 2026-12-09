@@ -67,7 +67,10 @@ impl SendLink {
     }
 
     fn push(&self, sample: Sample) {
-        let mut q = self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut q = self
+            .queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         q.push_back(sample * self.level());
         if q.len() > Self::MAX_FRAMES * self.channels {
             let over = q.len() - Self::MAX_FRAMES * self.channels;
@@ -88,11 +91,18 @@ pub(crate) struct BusControl {
 
 impl BusControl {
     fn new() -> Arc<Self> {
-        Arc::new(Self { reverb: ReverbControl::new(), sends: Mutex::new(Vec::new()), version: AtomicU64::new(0) })
+        Arc::new(Self {
+            reverb: ReverbControl::new(),
+            sends: Mutex::new(Vec::new()),
+            version: AtomicU64::new(0),
+        })
     }
 
     pub(crate) fn set_sends(&self, sends: Vec<Arc<SendLink>>) {
-        *self.sends.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = sends;
+        *self
+            .sends
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = sends;
         self.version.fetch_add(1, Ordering::Release);
     }
 }
@@ -112,7 +122,12 @@ impl Iterator for BusOut {
         let s = self.inner.next()?;
         let version = self.control.version.load(Ordering::Acquire);
         if version != self.seen {
-            self.sends = self.control.sends.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+            self.sends = self
+                .control
+                .sends
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
             self.seen = version;
         }
         for link in &self.sends {
@@ -150,7 +165,13 @@ pub(crate) struct SendReturn {
 
 impl SendReturn {
     pub(crate) fn new(link: Arc<SendLink>, channels: ChannelCount, rate: SampleRate) -> Self {
-        Self { link, channels, rate, at: 0, reading: false }
+        Self {
+            link,
+            channels,
+            rate,
+            at: 0,
+            reading: false,
+        }
     }
 }
 
@@ -161,7 +182,11 @@ impl Iterator for SendReturn {
         if !self.link.alive.load(Ordering::Relaxed) {
             return None;
         }
-        let mut q = self.link.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut q = self
+            .link
+            .queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if self.at == 0 {
             self.reading = q.len() >= self.link.channels;
         }
@@ -197,13 +222,26 @@ pub(crate) struct BusNode {
 }
 
 impl BusNode {
-    pub(crate) fn new(channels: ChannelCount, rate: SampleRate, master: &rodio::mixer::Mixer) -> Self {
+    pub(crate) fn new(
+        channels: ChannelCount,
+        rate: SampleRate,
+        master: &rodio::mixer::Mixer,
+    ) -> Self {
         let (mixer, sum) = rodio::mixer::mixer(channels, rate);
         // An empty rodio mixer reads as finished, and the master would drop it.
         mixer.add(rodio::source::Zero::new(channels, rate));
         let control = BusControl::new();
-        let inner = ReverbStage::new(sum, Arc::clone(&control.reverb), Arc::new(AtomicBool::new(true)));
-        master.add(BusOut { inner, control: Arc::clone(&control), seen: 0, sends: Vec::new() });
+        let inner = ReverbStage::new(
+            sum,
+            Arc::clone(&control.reverb),
+            Arc::new(AtomicBool::new(true)),
+        );
+        master.add(BusOut {
+            inner,
+            control: Arc::clone(&control),
+            seen: 0,
+            sends: Vec::new(),
+        });
         Self { mixer, control }
     }
 }
@@ -216,7 +254,10 @@ mod tests {
     /// frames late, whichever end of the link the master pulls first.
     #[test]
     fn a_send_keeps_its_channels() {
-        let (channels, rate) = (std::num::NonZero::new(2).unwrap(), std::num::NonZero::new(8_000).unwrap());
+        let (channels, rate) = (
+            std::num::NonZero::new(2).unwrap(),
+            std::num::NonZero::new(8_000).unwrap(),
+        );
         for from_first in [true, false] {
             let (master, mut out) = rodio::mixer::mixer(channels, rate);
             let (a, b) = if from_first {
@@ -228,14 +269,24 @@ mod tests {
             };
             let link = SendLink::new(channels);
             link.set_level(1.0);
-            b.mixer.add(SendReturn::new(Arc::clone(&link), channels, rate));
+            b.mixer
+                .add(SendReturn::new(Arc::clone(&link), channels, rate));
             a.control.set_sends(vec![link]);
-            let left: Vec<f32> = (0..400).flat_map(|i| [0.25 + i as f32 * 1e-3, 0.0]).collect();
-            a.mixer.add(rodio::buffer::SamplesBuffer::new(channels, rate, left));
+            let left: Vec<f32> = (0..400)
+                .flat_map(|i| [0.25 + i as f32 * 1e-3, 0.0])
+                .collect();
+            a.mixer
+                .add(rodio::buffer::SamplesBuffer::new(channels, rate, left));
             let mix: Vec<f32> = (0..1_000).map(|_| out.next().unwrap_or(0.0)).collect();
-            assert!(mix.iter().skip(1).step_by(2).all(|&r| r == 0.0), "from first {from_first}: the right channel heard the left");
+            assert!(
+                mix.iter().skip(1).step_by(2).all(|&r| r == 0.0),
+                "from first {from_first}: the right channel heard the left"
+            );
             let doubled = mix.iter().step_by(2).filter(|&&l| l > 0.4).count();
-            assert!(doubled > 300, "from first {from_first}: the send did not come back on the left ({doubled})");
+            assert!(
+                doubled > 300,
+                "from first {from_first}: the send did not come back on the left ({doubled})"
+            );
         }
     }
 }

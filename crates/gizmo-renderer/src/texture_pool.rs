@@ -110,7 +110,9 @@ impl PoolSlot {
 
 impl std::fmt::Debug for PoolSlot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PoolSlot").field("layer", &self.layer).finish_non_exhaustive()
+        f.debug_struct("PoolSlot")
+            .field("layer", &self.layer)
+            .finish_non_exhaustive()
     }
 }
 
@@ -123,7 +125,9 @@ struct Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         if let Some(arrays) = self.arrays.upgrade() {
-            let mut arrays = arrays.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut arrays = arrays
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             arrays[self.array].free.push(self.layer);
         }
     }
@@ -172,11 +176,23 @@ impl TexturePool {
     ///
     /// A zero width or height, or `rgba` not `width * height * 4` bytes long — what the asset manager
     /// refuses too.
-    pub fn colour(&self, rgba: &[u8], width: u32, height: u32, label: &str) -> Result<PooledTexture, AssetError> {
+    pub fn colour(
+        &self,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        label: &str,
+    ) -> Result<PooledTexture, AssetError> {
         if width == 0 || height == 0 {
-            return Err(AssetError::ZeroDimensionTexture { cache_key: label.to_string(), width, height });
+            return Err(AssetError::ZeroDimensionTexture {
+                cache_key: label.to_string(),
+                width,
+                height,
+            });
         }
-        let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+        let expected = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
         if rgba.len() != expected {
             return Err(AssetError::RgbaSizeMismatch {
                 cache_key: label.to_string(),
@@ -199,7 +215,10 @@ impl TexturePool {
             crate::texture_quality::MIPPED_TEXTURE_USAGE | wgpu::TextureUsages::COPY_SRC,
         );
 
-        let mut arrays = self.arrays.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut arrays = self
+            .arrays
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let found = arrays
             .iter_mut()
             .enumerate()
@@ -215,17 +234,34 @@ impl TexturePool {
             }
         };
         let array = &arrays[index];
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("texture pool copy") });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("texture pool copy"),
+            });
         for level in 0..levels {
             encoder.copy_texture_to_texture(
-                wgpu::TexelCopyTextureInfo { texture: &picture, mip_level: level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &picture,
+                    mip_level: level,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
                 wgpu::TexelCopyTextureInfo {
                     texture: &array.texture,
                     mip_level: level,
-                    origin: wgpu::Origin3d { x: 0, y: 0, z: layer },
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: layer,
+                    },
                     aspect: wgpu::TextureAspect::All,
                 },
-                wgpu::Extent3d { width: (width >> level).max(1), height: (height >> level).max(1), depth_or_array_layers: 1 },
+                wgpu::Extent3d {
+                    width: (width >> level).max(1),
+                    height: (height >> level).max(1),
+                    depth_or_array_layers: 1,
+                },
             );
         }
         self.queue.submit(std::iter::once(encoder.finish()));
@@ -233,7 +269,14 @@ impl TexturePool {
         drop(arrays);
         Ok(PooledTexture {
             bind_group,
-            slot: PoolSlot { layer, _lease: Arc::new(Lease { arrays: Arc::downgrade(&self.arrays), array: index, layer }) },
+            slot: PoolSlot {
+                layer,
+                _lease: Arc::new(Lease {
+                    arrays: Arc::downgrade(&self.arrays),
+                    array: index,
+                    layer,
+                }),
+            },
         })
     }
 
@@ -244,7 +287,11 @@ impl TexturePool {
         let label = format!("texture pool {width}x{height}");
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(&label),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: layers },
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: layers,
+            },
             mip_level_count: levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -280,13 +327,24 @@ impl TexturePool {
             &view,
             &label,
         );
-        Array { width, height, layers, texture, bind_group, free: Vec::new(), next: 0 }
+        Array {
+            width,
+            height,
+            layers,
+            texture,
+            bind_group,
+            free: Vec::new(),
+            next: 0,
+        }
     }
 
     /// What the pool holds now.
     #[must_use]
     pub fn stats(&self) -> TexturePoolStats {
-        let arrays = self.arrays.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let arrays = self
+            .arrays
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         TexturePoolStats {
             arrays: arrays.len(),
             layers: arrays.iter().map(|a| a.layers).sum(),

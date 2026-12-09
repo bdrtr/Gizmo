@@ -1,5 +1,5 @@
-use super::*;
 use super::pipeline::DrawReport;
+use super::*;
 
 /// Consecutive `get_current_texture()` failures (Outdated/Lost/Validation) since the last good
 /// frame — drives rate-limited logging + backoff so a persistently unrecoverable surface (a true
@@ -22,43 +22,39 @@ impl<State: 'static> App<State> {
     fn key_codes_for(kb_event: &winit::event::KeyEvent) -> Vec<u32> {
         let mut codes_to_press = Vec::new();
         // Fiziksel Tuş (PhysicalKey)
-        if let winit::keyboard::PhysicalKey::Code(keycode) =
-            kb_event.physical_key
-        {
+        if let winit::keyboard::PhysicalKey::Code(keycode) = kb_event.physical_key {
             codes_to_press.push(keycode as u32);
         }
         // Mantıksal Tuş (LogicalKey Fallback)
         if codes_to_press.is_empty() {
-            if let winit::keyboard::Key::Character(c) =
-                kb_event.logical_key.as_ref()
-            {
+            if let winit::keyboard::Key::Character(c) = kb_event.logical_key.as_ref() {
                 match c.to_lowercase().as_str() {
-                    "w" => codes_to_press
-                        .push(winit::keyboard::KeyCode::KeyW as u32),
-                    "a" => codes_to_press
-                        .push(winit::keyboard::KeyCode::KeyA as u32),
-                    "s" => codes_to_press
-                        .push(winit::keyboard::KeyCode::KeyS as u32),
-                    "d" => codes_to_press
-                        .push(winit::keyboard::KeyCode::KeyD as u32),
+                    "w" => codes_to_press.push(winit::keyboard::KeyCode::KeyW as u32),
+                    "a" => codes_to_press.push(winit::keyboard::KeyCode::KeyA as u32),
+                    "s" => codes_to_press.push(winit::keyboard::KeyCode::KeyS as u32),
+                    "d" => codes_to_press.push(winit::keyboard::KeyCode::KeyD as u32),
                     _ => {}
                 }
-            } else if let winit::keyboard::Key::Named(named) =
-                kb_event.logical_key
-            {
+            } else if let winit::keyboard::Key::Named(named) = kb_event.logical_key {
                 match named {
-                    winit::keyboard::NamedKey::ArrowUp => codes_to_press
-                        .push(winit::keyboard::KeyCode::ArrowUp as u32),
-                    winit::keyboard::NamedKey::ArrowDown => codes_to_press
-                        .push(winit::keyboard::KeyCode::ArrowDown as u32),
-                    winit::keyboard::NamedKey::ArrowLeft => codes_to_press
-                        .push(winit::keyboard::KeyCode::ArrowLeft as u32),
-                    winit::keyboard::NamedKey::ArrowRight => codes_to_press
-                        .push(winit::keyboard::KeyCode::ArrowRight as u32),
-                    winit::keyboard::NamedKey::Space => codes_to_press
-                        .push(winit::keyboard::KeyCode::Space as u32),
-                    winit::keyboard::NamedKey::Escape => codes_to_press
-                        .push(winit::keyboard::KeyCode::Escape as u32),
+                    winit::keyboard::NamedKey::ArrowUp => {
+                        codes_to_press.push(winit::keyboard::KeyCode::ArrowUp as u32)
+                    }
+                    winit::keyboard::NamedKey::ArrowDown => {
+                        codes_to_press.push(winit::keyboard::KeyCode::ArrowDown as u32)
+                    }
+                    winit::keyboard::NamedKey::ArrowLeft => {
+                        codes_to_press.push(winit::keyboard::KeyCode::ArrowLeft as u32)
+                    }
+                    winit::keyboard::NamedKey::ArrowRight => {
+                        codes_to_press.push(winit::keyboard::KeyCode::ArrowRight as u32)
+                    }
+                    winit::keyboard::NamedKey::Space => {
+                        codes_to_press.push(winit::keyboard::KeyCode::Space as u32)
+                    }
+                    winit::keyboard::NamedKey::Escape => {
+                        codes_to_press.push(winit::keyboard::KeyCode::Escape as u32)
+                    }
                     _ => {}
                 }
             }
@@ -106,7 +102,9 @@ impl<State: 'static> App<State> {
                     frames = record.frames.len(),
                     "[App] input kaydı diske yazıldı"
                 ),
-                Err(e) => tracing::warn!(path = "gizmo_record.ron", error = %e, "[App] input kaydı yazılamadı"),
+                Err(e) => {
+                    tracing::warn!(path = "gizmo_record.ron", error = %e, "[App] input kaydı yazılamadı")
+                }
             }
         }
         event_loop.exit();
@@ -130,10 +128,20 @@ impl<State: 'static> App<State> {
         event_loop: &ActiveEventLoop,
         #[cfg(feature = "egui")] egui_cursor: crate::egui_ctx::EguiCursor,
     ) {
-        use gizmo_core::window::{CursorGrab, CursorImages, CursorOptions, CursorShape, HoverCursor};
+        use gizmo_core::window::{
+            CursorGrab, CursorImages, CursorOptions, CursorShape, HoverCursor,
+        };
         use winit::window::CursorGrabMode;
-        let options = self.world.get_resource::<CursorOptions>().map(|c| *c).unwrap_or_default();
-        let hover = self.world.get_resource::<HoverCursor>().map(|h| *h).unwrap_or_default();
+        let options = self
+            .world
+            .get_resource::<CursorOptions>()
+            .map(|c| *c)
+            .unwrap_or_default();
+        let hover = self
+            .world
+            .get_resource::<HoverCursor>()
+            .map(|h| *h)
+            .unwrap_or_default();
         let look = super::CursorLook::Shape(hover.over(options));
         #[cfg(feature = "egui")]
         let look = match egui_cursor {
@@ -141,7 +149,11 @@ impl<State: 'static> App<State> {
             crate::egui_ctx::EguiCursor::Icon(icon) => super::CursorLook::Egui(icon),
             crate::egui_ctx::EguiCursor::Image => super::CursorLook::EguiImage,
         };
-        let wanted = super::AppliedCursor { grab: options.grab, visible: options.visible, look };
+        let wanted = super::AppliedCursor {
+            grab: options.grab,
+            visible: options.visible,
+            look,
+        };
         let last = self.applied_cursor;
         if last == Some(wanted) {
             return;
@@ -160,7 +172,8 @@ impl<State: 'static> App<State> {
         }
         // (egui's `CursorIcon::None` hides the cursor over it)
         #[cfg(feature = "egui")]
-        let visible = wanted.visible && wanted.look != super::CursorLook::Egui(egui::CursorIcon::None);
+        let visible =
+            wanted.visible && wanted.look != super::CursorLook::Egui(egui::CursorIcon::None);
         #[cfg(not(feature = "egui"))]
         let visible = wanted.visible;
         match wanted.look {
@@ -206,7 +219,11 @@ impl<State: 'static> App<State> {
     /// (`android::set_system_bars`) — winit's fullscreen does nothing there.
     fn apply_window_mode(&mut self, window: &winit::window::Window) {
         use gizmo_core::window::WindowMode;
-        let wanted = self.world.get_resource::<WindowMode>().map(|m| *m).unwrap_or_default();
+        let wanted = self
+            .world
+            .get_resource::<WindowMode>()
+            .map(|m| *m)
+            .unwrap_or_default();
         if self.applied_mode == Some(wanted) {
             return;
         }
@@ -232,10 +249,17 @@ impl<State: 'static> App<State> {
     fn run_asset_loading(&mut self) {
         // Through the game side's `GpuContext`: the loader makes meshes and textures, which is
         // what that context is for, and runs with the game's update, not the draw.
-        let Some(gpu) = self.world.get_resource::<gizmo_renderer::GpuContext>().map(|g| g.clone()) else {
+        let Some(gpu) = self
+            .world
+            .get_resource::<gizmo_renderer::GpuContext>()
+            .map(|g| g.clone())
+        else {
             return;
         };
-        if let Some(mut asset_manager) = self.world.remove_resource::<gizmo_renderer::asset::AssetManager>() {
+        if let Some(mut asset_manager) = self
+            .world
+            .remove_resource::<gizmo_renderer::asset::AssetManager>()
+        {
             gpu.run_asset_loading(&mut self.world, &mut asset_manager);
             self.world.insert_resource(asset_manager);
         }
@@ -270,93 +294,96 @@ impl<State: 'static> App<State> {
         let mut light_time = self.light_time;
 
         {
-                // Wait, not Poll: every `AboutToWait` asks for the next frame (`request_redraw`), and
-                // a loop with a frame asked for does not wait — while the system lets it draw. When it
-                // does not — Android with the screen off, which stops the redraws and does not take
-                // the window — Poll ran the loop round with nothing to do, a core at 100 % for as long
-                // as the screen was off (measured 2026-11-24, on an Adreno 618 phone).
-                current_window.set_control_flow(ControlFlow::Wait);
+            // Wait, not Poll: every `AboutToWait` asks for the next frame (`request_redraw`), and
+            // a loop with a frame asked for does not wait — while the system lets it draw. When it
+            // does not — Android with the screen off, which stops the redraws and does not take
+            // the window — Poll ran the loop round with nothing to do, a core at 100 % for as long
+            // as the screen was off (measured 2026-11-24, on an Adreno 618 phone).
+            current_window.set_control_flow(ControlFlow::Wait);
 
-                // UI Entegrasyonu: Winit Olaylarını EGUI'ye Gönder
-                #[cfg(feature = "egui")]
-                let consumes_input = if let Event::WindowEvent {
-                    ref event,
-                    window_id,
-                } = event
-                {
-                    if window_id == window.id() {
-                        editor.handle_event(&window, event)
-                    } else {
-                        false
-                    }
+            // UI Entegrasyonu: Winit Olaylarını EGUI'ye Gönder
+            #[cfg(feature = "egui")]
+            let consumes_input = if let Event::WindowEvent {
+                ref event,
+                window_id,
+            } = event
+            {
+                if window_id == window.id() {
+                    editor.handle_event(&window, event)
                 } else {
                     false
-                };
-                #[cfg(not(feature = "egui"))]
-                let consumes_input = false;
-
-                // Eğer UI girdiyi yakalamadıysa Kullanıcı Input Hook'a Yolla
-                if !consumes_input {
-                    if let Some(input_hk) = self.input_fn.as_mut() {
-                        // The hook's `bool` (event consumed) is not acted on by the
-                        // loop, but surface it at trace so a debugging session can see
-                        // when the user input handler claims an event.
-                        if input_hk(&mut self.world, &mut state, &event) {
-                            tracing::trace!("[App] user input hook consumed event");
-                        }
-                    }
                 }
+            } else {
+                false
+            };
+            #[cfg(not(feature = "egui"))]
+            let consumes_input = false;
 
-                match event {
-                    Event::WindowEvent {
-                        ref event,
-                        window_id,
-                    } if window_id == window.id() => {
-                        self.on_window_event(event, &window, current_window, consumes_input);
-                        if let WindowEvent::RedrawRequested = event {
-                            self.redraw(
-                                &window,
-                                current_window,
-                                #[cfg(feature = "egui")]
-                                &mut editor,
-                                &mut state,
-                                &mut last_frame_time,
-                                &mut light_time,
-                            );
-                        }
+            // Eğer UI girdiyi yakalamadıysa Kullanıcı Input Hook'a Yolla
+            if !consumes_input {
+                if let Some(input_hk) = self.input_fn.as_mut() {
+                    // The hook's `bool` (event consumed) is not acted on by the
+                    // loop, but surface it at trace so a debugging session can see
+                    // when the user input handler claims an event.
+                    if input_hk(&mut self.world, &mut state, &event) {
+                        tracing::trace!("[App] user input hook consumed event");
                     }
-                    Event::AboutToWait => {
-                        // The next frame now — or, while a render thread draws the last one and
-                        // the loop would only wait for it at the sync point, once the pacing delay
-                        // is up. Window events keep arriving meanwhile, and the update that follows
-                        // takes them.
-                        match self.next_frame_at.filter(|at| super::FrameInstant::now() < *at) {
-                            #[cfg(not(target_arch = "wasm32"))]
-                            Some(at) => current_window.set_control_flow(ControlFlow::WaitUntil(at)),
-                            _ => {
-                                self.next_frame_at = None;
-                                window.request_redraw();
-                            }
-                        }
-                    }
-                    Event::DeviceEvent {
-                        event: winit::event::DeviceEvent::MouseMotion { delta },
-                        ..
-                    } => {
-                        self.input.on_mouse_delta(delta.0 as f32, delta.1 as f32);
-                    }
-                    _ => {}
                 }
             }
 
-            // Put the runtime back for the next event.
-            #[cfg(feature = "egui")]
-            {
-                self.editor = Some(editor);
+            match event {
+                Event::WindowEvent {
+                    ref event,
+                    window_id,
+                } if window_id == window.id() => {
+                    self.on_window_event(event, &window, current_window, consumes_input);
+                    if let WindowEvent::RedrawRequested = event {
+                        self.redraw(
+                            &window,
+                            current_window,
+                            #[cfg(feature = "egui")]
+                            &mut editor,
+                            &mut state,
+                            &mut last_frame_time,
+                            &mut light_time,
+                        );
+                    }
+                }
+                Event::AboutToWait => {
+                    // The next frame now — or, while a render thread draws the last one and
+                    // the loop would only wait for it at the sync point, once the pacing delay
+                    // is up. Window events keep arriving meanwhile, and the update that follows
+                    // takes them.
+                    match self
+                        .next_frame_at
+                        .filter(|at| super::FrameInstant::now() < *at)
+                    {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        Some(at) => current_window.set_control_flow(ControlFlow::WaitUntil(at)),
+                        _ => {
+                            self.next_frame_at = None;
+                            window.request_redraw();
+                        }
+                    }
+                }
+                Event::DeviceEvent {
+                    event: winit::event::DeviceEvent::MouseMotion { delta },
+                    ..
+                } => {
+                    self.input.on_mouse_delta(delta.0 as f32, delta.1 as f32);
+                }
+                _ => {}
             }
-            self.app_state = Some(state);
-            self.last_frame_time = Some(last_frame_time);
-            self.light_time = light_time;
+        }
+
+        // Put the runtime back for the next event.
+        #[cfg(feature = "egui")]
+        {
+            self.editor = Some(editor);
+        }
+        self.app_state = Some(state);
+        self.last_frame_time = Some(last_frame_time);
+        self.light_time = light_time;
     }
 
     /// One window event of the frame's window, other than the redraw: closing, a resize, the
@@ -380,14 +407,15 @@ impl<State: 'static> App<State> {
                 // boyutundan besle ki kamera aspect'i / picking math'i
                 // surface'le tutarlı kalsın.
                 let effective = {
-                    let r = self.renderer_mut().expect("a window event comes after initialization");
+                    let r = self
+                        .renderer_mut()
+                        .expect("a window event comes after initialization");
                     r.resize(*physical_size);
                     r.size
                 };
                 let mut win_info = self
                     .world
-                    .get_resource_mut_or_default::<gizmo_core::window::WindowInfo>(
-                    );
+                    .get_resource_mut_or_default::<gizmo_core::window::WindowInfo>();
                 win_info.width = effective.width as f32;
                 win_info.height = effective.height as f32;
                 tracing::debug!(
@@ -439,15 +467,9 @@ impl<State: 'static> App<State> {
                 ..
             } => {
                 let btn_code = match button {
-                    winit::event::MouseButton::Left => {
-                        gizmo_core::input::mouse::LEFT
-                    }
-                    winit::event::MouseButton::Right => {
-                        gizmo_core::input::mouse::RIGHT
-                    }
-                    winit::event::MouseButton::Middle => {
-                        gizmo_core::input::mouse::MIDDLE
-                    }
+                    winit::event::MouseButton::Left => gizmo_core::input::mouse::LEFT,
+                    winit::event::MouseButton::Right => gizmo_core::input::mouse::RIGHT,
+                    winit::event::MouseButton::Middle => gizmo_core::input::mouse::MIDDLE,
                     _ => u32::MAX,
                 };
                 if btn_code != u32::MAX {
@@ -460,7 +482,10 @@ impl<State: 'static> App<State> {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let (sx, sy) = pointer_scale(&self.world, window);
-                let position = winit::dpi::PhysicalPosition::new(position.x * sx as f64, position.y * sy as f64);
+                let position = winit::dpi::PhysicalPosition::new(
+                    position.x * sx as f64,
+                    position.y * sy as f64,
+                );
                 // Desktop: the raw look delta comes from
                 // DeviceEvent::MouseMotion, so CursorMoved only tracks
                 // absolute position — accumulating delta here too
@@ -481,7 +506,9 @@ impl<State: 'static> App<State> {
                 // Lines (a wheel's notches) and pixels (a touchpad) kept apart: mixed into one number, a
                 // touchpad's pixels were read as lines.
                 match delta {
-                    winit::event::MouseScrollDelta::LineDelta(x, y) => self.input.on_mouse_scroll_lines(*x, *y),
+                    winit::event::MouseScrollDelta::LineDelta(x, y) => {
+                        self.input.on_mouse_scroll_lines(*x, *y)
+                    }
                     winit::event::MouseScrollDelta::PixelDelta(pos) => {
                         let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
                         let p = pos.to_logical::<f64>(scale);
@@ -521,7 +548,8 @@ impl<State: 'static> App<State> {
             }
             // Behind another window, minimized, a background tab — or seen again.
             WindowEvent::Occluded(hidden) => {
-                self.world.insert_resource(gizmo_core::window::WindowVisibility::new(*hidden));
+                self.world
+                    .insert_resource(gizmo_core::window::WindowVisibility::new(*hidden));
             }
             // Back in the window, `egui_winit` re-sets its cursor on the next frame: the app sets its
             // own after it (`apply_cursor`).
@@ -592,8 +620,7 @@ impl<State: 'static> App<State> {
         #[cfg(feature = "gamepad")]
         {
             if self.gamepad_backend.is_none() {
-                self.gamepad_backend =
-                    Some(crate::gamepad::GamepadBackend::new(&mut self.input));
+                self.gamepad_backend = Some(crate::gamepad::GamepadBackend::new(&mut self.input));
             }
             if let Some(backend) = self.gamepad_backend.as_mut() {
                 backend.pump(&mut self.input);
@@ -626,7 +653,6 @@ impl<State: 'static> App<State> {
         }
 
         self.simulate(window, current_window, state, dt);
-
 
         let pace = self.sync_and_draw(
             #[cfg(feature = "egui")]
@@ -661,20 +687,32 @@ impl<State: 'static> App<State> {
         // İşlemlerin bitiminde frame-özel input girdilerini (fare delta vs.) temizle
         self.input.begin_frame();
 
-        if let Some(mut profiler) = self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
+        if let Some(mut profiler) = self
+            .world
+            .get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+        {
             profiler.end_frame();
         }
 
         let ended = super::FrameInstant::now();
         self.frame_ended_at = Some(ended);
-        let period = self.world.get_resource::<crate::FrameLimit>().and_then(|l| l.period());
+        let period = self
+            .world
+            .get_resource::<crate::FrameLimit>()
+            .and_then(|l| l.period());
         self.next_frame_at = crate::frame_limit::next_frame_at(frame_began, ended, pace, period);
     }
 
     /// The game's part of a frame: its input as a resource, the clock, the fixed steps and the
     /// update, the update hooks, the deferred commands, the assets that finished loading, a quit
     /// it asked for, and the cursor and window mode it asked for.
-    fn simulate(&mut self, window: &Arc<winit::window::Window>, current_window: &ActiveEventLoop, state: &mut State, dt: f32) {
+    fn simulate(
+        &mut self,
+        window: &Arc<winit::window::Window>,
+        current_window: &ActiveEventLoop,
+        state: &mut State,
+        dt: f32,
+    ) {
         // ECS Sistemlerini Çalıştırmadan önce DI için Core Resource'ları Güncelle
         self.world.insert_resource(self.input.clone());
         // `sim_dt` = Time'ın `time_scale` ile ölçeklenmiş (ve clamp'lenmiş)
@@ -685,7 +723,10 @@ impl<State: 'static> App<State> {
         let sim_dt = crate::frame::advance_time(&mut self.world, dt);
 
         // ═══ Fixed Timestep Fizik Döngüsü ═══
-        if let Some(mut profiler) = self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
+        if let Some(mut profiler) = self
+            .world
+            .get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+        {
             profiler.begin_scope("physics");
         }
         // Fixed-timestep simulation, then the once-per-frame update.
@@ -710,11 +751,17 @@ impl<State: 'static> App<State> {
         );
         let _ = steps;
 
-        if let Some(mut profiler) = self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
+        if let Some(mut profiler) = self
+            .world
+            .get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+        {
             profiler.end_scope("physics");
         }
 
-        if let Some(mut profiler) = self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
+        if let Some(mut profiler) = self
+            .world
+            .get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+        {
             profiler.begin_scope("update");
         }
 
@@ -730,15 +777,21 @@ impl<State: 'static> App<State> {
         self.run_asset_loading();
 
         // The game asked to quit: leave the way closing the window does.
-        if self.world.get_resource::<gizmo_core::window::AppExit>().is_some() {
+        if self
+            .world
+            .get_resource::<gizmo_core::window::AppExit>()
+            .is_some()
+        {
             tracing::info!("[App] AppExit requested; shutting down");
             self.shut_down(current_window);
         }
 
         self.apply_window_mode(window);
 
-
-        if let Some(mut profiler) = self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
+        if let Some(mut profiler) = self
+            .world
+            .get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+        {
             profiler.end_scope("update");
         }
     }
@@ -757,7 +810,10 @@ impl<State: 'static> App<State> {
         gap: std::time::Duration,
         light_time: f32,
     ) -> std::time::Duration {
-        if let Some(mut profiler) = self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
+        if let Some(mut profiler) = self
+            .world
+            .get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+        {
             profiler.begin_scope("render");
         }
 
@@ -771,7 +827,10 @@ impl<State: 'static> App<State> {
         // it — is acted on here, where the loop is.
         let synced_at = super::FrameInstant::now();
         let (report, threaded) = {
-            let gpu = self.gpu.as_mut().expect("a frame comes after initialization");
+            let gpu = self
+                .gpu
+                .as_mut()
+                .expect("a frame comes after initialization");
             gpu.sync();
             (gpu.take_report(), gpu.is_threaded())
         };
@@ -782,7 +841,10 @@ impl<State: 'static> App<State> {
         // thread it ran outside every scope of this one, and the `render` scope
         // is only this sync point.
         if !report.busy.is_zero() {
-            if let Some(mut profiler) = self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
+            if let Some(mut profiler) = self
+                .world
+                .get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+            {
                 profiler.record_scope("draw", report.busy);
             }
         }
@@ -797,7 +859,10 @@ impl<State: 'static> App<State> {
             }
             _ => std::time::Duration::ZERO,
         };
-        let gpu = self.gpu.as_mut().expect("a frame comes after initialization");
+        let gpu = self
+            .gpu
+            .as_mut()
+            .expect("a frame comes after initialization");
         let side = gpu.sync();
         // A stale swapchain the last draw found: configured here, where nothing
         // else submits — see `acquire_backbuffer`.
@@ -806,11 +871,19 @@ impl<State: 'static> App<State> {
         }
         // The vsync a game asked for ([`FrameLimit`](crate::FrameLimit)), applied when it changes.
         if let Some(limit) = self.world.get_resource::<crate::FrameLimit>() {
-            let mode = if limit.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
+            let mode = if limit.vsync {
+                wgpu::PresentMode::AutoVsync
+            } else {
+                wgpu::PresentMode::AutoNoVsync
+            };
             side.renderer.set_present_mode(mode);
         }
         #[cfg(feature = "editor")]
-        crate::editor_runtime::sync_render_targets(&mut self.world, &side.renderer, &mut side.painter);
+        crate::editor_runtime::sync_render_targets(
+            &mut self.world,
+            &side.renderer,
+            &mut side.painter,
+        );
         if let Some(stage) = side.stage.as_mut() {
             stage.prepare(&mut self.world, &mut side.renderer);
         }
@@ -859,7 +932,9 @@ impl<State: 'static> App<State> {
                         let mut ctx = RenderContext::new(encoder, view, renderer, light_time);
                         s_render(world, state, &mut ctx);
                     }
-                    RenderHook::Stage(_) => unreachable!("a stage moves to the draw's side at start"),
+                    RenderHook::Stage(_) => {
+                        unreachable!("a stage moves to the draw's side at start")
+                    }
                     RenderHook::None => {
                         // Hiçbir render hook yok → 3B sahne çizilmez (klasik
                         // "siyah ekran" tuzağı: egui HUD görünür ama sahne
@@ -882,7 +957,10 @@ impl<State: 'static> App<State> {
             }
         }
 
-        if let Some(mut profiler) = self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
+        if let Some(mut profiler) = self
+            .world
+            .get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+        {
             profiler.end_scope("render");
         }
         pace
@@ -906,7 +984,9 @@ fn draw_and_present(
     let output = match acquire_backbuffer(renderer) {
         Backbuffer::Ready(output) => {
             // (how long the frame waited for a backbuffer: on a phone, until the GPU and the display give one back)
-            renderer.draw_laps.push(("frame.acquire", acquiring.elapsed()));
+            renderer
+                .draw_laps
+                .push(("frame.acquire", acquiring.elapsed()));
             output
         }
         skipped => {
@@ -917,13 +997,21 @@ fn draw_and_present(
             // demo could start.
             #[cfg(feature = "egui")]
             painter.absorb(&renderer.device, &renderer.queue, ui_frame);
-            return DrawReport { reconfigure: matches!(skipped, Backbuffer::Reconfigure), ..DrawReport::default() };
+            return DrawReport {
+                reconfigure: matches!(skipped, Backbuffer::Reconfigure),
+                ..DrawReport::default()
+            };
         }
     };
 
-    let view = output.texture.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut encoder =
-        renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Render Encoder") });
+    let view = output
+        .texture
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = renderer
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Render Encoder"),
+        });
 
     let drawing = super::FrameInstant::now();
     draw(&mut encoder, &view, renderer);
@@ -942,10 +1030,14 @@ fn draw_and_present(
 
     let finishing = super::FrameInstant::now();
     let commands = encoder.finish();
-    renderer.draw_laps.push(("frame.finish", finishing.elapsed()));
+    renderer
+        .draw_laps
+        .push(("frame.finish", finishing.elapsed()));
     let submitting = super::FrameInstant::now();
     renderer.queue.submit(std::iter::once(commands));
-    renderer.draw_laps.push(("frame.submit", submitting.elapsed()));
+    renderer
+        .draw_laps
+        .push(("frame.submit", submitting.elapsed()));
 
     // Between submit and present: the surface texture is still alive and now holds the finished
     // frame, egui included. This is the only moment in the frame where the engine can see what the
@@ -956,7 +1048,9 @@ fn draw_and_present(
     // `SurfaceTexture::present(self)` became `Queue::present(texture)`.
     let presenting = super::FrameInstant::now();
     renderer.queue.present(output);
-    renderer.draw_laps.push(("frame.present", presenting.elapsed()));
+    renderer
+        .draw_laps
+        .push(("frame.present", presenting.elapsed()));
     report
 }
 
@@ -971,9 +1065,12 @@ fn draw_and_present(
 fn acquire_backbuffer(renderer: &Renderer) -> Backbuffer {
     use std::sync::atomic::Ordering;
     // No surface: the app is off the screen (`suspended`) and there is nowhere to draw.
-    let Some(surface) = renderer.surface.as_ref() else { return Backbuffer::Skip };
+    let Some(surface) = renderer.surface.as_ref() else {
+        return Backbuffer::Skip;
+    };
     match surface.get_current_texture() {
-        wgpu::CurrentSurfaceTexture::Success(texture) | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
+        wgpu::CurrentSurfaceTexture::Success(texture)
+        | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
             // A good frame: clear the failure streak.
             SURFACE_FAIL_STREAK.store(0, Ordering::Relaxed);
             Backbuffer::Ready(texture)
@@ -1021,7 +1118,10 @@ fn acquire_backbuffer(renderer: &Renderer) -> Backbuffer {
         wgpu::CurrentSurfaceTexture::Validation => {
             let streak = SURFACE_FAIL_STREAK.fetch_add(1, Ordering::Relaxed) + 1;
             if streak == 1 || streak.is_multiple_of(300) {
-                tracing::error!(streak, "[frame] surface acquire raised a validation error; frame skipped");
+                tracing::error!(
+                    streak,
+                    "[frame] surface acquire raised a validation error; frame skipped"
+                );
             }
             #[cfg(not(target_arch = "wasm32"))]
             if streak > 4 {
@@ -1068,12 +1168,20 @@ fn service_screenshot(renderer: &Renderer, output: &wgpu::SurfaceTexture) -> Dra
         return DrawReport::default();
     };
 
-    match gizmo_renderer::capture::texture_to_png(&renderer.device, &renderer.queue, &output.texture, &path) {
+    match gizmo_renderer::capture::texture_to_png(
+        &renderer.device,
+        &renderer.queue,
+        &output.texture,
+        &path,
+    ) {
         Ok(()) => tracing::info!(path = %path.display(), frame, "screenshot written"),
         Err(e) => tracing::error!("{e}"),
     }
     // The exit is the loop's to make, at its next sync point: the draw may be on a render thread.
-    DrawReport { exit: req.exit_after && req.is_last(frame), ..DrawReport::default() }
+    DrawReport {
+        exit: req.exit_after && req.is_last(frame),
+        ..DrawReport::default()
+    }
 }
 
 /// Keeps `DisplayScale` and `SafeArea` true to the window, the frame and the platform. Called every
@@ -1081,11 +1189,22 @@ fn service_screenshot(renderer: &Renderer, output: &wgpu::SurfaceTexture) -> Dra
 /// a resize, a scale change and a frame budget all feed the same number.
 fn sync_display(world: &mut gizmo_core::World, window: &winit::window::Window) {
     let physical = window.inner_size();
-    let frame = world.get_resource::<gizmo_core::window::WindowInfo>().map(|i| (i.width, i.height));
-    let Some((frame_w, frame_h)) = frame else { return };
-    let scale =
-        gizmo_core::window::DisplayScale::from_window(frame_w, physical.width as f32, window.scale_factor() as f32);
-    if world.get_resource::<gizmo_core::window::DisplayScale>().map(|s| *s) != Some(scale) {
+    let frame = world
+        .get_resource::<gizmo_core::window::WindowInfo>()
+        .map(|i| (i.width, i.height));
+    let Some((frame_w, frame_h)) = frame else {
+        return;
+    };
+    let scale = gizmo_core::window::DisplayScale::from_window(
+        frame_w,
+        physical.width as f32,
+        window.scale_factor() as f32,
+    );
+    if world
+        .get_resource::<gizmo_core::window::DisplayScale>()
+        .map(|s| *s)
+        != Some(scale)
+    {
         world.insert_resource(scale);
     }
     #[cfg(target_os = "android")]
@@ -1097,7 +1216,11 @@ fn sync_display(world: &mut gizmo_core::World, window: &winit::window::Window) {
             (physical.width as f32, physical.height as f32),
             (frame_w, frame_h),
         );
-        if world.get_resource::<gizmo_core::window::SafeArea>().map(|a| *a) != Some(area) {
+        if world
+            .get_resource::<gizmo_core::window::SafeArea>()
+            .map(|a| *a)
+            != Some(area)
+        {
             tracing::debug!(?area, ?scale, "[App] display");
             world.insert_resource(area);
         }
@@ -1111,7 +1234,12 @@ fn sync_display(world: &mut gizmo_core::World, window: &winit::window::Window) {
 /// bottom]`, physical pixels: its bars, its camera hole or notch, its curved edges), whichever is the
 /// more on each edge. An empty rectangle is no information, not a window wholly covered.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-fn safe_area(content: [i32; 4], insets: [i32; 4], physical: (f32, f32), frame: (f32, f32)) -> gizmo_core::window::SafeArea {
+fn safe_area(
+    content: [i32; 4],
+    insets: [i32; 4],
+    physical: (f32, f32),
+    frame: (f32, f32),
+) -> gizmo_core::window::SafeArea {
     if physical.0 <= 0.0 || physical.1 <= 0.0 {
         return gizmo_core::window::SafeArea::default();
     }
@@ -1119,11 +1247,21 @@ fn safe_area(content: [i32; 4], insets: [i32; 4], physical: (f32, f32), frame: (
     let outside = if right <= left || bottom <= top {
         [0.0; 4]
     } else {
-        [left.max(0) as f32, top.max(0) as f32, (physical.0 - right as f32).max(0.0), (physical.1 - bottom as f32).max(0.0)]
+        [
+            left.max(0) as f32,
+            top.max(0) as f32,
+            (physical.0 - right as f32).max(0.0),
+            (physical.1 - bottom as f32).max(0.0),
+        ]
     };
     let edge = |i: usize| outside[i].max(insets[i].max(0) as f32);
     let (sx, sy) = (frame.0 / physical.0, frame.1 / physical.1);
-    gizmo_core::window::SafeArea { left: edge(0) * sx, top: edge(1) * sy, right: edge(2) * sx, bottom: edge(3) * sy }
+    gizmo_core::window::SafeArea {
+        left: edge(0) * sx,
+        top: edge(1) * sy,
+        right: edge(2) * sx,
+        bottom: edge(3) * sy,
+    }
 }
 
 /// What a pointer position in window pixels is multiplied by to land in the frame's pixels — the
@@ -1136,11 +1274,16 @@ fn safe_area(content: [i32; 4], insets: [i32; 4], physical: (f32, f32), frame: (
 /// corner landed off to the right of where it was meant, or off the frame altogether.
 fn pointer_scale(world: &gizmo_core::World, window: &winit::window::Window) -> (f32, f32) {
     let physical = window.inner_size();
-    let Some(info) = world.get_resource::<gizmo_core::window::WindowInfo>() else { return (1.0, 1.0) };
+    let Some(info) = world.get_resource::<gizmo_core::window::WindowInfo>() else {
+        return (1.0, 1.0);
+    };
     if physical.width == 0 || physical.height == 0 || info.width <= 0.0 || info.height <= 0.0 {
         return (1.0, 1.0);
     }
-    (info.width / physical.width as f32, info.height / physical.height as f32)
+    (
+        info.width / physical.width as f32,
+        info.height / physical.height as f32,
+    )
 }
 
 #[cfg(test)]
@@ -1151,27 +1294,50 @@ mod safe_area_tests {
     /// navigation bar, drawn in a frame of 656 x 1401.
     #[test]
     fn the_covered_edge_is_in_frame_pixels() {
-        let area = safe_area([0, 0, 1080, 2177], [0; 4], (1080.0, 2307.0), (656.0, 1401.0));
+        let area = safe_area(
+            [0, 0, 1080, 2177],
+            [0; 4],
+            (1080.0, 2307.0),
+            (656.0, 1401.0),
+        );
         assert!((area.bottom - 78.95).abs() < 0.1, "{area:?}");
         assert_eq!((area.left, area.top, area.right), (0.0, 0.0, 0.0));
     }
 
     #[test]
     fn an_empty_rectangle_covers_nothing() {
-        assert_eq!(safe_area([0, 0, 0, 0], [0; 4], (1080.0, 2307.0), (656.0, 1401.0)), Default::default());
+        assert_eq!(
+            safe_area([0, 0, 0, 0], [0; 4], (1080.0, 2307.0), (656.0, 1401.0)),
+            Default::default()
+        );
     }
 
     /// A phone on its side with the bars hidden (Redmi Note 10 Pro): the content rectangle is the whole
     /// window, the camera hole takes 93 pixels of the left edge, the frame is three quarters of the window.
     #[test]
     fn the_window_insets_count_where_the_content_rectangle_does_not() {
-        let area = safe_area([0, 0, 2400, 1080], [93, 0, 0, 0], (2400.0, 1080.0), (1800.0, 810.0));
+        let area = safe_area(
+            [0, 0, 2400, 1080],
+            [93, 0, 0, 0],
+            (2400.0, 1080.0),
+            (1800.0, 810.0),
+        );
         assert!((area.left - 69.75).abs() < 0.01, "{area:?}");
         assert_eq!((area.top, area.right, area.bottom), (0.0, 0.0, 0.0));
         // Without a content rectangle the insets still count; the larger of the two on each edge.
-        let area = safe_area([0, 0, 0, 0], [93, 0, 0, 0], (2400.0, 1080.0), (2400.0, 1080.0));
+        let area = safe_area(
+            [0, 0, 0, 0],
+            [93, 0, 0, 0],
+            (2400.0, 1080.0),
+            (2400.0, 1080.0),
+        );
         assert_eq!(area.left, 93.0);
-        let area = safe_area([0, 0, 2400, 960], [0, 0, 0, 60], (2400.0, 1080.0), (2400.0, 1080.0));
+        let area = safe_area(
+            [0, 0, 2400, 960],
+            [0, 0, 0, 60],
+            (2400.0, 1080.0),
+            (2400.0, 1080.0),
+        );
         assert_eq!(area.bottom, 120.0);
     }
 }

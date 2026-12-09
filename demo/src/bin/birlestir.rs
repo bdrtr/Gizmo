@@ -56,15 +56,16 @@ use gizmo::audio::synth::{Blip, Wave};
 use gizmo::audio::AudioManager;
 use gizmo::core::hierarchy::HierarchyExt;
 use gizmo::core::input::Input;
+use gizmo::math::Ease;
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::text::FontId;
 use gizmo::simple::{HeadlessFrames, SimpleAppExt, SimpleSceneState};
 use gizmo::ui::{
-    AlignItems, BackgroundColor, ButtonBundle, Clicked, Display, Drag, DropTarget, FlexDirection, GridTrack, GridTracks, JustifyContent,
-    NodeBundle, Style, Tooltip, UiPlugin, UiRect, UiScale, UiTransform, UiTween, Val, ZIndex,
+    AlignItems, BackgroundColor, ButtonBundle, Clicked, Display, Drag, DropTarget, FlexDirection,
+    GridTrack, GridTracks, JustifyContent, NodeBundle, Style, Tooltip, UiPlugin, UiRect, UiScale,
+    UiTransform, UiTween, Val, ZIndex,
 };
-use gizmo::math::Ease;
 
 const COLS: usize = 6;
 const ROWS: usize = 5;
@@ -76,7 +77,9 @@ const ORDERS: usize = 3;
 const MAX_ENERGY: u32 = 10;
 const ENERGY_EVERY: f32 = 3.0;
 
-const NAMES: [&str; 8] = ["Tohum", "Filiz", "Fidan", "Çalı", "Ağaç", "Meyve", "Koru", "Orman"];
+const NAMES: [&str; 8] = [
+    "Tohum", "Filiz", "Fidan", "Çalı", "Ağaç", "Meyve", "Koru", "Orman",
+];
 const COLOURS: [Vec4; 8] = [
     Vec4::new(0.62, 0.5, 0.32, 1.0),
     Vec4::new(0.55, 0.78, 0.35, 1.0),
@@ -135,7 +138,10 @@ struct Game {
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 /// `sound` kapalıyken ses aygıtı açılmaz.
 fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
-    world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+    world.spawn_bundle(CameraBundle {
+        primary: true,
+        ..Default::default()
+    });
     // Tarla 1280×720 için kuruldu; pencere ne olursa olsun ona sığdırılıyor.
     world.insert_resource(UiScale::fit(1280.0, 720.0));
 
@@ -218,11 +224,17 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     world.add_child(root, side);
     let label = |world: &mut World, parent: Entity, h: f32, size: f32| {
         let n = world.spawn_bundle(NodeBundle {
-            style: Style { height: Val::Px(h), ..Default::default() },
+            style: Style {
+                height: Val::Px(h),
+                ..Default::default()
+            },
             background_color: BackgroundColor(Vec4::ZERO),
             ..Default::default()
         });
-        world.add_component(n, Text::screen("", font, size, Vec2::ZERO).with_anchor(TextAnchor::Center));
+        world.add_component(
+            n,
+            Text::screen("", font, size, Vec2::ZERO).with_anchor(TextAnchor::Center),
+        );
         world.add_child(parent, n);
         n
     };
@@ -230,39 +242,77 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     let mut cards = [Entity::new(0, 0); ORDERS];
     for (o, card_id) in cards.iter_mut().enumerate() {
         let card = world.spawn_bundle(NodeBundle {
-            style: Style { height: Val::Px(70.0), ..Default::default() },
+            style: Style {
+                height: Val::Px(70.0),
+                ..Default::default()
+            },
             background_color: BackgroundColor(CARD),
             ..Default::default()
         });
         world.add_component(card, OrderCard(o));
         world.add_component(card, DropTarget::default());
-        world.add_component(card, Text::screen("", font, 19.0, Vec2::ZERO).with_anchor(TextAnchor::Center));
+        world.add_component(
+            card,
+            Text::screen("", font, 19.0, Vec2::ZERO).with_anchor(TextAnchor::Center),
+        );
         world.add_child(side, card);
         *card_id = card;
     }
     let generate = world.spawn_bundle(ButtonBundle {
-        style: Style { height: Val::Px(56.0), ..Default::default() },
+        style: Style {
+            height: Val::Px(56.0),
+            ..Default::default()
+        },
         background_color: BackgroundColor(CARD),
         ..Default::default()
     });
     world.add_component(generate, Generate);
-    world.add_component(generate, Text::screen("Üret", font, 22.0, Vec2::ZERO).with_anchor(TextAnchor::Center));
+    world.add_component(
+        generate,
+        Text::screen("Üret", font, 22.0, Vec2::ZERO).with_anchor(TextAnchor::Center),
+    );
     world.add_child(side, generate);
     let bin = world.spawn_bundle(NodeBundle {
-        style: Style { height: Val::Px(56.0), ..Default::default() },
+        style: Style {
+            height: Val::Px(56.0),
+            ..Default::default()
+        },
         background_color: BackgroundColor(Vec4::new(0.25, 0.1, 0.1, 1.0)),
         ..Default::default()
     });
     world.add_component(bin, Bin);
     world.add_component(bin, DropTarget::default());
-    world.add_component(bin, Text::screen("Çöp", font, 20.0, Vec2::ZERO).with_anchor(TextAnchor::Center));
+    world.add_component(
+        bin,
+        Text::screen("Çöp", font, 20.0, Vec2::ZERO).with_anchor(TextAnchor::Center),
+    );
     world.add_child(side, bin);
 
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("tak", Blip::new(Wave::Triangle, 440.0, 0.05).with_volume(0.3).wav());
-        audio.load_sound_bytes("birles", Blip::new(Wave::Sine, 660.0, 0.12).with_slide(990.0).with_volume(0.3).wav());
-        audio.load_sound_bytes("altin", Blip::new(Wave::Square, 880.0, 0.1).with_slide(1320.0).with_volume(0.15).wav());
-        audio.load_sound_bytes("yok", Blip::new(Wave::Square, 180.0, 0.08).with_volume(0.15).wav());
+        audio.load_sound_bytes(
+            "tak",
+            Blip::new(Wave::Triangle, 440.0, 0.05)
+                .with_volume(0.3)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "birles",
+            Blip::new(Wave::Sine, 660.0, 0.12)
+                .with_slide(990.0)
+                .with_volume(0.3)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "altin",
+            Blip::new(Wave::Square, 880.0, 0.1)
+                .with_slide(1320.0)
+                .with_volume(0.15)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "yok",
+            Blip::new(Wave::Square, 180.0, 0.08).with_volume(0.15).wav(),
+        );
         world.insert_resource(audio);
     }
 
@@ -270,7 +320,9 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     let mut board = [0u8; CELLS];
     if let Some(saved) = save.get::<Vec<u8>>("board").filter(|b| b.len() == CELLS) {
         board.copy_from_slice(&saved);
-        board.iter_mut().for_each(|t| *t = (*t).min(NAMES.len() as u8));
+        board
+            .iter_mut()
+            .for_each(|t| *t = (*t).min(NAMES.len() as u8));
     }
     let mut rng = Rng::new(0xB1_2025);
     let mut orders = [0; ORDERS];
@@ -279,7 +331,10 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
         board,
         orders,
         coins: save.get("coins").unwrap_or(0),
-        energy: save.get::<u32>("energy").unwrap_or(MAX_ENERGY).min(MAX_ENERGY),
+        energy: save
+            .get::<u32>("energy")
+            .unwrap_or(MAX_ENERGY)
+            .min(MAX_ENERGY),
         refill: Timer::repeating(ENERGY_EVERY),
         rng,
         cells,
@@ -309,20 +364,35 @@ fn self_test() -> bool {
     generate(&mut world, &mut game);
     generate(&mut world, &mut game);
     let seeds: Vec<usize> = (0..CELLS).filter(|&i| game.board[i] == 1).collect();
-    checks.push(("iki tohum, iki enerji", seeds.len() == 2 && game.energy == MAX_ENERGY - 2));
+    checks.push((
+        "iki tohum, iki enerji",
+        seeds.len() == 2 && game.energy == MAX_ENERGY - 2,
+    ));
     drop_on_cell(&mut world, &mut game, seeds[0], seeds[1]);
-    checks.push(("tohum + tohum = filiz", game.board[seeds[1]] == 2 && game.board[seeds[0]] == 0));
+    checks.push((
+        "tohum + tohum = filiz",
+        game.board[seeds[1]] == 2 && game.board[seeds[0]] == 0,
+    ));
     let empty = (0..CELLS).find(|&i| game.board[i] == 0).expect("boş kare");
     drop_on_cell(&mut world, &mut game, seeds[1], empty);
-    checks.push(("boş kareye taşındı", game.board[empty] == 2 && game.board[seeds[1]] == 0));
+    checks.push((
+        "boş kareye taşındı",
+        game.board[empty] == 2 && game.board[seeds[1]] == 0,
+    ));
     generate(&mut world, &mut game);
     let seed = (0..CELLS).find(|&i| game.board[i] == 1).expect("tohum");
     drop_on_cell(&mut world, &mut game, seed, empty);
-    checks.push(("tohum ile filiz yer değiştirdi", game.board[empty] == 1 && game.board[seed] == 2));
+    checks.push((
+        "tohum ile filiz yer değiştirdi",
+        game.board[empty] == 1 && game.board[seed] == 2,
+    ));
     game.orders[0] = 2;
     let sprout = seed;
     deliver(&mut world, &mut game, sprout, 0);
-    checks.push(("filiz siparişe teslim, 9 altın", game.coins == reward(2) && game.board[sprout] == 0));
+    checks.push((
+        "filiz siparişe teslim, 9 altın",
+        game.coins == reward(2) && game.board[sprout] == 0,
+    ));
     let before = game.energy;
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world).add_plugin(UiPlugin);
@@ -330,14 +400,29 @@ fn self_test() -> bool {
         run.frame(1.0 / 60.0, update);
     }
     let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
-    checks.push(("enerji zamanla doldu", game.energy == (before + 2).min(MAX_ENERGY)));
-    let failed: Vec<&str> = checks.iter().filter(|(_, ok)| !ok).map(|(name, _)| *name).collect();
+    checks.push((
+        "enerji zamanla doldu",
+        game.energy == (before + 2).min(MAX_ENERGY),
+    ));
+    let failed: Vec<&str> = checks
+        .iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(name, _)| *name)
+        .collect();
     println!(
         "birlestir --test: {} sınamadan {} geçti{} → {}",
         checks.len(),
         checks.len() - failed.len(),
-        if failed.is_empty() { String::new() } else { format!("; geçmeyen: {}", failed.join(", ")) },
-        if failed.is_empty() { "tamam" } else { "BAŞARISIZ" }
+        if failed.is_empty() {
+            String::new()
+        } else {
+            format!("; geçmeyen: {}", failed.join(", "))
+        },
+        if failed.is_empty() {
+            "tamam"
+        } else {
+            "BAŞARISIZ"
+        }
     );
     failed.is_empty()
 }
@@ -370,11 +455,17 @@ fn reward(tier: u8) -> u32 {
 /// `UiTransform` kaydırıyor.
 fn view_style() -> Style {
     let side = Val::Px(CELL - 2.0 * PAD);
-    Style { width: side, height: side, ..Default::default() }
+    Style {
+        width: side,
+        height: side,
+        ..Default::default()
+    }
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
 
     // Enerji kendiliğinden doluyor.
     if game.energy < MAX_ENERGY {
@@ -385,7 +476,10 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     }
 
     let clicked = world.query::<&Clicked>();
-    let generate_clicked = world.query::<(Entity, &Generate)>().iter().any(|(entity, _)| clicked.get(entity).is_some_and(|c| c.0));
+    let generate_clicked = world
+        .query::<(Entity, &Generate)>()
+        .iter()
+        .any(|(entity, _)| clicked.get(entity).is_some_and(|c| c.0));
     drop(clicked);
     if generate_clicked || input.is_key_just_pressed(KeyCode::Space as u32) {
         generate(world, &mut game);
@@ -441,7 +535,10 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         if let Some(e) = view {
             world.remove_component::<ZIndex>(e);
             if game.board[from] == before[from] && before[from] > 0 {
-                world.add_component(e, UiTween::translation(Vec2::ZERO, 0.25).with_ease(Ease::OutBack));
+                world.add_component(
+                    e,
+                    UiTween::translation(Vec2::ZERO, 0.25).with_ease(Ease::OutBack),
+                );
             } else {
                 world.add_component(e, UiTransform::default());
                 world.remove_component::<UiTween>(e);
@@ -555,7 +652,11 @@ fn draw(world: &mut World, game: &Game) {
         let (view, cell) = (game.views[i], game.cells[i]);
         let tier = game.board[i];
         // Sürüklenen şey imleci izliyor (düzen pikseliyle: ölçeğe böl), öbürlerinin önünde.
-        let drag = world.query::<&Drag>().get(view).copied().unwrap_or_default();
+        let drag = world
+            .query::<&Drag>()
+            .get(view)
+            .copied()
+            .unwrap_or_default();
         if drag.is_dragging() && tier > 0 {
             let k = world.get_resource::<UiScale>().map_or(1.0, |s| s.factor());
             if let Some(e) = world.live(view) {
@@ -563,17 +664,43 @@ fn draw(world: &mut World, game: &Game) {
                     world.add_component(e, ZIndex(50));
                     world.remove_component::<UiTween>(e);
                 }
-                world.add_component(e, UiTransform { translation: drag.delta() / k, opacity: 1.0, ..Default::default() });
+                world.add_component(
+                    e,
+                    UiTransform {
+                        translation: drag.delta() / k,
+                        opacity: 1.0,
+                        ..Default::default()
+                    },
+                );
             }
         }
-        let colour = if tier == 0 { Vec4::ZERO } else { COLOURS[tier as usize - 1] };
+        let colour = if tier == 0 {
+            Vec4::ZERO
+        } else {
+            COLOURS[tier as usize - 1]
+        };
         set_fill(world, view, colour);
-        set_text(world, view, if tier == 0 { "" } else { NAMES[tier as usize - 1] });
-        let lit = world.query::<&DropTarget>().get(cell).is_some_and(|t| t.hovered_by().is_some());
+        set_text(
+            world,
+            view,
+            if tier == 0 {
+                ""
+            } else {
+                NAMES[tier as usize - 1]
+            },
+        );
+        let lit = world
+            .query::<&DropTarget>()
+            .get(cell)
+            .is_some_and(|t| t.hovered_by().is_some());
         set_fill(world, cell, if lit { SLOT_LIT } else { SLOT });
         let tip = match tier {
             0 => String::new(),
-            t if (t as usize) < NAMES.len() => format!("{}\nİki tane → {}", NAMES[t as usize - 1], NAMES[t as usize]),
+            t if (t as usize) < NAMES.len() => format!(
+                "{}\nİki tane → {}",
+                NAMES[t as usize - 1],
+                NAMES[t as usize]
+            ),
             t => format!("{}\nEn üst aşama", NAMES[t as usize - 1]),
         };
         if let Some(mut t) = world.query_mut::<&mut Tooltip>().get_mut(view) {
@@ -586,15 +713,23 @@ fn draw(world: &mut World, game: &Game) {
         let want = game.orders[o];
         let s = format!("{} iste · {} altın", NAMES[want as usize - 1], reward(want));
         set_text(world, card, &s);
-        let lit = world.query::<&DropTarget>().get(card).is_some_and(|t| t.hovered_by().is_some());
+        let lit = world
+            .query::<&DropTarget>()
+            .get(card)
+            .is_some_and(|t| t.hovered_by().is_some());
         set_fill(world, card, if lit { CARD_LIT } else { CARD });
     }
-    let refill = if game.energy < MAX_ENERGY { format!(" (+1 {:.0} sn)", game.refill.remaining().ceil()) } else { String::new() };
-    let s = format!("Altın {}   ·   Enerji {}/{}{}", game.coins, game.energy, MAX_ENERGY, refill);
+    let refill = if game.energy < MAX_ENERGY {
+        format!(" (+1 {:.0} sn)", game.refill.remaining().ceil())
+    } else {
+        String::new()
+    };
+    let s = format!(
+        "Altın {}   ·   Enerji {}/{}{}",
+        game.coins, game.energy, MAX_ENERGY, refill
+    );
     set_text(world, game.status, &s);
-
 }
-
 
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {
     // A font the machine has (`GIZMO_FONT`, or the platform's usual faces); without one, the

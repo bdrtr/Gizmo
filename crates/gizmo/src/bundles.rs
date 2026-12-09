@@ -64,14 +64,25 @@ impl Default for DirectionalLightBundle {
 
 #[cfg(feature = "render")]
 impl Bundle for DirectionalLightBundle {
-    fn get_infos() -> Vec<gizmo_core::archetype::ComponentInfo> { vec![] }
-    unsafe fn write_to_archetype(self, _arch: &mut gizmo_core::archetype::Archetype, _row: usize, _tick: u32) {}
+    fn get_infos() -> Vec<gizmo_core::archetype::ComponentInfo> {
+        vec![]
+    }
+    unsafe fn write_to_archetype(
+        self,
+        _arch: &mut gizmo_core::archetype::Archetype,
+        _row: usize,
+        _tick: u32,
+    ) {
+    }
     fn apply(self, world: &mut World, entity: Entity) {
         world.add_component(
             entity,
             Transform::new(Vec3::ZERO).with_rotation(self.rotation),
         );
-        world.add_component(entity, gizmo_physics_core::components::GlobalTransform::default());
+        world.add_component(
+            entity,
+            gizmo_physics_core::components::GlobalTransform::default(),
+        );
         world.add_component(
             entity,
             DirectionalLight::new(self.color, self.intensity, self.role),
@@ -116,14 +127,28 @@ impl Default for PointLightBundle {
 
 #[cfg(feature = "render")]
 impl Bundle for PointLightBundle {
-    fn get_infos() -> Vec<gizmo_core::archetype::ComponentInfo> { vec![] }
-    unsafe fn write_to_archetype(self, _arch: &mut gizmo_core::archetype::Archetype, _row: usize, _tick: u32) {}
+    fn get_infos() -> Vec<gizmo_core::archetype::ComponentInfo> {
+        vec![]
+    }
+    unsafe fn write_to_archetype(
+        self,
+        _arch: &mut gizmo_core::archetype::Archetype,
+        _row: usize,
+        _tick: u32,
+    ) {
+    }
     fn apply(self, world: &mut World, entity: Entity) {
         world.add_component(entity, Transform::new(self.position));
-        world.add_component(entity, gizmo_physics_core::components::GlobalTransform::default());
         world.add_component(
             entity,
-            PointLight { casts_shadows: self.casts_shadows, ..PointLight::new(self.color, self.intensity, self.radius) },
+            gizmo_physics_core::components::GlobalTransform::default(),
+        );
+        world.add_component(
+            entity,
+            PointLight {
+                casts_shadows: self.casts_shadows,
+                ..PointLight::new(self.color, self.intensity, self.radius)
+            },
         );
     }
 }
@@ -173,19 +198,36 @@ impl Default for SpotLightBundle {
 
 #[cfg(feature = "render")]
 impl Bundle for SpotLightBundle {
-    fn get_infos() -> Vec<gizmo_core::archetype::ComponentInfo> { vec![] }
-    unsafe fn write_to_archetype(self, _arch: &mut gizmo_core::archetype::Archetype, _row: usize, _tick: u32) {}
+    fn get_infos() -> Vec<gizmo_core::archetype::ComponentInfo> {
+        vec![]
+    }
+    unsafe fn write_to_archetype(
+        self,
+        _arch: &mut gizmo_core::archetype::Archetype,
+        _row: usize,
+        _tick: u32,
+    ) {
+    }
     fn apply(self, world: &mut World, entity: Entity) {
         world.add_component(
             entity,
             Transform::new(self.position).with_rotation(self.rotation),
         );
-        world.add_component(entity, gizmo_physics_core::components::GlobalTransform::default());
+        world.add_component(
+            entity,
+            gizmo_physics_core::components::GlobalTransform::default(),
+        );
         world.add_component(
             entity,
             SpotLight {
                 casts_shadows: self.casts_shadows,
-                ..SpotLight::new(self.color, self.intensity, self.radius, self.inner_angle, self.outer_angle)
+                ..SpotLight::new(
+                    self.color,
+                    self.intensity,
+                    self.radius,
+                    self.inner_angle,
+                    self.outer_angle,
+                )
             },
         );
     }
@@ -256,12 +298,26 @@ impl Default for CameraBundle {
 
 #[cfg(feature = "render")]
 impl Bundle for CameraBundle {
-    fn get_infos() -> Vec<gizmo_core::archetype::ComponentInfo> { vec![] }
-    unsafe fn write_to_archetype(self, _arch: &mut gizmo_core::archetype::Archetype, _row: usize, _tick: u32) {}
+    fn get_infos() -> Vec<gizmo_core::archetype::ComponentInfo> {
+        vec![]
+    }
+    unsafe fn write_to_archetype(
+        self,
+        _arch: &mut gizmo_core::archetype::Archetype,
+        _row: usize,
+        _tick: u32,
+    ) {
+    }
     fn apply(self, world: &mut World, entity: Entity) {
         let rotation = Camera::rotation_from(self.yaw, self.pitch);
-        world.add_component(entity, Transform::new(self.position).with_rotation(rotation));
-        world.add_component(entity, gizmo_physics_core::components::GlobalTransform::default());
+        world.add_component(
+            entity,
+            Transform::new(self.position).with_rotation(rotation),
+        );
+        world.add_component(
+            entity,
+            gizmo_physics_core::components::GlobalTransform::default(),
+        );
         let mut cam = Camera::new(self.fov, self.near, self.far, self.primary);
         cam.exposure = self.exposure;
         world.add_component(entity, cam);
@@ -354,8 +410,16 @@ impl MeshBundle {
 
 #[cfg(feature = "render")]
 impl Bundle for MeshBundle {
-    fn get_infos() -> Vec<gizmo_core::archetype::ComponentInfo> { vec![] }
-    unsafe fn write_to_archetype(self, _arch: &mut gizmo_core::archetype::Archetype, _row: usize, _tick: u32) {}
+    fn get_infos() -> Vec<gizmo_core::archetype::ComponentInfo> {
+        vec![]
+    }
+    unsafe fn write_to_archetype(
+        self,
+        _arch: &mut gizmo_core::archetype::Archetype,
+        _row: usize,
+        _tick: u32,
+    ) {
+    }
     fn apply(self, world: &mut World, entity: Entity) {
         world.add_component(
             entity,
@@ -363,7 +427,10 @@ impl Bundle for MeshBundle {
                 .with_rotation(self.rotation)
                 .with_scale(self.scale),
         );
-        world.add_component(entity, gizmo_physics_core::components::GlobalTransform::default());
+        world.add_component(
+            entity,
+            gizmo_physics_core::components::GlobalTransform::default(),
+        );
         world.add_component(entity, self.mesh);
         world.add_component(entity, self.material);
         world.add_component(entity, MeshRenderer::new());
@@ -397,7 +464,6 @@ pub struct RigidBodyBundle {
     /// Its collision shape, material and layer.
     pub collider: Collider,
 }
-
 
 #[cfg(feature = "physics")]
 impl RigidBodyBundle {
@@ -512,7 +578,12 @@ impl Bundle for RigidBodyBundle {
         <(RigidBody, Velocity, Collider)>::get_infos()
     }
 
-    unsafe fn write_to_archetype(self, arch: &mut gizmo_core::archetype::Archetype, row: usize, tick: u32) {
+    unsafe fn write_to_archetype(
+        self,
+        arch: &mut gizmo_core::archetype::Archetype,
+        row: usize,
+        tick: u32,
+    ) {
         let mut rb = self.rigid_body;
         rb.update_inertia_from_collider(&self.collider);
         (rb, self.velocity, self.collider).write_to_archetype(arch, row, tick)
@@ -536,7 +607,9 @@ mod tests {
     #[test]
     fn ergonomic_collider_and_bundle_builders() {
         // Collider zıplaklık/sürtünme kısayolları — tam PhysicsMaterial kurmadan.
-        let c = Collider::sphere(0.5).with_restitution(0.9).with_friction(0.3);
+        let c = Collider::sphere(0.5)
+            .with_restitution(0.9)
+            .with_friction(0.3);
         assert_eq!(c.material.restitution, 0.9);
         assert_eq!(c.material.static_friction, 0.3);
         assert_eq!(c.material.dynamic_friction, 0.3);
@@ -568,8 +641,8 @@ mod tests {
     fn rigid_body_bundle_derives_inertia_from_collider() {
         // Spawn purely via the bundle — no manual calculate_*_inertia.
         let mut world = World::new();
-        let e = world
-            .spawn_bundle(RigidBodyBundle::dynamic(2.0).with_collider(Collider::sphere(0.5)));
+        let e =
+            world.spawn_bundle(RigidBodyBundle::dynamic(2.0).with_collider(Collider::sphere(0.5)));
 
         let rbs = world.query::<&RigidBody>();
         let rb = rbs.get(e).expect("rigid body spawned");
@@ -591,8 +664,8 @@ mod tests {
     fn rigid_body_bundle_static_body_inertia_derivation_is_noop() {
         // Static bodies must spawn fine; inertia derivation is a no-op for them.
         let mut world = World::new();
-        let e = world
-            .spawn_bundle(RigidBodyBundle::static_body().with_collider(Collider::sphere(0.5)));
+        let e =
+            world.spawn_bundle(RigidBodyBundle::static_body().with_collider(Collider::sphere(0.5)));
         assert!(world.query::<&RigidBody>().get(e).is_some());
     }
 }

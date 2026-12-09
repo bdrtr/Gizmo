@@ -44,9 +44,9 @@ use gizmo::core::input::{GamepadButton, Input, MoveKeys};
 use gizmo::math::Rng;
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
-use gizmo::renderer::{Fog, Sky};
 use gizmo::renderer::screen_fade::ScreenFade;
 use gizmo::renderer::text::FontId;
+use gizmo::renderer::{Fog, Sky};
 use gizmo::simple::{HeadlessFrames, SimpleAppExt, SimpleSceneState};
 
 const LANE_GAP: f32 = 2.2;
@@ -121,7 +121,8 @@ struct Game {
 /// `sound` kapalıyken ses aygıtı açılmaz.
 fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.9)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.9)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.95, 0.85), 3.2, LightRole::Sun),
     ));
@@ -135,27 +136,48 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     if let Some(mut c) = world.query_mut::<&mut Camera>().get_mut(camera) {
         c.clear_color = Some(Vec3::from(SKY));
     }
-    let hud = world
-        .spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),))
-        ;
-    let banner = world
-        .spawn_bundle((Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.35), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
-    let player = world
-        .spawn_bundle((
-            Transform::new(Vec3::new(0.0, STAND.y, 0.0)).with_scale(STAND),
-            GlobalTransform::default(),
-            MeshSource("standard_cube".into()),
-            MaterialDesc::new().with_pbr(Vec4::new(0.9, 0.3, 0.2, 1.0), 0.5, 0.0),
-            MeshRenderer::new(),
-        ))
-        ;
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.35), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
+    let player = world.spawn_bundle((
+        Transform::new(Vec3::new(0.0, STAND.y, 0.0)).with_scale(STAND),
+        GlobalTransform::default(),
+        MeshSource("standard_cube".into()),
+        MaterialDesc::new().with_pbr(Vec4::new(0.9, 0.3, 0.2, 1.0), 0.5, 0.0),
+        MeshRenderer::new(),
+    ));
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("altin", Blip::new(Wave::Square, 988.0, 0.08).with_slide(1318.0).with_volume(0.15).wav());
-        audio.load_sound_bytes("zipla", Blip::new(Wave::Triangle, 330.0, 0.15).with_slide(660.0).with_volume(0.25).wav());
-        audio.load_sound_bytes("carp", Blip::new(Wave::Noise, 200.0, 0.4).with_slide(60.0).with_volume(0.4).wav());
+        audio.load_sound_bytes(
+            "altin",
+            Blip::new(Wave::Square, 988.0, 0.08)
+                .with_slide(1318.0)
+                .with_volume(0.15)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "zipla",
+            Blip::new(Wave::Triangle, 330.0, 0.15)
+                .with_slide(660.0)
+                .with_volume(0.25)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "carp",
+            Blip::new(Wave::Noise, 200.0, 0.4)
+                .with_slide(60.0)
+                .with_volume(0.4)
+                .wav(),
+        );
         world.insert_resource(audio);
     }
     world.insert_resource(ScreenFade::default());
@@ -235,7 +257,8 @@ fn main() {
             // Sis gökle aynı renkte: uzakta doğan parça sisin içinden çıkıyor, birden belirmiyor.
             r.fog = Some(Fog::new(SKY, 0.008).with_height(0.0, 0.0));
             // Sahneyi aydınlatan gök de aynı: altınlar bu mavi-beyazı yansıtıyor.
-            r.sky = Some(Sky::gradient([0.3, 0.5, 0.95], SKY, [0.3, 0.3, 0.32]).with_intensity(0.4));
+            r.sky =
+                Some(Sky::gradient([0.3, 0.5, 0.95], SKY, [0.3, 0.3, 0.32]).with_intensity(0.4));
             let font = load_font(r);
             let game = setup(scene.world, font, true);
             scene.world.insert_resource(game);
@@ -250,7 +273,11 @@ fn lane_x(lane: i32) -> f32 {
 }
 
 fn restart(world: &mut World, game: &mut Game) {
-    let chunks: Vec<Entity> = world.query::<(Entity, &Chunk)>().iter().map(|(entity, _)| entity).collect();
+    let chunks: Vec<Entity> = world
+        .query::<(Entity, &Chunk)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     for id in chunks {
         if let Some(e) = world.live(id) {
             world.despawn_recursive(e);
@@ -273,7 +300,11 @@ fn restart(world: &mut World, game: &mut Game) {
     }
 }
 
-fn block(at: Vec3, half: Vec3, colour: Vec4) -> impl gizmo::core::component::Bundle + Send + Sync + 'static {
+fn block(
+    at: Vec3,
+    half: Vec3,
+    colour: Vec4,
+) -> impl gizmo::core::component::Bundle + Send + Sync + 'static {
     (
         Transform::new(at).with_scale(half),
         GlobalTransform::default(),
@@ -290,12 +321,32 @@ fn spawn_chunk(world: &mut World, game: &mut Game, empty: bool) {
     game.next_chunk -= CHUNK;
     // Kök parçanın başında; içindekiler ona göre yerleşiyor (yerel z, 0 … -CHUNK).
     let mid = -CHUNK / 2.0;
-    let root = world.spawn_bundle((Transform::new(Vec3::new(0.0, 0.0, z0)), GlobalTransform::default(), Chunk { z0 }));
-    let shade = if ((z0 / CHUNK) as i64).rem_euclid(2) == 0 { 0.36 } else { 0.32 };
+    let root = world.spawn_bundle((
+        Transform::new(Vec3::new(0.0, 0.0, z0)),
+        GlobalTransform::default(),
+        Chunk { z0 },
+    ));
+    let shade = if ((z0 / CHUNK) as i64).rem_euclid(2) == 0 {
+        0.36
+    } else {
+        0.32
+    };
     let mut parts = vec![
-        world.spawn_bundle(block(Vec3::new(0.0, -0.1, mid), Vec3::new(3.6, 0.1, CHUNK / 2.0), Vec4::new(shade, shade, shade + 0.04, 1.0))),
-        world.spawn_bundle(block(Vec3::new(-3.8, 0.4, mid), Vec3::new(0.2, 0.5, CHUNK / 2.0), Vec4::new(0.6, 0.55, 0.45, 1.0))),
-        world.spawn_bundle(block(Vec3::new(3.8, 0.4, mid), Vec3::new(0.2, 0.5, CHUNK / 2.0), Vec4::new(0.6, 0.55, 0.45, 1.0))),
+        world.spawn_bundle(block(
+            Vec3::new(0.0, -0.1, mid),
+            Vec3::new(3.6, 0.1, CHUNK / 2.0),
+            Vec4::new(shade, shade, shade + 0.04, 1.0),
+        )),
+        world.spawn_bundle(block(
+            Vec3::new(-3.8, 0.4, mid),
+            Vec3::new(0.2, 0.5, CHUNK / 2.0),
+            Vec4::new(0.6, 0.55, 0.45, 1.0),
+        )),
+        world.spawn_bundle(block(
+            Vec3::new(3.8, 0.4, mid),
+            Vec3::new(0.2, 0.5, CHUNK / 2.0),
+            Vec4::new(0.6, 0.55, 0.45, 1.0),
+        )),
     ];
     if !empty {
         for row in 0..3 {
@@ -304,7 +355,10 @@ fn spawn_chunk(world: &mut World, game: &mut Game, empty: bool) {
             game.rng.shuffle(&mut lanes);
             let blocked = game.rng.range(1..3usize);
             for &lane in &lanes[..blocked] {
-                let kind = *game.rng.pick(&[Kind::Low, Kind::Wall, Kind::Beam, Kind::Low]).unwrap_or(&Kind::Low);
+                let kind = *game
+                    .rng
+                    .pick(&[Kind::Low, Kind::Wall, Kind::Beam, Kind::Low])
+                    .unwrap_or(&Kind::Low);
                 let (at, half, colour) = obstacle_box(kind, lane, z);
                 let e = world.spawn_bundle(block(at, half, colour));
                 world.add_component(e, Obstacle { kind });
@@ -335,14 +389,28 @@ fn spawn_chunk(world: &mut World, game: &mut Game, empty: bool) {
 fn obstacle_box(kind: Kind, lane: i32, z: f32) -> (Vec3, Vec3, Vec4) {
     let x = lane_x(lane);
     match kind {
-        Kind::Low => (Vec3::new(x, 0.35, z), Vec3::new(0.9, 0.35, 0.25), Vec4::new(0.9, 0.75, 0.2, 1.0)),
-        Kind::Wall => (Vec3::new(x, 1.3, z), Vec3::new(0.9, 1.3, 0.4), Vec4::new(0.7, 0.2, 0.2, 1.0)),
-        Kind::Beam => (Vec3::new(x, 1.45, z), Vec3::new(0.9, 0.35, 0.2), Vec4::new(0.25, 0.45, 0.8, 1.0)),
+        Kind::Low => (
+            Vec3::new(x, 0.35, z),
+            Vec3::new(0.9, 0.35, 0.25),
+            Vec4::new(0.9, 0.75, 0.2, 1.0),
+        ),
+        Kind::Wall => (
+            Vec3::new(x, 1.3, z),
+            Vec3::new(0.9, 1.3, 0.4),
+            Vec4::new(0.7, 0.2, 0.2, 1.0),
+        ),
+        Kind::Beam => (
+            Vec3::new(x, 1.45, z),
+            Vec3::new(0.9, 0.35, 0.2),
+            Vec4::new(0.25, 0.45, 0.8, 1.0),
+        ),
     }
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(1.0 / 20.0);
 
     if game.over {
@@ -369,7 +437,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         game.best
     );
     set_text(world, game.hud, &hud);
-    let banner = if game.over { format!("Çarptın! {:.0} m\nR ile yeniden", -game.z) } else { String::new() };
+    let banner = if game.over {
+        format!("Çarptın! {:.0} m\nR ile yeniden", -game.z)
+    } else {
+        String::new()
+    };
     set_text(world, game.banner, &banner);
     world.insert_resource(game);
 }
@@ -379,15 +451,28 @@ fn run(world: &mut World, game: &mut Game, dt: f32, input: &Input) {
     // tutmak tekrar etmiyor. Çubuk yarıdan fazla itilince sayılıyor.
     let (wx, wy) = input.move_axis();
     let (ax, ay) = input.move_axis_with(MoveKeys::ARROWS);
-    let axis = Vec2::new(if wx.abs() > ax.abs() { wx } else { ax }, if wy.abs() > ay.abs() { wy } else { ay });
+    let axis = Vec2::new(
+        if wx.abs() > ax.abs() { wx } else { ax },
+        if wy.abs() > ay.abs() { wy } else { ay },
+    );
     let dir = |v: Vec2| -> (i32, i32) {
-        let pick = |c: f32| if c > 0.5 { 1 } else if c < -0.5 { -1 } else { 0 };
+        let pick = |c: f32| {
+            if c > 0.5 {
+                1
+            } else if c < -0.5 {
+                -1
+            } else {
+                0
+            }
+        };
         (pick(v.x), pick(v.y))
     };
     let (now, before) = (dir(axis), dir(game.last_axis));
     game.last_axis = axis;
     let edge = |now: i32, before: i32, want: i32| now == want && before != want;
-    let pad_jump = input.gamepad().is_some_and(|p| p.is_just_pressed(GamepadButton::South));
+    let pad_jump = input
+        .gamepad()
+        .is_some_and(|p| p.is_just_pressed(GamepadButton::South));
     let (mut left, mut right, mut jump, mut slide) = (
         edge(now.0, before.0, -1),
         edge(now.0, before.0, 1),
@@ -452,14 +537,18 @@ fn run(world: &mut World, game: &mut Game, dt: f32, input: &Input) {
         // Dünyadaki yerleri `world_matrix` ile: bu karede doğanların `GlobalTransform`'u henüz
         // yayılmadı (varsayılan, yani başlangıç — oyuncunun durduğu yer).
         for (entity, _) in world.query::<(Entity, &Obstacle)>().iter() {
-            let Some(m) = world_matrix(world, entity) else { continue };
+            let Some(m) = world_matrix(world, entity) else {
+                continue;
+            };
             let (size, _, at) = m.to_scale_rotation_translation();
             if overlap(centre, half * 0.9, at, size) {
                 hit = true;
             }
         }
         for (entity, _) in world.query::<(Entity, &Coin)>().iter() {
-            let Some(at) = world_position(world, entity) else { continue };
+            let Some(at) = world_position(world, entity) else {
+                continue;
+            };
             if (at - centre).abs().cmple(half + Vec3::splat(0.35)).all() {
                 taken.push(entity);
             }
@@ -472,8 +561,13 @@ fn run(world: &mut World, game: &mut Game, dt: f32, input: &Input) {
     }
     // Altınlar dönüyor.
     game.spin += dt * 4.0;
-    let spin = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_x(game.spin);
-    let coins: Vec<Entity> = world.query::<(Entity, &Coin)>().iter().map(|(entity, _)| entity).collect();
+    let spin =
+        Quat::from_rotation_z(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_x(game.spin);
+    let coins: Vec<Entity> = world
+        .query::<(Entity, &Coin)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     for id in coins {
         if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(id) {
             t.rotation = spin;
@@ -491,7 +585,11 @@ fn run(world: &mut World, game: &mut Game, dt: f32, input: &Input) {
         if distance > game.best && !game.auto {
             game.best = distance;
             let mut save = SaveData::open("kosucu");
-            if save.set("best", &distance).and_then(|()| save.save()).is_err() {
+            if save
+                .set("best", &distance)
+                .and_then(|()| save.save())
+                .is_err()
+            {
                 gizmo::gizmo_log!(Warning, "en iyi mesafe kaydedilemedi");
             }
         }
@@ -501,7 +599,9 @@ fn run(world: &mut World, game: &mut Game, dt: f32, input: &Input) {
     while game.next_chunk > game.z - CHUNK * AHEAD as f32 {
         spawn_chunk(world, game, false);
     }
-    let behind: Vec<Entity> = world.query::<(Entity, &Chunk)>().iter()
+    let behind: Vec<Entity> = world
+        .query::<(Entity, &Chunk)>()
+        .iter()
         .filter(|(_, c)| c.z0 - CHUNK > game.z + 10.0)
         .map(|(entity, _)| entity)
         .collect();
@@ -521,14 +621,20 @@ fn overlap(a: Vec3, ha: Vec3, b: Vec3, hb: Vec3) -> bool {
 fn autopilot(world: &World, game: &Game) -> (bool, bool, bool, bool) {
     let mut ahead: Vec<(f32, i32, Kind)> = Vec::new();
     for (entity, o) in world.query::<(Entity, &Obstacle)>().iter() {
-        let Some(at) = world_position(world, entity) else { continue };
+        let Some(at) = world_position(world, entity) else {
+            continue;
+        };
         let d = game.z - at.z;
         if d > -0.5 && d < 14.0 {
             ahead.push((d, (at.x / LANE_GAP).round() as i32, o.kind));
         }
     }
     ahead.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let blocked = |lane: i32, within: f32| ahead.iter().any(|&(d, l, k)| l == lane && d < within && k == Kind::Wall);
+    let blocked = |lane: i32, within: f32| {
+        ahead
+            .iter()
+            .any(|&(d, l, k)| l == lane && d < within && k == Kind::Wall)
+    };
     if blocked(game.lane, 12.0) {
         for to in [game.lane - 1, game.lane + 1] {
             if (-1..=1).contains(&to) && !blocked(to, 12.0) {
@@ -537,7 +643,9 @@ fn autopilot(world: &World, game: &Game) -> (bool, bool, bool, bool) {
         }
     }
     let reach = game.speed * 0.28;
-    let next = ahead.iter().find(|&&(d, l, _)| l == game.lane && d > 0.0 && d < reach);
+    let next = ahead
+        .iter()
+        .find(|&&(d, l, _)| l == game.lane && d > 0.0 && d < reach);
     match next.map(|n| n.2) {
         Some(Kind::Low) => (false, false, true, false),
         Some(Kind::Beam) => (false, false, false, game.slide <= 0.05),
@@ -558,7 +666,6 @@ fn set_text(world: &mut World, id: Entity, s: &str) {
         }
     }
 }
-
 
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {
     // A font the machine has (`GIZMO_FONT`, or the platform's usual faces); without one, the

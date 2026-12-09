@@ -154,7 +154,10 @@ mod tests {
 
         // The wrap.
         s.begin_frame();
-        assert_eq!(s.frame, 1, "counter must restart, not wrap onto a live stamp");
+        assert_eq!(
+            s.frame, 1,
+            "counter must restart, not wrap onto a live stamp"
+        );
         assert!(
             !s.contains(2),
             "the u32::MAX stamp must not survive the wrap and read as frame 1"

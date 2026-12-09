@@ -64,10 +64,19 @@ fn a_childs_collider_under_a_scaled_body_takes_its_scale() {
     world.add_component(body, RigidBody::new_static());
     world.add_component(body, Velocity::default());
     world.add_component(body, Collider::sphere(0.1));
-    under(&mut world, body, Transform::default(), Collider::box_collider(Vec3::new(1.0, 0.1, 1.0)));
+    under(
+        &mut world,
+        body,
+        Transform::default(),
+        Collider::box_collider(Vec3::new(1.0, 0.1, 1.0)),
+    );
     let b = ball(&mut world);
     run(&mut world, 120);
-    assert!((y(&world, b) - 0.35).abs() < 0.05, "the ball rests on the scaled slab (top 0.1): y = {}", y(&world, b));
+    assert!(
+        (y(&world, b) - 0.35).abs() < 0.05,
+        "the ball rests on the scaled slab (top 0.1): y = {}",
+        y(&world, b)
+    );
 }
 
 /// A slab under a bare, scaled parent: static geometry, at the parent's scale.
@@ -76,10 +85,19 @@ fn a_static_collider_under_a_scaled_parent_takes_its_scale() {
     let mut world = world();
     let parent = world.spawn();
     world.add_component(parent, Transform::new(Vec3::ZERO).with_scale(SCALE));
-    under(&mut world, parent, Transform::default(), Collider::box_collider(Vec3::new(1.0, 0.1, 1.0)));
+    under(
+        &mut world,
+        parent,
+        Transform::default(),
+        Collider::box_collider(Vec3::new(1.0, 0.1, 1.0)),
+    );
     let b = ball(&mut world);
     run(&mut world, 120);
-    assert!((y(&world, b) - 0.35).abs() < 0.05, "the ball rests on the scaled slab: y = {}", y(&world, b));
+    assert!(
+        (y(&world, b) - 0.35).abs() < 0.05,
+        "the ball rests on the scaled slab: y = {}",
+        y(&world, b)
+    );
 }
 
 /// A trigger under a body scaled 3×: entered where the scaled zone is.
@@ -91,13 +109,24 @@ fn a_trigger_under_a_scaled_body_takes_its_scale() {
     world.add_component(body, RigidBody::new_static());
     world.add_component(body, Velocity::default());
     world.add_component(body, Collider::sphere(0.1));
-    let zone = under(&mut world, body, Transform::default(), Collider::box_collider(Vec3::new(1.0, 1.0, 1.0)).with_trigger(true));
+    let zone = under(
+        &mut world,
+        body,
+        Transform::default(),
+        Collider::box_collider(Vec3::new(1.0, 1.0, 1.0)).with_trigger(true),
+    );
     let b = ball(&mut world);
     let mut entered = false;
     for _ in 0..60 {
         run(&mut world, 1);
         let pw = world.get_resource::<PhysicsWorld>().unwrap();
-        entered |= pw.trigger_events().iter().any(|e| e.trigger_entity.id() == zone.id() && e.other_entity.id() == b.id());
+        entered |= pw
+            .trigger_events()
+            .iter()
+            .any(|e| e.trigger_entity.id() == zone.id() && e.other_entity.id() == b.id());
     }
-    assert!(entered, "the ball falls into the scaled zone (to ±3 in x), which the unscaled one (±1) misses");
+    assert!(
+        entered,
+        "the ball falls into the scaled zone (to ±3 in x), which the unscaled one (±1) misses"
+    );
 }

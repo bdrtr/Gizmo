@@ -10,8 +10,8 @@
 //! Cross-platform bit-exact KAPSAM DIŞI (sim f32/glam; bkz docs/ENGINE.md §5). Süreçler-
 //! arası determinizm `demo/tests/cross_process_determinism.rs` ile ayrıca doğrulanır.
 
-use gizmo_physics_core::BodyHandle;
 use gizmo_math::Vec3;
+use gizmo_physics_core::BodyHandle;
 use gizmo_physics_core::{Collider, Transform};
 use gizmo_physics_rigid::{PhysicsWorld, RigidBody, Velocity};
 

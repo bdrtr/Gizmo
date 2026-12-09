@@ -79,14 +79,17 @@ use gizmo::prelude::*;
 use gizmo::renderer::components::{MeshData, Text, TextAlign, TextAnchor};
 use gizmo::renderer::frame_uniforms::{Fog, Sky};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{set_text, sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    set_text, sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 use gizmo::systems::{open_world_chunk_system, ChunkCoord, ChunkManager, CHUNK_SIZE};
 use gizmo::terrain::{
-    ground_material, ground_vertices, GroundLayer, GroundNormals, GroundPaint, GroundSurface, HeightCover, HeightField, TerrainGrid, Variation,
+    ground_material, ground_vertices, GroundLayer, GroundNormals, GroundPaint, GroundSurface,
+    HeightCover, HeightField, TerrainGrid, Variation,
 };
 use gizmo::ui::{
-    AlignItems, BackgroundColor, ButtonBundle, Display, Drag, DropTarget, FlexDirection, GridTrack, GridTracks, JustifyContent, NodeBundle,
-    Style, UiPlugin, UiRect, UiTransform, Val, ZIndex,
+    AlignItems, BackgroundColor, ButtonBundle, Display, Drag, DropTarget, FlexDirection, GridTrack,
+    GridTracks, JustifyContent, NodeBundle, Style, UiPlugin, UiRect, UiTransform, Val, ZIndex,
 };
 
 /// Bir hücrenin kenarındaki örnek sayısı: 64 aralık, 1,5625 m'de bir. (32 aralıkta, 3 m'lik
@@ -106,7 +109,9 @@ const PICKUP: f32 = 2.2;
 // =============================================================================================
 
 fn hash(x: i32, z: i32, seed: u32) -> u32 {
-    let mut h = (x as u32).wrapping_mul(0x8DA6_B343) ^ (z as u32).wrapping_mul(0xD816_3841) ^ seed.wrapping_mul(0xCB1A_B31F);
+    let mut h = (x as u32).wrapping_mul(0x8DA6_B343)
+        ^ (z as u32).wrapping_mul(0xD816_3841)
+        ^ seed.wrapping_mul(0xCB1A_B31F);
     h ^= h >> 13;
     h = h.wrapping_mul(0x5BD1_E995);
     h ^ (h >> 15)
@@ -152,7 +157,12 @@ fn height(x: f32, z: f32) -> f32 {
 /// Eğim: yüksekliğin değişimi, metrede metre.
 fn slope(x: f32, z: f32) -> f32 {
     let e = 1.5;
-    Vec2::new(height(x + e, z) - height(x - e, z), height(x, z + e) - height(x, z - e)).length() / (2.0 * e)
+    Vec2::new(
+        height(x + e, z) - height(x - e, z),
+        height(x, z + e) - height(x, z - e),
+    )
+    .length()
+        / (2.0 * e)
 }
 
 /// Arazinin boyası, bir noktada: çim, toprak, kaya, kar, kum katmanlarının ağırlıkları
@@ -164,7 +174,9 @@ fn ground_weights(h: f32, s: f32, x: f32, z: f32) -> [f32; 5] {
     let fine = value_noise(x / 2.2, z / 2.2, 62);
     let bare = ((fine * patch - 0.5) / 0.15).clamp(0.0, 1.0);
     let mut dirt = ((h - 14.0) / 8.0).clamp(0.0, 1.0).max(bare);
-    let rock = ((s - 0.45) / 0.35).clamp(0.0, 1.0).max(((h - 24.0) / 6.0).clamp(0.0, 1.0));
+    let rock = ((s - 0.45) / 0.35)
+        .clamp(0.0, 1.0)
+        .max(((h - 24.0) / 6.0).clamp(0.0, 1.0));
     let snow = ((h - 33.0) / 4.0).clamp(0.0, 1.0);
     // Kar kayanın, kaya toprağın üstüne: ağırlıklar toplamda bir.
     let rock = rock * (1.0 - snow);
@@ -234,12 +246,23 @@ fn item_colour(item: &str) -> Vec4 {
 }
 
 /// Bir hücreyi kurar: arazi (çarpıştırıcı ve ağ), ağaçlar, kayalar, toplanmamış kristaller.
-fn load_chunk(world: &mut World, coord: ChunkCoord, collected: &HashSet<(i32, i32, u8)>, visual: bool) {
+fn load_chunk(
+    world: &mut World,
+    coord: ChunkCoord,
+    collected: &HashSet<(i32, i32, u8)>,
+    visual: bool,
+) {
     let centre = ChunkManager::chunk_to_world_pos(coord);
     let origin = Vec2::new(centre.x - CHUNK_SIZE * 0.5, centre.z - CHUNK_SIZE * 0.5);
     // Hücrenin zemini, hücrenin ortasına göre: motorun yükseklik alanı, çarpıştırıcısı ve ağı ondan.
-    let grid = TerrainGrid::new(SAMPLES, SAMPLES, Vec2::splat(CHUNK_SIZE / (SAMPLES - 1) as f32)).expect("a chunk has cells");
-    let field = HeightField::from_fn(grid, |p| height(p.x + centre.x, p.y + centre.z)).expect("the heights are finite");
+    let grid = TerrainGrid::new(
+        SAMPLES,
+        SAMPLES,
+        Vec2::splat(CHUNK_SIZE / (SAMPLES - 1) as f32),
+    )
+    .expect("a chunk has cells");
+    let field = HeightField::from_fn(grid, |p| height(p.x + centre.x, p.y + centre.z))
+        .expect("the heights are finite");
     let mut spawned = Vec::new();
     let lowest = field.height_range().0;
     spawned.extend(su::surface(world, coord, lowest, visual));
@@ -248,18 +271,36 @@ fn load_chunk(world: &mut World, coord: ChunkCoord, collected: &HashSet<(i32, i3
         GlobalTransform::default(),
         RigidBody::new_static(),
         Velocity::default(),
-        field.collider().with_material(PhysicsMaterial { static_friction: 0.9, dynamic_friction: 0.8, ..Default::default() }),
+        field.collider().with_material(PhysicsMaterial {
+            static_friction: 0.9,
+            dynamic_friction: 0.8,
+            ..Default::default()
+        }),
     ));
     spawned.push(ground);
     if visual {
         let mut paint = GroundPaint::new(grid, 5).expect("five layers");
         for (col, row) in grid.all().samples() {
             let p = grid.sample_xz(col, row) + Vec2::new(centre.x, centre.z);
-            paint.set_weights(col, row, &ground_weights(field.height(col, row), slope(p.x, p.y), p.x, p.y));
+            paint.set_weights(
+                col,
+                row,
+                &ground_weights(field.height(col, row), slope(p.x, p.y), p.x, p.y),
+            );
         }
-        world.add_component(ground, MeshData::new(ground_vertices(&field, Some(&paint), GroundNormals::Faceted)));
+        world.add_component(
+            ground,
+            MeshData::new(ground_vertices(
+                &field,
+                Some(&paint),
+                GroundNormals::Faceted,
+            )),
+        );
         // Dokulu arazi (boyası köşe renginde): pencereli oyun yüzeyini kurarken kaydetti.
-        let look = world.get_resource::<modeller::GroundLook>().map(|g| g.0.clone()).expect("the windowed game registers the ground's surface first");
+        let look = world
+            .get_resource::<modeller::GroundLook>()
+            .map(|g| g.0.clone())
+            .expect("the windowed game registers the ground's surface first");
         world.add_component(ground, look);
         world.add_component(ground, MeshRenderer::new());
     }
@@ -268,39 +309,69 @@ fn load_chunk(world: &mut World, coord: ChunkCoord, collected: &HashSet<(i32, i3
     // Ağaçlar: dik yamaçlarda ve karda değil. Her birinin hücredeki sırası kimliği (1..=22): kesilen
     // bir daha çıkmıyor. Sayılar kesilmiş olsa da çekiliyor, ki sonrakiler yerinden kaymasın.
     for k in 0..22u8 {
-        let (x, z) = (origin.x + rng.next() * CHUNK_SIZE, origin.y + rng.next() * CHUNK_SIZE);
+        let (x, z) = (
+            origin.x + rng.next() * CHUNK_SIZE,
+            origin.y + rng.next() * CHUNK_SIZE,
+        );
         let (h, s) = (height(x, z), slope(x, z));
         let scale = 0.8 + rng.next() * 0.7;
         let kind = rng.next();
         let id = (coord.0, coord.1, 1 + k);
-        if s > 0.5 || h > 26.0 || su::wet(x, z, 0.4) || Vec2::new(x, z).length() < 12.0 || collected.contains(&id) {
+        if s > 0.5
+            || h > 26.0
+            || su::wet(x, z, 0.4)
+            || Vec2::new(x, z).length() < 12.0
+            || collected.contains(&id)
+        {
             continue;
         }
         let tree = spawn_tree(world, Vec3::new(x, h, z), scale, kind, visual);
-        world.add_component(tree, Gatherable { id, item: "odun", amount: 3 });
+        world.add_component(
+            tree,
+            Gatherable {
+                id,
+                item: "odun",
+                amount: 3,
+            },
+        );
         spawned.push(tree);
     }
     // Kayalar (100..).
     for k in 0..6u8 {
-        let (x, z) = (origin.x + rng.next() * CHUNK_SIZE, origin.y + rng.next() * CHUNK_SIZE);
+        let (x, z) = (
+            origin.x + rng.next() * CHUNK_SIZE,
+            origin.y + rng.next() * CHUNK_SIZE,
+        );
         let id = (coord.0, coord.1, 100 + k);
-        let size = Vec3::new(0.6 + rng.next() * 1.4, 0.4 + rng.next() * 0.9, 0.6 + rng.next() * 1.4);
-        let turn = Quat::from_rotation_y(rng.next() * std::f32::consts::TAU) * Quat::from_rotation_x(rng.next() * 0.4 - 0.2);
+        let size = Vec3::new(
+            0.6 + rng.next() * 1.4,
+            0.4 + rng.next() * 0.9,
+            0.6 + rng.next() * 1.4,
+        );
+        let turn = Quat::from_rotation_y(rng.next() * std::f32::consts::TAU)
+            * Quat::from_rotation_x(rng.next() * 0.4 - 0.2);
         if Vec2::new(x, z).length() < 12.0 || su::wet(x, z, 0.0) || collected.contains(&id) {
             continue;
         }
         let rock = world.spawn_bundle((
-            Transform::new(Vec3::new(x, height(x, z) + size.y * 0.4, z)).with_rotation(turn).with_scale(size),
+            Transform::new(Vec3::new(x, height(x, z) + size.y * 0.4, z))
+                .with_rotation(turn)
+                .with_scale(size),
             GlobalTransform::default(),
             RigidBody::new_static(),
             Velocity::default(),
             Collider::box_collider(size),
-            Gatherable { id, item: "tas", amount: 2 },
+            Gatherable {
+                id,
+                item: "tas",
+                amount: 2,
+            },
         ));
         if visual {
             // Kaya modeli çarpıştırıcının kutusunu dolduruyor: kayanın kendi uzayı ±1 (ölçeği
             // `size`), modelin dibi kutunun dibinde.
-            let (model, half) = modeller::ROCKS[(hash(coord.0, coord.1, 700 + k as u32) % 3) as usize];
+            let (model, half) =
+                modeller::ROCKS[(hash(coord.0, coord.1, 700 + k as u32) % 3) as usize];
             let fit = Vec3::new(1.0 / half.x, 2.0 / half.y, 1.0 / half.z);
             modeller::place(world, rock, model, Vec3::Y * -1.0, Quat::IDENTITY, fit);
         }
@@ -309,10 +380,14 @@ fn load_chunk(world: &mut World, coord: ChunkCoord, collected: &HashSet<(i32, i3
     // Kristaller: hücrelerin yarısında bir tane, toplanmadıysa.
     if rng.next() < 0.55 {
         let id = (coord.0, coord.1, 0u8);
-        let (x, z) = (origin.x + 15.0 + rng.next() * (CHUNK_SIZE - 30.0), origin.y + 15.0 + rng.next() * (CHUNK_SIZE - 30.0));
+        let (x, z) = (
+            origin.x + 15.0 + rng.next() * (CHUNK_SIZE - 30.0),
+            origin.y + 15.0 + rng.next() * (CHUNK_SIZE - 30.0),
+        );
         if !collected.contains(&id) && Vec2::new(x, z).length() > 8.0 && !su::wet(x, z, 0.3) {
             let crystal = world.spawn_bundle((
-                Transform::new(Vec3::new(x, height(x, z) + 1.3, z)).with_scale(Vec3::new(0.35, 0.8, 0.35)),
+                Transform::new(Vec3::new(x, height(x, z) + 1.3, z))
+                    .with_scale(Vec3::new(0.35, 0.8, 0.35)),
                 GlobalTransform::default(),
                 Crystal { id },
             ));
@@ -320,7 +395,9 @@ fn load_chunk(world: &mut World, coord: ChunkCoord, collected: &HashSet<(i32, i3
                 world.add_component(crystal, MeshSource("cone".into()));
                 world.add_component(
                     crystal,
-                    MaterialDesc::new().with_pbr(Vec4::new(0.3, 0.9, 1.0, 1.0), 0.15, 0.0).with_emissive(Vec3::new(0.4, 2.2, 2.8)),
+                    MaterialDesc::new()
+                        .with_pbr(Vec4::new(0.3, 0.9, 1.0, 1.0), 0.15, 0.0)
+                        .with_emissive(Vec3::new(0.4, 2.2, 2.8)),
                 );
                 world.add_component(crystal, MeshRenderer::new());
             }
@@ -351,7 +428,14 @@ fn spawn_tree(world: &mut World, at: Vec3, scale: f32, kind: f32, visual: bool) 
         let model = modeller::TREES[usize::from(kind >= 0.5)];
         let size = 4.4 * scale / modeller::TREE_HEIGHT;
         let turn = Quat::from_rotation_y(kind * 37.0);
-        modeller::place(world, tree, model, Vec3::Y * -(trunk_h * 0.5), turn, Vec3::splat(size));
+        modeller::place(
+            world,
+            tree,
+            model,
+            Vec3::Y * -(trunk_h * 0.5),
+            turn,
+            Vec3::splat(size),
+        );
     }
     tree
 }
@@ -373,7 +457,9 @@ fn unload_chunk(world: &mut World, entities: Vec<Entity>) {
 fn give(world: &mut World, game: &mut Game, item: &str, count: u32) -> bool {
     let left = {
         let mut bags = world.query_mut::<&mut Inventory>();
-        let Some(mut bag) = bags.get_mut(game.player) else { return false };
+        let Some(mut bag) = bags.get_mut(game.player) else {
+            return false;
+        };
         let left = bag.add(&game.catalog, item, count);
         if left > 0 {
             bag.remove(item, count - left);
@@ -390,7 +476,9 @@ fn give(world: &mut World, game: &mut Game, item: &str, count: u32) -> bool {
 }
 
 fn crystals(world: &World, game: &Game) -> u32 {
-    world.get::<Inventory>(game.player).map_or(0, |b| b.count("kristal"))
+    world
+        .get::<Inventory>(game.player)
+        .map_or(0, |b| b.count("kristal"))
 }
 
 /// `F`: en yakın ağacı keser, kayayı kırar.
@@ -399,7 +487,13 @@ fn gather(world: &mut World, game: &mut Game) {
     let near = world
         .query::<(Entity, &Gatherable, &Transform)>()
         .iter()
-        .map(|(e, g, t)| (e, *g, Vec2::new(t.position.x - me.x, t.position.z - me.z).length()))
+        .map(|(e, g, t)| {
+            (
+                e,
+                *g,
+                Vec2::new(t.position.x - me.x, t.position.z - me.z).length(),
+            )
+        })
         .filter(|(_, _, d)| *d < 2.8)
         .min_by(|a, b| a.2.total_cmp(&b.2));
     let Some((entity, g, _)) = near else {
@@ -407,7 +501,8 @@ fn gather(world: &mut World, game: &mut Game) {
         return;
     };
     if give(world, game, g.item, g.amount) {
-        game.sounds.push(if g.item == "tas" { "tas" } else { "odun" });
+        game.sounds
+            .push(if g.item == "tas" { "tas" } else { "odun" });
         karakter::act(world, game.player, "PickUp");
         game.collected.insert(g.id);
         world.despawn_recursive(entity);
@@ -436,20 +531,38 @@ fn pick_up(world: &mut World, game: &mut Game, dt: f32) {
 
 /// Bir yığını oyuncunun önüne, yere bırakır.
 fn drop_stack(world: &mut World, game: &mut Game, stack: ItemStack) {
-    let t = world.get::<Transform>(game.player).copied().unwrap_or_default();
+    let t = world
+        .get::<Transform>(game.player)
+        .copied()
+        .unwrap_or_default();
     let ahead = t.rotation * Vec3::new(0.0, 0.0, -1.6);
     let (x, z) = (t.position.x + ahead.x, t.position.z + ahead.z);
     let e = world.spawn_bundle((
         Transform::new(Vec3::new(x, height(x, z) + 0.35, z)).with_scale(Vec3::splat(0.25)),
         GlobalTransform::default(),
-        Pickup { stack: stack.clone(), ready_in: 1.5 },
+        Pickup {
+            stack: stack.clone(),
+            ready_in: 1.5,
+        },
     ));
     if game.visual {
         world.add_component(e, MeshSource("standard_cube".into()));
-        world.add_component(e, MaterialDesc::new().with_pbr(item_colour(&stack.item), 0.4, 0.0).with_emissive(item_colour(&stack.item).truncate() * 0.3));
+        world.add_component(
+            e,
+            MaterialDesc::new()
+                .with_pbr(item_colour(&stack.item), 0.4, 0.0)
+                .with_emissive(item_colour(&stack.item).truncate() * 0.3),
+        );
         world.add_component(e, MeshRenderer::new());
     }
-    game.note = (format!("{} ×{} yere bırakıldı", game.catalog.name(&stack.item), stack.count), 1.5);
+    game.note = (
+        format!(
+            "{} ×{} yere bırakıldı",
+            game.catalog.name(&stack.item),
+            stack.count
+        ),
+        1.5,
+    );
     game.dirty = true;
 }
 
@@ -470,11 +583,24 @@ fn build_panel(world: &mut World, font: FontId) -> (Option<Entity>, Vec<Entity>,
         ..Default::default()
     });
     let title = world.spawn_bundle(NodeBundle {
-        style: Style { width: Val::Px(COLS as f32 * (CELL + 6.0) + 18.0), height: Val::Px(40.0), ..Default::default() },
+        style: Style {
+            width: Val::Px(COLS as f32 * (CELL + 6.0) + 18.0),
+            height: Val::Px(40.0),
+            ..Default::default()
+        },
         background_color: BackgroundColor(Vec4::new(0.08, 0.09, 0.12, 0.9)),
         ..Default::default()
     });
-    world.add_component(title, Text::screen("Envanter — sürükle: taşı · dışarı bırak: yere at · I: kapat", font, 18.0, Vec2::ZERO).with_anchor(TextAnchor::Center));
+    world.add_component(
+        title,
+        Text::screen(
+            "Envanter — sürükle: taşı · dışarı bırak: yere at · I: kapat",
+            font,
+            18.0,
+            Vec2::ZERO,
+        )
+        .with_anchor(TextAnchor::Center),
+    );
     world.add_child(root, title);
     let grid = world.spawn_bundle(NodeBundle {
         style: Style {
@@ -494,19 +620,33 @@ fn build_panel(world: &mut World, font: FontId) -> (Option<Entity>, Vec<Entity>,
     let mut views = Vec::with_capacity(SLOTS);
     for _ in 0..SLOTS {
         let cell = world.spawn_bundle(NodeBundle {
-            style: Style { width: Val::Px(CELL), height: Val::Px(CELL), padding: UiRect::all(Val::Px(4.0)), ..Default::default() },
+            style: Style {
+                width: Val::Px(CELL),
+                height: Val::Px(CELL),
+                padding: UiRect::all(Val::Px(4.0)),
+                ..Default::default()
+            },
             background_color: BackgroundColor(Vec4::new(0.2, 0.21, 0.26, 0.9)),
             ..Default::default()
         });
         world.add_component(cell, DropTarget::default());
         world.add_child(grid, cell);
         let view = world.spawn_bundle(ButtonBundle {
-            style: Style { width: Val::Px(CELL - 8.0), height: Val::Px(CELL - 8.0), ..Default::default() },
+            style: Style {
+                width: Val::Px(CELL - 8.0),
+                height: Val::Px(CELL - 8.0),
+                ..Default::default()
+            },
             background_color: BackgroundColor(Vec4::ZERO),
             ..Default::default()
         });
         world.add_component(view, Drag::default());
-        world.add_component(view, Text::screen("", font, 15.0, Vec2::ZERO).with_anchor(TextAnchor::Center).with_color(Vec4::new(0.05, 0.05, 0.06, 1.0)));
+        world.add_component(
+            view,
+            Text::screen("", font, 15.0, Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_color(Vec4::new(0.05, 0.05, 0.06, 1.0)),
+        );
         world.add_child(cell, view);
         cells.push(cell);
         views.push(view);
@@ -527,10 +667,16 @@ fn update_panel(world: &mut World, game: &mut Game, toggle: bool) {
     let Some(root) = game.panel else { return };
     if toggle {
         if let Some(mut style) = world.query_mut::<&mut Style>().get_mut(root) {
-            style.display = if style.display == Display::None { Display::Flex } else { Display::None };
+            style.display = if style.display == Display::None {
+                Display::Flex
+            } else {
+                Display::None
+            };
         }
     }
-    let open = world.get::<Style>(root).is_some_and(|s| s.display != Display::None);
+    let open = world
+        .get::<Style>(root)
+        .is_some_and(|s| s.display != Display::None);
     if !open {
         return;
     }
@@ -553,7 +699,8 @@ fn update_panel(world: &mut World, game: &mut Game, toggle: bool) {
                 let catalog = game.catalog.clone();
                 let moved = {
                     let mut bags = world.query_mut::<&mut Inventory>();
-                    bags.get_mut(game.player).is_some_and(|mut bag| bag.move_stack(&catalog, from, to))
+                    bags.get_mut(game.player)
+                        .is_some_and(|mut bag| bag.move_stack(&catalog, from, to))
                 };
                 game.dirty |= moved;
             }
@@ -573,7 +720,10 @@ fn update_panel(world: &mut World, game: &mut Game, toggle: bool) {
         world.remove_component::<ZIndex>(view);
     }
     // Yuvalar: içindeki eşya, sürükleneni imleci izliyor, üstüne gelinen yuva aydınlık.
-    let bag = world.get::<Inventory>(game.player).cloned().unwrap_or_default();
+    let bag = world
+        .get::<Inventory>(game.player)
+        .cloned()
+        .unwrap_or_default();
     for i in 0..SLOTS.min(game.views.len()) {
         let (view, cell) = (game.views[i], game.cells[i]);
         let drag = world.get::<Drag>(view).copied().unwrap_or_default();
@@ -581,16 +731,36 @@ fn update_panel(world: &mut World, game: &mut Game, toggle: bool) {
             if drag.just_started() {
                 world.add_component(view, ZIndex(50));
             }
-            world.add_component(view, UiTransform { translation: drag.delta(), opacity: 1.0, ..Default::default() });
+            world.add_component(
+                view,
+                UiTransform {
+                    translation: drag.delta(),
+                    opacity: 1.0,
+                    ..Default::default()
+                },
+            );
         }
         let (colour, label) = match bag.slot(i) {
-            Some(stack) => (item_colour(&stack.item), format!("{}\n×{}", game.catalog.name(&stack.item), stack.count)),
+            Some(stack) => (
+                item_colour(&stack.item),
+                format!("{}\n×{}", game.catalog.name(&stack.item), stack.count),
+            ),
             None => (Vec4::ZERO, String::new()),
         };
         set_fill(world, view, colour);
         set_text(world, view, &label);
-        let lit = world.get::<DropTarget>(cell).is_some_and(|t| t.hovered_by().is_some());
-        set_fill(world, cell, if lit { Vec4::new(0.35, 0.45, 0.6, 0.95) } else { Vec4::new(0.2, 0.21, 0.26, 0.9) });
+        let lit = world
+            .get::<DropTarget>(cell)
+            .is_some_and(|t| t.hovered_by().is_some());
+        set_fill(
+            world,
+            cell,
+            if lit {
+                Vec4::new(0.35, 0.45, 0.6, 0.95)
+            } else {
+                Vec4::new(0.2, 0.21, 0.26, 0.9)
+            },
+        );
     }
 }
 
@@ -680,7 +850,11 @@ fn spawn_player(world: &mut World, at: Vec3) -> Entity {
     let player = world.spawn_bundle((
         Transform::new(at),
         GlobalTransform::default(),
-        CharacterController { speed: 6.0, jump_speed: 6.5, ..Default::default() },
+        CharacterController {
+            speed: 6.0,
+            jump_speed: 6.5,
+            ..Default::default()
+        },
         Velocity::default(),
         Collider::capsule(0.35, 0.55),
         Inventory::new(SLOTS),
@@ -705,11 +879,25 @@ fn spawn_car(world: &mut World, at: Vec3, model: &str, visual: bool) -> Entity {
         wheel.suspension_max_travel = 0.35;
     }
     car.max_steering_angle = 0.55;
-    let id = world.spawn_bundle((Transform::new(at), GlobalTransform::default(), body, Velocity::default(), collider, car));
+    let id = world.spawn_bundle((
+        Transform::new(at),
+        GlobalTransform::default(),
+        body,
+        Velocity::default(),
+        collider,
+        car,
+    ));
     if visual {
         // Modelin tekerlek merkezi kendi biriminde 0,011 yukarıda; süspansiyon dinlenirken tekerlek
         // gövde merkezinin 0,45 m altında: modelin kökü −0,45 − 0,05.
-        modeller::place(world, id, model, Vec3::new(0.0, -0.5, 0.0), Quat::from_rotation_y(std::f32::consts::PI), Vec3::splat(modeller::CAR_SCALE));
+        modeller::place(
+            world,
+            id,
+            model,
+            Vec3::new(0.0, -0.5, 0.0),
+            Quat::from_rotation_y(std::f32::consts::PI),
+            Vec3::splat(modeller::CAR_SCALE),
+        );
     }
     id
 }
@@ -717,7 +905,10 @@ fn spawn_car(world: &mut World, at: Vec3, model: &str, visual: bool) -> Entity {
 /// Sürülen araba ya da yayanın kendisi: hücreleri ve kamerayı süren konum.
 fn focus(world: &World, game: &Game) -> Vec3 {
     let e = game.driving.unwrap_or(game.player);
-    world.get::<Transform>(e).map(|t| t.position).unwrap_or(Vec3::ZERO)
+    world
+        .get::<Transform>(e)
+        .map(|t| t.position)
+        .unwrap_or(Vec3::ZERO)
 }
 
 /// Odağın **çizildiği** pozu: fizik 60 Hz'de adımlıyor, ekran daha sık tazeleniyor, ve araba iki adımın
@@ -768,12 +959,27 @@ fn setup(world: &mut World, font: FontId, visual: bool) -> Game {
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(0.55, 0.65, 1.0), 0.0, LightRole::Generic),
     ));
-    let camera = world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 12.0, 14.0), primary: true, fov: 1.0, far: 600.0, ..Default::default() });
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+    let camera = world.spawn_bundle(CameraBundle {
+        position: Vec3::new(0.0, 12.0, 14.0),
+        primary: true,
+        fov: 1.0,
+        far: 600.0,
+        ..Default::default()
+    });
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
     let meter = olcum::install(world, font);
-    let banner = world.spawn_bundle((Text::pinned_at("", font, 46.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-        .with_anchor(TextAnchor::Center)
-        .with_align(TextAlign::Center),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 46.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
     let player = spawn_player(world, start_point());
     // Kayıtlı oyun: envanter ve dünyadan alınanlar (yalnız pencereli oyunda; sınama kayda dokunmuyor).
     let mut collected = HashSet::new();
@@ -793,7 +999,11 @@ fn setup(world: &mut World, font: FontId, visual: bool) -> Game {
             quests.extend(saved);
         }
     }
-    let (panel, cells, views) = if visual { build_panel(world, font) } else { (None, Vec::new(), Vec::new()) };
+    let (panel, cells, views) = if visual {
+        build_panel(world, font)
+    } else {
+        (None, Vec::new(), Vec::new())
+    };
     let map = harita::build(world, font);
     let audio = if visual { hava::install(world) } else { None };
     // Ekran görüntüsü için: panel açık, içinde birkaç eşya.
@@ -846,8 +1056,16 @@ fn setup(world: &mut World, font: FontId, visual: bool) -> Game {
         audio,
     };
     stream_chunks(world, &mut game);
-    for (k, (x, z)) in [(6.0f32, 3.0f32), (-7.0, 5.0), (3.0, -8.0)].into_iter().enumerate() {
-        game.cars.push(spawn_car(world, Vec3::new(x, height(x, z) + 1.4, z), modeller::CARS[k], visual));
+    for (k, (x, z)) in [(6.0f32, 3.0f32), (-7.0, 5.0), (3.0, -8.0)]
+        .into_iter()
+        .enumerate()
+    {
+        game.cars.push(spawn_car(
+            world,
+            Vec3::new(x, height(x, z) + 1.4, z),
+            modeller::CARS[k],
+            visual,
+        ));
     }
     game
 }
@@ -870,7 +1088,14 @@ fn enter_or_leave(world: &mut World, game: &mut Game) {
             p.position = at;
         }
         world.add_component(game.player, Collider::capsule(0.35, 0.55));
-        world.add_component(game.player, CharacterController { speed: 6.0, jump_speed: 6.5, ..Default::default() });
+        world.add_component(
+            game.player,
+            CharacterController {
+                speed: 6.0,
+                jump_speed: 6.5,
+                ..Default::default()
+            },
+        );
         world.remove_component::<IsHidden>(game.player);
         hide_children(world, game.player, false);
         if let Some(mut c) = world.query_mut::<&mut VehicleController>().get_mut(car) {
@@ -886,7 +1111,11 @@ fn enter_or_leave(world: &mut World, game: &mut Game) {
         .iter()
         .chain(&game.boats)
         .copied()
-        .filter_map(|c| world.get::<Transform>(c).map(|t| (c, t.position.distance(me))))
+        .filter_map(|c| {
+            world
+                .get::<Transform>(c)
+                .map(|t| (c, t.position.distance(me)))
+        })
         .filter(|(_, d)| *d < 3.5)
         .min_by(|a, b| a.1.total_cmp(&b.1));
     if let Some((car, _)) = near {
@@ -901,7 +1130,10 @@ fn enter_or_leave(world: &mut World, game: &mut Game) {
 /// `parent`'ın altındaki her şeyi gizle ya da göster — torunları da: karakterin modeli birkaç kat
 /// derin.
 fn hide_children(world: &mut World, parent: Entity, hidden: bool) {
-    let mut stack: Vec<Entity> = world.get::<gizmo::core::component::Children>(parent).map(|c| c.0.clone()).unwrap_or_default();
+    let mut stack: Vec<Entity> = world
+        .get::<gizmo::core::component::Children>(parent)
+        .map(|c| c.0.clone())
+        .unwrap_or_default();
     while let Some(c) = stack.pop() {
         if hidden {
             world.add_component(c, IsHidden);
@@ -960,7 +1192,8 @@ fn read_controls(input: &Input) -> Controls {
         pitch,
         reset: input.is_key_just_pressed(KeyCode::KeyR as u32),
         build: input.is_key_just_pressed(KeyCode::KeyB as u32),
-        place: input.is_key_just_pressed(KeyCode::KeyG as u32) || input.is_mouse_button_just_pressed(0),
+        place: input.is_key_just_pressed(KeyCode::KeyG as u32)
+            || input.is_mouse_button_just_pressed(0),
         rotate: input.is_key_just_pressed(KeyCode::KeyQ as u32),
         talk: input.is_key_just_pressed(KeyCode::KeyT as u32),
     }
@@ -980,7 +1213,14 @@ fn step(world: &mut World, game: &mut Game, dt: f32, c: Controls) {
             game.driving = None;
             let _ = car;
             world.add_component(game.player, Collider::capsule(0.35, 0.55));
-            world.add_component(game.player, CharacterController { speed: 6.0, jump_speed: 6.5, ..Default::default() });
+            world.add_component(
+                game.player,
+                CharacterController {
+                    speed: 6.0,
+                    jump_speed: 6.5,
+                    ..Default::default()
+                },
+            );
             world.remove_component::<IsHidden>(game.player);
             hide_children(world, game.player, false);
         }
@@ -1020,14 +1260,18 @@ fn step(world: &mut World, game: &mut Game, dt: f32, c: Controls) {
                     let heading = t.rotation * Vec3::NEG_Z;
                     let want = (-heading.x).atan2(-heading.z);
                     let mut d = want - game.cam_yaw;
-                    d = (d + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                    d = (d + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+                        - std::f32::consts::PI;
                     game.cam_yaw += d * (dt * 2.0).min(1.0);
                 }
             }
         }
         None => {
             let wish = (forward * c.my + right * c.mx).clamp_length_max(1.0);
-            if let Some(mut k) = world.query_mut::<&mut CharacterController>().get_mut(game.player) {
+            if let Some(mut k) = world
+                .query_mut::<&mut CharacterController>()
+                .get_mut(game.player)
+            {
                 k.target_velocity = wish * k.speed;
                 if c.jump {
                     k.jump_buffer_timer = k.jump_buffer_time.max(0.1);
@@ -1098,7 +1342,14 @@ fn sky_at(time_of_day: f32) -> (Vec3, f32, f32, [f32; 3], [f32; 3], [f32; 3]) {
     horizon = horizon.lerp(Vec3::new(0.95, 0.5, 0.25), dusk * 0.7);
     // Yerden yansıyan: çimin rengi, gökten değil (mavi yansıma gölgeleri de maviye boyuyordu).
     let ground = Vec3::new(0.32, 0.45, 0.22) * (0.05 + 0.3 * day);
-    (shines, 3.0 * day, 0.35 * (1.0 - day), zenith.to_array(), horizon.to_array(), ground.to_array())
+    (
+        shines,
+        3.0 * day,
+        0.35 * (1.0 - day),
+        zenith.to_array(),
+        horizon.to_array(),
+        ground.to_array(),
+    )
 }
 
 fn place_lights_and_camera(world: &mut World, game: &mut Game, dt: f32) {
@@ -1112,7 +1363,10 @@ fn place_lights_and_camera(world: &mut World, game: &mut Game, dt: f32) {
     if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(game.moon) {
         t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::new(0.3, -0.8, 0.5).normalize());
     }
-    if let Some(mut l) = world.query_mut::<&mut DirectionalLight>().get_mut(game.moon) {
+    if let Some(mut l) = world
+        .query_mut::<&mut DirectionalLight>()
+        .get_mut(game.moon)
+    {
         l.intensity = moon_i * game.weather.light();
     }
     // Üçüncü şahıs kamera: odağın arkasında, arazinin üstünde. Yüksekliği ayrı ve yumuşak
@@ -1128,7 +1382,11 @@ fn place_lights_and_camera(world: &mut World, game: &mut Game, dt: f32) {
     game.cam_focus_y = Some(smooth_y);
     let target = Vec3::new(raw.x, smooth_y, raw.z);
     let distance = if game.driving.is_some() { 11.0 } else { 7.0 };
-    let back = Vec3::new(game.cam_yaw.sin() * game.cam_pitch.cos(), game.cam_pitch.sin(), game.cam_yaw.cos() * game.cam_pitch.cos());
+    let back = Vec3::new(
+        game.cam_yaw.sin() * game.cam_pitch.cos(),
+        game.cam_pitch.sin(),
+        game.cam_yaw.cos() * game.cam_pitch.cos(),
+    );
     let mut want = target + back * distance;
     want.y = want.y.max(height(want.x, want.z) + 1.0);
     if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(game.camera) {
@@ -1162,8 +1420,22 @@ fn draw_hud(world: &mut World, game: &Game) {
     let hours = game.time_of_day * 24.0;
     let sky = game.weather.now.name();
     let speed = game.driving.map(|c| {
-        let kmh = world.get::<VehicleController>(c).map_or_else(|| world.get::<Velocity>(c).map_or(0.0, |v| v.linear.length() * 3.6), |v| v.current_speed_kmh);
-        (kmh, if su::is_boat(world, c) { "kayıkta" } else { "arabada" })
+        let kmh = world.get::<VehicleController>(c).map_or_else(
+            || {
+                world
+                    .get::<Velocity>(c)
+                    .map_or(0.0, |v| v.linear.length() * 3.6)
+            },
+            |v| v.current_speed_kmh,
+        );
+        (
+            kmh,
+            if su::is_boat(world, c) {
+                "kayıkta"
+            } else {
+                "arabada"
+            },
+        )
     });
     let mut mode = match speed {
         Some((s, what)) => format!("{what}, {s:.0} km/s · E: in"),
@@ -1189,7 +1461,11 @@ fn draw_hud(world: &mut World, game: &Game) {
         ),
     );
     let banner = match game.won {
-        Some(t) => format!("On beş kristal: {:.0} dakika {:.0} saniye", (t / 60.0).floor(), t % 60.0),
+        Some(t) => format!(
+            "On beş kristal: {:.0} dakika {:.0} saniye",
+            (t / 60.0).floor(),
+            t % 60.0
+        ),
         None if game.note.1 > 0.0 => game.note.0.clone(),
         None => String::new(),
     };
@@ -1197,15 +1473,24 @@ fn draw_hud(world: &mut World, game: &Game) {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.05);
     let mut controls = read_controls(input);
     // Bir düğmeye (tarif, yuva) tıklamak yapı koymasın.
     controls.place &= !gizmo::ui::pointer_over_ui(world);
     step(world, &mut game, dt, controls);
-    let toggle = input.is_key_just_pressed(KeyCode::KeyI as u32) || input.is_key_just_pressed(KeyCode::Tab as u32);
+    let toggle = input.is_key_just_pressed(KeyCode::KeyI as u32)
+        || input.is_key_just_pressed(KeyCode::Tab as u32);
     olcum::timed(world, "panel", |w| update_panel(w, &mut game, toggle));
-    olcum::timed(world, "harita", |w| update_map(w, &mut game, input.is_key_just_pressed(KeyCode::KeyM as u32)));
+    olcum::timed(world, "harita", |w| {
+        update_map(
+            w,
+            &mut game,
+            input.is_key_just_pressed(KeyCode::KeyM as u32),
+        )
+    });
     if input.is_key_just_pressed(KeyCode::KeyH as u32) {
         game.weather.turn();
         game.note = (format!("Hava: {}", game.weather.now.name()), 2.0);
@@ -1215,20 +1500,31 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         let throttle = world
             .get::<VehicleController>(v)
             .map(|c| c.throttle_input - c.brake_input)
-            .or_else(|| world.get::<gizmo::physics::BoatController>(v).map(|b| b.throttle_input))
+            .or_else(|| {
+                world
+                    .get::<gizmo::physics::BoatController>(v)
+                    .map(|b| b.throttle_input)
+            })
             .unwrap_or(0.0);
         (throttle, speed)
     });
     if let Some(sounds) = game.audio.take() {
         let rain = game.weather.rain;
-        olcum::timed(world, "ses", |w| hava::play(w, &sounds, &mut game.sounds, rain, engine));
+        olcum::timed(world, "ses", |w| {
+            hava::play(w, &sounds, &mut game.sounds, rain, engine)
+        });
         game.audio = Some(sounds);
     }
     game.sounds.clear();
     autosave(world, &mut game, dt);
     place_lights_and_camera(world, &mut game, dt);
     olcum::timed(world, "hud", |w| draw_hud(w, &game));
-    olcum::update(world, &mut game.meter, input.is_key_just_pressed(KeyCode::F3 as u32), dt);
+    olcum::update(
+        world,
+        &mut game.meter,
+        input.is_key_just_pressed(KeyCode::F3 as u32),
+        dt,
+    );
     world.insert_resource(game);
 }
 
@@ -1236,7 +1532,9 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
 fn update_map(world: &mut World, game: &mut Game, toggle: bool) {
     let me = focus(world, game);
     let body = game.driving.unwrap_or(game.player);
-    let heading = world.get::<Transform>(body).map_or(Vec3::NEG_Z, |t| t.rotation * Vec3::NEG_Z);
+    let heading = world
+        .get::<Transform>(body)
+        .map_or(Vec3::NEG_Z, |t| t.rotation * Vec3::NEG_Z);
     harita::update(world, &mut game.map, me, heading, toggle);
 }
 
@@ -1251,9 +1549,15 @@ pub fn app() -> App<SimpleSceneState> {
             let font = scene.renderer.default_font();
             // Arazinin dokulu gölgelendiricisi. Derlenmemesi oyunun bir hatası — sınaması
             // `modeller::tests::the_ground_shader_composes`.
-            let surface = scene.renderer.add_ground_surface("dunya_arazi", &modeller::ground_surface()).unwrap_or_else(|e| panic!("{e}"));
+            let surface = scene
+                .renderer
+                .add_ground_surface("dunya_arazi", &modeller::ground_surface())
+                .unwrap_or_else(|e| panic!("{e}"));
             scene.world.insert_resource(modeller::ground_look(surface));
-            let water = scene.renderer.add_surface_material("dunya_su", modeller::WATER_WGSL).unwrap_or_else(|e| panic!("{e}"));
+            let water = scene
+                .renderer
+                .add_surface_material("dunya_su", modeller::WATER_WGSL)
+                .unwrap_or_else(|e| panic!("{e}"));
             scene.world.insert_resource(modeller::water_look(water));
             let game = setup(scene.world, font, true);
             scene.world.insert_resource(game);
@@ -1273,9 +1577,13 @@ pub mod studio {
     /// oyunun kaynağı, uçan kameranın durumu.
     pub fn setup(world: &mut World, renderer: &mut gizmo::renderer::Renderer) {
         let font = renderer.default_font();
-        let surface = renderer.add_ground_surface("dunya_arazi", &modeller::ground_surface()).unwrap_or_else(|e| panic!("{e}"));
+        let surface = renderer
+            .add_ground_surface("dunya_arazi", &modeller::ground_surface())
+            .unwrap_or_else(|e| panic!("{e}"));
         world.insert_resource(modeller::ground_look(surface));
-        let water = renderer.add_surface_material("dunya_su", modeller::WATER_WGSL).unwrap_or_else(|e| panic!("{e}"));
+        let water = renderer
+            .add_surface_material("dunya_su", modeller::WATER_WGSL)
+            .unwrap_or_else(|e| panic!("{e}"));
         world.insert_resource(modeller::water_look(water));
         let game = super::setup(world, font, true);
         world.insert_resource(game);
@@ -1284,7 +1592,9 @@ pub mod studio {
 
     /// ▶'ın her karesi: oyunun kendi karesi.
     pub fn update(world: &mut World, dt: f32, input: &Input) {
-        world.resource_scope(|world, state: &mut SimpleSceneState| super::update(world, state, dt, input));
+        world.resource_scope(|world, state: &mut SimpleSceneState| {
+            super::update(world, state, dt, input)
+        });
     }
 
     /// Gök, sis, yağmur: oyunun kaynağından, her kare.
@@ -1309,12 +1619,19 @@ fn frame_settings(game: &World, renderer: &mut gizmo::renderer::Renderer) {
         // kayboluyor ve her şey mavimsi bir pastele dönüyordu (gölgedeki çim güneştekiyle
         // aynı renkteydi). Gerçek bir açık gökte gökten gelen, güneşinkinin beşte biri
         // kadar. Gece, ışığın hepsi gökten olduğu için kısılmıyor.
-        let day = ((g.time_of_day - 0.25) * std::f32::consts::TAU).sin().clamp(0.0, 1.0);
-        renderer.sky = Some(Sky::gradient(zenith, horizon, ground).with_intensity(1.0 - 0.68 * day.sqrt()));
+        let day = ((g.time_of_day - 0.25) * std::f32::consts::TAU)
+            .sin()
+            .clamp(0.0, 1.0);
+        renderer.sky =
+            Some(Sky::gradient(zenith, horizon, ground).with_intensity(1.0 - 0.68 * day.sqrt()));
         renderer.fog = Some(Fog::new(horizon, w.fog_density(0.0016)).with_height(0.03, 0.0));
         // Yağmur: kameranın çevresine bu karenin damlaları.
         if w.rain > 0.02 {
-            let (eye, ahead) = game.get::<Transform>(g.camera).map_or((Vec3::ZERO, Vec3::NEG_Z), |t| (t.position, Camera::front(t.rotation)));
+            let (eye, ahead) = game
+                .get::<Transform>(g.camera)
+                .map_or((Vec3::ZERO, Vec3::NEG_Z), |t| {
+                    (t.position, Camera::front(t.rotation))
+                });
             let drops = hava::raindrops(eye, ahead, w.rain, g.clock);
             if let Some(particles) = &renderer.gpu_particles {
                 particles.spawn_particles(&renderer.queue, &drops);
@@ -1331,14 +1648,23 @@ fn frame_settings(game: &World, renderer: &mut gizmo::renderer::Renderer) {
 fn autopilot(world: &World, game: &Game, drive_straight: bool) -> Controls {
     let me = focus(world, game);
     if drive_straight {
-        return Controls { my: 0.8, mx: 0.0, ..Default::default() };
+        return Controls {
+            my: 0.8,
+            mx: 0.0,
+            ..Default::default()
+        };
     }
     let target = world
         .query::<(&Crystal, &Transform)>()
         .iter()
         .map(|(_, t)| t.position)
         .min_by(|a, b| a.distance(me).total_cmp(&b.distance(me)));
-    let Some(target) = target else { return Controls { my: 1.0, ..Default::default() } };
+    let Some(target) = target else {
+        return Controls {
+            my: 1.0,
+            ..Default::default()
+        };
+    };
     let (forward, right) = camera_axes(game);
     let d = Vec3::new(target.x - me.x, 0.0, target.z - me.z).normalize_or_zero();
     // Yolda, erişimde bir ağaç ya da kaya varsa kes — bir oyuncunun yapacağı gibi.
@@ -1346,7 +1672,13 @@ fn autopilot(world: &World, game: &Game, drive_straight: bool) -> Controls {
         .query::<(&Gatherable, &Transform)>()
         .iter()
         .any(|(_, t)| Vec2::new(t.position.x - me.x, t.position.z - me.z).length() < 2.6);
-    Controls { mx: d.dot(right), my: d.dot(forward), jump: game.clock % 1.5 < 0.02, gather, ..Default::default() }
+    Controls {
+        mx: d.dot(right),
+        my: d.dot(forward),
+        jump: game.clock % 1.5 < 0.02,
+        gather,
+        ..Default::default()
+    }
 }
 
 /// `--test`: iki dakika yürüyerek kristal topla, sonra arabayla bir dakika hücre sınırlarını geç.
@@ -1355,7 +1687,10 @@ pub fn self_test() -> bool {
     let game = setup(&mut world, HeadlessFrames::font(), false);
     world.insert_resource(game);
     // Haritanın işaretleri pencerenin boyuyla yerleşiyor: sınamanın da bir penceresi varmış gibi.
-    world.insert_resource(gizmo::core::window::WindowInfo { width: 1280.0, height: 800.0 });
+    world.insert_resource(gizmo::core::window::WindowInfo {
+        width: 1280.0,
+        height: 800.0,
+    });
     let mut run = HeadlessFrames::new(world);
     let dt = 1.0 / 60.0;
     let mut deepest_walk = f32::MAX;
@@ -1658,18 +1993,31 @@ pub fn self_test() -> bool {
             }
         });
         if let Some((ok, text)) = built_check {
-            build_ok = if frame == build_at { ok } else { build_ok && ok };
-            build_report = if build_report.is_empty() { text } else { format!("{build_report}; {text}") };
+            build_ok = if frame == build_at {
+                ok
+            } else {
+                build_ok && ok
+            };
+            build_report = if build_report.is_empty() {
+                text
+            } else {
+                format!("{build_report}; {text}")
+            };
         }
         let game = run.world.get_resource::<Game>().expect("oyun");
         if game.driving.is_none() {
             clips_seen.extend(karakter::wanted_clip(&run.world, game.player));
         }
-        if let (Some((animal, _)), true) = (flee, (village_at + 130..village_at + 300).contains(&frame)) {
+        if let (Some((animal, _)), true) =
+            (flee, (village_at + 130..village_at + 300).contains(&frame))
+        {
             flee_clips.extend(karakter::wanted_clip(&run.world, animal));
         }
         let p = focus(&run.world, &game);
-        if let (Some((boat, _)), true) = (boat_start, (boat_at + 90..boat_at + 60 * 7).contains(&frame)) {
+        if let (Some((boat, _)), true) = (
+            boat_start,
+            (boat_at + 90..boat_at + 60 * 7).contains(&frame),
+        ) {
             if let Some(t) = run.world.get::<Transform>(boat) {
                 boat_y = (boat_y.0.min(t.position.y), boat_y.1.max(t.position.y));
             }
@@ -1698,17 +2046,25 @@ pub fn self_test() -> bool {
         }
     }
     let game = run.world.get_resource::<Game>().expect("oyun");
-    let bag = run.world.get::<Inventory>(game.player).cloned().unwrap_or_default();
+    let bag = run
+        .world
+        .get::<Inventory>(game.player)
+        .cloned()
+        .unwrap_or_default();
     let crystals_taken = game.collected.iter().filter(|id| id.2 == 0).count() as u32;
     // Başlangıçta bırakılan, hiç sürülmeyen arabalar: hücreleri silinince düşüyorlardı (6,9 km);
     // şimdi hücre yokken bekletiliyorlar, yerlerinde.
     let parked_ok = game.cars[1..].iter().all(|&car| {
-        run.world.get::<Transform>(car).is_some_and(|t| t.position.y > height(t.position.x, t.position.z) - 0.5)
+        run.world
+            .get::<Transform>(car)
+            .is_some_and(|t| t.position.y > height(t.position.x, t.position.z) - 0.5)
     });
     let (wood, stone) = (bag.count("odun"), bag.count("tas"));
     // Yürüdü, durdu, konuştu, kurdu, topladı: her birinin klibi istendi; köylülerin hepsinde karakter.
     // (Otomatik pilot tam hızda, 6 m/s: koşuyor.)
-    let clips_ok = ["Idle", "Interact", "Use_Item", "PickUp"].iter().all(|c| clips_seen.contains(c))
+    let clips_ok = ["Idle", "Interact", "Use_Item", "PickUp"]
+        .iter()
+        .all(|c| clips_seen.contains(c))
         && (clips_seen.contains("Walking_A") || clips_seen.contains("Running_A"))
         && villagers_dressed.1 > 0
         && villagers_dressed.0 == villagers_dressed.1
@@ -1738,7 +2094,10 @@ pub fn self_test() -> bool {
         && clips_ok
         && rail_ok;
     println!("dunya --test: canlılar: {village_report}; {animals_seen} hayvan, en yakını üç saniyede {fled:.1} m kaçtı; bırakılan arabalar yerinde: {parked_ok}");
-    println!("dunya --test: su: {boat_report}; {swim_report}; yüzerken zeminin en çok {:.2} m altında", -deepest_swim.min(0.0));
+    println!(
+        "dunya --test: su: {boat_report}; {swim_report}; yüzerken zeminin en çok {:.2} m altında",
+        -deepest_swim.min(0.0)
+    );
     println!("dunya --test: hava: {weather_report}; harita köyde {map_marks} işaret, köy görünüyor: {map_village}");
     let mut seen: Vec<&str> = clips_seen.iter().copied().collect();
     seen.sort_unstable();
@@ -1750,7 +2109,10 @@ pub fn self_test() -> bool {
     );
     println!("dunya --test: köprü: {rail_report}");
     if let Some(r) = olcum::report(&run.world) {
-        println!("dunya --test: ölçüm (son iki saniye, penceresiz): {}", r.replace('\n', " | "));
+        println!(
+            "dunya --test: ölçüm (son iki saniye, penceresiz): {}",
+            r.replace('\n', " | ")
+        );
     }
     println!("dunya --test: inşa: {build_report}; çite yürüyüş en çok {pushed_through:.2} m (çit 2,6 m önde)");
     println!(

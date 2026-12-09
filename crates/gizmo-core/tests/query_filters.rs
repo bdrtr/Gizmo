@@ -111,7 +111,11 @@ fn or_with_table_operands_still_works() {
         .map(|m| m.0)
         .collect();
     got.sort();
-    assert_eq!(got, vec![1, 2], "the common Or<With<table>,...> case must still work");
+    assert_eq!(
+        got,
+        vec![1, 2],
+        "the common Or<With<table>,...> case must still work"
+    );
     let _ = c;
 }
 
@@ -147,5 +151,8 @@ fn iter_chunks_works_on_plain_data_and_table_filter() {
     w2.add_component(b, Marker(2)); // no TableA → different archetype
     let q2 = w2.query_filtered::<&Marker, With<TableA>>();
     let total2: usize = q2.iter_chunks().map(|s| s.len()).sum();
-    assert_eq!(total2, 1, "table With selects the archetype; chunks yields only it");
+    assert_eq!(
+        total2, 1,
+        "table With selects the archetype; chunks yields only it"
+    );
 }

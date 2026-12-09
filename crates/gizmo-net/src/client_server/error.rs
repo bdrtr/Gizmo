@@ -79,7 +79,10 @@ mod tests {
             .parse::<std::net::SocketAddr>()
             .unwrap_err();
         let net: NetError = parse_err.into();
-        assert!(matches!(net, NetError::AddrParse(_)), "yanlış varyanta eşlendi");
+        assert!(
+            matches!(net, NetError::AddrParse(_)),
+            "yanlış varyanta eşlendi"
+        );
         assert!(!net.to_string().is_empty(), "Display boş olmamalı");
         let src = net.source().expect("AddrParse kaynağı olmalı");
         assert!(
@@ -98,7 +101,11 @@ mod tests {
         let inner = src
             .downcast_ref::<std::io::Error>()
             .expect("source io::Error olmalı");
-        assert_eq!(inner.kind(), std::io::ErrorKind::AddrInUse, "io hata türü korunmalı");
+        assert_eq!(
+            inner.kind(),
+            std::io::ErrorKind::AddrInUse,
+            "io hata türü korunmalı"
+        );
     }
 
     // Dört varyantın Display'i boş olmamalı ve birbirinden AYIRT EDİLEBİLİR olmalı —
@@ -112,16 +119,23 @@ mod tests {
                 .duration_since(std::time::SystemTime::now())
                 .unwrap_err(),
         );
-        let transport =
-            NetError::Transport(Box::new(std::io::Error::other("t")));
+        let transport = NetError::Transport(Box::new(std::io::Error::other("t")));
 
-        let msgs = [addr.to_string(), io.to_string(), time.to_string(), transport.to_string()];
+        let msgs = [
+            addr.to_string(),
+            io.to_string(),
+            time.to_string(),
+            transport.to_string(),
+        ];
         for m in &msgs {
             assert!(!m.is_empty(), "hata mesajı boş olmamalı");
         }
         for i in 0..msgs.len() {
             for j in (i + 1)..msgs.len() {
-                assert_ne!(msgs[i], msgs[j], "varyant mesajları ayırt edilebilir olmalı");
+                assert_ne!(
+                    msgs[i], msgs[j],
+                    "varyant mesajları ayırt edilebilir olmalı"
+                );
             }
         }
     }

@@ -148,7 +148,10 @@ fn insert_outside_the_fat_box_rebins() {
     for i in 0..32u32 {
         t.insert(i, boxx(i as f32 * 4.0, 0.0, 0.0, 1.0));
     }
-    assert!(t.insert(3, boxx(500.0, 0.0, 0.0, 1.0)), "a big move must re-bin");
+    assert!(
+        t.insert(3, boxx(500.0, 0.0, 0.0, 1.0)),
+        "a big move must re-bin"
+    );
 
     let mut out = vec![];
     t.query_aabb(&boxx(500.0, 0.0, 0.0, 2.0), &mut out);
@@ -170,7 +173,10 @@ fn remove_then_query_does_not_return_the_key() {
     }
     let nodes_before = t.nodes.len();
     assert!(t.remove(5));
-    assert!(!t.remove(5), "removing twice must report the second as a no-op");
+    assert!(
+        !t.remove(5),
+        "removing twice must report the second as a no-op"
+    );
     assert!(!t.contains(5));
     assert_eq!(t.len(), 15);
 
@@ -259,7 +265,11 @@ fn random_frustum(rng: &mut Lcg) -> Frustum {
         rng.f32_in(-1.0, 1.0),
         rng.f32_in(-1.0, 1.0),
     );
-    let dir = if dir.length_squared() < 1e-4 { Vec3::NEG_Z } else { dir.normalize() };
+    let dir = if dir.length_squared() < 1e-4 {
+        Vec3::NEG_Z
+    } else {
+        dir.normalize()
+    };
     cam(eye, eye + dir, rng.f32_in(20.0, 800.0))
 }
 
@@ -354,7 +364,10 @@ fn random_ops_then_query_matches_brute_force() {
                             rng.f32_in(-0.3, 0.3),
                             rng.f32_in(-0.3, 0.3),
                         );
-                        let moved = Aabb::new(a.min + gizmo_math::Vec3A::from(d), a.max + gizmo_math::Vec3A::from(d));
+                        let moved = Aabb::new(
+                            a.min + gizmo_math::Vec3A::from(d),
+                            a.max + gizmo_math::Vec3A::from(d),
+                        );
                         t.insert(k, moved);
                         mirror[k as usize] = Some(moved);
                     }
@@ -382,7 +395,11 @@ fn random_ops_then_query_matches_brute_force() {
                 .enumerate()
                 .filter_map(|(i, a)| a.map(|a| (i as u32, a)))
                 .collect();
-            assert_eq!(t.len(), live.len(), "seed {seed} step {step}: key count drifted");
+            assert_eq!(
+                t.len(),
+                live.len(),
+                "seed {seed} step {step}: key count drifted"
+            );
 
             let f = random_frustum(&mut rng);
             let mut got = vec![];
@@ -391,7 +408,10 @@ fn random_ops_then_query_matches_brute_force() {
             // (b) every returned key is live and returned once.
             let mut seen = std::collections::HashSet::new();
             for &k in &got {
-                assert!(seen.insert(k), "seed {seed} step {step}: key {k} returned twice");
+                assert!(
+                    seen.insert(k),
+                    "seed {seed} step {step}: key {k} returned twice"
+                );
                 assert!(
                     mirror[k as usize].is_some(),
                     "seed {seed} step {step}: dead key {k} returned"
@@ -444,7 +464,11 @@ fn a_frustum_containing_everything_returns_every_key_exactly_once() {
         t.insert(i, boxx(i as f32 * 0.1 - 25.0, 0.0, -30.0, 0.2));
     }
     // A camera far enough back that the whole cluster is strictly inside every plane.
-    let f = cam(Vec3::new(0.0, 0.0, 400.0), Vec3::new(0.0, 0.0, -30.0), 5000.0);
+    let f = cam(
+        Vec3::new(0.0, 0.0, 400.0),
+        Vec3::new(0.0, 0.0, -30.0),
+        5000.0,
+    );
     let mut out = vec![];
     t.query_frustum(&f, &mut out);
     assert_eq!(out.len(), 500, "expected every key exactly once");
@@ -466,9 +490,15 @@ fn degenerate_boxes_are_still_never_missed() {
     // 0: a box far larger than the frustum, swallowing the camera whole.
     t.insert(0, boxx(0.0, 0.0, 0.0, 5000.0));
     // 1: a degenerate point box on the view axis.
-    t.insert(1, Aabb::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 0.0)));
+    t.insert(
+        1,
+        Aabb::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 0.0)),
+    );
     // 2: a flat plane box (zero thickness) — a ground quad.
-    t.insert(2, Aabb::new(Vec3::new(-100.0, 0.0, -100.0), Vec3::new(100.0, 0.0, 100.0)));
+    t.insert(
+        2,
+        Aabb::new(Vec3::new(-100.0, 0.0, -100.0), Vec3::new(100.0, 0.0, 100.0)),
+    );
     // 3: something plainly out of view.
     t.insert(3, boxx(0.0, 0.0, 900.0, 1.0));
 
@@ -481,8 +511,14 @@ fn degenerate_boxes_are_still_never_missed() {
     // And it agrees with the exact per-box test, in both directions, at margin 0.
     let tight = vec![
         (0u32, boxx(0.0, 0.0, 0.0, 5000.0)),
-        (1, Aabb::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 0.0))),
-        (2, Aabb::new(Vec3::new(-100.0, 0.0, -100.0), Vec3::new(100.0, 0.0, 100.0))),
+        (
+            1,
+            Aabb::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 0.0)),
+        ),
+        (
+            2,
+            Aabb::new(Vec3::new(-100.0, 0.0, -100.0), Vec3::new(100.0, 0.0, 100.0)),
+        ),
         (3, boxx(0.0, 0.0, 900.0, 1.0)),
     ];
     assert_eq!(got, brute_force(&tight, &f));
@@ -505,12 +541,18 @@ fn an_empty_aabb_is_refused_in_both_profiles() {
     assert_eq!(t.len(), 1);
 
     // An inverted box (min > max on one axis only) is the same refusal.
-    assert!(!t.insert(2, Aabb::new(Vec3::new(5.0, -1.0, -1.0), Vec3::new(-5.0, 1.0, 1.0))));
+    assert!(!t.insert(
+        2,
+        Aabb::new(Vec3::new(5.0, -1.0, -1.0), Vec3::new(-5.0, 1.0, 1.0))
+    ));
     assert!(!t.contains(2));
 
     // The tree the refused keys never joined is still intact and still usable.
     assert_eq!(t.len(), 1);
-    assert!(t.insert(1, boxx(10.0, 0.0, 0.0, 1.0)), "the key is still free afterwards");
+    assert!(
+        t.insert(1, boxx(10.0, 0.0, 0.0, 1.0)),
+        "the key is still free afterwards"
+    );
     assert!(t.contains(1));
     #[cfg(debug_assertions)]
     t.validate();
@@ -526,7 +568,11 @@ fn query_frusta_is_a_sorted_deduplicated_union() {
     }
     let a = cam(Vec3::new(0.0, 0.0, 40.0), Vec3::new(0.0, 0.0, -40.0), 500.0);
     let b = cam(Vec3::new(0.0, 0.0, 41.0), Vec3::new(0.0, 0.0, -40.0), 500.0);
-    let c = cam(Vec3::new(900.0, 0.0, 0.0), Vec3::new(1000.0, 0.0, 0.0), 100.0);
+    let c = cam(
+        Vec3::new(900.0, 0.0, 0.0),
+        Vec3::new(1000.0, 0.0, 0.0),
+        100.0,
+    );
 
     let mut single = vec![];
     t.query_frustum(&a, &mut single);
@@ -535,7 +581,10 @@ fn query_frusta_is_a_sorted_deduplicated_union() {
 
     let mut union = vec![];
     t.query_frusta(&[a, b, c], &mut union);
-    assert!(union.windows(2).all(|w| w[0] < w[1]), "must be sorted and deduplicated");
+    assert!(
+        union.windows(2).all(|w| w[0] < w[1]),
+        "must be sorted and deduplicated"
+    );
     for k in single {
         assert!(union.binary_search(&k).is_ok());
     }

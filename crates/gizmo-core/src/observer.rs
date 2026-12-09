@@ -210,8 +210,7 @@ impl<E: EntityEvent> EntityObserverMap
 /// [`EntityListener`]: a global event is delivered to a flat list rather than walked up a
 /// hierarchy, so there is no second recipient to hand a second copy to and therefore no
 /// `Clone` bound on the event type. An event holding a `Vec` costs nothing to publish.
-pub type GlobalListener<E> =
-    Box<dyn FnMut(&mut crate::world::World, &E) + Send + Sync + 'static>;
+pub type GlobalListener<E> = Box<dyn FnMut(&mut crate::world::World, &E) + Send + Sync + 'static>;
 
 /// A user-defined event delivered to listeners attached to individual entities
 /// (`World::observe`) and dispatched by `World::trigger`, as opposed to an
@@ -251,7 +250,9 @@ pub trait EntityEvent: Send + Sync + 'static + Clone {
     /// This is read once per step of the walk, so an implementation that returns different
     /// answers at different times gets an unspecified walk rather than an interesting one —
     /// return a constant, or a value fixed when the event is constructed.
-    fn can_propagate(&self) -> bool { false }
+    fn can_propagate(&self) -> bool {
+        false
+    }
 
     /// **The event's path**: the entity the walk goes to after `from`, when the event
     /// [propagates](Self::can_propagate) — `None` ends it.
@@ -263,7 +264,9 @@ pub trait EntityEvent: Send + Sync + 'static + Clone {
     /// answer: a dead entity, a listener that called `stop_propagation` and an entity already
     /// visited end it whatever path this draws.
     fn propagate_to(&self, world: &crate::world::World, from: Entity) -> Option<Entity> {
-        world.get::<crate::component::Parent>(from).map(|parent| parent.0)
+        world
+            .get::<crate::component::Parent>(from)
+            .map(|parent| parent.0)
     }
 }
 
@@ -314,8 +317,8 @@ impl<E: Clone, T> Clone for On<E, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::World;
     use crate::component::Component;
+    use crate::world::World;
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone)]
@@ -395,16 +398,38 @@ mod tests {
         let log = watch::<Health>(&mut world);
 
         let e = world.spawn_bundle((Health(100.0),));
-        assert_eq!(log.lock().unwrap().inserted, vec![e.id()], "the first write is an insert");
-        assert!(log.lock().unwrap().replaced.is_empty(), "…and not a replace");
+        assert_eq!(
+            log.lock().unwrap().inserted,
+            vec![e.id()],
+            "the first write is an insert"
+        );
+        assert!(
+            log.lock().unwrap().replaced.is_empty(),
+            "…and not a replace"
+        );
 
         world.add_component(e, Health(50.0));
-        assert_eq!(log.lock().unwrap().replaced, vec![e.id()], "the second write is a replace");
-        assert_eq!(log.lock().unwrap().inserted, vec![e.id()], "…and not a second insert");
+        assert_eq!(
+            log.lock().unwrap().replaced,
+            vec![e.id()],
+            "the second write is a replace"
+        );
+        assert_eq!(
+            log.lock().unwrap().inserted,
+            vec![e.id()],
+            "…and not a second insert"
+        );
 
         world.add_component(e, Health(25.0));
-        assert_eq!(log.lock().unwrap().replaced, vec![e.id(); 2], "every later write replaces");
-        assert!(log.lock().unwrap().removed.is_empty(), "nothing was detached");
+        assert_eq!(
+            log.lock().unwrap().replaced,
+            vec![e.id(); 2],
+            "every later write replaces"
+        );
+        assert!(
+            log.lock().unwrap().removed.is_empty(),
+            "nothing was detached"
+        );
     }
 
     /// The same partition on **SparseSet** storage, which computes `existed` itself instead of
@@ -443,12 +468,23 @@ mod tests {
         let log = watch::<Health>(&mut world);
 
         let a = world.spawn_bundle((Health(1.0),));
-        assert!(log.lock().unwrap().removed.is_empty(), "spawning fired the remove observer");
+        assert!(
+            log.lock().unwrap().removed.is_empty(),
+            "spawning fired the remove observer"
+        );
         world.remove_component::<Health>(a);
-        assert_eq!(log.lock().unwrap().removed, vec![a.id()], "remove_component");
+        assert_eq!(
+            log.lock().unwrap().removed,
+            vec![a.id()],
+            "remove_component"
+        );
 
         let b = world.spawn_bundle((Health(2.0),));
-        assert_eq!(log.lock().unwrap().removed, vec![a.id()], "spawning fired it again");
+        assert_eq!(
+            log.lock().unwrap().removed,
+            vec![a.id()],
+            "spawning fired it again"
+        );
         world.despawn(b);
         assert_eq!(log.lock().unwrap().removed, vec![a.id(), b.id()], "despawn");
 
@@ -476,8 +512,16 @@ mod tests {
         assert!(table.lock().unwrap().removed.is_empty());
         world.remove_bundle::<(Health, Sparse)>(e);
 
-        assert_eq!(table.lock().unwrap().removed, vec![e.id()], "the Table component");
-        assert_eq!(sparse.lock().unwrap().removed, vec![e.id()], "the sparse component");
+        assert_eq!(
+            table.lock().unwrap().removed,
+            vec![e.id()],
+            "the Table component"
+        );
+        assert_eq!(
+            sparse.lock().unwrap().removed,
+            vec![e.id()],
+            "the sparse component"
+        );
         // And the data really is gone — the notification is not standing in for the removal.
         assert!(world.query_entity::<&Health>(e).is_none());
     }
@@ -494,7 +538,10 @@ mod tests {
 
         let e = world.spawn_bundle((Poison,));
         world.remove_bundle::<(Health, Poison)>(e);
-        assert!(log.lock().unwrap().removed.is_empty(), "announced a removal that did not happen");
+        assert!(
+            log.lock().unwrap().removed.is_empty(),
+            "announced a removal that did not happen"
+        );
     }
 
     /// `insert_batch` obeys the same partition — the third dispatch site, and the one whose
@@ -510,8 +557,16 @@ mod tests {
         world.insert_batch(&[a, b], Health(9.0));
 
         let seen = log.lock().unwrap();
-        assert_eq!(seen.replaced, vec![a.id()], "the entity that had one was replaced");
-        assert_eq!(seen.inserted, vec![a.id(), b.id()], "the entity that did not was inserted");
+        assert_eq!(
+            seen.replaced,
+            vec![a.id()],
+            "the entity that had one was replaced"
+        );
+        assert_eq!(
+            seen.inserted,
+            vec![a.id(), b.id()],
+            "the entity that did not was inserted"
+        );
     }
 
     /// Each marker registers on its **own** list, so an observer never hears another phase.
@@ -528,7 +583,11 @@ mod tests {
 
         let e = world.spawn_bundle((Poison,));
         world.add_component(e, Poison);
-        assert_eq!(*only_removes.lock().unwrap(), 0, "an insert or a replace woke the remove observer");
+        assert_eq!(
+            *only_removes.lock().unwrap(),
+            0,
+            "an insert or a replace woke the remove observer"
+        );
 
         world.remove_component::<Poison>(e);
         assert_eq!(*only_removes.lock().unwrap(), 1);
@@ -626,8 +685,15 @@ mod tests {
         world.observe::<Ping, _>(keep, move |_w: &mut World, _on| {
             *f.lock().unwrap() += 1;
         });
-        world.trigger(Ping { target: keep, bubble: false });
-        assert_eq!(*fired.lock().unwrap(), 1, "the surviving entity still gets its events");
+        world.trigger(Ping {
+            target: keep,
+            bubble: false,
+        });
+        assert_eq!(
+            *fired.lock().unwrap(),
+            1,
+            "the surviving entity still gets its events"
+        );
     }
 
     /// **The entity-event listener gets a usable `&mut World`** — the capability the whole
@@ -644,8 +710,15 @@ mod tests {
         });
 
         let before = world.entity_count();
-        world.trigger(Ping { target: e, bubble: false });
-        assert_eq!(world.entity_count(), before + 1, "the listener could not reach the world");
+        world.trigger(Ping {
+            target: e,
+            bubble: false,
+        });
+        assert_eq!(
+            world.entity_count(),
+            before + 1,
+            "the listener could not reach the world"
+        );
     }
 
     /// A listener that triggers the **same** event back at its **own** entity terminates.
@@ -665,11 +738,21 @@ mod tests {
         let counter = hits.clone();
         world.observe::<Ping, _>(e, move |world: &mut World, on| {
             *counter.lock().unwrap() += 1;
-            world.trigger(Ping { target: on.entity, bubble: false });
+            world.trigger(Ping {
+                target: on.entity,
+                bubble: false,
+            });
         });
 
-        world.trigger(Ping { target: e, bubble: false });
-        assert_eq!(*hits.lock().unwrap(), 1, "the nested trigger re-entered the same listener");
+        world.trigger(Ping {
+            target: e,
+            bubble: false,
+        });
+        assert_eq!(
+            *hits.lock().unwrap(),
+            1,
+            "the nested trigger re-entered the same listener"
+        );
     }
 
     /// **The whole entity's list is detached, not just the listener currently running.**
@@ -694,11 +777,21 @@ mod tests {
             second.lock().unwrap().push(2);
             // The nested dispatch must find nothing: listener 1 has run, but the entity's list
             // belongs to the outer dispatch until it finishes.
-            world.trigger(Ping { target: on.entity, bubble: false });
+            world.trigger(Ping {
+                target: on.entity,
+                bubble: false,
+            });
         });
 
-        world.trigger(Ping { target: e, bubble: false });
-        assert_eq!(*runs.lock().unwrap(), vec![1, 2], "a finished listener was re-run by a nested trigger");
+        world.trigger(Ping {
+            target: e,
+            bubble: false,
+        });
+        assert_eq!(
+            *runs.lock().unwrap(),
+            vec![1, 2],
+            "a finished listener was re-run by a nested trigger"
+        );
     }
 
     /// A listener registered from **inside** a dispatch lands after the ones already there, and
@@ -718,10 +811,24 @@ mod tests {
             });
         });
 
-        world.trigger(Ping { target: e, bubble: false });
-        assert_eq!(*runs.lock().unwrap(), vec![1], "the new listener ran during its own registration");
-        world.trigger(Ping { target: e, bubble: false });
-        assert_eq!(*runs.lock().unwrap(), vec![1, 1, 2], "registration order was not preserved");
+        world.trigger(Ping {
+            target: e,
+            bubble: false,
+        });
+        assert_eq!(
+            *runs.lock().unwrap(),
+            vec![1],
+            "the new listener ran during its own registration"
+        );
+        world.trigger(Ping {
+            target: e,
+            bubble: false,
+        });
+        assert_eq!(
+            *runs.lock().unwrap(),
+            vec![1, 1, 2],
+            "registration order was not preserved"
+        );
     }
 
     /// …and the listener is **put back**, so the next trigger reaches it again. The detachment
@@ -734,12 +841,25 @@ mod tests {
         let counter = hits.clone();
         world.observe::<Ping, _>(e, move |world: &mut World, on| {
             *counter.lock().unwrap() += 1;
-            world.trigger(Ping { target: on.entity, bubble: false });
+            world.trigger(Ping {
+                target: on.entity,
+                bubble: false,
+            });
         });
 
-        world.trigger(Ping { target: e, bubble: false });
-        world.trigger(Ping { target: e, bubble: false });
-        assert_eq!(*hits.lock().unwrap(), 2, "the listener was lost by the first dispatch");
+        world.trigger(Ping {
+            target: e,
+            bubble: false,
+        });
+        world.trigger(Ping {
+            target: e,
+            bubble: false,
+        });
+        assert_eq!(
+            *hits.lock().unwrap(),
+            2,
+            "the listener was lost by the first dispatch"
+        );
     }
 
     /// A nested trigger at a **different** entity does run — the detachment is per entity, and
@@ -757,11 +877,17 @@ mod tests {
         });
         world.observe::<Ping, _>(first, move |world: &mut World, _on| {
             a.lock().unwrap().push(1);
-            world.trigger(Ping { target: second, bubble: false });
+            world.trigger(Ping {
+                target: second,
+                bubble: false,
+            });
             a.lock().unwrap().push(3);
         });
 
-        world.trigger(Ping { target: first, bubble: false });
+        world.trigger(Ping {
+            target: first,
+            bubble: false,
+        });
         assert_eq!(
             *order.lock().unwrap(),
             vec![1, 2, 3],
@@ -790,9 +916,20 @@ mod tests {
         });
 
         let before = world.entity_count();
-        world.trigger(Ping { target: child, bubble: true });
-        assert_eq!(*seen.lock().unwrap(), vec![child.id(), parent.id()], "the walk");
-        assert_eq!(world.entity_count(), before + 2, "both hops reached the world");
+        world.trigger(Ping {
+            target: child,
+            bubble: true,
+        });
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![child.id(), parent.id()],
+            "the walk"
+        );
+        assert_eq!(
+            world.entity_count(),
+            before + 2,
+            "both hops reached the world"
+        );
     }
 
     /// Builds `root -> mid -> leaf` and returns the three, root first.
@@ -808,7 +945,11 @@ mod tests {
 
     /// Registers a listener on each of `entities` that records its index, and optionally stops
     /// the walk at one of them.
-    fn record_walk(world: &mut World, entities: &[Entity], stop_at: Option<usize>) -> Arc<Mutex<Vec<usize>>> {
+    fn record_walk(
+        world: &mut World,
+        entities: &[Entity],
+        stop_at: Option<usize>,
+    ) -> Arc<Mutex<Vec<usize>>> {
         let trail = Arc::new(Mutex::new(Vec::new()));
         for (index, entity) in entities.iter().enumerate() {
             let t = trail.clone();
@@ -833,15 +974,25 @@ mod tests {
         let mut world = World::new();
         let [root, mid, leaf] = three_deep(&mut world);
         let free = record_walk(&mut world, &[leaf, mid, root], None);
-        world.trigger(Ping { target: leaf, bubble: true });
+        world.trigger(Ping {
+            target: leaf,
+            bubble: true,
+        });
         assert_eq!(*free.lock().unwrap(), vec![0, 1, 2], "the uncancelled walk");
 
         let mut world = World::new();
         let [root, mid, leaf] = three_deep(&mut world);
         // Index 1 is `mid`: stop there, and `root` must never hear it.
         let stopped = record_walk(&mut world, &[leaf, mid, root], Some(1));
-        world.trigger(Ping { target: leaf, bubble: true });
-        assert_eq!(*stopped.lock().unwrap(), vec![0, 1], "the walk continued past the veto");
+        world.trigger(Ping {
+            target: leaf,
+            bubble: true,
+        });
+        assert_eq!(
+            *stopped.lock().unwrap(),
+            vec![0, 1],
+            "the walk continued past the veto"
+        );
     }
 
     /// Stopping at the **target** means the ancestors hear nothing at all.
@@ -850,7 +1001,10 @@ mod tests {
         let mut world = World::new();
         let [root, mid, leaf] = three_deep(&mut world);
         let trail = record_walk(&mut world, &[leaf, mid, root], Some(0));
-        world.trigger(Ping { target: leaf, bubble: true });
+        world.trigger(Ping {
+            target: leaf,
+            bubble: true,
+        });
         assert_eq!(*trail.lock().unwrap(), vec![0]);
     }
 
@@ -873,8 +1027,15 @@ mod tests {
             second.lock().unwrap().push(2);
         });
 
-        world.trigger(Ping { target: leaf, bubble: true });
-        assert_eq!(*seen.lock().unwrap(), vec![1, 2], "the second listener on the target was skipped");
+        world.trigger(Ping {
+            target: leaf,
+            bubble: true,
+        });
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![1, 2],
+            "the second listener on the target was skipped"
+        );
     }
 
     /// **A nested walk answers for itself.** An inner dispatch that stops propagation must not
@@ -896,13 +1057,19 @@ mod tests {
                 t.lock().unwrap().push(index);
                 if index == 0 {
                     // A different, unrelated dispatch that cancels itself.
-                    world.trigger(Ping { target: other, bubble: false });
+                    world.trigger(Ping {
+                        target: other,
+                        bubble: false,
+                    });
                 }
             });
         }
         world.observe::<Ping, _>(other, |world: &mut World, _on| world.stop_propagation());
 
-        world.trigger(Ping { target: leaf, bubble: true });
+        world.trigger(Ping {
+            target: leaf,
+            bubble: true,
+        });
         assert_eq!(
             *trail.lock().unwrap(),
             vec![0, 1, 2],
@@ -918,8 +1085,15 @@ mod tests {
         let [root, mid, leaf] = three_deep(&mut world);
         let trail = record_walk(&mut world, &[leaf, mid, root], None);
         world.stop_propagation();
-        world.trigger(Ping { target: leaf, bubble: true });
-        assert_eq!(*trail.lock().unwrap(), vec![0, 1, 2], "a stale flag truncated the next walk");
+        world.trigger(Ping {
+            target: leaf,
+            bubble: true,
+        });
+        assert_eq!(
+            *trail.lock().unwrap(),
+            vec![0, 1, 2],
+            "a stale flag truncated the next walk"
+        );
     }
 
     /// An untargeted event carrying a non-`Clone` payload — the bound the global path drops.
@@ -943,7 +1117,9 @@ mod tests {
             second.lock().unwrap().push(format!("2:{}", e.name));
         });
 
-        world.trigger_global(LevelLoaded { name: "hangar".into() });
+        world.trigger_global(LevelLoaded {
+            name: "hangar".into(),
+        });
         assert_eq!(*seen.lock().unwrap(), vec!["1:hangar", "2:hangar"]);
     }
 
@@ -982,12 +1158,24 @@ mod tests {
         world.observe_global::<LevelLoaded, _>(move |world: &mut World, _e| {
             *s.lock().unwrap() += 1;
             world.trigger_global(Other);
-            world.trigger_global(LevelLoaded { name: "again".into() });
+            world.trigger_global(LevelLoaded {
+                name: "again".into(),
+            });
         });
 
-        world.trigger_global(LevelLoaded { name: "first".into() });
-        assert_eq!(*same.lock().unwrap(), 1, "the same type re-entered its own dispatch");
-        assert_eq!(*other.lock().unwrap(), 1, "a different type failed to run nested");
+        world.trigger_global(LevelLoaded {
+            name: "first".into(),
+        });
+        assert_eq!(
+            *same.lock().unwrap(),
+            1,
+            "the same type re-entered its own dispatch"
+        );
+        assert_eq!(
+            *other.lock().unwrap(),
+            1,
+            "a different type failed to run nested"
+        );
     }
 
     /// …and the listeners are put back, so the next publish reaches them again.
@@ -1002,7 +1190,11 @@ mod tests {
 
         world.trigger_global(LevelLoaded { name: "a".into() });
         world.trigger_global(LevelLoaded { name: "b".into() });
-        assert_eq!(*hits.lock().unwrap(), 2, "the first dispatch consumed the listener");
+        assert_eq!(
+            *hits.lock().unwrap(),
+            2,
+            "the first dispatch consumed the listener"
+        );
     }
 
     /// A listener registered from **inside** a dispatch is kept, and runs from the next one.
@@ -1024,9 +1216,17 @@ mod tests {
         });
 
         world.trigger_global(LevelLoaded { name: "a".into() });
-        assert_eq!(*seen.lock().unwrap(), vec![1], "the new listener ran during its own registration");
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![1],
+            "the new listener ran during its own registration"
+        );
         world.trigger_global(LevelLoaded { name: "b".into() });
-        assert_eq!(*seen.lock().unwrap(), vec![1, 1, 2], "the registration made inside was lost");
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![1, 1, 2],
+            "the registration made inside was lost"
+        );
     }
 
     /// A **global** listener calling `stop_propagation` does not truncate the entity walk it is
@@ -1054,7 +1254,10 @@ mod tests {
             });
         }
 
-        world.trigger(Ping { target: leaf, bubble: true });
+        world.trigger(Ping {
+            target: leaf,
+            bubble: true,
+        });
         assert_eq!(
             *trail.lock().unwrap(),
             vec![0, 1, 2],
@@ -1088,7 +1291,9 @@ mod tests {
                 if self.along_held_by {
                     world.get::<HeldBy>(from).map(|held| held.0)
                 } else {
-                    world.get::<crate::component::Parent>(from).map(|parent| parent.0)
+                    world
+                        .get::<crate::component::Parent>(from)
+                        .map(|parent| parent.0)
                 }
             }
         }
@@ -1102,20 +1307,39 @@ mod tests {
         let order = Arc::new(Mutex::new(Vec::new()));
         for (name, entity) in [("item", item), ("bag", bag), ("player", player)] {
             let seen = Arc::clone(&order);
-            world.observe::<Picked, _>(entity, move |_world: &mut World, _on| seen.lock().unwrap().push(name));
+            world.observe::<Picked, _>(entity, move |_world: &mut World, _on| {
+                seen.lock().unwrap().push(name)
+            });
         }
 
-        world.trigger(Picked { at: item, along_held_by: true });
+        world.trigger(Picked {
+            at: item,
+            along_held_by: true,
+        });
         assert_eq!(*order.lock().unwrap(), vec!["item", "bag", "player"]);
 
         order.lock().unwrap().clear();
-        world.trigger(Picked { at: item, along_held_by: false });
-        assert_eq!(*order.lock().unwrap(), vec!["item"], "the default path is the Parent chain, and the item has none");
+        world.trigger(Picked {
+            at: item,
+            along_held_by: false,
+        });
+        assert_eq!(
+            *order.lock().unwrap(),
+            vec!["item"],
+            "the default path is the Parent chain, and the item has none"
+        );
 
         world.add_component(player, HeldBy(item));
         order.lock().unwrap().clear();
-        world.trigger(Picked { at: item, along_held_by: true });
-        assert_eq!(*order.lock().unwrap(), vec!["item", "bag", "player"], "a loop on the chosen path did not end the walk");
+        world.trigger(Picked {
+            at: item,
+            along_held_by: true,
+        });
+        assert_eq!(
+            *order.lock().unwrap(),
+            vec!["item", "bag", "player"],
+            "a loop on the chosen path did not end the walk"
+        );
     }
 
     /// A `Parent` cycle terminates the walk instead of hanging the frame.
@@ -1153,15 +1377,28 @@ mod tests {
         world.observe::<Ping, _>(a, move |_w: &mut World, _on| {
             *c.lock().unwrap() += 1;
         });
-        world.trigger(Ping { target: a, bubble: false });
-        assert_eq!(*hits.lock().unwrap(), 1, "sanity: the listener is attached and fires");
+        world.trigger(Ping {
+            target: a,
+            bubble: false,
+        });
+        assert_eq!(
+            *hits.lock().unwrap(),
+            1,
+            "sanity: the listener is attached and fires"
+        );
 
         world.clear_entities();
 
         let b = world.spawn();
-        assert_eq!(b, a, "sanity: clear_entities hands the handle back bit for bit");
+        assert_eq!(
+            b, a,
+            "sanity: clear_entities hands the handle back bit for bit"
+        );
 
-        world.trigger(Ping { target: b, bubble: false });
+        world.trigger(Ping {
+            target: b,
+            bubble: false,
+        });
         assert_eq!(
             *hits.lock().unwrap(),
             1,
@@ -1201,7 +1438,10 @@ mod tests {
             });
         }
 
-        world.trigger(Ping { target: a, bubble: true });
+        world.trigger(Ping {
+            target: a,
+            bubble: true,
+        });
 
         let hits = *hits.lock().unwrap();
         assert!(
@@ -1234,9 +1474,14 @@ mod tests {
         let removed_counter = Arc::new(Mutex::new(0));
         let rc_clone = removed_counter.clone();
 
-        world.component_hooks.entry(crate::component_key::ComponentKey::of::<Poison>()).or_default().on_remove.push(Box::new(move |_w, _e| {
-            *rc_clone.lock().unwrap() += 1;
-        }));
+        world
+            .component_hooks
+            .entry(crate::component_key::ComponentKey::of::<Poison>())
+            .or_default()
+            .on_remove
+            .push(Box::new(move |_w, _e| {
+                *rc_clone.lock().unwrap() += 1;
+            }));
 
         let e = world.spawn_bundle((Poison,));
         assert_eq!(*removed_counter.lock().unwrap(), 0);
@@ -1275,10 +1520,20 @@ mod tests {
 
         let a = world.spawn();
         world.add_component(a, Hp(1));
-        assert_eq!(*fired.lock().unwrap(), 0, "in the menu the observer stays quiet");
+        assert_eq!(
+            *fired.lock().unwrap(),
+            0,
+            "in the menu the observer stays quiet"
+        );
 
-        world.get_resource_mut::<State<Mode>>().unwrap().set(Mode::Playing);
-        world.get_resource_mut::<State<Mode>>().unwrap().apply_transitions();
+        world
+            .get_resource_mut::<State<Mode>>()
+            .unwrap()
+            .set(Mode::Playing);
+        world
+            .get_resource_mut::<State<Mode>>()
+            .unwrap()
+            .apply_transitions();
         let b = world.spawn();
         world.add_component(b, Hp(2));
         assert_eq!(*fired.lock().unwrap(), 1, "while playing it fires");

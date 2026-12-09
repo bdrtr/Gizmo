@@ -40,9 +40,13 @@ const N: f32 = 16.0;
 
 fn engine(auto: bool) -> ScriptEngine {
     let mut engine = ScriptEngine::new().expect("Lua başlatılamadı");
-    engine.load_script_source(NAME, SCRIPT.to_string()).expect("yilan.lua yüklenemedi");
+    engine
+        .load_script_source(NAME, SCRIPT.to_string())
+        .expect("yilan.lua yüklenemedi");
     if auto {
-        engine.set_global(NAME, "OTO", ScriptValue::Bool(true)).expect("betik yüklü");
+        engine
+            .set_global(NAME, "OTO", ScriptValue::Bool(true))
+            .expect("betik yüklü");
     }
     engine
 }
@@ -50,21 +54,33 @@ fn engine(auto: bool) -> ScriptEngine {
 fn report(r: PlayReport<'_>) {
     match r {
         PlayReport::ScriptError { error } => eprintln!("yilan: betik hatası: {error}"),
-        PlayReport::ScriptLog { level, message } if level != "info" => eprintln!("yilan: {message}"),
+        PlayReport::ScriptLog { level, message } if level != "info" => {
+            eprintln!("yilan: {message}")
+        }
         _ => {}
     }
 }
 
 fn global(world: &mut World, name: &str) -> Option<ScriptValue> {
-    world.get_resource_mut::<ScriptEngine>().and_then(|mut e| e.get_global(NAME, name))
+    world
+        .get_resource_mut::<ScriptEngine>()
+        .and_then(|mut e| e.get_global(NAME, name))
 }
 
 /// Tahtadaki yılan parçaları: adı `yilan` olan, mesh'i ve rengi olan varlıklar.
 fn segments(world: &World) -> (usize, usize) {
     let meshes = world.query::<&gizmo::core::component::MeshSource>();
     let colours = world.query::<&MaterialDesc>();
-    let ids: Vec<Entity> = world.query::<(Entity, &gizmo::core::EntityName)>().iter().filter(|(_, n)| n.0 == "yilan").map(|(entity, _)| entity).collect();
-    let drawn = ids.iter().filter(|id| meshes.get(**id).is_some() && colours.get(**id).is_some()).count();
+    let ids: Vec<Entity> = world
+        .query::<(Entity, &gizmo::core::EntityName)>()
+        .iter()
+        .filter(|(_, n)| n.0 == "yilan")
+        .map(|(entity, _)| entity)
+        .collect();
+    let drawn = ids
+        .iter()
+        .filter(|id| meshes.get(**id).is_some() && colours.get(**id).is_some())
+        .count();
     (ids.len(), drawn)
 }
 
@@ -119,7 +135,8 @@ fn main() {
         .with_simple_scene(|scene, _state| {
             let font = load_font(scene.renderer);
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.1)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.1)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.97, 0.92), 1.8, LightRole::Sun),
             ));
@@ -131,21 +148,40 @@ fn main() {
                 ..Default::default()
             });
             scene.world.spawn_bundle((
-                Transform::new(Vec3::new(0.0, -0.05, 0.0)).with_scale(Vec3::new(N / 2.0, 0.05, N / 2.0)),
+                Transform::new(Vec3::new(0.0, -0.05, 0.0)).with_scale(Vec3::new(
+                    N / 2.0,
+                    0.05,
+                    N / 2.0,
+                )),
                 GlobalTransform::default(),
                 MeshSource("standard_cube".into()),
                 MaterialDesc::new().with_pbr(Color::srgb_hex("#2C3E50").to_vec4(), 0.9, 0.0),
                 MeshRenderer::new(),
             ));
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-            let banner = scene
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
+            let banner = scene.world.spawn_bundle((Text::pinned_at(
+                "",
+                font,
+                44.0,
+                Vec2::new(0.5, 0.3),
+                Vec2::ZERO,
+            )
+            .with_anchor(TextAnchor::Center)
+            .with_align(TextAlign::Center),));
+            scene
                 .world
-                .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-                    .with_anchor(TextAnchor::Center)
-                    .with_align(TextAlign::Center),))
-                ;
-            scene.world.insert_resource(engine(std::env::var_os("YILAN_OTO").is_some()));
-            scene.world.insert_resource(Game { play: PlayLoop::new(), hud, banner });
+                .insert_resource(engine(std::env::var_os("YILAN_OTO").is_some()));
+            scene.world.insert_resource(Game {
+                play: PlayLoop::new(),
+                hud,
+                banner,
+            });
         })
         .replace_update(update)
         .run()
@@ -153,7 +189,9 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     game.play.step(world, dt.min(0.05), input, &mut report);
     let score = match global(world, "skor") {
         Some(ScriptValue::Num(s)) => s as u32,
@@ -161,7 +199,15 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     };
     let over = matches!(global(world, "durum"), Some(ScriptValue::Text(t)) if t == "bitti");
     set_text(world, game.hud, &format!("skor {score}\noklar / WASD: dön"));
-    set_text(world, game.banner, if over { "Bitti!\nR ya da boşluk: yeniden" } else { "" });
+    set_text(
+        world,
+        game.banner,
+        if over {
+            "Bitti!\nR ya da boşluk: yeniden"
+        } else {
+            ""
+        },
+    );
     world.insert_resource(game);
 }
 

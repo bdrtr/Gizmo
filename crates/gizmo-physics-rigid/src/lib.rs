@@ -51,10 +51,6 @@
 //!   world container. (`multibody` is an opt-in experimental module — above.)
 
 // Sequential fallback for rayon on wasm (no OS threads); native uses rayon.
-#[cfg(target_arch = "wasm32")]
-mod parallel_compat;
-/// Sub-phase timers behind [`island::PhysicsMetrics`]'s finer fields.
-mod profile;
 /// ECS components describing a simulated body: [`RigidBody`] (body type, mass in kg,
 /// damping, axis locks, sleep bookkeeping and the per-step force/torque accumulators),
 /// [`Velocity`] (linear m/s, angular rad/s as a scaled axis, plus the previous-substep
@@ -64,10 +60,6 @@ mod profile;
 /// Contact friction and restitution are deliberately *not* stored here — they come from
 /// the collider's material and are combined per contact pair.
 pub mod components;
-/// Experimental articulated-body (multibody) dynamics — opt-in, off by default.
-/// See the crate's `experimental-multibody` feature and the module docs.
-#[cfg(feature = "experimental-multibody")]
-pub mod multibody;
 /// Impact-driven runtime breaking. [`DestructionSystem`] inspects the world's collision
 /// events and reports the bodies whose impact impulse exceeded their threshold; it is a
 /// pure observer — it neither mutates the world nor spawns the debris itself.
@@ -90,7 +82,15 @@ pub mod island;
 /// generic 6-DOF joint — together with the iterative [`JointSolver`] that runs after the
 /// contact solver within each substep.
 pub mod joints;
+/// Experimental articulated-body (multibody) dynamics — opt-in, off by default.
+/// See the crate's `experimental-multibody` feature and the module docs.
+#[cfg(feature = "experimental-multibody")]
+pub mod multibody;
+#[cfg(target_arch = "wasm32")]
+mod parallel_compat;
 pub(crate) mod pipeline;
+/// Sub-phase timers behind [`island::PhysicsMetrics`]'s finer fields.
+mod profile;
 /// Contact constraint solving. [`ConstraintSolver`] carries the tuning for both the
 /// default TGS-soft path and the legacy split-impulse sequential-impulse path; it holds
 /// no per-frame state (accumulated impulses live in the contact manifolds), which is why
@@ -108,10 +108,13 @@ pub mod system;
 /// obtained from the world is not stable across body removal.
 pub mod world;
 
-pub use gizmo_physics_core::BodyHandle;
-pub use components::{Breakable, EnvironmentForce, Explosion, ExternalForce, KinematicTarget, RigidBody, Velocity, BodyType};
+pub use components::{
+    BodyType, Breakable, EnvironmentForce, Explosion, ExternalForce, KinematicTarget, RigidBody,
+    Velocity,
+};
 pub use destruction::*;
 pub use fracture::{generate_fracture_chunks, voronoi_shatter, PreFracturedCache};
+pub use gizmo_physics_core::BodyHandle;
 pub use integrator::Integrator;
 pub use island::{Island, IslandManager, PhysicsMetrics};
 pub use joints::{
@@ -120,5 +123,11 @@ pub use joints::{
 };
 pub use solver::{ConstraintSolver, SolveStats};
 #[cfg(feature = "ecs")]
-pub use system::{explosion_step, fracture_step, physics_explosion_system, physics_fracture_system, physics_step_system};
-pub use world::{PhysicsWorld, SnapshotError, SubstepRateError, WorldSnapshot, DEFAULT_SUBSTEP_RATE, SUBSTEP_RATES};
+pub use system::{
+    explosion_step, fracture_step, physics_explosion_system, physics_fracture_system,
+    physics_step_system,
+};
+pub use world::{
+    PhysicsWorld, SnapshotError, SubstepRateError, WorldSnapshot, DEFAULT_SUBSTEP_RATE,
+    SUBSTEP_RATES,
+};

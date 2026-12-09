@@ -59,15 +59,20 @@ const NOT_SAVED: &[(&str, &str)] = &[
 ];
 
 /// Should be saved, and is not yet — closed class by class (decided 2026-11-14). Only shrinks.
-const OPEN: &[&str] = &[
-];
+const OPEN: &[&str] = &[];
 
 fn workspace() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().and_then(|p| p.parent()).expect("workspace root").to_path_buf()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("workspace root")
+        .to_path_buf()
 }
 
 fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -83,9 +88,13 @@ fn test_module_files(src: &str) -> Vec<String> {
     src.match_indices("#[cfg(test)]")
         .filter_map(|(i, attr)| {
             let rest = src[i + attr.len()..].trim_start();
-            let rest = rest.strip_prefix("pub(crate) ").or_else(|| rest.strip_prefix("pub ")).unwrap_or(rest);
+            let rest = rest
+                .strip_prefix("pub(crate) ")
+                .or_else(|| rest.strip_prefix("pub "))
+                .unwrap_or(rest);
             let name = rest.strip_prefix("mod ")?.split(';').next()?.trim();
-            (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')).then(|| name.to_string())
+            (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_'))
+                .then(|| name.to_string())
         })
         .collect()
 }
@@ -99,7 +108,10 @@ fn without_test_modules(src: &str) -> String {
     while let Some(i) = rest.find("#[cfg(test)]") {
         let after = &rest[i + "#[cfg(test)]".len()..];
         let item = after.trim_start();
-        let item = item.strip_prefix("pub(crate) ").or_else(|| item.strip_prefix("pub ")).unwrap_or(item);
+        let item = item
+            .strip_prefix("pub(crate) ")
+            .or_else(|| item.strip_prefix("pub "))
+            .unwrap_or(item);
         let inline = item.strip_prefix("mod ").and_then(|m| {
             let head = m.split(['{', ';']).next()?;
             m[head.len()..].starts_with('{').then_some(())
@@ -142,14 +154,23 @@ fn engine_sources() -> Vec<String> {
         .filter(|f| f.components().any(|c| c.as_os_str() == "src"))
         .filter(|f| !f.to_string_lossy().contains("gizmo-studio"))
         .map(|f| {
-            let src = std::fs::read_to_string(&f).unwrap_or_default().replace("\r\n", "\n");
+            let src = std::fs::read_to_string(&f)
+                .unwrap_or_default()
+                .replace("\r\n", "\n");
             (f, src)
         })
         .collect();
-    let tests: std::collections::HashSet<String> = files.iter().flat_map(|(_, s)| test_module_files(s)).collect();
+    let tests: std::collections::HashSet<String> = files
+        .iter()
+        .flat_map(|(_, s)| test_module_files(s))
+        .collect();
     files
         .into_iter()
-        .filter(|(f, _)| f.file_stem().and_then(|s| s.to_str()).is_none_or(|stem| !tests.contains(stem)))
+        .filter(|(f, _)| {
+            f.file_stem()
+                .and_then(|s| s.to_str())
+                .is_none_or(|stem| !tests.contains(stem))
+        })
         .map(|(_, s)| without_test_modules(&s))
         .collect()
 }
@@ -158,7 +179,11 @@ fn engine_sources() -> Vec<String> {
 /// named in an `impl_component!` or an `impl … Component for`.
 fn engine_components() -> Vec<String> {
     let sources = engine_sources();
-    let ident = |s: &str| -> String { s.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect() };
+    let ident = |s: &str| -> String {
+        s.chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect()
+    };
     let mut public = std::collections::HashSet::new();
     let mut components = std::collections::BTreeSet::new();
     for src in &sources {
@@ -177,7 +202,13 @@ fn engine_components() -> Vec<String> {
         }
         for (i, _) in src.match_indices("impl_component!(") {
             let body = &src[i + "impl_component!(".len()..];
-            let body = body.split(')').next().unwrap_or("").split(';').next().unwrap_or("");
+            let body = body
+                .split(')')
+                .next()
+                .unwrap_or("")
+                .split(';')
+                .next()
+                .unwrap_or("");
             for name in body.split(',') {
                 let name = ident(name.trim());
                 if name.starts_with(|c: char| c.is_ascii_uppercase()) {
@@ -187,28 +218,51 @@ fn engine_components() -> Vec<String> {
         }
     }
     // A macro's own definition names `$ty`, which reads as nothing: not a type.
-    components.into_iter().filter(|c| !c.is_empty() && public.contains(c)).collect()
+    components
+        .into_iter()
+        .filter(|c| !c.is_empty() && public.contains(c))
+        .collect()
 }
 
 #[test]
 fn every_component_is_saved_or_says_why_not() {
     let registry = gizmo::full_scene_registry();
     let components = engine_components();
-    assert!(components.len() > 80, "the scan found {} components: it is not reading the engine", components.len());
+    assert!(
+        components.len() > 80,
+        "the scan found {} components: it is not reading the engine",
+        components.len()
+    );
     let listed = |name: &str| NOT_SAVED.iter().any(|(n, _)| *n == name) || OPEN.contains(&name);
 
-    let unaccounted: Vec<&String> =
-        components.iter().filter(|c| !registry.contains_name(c) && !listed(c)).collect();
+    let unaccounted: Vec<&String> = components
+        .iter()
+        .filter(|c| !registry.contains_name(c) && !listed(c))
+        .collect();
     assert!(
         unaccounted.is_empty(),
         "{unaccounted:?} are components a scene does not save, and nothing here says why. Register \
          each (`gizmo_app::scene_registry`), or add it to NOT_SAVED with the reason a scene must not hold it."
     );
 
-    let closed: Vec<&str> = OPEN.iter().copied().filter(|n| registry.contains_name(n)).collect();
-    assert!(closed.is_empty(), "{closed:?} are saved now: take them out of OPEN, which only shrinks");
-    let saved_anyway: Vec<&str> = NOT_SAVED.iter().map(|(n, _)| *n).filter(|n| registry.contains_name(n)).collect();
-    assert!(saved_anyway.is_empty(), "{saved_anyway:?} are listed as not saved and are registered: which is it?");
+    let closed: Vec<&str> = OPEN
+        .iter()
+        .copied()
+        .filter(|n| registry.contains_name(n))
+        .collect();
+    assert!(
+        closed.is_empty(),
+        "{closed:?} are saved now: take them out of OPEN, which only shrinks"
+    );
+    let saved_anyway: Vec<&str> = NOT_SAVED
+        .iter()
+        .map(|(n, _)| *n)
+        .filter(|n| registry.contains_name(n))
+        .collect();
+    assert!(
+        saved_anyway.is_empty(),
+        "{saved_anyway:?} are listed as not saved and are registered: which is it?"
+    );
 
     let stale: Vec<&str> = NOT_SAVED
         .iter()
@@ -216,6 +270,13 @@ fn every_component_is_saved_or_says_why_not() {
         .chain(OPEN.iter().copied())
         .filter(|n| !components.iter().any(|c| c == n))
         .collect();
-    assert!(stale.is_empty(), "{stale:?} are listed and are no engine component: renamed or gone");
-    eprintln!("scene fidelity: {} components, {} open", components.len(), OPEN.len());
+    assert!(
+        stale.is_empty(),
+        "{stale:?} are listed and are no engine component: renamed or gone"
+    );
+    eprintln!(
+        "scene fidelity: {} components, {} open",
+        components.len(),
+        OPEN.len()
+    );
 }

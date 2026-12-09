@@ -2,8 +2,8 @@ use core::{hint::black_box, iter, time::Duration};
 
 use bevy_reflect::list::{DynamicList, List};
 use criterion::{
-    criterion_group, criterion_main, measurement::Measurement, AxisScale, BatchSize, BenchmarkGroup, BenchmarkId,
-    Criterion, PlotConfiguration, Throughput,
+    criterion_group, criterion_main, measurement::Measurement, AxisScale, BatchSize,
+    BenchmarkGroup, BenchmarkId, Criterion, PlotConfiguration, Throughput,
 };
 
 macro_rules! bench {

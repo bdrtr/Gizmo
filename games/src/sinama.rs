@@ -25,8 +25,13 @@ use gizmo::physics::world::PhysicsWorld;
 use gizmo::prelude::*;
 use gizmo::renderer::components::{ParticleEmitter, Text, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
-use gizmo::ui::{BackgroundColor, ButtonBundle, Clicked, FlexDirection, Interaction, NodeBundle, PositionType, Style, UiPlugin, UiRect, Val};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
+use gizmo::ui::{
+    BackgroundColor, ButtonBundle, Clicked, FlexDirection, Interaction, NodeBundle, PositionType,
+    Style, UiPlugin, UiRect, Val,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Scene {
@@ -85,12 +90,14 @@ const FLOOR_HALF: f32 = 12.0;
 fn setup(world: &mut World, font: FontId) -> Bench {
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.8)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.8)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.97, 0.92), 1.8, LightRole::Sun),
     ));
     world.spawn_bundle((
-        Transform::new(Vec3::new(0.0, -0.5, 0.0)).with_scale(Vec3::new(FLOOR_HALF, 0.5, FLOOR_HALF)),
+        Transform::new(Vec3::new(0.0, -0.5, 0.0))
+            .with_scale(Vec3::new(FLOOR_HALF, 0.5, FLOOR_HALF)),
         GlobalTransform::default(),
         RigidBody::new_static(),
         Velocity::default(),
@@ -106,9 +113,22 @@ fn setup(world: &mut World, font: FontId) -> Bench {
         primary: true,
         ..Default::default()
     });
-    let hud = world.spawn_bundle((Text::pinned("", font, 24.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        24.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
     spawn_buttons(world, font);
-    let mut bench = Bench { scene: Scene::Tower, physics: FixedPhysics::new(60), clock: 0.0, hud, window: Vec::new(), shown: String::new() };
+    let mut bench = Bench {
+        scene: Scene::Tower,
+        physics: FixedPhysics::new(60),
+        clock: 0.0,
+        hud,
+        window: Vec::new(),
+        shown: String::new(),
+    };
     load(world, &mut bench, Scene::Tower);
     bench
 }
@@ -117,7 +137,12 @@ fn spawn_buttons(world: &mut World, font: FontId) {
     let column = world.spawn_bundle(NodeBundle {
         style: Style {
             position_type: PositionType::Absolute,
-            inset: UiRect { left: Val::Auto, right: Val::Px(16.0), top: Val::Px(16.0), bottom: Val::Auto },
+            inset: UiRect {
+                left: Val::Auto,
+                right: Val::Px(16.0),
+                top: Val::Px(16.0),
+                bottom: Val::Auto,
+            },
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(8.0),
             width: Val::Px(180.0),
@@ -126,15 +151,24 @@ fn spawn_buttons(world: &mut World, font: FontId) {
         background_color: BackgroundColor(Vec4::ZERO),
         ..Default::default()
     });
-    let entries = Scene::ALL.iter().map(|s| (Some(*s), s.name())).chain([(None, "Sıfırla")]);
+    let entries = Scene::ALL
+        .iter()
+        .map(|s| (Some(*s), s.name()))
+        .chain([(None, "Sıfırla")]);
     for (action, label) in entries {
         let button = world.spawn_bundle(ButtonBundle {
-            style: Style { height: Val::Px(52.0), ..Default::default() },
+            style: Style {
+                height: Val::Px(52.0),
+                ..Default::default()
+            },
             background_color: BackgroundColor(fill(Interaction::None)),
             ..Default::default()
         });
         world.add_component(button, ButtonAction(action));
-        world.add_component(button, Text::screen(label, font, 24.0, Vec2::ZERO).with_anchor(TextAnchor::Center));
+        world.add_component(
+            button,
+            Text::screen(label, font, 24.0, Vec2::ZERO).with_anchor(TextAnchor::Center),
+        );
         world.add_child(column, button);
     }
 }
@@ -149,7 +183,11 @@ fn fill(i: Interaction) -> Vec4 {
 
 /// Bir sahneyi baştan kurar: öncekinin her şeyini silip yenisini dizer.
 fn load(world: &mut World, bench: &mut Bench, scene: Scene) {
-    let old: Vec<Entity> = world.query::<(Entity, &SceneThing)>().iter().map(|(e, _)| e).collect();
+    let old: Vec<Entity> = world
+        .query::<(Entity, &SceneThing)>()
+        .iter()
+        .map(|(e, _)| e)
+        .collect();
     for e in old {
         world.despawn_recursive(e);
     }
@@ -162,9 +200,19 @@ fn load(world: &mut World, bench: &mut Bench, scene: Scene) {
             for x in 0..6 {
                 for z in 0..6 {
                     for y in 0..8 {
-                        let at = Vec3::new((x as f32 - 2.5) * 0.52, 0.25 + y as f32 * 0.5, (z as f32 - 2.5) * 0.52);
+                        let at = Vec3::new(
+                            (x as f32 - 2.5) * 0.52,
+                            0.25 + y as f32 * 0.5,
+                            (z as f32 - 2.5) * 0.52,
+                        );
                         let t = y as f32 / 7.0;
-                        spawn_box(world, at, Vec3::splat(0.25), Vec4::new(0.85 - 0.5 * t, 0.45 + 0.2 * t, 0.25 + 0.6 * t, 1.0), 1.0);
+                        spawn_box(
+                            world,
+                            at,
+                            Vec3::splat(0.25),
+                            Vec4::new(0.85 - 0.5 * t, 0.45 + 0.2 * t, 0.25 + 0.6 * t, 1.0),
+                            1.0,
+                        );
                     }
                 }
             }
@@ -183,12 +231,29 @@ fn load(world: &mut World, bench: &mut Bench, scene: Scene) {
                 for corner in [0, n - 1, n * (n - 1), n * n - 1] {
                     cloth.pin_node(corner);
                 }
-                let colour = if i == 0 { Vec4::new(0.25, 0.45, 0.8, 1.0) } else { Vec4::new(0.8, 0.3, 0.35, 1.0) };
-                world.spawn_bundle((Transform::new(Vec3::ZERO), cloth, MaterialDesc::new().with_pbr(colour, 0.85, 0.0), SceneThing));
+                let colour = if i == 0 {
+                    Vec4::new(0.25, 0.45, 0.8, 1.0)
+                } else {
+                    Vec4::new(0.8, 0.3, 0.35, 1.0)
+                };
+                world.spawn_bundle((
+                    Transform::new(Vec3::ZERO),
+                    cloth,
+                    MaterialDesc::new().with_pbr(colour, 0.85, 0.0),
+                    SceneThing,
+                ));
             }
             for k in 0..10 {
                 let x = if k % 2 == 0 { -2.9 } else { 2.7 };
-                spawn_ball(world, Vec3::new(x + (k as f32 * 0.37).sin() * 0.6, 5.0 + k as f32 * 0.8, (k as f32 * 0.71).cos() * 0.6), Vec3::ZERO);
+                spawn_ball(
+                    world,
+                    Vec3::new(
+                        x + (k as f32 * 0.37).sin() * 0.6,
+                        5.0 + k as f32 * 0.8,
+                        (k as f32 * 0.71).cos() * 0.6,
+                    ),
+                    Vec3::ZERO,
+                );
             }
         }
         Scene::Jelly => {
@@ -201,7 +266,8 @@ fn load(world: &mut World, bench: &mut Bench, scene: Scene) {
                 let (x, z) = ((k % 12) as f32 - 5.5, (k / 12) as f32 - 4.5);
                 let h = 0.2 + ((k * 7) % 5) as f32 * 0.18;
                 world.spawn_bundle((
-                    Transform::new(Vec3::new(x * 1.6, h, z * 1.6)).with_scale(Vec3::new(0.35, h, 0.35)),
+                    Transform::new(Vec3::new(x * 1.6, h, z * 1.6))
+                        .with_scale(Vec3::new(0.35, h, 0.35)),
                     GlobalTransform::default(),
                     MeshSource("standard_cube".into()),
                     MaterialDesc::new().with_pbr(Vec4::new(0.8, 0.8, 0.82, 1.0), 0.4, 0.0),
@@ -211,8 +277,17 @@ fn load(world: &mut World, bench: &mut Bench, scene: Scene) {
             }
             for k in 0..48 {
                 let hue = k as f32 / 48.0 * std::f32::consts::TAU;
-                let colour = Vec3::new(0.5 + 0.5 * hue.cos(), 0.5 + 0.5 * (hue + 2.1).cos(), 0.5 + 0.5 * (hue + 4.2).cos());
-                let orbit = Orbit { radius: 2.0 + (k % 6) as f32 * 1.6, height: 1.0 + (k % 3) as f32 * 0.8, speed: 0.4 + (k % 5) as f32 * 0.15, phase: hue };
+                let colour = Vec3::new(
+                    0.5 + 0.5 * hue.cos(),
+                    0.5 + 0.5 * (hue + 2.1).cos(),
+                    0.5 + 0.5 * (hue + 4.2).cos(),
+                );
+                let orbit = Orbit {
+                    radius: 2.0 + (k % 6) as f32 * 1.6,
+                    height: 1.0 + (k % 3) as f32 * 0.8,
+                    speed: 0.4 + (k % 5) as f32 * 0.15,
+                    phase: hue,
+                };
                 let light = world.spawn_bundle(PointLightBundle {
                     position: Vec3::ZERO,
                     color: colour,
@@ -234,7 +309,12 @@ fn load(world: &mut World, bench: &mut Bench, scene: Scene) {
                 sparks.size_end = 0.0;
                 sparks.color_start = Vec4::new(1.0, 0.7, 0.3, 1.0);
                 sparks.color_end = Vec4::new(1.0, 0.2, 0.1, 0.0);
-                world.spawn_bundle((Transform::new(Vec3::new(a.cos() * 6.0, 0.1, a.sin() * 6.0)), GlobalTransform::default(), sparks, SceneThing));
+                world.spawn_bundle((
+                    Transform::new(Vec3::new(a.cos() * 6.0, 0.1, a.sin() * 6.0)),
+                    GlobalTransform::default(),
+                    sparks,
+                    SceneThing,
+                ));
             }
         }
     }
@@ -259,7 +339,10 @@ fn spawn_ball(world: &mut World, at: Vec3, velocity: Vec3) {
         Transform::new(at).with_scale(Vec3::splat(0.35)),
         GlobalTransform::default(),
         RigidBody::new(6.0, true),
-        Velocity { linear: velocity, ..Default::default() },
+        Velocity {
+            linear: velocity,
+            ..Default::default()
+        },
         Collider::sphere(0.35),
         MeshSource("sphere".into()),
         MaterialDesc::new().with_pbr(Vec4::new(0.9, 0.85, 0.3, 1.0), 0.3, 0.6),
@@ -270,20 +353,38 @@ fn spawn_ball(world: &mut World, at: Vec3, velocity: Vec3) {
 
 fn drop_jelly(world: &mut World, k: usize) {
     let size = Vec3::new(1.2, 0.7, 1.2);
-    let at = Vec3::new(((k % 3) as f32 - 1.0) * 1.5 - size.x * 0.5, 0.4 + (k / 3) as f32 * 1.0 + (k % 3) as f32 * 0.3, -size.z * 0.5);
-    let Ok(mut body) = SoftBodyMesh::block(at, size, [2, 2, 2], 8.0, 15_000.0, 0.3) else { return };
+    let at = Vec3::new(
+        ((k % 3) as f32 - 1.0) * 1.5 - size.x * 0.5,
+        0.4 + (k / 3) as f32 * 1.0 + (k % 3) as f32 * 0.3,
+        -size.z * 0.5,
+    );
+    let Ok(mut body) = SoftBodyMesh::block(at, size, [2, 2, 2], 8.0, 15_000.0, 0.3) else {
+        return;
+    };
     body.damping = 0.4;
     let hue = k as f32 * 0.9;
-    let colour = Vec4::new(0.5 + 0.45 * hue.cos(), 0.5 + 0.45 * (hue + 2.1).cos(), 0.5 + 0.45 * (hue + 4.2).cos(), 1.0);
-    world.spawn_bundle((body, MaterialDesc::new().with_pbr(colour, 0.25, 0.0), SceneThing));
+    let colour = Vec4::new(
+        0.5 + 0.45 * hue.cos(),
+        0.5 + 0.45 * (hue + 2.1).cos(),
+        0.5 + 0.45 * (hue + 4.2).cos(),
+        1.0,
+    );
+    world.spawn_bundle((
+        body,
+        MaterialDesc::new().with_pbr(colour, 0.25, 0.0),
+        SceneThing,
+    ));
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut bench) = world.remove_resource::<Bench>() else { return };
+    let Some(mut bench) = world.remove_resource::<Bench>() else {
+        return;
+    };
     // Düğmeler ve tuşlar.
     let mut chosen: Option<Option<Scene>> = None;
     {
-        let mut buttons = world.query_mut::<(&ButtonAction, &Interaction, &Clicked, &mut BackgroundColor)>();
+        let mut buttons =
+            world.query_mut::<(&ButtonAction, &Interaction, &Clicked, &mut BackgroundColor)>();
         for (action, interaction, clicked, mut bg) in buttons.iter_mut() {
             bg.0 = fill(*interaction);
             if clicked.0 {
@@ -291,7 +392,12 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             }
         }
     }
-    for (key, scene) in [(KeyCode::Digit1, Scene::Tower), (KeyCode::Digit2, Scene::Cloth), (KeyCode::Digit3, Scene::Jelly), (KeyCode::Digit4, Scene::Lights)] {
+    for (key, scene) in [
+        (KeyCode::Digit1, Scene::Tower),
+        (KeyCode::Digit2, Scene::Cloth),
+        (KeyCode::Digit3, Scene::Jelly),
+        (KeyCode::Digit4, Scene::Lights),
+    ] {
         if input.is_key_just_pressed(key as u32) {
             chosen = Some(Some(scene));
         }
@@ -313,7 +419,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         let mut lights = world.query_mut::<(&Orbit, &mut Transform)>();
         for (o, mut t) in lights.iter_mut() {
             let a = o.phase + clock * o.speed;
-            t.position = Vec3::new(a.cos() * o.radius, o.height + (a * 2.0).sin() * 0.4, a.sin() * o.radius);
+            t.position = Vec3::new(
+                a.cos() * o.radius,
+                o.height + (a * 2.0).sin() * 0.4,
+                a.sin() * o.radius,
+            );
         }
     }
 
@@ -351,7 +461,9 @@ fn throw(world: &mut World, bench: &Bench) {
         drop_jelly(world, n);
         return;
     }
-    let Some(ray) = gizmo::pointer::cursor_ray(world) else { return };
+    let Some(ray) = gizmo::pointer::cursor_ray(world) else {
+        return;
+    };
     let origin = Vec3::from(ray.origin);
     let dir = Vec3::from(ray.direction).normalize_or_zero();
     spawn_ball(world, origin + dir * 1.5, dir * 22.0);
@@ -361,7 +473,11 @@ fn throw(world: &mut World, bench: &Bench) {
 fn counts(world: &World) -> (usize, usize) {
     let rigid = world.query::<(&RigidBody, &SceneThing)>().iter().count();
     let cloth: usize = world.query::<&Cloth>().iter().map(|c| c.nodes.len()).sum();
-    let soft: usize = world.query::<&SoftBodyMesh>().iter().map(|b| b.nodes.len()).sum();
+    let soft: usize = world
+        .query::<&SoftBodyMesh>()
+        .iter()
+        .map(|b| b.nodes.len())
+        .sum();
     let lights = world.query::<&PointLight>().iter().count();
     (rigid + cloth + soft, lights)
 }
@@ -400,10 +516,18 @@ pub fn self_test() -> bool {
             bad += usize::from(!t.position.is_finite() || t.position.y < -2.0);
         }
         for c in w.query::<&Cloth>().iter() {
-            bad += c.nodes.iter().filter(|n| !n.position.is_finite() || n.position.y < -2.0).count();
+            bad += c
+                .nodes
+                .iter()
+                .filter(|n| !n.position.is_finite() || n.position.y < -2.0)
+                .count();
         }
         for b in w.query::<&SoftBodyMesh>().iter() {
-            bad += b.nodes.iter().filter(|n| !n.position.is_finite() || n.position.y < -2.0).count();
+            bad += b
+                .nodes
+                .iter()
+                .filter(|n| !n.position.is_finite() || n.position.y < -2.0)
+                .count();
         }
         let (bodies, lights) = counts(w);
         let pass = bad == 0;

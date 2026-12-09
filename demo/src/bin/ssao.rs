@@ -123,8 +123,11 @@ fn main() {
                     Transform::new(position).with_scale(scale),
                     GlobalTransform::default(),
                     cube.clone(),
-                    Material::new(white.clone())
-                        .with_pbr(Vec4::new(0.75, 0.75, 0.78, 1.0), 0.85, 0.0),
+                    Material::new(white.clone()).with_pbr(
+                        Vec4::new(0.75, 0.75, 0.78, 1.0),
+                        0.85,
+                        0.0,
+                    ),
                     MeshRenderer::new(),
                 ));
             }

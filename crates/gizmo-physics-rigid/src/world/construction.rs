@@ -8,7 +8,6 @@ use gizmo_physics_core::broadphase::SpatialHash;
 use gizmo_physics_core::components::{Collider, Transform};
 use gizmo_physics_core::BodyHandle;
 
-
 impl PhysicsWorld {
     /// An empty world with default subsystems: the default [`Integrator`] (Earth-like
     /// gravity, still air) and the default [`ConstraintSolver`] tuning, sunny weather, and
@@ -42,7 +41,6 @@ impl PhysicsWorld {
             bodies_without_collider: 0,
             gravity_fields: Vec::new(),
             fluid_zones: Vec::new(),
-
 
             contact_cache: super::ContactCache::default(),
             substep_rate: super::DEFAULT_SUBSTEP_RATE,
@@ -123,11 +121,9 @@ impl PhysicsWorld {
         ((super::MAX_SIMULATED_PER_STEP / self.substep_dt()).round() as u32).max(1)
     }
 
-
     /// Does nothing. There is no GPU stepping path in this crate; the call is accepted and
     /// ignored, and the simulation continues to run entirely on the CPU.
-    pub fn enable_gpu_compute(&mut self) {
-    }
+    pub fn enable_gpu_compute(&mut self) {}
 
     /// Replaces the broadphase acceleration structure.
     ///
@@ -217,7 +213,9 @@ impl PhysicsWorld {
     /// Removals go through [`Self::remove_body_at`], so surviving bodies can change index.
     pub fn sync_bodies<'a>(
         &mut self,
-        incoming_bodies: impl Iterator<Item = &'a (BodyHandle, RigidBody, Transform, Velocity, Collider)>,
+        incoming_bodies: impl Iterator<
+            Item = &'a (BodyHandle, RigidBody, Transform, Velocity, Collider),
+        >,
     ) {
         // Whatever the rows say, they came from outside the step: the ECS bridge's record of
         // what it last brought over no longer describes this world.
@@ -233,7 +231,9 @@ impl PhysicsWorld {
     /// nothing is removed.
     pub(crate) fn update_bodies<'a>(
         &mut self,
-        incoming_bodies: impl Iterator<Item = &'a (BodyHandle, RigidBody, Transform, Velocity, Collider)>,
+        incoming_bodies: impl Iterator<
+            Item = &'a (BodyHandle, RigidBody, Transform, Velocity, Collider),
+        >,
     ) {
         for (entity, rb, trans, vel, col) in incoming_bodies {
             let e_id = entity.id();
@@ -312,7 +312,9 @@ impl PhysicsWorld {
         if self.ecs_generations.get(&id) != Some(&generation) {
             return None;
         }
-        self.entity_index_map.get(&id).map(|&row| self.transforms[row])
+        self.entity_index_map
+            .get(&id)
+            .map(|&row| self.transforms[row])
     }
 
     /// Records that body `id` is, on the ECS side, the entity of `generation`. If the id was
@@ -361,12 +363,17 @@ impl PhysicsWorld {
 
         self.spatial_hash.remove(entity);
         self.entity_index_map.remove(&entity.id());
-        self.joints.retain(|joint| joint.entity_a != entity && joint.entity_b != entity);
+        self.joints
+            .retain(|joint| joint.entity_a != entity && joint.entity_b != entity);
         self.ecs_generations.remove(&entity.id());
         // The body's cached contacts go with it: keyed by raw id, they were inherited by the next
         // body on the id. They are still reported `Ended` by the next step.
-        let departed: Vec<(BodyHandle, BodyHandle)> =
-            self.contact_cache.keys().filter(|(a, b)| *a == entity || *b == entity).copied().collect();
+        let departed: Vec<(BodyHandle, BodyHandle)> = self
+            .contact_cache
+            .keys()
+            .filter(|(a, b)| *a == entity || *b == entity)
+            .copied()
+            .collect();
         for pair in departed {
             // Reported `Ended` only if it had touched (`CachedPair::touched`).
             if let Some(entry) = self.contact_cache.remove(&pair).filter(|e| e.touched) {
@@ -399,13 +406,22 @@ impl PhysicsWorld {
 /// The broadphase bounds a body is given when it is added or synced: its collider's box at `t`,
 /// and for a CCD-enabled body that box stretched by one 60 Hz frame of `v.linear` — a fixed
 /// assumption about how far it can travel, unrelated to the actual substep length.
-pub(crate) fn synced_bounds(rb: &RigidBody, t: &Transform, v: &Velocity, c: &Collider) -> gizmo_math::Aabb {
+pub(crate) fn synced_bounds(
+    rb: &RigidBody,
+    t: &Transform,
+    v: &Velocity,
+    c: &Collider,
+) -> gizmo_math::Aabb {
     let aabb = c.compute_aabb(t.position, t.rotation);
     if !rb.ccd_enabled {
         return aabb;
     }
     let movement = v.linear * (1.0 / 60.0);
-    let min_mov = aabb.min.min((gizmo_math::Vec3::from(aabb.min) + movement).into());
-    let max_mov = aabb.max.max((gizmo_math::Vec3::from(aabb.max) + movement).into());
+    let min_mov = aabb
+        .min
+        .min((gizmo_math::Vec3::from(aabb.min) + movement).into());
+    let max_mov = aabb
+        .max
+        .max((gizmo_math::Vec3::from(aabb.max) + movement).into());
     gizmo_math::Aabb::new(min_mov, max_mov)
 }

@@ -98,7 +98,10 @@ pub(crate) struct Scope {
 
 impl Scope {
     pub fn new(counter: &'static AtomicU64) -> Self {
-        Self { counter, start: Instant::now() }
+        Self {
+            counter,
+            start: Instant::now(),
+        }
     }
 }
 

@@ -17,11 +17,11 @@
 //!
 //! Arguments: <local_port> <remote_port> <local_player_id (0|1)>
 
-use gizmo_physics_rigid::BodyHandle;
 use gizmo_math::Vec3;
 use gizmo_net::rollback::{ApplyInput, PlayerInput, RollbackSession, UdpTransport};
 use gizmo_physics_core::components::{Collider, Transform};
 use gizmo_physics_rigid::components::{RigidBody, Velocity};
+use gizmo_physics_rigid::BodyHandle;
 use gizmo_physics_rigid::PhysicsWorld;
 use std::net::SocketAddr;
 use std::thread::sleep;
@@ -31,7 +31,11 @@ const DT: f32 = 1.0 / 60.0;
 
 // player 0 → cisim idx 1, player 1 → cisim idx 2 (zemin idx 0).
 fn body_of(player_id: u32) -> usize {
-    if player_id == 0 { 1 } else { 2 }
+    if player_id == 0 {
+        1
+    } else {
+        2
+    }
 }
 
 fn build_scene() -> PhysicsWorld {
@@ -73,8 +77,17 @@ fn apply(w: &mut PhysicsWorld, player_id: u32, input: &PlayerInput) {
 // Her oyuncunun KENDİ scripted girdisi (deterministik; insan girdisi olmadan senkron gösterimi).
 fn local_input(player_id: u32, tick: u64) -> PlayerInput {
     let phase = if player_id == 0 { 0 } else { 30 };
-    let jx = if ((tick + phase) / 30).is_multiple_of(2) { 90 } else { -90 };
-    PlayerInput { tick, buttons: 0, joystick_x: jx, joystick_y: 0 }
+    let jx = if ((tick + phase) / 30).is_multiple_of(2) {
+        90
+    } else {
+        -90
+    };
+    PlayerInput {
+        tick,
+        buttons: 0,
+        joystick_x: jx,
+        joystick_y: 0,
+    }
 }
 
 fn main() {

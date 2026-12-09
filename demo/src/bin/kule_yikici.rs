@@ -100,7 +100,8 @@ fn main() {
         .with_simple_scene(|scene, state| {
             let r = &mut *scene.renderer;
             let load = |r: &mut gizmo::renderer::Renderer, (px, w, h): (Vec<u8>, u32, u32)| {
-                r.load_sprite_rgba(&px, w, h, SpriteFilter::Nearest).expect("üretilen görüntü yüklenemedi")
+                r.load_sprite_rgba(&px, w, h, SpriteFilter::Nearest)
+                    .expect("üretilen görüntü yüklenemedi")
             };
             let images = Images {
                 crate_: load(r, crate_image([168, 112, 60], [120, 76, 38])),
@@ -127,17 +128,14 @@ fn main() {
                     .with_color(Vec4::new(0.22, 0.12, 0.05, 1.0))
                     .with_layer(1),
             ));
-            let launcher_arm = scene
-                .world
-                .spawn_bundle((
-                    Transform::new(Vec3::new(LAUNCH.x, LAUNCH.y, 0.1)),
-                    GlobalTransform::default(),
-                    Sprite::world(images.white, Vec2::new(1.8, 0.25))
-                        .with_anchor(Vec2::new(0.0, 0.5))
-                        .with_color(Vec4::new(0.35, 0.2, 0.08, 1.0))
-                        .with_layer(2),
-                ))
-                ;
+            let launcher_arm = scene.world.spawn_bundle((
+                Transform::new(Vec3::new(LAUNCH.x, LAUNCH.y, 0.1)),
+                GlobalTransform::default(),
+                Sprite::world(images.white, Vec2::new(1.8, 0.25))
+                    .with_anchor(Vec2::new(0.0, 0.5))
+                    .with_color(Vec4::new(0.35, 0.2, 0.08, 1.0))
+                    .with_layer(2),
+            ));
 
             // HUD — ekran uzayı; tone-mapping'den sonra çizildiği için renkler olduğu gibi.
             let hud = |world: &mut World, s: Sprite| world.spawn_bundle((s,));
@@ -153,31 +151,39 @@ fn main() {
                     .with_layer(1),
             );
             let shot_icons = (0..SHOTS)
-                .map(|i| hud(scene.world, Sprite::screen(images.stone, Vec2::splat(20.0), Vec2::new(16.0 + i as f32 * 24.0, 80.0))))
+                .map(|i| {
+                    hud(
+                        scene.world,
+                        Sprite::screen(
+                            images.stone,
+                            Vec2::splat(20.0),
+                            Vec2::new(16.0 + i as f32 * 24.0, 80.0),
+                        ),
+                    )
+                })
                 .collect();
-            let hud_text = scene
-                .world
-                .spawn_bundle((Text::screen("", font, 22.0, Vec2::new(16.0, 16.0)),))
-                ;
+            let hud_text =
+                scene
+                    .world
+                    .spawn_bundle((Text::screen("", font, 22.0, Vec2::new(16.0, 16.0)),));
             let banner = scene
                 .world
                 // Pencerenin ortası, %30 aşağısı — boyut değişince birlikte geliyor.
-                .spawn_bundle((Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-                    .with_anchor(TextAnchor::Center)
-                    .with_align(gizmo::renderer::components::TextAlign::Center),))
-                ;
+                .spawn_bundle((
+                    Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
+                        .with_anchor(TextAnchor::Center)
+                        .with_align(gizmo::renderer::components::TextAlign::Center),
+                ));
 
             let aim_dots = (0..14)
                 .map(|_| {
-                    scene
-                        .world
-                        .spawn_bundle((
-                            Transform::new(Vec3::ZERO),
-                            GlobalTransform::default(),
-                            Sprite::world(images.dot, Vec2::splat(0.18))
-                                .with_color(Vec4::new(1.0, 1.0, 1.0, 0.6))
-                                .with_layer(5),
-                        ))
+                    scene.world.spawn_bundle((
+                        Transform::new(Vec3::ZERO),
+                        GlobalTransform::default(),
+                        Sprite::world(images.dot, Vec2::splat(0.18))
+                            .with_color(Vec4::new(1.0, 1.0, 1.0, 0.6))
+                            .with_layer(5),
+                    ))
                 })
                 .collect();
 
@@ -185,8 +191,10 @@ fn main() {
             {
                 let mut q = scene.world.query_mut::<(&mut Camera, &mut Transform)>();
                 for (mut cam, _) in q.iter_mut() {
-                    cam.projection =
-                        ProjectionMode::OrthographicFit { width: VIEW_WIDTH, height: VIEW_MIN_HEIGHT };
+                    cam.projection = ProjectionMode::OrthographicFit {
+                        width: VIEW_WIDTH,
+                        height: VIEW_MIN_HEIGHT,
+                    };
                 }
             }
 
@@ -225,25 +233,67 @@ fn build_level(world: &mut World, game: &mut Game) {
     let img = game.images;
     // Zemin ve platform: statik gövdeler.
     // Renkler LİNEER: 0,3 ekranda sRGB 149 olur; doygun bir ton için düşük kanallar gerçekten düşük.
-    spawn_box(world, Vec2::new(0.0, -3.0), Vec2::new(40.0, 3.0), None, img.white, Vec4::new(0.05, 0.16, 0.03, 1.0));
-    spawn_box(world, Vec2::new(8.0, 1.0), Vec2::new(4.0, 1.0), None, img.white, Vec4::new(0.12, 0.11, 0.10, 1.0));
+    spawn_box(
+        world,
+        Vec2::new(0.0, -3.0),
+        Vec2::new(40.0, 3.0),
+        None,
+        img.white,
+        Vec4::new(0.05, 0.16, 0.03, 1.0),
+    );
+    spawn_box(
+        world,
+        Vec2::new(8.0, 1.0),
+        Vec2::new(4.0, 1.0),
+        None,
+        img.white,
+        Vec4::new(0.12, 0.11, 0.10, 1.0),
+    );
 
     // Kule: iki sütun, üstlerinde kalaslar, en tepede hedefler. Platformun üstü y = 2.
     let mut targets = 0;
     let mut y = PLATFORM_TOP;
     for _floor in 0..3 {
         for x in [5.5, 10.5] {
-            spawn_box(world, Vec2::new(x, y + 0.75), Vec2::new(0.35, 0.75), Some(2.0), img.crate_, Vec4::ONE);
+            spawn_box(
+                world,
+                Vec2::new(x, y + 0.75),
+                Vec2::new(0.35, 0.75),
+                Some(2.0),
+                img.crate_,
+                Vec4::ONE,
+            );
         }
         y += 1.5;
-        spawn_box(world, Vec2::new(8.0, y + 0.2), Vec2::new(3.0, 0.2), Some(3.0), img.crate_, Vec4::ONE);
+        spawn_box(
+            world,
+            Vec2::new(8.0, y + 0.2),
+            Vec2::new(3.0, 0.2),
+            Some(3.0),
+            img.crate_,
+            Vec4::ONE,
+        );
         y += 0.4;
-        let e = spawn_box(world, Vec2::new(8.0, y + 0.5), Vec2::new(0.5, 0.5), Some(1.0), img.target, Vec4::ONE);
+        let e = spawn_box(
+            world,
+            Vec2::new(8.0, y + 0.5),
+            Vec2::new(0.5, 0.5),
+            Some(1.0),
+            img.target,
+            Vec4::ONE,
+        );
         world.add_component(e, Target);
         targets += 1;
     }
     for x in [6.2, 9.8] {
-        let e = spawn_box(world, Vec2::new(x, PLATFORM_TOP + 0.5), Vec2::new(0.5, 0.5), Some(1.0), img.target, Vec4::ONE);
+        let e = spawn_box(
+            world,
+            Vec2::new(x, PLATFORM_TOP + 0.5),
+            Vec2::new(0.5, 0.5),
+            Some(1.0),
+            img.target,
+            Vec4::ONE,
+        );
         world.add_component(e, Target);
         targets += 1;
     }
@@ -260,7 +310,14 @@ fn build_level(world: &mut World, game: &mut Game) {
 
 /// Bir kutu. Collider sprite'tan türetiliyor (`sprite_collider`): ikisi ayrı sayılar olmadığı
 /// için ayrışamazlar. `mass: None` statik demek.
-fn spawn_box(world: &mut World, center: Vec2, half: Vec2, mass: Option<f32>, image: SpriteImageId, tint: Vec4) -> Entity {
+fn spawn_box(
+    world: &mut World,
+    center: Vec2,
+    half: Vec2,
+    mass: Option<f32>,
+    image: SpriteImageId,
+    tint: Vec4,
+) -> Entity {
     let sprite = Sprite::world(image, half * 2.0).with_color(tint);
     let collider = sprite_collider(&sprite, 1.0).expect("dünya sprite'ı, alanı var");
     let body = match mass {
@@ -279,7 +336,9 @@ fn spawn_box(world: &mut World, center: Vec2, half: Vec2, mass: Option<f32>, ima
 }
 
 fn update(world: &mut World, dt: f32, input: &gizmo::core::input::Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
 
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         build_level(world, &mut game);
@@ -288,7 +347,11 @@ fn update(world: &mut World, dt: f32, input: &gizmo::core::input::Input) {
     // Nişan: ok tuşları, W/S ya da çubuk — hepsi `move_axis`'tan.
     let (_, wasd) = input.move_axis();
     let (_, arrows) = input.move_axis_with(gizmo::core::input::MoveKeys::ARROWS);
-    let aim = if arrows.abs() > wasd.abs() { arrows } else { wasd };
+    let aim = if arrows.abs() > wasd.abs() {
+        arrows
+    } else {
+        wasd
+    };
     game.angle = (game.angle + aim * 1.2 * dt).clamp(0.05, 1.45);
     fit_camera(world);
 
@@ -313,8 +376,13 @@ fn update(world: &mut World, dt: f32, input: &gizmo::core::input::Input) {
     // Oyun durumu: hedeflerden kaçı platformun altına indi?
     let down = {
         let tf = world.query::<&Transform>();
-        world.query::<(Entity, &Target)>().iter()
-            .filter(|(entity, _)| tf.get(*entity).is_some_and(|t| t.position.y < PLATFORM_TOP - 0.3))
+        world
+            .query::<(Entity, &Target)>()
+            .iter()
+            .filter(|(entity, _)| {
+                tf.get(*entity)
+                    .is_some_and(|t| t.position.y < PLATFORM_TOP - 0.3)
+            })
             .count()
     };
     if game.outcome == Outcome::Playing {
@@ -341,7 +409,12 @@ const VIEW_MIN_HEIGHT: f32 = 16.0;
 /// { height }` dikey bir pencerede mancınığı ekran dışında bırakıyordu (ölçüldü: 948×1028'de
 /// görünen genişlik ±7,4 birim, mancınık x = −11).
 fn fit_camera(world: &mut World) {
-    let Some(info) = world.get_resource::<gizmo::core::window::WindowInfo>().map(|i| *i) else { return };
+    let Some(info) = world
+        .get_resource::<gizmo::core::window::WindowInfo>()
+        .map(|i| *i)
+    else {
+        return;
+    };
     let aspect = info.width / info.height.max(1.0);
     {
         let mut q = world.query_mut::<(&mut Camera, &mut Transform)>();
@@ -404,13 +477,20 @@ fn draw_ui(world: &mut World, game: &Game, down: usize) {
         }
         for (i, &icon) in game.shot_icons.iter().enumerate() {
             if let Some(mut s) = sprites.get_mut(icon) {
-                s.color.w = if (i as u32) < game.shots_left { 1.0 } else { 0.15 };
+                s.color.w = if (i as u32) < game.shots_left {
+                    1.0
+                } else {
+                    0.15
+                };
             }
         }
     }
     let mut texts = world.query_mut::<&mut Text>();
     if let Some(mut t) = texts.get_mut(game.hud_text) {
-        t.content = format!("Hedef {down}/{}   Atış {}", game.targets_total, game.shots_left);
+        t.content = format!(
+            "Hedef {down}/{}   Atış {}",
+            game.targets_total, game.shots_left
+        );
     }
     if let Some(mut t) = texts.get_mut(game.banner) {
         t.content = match game.outcome {
@@ -468,7 +548,6 @@ fn sky() -> (Vec<u8>, u32, u32) {
         [l(70.0, 200.0), l(130.0, 225.0), l(210.0, 240.0), 255]
     })
 }
-
 
 /// `GIZMO_FONT`, sonra bilinen sistem yolları, sonra sentetik yüz.
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {

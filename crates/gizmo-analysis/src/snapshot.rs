@@ -76,7 +76,13 @@ mod tests {
     use super::*;
 
     fn span(name: &'static str, ms: f64) -> SpanSample {
-        SpanSample { name, ms, depth: 0, start_ns: 0, end_ns: 0 }
+        SpanSample {
+            name,
+            ms,
+            depth: 0,
+            start_ns: 0,
+            end_ns: 0,
+        }
     }
 
     #[test]
@@ -97,7 +103,10 @@ mod tests {
         s.push_metric("physics", "contacts", 2.0);
         let g = &s.groups["physics"];
         // Insertion order is preserved within a group (it's a Vec, not a map).
-        assert_eq!(g, &vec![("bodies".to_string(), 5.0), ("contacts".to_string(), 2.0)]);
+        assert_eq!(
+            g,
+            &vec![("bodies".to_string(), 5.0), ("contacts".to_string(), 2.0)]
+        );
     }
 
     #[test]

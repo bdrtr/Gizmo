@@ -86,7 +86,15 @@ impl GpuTimer {
                 state: Arc::new(AtomicU8::new(FREE)),
             })
             .collect();
-        Some(Self { queries, resolve, slots, next: 0, labels: Vec::new(), period: queue.get_timestamp_period(), frames: Vec::new() })
+        Some(Self {
+            queries,
+            resolve,
+            slots,
+            next: 0,
+            labels: Vec::new(),
+            period: queue.get_timestamp_period(),
+            frames: Vec::new(),
+        })
     }
 
     /// Writes a timestamp: the end of the part called `label`, which began at the mark before it.
@@ -116,14 +124,23 @@ impl GpuTimer {
     /// Reads back every frame the GPU has finished, into `out` as `(label, time)`: each mark's time
     /// since the one before it. Frames resolved since the last call (their encoder submitted since)
     /// are asked to map; none is waited for. Call once a frame, before the frame's first mark.
-    pub fn collect(&mut self, device: &wgpu::Device, out: &mut Vec<(&'static str, std::time::Duration)>) {
+    pub fn collect(
+        &mut self,
+        device: &wgpu::Device,
+        out: &mut Vec<(&'static str, std::time::Duration)>,
+    ) {
         for slot in &mut self.slots {
             if slot.state.load(Ordering::Acquire) == COPIED {
                 slot.state.store(MAPPING, Ordering::Release);
                 let state = slot.state.clone();
-                slot.buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-                    state.store(if result.is_ok() { MAPPED } else { FREE }, Ordering::Release);
-                });
+                slot.buffer
+                    .slice(..)
+                    .map_async(wgpu::MapMode::Read, move |result| {
+                        state.store(
+                            if result.is_ok() { MAPPED } else { FREE },
+                            Ordering::Release,
+                        );
+                    });
             }
         }
         let _ = device.poll(wgpu::PollType::Poll);
@@ -137,7 +154,8 @@ impl GpuTimer {
                     let ticks: &[u64] = bytemuck::cast_slice(&data);
                     let mut busy = std::time::Duration::ZERO;
                     for i in 1..n.min(ticks.len()) {
-                        let ns = ticks[i].saturating_sub(ticks[i - 1]) as f64 * f64::from(self.period);
+                        let ns =
+                            ticks[i].saturating_sub(ticks[i - 1]) as f64 * f64::from(self.period);
                         let part = std::time::Duration::from_nanos(ns as u64);
                         out.push((slot.labels[i], part));
                         if slot.labels[i] != GAP {

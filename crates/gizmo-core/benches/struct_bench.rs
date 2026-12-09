@@ -3,8 +3,8 @@ use core::{hint::black_box, time::Duration};
 use bevy_reflect::structs::{DynamicStruct, GetField, Struct};
 use bevy_reflect::{PartialReflect, Reflect};
 use criterion::{
-    criterion_group, criterion_main, measurement::Measurement, AxisScale, BatchSize, BenchmarkGroup, BenchmarkId,
-    Criterion, PlotConfiguration, Throughput,
+    criterion_group, criterion_main, measurement::Measurement, AxisScale, BatchSize,
+    BenchmarkGroup, BenchmarkId, Criterion, PlotConfiguration, Throughput,
 };
 
 macro_rules! bench {

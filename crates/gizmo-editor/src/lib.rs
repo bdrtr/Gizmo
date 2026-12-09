@@ -24,16 +24,16 @@
 /// The ANIMATION timeline panel.
 pub mod animation_panel;
 // The ANIMATION tab for keyed transforms and properties: see its module docs.
+pub mod asset_browser;
 pub mod keyed_timeline;
 /// The editor's visual design (palette, geometry, type scale).
 pub mod theme;
-pub mod asset_browser;
 // What a move in the editor takes along: the rigid bodies under the moved entity.
 mod carried_bodies;
-/// The log console panel.
-pub mod console;
 /// Applying the inspector's requests for components known only by name — a game's own types.
 pub mod component_requests;
+/// The log console panel.
+pub mod console;
 pub mod editor_state;
 pub mod error;
 /// The game view tab — what the game camera sees, plus the fighting HUD overlay.
@@ -62,10 +62,10 @@ pub use error::EditorError;
 use egui_dock::{DockArea, TabViewer};
 use gizmo_core::World;
 
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 /// Bridges the dockable [`EditorTab`]s to their per-panel UI drawing code.
 ///
@@ -119,7 +119,9 @@ impl<'a> TabViewer for EditorTabViewer<'a> {
             EditorTab::ScriptEditor => windows::ui_script_editor(ui, self.state),
             EditorTab::Profiler => profiler_panel::ui_profiler(ui, self.world, self.state),
             EditorTab::Animation => animation_panel::ui_animation(ui, self.world, self.state),
-            EditorTab::ShaderGraph => shader_graph_panel::ui_shader_graph(ui, self.world, self.state),
+            EditorTab::ShaderGraph => {
+                shader_graph_panel::ui_shader_graph(ui, self.world, self.state)
+            }
         }
     }
 }
@@ -147,10 +149,18 @@ pub fn draw_editor(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
     // about flight, so flying down or up switched the tool to Select or Rotate anyway.
     if !ctx.egui_wants_keyboard_input() && !state.camera.fly_active && !state.is_playing() {
         ctx.input(|i| {
-            if i.key_pressed(egui::Key::Q) { state.gizmo_mode = GizmoMode::Select; }
-            if i.key_pressed(egui::Key::W) { state.gizmo_mode = GizmoMode::Translate; }
-            if i.key_pressed(egui::Key::E) { state.gizmo_mode = GizmoMode::Rotate; }
-            if i.key_pressed(egui::Key::R) { state.gizmo_mode = GizmoMode::Scale; }
+            if i.key_pressed(egui::Key::Q) {
+                state.gizmo_mode = GizmoMode::Select;
+            }
+            if i.key_pressed(egui::Key::W) {
+                state.gizmo_mode = GizmoMode::Translate;
+            }
+            if i.key_pressed(egui::Key::E) {
+                state.gizmo_mode = GizmoMode::Rotate;
+            }
+            if i.key_pressed(egui::Key::R) {
+                state.gizmo_mode = GizmoMode::Scale;
+            }
             // Delete kısayolu shortcuts.rs'de işleniyor (BUG-11 düzeltmesi: çift tetikleme önlendi)
         });
     }
@@ -280,7 +290,7 @@ pub fn draw_editor(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
         .style(dock_style)
         .show_inside(ui, &mut viewer);
 
-viewer.state.dock_state = dock_state;
+    viewer.state.dock_state = dock_state;
 
     // Handle delayed tab opening safely outside the dock tree loop
     if state.script.open {
@@ -379,7 +389,11 @@ fn draw_status_bar(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
         let (dot, _) = ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
         ui.painter()
             .rect_filled(dot, 0.0, if playing { ACCENT } else { BORDER_HOT });
-        ui.label(egui::RichText::new(&state.status_message).color(TEXT_BRIGHT).size(11.0));
+        ui.label(
+            egui::RichText::new(&state.status_message)
+                .color(TEXT_BRIGHT)
+                .size(11.0),
+        );
 
         sep(ui);
         let selected = state.selection.entities.len();
@@ -517,7 +531,10 @@ mod load_confirm_tests {
                 draw_load_confirm_dialog(ui.ctx(), state);
             });
             texts.clear();
-            output.shapes.iter().for_each(|s| collect(&s.shape, &mut texts));
+            output
+                .shapes
+                .iter()
+                .for_each(|s| collect(&s.shape, &mut texts));
             output.drop_without_applying_deltas();
         }
         texts
@@ -537,8 +554,14 @@ mod load_confirm_tests {
             says("kaydedilmemiş değişiklikler var"),
             "the question was never asked; painted: {texts:?}"
         );
-        assert!(says("levels/forest.scene"), "and it must name the scene it would load");
-        assert!(says("Yine de yükle") && says("Vazgeç"), "both answers must be offered");
+        assert!(
+            says("levels/forest.scene"),
+            "and it must name the scene it would load"
+        );
+        assert!(
+            says("Yine de yükle") && says("Vazgeç"),
+            "both answers must be offered"
+        );
     }
 
     /// Drawing the question is not answering it: the load must wait for a click, and the request
@@ -550,7 +573,10 @@ mod load_confirm_tests {
 
         let _ = painted_text(&mut state);
 
-        assert!(state.scene.load_request.is_none(), "nothing may load until the user answers");
+        assert!(
+            state.scene.load_request.is_none(),
+            "nothing may load until the user answers"
+        );
         assert_eq!(
             state.scene.load_confirm_dialog.as_deref(),
             Some("levels/forest.scene"),
@@ -591,7 +617,8 @@ mod status_bar_tests {
     /// The real shape of the line, tabs and all.
     #[test]
     fn vm_rss_is_read_in_kilobytes_and_returned_in_bytes() {
-        let status = "Name:\tgizmo-studio\nVmPeak:\t 9999999 kB\nVmRSS:\t  1843200 kB\nThreads:\t9\n";
+        let status =
+            "Name:\tgizmo-studio\nVmPeak:\t 9999999 kB\nVmRSS:\t  1843200 kB\nThreads:\t9\n";
         assert_eq!(parse_vm_rss(status), Some(1_843_200 * 1024));
     }
 
@@ -617,7 +644,10 @@ VmData:\t   777777 kB
             "neither the peak nor one of the Rss components — the VmRSS line"
         );
         // ...and a file without it at all reports nothing rather than zero.
-        assert_eq!(parse_vm_rss("RssAnon:\t 111111 kB\nVmHWM:\t 9000000 kB\n"), None);
+        assert_eq!(
+            parse_vm_rss("RssAnon:\t 111111 kB\nVmHWM:\t 9000000 kB\n"),
+            None
+        );
     }
 
     /// A unit the kernel does not currently write means the format changed under us. Report
@@ -657,13 +687,23 @@ mod tool_key_tests {
         let world = World::new();
         let ctx = egui::Context::default();
         let press = |key| egui::RawInput {
-            events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }],
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
             ..Default::default()
         };
         let frame = |state: &mut EditorState, key| {
-            ctx.run_ui(press(key), |ui| draw_editor(ui, &world, state)).drop_without_applying_deltas();
+            ctx.run_ui(press(key), |ui| draw_editor(ui, &world, state))
+                .drop_without_applying_deltas();
         };
-        let mut state = EditorState { dock_state: editor_state::create_default_dock_state(), ..Default::default() };
+        let mut state = EditorState {
+            dock_state: editor_state::create_default_dock_state(),
+            ..Default::default()
+        };
         state.gizmo_mode = GizmoMode::Translate;
 
         frame(&mut state, egui::Key::Q);
@@ -671,12 +711,20 @@ mod tool_key_tests {
 
         state.camera.fly_active = true;
         frame(&mut state, egui::Key::E);
-        assert_eq!(state.gizmo_mode, GizmoMode::Select, "flying up with E switched the tool");
+        assert_eq!(
+            state.gizmo_mode,
+            GizmoMode::Select,
+            "flying up with E switched the tool"
+        );
 
         state.camera.fly_active = false;
         state.mode = EditorMode::Play;
         frame(&mut state, egui::Key::R);
-        assert_eq!(state.gizmo_mode, GizmoMode::Select, "R in a game switched the editor's tool");
+        assert_eq!(
+            state.gizmo_mode,
+            GizmoMode::Select,
+            "R in a game switched the editor's tool"
+        );
 
         state.mode = EditorMode::Edit;
         frame(&mut state, egui::Key::R);
@@ -707,7 +755,10 @@ mod panel_visibility_tests {
         let world = World::new();
         let ctx = egui::Context::default();
 
-        for (front, tab) in [("Scene", EditorTab::SceneView), ("Game", EditorTab::GameView)] {
+        for (front, tab) in [
+            ("Scene", EditorTab::SceneView),
+            ("Game", EditorTab::GameView),
+        ] {
             let want_scene = tab == EditorTab::SceneView;
             let mut state = EditorState {
                 // Not whatever `editor_layout.json` happens to be in the working directory.
@@ -716,7 +767,10 @@ mod panel_visibility_tests {
                 game_view_visible: want_scene,
                 ..Default::default()
             };
-            let found = state.dock_state.find_tab(&tab).expect("tab is in the default layout");
+            let found = state
+                .dock_state
+                .find_tab(&tab)
+                .expect("tab is in the default layout");
             state
                 .dock_state
                 .set_active_tab(found)
@@ -762,26 +816,40 @@ mod panel_visibility_tests {
             game_texture_id: Some(egui::TextureId::User(0x6112_0001)),
             ..Default::default()
         };
-        let found = state.dock_state.find_tab(&EditorTab::GameView).expect("the Game tab is in the default layout");
+        let found = state
+            .dock_state
+            .find_tab(&EditorTab::GameView)
+            .expect("the Game tab is in the default layout");
         state.dock_state.set_active_tab(found).expect("addressable");
         let ctx = egui::Context::default();
         let frame = |ctx: &egui::Context, state: &mut EditorState, at: Option<egui::Pos2>| {
             let mut input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0))),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1600.0, 900.0),
+                )),
                 ..Default::default()
             };
             if let Some(at) = at {
                 input.events.push(egui::Event::PointerMoved(at));
             }
-            ctx.run_ui(input, |ui| draw_editor(ui, &world, state)).drop_without_applying_deltas();
+            ctx.run_ui(input, |ui| draw_editor(ui, &world, state))
+                .drop_without_applying_deltas();
         };
         frame(&ctx, &mut state, None);
         let rect = state.game_view_rect.expect("the panel was laid out");
         let inside = rect.min + egui::vec2(30.0, 20.0);
         frame(&ctx, &mut state, Some(inside));
-        assert_eq!(state.game_view_pointer, Some(egui::vec2(30.0, 20.0)), "from the panel's corner");
+        assert_eq!(
+            state.game_view_pointer,
+            Some(egui::vec2(30.0, 20.0)),
+            "from the panel's corner"
+        );
         frame(&ctx, &mut state, Some(rect.max + egui::vec2(5.0, 5.0)));
-        assert_eq!(state.game_view_pointer, None, "nothing when the pointer is outside it");
+        assert_eq!(
+            state.game_view_pointer, None,
+            "nothing when the pointer is outside it"
+        );
     }
 
     #[test]
@@ -827,5 +895,3 @@ mod panel_visibility_tests {
         );
     }
 }
-
-

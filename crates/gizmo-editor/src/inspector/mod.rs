@@ -1,27 +1,27 @@
-/// The transform rows, and the Euler↔quaternion conversion behind them.
-pub mod transform;
-/// The rigid-body and collider rows.
-pub mod physics;
-/// The light rows, one shape of section per light type.
-pub mod light;
+/// The behaviour tree rows: the tree as a tree, edited in place.
+pub mod behavior_tree;
 /// The camera rows.
 pub mod camera;
+/// The environment rows — sky, ambient and fog.
+pub mod environment;
+/// The light rows, one shape of section per light type.
+pub mod light;
 /// The material rows: albedo, metallic, roughness and the texture slots.
 pub mod material;
-/// The sprite and text rows — what a 2D game and a HUD are made of.
-pub mod two_d;
+/// The `➕ Add component` menu, and what each entry adds.
+pub mod menu;
 /// Everything else the inspector can edit, one `draw_*_section` per component family.
 pub mod misc;
+/// The rigid-body and collider rows.
+pub mod physics;
 /// The SCRIPT section's property rows. Native-only: `gizmo-scripting` is a
 /// `cfg(not(target_arch = "wasm32"))` dependency of this crate.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod script;
-/// The environment rows — sky, ambient and fog.
-pub mod environment;
-/// The `➕ Add component` menu, and what each entry adds.
-pub mod menu;
-/// The behaviour tree rows: the tree as a tree, edited in place.
-pub mod behavior_tree;
+/// The transform rows, and the Euler↔quaternion conversion behind them.
+pub mod transform;
+/// The sprite and text rows — what a 2D game and a HUD are made of.
+pub mod two_d;
 // The ◆ beside an animatable field's row, and the keying it asks for.
 pub(crate) mod key;
 
@@ -78,66 +78,74 @@ pub fn ui_inspector(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
     // paints panels CHROME and widgets SURFACE — the other way round — so a field well painted to
     // spec would be invisible here. Reframing just this panel keeps the finished toolbar,
     // hierarchy and viewport work untouched while the fields inside can be drawn as designed.
-    egui::Frame::new().fill(crate::theme::palette::SURFACE).show(ui, |ui| {
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        if sel_len == 1 {
-            misc::draw_name_section(ui, world, entity_id, state);
-        }
+    egui::Frame::new()
+        .fill(crate::theme::palette::SURFACE)
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                if sel_len == 1 {
+                    misc::draw_name_section(ui, world, entity_id, state);
+                }
 
-        transform::draw_transform_section(ui, world, entity_id, state);
-        misc::draw_mesh_renderer_section(ui, world, entity_id, state);
-        physics::draw_velocity_section(ui, world, entity_id, state);
-        physics::draw_rigidbody_section(ui, world, entity_id, state);
-        physics::draw_collider_section(ui, world, entity_id, state);
-        physics::draw_joint_section(ui, world, entity_id, state);
+                transform::draw_transform_section(ui, world, entity_id, state);
+                misc::draw_mesh_renderer_section(ui, world, entity_id, state);
+                physics::draw_velocity_section(ui, world, entity_id, state);
+                physics::draw_rigidbody_section(ui, world, entity_id, state);
+                physics::draw_collider_section(ui, world, entity_id, state);
+                physics::draw_joint_section(ui, world, entity_id, state);
 
-        camera::draw_camera_section(ui, world, entity_id, state);
-        light::draw_point_light_section(ui, world, entity_id, state);
-        light::draw_directional_light_section(ui, world, entity_id, state);
-        light::draw_spot_light_section(ui, world, entity_id, state);
-        light::draw_rect_light_section(ui, world, entity_id, state);
-        material::draw_material_section(ui, world, entity_id, state);
-        two_d::draw_sprite_section(ui, world, entity_id, state);
-        two_d::draw_text_section(ui, world, entity_id, state);
+                camera::draw_camera_section(ui, world, entity_id, state);
+                light::draw_point_light_section(ui, world, entity_id, state);
+                light::draw_directional_light_section(ui, world, entity_id, state);
+                light::draw_spot_light_section(ui, world, entity_id, state);
+                light::draw_rect_light_section(ui, world, entity_id, state);
+                material::draw_material_section(ui, world, entity_id, state);
+                two_d::draw_sprite_section(ui, world, entity_id, state);
+                two_d::draw_text_section(ui, world, entity_id, state);
 
-        misc::draw_particle_emitter_section(ui, world, entity_id, state);
-        misc::draw_hitbox_section(ui, world, entity_id, state);
-        misc::draw_hurtbox_section(ui, world, entity_id, state);
-        misc::draw_terrain_section(ui, world, entity_id, state);
-        misc::draw_script_section(ui, world, entity_id, state);
-        misc::draw_fluid_section(ui, world, entity_id, state);
-        misc::draw_ai_section(ui, world, entity_id, state);
-        behavior_tree::draw_behavior_tree_section(ui, world, entity_id, state);
-        misc::draw_reflection_section(ui, world, entity_id, state);
-        misc::draw_animation_player_section(ui, world, entity_id, state);
-        misc::draw_bone_attachment_section(ui, world, entity_id, state);
-        misc::draw_fighter_controller_section(ui, world, entity_id, state);
+                misc::draw_particle_emitter_section(ui, world, entity_id, state);
+                misc::draw_hitbox_section(ui, world, entity_id, state);
+                misc::draw_hurtbox_section(ui, world, entity_id, state);
+                misc::draw_terrain_section(ui, world, entity_id, state);
+                misc::draw_script_section(ui, world, entity_id, state);
+                misc::draw_fluid_section(ui, world, entity_id, state);
+                misc::draw_ai_section(ui, world, entity_id, state);
+                behavior_tree::draw_behavior_tree_section(ui, world, entity_id, state);
+                misc::draw_reflection_section(ui, world, entity_id, state);
+                misc::draw_animation_player_section(ui, world, entity_id, state);
+                misc::draw_bone_attachment_section(ui, world, entity_id, state);
+                misc::draw_fighter_controller_section(ui, world, entity_id, state);
 
-        ui.separator();
+                ui.separator();
 
-        if sel_len == 1 {
-            // The prototype's `+ ADD COMPONENT`: full width, accent outline, flush at the bottom of
-            // the component list — it is the one action that belongs to the inspector as a whole
-            // rather than to any section, and it reads that way only if it spans them all.
-            ui.add_space(crate::theme::SPACE_2);
-            let label = if state.add_component_open { "− BİLEŞEN EKLE" } else { "+ BİLEŞEN EKLE" };
-            let button = egui::Button::new(
-                egui::RichText::new(label).size(10.0).color(crate::theme::palette::ACCENT),
-            )
-            .fill(crate::theme::palette::CHROME)
-            .stroke(egui::Stroke::new(1.0_f32, crate::theme::palette::ACCENT))
-            .corner_radius(0)
-            .min_size(egui::vec2(ui.available_width(), 22.0));
-            if ui.add(button).clicked() {
-                state.add_component_open = !state.add_component_open;
-            }
+                if sel_len == 1 {
+                    // The prototype's `+ ADD COMPONENT`: full width, accent outline, flush at the bottom of
+                    // the component list — it is the one action that belongs to the inspector as a whole
+                    // rather than to any section, and it reads that way only if it spans them all.
+                    ui.add_space(crate::theme::SPACE_2);
+                    let label = if state.add_component_open {
+                        "− BİLEŞEN EKLE"
+                    } else {
+                        "+ BİLEŞEN EKLE"
+                    };
+                    let button = egui::Button::new(
+                        egui::RichText::new(label)
+                            .size(10.0)
+                            .color(crate::theme::palette::ACCENT),
+                    )
+                    .fill(crate::theme::palette::CHROME)
+                    .stroke(egui::Stroke::new(1.0_f32, crate::theme::palette::ACCENT))
+                    .corner_radius(0)
+                    .min_size(egui::vec2(ui.available_width(), 22.0));
+                    if ui.add(button).clicked() {
+                        state.add_component_open = !state.add_component_open;
+                    }
 
-            if state.add_component_open {
-                menu::draw_add_component_menu(ui, world, entity_id, state);
-            }
-        }
-    });
-    });
+                    if state.add_component_open {
+                        menu::draw_add_component_menu(ui, world, entity_id, state);
+                    }
+                }
+            });
+        });
     // What a row's ◆ asked for, now that no row holds its component.
     key::apply_key_requests(world, state);
 }
@@ -274,7 +282,9 @@ mod game_component_tests {
             }
         }
         let ctx = egui::Context::default();
-        let output = ctx.run_ui(egui::RawInput::default(), |ui| ui_inspector(ui, world, state));
+        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui_inspector(ui, world, state)
+        });
         let mut out = Vec::new();
         output.shapes.iter().for_each(|s| scan(&s.shape, &mut out));
         output.drop_without_applying_deltas();
@@ -300,18 +310,40 @@ mod game_component_tests {
         reg.register_serializable::<Mana>("Mana").unwrap();
         world.insert_resource(reg);
         let e = world.spawn();
-        world.add_component(e, Health { hp: 7.5, lives: 3, target: None });
+        world.add_component(
+            e,
+            Health {
+                hp: 7.5,
+                lives: 3,
+                target: None,
+            },
+        );
         world.add_component(e, Mana(2.0));
 
         let text = painted_text(&world, &mut select(&world, e));
-        for needle in ["HEALTH", "hp", "lives", "target", "— (yok)", "MANA", "🗑 Bileşeni Sil"] {
-            assert!(text.iter().any(|t| t == needle), "{needle:?} was not painted; painted: {text:?}");
+        for needle in [
+            "HEALTH",
+            "hp",
+            "lives",
+            "target",
+            "— (yok)",
+            "MANA",
+            "🗑 Bileşeni Sil",
+        ] {
+            assert!(
+                text.iter().any(|t| t == needle),
+                "{needle:?} was not painted; painted: {text:?}"
+            );
         }
         assert!(
             !text.iter().any(|t| t.contains("Desteklenmeyen")),
             "a field was drawn as unsupported: {text:?}"
         );
         // One remove button: Health's. Mana was registered without editor ops.
-        assert_eq!(text.iter().filter(|t| *t == "🗑 Bileşeni Sil").count(), 1, "{text:?}");
+        assert_eq!(
+            text.iter().filter(|t| *t == "🗑 Bileşeni Sil").count(),
+            1,
+            "{text:?}"
+        );
     }
 }

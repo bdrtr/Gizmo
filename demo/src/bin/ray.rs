@@ -84,7 +84,13 @@ impl Line {
             }
         }
         let trips = vec![0; heading_to.len()];
-        let mut line = Line { net, traffic, heading_to, trips, passes };
+        let mut line = Line {
+            net,
+            traffic,
+            heading_to,
+            trips,
+            passes,
+        };
         for id in 0..line.heading_to.len() as u32 {
             let to = STATIONS[line.heading_to[id as usize]];
             line.traffic.send(&line.net, id, to);
@@ -97,10 +103,16 @@ impl Line {
         self.traffic.step(&self.net, DT);
         for id in 0..self.heading_to.len() as u32 {
             let here = self.traffic.cell(&self.net, id);
-            if self.traffic.going(id) == Some(Going::Idle) && here == Some(STATIONS[self.heading_to[id as usize]]) {
+            if self.traffic.going(id) == Some(Going::Idle)
+                && here == Some(STATIONS[self.heading_to[id as usize]])
+            {
                 self.trips[id as usize] += 1;
                 let (a, b) = PAIRS[(id / PER_PAIR) as usize];
-                let next = if self.heading_to[id as usize] == a { b } else { a };
+                let next = if self.heading_to[id as usize] == a {
+                    b
+                } else {
+                    a
+                };
                 self.heading_to[id as usize] = next;
                 self.traffic.send(&self.net, id, STATIONS[next]);
             }
@@ -141,7 +153,10 @@ fn play(passes: bool, seconds: f32) -> (Run, RailTraffic) {
             .iter()
             .map(|&id| {
                 let p = line.traffic.position(&line.net, id).unwrap();
-                let platform = line.traffic.going(id) != Some(Going::Moving) || STATIONS.iter().any(|&s| line.net.centre_of(s).distance(p) < GAP);
+                let platform = line.traffic.going(id) != Some(Going::Moving)
+                    || STATIONS
+                        .iter()
+                        .any(|&s| line.net.centre_of(s).distance(p) < GAP);
                 (p, platform)
             })
             .collect();
@@ -149,7 +164,8 @@ fn play(passes: bool, seconds: f32) -> (Run, RailTraffic) {
             // Rayda: hücresinde ray var ve iki ızgara çizgisinden birinin üstünde.
             let c = line.net.cell_at(p);
             let centre = line.net.centre_of(c);
-            if !line.net.has(c) || ((p.x - centre.x).abs() > 1e-3 && (p.z - centre.z).abs() > 1e-3) {
+            if !line.net.has(c) || ((p.x - centre.x).abs() > 1e-3 && (p.z - centre.z).abs() > 1e-3)
+            {
                 derailed += 1;
             }
         }
@@ -164,7 +180,15 @@ fn play(passes: bool, seconds: f32) -> (Run, RailTraffic) {
         }
     }
     let step_us = spent.as_secs_f64() * 1e6 / f64::from(steps);
-    (Run { trips: line.trips, derailed, closest, step_us }, line.traffic)
+    (
+        Run {
+            trips: line.trips,
+            derailed,
+            closest,
+            step_us,
+        },
+        line.traffic,
+    )
 }
 
 /// `--test`: 180 saniye, makassız iki kez ve makaslı bir kez.
@@ -176,7 +200,12 @@ fn self_test() -> bool {
     let same = a.trips == b.trips && traffic_a == traffic_b;
     let (total, total_fast) = (a.trips.iter().sum::<u32>(), fast.trips.iter().sum::<u32>());
     let fewest = a.trips.iter().min().copied().unwrap_or(0);
-    let ok = a.derailed == 0 && fast.derailed == 0 && a.closest >= 3.0 && fewest >= 2 && total_fast > total && same;
+    let ok = a.derailed == 0
+        && fast.derailed == 0
+        && a.closest >= 3.0
+        && fewest >= 2
+        && total_fast > total
+        && same;
     println!(
         "ray --test: {} vagon, 180 sn; raydan çıkan adım {} (makaslı {}); hareket eden iki vagonun en yakın arası {:.2} m (mesafe {GAP} m); sefer {total} (en az {fewest}), makasla {total_fast}; iki koşu {}; adım başına {:.1} µs → {}",
         a.trips.len(),
@@ -205,7 +234,8 @@ fn main() {
         .with_simple_scene(|scene, _state| {
             let font = load_font(scene.renderer);
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.1)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.1)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.95, 0.88), 1.8, LightRole::Sun),
             ));
@@ -216,12 +246,28 @@ fn main() {
                 primary: true,
                 ..Default::default()
             });
-            spawn_box(scene.world, Vec3::new(0.0, -0.1, 0.0), Vec3::new(60.0, 0.05, 45.0), "#6B8E3D");
+            spawn_box(
+                scene.world,
+                Vec3::new(0.0, -0.1, 0.0),
+                Vec3::new(60.0, 0.05, 45.0),
+                "#6B8E3D",
+            );
             let line = Line::new(false);
             spawn_track(scene.world, &line.net);
             let wagons = spawn_wagons(scene.world, &line);
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-            scene.world.insert_resource(Game { line, wagons, hud, broken: false });
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
+            scene.world.insert_resource(Game {
+                line,
+                wagons,
+                hud,
+                broken: false,
+            });
         })
         .replace_update(update)
         .run()
@@ -245,8 +291,18 @@ fn spawn_box(world: &mut World, at: Vec3, half: Vec3, colour: &str) -> Entity {
 fn spawn_track(world: &mut World, net: &RailNetwork) {
     let cells: Vec<Cell> = net.cells().collect();
     for c in cells {
-        let colour = if STATIONS.contains(&c) { "#8D6E63" } else if net.is_node(c) { "#5D4037" } else { "#A1887F" };
-        let half = if STATIONS.contains(&c) { Vec3::new(1.6, 0.15, 1.6) } else { Vec3::new(0.9, 0.05, 0.9) };
+        let colour = if STATIONS.contains(&c) {
+            "#8D6E63"
+        } else if net.is_node(c) {
+            "#5D4037"
+        } else {
+            "#A1887F"
+        };
+        let half = if STATIONS.contains(&c) {
+            Vec3::new(1.6, 0.15, 1.6)
+        } else {
+            Vec3::new(0.9, 0.05, 0.9)
+        };
         let e = spawn_box(world, net.centre_of(c), half, colour);
         world.add_component(e, TrackPiece);
     }
@@ -254,11 +310,23 @@ fn spawn_track(world: &mut World, net: &RailNetwork) {
 
 fn spawn_wagons(world: &mut World, line: &Line) -> Vec<Entity> {
     let colours = ["#C62828", "#1565C0", "#F9A825", "#2E7D32"];
-    line.traffic.ids().map(|id| spawn_box(world, line.traffic.position(&line.net, id).unwrap(), Vec3::new(0.6, 0.5, 1.4), colours[(id / PER_PAIR) as usize])).collect()
+    line.traffic
+        .ids()
+        .map(|id| {
+            spawn_box(
+                world,
+                line.traffic.position(&line.net, id).unwrap(),
+                Vec3::new(0.6, 0.5, 1.4),
+                colours[(id / PER_PAIR) as usize],
+            )
+        })
+        .collect()
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     if input.is_key_just_pressed(KeyCode::KeyM as u32) {
         let passes = !game.line.passes;
         game.line.set_passes(passes);
@@ -270,7 +338,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             game.line.net.lift(BREAK);
         }
         game.broken = !game.broken;
-        let pieces: Vec<Entity> = world.query::<(Entity, &TrackPiece)>().iter().map(|(e, _)| e).collect();
+        let pieces: Vec<Entity> = world
+            .query::<(Entity, &TrackPiece)>()
+            .iter()
+            .map(|(e, _)| e)
+            .collect();
         for e in pieces {
             if let Some(e) = world.live(e) {
                 world.despawn(e);
@@ -288,7 +360,12 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         game.line.step();
     }
     for (id, &e) in game.wagons.iter().enumerate() {
-        let (Some(p), Some(h)) = (game.line.traffic.position(&game.line.net, id as u32), game.line.traffic.heading(&game.line.net, id as u32)) else { continue };
+        let (Some(p), Some(h)) = (
+            game.line.traffic.position(&game.line.net, id as u32),
+            game.line.traffic.heading(&game.line.net, id as u32),
+        ) else {
+            continue;
+        };
         if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(e) {
             t.position = p + Vec3::Y * 0.6;
             t.rotation = Quat::from_rotation_y(h.x.atan2(h.z));
@@ -296,7 +373,12 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     }
     sync_transforms(world);
     let total: u32 = game.line.trips.iter().sum();
-    let waiting = game.line.traffic.ids().filter(|&id| game.line.traffic.going(id) == Some(Going::Waiting)).count();
+    let waiting = game
+        .line
+        .traffic
+        .ids()
+        .filter(|&id| game.line.traffic.going(id) == Some(Going::Waiting))
+        .count();
     let text = format!(
         "sefer {total}   bekleyen {waiting}   makas {}   kuzey kolu {}\nM: makas   K: ray sök/koy   R: baştan",
         if game.line.passes { "var" } else { "yok" },

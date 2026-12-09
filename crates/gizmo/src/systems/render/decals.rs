@@ -17,9 +17,9 @@
 //! 2026-11-23, so a decal parented to something that had moved — a sticker on a car — was drawn
 //! where the car started.
 
-use gizmo_core::Entity;
 use crate::core::World;
 use crate::renderer::decal::{DecalUniforms, MAX_DECALS};
+use gizmo_core::Entity;
 use gizmo_math::{Mat4, Vec3};
 use std::sync::Arc;
 
@@ -99,7 +99,10 @@ pub fn prepare_forward_decals(world: &World, renderer: &mut crate::renderer::Ren
     renderer.scene.ensure_forward_decals(&renderer.device);
     // Looked up once a bind group, not once a decal: a thousand tyre marks are one texture.
     let textures: Vec<Option<Arc<wgpu::TextureView>>> = {
-        let assets = renderer.asset_manager.read().unwrap_or_else(|p| p.into_inner());
+        let assets = renderer
+            .asset_manager
+            .read()
+            .unwrap_or_else(|p| p.into_inner());
         let mut found: Vec<(&Arc<wgpu::BindGroup>, Option<Arc<wgpu::TextureView>>)> = Vec::new();
         decals
             .iter()
@@ -122,13 +125,19 @@ pub fn prepare_forward_decals(world: &World, renderer: &mut crate::renderer::Ren
             distinct.push(texture.clone());
         }
     }
-    let layers = renderer.scene.forward_decals.place(&renderer.device, &renderer.queue, &distinct);
+    let layers = renderer
+        .scene
+        .forward_decals
+        .place(&renderer.device, &renderer.queue, &distinct);
     let mut gpu = Vec::with_capacity(decals.len());
     let mut spheres = Vec::with_capacity(decals.len());
     for ((model, tint, _), texture) in decals.iter().zip(&textures) {
         let layer = match texture {
             None => Some(NO_DECAL_TEXTURE),
-            Some(t) => distinct.iter().position(|d| Arc::ptr_eq(d, t)).and_then(|i| layers[i]),
+            Some(t) => distinct
+                .iter()
+                .position(|d| Arc::ptr_eq(d, t))
+                .and_then(|i| layers[i]),
         };
         let Some(layer) = layer else {
             if !FULL_SAID.swap(true, Ordering::Relaxed) {

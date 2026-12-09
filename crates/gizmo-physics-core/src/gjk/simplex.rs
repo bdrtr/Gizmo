@@ -89,7 +89,8 @@ impl Gjk {
         let (shape_a, radius_a) = core_a.as_ref().map_or((shape_a, 0.0), |(s, r)| (s, *r));
         let (shape_b, radius_b) = core_b.as_ref().map_or((shape_b, 0.0), |(s, r)| (s, *r));
         let (gap, axis) = Self::distance(|dir: Vec3| {
-            Self::support_point(shape_a, pos_a, rot_a, dir) - Self::support_point(shape_b, pos_b, rot_b, -dir)
+            Self::support_point(shape_a, pos_a, rot_a, dir)
+                - Self::support_point(shape_b, pos_b, rot_b, -dir)
         })?;
         Some(((gap - radius_a - radius_b).max(0.0), axis))
     }
@@ -98,10 +99,16 @@ impl Gjk {
     /// its segment. `None` for a shape that is its own core.
     fn rounded_core(shape: &ColliderShape) -> Option<(ColliderShape, f32)> {
         match shape {
-            ColliderShape::Sphere(s) => Some((ColliderShape::Sphere(SphereShape { radius: 0.0 }), s.radius)),
-            ColliderShape::Capsule(c) => {
-                Some((ColliderShape::Capsule(CapsuleShape { radius: 0.0, half_height: c.half_height }), c.radius))
+            ColliderShape::Sphere(s) => {
+                Some((ColliderShape::Sphere(SphereShape { radius: 0.0 }), s.radius))
             }
+            ColliderShape::Capsule(c) => Some((
+                ColliderShape::Capsule(CapsuleShape {
+                    radius: 0.0,
+                    half_height: c.half_height,
+                }),
+                c.radius,
+            )),
             _ => None,
         }
     }
@@ -338,12 +345,16 @@ impl Gjk {
                 let mut widest = 0.0f32;
                 let mut longest = 0.0f32;
                 let mut best: Option<(f32, Vec3, Vec<Vec3>)> = None;
-                for (i, j, k, opposite) in [(0, 1, 2, 3), (0, 1, 3, 2), (0, 2, 3, 1), (1, 2, 3, 0)] {
+                for (i, j, k, opposite) in [(0, 1, 2, 3), (0, 1, 3, 2), (0, 2, 3, 1), (1, 2, 3, 0)]
+                {
                     let (a, b, c, d) = (points[i], points[j], points[k], points[opposite]);
                     let n = (b - a).cross(c - a);
                     behind_all &= n.dot(-a) * n.dot(d - a) > 0.0;
                     widest = widest.max(n.length());
-                    longest = longest.max((b - a).length()).max((c - a).length()).max((c - b).length());
+                    longest = longest
+                        .max((b - a).length())
+                        .max((c - a).length())
+                        .max((c - b).length());
                     let mut face = vec![a, b, c];
                     let p = Self::closest_point_on_simplex(&mut face);
                     let d2 = p.length_squared();
@@ -353,7 +364,8 @@ impl Gjk {
                 }
                 // Six times the volume, against the widest face times the longest edge: the
                 // tetrahedron's height over that face, relative to its size.
-                let volume = (points[1] - points[0]).dot((points[2] - points[0]).cross(points[3] - points[0]));
+                let volume = (points[1] - points[0])
+                    .dot((points[2] - points[0]).cross(points[3] - points[0]));
                 let has_volume = volume.abs() > 1e-5 * widest * longest;
                 match best {
                     Some((_, p, face)) if !(behind_all && has_volume) => {
@@ -497,7 +509,10 @@ impl Gjk {
                 };
                 if end_support(-n).dot(n) <= TOUCH {
                     let there = Self::shape_distance(shape_a, end_a, rot_a, shape_b, end_b, rot_b);
-                    let n = there.filter(|_| rounded).and_then(|(_, axis)| axis.try_normalize()).unwrap_or(n);
+                    let n = there
+                        .filter(|_| rounded)
+                        .and_then(|(_, axis)| axis.try_normalize())
+                        .unwrap_or(n);
                     return Some((max_t, n));
                 }
                 return None;
@@ -515,7 +530,8 @@ impl Gjk {
             Self::support_point(shape_a, pos_a, rot_a, dir)
                 - Self::support_point(shape_b, pos_b, rot_b, -dir)
         };
-        if let Some((_, axis)) = Self::shape_distance(shape_a, pos_a, rot_a, shape_b, pos_b, rot_b) {
+        if let Some((_, axis)) = Self::shape_distance(shape_a, pos_a, rot_a, shape_b, pos_b, rot_b)
+        {
             if let Some(n) = axis.try_normalize() {
                 if support(-n).dot(n) <= 1e-2 {
                     return Some((t, reliable_n.unwrap_or(n)));
@@ -572,7 +588,10 @@ impl Gjk {
         inv_mass_b: f32,
         dt: f32,
     ) -> Option<ContactPoint> {
-        Self::speculative(shape_a, pos_a, rot_a, vel_a, inv_mass_a, shape_b, pos_b, rot_b, vel_b, inv_mass_b, dt).map(|s| s.contact)
+        Self::speculative(
+            shape_a, pos_a, rot_a, vel_a, inv_mass_a, shape_b, pos_b, rot_b, vel_b, inv_mass_b, dt,
+        )
+        .map(|s| s.contact)
     }
 
     /// The speculative contact, and the gap it was made for: what [`speculative_contact`](Self::speculative_contact)
@@ -594,8 +613,10 @@ impl Gjk {
         inv_mass_b: f32,
         dt: f32,
     ) -> Option<(ContactPoint, f32)> {
-        Self::speculative(shape_a, pos_a, rot_a, vel_a, inv_mass_a, shape_b, pos_b, rot_b, vel_b, inv_mass_b, dt)
-            .map(|s| (s.contact, s.gap))
+        Self::speculative(
+            shape_a, pos_a, rot_a, vel_a, inv_mass_a, shape_b, pos_b, rot_b, vel_b, inv_mass_b, dt,
+        )
+        .map(|s| (s.contact, s.gap))
     }
 
     /// [`speculative_contact`](Self::speculative_contact), with the gap kept beside the contact.
@@ -618,7 +639,11 @@ impl Gjk {
         // on) came near a multi-part collider. Of the parts' contacts, the closest is kept: it is
         // the one this step must not pass.
         let closest = |found: Option<Speculative>, c: Option<Speculative>| match (found, c) {
-            (Some(f), Some(c)) => Some(if c.contact.penetration > f.contact.penetration { c } else { f }),
+            (Some(f), Some(c)) => Some(if c.contact.penetration > f.contact.penetration {
+                c
+            } else {
+                f
+            }),
             (f, c) => f.or(c),
         };
         if let ColliderShape::Compound(parts) = shape_a {
@@ -667,7 +692,10 @@ impl Gjk {
         // about once a physics step, unseen in the game's headless test only because nothing logs
         // there), and in a debug build it is a panic.
         let is_surface = |s: &ColliderShape| {
-            matches!(s, ColliderShape::Plane(_) | ColliderShape::Heightfield(_) | ColliderShape::TriMesh(_))
+            matches!(
+                s,
+                ColliderShape::Plane(_) | ColliderShape::Heightfield(_) | ColliderShape::TriMesh(_)
+            )
         };
         if is_surface(shape_a) && is_surface(shape_b) {
             // Two surfaces are two pieces of static world; nothing here moves one onto the other.
@@ -678,12 +706,30 @@ impl Gjk {
                 // A's deepest point towards the plane, and the gap from it to the plane.
                 let deepest = Self::support_point(shape_a, pos_a, rot_a, -p.normal);
                 let gap = (deepest.dot(p.normal) - p.distance).max(0.0);
-                return Self::speculative_emit(gap, -p.normal, vel_a - vel_b, dt, pos_a, inv_mass_a, pos_b, inv_mass_b);
+                return Self::speculative_emit(
+                    gap,
+                    -p.normal,
+                    vel_a - vel_b,
+                    dt,
+                    pos_a,
+                    inv_mass_a,
+                    pos_b,
+                    inv_mass_b,
+                );
             }
             (ColliderShape::Plane(p), _) => {
                 let deepest = Self::support_point(shape_b, pos_b, rot_b, -p.normal);
                 let gap = (deepest.dot(p.normal) - p.distance).max(0.0);
-                return Self::speculative_emit(gap, p.normal, vel_a - vel_b, dt, pos_a, inv_mass_a, pos_b, inv_mass_b);
+                return Self::speculative_emit(
+                    gap,
+                    p.normal,
+                    vel_a - vel_b,
+                    dt,
+                    pos_a,
+                    inv_mass_a,
+                    pos_b,
+                    inv_mass_b,
+                );
             }
             (_, ColliderShape::Heightfield(_) | ColliderShape::TriMesh(_)) => {
                 return Self::speculative_against_surface(
@@ -733,7 +779,9 @@ impl Gjk {
             // and at 240 Hz any faster than 48 (2026-11-25). Swept, a pair that does not meet has no
             // contact; one that does has the normal it meets on, and the gap its motion closes
             // along that by then.
-            let (toi, from_b) = Self::conservative_advancement(shape_a, pos_a, rot_a, vel_a, shape_b, pos_b, rot_b, vel_b, dt)?;
+            let (toi, from_b) = Self::conservative_advancement(
+                shape_a, pos_a, rot_a, vel_a, shape_b, pos_b, rot_b, vel_b, dt,
+            )?;
             (-rel_vel.dot(from_b) * toi, -from_b)
         } else {
             // Within a hair the axis is unreliable, so the surface's own normal is measured
@@ -745,10 +793,15 @@ impl Gjk {
             // own floor bounces taken the same way).
             let approach = rel_vel.try_normalize()?;
             let probe = pos_a + approach * (gap + 2.0 * AXIS_RELIABLE_GAP);
-            (gap, Self::get_contact(shape_a, probe, rot_a, shape_b, pos_b, rot_b)?.normal)
+            (
+                gap,
+                Self::get_contact(shape_a, probe, rot_a, shape_b, pos_b, rot_b)?.normal,
+            )
         };
 
-        Self::speculative_emit(gap, normal, rel_vel, dt, pos_a, inv_mass_a, pos_b, inv_mass_b)
+        Self::speculative_emit(
+            gap, normal, rel_vel, dt, pos_a, inv_mass_a, pos_b, inv_mass_b,
+        )
     }
 
     /// The speculative contact for a separation `gap` along `normal` (A→B), or `None` when the
@@ -799,19 +852,22 @@ impl Gjk {
             (pos_a + pos_b) * 0.5
         };
 
-        Some(Speculative { gap, contact: ContactPoint {
-            point,
-            normal,
-            // Negative ⇒ speculative gap; solver bias allows closing exactly this much. Strictly
-            // negative even when nothing may be closed: `-0.0` is not `< 0.0`, and the solver took
-            // such a contact for a resting one — friction at the body's centre included.
-            penetration: -allowed_close.max(f32::MIN_POSITIVE),
-            local_point_a: point - pos_a,
-            local_point_b: point - pos_b,
-            normal_impulse: 0.0,
-            tangent_impulse: Vec3::ZERO,
-            sliding: false,
-        } })
+        Some(Speculative {
+            gap,
+            contact: ContactPoint {
+                point,
+                normal,
+                // Negative ⇒ speculative gap; solver bias allows closing exactly this much. Strictly
+                // negative even when nothing may be closed: `-0.0` is not `< 0.0`, and the solver took
+                // such a contact for a resting one — friction at the body's centre included.
+                penetration: -allowed_close.max(f32::MIN_POSITIVE),
+                local_point_a: point - pos_a,
+                local_point_b: point - pos_b,
+                normal_impulse: 0.0,
+                tangent_impulse: Vec3::ZERO,
+                sliding: false,
+            },
+        })
     }
 
     /// The speculative contact between a convex shape and a heightfield or triangle mesh: of the
@@ -883,10 +939,16 @@ impl Gjk {
             let key = |p: Vec3| -> Corner { p.to_array().map(f32::to_bits) };
             for e in 0..3 {
                 let (p, q, across) = (w[(e + 1) % 3], w[(e + 2) % 3], w[e]);
-                let Some(along) = (q - p).try_normalize() else { continue };
+                let Some(along) = (q - p).try_normalize() else {
+                    continue;
+                };
                 let out = (p - across) - along * (p - across).dot(along);
                 let (kp, kq) = (key(p), key(q));
-                let (k, ends) = if kp <= kq { ((kp, kq), [p, q]) } else { ((kq, kp), [q, p]) };
+                let (k, ends) = if kp <= kq {
+                    ((kp, kq), [p, q])
+                } else {
+                    ((kq, kp), [q, p])
+                };
                 edges.push((k, ends, out.normalize_or_zero(), gap, closing));
             }
             if closing <= 1e-4 {
@@ -898,7 +960,9 @@ impl Gjk {
             }
             let there = deepest + v * when;
             let on_plane = there - up * (there - w[0]).dot(up);
-            if crate::narrowphase::NarrowPhase::barycentric(on_plane, w).is_some_and(|b| b.iter().all(|&x| x > -1e-3)) {
+            if crate::narrowphase::NarrowPhase::barycentric(on_plane, w)
+                .is_some_and(|b| b.iter().all(|&x| x > -1e-3))
+            {
                 first = Some((when, up));
             }
         };
@@ -906,7 +970,11 @@ impl Gjk {
         match s_shape {
             ColliderShape::Heightfield(hf) => {
                 let (cells_x, cells_z) = hf.cell_counts();
-                if cells_x == 0 || cells_z == 0 || lo.y > hf.local_aabb.max.y || hi.y < hf.local_aabb.min.y {
+                if cells_x == 0
+                    || cells_z == 0
+                    || lo.y > hf.local_aabb.max.y
+                    || hi.y < hf.local_aabb.min.y
+                {
                     return None;
                 }
                 let (col0, col1, row0, row1) = hf.cell_range(lo, hi);
@@ -923,14 +991,24 @@ impl Gjk {
             }
             ColliderShape::TriMesh(mesh) => {
                 let mut tris = Vec::new();
-                mesh.bvh.query_aabb(gizmo_math::Aabb::new(lo, hi), &mut tris);
+                mesh.bvh
+                    .query_aabb(gizmo_math::Aabb::new(lo, hi), &mut tris);
                 for t in tris {
                     let base = t as usize * 3;
-                    let corner = |k: usize| mesh.indices.get(base + k).and_then(|i| mesh.vertices.get(*i as usize)).copied();
+                    let corner = |k: usize| {
+                        mesh.indices
+                            .get(base + k)
+                            .and_then(|i| mesh.vertices.get(*i as usize))
+                            .copied()
+                    };
                     // A corrupt index is skipped, as the touching path skips it.
-                    let (Some(a), Some(b), Some(c)) = (corner(0), corner(1), corner(2)) else { continue };
+                    let (Some(a), Some(b), Some(c)) = (corner(0), corner(1), corner(2)) else {
+                        continue;
+                    };
                     let w = [a, b, c].map(|v| s_pos + s_rot * v);
-                    let Some(n) = (w[1] - w[0]).cross(w[2] - w[0]).try_normalize() else { continue };
+                    let Some(n) = (w[1] - w[0]).cross(w[2] - w[0]).try_normalize() else {
+                        continue;
+                    };
                     // On the side of the triangle the body is on: a mesh does not say which is solid.
                     let front = n.dot(c_pos - w[0]) >= 0.0;
                     face_met(w, if front { n } else { -n });
@@ -953,7 +1031,10 @@ impl Gjk {
             // Only as far as the first thing met: an edge past a face is behind it, and one of whose
             // planes is come to no sooner than the face is met is no nearer.
             let within = first.map_or(dt, |(t, _)| t);
-            if shared.iter().any(|&(_, _, _, gap, closing)| gap > 0.0 && gap >= closing * within * 0.9999) {
+            if shared
+                .iter()
+                .any(|&(_, _, _, gap, closing)| gap > 0.0 && gap >= closing * within * 0.9999)
+            {
                 continue;
             }
             let ColliderShape::ConvexHull(hull) = &mut edge else {
@@ -963,9 +1044,17 @@ impl Gjk {
             verts.clear();
             verts.extend_from_slice(&shared[0].1);
             // The ends are in the world already.
-            let Some((when, n)) =
-                Self::conservative_advancement(c_shape, c_pos, c_rot, c_vel, &edge, Vec3::ZERO, gizmo_math::Quat::IDENTITY, s_vel, within)
-            else {
+            let Some((when, n)) = Self::conservative_advancement(
+                c_shape,
+                c_pos,
+                c_rot,
+                c_vel,
+                &edge,
+                Vec3::ZERO,
+                gizmo_math::Quat::IDENTITY,
+                s_vel,
+                within,
+            ) else {
                 continue;
             };
             // Already on it: the touching path's, which had its say. And met across one of its
@@ -979,9 +1068,21 @@ impl Gjk {
 
         let (when, n) = first?;
         let gap = -v.dot(n) * when;
-        let (pos_a, inv_a, pos_b, inv_b, normal, rel_vel) =
-            if surface_is_a { (s_pos, s_inv, c_pos, c_inv, n, -v) } else { (c_pos, c_inv, s_pos, s_inv, -n, v) };
-        Self::speculative_emit(gap.max(0.0), normal, rel_vel, dt, pos_a, inv_a, pos_b, inv_b)
+        let (pos_a, inv_a, pos_b, inv_b, normal, rel_vel) = if surface_is_a {
+            (s_pos, s_inv, c_pos, c_inv, n, -v)
+        } else {
+            (c_pos, c_inv, s_pos, s_inv, -n, v)
+        };
+        Self::speculative_emit(
+            gap.max(0.0),
+            normal,
+            rel_vel,
+            dt,
+            pos_a,
+            inv_a,
+            pos_b,
+            inv_b,
+        )
     }
 
     fn handle_simplex(simplex: &mut Vec<SupportPoint>, direction: &mut Vec3) -> bool {
@@ -1109,7 +1210,6 @@ impl Gjk {
 
         true
     }
-
 }
 
 #[cfg(test)]

@@ -86,9 +86,17 @@ pub(crate) struct Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        let Some(pools) = self.pools.upgrade() else { return };
-        let mut pools = pools.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pool = if self.index { &mut pools.indices } else { &mut pools.vertices };
+        let Some(pools) = self.pools.upgrade() else {
+            return;
+        };
+        let mut pools = pools
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let pool = if self.index {
+            &mut pools.indices
+        } else {
+            &mut pools.vertices
+        };
         if let Some(slab) = pool.slabs.get_mut(self.slab) {
             slab.give_back(self.range.clone());
         }
@@ -125,7 +133,12 @@ impl Slab {
     }
 
     fn used(&self) -> u64 {
-        u64::from(self.capacity) - self.free.iter().map(|r| u64::from(r.end - r.start)).sum::<u64>()
+        u64::from(self.capacity)
+            - self
+                .free
+                .iter()
+                .map(|r| u64::from(r.end - r.start))
+                .sum::<u64>()
     }
 }
 
@@ -145,8 +158,17 @@ impl Pool {
             usage: self.usage,
             mapped_at_creation: false,
         });
-        let mut slab = Slab { buffer: Arc::new(buffer), free: vec![Range { start: 0, end: capacity }], capacity };
-        let start = slab.take(len).expect("a new slab holds what it was sized for");
+        let mut slab = Slab {
+            buffer: Arc::new(buffer),
+            free: vec![Range {
+                start: 0,
+                end: capacity,
+            }],
+            capacity,
+        };
+        let start = slab
+            .take(len)
+            .expect("a new slab holds what it was sized for");
         self.slabs.push(slab);
         (self.slabs.len() - 1, start)
     }
@@ -179,12 +201,23 @@ impl MeshArena {
                 slabs: Vec::new(),
             },
         };
-        Self { pools: Arc::new(Mutex::new(pools)), device: device.clone(), queue: queue.clone() }
+        Self {
+            pools: Arc::new(Mutex::new(pools)),
+            device: device.clone(),
+            queue: queue.clone(),
+        }
     }
 
     fn place(&self, index: bool, bytes: &[u8], len: u32) -> Placed {
-        let mut pools = self.pools.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pool = if index { &mut pools.indices } else { &mut pools.vertices };
+        let mut pools = self
+            .pools
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let pool = if index {
+            &mut pools.indices
+        } else {
+            &mut pools.vertices
+        };
         let (slab, first) = pool.place(&self.device, len);
         let buffer = pool.slabs[slab].buffer.clone();
         let offset = u64::from(first) * pool.stride;
@@ -193,12 +226,21 @@ impl MeshArena {
         Placed {
             buffer,
             first,
-            lease: Lease { pools: Arc::downgrade(&self.pools), index, slab, range: first..first + len },
+            lease: Lease {
+                pools: Arc::downgrade(&self.pools),
+                index,
+                slab,
+                range: first..first + len,
+            },
         }
     }
 
     pub(crate) fn place_vertices(&self, vertices: &[Vertex]) -> Placed {
-        self.place(false, bytemuck::cast_slice(&crate::gpu_types::pack_vertices(vertices)), vertices.len() as u32)
+        self.place(
+            false,
+            bytemuck::cast_slice(&crate::gpu_types::pack_vertices(vertices)),
+            vertices.len() as u32,
+        )
     }
 
     // Indexed meshes are deduplicated by meshopt, which the browser build does not have.
@@ -218,18 +260,27 @@ impl MeshArena {
     /// [`Mesh::new_indexed`] makes with buffers of its own. Indices are always 32-bit here, so that
     /// every mesh's share one index buffer.
     #[must_use]
-    pub fn indexed(&self, vertices: &[Vertex], center_offset: Vec3, source: impl Into<String>) -> Mesh {
+    pub fn indexed(
+        &self,
+        vertices: &[Vertex],
+        center_offset: Vec3,
+        source: impl Into<String>,
+    ) -> Mesh {
         Mesh::indexed_in(self, vertices, center_offset, source.into())
     }
 
     /// What the arena holds now.
     #[must_use]
     pub fn stats(&self) -> ArenaStats {
-        let pools = self.pools.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let pools = self
+            .pools
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         ArenaStats {
             vertex_slabs: pools.vertices.slabs.len(),
             vertices: pools.vertices.slabs.iter().map(Slab::used).sum(),
-            vertex_bytes: pools.vertices.slabs.iter().map(Slab::used).sum::<u64>() * pools.vertices.stride,
+            vertex_bytes: pools.vertices.slabs.iter().map(Slab::used).sum::<u64>()
+                * pools.vertices.stride,
             index_slabs: pools.indices.slabs.len(),
             indices: pools.indices.slabs.iter().map(Slab::used).sum(),
         }
@@ -243,20 +294,34 @@ mod tests {
 
     fn slab(capacity: u32) -> Slab {
         // The buffer is never touched by these tests; a slab's bookkeeping is all they read.
-        Slab { buffer: dummy_buffer(), free: vec![Range { start: 0, end: capacity }], capacity }
+        Slab {
+            buffer: dummy_buffer(),
+            free: vec![Range {
+                start: 0,
+                end: capacity,
+            }],
+            capacity,
+        }
     }
 
     fn dummy_buffer() -> std::sync::Arc<wgpu::Buffer> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device");
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("a noop device");
         std::sync::Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 4,
@@ -269,19 +334,28 @@ mod tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device")
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .expect("a noop device")
     }
 
     fn triangle(at: f32) -> Vec<crate::gpu_types::Vertex> {
         [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
             .into_iter()
-            .map(|[x, y]| crate::gpu_types::Vertex { position: [x + at, y, 0.0], ..Default::default() })
+            .map(|[x, y]| crate::gpu_types::Vertex {
+                position: [x + at, y, 0.0],
+                ..Default::default()
+            })
             .collect()
     }
 
@@ -305,10 +379,20 @@ mod tests {
         let c = arena.triangle_list(&triangle(9.0), "c");
         assert_eq!(c.first_vertex, 0, "the freed range is taken again");
         // Indexed: its own range of a shared 32-bit index buffer, its vertices deduplicated.
-        let quad: Vec<_> = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
-            .into_iter()
-            .map(|[x, y]| crate::gpu_types::Vertex { position: [x, y, 0.0], ..Default::default() })
-            .collect();
+        let quad: Vec<_> = [
+            [0.0, 0.0],
+            [1.0, 0.0],
+            [1.0, 1.0],
+            [0.0, 0.0],
+            [1.0, 1.0],
+            [0.0, 1.0],
+        ]
+        .into_iter()
+        .map(|[x, y]| crate::gpu_types::Vertex {
+            position: [x, y, 0.0],
+            ..Default::default()
+        })
+        .collect();
         let first = arena.indexed(&quad, gizmo_math::Vec3::ZERO, "quad 1");
         let second = arena.indexed(&quad, gizmo_math::Vec3::ZERO, "quad 2");
         #[cfg(not(target_arch = "wasm32"))]
@@ -317,7 +401,10 @@ mod tests {
             assert_eq!((first.vertex_count, first.index_count), (4, 6));
             assert_eq!(second.first_index, first.first_index + 6);
             assert_eq!(second.first_vertex, first.first_vertex + 4);
-            assert!(std::sync::Arc::ptr_eq(first.ibuf.as_ref().expect("indexed"), second.ibuf.as_ref().expect("indexed")));
+            assert!(std::sync::Arc::ptr_eq(
+                first.ibuf.as_ref().expect("indexed"),
+                second.ibuf.as_ref().expect("indexed")
+            ));
         }
         drop((b, c, first, second));
         assert_eq!(arena.stats().vertices, 0);
@@ -337,10 +424,22 @@ mod tests {
             slabs: Vec::new(),
         };
         assert_eq!(pool.place(&device, 60), (0, 0));
-        assert_eq!(pool.place(&device, 150), (1, 0), "too big for a slab of 100: one of 150");
+        assert_eq!(
+            pool.place(&device, 150),
+            (1, 0),
+            "too big for a slab of 100: one of 150"
+        );
         assert_eq!(pool.slabs[1].capacity, 150);
-        assert_eq!(pool.place(&device, 40), (0, 60), "back to the first slab with room");
-        assert_eq!(pool.place(&device, 10), (2, 0), "neither has room: a new slab");
+        assert_eq!(
+            pool.place(&device, 40),
+            (0, 60),
+            "back to the first slab with room"
+        );
+        assert_eq!(
+            pool.place(&device, 10),
+            (2, 0),
+            "neither has room: a new slab"
+        );
     }
 
     /// Ranges are taken first-fit, given back in any order, and freed neighbours merge back into
@@ -358,7 +457,11 @@ mod tests {
         s.give_back(10..25);
         s.give_back(a..a + 10);
         s.give_back(c..c + 30);
-        assert_eq!(s.free, vec![Range { start: 0, end: 100 }], "every range back, merged into one");
+        assert_eq!(
+            s.free,
+            vec![Range { start: 0, end: 100 }],
+            "every range back, merged into one"
+        );
         assert_eq!(s.used(), 0);
     }
 }

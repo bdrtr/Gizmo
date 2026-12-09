@@ -65,7 +65,11 @@ fn main() {
                     Transform::new(Vec3::new(x, y, -1.5)).with_scale(Vec3::splat(0.5)),
                     GlobalTransform::default(),
                     cube.clone(),
-                    Material::new(white.clone()).with_pbr(Vec4::new(0.80, 0.55, 0.35, 1.0), 0.5, 0.0),
+                    Material::new(white.clone()).with_pbr(
+                        Vec4::new(0.80, 0.55, 0.35, 1.0),
+                        0.5,
+                        0.0,
+                    ),
                     MeshRenderer::new(),
                 ));
             }
@@ -107,10 +111,17 @@ fn main() {
                 .flat_map(|i| {
                     let (x, y) = (i % 64, i / 64);
                     let bar = |v: u32| !(4..60).contains(&v) || (30..34).contains(&v);
-                    if bar(x) || bar(y) { [8, 8, 8, 255] } else { [255, 240, 210, 255] }
+                    if bar(x) || bar(y) {
+                        [8, 8, 8, 255]
+                    } else {
+                        [255, 240, 210, 255]
+                    }
                 })
                 .collect();
-            if let Err(e) = scene.renderer.insert_light_cookie("pencere", &window, 64, 64) {
+            if let Err(e) = scene
+                .renderer
+                .insert_light_cookie("pencere", &window, 64, 64)
+            {
                 gizmo::gizmo_log!(Warning, "cookie yüklenemedi: {}", e);
             }
             // Cookie'nin düştüğü mat bir zemin parçası: metal zemin diffuse yansıtmaz, tepeden

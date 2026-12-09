@@ -129,7 +129,12 @@ impl RenderStage for Watched {
         }
     }
 
-    fn draw(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, renderer: &mut Renderer) {
+    fn draw(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        renderer: &mut Renderer,
+    ) {
         self.copy.draw(encoder, view, renderer);
     }
 }
@@ -139,7 +144,9 @@ gizmo::core::impl_component!(AbsentReport);
 fn slot_sum(query: &DynamicQuery, world: &World) -> u32 {
     let mut sum = 0;
     // SAFETY: 0. terim `Slot`, bir `u32`.
-    query.iter(world).for_each(|row| sum += unsafe { *row.ptr(0).cast::<u32>() });
+    query
+        .iter(world)
+        .for_each(|row| sum += unsafe { *row.ptr(0).cast::<u32>() });
     sum
 }
 
@@ -296,12 +303,23 @@ mod tests {
     fn the_copy_the_draw_sees_does_not_carry_the_games_own_component() {
         let mut game = World::new();
         for i in 0..4 {
-            game.spawn_bundle((Transform::new(Vec3::new(i as f32, 0.0, 0.0)), Frozen(i as f32)));
+            game.spawn_bundle((
+                Transform::new(Vec3::new(i as f32, 0.0, 0.0)),
+                Frozen(i as f32),
+            ));
         }
         let mut copy = RenderWorld::new();
         copy.extract(&mut game);
         assert_eq!(game.query::<&Frozen>().iter().count(), 4);
-        assert_eq!(copy.world().query::<&Frozen>().iter().count(), 0, "the copy carries the game's own Frozen");
-        assert_eq!(copy.world().query::<&Transform>().iter().count(), 4, "the copy lost the transforms the draw reads");
+        assert_eq!(
+            copy.world().query::<&Frozen>().iter().count(),
+            0,
+            "the copy carries the game's own Frozen"
+        );
+        assert_eq!(
+            copy.world().query::<&Transform>().iter().count(),
+            4,
+            "the copy lost the transforms the draw reads"
+        );
     }
 }

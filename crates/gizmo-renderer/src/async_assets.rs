@@ -72,7 +72,11 @@ pub struct GltfImportError {
 
 impl std::fmt::Display for GltfImportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "GLTF import failed for '{}': {}", self.path, self.message)
+        write!(
+            f,
+            "GLTF import failed for '{}': {}",
+            self.path, self.message
+        )
     }
 }
 
@@ -184,14 +188,15 @@ impl AsyncAssetLoader {
                                 let _ = worker_result_tx.send(WorkerMsg::Obj { path, result });
                             }
                             Job::Gltf { path } => {
-                                let result = crate::asset::loaders::gltf_compat::import(&path).map_err(|source| {
-                                    AssetError::GltfImport {
+                                let result = crate::asset::loaders::gltf_compat::import(&path)
+                                    .map_err(|source| AssetError::GltfImport {
                                         path: std::path::PathBuf::from(&path),
                                         source,
-                                    }
+                                    });
+                                let _ = worker_result_tx.send(WorkerMsg::Gltf {
+                                    path,
+                                    result: Box::new(result),
                                 });
-                                let _ = worker_result_tx
-                                    .send(WorkerMsg::Gltf { path, result: Box::new(result) });
                             }
                         }
                     }
@@ -484,9 +489,11 @@ async fn fetch_and_parse_gltf_wasm(
 > {
     let bytes = native_fetch_bytes(path).await?;
 
-    crate::asset::loaders::gltf_compat::import_slice(&bytes).map_err(|source| AssetError::GltfImport {
-        path: std::path::PathBuf::from(path),
-        source,
+    crate::asset::loaders::gltf_compat::import_slice(&bytes).map_err(|source| {
+        AssetError::GltfImport {
+            path: std::path::PathBuf::from(path),
+            source,
+        }
     })
 }
 

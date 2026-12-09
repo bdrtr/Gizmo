@@ -9,9 +9,9 @@
 //!
 //! This module is only compiled with the `editor` feature.
 
-use gizmo_core::Entity;
 use crate::egui_ctx::EguiPainter;
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 use gizmo_renderer::renderer::Renderer;
 
 /// The format egui must sample a viewport texture through, given the format the engine renders it
@@ -56,7 +56,11 @@ fn create_viewport_target(
     let sample_format = egui_sample_format(format);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -86,26 +90,34 @@ fn create_viewport_target(
 #[tracing::instrument(skip_all, name = "editor_sync_render_targets")]
 pub fn sync_render_targets(world: &mut World, renderer: &Renderer, painter: &mut EguiPainter) {
     // --- Scene View RTT (Render To Texture) YÖNETİMİ ---
-    if world
-        .get_resource::<gizmo_editor::EditorState>()
-        .is_some()
-    {
+    if world.get_resource::<gizmo_editor::EditorState>().is_some() {
         let mut ed_state_ref = world
             .get_resource_mut::<gizmo_editor::EditorState>()
             .unwrap();
         let (rw, rh) = (renderer.size.width, renderer.size.height);
-        let scene_w = ed_state_ref.scene_view_size.map(|s| s.x as u32).unwrap_or(rw);
-        let scene_h = ed_state_ref.scene_view_size.map(|s| s.y as u32).unwrap_or(rh);
-        let game_w = ed_state_ref.game_view_size.map(|s| s.x as u32).unwrap_or(rw);
-        let game_h = ed_state_ref.game_view_size.map(|s| s.y as u32).unwrap_or(rh);
+        let scene_w = ed_state_ref
+            .scene_view_size
+            .map(|s| s.x as u32)
+            .unwrap_or(rw);
+        let scene_h = ed_state_ref
+            .scene_view_size
+            .map(|s| s.y as u32)
+            .unwrap_or(rh);
+        let game_w = ed_state_ref
+            .game_view_size
+            .map(|s| s.x as u32)
+            .unwrap_or(rw);
+        let game_h = ed_state_ref
+            .game_view_size
+            .map(|s| s.y as u32)
+            .unwrap_or(rh);
 
         let mut new_scene_target = None;
         let mut new_game_target = None;
 
         // Scene View RTT
         let mut needs_recreate_scene = false;
-        if let Some(target) =
-            world.get_resource::<gizmo_renderer::components::EditorRenderTarget>()
+        if let Some(target) = world.get_resource::<gizmo_renderer::components::EditorRenderTarget>()
         {
             if target.0.width != scene_w || target.0.height != scene_h {
                 needs_recreate_scene = true;
@@ -141,9 +153,7 @@ pub fn sync_render_targets(world: &mut World, renderer: &Renderer, painter: &mut
 
         // Game View RTT
         let mut needs_recreate_game = false;
-        if let Some(target) =
-            world.get_resource::<gizmo_renderer::components::GameRenderTarget>()
-        {
+        if let Some(target) = world.get_resource::<gizmo_renderer::components::GameRenderTarget>() {
             if target.0.width != game_w || target.0.height != game_h {
                 needs_recreate_game = true;
             }
@@ -303,7 +313,9 @@ pub fn process_scene_requests(world: &mut World) {
         let editor_entities: std::collections::HashSet<u32> = {
             let names = world.query::<&gizmo_core::EntityName>();
             let markers = world.query::<&gizmo_core::component::EditorOnly>();
-            world.query::<(Entity, &gizmo_core::EntityName)>().iter()
+            world
+                .query::<(Entity, &gizmo_core::EntityName)>()
+                .iter()
                 .filter_map(|(entity, _)| {
                     names.get(entity).and_then(|n| {
                         if gizmo_core::component::is_editor_only(
@@ -334,8 +346,7 @@ pub fn process_scene_requests(world: &mut World) {
         }
     }
     if let Some(ref path) = load_req {
-        if let Some(asset_manager) =
-            world.remove_resource::<gizmo_renderer::asset::AssetManager>()
+        if let Some(asset_manager) = world.remove_resource::<gizmo_renderer::asset::AssetManager>()
         {
             let registry = crate::scene_registry::scene_registry_for_world(world);
             let load_result = gizmo_scene::scene::SceneData::load_into(path, world, &registry);
@@ -408,7 +419,11 @@ mod tests {
         let mut sources = Vec::new();
         collect_rs_files(&workspace.join("crates"), &mut sources);
         collect_rs_files(&workspace.join("demo"), &mut sources);
-        assert!(sources.len() > 100, "source walk found only {} files", sources.len());
+        assert!(
+            sources.len() > 100,
+            "source walk found only {} files",
+            sources.len()
+        );
 
         let this_file = std::path::Path::new(file!()).file_name().unwrap();
         let mut offenders = Vec::new();
@@ -440,9 +455,10 @@ mod tests {
         // Only the code ABOVE `#[cfg(test)]` is searched. Scanning the whole file makes the check
         // vacuous, because the string being searched for also appears in this assertion: the first
         // version of this test passed with the defect reintroduced, which is how that was found.
-        let me =
-            std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/editor_runtime.rs"))
-                .unwrap();
+        let me = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/editor_runtime.rs"),
+        )
+        .unwrap();
         let code = me
             .split_once("#[cfg(test)]")
             .expect("this file has a test module")

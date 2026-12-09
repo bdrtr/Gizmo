@@ -26,7 +26,9 @@
 //! not. The graph is saved on its own as JSON (`.shadergraph`), to reuse it in another scene.
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use gizmo_renderer::shader_graph::{GraphError, InputDefault, NodeId, NodeKind, ShaderGraph, SlotType, ValueType};
+use gizmo_renderer::shader_graph::{
+    GraphError, InputDefault, NodeId, NodeKind, ShaderGraph, SlotType, ValueType,
+};
 
 use crate::theme::{self, palette};
 use crate::EditorState;
@@ -151,7 +153,9 @@ impl ShaderGraphPanelState {
 
     /// Takes the last change back.
     pub fn undo(&mut self) -> bool {
-        let Some(previous) = self.undo.pop() else { return false };
+        let Some(previous) = self.undo.pop() else {
+            return false;
+        };
         self.redo.push(std::mem::replace(&mut self.graph, previous));
         self.changed();
         true
@@ -159,7 +163,9 @@ impl ShaderGraphPanelState {
 
     /// Puts back what [`undo`](Self::undo) took.
     pub fn redo(&mut self) -> bool {
-        let Some(next) = self.redo.pop() else { return false };
+        let Some(next) = self.redo.pop() else {
+            return false;
+        };
         self.undo.push(std::mem::replace(&mut self.graph, next));
         self.changed();
         true
@@ -172,7 +178,10 @@ impl ShaderGraphPanelState {
     /// The file could not be written, as text for the status line.
     pub fn save(&mut self) -> Result<(), String> {
         let text = serde_json::to_string_pretty(&self.graph).map_err(|e| e.to_string())?;
-        if let Some(dir) = std::path::Path::new(&self.path).parent().filter(|d| !d.as_os_str().is_empty()) {
+        if let Some(dir) = std::path::Path::new(&self.path)
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+        {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         std::fs::write(&self.path, text).map_err(|e| format!("{}: {e}", self.path))
@@ -185,8 +194,10 @@ impl ShaderGraphPanelState {
     ///
     /// The file could not be read or is not a graph; the graph being edited is kept.
     pub fn load(&mut self) -> Result<(), String> {
-        let text = std::fs::read_to_string(&self.path).map_err(|e| format!("{}: {e}", self.path))?;
-        let graph: ShaderGraph = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", self.path))?;
+        let text =
+            std::fs::read_to_string(&self.path).map_err(|e| format!("{}: {e}", self.path))?;
+        let graph: ShaderGraph =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", self.path))?;
         self.set_graph(graph);
         Ok(())
     }
@@ -209,8 +220,15 @@ impl ShaderGraphPanelState {
             slot
         };
         let corner = self.node_corner(canvas, n.position);
-        let x = if input { corner.x } else { corner.x + NODE_WIDTH };
-        Some(Pos2::new(x, corner.y + HEADER_HEIGHT + row as f32 * ROW_HEIGHT + ROW_HEIGHT * 0.5))
+        let x = if input {
+            corner.x
+        } else {
+            corner.x + NODE_WIDTH
+        };
+        Some(Pos2::new(
+            x,
+            corner.y + HEADER_HEIGHT + row as f32 * ROW_HEIGHT + ROW_HEIGHT * 0.5,
+        ))
     }
 
     /// Where a node's title bar is, `None` as for [`pin_position`](Self::pin_position).
@@ -218,7 +236,10 @@ impl ShaderGraphPanelState {
     pub fn header_rect(&self, node: NodeId) -> Option<Rect> {
         let canvas = self.canvas?;
         let n = self.graph.node(node)?;
-        Some(Rect::from_min_size(self.node_corner(canvas, n.position), Vec2::new(NODE_WIDTH, HEADER_HEIGHT)))
+        Some(Rect::from_min_size(
+            self.node_corner(canvas, n.position),
+            Vec2::new(NODE_WIDTH, HEADER_HEIGHT),
+        ))
     }
 
     fn node_corner(&self, canvas: Rect, position: [f32; 2]) -> Pos2 {
@@ -241,7 +262,10 @@ impl ShaderGraphPanelState {
     fn input_at(&self, pointer: Pos2) -> Option<(NodeId, usize)> {
         self.graph.nodes().iter().find_map(|n| {
             (0..n.kind.inputs().len())
-                .find(|&i| self.pin_position(n.id, i, true).is_some_and(|p| p.distance(pointer) <= PIN_REACH))
+                .find(|&i| {
+                    self.pin_position(n.id, i, true)
+                        .is_some_and(|p| p.distance(pointer) <= PIN_REACH)
+                })
                 .map(|i| (n.id, i))
         })
     }
@@ -260,7 +284,12 @@ pub fn apply_to_world(world: &mut gizmo_core::World, state: &mut EditorState) {
     let panel = &mut state.shader_graph;
 
     if std::mem::take(&mut panel.edit_request) {
-        let found = primary.and_then(|e| world.query::<&SurfaceGraph>().get(e).map(|g| (e, g.graph.clone())));
+        let found = primary.and_then(|e| {
+            world
+                .query::<&SurfaceGraph>()
+                .get(e)
+                .map(|g| (e, g.graph.clone()))
+        });
         if let Some((entity, graph)) = found {
             panel.set_graph(graph);
             panel.linked = vec![entity];
@@ -275,16 +304,24 @@ pub fn apply_to_world(world: &mut gizmo_core::World, state: &mut EditorState) {
             // A live material, or the description a loaded one starts from.
             let materials = world.query::<&Material>();
             let descs = world.query::<&MaterialDesc>();
-            selected.into_iter().filter(|e| materials.get(*e).is_some() || descs.get(*e).is_some()).collect()
+            selected
+                .into_iter()
+                .filter(|e| materials.get(*e).is_some() || descs.get(*e).is_some())
+                .collect()
         };
         let mut changes = Vec::with_capacity(targets.len());
         for &entity in &targets {
-            let before = world.query::<&SurfaceGraph>().get(entity).map(|g| g.graph.clone());
+            let before = world
+                .query::<&SurfaceGraph>()
+                .get(entity)
+                .map(|g| g.graph.clone());
             world.add_component(entity, SurfaceGraph::new(panel.graph.clone()));
             changes.push((entity, before, Some(panel.graph.clone())));
         }
         if !changes.is_empty() {
-            state.history.push(crate::history::EditorAction::SurfaceGraphsChanged { changes });
+            state
+                .history
+                .push(crate::history::EditorAction::SurfaceGraphsChanged { changes });
         }
         panel.status = match targets.len() {
             0 => "Nothing selected has a material".to_string(),
@@ -299,7 +336,12 @@ pub fn apply_to_world(world: &mut gizmo_core::World, state: &mut EditorState) {
         // An entity despawned, or whose graph something else took off, is not written back.
         let still: Vec<gizmo_core::Entity> = {
             let graphs = world.query::<&SurfaceGraph>();
-            panel.linked.iter().copied().filter(|e| graphs.get(*e).is_some()).collect()
+            panel
+                .linked
+                .iter()
+                .copied()
+                .filter(|e| graphs.get(*e).is_some())
+                .collect()
         };
         for &entity in &still {
             world.add_component(entity, SurfaceGraph::new(panel.graph.clone()));
@@ -314,7 +356,14 @@ fn input_row(kind: &NodeKind, slot: usize) -> usize {
 }
 
 fn has_value_row(kind: &NodeKind) -> bool {
-    matches!(kind, NodeKind::Float(_) | NodeKind::Vector2(_) | NodeKind::Vector3(_) | NodeKind::Color(_) | NodeKind::SurfaceTexture(_))
+    matches!(
+        kind,
+        NodeKind::Float(_)
+            | NodeKind::Vector2(_)
+            | NodeKind::Vector3(_)
+            | NodeKind::Color(_)
+            | NodeKind::SurfaceTexture(_)
+    )
 }
 
 fn node_height(kind: &NodeKind) -> f32 {
@@ -335,10 +384,12 @@ fn type_color(ty: Option<ValueType>) -> Color32 {
 /// Draws the shader graph tab.
 pub fn ui_shader_graph(ui: &mut egui::Ui, world: &gizmo_core::World, state: &mut EditorState) {
     let has_selection = !state.selection.entities.is_empty();
-    let editable = state
-        .selection
-        .primary
-        .is_some_and(|e| world.query::<&gizmo_renderer::shader_graph::SurfaceGraph>().get(e).is_some());
+    let editable = state.selection.primary.is_some_and(|e| {
+        world
+            .query::<&gizmo_renderer::shader_graph::SurfaceGraph>()
+            .get(e)
+            .is_some()
+    });
     let panel = &mut state.shader_graph;
     toolbar(ui, panel, has_selection, editable);
     if panel.show_wgsl {
@@ -351,14 +402,22 @@ pub fn ui_shader_graph(ui: &mut egui::Ui, world: &gizmo_core::World, state: &mut
             .default_size(160.0)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(text).monospace().size(11.0)).selectable(true));
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(text).monospace().size(11.0))
+                            .selectable(true),
+                    );
                 });
             });
     }
     canvas(ui, panel);
 }
 
-fn toolbar(ui: &mut egui::Ui, panel: &mut ShaderGraphPanelState, has_selection: bool, editable: bool) {
+fn toolbar(
+    ui: &mut egui::Ui,
+    panel: &mut ShaderGraphPanelState,
+    has_selection: bool,
+    editable: bool,
+) {
     ui.horizontal(|ui| {
         if ui.button("New").clicked() {
             panel.set_graph(ShaderGraphPanelState::default().graph);
@@ -378,10 +437,16 @@ fn toolbar(ui: &mut egui::Ui, panel: &mut ShaderGraphPanelState, has_selection: 
             };
         }
         ui.separator();
-        if ui.add_enabled(!panel.undo.is_empty(), egui::Button::new("Undo")).clicked() {
+        if ui
+            .add_enabled(!panel.undo.is_empty(), egui::Button::new("Undo"))
+            .clicked()
+        {
             panel.undo();
         }
-        if ui.add_enabled(!panel.redo.is_empty(), egui::Button::new("Redo")).clicked() {
+        if ui
+            .add_enabled(!panel.redo.is_empty(), egui::Button::new("Redo"))
+            .clicked()
+        {
             panel.redo();
         }
         ui.separator();
@@ -401,7 +466,10 @@ fn toolbar(ui: &mut egui::Ui, panel: &mut ShaderGraphPanelState, has_selection: 
             panel.edit_request = true;
         }
         if !panel.linked.is_empty() {
-            ui.label(egui::RichText::new(format!("→ {} linked", panel.linked.len())).color(palette::TEXT_DIM));
+            ui.label(
+                egui::RichText::new(format!("→ {} linked", panel.linked.len()))
+                    .color(palette::TEXT_DIM),
+            );
         }
         ui.toggle_value(&mut panel.show_wgsl, "WGSL");
     });
@@ -426,7 +494,11 @@ fn textures(ui: &mut egui::Ui, panel: &mut ShaderGraphPanelState) {
         let mut edited: Option<(u32, String)> = None;
         for (i, path) in panel.graph.textures().iter().enumerate() {
             let mut text = path.clone();
-            let response = ui.add(egui::TextEdit::singleline(&mut text).desired_width(160.0).hint_text("path or asset id"));
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut text)
+                    .desired_width(160.0)
+                    .hint_text("path or asset id"),
+            );
             ui.label(egui::RichText::new(format!("{i}")).color(palette::TEXT_DIM));
             if response.changed() {
                 edited = Some((i as u32, text));
@@ -437,12 +509,23 @@ fn textures(ui: &mut egui::Ui, panel: &mut ShaderGraphPanelState) {
             panel.graph.set_texture(i, text);
             panel.changed();
         }
-        if ui.small_button("+").on_hover_text("Add a texture of the graph's own").clicked() {
+        if ui
+            .small_button("+")
+            .on_hover_text("Add a texture of the graph's own")
+            .clicked()
+        {
             panel.record();
             panel.graph.add_texture(String::new());
             panel.changed();
         }
-        if ui.add_enabled(!panel.graph.textures().is_empty(), egui::Button::new("−").small()).on_hover_text("Remove the last texture").clicked() {
+        if ui
+            .add_enabled(
+                !panel.graph.textures().is_empty(),
+                egui::Button::new("−").small(),
+            )
+            .on_hover_text("Remove the last texture")
+            .clicked()
+        {
             panel.record();
             panel.graph.remove_last_texture();
             panel.changed();
@@ -477,7 +560,9 @@ fn canvas(ui: &mut egui::Ui, panel: &mut ShaderGraphPanelState) {
         panel.pan += background.drag_delta();
     }
     if background.secondary_clicked() {
-        panel.menu_at = background.interact_pointer_pos().map(|p| p - rect.min - panel.pan);
+        panel.menu_at = background
+            .interact_pointer_pos()
+            .map(|p| p - rect.min - panel.pan);
     }
     background.context_menu(|ui| add_menu(ui, panel));
 
@@ -485,7 +570,10 @@ fn canvas(ui: &mut egui::Ui, panel: &mut ShaderGraphPanelState) {
 
     // Links, under the nodes.
     for link in panel.graph.links() {
-        if let (Some(a), Some(b)) = (panel.pin_position(link.from, link.output, false), panel.pin_position(link.to, link.input, true)) {
+        if let (Some(a), Some(b)) = (
+            panel.pin_position(link.from, link.output, false),
+            panel.pin_position(link.to, link.input, true),
+        ) {
             let color = type_color(types.get(&(link.from, link.output)).copied());
             curve(&painter, a, b, color);
         }
@@ -553,7 +641,9 @@ fn node_ui(
     types: &std::collections::HashMap<(NodeId, usize), ValueType>,
 ) {
     let Some(canvas) = panel.canvas else { return };
-    let Some(node) = panel.graph.node(id).cloned() else { return };
+    let Some(node) = panel.graph.node(id).cloned() else {
+        return;
+    };
     let corner = panel.node_corner(canvas, node.position);
     let body = Rect::from_min_size(corner, Vec2::new(NODE_WIDTH, node_height(&node.kind)));
     let header = Rect::from_min_size(corner, Vec2::new(NODE_WIDTH, HEADER_HEIGHT));
@@ -561,17 +651,42 @@ fn node_ui(
     let is_output = node.kind == NodeKind::Output;
 
     painter.rect_filled(body, 4.0, palette::SURFACE);
-    painter.rect_filled(header, 4.0, if is_output { palette::ACCENT_DEEP } else { palette::CHROME });
+    painter.rect_filled(
+        header,
+        4.0,
+        if is_output {
+            palette::ACCENT_DEEP
+        } else {
+            palette::CHROME
+        },
+    );
     painter.rect_stroke(
         body,
         4.0,
-        Stroke::new(1.0, if selected { palette::ACCENT } else { palette::BORDER }),
+        Stroke::new(
+            1.0,
+            if selected {
+                palette::ACCENT
+            } else {
+                palette::BORDER
+            },
+        ),
         egui::StrokeKind::Inside,
     );
     let font = egui::FontId::proportional(theme::TEXT_SIZE);
-    painter.text(header.left_center() + Vec2::new(8.0, 0.0), egui::Align2::LEFT_CENTER, node.kind.name(), font.clone(), palette::TEXT_BRIGHT);
+    painter.text(
+        header.left_center() + Vec2::new(8.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        node.kind.name(),
+        font.clone(),
+        palette::TEXT_BRIGHT,
+    );
 
-    let header_response = ui.interact(header, ui.id().with(("shader-graph-node", id.0)), Sense::click_and_drag());
+    let header_response = ui.interact(
+        header,
+        ui.id().with(("shader-graph-node", id.0)),
+        Sense::click_and_drag(),
+    );
     if header_response.clicked() || header_response.drag_started() {
         panel.selected = Some(id);
     }
@@ -604,14 +719,24 @@ fn node_ui(
     // Outputs: name on the right, dot on the edge; dragging the dot starts a link.
     for (o, slot) in node.kind.outputs().iter().enumerate() {
         let r = row_rect(o);
-        painter.text(r.right_center() - Vec2::new(10.0, 0.0), egui::Align2::RIGHT_CENTER, slot.name, font.clone(), palette::TEXT_BODY);
+        painter.text(
+            r.right_center() - Vec2::new(10.0, 0.0),
+            egui::Align2::RIGHT_CENTER,
+            slot.name,
+            font.clone(),
+            palette::TEXT_BODY,
+        );
         let pin = Pos2::new(r.max.x, r.center().y);
         let ty = match slot.ty {
             SlotType::Fixed(t) => Some(t),
             _ => types.get(&(id, o)).copied(),
         };
         painter.circle_filled(pin, PIN_RADIUS, type_color(ty));
-        let response = ui.interact(Rect::from_center_size(pin, Vec2::splat(PIN_REACH * 2.0)), ui.id().with(("shader-graph-out", id.0, o)), Sense::drag());
+        let response = ui.interact(
+            Rect::from_center_size(pin, Vec2::splat(PIN_REACH * 2.0)),
+            ui.id().with(("shader-graph-out", id.0, o)),
+            Sense::drag(),
+        );
         if response.drag_started() {
             panel.dragging_link = Some((id, o));
         }
@@ -628,14 +753,27 @@ fn node_ui(
             // Which of the graph's own textures it samples.
             NodeKind::SurfaceTexture(index) => {
                 let last = panel.graph.textures().len().saturating_sub(1) as u32;
-                ui.put(r, egui::DragValue::new(index).range(0..=last).prefix("texture ")).changed()
+                ui.put(
+                    r,
+                    egui::DragValue::new(index)
+                        .range(0..=last)
+                        .prefix("texture "),
+                )
+                .changed()
             }
             NodeKind::Color(c) => {
                 let mut rgba = egui::Rgba::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
                 let changed = ui
-                    .put(Rect::from_min_size(r.min, Vec2::new(r.width(), r.height())), |ui: &mut egui::Ui| {
-                        egui::color_picker::color_edit_button_rgba(ui, &mut rgba, egui::color_picker::Alpha::OnlyBlend)
-                    })
+                    .put(
+                        Rect::from_min_size(r.min, Vec2::new(r.width(), r.height())),
+                        |ui: &mut egui::Ui| {
+                            egui::color_picker::color_edit_button_rgba(
+                                ui,
+                                &mut rgba,
+                                egui::color_picker::Alpha::OnlyBlend,
+                            )
+                        },
+                    )
                     .changed();
                 if changed {
                     *c = rgba.to_rgba_unmultiplied();
@@ -663,8 +801,18 @@ fn node_ui(
             _ => link.and_then(|l| types.get(&(l.from, l.output)).copied()),
         };
         painter.circle_filled(pin, PIN_RADIUS, type_color(ty));
-        painter.text(r.left_center() + Vec2::new(10.0, 0.0), egui::Align2::LEFT_CENTER, slot.name, font.clone(), palette::TEXT_BODY);
-        let response = ui.interact(Rect::from_center_size(pin, Vec2::splat(PIN_REACH * 2.0)), ui.id().with(("shader-graph-in", id.0, i)), Sense::drag());
+        painter.text(
+            r.left_center() + Vec2::new(10.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            slot.name,
+            font.clone(),
+            palette::TEXT_BODY,
+        );
+        let response = ui.interact(
+            Rect::from_center_size(pin, Vec2::splat(PIN_REACH * 2.0)),
+            ui.id().with(("shader-graph-in", id.0, i)),
+            Sense::drag(),
+        );
         if let Some(link) = link {
             // Picking up a linked input carries its link away from it.
             if response.drag_started() {
@@ -675,7 +823,10 @@ fn node_ui(
             }
             continue;
         }
-        let value_rect = Rect::from_min_max(Pos2::new(r.min.x + NODE_WIDTH * 0.45, r.min.y + 1.0), Pos2::new(r.max.x - 6.0, r.max.y - 1.0));
+        let value_rect = Rect::from_min_max(
+            Pos2::new(r.min.x + NODE_WIDTH * 0.45, r.min.y + 1.0),
+            Pos2::new(r.max.x - 6.0, r.max.y - 1.0),
+        );
         match slot.default {
             InputDefault::Value(_) => {
                 let mut value = node.value(i).unwrap_or([0.0; 4]);
@@ -702,7 +853,13 @@ fn node_ui(
                     InputDefault::WorldPosition => "position",
                     _ => "engine",
                 };
-                painter.text(value_rect.right_center(), egui::Align2::RIGHT_CENTER, hint, font.clone(), palette::TEXT_DIM);
+                painter.text(
+                    value_rect.right_center(),
+                    egui::Align2::RIGHT_CENTER,
+                    hint,
+                    font.clone(),
+                    palette::TEXT_DIM,
+                );
             }
         }
     }
@@ -714,8 +871,13 @@ fn drag_row(ui: &mut egui::Ui, rect: Rect, values: &mut [f32]) -> bool {
     let w = rect.width() / n;
     let mut changed = false;
     for (k, v) in values.iter_mut().enumerate() {
-        let r = Rect::from_min_size(rect.min + Vec2::new(w * k as f32, 0.0), Vec2::new(w - 2.0, rect.height()));
-        changed |= ui.put(r, egui::DragValue::new(v).speed(0.01).max_decimals(3)).changed();
+        let r = Rect::from_min_size(
+            rect.min + Vec2::new(w * k as f32, 0.0),
+            Vec2::new(w - 2.0, rect.height()),
+        );
+        changed |= ui
+            .put(r, egui::DragValue::new(v).speed(0.01).max_decimals(3))
+            .changed();
     }
     changed
 }
@@ -731,7 +893,9 @@ mod tests {
             events,
             ..Default::default()
         };
-        ctx.run_ui(input, |ui| ui_shader_graph(ui, &gizmo_core::World::new(), state))
+        ctx.run_ui(input, |ui| {
+            ui_shader_graph(ui, &gizmo_core::World::new(), state)
+        })
     }
 
     fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
@@ -758,14 +922,32 @@ mod tests {
     /// Presses at `from`, moves to `to` in steps, releases there: a drag as a hand makes one.
     fn drag(ctx: &egui::Context, state: &mut EditorState, from: Pos2, to: Pos2) {
         frame(ctx, state, vec![Event::PointerMoved(from)]).drop_without_applying_deltas();
-        frame(ctx, state, vec![Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Default::default() }])
-            .drop_without_applying_deltas();
+        frame(
+            ctx,
+            state,
+            vec![Event::PointerButton {
+                pos: from,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            }],
+        )
+        .drop_without_applying_deltas();
         for k in 1..=4 {
             let p = from + (to - from) * (k as f32 / 4.0);
             frame(ctx, state, vec![Event::PointerMoved(p)]).drop_without_applying_deltas();
         }
-        frame(ctx, state, vec![Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Default::default() }])
-            .drop_without_applying_deltas();
+        frame(
+            ctx,
+            state,
+            vec![Event::PointerButton {
+                pos: to,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
+        )
+        .drop_without_applying_deltas();
         frame(ctx, state, vec![]).drop_without_applying_deltas();
     }
 
@@ -778,8 +960,19 @@ mod tests {
         let output = frame(&ctx, &mut state, vec![]);
         let text = texts(&output.shapes);
         output.drop_without_applying_deltas();
-        for want in ["Surface", "Noise", "albedo", "normal", "position", "scale", "✔ compiles"] {
-            assert!(text.iter().any(|t| t == want), "{want:?} is not on screen: {text:?}");
+        for want in [
+            "Surface",
+            "Noise",
+            "albedo",
+            "normal",
+            "position",
+            "scale",
+            "✔ compiles",
+        ] {
+            assert!(
+                text.iter().any(|t| t == want),
+                "{want:?} is not on screen: {text:?}"
+            );
         }
     }
 
@@ -789,7 +982,9 @@ mod tests {
     fn dragging_from_an_output_to_an_input_links_them() {
         let ctx = egui::Context::default();
         let mut state = state();
-        let color = state.shader_graph.add_node(NodeKind::Color([1.0, 0.0, 0.0, 1.0]), [40.0, 40.0]);
+        let color = state
+            .shader_graph
+            .add_node(NodeKind::Color([1.0, 0.0, 0.0, 1.0]), [40.0, 40.0]);
         let surface = state.shader_graph.graph.output().unwrap();
         frame(&ctx, &mut state, vec![]).drop_without_applying_deltas();
         let from = state.shader_graph.pin_position(color, 0, false).unwrap();
@@ -798,14 +993,30 @@ mod tests {
 
         drag(&ctx, &mut state, from, to);
         let link = state.shader_graph.graph.link_into(surface, 0).copied();
-        assert_eq!(link.map(|l| (l.from, l.output)), Some((color, 0)), "no link after the drag: {}", state.shader_graph.status);
+        assert_eq!(
+            link.map(|l| (l.from, l.output)),
+            Some((color, 0)),
+            "no link after the drag: {}",
+            state.shader_graph.status
+        );
         assert!(state.shader_graph.revision > revision);
-        assert!(state.shader_graph.wgsl().as_ref().unwrap().contains("surface.albedo ="));
+        assert!(state
+            .shader_graph
+            .wgsl()
+            .as_ref()
+            .unwrap()
+            .contains("surface.albedo ="));
 
         assert!(state.shader_graph.undo());
-        assert!(state.shader_graph.graph.link_into(surface, 0).is_none(), "undo left the link");
+        assert!(
+            state.shader_graph.graph.link_into(surface, 0).is_none(),
+            "undo left the link"
+        );
         assert!(state.shader_graph.redo());
-        assert!(state.shader_graph.graph.link_into(surface, 0).is_some(), "redo lost the link");
+        assert!(
+            state.shader_graph.graph.link_into(surface, 0).is_some(),
+            "redo lost the link"
+        );
     }
 
     /// **Dragging a linked input away unlinks it**; dropped on another input, the link moves there.
@@ -815,17 +1026,40 @@ mod tests {
         let mut state = state();
         let time = state.shader_graph.add_node(NodeKind::Time, [40.0, 40.0]);
         let surface = state.shader_graph.graph.output().unwrap();
-        state.shader_graph.graph.connect(time, 0, surface, 2).unwrap();
+        state
+            .shader_graph
+            .graph
+            .connect(time, 0, surface, 2)
+            .unwrap();
         frame(&ctx, &mut state, vec![]).drop_without_applying_deltas();
 
         let roughness = state.shader_graph.pin_position(surface, 2, true).unwrap();
         let metallic = state.shader_graph.pin_position(surface, 3, true).unwrap();
         drag(&ctx, &mut state, roughness, metallic);
-        assert!(state.shader_graph.graph.link_into(surface, 2).is_none(), "the link stayed");
-        assert_eq!(state.shader_graph.graph.link_into(surface, 3).map(|l| l.from), Some(time), "the link did not move");
+        assert!(
+            state.shader_graph.graph.link_into(surface, 2).is_none(),
+            "the link stayed"
+        );
+        assert_eq!(
+            state
+                .shader_graph
+                .graph
+                .link_into(surface, 3)
+                .map(|l| l.from),
+            Some(time),
+            "the link did not move"
+        );
 
-        drag(&ctx, &mut state, metallic, metallic + Vec2::new(-200.0, 150.0));
-        assert!(state.shader_graph.graph.links().is_empty(), "dropped on nothing, the link is still there");
+        drag(
+            &ctx,
+            &mut state,
+            metallic,
+            metallic + Vec2::new(-200.0, 150.0),
+        );
+        assert!(
+            state.shader_graph.graph.links().is_empty(),
+            "dropped on nothing, the link is still there"
+        );
     }
 
     /// A link that would make a loop is refused, and the status line says why.
@@ -841,7 +1075,11 @@ mod tests {
         let to = state.shader_graph.pin_position(a, 0, true).unwrap();
         drag(&ctx, &mut state, from, to);
         assert!(state.shader_graph.graph.link_into(a, 0).is_none());
-        assert!(state.shader_graph.status.contains("loop"), "{}", state.shader_graph.status);
+        assert!(
+            state.shader_graph.status.contains("loop"),
+            "{}",
+            state.shader_graph.status
+        );
     }
 
     /// Dragging a title moves the node and does not bump the revision: the WGSL is the same.
@@ -855,7 +1093,10 @@ mod tests {
         let title = state.shader_graph.header_rect(noise).unwrap().center();
         drag(&ctx, &mut state, title, title + Vec2::new(60.0, 30.0));
         let p = state.shader_graph.graph.node(noise).unwrap().position;
-        assert!((p[0] - 100.0).abs() < 1.0 && (p[1] - 70.0).abs() < 1.0, "the node is at {p:?}");
+        assert!(
+            (p[0] - 100.0).abs() < 1.0 && (p[1] - 70.0).abs() < 1.0,
+            "the node is at {p:?}"
+        );
         assert_eq!(state.shader_graph.revision, revision);
     }
 
@@ -864,7 +1105,9 @@ mod tests {
     fn a_broken_graph_shows_its_error() {
         let ctx = egui::Context::default();
         let mut state = state();
-        let f = state.shader_graph.add_node(NodeKind::Float(1.0), [40.0, 40.0]);
+        let f = state
+            .shader_graph
+            .add_node(NodeKind::Float(1.0), [40.0, 40.0]);
         if let Some(n) = state.shader_graph.graph.node_mut(f) {
             n.kind = NodeKind::Float(f32::INFINITY);
         }
@@ -874,7 +1117,11 @@ mod tests {
         let output = frame(&ctx, &mut state, vec![]);
         let text = texts(&output.shapes);
         output.drop_without_applying_deltas();
-        assert!(text.iter().any(|t| t.starts_with('✖') && t.contains("not a finite number")), "{text:?}");
+        assert!(
+            text.iter()
+                .any(|t| t.starts_with('✖') && t.contains("not a finite number")),
+            "{text:?}"
+        );
     }
 
     /// **"Apply" puts the graph on the selected entities that have a material, and links them**: an
@@ -892,27 +1139,61 @@ mod tests {
         state.selection.entities.extend([with_material, without]);
         state.selection.primary = Some(with_material);
 
-        let color = state.shader_graph.add_node(NodeKind::Color([0.9, 0.05, 0.05, 1.0]), [40.0, 40.0]);
+        let color = state
+            .shader_graph
+            .add_node(NodeKind::Color([0.9, 0.05, 0.05, 1.0]), [40.0, 40.0]);
         let surface = state.shader_graph.graph.output().unwrap();
-        state.shader_graph.graph.connect(color, 0, surface, 0).unwrap();
+        state
+            .shader_graph
+            .graph
+            .connect(color, 0, surface, 0)
+            .unwrap();
         state.shader_graph.apply_request = true;
         apply_to_world(&mut world, &mut state);
-        let graph_of = |world: &gizmo_core::World, e| world.query::<&SurfaceGraph>().get(e).map(|g| g.graph.clone());
-        assert_eq!(graph_of(&world, with_material), Some(state.shader_graph.graph.clone()));
-        assert_eq!(graph_of(&world, without), None, "an entity with no material got a surface");
+        let graph_of = |world: &gizmo_core::World, e| {
+            world
+                .query::<&SurfaceGraph>()
+                .get(e)
+                .map(|g| g.graph.clone())
+        };
+        assert_eq!(
+            graph_of(&world, with_material),
+            Some(state.shader_graph.graph.clone())
+        );
+        assert_eq!(
+            graph_of(&world, without),
+            None,
+            "an entity with no material got a surface"
+        );
         assert_eq!(state.shader_graph.linked(), &[with_material]);
 
         // "Apply" is one step of the editor's own history: undone, the entity has no graph again.
         state.history.undo(&mut world);
-        assert_eq!(graph_of(&world, with_material), None, "undo left the applied graph");
+        assert_eq!(
+            graph_of(&world, with_material),
+            None,
+            "undo left the applied graph"
+        );
         state.history.redo(&mut world);
-        assert_eq!(graph_of(&world, with_material), Some(state.shader_graph.graph.clone()), "redo did not put it back");
+        assert_eq!(
+            graph_of(&world, with_material),
+            Some(state.shader_graph.graph.clone()),
+            "redo did not put it back"
+        );
 
         // A later edit reaches it…
         let noise = state.shader_graph.add_node(NodeKind::Noise, [40.0, 200.0]);
-        state.shader_graph.graph.connect(noise, 0, surface, 2).unwrap();
+        state
+            .shader_graph
+            .graph
+            .connect(noise, 0, surface, 2)
+            .unwrap();
         apply_to_world(&mut world, &mut state);
-        assert_eq!(graph_of(&world, with_material), Some(state.shader_graph.graph.clone()), "the edit did not reach the entity");
+        assert_eq!(
+            graph_of(&world, with_material),
+            Some(state.shader_graph.graph.clone()),
+            "the edit did not reach the entity"
+        );
         // …one that does not compile does not.
         let good = state.shader_graph.graph.clone();
         if let Some(n) = state.shader_graph.graph.node_mut(color) {
@@ -920,7 +1201,11 @@ mod tests {
         }
         state.shader_graph.revision += 1;
         apply_to_world(&mut world, &mut state);
-        assert_eq!(graph_of(&world, with_material), Some(good.clone()), "a broken graph was pushed");
+        assert_eq!(
+            graph_of(&world, with_material),
+            Some(good.clone()),
+            "a broken graph was pushed"
+        );
 
         // "Edit selected" opens the entity's graph.
         state.shader_graph = ShaderGraphPanelState::default();
@@ -935,9 +1220,15 @@ mod tests {
     #[test]
     fn a_graph_saves_and_loads() {
         let dir = std::env::temp_dir().join(format!("gizmo-shader-graph-{}", std::process::id()));
-        let mut panel = ShaderGraphPanelState { path: dir.join("g.shadergraph").to_string_lossy().into_owned(), ..Default::default() };
+        let mut panel = ShaderGraphPanelState {
+            path: dir.join("g.shadergraph").to_string_lossy().into_owned(),
+            ..Default::default()
+        };
         let noise = panel.add_node(NodeKind::Noise, [10.0, 20.0]);
-        panel.graph.connect(noise, 0, panel.graph.output().unwrap(), 2).unwrap();
+        panel
+            .graph
+            .connect(noise, 0, panel.graph.output().unwrap(), 2)
+            .unwrap();
         panel.save().expect("saves");
         let saved = panel.graph.clone();
         panel.set_graph(ShaderGraph::new());

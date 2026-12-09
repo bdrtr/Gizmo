@@ -594,7 +594,11 @@ mod tests {
             Vec3::new(2.0, 0.0, 0.0),
             Vec3::new(3.0, 0.0, 0.0),
         ]);
-        assert_eq!(hull.vertices.len(), 2, "a line reduces to its two endpoints");
+        assert_eq!(
+            hull.vertices.len(),
+            2,
+            "a line reduces to its two endpoints"
+        );
         assert!(hull.faces.is_empty());
     }
 

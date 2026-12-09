@@ -5,7 +5,6 @@
 use super::super::*;
 
 impl JointSolver {
-
     pub(crate) fn solve_ball_socket_joint(
         &self,
         joint: &mut Joint,
@@ -48,7 +47,11 @@ impl JointSolver {
         let deviation = initial_rot.inverse() * relative_rot;
         // Canonicalise to w ≥ 0 once — a quaternion and its negation are the same rotation,
         // and all three blocks below assumed it separately before.
-        let q = if deviation.w < 0.0 { -deviation } else { deviation };
+        let q = if deviation.w < 0.0 {
+            -deviation
+        } else {
+            deviation
+        };
 
         // ── Swing–twist decomposition about `twist_axis` ──────────────────────────
         // The cone and the per-axis swing limits both need the SWING alone. Measuring the
@@ -104,7 +107,8 @@ impl JointSolver {
                 f32::NEG_INFINITY,
                 0.0,
                 data.compliance,
-                &mut joint.scratch, row::ANG,
+                &mut joint.scratch,
+                row::ANG,
             );
         }
 
@@ -121,34 +125,36 @@ impl JointSolver {
             let axis_world = transforms[idx_a].rotation * axis_local;
             if twist_angle > data.twist_upper {
                 self.apply_angular_constraint_soft(
-                        rigid_bodies,
-                        transforms,
-                        velocities,
-                        idx_a,
-                        idx_b,
-                        axis_world,
-                        data.twist_upper - twist_angle, // < 0
-                        dt,
-                        f32::NEG_INFINITY,
-                        0.0,
-                        data.compliance,
-                        &mut joint.scratch, row::ANG + 1,
-                    );
+                    rigid_bodies,
+                    transforms,
+                    velocities,
+                    idx_a,
+                    idx_b,
+                    axis_world,
+                    data.twist_upper - twist_angle, // < 0
+                    dt,
+                    f32::NEG_INFINITY,
+                    0.0,
+                    data.compliance,
+                    &mut joint.scratch,
+                    row::ANG + 1,
+                );
             } else if twist_angle < data.twist_lower {
                 self.apply_angular_constraint_soft(
-                        rigid_bodies,
-                        transforms,
-                        velocities,
-                        idx_a,
-                        idx_b,
-                        axis_world,
-                        data.twist_lower - twist_angle, // > 0
-                        dt,
-                        0.0,
-                        f32::INFINITY,
-                        data.compliance,
-                        &mut joint.scratch, row::ANG + 1,
-                    );
+                    rigid_bodies,
+                    transforms,
+                    velocities,
+                    idx_a,
+                    idx_b,
+                    axis_world,
+                    data.twist_lower - twist_angle, // > 0
+                    dt,
+                    0.0,
+                    f32::INFINITY,
+                    data.compliance,
+                    &mut joint.scratch,
+                    row::ANG + 1,
+                );
             }
         }
 
@@ -174,37 +180,38 @@ impl JointSolver {
                 let perp_world = transforms[idx_a].rotation * perp;
                 if a > limit {
                     self.apply_angular_constraint_soft(
-                            rigid_bodies,
-                            transforms,
-                            velocities,
-                            idx_a,
-                            idx_b,
-                            perp_world,
-                            limit - a, // < 0
-                            dt,
-                            f32::NEG_INFINITY,
-                            0.0,
-                            data.compliance,
-                            &mut joint.scratch, row::SWING + i,
-                        );
+                        rigid_bodies,
+                        transforms,
+                        velocities,
+                        idx_a,
+                        idx_b,
+                        perp_world,
+                        limit - a, // < 0
+                        dt,
+                        f32::NEG_INFINITY,
+                        0.0,
+                        data.compliance,
+                        &mut joint.scratch,
+                        row::SWING + i,
+                    );
                 } else if a < -limit {
                     self.apply_angular_constraint_soft(
-                            rigid_bodies,
-                            transforms,
-                            velocities,
-                            idx_a,
-                            idx_b,
-                            perp_world,
-                            -limit - a, // > 0
-                            dt,
-                            0.0,
-                            f32::INFINITY,
-                            data.compliance,
-                            &mut joint.scratch, row::SWING + i,
-                        );
+                        rigid_bodies,
+                        transforms,
+                        velocities,
+                        idx_a,
+                        idx_b,
+                        perp_world,
+                        -limit - a, // > 0
+                        dt,
+                        0.0,
+                        f32::INFINITY,
+                        data.compliance,
+                        &mut joint.scratch,
+                        row::SWING + i,
+                    );
                 }
             }
         }
-
     }
 }

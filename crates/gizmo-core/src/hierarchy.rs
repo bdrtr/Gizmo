@@ -11,10 +11,10 @@ use crate::world::World;
 pub trait HierarchyExt {
     /// Despawns an entity and all of its descendants recursively.
     fn despawn_recursive(&mut self, entity: Entity);
-    
+
     /// Adds a child to a parent entity, updating both `Parent` and `Children` components.
     fn add_child(&mut self, parent: Entity, child: Entity);
-    
+
     /// Removes a child from a parent entity.
     fn remove_child(&mut self, parent: Entity, child: Entity);
 
@@ -102,7 +102,9 @@ impl HierarchyExt for World {
         }
 
         // Remove from old parent first
-        if let Some(parent_ptr) = self.get_component_ptr(child, crate::component_key::ComponentKey::of::<Parent>()) {
+        if let Some(parent_ptr) =
+            self.get_component_ptr(child, crate::component_key::ComponentKey::of::<Parent>())
+        {
             // SAFETY: the pointer was keyed by `TypeId::of::<Parent>()`, so it addresses a live
             // `Parent`; the id is copied out immediately, before anything can move the row.
             let old_parent = unsafe { (*(parent_ptr as *const Parent)).0 };
@@ -115,7 +117,9 @@ impl HierarchyExt for World {
         self.add_component(child, Parent(parent));
 
         // Add to new parent's Children list
-        if let Some(children_ptr) = self.get_component_mut_ptr(parent, crate::component_key::ComponentKey::of::<Children>()) {
+        if let Some(children_ptr) =
+            self.get_component_mut_ptr(parent, crate::component_key::ComponentKey::of::<Children>())
+        {
             // SAFETY: keyed by `TypeId::of::<Children>()` and obtained from `&mut self`, so this
             // is the only live reference to that component; it is used and dropped inside this
             // block, with no structural change in between.
@@ -131,7 +135,9 @@ impl HierarchyExt for World {
     fn remove_child(&mut self, parent: Entity, child: Entity) {
         self.remove_component::<Parent>(child);
 
-        if let Some(children_ptr) = self.get_component_mut_ptr(parent, crate::component_key::ComponentKey::of::<Children>()) {
+        if let Some(children_ptr) =
+            self.get_component_mut_ptr(parent, crate::component_key::ComponentKey::of::<Children>())
+        {
             // SAFETY: as in `add_child` — right type by construction, exclusive by `&mut self`,
             // consumed before any structural change.
             let children = unsafe { &mut *(children_ptr as *mut Children) };
@@ -191,7 +197,9 @@ fn despawn_recursive_inner(
     }
 
     let mut children_to_despawn = Vec::new();
-    if let Some(children_ptr) = world.get_component_ptr(entity, crate::component_key::ComponentKey::of::<Children>()) {
+    if let Some(children_ptr) =
+        world.get_component_ptr(entity, crate::component_key::ComponentKey::of::<Children>())
+    {
         // SAFETY: keyed by `TypeId::of::<Children>()`, so the type is right. The list is only
         // READ here (the ids are copied into `children_to_despawn`) and the despawns happen
         // after this borrow ends — reading it while despawning would be the dangling case.
@@ -204,7 +212,9 @@ fn despawn_recursive_inner(
     }
 
     // Detach from the (surviving) parent's Children list.
-    if let Some(parent_ptr) = world.get_component_ptr(entity, crate::component_key::ComponentKey::of::<Parent>()) {
+    if let Some(parent_ptr) =
+        world.get_component_ptr(entity, crate::component_key::ComponentKey::of::<Parent>())
+    {
         // SAFETY: right type by construction; the id is copied out before anything moves the row.
         let parent = unsafe { (*(parent_ptr as *const Parent)).0 };
         if world.is_alive(parent) {
@@ -234,7 +244,11 @@ mod tests {
         let dead = world.spawn();
         world.despawn(dead);
         let stranger = world.spawn();
-        assert_eq!(stranger.id(), dead.id(), "the id is recycled, which is the case being tested");
+        assert_eq!(
+            stranger.id(),
+            dead.id(),
+            "the id is recycled, which is the case being tested"
+        );
 
         world.add_component(parent, Children(vec![dead]));
         assert_eq!(
@@ -245,19 +259,29 @@ mod tests {
 
         let other = world.spawn();
         world.add_component(other, Parent(dead));
-        assert_eq!(world.get::<Parent>(other).map(|p| p.0), Some(dead), "it still names who it named");
+        assert_eq!(
+            world.get::<Parent>(other).map(|p| p.0),
+            Some(dead),
+            "it still names who it named"
+        );
         assert!(!world.is_alive(world.get::<Parent>(other).expect("the link").0));
 
         // Reparenting away from a dead parent leaves the stranger's own list alone.
         let their_child = world.spawn();
         world.add_child(stranger, their_child);
         world.add_child(parent, other);
-        assert_eq!(world.get::<Children>(stranger).map(|c| c.0.clone()), Some(vec![their_child]));
+        assert_eq!(
+            world.get::<Children>(stranger).map(|c| c.0.clone()),
+            Some(vec![their_child])
+        );
         assert_eq!(world.get::<Parent>(other).map(|p| p.0), Some(parent));
 
         // A recursive despawn does not follow a dead entry into the stranger.
         world.despawn_recursive(parent);
-        assert!(world.is_alive(stranger), "despawn_recursive followed a dead child's id");
+        assert!(
+            world.is_alive(stranger),
+            "despawn_recursive followed a dead child's id"
+        );
     }
 
     #[test]
@@ -269,7 +293,9 @@ mod tests {
         world.add_child(parent, child);
 
         // Check if Parent component is added to child
-        if let Some(parent_ptr) = world.get_component_ptr(child, crate::component_key::ComponentKey::of::<Parent>()) {
+        if let Some(parent_ptr) =
+            world.get_component_ptr(child, crate::component_key::ComponentKey::of::<Parent>())
+        {
             // SAFETY: test-local — the pointer was looked up by `TypeId::of::<Parent>()`, so the cast matches
             // the bytes, and the world outlives this read.
             let linked = unsafe { (*(parent_ptr as *const Parent)).0 };
@@ -279,7 +305,9 @@ mod tests {
         }
 
         // Check if Children component is updated
-        if let Some(children_ptr) = world.get_component_ptr(parent, crate::component_key::ComponentKey::of::<Children>()) {
+        if let Some(children_ptr) =
+            world.get_component_ptr(parent, crate::component_key::ComponentKey::of::<Children>())
+        {
             // SAFETY: test-local — the pointer was looked up by `TypeId::of::<Children>()`, so the cast matches
             // the bytes, and the world outlives this read.
             let children = unsafe { &*(children_ptr as *const Children) };
@@ -293,10 +321,14 @@ mod tests {
         world.remove_child(parent, child);
 
         // Child should not have Parent component anymore
-        assert!(world.get_component_ptr(child, crate::component_key::ComponentKey::of::<Parent>()).is_none());
+        assert!(world
+            .get_component_ptr(child, crate::component_key::ComponentKey::of::<Parent>())
+            .is_none());
 
         // Parent should have empty Children list
-        if let Some(children_ptr) = world.get_component_ptr(parent, crate::component_key::ComponentKey::of::<Children>()) {
+        if let Some(children_ptr) =
+            world.get_component_ptr(parent, crate::component_key::ComponentKey::of::<Children>())
+        {
             // SAFETY: test-local — the pointer was looked up by `TypeId::of::<Children>()`, so the cast matches
             // the bytes, and the world outlives this read.
             let children = unsafe { &*(children_ptr as *const Children) };
@@ -341,7 +373,11 @@ mod tests {
 
         world.despawn_recursive(a);
 
-        assert_eq!(world.entity_count(), 0, "both nodes despawn; no infinite recursion");
+        assert_eq!(
+            world.entity_count(),
+            0,
+            "both nodes despawn; no infinite recursion"
+        );
     }
 
     #[test]
@@ -359,20 +395,27 @@ mod tests {
         // Dragging a under its own descendant c would create a cycle → refused.
         world.add_child(c, a);
         assert!(
-            world.get_component_ptr(a, crate::component_key::ComponentKey::of::<Parent>()).is_none(),
+            world
+                .get_component_ptr(a, crate::component_key::ComponentKey::of::<Parent>())
+                .is_none(),
             "cyclic reparent must be refused: a stays a root"
         );
         // Self-parenting is also refused.
         world.add_child(a, a);
         assert!(
-            world.get_component_ptr(a, crate::component_key::ComponentKey::of::<Parent>()).is_none(),
+            world
+                .get_component_ptr(a, crate::component_key::ComponentKey::of::<Parent>())
+                .is_none(),
             "self-parent must be refused"
         );
 
         // A legitimate reparent still works: d -> a -> b -> c.
         let d = world.spawn();
         world.add_child(d, a);
-        assert!(world.is_ancestor(d, c), "valid reparent kept the chain intact");
+        assert!(
+            world.is_ancestor(d, c),
+            "valid reparent kept the chain intact"
+        );
     }
 
     /// Runs `f` on a worker thread and fails if it has not finished within `secs`.
@@ -440,7 +483,11 @@ mod tests {
             (world.descendants_inclusive(a), a, b, c, d)
         });
         let (out, a, b, c, d) = ids;
-        assert_eq!(out, vec![a, b, c, d], "root, then both siblings, then the grandchild");
+        assert_eq!(
+            out,
+            vec![a, b, c, d],
+            "root, then both siblings, then the grandchild"
+        );
     }
 
     #[test]
@@ -466,7 +513,11 @@ mod tests {
             link(&mut world, c, &[a]); // …and back to the root.
             world.descendants_inclusive(a)
         });
-        assert_eq!(out.len(), 3, "each entity of the cycle is visited exactly once");
+        assert_eq!(
+            out.len(),
+            3,
+            "each entity of the cycle is visited exactly once"
+        );
     }
 
     /// A one-entity cycle — the shortest one, and the one `add_child` names explicitly.
@@ -478,7 +529,11 @@ mod tests {
             link(&mut world, a, &[a]); // its own child
             world.descendants_inclusive(a)
         });
-        assert_eq!(out.len(), 1, "an entity that is its own child is still one entity");
+        assert_eq!(
+            out.len(),
+            1,
+            "an entity that is its own child is still one entity"
+        );
     }
 
     /// A DIAMOND terminates on its own, so this is not about hanging: it is about counting.
@@ -524,9 +579,17 @@ mod tests {
         let children = world.query::<&Children>().get(parent).map(|c| c.0.clone());
         assert_eq!(children, Some(vec![b]), "only the living child is listed");
         let stranger = world.spawn();
-        assert_eq!(stranger.id(), a.id(), "the id is recycled — which is what made the old list lie");
+        assert_eq!(
+            stranger.id(),
+            a.id(),
+            "the id is recycled — which is what made the old list lie"
+        );
         let children = world.query::<&Children>().get(parent).map(|c| c.0.clone());
-        assert_eq!(children, Some(vec![b]), "and the stranger is not the parent's child");
+        assert_eq!(
+            children,
+            Some(vec![b]),
+            "and the stranger is not the parent's child"
+        );
     }
 
     /// A plain `despawn` of a parent leaves its children alive, as roots: their `Parent` named an
@@ -540,10 +603,23 @@ mod tests {
         world.add_child(grandparent, parent);
         world.add_child(parent, child);
         world.despawn(parent);
-        assert!(world.is_alive(child), "a plain despawn does not take the children");
-        assert!(world.query::<&Parent>().get(child).is_none(), "the orphan is a root now");
-        let listed = world.query::<&Children>().get(grandparent).map(|c| c.0.clone());
-        assert_eq!(listed, Some(vec![]), "and the grandparent no longer lists the parent");
+        assert!(
+            world.is_alive(child),
+            "a plain despawn does not take the children"
+        );
+        assert!(
+            world.query::<&Parent>().get(child).is_none(),
+            "the orphan is a root now"
+        );
+        let listed = world
+            .query::<&Children>()
+            .get(grandparent)
+            .map(|c| c.0.clone());
+        assert_eq!(
+            listed,
+            Some(vec![]),
+            "and the grandparent no longer lists the parent"
+        );
     }
 
     /// `despawn_recursive` still takes the whole subtree, now that each despawn also unlinks.

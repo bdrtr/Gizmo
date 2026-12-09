@@ -129,7 +129,10 @@ pub(super) fn select_4_contacts(mut contacts: Vec<ContactPoint>) -> Vec<ContactP
     // their edges inside the box's face, one of them started it, and the box was held up on three
     // corners and the middle of an edge — struck flat on the floor, it turned (2026-11-26). The
     // farthest point of a patch is a corner of it.
-    let deepest = contacts.iter().map(|c| c.penetration).fold(f32::NEG_INFINITY, f32::max);
+    let deepest = contacts
+        .iter()
+        .map(|c| c.penetration)
+        .fold(f32::NEG_INFINITY, f32::max);
     let middle = contacts.iter().map(|c| c.point).sum::<Vec3>() / n as f32;
     let mut i0 = 0;
     let mut farthest = f32::NEG_INFINITY;
@@ -171,14 +174,25 @@ pub(super) fn select_4_contacts(mut contacts: Vec<ContactPoint>) -> Vec<ContactP
                 let a = (p0 - p1).cross(p2 - p);
                 let b = (p0 - p2).cross(p1 - p);
                 let c = (p0 - p).cross(p1 - p2);
-                a.length_squared().max(b.length_squared()).max(c.length_squared())
+                a.length_squared()
+                    .max(b.length_squared())
+                    .max(c.length_squared())
             };
             // Of quadrilaterals as large, the one centred nearest the patch's middle: a regular
             // hexagon's largest four corners are a rectangle about its centre, or as large a kite
             // to one side of it, and the first of equals was where the ties broke.
-            let largest = (0..n).filter(|i| !chosen.contains(i)).map(|i| area4(at(i))).fold(0.0f32, f32::max);
+            let largest = (0..n)
+                .filter(|i| !chosen.contains(i))
+                .map(|i| area4(at(i)))
+                .fold(0.0f32, f32::max);
             let centre = |p: Vec3| -((p0 + p1 + p2 + p) * 0.25 - middle).length_squared();
-            if let Some(i3) = best(&chosen, &|p| if area4(p) >= largest * (1.0 - 1e-4) { centre(p) } else { f32::NEG_INFINITY }) {
+            if let Some(i3) = best(&chosen, &|p| {
+                if area4(p) >= largest * (1.0 - 1e-4) {
+                    centre(p)
+                } else {
+                    f32::NEG_INFINITY
+                }
+            }) {
                 chosen.push(i3);
             }
         }
@@ -288,19 +302,35 @@ pub(super) fn clip_box_box(
 
     // The incident face: the face of the incident box whose outward normal points most against
     // `normal` (which points reference → incident), i.e. the one turned towards the reference box.
-    let inc_axes = [inc_rot.mul_vec3(Vec3::X), inc_rot.mul_vec3(Vec3::Y), inc_rot.mul_vec3(Vec3::Z)];
+    let inc_axes = [
+        inc_rot.mul_vec3(Vec3::X),
+        inc_rot.mul_vec3(Vec3::Y),
+        inc_rot.mul_vec3(Vec3::Z),
+    ];
     let inc_h_arr = [inc_h.x, inc_h.y, inc_h.z];
     let (k, _) = inc_axes
         .iter()
         .enumerate()
         .map(|(i, a)| (i, a.dot(normal).abs()))
-        .fold((0, 0.0f32), |(bi, bv), (i, v)| if v > bv { (i, v) } else { (bi, bv) });
-    let outward = if inc_axes[k].dot(normal) > 0.0 { -inc_axes[k] } else { inc_axes[k] };
+        .fold(
+            (0, 0.0f32),
+            |(bi, bv), (i, v)| if v > bv { (i, v) } else { (bi, bv) },
+        );
+    let outward = if inc_axes[k].dot(normal) > 0.0 {
+        -inc_axes[k]
+    } else {
+        inc_axes[k]
+    };
     let centre = inc_pos + outward * inc_h_arr[k];
     let u = inc_axes[(k + 1) % 3] * inc_h_arr[(k + 1) % 3];
     let v = inc_axes[(k + 2) % 3] * inc_h_arr[(k + 2) % 3];
     let mut polygon: arrayvec::ArrayVec<Vec3, 8> = arrayvec::ArrayVec::new();
-    polygon.extend([centre + u + v, centre - u + v, centre - u - v, centre + u - v]);
+    polygon.extend([
+        centre + u + v,
+        centre - u + v,
+        centre - u - v,
+        centre + u - v,
+    ]);
 
     // Clipped against the reference face's four side planes, each `p · axis <= offset`.
     for (axis, extent) in [(t0, e0), (-t0, e0), (t1, e1), (-t1, e1)] {
@@ -319,7 +349,11 @@ pub(super) fn clip_box_box(
     // contacts held the raised side up as if it were buried, and their friction stopped a crate
     // knocked at 3 m/s in a tenth of a second (measured on `poligon`'s pedestals).
     let face_axis = ref_axes[face_idx];
-    let face_normal = if face_axis.dot(normal) >= 0.0 { face_axis } else { -face_axis };
+    let face_normal = if face_axis.dot(normal) >= 0.0 {
+        face_axis
+    } else {
+        -face_axis
+    };
     let face_d = ref_pos.dot(face_normal) + ref_h_arr[face_idx];
     // The reference face's normal is within 45° of `normal` for a face contact and within ~55°
     // for an edge one (the most aligned of three orthogonal axes), so this never divides by less
@@ -381,13 +415,24 @@ pub(super) struct PolyFace {
 ///
 /// A hull's flat face is several of its triangles in one plane: the face is every vertex in the
 /// best triangle's plane, so a box-like hull gives its four corners and not one triangle's three.
-pub(super) fn polyhedral_face(shape: &ColliderShape, pos: Vec3, rot: Quat, dir: Vec3) -> Option<PolyFace> {
+pub(super) fn polyhedral_face(
+    shape: &ColliderShape,
+    pos: Vec3,
+    rot: Quat,
+    dir: Vec3,
+) -> Option<PolyFace> {
     let local_dir = rot.inverse() * dir;
     let (local_n, mut local) = match shape {
         ColliderShape::Box(b) => {
             let h = b.half_extents;
             let a = local_dir.abs();
-            let k = if a.x >= a.y && a.x >= a.z { 0 } else if a.y >= a.z { 1 } else { 2 };
+            let k = if a.x >= a.y && a.x >= a.z {
+                0
+            } else if a.y >= a.z {
+                1
+            } else {
+                2
+            };
             let s = if local_dir[k] >= 0.0 { 1.0 } else { -1.0 };
             let mut n = Vec3::ZERO;
             n[k] = s;
@@ -399,7 +444,15 @@ pub(super) fn polyhedral_face(shape: &ColliderShape, pos: Vec3, rot: Quat, dir: 
                 p[j] = v * h[j];
                 p
             };
-            (n, vec![corner(1.0, 1.0), corner(-1.0, 1.0), corner(-1.0, -1.0), corner(1.0, -1.0)])
+            (
+                n,
+                vec![
+                    corner(1.0, 1.0),
+                    corner(-1.0, 1.0),
+                    corner(-1.0, -1.0),
+                    corner(1.0, -1.0),
+                ],
+            )
         }
         ColliderShape::ConvexHull(hull) => {
             let (verts, faces) = (&hull.vertices, &hull.faces);
@@ -421,7 +474,14 @@ pub(super) fn polyhedral_face(shape: &ColliderShape, pos: Vec3, rot: Quat, dir: 
             let d = verts.iter().map(|v| v.dot(n)).fold(f32::MIN, f32::max);
             let size = verts.iter().map(|v| v.length()).fold(0.0f32, f32::max);
             let tol = 1e-4 + 1e-3 * size;
-            (n, verts.iter().copied().filter(|v| (v.dot(n) - d).abs() <= tol).collect())
+            (
+                n,
+                verts
+                    .iter()
+                    .copied()
+                    .filter(|v| (v.dot(n) - d).abs() <= tol)
+                    .collect(),
+            )
         }
         _ => return None,
     };
@@ -434,12 +494,18 @@ pub(super) fn polyhedral_face(shape: &ColliderShape, pos: Vec3, rot: Quat, dir: 
     let v = local_n.cross(u);
     local.sort_by(|a, b| {
         let (pa, pb) = (*a - centre, *b - centre);
-        pa.dot(v).atan2(pa.dot(u)).total_cmp(&pb.dot(v).atan2(pb.dot(u)))
+        pa.dot(v)
+            .atan2(pa.dot(u))
+            .total_cmp(&pb.dot(v).atan2(pb.dot(u)))
     });
     local.dedup_by(|a, b| (*a - *b).length_squared() < 1e-12);
     let normal = rot * local_n;
     let corners: Vec<Vec3> = local.into_iter().map(|p| pos + rot * p).collect();
-    Some(PolyFace { normal, offset: normal.dot(corners[0]), corners })
+    Some(PolyFace {
+        normal,
+        offset: normal.dot(corners[0]),
+        corners,
+    })
 }
 
 /// The part of a convex shape, in world space, that faces `dir` and that a contact along `dir` can
@@ -451,7 +517,12 @@ pub(super) fn polyhedral_face(shape: &ColliderShape, pos: Vec3, rot: Quat, dir: 
 /// A round shape at rest on a floor touches it along one of these, and GJK/EPA reports one point of
 /// it a step. On that one point a cylinder or a lying capsule rocked and sank: at 60 Hz, 7 to 14 cm
 /// into a plane or a box, and through a triangle mesh altogether (2026-11-25).
-pub(super) fn support_feature(shape: &ColliderShape, pos: Vec3, rot: Quat, dir: Vec3) -> Option<Vec<Vec3>> {
+pub(super) fn support_feature(
+    shape: &ColliderShape,
+    pos: Vec3,
+    rot: Quat,
+    dir: Vec3,
+) -> Option<Vec<Vec3>> {
     /// How far off a round shape's axis `dir` may lean (as `|dir · axis|`, the cosine) for its flat
     /// end to face it rather than its side: past 60°, the side does.
     const END_ON: f32 = 0.5;
@@ -473,13 +544,18 @@ pub(super) fn support_feature(shape: &ColliderShape, pos: Vec3, rot: Quat, dir: 
         (side != Vec3::ZERO).then_some(side * radius)
     };
     let local: Vec<Vec3> = match shape {
-        ColliderShape::Box(_) | ColliderShape::ConvexHull(_) => return polyhedral_face(shape, pos, rot, dir).map(|f| f.corners),
+        ColliderShape::Box(_) | ColliderShape::ConvexHull(_) => {
+            return polyhedral_face(shape, pos, rot, dir).map(|f| f.corners)
+        }
         ColliderShape::Cylinder(c) => {
             if d.y.abs() >= END_ON {
                 rim(c.radius, c.half_height * d.y.signum())
             } else {
                 let side = towards(c.radius)?;
-                vec![side + Vec3::Y * c.half_height, side - Vec3::Y * c.half_height]
+                vec![
+                    side + Vec3::Y * c.half_height,
+                    side - Vec3::Y * c.half_height,
+                ]
             }
         }
         ColliderShape::Cone(c) => {
@@ -496,7 +572,10 @@ pub(super) fn support_feature(shape: &ColliderShape, pos: Vec3, rot: Quat, dir: 
             }
             // The two end spheres' points facing `d`: the line the capsule lies along.
             let out = d * c.radius;
-            vec![Vec3::Y * c.half_height + out, -Vec3::Y * c.half_height + out]
+            vec![
+                Vec3::Y * c.half_height + out,
+                -Vec3::Y * c.half_height + out,
+            ]
         }
         _ => return None,
     };
@@ -516,7 +595,9 @@ fn round_face(shape: &ColliderShape, pos: Vec3, rot: Quat, dir: Vec3) -> Option<
     const END_ON: f32 = 0.5;
     let d = (rot.inverse() * dir).normalize_or_zero();
     let (radius, y) = match shape {
-        ColliderShape::Cylinder(c) if d.y.abs() >= END_ON => (c.radius, c.half_height * d.y.signum()),
+        ColliderShape::Cylinder(c) if d.y.abs() >= END_ON => {
+            (c.radius, c.half_height * d.y.signum())
+        }
         ColliderShape::Cone(c) if d.y <= -END_ON => (c.radius, -c.half_height),
         _ => return None,
     };
@@ -530,7 +611,11 @@ fn round_face(shape: &ColliderShape, pos: Vec3, rot: Quat, dir: Vec3) -> Option<
         })
         .collect();
     let normal = rot * up;
-    Some(PolyFace { normal, offset: normal.dot(corners[0]), corners })
+    Some(PolyFace {
+        normal,
+        offset: normal.dot(corners[0]),
+        corners,
+    })
 }
 
 /// The contact patch of two polyhedra touching along `normal` (A towards B, from GJK/EPA): the face
@@ -547,7 +632,10 @@ pub(super) fn clip_polyhedra(
     (shape_b, pos_b, rot_b): (&ColliderShape, Vec3, Quat),
     normal: Vec3,
 ) -> Vec<ContactPoint> {
-    let (reference, incident) = match (polyhedral_face(shape_a, pos_a, rot_a, normal), polyhedral_face(shape_b, pos_b, rot_b, -normal)) {
+    let (reference, incident) = match (
+        polyhedral_face(shape_a, pos_a, rot_a, normal),
+        polyhedral_face(shape_b, pos_b, rot_b, -normal),
+    ) {
         (Some(face_a), Some(face_b)) => {
             if face_a.normal.dot(normal) >= face_b.normal.dot(-normal) {
                 (face_a, face_b.corners)
@@ -569,16 +657,30 @@ pub(super) fn clip_polyhedra(
         // the other faces it is clipped to it.
         (None, None) => {
             let candidates = [
-                round_face(shape_a, pos_a, rot_a, normal).zip(support_feature(shape_b, pos_b, rot_b, -normal)).map(|(f, i)| (f.normal.dot(normal), f, i)),
-                round_face(shape_b, pos_b, rot_b, -normal).zip(support_feature(shape_a, pos_a, rot_a, normal)).map(|(f, i)| (f.normal.dot(-normal), f, i)),
+                round_face(shape_a, pos_a, rot_a, normal)
+                    .zip(support_feature(shape_b, pos_b, rot_b, -normal))
+                    .map(|(f, i)| (f.normal.dot(normal), f, i)),
+                round_face(shape_b, pos_b, rot_b, -normal)
+                    .zip(support_feature(shape_a, pos_a, rot_a, normal))
+                    .map(|(f, i)| (f.normal.dot(-normal), f, i)),
             ];
-            match candidates.into_iter().flatten().max_by(|x, y| x.0.total_cmp(&y.0)) {
+            match candidates
+                .into_iter()
+                .flatten()
+                .max_by(|x, y| x.0.total_cmp(&y.0))
+            {
                 Some((_, face, feature)) => (face, feature),
                 None => return Vec::new(),
             }
         }
     };
-    clip_to_reference(incident, &reference.corners, reference.normal, reference.offset, normal)
+    clip_to_reference(
+        incident,
+        &reference.corners,
+        reference.normal,
+        reference.offset,
+        normal,
+    )
 }
 
 /// The patch of a shape on one triangle of a surface — a mesh's or a terrain's — whose face it
@@ -593,11 +695,19 @@ pub(super) fn clip_polyhedra(
 /// on a mesh floor took back less than gravity's `g·dt` each step, sank 16 cm a second, and fell
 /// through once its centre crossed the plane (2026-11-25); at 240 Hz the four-times-tighter step had
 /// hidden it.
-pub(super) fn clip_on_triangle(shape: &ColliderShape, pos: Vec3, rot: Quat, triangle: [Vec3; 3], normal: Vec3) -> Vec<ContactPoint> {
+pub(super) fn clip_on_triangle(
+    shape: &ColliderShape,
+    pos: Vec3,
+    rot: Quat,
+    triangle: [Vec3; 3],
+    normal: Vec3,
+) -> Vec<ContactPoint> {
     let Some(incident) = support_feature(shape, pos, rot, normal) else {
         return Vec::new();
     };
-    let up = (triangle[1] - triangle[0]).cross(triangle[2] - triangle[0]).normalize_or_zero();
+    let up = (triangle[1] - triangle[0])
+        .cross(triangle[2] - triangle[0])
+        .normalize_or_zero();
     if up == Vec3::ZERO {
         return Vec::new();
     }
@@ -608,7 +718,13 @@ pub(super) fn clip_on_triangle(shape: &ColliderShape, pos: Vec3, rot: Quat, tria
 /// corners counter-clockwise about `ref_n`, its outward normal, with `ref_n · x = ref_offset` on
 /// it — and the points of what is left that lie behind the reference face, as contacts along
 /// `normal` at their depth behind it: up to four.
-fn clip_to_reference(mut polygon: Vec<Vec3>, reference: &[Vec3], ref_n: Vec3, ref_offset: f32, normal: Vec3) -> Vec<ContactPoint> {
+fn clip_to_reference(
+    mut polygon: Vec<Vec3>,
+    reference: &[Vec3],
+    ref_n: Vec3,
+    ref_offset: f32,
+    normal: Vec3,
+) -> Vec<ContactPoint> {
     const SLAB_TOLERANCE: f32 = 1e-3;
     const DEPTH_TOLERANCE: f32 = 1e-4;
     let k = reference.len();
@@ -652,7 +768,12 @@ fn clip_to_reference(mut polygon: Vec<Vec3>, reference: &[Vec3], ref_n: Vec3, re
     // contact of it.
     let mut contacts = contacts;
     contacts.dedup_by(|a, b| a.point.distance_squared(b.point) < 1e-12);
-    if contacts.len() > 1 && contacts[0].point.distance_squared(contacts[contacts.len() - 1].point) < 1e-12 {
+    if contacts.len() > 1
+        && contacts[0]
+            .point
+            .distance_squared(contacts[contacts.len() - 1].point)
+            < 1e-12
+    {
         contacts.pop();
     }
     touching_patch(contacts)
@@ -662,15 +783,27 @@ fn clip_to_reference(mut polygon: Vec<Vec3>, reference: &[Vec3], ref_n: Vec3, re
 /// point of what faces the plane (`support_feature`) that is behind it, at the plane, and the
 /// shape's deepest point, which a rim's eight points can miss — up to four. Empty when nothing is
 /// behind the plane; `None` for a shape that touches at a point, and the caller keeps its one point.
-pub(super) fn feature_on_plane(shape: &ColliderShape, pos: Vec3, rot: Quat, normal: Vec3, offset: f32, deepest: ContactPoint) -> Option<Vec<ContactPoint>> {
+pub(super) fn feature_on_plane(
+    shape: &ColliderShape,
+    pos: Vec3,
+    rot: Quat,
+    normal: Vec3,
+    offset: f32,
+    deepest: ContactPoint,
+) -> Option<Vec<ContactPoint>> {
     let feature = support_feature(shape, pos, rot, -normal)?;
     let mut contacts = vec![deepest];
     for p in feature {
         let behind = offset - p.dot(normal);
-        let Some(depth) = patch_depth(behind, 0.0) else { continue };
+        let Some(depth) = patch_depth(behind, 0.0) else {
+            continue;
+        };
         // On the plane: a point about to touch is put where it will.
         let on = p + normal * behind;
-        if !contacts.iter().any(|c| c.point.distance_squared(on) < 1e-12) {
+        if !contacts
+            .iter()
+            .any(|c| c.point.distance_squared(on) < 1e-12)
+        {
             contacts.push(mk_contact(on, -normal, depth));
         }
     }

@@ -21,7 +21,13 @@ const PLANK: Vec3 = Vec3::new(2.0, 0.05, 0.35);
 
 /// A 4 m plank on a hinge at the top of a 0.6 m block, resting on one end, with a 0.3 m box on its
 /// lower half. Returns the world, the plank and the box.
-fn seesaw(joint: fn(BodyHandle, BodyHandle, Vec3, Vec3) -> Joint) -> (World, gizmo_core::entity::Entity, gizmo_core::entity::Entity) {
+fn seesaw(
+    joint: fn(BodyHandle, BodyHandle, Vec3, Vec3) -> Joint,
+) -> (
+    World,
+    gizmo_core::entity::Entity,
+    gizmo_core::entity::Entity,
+) {
     let mut world = World::new();
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
     let rot = Quat::from_rotation_z(TILT);
@@ -35,17 +41,35 @@ fn seesaw(joint: fn(BodyHandle, BodyHandle, Vec3, Vec3) -> Joint) -> (World, giz
     world.add_component(block, Velocity::default());
     world.add_component(block, Collider::box_collider(Vec3::new(0.15, 0.3, 0.3)));
     let plank = world.spawn();
-    world.add_component(plank, Transform::new(pivot + rot * Vec3::Y * PLANK.y).with_rotation(rot));
+    world.add_component(
+        plank,
+        Transform::new(pivot + rot * Vec3::Y * PLANK.y).with_rotation(rot),
+    );
     world.add_component(plank, RigidBody::new(4.0, true));
     world.add_component(plank, Velocity::default());
     world.add_component(plank, Collider::box_collider(PLANK));
     let load = world.spawn();
-    world.add_component(load, Transform::new(pivot + rot * Vec3::new(-1.0, 2.0 * PLANK.y + 0.15, 0.0)).with_rotation(rot));
+    world.add_component(
+        load,
+        Transform::new(pivot + rot * Vec3::new(-1.0, 2.0 * PLANK.y + 0.15, 0.0)).with_rotation(rot),
+    );
     world.add_component(load, RigidBody::new(0.5, true));
     world.add_component(load, Velocity::default());
     world.add_component(load, Collider::box_collider(Vec3::splat(0.15)));
-    let (a, b) = (BodyHandle::from_id(plank.id()), BodyHandle::from_id(block.id()));
-    world.get_resource_mut::<PhysicsWorld>().expect("the physics world").joints.push(joint(a, b, Vec3::new(0.0, -PLANK.y, 0.0), Vec3::new(0.0, 0.3, 0.0)));
+    let (a, b) = (
+        BodyHandle::from_id(plank.id()),
+        BodyHandle::from_id(block.id()),
+    );
+    world
+        .get_resource_mut::<PhysicsWorld>()
+        .expect("the physics world")
+        .joints
+        .push(joint(
+            a,
+            b,
+            Vec3::new(0.0, -PLANK.y, 0.0),
+            Vec3::new(0.0, 0.3, 0.0),
+        ));
     (world, plank, load)
 }
 
@@ -61,13 +85,30 @@ fn settles(joint: fn(BodyHandle, BodyHandle, Vec3, Vec3) -> Joint, name: &str) {
         physics_step_system(&world, 1.0 / 60.0);
         world.apply_commands();
         if i >= 360 {
-            let v = world.query::<&Velocity>().get(load).map(|v| v.linear.length()).expect("the box");
+            let v = world
+                .query::<&Velocity>()
+                .get(load)
+                .map(|v| v.linear.length())
+                .expect("the box");
             fastest = fastest.max(v);
         }
     }
-    let asleep = |e| world.query::<&RigidBody>().get(e).is_some_and(|rb| rb.is_sleeping);
-    assert!(fastest < 1e-3, "{name}: the box on the plank still moves at {fastest} m/s after six seconds");
-    assert!(asleep(plank) && asleep(load), "{name}: the seesaw and its box sleep (plank {}, box {})", asleep(plank), asleep(load));
+    let asleep = |e| {
+        world
+            .query::<&RigidBody>()
+            .get(e)
+            .is_some_and(|rb| rb.is_sleeping)
+    };
+    assert!(
+        fastest < 1e-3,
+        "{name}: the box on the plank still moves at {fastest} m/s after six seconds"
+    );
+    assert!(
+        asleep(plank) && asleep(load),
+        "{name}: the seesaw and its box sleep (plank {}, box {})",
+        asleep(plank),
+        asleep(load)
+    );
 }
 
 /// The seesaw at rest with a box on it comes to rest and sleeps, on a hinge and on a ball socket.

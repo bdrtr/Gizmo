@@ -12,12 +12,7 @@ impl super::AssetManager {
         let p3 = [s, -s, -s];
 
         let mut vertices = Vec::new();
-        let faces = [
-            (p0, p1, p2),
-            (p0, p2, p3),
-            (p0, p3, p1),
-            (p1, p3, p2),
-        ];
+        let faces = [(p0, p1, p2), (p0, p2, p3), (p0, p3, p1), (p1, p3, p2)];
 
         let def_j = [0; 4];
         let def_w = [0.0; 4];
@@ -32,9 +27,33 @@ impl super::AssetManager {
             let n = (vc - va).cross(vb - va).normalize();
             let normal = [n.x, n.y, n.z];
 
-            vertices.push(Vertex { position: a, color: [1.0; 4], normal, tex_coords: [0.0, 0.0], joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: c, color: [1.0; 4], normal, tex_coords: [0.5, 1.0], joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: b, color: [1.0; 4], normal, tex_coords: [1.0, 0.0], joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: a,
+                color: [1.0; 4],
+                normal,
+                tex_coords: [0.0, 0.0],
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: c,
+                color: [1.0; 4],
+                normal,
+                tex_coords: [0.5, 1.0],
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: b,
+                color: [1.0; 4],
+                normal,
+                tex_coords: [1.0, 0.0],
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
         }
         vertices
     }
@@ -46,13 +65,19 @@ impl super::AssetManager {
     }
 
     /// A truncated cone's (conical frustum's) vertices, CCW-wound on the outside. Pure data.
-    pub(crate) fn conical_frustum_data(radius_bottom: f32, radius_top: f32, height: f32, radial_segments: u32) -> Vec<Vertex> {
+    pub(crate) fn conical_frustum_data(
+        radius_bottom: f32,
+        radius_top: f32,
+        height: f32,
+        radial_segments: u32,
+    ) -> Vec<Vertex> {
         let radial_segments = radial_segments.max(3);
         let mut vertices = Vec::new();
         let pi = std::f32::consts::PI;
         let half_h = height / 2.0;
 
-        let def_j = [0; 4]; let def_w = [0.0; 4];
+        let def_j = [0; 4];
+        let def_w = [0.0; 4];
         let col = [1.0; 4];
 
         let y_normal = (radius_bottom - radius_top) / height;
@@ -76,38 +101,150 @@ impl super::AssetManager {
 
             // Yan yüzler dıştan CCW (eskiden ters → culllanıyordu).
             // Tri 1: p1_top → p2_bot → p1_bot
-            vertices.push(Vertex { position: p1_top, normal: n1_arr, tex_coords: [u1, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: p2_bot, normal: n2_arr, tex_coords: [u2, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: p1_bot, normal: n1_arr, tex_coords: [u1, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: p1_top,
+                normal: n1_arr,
+                tex_coords: [u1, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: p2_bot,
+                normal: n2_arr,
+                tex_coords: [u2, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: p1_bot,
+                normal: n1_arr,
+                tex_coords: [u1, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
 
             // Tri 2: p1_top → p2_top → p2_bot
-            vertices.push(Vertex { position: p1_top, normal: n1_arr, tex_coords: [u1, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: p2_top, normal: n2_arr, tex_coords: [u2, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: p2_bot, normal: n2_arr, tex_coords: [u2, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: p1_top,
+                normal: n1_arr,
+                tex_coords: [u1, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: p2_top,
+                normal: n2_arr,
+                tex_coords: [u2, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: p2_bot,
+                normal: n2_arr,
+                tex_coords: [u2, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
 
             // Üst kapak: center → p2_top → p1_top (sağ-el normali +Y).
-            vertices.push(Vertex { position: [0.0, half_h, 0.0], normal: [0.0, 1.0, 0.0], tex_coords: [0.5, 0.5], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: p2_top, normal: [0.0, 1.0, 0.0], tex_coords: [0.5 + 0.5 * t2.cos(), 0.5 + 0.5 * t2.sin()], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: p1_top, normal: [0.0, 1.0, 0.0], tex_coords: [0.5 + 0.5 * t1.cos(), 0.5 + 0.5 * t1.sin()], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: [0.0, half_h, 0.0],
+                normal: [0.0, 1.0, 0.0],
+                tex_coords: [0.5, 0.5],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: p2_top,
+                normal: [0.0, 1.0, 0.0],
+                tex_coords: [0.5 + 0.5 * t2.cos(), 0.5 + 0.5 * t2.sin()],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: p1_top,
+                normal: [0.0, 1.0, 0.0],
+                tex_coords: [0.5 + 0.5 * t1.cos(), 0.5 + 0.5 * t1.sin()],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
 
             // Alt kapak: center → p1_bot → p2_bot (sağ-el normali -Y).
-            vertices.push(Vertex { position: [0.0, -half_h, 0.0], normal: [0.0, -1.0, 0.0], tex_coords: [0.5, 0.5], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: p1_bot, normal: [0.0, -1.0, 0.0], tex_coords: [0.5 + 0.5 * t1.cos(), 0.5 + 0.5 * t1.sin()], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: p2_bot, normal: [0.0, -1.0, 0.0], tex_coords: [0.5 + 0.5 * t2.cos(), 0.5 + 0.5 * t2.sin()], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: [0.0, -half_h, 0.0],
+                normal: [0.0, -1.0, 0.0],
+                tex_coords: [0.5, 0.5],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: p1_bot,
+                normal: [0.0, -1.0, 0.0],
+                tex_coords: [0.5 + 0.5 * t1.cos(), 0.5 + 0.5 * t1.sin()],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: p2_bot,
+                normal: [0.0, -1.0, 0.0],
+                tex_coords: [0.5 + 0.5 * t2.cos(), 0.5 + 0.5 * t2.sin()],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
         }
         vertices
     }
 
     /// A cone with its tip cut off. Equal radii give a cylinder; a zero top radius gives a cone.
-    pub fn create_conical_frustum(device: &wgpu::Device, radius_bottom: f32, radius_top: f32, height: f32, radial_segments: u32) -> Mesh {
-        let vertices = Self::conical_frustum_data(radius_bottom, radius_top, height, radial_segments);
-        Mesh::new_indexed(device, &vertices, Vec3::ZERO, format!("conical_frustum_{radius_bottom}_{radius_top}_{height}_{radial_segments}"))
+    pub fn create_conical_frustum(
+        device: &wgpu::Device,
+        radius_bottom: f32,
+        radius_top: f32,
+        height: f32,
+        radial_segments: u32,
+    ) -> Mesh {
+        let vertices =
+            Self::conical_frustum_data(radius_bottom, radius_top, height, radial_segments);
+        Mesh::new_indexed(
+            device,
+            &vertices,
+            Vec3::ZERO,
+            format!("conical_frustum_{radius_bottom}_{radius_top}_{height}_{radial_segments}"),
+        )
     }
 
     /// Extrudes a **convex** 2-D outline along Z, capping both ends. The convexity matters: the
     /// caps are triangulated as a fan from the first point, which is only correct for a convex
     /// polygon.
-    pub fn create_convex_extrusion(device: &wgpu::Device, points_2d: &[[f32; 2]], depth: f32) -> Mesh {
+    pub fn create_convex_extrusion(
+        device: &wgpu::Device,
+        points_2d: &[[f32; 2]],
+        depth: f32,
+    ) -> Mesh {
         let vertices = Self::convex_extrusion_data(points_2d, depth);
         Mesh::new_indexed(device, &vertices, Vec3::ZERO, "extrusion".to_string())
     }
@@ -116,11 +253,12 @@ impl super::AssetManager {
     pub(crate) fn convex_extrusion_data(points_2d: &[[f32; 2]], depth: f32) -> Vec<Vertex> {
         let mut vertices = Vec::new();
         let half_d = depth / 2.0;
-        let def_j = [0; 4]; let def_w = [0.0; 4];
+        let def_j = [0; 4];
+        let def_w = [0.0; 4];
         let col = [1.0; 4];
 
         let count = points_2d.len();
-        
+
         let mut cx = 0.0;
         let mut cy = 0.0;
         for p in points_2d {
@@ -136,7 +274,7 @@ impl super::AssetManager {
 
             let dx = p2[0] - p1[0];
             let dy = p2[1] - p1[1];
-            let len = (dx*dx + dy*dy).sqrt();
+            let len = (dx * dx + dy * dy).sqrt();
             let nx = dy / len;
             let ny = -dx / len;
             let normal = [nx, 0.0, ny];
@@ -150,23 +288,119 @@ impl super::AssetManager {
             // winding gave a geometric face normal opposite to the declared `normal`
             // (geo·declared = −2h·(dx²+dz²) < 0), so the sides were back-face culled and
             // rendered inside-out. Swapping the 2nd/3rd vertex of each triangle fixes it.
-            vertices.push(Vertex { position: v1_top, normal, tex_coords: [0.0, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v2_bot, normal, tex_coords: [1.0, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v1_bot, normal, tex_coords: [0.0, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: v1_top,
+                normal,
+                tex_coords: [0.0, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v2_bot,
+                normal,
+                tex_coords: [1.0, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v1_bot,
+                normal,
+                tex_coords: [0.0, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
 
-            vertices.push(Vertex { position: v1_top, normal, tex_coords: [0.0, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v2_top, normal, tex_coords: [1.0, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v2_bot, normal, tex_coords: [1.0, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: v1_top,
+                normal,
+                tex_coords: [0.0, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v2_top,
+                normal,
+                tex_coords: [1.0, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v2_bot,
+                normal,
+                tex_coords: [1.0, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
 
             // Top Cap (Triangulate via center, CCW from above)
-            vertices.push(Vertex { position: [cx, half_d, cy], normal: [0.0, 1.0, 0.0], tex_coords: [0.5, 0.5], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v1_top, normal: [0.0, 1.0, 0.0], tex_coords: [0.5 + p1[0], 0.5 + p1[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v2_top, normal: [0.0, 1.0, 0.0], tex_coords: [0.5 + p2[0], 0.5 + p2[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: [cx, half_d, cy],
+                normal: [0.0, 1.0, 0.0],
+                tex_coords: [0.5, 0.5],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v1_top,
+                normal: [0.0, 1.0, 0.0],
+                tex_coords: [0.5 + p1[0], 0.5 + p1[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v2_top,
+                normal: [0.0, 1.0, 0.0],
+                tex_coords: [0.5 + p2[0], 0.5 + p2[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
 
             // Bottom Cap (CCW from below)
-            vertices.push(Vertex { position: [cx, -half_d, cy], normal: [0.0, -1.0, 0.0], tex_coords: [0.5, 0.5], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v2_bot, normal: [0.0, -1.0, 0.0], tex_coords: [0.5 + p2[0], 0.5 + p2[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v1_bot, normal: [0.0, -1.0, 0.0], tex_coords: [0.5 + p1[0], 0.5 + p1[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: [cx, -half_d, cy],
+                normal: [0.0, -1.0, 0.0],
+                tex_coords: [0.5, 0.5],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v2_bot,
+                normal: [0.0, -1.0, 0.0],
+                tex_coords: [0.5 + p2[0], 0.5 + p2[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v1_bot,
+                normal: [0.0, -1.0, 0.0],
+                tex_coords: [0.5 + p1[0], 0.5 + p1[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
         }
 
         vertices
@@ -174,7 +408,12 @@ impl super::AssetManager {
 
     /// Extrudes the ring between two 2-D outlines along Z — a shape with a hole, which
     /// [`create_convex_extrusion`](Self::create_convex_extrusion) cannot express.
-    pub fn create_ring_extrusion(device: &wgpu::Device, inner_points: &[[f32; 2]], outer_points: &[[f32; 2]], depth: f32) -> Mesh {
+    pub fn create_ring_extrusion(
+        device: &wgpu::Device,
+        inner_points: &[[f32; 2]],
+        outer_points: &[[f32; 2]],
+        depth: f32,
+    ) -> Mesh {
         let vertices = Self::ring_extrusion_data(inner_points, outer_points, depth);
         Mesh::new_indexed(device, &vertices, Vec3::ZERO, "ring_extrusion".to_string())
     }
@@ -183,7 +422,11 @@ impl super::AssetManager {
     /// The outlines pair point for point — each slice of the ring runs from `inner[i]`, `outer[i]` to
     /// the next pair — so they must have the same number of points; outlines that do not give no
     /// triangles (and a warning) rather than an index past the end of the shorter one.
-    pub(crate) fn ring_extrusion_data(inner_points: &[[f32; 2]], outer_points: &[[f32; 2]], depth: f32) -> Vec<Vertex> {
+    pub(crate) fn ring_extrusion_data(
+        inner_points: &[[f32; 2]],
+        outer_points: &[[f32; 2]],
+        depth: f32,
+    ) -> Vec<Vertex> {
         if inner_points.len() != outer_points.len() {
             tracing::warn!(
                 inner = inner_points.len(),
@@ -194,7 +437,8 @@ impl super::AssetManager {
         }
         let mut vertices = Vec::new();
         let half_d = depth / 2.0;
-        let def_j = [0; 4]; let def_w = [0.0; 4];
+        let def_j = [0; 4];
+        let def_w = [0.0; 4];
         let col = [1.0; 4];
 
         let count = outer_points.len();
@@ -206,60 +450,260 @@ impl super::AssetManager {
             let i2 = inner_points[(i + 1) % count];
 
             // Outer side normal
-            let dx_o = o2[0] - o1[0]; let dy_o = o2[1] - o1[1];
-            let len_o = (dx_o*dx_o + dy_o*dy_o).sqrt();
-            let nx_o = dy_o / len_o; let ny_o = -dx_o / len_o;
+            let dx_o = o2[0] - o1[0];
+            let dy_o = o2[1] - o1[1];
+            let len_o = (dx_o * dx_o + dy_o * dy_o).sqrt();
+            let nx_o = dy_o / len_o;
+            let ny_o = -dx_o / len_o;
             let normal_o = [nx_o, 0.0, ny_o];
 
             // Inner side normal (flipped)
-            let dx_i = i2[0] - i1[0]; let dy_i = i2[1] - i1[1];
-            let len_i = (dx_i*dx_i + dy_i*dy_i).sqrt();
-            let nx_i = -dy_i / len_i; let ny_i = dx_i / len_i;
+            let dx_i = i2[0] - i1[0];
+            let dy_i = i2[1] - i1[1];
+            let len_i = (dx_i * dx_i + dy_i * dy_i).sqrt();
+            let nx_i = -dy_i / len_i;
+            let ny_i = dx_i / len_i;
             let normal_i = [nx_i, 0.0, ny_i];
 
-            let v_o1_t = [o1[0], half_d, o1[1]]; let v_o1_b = [o1[0], -half_d, o1[1]];
-            let v_o2_t = [o2[0], half_d, o2[1]]; let v_o2_b = [o2[0], -half_d, o2[1]];
-            
-            let v_i1_t = [i1[0], half_d, i1[1]]; let v_i1_b = [i1[0], -half_d, i1[1]];
-            let v_i2_t = [i2[0], half_d, i2[1]]; let v_i2_b = [i2[0], -half_d, i2[1]];
+            let v_o1_t = [o1[0], half_d, o1[1]];
+            let v_o1_b = [o1[0], -half_d, o1[1]];
+            let v_o2_t = [o2[0], half_d, o2[1]];
+            let v_o2_b = [o2[0], -half_d, o2[1]];
+
+            let v_i1_t = [i1[0], half_d, i1[1]];
+            let v_i1_b = [i1[0], -half_d, i1[1]];
+            let v_i2_t = [i2[0], half_d, i2[1]];
+            let v_i2_b = [i2[0], -half_d, i2[1]];
 
             // Outer Side (CCW from outside)
-            vertices.push(Vertex { position: v_o1_t, normal: normal_o, tex_coords: [0.0, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_o1_b, normal: normal_o, tex_coords: [0.0, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_o2_b, normal: normal_o, tex_coords: [1.0, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            
-            vertices.push(Vertex { position: v_o1_t, normal: normal_o, tex_coords: [0.0, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_o2_b, normal: normal_o, tex_coords: [1.0, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_o2_t, normal: normal_o, tex_coords: [1.0, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: v_o1_t,
+                normal: normal_o,
+                tex_coords: [0.0, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_o1_b,
+                normal: normal_o,
+                tex_coords: [0.0, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_o2_b,
+                normal: normal_o,
+                tex_coords: [1.0, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+
+            vertices.push(Vertex {
+                position: v_o1_t,
+                normal: normal_o,
+                tex_coords: [0.0, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_o2_b,
+                normal: normal_o,
+                tex_coords: [1.0, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_o2_t,
+                normal: normal_o,
+                tex_coords: [1.0, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
 
             // Inner Side (CCW from outside)
-            vertices.push(Vertex { position: v_i2_t, normal: normal_i, tex_coords: [0.0, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_i2_b, normal: normal_i, tex_coords: [0.0, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_i1_b, normal: normal_i, tex_coords: [1.0, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            
-            vertices.push(Vertex { position: v_i2_t, normal: normal_i, tex_coords: [0.0, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_i1_b, normal: normal_i, tex_coords: [1.0, 1.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_i1_t, normal: normal_i, tex_coords: [1.0, 0.0], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: v_i2_t,
+                normal: normal_i,
+                tex_coords: [0.0, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_i2_b,
+                normal: normal_i,
+                tex_coords: [0.0, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_i1_b,
+                normal: normal_i,
+                tex_coords: [1.0, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+
+            vertices.push(Vertex {
+                position: v_i2_t,
+                normal: normal_i,
+                tex_coords: [0.0, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_i1_b,
+                normal: normal_i,
+                tex_coords: [1.0, 1.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_i1_t,
+                normal: normal_i,
+                tex_coords: [1.0, 0.0],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
 
             // Top Cap Quad (o1, o2, i1, i2 - CCW from above)
             let n_top = [0.0, 1.0, 0.0];
-            vertices.push(Vertex { position: v_o1_t, normal: n_top, tex_coords: [o1[0], o1[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_i1_t, normal: n_top, tex_coords: [i1[0], i1[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_o2_t, normal: n_top, tex_coords: [o2[0], o2[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            
-            vertices.push(Vertex { position: v_o2_t, normal: n_top, tex_coords: [o2[0], o2[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_i1_t, normal: n_top, tex_coords: [i1[0], i1[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_i2_t, normal: n_top, tex_coords: [i2[0], i2[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: v_o1_t,
+                normal: n_top,
+                tex_coords: [o1[0], o1[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_i1_t,
+                normal: n_top,
+                tex_coords: [i1[0], i1[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_o2_t,
+                normal: n_top,
+                tex_coords: [o2[0], o2[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+
+            vertices.push(Vertex {
+                position: v_o2_t,
+                normal: n_top,
+                tex_coords: [o2[0], o2[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_i1_t,
+                normal: n_top,
+                tex_coords: [i1[0], i1[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_i2_t,
+                normal: n_top,
+                tex_coords: [i2[0], i2[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
 
             // Bottom Cap Quad (o1, o2, i1, i2 - CCW from below)
             let n_bot = [0.0, -1.0, 0.0];
-            vertices.push(Vertex { position: v_o1_b, normal: n_bot, tex_coords: [o1[0], o1[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_o2_b, normal: n_bot, tex_coords: [o2[0], o2[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_i1_b, normal: n_bot, tex_coords: [i1[0], i1[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            
-            vertices.push(Vertex { position: v_o2_b, normal: n_bot, tex_coords: [o2[0], o2[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_i2_b, normal: n_bot, tex_coords: [i2[0], i2[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
-            vertices.push(Vertex { position: v_i1_b, normal: n_bot, tex_coords: [i1[0], i1[1]], color: col, joint_indices: def_j, joint_weights: def_w, ..Default::default() });
+            vertices.push(Vertex {
+                position: v_o1_b,
+                normal: n_bot,
+                tex_coords: [o1[0], o1[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_o2_b,
+                normal: n_bot,
+                tex_coords: [o2[0], o2[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_i1_b,
+                normal: n_bot,
+                tex_coords: [i1[0], i1[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+
+            vertices.push(Vertex {
+                position: v_o2_b,
+                normal: n_bot,
+                tex_coords: [o2[0], o2[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_i2_b,
+                normal: n_bot,
+                tex_coords: [i2[0], i2[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
+            vertices.push(Vertex {
+                position: v_i1_b,
+                normal: n_bot,
+                tex_coords: [i1[0], i1[1]],
+                color: col,
+                joint_indices: def_j,
+                joint_weights: def_w,
+                ..Default::default()
+            });
         }
 
         vertices

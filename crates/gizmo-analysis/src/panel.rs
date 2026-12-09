@@ -142,8 +142,14 @@ fn frame_graph(ui: &mut egui::Ui, analyzer: &Analyzer) {
     // 60fps hedef çizgisi.
     let y_16 = rect.top() + (1.0 - 16.67 / max_ms) as f32 * rect.height();
     painter.line_segment(
-        [egui::pos2(rect.left(), y_16), egui::pos2(rect.right(), y_16)],
-        egui::Stroke::new(1.0f32, egui::Color32::from_rgba_premultiplied(80, 200, 120, 70)),
+        [
+            egui::pos2(rect.left(), y_16),
+            egui::pos2(rect.right(), y_16),
+        ],
+        egui::Stroke::new(
+            1.0f32,
+            egui::Color32::from_rgba_premultiplied(80, 200, 120, 70),
+        ),
     );
 
     let bar_count = frames.len().min(width.max(1.0) as usize);
@@ -205,7 +211,9 @@ fn ecs_section(ui: &mut egui::Ui, analyzer: &Analyzer) {
                             ui.label(egui::RichText::new("component'ler").strong().small());
                             ui.end_row();
                             for a in &last.archetypes {
-                                ui.label(egui::RichText::new(format!("{}", a.id)).small().monospace());
+                                ui.label(
+                                    egui::RichText::new(format!("{}", a.id)).small().monospace(),
+                                );
                                 ui.label(
                                     egui::RichText::new(format!("{}", a.entity_count))
                                         .small()
@@ -213,10 +221,15 @@ fn ecs_section(ui: &mut egui::Ui, analyzer: &Analyzer) {
                                         .color(COLOR_ACCENT),
                                 );
                                 ui.label(
-                                    egui::RichText::new(human_bytes(a.bytes)).small().monospace(),
+                                    egui::RichText::new(human_bytes(a.bytes))
+                                        .small()
+                                        .monospace(),
                                 );
-                                let names: Vec<&str> =
-                                    a.components.iter().map(|c| short_type_name(c.name)).collect();
+                                let names: Vec<&str> = a
+                                    .components
+                                    .iter()
+                                    .map(|c| short_type_name(c.name))
+                                    .collect();
                                 ui.label(egui::RichText::new(names.join(", ")).small());
                                 ui.end_row();
                             }
@@ -305,9 +318,21 @@ fn metrics_section(ui: &mut egui::Ui, analyzer: &Analyzer) {
                                         .monospace()
                                         .color(COLOR_ACCENT),
                                 );
-                                ui.label(egui::RichText::new(format!("{:.2}", s.mean)).small().monospace());
-                                ui.label(egui::RichText::new(format!("{:.2}", s.p95)).small().monospace());
-                                ui.label(egui::RichText::new(format!("{:.2}", s.max)).small().monospace());
+                                ui.label(
+                                    egui::RichText::new(format!("{:.2}", s.mean))
+                                        .small()
+                                        .monospace(),
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!("{:.2}", s.p95))
+                                        .small()
+                                        .monospace(),
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!("{:.2}", s.max))
+                                        .small()
+                                        .monospace(),
+                                );
                                 let values: Vec<f64> = series.values().collect();
                                 sparkline(ui, &values, 90.0, 14.0, COLOR_ACCENT);
                                 ui.end_row();

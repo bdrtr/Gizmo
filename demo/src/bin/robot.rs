@@ -47,7 +47,13 @@ const ROOT: Vec3 = Vec3::new(0.0, 0.9, 0.0);
 /// Hedef alanın ortası ve yarıçapı.
 const GOAL: Vec3 = Vec3::new(1.6, 0.0, 1.5);
 const GOAL_RADIUS: f32 = 0.6;
-const BALLS: [(f32, f32); 5] = [(-1.2, 0.6), (0.8, -1.1), (-0.4, -1.4), (-1.3, -0.5), (1.4, -0.3)];
+const BALLS: [(f32, f32); 5] = [
+    (-1.2, 0.6),
+    (0.8, -1.1),
+    (-0.4, -1.4),
+    (-1.3, -0.5),
+    (1.4, -0.3),
+];
 const TIME: f32 = 90.0;
 /// Kolun dinlenme yeri.
 const HOME: Vec3 = Vec3::new(-0.6, TRAVEL_Y, 1.4);
@@ -60,16 +66,33 @@ fn spawn_table(world: &mut World) {
         Transform::new(Vec3::new(0.0, -0.5, 0.0)),
         RigidBody::new_static(),
         Velocity::default(),
-        Collider::box_collider(Vec3::new(TABLE, 0.5, TABLE)).with_material(PhysicsMaterial { rolling_friction: 0.44, ..Default::default() }),
+        Collider::box_collider(Vec3::new(TABLE, 0.5, TABLE)).with_material(PhysicsMaterial {
+            rolling_friction: 0.44,
+            ..Default::default()
+        }),
     ));
     // Kenarlar: toplar masadan düşmesin.
     for (centre, half) in [
-        (Vec3::new(TABLE + 0.1, 0.2, 0.0), Vec3::new(0.1, 0.2, TABLE + 0.2)),
-        (Vec3::new(-TABLE - 0.1, 0.2, 0.0), Vec3::new(0.1, 0.2, TABLE + 0.2)),
+        (
+            Vec3::new(TABLE + 0.1, 0.2, 0.0),
+            Vec3::new(0.1, 0.2, TABLE + 0.2),
+        ),
+        (
+            Vec3::new(-TABLE - 0.1, 0.2, 0.0),
+            Vec3::new(0.1, 0.2, TABLE + 0.2),
+        ),
         (Vec3::new(0.0, 0.2, TABLE + 0.1), Vec3::new(TABLE, 0.2, 0.1)),
-        (Vec3::new(0.0, 0.2, -TABLE - 0.1), Vec3::new(TABLE, 0.2, 0.1)),
+        (
+            Vec3::new(0.0, 0.2, -TABLE - 0.1),
+            Vec3::new(TABLE, 0.2, 0.1),
+        ),
     ] {
-        world.spawn_bundle((Transform::new(centre), RigidBody::new_static(), Velocity::default(), Collider::box_collider(half)));
+        world.spawn_bundle((
+            Transform::new(centre),
+            RigidBody::new_static(),
+            Velocity::default(),
+            Collider::box_collider(half),
+        ));
     }
 }
 
@@ -79,14 +102,25 @@ fn spawn_arm(world: &mut World, visual: bool) -> [Entity; 2] {
     let mut ids = [Entity::new(0, 0); 2];
     for (k, (len, (pos, rot))) in [(UPPER, pose[0]), (LOWER, pose[1])].into_iter().enumerate() {
         let col = Collider::capsule(ARM_RADIUS, len * 0.5);
-        let id = world
-            .spawn_bundle((Transform::new(pos).with_rotation(rot), RigidBody::new_kinematic(), Velocity::default(), col, KinematicTarget::new(pos, rot)))
-            ;
+        let id = world.spawn_bundle((
+            Transform::new(pos).with_rotation(rot),
+            RigidBody::new_kinematic(),
+            Velocity::default(),
+            col,
+            KinematicTarget::new(pos, rot),
+        ));
         if visual {
             if let Some(e) = world.live(id) {
                 world.add_component(e, GlobalTransform::default());
                 world.add_component(e, MeshData::capsule(ARM_RADIUS, len, 6, 12));
-                world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex(if k == 0 { "#F39C12" } else { "#E67E22" }).to_vec4(), 0.4, 0.6));
+                world.add_component(
+                    e,
+                    MaterialDesc::new().with_pbr(
+                        Color::srgb_hex(if k == 0 { "#F39C12" } else { "#E67E22" }).to_vec4(),
+                        0.4,
+                        0.6,
+                    ),
+                );
                 world.add_component(e, MeshRenderer::new());
             }
         }
@@ -100,7 +134,12 @@ fn spawn_arm(world: &mut World, visual: bool) -> [Entity; 2] {
 fn arm_pose(target: Vec3) -> [(Vec3, Quat); 2] {
     let pole = ROOT + Vec3::Y * 3.0;
     let ik = solve_two_bone_ik(ROOT, UPPER, LOWER, target, pole);
-    let segment = |a: Vec3, b: Vec3| ((a + b) * 0.5, Quat::from_rotation_arc(Vec3::Y, (b - a).normalize_or(Vec3::Y)));
+    let segment = |a: Vec3, b: Vec3| {
+        (
+            (a + b) * 0.5,
+            Quat::from_rotation_arc(Vec3::Y, (b - a).normalize_or(Vec3::Y)),
+        )
+    };
     [segment(ik.root, ik.mid), segment(ik.mid, ik.end)]
 }
 
@@ -110,7 +149,9 @@ fn clamp_reach(tip: Vec3) -> Vec3 {
     // katlanır: kökün tam üstünden geçen bir uç ikisinin arasındaki ölü bölgeye düşer (orada
     // 3 cm kaçırıyordu).
     let d = tip - ROOT;
-    let len = d.length().clamp((UPPER - LOWER).abs() + 0.02, UPPER + LOWER - 0.02);
+    let len = d
+        .length()
+        .clamp((UPPER - LOWER).abs() + 0.02, UPPER + LOWER - 0.02);
     ROOT + d.try_normalize().unwrap_or(Vec3::X) * len
 }
 
@@ -129,15 +170,30 @@ fn spawn_balls(world: &mut World, visual: bool) -> Vec<Entity> {
         .map(|&(x, z)| {
             // Keçe kaplı masa: yuvarlanan top yavaşlar (yuvarlanma sürtünmesi olmadan bir küre
             // düz bir yüzeyde hiç durmuyordu — hedefi geçip masanın köşesine kadar gidiyordu).
-            let col = Collider::sphere(BALL).with_material(PhysicsMaterial { rolling_friction: 0.44, ..Default::default() });
+            let col = Collider::sphere(BALL).with_material(PhysicsMaterial {
+                rolling_friction: 0.44,
+                ..Default::default()
+            });
             let mut rb = RigidBody::new(0.6, true);
             rb.update_inertia_from_collider(&col);
-            let id = world.spawn_bundle((Transform::new(Vec3::new(x, BALL, z)), rb, Velocity::default(), col));
+            let id = world.spawn_bundle((
+                Transform::new(Vec3::new(x, BALL, z)),
+                rb,
+                Velocity::default(),
+                col,
+            ));
             if visual {
                 if let Some(e) = world.live(id) {
                     world.add_component(e, GlobalTransform::default());
                     world.add_component(e, MeshData::sphere(BALL, 12, 16));
-                    world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex("#3498DB").to_vec4(), 0.3, 0.0));
+                    world.add_component(
+                        e,
+                        MaterialDesc::new().with_pbr(
+                            Color::srgb_hex("#3498DB").to_vec4(),
+                            0.3,
+                            0.0,
+                        ),
+                    );
                     world.add_component(e, MeshRenderer::new());
                 }
             }
@@ -147,7 +203,11 @@ fn spawn_balls(world: &mut World, visual: bool) -> Vec<Entity> {
 }
 
 fn position(world: &World, id: Entity) -> Vec3 {
-    world.query::<&Transform>().get(id).map(|t| t.position).unwrap_or(Vec3::ZERO)
+    world
+        .query::<&Transform>()
+        .get(id)
+        .map(|t| t.position)
+        .unwrap_or(Vec3::ZERO)
 }
 
 fn in_goal(p: Vec3) -> bool {
@@ -158,7 +218,10 @@ fn in_goal(p: Vec3) -> bool {
 fn capture(world: &mut World, balls: &[Entity]) {
     for &b in balls {
         let p = position(world, b);
-        let sunk = world.query::<&RigidBody>().get(b).is_some_and(|rb| rb.is_kinematic());
+        let sunk = world
+            .query::<&RigidBody>()
+            .get(b)
+            .is_some_and(|rb| rb.is_kinematic());
         if in_goal(p) && !sunk {
             if let Some(mut rb) = world.query_mut::<&mut RigidBody>().get_mut(b) {
                 *rb = RigidBody::new_kinematic();
@@ -186,7 +249,10 @@ fn autopilot(world: &World, balls: &[Entity], tip: Vec3, phase: &mut f32, dt: f3
         let to_goal = Vec3::new(GOAL.x - p.x, 0.0, GOAL.z - p.z).normalize_or_zero();
         Vec3::new(p.x, ARM_Y, p.z) - to_goal * (BALL + ARM_RADIUS + 0.2)
     };
-    let Some(&ball) = balls.iter().find(|&&b| !in_goal(position(world, b)) && reachable(behind_of(position(world, b)))) else {
+    let Some(&ball) = balls
+        .iter()
+        .find(|&&b| !in_goal(position(world, b)) && reachable(behind_of(position(world, b))))
+    else {
         return step(tip, HOME, 2.0);
     };
     let p = position(world, ball);
@@ -240,14 +306,21 @@ fn self_test() -> bool {
         world.apply_commands();
         capture(&mut world, &balls);
         // Kolun ucu gerçekten istenen yerde mi (IK + kinematik sürüş).
-        let lower = world.query::<&Transform>().get(arm[1]).copied().unwrap_or_default();
+        let lower = world
+            .query::<&Transform>()
+            .get(arm[1])
+            .copied()
+            .unwrap_or_default();
         let end = lower.position + lower.rotation * Vec3::Y * (LOWER * 0.5);
         worst_reach_error = worst_reach_error.max((end - tip).length());
         if balls.iter().all(|&b| in_goal(position(&world, b))) {
             break;
         }
     }
-    let scored = balls.iter().filter(|&&b| in_goal(position(&world, b))).count();
+    let scored = balls
+        .iter()
+        .filter(|&&b| in_goal(position(&world, b)))
+        .count();
     let ok = scored >= 3 && worst_reach_error < 0.05;
     println!(
         "robot --test: {scored}/{} top hedefte, {time:.0} s; kolun ucu istenen yerden en çok {worst_reach_error:.3} m saptı → {}",
@@ -285,34 +358,58 @@ fn main() {
                 MeshRenderer::new(),
             ));
             scene.world.spawn_bundle((
-                Transform::new(GOAL + Vec3::Y * 0.005).with_scale(Vec3::new(GOAL_RADIUS, 0.003, GOAL_RADIUS)),
+                Transform::new(GOAL + Vec3::Y * 0.005).with_scale(Vec3::new(
+                    GOAL_RADIUS,
+                    0.003,
+                    GOAL_RADIUS,
+                )),
                 GlobalTransform::default(),
                 MeshSource("cylinder".into()),
                 MaterialDesc::new().with_unlit(Color::srgb_hex("#27AE60").to_vec4()),
                 MeshRenderer::new(),
             ));
             scene.world.spawn_bundle((
-                Transform::new(Vec3::new(ROOT.x, ROOT.y * 0.5, ROOT.z)).with_scale(Vec3::new(0.25, ROOT.y * 0.5, 0.25)),
+                Transform::new(Vec3::new(ROOT.x, ROOT.y * 0.5, ROOT.z)).with_scale(Vec3::new(
+                    0.25,
+                    ROOT.y * 0.5,
+                    0.25,
+                )),
                 GlobalTransform::default(),
                 MeshSource("cylinder".into()),
                 MaterialDesc::new().with_pbr(Color::srgb_hex("#2C3E50").to_vec4(), 0.5, 0.7),
                 MeshRenderer::new(),
             ));
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.0)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.0)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 2.2, LightRole::Sun),
             ));
-            scene.world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 7.5, 6.0), yaw: -std::f32::consts::FRAC_PI_2, pitch: -0.9, primary: true, ..Default::default() });
+            scene.world.spawn_bundle(CameraBundle {
+                position: Vec3::new(0.0, 7.5, 6.0),
+                yaw: -std::f32::consts::FRAC_PI_2,
+                pitch: -0.9,
+                primary: true,
+                ..Default::default()
+            });
             let arm = spawn_arm(scene.world, true);
             let balls = spawn_balls(scene.world, true);
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-            let banner = scene
-                .world
-                .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-                    .with_anchor(TextAnchor::Center)
-                    .with_align(TextAlign::Center),))
-                ;
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
+            let banner = scene.world.spawn_bundle((Text::pinned_at(
+                "",
+                font,
+                44.0,
+                Vec2::new(0.5, 0.3),
+                Vec2::ZERO,
+            )
+            .with_anchor(TextAnchor::Center)
+            .with_align(TextAlign::Center),));
             scene.world.insert_resource(Game {
                 physics: FixedPhysics::new(60),
                 arm,
@@ -331,7 +428,9 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.05);
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         for &b in &game.balls {
@@ -351,7 +450,8 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         game.phase = phase;
     } else {
         // İmlecin masadaki yeri; fare yoksa WASD. Sol tık ya da Space basılıyken uç iner.
-        let down = input.is_mouse_button_pressed(gizmo::core::input::mouse::LEFT) || input.is_key_pressed(KeyCode::Space as u32);
+        let down = input.is_mouse_button_pressed(gizmo::core::input::mouse::LEFT)
+            || input.is_key_pressed(KeyCode::Space as u32);
         let height = if down { ARM_Y } else { TRAVEL_Y };
         let on_table = gizmo::pointer::cursor_ray(world).and_then(|ray| {
             let t = (ARM_Y - ray.origin.y) / ray.direction.y;
@@ -370,7 +470,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     game.physics.advance(world, dt);
     capture(world, &game.balls);
     sync_transforms(world);
-    let scored = game.balls.iter().filter(|&&b| in_goal(position(world, b))).count();
+    let scored = game
+        .balls
+        .iter()
+        .filter(|&&b| in_goal(position(world, b)))
+        .count();
     if game.done.is_none() {
         game.time += dt;
         if scored == game.balls.len() || game.time >= TIME {
@@ -378,7 +482,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         }
     }
     for &b in &game.balls {
-        let colour = if in_goal(position(world, b)) { "#27AE60" } else { "#3498DB" };
+        let colour = if in_goal(position(world, b)) {
+            "#27AE60"
+        } else {
+            "#3498DB"
+        };
         if let Some(mut m) = world.query_mut::<&mut MaterialDesc>().get_mut(b) {
             m.albedo = Color::srgb_hex(colour).to_vec4();
         }
@@ -388,7 +496,16 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         game.hud,
         &format!("hedefte {scored}/{}   süre {:.0} s\nfare / WASD: kolun ucu   sol tık / Space: in   R: baştan", game.balls.len(), (TIME - game.time).max(0.0)),
     );
-    let banner = game.done.map(|t| if scored == game.balls.len() { format!("Hepsi içeride: {t:.0} s\nR ile yeniden") } else { format!("Süre bitti: {scored} top\nR ile yeniden") }).unwrap_or_default();
+    let banner = game
+        .done
+        .map(|t| {
+            if scored == game.balls.len() {
+                format!("Hepsi içeride: {t:.0} s\nR ile yeniden")
+            } else {
+                format!("Süre bitti: {scored} top\nR ile yeniden")
+            }
+        })
+        .unwrap_or_default();
     set_text(world, game.banner, &banner);
     world.insert_resource(game);
 }

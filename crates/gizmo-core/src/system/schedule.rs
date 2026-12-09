@@ -350,7 +350,11 @@ impl Schedule {
             uses_phases: false,
             last_run_tick: 0,
             executor: ExecutorKind::Parallel,
-            stepped: SteppedThrough { frames: 0, systems: 0, cursor: 0 },
+            stepped: SteppedThrough {
+                frames: 0,
+                systems: 0,
+                cursor: 0,
+            },
         }
     }
 
@@ -506,7 +510,13 @@ impl Schedule {
     ) {
         let phases = elsewhere.get(label).map(Vec::as_slice).unwrap_or(&[]);
         let Some(own) = phase.filter(|_| !phases.is_empty()) else {
-            crate::gizmo_log!(Warning, "[Schedule] Sistem {}'in {}('{}') label'ı eşleşmiyor!", system, kind, label);
+            crate::gizmo_log!(
+                Warning,
+                "[Schedule] Sistem {}'in {}('{}') label'ı eşleşmiyor!",
+                system,
+                kind,
+                label
+            );
             return;
         };
         let holds = match kind {
@@ -634,7 +644,10 @@ impl Schedule {
             let config = dummy_configs[idx].take().unwrap();
             // Snapshotted in `build` before set folding, so a rebuild sees what the caller
             // declared rather than the folded-in copy.
-            let meta = config.pristine_meta.clone().unwrap_or_else(|| config.snapshot_meta());
+            let meta = config
+                .pristine_meta
+                .clone()
+                .unwrap_or_else(|| config.snapshot_meta());
 
             let earliest = predecessors[idx]
                 .iter()
@@ -773,11 +786,16 @@ impl Schedule {
     }
 
     /// Runs the batch list (within-phase or legacy).
-    fn run_batches(batches: &mut [SystemBatch], world: &mut World, dt: f32, executor: ExecutorKind) {
-        #[cfg(not(target_arch = "wasm32"))]
-        use rayon::prelude::*;
+    fn run_batches(
+        batches: &mut [SystemBatch],
+        world: &mut World,
+        dt: f32,
+        executor: ExecutorKind,
+    ) {
         #[cfg(target_arch = "wasm32")]
         use crate::parallel_compat::*;
+        #[cfg(not(target_arch = "wasm32"))]
+        use rayon::prelude::*;
 
         for batch in batches.iter_mut() {
             // An exclusive system is alone in its batch (it declares `is_exclusive`): it gets the world.
@@ -826,7 +844,10 @@ impl Schedule {
     /// commands. Returns how many systems there are.
     fn run_one_system(&mut self, world: &mut World, dt: f32, index: usize) -> usize {
         let batches: Vec<&mut SystemBatch> = if self.uses_phases {
-            self.phase_batches.iter_mut().flat_map(|(_, b)| b.iter_mut()).collect()
+            self.phase_batches
+                .iter_mut()
+                .flat_map(|(_, b)| b.iter_mut())
+                .collect()
         } else {
             self.legacy_batches.iter_mut().collect()
         };
@@ -1019,7 +1040,9 @@ impl World {
     /// assert_eq!(world.get_resource::<Score>().unwrap().0, 11);
     /// ```
     pub fn run_system<Params, S: super::IntoSystemConfig<Params>>(&mut self, system: S) {
-        let dt = self.get_resource::<crate::time::Time>().map_or(0.0, |t| t.dt());
+        let dt = self
+            .get_resource::<crate::time::Time>()
+            .map_or(0.0, |t| t.dt());
         let mut schedule = Schedule::new();
         schedule.add_di_system(system);
         schedule.build();
@@ -1049,7 +1072,11 @@ mod run_system {
         world.insert_resource(Count(0));
         world.run_system(spawn_one);
         assert_eq!(world.get_resource::<Count>().unwrap().0, 1);
-        assert_eq!(world.query::<&Marker>().iter().count(), 1, "the command waited past the call");
+        assert_eq!(
+            world.query::<&Marker>().iter().count(),
+            1,
+            "the command waited past the call"
+        );
     }
 
     /// The frame's change window survives: a system after it does not see an old component as new.
@@ -1063,16 +1090,25 @@ mod run_system {
         world.begin_change_frame(0);
         let settled = world.tick;
         world.begin_change_frame(settled);
-        let added = |w: &World| w.query_filtered::<(), crate::query::Added<Marker>>().iter().count();
+        let added = |w: &World| {
+            w.query_filtered::<(), crate::query::Added<Marker>>()
+                .iter()
+                .count()
+        };
         assert_eq!(added(&world), 0, "the setup: nothing is new in this frame");
         let reference = world.change_ref_tick;
         world.run_system(nothing);
-        assert_eq!(added(&world), 0, "the call reopened the window: the old component reads as new");
-        assert_eq!(world.change_ref_tick, reference, "the call moved the frame's reference");
+        assert_eq!(
+            added(&world),
+            0,
+            "the call reopened the window: the old component reads as new"
+        );
+        assert_eq!(
+            world.change_ref_tick, reference,
+            "the call moved the frame's reference"
+        );
     }
 }
-
-
 
 #[cfg(test)]
 mod modify_after_build {
@@ -1110,7 +1146,11 @@ mod modify_after_build {
 
         let mut world = World::new();
         schedule.run(&mut world, 0.016); // builds lazily here
-        assert_eq!(first.load(Ordering::Relaxed), 1, "the first system must run once");
+        assert_eq!(
+            first.load(Ordering::Relaxed),
+            1,
+            "the first system must run once"
+        );
 
         schedule.add_system(move |_w: &World, _dt: f32| {
             s.fetch_add(1, Ordering::Relaxed);
@@ -1143,18 +1183,26 @@ mod modify_after_build {
 
         let mut schedule = Schedule::new();
         schedule.add_di_system(
-            (move || { l1.lock().unwrap().push("late"); })
-                .label("late")
-                .after("early"),
+            (move || {
+                l1.lock().unwrap().push("late");
+            })
+            .label("late")
+            .after("early"),
         );
         schedule.add_di_system(
-            (move || { l2.lock().unwrap().push("early"); })
-                .label("early"),
+            (move || {
+                l2.lock().unwrap().push("early");
+            })
+            .label("early"),
         );
 
         let mut world = World::new();
         schedule.run(&mut world, 0.016);
-        assert_eq!(*log.lock().unwrap(), vec!["early", "late"], "before the rebuild");
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec!["early", "late"],
+            "before the rebuild"
+        );
 
         log.lock().unwrap().clear();
         schedule.add_system(|_w: &World, _dt: f32| {});
@@ -1283,7 +1331,10 @@ mod cross_phase_constraints {
     fn noop(_: &World, _: f32) {}
 
     fn warned_about(label: &str) -> bool {
-        crate::logger::get_logs(|logs| logs.iter().any(|l| l.message.contains(&format!("('{label}')"))))
+        crate::logger::get_logs(|logs| {
+            logs.iter()
+                .any(|l| l.message.contains(&format!("('{label}')")))
+        })
     }
 
     /// `after` a label that lives in an earlier phase already holds — phases run in order — and is
@@ -1295,17 +1346,49 @@ mod cross_phase_constraints {
         // The warnings are read back from the process-wide buffer, which other tests clear and fill.
         let _logs = crate::logger::lock_logs_for_test();
         let mut schedule = Schedule::new();
-        schedule.add_di_system(SystemConfig::new(Box::new(noop)).in_phase(Phase::PreUpdate).label("xp_early"));
-        schedule.add_di_system(SystemConfig::new(Box::new(noop)).in_phase(Phase::PostUpdate).label("xp_late"));
-        schedule.add_di_system(SystemConfig::new(Box::new(noop)).in_phase(Phase::Update).after("xp_early").before("xp_late"));
-        schedule.add_di_system(SystemConfig::new(Box::new(noop)).in_phase(Phase::Update).after("xp_late"));
-        schedule.add_di_system(SystemConfig::new(Box::new(noop)).in_phase(Phase::Update).after("xp_nowhere"));
+        schedule.add_di_system(
+            SystemConfig::new(Box::new(noop))
+                .in_phase(Phase::PreUpdate)
+                .label("xp_early"),
+        );
+        schedule.add_di_system(
+            SystemConfig::new(Box::new(noop))
+                .in_phase(Phase::PostUpdate)
+                .label("xp_late"),
+        );
+        schedule.add_di_system(
+            SystemConfig::new(Box::new(noop))
+                .in_phase(Phase::Update)
+                .after("xp_early")
+                .before("xp_late"),
+        );
+        schedule.add_di_system(
+            SystemConfig::new(Box::new(noop))
+                .in_phase(Phase::Update)
+                .after("xp_late"),
+        );
+        schedule.add_di_system(
+            SystemConfig::new(Box::new(noop))
+                .in_phase(Phase::Update)
+                .after("xp_nowhere"),
+        );
         schedule.build();
-        assert!(!warned_about("xp_early"), "after an earlier phase's label holds");
-        assert!(warned_about("xp_late"), "after a later phase's label can never hold");
-        assert!(warned_about("xp_nowhere"), "a label nowhere is still reported");
         assert!(
-            crate::logger::get_logs(|logs| logs.iter().any(|l| l.message.contains("asla sağlanamaz") && l.message.contains("xp_late"))),
+            !warned_about("xp_early"),
+            "after an earlier phase's label holds"
+        );
+        assert!(
+            warned_about("xp_late"),
+            "after a later phase's label can never hold"
+        );
+        assert!(
+            warned_about("xp_nowhere"),
+            "a label nowhere is still reported"
+        );
+        assert!(
+            crate::logger::get_logs(|logs| logs
+                .iter()
+                .any(|l| l.message.contains("asla sağlanamaz") && l.message.contains("xp_late"))),
             "and it says why"
         );
     }
@@ -1322,7 +1405,11 @@ pub fn add_startup_system<Params, S: IntoSystemConfig<Params>>(world: &mut World
     if world.get_resource::<StartupSystems>().is_none() {
         world.insert_resource(StartupSystems::default());
     }
-    world.get_resource_mut::<StartupSystems>().expect("just ensured").0.add_di_system(system);
+    world
+        .get_resource_mut::<StartupSystems>()
+        .expect("just ensured")
+        .0
+        .add_di_system(system);
 }
 
 /// Runs what [`add_startup_system`] registered, and forgets it, so this does nothing the second time.
@@ -1336,7 +1423,13 @@ pub fn run_startup_systems(world: &mut World) {
 /// Which of an app's schedules a group of systems goes on, the first argument of `App::add_systems`.
 pub trait ScheduleLabel {
     /// Hands this label's schedule to `add`, from an app's two.
-    fn with_schedule(self, world: &mut World, fixed: &mut Schedule, update: &mut Schedule, add: impl FnOnce(&mut Schedule));
+    fn with_schedule(
+        self,
+        world: &mut World,
+        fixed: &mut Schedule,
+        update: &mut Schedule,
+        add: impl FnOnce(&mut Schedule),
+    );
 }
 
 /// Once, before the first frame: see [`add_startup_system`].
@@ -1352,22 +1445,43 @@ pub struct Update;
 pub struct FixedUpdate;
 
 impl ScheduleLabel for Startup {
-    fn with_schedule(self, world: &mut World, _: &mut Schedule, _: &mut Schedule, add: impl FnOnce(&mut Schedule)) {
+    fn with_schedule(
+        self,
+        world: &mut World,
+        _: &mut Schedule,
+        _: &mut Schedule,
+        add: impl FnOnce(&mut Schedule),
+    ) {
         if world.get_resource::<StartupSystems>().is_none() {
             world.insert_resource(StartupSystems::default());
         }
-        add(&mut world.get_resource_mut::<StartupSystems>().expect("just ensured").0);
+        add(&mut world
+            .get_resource_mut::<StartupSystems>()
+            .expect("just ensured")
+            .0);
     }
 }
 
 impl ScheduleLabel for Update {
-    fn with_schedule(self, _: &mut World, _: &mut Schedule, update: &mut Schedule, add: impl FnOnce(&mut Schedule)) {
+    fn with_schedule(
+        self,
+        _: &mut World,
+        _: &mut Schedule,
+        update: &mut Schedule,
+        add: impl FnOnce(&mut Schedule),
+    ) {
         add(update);
     }
 }
 
 impl ScheduleLabel for FixedUpdate {
-    fn with_schedule(self, _: &mut World, fixed: &mut Schedule, _: &mut Schedule, add: impl FnOnce(&mut Schedule)) {
+    fn with_schedule(
+        self,
+        _: &mut World,
+        fixed: &mut Schedule,
+        _: &mut Schedule,
+        add: impl FnOnce(&mut Schedule),
+    ) {
         add(fixed);
     }
 }
@@ -1413,14 +1527,19 @@ mod stepping_and_order {
             order.0.lock().unwrap().push(N);
         }
         let mut schedule = Schedule::new();
-        schedule.add_systems((push::<0>, push::<1>, push::<2>, push::<3>, push::<4>, push::<5>, push::<6>, push::<7>));
+        schedule.add_systems((
+            push::<0>, push::<1>, push::<2>, push::<3>, push::<4>, push::<5>, push::<6>, push::<7>,
+        ));
         schedule.set_executor(ExecutorKind::Sequential);
         let mut w = World::new();
         w.insert_resource(Order::default());
         for _ in 0..200 {
             w.get_resource::<Order>().unwrap().0.lock().unwrap().clear();
             schedule.run(&mut w, 0.0);
-            assert_eq!(*w.get_resource::<Order>().unwrap().0.lock().unwrap(), (0..8).collect::<Vec<u32>>());
+            assert_eq!(
+                *w.get_resource::<Order>().unwrap().0.lock().unwrap(),
+                (0..8).collect::<Vec<u32>>()
+            );
         }
         assert_eq!(schedule.total_batch_count(), 1, "they did share a batch");
     }
@@ -1439,7 +1558,11 @@ mod stepping_and_order {
         assert_eq!(log(&w), ["a", "b", "c"], "one step, one run");
         w.remove_resource::<Stepping>();
         s.run(&mut w, 0.0);
-        assert_eq!(log(&w), ["a", "b", "c", "a", "b", "c"], "removing it lets go");
+        assert_eq!(
+            log(&w),
+            ["a", "b", "c", "a", "b", "c"],
+            "removing it lets go"
+        );
     }
 
     fn d(mut log: ResMut<Log>) {
@@ -1461,7 +1584,10 @@ mod stepping_and_order {
             s.run(&mut w, 0.0);
             let got = log(&w);
             assert_eq!((got[0], got[3]), ("a", "d"), "{got:?}");
-            assert!(got[1..3].contains(&"b") && got[1..3].contains(&"c"), "{got:?}");
+            assert!(
+                got[1..3].contains(&"b") && got[1..3].contains(&"c"),
+                "{got:?}"
+            );
             w.get_resource_mut::<Log>().unwrap().0.clear();
             nested.run(&mut w, 0.0);
             assert_eq!(log(&w), ["a", "b", "c", "d"]);
@@ -1482,17 +1608,30 @@ mod stepping_and_order {
         let mut w = world();
         w.insert_resource(Open(true));
         let mut s = Schedule::new();
-        s.add_systems((close, b).chain().run_if(|w: &World| w.get_resource::<Open>().is_some_and(|o| o.0)));
+        s.add_systems(
+            (close, b)
+                .chain()
+                .run_if(|w: &World| w.get_resource::<Open>().is_some_and(|o| o.0)),
+        );
         let mut loose = Schedule::new();
         loose.add_systems((a, c).run_if(|w: &World| w.get_resource::<Open>().is_some_and(|o| o.0)));
         s.run(&mut w, 0.0);
         assert_eq!(log(&w), ["close", "b"]);
         s.run(&mut w, 0.0);
         loose.run(&mut w, 0.0);
-        assert_eq!(log(&w), ["close", "b"], "the group ran with its condition false");
+        assert_eq!(
+            log(&w),
+            ["close", "b"],
+            "the group ran with its condition false"
+        );
         w.get_resource_mut::<Open>().unwrap().0 = true;
         loose.run(&mut w, 0.0);
-        assert_eq!(log(&w).len(), 4, "the unordered pair under one condition: {:?}", log(&w));
+        assert_eq!(
+            log(&w).len(),
+            4,
+            "the unordered pair under one condition: {:?}",
+            log(&w)
+        );
     }
 
     #[test]
@@ -1501,7 +1640,12 @@ mod stepping_and_order {
         let mut s = Schedule::new();
         s.add_systems((a, b, c).chain());
         w.insert_resource(Stepping::new());
-        for expected in [vec!["a"], vec!["a", "b"], vec!["a", "b", "c"], vec!["a", "b", "c", "a"]] {
+        for expected in [
+            vec!["a"],
+            vec!["a", "b"],
+            vec!["a", "b", "c"],
+            vec!["a", "b", "c", "a"],
+        ] {
             w.get_resource_mut::<Stepping>().unwrap().step_system();
             s.run(&mut w, 0.0);
             s.run(&mut w, 0.0);
@@ -1574,8 +1718,16 @@ mod stepping_and_order {
         }
         s.run(&mut w, 0.0); // both see it
         s.run(&mut w, 0.0); // nothing
-        assert_eq!(w.get_resource::<Reads>().unwrap().0, [1, 0, 0, 1, 0, 1, 0], "the reader before the writer");
-        assert_eq!(w.get_resource::<LateReads>().unwrap().0, [1, 0, 1, 0, 0, 1, 0], "the reader after it");
+        assert_eq!(
+            w.get_resource::<Reads>().unwrap().0,
+            [1, 0, 0, 1, 0, 1, 0],
+            "the reader before the writer"
+        );
+        assert_eq!(
+            w.get_resource::<LateReads>().unwrap().0,
+            [1, 0, 1, 0, 0, 1, 0],
+            "the reader after it"
+        );
     }
 
     /// An entity spawned by a command is `Added` once for a system before the flush and once for one after.
@@ -1641,7 +1793,11 @@ mod stepping_and_order {
         s.run(&mut w, 0.0);
         w.get_resource_mut::<Stepping>().unwrap().step_frame();
         s.run(&mut w, 0.0);
-        assert_eq!(w.get_resource::<Seen>().unwrap().0, 2, "the write during the hold is seen");
+        assert_eq!(
+            w.get_resource::<Seen>().unwrap().0,
+            2,
+            "the write during the hold is seen"
+        );
     }
 
     /// Startup is not held: it is forgotten once run, and would otherwise never run.
@@ -1689,7 +1845,11 @@ mod exclusive_systems {
             log.0.push("spawn");
         }
         fn reap(world: &mut World) {
-            let doomed: Vec<_> = world.query::<(crate::Entity, &Doomed)>().iter().map(|(e, _)| e).collect();
+            let doomed: Vec<_> = world
+                .query::<(crate::Entity, &Doomed)>()
+                .iter()
+                .map(|(e, _)| e)
+                .collect();
             for e in &doomed {
                 world.despawn(*e);
             }
@@ -1704,8 +1864,15 @@ mod exclusive_systems {
         let mut schedule = Schedule::new();
         schedule.add_systems((spawn, reap, after).chain());
         schedule.run(&mut world, 0.0);
-        assert_eq!(world.query::<&Doomed>().iter().count(), 0, "the exclusive system did not despawn");
-        assert_eq!(world.get_resource::<Log>().unwrap().0, ["spawn", "reap", "after"]);
+        assert_eq!(
+            world.query::<&Doomed>().iter().count(),
+            0,
+            "the exclusive system did not despawn"
+        );
+        assert_eq!(
+            world.get_resource::<Log>().unwrap().0,
+            ["spawn", "reap", "after"]
+        );
     }
 
     /// It is alone in its batch, whatever else the schedule holds.
@@ -1718,7 +1885,11 @@ mod exclusive_systems {
         schedule.add_di_system(whole);
         schedule.add_di_system(plain);
         schedule.build();
-        assert_eq!(schedule.total_batch_count(), 2, "the two readers share a batch, the exclusive one has its own");
+        assert_eq!(
+            schedule.total_batch_count(),
+            2,
+            "the two readers share a batch, the exclusive one has its own"
+        );
     }
 
     /// Through a run condition and `then`, with the step's `dt`, and from `World::run_system`.

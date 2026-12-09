@@ -46,7 +46,9 @@ impl BoneMask {
     /// The joints named and everything below them.
     #[must_use]
     pub fn below(roots: &[&str]) -> Self {
-        Self { roots: roots.iter().map(|r| (*r).to_string()).collect() }
+        Self {
+            roots: roots.iter().map(|r| (*r).to_string()).collect(),
+        }
     }
 
     /// Each joint's share of the layer, 1 or 0, in `hierarchy`'s order. A name no joint has adds
@@ -135,11 +137,23 @@ impl AnimationLayer {
     pub fn advance(&mut self, dt: f32, duration: f32) {
         self.time += dt * self.speed;
         if duration > 0.0 {
-            self.time = if self.looped { self.time.rem_euclid(duration) } else { self.time.clamp(0.0, duration) };
+            self.time = if self.looped {
+                self.time.rem_euclid(duration)
+            } else {
+                self.time.clamp(0.0, duration)
+            };
         }
-        let step = if self.fade_rate > 0.0 { self.fade_rate * dt } else { f32::INFINITY };
+        let step = if self.fade_rate > 0.0 {
+            self.fade_rate * dt
+        } else {
+            f32::INFINITY
+        };
         let gap = self.target_weight - self.weight;
-        self.weight = if gap.abs() <= step { self.target_weight } else { self.weight + step.copysign(gap) };
+        self.weight = if gap.abs() <= step {
+            self.target_weight
+        } else {
+            self.weight + step.copysign(gap)
+        };
     }
 }
 
@@ -165,7 +179,9 @@ impl AnimationLayers {
     /// Plays `clip` on layer `name` from its start, fading in over `fade` seconds; `looped` whether
     /// it wraps. Whether the layer exists.
     pub fn play(&mut self, name: &str, clip: &str, fade: f32, looped: bool) -> bool {
-        let Some(layer) = self.layer_mut(name) else { return false };
+        let Some(layer) = self.layer_mut(name) else {
+            return false;
+        };
         if layer.clip.as_deref() != Some(clip) || layer.weight <= 0.0 {
             layer.time = 0.0;
         }
@@ -178,7 +194,9 @@ impl AnimationLayers {
 
     /// Fades layer `name` out over `fade` seconds. Whether the layer exists.
     pub fn stop(&mut self, name: &str, fade: f32) -> bool {
-        let Some(layer) = self.layer_mut(name) else { return false };
+        let Some(layer) = self.layer_mut(name) else {
+            return false;
+        };
         layer.target_weight = 0.0;
         layer.fade_rate = if fade > 0.0 { 1.0 / fade } else { 0.0 };
         true
@@ -187,7 +205,11 @@ impl AnimationLayers {
     /// Advances every layer's playhead and fade by `dt`, each clip's length found in `clips`.
     pub fn advance(&mut self, dt: f32, clips: &[AnimationClip]) {
         for layer in &mut self.layers {
-            let duration = layer.clip.as_deref().and_then(|c| clips.iter().find(|a| a.name == c)).map_or(0.0, |c| c.duration);
+            let duration = layer
+                .clip
+                .as_deref()
+                .and_then(|c| clips.iter().find(|a| a.name == c))
+                .map_or(0.0, |c| c.duration);
             layer.advance(dt, duration);
         }
     }
@@ -223,15 +245,23 @@ pub fn lay_over(
         if w <= 0.0 {
             continue;
         }
-        let Some(&(lt, lr, ls)) = layer_pose.get(i) else { continue };
+        let Some(&(lt, lr, ls)) = layer_pose.get(i) else {
+            continue;
+        };
         let (t, r, s) = *joint;
         *joint = match blend {
             LayerBlend::Override => (t.lerp(lt, w), r.slerp(lr, w).normalize(), s.lerp(ls, w)),
             LayerBlend::Additive => {
-                let Some(&(rt, rr, rs)) = reference.get(i) else { continue };
+                let Some(&(rt, rr, rs)) = reference.get(i) else {
+                    continue;
+                };
                 let delta_r = (rr.inverse() * lr).normalize();
                 let delta_s = ls / rs.max(Vec3::splat(1.0e-6));
-                (t + (lt - rt) * w, (r * Quat::IDENTITY.slerp(delta_r, w)).normalize(), s * Vec3::ONE.lerp(delta_s, w))
+                (
+                    t + (lt - rt) * w,
+                    (r * Quat::IDENTITY.slerp(delta_r, w)).normalize(),
+                    s * Vec3::ONE.lerp(delta_s, w),
+                )
             }
         };
     }
@@ -266,10 +296,27 @@ mod tests {
     /// A mask is its joints and everything below them: the spine brings the arms, not the legs.
     #[test]
     fn a_mask_brings_the_joints_below_its_roots() {
-        let h = hierarchy(&[("hips", None), ("spine", Some(0)), ("arm", Some(1)), ("hand", Some(2)), ("leg", Some(0))]);
-        assert_eq!(BoneMask::below(&["spine"]).weights(&h), vec![0.0, 1.0, 1.0, 1.0, 0.0]);
-        assert_eq!(BoneMask::default().weights(&h), vec![1.0; 5], "empty: every joint");
-        assert_eq!(BoneMask::below(&["tail"]).weights(&h), vec![0.0; 5], "a name no joint has");
+        let h = hierarchy(&[
+            ("hips", None),
+            ("spine", Some(0)),
+            ("arm", Some(1)),
+            ("hand", Some(2)),
+            ("leg", Some(0)),
+        ]);
+        assert_eq!(
+            BoneMask::below(&["spine"]).weights(&h),
+            vec![0.0, 1.0, 1.0, 1.0, 0.0]
+        );
+        assert_eq!(
+            BoneMask::default().weights(&h),
+            vec![1.0; 5],
+            "empty: every joint"
+        );
+        assert_eq!(
+            BoneMask::below(&["tail"]).weights(&h),
+            vec![0.0; 5],
+            "a name no joint has"
+        );
     }
 
     /// Override moves the masked joints to the layer's pose by the weight and leaves the rest;
@@ -277,19 +324,60 @@ mod tests {
     #[test]
     fn a_layer_overrides_or_adds_on_its_joints_alone() {
         let base = vec![(Vec3::ZERO, Quat::IDENTITY, Vec3::ONE); 2];
-        let layer = vec![(Vec3::new(2.0, 0.0, 0.0), Quat::from_rotation_y(1.0), Vec3::splat(3.0)); 2];
+        let layer = vec![
+            (
+                Vec3::new(2.0, 0.0, 0.0),
+                Quat::from_rotation_y(1.0),
+                Vec3::splat(3.0)
+            );
+            2
+        ];
         let mut over = base.clone();
-        lay_over(&mut over, &layer, &[], &[0.0, 1.0], LayerBlend::Override, 0.5);
+        lay_over(
+            &mut over,
+            &layer,
+            &[],
+            &[0.0, 1.0],
+            LayerBlend::Override,
+            0.5,
+        );
         assert_eq!(over[0], base[0], "an unmasked joint is left alone");
-        assert!((over[1].0.x - 1.0).abs() < 1e-5 && (over[1].2.x - 2.0).abs() < 1e-5, "{:?}", over[1]);
+        assert!(
+            (over[1].0.x - 1.0).abs() < 1e-5 && (over[1].2.x - 2.0).abs() < 1e-5,
+            "{:?}",
+            over[1]
+        );
         assert!((over[1].1.angle_between(Quat::from_rotation_y(0.5))) < 1e-4);
 
         let start = vec![(Vec3::new(1.0, 0.0, 0.0), Quat::IDENTITY, Vec3::ONE); 2];
-        let mut added = vec![(Vec3::new(0.0, 5.0, 0.0), Quat::from_rotation_x(0.3), Vec3::splat(2.0)); 2];
-        lay_over(&mut added, &layer, &start, &[1.0, 1.0], LayerBlend::Additive, 1.0);
+        let mut added = vec![
+            (
+                Vec3::new(0.0, 5.0, 0.0),
+                Quat::from_rotation_x(0.3),
+                Vec3::splat(2.0)
+            );
+            2
+        ];
+        lay_over(
+            &mut added,
+            &layer,
+            &start,
+            &[1.0, 1.0],
+            LayerBlend::Additive,
+            1.0,
+        );
         // +1 in x (2 − 1), the y rotation on top of the x one, the scale tripled.
-        assert!((added[0].0 - Vec3::new(1.0, 5.0, 0.0)).length() < 1e-5, "{:?}", added[0]);
-        assert!(added[0].1.angle_between(Quat::from_rotation_x(0.3) * Quat::from_rotation_y(1.0)) < 1e-4);
+        assert!(
+            (added[0].0 - Vec3::new(1.0, 5.0, 0.0)).length() < 1e-5,
+            "{:?}",
+            added[0]
+        );
+        assert!(
+            added[0]
+                .1
+                .angle_between(Quat::from_rotation_x(0.3) * Quat::from_rotation_y(1.0))
+                < 1e-4
+        );
         assert!((added[0].2 - Vec3::splat(6.0)).length() < 1e-5);
     }
 
@@ -297,19 +385,38 @@ mod tests {
     /// them; a layer playing nothing has nothing to say.
     #[test]
     fn a_layer_fades_in_plays_and_fades_out() {
-        let clips = vec![AnimationClip { name: "wave".into(), duration: 1.0, translations: vec![], rotations: vec![], scales: vec![] }];
-        let mut layers = AnimationLayers::new(vec![AnimationLayer::new("arms", BoneMask::below(&["spine"]))]);
+        let clips = vec![AnimationClip {
+            name: "wave".into(),
+            duration: 1.0,
+            translations: vec![],
+            rotations: vec![],
+            scales: vec![],
+        }];
+        let mut layers = AnimationLayers::new(vec![AnimationLayer::new(
+            "arms",
+            BoneMask::below(&["spine"]),
+        )]);
         assert!(layers.play("arms", "wave", 0.5, true));
         assert!(!layers.play("legs", "wave", 0.5, true), "no such layer");
         layers.advance(0.25, &clips);
-        assert!((layers.layers[0].weight - 0.5).abs() < 1e-5, "half faded in after half the fade");
+        assert!(
+            (layers.layers[0].weight - 0.5).abs() < 1e-5,
+            "half faded in after half the fade"
+        );
         layers.advance(1.0, &clips);
         assert_eq!(layers.layers[0].weight, 1.0);
-        assert!((layers.layers[0].time - 0.25).abs() < 1e-5, "wrapped: {}", layers.layers[0].time);
+        assert!(
+            (layers.layers[0].time - 0.25).abs() < 1e-5,
+            "wrapped: {}",
+            layers.layers[0].time
+        );
         let before = layers.key();
         layers.stop("arms", 0.0);
         assert_ne!(layers.key(), before, "a stop is a change the driver sees");
         layers.advance(0.01, &clips);
-        assert_eq!(layers.layers[0].weight, 0.0, "a stop without a fade is at once");
+        assert_eq!(
+            layers.layers[0].weight, 0.0,
+            "a stop without a fade is at once"
+        );
     }
 }

@@ -34,7 +34,9 @@ use gizmo::physics::{BodyHandle, Collider, Ray, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 
 const PHYSICS_HZ: u32 = 120;
 /// Ayın yerçekimi, m/s².
@@ -95,11 +97,26 @@ fn block(world: &mut World, centre: Vec3, half: Vec3, colour: Vec4) -> Entity {
 /// Yer: kayalık bir zemin, birkaç tümsek, ve düz, parlak bir pist.
 fn build_ground(world: &mut World) {
     let rock = Vec4::new(0.45, 0.44, 0.42, 1.0);
-    block(world, Vec3::new(10.0, -1.0, 0.0), Vec3::new(40.0, 1.0, 4.0), rock);
-    for (x, half) in [(-6.0, Vec3::new(2.0, 1.5, 3.0)), (6.0, Vec3::new(1.5, 2.5, 3.0)), (14.0, Vec3::new(2.5, 1.0, 3.0)), (34.0, Vec3::new(2.0, 3.0, 3.0))] {
+    block(
+        world,
+        Vec3::new(10.0, -1.0, 0.0),
+        Vec3::new(40.0, 1.0, 4.0),
+        rock,
+    );
+    for (x, half) in [
+        (-6.0, Vec3::new(2.0, 1.5, 3.0)),
+        (6.0, Vec3::new(1.5, 2.5, 3.0)),
+        (14.0, Vec3::new(2.5, 1.0, 3.0)),
+        (34.0, Vec3::new(2.0, 3.0, 3.0)),
+    ] {
         block(world, Vec3::new(x, half.y, 0.0), half, rock);
     }
-    block(world, Vec3::new(PAD_X, 0.1, 0.0), Vec3::new(PAD_HALF, 0.1, 2.0), Vec4::new(0.85, 0.8, 0.3, 1.0));
+    block(
+        world,
+        Vec3::new(PAD_X, 0.1, 0.0),
+        Vec3::new(PAD_HALF, 0.1, 2.0),
+        Vec4::new(0.85, 0.8, 0.3, 1.0),
+    );
 }
 
 /// Araç: gövde (kırılabilir, düzlemsel) ve iki bacağı, gövdenin bileşik şekli.
@@ -142,7 +159,8 @@ fn build_lander(world: &mut World, at: Vec3, velocity: Vec3) -> (Entity, [Entity
 fn setup(world: &mut World, font: FontId) -> Game {
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -GRAVITY, 0.0)));
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.7)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.7)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.97, 0.92), 3.5, LightRole::Sun),
     ));
@@ -155,8 +173,23 @@ fn setup(world: &mut World, font: FontId) -> Game {
     });
     build_ground(world);
     let (lander, legs) = build_lander(world, Vec3::new(0.0, 30.0, 0.0), Vec3::new(3.0, 0.0, 0.0));
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-    Game { physics: FixedPhysics::new(PHYSICS_HZ), lander, legs, fuel: FUEL_SECONDS, autopilot: false, outcome: Outcome::Flying, settled: 0.0, hud }
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    Game {
+        physics: FixedPhysics::new(PHYSICS_HZ),
+        lander,
+        legs,
+        fuel: FUEL_SECONDS,
+        autopilot: false,
+        outcome: Outcome::Flying,
+        settled: 0.0,
+        hud,
+    }
 }
 
 /// Aracın durumu: yeri, hızı, açısı (Z ekseninde, saat yönünün tersine artı) ve açısal hızı.
@@ -171,13 +204,22 @@ fn pose(world: &World, lander: Entity) -> Option<Pose> {
     let t = *world.query::<&Transform>().get(lander)?;
     let v = *world.query::<&Velocity>().get(lander)?;
     let up = t.rotation * Vec3::Y;
-    Some(Pose { at: t.position, velocity: v.linear, angle: (-up.x).atan2(up.y), spin: v.angular.z })
+    Some(Pose {
+        at: t.position,
+        velocity: v.linear,
+        angle: (-up.x).atan2(up.y),
+        spin: v.angular.z,
+    })
 }
 
 /// Aracın altındaki yerin yüksekliği: aşağı bir ışın, aracın kendisi hariç.
 fn ground_below(world: &World, lander: Entity, at: Vec3) -> Option<f32> {
     let physics = world.get_resource::<PhysicsWorld>()?;
-    let hit = physics.raycast_excluding(&Ray::new(at, Vec3::NEG_Y), 200.0, BodyHandle::from_id(lander.id()))?;
+    let hit = physics.raycast_excluding(
+        &Ray::new(at, Vec3::NEG_Y),
+        200.0,
+        BodyHandle::from_id(lander.id()),
+    )?;
     Some(hit.point.y)
 }
 
@@ -192,19 +234,27 @@ fn autopilot(pose: &Pose, height: f32) -> (f32, f32) {
     let torque = (6.0 * (want_angle - pose.angle) - 3.0 * pose.spin).clamp(-1.0, 1.0);
     // Dikey: pistin üstünde değilken yüksekliği tut, üstündeyken yere yaklaştıkça yavaşla.
     let above_pad = off.abs() < PAD_HALF * 0.5 && pose.velocity.x.abs() < 0.5;
-    let want_vy = if above_pad { -(0.2 * height).clamp(0.6, 4.0) } else { (0.4 * (10.0 - height)).clamp(-2.0, 2.0) };
-    let thrust = LANDER_MASS * (GRAVITY + 1.5 * (want_vy - pose.velocity.y)) / pose.angle.cos().max(0.5);
+    let want_vy = if above_pad {
+        -(0.2 * height).clamp(0.6, 4.0)
+    } else {
+        (0.4 * (10.0 - height)).clamp(-2.0, 2.0)
+    };
+    let thrust =
+        LANDER_MASS * (GRAVITY + 1.5 * (want_vy - pose.velocity.y)) / pose.angle.cos().max(0.5);
     ((thrust / MAX_THRUST).clamp(0.0, 1.0), torque)
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     if input.is_key_just_pressed(KeyCode::KeyP as u32) {
         game.autopilot = !game.autopilot;
     }
     if game.outcome == Outcome::Flying {
         if let Some(p) = pose(world, game.lander) {
-            let height = ground_below(world, game.lander, p.at).map_or(100.0, |g| p.at.y - g - STANDING_HEIGHT);
+            let height = ground_below(world, game.lander, p.at)
+                .map_or(100.0, |g| p.at.y - g - STANDING_HEIGHT);
             let (throttle, turn) = if game.autopilot {
                 autopilot(&p, height)
             } else {
@@ -217,7 +267,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             game.fuel = (game.fuel - throttle * dt).max(0.0);
             let up = Vec3::new(-p.angle.sin(), p.angle.cos(), 0.0);
             if let Some(mut push) = world.query_mut::<&mut ExternalForce>().get_mut(game.lander) {
-                *push = ExternalForce::new(up * throttle * MAX_THRUST).with_torque(Vec3::new(0.0, 0.0, turn * MAX_TORQUE));
+                *push = ExternalForce::new(up * throttle * MAX_THRUST).with_torque(Vec3::new(
+                    0.0,
+                    0.0,
+                    turn * MAX_TORQUE,
+                ));
             }
             if let Some(mut body) = world.query_mut::<&mut RigidBody>().get_mut(game.lander) {
                 if throttle > 0.0 || turn != 0.0 {
@@ -234,7 +288,8 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         match pose(world, game.lander) {
             None => game.outcome = Outcome::Crashed,
             Some(p) => {
-                let on_pad = (p.at.x - PAD_X).abs() < PAD_HALF - LEG_AT.x * 0.5 && (p.at.y - (0.2 + STANDING_HEIGHT)).abs() < 0.15;
+                let on_pad = (p.at.x - PAD_X).abs() < PAD_HALF - LEG_AT.x * 0.5
+                    && (p.at.y - (0.2 + STANDING_HEIGHT)).abs() < 0.15;
                 let still = p.velocity.length() < 0.05 && p.spin.abs() < 0.05;
                 if on_pad && still && p.angle.abs() < SAFE_TILT {
                     game.settled += dt;
@@ -250,7 +305,13 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
 
     if let Some(mut text) = world.query_mut::<&mut Text>().get_mut(game.hud) {
         let state = match game.outcome {
-            Outcome::Flying => if game.autopilot { "otomatik pilot" } else { "W itki · A/D dön · P otomatik pilot (ya da çubuk)" },
+            Outcome::Flying => {
+                if game.autopilot {
+                    "otomatik pilot"
+                } else {
+                    "W itki · A/D dön · P otomatik pilot (ya da çubuk)"
+                }
+            }
             Outcome::Landed => "İNDİ",
             Outcome::Crashed => "PARÇALANDI",
         };
@@ -269,7 +330,9 @@ fn fly(prepare: impl FnOnce(&mut World, &mut Game), seconds: f32) -> (World, Gam
     let dt = 1.0 / 60.0;
     while run.elapsed < seconds {
         run.frame(dt, update);
-        if run.world.get_resource::<Game>().is_some_and(|g| g.outcome != Outcome::Flying && run.elapsed > 2.0 && g.outcome == Outcome::Landed) {
+        if run.world.get_resource::<Game>().is_some_and(|g| {
+            g.outcome != Outcome::Flying && run.elapsed > 2.0 && g.outcome == Outcome::Landed
+        }) {
             break;
         }
     }
@@ -287,7 +350,10 @@ fn self_test() -> bool {
     // 1. Yumuşak iniş.
     let (world, game) = fly(|_, game| game.autopilot = true, 90.0);
     let landed = pose(&world, game.lander);
-    let soft = game.outcome == Outcome::Landed && landed.as_ref().is_some_and(|p| p.angle.abs() < SAFE_TILT && p.velocity.length() < 0.05);
+    let soft = game.outcome == Outcome::Landed
+        && landed
+            .as_ref()
+            .is_some_and(|p| p.angle.abs() < SAFE_TILT && p.velocity.length() < 0.05);
     match &landed {
         Some(p) => println!(
             "inis --test: otomatik pilot {:?}; x {:.2} (pist {PAD_X}), açı {:.3}, hız {:.3}, yakıt {:.1} s",
@@ -309,15 +375,26 @@ fn self_test() -> bool {
         8.0,
     );
     let broke = !world.is_alive(game.lander) && game.outcome == Outcome::Crashed;
-    let legs: Vec<Option<Vec3>> = game.legs.iter().map(|&l| world.query::<&Transform>().get(l).map(|t| t.position)).collect();
+    let legs: Vec<Option<Vec3>> = game
+        .legs
+        .iter()
+        .map(|&l| world.query::<&Transform>().get(l).map(|t| t.position))
+        .collect();
     // Her bacak kendi gövdesi olarak kopmuş, düzlemde, yere düşmüş olmalı: yerel konumunda,
     // yerin içinde (y −1.5) bir statik engel olarak değil.
     let legs_fell = game.legs.iter().all(|&l| {
-        let free = world.query::<&RigidBody>().get(l).is_some() && world.query::<&gizmo::core::component::Parent>().get(l).is_none();
+        let free = world.query::<&RigidBody>().get(l).is_some()
+            && world
+                .query::<&gizmo::core::component::Parent>()
+                .get(l)
+                .is_none();
         let at = world.query::<&Transform>().get(l).map(|t| t.position);
         free && at.is_some_and(|p| p.y > -0.2 && p.z.abs() < 1e-3)
     });
-    println!("inis --test: sert düşüş — araç {}, bacaklar {legs:?}", if broke { "parçalandı" } else { "SAĞLAM" });
+    println!(
+        "inis --test: sert düşüş — araç {}, bacaklar {legs:?}",
+        if broke { "parçalandı" } else { "SAĞLAM" }
+    );
 
     let ok = soft && broke && legs_fell;
     println!("inis --test: {}", if ok { "tamam" } else { "BAŞARISIZ" });

@@ -38,13 +38,22 @@ impl dyn AppLike + '_ {
     /// [`Update`](gizmo_core::system::Update) or [`FixedUpdate`](gizmo_core::system::FixedUpdate) — as
     /// `App::add_systems` does. `systems` is one, a tuple of them (no order between them), or
     /// `(a, b).chain()`.
-    pub fn add_systems<L: gizmo_core::system::ScheduleLabel, T, C: gizmo_core::system::IntoSystemConfigs<T>>(
+    pub fn add_systems<
+        L: gizmo_core::system::ScheduleLabel,
+        T,
+        C: gizmo_core::system::IntoSystemConfigs<T>,
+    >(
         &mut self,
         label: L,
         systems: C,
     ) -> &mut Self {
         let parts = self.parts_mut();
-        label.with_schedule(parts.world, parts.schedule, parts.update_schedule, |schedule| systems.into_configs(schedule));
+        label.with_schedule(
+            parts.world,
+            parts.schedule,
+            parts.update_schedule,
+            |schedule| systems.into_configs(schedule),
+        );
         self
     }
 
@@ -58,7 +67,10 @@ impl dyn AppLike + '_ {
     /// Makes `S` a state machine the app drives, starting in `initial` — as `App::add_state` does
     /// ([`gizmo_core::state::add_state`]): every frame of every runtime applies a queued `State::set`
     /// and runs the hooks below.
-    pub fn add_state<S: Clone + PartialEq + Eq + Send + Sync + 'static>(&mut self, initial: S) -> &mut Self {
+    pub fn add_state<S: Clone + PartialEq + Eq + Send + Sync + 'static>(
+        &mut self,
+        initial: S,
+    ) -> &mut Self {
         gizmo_core::state::add_state(self.parts_mut().world, initial);
         self
     }

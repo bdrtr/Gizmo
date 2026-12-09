@@ -42,7 +42,10 @@ impl SystemOutput for () {
 impl<E: std::fmt::Display> SystemOutput for Result<(), E> {
     fn handle(self, world: &World, system: &'static str) {
         if let Err(error) = self {
-            let handler = world.get_resource::<SystemErrorHandler>().map(|h| h.0).unwrap_or(log_system_error);
+            let handler = world
+                .get_resource::<SystemErrorHandler>()
+                .map(|h| h.0)
+                .unwrap_or(log_system_error);
             handler(system, &error);
         }
     }
@@ -75,12 +78,15 @@ where
 {
     fn into_system(self) -> Box<dyn System> {
         struct ZeroParamSystem<F, Out>(F, std::marker::PhantomData<fn() -> Out>);
-        impl<F: FnMut() -> Out + Send + Sync + 'static, Out: SystemOutput + 'static> System for ZeroParamSystem<F, Out> {
+        impl<F: FnMut() -> Out + Send + Sync + 'static, Out: SystemOutput + 'static> System
+            for ZeroParamSystem<F, Out>
+        {
             fn run(&mut self, world: &World, _dt: f32) {
                 fn body<F: FnMut() -> Out, Out>(func: &mut F) -> Out {
                     func()
                 }
-                crate::hotpatch::hot_call!(body::<F, Out>, &mut self.0).handle(world, std::any::type_name::<F>());
+                crate::hotpatch::hot_call!(body::<F, Out>, &mut self.0)
+                    .handle(world, std::any::type_name::<F>());
             }
             fn access_info(&self) -> AccessInfo {
                 AccessInfo::new()
@@ -141,7 +147,11 @@ where
         true
     }
     fn run_mut(&mut self, world: &mut World, dt: f32) {
-        fn body<F: FnMut(&mut World, f32) -> Out, Out>(func: &mut F, world: &mut World, dt: f32) -> Out {
+        fn body<F: FnMut(&mut World, f32) -> Out, Out>(
+            func: &mut F,
+            world: &mut World,
+            dt: f32,
+        ) -> Out {
             func(world, dt)
         }
         let out = crate::hotpatch::hot_call!(body::<F, Out>, &mut self.func, world, dt);
@@ -158,7 +168,10 @@ where
     Out: SystemOutput + 'static,
 {
     fn into_system(mut self) -> Box<dyn System> {
-        Box::new(ExclusiveFunctionSystem { func: move |world: &mut World, _dt: f32| self(world), _out: std::marker::PhantomData })
+        Box::new(ExclusiveFunctionSystem {
+            func: move |world: &mut World, _dt: f32| self(world),
+            _out: std::marker::PhantomData,
+        })
     }
 }
 
@@ -169,7 +182,10 @@ where
     Out: SystemOutput + 'static,
 {
     fn into_system(self) -> Box<dyn System> {
-        Box::new(ExclusiveFunctionSystem { func: self, _out: std::marker::PhantomData })
+        Box::new(ExclusiveFunctionSystem {
+            func: self,
+            _out: std::marker::PhantomData,
+        })
     }
 }
 
@@ -345,4 +361,3 @@ where
         info
     }
 }
-

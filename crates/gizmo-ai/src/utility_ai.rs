@@ -352,9 +352,16 @@ mod tests {
         let scorer: ContextScorer<f32> = Arc::new(|_: &f32| 0.0);
         let cons = UtilityConsideration::new(scorer, Box::new(LinearCurve::new(1.0, 0.0)), 1.0);
         let action = UtilityAction::<f32>::new("vetoed", 1.0).add_consideration(cons);
-        assert_eq!(action.evaluate(&0.0), 0.0, "veto must zero the action score");
+        assert_eq!(
+            action.evaluate(&0.0),
+            0.0,
+            "veto must zero the action score"
+        );
         let brain = UtilityBrain::new().add_action(action);
-        assert!(brain.decide(&0.0).is_none(), "a fully-vetoed action must not be chosen");
+        assert!(
+            brain.decide(&0.0).is_none(),
+            "a fully-vetoed action must not be chosen"
+        );
     }
 
     // REGRESSION: the empty-`considerations` early return in `evaluate` skipped the
@@ -390,7 +397,13 @@ mod tests {
             .add_action(UtilityAction::<f32>::new("inflated", 5.0));
 
         let (name, score) = brain.decide(&0.0).expect("a decision");
-        assert_eq!(name, "scored", "an unclamped base_score must not outrank a real score");
-        assert!(score <= 1.0, "decide must never report a score above 1.0, got {score}");
+        assert_eq!(
+            name, "scored",
+            "an unclamped base_score must not outrank a real score"
+        );
+        assert!(
+            score <= 1.0,
+            "decide must never report a score above 1.0, got {score}"
+        );
     }
 }

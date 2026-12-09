@@ -87,10 +87,18 @@ mod tests {
     /// `f32`.
     #[test]
     fn generic_hermite_matches_vec4_and_scalar() {
-        let (p0, m0, p1, m1) = (Vec4::new(1.0, -2.0, 3.0, 0.5), Vec4::splat(0.7), Vec4::new(-4.0, 5.0, 6.0, -0.5), Vec4::splat(-1.3));
+        let (p0, m0, p1, m1) = (
+            Vec4::new(1.0, -2.0, 3.0, 0.5),
+            Vec4::splat(0.7),
+            Vec4::new(-4.0, 5.0, 6.0, -0.5),
+            Vec4::splat(-1.3),
+        );
         for t in [0.0_f32, 0.2, 0.5, 0.9, 1.0] {
             assert_eq!(hermite(p0, m0, p1, m1, t), hermite_vec4(p0, m0, p1, m1, t));
-            assert_eq!(hermite(p0.x, m0.x, p1.x, m1.x, t), hermite_vec4(p0, m0, p1, m1, t).x);
+            assert_eq!(
+                hermite(p0.x, m0.x, p1.x, m1.x, t),
+                hermite_vec4(p0, m0, p1, m1, t).x
+            );
         }
     }
 
@@ -130,8 +138,18 @@ mod tests {
     fn hermite_quat_result_is_normalized() {
         let a = Quat::from_rotation_y(0.3);
         let b = Quat::from_rotation_y(1.2);
-        let q = hermite_quat(a, Quat::from_xyzw(0.1, 0.0, 0.0, 0.0), b, Quat::default(), 0.5);
-        assert!((q.length() - 1.0).abs() < 1e-4, "hermite quat must be unit, got {}", q.length());
+        let q = hermite_quat(
+            a,
+            Quat::from_xyzw(0.1, 0.0, 0.0, 0.0),
+            b,
+            Quat::default(),
+            0.5,
+        );
+        assert!(
+            (q.length() - 1.0).abs() < 1e-4,
+            "hermite quat must be unit, got {}",
+            q.length()
+        );
     }
 
     #[test]
@@ -157,7 +175,10 @@ mod tests {
         for &t in &[0.0_f32, 0.25, 0.5, 0.73, 1.0] {
             let fwd = hermite_vec3(p0, m0, p1, m1, t);
             let rev = hermite_vec3(p1, -m1, p0, -m0, 1.0 - t);
-            assert!((fwd - rev).length() < TOL, "asymmetry at t={t}: {fwd:?} vs {rev:?}");
+            assert!(
+                (fwd - rev).length() < TOL,
+                "asymmetry at t={t}: {fwd:?} vs {rev:?}"
+            );
         }
     }
 
@@ -169,10 +190,19 @@ mod tests {
         for i in 0..=20 {
             let t = i as f32 / 20.0;
             let v = hermite_vec3(Vec3::ZERO, Vec3::ZERO, Vec3::splat(10.0), Vec3::ZERO, t).x;
-            assert!(v >= prev - TOL, "smoothstep must not decrease: {prev} -> {v} at t={t}");
-            assert!((-TOL..=10.0 + TOL).contains(&v), "smoothstep must stay in [0,10], got {v}");
+            assert!(
+                v >= prev - TOL,
+                "smoothstep must not decrease: {prev} -> {v} at t={t}"
+            );
+            assert!(
+                (-TOL..=10.0 + TOL).contains(&v),
+                "smoothstep must stay in [0,10], got {v}"
+            );
             prev = v;
         }
-        assert!((prev - 10.0).abs() < TOL, "smoothstep must reach the endpoint");
+        assert!(
+            (prev - 10.0).abs() < TOL,
+            "smoothstep must reach the endpoint"
+        );
     }
 }

@@ -6,8 +6,8 @@
 //! could not spin it up, so it slid the whole lane and lost 80 % of its speed in 1.5 s
 //! (`lobut`, measured). The step now derives the tensor from the collider the first time.
 
-use gizmo_core::Entity;
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 use gizmo_math::Vec3;
 use gizmo_physics_core::{Collider, Transform};
 use gizmo_physics_rigid::components::{RigidBody, Velocity};
@@ -51,10 +51,16 @@ fn a_thrown_ball_settles_into_rolling_at_five_sevenths_of_its_speed() {
         "rolling speed {speed:.2} m/s, the textbook says {expected:.2}"
     );
     let rim = -v.angular.x * R;
-    assert!((rim - speed).abs() / speed < 0.03, "not rolling: ω·r = {rim:.2}, v = {speed:.2}");
+    assert!(
+        (rim - speed).abs() / speed < 0.03,
+        "not rolling: ω·r = {rim:.2}, v = {speed:.2}"
+    );
     let inertia = world.query::<&RigidBody>().get(ball).unwrap().local_inertia;
     let solid = 0.4 * 6.0 * R * R;
-    assert!((inertia - Vec3::splat(solid)).length() < 1e-4, "inertia {inertia:?}, a solid sphere's is {solid}");
+    assert!(
+        (inertia - Vec3::splat(solid)).length() < 1e-4,
+        "inertia {inertia:?}, a solid sphere's is {solid}"
+    );
 }
 
 /// An inertia set by hand is the author's, and is not replaced.
@@ -64,5 +70,8 @@ fn an_inertia_set_by_hand_is_kept() {
     rb.local_inertia = Vec3::splat(0.5);
     let (mut world, ball) = lane(rb);
     run(&mut world, 0.1);
-    assert_eq!(world.query::<&RigidBody>().get(ball).unwrap().local_inertia, Vec3::splat(0.5));
+    assert_eq!(
+        world.query::<&RigidBody>().get(ball).unwrap().local_inertia,
+        Vec3::splat(0.5)
+    );
 }

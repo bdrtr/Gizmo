@@ -44,8 +44,8 @@
 //! literals nobody put side by side.
 
 use crate::csm::{CASCADE_COUNT, SHADOW_MAP_RES};
-use bytemuck::Zeroable;
 use crate::gpu_types::{LightData, PostProcessUniforms, SceneUniforms};
+use bytemuck::Zeroable;
 use gizmo_math::{Mat4, Vec3};
 
 /// Length of the shader's fixed light array, and therefore of [`SceneUniforms::lights`].
@@ -256,17 +256,27 @@ fn frame_fog(preset: u32, preset_2: u32, blend_t: f32, fog: Option<Fog>) -> ([f3
             FogMode::Linear { start } => (2.0, start),
         };
         let [r, g, b] = f.color;
-        return ([r, g, b, f.density.max(0.0)], [f.height_falloff.max(0.0), f.base_height, mode, start]);
+        return (
+            [r, g, b, f.density.max(0.0)],
+            [f.height_falloff.max(0.0), f.base_height, mode, start],
+        );
     }
     let (mut color, mut density, mut falloff) = preset_fog(preset);
     if blend_t > 0.001 {
         let mix = |a: f32, b: f32| a * (1.0 - blend_t) + b * blend_t;
         let (color_2, density_2, falloff_2) = preset_fog(preset_2);
-        color = [mix(color[0], color_2[0]), mix(color[1], color_2[1]), mix(color[2], color_2[2])];
+        color = [
+            mix(color[0], color_2[0]),
+            mix(color[1], color_2[1]),
+            mix(color[2], color_2[2]),
+        ];
         density = mix(density, density_2);
         falloff = mix(falloff, falloff_2);
     }
-    ([color[0], color[1], color[2], density], [falloff, -5.0, 0.0, 0.0])
+    (
+        [color[0], color[1], color[2], density],
+        [falloff, -5.0, 0.0, 0.0],
+    )
 }
 
 /// What fills the frame where nothing is drawn when the camera asks for nothing else
@@ -306,13 +316,23 @@ impl Fog {
     /// Fog of `color` and `density`, thinning by 0.05 per metre above −5 m (the default preset's
     /// shape).
     pub fn new(color: [f32; 3], density: f32) -> Self {
-        Self { color, mode: FogMode::Exponential, density: density.max(0.0), height_falloff: 0.05, base_height: -5.0, display: false }
+        Self {
+            color,
+            mode: FogMode::Exponential,
+            density: density.max(0.0),
+            height_falloff: 0.05,
+            base_height: -5.0,
+            display: false,
+        }
     }
 
     /// A fog with no height to it, clear out to `start` metres and solid from `end`.
     pub fn linear(color: [f32; 3], start: f32, end: f32) -> Self {
         let start = start.max(0.0);
-        Self { mode: FogMode::Linear { start }, ..Self::new(color, end.max(start + 0.001)) }
+        Self {
+            mode: FogMode::Linear { start },
+            ..Self::new(color, end.max(start + 0.001))
+        }
     }
 
     /// The same fog, closing in as the square of its thickness: clear for longer, then quickly. `density`
@@ -376,7 +396,12 @@ pub struct Sky {
 impl Sky {
     /// A sky of three colours, at intensity 1.
     pub fn gradient(zenith: [f32; 3], horizon: [f32; 3], ground: [f32; 3]) -> Self {
-        Self { zenith, horizon, ground, intensity: 1.0 }
+        Self {
+            zenith,
+            horizon,
+            ground,
+            intensity: 1.0,
+        }
     }
 
     /// The same colour from every direction — flat ambient light.
@@ -419,7 +444,11 @@ pub struct Wetness {
 impl Wetness {
     /// Surfaces this wet (`level`, 0 … 1), with no puddles.
     pub fn new(level: f32) -> Self {
-        Self { level: level.clamp(0.0, 1.0), puddles: 0.0, puddle_size: 4.0 }
+        Self {
+            level: level.clamp(0.0, 1.0),
+            puddles: 0.0,
+            puddle_size: 4.0,
+        }
     }
 
     /// The same, with this much of the flat ground under water (0 … 1).
@@ -437,7 +466,12 @@ impl Wetness {
     /// As the scene uniform holds it: x = level, y = puddles, z = 1 / puddle size, w = the rings rain falling
     /// leaves on its water, per square metre per second (`Rainfall::ripples`, 0 while none falls).
     pub(crate) fn uniform(self, ripples: f32) -> [f32; 4] {
-        [self.level.clamp(0.0, 1.0), self.puddles.clamp(0.0, 1.0), 1.0 / self.puddle_size.max(0.01), ripples.max(0.0)]
+        [
+            self.level.clamp(0.0, 1.0),
+            self.puddles.clamp(0.0, 1.0),
+            1.0 / self.puddle_size.max(0.01),
+            ripples.max(0.0),
+        ]
     }
 }
 
@@ -492,29 +526,53 @@ impl SceneUniforms {
     /// partial copy of the struct expects them.
     #[must_use]
     pub fn new(frame: &SceneFrame) -> Self {
-        let SceneFrame { camera, sun, lights, num_lights, unbaked_lights, shadows, environment, elapsed_time } =
-            frame;
+        let SceneFrame {
+            camera,
+            sun,
+            lights,
+            num_lights,
+            unbaked_lights,
+            shadows,
+            environment,
+            elapsed_time,
+        } = frame;
 
         // A fog in the display encoding is the composite's (`PostProcessUniforms::with_display_fog`): the draws stand in
         // none, an exponential fog of no density.
         let (fog, fog_shape) = match environment.fog {
             Some(f) if f.display => ([f.color[0], f.color[1], f.color[2], 0.0], [0.0; 4]),
-            fog => frame_fog(environment.preset, environment.preset_2, environment.blend_t, fog),
+            fog => frame_fog(
+                environment.preset,
+                environment.preset_2,
+                environment.blend_t,
+                fog,
+            ),
         };
         Self {
             view_proj: camera.view_proj.to_cols_array_2d(),
             camera_pos: camera.position.extend(1.0).to_array(),
             // w = "sun present". Hardcoding 1.0 here left the deferred shader evaluating the sun
             // branch plus a full cascade lookup in a scene with no sun.
-            sun_direction: sun.direction.extend(if sun.present { 1.0 } else { 0.0 }).to_array(),
+            sun_direction: sun
+                .direction
+                .extend(if sun.present { 1.0 } else { 0.0 })
+                .to_array(),
             sun_color: sun.color,
             lights: *lights,
             light_view_proj: shadows.cascade_view_projs.map(|m| m.to_cols_array_2d()),
             cascade_splits: shadows.cascade_splits,
             // w = tan(sun angular radius): the soft-shadow size `sun_shadow_visibility` reads; 0 = a
             // sun with no size, filtered 3×3. The slot was unused padding.
-            camera_forward: camera.forward.extend(sun.angular_radius.max(0.0).tan()).to_array(),
-            cascade_params: [camera.near, 1.0 / shadows.resolution.max(1) as f32, *elapsed_time, 0.0],
+            camera_forward: camera
+                .forward
+                .extend(sun.angular_radius.max(0.0).tan())
+                .to_array(),
+            cascade_params: [
+                camera.near,
+                1.0 / shadows.resolution.max(1) as f32,
+                *elapsed_time,
+                0.0,
+            ],
             num_lights: *num_lights,
             // Derived here rather than plumbed: the grid is the one `ClusterGrid::default()` both
             // sides use, and the depth mapping comes from the camera's own near/far, which this
@@ -533,12 +591,25 @@ impl SceneUniforms {
             fog,
             fog_shape,
             shadow_bias: [shadows.bias_scale[0], shadows.bias_scale[1], 0.0, 0.0],
-            sky_zenith: environment.sky.map_or([0.0, 0.0, 0.0, -1.0], |s| [s.zenith[0], s.zenith[1], s.zenith[2], s.intensity.max(0.0)]),
-            sky_horizon: environment.sky.map_or([0.0; 4], |s| [s.horizon[0], s.horizon[1], s.horizon[2], 0.0]),
-            sky_ground: environment.sky.map_or([0.0; 4], |s| [s.ground[0], s.ground[1], s.ground[2], 0.0]),
-            wetness: environment.wetness.map_or([0.0; 4], |w| w.uniform(environment.rainfall.map_or(0.0, |r| r.ripples))),
-            rain_view_proj: environment.rain_map.map_or(Mat4::IDENTITY, |(m, _)| m).to_cols_array_2d(),
-            rain_params: environment.rain_map.map_or([0.0; 4], |(_, res)| crate::rain_map::RainMap::params(res)),
+            sky_zenith: environment.sky.map_or([0.0, 0.0, 0.0, -1.0], |s| {
+                [s.zenith[0], s.zenith[1], s.zenith[2], s.intensity.max(0.0)]
+            }),
+            sky_horizon: environment.sky.map_or([0.0; 4], |s| {
+                [s.horizon[0], s.horizon[1], s.horizon[2], 0.0]
+            }),
+            sky_ground: environment
+                .sky
+                .map_or([0.0; 4], |s| [s.ground[0], s.ground[1], s.ground[2], 0.0]),
+            wetness: environment.wetness.map_or([0.0; 4], |w| {
+                w.uniform(environment.rainfall.map_or(0.0, |r| r.ripples))
+            }),
+            rain_view_proj: environment
+                .rain_map
+                .map_or(Mat4::IDENTITY, |(m, _)| m)
+                .to_cols_array_2d(),
+            rain_params: environment
+                .rain_map
+                .map_or([0.0; 4], |(_, res)| crate::rain_map::RainMap::params(res)),
             // Read by nothing today — the post composite owns exposure and `deferred_lighting.wgsl`
             // says as much next to the field it no longer reads. Fed from the camera in both paths
             // regardless, so a shader that starts reading it does not find two different answers.
@@ -556,7 +627,8 @@ impl SceneUniforms {
             shading_mode: environment.shading_mode,
             inv_view_proj: camera.view_proj.inverse().to_cols_array_2d(),
             local_shadow_layers: {
-                let mut raw = [crate::gpu_types::LocalShadowLayerRaw::zeroed(); crate::local_shadows::MAX_LOCAL_SHADOW_LAYERS];
+                let mut raw = [crate::gpu_types::LocalShadowLayerRaw::zeroed();
+                    crate::local_shadows::MAX_LOCAL_SHADOW_LAYERS];
                 for (slot, layer) in raw.iter_mut().zip(shadows.local.layers()) {
                     *slot = layer.into();
                 }
@@ -564,7 +636,10 @@ impl SceneUniforms {
             },
             light_shadows: {
                 let mut rows = [[0u32; 4]; MAX_LIGHTS / 4];
-                for (row, entries) in rows.iter_mut().zip(shadows.local.entries().as_chunks::<4>().0) {
+                for (row, entries) in rows
+                    .iter_mut()
+                    .zip(shadows.local.entries().as_chunks::<4>().0)
+                {
                     *row = *entries;
                 }
                 rows
@@ -657,7 +732,11 @@ impl PostProcessUniforms {
     /// The fog of war the renderer was sent (`crate::fog_of_war`), seen through `view_proj` — the matrix the
     /// frame's depth buffer was drawn with; `None` = none.
     #[must_use]
-    pub fn with_fog_of_war(mut self, fog: Option<&crate::fog_of_war::FogOfWarState>, view_proj: gizmo_math::Mat4) -> Self {
+    pub fn with_fog_of_war(
+        mut self,
+        fog: Option<&crate::fog_of_war::FogOfWarState>,
+        view_proj: gizmo_math::Mat4,
+    ) -> Self {
         self.inv_view_proj = view_proj.inverse().to_cols_array_2d();
         self.fog_of_war = fog.map_or([[0.0; 4]; 4], |f| f.uniforms);
         self
@@ -715,26 +794,51 @@ mod tests {
     fn the_fog_is_settled_before_the_shader_sees_it() {
         let sunset = ([0.85, 0.38, 0.15, 0.025], [0.08, -5.0, 0.0, 0.0]);
         assert_eq!(frame_fog(0, 3, 0.0, None), sunset);
-        assert_eq!(frame_fog(0, 3, 0.0005, None), sunset, "below the blend's threshold");
-        assert_eq!(frame_fog(9, 0, 0.0, None).0[3], 0.015, "anything else is daylight");
+        assert_eq!(
+            frame_fog(0, 3, 0.0005, None),
+            sunset,
+            "below the blend's threshold"
+        );
+        assert_eq!(
+            frame_fog(9, 0, 0.0, None).0[3],
+            0.015,
+            "anything else is daylight"
+        );
 
         let (fog, shape) = frame_fog(0, 1, 0.5, None);
         for (got, want) in fog.iter().zip([0.525, 0.3, 0.2, 0.0165]) {
             assert!((got - want).abs() < 1e-6, "halfway to studio: {fog:?}");
         }
-        assert!((shape[0] - 0.06).abs() < 1e-6, "halfway to studio: {shape:?}");
+        assert!(
+            (shape[0] - 0.06).abs() < 1e-6,
+            "halfway to studio: {shape:?}"
+        );
 
         let set = Fog::new([0.1, 0.2, 0.3], 0.5).with_height(0.25, 2.0);
-        assert_eq!(frame_fog(0, 1, 0.5, Some(set)), ([0.1, 0.2, 0.3, 0.5], [0.25, 2.0, 0.0, 0.0]), "a hand-set one wins");
+        assert_eq!(
+            frame_fog(0, 1, 0.5, Some(set)),
+            ([0.1, 0.2, 0.3, 0.5], [0.25, 2.0, 0.0, 0.0]),
+            "a hand-set one wins"
+        );
         assert_eq!(frame_fog(0, 1, 0.5, Some(set.squared())).1[2], 1.0);
-        assert_eq!(frame_fog(0, 1, 0.5, Some(Fog::linear([0.0; 3], 4.0, 9.0))).0[3], 9.0, "the ramp's end");
-        assert_eq!(frame_fog(0, 1, 0.5, Some(Fog::linear([0.0; 3], 4.0, 9.0))).1[2..], [2.0, 4.0]);
+        assert_eq!(
+            frame_fog(0, 1, 0.5, Some(Fog::linear([0.0; 3], 4.0, 9.0))).0[3],
+            9.0,
+            "the ramp's end"
+        );
+        assert_eq!(
+            frame_fog(0, 1, 0.5, Some(Fog::linear([0.0; 3], 4.0, 9.0))).1[2..],
+            [2.0, 4.0]
+        );
 
         let src = include_str!("shaders/fog.wgsl");
         let body = &src[src.find("fn height_fog").unwrap()..];
         // The closing brace at the start of a line, whichever line ending the checkout has: Windows' is `\r\n`.
         let body = &body[..body.find("\n}").unwrap()];
-        assert!(!body.contains("if ("), "a phone pays for a branch here whether or not it is taken");
+        assert!(
+            !body.contains("if ("),
+            "a phone pays for a branch here whether or not it is taken"
+        );
     }
 
     fn a_camera() -> CameraFrame {
@@ -755,11 +859,25 @@ mod tests {
     /// with a shadow until 2026-11-11, and is unused since every light's shadow has a slot of its own.
     #[test]
     fn cascade_params_slots_carry_what_common_wgsl_says_they_do() {
-        let frame = SceneFrame { camera: a_camera(), elapsed_time: 12.5, ..Default::default() };
+        let frame = SceneFrame {
+            camera: a_camera(),
+            elapsed_time: 12.5,
+            ..Default::default()
+        };
         let u = SceneUniforms::new(&frame);
-        assert_eq!(u.cascade_params[0], 0.25, "x = the camera's z-near, not a literal 0.1");
-        assert_eq!(u.cascade_params[1], 1.0 / SHADOW_MAP_RES as f32, "y = PCF texel size");
-        assert_eq!(u.cascade_params[2], 12.5, "z = elapsed time; 0.0 here freezes the water");
+        assert_eq!(
+            u.cascade_params[0], 0.25,
+            "x = the camera's z-near, not a literal 0.1"
+        );
+        assert_eq!(
+            u.cascade_params[1],
+            1.0 / SHADOW_MAP_RES as f32,
+            "y = PCF texel size"
+        );
+        assert_eq!(
+            u.cascade_params[2], 12.5,
+            "z = elapsed time; 0.0 here freezes the water"
+        );
         assert_eq!(u.cascade_params[3], 0.0, "w = unused");
     }
 
@@ -771,7 +889,13 @@ mod tests {
         assert_eq!(dark.sun_direction[3], 0.0);
 
         let lit = SceneUniforms::new(&SceneFrame {
-            sun: SunFrame { direction: Vec3::new(0.0, -1.0, 0.0), color: [1.0; 4], present: true, angular_radius: 0.0, contact_shadow_length: 0.0 },
+            sun: SunFrame {
+                direction: Vec3::new(0.0, -1.0, 0.0),
+                color: [1.0; 4],
+                present: true,
+                angular_radius: 0.0,
+                contact_shadow_length: 0.0,
+            },
             ..Default::default()
         });
         assert_eq!(lit.sun_direction[3], 1.0);
@@ -781,7 +905,10 @@ mod tests {
     /// per fragment. It must be the inverse of the matrix actually written — the jittered one.
     #[test]
     fn inv_view_proj_inverts_the_matrix_that_was_written() {
-        let u = SceneUniforms::new(&SceneFrame { camera: a_camera(), ..Default::default() });
+        let u = SceneUniforms::new(&SceneFrame {
+            camera: a_camera(),
+            ..Default::default()
+        });
         let vp = Mat4::from_cols_array_2d(&u.view_proj);
         let inv = Mat4::from_cols_array_2d(&u.inv_view_proj);
         let round_trip = vp * inv;
@@ -797,10 +924,19 @@ mod tests {
     /// the fields after it by absolute offset.
     #[test]
     fn the_padding_is_zeroed_and_the_block_is_the_size_the_shaders_expect() {
-        let u = SceneUniforms::new(&SceneFrame { camera: a_camera(), ..Default::default() });
+        let u = SceneUniforms::new(&SceneFrame {
+            camera: a_camera(),
+            ..Default::default()
+        });
         assert_eq!(u._pre_align_pad, 0);
-        assert_eq!(u.wireframe_color, 0, "no wireframe colour asked for: alpha 0, the lit colour");
-        assert_eq!(u.clear_color, DEFAULT_BACKGROUND, "no background asked for is the one default");
+        assert_eq!(
+            u.wireframe_color, 0,
+            "no wireframe colour asked for: alpha 0, the lit colour"
+        );
+        assert_eq!(
+            u.clear_color, DEFAULT_BACKGROUND,
+            "no background asked for is the one default"
+        );
         // Written against MAX_LIGHTS rather than as literals: the light array is the block's only
         // variable-length part, so `FIXED + MAX_LIGHTS * 64` still fails on any *other* field
         // moving — which is what this guards — without needing a hand-recomputed number every time
@@ -808,12 +944,18 @@ mod tests {
         const LIGHT_BYTES: usize = std::mem::size_of::<LightData>(); // 4 × vec4 = 64
         assert_eq!(LIGHT_BYTES, 64);
         // And 4 bytes a light of `light_shadows`.
-        assert_eq!(std::mem::size_of::<SceneUniforms>(), 3312 + MAX_LIGHTS * (LIGHT_BYTES + 4));
+        assert_eq!(
+            std::mem::size_of::<SceneUniforms>(),
+            3312 + MAX_LIGHTS * (LIGHT_BYTES + 4)
+        );
         assert_eq!(
             std::mem::offset_of!(SceneUniforms, inv_view_proj),
             464 + MAX_LIGHTS * LIGHT_BYTES
         );
-        assert_eq!(std::mem::size_of_val(&u.lights) / std::mem::size_of::<LightData>(), MAX_LIGHTS);
+        assert_eq!(
+            std::mem::size_of_val(&u.lights) / std::mem::size_of::<LightData>(),
+            MAX_LIGHTS
+        );
     }
 
     /// The scene block must fit a uniform binding, and nothing checked that it did.
@@ -854,7 +996,11 @@ mod tests {
              before the sky, 656 before the local shadow layers, 3216 before the wetness, 3232 before \
              the rain map)"
         );
-        assert_eq!((UNIFORM_FLOOR - fixed) / per_light, 915, "the light ceiling docs/ENGINE.md quotes");
+        assert_eq!(
+            (UNIFORM_FLOOR - fixed) / per_light,
+            915,
+            "the light ceiling docs/ENGINE.md quotes"
+        );
     }
 
     /// The block carries the frame's local shadows as planned: each light's entry in its slot, each
@@ -863,21 +1009,58 @@ mod tests {
     fn the_block_carries_the_local_shadows_as_planned() {
         use crate::local_shadows::{LocalShadowCaster, LocalShadows, LOCAL_SHADOW_CUBE};
         let off = SceneUniforms::new(&SceneFrame::default());
-        assert!(off.light_shadows.iter().flatten().all(|&e| e == 0), "no plan, no light casts");
+        assert!(
+            off.light_shadows.iter().flatten().all(|&e| e == 0),
+            "no plan, no light casts"
+        );
 
         let local = LocalShadows::plan([
-            (5, LocalShadowCaster::Spot { position: Vec3::Y, direction: Vec3::NEG_Y, outer_angle: 0.5, radius: 9.0 }),
-            (2, LocalShadowCaster::Omni { position: Vec3::X, radius: 7.0 }),
+            (
+                5,
+                LocalShadowCaster::Spot {
+                    position: Vec3::Y,
+                    direction: Vec3::NEG_Y,
+                    outer_angle: 0.5,
+                    radius: 9.0,
+                },
+            ),
+            (
+                2,
+                LocalShadowCaster::Omni {
+                    position: Vec3::X,
+                    radius: 7.0,
+                },
+            ),
         ]);
         let on = SceneUniforms::new(&SceneFrame {
-            shadows: ShadowFrame { local, ..Default::default() },
+            shadows: ShadowFrame {
+                local,
+                ..Default::default()
+            },
             ..Default::default()
         });
-        assert_eq!(on.light_shadows[1][1], 1, "slot 5 is row 1, column 1: the spot's layer 0");
-        assert_eq!(on.light_shadows[0][2], 2 | LOCAL_SHADOW_CUBE, "slot 2: the cube from layer 1");
-        assert_eq!(on.local_shadow_layers[0].view_proj, local.layers()[0].view_proj.to_cols_array_2d());
-        assert_eq!(on.local_shadow_layers[6].params[1], 7.0, "the cube's last face reaches as far as its light");
-        assert_eq!(on.local_shadow_layers[7], crate::gpu_types::LocalShadowLayerRaw::zeroed(), "past the plan, nothing");
+        assert_eq!(
+            on.light_shadows[1][1], 1,
+            "slot 5 is row 1, column 1: the spot's layer 0"
+        );
+        assert_eq!(
+            on.light_shadows[0][2],
+            2 | LOCAL_SHADOW_CUBE,
+            "slot 2: the cube from layer 1"
+        );
+        assert_eq!(
+            on.local_shadow_layers[0].view_proj,
+            local.layers()[0].view_proj.to_cols_array_2d()
+        );
+        assert_eq!(
+            on.local_shadow_layers[6].params[1], 7.0,
+            "the cube's last face reaches as far as its light"
+        );
+        assert_eq!(
+            on.local_shadow_layers[7],
+            crate::gpu_types::LocalShadowLayerRaw::zeroed(),
+            "past the plan, nothing"
+        );
     }
 
     /// The bug this constructor exists for, as an assertion: the post block's depth pair must be
@@ -896,12 +1079,20 @@ mod tests {
     #[test]
     fn underwater_fog_is_all_or_nothing() {
         let dry = PostProcessUniforms::default()
-            .with_underwater(Some(UnderwaterFog { color: [0.1, 0.3, 0.4], density: 0.05 }))
+            .with_underwater(Some(UnderwaterFog {
+                color: [0.1, 0.3, 0.4],
+                density: 0.05,
+            }))
             .with_underwater(None);
-        assert_eq!((dry.underwater, dry.fog_r, dry.fog_density), (0.0, 0.0, 0.0));
+        assert_eq!(
+            (dry.underwater, dry.fog_r, dry.fog_density),
+            (0.0, 0.0, 0.0)
+        );
 
-        let wet = PostProcessUniforms::default()
-            .with_underwater(Some(UnderwaterFog { color: [0.1, 0.3, 0.4], density: 0.05 }));
+        let wet = PostProcessUniforms::default().with_underwater(Some(UnderwaterFog {
+            color: [0.1, 0.3, 0.4],
+            density: 0.05,
+        }));
         assert_eq!(wet.underwater, 1.0);
         assert_eq!([wet.fog_r, wet.fog_g, wet.fog_b], [0.1, 0.3, 0.4]);
         assert_eq!(wet.fog_density, 0.05);
@@ -933,7 +1124,11 @@ mod tests {
         let mut sources = Vec::new();
         collect_rs_files(&workspace.join("crates"), &mut sources);
         collect_rs_files(&workspace.join("demo"), &mut sources);
-        assert!(sources.len() > 100, "source walk found only {} files", sources.len());
+        assert!(
+            sources.len() > 100,
+            "source walk found only {} files",
+            sources.len()
+        );
 
         let this_file = std::path::Path::new(file!()).file_name().unwrap();
         let mut offenders = Vec::new();
@@ -984,7 +1179,9 @@ mod tests {
     }
 
     fn collect_rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {

@@ -43,7 +43,13 @@ pub struct PointerGesture {
 impl Default for PointerGesture {
     /// 6 px of slack, and a double click within 0.3 s and 6 px: a desktop's usual values.
     fn default() -> Self {
-        Self { drag_px: 6.0, double_s: 0.3, double_px: 6.0, pressed_at: None, last_click: None }
+        Self {
+            drag_px: 6.0,
+            double_s: 0.3,
+            double_px: 6.0,
+            pressed_at: None,
+            last_click: None,
+        }
     }
 }
 
@@ -59,11 +65,14 @@ impl PointerGesture {
         let from = self.pressed_at.take()?;
         if from.distance(at) > self.drag_px {
             self.last_click = None;
-            return Some(Gesture::Box { min: from.min(at), max: from.max(at) });
+            return Some(Gesture::Box {
+                min: from.min(at),
+                max: from.max(at),
+            });
         }
-        let double = self
-            .last_click
-            .is_some_and(|(where_, when)| now - when <= self.double_s && where_.distance(at) <= self.double_px);
+        let double = self.last_click.is_some_and(|(where_, when)| {
+            now - when <= self.double_s && where_.distance(at) <= self.double_px
+        });
         // A double click ends the sequence: a third click starts a new one.
         self.last_click = if double { None } else { Some((at, now)) };
         Some(Gesture::Click { at, double })
@@ -90,10 +99,25 @@ mod tests {
     fn a_still_press_is_a_click_and_a_moved_one_a_box() {
         let mut g = PointerGesture::default();
         g.press(Vec2::new(100.0, 100.0));
-        assert_eq!(g.release(Vec2::new(103.0, 101.0), 0.0), Some(Gesture::Click { at: Vec2::new(103.0, 101.0), double: false }));
+        assert_eq!(
+            g.release(Vec2::new(103.0, 101.0), 0.0),
+            Some(Gesture::Click {
+                at: Vec2::new(103.0, 101.0),
+                double: false
+            })
+        );
         g.press(Vec2::new(100.0, 100.0));
-        assert_eq!(g.dragging(Vec2::new(40.0, 150.0)), Some((Vec2::new(40.0, 100.0), Vec2::new(100.0, 150.0))));
-        assert_eq!(g.release(Vec2::new(40.0, 150.0), 1.0), Some(Gesture::Box { min: Vec2::new(40.0, 100.0), max: Vec2::new(100.0, 150.0) }));
+        assert_eq!(
+            g.dragging(Vec2::new(40.0, 150.0)),
+            Some((Vec2::new(40.0, 100.0), Vec2::new(100.0, 150.0)))
+        );
+        assert_eq!(
+            g.release(Vec2::new(40.0, 150.0), 1.0),
+            Some(Gesture::Box {
+                min: Vec2::new(40.0, 100.0),
+                max: Vec2::new(100.0, 150.0)
+            })
+        );
     }
 
     #[test]
@@ -104,10 +128,23 @@ mod tests {
             g.press(at);
             g.release(at, t)
         };
-        assert_eq!(click(&mut g, 1.0), Some(Gesture::Click { at, double: false }));
-        assert_eq!(click(&mut g, 1.2), Some(Gesture::Click { at, double: true }));
-        assert_eq!(click(&mut g, 1.3), Some(Gesture::Click { at, double: false }));
-        assert_eq!(click(&mut g, 2.0), Some(Gesture::Click { at, double: false }), "too slow");
+        assert_eq!(
+            click(&mut g, 1.0),
+            Some(Gesture::Click { at, double: false })
+        );
+        assert_eq!(
+            click(&mut g, 1.2),
+            Some(Gesture::Click { at, double: true })
+        );
+        assert_eq!(
+            click(&mut g, 1.3),
+            Some(Gesture::Click { at, double: false })
+        );
+        assert_eq!(
+            click(&mut g, 2.0),
+            Some(Gesture::Click { at, double: false }),
+            "too slow"
+        );
     }
 
     #[test]

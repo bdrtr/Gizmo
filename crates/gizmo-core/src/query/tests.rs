@@ -1,8 +1,8 @@
 //! Query system unit tests, moved out of query/mod.rs (verbatim, de-indented).
 
-use crate::Entity;
 use super::*;
 use crate::impl_component;
+use crate::Entity;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Position {
@@ -33,9 +33,17 @@ impl_component!(Aligned16);
 fn test_same_type_mut_mut_panics() {
     let mut types = Vec::new();
     // İlk &mut Position — sorunsuz eklenir
-    declare_access(crate::component_key::ComponentKey::of::<Position>(), true, &mut types);
+    declare_access(
+        crate::component_key::ComponentKey::of::<Position>(),
+        true,
+        &mut types,
+    );
     // İkinci &mut Position — PANIC olmalı!
-    declare_access(crate::component_key::ComponentKey::of::<Position>(), true, &mut types);
+    declare_access(
+        crate::component_key::ComponentKey::of::<Position>(),
+        true,
+        &mut types,
+    );
 }
 
 /// `Query<(&Position, &mut Position)>` — one immutable, one mutable access to the same type:
@@ -44,16 +52,32 @@ fn test_same_type_mut_mut_panics() {
 #[should_panic(expected = "Query aliasing UB detected")]
 fn test_same_type_ref_mut_panics() {
     let mut types = Vec::new();
-    declare_access(crate::component_key::ComponentKey::of::<Position>(), false, &mut types); // &Position
-    declare_access(crate::component_key::ComponentKey::of::<Position>(), true, &mut types); // Mut<Position> — PANIC!
+    declare_access(
+        crate::component_key::ComponentKey::of::<Position>(),
+        false,
+        &mut types,
+    ); // &Position
+    declare_access(
+        crate::component_key::ComponentKey::of::<Position>(),
+        true,
+        &mut types,
+    ); // Mut<Position> — PANIC!
 }
 
 /// `Query<(&mut Position, &mut Velocity)>` — different types, must work without problems.
 #[test]
 fn test_different_types_mut_mut_ok() {
     let mut types = Vec::new();
-    declare_access(crate::component_key::ComponentKey::of::<Position>(), true, &mut types);
-    declare_access(crate::component_key::ComponentKey::of::<Velocity>(), true, &mut types);
+    declare_access(
+        crate::component_key::ComponentKey::of::<Position>(),
+        true,
+        &mut types,
+    );
+    declare_access(
+        crate::component_key::ComponentKey::of::<Velocity>(),
+        true,
+        &mut types,
+    );
     assert_eq!(types.len(), 2);
 }
 
@@ -61,8 +85,16 @@ fn test_different_types_mut_mut_ok() {
 #[test]
 fn test_same_type_ref_ref_ok() {
     let mut types = Vec::new();
-    declare_access(crate::component_key::ComponentKey::of::<Position>(), false, &mut types);
-    declare_access(crate::component_key::ComponentKey::of::<Position>(), false, &mut types);
+    declare_access(
+        crate::component_key::ComponentKey::of::<Position>(),
+        false,
+        &mut types,
+    );
+    declare_access(
+        crate::component_key::ComponentKey::of::<Position>(),
+        false,
+        &mut types,
+    );
     assert_eq!(types.len(), 2);
 }
 
@@ -101,10 +133,27 @@ fn an_overwrite_is_changed_and_not_added_in_both_storages() {
     world.begin_change_frame(prev);
     world.add_component(e, Position { x: 2.0, y: 0.0 });
     world.add_component(e, Sparse);
-    assert_eq!(world.query_filtered::<(), Changed<Position>>().iter().count(), 1);
-    assert_eq!(world.query_filtered::<(), Changed<Sparse>>().iter().count(), 1);
-    assert_eq!(world.query_filtered::<(), Added<Position>>().iter().count(), 0, "table");
-    assert_eq!(world.query_filtered::<(), Added<Sparse>>().iter().count(), 0, "sparse");
+    assert_eq!(
+        world
+            .query_filtered::<(), Changed<Position>>()
+            .iter()
+            .count(),
+        1
+    );
+    assert_eq!(
+        world.query_filtered::<(), Changed<Sparse>>().iter().count(),
+        1
+    );
+    assert_eq!(
+        world.query_filtered::<(), Added<Position>>().iter().count(),
+        0,
+        "table"
+    );
+    assert_eq!(
+        world.query_filtered::<(), Added<Sparse>>().iter().count(),
+        0,
+        "sparse"
+    );
 }
 
 /// `Changed<T>`/`Added<T>` now work relative to the reference tick (the last run),
@@ -118,14 +167,26 @@ fn change_detection_is_relative_to_ref_tick() {
 
     // Frame 1: ref=0 → ilk gözlem eklenen bileşeni görür.
     world.begin_change_frame(0);
-    assert_eq!(world.query_filtered::<(), Changed<Position>>().iter().count(), 1);
-    assert_eq!(world.query_filtered::<(), Added<Position>>().iter().count(), 1);
+    assert_eq!(
+        world
+            .query_filtered::<(), Changed<Position>>()
+            .iter()
+            .count(),
+        1
+    );
+    assert_eq!(
+        world.query_filtered::<(), Added<Position>>().iter().count(),
+        1
+    );
 
     // Frame 2: değişiklik yok → Changed boş olmalı.
     let prev = world.tick;
     world.begin_change_frame(prev);
     assert_eq!(
-        world.query_filtered::<(), Changed<Position>>().iter().count(),
+        world
+            .query_filtered::<(), Changed<Position>>()
+            .iter()
+            .count(),
         0,
         "değişiklik olmayan frame'de Changed boş olmalı (eski `==` davranışı her şeyi eşliyordu)"
     );
@@ -137,7 +198,13 @@ fn change_detection_is_relative_to_ref_tick() {
             p.x += 1.0;
         }
     }
-    assert_eq!(world.query_filtered::<(), Changed<Position>>().iter().count(), 1);
+    assert_eq!(
+        world
+            .query_filtered::<(), Changed<Position>>()
+            .iter()
+            .count(),
+        1
+    );
 }
 
 /// `get_entity` validates the generation: the old handle of an entity that was despawned and
@@ -179,7 +246,13 @@ fn iter_chunks_mut_triggers_change_detection() {
     // Referansı bu tick'e ayarla ve frame'i ilerlet (Schedule'ın yaptığı gibi).
     world.begin_change_frame(world.tick);
     // Yazmadan önce: değişiklik yok.
-    assert_eq!(world.query_filtered::<(), Changed<Position>>().iter().count(), 0);
+    assert_eq!(
+        world
+            .query_filtered::<(), Changed<Position>>()
+            .iter()
+            .count(),
+        0
+    );
 
     // Chunked mutable yazma.
     {
@@ -192,7 +265,13 @@ fn iter_chunks_mut_triggers_change_detection() {
     }
 
     // Yazmadan sonra: Changed tetiklenmeli ve değer güncellenmeli.
-    assert_eq!(world.query_filtered::<(), Changed<Position>>().iter().count(), 1);
+    assert_eq!(
+        world
+            .query_filtered::<(), Changed<Position>>()
+            .iter()
+            .count(),
+        1
+    );
     assert_eq!(world.query::<&Position>().get(e).map(|p| p.x), Some(11.0));
 }
 
@@ -215,14 +294,38 @@ fn sparse_set_change_detection_tracks_ticks() {
 
     // Frame 1: ref=0 → eklenen bileşen Added ve Changed olarak görülmeli.
     world.begin_change_frame(0);
-    assert_eq!(world.query_filtered::<(), Added<SparseComp>>().iter().count(), 1);
-    assert_eq!(world.query_filtered::<(), Changed<SparseComp>>().iter().count(), 1);
+    assert_eq!(
+        world
+            .query_filtered::<(), Added<SparseComp>>()
+            .iter()
+            .count(),
+        1
+    );
+    assert_eq!(
+        world
+            .query_filtered::<(), Changed<SparseComp>>()
+            .iter()
+            .count(),
+        1
+    );
 
     // Frame 2: değişiklik yok → ikisi de boş (eski davranış burada hep 1 verirdi).
     let prev = world.tick;
     world.begin_change_frame(prev);
-    assert_eq!(world.query_filtered::<(), Changed<SparseComp>>().iter().count(), 0);
-    assert_eq!(world.query_filtered::<(), Added<SparseComp>>().iter().count(), 0);
+    assert_eq!(
+        world
+            .query_filtered::<(), Changed<SparseComp>>()
+            .iter()
+            .count(),
+        0
+    );
+    assert_eq!(
+        world
+            .query_filtered::<(), Added<SparseComp>>()
+            .iter()
+            .count(),
+        0
+    );
 
     // Frame 2 içinde mutasyon → Changed yeniden tetiklenmeli.
     {
@@ -231,7 +334,13 @@ fn sparse_set_change_detection_tracks_ticks() {
             c.0 += 10;
         }
     }
-    assert_eq!(world.query_filtered::<(), Changed<SparseComp>>().iter().count(), 1);
+    assert_eq!(
+        world
+            .query_filtered::<(), Changed<SparseComp>>()
+            .iter()
+            .count(),
+        1
+    );
     assert_eq!(world.query::<&SparseComp>().get(e).map(|c| c.0), Some(11));
 }
 
@@ -277,7 +386,11 @@ fn sparse_query_mixed_presence_narrows_correctly() {
         let q = world.query::<&SparseC>();
         let mut vals: Vec<i32> = q.iter().map(|s| s.0).collect();
         vals.sort();
-        assert_eq!(vals, vec![0, 10, 20], "sparse query leaked/dropped rows under mixed presence");
+        assert_eq!(
+            vals,
+            vec![0, 10, 20],
+            "sparse query leaked/dropped rows under mixed presence"
+        );
     }
     // (&TableC, &SparseC): only the 3 with both.
     assert_eq!(
@@ -287,12 +400,18 @@ fn sparse_query_mixed_presence_narrows_correctly() {
     );
     // With<SparseC> keeps 3; Without<SparseC> keeps the 2 table-only.
     assert_eq!(
-        world.query_filtered::<&TableC, With<SparseC>>().iter().count(),
+        world
+            .query_filtered::<&TableC, With<SparseC>>()
+            .iter()
+            .count(),
         3,
         "With<Sparse> miscounted"
     );
     assert_eq!(
-        world.query_filtered::<&TableC, Without<SparseC>>().iter().count(),
+        world
+            .query_filtered::<&TableC, Without<SparseC>>()
+            .iter()
+            .count(),
         2,
         "Without<Sparse> miscounted"
     );
@@ -326,7 +445,10 @@ fn get_alone_lists_no_archetypes_and_answers_as_iter_does() {
     assert_eq!(q.get(both).map(|p| p.x), Some(1.0));
     assert_eq!(q.get(pos_only).map(|p| p.x), Some(2.0));
     assert!(q.get(vel_only).is_none());
-    assert!(q.matching_archetypes.get().is_none(), "get alone listed the archetypes");
+    assert!(
+        q.matching_archetypes.get().is_none(),
+        "get alone listed the archetypes"
+    );
     assert_eq!(q.iter().count(), 2);
     assert!(q.matching_archetypes.get().is_some(), "walking lists them");
     // (with the list: the same answers)
@@ -358,18 +480,34 @@ fn get_honours_table_with_without_like_iter() {
 
     // With<Velocity>: iter skips e ⇒ get/get_entity/contains must all agree (skip).
     let q = world.query_filtered::<&Position, With<Velocity>>();
-    assert_eq!(q.iter().count(), 0, "iter should skip the Velocity-less entity");
+    assert_eq!(
+        q.iter().count(),
+        0,
+        "iter should skip the Velocity-less entity"
+    );
     assert!(q.get(e).is_none(), "get() must honour With<Velocity>");
-    assert!(q.get(e).is_none(), "get_entity() must honour With<Velocity>");
+    assert!(
+        q.get(e).is_none(),
+        "get_entity() must honour With<Velocity>"
+    );
     assert!(!q.contains(e), "contains() must honour With<Velocity>");
 
     // Without<Velocity>: iter yields e ⇒ get/contains must also yield it (consistency both ways).
     let q2 = world.query_filtered::<&Position, Without<Velocity>>();
-    assert_eq!(q2.iter().count(), 1, "iter should include the Velocity-less entity");
-    assert!(q2.get(e).is_some(), "get() must include under Without<Velocity>");
-    assert!(q2.contains(e), "contains() must include under Without<Velocity>");
+    assert_eq!(
+        q2.iter().count(),
+        1,
+        "iter should include the Velocity-less entity"
+    );
+    assert!(
+        q2.get(e).is_some(),
+        "get() must include under Without<Velocity>"
+    );
+    assert!(
+        q2.contains(e),
+        "contains() must include under Without<Velocity>"
+    );
 }
-
 
 // =========================================================================
 // DEFAULT QUERY FILTERS
@@ -377,11 +515,11 @@ fn get_honours_table_with_without_like_iter() {
 
 #[cfg(test)]
 mod default_filter_tests {
-    use crate::Entity;
-use crate::impl_component;
+    use crate::impl_component;
     use crate::query::{IgnoreDefaultFilters, Query, With, Without};
     use crate::system::{IntoSystemConfig, ResMut, Schedule};
     use crate::world::World;
+    use crate::Entity;
 
     #[derive(Clone, Copy)]
     struct Disabled;
@@ -464,7 +602,9 @@ use crate::impl_component;
 
         let mut world = world_with_one_disabled(true);
         run_once(&mut world, both.into_config());
-        let seen = world.get_resource::<Seen>().map(|s| (s.filtered, s.hatched));
+        let seen = world
+            .get_resource::<Seen>()
+            .map(|s| (s.filtered, s.hatched));
         assert_eq!(
             seen,
             Some((2, 3)),
@@ -509,7 +649,11 @@ use crate::impl_component;
             "`World::query_unchecked` with `&mut T` was filtered — this is what the editor inspector uses",
         );
         drop(borrowed);
-        assert_eq!(world.query_mut::<&mut Hp>().iter_mut().count(), 3, "`World::query`");
+        assert_eq!(
+            world.query_mut::<&mut Hp>().iter_mut().count(),
+            3,
+            "`World::query`"
+        );
         assert_eq!(
             Some(world.query_cached::<&Hp>().iter().count()),
             Some(3),
@@ -525,10 +669,7 @@ use crate::impl_component;
     #[test]
     fn or_forwards_the_opt_out() {
         use crate::query::Or;
-        fn through_or(
-            q: Query<&Hp, Or<IgnoreDefaultFilters, With<Hp>>>,
-            mut seen: ResMut<Seen>,
-        ) {
+        fn through_or(q: Query<&Hp, Or<IgnoreDefaultFilters, With<Hp>>>, mut seen: ResMut<Seen>) {
             seen.filtered = q.iter().count();
         }
 
@@ -574,7 +715,10 @@ use crate::impl_component;
         assert_eq!(a.iter_ids, vec![0, 2], "iter");
         assert_eq!(a.count, 2, "count");
         assert!(!a.got_disabled, "`get` returned the entity `iter` skipped");
-        assert!(!a.contains_disabled, "`contains` claimed the entity `iter` skipped");
+        assert!(
+            !a.contains_disabled,
+            "`contains` claimed the entity `iter` skipped"
+        );
         assert_eq!(
             a.chunk_total, 2,
             "chunk iteration disagreed with `iter` — a filtered archetype is still being visited",
@@ -790,21 +934,35 @@ fn queries_share_the_world_s_archetype_list_and_it_follows_new_and_removed_arche
 
     let (q1, q2) = (world.query::<&Position>(), world.query::<&Position>());
     assert_eq!((q1.iter().count(), q2.iter().count()), (1, 1));
-    let (l1, l2) = (q1.matching_archetypes.get().unwrap(), q2.matching_archetypes.get().unwrap());
-    assert!(std::sync::Arc::ptr_eq(l1, l2), "one list for one query type");
+    let (l1, l2) = (
+        q1.matching_archetypes.get().unwrap(),
+        q2.matching_archetypes.get().unwrap(),
+    );
+    assert!(
+        std::sync::Arc::ptr_eq(l1, l2),
+        "one list for one query type"
+    );
     drop((q1, q2));
 
     // A new archetype, `(Position, Velocity)`: the next query sees both.
     let b = world.spawn();
     world.add_component(b, Position { x: 1.0, y: 1.0 });
     world.add_component(b, Velocity { x: 1.0, y: 1.0 });
-    assert_eq!(world.query::<&Position>().iter().count(), 2, "answered from the list before `(Position, Velocity)`");
+    assert_eq!(
+        world.query::<&Position>().iter().count(),
+        2,
+        "answered from the list before `(Position, Velocity)`"
+    );
 
     // `v` gone and its archetype collected: the archetypes after it are renumbered.
     world.despawn(v);
     world.compact();
     let q = world.query::<&Position>();
-    assert_eq!(q.iter().count(), 2, "answered from the list before the renumbering");
+    assert_eq!(
+        q.iter().count(),
+        2,
+        "answered from the list before the renumbering"
+    );
     assert_eq!(q.get(b).map(|p| p.x), Some(1.0));
     assert_eq!(world.query::<&Velocity>().iter().count(), 1);
 }
@@ -821,10 +979,19 @@ fn set_if_neq_marks_only_a_value_that_moved() {
     world.begin_change_frame(prev);
     {
         let mut q = world.query_mut::<&mut Position>();
-        assert!(!q.get_mut(a).unwrap().set_if_neq(Position { x: 1.0, y: 0.0 }));
-        assert!(q.get_mut(b).unwrap().set_if_neq(Position { x: 3.0, y: 0.0 }));
+        assert!(!q
+            .get_mut(a)
+            .unwrap()
+            .set_if_neq(Position { x: 1.0, y: 0.0 }));
+        assert!(q
+            .get_mut(b)
+            .unwrap()
+            .set_if_neq(Position { x: 3.0, y: 0.0 }));
     }
-    let changed: Vec<Entity> = world.query_filtered::<Entity, crate::query::Changed<Position>>().iter().collect();
+    let changed: Vec<Entity> = world
+        .query_filtered::<Entity, crate::query::Changed<Position>>()
+        .iter()
+        .collect();
     assert_eq!(changed, vec![b]);
     assert_eq!(world.get::<Position>(b).map(|p| p.x), Some(3.0));
 }
@@ -851,9 +1018,15 @@ fn an_optional_component_is_some_where_present_and_none_elsewhere() {
     world.spawn_bundle((Velocity { x: 9.0, y: 0.0 },));
 
     let q = world.query::<(Entity, &Position, Option<&Velocity>)>();
-    let mut seen: Vec<(u32, Option<f32>)> = q.iter().map(|(entity, _, v)| (entity.id(), v.map(|v| v.x))).collect();
+    let mut seen: Vec<(u32, Option<f32>)> = q
+        .iter()
+        .map(|(entity, _, v)| (entity.id(), v.map(|v| v.x)))
+        .collect();
     seen.sort_by_key(|(id, _)| *id);
-    assert_eq!(seen, vec![(a.id(), Some(5.0)), (b.id(), None), (c.id(), Some(7.0))]);
+    assert_eq!(
+        seen,
+        vec![(a.id(), Some(5.0)), (b.id(), None), (c.id(), Some(7.0))]
+    );
     assert_eq!(q.get(b).map(|(_, _, v)| v.is_none()), Some(true));
 }
 
@@ -889,7 +1062,13 @@ fn an_optional_mut_writes_and_marks_the_change() {
         }
     }
     assert_eq!(world.query::<&Velocity>().get(a).map(|v| v.x), Some(10.0));
-    assert_eq!(world.query_filtered::<(), Changed<Velocity>>().iter().count(), 1);
+    assert_eq!(
+        world
+            .query_filtered::<(), Changed<Velocity>>()
+            .iter()
+            .count(),
+        1
+    );
 }
 
 /// An optional access is still an access: beside a writer of the same type it is the aliasing
@@ -905,7 +1084,10 @@ fn an_optional_read_beside_a_writer_of_the_same_type_is_rejected() {
 fn an_optional_mut_declares_a_write() {
     let mut types = Vec::new();
     <Option<&mut Velocity> as WorldQuery>::check_aliasing(&mut types);
-    assert_eq!(types, vec![(crate::component_key::ComponentKey::of::<Velocity>(), true)]);
+    assert_eq!(
+        types,
+        vec![(crate::component_key::ComponentKey::of::<Velocity>(), true)]
+    );
 }
 
 /// A table column is a whole-archetype slice or nothing; a sparse one is refused, like the sparse
@@ -986,17 +1168,29 @@ fn single_mut_writes_the_one_row_and_marks_nothing_on_refusal() {
         p.x = 5.0;
     }
     assert_eq!(world.query::<&Position>().get(a).map(|p| p.x), Some(5.0));
-    assert_eq!(world.query_filtered::<(), Changed<Position>>().iter().count(), 1);
+    assert_eq!(
+        world
+            .query_filtered::<(), Changed<Position>>()
+            .iter()
+            .count(),
+        1
+    );
 
     let b = world.spawn();
     world.add_component(b, Position { x: 2.0, y: 0.0 });
     world.begin_change_frame(world.tick);
     {
         let mut q = world.query_mut::<&mut Position>();
-        assert_eq!(q.single_mut().err(), Some(QuerySingleError::MultipleEntities));
+        assert_eq!(
+            q.single_mut().err(),
+            Some(QuerySingleError::MultipleEntities)
+        );
     }
     assert_eq!(
-        world.query_filtered::<(), Changed<Position>>().iter().count(),
+        world
+            .query_filtered::<(), Changed<Position>>()
+            .iter()
+            .count(),
         0,
         "a refused single_mut must not mark either row"
     );
@@ -1016,10 +1210,17 @@ fn entity_is_a_query_term() {
 
     world.despawn(a);
     let c = world.spawn_bundle((Position { x: 3.0, y: 0.0 },));
-    assert_eq!(c.id(), a.id(), "the id is recycled, which is the case being tested");
+    assert_eq!(
+        c.id(),
+        a.id(),
+        "the id is recycled, which is the case being tested"
+    );
     let q = world.query::<crate::entity::Entity>();
     let all: Vec<_> = q.iter().collect();
-    assert!(all.contains(&c) && !all.contains(&a), "the row holds the new handle: {all:?}");
+    assert!(
+        all.contains(&c) && !all.contains(&a),
+        "the row holds the new handle: {all:?}"
+    );
 }
 
 /// **`get` with a handle never reaches the entity that got a dead one's id;** with a raw id it does,
@@ -1030,7 +1231,11 @@ fn get_with_a_dead_handle_does_not_reach_the_new_owner_of_its_id() {
     let old = world.spawn_bundle((Position { x: 1.0, y: 0.0 },));
     world.despawn(old);
     let new = world.spawn_bundle((Position { x: 2.0, y: 0.0 },));
-    assert_eq!(new.id(), old.id(), "the id is recycled, which is the case being tested");
+    assert_eq!(
+        new.id(),
+        old.id(),
+        "the id is recycled, which is the case being tested"
+    );
 
     assert!(world.query_mut::<&mut Position>().get_mut(old).is_none());
     let q = world.query::<&Position>();
@@ -1038,7 +1243,11 @@ fn get_with_a_dead_handle_does_not_reach_the_new_owner_of_its_id() {
     assert!(!q.contains(old));
     assert!(q.contains(new));
     assert_eq!(q.get(new).map(|p| p.x), Some(2.0));
-    assert_eq!(q.get(new).map(|p| p.x), Some(2.0), "a raw id still reads whoever holds the slot");
+    assert_eq!(
+        q.get(new).map(|p| p.x),
+        Some(2.0),
+        "a raw id still reads whoever holds the slot"
+    );
 }
 
 /// **A handle follows its entity, an id follows whoever holds the slot.** `World::live` and
@@ -1056,11 +1265,19 @@ fn live_and_get_refuse_a_dead_handle_and_entity_names_the_new_occupant() {
     assert_eq!(world.entity(old.id()), None, "an empty slot names nobody");
 
     let new = world.spawn_bundle((Position { x: 2.0, y: 0.0 },));
-    assert_eq!(new.id(), old.id(), "the id is recycled, which is the case being tested");
+    assert_eq!(
+        new.id(),
+        old.id(),
+        "the id is recycled, which is the case being tested"
+    );
     assert_ne!(new, old);
     assert_eq!(world.live(old), None, "the old handle stays dead");
     assert_eq!(world.live(new), Some(new));
-    assert_eq!(world.entity(old.id()), Some(new), "the id means whoever holds it now");
+    assert_eq!(
+        world.entity(old.id()),
+        Some(new),
+        "the id means whoever holds it now"
+    );
 
     let q = world.query::<&Position>();
     assert!(q.get(old).is_none() && !q.contains(old));
@@ -1081,7 +1298,11 @@ fn entity_finds_the_handle_after_its_row_moved() {
     assert_eq!(world.entity(c.id()), Some(c), "c took a's row");
     assert_eq!(world.entity(b.id()), Some(b));
     world.add_component(b, Velocity { x: 0.0, y: 0.0 });
-    assert_eq!(world.entity(b.id()), Some(b), "b moved to another archetype");
+    assert_eq!(
+        world.entity(b.id()),
+        Some(b),
+        "b moved to another archetype"
+    );
     assert_eq!(world.entity(c.id()), Some(c));
 }
 
@@ -1106,9 +1327,15 @@ fn a_filter_is_a_second_parameter_and_not_part_of_the_item() {
     assert_eq!(q.iter().map(|p| p.x).collect::<Vec<_>>(), [1.0]);
 
     // No data at all: the rows are still there to count.
-    assert_eq!(world.query_filtered::<(), With<Velocity>>().iter().count(), 1);
+    assert_eq!(
+        world.query_filtered::<(), With<Velocity>>().iter().count(),
+        1
+    );
     // The handle is data like any other.
-    assert_eq!(world.query_filtered::<Entity, With<Velocity>>().single(), Ok(moving));
+    assert_eq!(
+        world.query_filtered::<Entity, With<Velocity>>().single(),
+        Ok(moving)
+    );
 }
 
 /// A tuple of filters all have to hold, and `Or` still means either.
@@ -1146,12 +1373,26 @@ fn a_filtered_query_writes_and_declares_what_it_filters_on() {
         }
     }
     assert_eq!(world.query::<&Position>().get(a).map(|p| p.x), Some(9.0));
-    assert_eq!(world.query::<&Position>().iter().filter(|p| p.x == 2.0).count(), 1, "the other row is untouched");
+    assert_eq!(
+        world
+            .query::<&Position>()
+            .iter()
+            .filter(|p| p.x == 2.0)
+            .count(),
+        1,
+        "the other row is untouched"
+    );
 
     let mut info = crate::system::AccessInfo::new();
     <Query<'static, &'static mut Position, Changed<Velocity>> as crate::system::SystemParam>::get_access_info(&mut info);
-    assert!(info.component_writes.contains(&crate::component_key::ComponentKey::of::<Position>()));
-    assert!(info.component_reads.contains(&crate::component_key::ComponentKey::of::<Velocity>()), "a tick filter reads its ticks");
+    assert!(info
+        .component_writes
+        .contains(&crate::component_key::ComponentKey::of::<Position>()));
+    assert!(
+        info.component_reads
+            .contains(&crate::component_key::ComponentKey::of::<Velocity>()),
+        "a tick filter reads its ticks"
+    );
 }
 
 /// `for x in &q` and `for x in &mut q`, as anyone coming from a Rust collection writes them.
@@ -1214,7 +1455,14 @@ fn every_bulk_write_path_fires_the_hooks() {
 #[test]
 fn a_type_without_hooks_still_spawns_in_bulk() {
     let mut world = World::new();
-    let batch: Vec<Entity> = world.spawn_batch((0..4).map(|i| (Position { x: i as f32, y: 0.0 },))).collect();
+    let batch: Vec<Entity> = world
+        .spawn_batch((0..4).map(|i| {
+            (Position {
+                x: i as f32,
+                y: 0.0,
+            },)
+        }))
+        .collect();
     assert_eq!(batch.len(), 4);
     let q = world.query::<&Position>();
     assert_eq!(q.iter().map(|p| p.x).sum::<f32>(), 6.0);
@@ -1276,12 +1524,22 @@ mod named_query_data {
     fn a_named_read_only_query_reads() {
         let (w, a, b, no_health) = world();
         let q = w.query::<Seen>();
-        let mut rows: Vec<(Entity, f32, bool)> = q.iter().map(|s: SeenItem<'_>| (s.entity, s.position.0, s.shield.is_some())).collect();
+        let mut rows: Vec<(Entity, f32, bool)> = q
+            .iter()
+            .map(|s: SeenItem<'_>| (s.entity, s.position.0, s.shield.is_some()))
+            .collect();
         rows.sort_by(|l, r| l.1.total_cmp(&r.1));
-        assert_eq!(rows, [(a, 1.0, false), (b, 2.0, true), (no_health, 3.0, false)]);
+        assert_eq!(
+            rows,
+            [(a, 1.0, false), (b, 2.0, true), (no_health, 3.0, false)]
+        );
         assert_eq!(q.get(b).map(|s| s.position.0), Some(2.0));
         assert_eq!(w.query::<OnlyOne>().iter().count(), 3, "one term works too");
-        let sum: f32 = w.query_filtered::<OnlyOne, With<Enemy>>().iter().map(|o| o.position.0).sum();
+        let sum: f32 = w
+            .query_filtered::<OnlyOne, With<Enemy>>()
+            .iter()
+            .map(|o| o.position.0)
+            .sum();
         assert_eq!(sum, 2.0, "a filter sits beside it");
     }
 
@@ -1299,7 +1557,10 @@ mod named_query_data {
         }
         assert_eq!(w.get::<Health>(a).map(|h| h.0), Some(10), "the filter held");
         assert_eq!(w.get::<Health>(b).map(|h| h.0), Some(18));
-        let changed: Vec<Entity> = w.query_filtered::<Entity, Changed<Health>>().iter().collect();
+        let changed: Vec<Entity> = w
+            .query_filtered::<Entity, Changed<Health>>()
+            .iter()
+            .collect();
         assert_eq!(changed, [b]);
     }
 

@@ -115,7 +115,11 @@ impl Frame {
     fn at(&self, x: u32, y: u32) -> (u8, u8, u8) {
         let i = ((y * W + x) * BPP) as usize;
         let (a, b, c) = (self.pixels[i], self.pixels[i + 1], self.pixels[i + 2]);
-        if self.bgra { (c, b, a) } else { (a, b, c) }
+        if self.bgra {
+            (c, b, a)
+        } else {
+            (a, b, c)
+        }
     }
 
     fn luma(&self, x: u32, y: u32) -> f32 {
@@ -146,7 +150,9 @@ fn render_scene(albedo: Vec4) -> Option<Frame> {
         return None;
     }
     if pollster::block_on(Renderer::headless_adapter_is_software()) {
-        eprintln!("skipping: software adapter — it compiles these pipelines and cannot finish them");
+        eprintln!(
+            "skipping: software adapter — it compiles these pipelines and cannot finish them"
+        );
         return None;
     }
 
@@ -185,7 +191,11 @@ fn render_scene(albedo: Vec4) -> Option<Frame> {
 
         // The editor camera, on -X looking toward +X (yaw 0 → front = +X).
         let cam = world.spawn();
-        world.add_component(cam, Transform::new(Vec3::new(-6.0, 0.0, 0.0)).with_rotation(gizmo::renderer::components::Camera::rotation_from(0.0, 0.0)));
+        world.add_component(
+            cam,
+            Transform::new(Vec3::new(-6.0, 0.0, 0.0))
+                .with_rotation(gizmo::renderer::components::Camera::rotation_from(0.0, 0.0)),
+        );
         world.add_component(cam, GlobalTransform::default());
         world.add_component(
             cam,
@@ -193,7 +203,8 @@ fn render_scene(albedo: Vec4) -> Option<Frame> {
                 std::f32::consts::FRAC_PI_4,
                 0.1,
                 1000.0,
-                true),
+                true,
+            ),
         );
 
         // A sun, so the cube is lit rather than ambient-only.
@@ -218,7 +229,11 @@ fn render_scene(albedo: Vec4) -> Option<Frame> {
         let format = renderer.config.format;
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("studio-pixel-target"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -255,7 +270,11 @@ fn render_scene(albedo: Vec4) -> Option<Frame> {
                     rows_per_image: Some(H),
                 },
             },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit(std::iter::once(encoder.finish()));
 
@@ -264,19 +283,22 @@ fn render_scene(albedo: Vec4) -> Option<Frame> {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = renderer
-            .device
-            .poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("readback channel").expect("readback");
-        let pixels = slice.get_mapped_range()
-        // wgpu 30 made this fallible; the range is the whole buffer the test just mapped.
-        .expect("a just-mapped buffer's full range is always valid").to_vec();
+        let pixels = slice
+            .get_mapped_range()
+            // wgpu 30 made this fallible; the range is the whole buffer the test just mapped.
+            .expect("a just-mapped buffer's full range is always valid")
+            .to_vec();
         staging.unmap();
 
-        Some(Frame { pixels, bgra: matches!(
-            format.remove_srgb_suffix(),
-            wgpu::TextureFormat::Bgra8Unorm
-        ) })
+        Some(Frame {
+            pixels,
+            bgra: matches!(format.remove_srgb_suffix(), wgpu::TextureFormat::Bgra8Unorm),
+        })
     })
 }
 
@@ -417,14 +439,23 @@ fn the_editor_casts_a_shadow_onto_the_ground() {
         world.add_component(cube, MeshRenderer::new());
 
         let cam = world.spawn();
-        world.add_component(cam, Transform::new(Vec3::new(0.0, 10.0, 10.0)).with_rotation(gizmo::renderer::components::Camera::rotation_from(-std::f32::consts::FRAC_PI_2, -0.6)));
+        world.add_component(
+            cam,
+            Transform::new(Vec3::new(0.0, 10.0, 10.0)).with_rotation(
+                gizmo::renderer::components::Camera::rotation_from(
+                    -std::f32::consts::FRAC_PI_2,
+                    -0.6,
+                ),
+            ),
+        );
         world.add_component(
             cam,
             gizmo::renderer::components::Camera::new(
                 std::f32::consts::FRAC_PI_4,
                 0.1,
                 1000.0,
-                true),
+                true,
+            ),
         );
 
         // Tilted so the shadow lands beside the cube rather than under it, where the cube's own
@@ -454,7 +485,11 @@ fn the_editor_casts_a_shadow_onto_the_ground() {
         let format = renderer.config.format;
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("studio-shadow-target"),
-            size: wgpu::Extent3d { width: S, height: S, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: S,
+                height: S,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -490,7 +525,11 @@ fn the_editor_casts_a_shadow_onto_the_ground() {
                     rows_per_image: Some(S),
                 },
             },
-            wgpu::Extent3d { width: S, height: S, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: S,
+                height: S,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit(std::iter::once(enc.finish()));
 
@@ -499,15 +538,21 @@ fn the_editor_casts_a_shadow_onto_the_ground() {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = renderer
-            .device
-            .poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("readback channel").expect("readback");
-        let pixels = slice.get_mapped_range()
-        // wgpu 30 made this fallible; the range is the whole buffer the test just mapped.
-        .expect("a just-mapped buffer's full range is always valid").to_vec();
+        let pixels = slice
+            .get_mapped_range()
+            // wgpu 30 made this fallible; the range is the whole buffer the test just mapped.
+            .expect("a just-mapped buffer's full range is always valid")
+            .to_vec();
         staging.unmap();
-        (pixels, matches!(format.remove_srgb_suffix(), wgpu::TextureFormat::Bgra8Unorm))
+        (
+            pixels,
+            matches!(format.remove_srgb_suffix(), wgpu::TextureFormat::Bgra8Unorm),
+        )
     });
 
     let (pixels, bgra) = frame;
@@ -588,21 +633,37 @@ fn render_with_world(
 
         // Editor camera: looking AT the cube from -X.
         let editor_cam = world.spawn();
-        world.add_component(editor_cam, Transform::new(Vec3::new(-6.0, 0.0, 0.0)).with_rotation(gizmo::renderer::components::Camera::rotation_from(0.0, 0.0)));
+        world.add_component(
+            editor_cam,
+            Transform::new(Vec3::new(-6.0, 0.0, 0.0))
+                .with_rotation(gizmo::renderer::components::Camera::rotation_from(0.0, 0.0)),
+        );
         world.add_component(
             editor_cam,
             gizmo::renderer::components::Camera::new(
-                std::f32::consts::FRAC_PI_4, 0.1, 1000.0, true),
+                std::f32::consts::FRAC_PI_4,
+                0.1,
+                1000.0,
+                true,
+            ),
         );
 
         // Game camera: same direction, four times further back, so the cube it sees is a
         // fraction of the size — a difference no shared render can produce.
         let game_cam = world.spawn();
-        world.add_component(game_cam, Transform::new(Vec3::new(-25.0, 0.0, 0.0)).with_rotation(gizmo::renderer::components::Camera::rotation_from(0.0, 0.0)));
+        world.add_component(
+            game_cam,
+            Transform::new(Vec3::new(-25.0, 0.0, 0.0))
+                .with_rotation(gizmo::renderer::components::Camera::rotation_from(0.0, 0.0)),
+        );
         world.add_component(
             game_cam,
             gizmo::renderer::components::Camera::new(
-                std::f32::consts::FRAC_PI_4, 0.1, 1000.0, false),
+                std::f32::consts::FRAC_PI_4,
+                0.1,
+                1000.0,
+                false,
+            ),
         );
 
         let sun = world.spawn_bundle(gizmo::prelude::DirectionalLightBundle::default());
@@ -616,13 +677,21 @@ fn render_with_world(
         let make_target = |label: &str, device: &wgpu::Device, format: wgpu::TextureFormat| {
             let t = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
-                size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: W,
+                    height: H,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &if format.is_srgb() { vec![format.remove_srgb_suffix()] } else { Vec::new() },
+                view_formats: &if format.is_srgb() {
+                    vec![format.remove_srgb_suffix()]
+                } else {
+                    Vec::new()
+                },
             });
             let v = t.create_view(&wgpu::TextureViewDescriptor::default());
             (t, v)
@@ -675,7 +744,14 @@ fn render_with_world(
         let mut enc = renderer
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        execute_render_pipeline(&mut world, &state, &mut enc, &scratch_view, &mut renderer, 0.0);
+        execute_render_pipeline(
+            &mut world,
+            &state,
+            &mut enc,
+            &scratch_view,
+            &mut renderer,
+            0.0,
+        );
 
         let read = |tex: &wgpu::Texture, enc: &mut wgpu::CommandEncoder, device: &wgpu::Device| {
             let buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -699,7 +775,11 @@ fn render_with_world(
                         rows_per_image: Some(H),
                     },
                 },
-                wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+                wgpu::Extent3d {
+                    width: W,
+                    height: H,
+                    depth_or_array_layers: 1,
+                },
             );
             buf
         };
@@ -713,22 +793,34 @@ fn render_with_world(
             slice.map_async(wgpu::MapMode::Read, move |r| {
                 let _ = tx.send(r);
             });
-            let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+            let _ = device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            });
             rx.recv().expect("channel").expect("map");
-            let v = slice.get_mapped_range()
-        // wgpu 30 made this fallible; the range is the whole buffer the test just mapped.
-        .expect("a just-mapped buffer's full range is always valid").to_vec();
+            let v = slice
+                .get_mapped_range()
+                // wgpu 30 made this fallible; the range is the whole buffer the test just mapped.
+                .expect("a just-mapped buffer's full range is always valid")
+                .to_vec();
             buf.unmap();
             v
         };
-        (fetch(&scene_buf, &renderer.device), fetch(&game_buf, &renderer.device))
+        (
+            fetch(&scene_buf, &renderer.device),
+            fetch(&game_buf, &renderer.device),
+        )
     })
 }
 
 /// How many bytes of the two targets differ. Counted rather than compared with `assert_ne!`,
 /// because a failure there prints two 64 KB byte arrays into the log and buries its own message.
 fn target_difference(scene_px: &[u8], game_px: &[u8]) -> usize {
-    scene_px.iter().zip(game_px.iter()).filter(|(a, b)| a != b).count()
+    scene_px
+        .iter()
+        .zip(game_px.iter())
+        .filter(|(a, b)| a != b)
+        .count()
 }
 
 /// The Game panel shows the game camera, not a copy of the scene view.
@@ -793,18 +885,22 @@ fn the_game_view_draws_what_the_game_draws_hud_included() {
         return;
     }
     // A pure-blue HUD box over the panel's middle, above everything.
-    let (scene_px, game_px) = render_with_world(true, |_| {}, |world| {
-        world.spawn_bundle((
-            gizmo::ui::Node {
-                position: gizmo::math::Vec2::new(W as f32 * 0.25, H as f32 * 0.25),
-                size: gizmo::math::Vec2::new(W as f32 * 0.5, H as f32 * 0.5),
-                visible: true,
-                ..Default::default()
-            },
-            gizmo::ui::BackgroundColor(Vec4::new(0.0, 0.0, 1.0, 1.0)),
-            gizmo::ui::ZIndex(1000),
-        ));
-    });
+    let (scene_px, game_px) = render_with_world(
+        true,
+        |_| {},
+        |world| {
+            world.spawn_bundle((
+                gizmo::ui::Node {
+                    position: gizmo::math::Vec2::new(W as f32 * 0.25, H as f32 * 0.25),
+                    size: gizmo::math::Vec2::new(W as f32 * 0.5, H as f32 * 0.5),
+                    visible: true,
+                    ..Default::default()
+                },
+                gizmo::ui::BackgroundColor(Vec4::new(0.0, 0.0, 1.0, 1.0)),
+                gizmo::ui::ZIndex(1000),
+            ));
+        },
+    );
     // Whatever the target's channel order (RGBA or BGRA), a pure blue is one of the two outer
     // channels high and the other two low.
     let blue = |px: &[u8]| {
@@ -841,22 +937,49 @@ fn editor_furniture_is_in_the_scene_panel_and_not_the_game_panel() {
     }
     // A bright green unlit cube above the scene's red one, in view of both cameras: the helper's
     // cube's mesh and material, recoloured.
-    let (scene_px, game_px) = render_with_world(true, |_| {}, |world| {
-        let mesh = world.query::<&gizmo::renderer::components::Mesh>().iter().next().cloned().expect("the helper's cube");
-        let mat = world.query::<&Material>().iter().next().cloned().expect("the helper's cube's material");
-        let icon = world.spawn();
-        world.add_component(icon, Transform::new(Vec3::new(0.0, 1.6, 0.0)).with_scale(Vec3::splat(0.4)));
-        world.add_component(icon, mesh);
-        world.add_component(icon, mat.with_unlit(Vec4::new(0.0, 4.0, 0.0, 1.0)));
-        world.add_component(icon, MeshRenderer::new());
-        world.add_component(icon, gizmo::core::component::EditorOnly);
-    });
+    let (scene_px, game_px) = render_with_world(
+        true,
+        |_| {},
+        |world| {
+            let mesh = world
+                .query::<&gizmo::renderer::components::Mesh>()
+                .iter()
+                .next()
+                .cloned()
+                .expect("the helper's cube");
+            let mat = world
+                .query::<&Material>()
+                .iter()
+                .next()
+                .cloned()
+                .expect("the helper's cube's material");
+            let icon = world.spawn();
+            world.add_component(
+                icon,
+                Transform::new(Vec3::new(0.0, 1.6, 0.0)).with_scale(Vec3::splat(0.4)),
+            );
+            world.add_component(icon, mesh);
+            world.add_component(icon, mat.with_unlit(Vec4::new(0.0, 4.0, 0.0, 1.0)));
+            world.add_component(icon, MeshRenderer::new());
+            world.add_component(icon, gizmo::core::component::EditorOnly);
+        },
+    );
     let green = |px: &[u8]| {
-        px.as_chunks::<{ BPP as usize }>().0.iter().filter(|p| p[1] > 200 && p[0] < 80 && p[2] < 80).count()
+        px.as_chunks::<{ BPP as usize }>()
+            .0
+            .iter()
+            .filter(|p| p[1] > 200 && p[0] < 80 && p[2] < 80)
+            .count()
     };
     let (in_scene, in_game) = (green(&scene_px), green(&game_px));
-    assert!(in_scene > 20, "the furniture is not in the Scene panel ({in_scene} pixels)");
-    assert_eq!(in_game, 0, "the furniture is in the Game panel ({in_game} pixels)");
+    assert!(
+        in_scene > 20,
+        "the furniture is not in the Scene panel ({in_scene} pixels)"
+    );
+    assert_eq!(
+        in_game, 0,
+        "the furniture is in the Game panel ({in_game} pixels)"
+    );
 }
 
 /// **The selection's box is the Scene panel's alone**: the orange box round a selected entity is
@@ -887,7 +1010,12 @@ fn the_selection_box_is_in_the_scene_panel_and_not_the_game_panel() {
                 }
             },
             |world| {
-                let id = world.query::<(Entity, &gizmo::renderer::components::Mesh)>().iter().next().map(|(e, _)| e).expect("the helper's cube");
+                let id = world
+                    .query::<(Entity, &gizmo::renderer::components::Mesh)>()
+                    .iter()
+                    .next()
+                    .map(|(e, _)| e)
+                    .expect("the helper's cube");
                 world.add_component(id, GlobalTransform::default());
                 cube.set(Some(id));
             },
@@ -897,8 +1025,14 @@ fn the_selection_box_is_in_the_scene_panel_and_not_the_game_panel() {
     let (scene_off, game_off) = render(false);
     let changed_scene = target_difference(&scene_on, &scene_off);
     let changed_game = target_difference(&game_on, &game_off);
-    assert!(changed_scene > 50, "the selection box is not in the Scene panel ({changed_scene} bytes changed)");
-    assert_eq!(changed_game, 0, "the selection box is in the Game panel ({changed_game} bytes changed)");
+    assert!(
+        changed_scene > 50,
+        "the selection box is not in the Scene panel ({changed_scene} bytes changed)"
+    );
+    assert_eq!(
+        changed_game, 0,
+        "the selection box is in the Game panel ({changed_game} bytes changed)"
+    );
 }
 
 /// **The collider overlay draws**: with `show_colliders` on, a collider's outline is in the Scene
@@ -1001,7 +1135,13 @@ fn the_show_grid_preference_hides_the_grid() {
 
     // And the direction: the grid ADDS light lines over a dark clear, so the frame with it is the
     // brighter one. Without this the test would also pass if the flag inverted.
-    let sum = |px: &[u8]| px.as_chunks::<4>().0.iter().map(|c| u64::from(c[0]) + u64::from(c[1]) + u64::from(c[2])).sum::<u64>();
+    let sum = |px: &[u8]| {
+        px.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u64::from(c[0]) + u64::from(c[1]) + u64::from(c[2]))
+            .sum::<u64>()
+    };
     assert!(
         sum(&with_grid) > sum(&without),
         "the frame WITH the grid is not brighter than the one without — the flag is inverted"
@@ -1035,14 +1175,23 @@ fn render_grid_scene(show_grid: bool) -> Option<Vec<u8>> {
 
         // Looking down at the grid from above, so it fills the frame.
         let cam = world.spawn();
-        world.add_component(cam, Transform::new(Vec3::new(0.0, 6.0, 6.0)).with_rotation(gizmo::renderer::components::Camera::rotation_from(-std::f32::consts::FRAC_PI_2, -0.7)));
+        world.add_component(
+            cam,
+            Transform::new(Vec3::new(0.0, 6.0, 6.0)).with_rotation(
+                gizmo::renderer::components::Camera::rotation_from(
+                    -std::f32::consts::FRAC_PI_2,
+                    -0.7,
+                ),
+            ),
+        );
         world.add_component(
             cam,
             gizmo::renderer::components::Camera::new(
                 std::f32::consts::FRAC_PI_4,
                 0.1,
                 1000.0,
-                true),
+                true,
+            ),
         );
         world.spawn_bundle(gizmo::prelude::DirectionalLightBundle::default());
 
@@ -1069,7 +1218,11 @@ fn render_grid_scene(show_grid: bool) -> Option<Vec<u8>> {
         let format = renderer.config.format;
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("grid-target"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1104,7 +1257,11 @@ fn render_grid_scene(show_grid: bool) -> Option<Vec<u8>> {
                     rows_per_image: Some(H),
                 },
             },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit(std::iter::once(enc.finish()));
 
@@ -1113,13 +1270,16 @@ fn render_grid_scene(show_grid: bool) -> Option<Vec<u8>> {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = renderer
-            .device
-            .poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("readback channel").expect("readback");
-        let pixels = slice.get_mapped_range()
-        // wgpu 30 made this fallible; the range is the whole buffer the test just mapped.
-        .expect("a just-mapped buffer's full range is always valid").to_vec();
+        let pixels = slice
+            .get_mapped_range()
+            // wgpu 30 made this fallible; the range is the whole buffer the test just mapped.
+            .expect("a just-mapped buffer's full range is always valid")
+            .to_vec();
         staging.unmap();
         Some(pixels)
     })
@@ -1161,7 +1321,10 @@ fn per_object_shadow_casting_controls_the_shadow_and_the_object() {
 
     let shadow_on = at(&on, 75, 215);
     let lit_on = at(&on, 200, 215);
-    assert!(shadow_on < lit_on * 0.90, "the control render has no shadow to remove");
+    assert!(
+        shadow_on < lit_on * 0.90,
+        "the control render has no shadow to remove"
+    );
 
     // Off: that patch is now lit like the rest of the floor.
     let shadow_off = at(&off, 75, 215);
@@ -1180,7 +1343,9 @@ fn per_object_shadow_casting_controls_the_shadow_and_the_object() {
     // version of this assertion guessed wrong — it picked a spot that was floor in both renders and
     // reported "Only still drew the cube" from two identical background pixels.
     let cube_pixels_changed = on
-        .as_chunks::<{ BPP as usize }>().0.iter()
+        .as_chunks::<{ BPP as usize }>()
+        .0
+        .iter()
         .zip(only.as_chunks::<{ BPP as usize }>().0.iter())
         .filter(|(a, b)| a != b)
         .count();
@@ -1212,7 +1377,10 @@ fn an_open_mesh_casts_a_shadow_in_the_viewport() {
         .zip(not_casting.chunks(BPP as usize))
         .filter(|(a, b)| luma(a) + 20 < luma(b))
         .count();
-    assert!(shadowed > 1000, "a plane facing the sun shadows {shadowed} pixels of the ground");
+    assert!(
+        shadowed > 1000,
+        "a plane facing the sun shadows {shadowed} pixels of the ground"
+    );
 }
 
 /// **A cut-out casts the shadow of what it keeps, in the editor viewport as in the game.** The
@@ -1234,7 +1402,10 @@ fn a_cut_out_casts_what_it_keeps_in_the_viewport() {
     let shadowed = |adjust: fn(Material) -> Material| {
         let on = shadow_scene_with(ShadowCasting::On, true, adjust).expect("On");
         let off = shadow_scene_with(ShadowCasting::Off, true, adjust).expect("Off");
-        on.chunks(BPP as usize).zip(off.chunks(BPP as usize)).filter(|(a, b)| luma(a) + 20 < luma(b)).count()
+        on.chunks(BPP as usize)
+            .zip(off.chunks(BPP as usize))
+            .filter(|(a, b)| luma(a) + 20 < luma(b))
+            .count()
     };
     let whole = shadowed(|m| m);
     // Kept at 0.8, between the threshold and 1. The viewport drew such texels blended while writing
@@ -1242,15 +1413,28 @@ fn a_cut_out_casts_what_it_keeps_in_the_viewport() {
     // run to run (4 in 25 read 2786): the ground or the clear colour showed through, by which batch a
     // hash map gave first.
     let kept = shadowed(|m| {
-        m.with_pbr(Vec4::new(0.9, 0.25, 0.25, 0.8), 0.6, 0.0).with_transparent(false).with_alpha_cutoff(0.5)
+        m.with_pbr(Vec4::new(0.9, 0.25, 0.25, 0.8), 0.6, 0.0)
+            .with_transparent(false)
+            .with_alpha_cutoff(0.5)
     });
     // `with_pbr` makes an alpha under 1 transparent; a cut-out is opaque, cut.
     let cut = shadowed(|m| {
-        m.with_pbr(Vec4::new(0.9, 0.25, 0.25, 0.3), 0.6, 0.0).with_transparent(false).with_alpha_cutoff(0.5)
+        m.with_pbr(Vec4::new(0.9, 0.25, 0.25, 0.3), 0.6, 0.0)
+            .with_transparent(false)
+            .with_alpha_cutoff(0.5)
     });
-    assert!(whole > 1000, "the plane shadows {whole} pixels of the ground");
-    assert_eq!(kept, whole, "a cut-out kept everywhere casts {kept} against the plane's {whole}");
-    assert_eq!(cut, 0, "a cut-out cut away everywhere casts {cut} shadow pixels");
+    assert!(
+        whole > 1000,
+        "the plane shadows {whole} pixels of the ground"
+    );
+    assert_eq!(
+        kept, whole,
+        "a cut-out kept everywhere casts {kept} against the plane's {whole}"
+    );
+    assert_eq!(
+        cut, 0,
+        "a cut-out cut away everywhere casts {cut} shadow pixels"
+    );
 }
 
 /// The shadow scenario from `the_editor_casts_a_shadow_onto_the_ground`, with the cube's casting
@@ -1260,7 +1444,10 @@ fn shadow_scene(mode: gizmo::renderer::components::ShadowCasting) -> Option<Vec<
 }
 
 /// [`shadow_scene`], with a plane facing up in the cube's place when `plane`.
-fn shadow_scene_of(mode: gizmo::renderer::components::ShadowCasting, plane: bool) -> Option<Vec<u8>> {
+fn shadow_scene_of(
+    mode: gizmo::renderer::components::ShadowCasting,
+    plane: bool,
+) -> Option<Vec<u8>> {
     shadow_scene_with(mode, plane, |m| m)
 }
 
@@ -1294,7 +1481,11 @@ fn shadow_scene_with(
         world.add_component(cube, Transform::new(Vec3::ZERO));
         world.add_component(
             cube,
-            if plane { AssetManager::create_plane(&renderer.device, 2.0) } else { AssetManager::create_cube(&renderer.device) },
+            if plane {
+                AssetManager::create_plane(&renderer.device, 2.0)
+            } else {
+                AssetManager::create_cube(&renderer.device)
+            },
         );
         world.add_component(
             cube,
@@ -1303,14 +1494,23 @@ fn shadow_scene_with(
         world.add_component(cube, MeshRenderer::new().with_shadows(mode));
 
         let cam = world.spawn();
-        world.add_component(cam, Transform::new(Vec3::new(0.0, 10.0, 10.0)).with_rotation(gizmo::renderer::components::Camera::rotation_from(-std::f32::consts::FRAC_PI_2, -0.6)));
+        world.add_component(
+            cam,
+            Transform::new(Vec3::new(0.0, 10.0, 10.0)).with_rotation(
+                gizmo::renderer::components::Camera::rotation_from(
+                    -std::f32::consts::FRAC_PI_2,
+                    -0.6,
+                ),
+            ),
+        );
         world.add_component(
             cam,
             gizmo::renderer::components::Camera::new(
                 std::f32::consts::FRAC_PI_4,
                 0.1,
                 1000.0,
-                true),
+                true,
+            ),
         );
         world.spawn_bundle(gizmo::prelude::DirectionalLightBundle {
             rotation: gizmo::math::Quat::from_rotation_z(-0.9)
@@ -1344,7 +1544,11 @@ fn viewport_frame(world: &mut World, renderer: &mut Renderer, cam: Entity, size:
     let format = renderer.config.format;
     let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("viewport-frame-target"),
-        size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -1379,7 +1583,11 @@ fn viewport_frame(world: &mut World, renderer: &mut Renderer, cam: Entity, size:
                 rows_per_image: Some(size),
             },
         },
-        wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+        wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
     );
     renderer.queue.submit(std::iter::once(enc.finish()));
 
@@ -1388,13 +1596,16 @@ fn viewport_frame(world: &mut World, renderer: &mut Renderer, cam: Entity, size:
     slice.map_async(wgpu::MapMode::Read, move |r| {
         let _ = tx.send(r);
     });
-    let _ = renderer
-        .device
-        .poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+    let _ = renderer.device.poll(wgpu::PollType::Wait {
+        submission_index: None,
+        timeout: None,
+    });
     rx.recv().expect("channel").expect("map");
-    let px = slice.get_mapped_range()
-    // wgpu 30 made this fallible; the range is the whole buffer the test just mapped.
-    .expect("a just-mapped buffer's full range is always valid").to_vec();
+    let px = slice
+        .get_mapped_range()
+        // wgpu 30 made this fallible; the range is the whole buffer the test just mapped.
+        .expect("a just-mapped buffer's full range is always valid")
+        .to_vec();
     staging.unmap();
     px
 }
@@ -1408,33 +1619,63 @@ fn sun_viewport(angular_radius: f32, cube: bool) -> Vec<u8> {
         let mut renderer = shared_device_renderer(S, S).await;
         let mut am = AssetManager::new();
         let mut world = World::new();
-        let tex = am.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        let tex = am.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
         let ground = world.spawn();
         world.add_component(ground, Transform::new(Vec3::ZERO));
         world.add_component(ground, AssetManager::create_plane(&renderer.device, 40.0));
-        world.add_component(ground, Material::new(tex.clone()).with_pbr(Vec4::new(0.8, 0.8, 0.8, 1.0), 0.9, 0.0));
+        world.add_component(
+            ground,
+            Material::new(tex.clone()).with_pbr(Vec4::new(0.8, 0.8, 0.8, 1.0), 0.9, 0.0),
+        );
         world.add_component(ground, MeshRenderer::new());
         if cube {
             let e = world.spawn();
-            world.add_component(e, Transform::new(Vec3::new(0.0, 2.0, 0.0)).with_scale(Vec3::splat(0.6)));
+            world.add_component(
+                e,
+                Transform::new(Vec3::new(0.0, 2.0, 0.0)).with_scale(Vec3::splat(0.6)),
+            );
             world.add_component(e, AssetManager::create_cube(&renderer.device));
-            world.add_component(e, Material::new(tex).with_pbr(Vec4::new(0.9, 0.25, 0.25, 1.0), 0.6, 0.0));
+            world.add_component(
+                e,
+                Material::new(tex).with_pbr(Vec4::new(0.9, 0.25, 0.25, 1.0), 0.6, 0.0),
+            );
             world.add_component(e, MeshRenderer::new().with_shadows(ShadowCasting::Only));
         }
         let sun = world.spawn();
         let aim = Vec3::new(0.3, -1.0, 0.2).normalize();
-        world.add_component(sun, Transform::new(Vec3::ZERO).with_rotation(gizmo::math::Quat::from_rotation_arc(Vec3::NEG_Z, aim)));
-        world.add_component(sun, DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun).with_angular_radius(angular_radius));
+        world.add_component(
+            sun,
+            Transform::new(Vec3::ZERO)
+                .with_rotation(gizmo::math::Quat::from_rotation_arc(Vec3::NEG_Z, aim)),
+        );
+        world.add_component(
+            sun,
+            DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun)
+                .with_angular_radius(angular_radius),
+        );
         // The shadow falls about (0.6, 0, 0.4).
         let cam = world.spawn();
-        world.add_component(cam, Transform::new(Vec3::new(0.6, 5.0, 0.4)).with_rotation(gizmo::renderer::components::Camera::rotation_from(-std::f32::consts::FRAC_PI_2, 0.002 - std::f32::consts::FRAC_PI_2)));
+        world.add_component(
+            cam,
+            Transform::new(Vec3::new(0.6, 5.0, 0.4)).with_rotation(
+                gizmo::renderer::components::Camera::rotation_from(
+                    -std::f32::consts::FRAC_PI_2,
+                    0.002 - std::f32::consts::FRAC_PI_2,
+                ),
+            ),
+        );
         world.add_component(
             cam,
             gizmo::renderer::components::Camera::new(
                 std::f32::consts::FRAC_PI_4,
                 0.1,
                 1000.0,
-                true),
+                true,
+            ),
         );
         viewport_frame(&mut world, &mut renderer, cam, S)
     })
@@ -1458,13 +1699,21 @@ fn the_editor_softens_the_sun_by_its_size() {
     // The pixels the cube's shadow darkens by between 15 % and 80 % of the deepest it darkens any.
     let penumbra = |radius: f32| {
         let (with, without) = (sun_viewport(radius, true), sun_viewport(radius, false));
-        let luma = |f: &[u8], i: usize| (f[i * 4] as i32 + f[i * 4 + 1] as i32 + f[i * 4 + 2] as i32) / 3;
-        let dark: Vec<i32> = (0..with.len() / 4).map(|i| (luma(&without, i) - luma(&with, i)).max(0)).collect();
+        let luma =
+            |f: &[u8], i: usize| (f[i * 4] as i32 + f[i * 4 + 1] as i32 + f[i * 4 + 2] as i32) / 3;
+        let dark: Vec<i32> = (0..with.len() / 4)
+            .map(|i| (luma(&without, i) - luma(&with, i)).max(0))
+            .collect();
         let deepest = *dark.iter().max().unwrap_or(&0);
-        dark.iter().filter(|&&d| d * 100 > deepest * 15 && d * 100 <= deepest * 80).count()
+        dark.iter()
+            .filter(|&&d| d * 100 > deepest * 15 && d * 100 <= deepest * 80)
+            .count()
     };
     let (sharp, soft, softer) = (penumbra(0.0), penumbra(0.05), penumbra(0.1));
-    assert!(soft > sharp * 2 && softer * 2 > soft * 3, "the editor's penumbra {sharp} → {soft} → {softer} as the sun grows");
+    assert!(
+        soft > sharp * 2 && softer * 2 > soft * 3,
+        "the editor's penumbra {sharp} → {soft} → {softer} as the sun grows"
+    );
 }
 
 /// A floor under a spot, a point or a rectangle light 4 m up, and a cube 2 m up that casts and is
@@ -1476,44 +1725,94 @@ fn local_light_viewport(kind: u8, casts: bool, cube: bool) -> (Vec<u8>, u32) {
         let mut renderer = shared_device_renderer(S, S).await;
         let mut am = AssetManager::new();
         let mut world = World::new();
-        let tex = am.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        let tex = am.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
         let ground = world.spawn();
         world.add_component(ground, Transform::new(Vec3::ZERO));
         world.add_component(ground, AssetManager::create_plane(&renderer.device, 40.0));
-        world.add_component(ground, Material::new(tex.clone()).with_pbr(Vec4::new(0.8, 0.8, 0.8, 1.0), 0.9, 0.0));
+        world.add_component(
+            ground,
+            Material::new(tex.clone()).with_pbr(Vec4::new(0.8, 0.8, 0.8, 1.0), 0.9, 0.0),
+        );
         world.add_component(ground, MeshRenderer::new());
         if cube {
             let e = world.spawn();
-            world.add_component(e, Transform::new(Vec3::new(0.0, 2.0, 0.0)).with_scale(Vec3::splat(0.5)));
+            world.add_component(
+                e,
+                Transform::new(Vec3::new(0.0, 2.0, 0.0)).with_scale(Vec3::splat(0.5)),
+            );
             world.add_component(e, AssetManager::create_cube(&renderer.device));
-            world.add_component(e, Material::new(tex).with_pbr(Vec4::new(0.9, 0.25, 0.25, 1.0), 0.6, 0.0));
-            world.add_component(e, MeshRenderer::new().with_shadows(gizmo::renderer::components::ShadowCasting::Only));
+            world.add_component(
+                e,
+                Material::new(tex).with_pbr(Vec4::new(0.9, 0.25, 0.25, 1.0), 0.6, 0.0),
+            );
+            world.add_component(
+                e,
+                MeshRenderer::new().with_shadows(gizmo::renderer::components::ShadowCasting::Only),
+            );
         }
         let light = world.spawn();
         let down = gizmo::math::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
-        world.add_component(light, Transform::new(Vec3::new(0.3, 4.0, 0.2)).with_rotation(down));
+        world.add_component(
+            light,
+            Transform::new(Vec3::new(0.3, 4.0, 0.2)).with_rotation(down),
+        );
         match kind {
-            0 => world.add_component(light, PointLight { casts_shadows: casts, ..PointLight::new(Vec3::ONE, 60.0, 30.0) }),
+            0 => world.add_component(
+                light,
+                PointLight {
+                    casts_shadows: casts,
+                    ..PointLight::new(Vec3::ONE, 60.0, 30.0)
+                },
+            ),
             1 => world.add_component(
                 light,
-                gizmo::renderer::components::SpotLight { casts_shadows: casts, ..gizmo::renderer::components::SpotLight::new(Vec3::ONE, 60.0, 30.0, 0.8, 1.0) },
+                gizmo::renderer::components::SpotLight {
+                    casts_shadows: casts,
+                    ..gizmo::renderer::components::SpotLight::new(Vec3::ONE, 60.0, 30.0, 0.8, 1.0)
+                },
             ),
             // 2 cm across: a point's size, so its shadow can be held to the point's and the spot's. A
             // larger panel softens its edge (`a_light_with_a_size_casts_a_soft_shadow`): 20 cm read 783
             // pixels here against the point's 886.
             _ => world.add_component(
                 light,
-                gizmo::renderer::components::RectLight { casts_shadows: casts, ..gizmo::renderer::components::RectLight::new(Vec3::ONE, 60.0, 30.0, 0.02, 0.02) },
+                gizmo::renderer::components::RectLight {
+                    casts_shadows: casts,
+                    ..gizmo::renderer::components::RectLight::new(Vec3::ONE, 60.0, 30.0, 0.02, 0.02)
+                },
             ),
         }
         let cam = world.spawn();
-        world.add_component(cam, Transform::new(Vec3::new(0.0, 8.0, 8.0)).with_rotation(gizmo::renderer::components::Camera::rotation_from(-std::f32::consts::FRAC_PI_2, -0.8)));
         world.add_component(
             cam,
-            gizmo::renderer::components::Camera::new(std::f32::consts::FRAC_PI_4, 0.1, 1000.0, true),
+            Transform::new(Vec3::new(0.0, 8.0, 8.0)).with_rotation(
+                gizmo::renderer::components::Camera::rotation_from(
+                    -std::f32::consts::FRAC_PI_2,
+                    -0.8,
+                ),
+            ),
+        );
+        world.add_component(
+            cam,
+            gizmo::renderer::components::Camera::new(
+                std::f32::consts::FRAC_PI_4,
+                0.1,
+                1000.0,
+                true,
+            ),
         );
         let frame = viewport_frame(&mut world, &mut renderer, cam, S);
-        (frame, renderer.render_stats.expect("the viewport records its stats").shadow_passes)
+        (
+            frame,
+            renderer
+                .render_stats
+                .expect("the viewport records its stats")
+                .shadow_passes,
+        )
     })
 }
 
@@ -1540,21 +1839,34 @@ fn a_local_light_casts_in_the_viewport() {
     let shadow = |kind: u8, casts: bool| {
         let (with, passes) = local_light_viewport(kind, casts, true);
         let (without, _) = local_light_viewport(kind, casts, false);
-        let pixels = with.chunks(BPP as usize).zip(without.chunks(BPP as usize)).filter(|(a, b)| luma(a) + 20 < luma(b)).count();
+        let pixels = with
+            .chunks(BPP as usize)
+            .zip(without.chunks(BPP as usize))
+            .filter(|(a, b)| luma(a) + 20 < luma(b))
+            .count();
         (pixels, passes)
     };
     let mut counts = Vec::new();
     for (kind, layers) in [(0, 6), (1, 1), (2, 6)] {
-        assert_eq!(shadow(kind, false), (0, 0), "light {kind} casts without asking to");
+        assert_eq!(
+            shadow(kind, false),
+            (0, 0),
+            "light {kind} casts without asking to"
+        );
         let (cast, passes) = shadow(kind, true);
-        assert!(cast > 200, "light {kind} casts {cast} shadow pixels in the viewport");
+        assert!(
+            cast > 200,
+            "light {kind} casts {cast} shadow pixels in the viewport"
+        );
         assert_eq!(passes, layers, "light {kind}'s shadow passes");
         counts.push(cast);
     }
     let (min, max) = (*counts.iter().min().unwrap(), *counts.iter().max().unwrap());
-    assert!(max - min <= max / 50, "point, spot and rectangle cast alike: {counts:?}");
+    assert!(
+        max - min <= max / 50,
+        "point, spot and rectangle cast alike: {counts:?}"
+    );
 }
-
 
 /// Mean RGB over a square of the frame.
 fn mean_rgb(px: &[u8], x0: usize, y0: usize, size: usize) -> (f32, f32, f32) {
@@ -1729,15 +2041,17 @@ fn render_decal_frame(with_decal: bool) -> Option<Vec<u8>> {
             world.add_component(d, GlobalTransform::default());
             world.add_component(
                 d,
-                gizmo::renderer::components::Decal::new(
-                    tex.clone(),
-                    Vec4::new(1.0, 0.0, 0.0, 1.0),
-                ),
+                gizmo::renderer::components::Decal::new(tex.clone(), Vec4::new(1.0, 0.0, 0.0, 1.0)),
             );
         }
 
         let cam = world.spawn();
-        world.add_component(cam, Transform::new(Vec3::new(-5.0, 2.0, 0.0)).with_rotation(gizmo::renderer::components::Camera::rotation_from(0.0, -0.35)));
+        world.add_component(
+            cam,
+            Transform::new(Vec3::new(-5.0, 2.0, 0.0)).with_rotation(
+                gizmo::renderer::components::Camera::rotation_from(0.0, -0.35),
+            ),
+        );
         world.add_component(cam, GlobalTransform::default());
         world.add_component(
             cam,
@@ -1745,7 +2059,8 @@ fn render_decal_frame(with_decal: bool) -> Option<Vec<u8>> {
                 std::f32::consts::FRAC_PI_4,
                 0.1,
                 1000.0,
-                true),
+                true,
+            ),
         );
         world.spawn_bundle(gizmo::prelude::DirectionalLightBundle::default());
 
@@ -1768,7 +2083,11 @@ fn render_decal_frame(with_decal: bool) -> Option<Vec<u8>> {
         let format = renderer.config.format;
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("studio-decal-target"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1803,7 +2122,11 @@ fn render_decal_frame(with_decal: bool) -> Option<Vec<u8>> {
                     rows_per_image: Some(H),
                 },
             },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit(std::iter::once(encoder.finish()));
 
@@ -1812,9 +2135,10 @@ fn render_decal_frame(with_decal: bool) -> Option<Vec<u8>> {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = renderer
-            .device
-            .poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("readback channel").expect("readback");
         let pixels = slice
             .get_mapped_range()
@@ -1844,12 +2168,16 @@ fn render_decal_frame(with_decal: bool) -> Option<Vec<u8>> {
 #[test]
 fn the_editor_draws_water_with_the_water_pipeline() {
     let _gpu = gpu_lock();
-    let (Some(water_t0), Some(pbr_t0)) = (render_water_frame(true, 0.0), render_water_frame(false, 0.0))
-    else {
+    let (Some(water_t0), Some(pbr_t0)) = (
+        render_water_frame(true, 0.0),
+        render_water_frame(false, 0.0),
+    ) else {
         return;
     };
-    let (Some(water_t2), Some(pbr_t2)) = (render_water_frame(true, 2.0), render_water_frame(false, 2.0))
-    else {
+    let (Some(water_t2), Some(pbr_t2)) = (
+        render_water_frame(true, 2.0),
+        render_water_frame(false, 2.0),
+    ) else {
         return;
     };
     let total = (W * H) as usize;
@@ -1945,7 +2273,15 @@ fn render_water_frame(water: bool, elapsed: f32) -> Option<Vec<u8>> {
         world.add_component(surface, MeshRenderer::new());
 
         let cam = world.spawn();
-        world.add_component(cam, Transform::new(Vec3::new(0.0, 3.0, 16.0)).with_rotation(gizmo::renderer::components::Camera::rotation_from(-std::f32::consts::FRAC_PI_2, -0.22)));
+        world.add_component(
+            cam,
+            Transform::new(Vec3::new(0.0, 3.0, 16.0)).with_rotation(
+                gizmo::renderer::components::Camera::rotation_from(
+                    -std::f32::consts::FRAC_PI_2,
+                    -0.22,
+                ),
+            ),
+        );
         world.add_component(cam, GlobalTransform::default());
         world.add_component(
             cam,
@@ -1953,7 +2289,8 @@ fn render_water_frame(water: bool, elapsed: f32) -> Option<Vec<u8>> {
                 std::f32::consts::FRAC_PI_4,
                 0.1,
                 1000.0,
-                true),
+                true,
+            ),
         );
         world.spawn_bundle(gizmo::prelude::DirectionalLightBundle::default());
 
@@ -1976,7 +2313,11 @@ fn render_water_frame(water: bool, elapsed: f32) -> Option<Vec<u8>> {
         let format = renderer.config.format;
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("studio-water-target"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1988,7 +2329,14 @@ fn render_water_frame(water: bool, elapsed: f32) -> Option<Vec<u8>> {
         let mut encoder = renderer
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        execute_render_pipeline(&mut world, &state, &mut encoder, &view, &mut renderer, elapsed);
+        execute_render_pipeline(
+            &mut world,
+            &state,
+            &mut encoder,
+            &view,
+            &mut renderer,
+            elapsed,
+        );
 
         let staging = renderer.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("studio-water-readback"),
@@ -2011,7 +2359,11 @@ fn render_water_frame(water: bool, elapsed: f32) -> Option<Vec<u8>> {
                     rows_per_image: Some(H),
                 },
             },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit(std::iter::once(encoder.finish()));
 
@@ -2020,9 +2372,10 @@ fn render_water_frame(water: bool, elapsed: f32) -> Option<Vec<u8>> {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = renderer
-            .device
-            .poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("readback channel").expect("readback");
         let pixels = slice
             .get_mapped_range()
@@ -2032,7 +2385,6 @@ fn render_water_frame(water: bool, elapsed: f32) -> Option<Vec<u8>> {
         Some(pixels)
     })
 }
-
 
 /// A cut-out material cuts in the editor viewport, not only in the game.
 ///
@@ -2086,7 +2438,9 @@ fn a_cut_out_material_cuts_in_the_editor_viewport() {
 fn an_entity_made_from_asset_handles_is_drawn_in_the_editor_viewport() {
     use gizmo::core::asset::Assets;
     let _gpu = gpu_lock();
-    let red = |tex: &std::sync::Arc<wgpu::BindGroup>| Material::new(tex.clone()).with_pbr(Vec4::new(0.9, 0.1, 0.1, 1.0), 0.5, 0.0);
+    let red = |tex: &std::sync::Arc<wgpu::BindGroup>| {
+        Material::new(tex.clone()).with_pbr(Vec4::new(0.9, 0.1, 0.1, 1.0), 0.5, 0.0)
+    };
     let (Some(empty), Some(components), Some(handles)) = (
         render_one_light_frame(|_, _, _| {}),
         render_one_light_frame(|world, renderer, tex| {
@@ -2100,7 +2454,10 @@ fn an_entity_made_from_asset_handles_is_drawn_in_the_editor_viewport() {
         render_one_light_frame(|world, renderer, tex| {
             let mut meshes = Assets::<Mesh>::new();
             let mut materials = Assets::<Material>::new();
-            let bundle = gizmo::prelude::MeshBundle::new(meshes.add(AssetManager::create_cube(&renderer.device)), materials.add(red(tex)));
+            let bundle = gizmo::prelude::MeshBundle::new(
+                meshes.add(AssetManager::create_cube(&renderer.device)),
+                materials.add(red(tex)),
+            );
             world.insert_resource(meshes);
             world.insert_resource(materials);
             world.spawn_bundle(bundle);
@@ -2109,7 +2466,10 @@ fn an_entity_made_from_asset_handles_is_drawn_in_the_editor_viewport() {
         return;
     };
     let drawn = differing_pixels(&empty, &components);
-    assert!(drawn >= 500, "the reference cube changed only {drawn} pixels — the fixture draws nothing");
+    assert!(
+        drawn >= 500,
+        "the reference cube changed only {drawn} pixels — the fixture draws nothing"
+    );
     let missing = differing_pixels(&components, &handles);
     assert_eq!(
         missing, 0,
@@ -2126,7 +2486,13 @@ fn glass_shows_what_is_behind_it_in_the_editor_viewport() {
     let (Some(solid), Some(clear), Some(cyan)) = (
         render_pane_frame(|m| m, |_, _| {}),
         render_pane_frame(|m| m.with_transmission(1.0), |_, _| {}),
-        render_pane_frame(|m| m.with_transmission(1.0).with_pbr(Vec4::new(0.0, 1.0, 1.0, 1.0), 0.0, 0.0), |_, _| {}),
+        render_pane_frame(
+            |m| {
+                m.with_transmission(1.0)
+                    .with_pbr(Vec4::new(0.0, 1.0, 1.0, 1.0), 0.0, 0.0)
+            },
+            |_, _| {},
+        ),
     ) else {
         return;
     };
@@ -2134,7 +2500,11 @@ fn glass_shows_what_is_behind_it_in_the_editor_viewport() {
         let p = &frame[((H as usize / 2) * W as usize + W as usize / 2) * BPP as usize..][..3];
         i32::from(p[0]) - i32::from(p[1])
     };
-    let (solid, clear, cyan) = (red_at_centre(&solid), red_at_centre(&clear), red_at_centre(&cyan));
+    let (solid, clear, cyan) = (
+        red_at_centre(&solid),
+        red_at_centre(&clear),
+        red_at_centre(&cyan),
+    );
     eprintln!("red at the centre: solid {solid}, clear {clear}, cyan {cyan}");
     // Black only because the viewport honours `Renderer::sky` and `Renderer::fog`, which it ignored
     // until this test.
@@ -2162,16 +2532,28 @@ fn a_lod_crossfade_dissolves_in_the_editor_viewport() {
     let (Some(solid), Some(clear), Some(fading)) = (
         render_pane_frame(|m| m, |_, _| {}),
         render_pane_frame(|m| m.with_transmission(1.0), |_, _| {}),
-        render_pane_frame(|m| m, |world, pane| {
-            let mesh = world.get::<gizmo::renderer::components::Mesh>(pane).expect("the pane has a mesh").clone();
-            world.add_component(pane, LodGroup::new(vec![LodLevel::new(mesh, 6.0)]).with_crossfade(4.0));
-        }),
+        render_pane_frame(
+            |m| m,
+            |world, pane| {
+                let mesh = world
+                    .get::<gizmo::renderer::components::Mesh>(pane)
+                    .expect("the pane has a mesh")
+                    .clone();
+                world.add_component(
+                    pane,
+                    LodGroup::new(vec![LodLevel::new(mesh, 6.0)]).with_crossfade(4.0),
+                );
+            },
+        ),
     ) else {
         return;
     };
     let (solid, clear, fading) = (red(&solid), red(&clear), red(&fading));
     eprintln!("red through the pane: solid {solid}, clear {clear}, halfway out {fading}");
-    assert!(solid < 10 && fading > solid + 30 && fading < clear - 30, "solid {solid}, clear {clear}, halfway out {fading}");
+    assert!(
+        solid < 10 && fading > solid + 30 && fading < clear - 30,
+        "solid {solid}, clear {clear}, halfway out {fading}"
+    );
 }
 
 /// **A wireframe asked for per entity shows in the viewport**, in its own colour, as it does in the game.
@@ -2184,15 +2566,20 @@ fn an_entitys_wireframe_shows_in_the_editor_viewport() {
             .as_chunks::<4>()
             .0
             .iter()
-            .filter(|p| i32::from(p[1]) > i32::from(p[0]) + 60 && i32::from(p[1]) > i32::from(p[2]) + 60)
+            .filter(|p| {
+                i32::from(p[1]) > i32::from(p[0]) + 60 && i32::from(p[1]) > i32::from(p[2]) + 60
+            })
             .count()
     };
     let (Some(plain), Some(lined)) = (
         render_pane_frame(|m| m, |_, _| {}),
-        render_pane_frame(|m| m, |world, pane| {
-            world.add_component(pane, Wireframe);
-            world.add_component(pane, WireframeColor([0.0, 1.0, 0.0]));
-        }),
+        render_pane_frame(
+            |m| m,
+            |world, pane| {
+                world.add_component(pane, Wireframe);
+                world.add_component(pane, WireframeColor([0.0, 1.0, 0.0]));
+            },
+        ),
     ) else {
         return;
     };
@@ -2208,7 +2595,8 @@ fn an_environment_map_shows_in_the_editor_viewport() {
     use gizmo::renderer::environment::EnvironmentMap;
     let _gpu = gpu_lock();
     let green = |f: &[u8]| i32::from(f[(8 * W as usize + 8) * BPP as usize + 1]);
-    let map = EnvironmentMap::from_equirectangular(vec![[0.0, 1.0, 0.0]; 16], 4, 4).with_resolution(16);
+    let map =
+        EnvironmentMap::from_equirectangular(vec![[0.0, 1.0, 0.0]; 16], 4, 4).with_resolution(16);
     let (Some(without), Some(with)) = (
         render_pane_frame(|m| m.with_transmission(1.0), |_, _| {}),
         render_pane_frame_with(|m| m.with_transmission(1.0), |_, _| {}, Some(map)),
@@ -2221,7 +2609,10 @@ fn an_environment_map_shows_in_the_editor_viewport() {
 }
 
 /// The editor's pipeline over a red cube with a pane between it and the camera. `tag` gets the pane.
-fn render_pane_frame(pane: fn(Material) -> Material, tag: fn(&mut World, Entity)) -> Option<Vec<u8>> {
+fn render_pane_frame(
+    pane: fn(Material) -> Material,
+    tag: fn(&mut World, Entity),
+) -> Option<Vec<u8>> {
     render_pane_frame_with(pane, tag, None)
 }
 
@@ -2240,8 +2631,13 @@ fn render_pane_frame_with(
         let mut renderer = shared_device_renderer(W, H).await;
         renderer.taa = None;
         // No light, a black sky and no fog, so that all the red there is came through the pane.
-        renderer.sky = Some(gizmo::renderer::frame_uniforms::Sky::uniform([0.0, 0.0, 0.0]));
-        renderer.fog = Some(gizmo::renderer::frame_uniforms::Fog::new([0.0, 0.0, 0.0], 0.0));
+        renderer.sky = Some(gizmo::renderer::frame_uniforms::Sky::uniform([
+            0.0, 0.0, 0.0,
+        ]));
+        renderer.fog = Some(gizmo::renderer::frame_uniforms::Fog::new(
+            [0.0, 0.0, 0.0],
+            0.0,
+        ));
         renderer.set_environment_map(environment);
         let mut asset_manager = AssetManager::new();
         let mut world = World::new();
@@ -2254,13 +2650,22 @@ fn render_pane_frame_with(
         world.add_component(cube, Transform::new(Vec3::new(0.0, 0.0, -3.0)));
         world.add_component(cube, GlobalTransform::default());
         world.add_component(cube, AssetManager::create_cube(&renderer.device));
-        world.add_component(cube, Material::new(tex.clone()).with_unlit(Vec4::new(3.0, 0.0, 0.0, 1.0)));
+        world.add_component(
+            cube,
+            Material::new(tex.clone()).with_unlit(Vec4::new(3.0, 0.0, 0.0, 1.0)),
+        );
         world.add_component(cube, MeshRenderer::new());
         let plane = world.spawn();
-        world.add_component(plane, Transform::new(Vec3::ZERO).with_scale(Vec3::new(6.0, 6.0, 0.02)));
+        world.add_component(
+            plane,
+            Transform::new(Vec3::ZERO).with_scale(Vec3::new(6.0, 6.0, 0.02)),
+        );
         world.add_component(plane, GlobalTransform::default());
         world.add_component(plane, AssetManager::create_cube(&renderer.device));
-        world.add_component(plane, pane(Material::new(tex).with_pbr(Vec4::ONE, 0.0, 0.0)));
+        world.add_component(
+            plane,
+            pane(Material::new(tex).with_pbr(Vec4::ONE, 0.0, 0.0)),
+        );
         world.add_component(plane, MeshRenderer::new());
         tag(&mut world, plane);
 
@@ -2273,7 +2678,8 @@ fn render_pane_frame_with(
                 std::f32::consts::FRAC_PI_4,
                 0.1,
                 1000.0,
-                true),
+                true,
+            ),
         );
         let state = StudioState {
             current_fps: 60.0,
@@ -2293,7 +2699,11 @@ fn render_pane_frame_with(
         let format = renderer.config.format;
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("studio-glass-target"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -2327,7 +2737,11 @@ fn render_pane_frame_with(
                     rows_per_image: Some(H),
                 },
             },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit(std::iter::once(encoder.finish()));
         let slice = staging.slice(..);
@@ -2335,9 +2749,10 @@ fn render_pane_frame_with(
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = renderer
-            .device
-            .poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("readback channel").expect("readback");
         let pixels = slice
             .get_mapped_range()
@@ -2375,7 +2790,9 @@ fn render_cutout_frame(cutoff: Option<f32>) -> Option<Vec<u8>> {
 
 /// The editor's pipeline over what `spawn` puts in front of a camera at z = 6 looking down −z, lit by
 /// one sun, in a white texture's bind group handed to it.
-fn render_one_light_frame(spawn: impl FnOnce(&mut World, &Renderer, &std::sync::Arc<wgpu::BindGroup>)) -> Option<Vec<u8>> {
+fn render_one_light_frame(
+    spawn: impl FnOnce(&mut World, &Renderer, &std::sync::Arc<wgpu::BindGroup>),
+) -> Option<Vec<u8>> {
     if !pollster::block_on(Renderer::headless_adapter_available())
         || pollster::block_on(Renderer::headless_adapter_is_software())
     {
@@ -2404,7 +2821,8 @@ fn render_one_light_frame(spawn: impl FnOnce(&mut World, &Renderer, &std::sync::
                 std::f32::consts::FRAC_PI_4,
                 0.1,
                 1000.0,
-                true),
+                true,
+            ),
         );
         world.spawn_bundle(gizmo::prelude::DirectionalLightBundle::default());
 
@@ -2427,7 +2845,11 @@ fn render_one_light_frame(spawn: impl FnOnce(&mut World, &Renderer, &std::sync::
         let format = renderer.config.format;
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("studio-cutout-target"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -2462,7 +2884,11 @@ fn render_one_light_frame(spawn: impl FnOnce(&mut World, &Renderer, &std::sync::
                     rows_per_image: Some(H),
                 },
             },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit(std::iter::once(encoder.finish()));
 
@@ -2471,9 +2897,10 @@ fn render_one_light_frame(spawn: impl FnOnce(&mut World, &Renderer, &std::sync::
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = renderer
-            .device
-            .poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("readback channel").expect("readback");
         let pixels = slice
             .get_mapped_range()
@@ -2517,12 +2944,20 @@ fn the_editor_viewport_reflects_a_probe_captured_without_furniture() {
             &renderer.queue,
             &renderer.scene.texture_bind_group_layout,
         );
-        let slab = |world: &mut World, pos: Vec3, scale: Vec3, colour: Vec4, roughness: f32, metallic: f32| {
+        let slab = |world: &mut World,
+                    pos: Vec3,
+                    scale: Vec3,
+                    colour: Vec4,
+                    roughness: f32,
+                    metallic: f32| {
             let e = world.spawn();
             world.add_component(e, Transform::new(pos).with_scale(scale));
             world.add_component(e, GlobalTransform::default());
             world.add_component(e, AssetManager::create_cube(&renderer.device));
-            world.add_component(e, Material::new(tex.clone()).with_pbr(colour, roughness, metallic));
+            world.add_component(
+                e,
+                Material::new(tex.clone()).with_pbr(colour, roughness, metallic),
+            );
             world.add_component(e, MeshRenderer::new());
             e
         };
@@ -2537,11 +2972,31 @@ fn the_editor_viewport_reflects_a_probe_captured_without_furniture() {
         ] {
             slab(&mut world, pos, scale, grey, 0.9, 0.0);
         }
-        slab(&mut world, Vec3::new(0.0, 0.0, 5.0), Vec3::new(5.2, 5.2, 0.2), Vec4::new(0.9, 0.05, 0.9, 1.0), 0.9, 0.0);
-        let furniture =
-            slab(&mut world, Vec3::new(0.0, 0.0, 4.6), Vec3::new(4.8, 4.8, 0.1), Vec4::new(0.05, 0.9, 0.05, 1.0), 0.9, 0.0);
+        slab(
+            &mut world,
+            Vec3::new(0.0, 0.0, 5.0),
+            Vec3::new(5.2, 5.2, 0.2),
+            Vec4::new(0.9, 0.05, 0.9, 1.0),
+            0.9,
+            0.0,
+        );
+        let furniture = slab(
+            &mut world,
+            Vec3::new(0.0, 0.0, 4.6),
+            Vec3::new(4.8, 4.8, 0.1),
+            Vec4::new(0.05, 0.9, 0.05, 1.0),
+            0.9,
+            0.0,
+        );
         world.add_component(furniture, gizmo::core::component::EditorOnly);
-        slab(&mut world, Vec3::new(0.0, 0.0, -2.0), Vec3::splat(0.8), Vec4::new(0.95, 0.95, 0.95, 1.0), 0.05, 1.0);
+        slab(
+            &mut world,
+            Vec3::new(0.0, 0.0, -2.0),
+            Vec3::splat(0.8),
+            Vec4::new(0.95, 0.95, 0.95, 1.0),
+            0.05,
+            1.0,
+        );
         world.spawn_bundle(gizmo::bundles::PointLightBundle {
             position: Vec3::ZERO,
             color: Vec3::ONE,
@@ -2563,7 +3018,8 @@ fn the_editor_viewport_reflects_a_probe_captured_without_furniture() {
                 std::f32::consts::FRAC_PI_4,
                 0.1,
                 1000.0,
-                true),
+                true,
+            ),
         );
         let state = StudioState {
             current_fps: 60.0,
@@ -2583,7 +3039,11 @@ fn the_editor_viewport_reflects_a_probe_captured_without_furniture() {
         let format = renderer.config.format;
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("studio-probe-target"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -2592,7 +3052,9 @@ fn the_editor_viewport_reflects_a_probe_captured_without_furniture() {
             view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         execute_render_pipeline(&mut world, &state, &mut encoder, &view, &mut renderer, 0.0);
         let staging = renderer.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("studio-probe-readback"),
@@ -2609,14 +3071,25 @@ fn the_editor_viewport_reflects_a_probe_captured_without_furniture() {
             },
             wgpu::TexelCopyBufferInfo {
                 buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * BPP), rows_per_image: Some(H) },
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(W * BPP),
+                    rows_per_image: Some(H),
+                },
             },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit(std::iter::once(encoder.finish()));
         let slice = staging.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
-        let _ = renderer.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         let mut px = slice.get_mapped_range().expect("mapped").to_vec();
         if matches!(format.remove_srgb_suffix(), wgpu::TextureFormat::Bgra8Unorm) {
             for p in px.as_chunks_mut::<4>().0 {
@@ -2666,16 +3139,28 @@ fn the_editor_blends_by_the_materials_blend_mode() {
         eprintln!("skipping: no usable GPU adapter");
         return;
     }
-    let (Some(wall), Some(add), Some(mul)) =
-        (blend_scene(None), blend_scene(Some(BlendMode::Additive)), blend_scene(Some(BlendMode::Multiply)))
-    else {
+    let (Some(wall), Some(add), Some(mul)) = (
+        blend_scene(None),
+        blend_scene(Some(BlendMode::Additive)),
+        blend_scene(Some(BlendMode::Multiply)),
+    ) else {
         return;
     };
     let centre = |px: &[u8]| mean_rgb(px, 120, 120, 16);
     let (w, a, m) = (centre(&wall), centre(&add), centre(&mul));
-    for (name, wall, add, mul) in [("first", w.0, a.0, m.0), ("second", w.1, a.1, m.1), ("third", w.2, a.2, m.2)] {
-        assert!(add > wall + 5.0, "additive brightens the {name} channel: {add:.1} over {wall:.1} ({a:?} vs {w:?})");
-        assert!(mul < wall - 20.0, "multiply darkens the {name} channel: {mul:.1} over {wall:.1} ({m:?} vs {w:?})");
+    for (name, wall, add, mul) in [
+        ("first", w.0, a.0, m.0),
+        ("second", w.1, a.1, m.1),
+        ("third", w.2, a.2, m.2),
+    ] {
+        assert!(
+            add > wall + 5.0,
+            "additive brightens the {name} channel: {add:.1} over {wall:.1} ({a:?} vs {w:?})"
+        );
+        assert!(
+            mul < wall - 20.0,
+            "multiply darkens the {name} channel: {mul:.1} over {wall:.1} ({m:?} vs {w:?})"
+        );
     }
 }
 
@@ -2693,17 +3178,28 @@ fn blend_scene(mode: Option<gizmo::renderer::components::BlendMode>) -> Option<V
             &renderer.scene.texture_bind_group_layout,
         );
         let wall = world.spawn();
-        world.add_component(wall, Transform::new(Vec3::new(0.0, 0.0, -6.0)).with_scale(Vec3::new(20.0, 20.0, 0.1)));
+        world.add_component(
+            wall,
+            Transform::new(Vec3::new(0.0, 0.0, -6.0)).with_scale(Vec3::new(20.0, 20.0, 0.1)),
+        );
         world.add_component(wall, AssetManager::create_cube(&renderer.device));
-        world.add_component(wall, Material::new(tex.clone()).with_unlit(Vec4::new(0.2, 0.35, 0.6, 1.0)));
+        world.add_component(
+            wall,
+            Material::new(tex.clone()).with_unlit(Vec4::new(0.2, 0.35, 0.6, 1.0)),
+        );
         world.add_component(wall, MeshRenderer::new());
         if let Some(mode) = mode {
             let panel = world.spawn();
-            world.add_component(panel, Transform::new(Vec3::new(0.0, 0.0, -3.0)).with_scale(Vec3::new(1.0, 1.0, 0.05)));
+            world.add_component(
+                panel,
+                Transform::new(Vec3::new(0.0, 0.0, -3.0)).with_scale(Vec3::new(1.0, 1.0, 0.05)),
+            );
             world.add_component(panel, AssetManager::create_cube(&renderer.device));
             world.add_component(
                 panel,
-                Material::new(tex).with_unlit(Vec4::new(0.5, 0.5, 0.5, 0.5)).with_blend_mode(mode),
+                Material::new(tex)
+                    .with_unlit(Vec4::new(0.5, 0.5, 0.5, 0.5))
+                    .with_blend_mode(mode),
             );
             world.add_component(panel, MeshRenderer::new());
         }
@@ -2715,7 +3211,8 @@ fn blend_scene(mode: Option<gizmo::renderer::components::BlendMode>) -> Option<V
                 std::f32::consts::FRAC_PI_4,
                 0.1,
                 1000.0,
-                true),
+                true,
+            ),
         );
         let state = StudioState {
             current_fps: 60.0,
@@ -2735,7 +3232,11 @@ fn blend_scene(mode: Option<gizmo::renderer::components::BlendMode>) -> Option<V
         let format = renderer.config.format;
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("blend-mode-target"),
-            size: wgpu::Extent3d { width: S, height: S, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: S,
+                height: S,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -2744,7 +3245,9 @@ fn blend_scene(mode: Option<gizmo::renderer::components::BlendMode>) -> Option<V
             view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut enc = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        let mut enc = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         execute_render_pipeline(&mut world, &state, &mut enc, &view, &mut renderer, 0.0);
         let staging = renderer.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -2761,9 +3264,17 @@ fn blend_scene(mode: Option<gizmo::renderer::components::BlendMode>) -> Option<V
             },
             wgpu::TexelCopyBufferInfo {
                 buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(S * BPP), rows_per_image: Some(S) },
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(S * BPP),
+                    rows_per_image: Some(S),
+                },
             },
-            wgpu::Extent3d { width: S, height: S, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: S,
+                height: S,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit(std::iter::once(enc.finish()));
         let slice = staging.slice(..);
@@ -2771,7 +3282,10 @@ fn blend_scene(mode: Option<gizmo::renderer::components::BlendMode>) -> Option<V
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = renderer.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("channel").expect("map");
         let px = slice
             .get_mapped_range()
@@ -2807,11 +3321,20 @@ fn render_gpu_body_frame(with_body: bool) -> Option<Vec<u8>> {
             ));
         }
         let cam = world.spawn();
-        world.add_component(cam, Transform::new(Vec3::new(-6.0, 0.0, 0.0)).with_rotation(gizmo::renderer::components::Camera::rotation_from(0.0, 0.0)));
+        world.add_component(
+            cam,
+            Transform::new(Vec3::new(-6.0, 0.0, 0.0))
+                .with_rotation(gizmo::renderer::components::Camera::rotation_from(0.0, 0.0)),
+        );
         world.add_component(cam, GlobalTransform::default());
         world.add_component(
             cam,
-            gizmo::renderer::components::Camera::new(std::f32::consts::FRAC_PI_4, 0.1, 1000.0, true),
+            gizmo::renderer::components::Camera::new(
+                std::f32::consts::FRAC_PI_4,
+                0.1,
+                1000.0,
+                true,
+            ),
         );
         world.spawn_bundle(gizmo::prelude::DirectionalLightBundle::default());
         let state = StudioState {
@@ -2832,7 +3355,11 @@ fn render_gpu_body_frame(with_body: bool) -> Option<Vec<u8>> {
 
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("studio-gpu-body-target"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -2841,7 +3368,9 @@ fn render_gpu_body_frame(with_body: bool) -> Option<Vec<u8>> {
             view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         execute_render_pipeline(&mut world, &state, &mut encoder, &view, &mut renderer, 0.0);
         let staging = renderer.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("studio-gpu-body-readback"),
@@ -2850,12 +3379,25 @@ fn render_gpu_body_frame(with_body: bool) -> Option<Vec<u8>> {
             mapped_at_creation: false,
         });
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo {
+                texture: &target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             wgpu::TexelCopyBufferInfo {
                 buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * BPP), rows_per_image: Some(H) },
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(W * BPP),
+                    rows_per_image: Some(H),
+                },
             },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit(std::iter::once(encoder.finish()));
         let slice = staging.slice(..);
@@ -2863,9 +3405,15 @@ fn render_gpu_body_frame(with_body: bool) -> Option<Vec<u8>> {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = renderer.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("readback channel").expect("readback");
-        let pixels = slice.get_mapped_range().expect("a just-mapped buffer's full range is always valid").to_vec();
+        let pixels = slice
+            .get_mapped_range()
+            .expect("a just-mapped buffer's full range is always valid")
+            .to_vec();
         staging.unmap();
         Some(pixels)
     })
@@ -2878,10 +3426,21 @@ fn render_gpu_body_frame(with_body: bool) -> Option<Vec<u8>> {
 #[test]
 fn a_gpu_body_shows_in_the_editor_viewport() {
     let _gpu = gpu_lock();
-    let Some(empty) = render_gpu_body_frame(false) else { return };
-    let Some(with_body) = render_gpu_body_frame(true) else { return };
-    let changed = empty.chunks(4).zip(with_body.chunks(4)).filter(|(a, b)| a != b).count();
-    assert!(changed > 200, "a GPU body in front of the editor camera changed {changed} pixels of the viewport");
+    let Some(empty) = render_gpu_body_frame(false) else {
+        return;
+    };
+    let Some(with_body) = render_gpu_body_frame(true) else {
+        return;
+    };
+    let changed = empty
+        .chunks(4)
+        .zip(with_body.chunks(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        changed > 200,
+        "a GPU body in front of the editor camera changed {changed} pixels of the viewport"
+    );
 }
 
 /// Which material the cube in [`render_game_material_frame`] carries.
@@ -2934,7 +3493,11 @@ fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(1.0, 0.0, 1.0, 1.0); }
 
 /// One editor frame of a turned cube with `material`, as [`render_scene`] draws one.
 fn render_game_material_frame(material: GameMaterial) -> Option<Vec<u8>> {
-    render_cube_frame(material, |m| m, gizmo::renderer::components::ShadowCasting::On)
+    render_cube_frame(
+        material,
+        |m| m,
+        gizmo::renderer::components::ShadowCasting::On,
+    )
 }
 
 /// [`render_game_material_frame`], with the cube's material changed by `adjust` once it is built and
@@ -2945,7 +3508,9 @@ fn render_cube_frame(
     shadows: gizmo::renderer::components::ShadowCasting,
 ) -> Option<Vec<u8>> {
     use gizmo::renderer::components::MaterialType;
-    use gizmo::renderer::custom_material::{CustomMaterial, CustomPipelineOptions, MaterialId, SurfaceId};
+    use gizmo::renderer::custom_material::{
+        CustomMaterial, CustomPipelineOptions, MaterialId, SurfaceId,
+    };
     if !pollster::block_on(Renderer::headless_adapter_available())
         || pollster::block_on(Renderer::headless_adapter_is_software())
     {
@@ -2956,18 +3521,34 @@ fn render_cube_frame(
         let mut renderer = shared_device_renderer(W, H).await;
         let mut asset_manager = AssetManager::new();
         let mut world = World::new();
-        let tex = asset_manager.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
-        let standard = renderer.add_surface_material("standard", STANDARD_SURFACE).expect("composes");
-        let red = renderer.add_surface_material("red", RED_SURFACE).expect("composes");
-        let magenta = CustomMaterial::from_wgsl(&renderer.device, &renderer.scene, "magenta", MAGENTA_PIPELINE, CustomPipelineOptions::default());
+        let tex = asset_manager.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        let standard = renderer
+            .add_surface_material("standard", STANDARD_SURFACE)
+            .expect("composes");
+        let red = renderer
+            .add_surface_material("red", RED_SURFACE)
+            .expect("composes");
+        let magenta = CustomMaterial::from_wgsl(
+            &renderer.device,
+            &renderer.scene,
+            "magenta",
+            MAGENTA_PIPELINE,
+            CustomPipelineOptions::default(),
+        );
         let magenta = renderer.custom_materials.register(magenta);
 
         if material != GameMaterial::None {
             let cube = world.spawn();
             world.add_component(
                 cube,
-                Transform::new(Vec3::ZERO)
-                    .with_rotation(gizmo::math::Quat::from_axis_angle(Vec3::new(1.0, 1.0, 0.0).normalize(), 0.7)),
+                Transform::new(Vec3::ZERO).with_rotation(gizmo::math::Quat::from_axis_angle(
+                    Vec3::new(1.0, 1.0, 0.0).normalize(),
+                    0.7,
+                )),
             );
             world.add_component(cube, AssetManager::create_cube(&renderer.device));
             let mut mat = Material::new(tex).with_pbr(Vec4::new(0.8, 0.4, 0.2, 1.0), 0.6, 0.0);
@@ -2984,11 +3565,20 @@ fn render_cube_frame(
             world.add_component(cube, MeshRenderer::new().with_shadows(shadows));
         }
         let cam = world.spawn();
-        world.add_component(cam, Transform::new(Vec3::new(-6.0, 0.0, 0.0)).with_rotation(gizmo::renderer::components::Camera::rotation_from(0.0, 0.0)));
+        world.add_component(
+            cam,
+            Transform::new(Vec3::new(-6.0, 0.0, 0.0))
+                .with_rotation(gizmo::renderer::components::Camera::rotation_from(0.0, 0.0)),
+        );
         world.add_component(cam, GlobalTransform::default());
         world.add_component(
             cam,
-            gizmo::renderer::components::Camera::new(std::f32::consts::FRAC_PI_4, 0.1, 1000.0, true),
+            gizmo::renderer::components::Camera::new(
+                std::f32::consts::FRAC_PI_4,
+                0.1,
+                1000.0,
+                true,
+            ),
         );
         world.spawn_bundle(gizmo::prelude::DirectionalLightBundle::default());
         let state = StudioState {
@@ -3008,7 +3598,11 @@ fn render_cube_frame(
         };
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("studio-game-material-target"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -3017,7 +3611,9 @@ fn render_cube_frame(
             view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         execute_render_pipeline(&mut world, &state, &mut encoder, &view, &mut renderer, 0.0);
         let staging = renderer.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("studio-game-material-readback"),
@@ -3026,12 +3622,25 @@ fn render_cube_frame(
             mapped_at_creation: false,
         });
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo {
+                texture: &target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             wgpu::TexelCopyBufferInfo {
                 buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * BPP), rows_per_image: Some(H) },
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(W * BPP),
+                    rows_per_image: Some(H),
+                },
             },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit(std::iter::once(encoder.finish()));
         let slice = staging.slice(..);
@@ -3039,9 +3648,15 @@ fn render_cube_frame(
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = renderer.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("readback channel").expect("readback");
-        let pixels = slice.get_mapped_range().expect("a just-mapped buffer's full range is always valid").to_vec();
+        let pixels = slice
+            .get_mapped_range()
+            .expect("a just-mapped buffer's full range is always valid")
+            .to_vec();
         staging.unmap();
         Some(pixels)
     })
@@ -3057,7 +3672,9 @@ fn render_cube_frame(
 fn an_opaque_cut_out_is_drawn_solid_in_the_viewport() {
     use gizmo::renderer::components::{MaterialType, ShadowCasting};
     let _gpu = gpu_lock();
-    let Some(_) = render_game_material_frame(GameMaterial::None) else { return };
+    let Some(_) = render_game_material_frame(GameMaterial::None) else {
+        return;
+    };
     // The cube's own material, with its alpha set and cut at 0.5: `with_pbr` would also reset its type.
     fn cut(mut m: Material, alpha: f32) -> Material {
         m.albedo.w = alpha;
@@ -3065,7 +3682,9 @@ fn an_opaque_cut_out_is_drawn_solid_in_the_viewport() {
     }
     let routes: [(&str, GameMaterial, fn(Material) -> Material); 4] = [
         ("lit", GameMaterial::Pbr, |m| m),
-        ("two-sided", GameMaterial::Pbr, |m| m.with_double_sided(true)),
+        ("two-sided", GameMaterial::Pbr, |m| {
+            m.with_double_sided(true)
+        }),
         ("unlit", GameMaterial::Pbr, |mut m| {
             m.material_type = MaterialType::Unlit;
             m
@@ -3078,7 +3697,11 @@ fn an_opaque_cut_out_is_drawn_solid_in_the_viewport() {
         let kept = |m| cut(route(m), 0.8);
         for run in 0..3 {
             let frame = render_cube_frame(material, kept, ShadowCasting::On).expect("usable");
-            let differing = reference.chunks(4).zip(frame.chunks(4)).filter(|(a, b)| a != b).count();
+            let differing = reference
+                .chunks(4)
+                .zip(frame.chunks(4))
+                .filter(|(a, b)| a != b)
+                .count();
             assert_eq!(differing, 0, "the {name} cut-out kept at 0.8 drew {differing} pixels unlike it at 1 (render {run})");
         }
     }
@@ -3092,25 +3715,44 @@ fn an_opaque_cut_out_is_drawn_solid_in_the_viewport() {
 fn a_shadow_only_object_is_drawn_by_no_loop_of_the_viewport() {
     use gizmo::renderer::components::ShadowCasting;
     let _gpu = gpu_lock();
-    let Some(empty) = render_game_material_frame(GameMaterial::None) else { return };
-    let differing = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(x, y)| x != y).count();
+    let Some(empty) = render_game_material_frame(GameMaterial::None) else {
+        return;
+    };
+    let differing =
+        |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(x, y)| x != y).count();
     // Drawn, by more than a step of quantisation. A shadow-only object is a caster: it is in the
     // scene's box the cascades are fitted to, so on the game path the frame's lighting moves a little
     // when one is there (measured 2026-11-22: 1 564 texels, by at most 1/255). Being drawn moves them
     // by far more.
     let drawn = |a: &[u8], b: &[u8]| {
-        a.chunks(4).zip(b.chunks(4)).filter(|(x, y)| x.iter().zip(*y).any(|(p, q)| p.abs_diff(*q) > 8)).count()
+        a.chunks(4)
+            .zip(b.chunks(4))
+            .filter(|(x, y)| x.iter().zip(*y).any(|(p, q)| p.abs_diff(*q) > 8))
+            .count()
     };
     let routes: [(&str, fn(Material) -> Material); 3] = [
         ("double-sided", |m| m.with_double_sided(true)),
-        ("transparent", |m| m.with_pbr(Vec4::new(0.8, 0.4, 0.2, 0.6), 0.6, 0.0)),
-        ("glass", |m| m.with_pbr(Vec4::new(0.8, 0.4, 0.2, 0.6), 0.6, 0.0).with_transmission(1.0)),
+        ("transparent", |m| {
+            m.with_pbr(Vec4::new(0.8, 0.4, 0.2, 0.6), 0.6, 0.0)
+        }),
+        ("glass", |m| {
+            m.with_pbr(Vec4::new(0.8, 0.4, 0.2, 0.6), 0.6, 0.0)
+                .with_transmission(1.0)
+        }),
     ];
     for (name, adjust) in routes {
         let on = render_cube_frame(GameMaterial::Pbr, adjust, ShadowCasting::On).expect("usable");
-        assert!(differing(&empty, &on) > 300, "the {name} cube is not drawn at all");
-        let only = render_cube_frame(GameMaterial::Pbr, adjust, ShadowCasting::Only).expect("usable");
-        assert_eq!(drawn(&empty, &only), 0, "a shadow-only {name} cube was drawn in the viewport");
+        assert!(
+            differing(&empty, &on) > 300,
+            "the {name} cube is not drawn at all"
+        );
+        let only =
+            render_cube_frame(GameMaterial::Pbr, adjust, ShadowCasting::Only).expect("usable");
+        assert_eq!(
+            drawn(&empty, &only),
+            0,
+            "a shadow-only {name} cube was drawn in the viewport"
+        );
     }
 }
 
@@ -3122,27 +3764,47 @@ fn a_shadow_only_object_is_drawn_by_no_loop_of_the_viewport() {
 #[test]
 fn a_games_own_materials_are_drawn_in_the_viewport_as_the_game_draws_them() {
     let _gpu = gpu_lock();
-    let Some(pbr) = render_game_material_frame(GameMaterial::Pbr) else { return };
+    let Some(pbr) = render_game_material_frame(GameMaterial::Pbr) else {
+        return;
+    };
     let frame = |m| render_game_material_frame(m).expect("the adapter was usable a moment ago");
-    let differing = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(x, y)| x != y).count();
+    let differing =
+        |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(x, y)| x != y).count();
 
-    assert_eq!(differing(&pbr, &frame(GameMaterial::StandardSurface)), 0, "the engine's material through a surface is not Pbr's frame");
+    assert_eq!(
+        differing(&pbr, &frame(GameMaterial::StandardSurface)),
+        0,
+        "the engine's material through a surface is not Pbr's frame"
+    );
     let red = frame(GameMaterial::RedSurface);
-    assert!(differing(&pbr, &red) > 300, "a red surface changed {} pixels", differing(&pbr, &red));
+    assert!(
+        differing(&pbr, &red) > 300,
+        "a red surface changed {} pixels",
+        differing(&pbr, &red)
+    );
     let middle = ((H / 2 * W + W / 2) * BPP) as usize;
     let [r, g, b] = [red[middle], red[middle + 1], red[middle + 2]];
-    assert!(r > 2 * g.max(b), "the red surface's middle is ({r}, {g}, {b})");
+    assert!(
+        r > 2 * g.max(b),
+        "the red surface's middle is ({r}, {g}, {b})"
+    );
 
     let custom = frame(GameMaterial::Custom);
     let [r, g, b] = [custom[middle], custom[middle + 1], custom[middle + 2]];
-    assert!(r > 200 && b > 200 && g < 60, "a game's magenta pipeline drew ({r}, {g}, {b}) in the viewport");
+    assert!(
+        r > 200 && b > 200 && g < 60,
+        "a game's magenta pipeline drew ({r}, {g}, {b}) in the viewport"
+    );
 
     let empty = frame(GameMaterial::None);
     for dangling in [GameMaterial::DanglingSurface, GameMaterial::DanglingCustom] {
-        assert_eq!(differing(&empty, &frame(dangling)), 0, "{dangling:?} drew something");
+        assert_eq!(
+            differing(&empty, &frame(dangling)),
+            0,
+            "{dangling:?} drew something"
+        );
     }
 }
-
 
 /// **A game hooked into the studio plays in a world of its own** (`gizmo_studio::pie`). The real
 /// studio scene, and a game whose setup puts a frame counter and an entity of its own into the
@@ -3156,14 +3818,19 @@ fn a_game_plays_in_a_world_of_its_own() {
     use gizmo::core::component::EntityName;
     use gizmo::editor::EditorState;
     let _gpu = gpu_lock();
-    if !pollster::block_on(Renderer::headless_adapter_available()) || pollster::block_on(Renderer::headless_adapter_is_software()) {
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
         eprintln!("skipping: no usable GPU adapter");
         return;
     }
     struct Frames(u32);
     let named = |world: &World, name: &str| {
         let names = world.query::<&EntityName>();
-        world.iter_alive_entities().into_iter().find(|e| names.get(*e).is_some_and(|n| n.0 == name))
+        world
+            .iter_alive_entities()
+            .into_iter()
+            .find(|e| names.get(*e).is_some_and(|n| n.0 == name))
     };
     pollster::block_on(async {
         let mut renderer = shared_device_renderer(W, H).await;
@@ -3176,7 +3843,10 @@ fn a_game_plays_in_a_world_of_its_own() {
                 let e = world.spawn();
                 world.add_component(e, EntityName("Made by the game".into()));
                 // The game's own camera, which the Game view should show.
-                let camera = world.spawn_bundle(gizmo::prelude::CameraBundle { primary: true, ..Default::default() });
+                let camera = world.spawn_bundle(gizmo::prelude::CameraBundle {
+                    primary: true,
+                    ..Default::default()
+                });
                 world.add_component(camera, EntityName("The game's camera".into()));
             },
             |world, _dt, _input| {
@@ -3184,7 +3854,10 @@ fn a_game_plays_in_a_world_of_its_own() {
                     f.0 += 1;
                 }
                 let names = world.query::<&EntityName>();
-                let cube = world.iter_alive_entities().into_iter().find(|e| names.get(*e).is_some_and(|n| n.0 == "Default Cube"));
+                let cube = world
+                    .iter_alive_entities()
+                    .into_iter()
+                    .find(|e| names.get(*e).is_some_and(|n| n.0 == "Default Cube"));
                 drop(names);
                 if let Some(cube) = cube {
                     world.despawn(cube);
@@ -3196,7 +3869,11 @@ fn a_game_plays_in_a_world_of_its_own() {
         let input = gizmo::core::input::Input::new();
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("pie-target"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -3207,30 +3884,62 @@ fn a_game_plays_in_a_world_of_its_own() {
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let frame = |world: &mut World, state: &mut StudioState, renderer: &mut Renderer| {
             gizmo_studio::update::update_studio(world, state, 1.0 / 60.0, &input);
-            let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+            let mut encoder = renderer
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
             gizmo_studio::render::render_studio(world, state, &mut encoder, &view, renderer, 0.0);
             renderer.queue.submit(std::iter::once(encoder.finish()));
         };
 
-        world.get_resource_mut::<EditorState>().expect("editor").toggle_play();
+        world
+            .get_resource_mut::<EditorState>()
+            .expect("editor")
+            .toggle_play();
         frame(&mut world, &mut state, &mut renderer); // ▶: the play world, and the game's setup
         for _ in 0..3 {
             frame(&mut world, &mut state, &mut renderer);
         }
-        assert_eq!(world.get_resource::<Frames>().map(|f| f.0), Some(3), "three frames of the game");
-        assert!(named(&world, "Made by the game").is_some(), "the game's own entity");
-        assert!(named(&world, "Default Cube").is_none(), "the game deleted the cube in its world");
-        assert_eq!(Some(state.game_camera), named(&world, "The game's camera"), "the Game view shows the game's camera");
-
-        world.get_resource_mut::<EditorState>().expect("editor").toggle_play();
-        frame(&mut world, &mut state, &mut renderer); // ⏹
-        assert_eq!(named(&world, "Default Cube"), Some(cube), "the cube is back, under its own id");
         assert_eq!(
-            world.get::<EntityName>(state.game_camera).map(|n| n.0.clone()).as_deref(),
+            world.get_resource::<Frames>().map(|f| f.0),
+            Some(3),
+            "three frames of the game"
+        );
+        assert!(
+            named(&world, "Made by the game").is_some(),
+            "the game's own entity"
+        );
+        assert!(
+            named(&world, "Default Cube").is_none(),
+            "the game deleted the cube in its world"
+        );
+        assert_eq!(
+            Some(state.game_camera),
+            named(&world, "The game's camera"),
+            "the Game view shows the game's camera"
+        );
+
+        world
+            .get_resource_mut::<EditorState>()
+            .expect("editor")
+            .toggle_play();
+        frame(&mut world, &mut state, &mut renderer); // ⏹
+        assert_eq!(
+            named(&world, "Default Cube"),
+            Some(cube),
+            "the cube is back, under its own id"
+        );
+        assert_eq!(
+            world
+                .get::<EntityName>(state.game_camera)
+                .map(|n| n.0.clone())
+                .as_deref(),
             Some("Game Camera"),
             "and the Game view the studio's own camera"
         );
-        assert!(world.get_resource::<Frames>().is_none(), "the game's state went with its world");
+        assert!(
+            world.get_resource::<Frames>().is_none(),
+            "the game's state went with its world"
+        );
         assert!(named(&world, "Made by the game").is_none());
     });
 }

@@ -41,7 +41,9 @@ impl<S: Source> Iterator for Primed<S> {
 
 impl<S: Source> Source for Primed<S> {
     fn current_span_len(&self) -> Option<usize> {
-        self.inner.current_span_len().map(|n| n + usize::from(self.first.is_some()))
+        self.inner
+            .current_span_len()
+            .map(|n| n + usize::from(self.first.is_some()))
     }
     fn channels(&self) -> ChannelCount {
         self.inner.channels()
@@ -89,16 +91,23 @@ impl SpatialSink {
         let read = Arc::clone(&positions);
         let player = connect(bus, |player| {
             price(player);
-            player.append(Spatial::new(source, emitter, left, right).periodic_access(Duration::from_millis(10), move |s| {
-                let [e, l, r] = *read.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                s.set_positions(e, l, r);
-            }));
+            player.append(Spatial::new(source, emitter, left, right).periodic_access(
+                Duration::from_millis(10),
+                move |s| {
+                    let [e, l, r] = *read
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    s.set_positions(e, l, r);
+                },
+            ));
         });
         Self { player, positions }
     }
 
     fn set(&self, k: usize, pos: [f32; 3]) {
-        self.positions.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[k] = pos;
+        self.positions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)[k] = pos;
     }
 
     pub(crate) fn set_emitter_position(&self, pos: [f32; 3]) {

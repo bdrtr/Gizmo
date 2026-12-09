@@ -1,7 +1,9 @@
 use gizmo_math::{Mat3, Vec3};
 use gizmo_physics_core::BodyHandle;
 
-use crate::coupling::{accumulate_impulse, reaction_for, NodeCollision, NodeImpact, RigidImpulse, RigidReaction};
+use crate::coupling::{
+    accumulate_impulse, reaction_for, NodeCollision, NodeImpact, RigidImpulse, RigidReaction,
+};
 
 /// Represents a single vertex/node in the FEM soft body mesh.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -290,9 +292,8 @@ pub fn resolve_node_collision(
     // legacy branch and stays bit-for-bit identical to the pre-coupling engine. Testing the
     // behaviour rather than `reaction == IMMOVABLE` is what keeps a *stationary* kinematic
     // platform from drifting a ULP just because the driver now reports its COM.
-    let inert = !reaction.can_react()
-        && reaction.linear == Vec3::ZERO
-        && reaction.angular == Vec3::ZERO;
+    let inert =
+        !reaction.can_react() && reaction.linear == Vec3::ZERO && reaction.angular == Vec3::ZERO;
 
     // `node_mass <= 0` has no two-body solution (1/m is Inf/NaN). `SoftBodyMesh::step` never
     // feeds one — it skips such nodes entirely — but this is a public entry point.
@@ -557,13 +558,23 @@ impl SoftBodyMesh {
         for x in 0..nx {
             for y in 0..ny {
                 for z in 0..nz {
-                    body.add_node(min + step * Vec3::new(x as f32, y as f32, z as f32), per_node);
+                    body.add_node(
+                        min + step * Vec3::new(x as f32, y as f32, z as f32),
+                        per_node,
+                    );
                 }
             }
         }
         let id = |x: usize, y: usize, z: usize| (x * ny * nz + y * nz + z) as u32;
         // The six paths from corner 000 to corner 111, one axis at a time.
-        const PATHS: [[usize; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+        const PATHS: [[usize; 3]; 6] = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
         for x in 0..cx {
             for y in 0..cy {
                 for z in 0..cz {
@@ -734,52 +745,53 @@ impl SoftBodyMesh {
         let mut forces = self.weights(gravity);
 
         // 1. Calculate and accumulate internal elastic forces from all tetrahedra in PARALLEL
-        #[cfg(not(target_arch = "wasm32"))]
-        use rayon::prelude::*;
         #[cfg(target_arch = "wasm32")]
         use crate::parallel_compat::*;
+        #[cfg(not(target_arch = "wasm32"))]
+        use rayon::prelude::*;
 
         let positions: Vec<Vec3> = self.nodes.iter().map(|n| n.position).collect();
         // Her tetrahedronun düğüm kuvvetlerini PARALEL hesapla, sonra DETERMİNİSTİK
         // (eleman sırasında) topla. (Paralel `reduce` float toplamı sırayı bozup
         // lockstep determinizmini kırıyordu — float toplaması birleşmeli değil.)
         let element_force = |elem: &Tetrahedron| {
-                let idx = [
-                    elem.node_indices[0] as usize,
-                    elem.node_indices[1] as usize,
-                    elem.node_indices[2] as usize,
-                    elem.node_indices[3] as usize,
-                ];
-                let ds = Mat3::from_cols(
-                    positions[idx[1]] - positions[idx[0]],
-                    positions[idx[2]] - positions[idx[0]],
-                    positions[idx[3]] - positions[idx[0]],
-                );
-                let f = ds * elem.inv_rest_matrix;
-                let j = f.determinant();
-                if j <= J_EPS {
-                    return None;
-                }
-                let f_inv_t = f.inverse().transpose();
-                let ln_j = j.ln();
-                let p = f_inv_t * (-self.mu) + f * self.mu + f_inv_t * (self.lambda * ln_j);
-                let h = p * elem.inv_rest_matrix.transpose() * elem.rest_volume;
-                let f1 = -h.col(0);
-                let f2 = -h.col(1);
-                let f3 = -h.col(2);
-                let f0 = -(f1 + f2 + f3);
-                finite_forces(idx, [f0, f1, f2, f3])
-            };
+            let idx = [
+                elem.node_indices[0] as usize,
+                elem.node_indices[1] as usize,
+                elem.node_indices[2] as usize,
+                elem.node_indices[3] as usize,
+            ];
+            let ds = Mat3::from_cols(
+                positions[idx[1]] - positions[idx[0]],
+                positions[idx[2]] - positions[idx[0]],
+                positions[idx[3]] - positions[idx[0]],
+            );
+            let f = ds * elem.inv_rest_matrix;
+            let j = f.determinant();
+            if j <= J_EPS {
+                return None;
+            }
+            let f_inv_t = f.inverse().transpose();
+            let ln_j = j.ln();
+            let p = f_inv_t * (-self.mu) + f * self.mu + f_inv_t * (self.lambda * ln_j);
+            let h = p * elem.inv_rest_matrix.transpose() * elem.rest_volume;
+            let f1 = -h.col(0);
+            let f2 = -h.col(1);
+            let f3 = -h.col(2);
+            let f0 = -(f1 + f2 + f3);
+            finite_forces(idx, [f0, f1, f2, f3])
+        };
         // In parallel only where there is enough to share: a thread pool's hand-off costs more
         // than a few dozen elements take — `sinama`'s twelve 48-element jellies, 36 sub-steps a
         // frame, spent most of their 6 ms of stepping in it. Either way the forces are collected
         // in element order, so the sum below — and the result — is the same.
         const PARALLEL_FROM: usize = 512;
-        let elem_forces: Vec<Option<([usize; 4], [Vec3; 4])>> = if self.elements.len() >= PARALLEL_FROM {
-            self.elements.par_iter().map(element_force).collect()
-        } else {
-            self.elements.iter().map(element_force).collect()
-        };
+        let elem_forces: Vec<Option<([usize; 4], [Vec3; 4])>> =
+            if self.elements.len() >= PARALLEL_FROM {
+                self.elements.par_iter().map(element_force).collect()
+            } else {
+                self.elements.iter().map(element_force).collect()
+            };
 
         add_element_forces(&mut forces, elem_forces);
         self.advance_nodes(&forces, dt, rigid_colliders, reactions, out_impulses);
@@ -859,7 +871,9 @@ impl SoftBodyMesh {
                 // the part of its velocity that goes in, relative to the body; the body is owed
                 // what the node lost.
                 for (handle, ctrans, col) in rigid_colliders {
-                    let Some((out, n)) = crate::cloth::project_point_out(node.position, 0.0, &col.shape, ctrans) else {
+                    let Some((out, n)) =
+                        crate::cloth::project_point_out(node.position, 0.0, &col.shape, ctrans)
+                    else {
                         continue;
                     };
                     node.position = out;
@@ -1048,7 +1062,10 @@ mod tests {
     #[test]
     fn calculate_rest_data_unit_tet() {
         let (inv_dm, vol) = Tetrahedron::calculate_rest_data(Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z);
-        assert!((vol - (1.0 / 6.0)).abs() < 1e-6, "unit tet volume must be 1/6, got {vol}");
+        assert!(
+            (vol - (1.0 / 6.0)).abs() < 1e-6,
+            "unit tet volume must be 1/6, got {vol}"
+        );
         assert!(inv_dm.abs_diff_eq(Mat3::IDENTITY, 1e-6), "Dm = I → inv = I");
     }
 
@@ -1057,8 +1074,12 @@ mod tests {
     #[test]
     fn calculate_rest_data_volume_is_unsigned_and_scales() {
         // Swapping two nodes negates det(Dm); volume must stay positive and equal.
-        let (_, v_swapped) = Tetrahedron::calculate_rest_data(Vec3::ZERO, Vec3::Y, Vec3::X, Vec3::Z);
-        assert!((v_swapped - (1.0 / 6.0)).abs() < 1e-6, "reversed winding must not flip volume");
+        let (_, v_swapped) =
+            Tetrahedron::calculate_rest_data(Vec3::ZERO, Vec3::Y, Vec3::X, Vec3::Z);
+        assert!(
+            (v_swapped - (1.0 / 6.0)).abs() < 1e-6,
+            "reversed winding must not flip volume"
+        );
 
         // Edges scaled x2 → volume x8.
         let (inv_dm, v_big) = Tetrahedron::calculate_rest_data(
@@ -1067,7 +1088,10 @@ mod tests {
             Vec3::new(0.0, 2.0, 0.0),
             Vec3::new(0.0, 0.0, 2.0),
         );
-        assert!((v_big - (8.0 / 6.0)).abs() < 1e-5, "scaled volume must be 8/6, got {v_big}");
+        assert!(
+            (v_big - (8.0 / 6.0)).abs() < 1e-5,
+            "scaled volume must be 8/6, got {v_big}"
+        );
         // inv(diag(2,2,2)) = diag(0.5,0.5,0.5).
         assert!(inv_dm.abs_diff_eq(Mat3::from_diagonal(Vec3::splat(0.5)), 1e-6));
     }
@@ -1080,7 +1104,10 @@ mod tests {
         let (inv_dm, _) = Tetrahedron::calculate_rest_data(p0, p1, p2, p3);
         let ds = Mat3::from_cols(p1 - p0, p2 - p0, p3 - p0); // == Dm at rest
         let f = ds * inv_dm;
-        assert!(f.abs_diff_eq(Mat3::IDENTITY, 1e-5), "F must be identity at rest, got {f:?}");
+        assert!(
+            f.abs_diff_eq(Mat3::IDENTITY, 1e-5),
+            "F must be identity at rest, got {f:?}"
+        );
         assert!((f.determinant() - 1.0).abs() < 1e-5, "J must be 1 at rest");
     }
 
@@ -1098,8 +1125,14 @@ mod tests {
         );
         let ds = Mat3::from_cols(d1 - d0, d2 - d0, d3 - d0);
         let f = ds * inv_dm;
-        assert!(f.abs_diff_eq(Mat3::from_diagonal(Vec3::new(2.0, 1.0, 1.0)), 1e-5), "got {f:?}");
-        assert!((f.determinant() - 2.0).abs() < 1e-5, "J must equal the stretch factor");
+        assert!(
+            f.abs_diff_eq(Mat3::from_diagonal(Vec3::new(2.0, 1.0, 1.0)), 1e-5),
+            "got {f:?}"
+        );
+        assert!(
+            (f.determinant() - 2.0).abs() < 1e-5,
+            "J must equal the stretch factor"
+        );
     }
 
     // ---------------------------------------------------------------------
@@ -1112,7 +1145,11 @@ mod tests {
         let sb = SoftBodyMesh::new(1000.0, 0.3).expect("valid");
         // mu = E / (2(1+nu)); lambda = E*nu / ((1+nu)(1-2nu)).
         assert!((sb.mu - (1000.0 / 2.6)).abs() < 1e-2, "mu = {}", sb.mu);
-        assert!((sb.lambda - (300.0 / 0.52)).abs() < 1e-1, "lambda = {}", sb.lambda);
+        assert!(
+            (sb.lambda - (300.0 / 0.52)).abs() < 1e-1,
+            "lambda = {}",
+            sb.lambda
+        );
         assert!((sb.damping - 0.99).abs() < 1e-6);
         assert!(sb.nodes.is_empty() && sb.elements.is_empty());
 
@@ -1177,9 +1214,15 @@ mod tests {
         let r = sb.add_element(0, 1, 2, 3);
         assert_eq!(
             r,
-            Err(crate::SoftBodyError::NodeIndexOutOfBounds { index: 3, node_count: 3 })
+            Err(crate::SoftBodyError::NodeIndexOutOfBounds {
+                index: 3,
+                node_count: 3
+            })
         );
-        assert!(sb.elements.is_empty(), "rejected element must not be stored");
+        assert!(
+            sb.elements.is_empty(),
+            "rejected element must not be stored"
+        );
     }
 
     /// A well-conditioned tetrahedron is accepted and stored with the correct rest volume.
@@ -1236,7 +1279,10 @@ mod tests {
             &colliders,
             &[],
         );
-        assert!(!out.collided(), "surface out of sweep range must not collide");
+        assert!(
+            !out.collided(),
+            "surface out of sweep range must not collide"
+        );
         assert_eq!(
             out.position,
             Vec3::ZERO,
@@ -1265,8 +1311,16 @@ mod tests {
         );
         let (p, v) = (out.position, out.velocity);
         let impact = out.impact.expect("the node must register the sphere hit");
-        assert!(p.x < 1.5, "node must stop before the surface, got x = {}", p.x);
-        assert!(v.x < 0.0, "inward velocity must reflect (bounce), got vx = {}", v.x);
+        assert!(
+            p.x < 1.5,
+            "node must stop before the surface, got x = {}",
+            p.x
+        );
+        assert!(
+            v.x < 0.0,
+            "inward velocity must reflect (bounce), got vx = {}",
+            v.x
+        );
         assert!(p.is_finite() && v.is_finite());
         // The sweep now names the collider it hit — the omission this function's doc comment
         // used to record. With no reaction data the surface is immovable, so it is owed
@@ -1298,8 +1352,7 @@ mod tests {
         fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
         fn event(&self, event: &tracing::Event<'_>) {
             if *event.metadata().level() == tracing::Level::WARN {
-                self.0
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
         }
         fn enter(&self, _span: &tracing::span::Id) {}
@@ -1354,7 +1407,10 @@ mod tests {
             for velocity in [Vec3::ZERO, Vec3::new(0.0, -1e-40, 0.0)] {
                 for _ in 0..64 {
                     let out = resolve_node_collision(rest_pos, velocity, 1.0, dt, &colliders, &[]);
-                    assert!(!out.collided(), "a resting node must not register a collision");
+                    assert!(
+                        !out.collided(),
+                        "a resting node must not register a collision"
+                    );
                     assert_eq!(out.position, rest_pos, "position must come back untouched");
                     assert_eq!(out.velocity, velocity, "velocity must come back untouched");
                 }
@@ -1378,7 +1434,10 @@ mod tests {
         let mut sb = SoftBodyMesh::new(1000.0, 0.3).expect("valid");
         sb.add_node(Vec3::new(0.0, 10.0, 0.0), 1.0);
         sb.step(0.1, Vec3::new(0.0, -10.0, 0.0), &[]);
-        assert!(sb.nodes[0].velocity.y < 0.0, "gravity must accelerate downward");
+        assert!(
+            sb.nodes[0].velocity.y < 0.0,
+            "gravity must accelerate downward"
+        );
         assert!(sb.nodes[0].position.y < 10.0, "node must descend");
         assert!(sb.nodes[0].position.is_finite() && sb.nodes[0].velocity.is_finite());
     }
@@ -1399,9 +1458,15 @@ mod tests {
         }
         assert_eq!(sb.nodes[fixed].position, fixed0, "fixed node must not move");
         assert_eq!(sb.nodes[fixed].velocity, Vec3::ZERO);
-        assert_eq!(sb.nodes[neg].position, neg0, "negative-mass node must be inert");
+        assert_eq!(
+            sb.nodes[neg].position, neg0,
+            "negative-mass node must be inert"
+        );
         assert_eq!(sb.nodes[neg].velocity, Vec3::ZERO);
-        assert!(sb.nodes[free].position.y < 5.0, "the healthy free node must still fall");
+        assert!(
+            sb.nodes[free].position.y < 5.0,
+            "the healthy free node must still fall"
+        );
         for n in &sb.nodes {
             assert!(n.position.is_finite() && n.velocity.is_finite());
         }

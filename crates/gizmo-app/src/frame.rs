@@ -166,7 +166,8 @@ pub fn run_fixed_and_update(
         }
         // The step, as the next rollback will rewind to it.
         #[cfg(feature = "network")]
-        if let Some(mut rollback) = world.get_resource_mut::<gizmo_net::rollback::RollbackManager>() {
+        if let Some(mut rollback) = world.get_resource_mut::<gizmo_net::rollback::RollbackManager>()
+        {
             rollback.end_frame(world);
         }
 
@@ -311,7 +312,11 @@ mod tests {
             }
         }
         fn update(mut log: ResMut<Log>, grown: Query<&Grown>) {
-            assert_eq!(grown.iter().count(), 1, "the startup system's commands are applied by then");
+            assert_eq!(
+                grown.iter().count(),
+                1,
+                "the startup system's commands are applied by then"
+            );
             log.0.push("update");
         }
 
@@ -328,7 +333,10 @@ mod tests {
         updates.add_di_system(update);
         run_fixed_and_update(&mut world, &mut fixed, &mut updates, 0.0, 0.016);
         run_fixed_and_update(&mut world, &mut fixed, &mut updates, 0.0, 0.016);
-        assert_eq!(world.get_resource::<Log>().unwrap().0, ["enter", "startup", "update", "update"]);
+        assert_eq!(
+            world.get_resource::<Log>().unwrap().0,
+            ["enter", "startup", "update", "update"]
+        );
     }
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Arc;
@@ -381,13 +389,7 @@ mod tests {
         }
 
         fn frame(&mut self, dt: f32) -> FrameSteps {
-            run_fixed_and_update(
-                &mut self.world,
-                &mut self.fixed,
-                &mut self.update,
-                dt,
-                dt,
-            )
+            run_fixed_and_update(&mut self.world, &mut self.fixed, &mut self.update, dt, dt)
         }
     }
 
@@ -511,19 +513,42 @@ mod tests {
         h.world.insert_resource(RollbackManager::new(60));
 
         let steps = h.frame(3.5 / 60.0);
-        assert!(steps.fixed_steps >= 3, "expected several steps, got {}", steps.fixed_steps);
-        let recorded = h.world.get_resource::<RollbackManager>().unwrap().current_tick;
-        assert_eq!(recorded, u64::from(steps.fixed_steps), "one record per fixed step");
-        assert_eq!(h.fixed_runs.load(Ordering::Relaxed), steps.fixed_steps, "and the fixed schedule agrees");
+        assert!(
+            steps.fixed_steps >= 3,
+            "expected several steps, got {}",
+            steps.fixed_steps
+        );
+        let recorded = h
+            .world
+            .get_resource::<RollbackManager>()
+            .unwrap()
+            .current_tick;
+        assert_eq!(
+            recorded,
+            u64::from(steps.fixed_steps),
+            "one record per fixed step"
+        );
+        assert_eq!(
+            h.fixed_runs.load(Ordering::Relaxed),
+            steps.fixed_steps,
+            "and the fixed schedule agrees"
+        );
 
         let steps = h.frame(1.0 / 600.0);
         assert_eq!(steps.fixed_steps, 0);
         assert_eq!(
-            h.world.get_resource::<RollbackManager>().unwrap().current_tick,
+            h.world
+                .get_resource::<RollbackManager>()
+                .unwrap()
+                .current_tick,
             recorded,
             "a frame that did not step records nothing"
         );
-        assert_eq!(h.update_runs.load(Ordering::Relaxed), 2, "but update still ran");
+        assert_eq!(
+            h.update_runs.load(Ordering::Relaxed),
+            2,
+            "but update still ran"
+        );
     }
 
     /// A misprediction is rolled back by the shared frame, so by every runtime: the world goes
@@ -537,14 +562,27 @@ mod tests {
         use gizmo_net::rollback::RollbackManager;
         let mut h = Harness::new(60);
         h.world.insert_resource(RollbackManager::new(60));
-        while h.world.get_resource::<RollbackManager>().unwrap().latest_tick < 10 {
+        while h
+            .world
+            .get_resource::<RollbackManager>()
+            .unwrap()
+            .latest_tick
+            < 10
+        {
             h.frame(1.0 / 60.0);
         }
-        let latest = h.world.get_resource::<RollbackManager>().unwrap().latest_tick;
+        let latest = h
+            .world
+            .get_resource::<RollbackManager>()
+            .unwrap()
+            .latest_tick;
         let runs_before = h.fixed_runs.load(Ordering::Relaxed);
 
         const MISPREDICTED: u64 = 4;
-        h.world.get_resource_mut::<RollbackManager>().unwrap().rollback_target_tick = Some(MISPREDICTED);
+        h.world
+            .get_resource_mut::<RollbackManager>()
+            .unwrap()
+            .rollback_target_tick = Some(MISPREDICTED);
         let steps = h.frame(0.0);
 
         assert_eq!(steps.fixed_steps, 0, "the frame itself had no time to step");
@@ -556,7 +594,10 @@ mod tests {
         );
         let rollback = h.world.get_resource::<RollbackManager>().unwrap();
         assert_eq!(rollback.current_tick, latest, "back at the present");
-        assert_eq!(rollback.rollback_target_tick, None, "and the rollback is done");
+        assert_eq!(
+            rollback.rollback_target_tick, None,
+            "and the rollback is done"
+        );
     }
 
     /// A world that never configured `PhysicsTime` still gets a working fixed step rather
@@ -598,7 +639,10 @@ mod tests {
 
         let time = world.get_resource::<Time>().expect("it was created");
         assert_eq!(time.frame(), 1, "and the frame counter started");
-        assert!((time.dt() - sim_dt).abs() < 1e-9, "the resource agrees with the return value");
+        assert!(
+            (time.dt() - sim_dt).abs() < 1e-9,
+            "the resource agrees with the return value"
+        );
     }
 
     /// It keeps using the clock the game configured rather than replacing it, so `set_time_scale`
@@ -685,7 +729,10 @@ mod tests {
             ("headless", include_str!("headless.rs")),
             ("windowed", include_str!("windowed/event.rs")),
         ] {
-            let code: String = code_only(src).chars().filter(|c| !c.is_whitespace()).collect();
+            let code: String = code_only(src)
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect();
             assert!(
                 code.contains("advance_time(&mutself.world,dt)"),
                 "{name} must take its simulated delta from `advance_time`"
@@ -720,13 +767,19 @@ mod tests {
         let (s, e) = (seen.clone(), entered.clone());
         let mut update = Schedule::new();
         update.add_system(move |world: &World, _dt: f32| {
-            let mode = *world.get_resource::<gizmo_core::state::State<Mode>>().unwrap().get();
+            let mode = *world
+                .get_resource::<gizmo_core::state::State<Mode>>()
+                .unwrap()
+                .get();
             s.lock().unwrap().push((mode, e.load(Ordering::Relaxed)));
         });
         let mut fixed = Schedule::new();
 
         run_fixed_and_update(&mut world, &mut fixed, &mut update, 0.001, 0.001);
-        world.get_resource_mut::<gizmo_core::state::State<Mode>>().unwrap().set(Mode::Play);
+        world
+            .get_resource_mut::<gizmo_core::state::State<Mode>>()
+            .unwrap()
+            .set(Mode::Play);
         run_fixed_and_update(&mut world, &mut fixed, &mut update, 0.001, 0.001);
 
         assert_eq!(*seen.lock().unwrap(), [(Mode::Menu, 0), (Mode::Play, 1)]);
@@ -752,7 +805,15 @@ mod tests {
         for _ in 0..12 {
             run_fixed_and_update(&mut world, &mut fixed, &mut update, 1.0 / 60.0, 1.0 / 60.0);
         }
-        assert_eq!(world.get_resource::<AudioManager>().unwrap().mixer().fade_of(id), 0.0, "the fade ran");
+        assert_eq!(
+            world
+                .get_resource::<AudioManager>()
+                .unwrap()
+                .mixer()
+                .fade_of(id),
+            0.0,
+            "the fade ran"
+        );
         // `stop` is a request to rodio's thread; poll for it with a ceiling, as the audio
         // crate's own stop test does.
         let mut stopped = false;
@@ -795,7 +856,11 @@ mod tests {
             // What the frame's preparation does before the draw: the draw gets this frame's lines
             // and the game's `Gizmos` starts the next frame without them.
             let drawn = g.take_frame();
-            assert_eq!(drawn.gizmos().vertex_count(), 4, "{steps} steps: not one line per schedule");
+            assert_eq!(
+                drawn.gizmos().vertex_count(),
+                4,
+                "{steps} steps: not one line per schedule"
+            );
         }
     }
 }

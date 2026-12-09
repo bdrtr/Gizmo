@@ -38,7 +38,10 @@ pub enum CookieError {
 impl std::fmt::Display for CookieError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Full => write!(f, "every one of the {COOKIE_LAYERS} cookie layers is in use"),
+            Self::Full => write!(
+                f,
+                "every one of the {COOKIE_LAYERS} cookie layers is in use"
+            ),
             Self::BadImage => write!(f, "cookie pixels are not width × height RGBA8"),
             Self::Load(e) => write!(f, "cookie could not be loaded: {e}"),
         }
@@ -80,7 +83,11 @@ impl CookieTextures {
     fn sized(device: &wgpu::Device, size: u32, layers: u32) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("light_cookies"),
-            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: layers },
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: layers,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -101,7 +108,11 @@ impl CookieTextures {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        Self { texture, view, sampler }
+        Self {
+            texture,
+            view,
+            sampler,
+        }
     }
 }
 
@@ -173,12 +184,24 @@ impl LightCookies {
             wgpu::TexelCopyTextureInfo {
                 texture: &textures.texture,
                 mip_level: 0,
-                origin: wgpu::Origin3d { x: 0, y: 0, z: layer },
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: layer,
+                },
                 aspect: wgpu::TextureAspect::All,
             },
             &pixels,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(COOKIE_SIZE * 4), rows_per_image: Some(COOKIE_SIZE) },
-            wgpu::Extent3d { width: COOKIE_SIZE, height: COOKIE_SIZE, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(COOKIE_SIZE * 4),
+                rows_per_image: Some(COOKIE_SIZE),
+            },
+            wgpu::Extent3d {
+                width: COOKIE_SIZE,
+                height: COOKIE_SIZE,
+                depth_or_array_layers: 1,
+            },
         );
         Ok(layer)
     }
@@ -187,13 +210,21 @@ impl LightCookies {
     /// already failed. The name is the path. A failure is logged once. Native only — the browser
     /// has no file system to read; register cookies there with [`insert`](Self::insert).
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn sync(&mut self, world: &gizmo_core::World, queue: &wgpu::Queue, textures: &CookieTextures) {
+    pub fn sync(
+        &mut self,
+        world: &gizmo_core::World,
+        queue: &wgpu::Queue,
+        textures: &CookieTextures,
+    ) {
         let mut wanted: Vec<String> = Vec::new();
         {
             let q = world.query::<&crate::components::SpotLight>();
             for light in q.iter() {
                 if let Some(name) = &light.cookie {
-                    if self.layer(name).is_none() && !self.failed.contains(name) && !wanted.contains(name) {
+                    if self.layer(name).is_none()
+                        && !self.failed.contains(name)
+                        && !wanted.contains(name)
+                    {
                         wanted.push(name.clone());
                     }
                 }
@@ -204,7 +235,14 @@ impl LightCookies {
                 .map_err(|e| CookieError::Load(e.to_string()))
                 .and_then(|img| {
                     let img = img.to_rgba8();
-                    self.insert(queue, textures, &name, img.as_raw(), img.width(), img.height())
+                    self.insert(
+                        queue,
+                        textures,
+                        &name,
+                        img.as_raw(),
+                        img.width(),
+                        img.height(),
+                    )
                 });
             if let Err(e) = result {
                 tracing::warn!(cookie = %name, error = %e, "[Light] cookie not loaded");
@@ -218,9 +256,16 @@ impl crate::Renderer {
     /// Registers (or replaces) the light cookie `name` from `width × height` RGBA8 pixels, row 0
     /// at the top; a [`SpotLight`](crate::components::SpotLight) whose `cookie` is `name` projects
     /// it. See [`LightCookies::insert`].
-    pub fn insert_light_cookie(&mut self, name: &str, rgba: &[u8], width: u32, height: u32) -> Result<u32, CookieError> {
+    pub fn insert_light_cookie(
+        &mut self,
+        name: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<u32, CookieError> {
         self.scene.ensure_cookies(&self.device);
-        self.light_cookies.insert(&self.queue, &self.scene.cookies, name, rgba, width, height)
+        self.light_cookies
+            .insert(&self.queue, &self.scene.cookies, name, rgba, width, height)
     }
 
     /// Loads from disk every cookie a spot light in `world` names and nobody registered. Both
@@ -229,11 +274,15 @@ impl crate::Renderer {
     pub fn sync_light_cookies(&mut self, world: &gizmo_core::World) {
         // The array is made the first time a spot names a cookie.
         if !self.scene.cookies.is_resident()
-            && world.query::<&crate::components::SpotLight>().iter().any(|light| light.cookie.is_some())
+            && world
+                .query::<&crate::components::SpotLight>()
+                .iter()
+                .any(|light| light.cookie.is_some())
         {
             self.scene.ensure_cookies(&self.device);
         }
-        self.light_cookies.sync(world, &self.queue, &self.scene.cookies);
+        self.light_cookies
+            .sync(world, &self.queue, &self.scene.cookies);
     }
 }
 
@@ -253,7 +302,8 @@ fn resample(rgba: &[u8], width: u32, height: u32, size: u32) -> Vec<u8> {
             for c in 0..4 {
                 let top = at(x0, y0, c) * (1.0 - tx) + at(x1, y0, c) * tx;
                 let bottom = at(x0, y1, c) * (1.0 - tx) + at(x1, y1, c) * tx;
-                out[(oy * size as usize + ox) * 4 + c] = (top * (1.0 - ty) + bottom * ty).round() as u8;
+                out[(oy * size as usize + ox) * 4 + c] =
+                    (top * (1.0 - ty) + bottom * ty).round() as u8;
             }
         }
     }
@@ -272,7 +322,10 @@ mod tests {
         let out = resample(&img, 2, 1, 8);
         assert_eq!(out[0], 0, "the left edge is the left pixel");
         assert_eq!(out[7 * 4], 255, "the right edge is the right pixel");
-        assert!(out[3 * 4] < out[4 * 4], "left of centre is darker than right of centre");
+        assert!(
+            out[3 * 4] < out[4 * 4],
+            "left of centre is darker than right of centre"
+        );
         let solid = resample(&[10, 20, 30, 40], 1, 1, 4);
         assert!(solid.chunks(4).all(|p| p == [10, 20, 30, 40]));
     }
@@ -291,7 +344,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gizmo-cookie-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("bars.png");
-        image::RgbaImage::from_raw(2, 1, vec![0, 0, 0, 255, 255, 255, 255, 255]).unwrap().save(&path).unwrap();
+        image::RgbaImage::from_raw(2, 1, vec![0, 0, 0, 255, 255, 255, 255, 255])
+            .unwrap()
+            .save(&path)
+            .unwrap();
         let path = path.to_string_lossy().into_owned();
         let missing = dir.join("missing.png").to_string_lossy().into_owned();
 
@@ -302,17 +358,35 @@ mod tests {
             let e = world.spawn();
             world.add_component(
                 e,
-                crate::components::SpotLight::new(gizmo_math::Vec3::ONE, 1.0, 10.0, 0.3, 0.5).with_cookie(name.clone()),
+                crate::components::SpotLight::new(gizmo_math::Vec3::ONE, 1.0, 10.0, 0.3, 0.5)
+                    .with_cookie(name.clone()),
             );
         }
         cookies.sync(&world, &queue, &textures);
-        assert_eq!(cookies.layer(&path), Some(0), "the file on disk is resident");
+        assert_eq!(
+            cookies.layer(&path),
+            Some(0),
+            "the file on disk is resident"
+        );
         assert_eq!(cookies.layer(&missing), None);
-        assert!(cookies.failed.contains(&missing), "the missing one is remembered, not retried");
+        assert!(
+            cookies.failed.contains(&missing),
+            "the missing one is remembered, not retried"
+        );
         cookies.sync(&world, &queue, &textures);
-        assert_eq!(cookies.table().0.len(), 1, "a second frame loads nothing new");
-        assert_eq!(cookies.insert(&queue, &textures, &missing, &[255; 4], 1, 1), Ok(1));
-        assert!(!cookies.failed.contains(&missing), "registering it clears the failure");
+        assert_eq!(
+            cookies.table().0.len(),
+            1,
+            "a second frame loads nothing new"
+        );
+        assert_eq!(
+            cookies.insert(&queue, &textures, &missing, &[255; 4], 1, 1),
+            Ok(1)
+        );
+        assert!(
+            !cookies.failed.contains(&missing),
+            "registering it clears the failure"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -329,11 +403,24 @@ mod tests {
         let textures = CookieTextures::new(&device);
         let mut cookies = LightCookies::default();
         for i in 0..COOKIE_LAYERS {
-            assert_eq!(cookies.insert(&queue, &textures, &format!("c{i}"), &[255; 4], 1, 1), Ok(i));
+            assert_eq!(
+                cookies.insert(&queue, &textures, &format!("c{i}"), &[255; 4], 1, 1),
+                Ok(i)
+            );
         }
-        assert_eq!(cookies.insert(&queue, &textures, "c3", &[0; 4], 1, 1), Ok(3), "replacing keeps the layer");
-        assert_eq!(cookies.insert(&queue, &textures, "ninth", &[255; 4], 1, 1), Err(CookieError::Full));
-        assert_eq!(cookies.insert(&queue, &textures, "c0", &[255; 3], 1, 1), Err(CookieError::BadImage));
+        assert_eq!(
+            cookies.insert(&queue, &textures, "c3", &[0; 4], 1, 1),
+            Ok(3),
+            "replacing keeps the layer"
+        );
+        assert_eq!(
+            cookies.insert(&queue, &textures, "ninth", &[255; 4], 1, 1),
+            Err(CookieError::Full)
+        );
+        assert_eq!(
+            cookies.insert(&queue, &textures, "c0", &[255; 3], 1, 1),
+            Err(CookieError::BadImage)
+        );
     }
 
     #[test]

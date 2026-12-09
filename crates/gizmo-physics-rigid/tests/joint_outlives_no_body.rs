@@ -33,22 +33,36 @@ fn a_body_that_recycles_a_dead_bodys_id_is_not_tied_to_its_partner() {
     let a = body(&mut world, 0.0);
     let b = body(&mut world, 5.0);
     step(&mut world, 1);
-    world.get_resource_mut::<PhysicsWorld>().unwrap().joints.push(Joint::distance(
-        BodyHandle::from_id(a.id()),
-        BodyHandle::from_id(b.id()),
-        Vec3::ZERO,
-        Vec3::ZERO,
-        5.0,
-        5.0,
-    ));
+    world
+        .get_resource_mut::<PhysicsWorld>()
+        .unwrap()
+        .joints
+        .push(Joint::distance(
+            BodyHandle::from_id(a.id()),
+            BodyHandle::from_id(b.id()),
+            Vec3::ZERO,
+            Vec3::ZERO,
+            5.0,
+            5.0,
+        ));
     step(&mut world, 10);
     world.despawn(a);
     step(&mut world, 2);
-    assert!(world.get_resource::<PhysicsWorld>().unwrap().joints.is_empty(), "the joint went with its body");
+    assert!(
+        world
+            .get_resource::<PhysicsWorld>()
+            .unwrap()
+            .joints
+            .is_empty(),
+        "the joint went with its body"
+    );
 
     let c = body(&mut world, 20.0);
     assert_eq!(c.id(), a.id(), "the test needs the id recycled");
     step(&mut world, 60);
     let x = world.query::<&Transform>().get(c).unwrap().position.x;
-    assert!((x - 20.0).abs() < 1e-3, "the new body was pulled by the dead one's joint: x = {x}");
+    assert!(
+        (x - 20.0).abs() < 1e-3,
+        "the new body was pulled by the dead one's joint: x = {x}"
+    );
 }

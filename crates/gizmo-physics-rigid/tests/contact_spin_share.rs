@@ -20,7 +20,10 @@ fn hit_the_wall(share: f32) -> (f32, f32) {
     world.add_component(wall, Collider::box_collider(Vec3::new(10.0, 2.0, 0.5)));
 
     let body = world.spawn();
-    world.add_component(body, Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.52)));
+    world.add_component(
+        body,
+        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.52)),
+    );
     let mut rb = RigidBody::new(1200.0, true);
     rb.calculate_box_inertia(1.8, 1.2, 4.2);
     rb.contact_spin_share = share;
@@ -41,7 +44,12 @@ fn hit_the_wall(share: f32) -> (f32, f32) {
             .fold(f32::INFINITY, f32::min);
         deepest = deepest.max(-5.0 - front);
     }
-    let spin = world.query::<&Velocity>().get(body).unwrap().angular.length();
+    let spin = world
+        .query::<&Velocity>()
+        .get(body)
+        .unwrap()
+        .angular
+        .length();
     (spin, deepest)
 }
 
@@ -51,9 +59,18 @@ fn hit_the_wall(share: f32) -> (f32, f32) {
 fn a_smaller_contact_spin_share_turns_a_body_less_and_still_stops_it() {
     let (full, full_depth) = hit_the_wall(1.0);
     let (share, share_depth) = hit_the_wall(0.4);
-    assert!(full > 0.2, "the turned box did not spin off the wall: {full}");
-    assert!(share < full * 0.75, "share 0.4 spun at {share} rad/s against {full}");
+    assert!(
+        full > 0.2,
+        "the turned box did not spin off the wall: {full}"
+    );
+    assert!(
+        share < full * 0.75,
+        "share 0.4 spun at {share} rad/s against {full}"
+    );
     for (depth, what) in [(full_depth, "1.0"), (share_depth, "0.4")] {
-        assert!(depth < 0.05, "with share {what} the box went {depth} m into the wall");
+        assert!(
+            depth < 0.05,
+            "with share {what} the box went {depth} m into the wall"
+        );
     }
 }

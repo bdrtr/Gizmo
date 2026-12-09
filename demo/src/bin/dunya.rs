@@ -11,7 +11,11 @@ fn main() {
     }
     if let Some(i) = args.iter().position(|a| a == "--bench") {
         let frames = args.get(i + 1).and_then(|n| n.parse().ok()).unwrap_or(1200);
-        std::process::exit(if games::dunya::bench::bench(frames) { 0 } else { 1 });
+        std::process::exit(if games::dunya::bench::bench(frames) {
+            0
+        } else {
+            1
+        });
     }
     games::dunya::app().run().expect("uygulama çalıştırılamadı");
 }

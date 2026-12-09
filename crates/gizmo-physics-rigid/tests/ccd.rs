@@ -14,8 +14,8 @@
 //! Together these are *discriminating*: removing CCD makes the bullet tunnel
 //! (peak x ≫ 0); the old freeze-bug makes it rest ~5 m short of the wall.
 
-use gizmo_physics_core::BodyHandle;
 use gizmo_math::Vec3;
+use gizmo_physics_core::BodyHandle;
 use gizmo_physics_core::{Collider, Transform};
 use gizmo_physics_rigid::{PhysicsWorld, RigidBody, Velocity};
 use proptest::prelude::*;
@@ -73,7 +73,13 @@ fn fast_bullet_never_tunnels_thin_wall() {
 
     for &speed in &[200.0_f32, 600.0, 1200.0, 3000.0] {
         let mut world = wall_world(half);
-        add_bullet(&mut world, 1, Vec3::new(-5.0, 0.0, 0.0), Vec3::new(speed, 0.0, 0.0), radius);
+        add_bullet(
+            &mut world,
+            1,
+            Vec3::new(-5.0, 0.0, 0.0),
+            Vec3::new(speed, 0.0, 0.0),
+            radius,
+        );
         inelastic(&mut world);
 
         let mut max_x = f32::MIN;
@@ -93,7 +99,10 @@ fn fast_bullet_never_tunnels_thin_wall() {
              (ghost-freeze bug would leave it near -5.0)"
         );
         let v = world.velocities[1].linear.x;
-        assert!(v.abs() < 1.0, "speed {speed}: bullet did not stop, vel.x = {v}");
+        assert!(
+            v.abs() < 1.0,
+            "speed {speed}: bullet did not stop, vel.x = {v}"
+        );
     }
 }
 
@@ -103,14 +112,23 @@ fn fast_bullet_never_tunnels_thin_wall() {
 fn ccd_body_with_clear_path_is_not_stopped() {
     let mut world = PhysicsWorld::new();
     world.integrator.gravity = Vec3::ZERO;
-    add_bullet(&mut world, 1, Vec3::new(-5.0, 0.0, 0.0), Vec3::new(600.0, 0.0, 0.0), 0.2);
+    add_bullet(
+        &mut world,
+        1,
+        Vec3::new(-5.0, 0.0, 0.0),
+        Vec3::new(600.0, 0.0, 0.0),
+        0.2,
+    );
 
     for _ in 0..60 {
         let _ = world.step(DT); // 1 s
     }
     let x = world.transforms[0].position.x; // only body ⇒ index 0
-    // 600 m/s · 1 s = 600 m of travel from x = -5.
-    assert!(x > 500.0, "CCD body was wrongly slowed with a clear path: x = {x}");
+                                            // 600 m/s · 1 s = 600 m of travel from x = -5.
+    assert!(
+        x > 500.0,
+        "CCD body was wrongly slowed with a clear path: x = {x}"
+    );
 }
 
 /// A CCD body moving *away* from nearby geometry must not be held by a speculative
@@ -119,13 +137,22 @@ fn ccd_body_with_clear_path_is_not_stopped() {
 fn ccd_does_not_hold_separating_body() {
     let mut world = wall_world(0.1);
     // Just in front of the wall, flying away from it (−X).
-    add_bullet(&mut world, 1, Vec3::new(-0.5, 0.0, 0.0), Vec3::new(-600.0, 0.0, 0.0), 0.2);
+    add_bullet(
+        &mut world,
+        1,
+        Vec3::new(-0.5, 0.0, 0.0),
+        Vec3::new(-600.0, 0.0, 0.0),
+        0.2,
+    );
 
     for _ in 0..30 {
         let _ = world.step(DT);
     }
     let x = world.transforms[1].position.x;
-    assert!(x < -100.0, "separating CCD body was wrongly held near the wall: x = {x}");
+    assert!(
+        x < -100.0,
+        "separating CCD body was wrongly held near the wall: x = {x}"
+    );
 }
 
 /// Two CCD bodies closing head-on at high speed meet but never pass through — and bounce: the
@@ -135,20 +162,41 @@ fn ccd_does_not_hold_separating_body() {
 fn two_fast_ccd_bodies_do_not_pass_through() {
     let mut world = PhysicsWorld::new();
     world.integrator.gravity = Vec3::ZERO;
-    add_bullet(&mut world, 1, Vec3::new(-5.0, 0.0, 0.0), Vec3::new(400.0, 0.0, 0.0), 0.2); // index 0
-    add_bullet(&mut world, 2, Vec3::new(5.0, 0.0, 0.0), Vec3::new(-400.0, 0.0, 0.0), 0.2); // index 1
+    add_bullet(
+        &mut world,
+        1,
+        Vec3::new(-5.0, 0.0, 0.0),
+        Vec3::new(400.0, 0.0, 0.0),
+        0.2,
+    ); // index 0
+    add_bullet(
+        &mut world,
+        2,
+        Vec3::new(5.0, 0.0, 0.0),
+        Vec3::new(-400.0, 0.0, 0.0),
+        0.2,
+    ); // index 1
 
     for _ in 0..240 {
         let _ = world.step(DT);
         let xa = world.transforms[0].position.x;
         let xb = world.transforms[1].position.x;
         // A starts left of B and must never swap sides.
-        assert!(xa <= xb + 0.05, "bodies passed through each other: xa={xa} xb={xb}");
+        assert!(
+            xa <= xb + 0.05,
+            "bodies passed through each other: xa={xa} xb={xb}"
+        );
     }
     // They met and bounced apart (not stopped early, not passed through).
     let (va, vb) = (world.velocities[0].linear.x, world.velocities[1].linear.x);
-    assert!(va < -60.0 && vb > 60.0, "they never met and bounced: va {va}, vb {vb}");
-    assert!(va > -200.0 && vb < 200.0, "a bounce faster than the restitution allows: va {va}, vb {vb}");
+    assert!(
+        va < -60.0 && vb > 60.0,
+        "they never met and bounced: va {va}, vb {vb}"
+    );
+    assert!(
+        va > -200.0 && vb < 200.0,
+        "a bounce faster than the restitution allows: va {va}, vb {vb}"
+    );
 }
 
 /// An off-centre, angled high-speed impact still cannot tunnel (the normal comes
@@ -156,7 +204,13 @@ fn two_fast_ccd_bodies_do_not_pass_through() {
 #[test]
 fn offset_angled_impact_does_not_tunnel() {
     let mut world = wall_world(0.1);
-    add_bullet(&mut world, 1, Vec3::new(-5.0, 3.0, 0.0), Vec3::new(1500.0, -200.0, 0.0), 0.2);
+    add_bullet(
+        &mut world,
+        1,
+        Vec3::new(-5.0, 3.0, 0.0),
+        Vec3::new(1500.0, -200.0, 0.0),
+        0.2,
+    );
 
     let mut max_x = f32::MIN;
     for _ in 0..240 {
@@ -199,7 +253,10 @@ fn ccd_body_settles_on_ground_like_discrete() {
         let _ = world.step(DT); // 5 s
     }
     let y = world.transforms[1].position.y;
-    assert!((y - 0.5).abs() < 0.1, "CCD sphere did not settle on the ground: y = {y}");
+    assert!(
+        (y - 0.5).abs() < 0.1,
+        "CCD sphere did not settle on the ground: y = {y}"
+    );
     let v = world.velocities[1].linear.length();
     assert!(v < 0.2, "CCD sphere never came to rest: |v| = {v}");
 }
@@ -226,11 +283,17 @@ fn ccd_far_start_thick_wall_does_not_tunnel() {
     for _ in 0..480 {
         let _ = world.step(DT);
         let x = world.transforms[1].position.x;
-        assert!(x < half_thick, "tunnelled: centre crossed the far face, x = {x}");
+        assert!(
+            x < half_thick,
+            "tunnelled: centre crossed the far face, x = {x}"
+        );
     }
     // Comes to rest on the near side (stopped by the wall, not lodged through).
     let x = world.transforms[1].position.x;
-    assert!(x < -half_thick, "should rest on the near side of the wall, got x = {x}");
+    assert!(
+        x < -half_thick,
+        "should rest on the near side of the wall, got x = {x}"
+    );
 }
 
 proptest! {

@@ -36,7 +36,11 @@ fn main() {
             // Camların arkasında, sırayla kırmızı ve mavi kutular.
             for i in 0..8 {
                 let x = -6.3 + i as f32 * 1.8;
-                let color = if i % 2 == 0 { Vec4::new(0.9, 0.1, 0.1, 1.0) } else { Vec4::new(0.1, 0.2, 0.9, 1.0) };
+                let color = if i % 2 == 0 {
+                    Vec4::new(0.9, 0.1, 0.1, 1.0)
+                } else {
+                    Vec4::new(0.1, 0.2, 0.9, 1.0)
+                };
                 scene.world.spawn_bundle((
                     Transform::new(Vec3::new(x, -0.4, -3.0)).with_scale(Vec3::splat(0.8)),
                     GlobalTransform::default(),
@@ -48,9 +52,24 @@ fn main() {
 
             let clear_white = Vec4::new(1.0, 1.0, 1.0, 1.0);
             let panes = [
-                (-4.8f32, Material::new(white.clone()).with_pbr(clear_white, 0.02, 0.0).with_transmission(1.0)),
-                (-1.6, Material::new(white.clone()).with_pbr(Vec4::new(0.1, 0.9, 0.9, 1.0), 0.02, 0.0).with_transmission(1.0)),
-                (1.6, Material::new(white.clone()).with_pbr(clear_white, 0.45, 0.0).with_transmission(1.0)),
+                (
+                    -4.8f32,
+                    Material::new(white.clone())
+                        .with_pbr(clear_white, 0.02, 0.0)
+                        .with_transmission(1.0),
+                ),
+                (
+                    -1.6,
+                    Material::new(white.clone())
+                        .with_pbr(Vec4::new(0.1, 0.9, 0.9, 1.0), 0.02, 0.0)
+                        .with_transmission(1.0),
+                ),
+                (
+                    1.6,
+                    Material::new(white.clone())
+                        .with_pbr(clear_white, 0.45, 0.0)
+                        .with_transmission(1.0),
+                ),
                 (
                     4.8,
                     Material::new(white.clone())
@@ -76,7 +95,9 @@ fn main() {
                     Transform::new(Vec3::new(x, 0.0, 0.0)),
                     GlobalTransform::default(),
                     AssetManager::create_sphere(device, 1.0, 32, 44),
-                    Material::new(white.clone()).with_pbr(Vec4::new(0.03, 0.03, 0.03, 1.0), 0.12, 0.0).with_ior(ior),
+                    Material::new(white.clone())
+                        .with_pbr(Vec4::new(0.03, 0.03, 0.03, 1.0), 0.12, 0.0)
+                        .with_ior(ior),
                     MeshRenderer::new(),
                 ));
             }

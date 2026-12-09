@@ -94,7 +94,8 @@ fn material(r: f32, g: f32, b: f32) -> MaterialDesc {
 
 fn setup(world: &mut World, font: FontId) {
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.0)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.0)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.97, 0.92), 2.5, LightRole::Sun),
     ));
@@ -147,7 +148,13 @@ fn setup(world: &mut World, font: FontId) {
         MeshRenderer::new(),
         Dog,
     ));
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
     world.insert_resource(Game { posts, hud });
 }
 
@@ -166,7 +173,10 @@ fn dog_goal(sheep: &[Vec3], dog: Vec3) -> Vec3 {
     let reach = R_A * (outside.len() as f32).powf(2.0 / 3.0);
     let gate = PEN + Vec3::new(0.0, 0.0, -PEN_HALF + 1.0);
     // Toplama: sürüden en uzak koyun fazla uzaktaysa onun arkasına.
-    let (far, far_d) = outside.iter().map(|p| (*p, flat(*p - centre).length())).fold((centre, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+    let (far, far_d) = outside
+        .iter()
+        .map(|p| (*p, flat(*p - centre).length()))
+        .fold((centre, 0.0), |a, b| if b.1 > a.1 { b } else { a });
     if far_d > reach {
         let behind = flat(far - centre).normalize_or_zero();
         return far + behind * R_A;
@@ -178,9 +188,23 @@ fn dog_goal(sheep: &[Vec3], dog: Vec3) -> Vec3 {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &Input) {
-    let posts = world.get_resource::<Game>().map(|g| g.posts.clone()).unwrap_or_default();
-    let flock: Vec<(Entity, Vec3, Vec3)> = world.query::<(Entity, &Transform, &Sheep)>().iter().map(|(e, t, s)| (e, t.position, s.velocity)).collect();
-    let Some((dog_e, dog)) = world.query::<(Entity, &Transform, &Dog)>().iter().next().map(|(e, t, _)| (e, t.position)) else { return };
+    let posts = world
+        .get_resource::<Game>()
+        .map(|g| g.posts.clone())
+        .unwrap_or_default();
+    let flock: Vec<(Entity, Vec3, Vec3)> = world
+        .query::<(Entity, &Transform, &Sheep)>()
+        .iter()
+        .map(|(e, t, s)| (e, t.position, s.velocity))
+        .collect();
+    let Some((dog_e, dog)) = world
+        .query::<(Entity, &Transform, &Dog)>()
+        .iter()
+        .next()
+        .map(|(e, t, _)| (e, t.position))
+    else {
+        return;
+    };
 
     // Köpek.
     let goal = dog_goal(&flock.iter().map(|f| f.1).collect::<Vec<_>>(), dog);
@@ -191,10 +215,21 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &In
     }
 
     // Koyunlar.
-    let obstacles: Vec<(Vec3, f32)> = posts.iter().map(|p| (*p + Vec3::Y * SHEEP_R, POST_AVOID)).collect();
+    let obstacles: Vec<(Vec3, f32)> = posts
+        .iter()
+        .map(|p| (*p + Vec3::Y * SHEEP_R, POST_AVOID))
+        .collect();
     for &(e, p, v) in &flock {
-        let neighbours: Vec<(Vec3, Vec3)> = flock.iter().filter(|o| o.0 != e).map(|o| (o.1, o.2)).collect();
-        let near: Vec<(Vec3, f32)> = obstacles.iter().copied().filter(|(o, r)| o.distance(p) < r + 0.5).collect();
+        let neighbours: Vec<(Vec3, Vec3)> = flock
+            .iter()
+            .filter(|o| o.0 != e)
+            .map(|o| (o.1, o.2))
+            .collect();
+        let near: Vec<(Vec3, f32)> = obstacles
+            .iter()
+            .copied()
+            .filter(|(o, r)| o.distance(p) < r + 0.5)
+            .collect();
         let from_dog = flat(p - dog);
         let urgency = (1.0 - from_dog.length() / FEAR).max(0.0);
         // Köpekten kaçış, hedef terimi olarak: köpeğin aynadaki noktasına `seek`, ne kadar yakınsa
@@ -204,12 +239,23 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &In
         weights.seek = 3.0 * urgency;
         weights.cohesion = 1.0 + 0.4 * urgency;
         let target = (urgency > 0.0).then_some(p + from_dog);
-        let mut steer = combined_steering(p, v, target, &near, &neighbours, &weights, SHEEP_SPEED, SHEEP_FORCE, (1.2, 8.0, 3.0));
+        let mut steer = combined_steering(
+            p,
+            v,
+            target,
+            &near,
+            &neighbours,
+            &weights,
+            SHEEP_SPEED,
+            SHEEP_FORCE,
+            (1.2, 8.0, 3.0),
+        );
         if urgency == 0.0 {
             // Otlarken yavaşla.
             steer += -v * 0.8;
         }
-        let mut v = flat(v + steer.clamp_length_max(SHEEP_FORCE) * dt).clamp_length_max(SHEEP_SPEED);
+        let mut v =
+            flat(v + steer.clamp_length_max(SHEEP_FORCE) * dt).clamp_length_max(SHEEP_SPEED);
         if !v.is_finite() {
             v = Vec3::ZERO;
         }
@@ -221,7 +267,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &In
         }
     }
 
-    let penned = world.query::<(&Transform, &Sheep)>().iter().filter(|(t, _)| in_pen(t.position)).count();
+    let penned = world
+        .query::<(&Transform, &Sheep)>()
+        .iter()
+        .filter(|(t, _)| in_pen(t.position))
+        .count();
     if let Some(hud) = world.get_resource::<Game>().map(|g| g.hud) {
         if let Some(mut text) = world.query_mut::<&mut Text>().get_mut(hud) {
             text.content = format!("Ağılda: {penned} / {SHEEP}");
@@ -247,7 +297,12 @@ fn play() -> Outcome {
     let mut settled_speed = f32::NAN;
     while run.elapsed < 120.0 + SETTLE_SECS {
         run.frame(1.0 / 60.0, update);
-        let sheep: Vec<(Vec3, Vec3)> = run.world.query::<(&Transform, &Sheep)>().iter().map(|(t, s)| (t.position, s.velocity)).collect();
+        let sheep: Vec<(Vec3, Vec3)> = run
+            .world
+            .query::<(&Transform, &Sheep)>()
+            .iter()
+            .map(|(t, s)| (t.position, s.velocity))
+            .collect();
         non_finite |= sheep.iter().any(|(p, v)| !p.is_finite() || !v.is_finite());
         for (p, _) in &sheep {
             for post in &posts {
@@ -259,18 +314,27 @@ fn play() -> Outcome {
         }
         if let Some(t) = penned_at {
             if run.elapsed >= t + SETTLE_SECS {
-                settled_speed = sheep.iter().map(|(_, v)| v.length()).sum::<f32>() / sheep.len() as f32;
+                settled_speed =
+                    sheep.iter().map(|(_, v)| v.length()).sum::<f32>() / sheep.len() as f32;
                 break;
             }
         }
     }
-    Outcome { penned_at, deepest_post, settled_speed, non_finite }
+    Outcome {
+        penned_at,
+        deepest_post,
+        settled_speed,
+        non_finite,
+    }
 }
 
 /// `--test`: bkz. modül belgesi.
 fn self_test() -> bool {
     let o = play();
-    let ok = o.penned_at.is_some_and(|t| t < 120.0) && o.deepest_post <= 0.0 && o.settled_speed < SETTLED_SPEED && !o.non_finite;
+    let ok = o.penned_at.is_some_and(|t| t < 120.0)
+        && o.deepest_post <= 0.0
+        && o.settled_speed < SETTLED_SPEED
+        && !o.non_finite;
     println!(
         "coban --test: hepsi ağılda {}, direğe en derin giriş {:.2} m, {SETTLE_SECS:.0} saniye sonra ortalama hız {:.4} m/s{} → {}",
         o.penned_at.map_or("hiç".to_string(), |t| format!("{t:.0} s'de")),

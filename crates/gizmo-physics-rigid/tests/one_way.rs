@@ -25,8 +25,18 @@ fn launch(platform: Collider, platform_rotation: Quat) -> Vec3 {
         w.add_component(e, Velocity::default());
         w.add_component(e, c);
     };
-    solid(&mut w, Vec3::new(0.0, -0.5, 0.0), Quat::IDENTITY, Collider::rect_2d(Vec2::new(20.0, 1.0), 2.0));
-    solid(&mut w, Vec3::new(0.0, PLATFORM_Y, 0.0), platform_rotation, platform);
+    solid(
+        &mut w,
+        Vec3::new(0.0, -0.5, 0.0),
+        Quat::IDENTITY,
+        Collider::rect_2d(Vec2::new(20.0, 1.0), 2.0),
+    );
+    solid(
+        &mut w,
+        Vec3::new(0.0, PLATFORM_Y, 0.0),
+        platform_rotation,
+        platform,
+    );
 
     let ball = w.spawn();
     w.add_component(ball, Transform::new(Vec3::new(0.0, R, 0.0)));
@@ -47,28 +57,59 @@ fn platform() -> Collider {
 #[test]
 fn a_ball_jumps_up_through_a_one_way_platform_and_lands_on_it() {
     let solid = launch(platform(), Quat::IDENTITY);
-    assert!(solid.y < 1.0, "a SOLID platform should have sent it back to the ground: {solid:?}");
+    assert!(
+        solid.y < 1.0,
+        "a SOLID platform should have sent it back to the ground: {solid:?}"
+    );
 
     let one_way = launch(platform().one_way(Vec3::Y), Quat::IDENTITY);
     let top = PLATFORM_Y + 0.25 + R;
-    assert!((one_way.y - top).abs() < 0.05, "it should rest on the platform's top (y = {top}): {one_way:?}");
+    assert!(
+        (one_way.y - top).abs() < 0.05,
+        "it should rest on the platform's top (y = {top}): {one_way:?}"
+    );
 }
 
 /// The direction is the collider's own and turns with the body: a platform turned upside down
 /// stops things from below and lets them out the top — so the ball bounces off its underside.
 #[test]
 fn the_one_way_direction_turns_with_the_body() {
-    let flipped = launch(platform().one_way(Vec3::Y), Quat::from_rotation_z(std::f32::consts::PI));
-    assert!(flipped.y < 1.0, "an upside-down one-way platform let the ball through from below: {flipped:?}");
+    let flipped = launch(
+        platform().one_way(Vec3::Y),
+        Quat::from_rotation_z(std::f32::consts::PI),
+    );
+    assert!(
+        flipped.y < 1.0,
+        "an upside-down one-way platform let the ball through from below: {flipped:?}"
+    );
 }
 
 #[test]
 fn the_rule_keeps_landings_and_drops_everything_else() {
     let up = Vec3::Y;
-    assert!(Collider::one_way_keeps(up, Vec3::Y, Vec3::new(0.0, -3.0, 0.0)), "falling onto it from above");
-    assert!(!Collider::one_way_keeps(up, -Vec3::Y, Vec3::new(0.0, 3.0, 0.0)), "rising into it from below");
-    assert!(!Collider::one_way_keeps(up, Vec3::Y, Vec3::new(0.0, 3.0, 0.0)), "still rising while inside");
-    assert!(!Collider::one_way_keeps(up, Vec3::X, Vec3::ZERO), "a side hit passes");
-    assert_eq!(platform().one_way(Vec3::ZERO).one_way, None, "no direction, no one-way");
-    assert_eq!(platform().one_way(Vec3::new(0.0, 5.0, 0.0)).one_way, Some(Vec3::Y));
+    assert!(
+        Collider::one_way_keeps(up, Vec3::Y, Vec3::new(0.0, -3.0, 0.0)),
+        "falling onto it from above"
+    );
+    assert!(
+        !Collider::one_way_keeps(up, -Vec3::Y, Vec3::new(0.0, 3.0, 0.0)),
+        "rising into it from below"
+    );
+    assert!(
+        !Collider::one_way_keeps(up, Vec3::Y, Vec3::new(0.0, 3.0, 0.0)),
+        "still rising while inside"
+    );
+    assert!(
+        !Collider::one_way_keeps(up, Vec3::X, Vec3::ZERO),
+        "a side hit passes"
+    );
+    assert_eq!(
+        platform().one_way(Vec3::ZERO).one_way,
+        None,
+        "no direction, no one-way"
+    );
+    assert_eq!(
+        platform().one_way(Vec3::new(0.0, 5.0, 0.0)).one_way,
+        Some(Vec3::Y)
+    );
 }

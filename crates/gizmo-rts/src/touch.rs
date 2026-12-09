@@ -88,7 +88,14 @@ pub struct TouchFrame {
 
 impl Default for TouchFrame {
     fn default() -> Self {
-        Self { gesture: None, boxing: None, pan: Vec2::ZERO, pinch: 1.0, two_pan: Vec2::ZERO, trace: None }
+        Self {
+            gesture: None,
+            boxing: None,
+            pan: Vec2::ZERO,
+            pinch: 1.0,
+            two_pan: Vec2::ZERO,
+            trace: None,
+        }
     }
 }
 
@@ -96,13 +103,27 @@ impl Default for TouchFrame {
 enum State {
     Idle,
     /// One finger down, not moved past the slop, not yet held.
-    Pressed { id: u64, from: Vec2, since: f64 },
+    Pressed {
+        id: u64,
+        from: Vec2,
+        since: f64,
+    },
     /// One finger dragging the view.
-    Panning { id: u64, from: Vec2, last: Vec2 },
+    Panning {
+        id: u64,
+        from: Vec2,
+        last: Vec2,
+    },
     /// One finger held in place past the hold time.
-    Held { id: u64, from: Vec2 },
+    Held {
+        id: u64,
+        from: Vec2,
+    },
     /// A held finger that moved: a box.
-    Boxing { id: u64, from: Vec2 },
+    Boxing {
+        id: u64,
+        from: Vec2,
+    },
     /// Two or more fingers have been down: a pinch, until every finger is up.
     Many,
 }
@@ -128,7 +149,15 @@ impl Default for TouchGestures {
     /// 12 px of slop, a hold after 0.3 s, a double tap within 0.35 s and 40 px: a phone's finger in
     /// window pixels of a phone-sized frame.
     fn default() -> Self {
-        Self { slop_px: 12.0, hold_s: 0.3, double_s: 0.35, double_px: 40.0, state: State::Idle, last_tap: None, last: Vec::new() }
+        Self {
+            slop_px: 12.0,
+            hold_s: 0.3,
+            double_s: 0.35,
+            double_px: 40.0,
+            state: State::Idle,
+            last_tap: None,
+            last: Vec::new(),
+        }
     }
 }
 
@@ -138,8 +167,16 @@ impl TouchGestures {
     #[must_use]
     pub fn for_density(density: f32) -> Self {
         let d = Self::default();
-        let k = if density.is_finite() && density > 0.0 { density } else { 1.0 };
-        Self { slop_px: d.slop_px * k, double_px: d.double_px * k, ..d }
+        let k = if density.is_finite() && density > 0.0 {
+            density
+        } else {
+            1.0
+        };
+        Self {
+            slop_px: d.slop_px * k,
+            double_px: d.double_px * k,
+            ..d
+        }
     }
 
     /// Whether a touch is in progress.
@@ -163,7 +200,12 @@ impl TouchGestures {
         // Two fingers: the pinch and the pan, from where each was a frame ago.
         if down.len() >= 2 {
             self.state = State::Many;
-            let was = |f: &Finger| self.last.iter().find(|(id, _)| *id == f.id).map_or(f.at, |(_, p)| *p);
+            let was = |f: &Finger| {
+                self.last
+                    .iter()
+                    .find(|(id, _)| *id == f.id)
+                    .map_or(f.at, |(_, p)| *p)
+            };
             let (a, b) = (down[0], down[1]);
             let (now_d, before_d) = (a.at.distance(b.at), was(a).distance(was(b)));
             if before_d > 1.0 && now_d > 0.0 {
@@ -177,8 +219,17 @@ impl TouchGestures {
             State::Idle => {
                 if let [f] = fingers {
                     if f.started {
-                        self.state = State::Pressed { id: f.id, from: f.at, since: now };
-                        frame.trace = Some(Trace { from: f.at, at: f.at, started: true, lifted: f.ended });
+                        self.state = State::Pressed {
+                            id: f.id,
+                            from: f.at,
+                            since: now,
+                        };
+                        frame.trace = Some(Trace {
+                            from: f.at,
+                            at: f.at,
+                            started: true,
+                            lifted: f.ended,
+                        });
                         if f.ended {
                             // (down and up in one frame: a tap)
                             self.state = State::Idle;
@@ -189,14 +240,27 @@ impl TouchGestures {
             }
             State::Pressed { id, from, since } => match fingers.iter().find(|f| f.id == id) {
                 Some(f) => {
-                    frame.trace = Some(Trace { from, at: f.at, started: false, lifted: f.ended });
+                    frame.trace = Some(Trace {
+                        from,
+                        at: f.at,
+                        started: false,
+                        lifted: f.ended,
+                    });
                     let moved = f.at.distance(from) > self.slop_px;
                     if f.ended {
                         self.state = State::Idle;
-                        frame.gesture = Some(if now - since >= self.hold_s { TouchGesture::Hold { at: from } } else { self.tap(from, now) });
+                        frame.gesture = Some(if now - since >= self.hold_s {
+                            TouchGesture::Hold { at: from }
+                        } else {
+                            self.tap(from, now)
+                        });
                     } else if moved {
                         frame.pan = f.at - from;
-                        self.state = State::Panning { id, from, last: f.at };
+                        self.state = State::Panning {
+                            id,
+                            from,
+                            last: f.at,
+                        };
                     } else if now - since >= self.hold_s {
                         self.state = State::Held { id, from };
                     }
@@ -205,19 +269,41 @@ impl TouchGestures {
             },
             State::Panning { id, from, last } => match fingers.iter().find(|f| f.id == id) {
                 Some(f) => {
-                    frame.trace = Some(Trace { from, at: f.at, started: false, lifted: f.ended });
+                    frame.trace = Some(Trace {
+                        from,
+                        at: f.at,
+                        started: false,
+                        lifted: f.ended,
+                    });
                     frame.pan = f.at - last;
-                    self.state = if f.ended { State::Idle } else { State::Panning { id, from, last: f.at } };
+                    self.state = if f.ended {
+                        State::Idle
+                    } else {
+                        State::Panning {
+                            id,
+                            from,
+                            last: f.at,
+                        }
+                    };
                 }
                 None => self.state = State::Idle,
             },
             State::Held { id, from } => match fingers.iter().find(|f| f.id == id) {
                 Some(f) => {
-                    frame.trace = Some(Trace { from, at: f.at, started: false, lifted: f.ended });
+                    frame.trace = Some(Trace {
+                        from,
+                        at: f.at,
+                        started: false,
+                        lifted: f.ended,
+                    });
                     let moved = f.at.distance(from) > self.slop_px;
                     if f.ended {
                         self.state = State::Idle;
-                        frame.gesture = Some(if moved { boxed(from, f.at) } else { TouchGesture::Hold { at: from } });
+                        frame.gesture = Some(if moved {
+                            boxed(from, f.at)
+                        } else {
+                            TouchGesture::Hold { at: from }
+                        });
                     } else if moved {
                         self.state = State::Boxing { id, from };
                         frame.boxing = Some(corners(from, f.at));
@@ -227,7 +313,12 @@ impl TouchGestures {
             },
             State::Boxing { id, from } => match fingers.iter().find(|f| f.id == id) {
                 Some(f) => {
-                    frame.trace = Some(Trace { from, at: f.at, started: false, lifted: f.ended });
+                    frame.trace = Some(Trace {
+                        from,
+                        at: f.at,
+                        started: false,
+                        lifted: f.ended,
+                    });
                     if f.ended {
                         self.state = State::Idle;
                         frame.gesture = Some(boxed(from, f.at));
@@ -248,7 +339,9 @@ impl TouchGestures {
 
     /// A tap at `at`: double if it follows the last one closely.
     fn tap(&mut self, at: Vec2, now: f64) -> TouchGesture {
-        let double = self.last_tap.is_some_and(|(p, t)| now - t <= self.double_s && p.distance(at) <= self.double_px);
+        let double = self
+            .last_tap
+            .is_some_and(|(p, t)| now - t <= self.double_s && p.distance(at) <= self.double_px);
         self.last_tap = if double { None } else { Some((at, now)) };
         TouchGesture::Tap { at, double }
     }
@@ -268,35 +361,77 @@ mod tests {
     use super::*;
 
     fn down(id: u64, x: f32, y: f32) -> Finger {
-        Finger { id, at: Vec2::new(x, y), started: true, ended: false }
+        Finger {
+            id,
+            at: Vec2::new(x, y),
+            started: true,
+            ended: false,
+        }
     }
     fn at(id: u64, x: f32, y: f32) -> Finger {
-        Finger { id, at: Vec2::new(x, y), started: false, ended: false }
+        Finger {
+            id,
+            at: Vec2::new(x, y),
+            started: false,
+            ended: false,
+        }
     }
     fn up(id: u64, x: f32, y: f32) -> Finger {
-        Finger { id, at: Vec2::new(x, y), started: false, ended: true }
+        Finger {
+            id,
+            at: Vec2::new(x, y),
+            started: false,
+            ended: true,
+        }
     }
 
     #[test]
     fn down_and_up_in_place_is_a_tap_and_twice_a_double_tap() {
         let mut g = TouchGestures::default();
         assert_eq!(g.update(&[down(1, 100.0, 100.0)], 0.0).gesture, None);
-        assert_eq!(g.update(&[up(1, 103.0, 101.0)], 0.1).gesture, Some(TouchGesture::Tap { at: Vec2::new(100.0, 100.0), double: false }));
+        assert_eq!(
+            g.update(&[up(1, 103.0, 101.0)], 0.1).gesture,
+            Some(TouchGesture::Tap {
+                at: Vec2::new(100.0, 100.0),
+                double: false
+            })
+        );
         g.update(&[down(2, 110.0, 105.0)], 0.25);
-        assert_eq!(g.update(&[up(2, 110.0, 105.0)], 0.3).gesture, Some(TouchGesture::Tap { at: Vec2::new(110.0, 105.0), double: true }));
+        assert_eq!(
+            g.update(&[up(2, 110.0, 105.0)], 0.3).gesture,
+            Some(TouchGesture::Tap {
+                at: Vec2::new(110.0, 105.0),
+                double: true
+            })
+        );
         // A third is a first again; one far away is not a double.
         g.update(&[down(3, 400.0, 100.0)], 0.4);
-        assert_eq!(g.update(&[up(3, 400.0, 100.0)], 0.45).gesture, Some(TouchGesture::Tap { at: Vec2::new(400.0, 100.0), double: false }));
+        assert_eq!(
+            g.update(&[up(3, 400.0, 100.0)], 0.45).gesture,
+            Some(TouchGesture::Tap {
+                at: Vec2::new(400.0, 100.0),
+                double: false
+            })
+        );
         g.update(&[down(4, 100.0, 100.0)], 0.5);
-        assert!(matches!(g.update(&[up(4, 100.0, 100.0)], 0.55).gesture, Some(TouchGesture::Tap { double: false, .. })));
+        assert!(matches!(
+            g.update(&[up(4, 100.0, 100.0)], 0.55).gesture,
+            Some(TouchGesture::Tap { double: false, .. })
+        ));
     }
 
     #[test]
     fn a_finger_that_moves_drags_the_view_and_selects_nothing() {
         let mut g = TouchGestures::default();
         g.update(&[down(1, 100.0, 100.0)], 0.0);
-        assert_eq!(g.update(&[at(1, 130.0, 100.0)], 0.05).pan, Vec2::new(30.0, 0.0));
-        assert_eq!(g.update(&[at(1, 140.0, 90.0)], 0.1).pan, Vec2::new(10.0, -10.0));
+        assert_eq!(
+            g.update(&[at(1, 130.0, 100.0)], 0.05).pan,
+            Vec2::new(30.0, 0.0)
+        );
+        assert_eq!(
+            g.update(&[at(1, 140.0, 90.0)], 0.1).pan,
+            Vec2::new(10.0, -10.0)
+        );
         // Held still a long time while dragging is still a drag, never a box.
         assert_eq!(g.update(&[at(1, 140.0, 90.0)], 1.0).boxing, None);
         let last = g.update(&[up(1, 150.0, 90.0)], 1.1);
@@ -309,13 +444,31 @@ mod tests {
         let mut g = TouchGestures::default();
         g.update(&[down(1, 100.0, 100.0)], 0.0);
         g.update(&[at(1, 101.0, 100.0)], 0.35);
-        assert_eq!(g.update(&[up(1, 101.0, 100.0)], 0.4).gesture, Some(TouchGesture::Hold { at: Vec2::new(100.0, 100.0) }));
+        assert_eq!(
+            g.update(&[up(1, 101.0, 100.0)], 0.4).gesture,
+            Some(TouchGesture::Hold {
+                at: Vec2::new(100.0, 100.0)
+            })
+        );
 
         g.update(&[down(2, 200.0, 200.0)], 1.0);
         g.update(&[at(2, 200.0, 200.0)], 1.31);
         let dragging = g.update(&[at(2, 120.0, 260.0)], 1.4);
-        assert_eq!((dragging.boxing, dragging.pan), (Some((Vec2::new(120.0, 200.0), Vec2::new(200.0, 260.0))), Vec2::ZERO), "a box, not a pan");
-        assert_eq!(g.update(&[up(2, 100.0, 300.0)], 1.5).gesture, Some(TouchGesture::Box { min: Vec2::new(100.0, 200.0), max: Vec2::new(200.0, 300.0) }));
+        assert_eq!(
+            (dragging.boxing, dragging.pan),
+            (
+                Some((Vec2::new(120.0, 200.0), Vec2::new(200.0, 260.0))),
+                Vec2::ZERO
+            ),
+            "a box, not a pan"
+        );
+        assert_eq!(
+            g.update(&[up(2, 100.0, 300.0)], 1.5).gesture,
+            Some(TouchGesture::Box {
+                min: Vec2::new(100.0, 200.0),
+                max: Vec2::new(200.0, 300.0)
+            })
+        );
     }
 
     #[test]
@@ -328,7 +481,11 @@ mod tests {
         assert!((spread.pinch - 1.5).abs() < 1e-5, "{}", spread.pinch);
         assert_eq!(spread.two_pan, Vec2::new(15.0, 0.0));
         // One lifted, then the other: no tap, no hold, whatever the time.
-        assert_eq!(g.update(&[up(2, 240.0, 100.0), at(1, 90.0, 100.0)], 0.2).gesture, None);
+        assert_eq!(
+            g.update(&[up(2, 240.0, 100.0), at(1, 90.0, 100.0)], 0.2)
+                .gesture,
+            None
+        );
         assert_eq!(g.update(&[at(1, 90.0, 100.0)], 1.0).gesture, None);
         assert_eq!(g.update(&[up(1, 90.0, 100.0)], 1.1).gesture, None);
         assert!(!g.active());
@@ -337,9 +494,33 @@ mod tests {
     #[test]
     fn the_trace_follows_the_one_finger_from_where_it_came_down() {
         let mut g = TouchGestures::default();
-        assert_eq!(g.update(&[down(1, 10.0, 10.0)], 0.0).trace, Some(Trace { from: Vec2::splat(10.0), at: Vec2::splat(10.0), started: true, lifted: false }));
-        assert_eq!(g.update(&[at(1, 60.0, 10.0)], 0.1).trace, Some(Trace { from: Vec2::splat(10.0), at: Vec2::new(60.0, 10.0), started: false, lifted: false }));
-        assert_eq!(g.update(&[up(1, 70.0, 10.0)], 0.2).trace, Some(Trace { from: Vec2::splat(10.0), at: Vec2::new(70.0, 10.0), started: false, lifted: true }));
+        assert_eq!(
+            g.update(&[down(1, 10.0, 10.0)], 0.0).trace,
+            Some(Trace {
+                from: Vec2::splat(10.0),
+                at: Vec2::splat(10.0),
+                started: true,
+                lifted: false
+            })
+        );
+        assert_eq!(
+            g.update(&[at(1, 60.0, 10.0)], 0.1).trace,
+            Some(Trace {
+                from: Vec2::splat(10.0),
+                at: Vec2::new(60.0, 10.0),
+                started: false,
+                lifted: false
+            })
+        );
+        assert_eq!(
+            g.update(&[up(1, 70.0, 10.0)], 0.2).trace,
+            Some(Trace {
+                from: Vec2::splat(10.0),
+                at: Vec2::new(70.0, 10.0),
+                started: false,
+                lifted: true
+            })
+        );
         assert_eq!(g.update(&[], 0.3).trace, None);
     }
 

@@ -80,7 +80,10 @@ fn fire(world: &mut World, angle: f32, speed: f32, visual: bool) -> RagdollInsta
         if visual {
             world.add_component(*e, GlobalTransform::default());
             world.add_component(*e, MeshData::capsule(def.radius, def.length, 6, 10));
-            world.add_component(*e, MaterialDesc::new().with_pbr(Color::srgb_hex("#E67E22").to_vec4(), 0.6, 0.0));
+            world.add_component(
+                *e,
+                MaterialDesc::new().with_pbr(Color::srgb_hex("#E67E22").to_vec4(), 0.6, 0.0),
+            );
             world.add_component(*e, MeshRenderer::new());
         }
     }
@@ -96,30 +99,51 @@ fn despawn(world: &mut World, ragdoll: &RagdollInstance) {
 }
 
 fn pelvis(world: &World, ragdoll: &RagdollInstance) -> Vec3 {
-    ragdoll.bones.first().and_then(|(_, e)| world.query::<&Transform>().get(*e).map(|t| t.position)).unwrap_or(Vec3::ZERO)
+    ragdoll
+        .bones
+        .first()
+        .and_then(|(_, e)| world.query::<&Transform>().get(*e).map(|t| t.position))
+        .unwrap_or(Vec3::ZERO)
 }
 
 fn fastest(world: &World, ragdoll: &RagdollInstance) -> f32 {
     let vs = world.query::<&Velocity>();
-    ragdoll.bones.iter().filter_map(|(_, e)| vs.get(*e).map(|v| v.linear.length())).fold(0.0, f32::max)
+    ragdoll
+        .bones
+        .iter()
+        .filter_map(|(_, e)| vs.get(*e).map(|v| v.linear.length()))
+        .fold(0.0, f32::max)
 }
 
 fn lowest(world: &World, ragdoll: &RagdollInstance) -> f32 {
     let ts = world.query::<&Transform>();
-    ragdoll.bones.iter().filter_map(|(_, e)| ts.get(*e).map(|t| t.position.y)).fold(f32::MAX, f32::min)
+    ragdoll
+        .bones
+        .iter()
+        .filter_map(|(_, e)| ts.get(*e).map(|t| t.position.y))
+        .fold(f32::MAX, f32::min)
 }
 
 /// Eklemlerin iki ucu arasındaki en büyük açıklık.
 fn widest_joint(world: &World, ragdoll: &RagdollInstance) -> f32 {
-    let Some(pw) = world.get_resource::<PhysicsWorld>() else { return 0.0 };
+    let Some(pw) = world.get_resource::<PhysicsWorld>() else {
+        return 0.0;
+    };
     let ts = world.query::<&Transform>();
     ragdoll
         .joint_indices
         .iter()
         .filter_map(|&j| {
             let joint = pw.joints.get(j)?;
-            let (a, b) = (ts.get(world.entity(joint.entity_a.id())?)?, ts.get(world.entity(joint.entity_b.id())?)?);
-            Some(((a.position + a.rotation * joint.local_anchor_a) - (b.position + b.rotation * joint.local_anchor_b)).length())
+            let (a, b) = (
+                ts.get(world.entity(joint.entity_a.id())?)?,
+                ts.get(world.entity(joint.entity_b.id())?)?,
+            );
+            Some(
+                ((a.position + a.rotation * joint.local_anchor_a)
+                    - (b.position + b.rotation * joint.local_anchor_b))
+                    .length(),
+            )
         })
         .fold(0.0, f32::max)
 }
@@ -152,7 +176,12 @@ fn self_test() -> bool {
     let rest = pelvis(&world, &ragdoll);
     let still = fastest(&world, &ragdoll);
     let landed = landed.unwrap_or(f32::NAN);
-    let ok = finite && first_gap < 1e-3 && (landed - TARGET).abs() < 2.5 && still < 0.3 && widest < 0.05 && rest.y < 0.6;
+    let ok = finite
+        && first_gap < 1e-3
+        && (landed - TARGET).abs() < 2.5
+        && still < 0.3
+        && widest < 0.05
+        && rest.y < 0.6;
     println!(
         "topcu --test: {speed:.1} m/s, 40°; {landed:.1} m'ye indi (hedef {TARGET:.0} m), {:.1} m'de durdu (puan {}); doğarken eklem açıklığı {first_gap:.4} m, uçuşta en çok {widest:.3} m; sonda en hızlı kemik {still:.2} m/s → {}",
         rest.x,
@@ -195,39 +224,49 @@ fn main() {
             for (k, &r) in RINGS.iter().enumerate().rev() {
                 let colour = ["#C0392B", "#ECF0F1", "#2980B9"][k];
                 scene.world.spawn_bundle((
-                    Transform::new(Vec3::new(TARGET, 0.005 + (2 - k) as f32 * 0.004, 0.0)).with_scale(Vec3::new(r, 0.002, r)),
+                    Transform::new(Vec3::new(TARGET, 0.005 + (2 - k) as f32 * 0.004, 0.0))
+                        .with_scale(Vec3::new(r, 0.002, r)),
                     GlobalTransform::default(),
                     MeshSource("cylinder".into()),
                     MaterialDesc::new().with_unlit(Color::srgb_hex(colour).to_vec4()),
                     MeshRenderer::new(),
                 ));
             }
-            let barrel = scene
-                .world
-                .spawn_bundle((
-                    Transform::new(MUZZLE).with_scale(Vec3::new(0.35, 1.2, 0.35)),
-                    GlobalTransform::default(),
-                    MeshSource("cylinder".into()),
-                    MaterialDesc::new().with_pbr(Color::srgb_hex("#2C3E50").to_vec4(), 0.4, 0.8),
-                    MeshRenderer::new(),
-                ))
-                ;
+            let barrel = scene.world.spawn_bundle((
+                Transform::new(MUZZLE).with_scale(Vec3::new(0.35, 1.2, 0.35)),
+                GlobalTransform::default(),
+                MeshSource("cylinder".into()),
+                MaterialDesc::new().with_pbr(Color::srgb_hex("#2C3E50").to_vec4(), 0.4, 0.8),
+                MeshRenderer::new(),
+            ));
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.9)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.9)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 2.2, LightRole::Sun),
             ));
-            let camera = scene
-                .world
-                .spawn_bundle(CameraBundle { position: Vec3::new(10.0, 8.0, 26.0), pitch: -0.25, primary: true, ..Default::default() })
-                ;
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-            let banner = scene
-                .world
-                .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-                    .with_anchor(TextAnchor::Center)
-                    .with_align(TextAlign::Center),))
-                ;
+            let camera = scene.world.spawn_bundle(CameraBundle {
+                position: Vec3::new(10.0, 8.0, 26.0),
+                pitch: -0.25,
+                primary: true,
+                ..Default::default()
+            });
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
+            let banner = scene.world.spawn_bundle((Text::pinned_at(
+                "",
+                font,
+                44.0,
+                Vec2::new(0.5, 0.3),
+                Vec2::ZERO,
+            )
+            .with_anchor(TextAnchor::Center)
+            .with_align(TextAlign::Center),));
             scene.world.insert_resource(Game {
                 physics: FixedPhysics::new(60),
                 angle: 40f32.to_radians(),
@@ -249,7 +288,9 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.05);
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         if let Some(r) = game.ragdoll.take() {
@@ -269,7 +310,12 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         game.angle = (game.angle + mx * dt * 0.8).clamp(10f32.to_radians(), 75f32.to_radians());
         game.speed = (game.speed + my * dt * 6.0).clamp(5.0, 30.0);
     }
-    let ready = game.ragdoll.is_none() || game.flying > 2.0 && game.ragdoll.as_ref().is_some_and(|r| fastest(world, r) < 0.3);
+    let ready = game.ragdoll.is_none()
+        || game.flying > 2.0
+            && game
+                .ragdoll
+                .as_ref()
+                .is_some_and(|r| fastest(world, r) < 0.3);
     if ready {
         if let Some(r) = &game.ragdoll {
             if game.last.is_none() {
@@ -279,7 +325,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             }
         }
     }
-    let fire_now = if auto { ready } else { input.is_key_just_pressed(KeyCode::Space as u32) };
+    let fire_now = if auto {
+        ready
+    } else {
+        input.is_key_just_pressed(KeyCode::Space as u32)
+    };
     if fire_now && ready && game.shots < SHOTS {
         if let Some(r) = game.ragdoll.take() {
             despawn(world, &r);
@@ -295,11 +345,16 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(game.barrel) {
         t.rotation = Quat::from_rotation_z(game.angle - std::f32::consts::FRAC_PI_2);
     }
-    let follow = game.ragdoll.as_ref().map(|r| pelvis(world, r)).unwrap_or(MUZZLE);
+    let follow = game
+        .ragdoll
+        .as_ref()
+        .map(|r| pelvis(world, r))
+        .unwrap_or(MUZZLE);
     if let Some(mut c) = world.query_mut::<&mut Transform>().get_mut(game.camera) {
         let want = Vec3::new(follow.x * 0.6 + 4.0, 7.0, 24.0);
         c.position = c.position.lerp(want, (dt * 1.5).min(1.0));
-        if let Some(aim) = Camera::looking_at(c.position, Vec3::new(follow.x * 0.7 + 4.0, 1.0, 0.0)) {
+        if let Some(aim) = Camera::looking_at(c.position, Vec3::new(follow.x * 0.7 + 4.0, 1.0, 0.0))
+        {
             c.rotation = aim;
         }
     }
@@ -315,7 +370,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             game.last.map(|s| format!("   (son atış {s})")).unwrap_or_default()
         ),
     );
-    let banner = if game.shots == SHOTS && game.last.is_some() { format!("Bitti: {} puan\nR ile yeniden", game.total) } else { String::new() };
+    let banner = if game.shots == SHOTS && game.last.is_some() {
+        format!("Bitti: {} puan\nR ile yeniden", game.total)
+    } else {
+        String::new()
+    };
     set_text(world, game.banner, &banner);
     world.insert_resource(game);
 }

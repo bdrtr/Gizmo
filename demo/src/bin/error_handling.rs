@@ -278,8 +278,10 @@ fn business_logic(
     for (entity, h) in health.iter() {
         if h.0 < 50.0 {
             // `Result` döndürülebilseydi burada `Err(...)` dönerdi ve `?` ile yukarı taşınırdı.
-            log.entries
-                .push(format!("kare {frame}: varlık {entity} sağlığı kritik ({:.0})", h.0));
+            log.entries.push(format!(
+                "kare {frame}: varlık {entity} sağlığı kritik ({:.0})",
+                h.0
+            ));
         }
     }
     gizmo::gizmo_log!(

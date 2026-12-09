@@ -28,8 +28,10 @@ impl<'w> DrawnMeshes<'w> {
     /// The mesh `entity` draws: its own component first, as the game's draw takes it, then the asset
     /// its handle names.
     pub fn get(&self, entity: Entity) -> Option<&Mesh> {
-        self.components
-            .get(entity)
-            .or_else(|| self.handles.get(entity).and_then(|h| self.assets.as_ref()?.get(h)))
+        self.components.get(entity).or_else(|| {
+            self.handles
+                .get(entity)
+                .and_then(|h| self.assets.as_ref()?.get(h))
+        })
     }
 }

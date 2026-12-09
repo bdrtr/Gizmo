@@ -59,25 +59,50 @@ struct Land {
 
 impl Land {
     fn at(&self, x: f32, z: f32) -> f32 {
-        AssetManager::terrain_height_at(&self.heights, SAMPLES, SAMPLES, SIZE, SIZE, MAX_HEIGHT, x, z)
+        AssetManager::terrain_height_at(
+            &self.heights,
+            SAMPLES,
+            SAMPLES,
+            SIZE,
+            SIZE,
+            MAX_HEIGHT,
+            x,
+            z,
+        )
     }
 
     fn deck(&self) -> f32 {
         // Level with the higher bank, so it never dips into either.
-        self.at(BRIDGE_X, -BRIDGE_HALF).max(self.at(BRIDGE_X, BRIDGE_HALF)) + 0.3
+        self.at(BRIDGE_X, -BRIDGE_HALF)
+            .max(self.at(BRIDGE_X, BRIDGE_HALF))
+            + 0.3
     }
 }
 
 fn track_points() -> Vec<Vec2> {
-    vec![Vec2::new(-50.0, -40.0), Vec2::new(-30.0, -20.0), Vec2::new(-35.0, 10.0), Vec2::new(-10.0, 35.0), Vec2::new(20.0, 45.0)]
+    vec![
+        Vec2::new(-50.0, -40.0),
+        Vec2::new(-30.0, -20.0),
+        Vec2::new(-35.0, 10.0),
+        Vec2::new(-10.0, 35.0),
+        Vec2::new(20.0, 45.0),
+    ]
 }
 
 fn road_points() -> Vec<Vec2> {
-    vec![Vec2::new(-45.0, 45.0), Vec2::new(-15.0, 15.0), Vec2::new(5.0, -5.0), Vec2::new(10.0, -40.0)]
+    vec![
+        Vec2::new(-45.0, 45.0),
+        Vec2::new(-15.0, 15.0),
+        Vec2::new(5.0, -5.0),
+        Vec2::new(10.0, -40.0),
+    ]
 }
 
 fn bridge_points() -> Vec<Vec2> {
-    vec![Vec2::new(BRIDGE_X, -BRIDGE_HALF), Vec2::new(BRIDGE_X, BRIDGE_HALF)]
+    vec![
+        Vec2::new(BRIDGE_X, -BRIDGE_HALF),
+        Vec2::new(BRIDGE_X, BRIDGE_HALF),
+    ]
 }
 
 /// The three ribbons: the track, the stone road, the bridge's deck.
@@ -85,9 +110,31 @@ fn ribbons(land: &Land, track: &[Vec2]) -> [MeshData; 3] {
     let ground = |x: f32, z: f32| land.at(x, z);
     let deck = land.deck();
     [
-        MeshData::ribbon(track, &Ribbon { repeat: 2.4, ..Ribbon::new(2.4) }, &ground),
-        MeshData::ribbon(&road_points(), &Ribbon { repeat: 1.6, ..Ribbon::new(3.4) }, &ground),
-        MeshData::ribbon(&bridge_points(), &Ribbon { skirt: 0.6, lift: 0.0, ..Ribbon::new(3.6) }, &|_, _| deck),
+        MeshData::ribbon(
+            track,
+            &Ribbon {
+                repeat: 2.4,
+                ..Ribbon::new(2.4)
+            },
+            &ground,
+        ),
+        MeshData::ribbon(
+            &road_points(),
+            &Ribbon {
+                repeat: 1.6,
+                ..Ribbon::new(3.4)
+            },
+            &ground,
+        ),
+        MeshData::ribbon(
+            &bridge_points(),
+            &Ribbon {
+                skirt: 0.6,
+                lift: 0.0,
+                ..Ribbon::new(3.6)
+            },
+            &|_, _| deck,
+        ),
     ]
 }
 
@@ -114,13 +161,31 @@ fn self_test() -> bool {
         .filter(|[x, y, z]| *y > land.at(*x, *z))
         .count();
     let deck = land.deck();
-    let deck_top: Vec<f32> = bridge.vertices().iter().filter(|v| v.normal[1] > 0.3).map(|v| v.position[1]).collect();
+    let deck_top: Vec<f32> = bridge
+        .vertices()
+        .iter()
+        .filter(|v| v.normal[1] > 0.3)
+        .map(|v| v.position[1])
+        .collect();
     let level = deck_top.iter().all(|y| (y - deck).abs() < 1e-4);
     let above_valley = deck > land.at(BRIDGE_X, 0.0) + 2.0;
-    let v_max = road.vertices().iter().map(|v| v.tex_coords[1]).fold(0.0, f32::max);
-    let road_len: f32 = gizmo::renderer::asset::primitives::ribbon::centre_line(&road_points(), 1.0).windows(2).map(|w| w[0].distance(w[1])).sum();
+    let v_max = road
+        .vertices()
+        .iter()
+        .map(|v| v.tex_coords[1])
+        .fold(0.0, f32::max);
+    let road_len: f32 =
+        gizmo::renderer::asset::primitives::ribbon::centre_line(&road_points(), 1.0)
+            .windows(2)
+            .map(|w| w[0].distance(w[1]))
+            .sum();
     let repeats = (v_max - road_len / 1.6).abs() < 0.05;
-    let ok = worst_off < 1e-3 && feet_above == 0 && level && above_valley && repeats && !track.vertices().is_empty();
+    let ok = worst_off < 1e-3
+        && feet_above == 0
+        && level
+        && above_valley
+        && repeats
+        && !track.vertices().is_empty();
     println!(
         "yol --test: patika {} köşe, taş yol {} köşe, köprü {} köşe; üst yüz zeminden en çok {:.4} m sapıyor; zeminin üstünde kalan etek dibi {feet_above}; güverte {:.2} m (vadi {:.2} m), düz {level}; taş yol {road_len:.1} m, doku {v_max:.2} kez → {}",
         track.vertices().len(),
@@ -167,13 +232,24 @@ fn main() {
             scene.world.spawn_bundle((
                 Transform::new(Vec3::ZERO),
                 GlobalTransform::default(),
-                MeshData::new(AssetManager::terrain_triangles(&land.heights, SAMPLES, SAMPLES, SIZE, SIZE, MAX_HEIGHT)),
+                MeshData::new(AssetManager::terrain_triangles(
+                    &land.heights,
+                    SAMPLES,
+                    SAMPLES,
+                    SIZE,
+                    SIZE,
+                    MAX_HEIGHT,
+                )),
                 MaterialDesc::new().with_pbr(Color::srgb_hex("#7E8A5A").to_vec4(), 0.95, 0.0),
                 MeshRenderer::new(),
             ));
             // The stream at the valley's floor, and the bridge's piers.
             scene.world.spawn_bundle((
-                Transform::new(Vec3::new(0.0, land.at(0.0, 0.0) + 0.2, 0.0)).with_scale(Vec3::new(SIZE / 2.0, 0.05, 2.5)),
+                Transform::new(Vec3::new(0.0, land.at(0.0, 0.0) + 0.2, 0.0)).with_scale(Vec3::new(
+                    SIZE / 2.0,
+                    0.05,
+                    2.5,
+                )),
                 GlobalTransform::default(),
                 MeshSource("standard_cube".into()),
                 MaterialDesc::new().with_pbr(Color::srgb_hex("#4F7A8C").to_vec4(), 0.2, 0.0),
@@ -183,7 +259,8 @@ fn main() {
             for z in [-6.0, 0.0, 6.0] {
                 let foot = land.at(BRIDGE_X, z);
                 scene.world.spawn_bundle((
-                    Transform::new(Vec3::new(BRIDGE_X, (foot + deck) / 2.0, z)).with_scale(Vec3::new(0.6, (deck - foot) / 2.0, 0.6)),
+                    Transform::new(Vec3::new(BRIDGE_X, (foot + deck) / 2.0, z))
+                        .with_scale(Vec3::new(0.6, (deck - foot) / 2.0, 0.6)),
                     GlobalTransform::default(),
                     MeshSource("standard_cube".into()),
                     MaterialDesc::new().with_pbr(Color::srgb_hex("#B3AA98").to_vec4(), 0.8, 0.0),
@@ -191,7 +268,8 @@ fn main() {
                 ));
             }
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.93, 0.82), 2.0, LightRole::Sun),
             ));
@@ -212,7 +290,9 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, _dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let mut rebuild = false;
     if input.is_mouse_button_just_pressed(0) {
         if let Some(p) = gizmo::pointer::cursor_on_plane(world, Vec3::new(0.0, 5.0, 0.0), Vec3::Y) {

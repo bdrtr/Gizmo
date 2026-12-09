@@ -120,13 +120,18 @@ fn children_mut(node: &mut BtNode) -> Option<&mut Vec<BtNode>> {
 
 fn child_mut(node: &mut BtNode) -> Option<&mut BtNode> {
     match node {
-        BtNode::Inverter(child) | BtNode::Succeeder(child) | BtNode::Repeat { child, .. } => Some(child),
+        BtNode::Inverter(child) | BtNode::Succeeder(child) | BtNode::Repeat { child, .. } => {
+            Some(child)
+        }
         _ => None,
     }
 }
 
 fn is_decorator(node: &BtNode) -> bool {
-    matches!(node, BtNode::Inverter(_) | BtNode::Succeeder(_) | BtNode::Repeat { .. })
+    matches!(
+        node,
+        BtNode::Inverter(_) | BtNode::Succeeder(_) | BtNode::Repeat { .. }
+    )
 }
 
 fn node_at_mut<'a>(node: &'a mut BtNode, path: &[usize]) -> Option<&'a mut BtNode> {
@@ -154,7 +159,9 @@ pub fn convert(node: BtNode, kind: NodeKind) -> BtNode {
     let reactive = node.is_reactive();
     let (children, name): (Vec<BtNode>, Option<String>) = match node {
         BtNode::Sequence { children, .. } | BtNode::Selector { children, .. } => (children, None),
-        BtNode::Inverter(child) | BtNode::Succeeder(child) | BtNode::Repeat { child, .. } => (vec![*child], None),
+        BtNode::Inverter(child) | BtNode::Succeeder(child) | BtNode::Repeat { child, .. } => {
+            (vec![*child], None)
+        }
         BtNode::Action(name) | BtNode::Condition(name) => (Vec::new(), Some(name)),
         _ => (Vec::new(), None),
     };
@@ -164,7 +171,9 @@ pub fn convert(node: BtNode, kind: NodeKind) -> BtNode {
             (Some(only), None) => only,
             (None, _) => BtNode::action(""),
             // More than one child under a one-child decorator: they stay together, in a sequence.
-            (Some(first), Some(second)) => BtNode::sequence([first, second].into_iter().chain(children)),
+            (Some(first), Some(second)) => {
+                BtNode::sequence([first, second].into_iter().chain(children))
+            }
         }
     };
     match kind {
@@ -187,19 +196,27 @@ pub fn apply_edit(tree: &mut BehaviorTree, edit: TreeEdit) {
     match edit {
         TreeEdit::SetRoot(root) => tree.root = root,
         TreeEdit::Append(path, node) => {
-            if let Some(children) = tree.root.as_mut().and_then(|r| node_at_mut(r, &path)).and_then(children_mut) {
+            if let Some(children) = tree
+                .root
+                .as_mut()
+                .and_then(|r| node_at_mut(r, &path))
+                .and_then(children_mut)
+            {
                 children.push(node);
             }
         }
         TreeEdit::Remove(mut path) => {
-            let Some(root) = tree.root.as_mut() else { return };
+            let Some(root) = tree.root.as_mut() else {
+                return;
+            };
             // Climb out of decorators: one cannot stand without its child.
             loop {
                 let Some((_, parent)) = path.split_last() else {
                     tree.root = None;
                     return;
                 };
-                let parent_is_decorator = node_at_mut(root, parent).is_some_and(|p| is_decorator(p));
+                let parent_is_decorator =
+                    node_at_mut(root, parent).is_some_and(|p| is_decorator(p));
                 if !parent_is_decorator {
                     break;
                 }
@@ -213,9 +230,20 @@ pub fn apply_edit(tree: &mut BehaviorTree, edit: TreeEdit) {
             }
         }
         TreeEdit::Move(path, earlier) => {
-            let Some((&index, parent)) = path.split_last() else { return };
-            if let Some(children) = tree.root.as_mut().and_then(|r| node_at_mut(r, parent)).and_then(children_mut) {
-                let to = if earlier { index.checked_sub(1) } else { Some(index + 1) };
+            let Some((&index, parent)) = path.split_last() else {
+                return;
+            };
+            if let Some(children) = tree
+                .root
+                .as_mut()
+                .and_then(|r| node_at_mut(r, parent))
+                .and_then(children_mut)
+            {
+                let to = if earlier {
+                    index.checked_sub(1)
+                } else {
+                    Some(index + 1)
+                };
                 if let Some(to) = to.filter(|&to| to < children.len() && index < children.len()) {
                     children.swap(index, to);
                 }
@@ -251,9 +279,19 @@ fn kind_menu(ui: &mut egui::Ui, label: &str, mut on_pick: impl FnMut(NodeKind)) 
     });
 }
 
-fn leaf_name_row(ui: &mut egui::Ui, name: &mut String, names: &[&str], known: Option<bool>, salt: String) {
+fn leaf_name_row(
+    ui: &mut egui::Ui,
+    name: &mut String,
+    names: &[&str],
+    known: Option<bool>,
+    salt: String,
+) {
     egui::ComboBox::from_id_salt(salt)
-        .selected_text(if name.is_empty() { "(seç)" } else { name.as_str() })
+        .selected_text(if name.is_empty() {
+            "(seç)"
+        } else {
+            name.as_str()
+        })
         .show_ui(ui, |ui| {
             for candidate in names {
                 if ui.selectable_label(name == candidate, *candidate).clicked() {
@@ -261,14 +299,26 @@ fn leaf_name_row(ui: &mut egui::Ui, name: &mut String, names: &[&str], known: Op
                 }
             }
         });
-    ui.add(egui::TextEdit::singleline(name).desired_width(90.0).hint_text("ad"));
+    ui.add(
+        egui::TextEdit::singleline(name)
+            .desired_width(90.0)
+            .hint_text("ad"),
+    );
     if known == Some(false) {
-        ui.label(egui::RichText::new("⚠ kayıtlı değil").color(egui::Color32::from_rgb(230, 90, 70)))
-            .on_hover_text("Bu adı oyunun BtLibrary'si tutmuyor: yaprak her seferinde başarısız olur.");
+        ui.label(
+            egui::RichText::new("⚠ kayıtlı değil").color(egui::Color32::from_rgb(230, 90, 70)),
+        )
+        .on_hover_text("Bu adı oyunun BtLibrary'si tutmuyor: yaprak her seferinde başarısız olur.");
     }
 }
 
-fn draw_node(ui: &mut egui::Ui, node: &mut BtNode, path: &mut Vec<usize>, siblings: usize, cx: &mut RowContext) {
+fn draw_node(
+    ui: &mut egui::Ui,
+    node: &mut BtNode,
+    path: &mut Vec<usize>,
+    siblings: usize,
+    cx: &mut RowContext,
+) {
     let depth = path.len();
     let kind = NodeKind::of(node);
     ui.horizontal(|ui| {
@@ -373,19 +423,27 @@ pub fn draw_behavior_tree_section(
     let library = world.get_resource::<BtLibrary>().map(|l| l.clone());
     // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
     let mut trees = unsafe { world.query_unchecked::<&mut BehaviorTree>() };
-    let Some(mut tree) = trees.get_mut(entity_id) else { return };
+    let Some(mut tree) = trees.get_mut(entity_id) else {
+        return;
+    };
     let mut remove = false;
     egui::CollapsingHeader::new(crate::theme::section_title("Davranış Ağacı"))
         .id_salt(("behavior_tree", entity_id.id()))
         .default_open(true)
         .show(ui, |ui| {
-            let mut cx = RowContext { library: library.as_ref(), id: u64::from(entity_id.id()), edit: None };
+            let mut cx = RowContext {
+                library: library.as_ref(),
+                id: u64::from(entity_id.id()),
+                edit: None,
+            };
             match tree.root.as_mut() {
                 Some(root) => draw_node(ui, root, &mut Vec::new(), 1, &mut cx),
                 None => {
                     ui.horizontal(|ui| {
                         ui.label("Boş ağaç — her tick başarısız.");
-                        kind_menu(ui, "Kök ekle", |k| cx.edit = Some(TreeEdit::SetRoot(Some(k.fresh()))));
+                        kind_menu(ui, "Kök ekle", |k| {
+                            cx.edit = Some(TreeEdit::SetRoot(Some(k.fresh())))
+                        });
                     });
                 }
             }
@@ -398,15 +456,20 @@ pub fn draw_behavior_tree_section(
                     let missing = tree.unresolved(lib);
                     if !missing.is_empty() {
                         ui.label(
-                            egui::RichText::new(format!("⚠ Kayıtlı olmayan: {}", missing.join(", ")))
-                                .color(egui::Color32::from_rgb(230, 90, 70)),
+                            egui::RichText::new(format!(
+                                "⚠ Kayıtlı olmayan: {}",
+                                missing.join(", ")
+                            ))
+                            .color(egui::Color32::from_rgb(230, 90, 70)),
                         );
                     }
                 }
                 None => {
                     ui.label(
-                        egui::RichText::new("Bu dünyada BtLibrary yok: adları oyun kurulumunda kaydeder.")
-                            .weak(),
+                        egui::RichText::new(
+                            "Bu dünyada BtLibrary yok: adları oyun kurulumunda kaydeder.",
+                        )
+                        .weak(),
                     );
                 }
             }
@@ -440,7 +503,11 @@ mod tests {
         apply_edit(&mut tree, TreeEdit::Append(vec![0], BtNode::wait(2.0)));
         apply_edit(&mut tree, TreeEdit::Move(vec![2], true));
         let expected = BehaviorTree::new(BtNode::selector([
-            BtNode::sequence([BtNode::condition("sees_player"), BtNode::action("chase"), BtNode::wait(2.0)]),
+            BtNode::sequence([
+                BtNode::condition("sees_player"),
+                BtNode::action("chase"),
+                BtNode::wait(2.0),
+            ]),
             BtNode::action("patrol"),
             BtNode::inverter(BtNode::action("rest")),
         ]));
@@ -463,7 +530,9 @@ mod tests {
     fn removing_a_decorators_child_removes_the_decorator() {
         let mut tree = guard();
         apply_edit(&mut tree, TreeEdit::Remove(vec![1, 0]));
-        let BtNode::Selector { children, .. } = tree.root.as_ref().unwrap() else { panic!() };
+        let BtNode::Selector { children, .. } = tree.root.as_ref().unwrap() else {
+            panic!()
+        };
         assert_eq!(children.len(), 2);
         assert!(!children.iter().any(|c| matches!(c, BtNode::Inverter(_))));
         apply_edit(&mut tree, TreeEdit::Remove(vec![]));
@@ -485,25 +554,43 @@ mod tests {
             ]))
         );
         // Two children under a one-child decorator stay together, in a sequence.
-        let mut node = convert(BtNode::sequence([BtNode::action("a"), BtNode::action("b")]), NodeKind::Inverter);
-        assert_eq!(node, BtNode::inverter(BtNode::sequence([BtNode::action("a"), BtNode::action("b")])));
+        let mut node = convert(
+            BtNode::sequence([BtNode::action("a"), BtNode::action("b")]),
+            NodeKind::Inverter,
+        );
+        assert_eq!(
+            node,
+            BtNode::inverter(BtNode::sequence([BtNode::action("a"), BtNode::action("b")]))
+        );
         node = convert(node, NodeKind::Selector);
-        assert_eq!(node, BtNode::selector([BtNode::sequence([BtNode::action("a"), BtNode::action("b")])]));
+        assert_eq!(
+            node,
+            BtNode::selector([BtNode::sequence([BtNode::action("a"), BtNode::action("b")])])
+        );
         // A reactive composite turned into the other composite stays reactive.
-        let node = convert(BtNode::reactive_selector([BtNode::action("a")]), NodeKind::Sequence);
+        let node = convert(
+            BtNode::reactive_selector([BtNode::action("a")]),
+            NodeKind::Sequence,
+        );
         assert_eq!(node, BtNode::reactive_sequence([BtNode::action("a")]));
     }
 
     #[test]
     fn a_shape_change_starts_the_tree_afresh_and_a_stale_path_does_nothing() {
-        let lib = BtLibrary::new().with_condition("sees_player", |_, _| true).with_action("chase", |_, _, _| BtStatus::Running);
+        let lib = BtLibrary::new()
+            .with_condition("sees_player", |_, _| true)
+            .with_action("chase", |_, _, _| BtStatus::Running);
         let mut tree = guard();
         let mut world = World::new();
         world.insert_resource(lib);
         tree.tick(gizmo_core::Entity::new(0, 0), &mut world, 0.1);
         assert_ne!(tree, guard(), "the sequence is on its second child");
         apply_edit(&mut tree, TreeEdit::Remove(vec![7, 3]));
-        assert_eq!(tree, guard(), "a path to nothing removes nothing, and the running state is reset");
+        assert_eq!(
+            tree,
+            guard(),
+            "a path to nothing removes nothing, and the running state is reset"
+        );
     }
 
     fn painted(world: &World, entity: gizmo_core::entity::Entity) -> Vec<(String, egui::Color32)> {
@@ -547,16 +634,41 @@ mod tests {
         world.add_component(e, guard());
         let painted = painted(&world, e);
         let text: Vec<&str> = painted.iter().map(|(t, _)| t.as_str()).collect();
-        for expected in ["? Seçici", "→ Sıra", "◆ Koşul", "! Ters", "sees_player", "chase", "rest", "patrol"] {
-            assert!(text.contains(&expected), "{expected:?} is not on screen: {text:?}");
+        for expected in [
+            "? Seçici",
+            "→ Sıra",
+            "◆ Koşul",
+            "! Ters",
+            "sees_player",
+            "chase",
+            "rest",
+            "patrol",
+        ] {
+            assert!(
+                text.contains(&expected),
+                "{expected:?} is not on screen: {text:?}"
+            );
         }
-        let marked: Vec<&(String, egui::Color32)> = painted.iter().filter(|(t, _)| t.contains("ayıtlı")).collect();
+        let marked: Vec<&(String, egui::Color32)> = painted
+            .iter()
+            .filter(|(t, _)| t.contains("ayıtlı"))
+            .collect();
         assert!(
             marked.iter().any(|(t, _)| t.contains("action rest")),
             "the summary names the one leaf the library lacks: {marked:?}"
         );
-        assert_eq!(marked.iter().filter(|(t, _)| t == "⚠ kayıtlı değil").count(), 1, "and only that row is marked");
-        assert!(marked.iter().all(|(_, c)| c.r() > 200 && c.g() < 120), "in red: {marked:?}");
+        assert_eq!(
+            marked
+                .iter()
+                .filter(|(t, _)| t == "⚠ kayıtlı değil")
+                .count(),
+            1,
+            "and only that row is marked"
+        );
+        assert!(
+            marked.iter().all(|(_, c)| c.r() > 200 && c.g() < 120),
+            "in red: {marked:?}"
+        );
     }
 
     /// While the game runs, the section shows where the tree is: the sequence's step, the wait's
@@ -566,10 +678,19 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(BtLibrary::new().with_action("go", |_, _, _| BtStatus::Success));
         let e = world.spawn();
-        world.add_component(e, BehaviorTree::new(BtNode::sequence([BtNode::action("go"), BtNode::wait(2.0)])));
+        world.add_component(
+            e,
+            BehaviorTree::new(BtNode::sequence([BtNode::action("go"), BtNode::wait(2.0)])),
+        );
         gizmo_ai::behavior_tree_system(&mut world, 0.5);
         let text: Vec<String> = painted(&world, e).into_iter().map(|(t, _)| t).collect();
-        assert!(text.iter().any(|t| t == "adım 2/2"), "the step is not shown: {text:?}");
-        assert!(text.iter().any(|t| t == "0.50 sn geçti"), "the wait's progress is not shown: {text:?}");
+        assert!(
+            text.iter().any(|t| t == "adım 2/2"),
+            "the step is not shown: {text:?}"
+        );
+        assert!(
+            text.iter().any(|t| t == "0.50 sn geçti"),
+            "the wait's progress is not shown: {text:?}"
+        );
     }
 }

@@ -40,8 +40,6 @@
 
 // ──── Modüller (alfabetik) ────
 // Sequential fallback for rayon on wasm (no OS threads); native uses rayon.
-#[cfg(target_arch = "wasm32")]
-mod parallel_compat;
 pub mod archetype;
 pub mod asset;
 pub mod commands;
@@ -55,8 +53,10 @@ pub mod extract;
 pub mod hierarchy;
 pub mod hotpatch;
 pub mod input;
-pub mod observer;
 pub mod logger;
+pub mod observer;
+#[cfg(target_arch = "wasm32")]
+mod parallel_compat;
 pub mod pool;
 pub mod profiler;
 pub mod query;
@@ -74,20 +74,20 @@ pub mod world;
 // ──── Explicit re-exports ────
 pub use archetype::{Archetype, ComponentInfo, EntityLocation};
 pub use commands::{CommandQueue, Commands, EntityCommands};
-pub use component::{Bundle, BundleExt, Component, EntityName, IsHidden, IsDeleted, PrefabRequest};
+pub use component::{Bundle, BundleExt, Component, EntityName, IsDeleted, IsHidden, PrefabRequest};
 pub use cvar::{CVarRegistry, CVarValue, DevConsoleState};
 pub use entity::Entity;
-pub use relationship::{OnTargetDespawn, Relationship, RelationshipTarget};
 pub use event::{EventMutator, EventReader, EventWriter, Events};
 pub use hierarchy::HierarchyExt;
 pub use input::{ActionMap, Input, InputBinding};
 pub use pool::{PoolManager, Pooled};
 pub use profiler::FrameProfiler;
 pub use query::{
-    Changed, FetchComponent, Mut, Or, Query, QueryData, QueryFilter, QuerySingleError, ReadOnlyQuery, With, Without,
-    WorldQuery,
+    Changed, FetchComponent, Mut, Or, Query, QueryData, QueryFilter, QuerySingleError,
+    ReadOnlyQuery, With, Without, WorldQuery,
 };
 pub use registry::{ComponentRegistry, RegistryError};
+pub use relationship::{OnTargetDespawn, Relationship, RelationshipTarget};
 pub use state::{in_state, DespawnOnEnter, DespawnOnExit, State};
 
 pub use system::{
@@ -99,21 +99,21 @@ pub use timer::{Timer, TimerMode};
 pub use window::WindowInfo;
 pub use world::World;
 
-
 // ──── Prelude ────
 /// Access to all the basic types with a single `use gizmo_core::prelude::*;`.
 pub mod prelude {
     pub use super::input::mouse;
     pub use super::input::{
-        AxisDirection, Gamepad, GamepadAxis, GamepadButton, GamepadDeadzone, GamepadId, Gamepads, HoldRepeat,
+        AxisDirection, Gamepad, GamepadAxis, GamepadButton, GamepadDeadzone, GamepadId, Gamepads,
+        HoldRepeat,
     };
     pub use super::{
         ActionMap, Bundle, Changed, CommandQueue, Commands, Component, Entity, EntityName,
-        EventMutator, EventReader, EventWriter, Events, FrameProfiler, Input, InputBinding, IntoSystem,
-        IntoSystemConfig, IsHidden, IsDeleted, Local, Mut, Phase, PhysicsTime, PoolManager, Pooled,
-        PrefabRequest,
-        Query, QueryData, QueryFilter, ReadOnlyQuery, Res, ResMut, Schedule, System,
-        SystemConfig, SystemParam, Time, Timer, TimerMode, WindowInfo, World,
+        EventMutator, EventReader, EventWriter, Events, FrameProfiler, Input, InputBinding,
+        IntoSystem, IntoSystemConfig, IsDeleted, IsHidden, Local, Mut, Phase, PhysicsTime,
+        PoolManager, Pooled, PrefabRequest, Query, QueryData, QueryFilter, ReadOnlyQuery, Res,
+        ResMut, Schedule, System, SystemConfig, SystemParam, Time, Timer, TimerMode, WindowInfo,
+        World,
     };
     #[cfg(feature = "reflect")]
     pub use bevy_reflect::Reflect;

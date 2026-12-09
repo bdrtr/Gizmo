@@ -50,13 +50,13 @@ use gizmo_core::Query;
 /// A child that is no longer alive is skipped. Its id may belong to someone else by now, and that
 /// stranger is not under the hidden entity.
 #[must_use]
-pub fn collect_hidden(
-    world: &World,
-    children: &Query<'_, &Children>,
-) -> HashSet<Entity> {
+pub fn collect_hidden(world: &World, children: &Query<'_, &Children>) -> HashSet<Entity> {
     let mut out: HashSet<Entity> = HashSet::new();
     let mut stack: Vec<Entity> = world
-        .query::<(gizmo_core::Entity, &IsHidden)>().iter().map(|(entity, _)| entity).collect();
+        .query::<(gizmo_core::Entity, &IsHidden)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     // The set doubles as the visited set. A `Parent`/`Children` cycle should be impossible, but
     // "should be" is what makes an infinite loop in a render pass; descending only into ids the
     // set did not already have makes the walk terminate whatever the hierarchy looks like.
@@ -73,10 +73,10 @@ pub fn collect_hidden(
 
 #[cfg(test)]
 mod tests {
-    use gizmo_core::Entity;
     use super::*;
     use gizmo_core::hierarchy::HierarchyExt;
     use gizmo_core::world::World;
+    use gizmo_core::Entity;
 
     /// Builds `a -> b -> c` plus an unrelated `d`, and returns their ids in that order.
     fn chain(world: &mut World) -> [Entity; 4] {
@@ -113,7 +113,10 @@ mod tests {
         let set = hidden_set(&world);
         assert!(set.contains(&a), "the hidden entity itself");
         assert!(set.contains(&b), "its child");
-        assert!(set.contains(&c), "its grandchild — a one-level walk stops here");
+        assert!(
+            set.contains(&c),
+            "its grandchild — a one-level walk stops here"
+        );
         assert!(!set.contains(&d), "an unrelated entity was swept up");
     }
 
@@ -143,7 +146,11 @@ mod tests {
         world.add_component(a, IsHidden);
 
         let set = hidden_set(&world);
-        assert_eq!(set.len(), 2, "both entities of the cycle, visited once each");
+        assert_eq!(
+            set.len(),
+            2,
+            "both entities of the cycle, visited once each"
+        );
     }
 
     /// **A dead child's id going to someone else does not hide them.** The list was raw ids, so the
@@ -155,11 +162,18 @@ mod tests {
         let dead = world.spawn();
         world.despawn(dead);
         let stranger = world.spawn();
-        assert_eq!(stranger.id(), dead.id(), "the id is recycled, which is the case being tested");
+        assert_eq!(
+            stranger.id(),
+            dead.id(),
+            "the id is recycled, which is the case being tested"
+        );
         world.add_component(parent, Children(vec![dead]));
         world.add_component(parent, IsHidden);
         let hidden = hidden_set(&world);
         assert!(hidden.contains(&parent));
-        assert!(!hidden.contains(&stranger), "the stranger was hidden through a dead child's id");
+        assert!(
+            !hidden.contains(&stranger),
+            "the stranger was hidden through a dead child's id"
+        );
     }
 }

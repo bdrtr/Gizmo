@@ -71,7 +71,10 @@ pub fn is_camera_locked(material_type: MaterialType) -> bool {
 /// later is one edit here rather than a grep for `== Backdrop` across three crates.
 #[inline]
 pub fn is_backdrop(material_type: MaterialType) -> bool {
-    matches!(material_type, MaterialType::Backdrop | MaterialType::BackdropPlaced)
+    matches!(
+        material_type,
+        MaterialType::Backdrop | MaterialType::BackdropPlaced
+    )
 }
 
 /// The model matrix to **upload**, which is not always the one the mesh was authored with.
@@ -209,7 +212,11 @@ mod tests {
         let local = Vec3::new(3.0, -2.0, 11.0);
         let want = authored.transform_point3(local);
 
-        for eye in [Vec3::ZERO, Vec3::new(800.0, 12.0, -450.0), Vec3::new(-3000.0, 0.0, 3000.0)] {
+        for eye in [
+            Vec3::ZERO,
+            Vec3::new(800.0, 12.0, -450.0),
+            Vec3::new(-3000.0, 0.0, 3000.0),
+        ] {
             let upload = instance_model(MaterialType::BackdropPlaced, &authored, eye);
             // `backdrop_clip_position` re-adds the camera position, exactly as `vs_main` does.
             let world = upload.transform_point3(local) + eye;
@@ -236,12 +243,24 @@ mod tests {
             instance_model(MaterialType::BackdropPlaced, &authored, eye).transform_point3(local)
                 + eye
         };
-        assert!((locked(b) - locked(a)).length() > 499.0, "the lock stopped locking");
-        assert!((placed(b) - placed(a)).length() < 1e-3, "the placed variant is following");
+        assert!(
+            (locked(b) - locked(a)).length() > 499.0,
+            "the lock stopped locking"
+        );
+        assert!(
+            (placed(b) - placed(a)).length() < 1e-3,
+            "the placed variant is following"
+        );
 
         // And the CPU's "where does it land" answer agrees with each.
-        assert_eq!(camera_locked_model(MaterialType::BackdropPlaced, &authored, b), authored);
-        assert_ne!(camera_locked_model(MaterialType::Backdrop, &authored, b), authored);
+        assert_eq!(
+            camera_locked_model(MaterialType::BackdropPlaced, &authored, b),
+            authored
+        );
+        assert_ne!(
+            camera_locked_model(MaterialType::Backdrop, &authored, b),
+            authored
+        );
         assert!(is_backdrop(MaterialType::BackdropPlaced));
         assert!(!is_camera_locked(MaterialType::BackdropPlaced));
     }
@@ -259,8 +278,18 @@ mod tests {
         let near_origin = view_proj(Vec3::new(0.0, 1.6, 0.0), fwd);
         let far_away = view_proj(Vec3::new(-620.0, 9.0, 700.0), fwd);
 
-        let a = ndc(backdrop_clip_position(&near_origin, Vec3::new(0.0, 1.6, 0.0), &model, local));
-        let b = ndc(backdrop_clip_position(&far_away, Vec3::new(-620.0, 9.0, 700.0), &model, local));
+        let a = ndc(backdrop_clip_position(
+            &near_origin,
+            Vec3::new(0.0, 1.6, 0.0),
+            &model,
+            local,
+        ));
+        let b = ndc(backdrop_clip_position(
+            &far_away,
+            Vec3::new(-620.0, 9.0, 700.0),
+            &model,
+            local,
+        ));
         assert!(
             (a - b).length() < 1e-4,
             "the backdrop moved when the camera translated: {a:?} vs {b:?}"
@@ -320,7 +349,10 @@ mod tests {
             (ndc(locked).truncate() - ndc(plain).truncate()).length() < 1e-4,
             "camera-locked (x) and world-space (camera + x) must land on the same pixel"
         );
-        assert!((locked.w - plain.w).abs() < 1e-3, "the lock perturbed clip w");
+        assert!(
+            (locked.w - plain.w).abs() < 1e-3,
+            "the lock perturbed clip w"
+        );
     }
 
     // ── (3) never in front of the world ────────────────────────────────────────────────────
@@ -336,7 +368,13 @@ mod tests {
         let wall_world = Vec3::new(0.0, 1.5, -50.0);
 
         let wall_z = ndc(unlocked_clip(&vp, &Mat4::IDENTITY, wall_world)).z;
-        let panel_z = ndc(backdrop_clip_position(&vp, eye, &Mat4::IDENTITY, panel_local)).z;
+        let panel_z = ndc(backdrop_clip_position(
+            &vp,
+            eye,
+            &Mat4::IDENTITY,
+            panel_local,
+        ))
+        .z;
 
         // `depth_compare: LessEqual` — the smaller z wins.
         assert!(
@@ -372,7 +410,10 @@ mod tests {
                 (z - BACKDROP_NDC_DEPTH).abs() < 1e-5,
                 "backdrop vertex {local:?} landed at depth {z}, not the pinned {BACKDROP_NDC_DEPTH}"
             );
-            assert!(z < 1.0, "a pinned depth of {z} is on or past the far plane and may be clipped");
+            assert!(
+                z < 1.0,
+                "a pinned depth of {z} is on or past the far plane and may be clipped"
+            );
         }
     }
 
@@ -390,7 +431,10 @@ mod tests {
             "with `None` the fragment alpha is computed and then discarded, so a cut-out \
              panorama edge draws as a hard rectangle"
         );
-        assert_eq!(s.cull, None, "a backdrop panel must be visible from whichever side faces the camera");
+        assert_eq!(
+            s.cull, None,
+            "a backdrop panel must be visible from whichever side faces the camera"
+        );
     }
 
     // ── (4) the mesh's own pixels ──────────────────────────────────────────────────────────
@@ -415,7 +459,10 @@ mod tests {
 
         // Alpha is a channel, not padding: a cut-out texel stays cut out.
         let cutout = backdrop_rgba(white, white, Vec4::new(1.0, 1.0, 1.0, 0.0));
-        assert_eq!(cutout.w, 0.0, "texture alpha must reach the fragment's alpha");
+        assert_eq!(
+            cutout.w, 0.0,
+            "texture alpha must reach the fragment's alpha"
+        );
         let faded = backdrop_rgba(Vec4::new(1.0, 1.0, 1.0, 0.5), white, white);
         assert_eq!(faded.w, 0.5, "vertex alpha must reach the fragment's alpha");
     }
@@ -427,7 +474,11 @@ mod tests {
     fn a_black_vertex_colour_is_taken_at_face_value() {
         let black = Vec4::new(0.0, 0.0, 0.0, 1.0);
         let out = backdrop_rgba(black, Vec4::ONE, Vec4::ONE);
-        assert_eq!(out.truncate(), Vec3::ZERO, "a black-painted panel came out lit");
+        assert_eq!(
+            out.truncate(),
+            Vec3::ZERO,
+            "a black-painted panel came out lit"
+        );
     }
 
     // ── the shader is text; the mirrors above are Rust. Nothing else notices a drift. ───────
@@ -443,7 +494,9 @@ mod tests {
             "backdrop.wgsl no longer pins depth to the far plane"
         );
         assert!(
-            SRC.contains(&format!("const BACKDROP_NDC_DEPTH: f32 = {BACKDROP_NDC_DEPTH};")),
+            SRC.contains(&format!(
+                "const BACKDROP_NDC_DEPTH: f32 = {BACKDROP_NDC_DEPTH};"
+            )),
             "backdrop.wgsl's far-plane constant drifted from `BACKDROP_NDC_DEPTH`"
         );
         assert!(
@@ -487,13 +540,22 @@ mod tests {
         // A backdrop's effective transform follows the camera …
         let locked = camera_locked_model(MaterialType::Backdrop, &model, cam);
         assert!(
-            (locked.transform_point3(Vec3::ZERO) - (cam + Vec3::new(0.0, 30.0, 0.0))).length() < 1e-3,
+            (locked.transform_point3(Vec3::ZERO) - (cam + Vec3::new(0.0, 30.0, 0.0))).length()
+                < 1e-3,
             "a camera-locked model must resolve to the camera plus the authored offset"
         );
         // …and it is exactly what the vertex shader draws, so a cull test on it is honest.
         let vp = view_proj(cam, Vec3::NEG_Z);
-        let via_model = ndc(vp * locked.transform_point3(Vec3::new(1.0, 2.0, -60.0)).extend(1.0));
-        let via_shader = ndc(backdrop_clip_position(&vp, cam, &model, Vec3::new(1.0, 2.0, -60.0)));
+        let via_model = ndc(vp
+            * locked
+                .transform_point3(Vec3::new(1.0, 2.0, -60.0))
+                .extend(1.0));
+        let via_shader = ndc(backdrop_clip_position(
+            &vp,
+            cam,
+            &model,
+            Vec3::new(1.0, 2.0, -60.0),
+        ));
         assert!(
             (via_model.truncate() - via_shader.truncate()).length() < 1e-4,
             "`camera_locked_model` disagrees with the vertex shader about where the backdrop is"

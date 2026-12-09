@@ -6,7 +6,7 @@ use crate::math::Vec3;
 #[cfg(feature = "render")]
 use crate::renderer::Renderer;
 #[cfg(feature = "render")]
-use gizmo_physics_core::{Collider, ColliderShape, Transform, components::GpuPhysicsLink};
+use gizmo_physics_core::{components::GpuPhysicsLink, Collider, ColliderShape, Transform};
 #[cfg(feature = "render")]
 use gizmo_physics_rigid::components::RigidBody;
 
@@ -32,7 +32,10 @@ pub fn physics_debug_lines(world: &crate::core::World, gizmos: &mut crate::rende
     #[cfg(feature = "physics-dynamics")]
     vehicle_suspension(world, gizmos);
     contact_normals(world, gizmos);
-    tracing::trace!(vertices = gizmos.vertex_count(), "physics_debug_system: gizmo lines");
+    tracing::trace!(
+        vertices = gizmos.vertex_count(),
+        "physics_debug_system: gizmo lines"
+    );
 }
 
 #[cfg(feature = "render")]
@@ -40,11 +43,24 @@ pub fn physics_debug_lines(world: &crate::core::World, gizmos: &mut crate::rende
 /// terrain's or a level's every edge would bury the rest of the frame. Every shape has an arm: the
 /// enum is exhaustive so that a new shape is flagged here, and the catch-all box it had drew a
 /// capsule and a triangle mesh as a 2 m cube at the origin.
-fn draw_collider(trans: &Transform, col: &Collider, color: [f32; 4], gizmos: &mut crate::renderer::Gizmos) {
+fn draw_collider(
+    trans: &Transform,
+    col: &Collider,
+    color: [f32; 4],
+    gizmos: &mut crate::renderer::Gizmos,
+) {
     match &col.shape {
-        gizmo_physics_core::ColliderShape::Box(b) => wire_box(gizmos, trans.position, trans.rotation, b.half_extents, color),
+        gizmo_physics_core::ColliderShape::Box(b) => wire_box(
+            gizmos,
+            trans.position,
+            trans.rotation,
+            b.half_extents,
+            color,
+        ),
         gizmo_physics_core::ColliderShape::Sphere(s) => wire_sphere(gizmos, trans, s.radius, color),
-        gizmo_physics_core::ColliderShape::Capsule(c) => wire_capsule(gizmos, trans, c.radius, c.half_height, color),
+        gizmo_physics_core::ColliderShape::Capsule(c) => {
+            wire_capsule(gizmos, trans, c.radius, c.half_height, color)
+        }
         gizmo_physics_core::ColliderShape::ConvexHull(ch) => {
             let r = trans.rotation;
             let p = trans.position;
@@ -89,8 +105,16 @@ fn draw_collider(trans: &Transform, col: &Collider, color: [f32; 4], gizmos: &mu
             let n_lines = (half * 2.0 / step) as i32;
             for i in 0..=n_lines {
                 let o = -half + i as f32 * step;
-                gizmos.draw_line(center + t1 * o - t2 * half, center + t1 * o + t2 * half, color);
-                gizmos.draw_line(center + t2 * o - t1 * half, center + t2 * o + t1 * half, color);
+                gizmos.draw_line(
+                    center + t1 * o - t2 * half,
+                    center + t1 * o + t2 * half,
+                    color,
+                );
+                gizmos.draw_line(
+                    center + t2 * o - t1 * half,
+                    center + t2 * o + t1 * half,
+                    color,
+                );
             }
         }
         gizmo_physics_core::ColliderShape::Cylinder(c) => {
@@ -136,12 +160,24 @@ fn draw_collider(trans: &Transform, col: &Collider, color: [f32; 4], gizmos: &mu
             // thousands of lines and would bury the rest of the frame; the box is what a
             // debug view of a static body is actually for — is it where I put it, and is
             // it as big as I think. The surface itself is on screen already.
-            wire_local_bounds(gizmos, trans, hf.local_aabb.min.into(), hf.local_aabb.max.into(), color);
+            wire_local_bounds(
+                gizmos,
+                trans,
+                hf.local_aabb.min.into(),
+                hf.local_aabb.max.into(),
+                color,
+            );
         }
         gizmo_physics_core::ColliderShape::TriMesh(mesh) => {
             // Its bounds, as for a heightfield: a level's every triangle would bury the frame.
-            let lo = mesh.vertices.iter().fold(Vec3::splat(f32::INFINITY), |a, &v| a.min(v));
-            let hi = mesh.vertices.iter().fold(Vec3::splat(f32::NEG_INFINITY), |a, &v| a.max(v));
+            let lo = mesh
+                .vertices
+                .iter()
+                .fold(Vec3::splat(f32::INFINITY), |a, &v| a.min(v));
+            let hi = mesh
+                .vertices
+                .iter()
+                .fold(Vec3::splat(f32::NEG_INFINITY), |a, &v| a.max(v));
             if lo.x <= hi.x {
                 wire_local_bounds(gizmos, trans, lo, hi, color);
             }
@@ -151,7 +187,13 @@ fn draw_collider(trans: &Transform, col: &Collider, color: [f32; 4], gizmos: &mu
 
 #[cfg(feature = "render")]
 /// The twelve edges of a box of half-extents `h` centred at `p`, turned by `r`.
-fn wire_box(gizmos: &mut crate::renderer::Gizmos, p: Vec3, r: gizmo_math::Quat, h: Vec3, color: [f32; 4]) {
+fn wire_box(
+    gizmos: &mut crate::renderer::Gizmos,
+    p: Vec3,
+    r: gizmo_math::Quat,
+    h: Vec3,
+    color: [f32; 4],
+) {
     let p0 = p + r.mul_vec3(Vec3::new(-h.x, -h.y, -h.z));
     let p1 = p + r.mul_vec3(Vec3::new(h.x, -h.y, -h.z));
     let p2 = p + r.mul_vec3(Vec3::new(h.x, h.y, -h.z));
@@ -177,7 +219,13 @@ fn wire_box(gizmos: &mut crate::renderer::Gizmos, p: Vec3, r: gizmo_math::Quat, 
 
 #[cfg(feature = "render")]
 /// A box in the body's own frame, from `lo` to `hi`, taken to the world by `trans`.
-fn wire_local_bounds(gizmos: &mut crate::renderer::Gizmos, trans: &Transform, lo: Vec3, hi: Vec3, color: [f32; 4]) {
+fn wire_local_bounds(
+    gizmos: &mut crate::renderer::Gizmos,
+    trans: &Transform,
+    lo: Vec3,
+    hi: Vec3,
+    color: [f32; 4],
+) {
     let mut corners = [Vec3::ZERO; 8];
     for (i, c) in corners.iter_mut().enumerate() {
         let local = Vec3::new(
@@ -201,7 +249,13 @@ fn wire_local_bounds(gizmos: &mut crate::renderer::Gizmos, trans: &Transform, lo
 
 #[cfg(feature = "render")]
 /// A circle about `center` in the plane of `u` and `w`, whose lengths are its radii.
-fn wire_circle(gizmos: &mut crate::renderer::Gizmos, center: Vec3, u: Vec3, w: Vec3, color: [f32; 4]) {
+fn wire_circle(
+    gizmos: &mut crate::renderer::Gizmos,
+    center: Vec3,
+    u: Vec3,
+    w: Vec3,
+    color: [f32; 4],
+) {
     const SEGMENTS: usize = 24;
     let at = |i: usize| {
         let a = i as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
@@ -214,7 +268,12 @@ fn wire_circle(gizmos: &mut crate::renderer::Gizmos, center: Vec3, u: Vec3, w: V
 
 #[cfg(feature = "render")]
 /// A sphere as three great circles, turning with the body so a rolling ball is seen to roll.
-fn wire_sphere(gizmos: &mut crate::renderer::Gizmos, trans: &Transform, radius: f32, color: [f32; 4]) {
+fn wire_sphere(
+    gizmos: &mut crate::renderer::Gizmos,
+    trans: &Transform,
+    radius: f32,
+    color: [f32; 4],
+) {
     let [x, y, z] = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| trans.rotation.mul_vec3(axis) * radius);
     wire_circle(gizmos, trans.position, x, y, color);
     wire_circle(gizmos, trans.position, y, z, color);
@@ -224,12 +283,21 @@ fn wire_sphere(gizmos: &mut crate::renderer::Gizmos, trans: &Transform, radius: 
 #[cfg(feature = "render")]
 /// A capsule about its local +Y axis: the two rims where the caps meet the side, four side lines,
 /// and each cap as two half circles over its pole.
-fn wire_capsule(gizmos: &mut crate::renderer::Gizmos, trans: &Transform, radius: f32, half_height: f32, color: [f32; 4]) {
+fn wire_capsule(
+    gizmos: &mut crate::renderer::Gizmos,
+    trans: &Transform,
+    radius: f32,
+    half_height: f32,
+    color: [f32; 4],
+) {
     const HALF: usize = 12;
     let up = trans.rotation.mul_vec3(Vec3::Y);
     let u = trans.rotation.mul_vec3(Vec3::X) * radius;
     let w = trans.rotation.mul_vec3(Vec3::Z) * radius;
-    let (top, bottom) = (trans.position + up * half_height, trans.position - up * half_height);
+    let (top, bottom) = (
+        trans.position + up * half_height,
+        trans.position - up * half_height,
+    );
     wire_circle(gizmos, top, u, w, color);
     wire_circle(gizmos, bottom, u, w, color);
     for side in [u, -u, w, -w] {
@@ -252,10 +320,10 @@ fn wire_capsule(gizmos: &mut crate::renderer::Gizmos, trans: &Transform, radius:
 /// Every rigid body's collider, coloured by state: grey static, red asleep, green awake.
 fn rigid_body_colliders(world: &crate::core::World, gizmos: &mut crate::renderer::Gizmos) {
     let q = world.query::<(
-    &gizmo_physics_core::Transform,
-    &gizmo_physics_core::Collider,
-    &gizmo_physics_rigid::components::RigidBody,
-)>();
+        &gizmo_physics_core::Transform,
+        &gizmo_physics_core::Collider,
+        &gizmo_physics_rigid::components::RigidBody,
+    )>();
     for (trans, col, rb) in q.iter() {
         let color = if rb.is_static() {
             [0.5, 0.5, 0.5, 1.0]
@@ -271,7 +339,10 @@ fn rigid_body_colliders(world: &crate::core::World, gizmos: &mut crate::renderer
 #[cfg(feature = "render")]
 /// The colliders without a rigid body, in grey.
 fn static_colliders(world: &crate::core::World, gizmos: &mut crate::renderer::Gizmos) {
-    let q = world.query_filtered::<(&gizmo_physics_core::Transform, &gizmo_physics_core::Collider), crate::core::query::Without<gizmo_physics_rigid::components::RigidBody>>();
+    let q = world.query_filtered::<(
+        &gizmo_physics_core::Transform,
+        &gizmo_physics_core::Collider,
+    ), crate::core::query::Without<gizmo_physics_rigid::components::RigidBody>>();
     for (trans, col) in q.iter() {
         draw_collider(trans, col, [0.5, 0.5, 0.5, 1.0], gizmos);
     }
@@ -281,16 +352,34 @@ fn static_colliders(world: &crate::core::World, gizmos: &mut crate::renderer::Gi
 /// The fighters' active hitboxes in red and their hurtboxes in green.
 fn fight_boxes(world: &crate::core::World, gizmos: &mut crate::renderer::Gizmos) {
     {
-        let q = world.query::<(&gizmo_physics_core::Transform, &gizmo_physics_core::components::Hitbox)>();
+        let q = world.query::<(
+            &gizmo_physics_core::Transform,
+            &gizmo_physics_core::components::Hitbox,
+        )>();
         for (trans, hitbox) in q.iter() {
             if hitbox.active {
-                wire_box(gizmos, trans.position + trans.rotation.mul_vec3(hitbox.offset), trans.rotation, hitbox.half_extents, [1.0, 0.0, 0.0, 1.0]); // RED
+                wire_box(
+                    gizmos,
+                    trans.position + trans.rotation.mul_vec3(hitbox.offset),
+                    trans.rotation,
+                    hitbox.half_extents,
+                    [1.0, 0.0, 0.0, 1.0],
+                ); // RED
             }
         }
     }
-    let q = world.query::<(&gizmo_physics_core::Transform, &gizmo_physics_core::components::Hurtbox)>();
+    let q = world.query::<(
+        &gizmo_physics_core::Transform,
+        &gizmo_physics_core::components::Hurtbox,
+    )>();
     for (trans, hurtbox) in q.iter() {
-        wire_box(gizmos, trans.position + trans.rotation.mul_vec3(hurtbox.offset), trans.rotation, hurtbox.half_extents, [0.0, 1.0, 0.0, 1.0]); // GREEN
+        wire_box(
+            gizmos,
+            trans.position + trans.rotation.mul_vec3(hurtbox.offset),
+            trans.rotation,
+            hurtbox.half_extents,
+            [0.0, 1.0, 0.0, 1.0],
+        ); // GREEN
     }
 }
 
@@ -321,19 +410,16 @@ fn soft_body_tetrahedra(world: &crate::core::World, gizmos: &mut crate::renderer
 /// Each vehicle wheel's suspension ray (yellow), and on the ground its force (blue) and length (orange).
 fn vehicle_suspension(world: &crate::core::World, gizmos: &mut crate::renderer::Gizmos) {
     let q = world.query::<(
-    &gizmo_physics_core::Transform,
-    &gizmo_physics_dynamics::VehicleController,
-)>();
+        &gizmo_physics_core::Transform,
+        &gizmo_physics_dynamics::VehicleController,
+    )>();
     for (trans, vehicle) in q.iter() {
         for wheel in &vehicle.wheels {
-            let attach_world =
-                trans.position + trans.rotation.mul_vec3(wheel.attachment_local_pos);
+            let attach_world = trans.position + trans.rotation.mul_vec3(wheel.attachment_local_pos);
             let ray_dir = trans.rotation.mul_vec3(wheel.direction_local).normalize();
             let ray_end = attach_world
                 + ray_dir
-                    * (wheel.suspension_rest_length
-                        + wheel.suspension_max_travel
-                        + wheel.radius);
+                    * (wheel.suspension_rest_length + wheel.suspension_max_travel + wheel.radius);
 
             // Draw raycast maximum extent (Yellow line)
             gizmos.draw_line(attach_world, ray_end, [1.0, 1.0, 0.0, 1.0]);
@@ -402,7 +488,9 @@ pub fn gpu_physics_submit_system(world: &mut crate::core::World, renderer: &mut 
         // First the way out: a slot whose entity is gone, or no longer claims it, is freed — the body
         // in it stops being simulated and drawn, and the slot goes to the next body in.
         physics.retain_owned_boxes(&renderer.queue, |entity, slot| {
-            world.get::<GpuPhysicsLink>(entity).is_some_and(|link| link.id == slot)
+            world
+                .get::<GpuPhysicsLink>(entity)
+                .is_some_and(|link| link.id == slot)
         });
         physics.retain_owned_colliders(&renderer.queue, |entity, slot| {
             world.get::<GpuStaticCollider>(entity) == Some(&GpuStaticCollider(slot))
@@ -417,7 +505,12 @@ pub fn gpu_physics_submit_system(world: &mut crate::core::World, renderer: &mut 
                 .iter()
                 .filter(|(e, link)| !physics.holds_box(link.id, *e))
                 .map(|(e, _)| (e, true))
-                .chain(statics.iter().filter(|(e, c)| !physics.holds_collider(c.0, *e)).map(|(e, _)| (e, false)))
+                .chain(
+                    statics
+                        .iter()
+                        .filter(|(e, c)| !physics.holds_collider(c.0, *e))
+                        .map(|(e, _)| (e, false)),
+                )
                 .collect()
         };
         for (entity, is_box) in unbacked {
@@ -475,11 +568,17 @@ pub fn gpu_physics_submit_system(world: &mut crate::core::World, renderer: &mut 
                 // Dinamik Kutu (AABB)
 
                 let (extents, offset) = match &col.shape {
-                    ColliderShape::Box(b) => ([b.half_extents.x, b.half_extents.y, b.half_extents.z], Vec3::ZERO),
+                    ColliderShape::Box(b) => (
+                        [b.half_extents.x, b.half_extents.y, b.half_extents.z],
+                        Vec3::ZERO,
+                    ),
                     ColliderShape::Compound(shapes) => {
                         if let Some((local_t, box_shape)) = shapes.first() {
                             if let ColliderShape::Box(b) = &**box_shape {
-                                ([b.half_extents.x, b.half_extents.y, b.half_extents.z], local_t.position)
+                                (
+                                    [b.half_extents.x, b.half_extents.y, b.half_extents.z],
+                                    local_t.position,
+                                )
                             } else {
                                 ([0.5, 0.5, 0.5], Vec3::ZERO)
                             }
@@ -524,7 +623,11 @@ pub fn gpu_physics_readback_system(world: &mut crate::core::World, renderer: &Re
     if let Some(physics) = &renderer.gpu_physics {
         if let Some(gpu_data) = physics.poll_readback_data(&renderer.device) {
             {
-                let mut q = world.query_mut::<(&mut Transform, &GpuPhysicsLink, &gizmo_physics_core::Collider)>();
+                let mut q = world.query_mut::<(
+                    &mut Transform,
+                    &GpuPhysicsLink,
+                    &gizmo_physics_core::Collider,
+                )>();
                 for (mut trans, link, col) in q.iter_mut() {
                     let idx = link.id as usize;
                     // Copied before this body was put in: the slot there holds nothing yet, or the
@@ -534,7 +637,7 @@ pub fn gpu_physics_readback_system(world: &mut crate::core::World, renderer: &Re
                     }
                     if idx < gpu_data.len() {
                         let box_data = &gpu_data[idx];
-                        
+
                         let offset = match &col.shape {
                             gizmo_physics_core::ColliderShape::Compound(shapes) => {
                                 if let Some((local_t, _)) = shapes.first() {
@@ -558,7 +661,7 @@ pub fn gpu_physics_readback_system(world: &mut crate::core::World, renderer: &Re
                             box_data.position[1],
                             box_data.position[2],
                         ) - new_rot.mul_vec3(offset);
-                        
+
                         trans.rotation = new_rot;
                         trans.update_local_matrix();
                     }
@@ -595,10 +698,11 @@ pub fn cpu_physics_step_system(world: &crate::core::World, dt: f32) {
     #[cfg(feature = "physics-soft")]
     {
         // Obtain gravity from the PhysicsWorld if it exists
-        let gravity = world.get_resource::<gizmo_physics_rigid::world::PhysicsWorld>()
+        let gravity = world
+            .get_resource::<gizmo_physics_rigid::world::PhysicsWorld>()
             .map(|w| w.integrator.gravity)
             .unwrap_or(gizmo_math::Vec3::new(0.0, -9.81, 0.0));
-            
+
         gizmo_physics_soft::system::soft_body_step_system(world, dt, gravity);
         gizmo_physics_soft::system::cloth_step_system(world, dt, gravity);
         gizmo_physics_soft::system::rope_step_system(world, dt, gravity);
@@ -608,11 +712,16 @@ pub fn cpu_physics_step_system(world: &crate::core::World, dt: f32) {
 /// Plays each break's `break_sound` at the body that broke, heard from the frame's camera — what
 /// `Breakable::break_sound` asks for, which until 2026-11-22 nothing read.
 #[cfg(all(feature = "audio", feature = "render"))]
-fn play_break_sounds(world: &crate::core::World, breaks: &[gizmo_physics_rigid::components::BreakEvent]) {
+fn play_break_sounds(
+    world: &crate::core::World,
+    breaks: &[gizmo_physics_rigid::components::BreakEvent],
+) {
     if breaks.iter().all(|b| b.sound.is_none()) {
         return;
     }
-    let Some(mut audio) = world.get_resource_mut::<gizmo_audio::AudioManager>() else { return };
+    let Some(mut audio) = world.get_resource_mut::<gizmo_audio::AudioManager>() else {
+        return;
+    };
     let (left, right) = crate::systems::audio::listener(world).ears();
     for b in breaks {
         if let Some(name) = &b.sound {
@@ -645,7 +754,9 @@ fn queue_debris_visuals(world: &crate::core::World) {
     }
     drop(descs);
     drop(breakables);
-    let Some(queue) = world.get_resource::<gizmo_core::commands::CommandQueue>() else { return };
+    let Some(queue) = world.get_resource::<gizmo_core::commands::CommandQueue>() else {
+        return;
+    };
     queue.push(move |world: &mut crate::core::World| attach_debris_visuals(world, &looks));
 }
 
@@ -654,7 +765,13 @@ fn queue_debris_visuals(world: &crate::core::World) {
 /// material of the body it came from (`looks`, by source id; a plain grey without one), a
 /// renderer and a `GlobalTransform`.
 #[cfg(feature = "render")]
-pub(crate) fn attach_debris_visuals(world: &mut crate::core::World, looks: &[(gizmo_core::Entity, Option<crate::renderer::components::MaterialDesc>)]) {
+pub(crate) fn attach_debris_visuals(
+    world: &mut crate::core::World,
+    looks: &[(
+        gizmo_core::Entity,
+        Option<crate::renderer::components::MaterialDesc>,
+    )],
+) {
     use crate::renderer::components::{MaterialDesc, MeshData, MeshRenderer};
     use gizmo_physics_rigid::components::Debris;
     let pending: Vec<(gizmo_core::Entity, MeshData, u32)> = {
@@ -673,29 +790,46 @@ pub(crate) fn attach_debris_visuals(world: &mut crate::core::World, looks: &[(gi
             .iter()
             .find(|(s, _)| s.id() == source)
             .and_then(|(_, m)| m.clone())
-            .unwrap_or_else(|| MaterialDesc::new().with_pbr(gizmo_math::Vec4::new(0.6, 0.6, 0.6, 1.0), 0.8, 0.0));
+            .unwrap_or_else(|| {
+                MaterialDesc::new().with_pbr(gizmo_math::Vec4::new(0.6, 0.6, 0.6, 1.0), 0.8, 0.0)
+            });
         world.add_component(e, mesh);
         world.add_component(e, material);
         world.add_component(e, MeshRenderer::new());
-        world.add_component(e, gizmo_physics_core::components::GlobalTransform::default());
+        world.add_component(
+            e,
+            gizmo_physics_core::components::GlobalTransform::default(),
+        );
     }
 }
 
 /// A debris cell as a flat-shaded triangle list, each triangle wound counter-clockwise about
 /// its face's stored outward normal (the cell's own winding is not reliable).
 #[cfg(feature = "render")]
-fn debris_mesh(d: &gizmo_physics_rigid::components::Debris) -> crate::renderer::components::MeshData {
+fn debris_mesh(
+    d: &gizmo_physics_rigid::components::Debris,
+) -> crate::renderer::components::MeshData {
     use crate::renderer::Vertex;
     let mut out = Vec::with_capacity(d.indices.len());
     for &[a, b, c] in d.indices.as_chunks::<3>().0 {
         let [a, b, c] = [a as usize, b as usize, c as usize];
-        let (Some(&pa), Some(&pb), Some(&pc)) = (d.vertices.get(a), d.vertices.get(b), d.vertices.get(c)) else {
+        let (Some(&pa), Some(&pb), Some(&pc)) =
+            (d.vertices.get(a), d.vertices.get(b), d.vertices.get(c))
+        else {
             continue;
         };
         let n = d.normals.get(a).copied().unwrap_or(gizmo_math::Vec3::Y);
-        let order = if (pb - pa).cross(pc - pa).dot(n) >= 0.0 { [pa, pb, pc] } else { [pa, pc, pb] };
+        let order = if (pb - pa).cross(pc - pa).dot(n) >= 0.0 {
+            [pa, pb, pc]
+        } else {
+            [pa, pc, pb]
+        };
         for p in order {
-            out.push(Vertex { position: p.to_array(), normal: n.to_array(), ..Default::default() });
+            out.push(Vertex {
+                position: p.to_array(),
+                normal: n.to_array(),
+                ..Default::default()
+            });
         }
     }
     crate::renderer::components::MeshData::new(out)
@@ -749,15 +883,33 @@ impl TickMismatch {
                 out += &format!("build the world at a whole multiple of the tick ({}, with `with_substep_rate`)", fits.join(" or "));
             }
         }
-        let divisors: Vec<u32> = (1..=rate).filter(|k| rate.is_multiple_of(*k)).map(|k| rate / k).collect();
-        let under = divisors.iter().copied().filter(|d| (*d as f32) <= tick_hz).max();
-        let over = divisors.iter().copied().filter(|d| (*d as f32) > tick_hz).min();
-        let ticks: Vec<String> = [under, over].into_iter().flatten().map(|d| format!("{d} Hz")).collect();
+        let divisors: Vec<u32> = (1..=rate)
+            .filter(|k| rate.is_multiple_of(*k))
+            .map(|k| rate / k)
+            .collect();
+        let under = divisors
+            .iter()
+            .copied()
+            .filter(|d| (*d as f32) <= tick_hz)
+            .max();
+        let over = divisors
+            .iter()
+            .copied()
+            .filter(|d| (*d as f32) > tick_hz)
+            .min();
+        let ticks: Vec<String> = [under, over]
+            .into_iter()
+            .flatten()
+            .map(|d| format!("{d} Hz"))
+            .collect();
         if !ticks.is_empty() {
             if !out.is_empty() {
                 out += ", or ";
             }
-            out += &format!("tick at a rate that divides {rate} Hz ({})", ticks.join(" or "));
+            out += &format!(
+                "tick at a rate that divides {rate} Hz ({})",
+                ticks.join(" or ")
+            );
         }
         out
     }
@@ -804,11 +956,17 @@ pub fn substeps_per_tick(
     let tick_hz = 1.0 / tick_dt;
     // A NaN tick (a zero or non-finite one) lands here too.
     if ratio.is_nan() || ratio < 1.0 - TICK_SNAP {
-        return Err(TickMismatch::ShorterThanSubstep { tick_hz, substep_rate });
+        return Err(TickMismatch::ShorterThanSubstep {
+            tick_hz,
+            substep_rate,
+        });
     }
     let k = ratio.round();
     if !k.is_finite() || (ratio - k).abs() > TICK_SNAP {
-        return Err(TickMismatch::NotWholeSubsteps { tick_hz, substep_rate });
+        return Err(TickMismatch::NotWholeSubsteps {
+            tick_hz,
+            substep_rate,
+        });
     }
     Ok(k as u32)
 }
@@ -876,7 +1034,10 @@ impl PhysicsStepSystem {
     /// the world it steps is not at the rate the plugin was asked for — a world the game's setup
     /// inserted after the plugin built its own replaces that one, rate and all.
     pub(crate) fn for_rate(asked_rate: Option<u32>) -> Self {
-        Self { asked_rate, ..Self::default() }
+        Self {
+            asked_rate,
+            ..Self::default()
+        }
     }
 }
 
@@ -890,8 +1051,12 @@ impl gizmo_core::system::System for PhysicsStepSystem {
 
     fn run(&mut self, world: &crate::core::World, dt: f32) {
         if let Some(physics) = world.get_resource::<gizmo_physics_rigid::world::PhysicsWorld>() {
-            self.tick.check(&physics, dt, "the app's fixed tick (PhysicsTime)");
-            if let Some(asked) = self.asked_rate.filter(|asked| *asked != physics.substep_rate()) {
+            self.tick
+                .check(&physics, dt, "the app's fixed tick (PhysicsTime)");
+            if let Some(asked) = self
+                .asked_rate
+                .filter(|asked| *asked != physics.substep_rate())
+            {
                 if !self.rate_reported {
                     self.rate_reported = true;
                     tracing::error!(
@@ -951,7 +1116,9 @@ mod tick_tests {
     use gizmo_physics_rigid::world::PhysicsWorld;
 
     fn world(hz: u32) -> PhysicsWorld {
-        PhysicsWorld::new().with_substep_rate(hz).expect("a rate a world accepts")
+        PhysicsWorld::new()
+            .with_substep_rate(hz)
+            .expect("a rate a world accepts")
     }
 
     /// A 60 Hz tick is 1, 2 and 4 substeps of a 60, 120 and 240 Hz world; a 90, 100 or 144 Hz
@@ -959,30 +1126,65 @@ mod tick_tests {
     #[test]
     fn a_tick_is_a_whole_number_of_substeps_or_says_why_not() {
         let tick = 1.0 / 60.0;
-        for (hz, k) in [(60, 1), (120, 2), (180, 3), (240, 4), (300, 5), (480, 8), (960, 16)] {
+        for (hz, k) in [
+            (60, 1),
+            (120, 2),
+            (180, 3),
+            (240, 4),
+            (300, 5),
+            (480, 8),
+            (960, 16),
+        ] {
             assert_eq!(substeps_per_tick(&world(hz), tick), Ok(k), "{hz} Hz");
         }
         for hz in [90, 100, 144] {
-            assert!(matches!(substeps_per_tick(&world(hz), tick), Err(TickMismatch::NotWholeSubsteps { substep_rate, .. }) if substep_rate == hz), "{hz} Hz");
+            assert!(
+                matches!(substeps_per_tick(&world(hz), tick), Err(TickMismatch::NotWholeSubsteps { substep_rate, .. }) if substep_rate == hz),
+                "{hz} Hz"
+            );
         }
-        assert!(matches!(substeps_per_tick(&world(30), tick), Err(TickMismatch::ShorterThanSubstep { .. })));
-        assert!(matches!(substeps_per_tick(&world(240), f32::NAN), Err(TickMismatch::ShorterThanSubstep { .. })));
-        assert!(matches!(substeps_per_tick(&world(240), 0.0), Err(TickMismatch::ShorterThanSubstep { .. })));
-        assert!(matches!(substeps_per_tick(&world(240), f32::INFINITY), Err(TickMismatch::NotWholeSubsteps { .. })));
+        assert!(matches!(
+            substeps_per_tick(&world(30), tick),
+            Err(TickMismatch::ShorterThanSubstep { .. })
+        ));
+        assert!(matches!(
+            substeps_per_tick(&world(240), f32::NAN),
+            Err(TickMismatch::ShorterThanSubstep { .. })
+        ));
+        assert!(matches!(
+            substeps_per_tick(&world(240), 0.0),
+            Err(TickMismatch::ShorterThanSubstep { .. })
+        ));
+        assert!(matches!(
+            substeps_per_tick(&world(240), f32::INFINITY),
+            Err(TickMismatch::NotWholeSubsteps { .. })
+        ));
         // A step built from the world's own substep, at a rate a 1/hz would not hit exactly.
-        assert_eq!(substeps_per_tick(&world(300), 3.0 * world(300).substep_dt()), Ok(3));
+        assert_eq!(
+            substeps_per_tick(&world(300), 3.0 * world(300).substep_dt()),
+            Ok(3)
+        );
     }
 
     /// The report names both rates and what would fit: the world rates around the tick's multiples,
     /// and the tick rates that divide the world's.
     #[test]
     fn the_report_names_both_rates_and_what_fits() {
-        let text = substeps_per_tick(&world(90), 1.0 / 60.0).unwrap_err().to_string();
+        let text = substeps_per_tick(&world(90), 1.0 / 60.0)
+            .unwrap_err()
+            .to_string();
         for expected in ["60.00 Hz", "90 Hz", "60 Hz or 120 Hz", "45 Hz or 90 Hz"] {
             assert!(text.contains(expected), "{expected:?} is not in: {text}");
         }
-        let text = substeps_per_tick(&world(30), 1.0 / 60.0).unwrap_err().to_string();
-        assert!(text.contains("shorter than one substep") && text.contains("60 Hz") && text.contains("30 Hz"), "{text}");
+        let text = substeps_per_tick(&world(30), 1.0 / 60.0)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            text.contains("shorter than one substep")
+                && text.contains("60 Hz")
+                && text.contains("30 Hz"),
+            "{text}"
+        );
     }
 
     /// **The app's fixed tick is checked against the world it steps, once.** A 60 Hz tick on a 90 Hz
@@ -1004,10 +1206,21 @@ mod tick_tests {
         let sixty = [1.0 / 60.0; 10];
         let errors = run(90, &sixty);
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].contains("90 Hz") && errors[0].contains("PhysicsTime"), "{}", errors[0]);
-        assert!(run(120, &sixty).is_empty(), "a 60 Hz tick fits a 120 Hz world");
+        assert!(
+            errors[0].contains("90 Hz") && errors[0].contains("PhysicsTime"),
+            "{}",
+            errors[0]
+        );
+        assert!(
+            run(120, &sixty).is_empty(),
+            "a 60 Hz tick fits a 120 Hz world"
+        );
         let errors = run(120, &[1.0 / 60.0, 1.0 / 60.0, 1.0 / 100.0, 1.0 / 100.0]);
-        assert_eq!(errors.len(), 1, "the tick changed to one that does not fit: {errors:?}");
+        assert_eq!(
+            errors.len(),
+            1,
+            "the tick changed to one that does not fit: {errors:?}"
+        );
     }
 
     /// The plugin's step says when the world it steps is not at the rate the plugin was asked for.
@@ -1023,7 +1236,11 @@ mod tick_tests {
             }
         });
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].contains("asked for 120 Hz") && errors[0].contains("240 Hz"), "{}", errors[0]);
+        assert!(
+            errors[0].contains("asked for 120 Hz") && errors[0].contains("240 Hz"),
+            "{}",
+            errors[0]
+        );
         let mut system = PhysicsStepSystem::for_rate(Some(240));
         assert!(errors_during(|| system.run(&w, 1.0 / 60.0)).is_empty());
     }
@@ -1034,11 +1251,11 @@ mod physics_step_tests {
     use super::*;
     // Named here rather than taken from the module's imports, which are the renderer's: the step
     // tests need none of it, and a physics-only build compiles them too.
+    use crate::core::World;
     use crate::math::Vec3;
+    use gizmo_core::system::System;
     use gizmo_physics_core::{Collider, Transform};
     use gizmo_physics_rigid::components::RigidBody;
-    use crate::core::World;
-    use gizmo_core::system::System;
     use gizmo_physics_rigid::components::Velocity;
     use gizmo_physics_rigid::world::PhysicsWorld;
 
@@ -1061,7 +1278,10 @@ mod physics_step_tests {
             sys.run(&world, 1.0 / 60.0);
         }
         let y1 = world.query::<&Transform>().get(body).unwrap().position.y;
-        assert!(y1 < y0 - 0.5, "body must fall under gravity via the scheduled step: {y0} -> {y1}");
+        assert!(
+            y1 < y0 - 0.5,
+            "body must fall under gravity via the scheduled step: {y0} -> {y1}"
+        );
     }
     /// A `Breakable` box with a heavy ball dropped on it, stepped by the facade's own step.
     /// Returns the world and the box.
@@ -1078,18 +1298,27 @@ mod physics_step_tests {
         world.add_component(ground, Collider::box_collider(Vec3::new(10.0, 0.5, 10.0)));
         let target = world.spawn();
         // Scaled to its half-extents, the way a game sizes a `standard_cube`.
-        world.add_component(target, Transform::new(Vec3::new(0.0, 0.5, 0.0)).with_scale(Vec3::splat(0.5)));
+        world.add_component(
+            target,
+            Transform::new(Vec3::new(0.0, 0.5, 0.0)).with_scale(Vec3::splat(0.5)),
+        );
         world.add_component(target, RigidBody::new(5.0, true));
         world.add_component(target, Velocity::default());
         world.add_component(target, Collider::box_collider(Vec3::splat(0.5)));
-        world.add_component(target, MaterialDesc::new().with_unlit(gizmo_math::Vec4::new(0.9, 0.1, 0.1, 1.0)));
-        world.add_component(target, Breakable {
-            max_pieces: 6,
-            threshold: 1.0,
-            current_health: 1.0,
-            debris_lifetime: lifetime,
-            ..Default::default()
-        });
+        world.add_component(
+            target,
+            MaterialDesc::new().with_unlit(gizmo_math::Vec4::new(0.9, 0.1, 0.1, 1.0)),
+        );
+        world.add_component(
+            target,
+            Breakable {
+                max_pieces: 6,
+                threshold: 1.0,
+                current_health: 1.0,
+                debris_lifetime: lifetime,
+                ..Default::default()
+            },
+        );
         let ball = world.spawn();
         world.add_component(ball, Transform::new(Vec3::new(0.0, 2.0, 0.0)));
         world.add_component(ball, RigidBody::new(50.0, true));
@@ -1100,7 +1329,11 @@ mod physics_step_tests {
 
     #[cfg(feature = "render")]
     fn debris_ids(world: &World) -> Vec<gizmo_core::Entity> {
-        world.query::<(gizmo_core::Entity, &gizmo_physics_rigid::components::Debris)>().iter().map(|(entity, _)| entity).collect()
+        world
+            .query::<(gizmo_core::Entity, &gizmo_physics_rigid::components::Debris)>()
+            .iter()
+            .map(|(entity, _)| entity)
+            .collect()
     }
 
     #[test]
@@ -1112,15 +1345,32 @@ mod physics_step_tests {
             cpu_physics_step_system(&world, 1.0 / 60.0);
             world.apply_commands();
         }
-        assert!(!world.is_alive(target), "the box was hit by 50 kg at 10 m/s and is still whole");
+        assert!(
+            !world.is_alive(target),
+            "the box was hit by 50 kg at 10 m/s and is still whole"
+        );
         let pieces = debris_ids(&world);
         assert!(pieces.len() >= 2, "{} pieces", pieces.len());
         let red = MaterialDesc::new().with_unlit(gizmo_math::Vec4::new(0.9, 0.1, 0.1, 1.0));
         for id in pieces {
-            let mesh = world.query::<&MeshData>().get(id).map(|m| m.vertices().len()).unwrap_or(0);
-            assert!(mesh >= 12 && mesh % 3 == 0, "piece {id} has {mesh} vertices to draw");
-            assert!(world.query::<&MeshRenderer>().get(id).is_some(), "piece {id} is not drawn");
-            assert_eq!(world.query::<&MaterialDesc>().get(id).cloned(), Some(red.clone()), "piece {id}'s material");
+            let mesh = world
+                .query::<&MeshData>()
+                .get(id)
+                .map(|m| m.vertices().len())
+                .unwrap_or(0);
+            assert!(
+                mesh >= 12 && mesh % 3 == 0,
+                "piece {id} has {mesh} vertices to draw"
+            );
+            assert!(
+                world.query::<&MeshRenderer>().get(id).is_some(),
+                "piece {id} is not drawn"
+            );
+            assert_eq!(
+                world.query::<&MaterialDesc>().get(id).cloned(),
+                Some(red.clone()),
+                "piece {id}'s material"
+            );
             let scale = world.query::<&Transform>().get(id).unwrap().scale;
             assert_eq!(scale, Vec3::ONE, "piece {id} would be sized twice");
         }
@@ -1143,8 +1393,15 @@ mod physics_step_tests {
         }
         let broke_at = broke_at.expect("the box never broke");
         assert!(most >= 2, "{most} pieces");
-        assert!(broke_at + 32 < 120, "the run is too short to see the lifetime pass");
-        assert_eq!(debris_ids(&world).len(), 0, "pieces outlived their 0.5 s lifetime");
+        assert!(
+            broke_at + 32 < 120,
+            "the run is too short to see the lifetime pass"
+        );
+        assert_eq!(
+            debris_ids(&world).len(),
+            0,
+            "pieces outlived their 0.5 s lifetime"
+        );
     }
 }
 
@@ -1161,7 +1418,11 @@ mod debug_line_tests {
         world.add_component(e, collider);
         let mut gizmos = crate::renderer::Gizmos::default();
         physics_debug_lines(&world, &mut gizmos);
-        gizmos.lines.iter().map(|v| Vec3::from(v.position)).collect()
+        gizmos
+            .lines
+            .iter()
+            .map(|v| Vec3::from(v.position))
+            .collect()
     }
 
     /// A sphere collider is outlined on its surface. It was an axis-aligned box round it.
@@ -1171,7 +1432,10 @@ mod debug_line_tests {
         let points = outline(Collider::sphere(0.5), Transform::new(centre));
         assert!(!points.is_empty());
         for p in points {
-            assert!(((p - centre).length() - 0.5).abs() < 1e-4, "{p:?} is not on the sphere");
+            assert!(
+                ((p - centre).length() - 0.5).abs() < 1e-4,
+                "{p:?} is not on the sphere"
+            );
         }
     }
 
@@ -1189,23 +1453,47 @@ mod debug_line_tests {
             let v = *p - at.position;
             let along = v.dot(axis);
             let off_axis = (v - axis * along).length();
-            assert!(off_axis <= radius + 1e-4, "{p:?} is {off_axis} from the axis");
+            assert!(
+                off_axis <= radius + 1e-4,
+                "{p:?} is {off_axis} from the axis"
+            );
             let to_core = (along.abs() - half_height).max(0.0);
-            assert!((to_core * to_core + off_axis * off_axis).sqrt() <= radius + 1e-4, "{p:?} is outside the capsule");
+            assert!(
+                (to_core * to_core + off_axis * off_axis).sqrt() <= radius + 1e-4,
+                "{p:?} is outside the capsule"
+            );
             reach = reach.max(along.abs());
         }
-        assert!((reach - (half_height + radius)).abs() < 1e-4, "the outline reaches {reach} along the axis");
+        assert!(
+            (reach - (half_height + radius)).abs() < 1e-4,
+            "the outline reaches {reach} along the axis"
+        );
     }
 
     /// A triangle mesh is outlined by its bounds, where it is. It was a 2 m box at the origin.
     #[test]
     fn a_trimesh_collider_is_outlined_by_its_bounds() {
         let at = Transform::new(Vec3::new(10.0, 0.0, 0.0));
-        let mesh = Collider::trimesh(vec![Vec3::ZERO, Vec3::new(4.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 3.0)], vec![0, 1, 2]);
+        let mesh = Collider::trimesh(
+            vec![
+                Vec3::ZERO,
+                Vec3::new(4.0, 0.0, 0.0),
+                Vec3::new(0.0, 1.0, 3.0),
+            ],
+            vec![0, 1, 2],
+        );
         let points = outline(mesh, at);
         assert_eq!(points.len(), 24, "twelve edges");
-        let lo = points.iter().fold(Vec3::splat(f32::INFINITY), |a, &p| a.min(p));
-        let hi = points.iter().fold(Vec3::splat(f32::NEG_INFINITY), |a, &p| a.max(p));
-        assert!((lo - Vec3::new(10.0, 0.0, 0.0)).length() < 1e-4 && (hi - Vec3::new(14.0, 1.0, 3.0)).length() < 1e-4, "{lo:?}..{hi:?}");
+        let lo = points
+            .iter()
+            .fold(Vec3::splat(f32::INFINITY), |a, &p| a.min(p));
+        let hi = points
+            .iter()
+            .fold(Vec3::splat(f32::NEG_INFINITY), |a, &p| a.max(p));
+        assert!(
+            (lo - Vec3::new(10.0, 0.0, 0.0)).length() < 1e-4
+                && (hi - Vec3::new(14.0, 1.0, 3.0)).length() < 1e-4,
+            "{lo:?}..{hi:?}"
+        );
     }
 }

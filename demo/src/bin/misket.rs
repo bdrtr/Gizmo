@@ -25,7 +25,9 @@ use gizmo::physics::{Collider, CollisionEventType, RigidBody, TriggerEvent, Velo
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 
 const PHYSICS_HZ: u32 = 240;
 const MARBLES: usize = 12;
@@ -69,12 +71,23 @@ fn ramp_centre(i: usize) -> Vec3 {
 
 /// Rampa `i` hangi yöne iner: +1 → +x, −1 → −x.
 fn ramp_down(i: usize) -> f32 {
-    if i.is_multiple_of(2) { 1.0 } else { -1.0 }
+    if i.is_multiple_of(2) {
+        1.0
+    } else {
+        -1.0
+    }
 }
 
 /// Bir parça: `parent`'ın çocuğu, yerel `at`'te, `half` yarı boyda bir kutu — görünüşü ve
 /// çarpıştırıcısı aynı kutu.
-fn piece(world: &mut World, parent: Entity, at: Vec3, half: Vec3, colour: Vec4, trigger: bool) -> Entity {
+fn piece(
+    world: &mut World,
+    parent: Entity,
+    at: Vec3,
+    half: Vec3,
+    colour: Vec4,
+    trigger: bool,
+) -> Entity {
     let collider = Collider::box_collider(half).with_trigger(trigger);
     let e = if trigger {
         world.spawn_bundle((Transform::new(at), GlobalTransform::default(), collider))
@@ -102,12 +115,33 @@ fn build_ramp(world: &mut World, i: usize) {
     ));
     let wood = Vec4::new(0.62, 0.45, 0.28, 1.0);
     let rail = Vec4::new(0.35, 0.24, 0.15, 1.0);
-    piece(world, group, Vec3::ZERO, Vec3::new(RAMP_HALF, 0.05, RAMP_WIDTH), wood, false);
+    piece(
+        world,
+        group,
+        Vec3::ZERO,
+        Vec3::new(RAMP_HALF, 0.05, RAMP_WIDTH),
+        wood,
+        false,
+    );
     for side in [-1.0, 1.0] {
-        piece(world, group, Vec3::new(0.0, 0.15, side * (RAMP_WIDTH + 0.05)), Vec3::new(RAMP_HALF, 0.15, 0.05), rail, false);
+        piece(
+            world,
+            group,
+            Vec3::new(0.0, 0.15, side * (RAMP_WIDTH + 0.05)),
+            Vec3::new(RAMP_HALF, 0.15, 0.05),
+            rail,
+            false,
+        );
     }
     // Alçak ucun ötesinde, zeminle arasında misketin düşeceği bir boşluk bırakan tampon.
-    piece(world, group, Vec3::new(down * (RAMP_HALF + 0.5), 0.1, 0.0), Vec3::new(0.05, 0.5, RAMP_WIDTH + 0.1), rail, false);
+    piece(
+        world,
+        group,
+        Vec3::new(down * (RAMP_HALF + 0.5), 0.1, 0.0),
+        Vec3::new(0.05, 0.5, RAMP_WIDTH + 0.1),
+        rail,
+        false,
+    );
 }
 
 /// Tepsi: kinematik bir gövde (zemini), duvarları ve sayaç bölgesi çocukları.
@@ -149,7 +183,8 @@ fn build_tray(world: &mut World) -> (Entity, Entity) {
     let zone = world.spawn_bundle((
         Transform::new(Vec3::new(0.0, 0.3 / s.y, 0.0)),
         GlobalTransform::default(),
-        Collider::box_collider(Vec3::new(TRAY_HALF - 0.1, 0.25, TRAY_HALF - 0.1) / s).with_trigger(true),
+        Collider::box_collider(Vec3::new(TRAY_HALF - 0.1, 0.25, TRAY_HALF - 0.1) / s)
+            .with_trigger(true),
     ));
     world.add_child(tray, zone);
     (tray, zone)
@@ -165,13 +200,18 @@ fn tray_at(t: f32) -> Vec3 {
 /// Misketin bırakıldığı yer: ilk rampanın yüksek ucunun üstü.
 fn release_at(n: usize) -> Vec3 {
     let first = ramp_centre(0);
-    Vec3::new(first.x - ramp_down(0) * (RAMP_HALF - 0.4), first.y + 0.6, 0.06 * (n as f32 % 3.0 - 1.0))
+    Vec3::new(
+        first.x - ramp_down(0) * (RAMP_HALF - 0.4),
+        first.y + 0.6,
+        0.06 * (n as f32 % 3.0 - 1.0),
+    )
 }
 
 fn setup(world: &mut World, font: FontId) -> Game {
     world.init_events::<TriggerEvent>();
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 3.0, LightRole::Sun),
     ));
@@ -186,7 +226,13 @@ fn setup(world: &mut World, font: FontId) -> Game {
         build_ramp(world, i);
     }
     let (tray, zone) = build_tray(world);
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
     Game {
         physics: FixedPhysics::new(PHYSICS_HZ),
         tray,
@@ -200,7 +246,9 @@ fn setup(world: &mut World, font: FontId) -> Game {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     game.clock += dt;
 
     if game.released < MARBLES && game.clock >= game.next_release {
@@ -208,7 +256,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &In
             Transform::new(release_at(game.released)).with_scale(Vec3::splat(MARBLE_R)),
             GlobalTransform::default(),
             MeshSource("sphere".into()),
-            MaterialDesc::new().with_pbr(Vec4::new(0.85, 0.2 + 0.05 * game.released as f32, 0.25, 1.0), 0.2, 0.3),
+            MaterialDesc::new().with_pbr(
+                Vec4::new(0.85, 0.2 + 0.05 * game.released as f32, 0.25, 1.0),
+                0.2,
+                0.3,
+            ),
             MeshRenderer::new(),
             RigidBody::new(0.05, true),
             Velocity::default(),
@@ -228,14 +280,21 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &In
     // Her adımın girişleri: kuyruk karenin bütün adımlarınınkini tutuyor.
     if let Some(mut events) = world.get_resource_mut::<gizmo::core::event::Events<TriggerEvent>>() {
         for e in events.drain() {
-            if e.event_type == CollisionEventType::Started && e.trigger_entity.id() == game.zone.id() {
+            if e.event_type == CollisionEventType::Started
+                && e.trigger_entity.id() == game.zone.id()
+            {
                 game.counted.insert(e.other_entity.id());
             }
         }
     }
 
     if let Some(mut text) = world.query_mut::<&mut Text>().get_mut(game.hud) {
-        text.content = format!("Misket: {} / {}   Tepside: {}", game.released, MARBLES, game.counted.len());
+        text.content = format!(
+            "Misket: {} / {}   Tepside: {}",
+            game.released,
+            MARBLES,
+            game.counted.len()
+        );
     }
     world.insert_resource(game);
 }
@@ -243,7 +302,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &In
 /// Tepsinin içindeki misketler — bölgenin değil, yerlerinin söylediği: tepsinin üstünde, duvarlarının
 /// arasında.
 fn marbles_in_tray(world: &World, game: &Game) -> (usize, usize) {
-    let tray = world.query::<&Transform>().get(game.tray).map(|t| t.position).unwrap_or(Vec3::ZERO);
+    let tray = world
+        .query::<&Transform>()
+        .get(game.tray)
+        .map(|t| t.position)
+        .unwrap_or(Vec3::ZERO);
     let marbles = world.query::<(&Transform, &Marble)>();
     let (mut inside, mut lost) = (0, 0);
     for (t, _) in marbles.iter() {

@@ -245,7 +245,7 @@ fn momentum_oracle_rejects_the_inconsistent_halves_variant() {
 
     // Half A, as the pre-coupling engine computed it: reflect off an immovable surface.
     let node_after_one_sided = -E * v0; // −30 m/s
-    // Half B, the correct two-body impulse for the crate.
+                                        // Half B, the correct two-body impulse for the crate.
     let j = (1.0 + E) * v0 / (1.0 / m + 1.0 / big_m); // 60 N·s
     let crate_after = j / big_m; // 60 m/s
 
@@ -379,7 +379,11 @@ fn momentum_is_conserved_for_an_awkward_multi_node_impact() {
     let mut body = Body::solid_box(3.0, Vec3::new(1.0, 6.0, 6.0), Vec3::new(1.2, 0.5, 0.0))
         .moving(Vec3::new(-1.5, 0.4, 0.2), Vec3::new(0.2, -0.3, 0.5));
 
-    let colliders = [collider(42, Vec3::new(1.2, 0.0, 0.0), Vec3::new(0.5, 3.0, 3.0))];
+    let colliders = [collider(
+        42,
+        Vec3::new(1.2, 0.0, 0.0),
+        Vec3::new(0.5, 3.0, 3.0),
+    )];
     let reactions = [(BodyHandle::from_id(42), body.reaction())];
 
     let scale = sb
@@ -448,7 +452,11 @@ fn momentum_is_conserved_for_a_real_tetrahedral_body() {
     // m/s between the nodes before the sweep runs, cannot push any node out of reach and make
     // the test quietly stop exercising the contact.
     let mut body = Body::solid_box(2.0, Vec3::new(1.0, 4.0, 4.0), Vec3::new(0.85, 0.0, 0.0));
-    let colliders = [collider(3, Vec3::new(0.85, 0.0, 0.0), Vec3::new(0.5, 2.0, 2.0))];
+    let colliders = [collider(
+        3,
+        Vec3::new(0.85, 0.0, 0.0),
+        Vec3::new(0.5, 2.0, 2.0),
+    )];
     let reactions = [(BodyHandle::from_id(3), body.reaction())];
 
     let scale = sb
@@ -459,7 +467,11 @@ fn momentum_is_conserved_for_a_real_tetrahedral_body() {
 
     let mut impulses = Vec::new();
     sb.step_coupled(DT, Vec3::ZERO, &colliders, &reactions, &mut impulses);
-    assert_eq!(impulses.len(), 1, "the tet must reach the crate: {impulses:?}");
+    assert_eq!(
+        impulses.len(),
+        1,
+        "the tet must reach the crate: {impulses:?}"
+    );
     body.apply(&impulses[0]);
 
     let err = (total_node_momentum(&sb) + body.momentum() - p_before).length();
@@ -681,7 +693,7 @@ fn a_static_surface_is_never_pushed_and_the_node_response_is_unchanged() {
 fn a_kinematic_body_is_never_pushed_but_its_motion_is_felt() {
     let colliders = [collider(1, Vec3::new(1.05, 0.0, 0.0), Vec3::splat(0.5))];
     let platform = RigidReaction::new(
-        0.0,       // kinematic: infinite mass
+        0.0,        // kinematic: infinite mass
         Mat3::ZERO, // …and no angular response
         Vec3::new(1.05, 0.0, 0.0),
         Vec3::new(10.0, 0.0, 0.0), // receding along +X at 10 m/s
@@ -922,10 +934,8 @@ fn the_heavy_body_limit_reproduces_the_immovable_response() {
 fn a_separating_contact_exchanges_nothing() {
     let colliders = [collider(1, Vec3::new(1.05, 0.0, 0.0), Vec3::splat(0.5))];
     // Node closing at 60 m/s, surface running away at 90 m/s → v_rel·n = +30, separating.
-    let runaway = Body::point(4.0, Vec3::new(1.05, 0.0, 0.0)).moving(
-        Vec3::new(90.0, 0.0, 0.0),
-        Vec3::ZERO,
-    );
+    let runaway =
+        Body::point(4.0, Vec3::new(1.05, 0.0, 0.0)).moving(Vec3::new(90.0, 0.0, 0.0), Vec3::ZERO);
     let out = resolve_node_collision(
         Vec3::ZERO,
         Vec3::new(60.0, 0.0, 0.0),
@@ -934,7 +944,9 @@ fn a_separating_contact_exchanges_nothing() {
         &colliders,
         &[(BodyHandle::from_id(1), runaway.reaction())],
     );
-    let impact = out.impact.expect("the sweep still reports the surface it reached");
+    let impact = out
+        .impact
+        .expect("the sweep still reports the surface it reached");
     assert_eq!(
         impact.impulse,
         Vec3::ZERO,
@@ -966,17 +978,36 @@ fn coupled_stepping_is_bit_deterministic() {
     };
     let body = Body::solid_box(2.5, Vec3::new(1.0, 4.0, 4.0), Vec3::new(1.2, 0.3, 0.0))
         .moving(Vec3::new(-0.7, 0.1, 0.0), Vec3::new(0.0, 0.2, -0.1));
-    let colliders = [collider(9, Vec3::new(1.2, 0.0, 0.0), Vec3::new(0.5, 2.0, 2.0))];
+    let colliders = [collider(
+        9,
+        Vec3::new(1.2, 0.0, 0.0),
+        Vec3::new(0.5, 2.0, 2.0),
+    )];
     let reactions = [(BodyHandle::from_id(9), body.reaction())];
 
     let (mut a, mut b) = (build(), build());
     let (mut ia, mut ib) = (Vec::new(), Vec::new());
-    a.step_coupled(DT, Vec3::new(0.0, -9.81, 0.0), &colliders, &reactions, &mut ia);
-    b.step_coupled(DT, Vec3::new(0.0, -9.81, 0.0), &colliders, &reactions, &mut ib);
+    a.step_coupled(
+        DT,
+        Vec3::new(0.0, -9.81, 0.0),
+        &colliders,
+        &reactions,
+        &mut ia,
+    );
+    b.step_coupled(
+        DT,
+        Vec3::new(0.0, -9.81, 0.0),
+        &colliders,
+        &reactions,
+        &mut ib,
+    );
 
     assert_eq!(a, b, "identical soft bodies must evolve identically");
     assert_eq!(ia, ib, "…and owe identical impulses");
-    assert!(!ia.is_empty(), "the scenario must actually produce a contact");
+    assert!(
+        !ia.is_empty(),
+        "the scenario must actually produce a contact"
+    );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────

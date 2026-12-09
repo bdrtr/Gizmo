@@ -174,34 +174,77 @@ impl LensFlare {
     /// threshold what the streaks want past the flare's, the others' 0; the last pass's scale half the tint
     /// times the strength, the others' one.
     fn streak_passes(&self, width: u32) -> [[f32; 8]; 2 * STREAK_PASSES] {
-        let strength = if self.streak.is_finite() { self.streak.clamp(0.0, 1000.0) } else { 0.0 };
-        let length = if self.streak_length.is_finite() { self.streak_length.clamp(0.001, 4.0) } else { 0.25 };
+        let strength = if self.streak.is_finite() {
+            self.streak.clamp(0.0, 1000.0)
+        } else {
+            0.0
+        };
+        let length = if self.streak_length.is_finite() {
+            self.streak_length.clamp(0.001, 4.0)
+        } else {
+            0.25
+        };
         // The power whose distance in texels falls to a third (1/e) at `length` of the width.
         let attenuation = (-1.0 / (length * width.max(1) as f32)).exp();
         let [_, flare_threshold, ..] = self.params();
-        let past = if self.streak_threshold.is_finite() { (self.streak_threshold - flare_threshold).max(0.0) } else { 0.0 };
+        let past = if self.streak_threshold.is_finite() {
+            (self.streak_threshold - flare_threshold).max(0.0)
+        } else {
+            0.0
+        };
         std::array::from_fn(|i| {
-            let (n, direction) = (i % STREAK_PASSES, if i < STREAK_PASSES { 1.0 } else { -1.0 });
+            let (n, direction) = (
+                i % STREAK_PASSES,
+                if i < STREAK_PASSES { 1.0 } else { -1.0 },
+            );
             let scale = if n + 1 == STREAK_PASSES {
-                self.streak_tint.map(|c| if c.is_finite() { c.max(0.0) * strength * 0.5 } else { 0.0 })
+                self.streak_tint.map(|c| {
+                    if c.is_finite() {
+                        c.max(0.0) * strength * 0.5
+                    } else {
+                        0.0
+                    }
+                })
             } else {
                 [1.0; 3]
             };
             let threshold = if n == 0 { past } else { 0.0 };
-            [4f32.powi(n as i32), attenuation, direction, threshold, scale[0], scale[1], scale[2], 0.0]
+            [
+                4f32.powi(n as i32),
+                attenuation,
+                direction,
+                threshold,
+                scale[0],
+                scale[1],
+                scale[2],
+                0.0,
+            ]
         })
     }
 
     /// Whether this flare adds nothing: no ghosts or halo, and no streaks.
     fn is_dark(&self) -> bool {
-        let streak = self.streak.is_finite() && self.streak > 0.0 && self.streak_tint.iter().any(|&c| c.is_finite() && c > 0.0);
+        let streak = self.streak.is_finite()
+            && self.streak > 0.0
+            && self.streak_tint.iter().any(|&c| c.is_finite() && c > 0.0);
         self.params()[0] <= 0.0 && !streak
     }
 
     /// What its pass reads, every number made safe: `[intensity, threshold, halo, chromatic]`.
     fn params(&self) -> [f32; 4] {
-        let safe = |v: f32, lo: f32, hi: f32, default: f32| if v.is_finite() { v.clamp(lo, hi) } else { default };
-        [safe(self.intensity, 0.0, 100.0, 0.0), safe(self.threshold, 0.0, 1e6, 1.0), safe(self.halo, 0.0, 1.0, 0.45), safe(self.chromatic, 0.0, 0.1, 0.006)]
+        let safe = |v: f32, lo: f32, hi: f32, default: f32| {
+            if v.is_finite() {
+                v.clamp(lo, hi)
+            } else {
+                default
+            }
+        };
+        [
+            safe(self.intensity, 0.0, 100.0, 0.0),
+            safe(self.threshold, 0.0, 1e6, 1.0),
+            safe(self.halo, 0.0, 1.0, 0.45),
+            safe(self.chromatic, 0.0, 0.1, 0.006),
+        ]
     }
 }
 
@@ -260,16 +303,32 @@ pub struct BloomChain {
 impl BloomChain {
     /// The chain for a `width × height` frame, each level's source group in `post_bgl` with `sampler`. A
     /// texel on the forward-only path, which has no bloom: its composite binds it and never samples it.
-    pub fn new(device: &wgpu::Device, post_bgl: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, width: u32, height: u32) -> Self {
-        let ((w, h), levels) = if cfg!(gizmo_forward_only) { ((1, 1), 1) } else { bloom_levels(width, height) };
+    pub fn new(
+        device: &wgpu::Device,
+        post_bgl: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        let ((w, h), levels) = if cfg!(gizmo_forward_only) {
+            ((1, 1), 1)
+        } else {
+            bloom_levels(width, height)
+        };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Bloom Chain"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let level = |mip: u32| {
@@ -288,18 +347,32 @@ impl BloomChain {
                     label: Some("bloom_level_bind_group"),
                     layout: post_bgl,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(sampler),
+                        },
                     ],
                 })
             })
             .collect();
         // The flare's: its source's chain, from a quarter of the frame down to a sixteenth, and its target.
         let (fw, fh) = ((w / 2).max(1), (h / 2).max(1));
-        let flare_levels = if cfg!(gizmo_forward_only) { 1 } else { 3u32.min(fw.min(fh).ilog2() + 1) };
+        let flare_levels = if cfg!(gizmo_forward_only) {
+            1
+        } else {
+            3u32.min(fw.min(fh).ilog2() + 1)
+        };
         let chain = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Lens Flare Source"),
-            size: wgpu::Extent3d { width: fw, height: fh, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: fw,
+                height: fh,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: flare_levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -324,8 +397,14 @@ impl BloomChain {
                     label: Some("lens_flare_source_bind_group"),
                     layout: post_bgl,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(sampler),
+                        },
                     ],
                 })
             })
@@ -335,39 +414,70 @@ impl BloomChain {
             device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
-                    size: wgpu::Extent3d { width: fw, height: fh, depth_or_array_layers: 1 },
+                    size: wgpu::Extent3d {
+                        width: fw,
+                        height: fh,
+                        depth_or_array_layers: 1,
+                    },
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: wgpu::TextureFormat::Rgba16Float,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
                 })
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
-        let streak_targets = [streak_target("Anamorphic Streak A"), streak_target("Anamorphic Streak B")];
+        let streak_targets = [
+            streak_target("Anamorphic Streak A"),
+            streak_target("Anamorphic Streak B"),
+        ];
         let streak_sources = streak_targets.clone().map(|view| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("anamorphic_streak_bind_group"),
                 layout: post_bgl,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(sampler),
+                    },
                 ],
             })
         });
         let flare_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Lens Flare"),
-            size: wgpu::Extent3d { width: fw, height: fh, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: fw,
+                height: fh,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let flare = flare_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        Self { view: level(0), texture, targets, sources, flare_targets, flare_sources, streak_targets, streak_sources, flare_texture, flare }
+        Self {
+            view: level(0),
+            texture,
+            targets,
+            sources,
+            flare_targets,
+            flare_sources,
+            streak_targets,
+            streak_sources,
+            flare_texture,
+            flare,
+        }
     }
 
     /// The lens flare's texture: for reading the flare back.
@@ -392,14 +502,20 @@ impl BloomChain {
 impl PostProcessState {
     /// Clears what the composite reads of the bloom and the flare, for a frame that draws neither.
     pub fn clear_bloom(&self, encoder: &mut wgpu::CommandEncoder) {
-        for (label, view) in [("Bloom Clear", &self.bloom.view), ("Lens Flare Clear", &self.bloom.flare)] {
+        for (label, view) in [
+            ("Bloom Clear", &self.bloom.view),
+            ("Lens Flare Clear", &self.bloom.flare),
+        ] {
             encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 ..Default::default()
@@ -413,8 +529,16 @@ impl PostProcessState {
     /// tight at 0 and wide towards 1. Into [`BloomChain::view`]. Between the way down and the way up, the
     /// lens flare `flare` from the second level, into [`BloomChain::flare`] — cleared to black while its
     /// intensity is 0. Nothing on the forward-only path.
-    pub fn record_bloom(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, scatter: f32, flare: LensFlare) {
-        let Some(pipelines) = self.bloom_pipelines.as_ref() else { return };
+    pub fn record_bloom(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        scatter: f32,
+        flare: LensFlare,
+    ) {
+        let Some(pipelines) = self.bloom_pipelines.as_ref() else {
+            return;
+        };
         let streaks = flare.streak_passes(self.bloom.flare_texture.width());
         let streak = streaks[STREAK_PASSES - 1][4..7].iter().any(|&c| c > 0.0);
         if streak {
@@ -424,7 +548,11 @@ impl PostProcessState {
         }
         let flare = flare.params();
         queue.write_buffer(&self.flare_params_buffer, 0, bytemuck::cast_slice(&flare));
-        let scatter = f64::from(if scatter.is_finite() { scatter.clamp(0.0, 1.0) } else { DEFAULT_BLOOM_SCATTER });
+        let scatter = f64::from(if scatter.is_finite() {
+            scatter.clamp(0.0, 1.0)
+        } else {
+            DEFAULT_BLOOM_SCATTER
+        });
         let chain = &self.bloom;
         let draw = |encoder: &mut wgpu::CommandEncoder,
                     label: &str,
@@ -441,7 +569,11 @@ impl PostProcessState {
                     resolve_target: None,
                     ops: wgpu::Operations {
                         // On the way up the level keeps what it holds, which the blend weighs.
-                        load: if blend.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) },
+                        load: if blend.is_some() {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -454,26 +586,53 @@ impl PostProcessState {
                 pass.set_bind_group(2, &self.post_params_bind_group, &[]);
             }
             if let Some(s) = blend {
-                pass.set_blend_constant(wgpu::Color { r: s, g: s, b: s, a: s });
+                pass.set_blend_constant(wgpu::Color {
+                    r: s,
+                    g: s,
+                    b: s,
+                    a: s,
+                });
             }
             pass.draw(0..3, 0..1);
         };
         let levels = chain.targets.len();
-        draw(encoder, "Bloom Prefilter", &chain.targets[0], &pipelines.prefilter, &self.hdr_bind_group, true, None);
+        draw(
+            encoder,
+            "Bloom Prefilter",
+            &chain.targets[0],
+            &pipelines.prefilter,
+            &self.hdr_bind_group,
+            true,
+            None,
+        );
         for i in 1..levels {
-            draw(encoder, "Bloom Down", &chain.targets[i], &pipelines.down, &chain.sources[i - 1], false, None);
+            draw(
+                encoder,
+                "Bloom Down",
+                &chain.targets[i],
+                &pipelines.down,
+                &chain.sources[i - 1],
+                false,
+                None,
+            );
         }
         // The flare, while the first level still holds the bright part alone; the way up blends it. Its
         // source thresholded on that level, filtered down its own chain, and copied from the last level.
         if flare[0] > 0.0 || streak {
-            let source = |encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, pipeline: &wgpu::RenderPipeline, from: &wgpu::BindGroup| {
+            let source = |encoder: &mut wgpu::CommandEncoder,
+                          target: &wgpu::TextureView,
+                          pipeline: &wgpu::RenderPipeline,
+                          from: &wgpu::BindGroup| {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("Lens Flare Source"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: target,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
                     })],
                     depth_stencil_attachment: None,
                     ..Default::default()
@@ -483,9 +642,19 @@ impl PostProcessState {
                 pass.set_bind_group(1, &self.flare_params_bind_group, &[]);
                 pass.draw(0..3, 0..1);
             };
-            source(encoder, &chain.flare_targets[0], &pipelines.flare_extract, &chain.sources[0]);
+            source(
+                encoder,
+                &chain.flare_targets[0],
+                &pipelines.flare_extract,
+                &chain.sources[0],
+            );
             for i in 1..chain.flare_targets.len() {
-                source(encoder, &chain.flare_targets[i], &pipelines.down, &chain.flare_sources[i - 1]);
+                source(
+                    encoder,
+                    &chain.flare_targets[i],
+                    &pipelines.down,
+                    &chain.flare_sources[i - 1],
+                );
             }
         }
         {
@@ -495,14 +664,21 @@ impl PostProcessState {
                     view: &chain.flare,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 ..Default::default()
             });
             if flare[0] > 0.0 {
                 pass.set_pipeline(&pipelines.flare);
-                pass.set_bind_group(0, chain.flare_sources.last().expect("a level at least"), &[]);
+                pass.set_bind_group(
+                    0,
+                    chain.flare_sources.last().expect("a level at least"),
+                    &[],
+                );
                 pass.set_bind_group(1, &self.flare_params_bind_group, &[]);
                 pass.draw(0..3, 0..1);
             }
@@ -517,7 +693,10 @@ impl PostProcessState {
                 let (target, from) = match n {
                     0 => (&chain.streak_targets[0], &chain.flare_sources[0]),
                     _ if last => (&chain.flare, &chain.streak_sources[(n + 1) % 2]),
-                    _ => (&chain.streak_targets[n % 2], &chain.streak_sources[(n + 1) % 2]),
+                    _ => (
+                        &chain.streak_targets[n % 2],
+                        &chain.streak_sources[(n + 1) % 2],
+                    ),
                 };
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("Anamorphic Streak"),
@@ -526,21 +705,37 @@ impl PostProcessState {
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: if last { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) },
+                            load: if last {
+                                wgpu::LoadOp::Load
+                            } else {
+                                wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                            },
                             store: wgpu::StoreOp::Store,
                         },
                     })],
                     depth_stencil_attachment: None,
                     ..Default::default()
                 });
-                pass.set_pipeline(if last { &pipelines.streak_add } else { &pipelines.streak });
+                pass.set_pipeline(if last {
+                    &pipelines.streak_add
+                } else {
+                    &pipelines.streak
+                });
                 pass.set_bind_group(0, from, &[]);
                 pass.set_bind_group(1, params, &[]);
                 pass.draw(0..3, 0..1);
             }
         }
         for i in (0..levels.saturating_sub(1)).rev() {
-            draw(encoder, "Bloom Up", &chain.targets[i], &pipelines.up, &chain.sources[i + 1], false, Some(scatter));
+            draw(
+                encoder,
+                "Bloom Up",
+                &chain.targets[i],
+                &pipelines.up,
+                &chain.sources[i + 1],
+                false,
+                Some(scatter),
+            );
         }
     }
 }
@@ -567,9 +762,15 @@ impl PostLayouts {
         use wgpu::{TextureSampleType as Sample, TextureViewDimension as Dim};
         let filtered = Sample::Float { filterable: true };
         let layout = |label: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries })
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some(label),
+                entries,
+            })
         };
-        let image = [fragment_texture(0, Dim::D2, filtered), fragment_sampler(1, wgpu::SamplerBindingType::Filtering)];
+        let image = [
+            fragment_texture(0, Dim::D2, filtered),
+            fragment_sampler(1, wgpu::SamplerBindingType::Filtering),
+        ];
         #[allow(unused_mut)] // The desktop adds to it.
         let mut composite = image.to_vec();
         composite.push(fragment_texture(2, Dim::D2, Sample::Depth));
@@ -577,7 +778,11 @@ impl PostLayouts {
         #[cfg(not(gizmo_forward_only))]
         composite.push(fragment_texture(4, Dim::D2, filtered));
         composite.push(fragment_texture(5, Dim::D2, filtered));
-        let uniform = [buffer_entry(0, wgpu::ShaderStages::FRAGMENT, wgpu::BufferBindingType::Uniform)];
+        let uniform = [buffer_entry(
+            0,
+            wgpu::ShaderStages::FRAGMENT,
+            wgpu::BufferBindingType::Uniform,
+        )];
         Self {
             post: layout("post_bind_group_layout", &image),
             composite: layout("composite_bloom_bind_group_layout", &composite),
@@ -601,13 +806,20 @@ pub fn build_post_process_resources(
 ) -> PostProcessState {
     let post_shader = post_shader_module(device);
 
-    let PostLayouts { post: post_bind_group_layout, composite: composite_bloom_bind_group_layout, params: post_params_bind_group_layout, flare: flare_params_bind_group_layout } =
-        PostLayouts::new(device);
+    let PostLayouts {
+        post: post_bind_group_layout,
+        composite: composite_bloom_bind_group_layout,
+        params: post_params_bind_group_layout,
+        flare: flare_params_bind_group_layout,
+    } = PostLayouts::new(device);
     let uniform_group = |label: &str, layout: &wgpu::BindGroupLayout, buffer: &wgpu::Buffer| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            }],
         })
     };
     let post_params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -617,7 +829,11 @@ pub fn build_post_process_resources(
         contents: bytemuck::cast_slice(&[PostProcessUniforms::default()]),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
-    let post_params_bind_group = uniform_group("post_params_bind_group", &post_params_bind_group_layout, &post_params_buffer);
+    let post_params_bind_group = uniform_group(
+        "post_params_bind_group",
+        &post_params_bind_group_layout,
+        &post_params_buffer,
+    );
 
     #[cfg(not(gizmo_forward_only))]
     let exposure = Some(build_exposure_binding(device));
@@ -637,7 +853,11 @@ pub fn build_post_process_resources(
         contents: bytemuck::cast_slice(&LensFlare::default().params()),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
-    let flare_params_bind_group = uniform_group("flare_params_bind_group", &flare_params_bind_group_layout, &flare_params_buffer);
+    let flare_params_bind_group = uniform_group(
+        "flare_params_bind_group",
+        &flare_params_bind_group_layout,
+        &flare_params_buffer,
+    );
     let streak_params_buffers: Vec<wgpu::Buffer> = (0..2 * STREAK_PASSES)
         .map(|_| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -650,7 +870,13 @@ pub fn build_post_process_resources(
         .collect();
     let streak_params_bind_groups = streak_params_buffers
         .iter()
-        .map(|buffer| uniform_group("anamorphic_streak_pass_bind_group", &flare_params_bind_group_layout, buffer))
+        .map(|buffer| {
+            uniform_group(
+                "anamorphic_streak_pass_bind_group",
+                &flare_params_bind_group_layout,
+                buffer,
+            )
+        })
         .collect();
 
     let composite_variant = CompositeVariant::default();
@@ -671,20 +897,23 @@ pub fn build_post_process_resources(
     let post_sampler = create_post_sampler(device);
     let lut_view = crate::color_lut::unset_view(device);
     let (fow_texture, fow_view) = fow_texture(device, 1, 1);
-    let (hdr_texture, hdr_texture_view, hdr_bind_group, bloom, composite_bloom_bind_group) = create_post_textures(
-        device,
-        &post_bind_group_layout,
-        &composite_bloom_bind_group_layout,
-        &post_sampler,
-        width,
-        height,
-        depth_view,
-        &lut_view,
-        &fow_view,
-    );
+    let (hdr_texture, hdr_texture_view, hdr_bind_group, bloom, composite_bloom_bind_group) =
+        create_post_textures(
+            device,
+            &post_bind_group_layout,
+            &composite_bloom_bind_group_layout,
+            &post_sampler,
+            width,
+            height,
+            depth_view,
+            &lut_view,
+            &fow_view,
+        );
 
     PostProcessState {
-        bloom_written: std::sync::atomic::AtomicU32::new(PostProcessUniforms::default().bloom_intensity.to_bits()),
+        bloom_written: std::sync::atomic::AtomicU32::new(
+            PostProcessUniforms::default().bloom_intensity.to_bits(),
+        ),
         post_bind_group_layout,
         composite_bloom_bind_group_layout,
         post_params_buffer,
@@ -760,11 +989,18 @@ pub fn velocity_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 }
 
 /// Group 4 around `view` — a velocity texture.
-pub fn velocity_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, view: &wgpu::TextureView) -> wgpu::BindGroup {
+pub fn velocity_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    view: &wgpu::TextureView,
+) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("velocity_bind_group"),
         layout,
-        entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) }],
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(view),
+        }],
     })
 }
 
@@ -774,7 +1010,11 @@ fn build_velocity_binding(device: &wgpu::Device) -> VelocityBinding {
     let placeholder = device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("velocity_placeholder"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -784,7 +1024,10 @@ fn build_velocity_binding(device: &wgpu::Device) -> VelocityBinding {
         })
         .create_view(&Default::default());
     let placeholder_bind_group = velocity_bind_group(device, &layout, &placeholder);
-    VelocityBinding { layout, placeholder_bind_group }
+    VelocityBinding {
+        layout,
+        placeholder_bind_group,
+    }
 }
 
 /// The layout of the composite pass's exposure group (see [`ExposureBinding`]).
@@ -815,9 +1058,16 @@ fn build_exposure_binding(device: &wgpu::Device) -> ExposureBinding {
     let neutral_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("neutral_exposure"),
         layout: &layout,
-        entries: &[wgpu::BindGroupEntry { binding: 0, resource: neutral_buffer.as_entire_binding() }],
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: neutral_buffer.as_entire_binding(),
+        }],
     });
-    ExposureBinding { layout, neutral_buffer, neutral_bind_group }
+    ExposureBinding {
+        layout,
+        neutral_buffer,
+        neutral_bind_group,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -836,33 +1086,37 @@ fn build_post_pipelines(
 ) -> (Option<BloomPipelines>, wgpu::RenderPipeline) {
     // The bloom's, on the desktop path: the forward-only shader has no bloom to draw them from.
     let bloom_pipelines = (!cfg!(gizmo_forward_only)).then(|| {
-        let pipeline = |label: &str, layout: &wgpu::PipelineLayout, entry: &str, blend: wgpu::BlendState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: post_shader,
-                    entry_point: Some("vs_fullscreen"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: post_shader,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba16Float,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
+        let pipeline =
+            |label: &str, layout: &wgpu::PipelineLayout, entry: &str, blend: wgpu::BlendState| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(layout),
+                    vertex: wgpu::VertexState {
+                        module: post_shader,
+                        entry_point: Some("vs_fullscreen"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: post_shader,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba16Float,
+                            blend: Some(blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        ..Default::default()
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
         // The prefilter reads the frame and the parameters (its threshold), at group 2 as the composite
         // reads them; the levels read a level.
         let prefilter_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -887,21 +1141,58 @@ fn build_post_pipelines(
             immediate_size: 0,
         });
         BloomPipelines {
-            flare_extract: pipeline("Lens Flare Source Pipeline", &flare_layout, "fs_flare_extract", wgpu::BlendState::REPLACE),
-            flare: pipeline("Lens Flare Pipeline", &flare_layout, "fs_lens_flare", wgpu::BlendState::REPLACE),
-            streak: pipeline("Anamorphic Streak Pipeline", &flare_layout, "fs_flare_streak", wgpu::BlendState::REPLACE),
+            flare_extract: pipeline(
+                "Lens Flare Source Pipeline",
+                &flare_layout,
+                "fs_flare_extract",
+                wgpu::BlendState::REPLACE,
+            ),
+            flare: pipeline(
+                "Lens Flare Pipeline",
+                &flare_layout,
+                "fs_lens_flare",
+                wgpu::BlendState::REPLACE,
+            ),
+            streak: pipeline(
+                "Anamorphic Streak Pipeline",
+                &flare_layout,
+                "fs_flare_streak",
+                wgpu::BlendState::REPLACE,
+            ),
             streak_add: pipeline(
                 "Anamorphic Streak Add Pipeline",
                 &flare_layout,
                 "fs_flare_streak",
                 wgpu::BlendState {
-                    color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
                     alpha: wgpu::BlendComponent::REPLACE,
                 },
             ),
-            prefilter: pipeline("Bloom Prefilter Pipeline", &prefilter_layout, "fs_bloom_prefilter", wgpu::BlendState::REPLACE),
-            down: pipeline("Bloom Down Pipeline", &level_layout, "fs_bloom_down", wgpu::BlendState::REPLACE),
-            up: pipeline("Bloom Up Pipeline", &level_layout, "fs_bloom_up", wgpu::BlendState { color: scatter, alpha: scatter }),
+            prefilter: pipeline(
+                "Bloom Prefilter Pipeline",
+                &prefilter_layout,
+                "fs_bloom_prefilter",
+                wgpu::BlendState::REPLACE,
+            ),
+            down: pipeline(
+                "Bloom Down Pipeline",
+                &level_layout,
+                "fs_bloom_down",
+                wgpu::BlendState::REPLACE,
+            ),
+            up: pipeline(
+                "Bloom Up Pipeline",
+                &level_layout,
+                "fs_bloom_up",
+                wgpu::BlendState {
+                    color: scatter,
+                    alpha: scatter,
+                },
+            ),
         }
     });
 
@@ -952,7 +1243,7 @@ fn build_post_pipelines(
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-            cache: None,
+        cache: None,
     });
 
     (bloom_pipelines, composite_pipeline)
@@ -1054,15 +1345,25 @@ pub(crate) fn post_shader_source(common: &str, main: &str) -> String {
 pub(crate) fn post_shader_module(device: &wgpu::Device) -> wgpu::ShaderModule {
     #[cfg(not(gizmo_forward_only))]
     let source = {
-        let read = |path: &str, fallback: &str| std::fs::read_to_string(path).unwrap_or_else(|_| fallback.to_string());
+        let read = |path: &str, fallback: &str| {
+            std::fs::read_to_string(path).unwrap_or_else(|_| fallback.to_string())
+        };
         post_shader_source(
-            &read("demo/assets/shaders/post_common.wgsl", include_str!("shaders/post_common.wgsl")),
-            &read("demo/assets/shaders/post_process.wgsl", include_str!("shaders/post_process.wgsl")),
+            &read(
+                "demo/assets/shaders/post_common.wgsl",
+                include_str!("shaders/post_common.wgsl"),
+            ),
+            &read(
+                "demo/assets/shaders/post_process.wgsl",
+                include_str!("shaders/post_process.wgsl"),
+            ),
         )
     };
     #[cfg(gizmo_forward_only)]
-    let source =
-        post_shader_source(include_str!("shaders/post_common.wgsl"), include_str!("shaders/post_process_wasm.wgsl"));
+    let source = post_shader_source(
+        include_str!("shaders/post_common.wgsl"),
+        include_str!("shaders/post_process_wasm.wgsl"),
+    );
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Post-Processing Shader"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -1094,37 +1395,71 @@ pub fn create_post_textures(
     depth_view: &wgpu::TextureView,
     lut_view: &wgpu::TextureView,
     fow_view: &wgpu::TextureView,
-) -> (wgpu::Texture, wgpu::TextureView, wgpu::BindGroup, BloomChain, wgpu::BindGroup) {
+) -> (
+    wgpu::Texture,
+    wgpu::TextureView,
+    wgpu::BindGroup,
+    BloomChain,
+    wgpu::BindGroup,
+) {
     let hdr = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("HDR Texture"),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba16Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let hdr_view = hdr.create_view(&wgpu::TextureViewDescriptor::default());
     let hdr_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         layout: post_bgl,
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hdr_view) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&hdr_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
         ],
         label: Some("HDR Texture_bind_group"),
     });
     let bloom = BloomChain::new(device, post_bgl, sampler, width, height);
-    let cb_bg = composite_bloom_group(device, composite_bloom_bgl, &bloom, sampler, depth_view, lut_view, fow_view);
+    let cb_bg = composite_bloom_group(
+        device,
+        composite_bloom_bgl,
+        &bloom,
+        sampler,
+        depth_view,
+        lut_view,
+        fow_view,
+    );
     (hdr, hdr_view, hdr_bg, bloom, cb_bg)
 }
 
 /// The fog of war's cells as the composite reads them (`crate::fog_of_war`): one byte a cell, filtered
 /// between cells; all in sight until written.
-pub(crate) fn fow_texture(device: &wgpu::Device, width: u32, height: u32) -> (wgpu::Texture, wgpu::TextureView) {
+pub(crate) fn fow_texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("fog_of_war"),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -1148,14 +1483,36 @@ pub(crate) fn composite_bloom_group(
     fow: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     let shared = [
-        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&bloom.view) },
-        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(depth) },
-        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(lut) },
-        wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(fow) },
+        wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&bloom.view),
+        },
+        wgpu::BindGroupEntry {
+            binding: 1,
+            resource: wgpu::BindingResource::Sampler(sampler),
+        },
+        wgpu::BindGroupEntry {
+            binding: 2,
+            resource: wgpu::BindingResource::TextureView(depth),
+        },
+        wgpu::BindGroupEntry {
+            binding: 3,
+            resource: wgpu::BindingResource::TextureView(lut),
+        },
+        wgpu::BindGroupEntry {
+            binding: 5,
+            resource: wgpu::BindingResource::TextureView(fow),
+        },
     ];
     #[cfg(not(gizmo_forward_only))]
-    let entries = [&shared[..], &[wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&bloom.flare) }]].concat();
+    let entries = [
+        &shared[..],
+        &[wgpu::BindGroupEntry {
+            binding: 4,
+            resource: wgpu::BindingResource::TextureView(&bloom.flare),
+        }],
+    ]
+    .concat();
     #[cfg(gizmo_forward_only)]
     let entries = shared.to_vec();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1194,12 +1551,22 @@ pub fn run_bloom(renderer: &crate::Renderer, encoder: &mut wgpu::CommandEncoder)
     if renderer.post.bloom_pipelines.is_none() {
         return; // The forward-only path has no bloom; its composite never samples the texel it binds.
     }
-    let written = f32::from_bits(renderer.post.bloom_written.load(std::sync::atomic::Ordering::Relaxed));
+    let written = f32::from_bits(
+        renderer
+            .post
+            .bloom_written
+            .load(std::sync::atomic::Ordering::Relaxed),
+    );
     if !bloom_needed(written, &renderer.lens_flare) {
         renderer.post.clear_bloom(encoder);
         return;
     }
-    renderer.post.record_bloom(&renderer.queue, encoder, renderer.bloom_scatter, renderer.lens_flare);
+    renderer.post.record_bloom(
+        &renderer.queue,
+        encoder,
+        renderer.bloom_scatter,
+        renderer.lens_flare,
+    );
 }
 
 /// How a final pass begins on `output`: cleared, unless it draws into a `region` that leaves some of
@@ -1207,9 +1574,14 @@ pub fn run_bloom(renderer: &crate::Renderer, encoder: &mut wgpu::CommandEncoder)
 /// whole target — one view drawn below the frame's size and stretched over it
 /// (`Renderer::set_render_scale`) — clears: loading what the target held before is a read of every
 /// pixel, and on a tiled GPU (a phone's) a trip to memory for nothing.
-pub(crate) fn region_load(output: &wgpu::TextureView, region: Option<[f32; 4]>) -> wgpu::LoadOp<wgpu::Color> {
+pub(crate) fn region_load(
+    output: &wgpu::TextureView,
+    region: Option<[f32; 4]>,
+) -> wgpu::LoadOp<wgpu::Color> {
     let size = output.texture().size();
-    let covers = |[x, y, w, h]: [f32; 4]| x <= 0.0 && y <= 0.0 && x + w >= size.width as f32 && y + h >= size.height as f32;
+    let covers = |[x, y, w, h]: [f32; 4]| {
+        x <= 0.0 && y <= 0.0 && x + w >= size.width as f32 && y + h >= size.height as f32
+    };
     if region.is_some_and(|r| !covers(r)) {
         wgpu::LoadOp::Load
     } else {
@@ -1228,10 +1600,15 @@ pub fn run_composite(
     // Pass 3: Composite + Tone Mapping
     // Group 4, the G-buffer's velocity, for motion blur: around this frame's target when there is
     // a deferred state, else the 1×1 zero.
-    let velocity_group = renderer.post.velocity.as_ref().map(|v| match renderer.deferred.as_ref() {
-        Some(def) => velocity_bind_group(&renderer.device, &v.layout, &def.velocity_view),
-        None => v.placeholder_bind_group.clone(),
-    });
+    let velocity_group =
+        renderer
+            .post
+            .velocity
+            .as_ref()
+            .map(|v| match renderer.deferred.as_ref() {
+                Some(def) => velocity_bind_group(&renderer.device, &v.layout, &def.velocity_view),
+                None => v.placeholder_bind_group.clone(),
+            });
     {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Composite + Tone Mapping Pass"),
@@ -1287,9 +1664,15 @@ pub fn run_composite(
 /// (`ENCODE_SRGB`), the tone curve and the dither. The desktop composite declares none of them, and wgpu
 /// rejects a constant a shader does not declare.
 #[cfg(gizmo_forward_only)]
-fn composite_constants(surface_format: wgpu::TextureFormat, variant: CompositeVariant) -> Vec<(&'static str, f64)> {
+fn composite_constants(
+    surface_format: wgpu::TextureFormat,
+    variant: CompositeVariant,
+) -> Vec<(&'static str, f64)> {
     vec![
-        ("ENCODE_SRGB", f64::from(u8::from(composite_encodes_srgb(surface_format)))),
+        (
+            "ENCODE_SRGB",
+            f64::from(u8::from(composite_encodes_srgb(surface_format))),
+        ),
         ("TONEMAP_CURVE", f64::from(variant.tonemap_curve)),
         ("DEBAND_DITHER", f64::from(u8::from(variant.deband_dither))),
         ("VIGNETTE", f64::from(u8::from(variant.vignette))),
@@ -1305,12 +1688,13 @@ fn composite_encodes_srgb(format: wgpu::TextureFormat) -> bool {
     !format.is_srgb()
 }
 
-
 #[cfg(not(gizmo_forward_only))]
-fn composite_constants(_surface_format: wgpu::TextureFormat, _variant: CompositeVariant) -> Vec<(&'static str, f64)> {
+fn composite_constants(
+    _surface_format: wgpu::TextureFormat,
+    _variant: CompositeVariant,
+) -> Vec<(&'static str, f64)> {
     Vec::new()
 }
-
 
 crate::view_targets::screen_targets! {
     PostProcessState => PostTargets {
@@ -1336,9 +1720,18 @@ mod bloom_skip_tests {
         assert!(!bloom_needed(0.0, &dark));
         assert!(!bloom_needed(-1.0, &dark));
         assert!(bloom_needed(0.04, &dark));
-        assert!(bloom_needed(0.0, &dark.with_intensity(0.5)), "a flare needs the chain's first level");
-        assert!(bloom_needed(0.0, &dark.with_streaks(1.0)), "so do its streaks");
-        assert!(!bloom_needed(0.0, &dark.with_streaks(f32::NAN)), "a streak that is not a number is none");
+        assert!(
+            bloom_needed(0.0, &dark.with_intensity(0.5)),
+            "a flare needs the chain's first level"
+        );
+        assert!(
+            bloom_needed(0.0, &dark.with_streaks(1.0)),
+            "so do its streaks"
+        );
+        assert!(
+            !bloom_needed(0.0, &dark.with_streaks(f32::NAN)),
+            "a streak that is not a number is none"
+        );
     }
 }
 
@@ -1349,8 +1742,13 @@ mod srgb_tests {
     #[test]
     fn the_reduced_composite_encodes_only_for_a_surface_that_will_not() {
         use wgpu::TextureFormat::*;
-        assert!(super::composite_encodes_srgb(Bgra8Unorm) && super::composite_encodes_srgb(Rgba8Unorm));
-        assert!(!super::composite_encodes_srgb(Bgra8UnormSrgb) && !super::composite_encodes_srgb(Rgba8UnormSrgb));
+        assert!(
+            super::composite_encodes_srgb(Bgra8Unorm) && super::composite_encodes_srgb(Rgba8Unorm)
+        );
+        assert!(
+            !super::composite_encodes_srgb(Bgra8UnormSrgb)
+                && !super::composite_encodes_srgb(Rgba8UnormSrgb)
+        );
     }
 
     /// The reduced composite is valid WGSL and declares the constant the pipeline sets — wgpu
@@ -1363,12 +1761,25 @@ mod srgb_tests {
             include_str!("shaders/post_process_wasm.wgsl"),
         );
         let module = naga::front::wgsl::parse_str(&src).expect("post_process_wasm.wgsl parses");
-        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
-            .validate(&module)
-            .expect("post_process_wasm.wgsl validates");
-        for name in ["ENCODE_SRGB", "TONEMAP_CURVE", "DEBAND_DITHER", "VIGNETTE", "FILM_GRAIN", "COLOR_LUT"] {
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("post_process_wasm.wgsl validates");
+        for name in [
+            "ENCODE_SRGB",
+            "TONEMAP_CURVE",
+            "DEBAND_DITHER",
+            "VIGNETTE",
+            "FILM_GRAIN",
+            "COLOR_LUT",
+        ] {
             assert!(
-                module.overrides.iter().any(|(_, o)| o.name.as_deref() == Some(name)),
+                module
+                    .overrides
+                    .iter()
+                    .any(|(_, o)| o.name.as_deref() == Some(name)),
                 "the pipeline sets {name}; the shader must declare it"
             );
         }
@@ -1381,7 +1792,12 @@ mod reduced_composite_tests {
 
     /// Draws `post_process_wasm.wgsl`'s composite, as the browser and a phone build it, over one row of
     /// HDR values on this machine's GPU, and reads back what it wrote.
-    fn run(curve: f32, dither: bool, params: PostProcessUniforms, input: &[f32]) -> Option<Vec<[f32; 3]>> {
+    fn run(
+        curve: f32,
+        dither: bool,
+        params: PostProcessUniforms,
+        input: &[f32],
+    ) -> Option<Vec<[f32; 3]>> {
         run_with(curve, dither, params, input, None)
     }
 
@@ -1392,17 +1808,27 @@ mod reduced_composite_tests {
         input: &[f32],
         lut: Option<&crate::color_lut::ColorLut>,
     ) -> Option<Vec<[f32; 3]>> {
-        let (vignette, grain) = (params.vignette_intensity > 0.0, params.film_grain_intensity > 0.0);
+        let (vignette, grain) = (
+            params.vignette_intensity > 0.0,
+            params.film_grain_intensity > 0.0,
+        );
         let _gpu = crate::test_gpu::gpu_lock();
         pollster::block_on(async {
             let (device, queue) = crate::test_gpu::headless_device().await?;
             let width = input.len() as u32;
             let format = wgpu::TextureFormat::Rgba16Float;
-            let texels: Vec<u16> =
-                input.iter().flat_map(|&v| [v, v, v, 1.0]).map(|v| half::f16::from_f32(v).to_bits()).collect();
+            let texels: Vec<u16> = input
+                .iter()
+                .flat_map(|&v| [v, v, v, 1.0])
+                .map(|v| half::f16::from_f32(v).to_bits())
+                .collect();
             let source = device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d { width, height: 1, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -1413,12 +1839,24 @@ mod reduced_composite_tests {
             queue.write_texture(
                 source.as_image_copy(),
                 bytemuck::cast_slice(&texels),
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 8), rows_per_image: Some(1) },
-                wgpu::Extent3d { width, height: 1, depth_or_array_layers: 1 },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 8),
+                    rows_per_image: Some(1),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
             );
             let target = device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d { width, height: 1, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -1465,7 +1903,11 @@ mod reduced_composite_tests {
             };
             let depth = device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -1510,24 +1952,45 @@ mod reduced_composite_tests {
                 label: None,
                 layout: &group0,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
                 ],
             });
             let bind1 = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &empty,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&linear) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&depth_view) },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&lut_view) },
-                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&fow_view) },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&linear),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&depth_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&lut_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(&fow_view),
+                    },
                 ],
             });
             let bind2 = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &group2,
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
             });
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: None,
@@ -1565,8 +2028,15 @@ mod reduced_composite_tests {
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some("fs_composite"),
-                    compilation_options: wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() },
-                    targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &constants,
+                        ..Default::default()
+                    },
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
                 }),
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: None,
@@ -1589,7 +2059,10 @@ mod reduced_composite_tests {
                         view: &out_view,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
                     })],
                     depth_stencil_attachment: None,
                     ..Default::default()
@@ -1604,22 +2077,44 @@ mod reduced_composite_tests {
                 target.as_image_copy(),
                 wgpu::TexelCopyBufferInfo {
                     buffer: &staging,
-                    layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256.max(width * 8)), rows_per_image: Some(1) },
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(256.max(width * 8)),
+                        rows_per_image: Some(1),
+                    },
                 },
-                wgpu::Extent3d { width, height: 1, depth_or_array_layers: 1 },
+                wgpu::Extent3d {
+                    width,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
             );
             queue.submit(Some(encoder.finish()));
             let slice = staging.slice(..);
             slice.map_async(wgpu::MapMode::Read, |_| {});
-            let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+            let _ = device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            });
             let bytes = slice.get_mapped_range().expect("mapped").to_vec();
-            let half = |i: usize| half::f16::from_bits(u16::from_le_bytes([bytes[i * 2], bytes[i * 2 + 1]])).to_f32();
-            Some((0..width as usize).map(|p| [half(p * 4), half(p * 4 + 1), half(p * 4 + 2)]).collect())
+            let half = |i: usize| {
+                half::f16::from_bits(u16::from_le_bytes([bytes[i * 2], bytes[i * 2 + 1]])).to_f32()
+            };
+            Some(
+                (0..width as usize)
+                    .map(|p| [half(p * 4), half(p * 4 + 1), half(p * 4 + 2)])
+                    .collect(),
+            )
         })
     }
 
     fn plain(exposure: f32) -> PostProcessUniforms {
-        PostProcessUniforms { exposure, vignette_intensity: 0.0, film_grain_intensity: 0.0, ..Default::default() }
+        PostProcessUniforms {
+            exposure,
+            vignette_intensity: 0.0,
+            film_grain_intensity: 0.0,
+            ..Default::default()
+        }
     }
 
     fn aces(x: f32) -> f32 {
@@ -1637,30 +2132,67 @@ mod reduced_composite_tests {
         let close = |got: &[[f32; 3]], want: &dyn Fn(f32) -> f32, what: &str| {
             for (pixel, &x) in got.iter().zip(&input) {
                 let w = want(x);
-                assert!((pixel[0] - w).abs() <= 2e-3 + w * 2e-3, "{what}: {x} gave {}, wanted {w}", pixel[0]);
+                assert!(
+                    (pixel[0] - w).abs() <= 2e-3 + w * 2e-3,
+                    "{what}: {x} gave {}, wanted {w}",
+                    pixel[0]
+                );
             }
         };
         let Some(reinhard) = run(1.0, false, plain(2.0), &input) else {
             eprintln!("skipping: no usable GPU adapter");
             return;
         };
-        close(&reinhard, &|x| 2.0 * x / (1.0 + 2.0 * x), "Reinhard at exposure 2");
-        close(&run(3.0, false, plain(1.0), &input).unwrap(), &aces, "ACES, the default");
-        close(&run(0.0, false, plain(0.5), &input).unwrap(), &|x| (0.5 * x).clamp(0.0, 1.0), "none: clamped");
+        close(
+            &reinhard,
+            &|x| 2.0 * x / (1.0 + 2.0 * x),
+            "Reinhard at exposure 2",
+        );
+        close(
+            &run(3.0, false, plain(1.0), &input).unwrap(),
+            &aces,
+            "ACES, the default",
+        );
+        close(
+            &run(0.0, false, plain(0.5), &input).unwrap(),
+            &|x| (0.5 * x).clamp(0.0, 1.0),
+            "none: clamped",
+        );
 
         // The vignette: none at 0, as documented; at 1 the edge of the row is darker than its middle.
         let flat = [1.0; 8];
         let none = run(0.0, false, plain(1.0), &flat).unwrap();
-        assert!(none.iter().all(|p| (p[0] - 1.0).abs() < 2e-3), "vignette 0 is no vignette: {none:?}");
-        let strong = run(0.0, false, PostProcessUniforms { vignette_intensity: 1.0, ..plain(1.0) }, &flat).unwrap();
-        assert!(strong[0][0] < strong[3][0] && strong[3][0] <= 1.0, "vignette 1 darkens the edge: {strong:?}");
+        assert!(
+            none.iter().all(|p| (p[0] - 1.0).abs() < 2e-3),
+            "vignette 0 is no vignette: {none:?}"
+        );
+        let strong = run(
+            0.0,
+            false,
+            PostProcessUniforms {
+                vignette_intensity: 1.0,
+                ..plain(1.0)
+            },
+            &flat,
+        )
+        .unwrap();
+        assert!(
+            strong[0][0] < strong[3][0] && strong[3][0] <= 1.0,
+            "vignette 1 darkens the edge: {strong:?}"
+        );
 
         // The dither moves a dark row's values by up to half an 8-bit step, and the curve alone does not.
         let dark = [0.02; 8];
         let still = run(0.0, false, plain(1.0), &dark).unwrap();
         let dithered = run(0.0, true, plain(1.0), &dark).unwrap();
-        assert!(still.iter().all(|p| (p[0] - 0.02).abs() < 1e-4), "{still:?}");
-        assert!(dithered.iter().any(|p| (p[0] - 0.02).abs() > 1e-4), "the dither moved nothing: {dithered:?}");
+        assert!(
+            still.iter().all(|p| (p[0] - 0.02).abs() < 1e-4),
+            "{still:?}"
+        );
+        assert!(
+            dithered.iter().any(|p| (p[0] - 0.02).abs() > 1e-4),
+            "the dither moved nothing: {dithered:?}"
+        );
     }
 
     /// **The reduced composite reads a colour table as a grade and in the curve's place**, as the desktop's
@@ -1672,25 +2204,68 @@ mod reduced_composite_tests {
     fn the_reduced_composite_reads_a_colour_table() {
         use crate::color_lut::{ColorLut, LutDomain};
         let input = [0.0, 0.1, 0.25, 0.5, 1.0, 2.0, 4.0];
-        let with = |domain: LutDomain| PostProcessUniforms { color_lut: domain.params(), ..plain(1.0) };
+        let with = |domain: LutDomain| PostProcessUniforms {
+            color_lut: domain.params(),
+            ..plain(1.0)
+        };
         let identity = ColorLut::identity(33);
-        let Some(graded) = run_with(1.0, false, with(LutDomain::Grade), &input, Some(&identity)) else {
+        let Some(graded) = run_with(1.0, false, with(LutDomain::Grade), &input, Some(&identity))
+        else {
             eprintln!("skipping: no usable GPU adapter");
             return;
         };
         let check = |got: &[[f32; 3]], want: &dyn Fn(f32) -> f32, what: &str| {
             for (pixel, &x) in got.iter().zip(&input) {
                 let w = want(x);
-                assert!((pixel[0] - w).abs() <= 4e-3 + w * 4e-3, "{what}: {x} gave {}, wanted {w}", pixel[0]);
+                assert!(
+                    (pixel[0] - w).abs() <= 4e-3 + w * 4e-3,
+                    "{what}: {x} gave {}, wanted {w}",
+                    pixel[0]
+                );
             }
         };
-        check(&graded, &|x| x / (1.0 + x), "an identity grade after Reinhard");
-        let shaped = run_with(3.0, false, with(LutDomain::Reinhard), &input, Some(&identity)).unwrap();
-        check(&shaped, &|x| x / (1.0 + x), "an identity table in the curve's place, fed x / (1 + x)");
-        let log = LutDomain::Log2 { min_ev: -8.0, max_ev: 8.0 };
-        let logged = run_with(3.0, false, with(log), &input, Some(&identity.clone().with_domain(log))).unwrap();
-        let decode = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
-        check(&logged, &|x| decode(((x.max(1e-10).log2() + 8.0) / 16.0).clamp(0.0, 1.0)), "log2 over 16 stops");
+        check(
+            &graded,
+            &|x| x / (1.0 + x),
+            "an identity grade after Reinhard",
+        );
+        let shaped = run_with(
+            3.0,
+            false,
+            with(LutDomain::Reinhard),
+            &input,
+            Some(&identity),
+        )
+        .unwrap();
+        check(
+            &shaped,
+            &|x| x / (1.0 + x),
+            "an identity table in the curve's place, fed x / (1 + x)",
+        );
+        let log = LutDomain::Log2 {
+            min_ev: -8.0,
+            max_ev: 8.0,
+        };
+        let logged = run_with(
+            3.0,
+            false,
+            with(log),
+            &input,
+            Some(&identity.clone().with_domain(log)),
+        )
+        .unwrap();
+        let decode = |c: f32| {
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        check(
+            &logged,
+            &|x| decode(((x.max(1e-10).log2() + 8.0) / 16.0).clamp(0.0, 1.0)),
+            "log2 over 16 stops",
+        );
         let half_text = {
             let mut t = String::from("LUT_3D_SIZE 2\n");
             for b in [0.0, 0.5] {
@@ -1702,8 +2277,17 @@ mod reduced_composite_tests {
             }
             t
         };
-        let halving = ColorLut::from_cube(&half_text).unwrap().with_domain(LutDomain::Reinhard);
-        let halved = run_with(3.0, false, with(LutDomain::Reinhard), &input, Some(&halving)).unwrap();
+        let halving = ColorLut::from_cube(&half_text)
+            .unwrap()
+            .with_domain(LutDomain::Reinhard);
+        let halved = run_with(
+            3.0,
+            false,
+            with(LutDomain::Reinhard),
+            &input,
+            Some(&halving),
+        )
+        .unwrap();
         check(&halved, &|x| 0.5 * x / (1.0 + x), "a table that halves");
     }
 }
@@ -1742,7 +2326,14 @@ mod bloom_tests {
     /// The bloom's first level (the red channel of each texel, and the level's width) after the chain ran at
     /// `scatter` over a `side`² frame that is black but for a `patch`² square of 10 at its middle.
     fn bloom(side: u32, patch: u32, scatter: f32) -> Option<(Vec<f32>, u32)> {
-        chain(side, patch, (side / 2, side / 2), scatter, super::LensFlare::default()).map(|c| (c.bloom, c.first))
+        chain(
+            side,
+            patch,
+            (side / 2, side / 2),
+            scatter,
+            super::LensFlare::default(),
+        )
+        .map(|c| (c.bloom, c.first))
     }
 
     /// What [`chain`] read back: the red channel of the bloom's first level and of the lens flare, and their widths.
@@ -1755,34 +2346,65 @@ mod bloom_tests {
 
     /// The chain run at `scatter` and with `flare` over a `side`² frame that is black but for a `patch`²
     /// square of 10 centred on `at`.
-    fn chain(side: u32, patch: u32, at: (u32, u32), scatter: f32, flare: super::LensFlare) -> Option<Read> {
+    fn chain(
+        side: u32,
+        patch: u32,
+        at: (u32, u32),
+        scatter: f32,
+        flare: super::LensFlare,
+    ) -> Option<Read> {
         let _gpu = crate::test_gpu::gpu_lock();
         pollster::block_on(async {
             let (device, queue) = crate::test_gpu::headless_native_device().await?;
             let depth = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("bloom_test_depth"),
-                size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Depth32Float,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
             let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
-            let mut post = super::build_post_process_resources(&device, wgpu::TextureFormat::Rgba8UnormSrgb, side, side, &depth_view);
+            let mut post = super::build_post_process_resources(
+                &device,
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                side,
+                side,
+                &depth_view,
+            );
             // The frame, as the HDR target would hold it, bound where the chain reads the HDR target.
-            let (xs, ys) = (at.0 - patch / 2..at.0 + patch / 2, at.1 - patch / 2..at.1 + patch / 2);
+            let (xs, ys) = (
+                at.0 - patch / 2..at.0 + patch / 2,
+                at.1 - patch / 2..at.1 + patch / 2,
+            );
             let bytes: Vec<u8> = (0..side * side)
                 .flat_map(|i| {
                     let (x, y) = (i % side, i / side);
-                    let v = if xs.contains(&x) && ys.contains(&y) { 10.0 } else { 0.0 };
-                    [v, v, v, 1.0].map(f32_to_f16).into_iter().flat_map(u16::to_le_bytes)
+                    let v = if xs.contains(&x) && ys.contains(&y) {
+                        10.0
+                    } else {
+                        0.0
+                    };
+                    [v, v, v, 1.0]
+                        .map(f32_to_f16)
+                        .into_iter()
+                        .flat_map(u16::to_le_bytes)
                 })
                 .collect();
             let frame = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("bloom_test_frame"),
-                size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -1791,10 +2413,23 @@ mod bloom_tests {
                 view_formats: &[],
             });
             queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &frame, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &frame,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
                 &bytes,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 8), rows_per_image: Some(side) },
-                wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(side * 8),
+                    rows_per_image: Some(side),
+                },
+                wgpu::Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: 1,
+                },
             );
             let view = frame.create_view(&wgpu::TextureViewDescriptor::default());
             let sampler = super::create_post_sampler(&device);
@@ -1802,14 +2437,26 @@ mod bloom_tests {
                 label: Some("bloom_test_frame_group"),
                 layout: &post.post_bind_group_layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
                 ],
             });
             // The defaults' threshold (0.85) and softness: all of a 10 blooms, none of a 0.
-            queue.write_buffer(&post.post_params_buffer, 0, bytemuck::cast_slice(&[PostProcessUniforms::default()]));
+            queue.write_buffer(
+                &post.post_params_buffer,
+                0,
+                bytemuck::cast_slice(&[PostProcessUniforms::default()]),
+            );
             let (first, flare_side) = (side / 2, side / 4);
-            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("bloom_test") });
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bloom_test"),
+            });
             post.record_bloom(&queue, &mut encoder, scatter, flare);
             // A buffer the first level of `texture`, `n` texels a side, is copied into.
             let read = |encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture, n: u32| {
@@ -1820,12 +2467,25 @@ mod bloom_tests {
                     mapped_at_creation: false,
                 });
                 encoder.copy_texture_to_buffer(
-                    wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    wgpu::TexelCopyTextureInfo {
+                        texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
                     wgpu::TexelCopyBufferInfo {
                         buffer: &buffer,
-                        layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 8), rows_per_image: Some(n) },
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(n * 8),
+                            rows_per_image: Some(n),
+                        },
                     },
-                    wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+                    wgpu::Extent3d {
+                        width: n,
+                        height: n,
+                        depth_or_array_layers: 1,
+                    },
                 );
                 buffer
             };
@@ -1838,11 +2498,22 @@ mod bloom_tests {
                 slice.map_async(wgpu::MapMode::Read, |_| {});
                 device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
                 let data = slice.get_mapped_range().ok()?;
-                reds.push(data.as_chunks::<8>().0.iter().map(|t| f16_to_f32(u16::from_le_bytes([t[0], t[1]]))).collect::<Vec<f32>>());
+                reds.push(
+                    data.as_chunks::<8>()
+                        .0
+                        .iter()
+                        .map(|t| f16_to_f32(u16::from_le_bytes([t[0], t[1]])))
+                        .collect::<Vec<f32>>(),
+                );
             }
             let flare = reds.pop()?;
             let bloom = reds.pop()?;
-            Some(Read { bloom, first, flare, flare_side })
+            Some(Read {
+                bloom,
+                first,
+                flare,
+                flare_side,
+            })
         })
     }
 
@@ -1863,16 +2534,33 @@ mod bloom_tests {
         let n = lit.flare_side as usize;
         // The flare's light within 4 texels of (x, y).
         let near = |flare: &[f32], x: usize, y: usize| -> f32 {
-            (0..n * n).filter(|i| (i % n).abs_diff(x).pow(2) + (i / n).abs_diff(y).pow(2) <= 16).map(|i| flare[i]).sum()
+            (0..n * n)
+                .filter(|i| (i % n).abs_diff(x).pow(2) + (i / n).abs_diff(y).pow(2) <= 16)
+                .map(|i| flare[i])
+                .sum()
         };
         let (ghost, elsewhere) = (near(&lit.flare, 48, 48), near(&lit.flare, 48, 16));
         eprintln!("FLARE ghost {ghost:.3}, where none lands {elsewhere:.3}");
-        assert!(ghost > 1.0, "the square's ghost, through the middle of the frame: {ghost:.3}");
-        assert!(ghost > 20.0 * elsewhere, "and not where no ghost of it lands: {ghost:.3} against {elsewhere:.3}");
-        let off = chain(256, 16, (64, 64), 0.7, super::LensFlare::default()).expect("the adapter was there");
-        assert!(off.flare.iter().all(|&v| v == 0.0), "off, the flare is black");
-        let above = chain(256, 16, (64, 64), 0.7, on.with_threshold(100.0)).expect("the adapter was there");
-        assert!(above.flare.iter().all(|&v| v == 0.0), "under its threshold, the square does not flare");
+        assert!(
+            ghost > 1.0,
+            "the square's ghost, through the middle of the frame: {ghost:.3}"
+        );
+        assert!(
+            ghost > 20.0 * elsewhere,
+            "and not where no ghost of it lands: {ghost:.3} against {elsewhere:.3}"
+        );
+        let off = chain(256, 16, (64, 64), 0.7, super::LensFlare::default())
+            .expect("the adapter was there");
+        assert!(
+            off.flare.iter().all(|&v| v == 0.0),
+            "off, the flare is black"
+        );
+        let above =
+            chain(256, 16, (64, 64), 0.7, on.with_threshold(100.0)).expect("the adapter was there");
+        assert!(
+            above.flare.iter().all(|&v| v == 0.0),
+            "under its threshold, the square does not flare"
+        );
     }
 
     /// **The bloom keeps the light it spreads, at any scatter, and spreads it further the higher the
@@ -1897,15 +2585,24 @@ mod bloom_tests {
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| {
-                    let (x, y) = ((i % first as usize) as f32 + 0.5 - middle, (i / first as usize) as f32 + 0.5 - middle);
+                    let (x, y) = (
+                        (i % first as usize) as f32 + 0.5 - middle,
+                        (i / first as usize) as f32 + 0.5 - middle,
+                    );
                     (x * x + y * y).sqrt() > 16.0
                 })
                 .map(|(_, v)| v)
                 .sum::<f32>()
                 * 4.0;
-            eprintln!("BLOOM scatter {scatter}: light {light:.1}, beyond 32 px {:.3}", far / light);
+            eprintln!(
+                "BLOOM scatter {scatter}: light {light:.1}, beyond 32 px {:.3}",
+                far / light
+            );
             let expected = (patch * patch) as f32 * 10.0;
-            assert!((light - expected).abs() < 0.02 * expected, "at a scatter of {scatter} the bloom holds {light:.1} of the square's {expected}");
+            assert!(
+                (light - expected).abs() < 0.02 * expected,
+                "at a scatter of {scatter} the bloom holds {light:.1} of the square's {expected}"
+            );
             far_shares.push(far / light);
         }
         assert!(
@@ -1933,18 +2630,41 @@ mod bloom_tests {
         let sideways = at(middle - 80, middle) + at(middle + 80, middle);
         let across = at(middle, middle - 80) + at(middle, middle + 80);
         eprintln!("STREAK sideways {sideways:.5}, above and below {across:.5}");
-        assert!(sideways > 1e-4, "the streak reaches 80 texels either side: {sideways:.5}");
-        assert!(sideways > 50.0 * across, "and not above or below: {sideways:.5} against {across:.5}");
+        assert!(
+            sideways > 1e-4,
+            "the streak reaches 80 texels either side: {sideways:.5}"
+        );
+        assert!(
+            sideways > 50.0 * across,
+            "and not above or below: {sideways:.5} against {across:.5}"
+        );
         // And it fades smoothly: along its row, out from the square's edge to the frame's, each texel no
         // brighter than the one before. Taps either side of each pass reached a distance more ways than
         // one, and beaded the streak.
         let row: Vec<f32> = (middle + 4..n).map(|x| at(x, middle)).collect();
-        let rises = row.windows(2).filter(|w| w[1] > w[0] * 1.001 + 1e-7).count();
+        let rises = row
+            .windows(2)
+            .filter(|w| w[1] > w[0] * 1.001 + 1e-7)
+            .count();
         assert_eq!(rises, 0, "the streak fades smoothly out from the light, {rises} texels brighter than the one before");
-        let off = chain(1024, 16, (512, 512), 0.7, super::LensFlare::default()).expect("the adapter was there");
-        assert!(off.flare.iter().all(|&v| v == 0.0), "without streaks or ghosts the flare is black");
-        let faint = chain(1024, 16, (512, 512), 0.7, streaks.with_streak_threshold(100.0)).expect("the adapter was there");
-        assert!(faint.flare.iter().all(|&v| v == 0.0), "under the streaks' threshold, the square does not streak");
+        let off = chain(1024, 16, (512, 512), 0.7, super::LensFlare::default())
+            .expect("the adapter was there");
+        assert!(
+            off.flare.iter().all(|&v| v == 0.0),
+            "without streaks or ghosts the flare is black"
+        );
+        let faint = chain(
+            1024,
+            16,
+            (512, 512),
+            0.7,
+            streaks.with_streak_threshold(100.0),
+        )
+        .expect("the adapter was there");
+        assert!(
+            faint.flare.iter().all(|&v| v == 0.0),
+            "under the streaks' threshold, the square does not streak"
+        );
     }
 
     /// The chain for 1080p: seven levels, from half the frame down to eight texels on the short side.
@@ -1952,7 +2672,11 @@ mod bloom_tests {
     fn a_1080p_frame_blooms_through_seven_levels() {
         assert_eq!(super::bloom_levels(1920, 1080), ((960, 540), 7));
         assert_eq!(super::bloom_levels(1, 1), ((1, 1), 1));
-        assert_eq!(super::bloom_levels(16, 16).1, 1, "a level of eight is where it stops");
+        assert_eq!(
+            super::bloom_levels(16, 16).1,
+            1,
+            "a level of eight is where it stops"
+        );
         assert_eq!(super::bloom_levels(32, 32).1, 2);
     }
 }

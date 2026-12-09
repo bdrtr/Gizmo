@@ -48,7 +48,9 @@ use gizmo::core::archetype::Archetype;
 use gizmo::core::component::{Component, StorageType};
 use gizmo::core::component_key::ComponentKey;
 use gizmo::core::query::{Query, QueryData, ReadOnlyQuery, With, WorldQuery};
-use gizmo::core::system::{AccessInfo, In, IntoSystemConfig, Phase, ResMut, SystemParam, SystemParamFetchError, SystemPipe};
+use gizmo::core::system::{
+    AccessInfo, In, IntoSystemConfig, Phase, ResMut, SystemParam, SystemParamFetchError, SystemPipe,
+};
 use gizmo::core::World;
 use gizmo::prelude::*;
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
@@ -83,7 +85,11 @@ unsafe impl<T: Component> SystemParam for Count<T> {
     type Item<'w> = Count<T>;
     type State = ();
 
-    fn fetch<'w>(world: &'w World, _dt: f32, _state: &'w mut ()) -> Result<Count<T>, SystemParamFetchError> {
+    fn fetch<'w>(
+        world: &'w World,
+        _dt: f32,
+        _state: &'w mut (),
+    ) -> Result<Count<T>, SystemParamFetchError> {
         Ok(Count(world.query::<&T>().iter().count(), PhantomData))
     }
 
@@ -111,11 +117,17 @@ unsafe impl<T: Component> WorldQuery for Has<T> {
     type Item<'w> = bool;
     type Slice<'w> = ();
 
-    unsafe fn fetch_raw<'w>(world: &'w World, arch: &Archetype, _tick: u32) -> Option<Self::Fetch<'w>> {
+    unsafe fn fetch_raw<'w>(
+        world: &'w World,
+        arch: &Archetype,
+        _tick: u32,
+    ) -> Option<Self::Fetch<'w>> {
         let key = ComponentKey::of::<T>();
         Some(match T::storage_type() {
             StorageType::Table => HasFetch::Archetype(arch.has_component(key)),
-            StorageType::SparseSet => world.sparse_set(key).map_or(HasFetch::Archetype(false), |set| HasFetch::Sparse(set)),
+            StorageType::SparseSet => world
+                .sparse_set(key)
+                .map_or(HasFetch::Archetype(false), |set| HasFetch::Sparse(set)),
         })
     }
     fn check_aliasing(_types: &mut Vec<(ComponentKey, bool)>) {}
@@ -129,7 +141,12 @@ unsafe impl<T: Component> WorldQuery for Has<T> {
             HasFetch::Sparse(set) => unsafe { (*set).contains(entity_id) },
         }
     }
-    unsafe fn filter_row<'w>(_fetch: Self::Fetch<'w>, _row: usize, _entity_id: u32, _tick: u32) -> bool {
+    unsafe fn filter_row<'w>(
+        _fetch: Self::Fetch<'w>,
+        _row: usize,
+        _entity_id: u32,
+        _tick: u32,
+    ) -> bool {
         true
     }
     unsafe fn get_slice<'w>(_fetch: Self::Fetch<'w>, _len: usize) -> Self::Slice<'w> {}
@@ -211,7 +228,10 @@ fn main() {
                         ui.heading("ECS genişletme noktaları");
                         ui.label("dördü de dışarıdan yazılabiliyor ya da var");
                         ui.separator();
-                        ui.label(format!("Count<Spinner> (kendi parametremiz): {}", c.counted));
+                        ui.label(format!(
+                            "Count<Spinner> (kendi parametremiz): {}",
+                            c.counted
+                        ));
                         ui.label(format!(
                             "Has<Frozen> (kendi sorgu terimimiz): {} dönen · {} donmuş",
                             c.spinning, c.frozen
@@ -228,7 +248,11 @@ fn main() {
 }
 
 /// Kendi parametremiz ve kendi sorgu terimimiz, yerleşik olanların yanında.
-fn counted(spinners: Count<Spinner>, cubes: Query<Has<Frozen>, With<Spinner>>, mut counters: ResMut<Counters>) {
+fn counted(
+    spinners: Count<Spinner>,
+    cubes: Query<Has<Frozen>, With<Spinner>>,
+    mut counters: ResMut<Counters>,
+) {
     counters.frame += 1;
     counters.counted = spinners.0;
     counters.frozen = cubes.iter().filter(|&frozen| frozen).count();
@@ -248,7 +272,11 @@ fn counted(spinners: Count<Spinner>, cubes: Query<Has<Frozen>, With<Spinner>>, m
 
 /// Boru hattının ilk ucu: dönen (donmamış) küplerin ortalama x'i.
 fn mean_x(cubes: Query<(&Transform, Has<Frozen>), With<Spinner>>) -> f32 {
-    let xs: Vec<f32> = cubes.iter().filter(|(_, frozen)| !frozen).map(|(t, _)| t.position.x).collect();
+    let xs: Vec<f32> = cubes
+        .iter()
+        .filter(|(_, frozen)| !frozen)
+        .map(|(t, _)| t.position.x)
+        .collect();
     if xs.is_empty() {
         0.0
     } else {

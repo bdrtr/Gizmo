@@ -45,7 +45,11 @@ pub fn wav_from_samples(samples: &[f32], sample_rate: u32) -> Vec<u8> {
     v.extend_from_slice(b"data");
     v.extend_from_slice(&data_len.to_le_bytes());
     for &s in samples {
-        let s = if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 };
+        let s = if s.is_finite() {
+            s.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
         v.extend_from_slice(&((s * i16::MAX as f32).round() as i16).to_le_bytes());
     }
     v
@@ -108,7 +112,15 @@ impl Blip {
     /// A `seconds`-long `wave` at `hz`, no slide, at half volume with a 5 ms attack.
     #[must_use]
     pub fn new(wave: Wave, hz: f32, seconds: f32) -> Self {
-        Self { wave, start_hz: hz, end_hz: hz, seconds, attack: 0.005, volume: 0.5, sustain: false }
+        Self {
+            wave,
+            start_hz: hz,
+            end_hz: hz,
+            seconds,
+            attack: 0.005,
+            volume: 0.5,
+            sustain: false,
+        }
     }
 
     /// Slides the pitch to `end_hz` over the sound.
@@ -207,13 +219,34 @@ mod tests {
     /// its own start — what a loop needs; the default decays to silence.
     #[test]
     fn a_sustained_blip_holds_its_level_and_loops_cleanly() {
-        let held = Blip::new(Wave::Saw, 70.0, 1.0).with_volume(0.5).sustained().samples(7_000);
-        let tail = held[held.len() - 100..].iter().fold(0.0f32, |m, s| m.max(s.abs()));
-        assert!(tail > 0.45, "the end of a sustained sound is still loud: {tail}");
+        let held = Blip::new(Wave::Saw, 70.0, 1.0)
+            .with_volume(0.5)
+            .sustained()
+            .samples(7_000);
+        let tail = held[held.len() - 100..]
+            .iter()
+            .fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(
+            tail > 0.45,
+            "the end of a sustained sound is still loud: {tail}"
+        );
         // 70 cycles in a second at 7 kHz: a cycle is exactly 100 samples, the loop seamless.
-        assert!((held[50] - held[150]).abs() < 1e-3 && (held[50] - held[6950]).abs() < 1e-3, "{} {} {}", held[50], held[150], held[6950]);
-        let decayed = Blip::new(Wave::Saw, 70.0, 1.0).with_volume(0.5).samples(7_000);
-        assert!(decayed[decayed.len() - 100..].iter().all(|s| s.abs() < 0.01), "a plain blip fades out");
+        assert!(
+            (held[50] - held[150]).abs() < 1e-3 && (held[50] - held[6950]).abs() < 1e-3,
+            "{} {} {}",
+            held[50],
+            held[150],
+            held[6950]
+        );
+        let decayed = Blip::new(Wave::Saw, 70.0, 1.0)
+            .with_volume(0.5)
+            .samples(7_000);
+        assert!(
+            decayed[decayed.len() - 100..]
+                .iter()
+                .all(|s| s.abs() < 0.01),
+            "a plain blip fades out"
+        );
     }
     use rodio::{Decoder, Source};
     use std::io::Cursor;
@@ -249,11 +282,25 @@ mod tests {
     /// peak is the volume.
     #[test]
     fn a_blip_has_its_length_its_peak_and_no_clicks() {
-        for wave in [Wave::Sine, Wave::Square, Wave::Triangle, Wave::Saw, Wave::Noise] {
+        for wave in [
+            Wave::Sine,
+            Wave::Square,
+            Wave::Triangle,
+            Wave::Saw,
+            Wave::Noise,
+        ] {
             let s = Blip::new(wave, 440.0, 0.25).with_volume(0.6).samples(8_000);
             assert_eq!(s.len(), 2_000, "{wave:?}");
-            assert!(s[0].abs() < 0.6 * 0.05, "{wave:?} starts with a click: {}", s[0]);
-            assert!(s[s.len() - 1].abs() < 0.6 * 0.01, "{wave:?} ends with a click: {}", s[s.len() - 1]);
+            assert!(
+                s[0].abs() < 0.6 * 0.05,
+                "{wave:?} starts with a click: {}",
+                s[0]
+            );
+            assert!(
+                s[s.len() - 1].abs() < 0.6 * 0.01,
+                "{wave:?} ends with a click: {}",
+                s[s.len() - 1]
+            );
             let peak = s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(peak <= 0.6 + 1e-6 && peak > 0.3, "{wave:?} peak {peak}");
         }
@@ -263,17 +310,32 @@ mod tests {
     /// than at the start, in the ratio of the pitches.
     #[test]
     fn a_slide_raises_the_pitch_across_the_sound() {
-        let s = Blip::new(Wave::Sine, 200.0, 1.0).with_slide(1600.0).with_attack(0.0).samples(32_000);
-        let crossings = |w: &[f32]| w.windows(2).filter(|p| (p[0] < 0.0) != (p[1] < 0.0)).count();
+        let s = Blip::new(Wave::Sine, 200.0, 1.0)
+            .with_slide(1600.0)
+            .with_attack(0.0)
+            .samples(32_000);
+        let crossings = |w: &[f32]| {
+            w.windows(2)
+                .filter(|p| (p[0] < 0.0) != (p[1] < 0.0))
+                .count()
+        };
         let tenth = s.len() / 10;
         let early = crossings(&s[..tenth]) as f32;
         let late = crossings(&s[s.len() - tenth..]) as f32;
         // Over the first tenth the pitch runs 200 → ~246 Hz, over the last ~1300 → 1600 Hz:
         // about six times as many crossings.
         assert!(late / early > 4.5, "early {early}, late {late}");
-        let flat = Blip::new(Wave::Sine, 200.0, 1.0).with_attack(0.0).samples(32_000);
-        let (fe, fl) = (crossings(&flat[..tenth]) as f32, crossings(&flat[flat.len() - tenth..]) as f32);
-        assert!((fe - fl).abs() <= 2.0, "no slide, yet {fe} vs {fl} crossings");
+        let flat = Blip::new(Wave::Sine, 200.0, 1.0)
+            .with_attack(0.0)
+            .samples(32_000);
+        let (fe, fl) = (
+            crossings(&flat[..tenth]) as f32,
+            crossings(&flat[flat.len() - tenth..]) as f32,
+        );
+        assert!(
+            (fe - fl).abs() <= 2.0,
+            "no slide, yet {fe} vs {fl} crossings"
+        );
     }
 
     /// Noise is reproducible, and actually noisy — not stuck, not periodic at the redraw rate.
@@ -285,8 +347,15 @@ mod tests {
         // Sign changes, not distinct values: the envelope alone makes every sample distinct, so a
         // generator stuck on one value would pass a distinctness check. Redrawn every other
         // sample, about a quarter of neighbouring pairs should change sign.
-        let flips = a.windows(2).filter(|p| (p[0] < 0.0) != (p[1] < 0.0)).count();
-        assert!(flips > a.len() / 8, "only {flips} sign changes in {} samples", a.len());
+        let flips = a
+            .windows(2)
+            .filter(|p| (p[0] < 0.0) != (p[1] < 0.0))
+            .count();
+        assert!(
+            flips > a.len() / 8,
+            "only {flips} sign changes in {} samples",
+            a.len()
+        );
     }
 
     #[test]
@@ -294,6 +363,9 @@ mod tests {
         let wav = Blip::new(Wave::Square, 880.0, 0.1).wav();
         let decoder = Decoder::new(Cursor::new(wav)).expect("decodes");
         assert_eq!(decoder.sample_rate().get(), DEFAULT_SAMPLE_RATE);
-        assert_eq!(decoder.count(), (0.1 * DEFAULT_SAMPLE_RATE as f32).round() as usize);
+        assert_eq!(
+            decoder.count(),
+            (0.1 * DEFAULT_SAMPLE_RATE as f32).round() as usize
+        );
     }
 }

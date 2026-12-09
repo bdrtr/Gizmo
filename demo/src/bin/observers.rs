@@ -268,19 +268,23 @@ fn main() {
             // yayınlayan da onları tanımıyor — yayının anlamı bu. İkisi de aynı `trigger_global`
             // çağrısının İÇİNDE koşuyor, bir kare sonra değil.
             let settled = fuse.settled.clone();
-            scene.world.observe_global::<ChainSettled, _>(move |_world, e: &ChainSettled| {
-                *settled.lock().expect("sayaç kilidi") = Some((e.exploded, e.rings));
-            });
-            scene.world.observe_global::<ChainSettled, _>(|_world, e: &ChainSettled| {
-                if std::env::var("GIZMO_OBSERVER_SELFTEST").is_ok() {
-                    gizmo::gizmo_log!(
-                        Info,
-                        "HEDEFSİZ olay · zincir durdu · {} mayın · {} halka",
-                        e.exploded,
-                        e.rings
-                    );
-                }
-            });
+            scene
+                .world
+                .observe_global::<ChainSettled, _>(move |_world, e: &ChainSettled| {
+                    *settled.lock().expect("sayaç kilidi") = Some((e.exploded, e.rings));
+                });
+            scene
+                .world
+                .observe_global::<ChainSettled, _>(|_world, e: &ChainSettled| {
+                    if std::env::var("GIZMO_OBSERVER_SELFTEST").is_ok() {
+                        gizmo::gizmo_log!(
+                            Info,
+                            "HEDEFSİZ olay · zincir durdu · {} mayın · {} halka",
+                            e.exploded,
+                            e.rings
+                        );
+                    }
+                });
 
             // Çıkarma tarafı — 2026-08-24'e kadar burada ham bir `register_on_remove` kancası
             // vardı, çünkü `On<Remove, T>` hiçbir yere dağıtılmıyordu.
@@ -319,18 +323,12 @@ fn main() {
                         report.mines, report.exploded, report.rings
                     ));
                     ui.separator();
-                    ui.label(format!(
-                        "On<Insert, Mine>  : {} ekleme",
-                        report.indexed
-                    ));
+                    ui.label(format!("On<Insert, Mine>  : {} ekleme", report.indexed));
                     ui.label(format!(
                         "On<Replace, Mine> : {} üzerine yazma",
                         report.replaced
                     ));
-                    ui.label(format!(
-                        "On<Remove, Mine>  : {} çıkarma",
-                        report.removed
-                    ));
+                    ui.label(format!("On<Remove, Mine>  : {} çıkarma", report.removed));
                     ui.label(format!(
                         "tarlaya KABARAN olay: {} (tek dinleyici)",
                         report.bubbled
@@ -383,7 +381,12 @@ fn aim_at_ground(
     if mx < 0.0 || my < 0.0 || mx > window.width || my > window.height {
         return;
     }
-    let ray = camera.screen_to_ray((mx, my), (window.width, window.height), camera_pos, camera_rot);
+    let ray = camera.screen_to_ray(
+        (mx, my),
+        (window.width, window.height),
+        camera_pos,
+        camera_rot,
+    );
     let origin = Vec3::from(ray.origin);
     let direction = Vec3::from(ray.direction);
     if direction.y.abs() < 1e-5 {
@@ -438,9 +441,14 @@ fn drive_chain(world: &mut gizmo::core::World, clicked: bool) {
         sync_report(world, &fuse, false);
         // Zincir bu noktada bitti: `trigger_explode` özyinelemesi döndü. Hedefsiz olay burada
         // yayınlanıyor — ve iki abone de bu çağrının içinde koşuyor.
-        let done = world.get_resource::<Report>().map(|r| (r.exploded, r.rings));
+        let done = world
+            .get_resource::<Report>()
+            .map(|r| (r.exploded, r.rings));
         if let Some((exploded, rings)) = done {
-            world.trigger_global(ChainSettled { exploded, rings: rings.max(1) });
+            world.trigger_global(ChainSettled {
+                exploded,
+                rings: rings.max(1),
+            });
         }
         let report = world.get_resource::<Report>().map(|r| r.clone());
         if let Some(r) = report {
@@ -470,7 +478,10 @@ fn drive_chain(world: &mut gizmo::core::World, clicked: bool) {
             continue;
         };
         let mine = world
-            .query::<(Entity, &Mine)>().iter().find(|(e, _)| (*e).id() == *id).map(|(_, m)| *m);
+            .query::<(Entity, &Mine)>()
+            .iter()
+            .find(|(e, _)| (*e).id() == *id)
+            .map(|(_, m)| *m);
         let Some(mine) = mine else { continue };
         if mine.exploded {
             continue;
@@ -517,7 +528,9 @@ fn drive_chain(world: &mut gizmo::core::World, clicked: bool) {
     // Kuyruk kipinde zincir, yeni halka üretmeyen halkada duruyor. Aynı hedefsiz olay, aynı iki
     // abone — kip değişince yayının kendisi değişmiyor, yalnız ne zaman yayınlandığı değişiyor.
     if last_ring {
-        let done = world.get_resource::<Report>().map(|r| (r.exploded, r.rings));
+        let done = world
+            .get_resource::<Report>()
+            .map(|r| (r.exploded, r.rings));
         if let Some((exploded, rings)) = done {
             world.trigger_global(ChainSettled { exploded, rings });
         }
@@ -539,13 +552,22 @@ fn drive_chain(world: &mut gizmo::core::World, clicked: bool) {
 fn explode_now(world: &mut gizmo::core::World, entity: gizmo::core::entity::Entity) {
     let id = entity.id();
     let mine = world
-        .query::<(Entity, &Mine)>().iter().find(|(e, _)| (*e).id() == id).map(|(_, m)| *m);
+        .query::<(Entity, &Mine)>()
+        .iter()
+        .find(|(e, _)| (*e).id() == id)
+        .map(|(_, m)| *m);
     let Some(mine) = mine else { return };
     if mine.exploded {
         return;
     }
 
-    world.add_component(entity, Mine { exploded: true, ..mine });
+    world.add_component(
+        entity,
+        Mine {
+            exploded: true,
+            ..mine
+        },
+    );
     {
         let mut query = world.query_mut::<&mut Material>();
         if let Some(mut material) = query.get_mut(entity) {
@@ -572,7 +594,10 @@ fn explode_now(world: &mut gizmo::core::World, entity: gizmo::core::entity::Enti
         // dönüyor ama yürüyüş sürüyor. İlk ölçümde bu, kuyruk kipinin 26 kabarmasını anında
         // kipte 73'e çıkarmıştı: aynı zincir, üç katı olay.
         let still_armed = world
-            .query::<(Entity, &Mine)>().iter().find(|(e, _)| *e == other).map(|(_, m)| !m.exploded)
+            .query::<(Entity, &Mine)>()
+            .iter()
+            .find(|(e, _)| *e == other)
+            .map(|(_, m)| !m.exploded)
             .unwrap_or(false);
         if !still_armed {
             continue;
@@ -589,10 +614,7 @@ fn trigger_explode(world: &mut gizmo::core::World, entity: gizmo::core::entity::
 }
 
 /// `point`'i yarıçapı içine alan sağlam mayın.
-fn mine_under(
-    world: &gizmo::core::World,
-    point: Vec3,
-) -> Option<gizmo::core::entity::Entity> {
+fn mine_under(world: &gizmo::core::World, point: Vec3) -> Option<gizmo::core::entity::Entity> {
     let query = world.query::<(Entity, &Mine)>();
     for (entity, mine) in query.iter() {
         if !mine.exploded && (mine.position - point).length() <= mine.radius {
@@ -603,10 +625,7 @@ fn mine_under(
 }
 
 /// Merkeze en yakın sağlam mayın.
-fn nearest_mine(
-    world: &gizmo::core::World,
-    point: Vec3,
-) -> Option<gizmo::core::entity::Entity> {
+fn nearest_mine(world: &gizmo::core::World, point: Vec3) -> Option<gizmo::core::entity::Entity> {
     let query = world.query::<(Entity, &Mine)>();
     let mut best: Option<(f32, u32)> = None;
     for (entity, mine) in query.iter() {
@@ -625,11 +644,10 @@ fn nearest_mine(
 /// Defteri sayaçlardan doldurur.
 fn sync_report(world: &mut gizmo::core::World, fuse: &Fuse, advanced: bool) {
     let (mines, exploded) = {
- let q = world
-        .query::<&Mine>();
-            let all: Vec<Mine> = q.iter().copied().collect();
-            (all.len(), all.iter().filter(|m| m.exploded).count())
-        };
+        let q = world.query::<&Mine>();
+        let all: Vec<Mine> = q.iter().copied().collect();
+        (all.len(), all.iter().filter(|m| m.exploded).count())
+    };
     let bubbled = *fuse.bubbled.lock().expect("sayaç kilidi");
     let indexed = *fuse.indexed.lock().expect("sayaç kilidi");
     let replaced = *fuse.replaced.lock().expect("sayaç kilidi");
@@ -740,4 +758,3 @@ fn build_field(
         });
     }
 }
-

@@ -1,9 +1,7 @@
-
 use crate::editor_state::EditorState;
 use egui;
 use gizmo_core::World;
 use gizmo_physics_core::Transform;
-
 
 /// The transform rows: position, rotation in degrees, and scale.
 pub fn draw_transform_section(
@@ -15,51 +13,109 @@ pub fn draw_transform_section(
     // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
     let mut transforms = unsafe { world.query_unchecked::<&mut Transform>() };
     let old_t = transforms.get_mut(entity_id).map(|t| *t);
-    
+
     // Pointer status check for Drag operations
     let pointer_down = ui.input(|i| i.pointer.any_down());
     let mut changed = false;
 
     if let Some(mut t) = transforms.get_mut(entity_id) {
-        let _is_interacting_with_transform = egui::CollapsingHeader::new(crate::theme::section_title("Transform"))
-            .default_open(true)
-            .show(ui, |ui| {
-                ui.label("Pozisyon:");
-                ui.horizontal(|ui| {
-                    ui.label("X");
-                    if ui.add(egui::DragValue::new(&mut t.position.x).speed(0.1)).changed() { changed = true; }
-                    ui.label("Y");
-                    if ui.add(egui::DragValue::new(&mut t.position.y).speed(0.1)).changed() { changed = true; }
-                    ui.label("Z");
-                    if ui.add(egui::DragValue::new(&mut t.position.z).speed(0.1)).changed() { changed = true; }
-                });
+        let _is_interacting_with_transform =
+            egui::CollapsingHeader::new(crate::theme::section_title("Transform"))
+                .default_open(true)
+                .show(ui, |ui| {
+                    ui.label("Pozisyon:");
+                    ui.horizontal(|ui| {
+                        ui.label("X");
+                        if ui
+                            .add(egui::DragValue::new(&mut t.position.x).speed(0.1))
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        ui.label("Y");
+                        if ui
+                            .add(egui::DragValue::new(&mut t.position.y).speed(0.1))
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        ui.label("Z");
+                        if ui
+                            .add(egui::DragValue::new(&mut t.position.z).speed(0.1))
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                    });
 
-                ui.label("Rotasyon (Euler°):");
-                let (mut rx, mut ry, mut rz) = quat_to_euler_deg(t.rotation);
-                let old_euler = (rx, ry, rz);
-                ui.horizontal(|ui| {
-                    ui.label("X");
-                    if ui.add(egui::DragValue::new(&mut rx).speed(1.0).suffix("°")).changed() { changed = true; }
-                    ui.label("Y");
-                    if ui.add(egui::DragValue::new(&mut ry).speed(1.0).suffix("°")).changed() { changed = true; }
-                    ui.label("Z");
-                    if ui.add(egui::DragValue::new(&mut rz).speed(1.0).suffix("°")).changed() { changed = true; }
-                });
-                if (rx, ry, rz) != old_euler {
-                    t.rotation = euler_deg_to_quat(rx, ry, rz);
-                    changed = true;
-                }
+                    ui.label("Rotasyon (Euler°):");
+                    let (mut rx, mut ry, mut rz) = quat_to_euler_deg(t.rotation);
+                    let old_euler = (rx, ry, rz);
+                    ui.horizontal(|ui| {
+                        ui.label("X");
+                        if ui
+                            .add(egui::DragValue::new(&mut rx).speed(1.0).suffix("°"))
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        ui.label("Y");
+                        if ui
+                            .add(egui::DragValue::new(&mut ry).speed(1.0).suffix("°"))
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        ui.label("Z");
+                        if ui
+                            .add(egui::DragValue::new(&mut rz).speed(1.0).suffix("°"))
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                    });
+                    if (rx, ry, rz) != old_euler {
+                        t.rotation = euler_deg_to_quat(rx, ry, rz);
+                        changed = true;
+                    }
 
-                ui.label("Ölçek:");
-                ui.horizontal(|ui| {
-                    ui.label("X");
-                    if ui.add(egui::DragValue::new(&mut t.scale.x).speed(0.05).range(0.01..=100.0)).changed() { changed = true; }
-                    ui.label("Y");
-                    if ui.add(egui::DragValue::new(&mut t.scale.y).speed(0.05).range(0.01..=100.0)).changed() { changed = true; }
-                    ui.label("Z");
-                    if ui.add(egui::DragValue::new(&mut t.scale.z).speed(0.05).range(0.01..=100.0)).changed() { changed = true; }
+                    ui.label("Ölçek:");
+                    ui.horizontal(|ui| {
+                        ui.label("X");
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut t.scale.x)
+                                    .speed(0.05)
+                                    .range(0.01..=100.0),
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        ui.label("Y");
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut t.scale.y)
+                                    .speed(0.05)
+                                    .range(0.01..=100.0),
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        ui.label("Z");
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut t.scale.z)
+                                    .speed(0.05)
+                                    .range(0.01..=100.0),
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                    });
                 });
-            });
 
         if changed {
             t.update_local_matrix();
@@ -73,7 +129,7 @@ pub fn draw_transform_section(
             }
             _ => Vec::new(),
         };
-        
+
         // --- UNDO/REDO TRACKING (INSPECTOR) ---
         if pointer_down && changed && state.inspector_drag_original_transforms.is_empty() {
             // Sürükleme (drag) işlemi başladı, asıl transformları yedekle — the edited entity's as it was
@@ -84,9 +140,16 @@ pub fn draw_transform_section(
                 recorded.extend(crate::carried_bodies::bodies_under(world, ent, &selection));
             }
             for ent in recorded {
-                let original_t = if ent == entity_id { old_t } else { transforms.get_mut(ent).map(|t| *t) };
+                let original_t = if ent == entity_id {
+                    old_t
+                } else {
+                    transforms.get_mut(ent).map(|t| *t)
+                };
                 if let Some(original_t) = original_t {
-                    state.inspector_drag_original_transforms.entry(ent).or_insert(original_t);
+                    state
+                        .inspector_drag_original_transforms
+                        .entry(ent)
+                        .or_insert(original_t);
                 }
             }
         } else if !pointer_down && !state.inspector_drag_original_transforms.is_empty() {
@@ -101,8 +164,15 @@ pub fn draw_transform_section(
             }
             if !undo_changes.is_empty() {
                 let count = undo_changes.len();
-                state.history.push(crate::history::EditorAction::TransformsChanged { changes: undo_changes });
-                state.status_message = format!("💾 {} obje Inspector'dan değiştirildi (Undo: Ctrl+Z)", count);
+                state
+                    .history
+                    .push(crate::history::EditorAction::TransformsChanged {
+                        changes: undo_changes,
+                    });
+                state.status_message = format!(
+                    "💾 {} obje Inspector'dan değiştirildi (Undo: Ctrl+Z)",
+                    count
+                );
             }
         }
         // Klavye ile tekil girişler (text box edit) için:
@@ -111,15 +181,20 @@ pub fn draw_transform_section(
             if let Some(old_transform) = old_t {
                 let mut undo_changes = vec![(entity_id, old_transform, *t)];
                 undo_changes.extend(carried.iter().copied());
-                
+
                 // Çoklu seçim varsa diğerlerinin de son halini kaydetmeliyiz.
                 // Not: Delta hesaplaması hemen aşağıda olduğu için, onların yeni t'sini bir sonraki kareye bırakamayız.
                 // Bu yüzden keyboard input için basit tutuyoruz.
-                state.history.push(crate::history::EditorAction::TransformsChanged { changes: undo_changes });
-                state.status_message = "💾 Obje Inspector'dan değiştirildi (Undo: Ctrl+Z)".to_string();
+                state
+                    .history
+                    .push(crate::history::EditorAction::TransformsChanged {
+                        changes: undo_changes,
+                    });
+                state.status_message =
+                    "💾 Obje Inspector'dan değiştirildi (Undo: Ctrl+Z)".to_string();
             }
         }
-        
+
         ui.separator();
         for (body, _, next) in carried {
             if let Some(mut b) = transforms.get_mut(body) {
@@ -135,21 +210,42 @@ pub fn draw_transform_section(
                 let delta_pos = new_t.position - old.position;
                 let delta_rot = new_t.rotation * old.rotation.inverse();
                 let delta_scale = gizmo_math::Vec3::new(
-                    if old.scale.x != 0.0 { new_t.scale.x / old.scale.x } else { 1.0 },
-                    if old.scale.y != 0.0 { new_t.scale.y / old.scale.y } else { 1.0 },
-                    if old.scale.z != 0.0 { new_t.scale.z / old.scale.z } else { 1.0 },
+                    if old.scale.x != 0.0 {
+                        new_t.scale.x / old.scale.x
+                    } else {
+                        1.0
+                    },
+                    if old.scale.y != 0.0 {
+                        new_t.scale.y / old.scale.y
+                    } else {
+                        1.0
+                    },
+                    if old.scale.z != 0.0 {
+                        new_t.scale.z / old.scale.z
+                    } else {
+                        1.0
+                    },
                 );
 
-                let others: Vec<_> = state.selection.entities.iter().copied().filter(|&e| e != entity_id).collect();
+                let others: Vec<_> = state
+                    .selection
+                    .entities
+                    .iter()
+                    .copied()
+                    .filter(|&e| e != entity_id)
+                    .collect();
                 let selection: Vec<_> = state.selection.entities.iter().copied().collect();
                 for e in others {
-                    let Some(before) = transforms.get_mut(e).map(|t| *t) else { continue };
+                    let Some(before) = transforms.get_mut(e).map(|t| *t) else {
+                        continue;
+                    };
                     let mut after = before;
                     after.position += delta_pos;
                     after.rotation = delta_rot * after.rotation;
                     after.scale *= delta_scale;
                     after.update_local_matrix();
-                    let carried = crate::carried_bodies::carried(world, e, &before, &after, &selection);
+                    let carried =
+                        crate::carried_bodies::carried(world, e, &before, &after, &selection);
                     if let Some(mut other_t) = transforms.get_mut(e) {
                         *other_t = after;
                     }
@@ -164,7 +260,6 @@ pub fn draw_transform_section(
     }
 }
 
-
 /// A quaternion as Euler angles in degrees, for display.
 ///
 /// The decomposition is not unique — several triples name the same rotation, and at gimbal lock
@@ -174,7 +269,6 @@ pub fn quat_to_euler_deg(q: gizmo_math::Quat) -> (f32, f32, f32) {
     let (x, y, z) = q.to_euler(gizmo_math::EulerRot::XYZ);
     (x.to_degrees(), y.to_degrees(), z.to_degrees())
 }
-
 
 /// Euler angles in degrees back to a unit quaternion — the inverse of
 /// [`quat_to_euler_deg`], up to the ambiguity described there.
@@ -197,7 +291,10 @@ mod tests {
         fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Pos2)>) {
             match shape {
                 egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
-                egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect().center())),
+                egui::Shape::Text(t) => out.push((
+                    t.galley.text().to_string(),
+                    t.visual_bounding_rect().center(),
+                )),
                 _ => {}
             }
         }
@@ -214,38 +311,76 @@ mod tests {
         use gizmo_core::hierarchy::HierarchyExt;
         let mut world = World::new();
         let group = world.spawn_bundle((Transform::new(Vec3::ZERO),));
-        let body = world.spawn_bundle((Transform::new(Vec3::new(0.0, 2.0, 0.0)), gizmo_physics_rigid::components::RigidBody::new(1.0, true)));
+        let body = world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, 2.0, 0.0)),
+            gizmo_physics_rigid::components::RigidBody::new(1.0, true),
+        ));
         world.add_child(group, body);
         let mut state = EditorState::default();
         state.select_exclusive(group);
         let ctx = egui::Context::default();
         let frame = |events: Vec<egui::Event>, state: &mut EditorState| {
-            let output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| draw_transform_section(ui, &world, group, state));
+            let output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| draw_transform_section(ui, &world, group, state),
+            );
             let found = texts(&output.shapes);
             output.drop_without_applying_deltas();
             found
         };
         // The first number after the "Pozisyon:" row's "X" is Position X.
         let shown = frame(vec![], &mut state);
-        let x_label = shown.iter().position(|(t, _)| t == "X").expect("the X label");
+        let x_label = shown
+            .iter()
+            .position(|(t, _)| t == "X")
+            .expect("the X label");
         let at = shown[x_label + 1].1;
-        let pointer = |pos: egui::Pos2, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let pointer = |pos: egui::Pos2, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
         frame(vec![egui::Event::PointerMoved(at)], &mut state);
         frame(vec![pointer(at, true)], &mut state);
         for dx in [5.0, 10.0, 15.0, 20.0] {
-            frame(vec![egui::Event::PointerMoved(at + egui::vec2(dx, 0.0))], &mut state);
+            frame(
+                vec![egui::Event::PointerMoved(at + egui::vec2(dx, 0.0))],
+                &mut state,
+            );
         }
         frame(vec![pointer(at + egui::vec2(20.0, 0.0), false)], &mut state);
         frame(vec![], &mut state);
 
         let read = |world: &World, e| *world.get::<Transform>(e).unwrap();
         let (g, b) = (read(&world, group), read(&world, body));
-        assert!(g.position.x > 0.1, "the drag did not move the group: {}", g.position);
-        assert!(b.position.abs_diff_eq(Vec3::new(g.position.x, 2.0, 0.0), 1e-4), "the body stayed behind: {} (group at {})", b.position, g.position);
+        assert!(
+            g.position.x > 0.1,
+            "the drag did not move the group: {}",
+            g.position
+        );
+        assert!(
+            b.position
+                .abs_diff_eq(Vec3::new(g.position.x, 2.0, 0.0), 1e-4),
+            "the body stayed behind: {} (group at {})",
+            b.position,
+            g.position
+        );
         assert!(state.history.can_undo(), "the drag is not in the history");
         state.history.undo(&mut world);
-        assert_eq!(read(&world, group).position, Vec3::ZERO, "the undo missed the drag's first frame");
-        assert_eq!(read(&world, body).position, Vec3::new(0.0, 2.0, 0.0), "the undo left the body where it was carried");
+        assert_eq!(
+            read(&world, group).position,
+            Vec3::ZERO,
+            "the undo missed the drag's first frame"
+        );
+        assert_eq!(
+            read(&world, body).position,
+            Vec3::new(0.0, 2.0, 0.0),
+            "the undo left the body where it was carried"
+        );
     }
 
     /// Checks whether two quaternions represent the SAME rotation by rotating the three basis
@@ -338,5 +473,3 @@ mod tests {
         assert_same_rotation(q_full, Quat::IDENTITY, 1e-4);
     }
 }
-
-

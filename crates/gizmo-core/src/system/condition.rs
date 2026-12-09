@@ -181,7 +181,11 @@ where
     A: IntoCondition<PA>,
     B: IntoCondition<PB>,
 {
-    Or { a, b, _params: std::marker::PhantomData }
+    Or {
+        a,
+        b,
+        _params: std::marker::PhantomData,
+    }
 }
 
 /// `a && b`, as one condition.
@@ -195,7 +199,11 @@ where
     A: IntoCondition<PA>,
     B: IntoCondition<PB>,
 {
-    And { a, b, _params: std::marker::PhantomData }
+    And {
+        a,
+        b,
+        _params: std::marker::PhantomData,
+    }
 }
 
 /// `!c`.
@@ -205,7 +213,10 @@ pub fn not<P, C>(c: C) -> Not<C, P>
 where
     C: IntoCondition<P>,
 {
-    Not { inner: c, _params: std::marker::PhantomData }
+    Not {
+        inner: c,
+        _params: std::marker::PhantomData,
+    }
 }
 
 impl<A, B, PA, PB> IntoCondition<Combined<PA, PB>> for Or<A, B, PA, PB>
@@ -346,7 +357,10 @@ pub trait DistributiveRunIfExt<Params> {
     /// `cond` is cloned once per member, so a stateful `FnMut` predicate ends up with one
     /// independent copy of its state per system in the tuple, not one copy shared by all of
     /// them: a condition counting its own invocations counts per member.
-    fn distributive_run_if<ParamC, Cond: IntoCondition<ParamC> + Clone + Send + Sync + 'static>(self, cond: Cond) -> Box<dyn System>;
+    fn distributive_run_if<ParamC, Cond: IntoCondition<ParamC> + Clone + Send + Sync + 'static>(
+        self,
+        cond: Cond,
+    ) -> Box<dyn System>;
 }
 
 macro_rules! impl_distributive_run_if {
@@ -405,7 +419,6 @@ impl_distributive_run_if!(P1 S1 0, P2 S2 1, P3 S3 2, P4 S4 3, P5 S5 4, P6 S6 5);
 impl_distributive_run_if!(P1 S1 0, P2 S2 1, P3 S3 2, P4 S4 3, P5 S5 4, P6 S6 5, P7 S7 6);
 impl_distributive_run_if!(P1 S1 0, P2 S2 1, P3 S3 2, P4 S4 3, P5 S5 4, P6 S6 5, P7 S7 6, P8 S8 7);
 
-
 #[cfg(test)]
 mod combinator_tests {
     use super::*;
@@ -453,10 +466,9 @@ mod combinator_tests {
             [(0, false, 0), (20, false, 1), (0, true, 1), (20, true, 1)]
         {
             let mut world = world_with(score, paused);
-            let system = count_runs.into_system().run_if_sys(or(
-                |s: Res<Score>| s.0 > 10,
-                |p: Res<Paused>| p.0,
-            ));
+            let system = count_runs
+                .into_system()
+                .run_if_sys(or(|s: Res<Score>| s.0 > 10, |p: Res<Paused>| p.0));
             assert_eq!(
                 runs_of(system, &mut world),
                 expected,
@@ -472,15 +484,20 @@ mod combinator_tests {
             [(0, false, 0), (20, false, 0), (0, true, 0), (20, true, 1)]
         {
             let mut world = world_with(score, paused);
-            let system = count_runs.into_system().run_if_sys(and(
-                |s: Res<Score>| s.0 > 10,
-                |p: Res<Paused>| p.0,
-            ));
-            assert_eq!(runs_of(system, &mut world), expected, "and: {score}/{paused}");
+            let system = count_runs
+                .into_system()
+                .run_if_sys(and(|s: Res<Score>| s.0 > 10, |p: Res<Paused>| p.0));
+            assert_eq!(
+                runs_of(system, &mut world),
+                expected,
+                "and: {score}/{paused}"
+            );
         }
         for (paused, expected) in [(false, 1), (true, 0)] {
             let mut world = world_with(0, paused);
-            let system = count_runs.into_system().run_if_sys(not(|p: Res<Paused>| p.0));
+            let system = count_runs
+                .into_system()
+                .run_if_sys(not(|p: Res<Paused>| p.0));
             assert_eq!(runs_of(system, &mut world), expected, "not: {paused}");
         }
     }
@@ -535,14 +552,10 @@ mod combinator_tests {
             s.0 += 1;
         }
 
-        for writer in [
-            writes_paused.into_config(),
-            writes_score.into_config(),
-        ] {
-            let guarded = count_runs.into_system().run_if_sys(or(
-                |s: Res<Score>| s.0 > 10,
-                |p: Res<Paused>| p.0,
-            ));
+        for writer in [writes_paused.into_config(), writes_score.into_config()] {
+            let guarded = count_runs
+                .into_system()
+                .run_if_sys(or(|s: Res<Score>| s.0 > 10, |p: Res<Paused>| p.0));
             let mut schedule = Schedule::new();
             schedule.add_di_system(guarded.into_config());
             schedule.add_di_system(writer);
@@ -569,10 +582,9 @@ mod combinator_tests {
             u.0 += 1;
         }
 
-        let typed = count_runs.into_system().run_if_sys(or(
-            |s: Res<Score>| s.0 > 10,
-            |p: Res<Paused>| p.0,
-        ));
+        let typed = count_runs
+            .into_system()
+            .run_if_sys(or(|s: Res<Score>| s.0 > 10, |p: Res<Paused>| p.0));
         let mut schedule = Schedule::new();
         schedule.add_di_system(typed.into_config());
         schedule.add_di_system(untouched.into_config());
@@ -610,9 +622,13 @@ mod combinator_tests {
                 |s: Res<Score>| s.0 == 0,
             )
         };
-        for (score, paused, expected) in
-            [(0, false, 1), (0, true, 1), (20, false, 1), (20, true, 0), (5, true, 0)]
-        {
+        for (score, paused, expected) in [
+            (0, false, 1),
+            (0, true, 1),
+            (20, false, 1),
+            (20, true, 0),
+            (5, true, 0),
+        ] {
             let mut world = world_with(score, paused);
             let system = count_runs.into_system().run_if_sys(build());
             assert_eq!(runs_of(system, &mut world), expected, "{score}/{paused}");
@@ -632,7 +648,9 @@ mod combinator_tests {
     #[test]
     fn the_typed_path_takes_a_parameter_closure_at_all() {
         let mut world = world_with(20, false);
-        let system = count_runs.into_system().run_if_sys(|s: Res<Score>| s.0 > 10);
+        let system = count_runs
+            .into_system()
+            .run_if_sys(|s: Res<Score>| s.0 > 10);
         assert_eq!(runs_of(system, &mut world), 1);
     }
 }

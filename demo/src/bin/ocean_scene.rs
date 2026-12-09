@@ -69,12 +69,9 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> DemoState {
 
     // Kamera
     world.spawn_bundle((
-        Transform::new(Vec3::new(8.0, 6.0, 12.0)).with_rotation(Camera::rotation_from(-PI / 4.0, -0.3)),
-        Camera::new(
-            std::f32::consts::FRAC_PI_3,
-            0.1,
-            5000.0,
-            true),
+        Transform::new(Vec3::new(8.0, 6.0, 12.0))
+            .with_rotation(Camera::rotation_from(-PI / 4.0, -0.3)),
+        Camera::new(std::f32::consts::FRAC_PI_3, 0.1, 5000.0, true),
         gizmo::core::EntityName("Main Camera".into()),
     ));
 
@@ -429,8 +426,11 @@ fn fracture(world: &mut World, _state: &mut DemoState, _dt: f32, _input: &Input)
             world.despawn(ent_id); // Orijinal objeyi yok et
 
             // Voronoi Shatter ile objeyi rastgele parçalara böl
-            let chunks =
-                gizmo::physics::fracture::voronoi_shatter(Vec3::splat(0.5), 5, 42 + ent_id.id() as u64);
+            let chunks = gizmo::physics::fracture::voronoi_shatter(
+                Vec3::splat(0.5),
+                5,
+                42 + ent_id.id() as u64,
+            );
 
             for chunk in chunks {
                 // Parçalar için GPU Vertex'lerini unroll (indices üzerinden)

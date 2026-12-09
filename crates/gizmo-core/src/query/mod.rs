@@ -7,8 +7,8 @@
 //! Filters (`With`, `Without`, `Changed`, `Added`) narrow the match without contributing
 //! data. Note which ones are per-ROW rather than per-archetype: the chunked iterators cannot
 //! serve those and reject them up front.
-use crate::component_key::ComponentKey;
 use crate::archetype::Archetype;
+use crate::component_key::ComponentKey;
 use crate::world::World;
 use std::marker::PhantomData;
 
@@ -16,9 +16,9 @@ mod default_filters;
 mod fetch;
 mod iter;
 
+pub use access::{QueryCombinations, QueryCombinationsMut};
 pub use default_filters::DefaultQueryFilters;
 pub use fetch::{FetchComponent, Mut};
-pub use access::{QueryCombinations, QueryCombinationsMut};
 pub use iter::{QueryChunksIter, QueryIter};
 
 /// Why [`Query::single`] / [`Query::single_mut`] found no one answer.
@@ -138,7 +138,11 @@ pub unsafe trait WorldQuery {
 
     /// # Safety
     /// The archetype must be valid and the returned fetch pointer must stay valid for the whole lifetime of the archetype.
-    unsafe fn fetch_raw<'w>(world: &'w World, arch: &Archetype, system_tick: u32) -> Option<Self::Fetch<'w>>;
+    unsafe fn fetch_raw<'w>(
+        world: &'w World,
+        arch: &Archetype,
+        system_tick: u32,
+    ) -> Option<Self::Fetch<'w>>;
 
     /// Appends this query's component access to `types` as `(TypeId, is_mut)` pairs, and
     /// **panics** if the accumulated set would be unsound.
@@ -173,7 +177,12 @@ pub unsafe trait WorldQuery {
 
     /// # Safety
     /// A valid fetch and a `row` within the archetype's bounds must be supplied.
-    unsafe fn filter_row<'w>(fetch: Self::Fetch<'w>, row: usize, entity_id: u32, system_tick: u32) -> bool;
+    unsafe fn filter_row<'w>(
+        fetch: Self::Fetch<'w>,
+        row: usize,
+        entity_id: u32,
+        system_tick: u32,
+    ) -> bool;
 
     /// # Safety
     /// The `len` value must not exceed the archetype's element count.
@@ -457,7 +466,6 @@ pub struct Query<'w, D: QueryData, F: QueryFilter = ()> {
     _marker: PhantomData<(D, F)>,
 }
 
-
 // =========================================================================
 // ALIASING & IMPLS
 // =========================================================================
@@ -636,13 +644,20 @@ macro_rules! impl_presence_filter {
 
 // SAFETY: `&T`/`&mut T` read or write `T`'s column (or sparse set) at the row asked and nothing else,
 // and declare it with the mutability `FetchComponent::IS_MUT` gives; one row's item is that row's slot.
-unsafe impl<T0: FetchComponent> WorldQuery for T0 where T0::Component: crate::component::Component {
+unsafe impl<T0: FetchComponent> WorldQuery for T0
+where
+    T0::Component: crate::component::Component,
+{
     type StaticType = T0::Component;
     type Fetch<'w> = T0::Fetch<'w>;
     type Item<'w> = T0::Item<'w>;
     type Slice<'w> = T0::Slice<'w>;
 
-    unsafe fn fetch_raw<'w>(world: &'w World, arch: &Archetype, tick: u32) -> Option<Self::Fetch<'w>> {
+    unsafe fn fetch_raw<'w>(
+        world: &'w World,
+        arch: &Archetype,
+        tick: u32,
+    ) -> Option<Self::Fetch<'w>> {
         T0::fetch_raw(world, arch, tick)
     }
     fn check_aliasing(types: &mut Vec<(ComponentKey, bool)>) {
@@ -656,7 +671,12 @@ unsafe impl<T0: FetchComponent> WorldQuery for T0 where T0::Component: crate::co
         T0::get_item(fetch, row, entity_id)
     }
 
-    unsafe fn filter_row<'w>(fetch: Self::Fetch<'w>, _row: usize, entity_id: u32, _tick: u32) -> bool {
+    unsafe fn filter_row<'w>(
+        fetch: Self::Fetch<'w>,
+        _row: usize,
+        entity_id: u32,
+        _tick: u32,
+    ) -> bool {
         // SparseSet bileşenleri için `matches_archetype` her arketipte `true` döndüğünden
         // satır-başı varlık kontrolü ŞART (yoksa get_item sparse set'i sınır-dışı indeksler).
         // Table depolamada `contains_entity` daima `true`.
@@ -697,7 +717,10 @@ unsafe impl<T0: FetchComponent> WorldQuery for T0 where T0::Component: crate::co
 /// refuses the sparse filters); over `Table` storage a chunk is the whole column or `None`.
 // SAFETY: as `F`, declared the same, over the archetypes where `F` may be absent; `StaticType` is
 // `Option<..>`, distinct from `F`'s because the predicate is.
-unsafe impl<F: FetchComponent> WorldQuery for Option<F> where F::Component: crate::component::Component {
+unsafe impl<F: FetchComponent> WorldQuery for Option<F>
+where
+    F::Component: crate::component::Component,
+{
     // Not `F::Component`: that key belongs to `&T`, whose archetype predicate is narrower, and
     // two queries sharing a cache key must share the predicate.
     type StaticType = Option<F::Component>;
@@ -705,7 +728,11 @@ unsafe impl<F: FetchComponent> WorldQuery for Option<F> where F::Component: crat
     type Item<'w> = Option<F::Item<'w>>;
     type Slice<'w> = Option<F::Slice<'w>>;
 
-    unsafe fn fetch_raw<'w>(world: &'w World, arch: &Archetype, tick: u32) -> Option<Self::Fetch<'w>> {
+    unsafe fn fetch_raw<'w>(
+        world: &'w World,
+        arch: &Archetype,
+        tick: u32,
+    ) -> Option<Self::Fetch<'w>> {
         // Always admitted; the inner `None` is "this archetype has no such column".
         Some(F::fetch_raw(world, arch, tick))
     }
@@ -723,7 +750,12 @@ unsafe impl<F: FetchComponent> WorldQuery for Option<F> where F::Component: crat
             _ => None,
         }
     }
-    unsafe fn filter_row<'w>(_fetch: Self::Fetch<'w>, _row: usize, _entity_id: u32, _tick: u32) -> bool {
+    unsafe fn filter_row<'w>(
+        _fetch: Self::Fetch<'w>,
+        _row: usize,
+        _entity_id: u32,
+        _tick: u32,
+    ) -> bool {
         true
     }
     unsafe fn get_slice<'w>(fetch: Self::Fetch<'w>, len: usize) -> Self::Slice<'w> {
@@ -731,7 +763,8 @@ unsafe impl<F: FetchComponent> WorldQuery for Option<F> where F::Component: crat
     }
     fn has_row_filter() -> bool {
         // A sparse column is per entity, not per archetype: there is no slice to hand out.
-        <F::Component as crate::component::Component>::storage_type() == crate::component::StorageType::SparseSet
+        <F::Component as crate::component::Component>::storage_type()
+            == crate::component::StorageType::SparseSet
     }
 }
 // SAFETY: yields `Option<&T>` and declares a read.
@@ -769,7 +802,11 @@ unsafe impl WorldQuery for IgnoreDefaultFilters {
     type Item<'w> = ();
     type Slice<'w> = ();
 
-    unsafe fn fetch_raw<'w>(_world: &'w World, _arch: &Archetype, _tick: u32) -> Option<Self::Fetch<'w>> {
+    unsafe fn fetch_raw<'w>(
+        _world: &'w World,
+        _arch: &Archetype,
+        _tick: u32,
+    ) -> Option<Self::Fetch<'w>> {
         Some(())
     }
     fn check_aliasing(_types: &mut Vec<(ComponentKey, bool)>) {}
@@ -804,7 +841,11 @@ unsafe impl WorldQuery for crate::entity::Entity {
     type Item<'w> = crate::entity::Entity;
     type Slice<'w> = &'w [crate::entity::Entity];
 
-    unsafe fn fetch_raw<'w>(_world: &'w World, arch: &Archetype, _tick: u32) -> Option<Self::Fetch<'w>> {
+    unsafe fn fetch_raw<'w>(
+        _world: &'w World,
+        arch: &Archetype,
+        _tick: u32,
+    ) -> Option<Self::Fetch<'w>> {
         Some(arch.entities().as_ptr())
     }
     fn check_aliasing(_types: &mut Vec<(ComponentKey, bool)>) {}
@@ -977,7 +1018,11 @@ unsafe impl<T1: WorldQuery, T2: WorldQuery> WorldQuery for Or<T1, T2> {
     type Item<'w> = ();
     type Slice<'w> = ();
 
-    unsafe fn fetch_raw<'w>(world: &'w World, arch: &Archetype, tick: u32) -> Option<Self::Fetch<'w>> {
+    unsafe fn fetch_raw<'w>(
+        world: &'w World,
+        arch: &Archetype,
+        tick: u32,
+    ) -> Option<Self::Fetch<'w>> {
         // Fetch each operand only where it applies; `matches_archetype` gates which
         // operand can contribute, and a `Some` fetch is the per-archetype proof of that.
         let f1 = if T1::matches_archetype(arch) {
@@ -1004,7 +1049,12 @@ unsafe impl<T1: WorldQuery, T2: WorldQuery> WorldQuery for Or<T1, T2> {
         T1::matches_archetype(arch) || T2::matches_archetype(arch)
     }
 
-    unsafe fn filter_row<'w>(fetch: Self::Fetch<'w>, row: usize, entity_id: u32, tick: u32) -> bool {
+    unsafe fn filter_row<'w>(
+        fetch: Self::Fetch<'w>,
+        row: usize,
+        entity_id: u32,
+        tick: u32,
+    ) -> bool {
         // A row passes `Or` if EITHER applicable operand accepts it. `matches_archetype`
         // alone is not enough: sparse `With` matches every archetype and Changed/Added do
         // their whole test here, so the per-row `filter_row` MUST be consulted.
@@ -1016,7 +1066,12 @@ unsafe impl<T1: WorldQuery, T2: WorldQuery> WorldQuery for Or<T1, T2> {
             .is_some_and(|f| T2::filter_row(f, row, entity_id, tick));
         a || b
     }
-    unsafe fn get_item<'w>(_fetch: Self::Fetch<'w>, _row: usize, _entity_id: u32) -> Self::Item<'w> {}
+    unsafe fn get_item<'w>(
+        _fetch: Self::Fetch<'w>,
+        _row: usize,
+        _entity_id: u32,
+    ) -> Self::Item<'w> {
+    }
     unsafe fn get_slice<'w>(_fetch: Self::Fetch<'w>, _len: usize) -> Self::Slice<'w> {}
 
     fn has_row_filter() -> bool {
@@ -1031,7 +1086,6 @@ unsafe impl<T1: WorldQuery, T2: WorldQuery> WorldQuery for Or<T1, T2> {
         T1::ignores_default_filters() || T2::ignores_default_filters()
     }
 }
-
 
 // `impl Query` access/iteration methods live in `access`; the unit tests in `tests`.
 mod access;

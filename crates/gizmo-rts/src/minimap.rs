@@ -78,8 +78,18 @@ impl MinimapArea {
     /// the origin is not finite, or the canvas has no pixels.
     #[must_use]
     pub fn new(origin: Vec2, size: Vec2, width: u32, height: u32) -> Option<Self> {
-        let ok = origin.is_finite() && size.is_finite() && size.x > 0.0 && size.y > 0.0 && width > 0 && height > 0;
-        ok.then_some(Self { origin, size, width, height })
+        let ok = origin.is_finite()
+            && size.is_finite()
+            && size.x > 0.0
+            && size.y > 0.0
+            && width > 0
+            && height > 0;
+        ok.then_some(Self {
+            origin,
+            size,
+            width,
+            height,
+        })
     }
 
     /// As [`new`](Self::new), centred on the world origin — as `SightGrid::centred` and
@@ -146,7 +156,8 @@ impl MinimapArea {
     #[must_use]
     pub fn pixel_of(&self, at: Vec2) -> Option<(u32, u32)> {
         let p = self.world_to_pixel(at).floor();
-        let inside = p.x >= 0.0 && p.y >= 0.0 && p.x < self.width as f32 && p.y < self.height as f32;
+        let inside =
+            p.x >= 0.0 && p.y >= 0.0 && p.x < self.width as f32 && p.y < self.height as f32;
         inside.then_some((p.x as u32, p.y as u32))
     }
 
@@ -178,13 +189,23 @@ impl CellLayout {
     #[must_use]
     pub fn new(origin: Vec2, cell: f32, width: u32, depth: u32) -> Option<Self> {
         let ok = origin.is_finite() && cell.is_finite() && cell > 0.0 && width > 0 && depth > 0;
-        ok.then_some(Self { origin, cell, width, depth })
+        ok.then_some(Self {
+            origin,
+            cell,
+            width,
+            depth,
+        })
     }
 
     /// The layout of a sight grid's cells.
     #[must_use]
     pub fn of_sight(sight: &SightGrid) -> Self {
-        Self { origin: sight.origin(), cell: sight.cell(), width: sight.width(), depth: sight.depth() }
+        Self {
+            origin: sight.origin(),
+            cell: sight.cell(),
+            width: sight.width(),
+            depth: sight.depth(),
+        }
     }
 
     /// How many cells, so how many values a grid in this layout holds.
@@ -204,10 +225,19 @@ impl CellLayout {
 /// columns in runs over one cell each, `(first, past the last, cell along X)`, and `rows[y]` the cell
 /// along Z — `u32::MAX` off the grid. A run is one value, so its pixels go in a loop the compiler can
 /// widen.
-fn sample(area: &MinimapArea, layout: &CellLayout, runs: &mut Vec<(usize, usize, u32)>, rows: &mut Vec<u32>) {
+fn sample(
+    area: &MinimapArea,
+    layout: &CellLayout,
+    runs: &mut Vec<(usize, usize, u32)>,
+    rows: &mut Vec<u32>,
+) {
     let index = |world: f32, origin: f32, count: u32| {
         let i = ((world - origin) / layout.cell).floor();
-        if i >= 0.0 && i < count as f32 { i as u32 } else { u32::MAX }
+        if i >= 0.0 && i < count as f32 {
+            i as u32
+        } else {
+            u32::MAX
+        }
     };
     runs.clear();
     for x in 0..area.width {
@@ -218,7 +248,9 @@ fn sample(area: &MinimapArea, layout: &CellLayout, runs: &mut Vec<(usize, usize,
         }
     }
     rows.clear();
-    rows.extend((0..area.height).map(|y| index(area.pixel_centre(0, y).y, layout.origin.y, layout.depth)));
+    rows.extend(
+        (0..area.height).map(|y| index(area.pixel_centre(0, y).y, layout.origin.y, layout.depth)),
+    );
 }
 
 /// `x / 255` rounded down, for `x` below 65 536 — without a division.
@@ -241,7 +273,12 @@ impl Over {
     #[inline]
     fn new(colour: [u8; 4]) -> Self {
         let a = u32::from(colour[3]);
-        Self { pre: [0, 1, 2].map(|i| u32::from(colour[i]) * a + 127), keep: 255 - a, alpha: colour[3], colour }
+        Self {
+            pre: [0, 1, 2].map(|i| u32::from(colour[i]) * a + 127),
+            keep: 255 - a,
+            alpha: colour[3],
+            colour,
+        }
     }
 
     /// This colour over every pixel of `pixels`. In `u16`, which every sum here fits (at most
@@ -249,11 +286,20 @@ impl Over {
     fn lay_run(&self, pixels: &mut [u8]) {
         match self.alpha {
             0 => {}
-            255 => pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|px| *px = self.colour),
+            255 => pixels
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .for_each(|px| *px = self.colour),
             a => {
                 let div = |x: u16| (x + 1 + (x >> 8)) >> 8;
                 let k = self.keep as u16;
-                let pre = [self.pre[0] as u16, self.pre[1] as u16, self.pre[2] as u16, 127];
+                let pre = [
+                    self.pre[0] as u16,
+                    self.pre[1] as u16,
+                    self.pre[2] as u16,
+                    127,
+                ];
                 let lift = [0, 0, 0, u16::from(a)];
                 for px in pixels.as_chunks_mut::<4>().0.iter_mut() {
                     for i in 0..4 {
@@ -271,7 +317,9 @@ impl Over {
             0 => {}
             255 => dst.copy_from_slice(&self.colour),
             a => {
-                let Ok(px) = <&mut [u8; 4]>::try_from(dst) else { return };
+                let Ok(px) = <&mut [u8; 4]>::try_from(dst) else {
+                    return;
+                };
                 let k = self.keep;
                 *px = [
                     div255(self.pre[0] + u32::from(px[0]) * k) as u8,
@@ -300,7 +348,12 @@ fn draw_line(rgba: &mut [u8], width: u32, height: u32, from: Vec2, to: Vec2, col
     let (max_x, max_y) = (width as f32 - 1e-3, height as f32 - 1e-3);
     let d = to - from;
     let (mut t0, mut t1) = (0.0f32, 1.0f32);
-    for (p, q) in [(-d.x, from.x), (d.x, max_x - from.x), (-d.y, from.y), (d.y, max_y - from.y)] {
+    for (p, q) in [
+        (-d.x, from.x),
+        (d.x, max_x - from.x),
+        (-d.y, from.y),
+        (d.y, max_y - from.y),
+    ] {
         if p == 0.0 {
             if q < 0.0 {
                 return;
@@ -343,7 +396,9 @@ pub struct MinimapCanvas {
 /// Its area only: a quarter of a megabyte of pixels is not a debug line.
 impl std::fmt::Debug for MinimapCanvas {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MinimapCanvas").field("area", &self.area).finish_non_exhaustive()
+        f.debug_struct("MinimapCanvas")
+            .field("area", &self.area)
+            .finish_non_exhaustive()
     }
 }
 
@@ -352,7 +407,14 @@ impl MinimapCanvas {
     #[must_use]
     pub fn new(area: MinimapArea) -> Self {
         let black: Vec<u8> = [0, 0, 0, 255].repeat(area.width as usize * area.height as usize);
-        Self { area, base: black.clone(), pixels: black, runs: Vec::new(), rows: Vec::new(), texels: Vec::new() }
+        Self {
+            area,
+            base: black.clone(),
+            pixels: black,
+            runs: Vec::new(),
+            rows: Vec::new(),
+            texels: Vec::new(),
+        }
     }
 
     /// The ground it shows and its size in pixels.
@@ -367,7 +429,10 @@ impl MinimapCanvas {
     pub fn set_base(&mut self, mut colour: impl FnMut(Vec2) -> [u8; 4]) {
         let area = self.area;
         for (i, px) in self.base.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let (x, y) = ((i % area.width as usize) as u32, (i / area.width as usize) as u32);
+            let (x, y) = (
+                (i % area.width as usize) as u32,
+                (i / area.width as usize) as u32,
+            );
             px.copy_from_slice(&colour(area.pixel_centre(x, y)));
         }
     }
@@ -399,7 +464,10 @@ impl MinimapCanvas {
     pub fn tint(&mut self, mut colour: impl FnMut(Vec2) -> [u8; 4]) {
         let area = self.area;
         for (i, px) in self.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let (x, y) = ((i % area.width as usize) as u32, (i / area.width as usize) as u32);
+            let (x, y) = (
+                (i % area.width as usize) as u32,
+                (i / area.width as usize) as u32,
+            );
             blend(px, colour(area.pixel_centre(x, y)));
         }
     }
@@ -440,7 +508,15 @@ impl MinimapCanvas {
             return;
         }
         sample(&self.area, &layout, &mut self.runs, &mut self.rows);
-        shade_rows(&mut self.pixels, self.area.width as usize, &self.runs, &self.rows, layout.width as usize, texels, outside);
+        shade_rows(
+            &mut self.pixels,
+            self.area.width as usize,
+            &self.runs,
+            &self.rows,
+            layout.width as usize,
+            texels,
+            outside,
+        );
     }
 
     /// The fog: [`shade`](Self::shade) by what `player` knows in `sight` — each cell's colour scaled
@@ -454,7 +530,15 @@ impl MinimapCanvas {
         sight.write_texels(player, shades, &mut self.texels);
         let layout = CellLayout::of_sight(sight);
         sample(&self.area, &layout, &mut self.runs, &mut self.rows);
-        shade_rows(&mut self.pixels, self.area.width as usize, &self.runs, &self.rows, layout.width as usize, &self.texels, shades[0]);
+        shade_rows(
+            &mut self.pixels,
+            self.area.width as usize,
+            &self.runs,
+            &self.rows,
+            layout.width as usize,
+            &self.texels,
+            shades[0],
+        );
     }
 
     /// A filled square `size` pixels across, centred on world point `at`, laid over by `colour`'s
@@ -469,10 +553,17 @@ impl MinimapCanvas {
         let (left, top) = ((p.x - half).round(), (p.y - half).round());
         let (w, h) = (self.area.width as f32, self.area.height as f32);
         let (x0, y0) = (left.clamp(0.0, w) as usize, top.clamp(0.0, h) as usize);
-        let (x1, y1) = ((left + size as f32).clamp(0.0, w) as usize, (top + size as f32).clamp(0.0, h) as usize);
+        let (x1, y1) = (
+            (left + size as f32).clamp(0.0, w) as usize,
+            (top + size as f32).clamp(0.0, h) as usize,
+        );
         let (width, over) = (self.area.width as usize, Over::new(colour));
         for y in y0..y1 {
-            for px in self.pixels[(y * width + x0) * 4..(y * width + x1) * 4].as_chunks_mut::<4>().0.iter_mut() {
+            for px in self.pixels[(y * width + x0) * 4..(y * width + x1) * 4]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+            {
                 over.lay(px);
             }
         }
@@ -481,7 +572,14 @@ impl MinimapCanvas {
     /// A one-pixel line between two world points, cut to the canvas.
     pub fn line(&mut self, from: Vec2, to: Vec2, colour: [u8; 4]) {
         let (a, b) = (self.area.world_to_pixel(from), self.area.world_to_pixel(to));
-        draw_line(&mut self.pixels, self.area.width, self.area.height, a, b, colour);
+        draw_line(
+            &mut self.pixels,
+            self.area.width,
+            self.area.height,
+            a,
+            b,
+            colour,
+        );
     }
 
     /// The four sides of a quadrilateral of world points, in order — the ground the camera's window
@@ -500,7 +598,14 @@ impl MinimapCanvas {
         out.extend_from_slice(&self.pixels);
         let pixel = corners.map(|c| self.area.world_to_pixel(c));
         for i in 0..4 {
-            draw_line(out, self.area.width, self.area.height, pixel[i], pixel[(i + 1) % 4], colour);
+            draw_line(
+                out,
+                self.area.width,
+                self.area.height,
+                pixel[i],
+                pixel[(i + 1) % 4],
+                colour,
+            );
         }
     }
 
@@ -521,7 +626,12 @@ impl MinimapCanvas {
     pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
         (x < self.area.width && y < self.area.height).then(|| {
             let at = (y as usize * self.area.width as usize + x as usize) * 4;
-            [self.pixels[at], self.pixels[at + 1], self.pixels[at + 2], self.pixels[at + 3]]
+            [
+                self.pixels[at],
+                self.pixels[at + 1],
+                self.pixels[at + 2],
+                self.pixels[at + 3],
+            ]
         })
     }
 
@@ -534,11 +644,23 @@ impl MinimapCanvas {
 }
 
 /// [`MinimapCanvas::shade`]'s pass, over sampled columns and rows.
-fn shade_rows(pixels: &mut [u8], width: usize, runs: &[(usize, usize, u32)], rows: &[u32], cells_across: usize, texels: &[u8], outside: u8) {
+fn shade_rows(
+    pixels: &mut [u8],
+    width: usize,
+    runs: &[(usize, usize, u32)],
+    rows: &[u32],
+    cells_across: usize,
+    texels: &[u8],
+    outside: u8,
+) {
     // In `u16`, as `Over::lay_run`: c × t + 127 + 255 fits.
     let darken = |run: &mut [u8], t: u8| match t {
         255 => {}
-        0 => run.as_chunks_mut::<4>().0.iter_mut().for_each(|px| px[..3].fill(0)),
+        0 => run
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .for_each(|px| px[..3].fill(0)),
         t => {
             let t = u16::from(t);
             for px in run.as_chunks_mut::<4>().0.iter_mut() {
@@ -557,7 +679,14 @@ fn shade_rows(pixels: &mut [u8], width: usize, runs: &[(usize, usize, u32)], row
         }
         let line = &texels[row as usize * cells_across..][..cells_across];
         for &(from, to, column) in runs {
-            darken(&mut out[from * 4..to * 4], if column == u32::MAX { outside } else { line[column as usize] });
+            darken(
+                &mut out[from * 4..to * 4],
+                if column == u32::MAX {
+                    outside
+                } else {
+                    line[column as usize]
+                },
+            );
         }
     }
 }
@@ -575,35 +704,75 @@ mod tests {
     #[test]
     fn world_and_pixels_map_both_ways_with_north_up() {
         let a = area();
-        assert_eq!(a.fraction_to_world(Vec2::ZERO), Vec2::new(-50.0, -25.0), "top-left is the smallest x and z");
+        assert_eq!(
+            a.fraction_to_world(Vec2::ZERO),
+            Vec2::new(-50.0, -25.0),
+            "top-left is the smallest x and z"
+        );
         assert_eq!(a.fraction_to_world(Vec2::ONE), Vec2::new(50.0, 25.0));
-        assert_eq!(a.world_to_pixel(Vec2::new(0.0, 0.0)), Vec2::new(100.0, 50.0));
+        assert_eq!(
+            a.world_to_pixel(Vec2::new(0.0, 0.0)),
+            Vec2::new(100.0, 50.0)
+        );
         assert_eq!(a.pixel_centre(0, 0), Vec2::new(-49.75, -24.75));
         assert_eq!(a.pixel_of(Vec2::new(-49.9, -24.9)), Some((0, 0)));
         assert_eq!(a.pixel_of(Vec2::new(49.9, 24.9)), Some((199, 99)));
-        assert_eq!(a.pixel_of(Vec2::new(50.0, 0.0)), None, "the far edge is off");
+        assert_eq!(
+            a.pixel_of(Vec2::new(50.0, 0.0)),
+            None,
+            "the far edge is off"
+        );
         assert_eq!(a.pixel_of(Vec2::new(-60.0, 0.0)), None);
-        for p in [Vec2::new(3.3, -7.1), Vec2::new(-49.0, 24.0), Vec2::new(80.0, -90.0)] {
-            assert!(a.pixel_to_world(a.world_to_pixel(p)).distance(p) < 1e-4, "{p:?}");
-            assert!(a.fraction_to_world(a.world_to_fraction(p)).distance(p) < 1e-4, "{p:?}");
+        for p in [
+            Vec2::new(3.3, -7.1),
+            Vec2::new(-49.0, 24.0),
+            Vec2::new(80.0, -90.0),
+        ] {
+            assert!(
+                a.pixel_to_world(a.world_to_pixel(p)).distance(p) < 1e-4,
+                "{p:?}"
+            );
+            assert!(
+                a.fraction_to_world(a.world_to_fraction(p)).distance(p) < 1e-4,
+                "{p:?}"
+            );
         }
         assert!(MinimapArea::new(Vec2::ZERO, Vec2::new(0.0, 1.0), 4, 4).is_none());
         assert!(MinimapArea::new(Vec2::ZERO, Vec2::ONE, 0, 4).is_none());
         assert!(MinimapArea::new(Vec2::NAN, Vec2::ONE, 4, 4).is_none());
-        assert_eq!(MinimapArea::centred(Vec2::new(100.0, 50.0), 200, 100), Some(area()));
+        assert_eq!(
+            MinimapArea::centred(Vec2::new(100.0, 50.0), 200, 100),
+            Some(area())
+        );
     }
 
     #[test]
     fn the_base_is_kept_and_each_clear_starts_from_it() {
         let mut c = MinimapCanvas::new(area());
         assert_eq!(c.pixel(5, 5), Some([0, 0, 0, 255]), "black before a base");
-        c.set_base(|p| if p.x < 0.0 { [10, 20, 30, 255] } else { [200, 100, 50, 255] });
+        c.set_base(|p| {
+            if p.x < 0.0 {
+                [10, 20, 30, 255]
+            } else {
+                [200, 100, 50, 255]
+            }
+        });
         c.clear();
-        assert_eq!(c.pixel_at_world(Vec2::new(-10.0, 0.0)), Some([10, 20, 30, 255]));
-        assert_eq!(c.pixel_at_world(Vec2::new(10.0, 0.0)), Some([200, 100, 50, 255]));
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(-10.0, 0.0)),
+            Some([10, 20, 30, 255])
+        );
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(10.0, 0.0)),
+            Some([200, 100, 50, 255])
+        );
         c.icon(Vec2::new(10.0, 0.0), 4, [255; 4]);
         c.clear();
-        assert_eq!(c.pixel_at_world(Vec2::new(10.0, 0.0)), Some([200, 100, 50, 255]), "the icon is gone, the base stays");
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(10.0, 0.0)),
+            Some([200, 100, 50, 255]),
+            "the icon is gone, the base stays"
+        );
         assert!(!c.set_base_rgba(&[1, 2, 3]), "a picture of another size");
         assert!(c.set_base_rgba(&[7; 200 * 100 * 4]));
         c.clear();
@@ -619,15 +788,37 @@ mod tests {
         // Two by one cells of 50 m: west owned by 1, east by nobody (0) — and a value past the palette.
         let layout = CellLayout::new(Vec2::new(-50.0, -25.0), 50.0, 2, 1).unwrap();
         c.tint_cells(layout, &[1, 0], &[[0, 0, 0, 0], [255, 0, 0, 128]]);
-        assert_eq!(c.pixel_at_world(Vec2::new(-20.0, 0.0)), Some([178, 50, 50, 255]), "half red over grey");
-        assert_eq!(c.pixel_at_world(Vec2::new(20.0, 0.0)), Some([100, 100, 100, 255]), "a clear colour lays nothing");
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(-20.0, 0.0)),
+            Some([178, 50, 50, 255]),
+            "half red over grey"
+        );
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(20.0, 0.0)),
+            Some([100, 100, 100, 255]),
+            "a clear colour lays nothing"
+        );
         c.tint_cells(layout, &[9, 9], &[[0; 4]]);
-        assert_eq!(c.pixel_at_world(Vec2::new(20.0, 0.0)), Some([100, 100, 100, 255]), "past the palette");
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(20.0, 0.0)),
+            Some([100, 100, 100, 255]),
+            "past the palette"
+        );
         c.tint_cells(layout, &[1], &[[0; 4], [255, 0, 0, 255]]);
-        assert_eq!(c.pixel_at_world(Vec2::new(-20.0, 0.0)), Some([178, 50, 50, 255]), "cells of the wrong length: nothing");
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(-20.0, 0.0)),
+            Some([178, 50, 50, 255]),
+            "cells of the wrong length: nothing"
+        );
         c.tint(|p| if p.y > 0.0 { [0, 0, 255, 255] } else { [0; 4] });
-        assert_eq!(c.pixel_at_world(Vec2::new(20.0, 10.0)), Some([0, 0, 255, 255]));
-        assert_eq!(c.pixel_at_world(Vec2::new(20.0, -10.0)), Some([100, 100, 100, 255]));
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(20.0, 10.0)),
+            Some([0, 0, 255, 255])
+        );
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(20.0, -10.0)),
+            Some([100, 100, 100, 255])
+        );
     }
 
     /// A grid coarser than the canvas, offset from it and smaller: each pixel takes the cell under
@@ -643,10 +834,26 @@ mod tests {
         texels[0] = 0; // cell (0, 0): x -40..-32, z -20..-12
         texels[2 * 10 + 5] = 110; // cell (5, 2): x 0..8, z -4..4
         c.shade(layout, &texels, 0);
-        assert_eq!(c.pixel_at_world(Vec2::new(-36.0, -16.0)), Some([0, 0, 0, 255]), "unexplored");
-        assert_eq!(c.pixel_at_world(Vec2::new(4.0, 0.0)), Some([86, 86, 86, 255]), "explored: 200 × 110 / 255");
-        assert_eq!(c.pixel_at_world(Vec2::new(20.0, 10.0)), Some([200, 200, 200, 255]), "visible: as is");
-        assert_eq!(c.pixel_at_world(Vec2::new(-45.0, 0.0)), Some([0, 0, 0, 255]), "off the grid: outside");
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(-36.0, -16.0)),
+            Some([0, 0, 0, 255]),
+            "unexplored"
+        );
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(4.0, 0.0)),
+            Some([86, 86, 86, 255]),
+            "explored: 200 × 110 / 255"
+        );
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(20.0, 10.0)),
+            Some([200, 200, 200, 255]),
+            "visible: as is"
+        );
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(-45.0, 0.0)),
+            Some([0, 0, 0, 255]),
+            "off the grid: outside"
+        );
         assert_eq!(c.pixel_at_world(Vec2::new(0.0, 22.0)), Some([0, 0, 0, 255]));
     }
 
@@ -659,22 +866,55 @@ mod tests {
         c.set_base(|_| [100, 150, 200, 255]);
         c.clear();
         c.shade_sight(&sight, 0, [10, 128, 255]);
-        assert_eq!(c.pixel_at_world(Vec2::new(30.0, 0.0)), Some([100, 150, 200, 255]), "in sight");
-        assert_eq!(c.pixel_at_world(Vec2::new(-30.0, 0.0)), Some([50, 75, 100, 255]), "seen before");
-        assert_eq!(c.pixel_at_world(Vec2::new(0.0, 20.0)), Some([4, 6, 8, 255]), "never seen");
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(30.0, 0.0)),
+            Some([100, 150, 200, 255]),
+            "in sight"
+        );
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(-30.0, 0.0)),
+            Some([50, 75, 100, 255]),
+            "seen before"
+        );
+        assert_eq!(
+            c.pixel_at_world(Vec2::new(0.0, 20.0)),
+            Some([4, 6, 8, 255]),
+            "never seen"
+        );
         c.clear();
         c.shade_sight(&sight, 1, [0, 128, 255]);
-        assert!(c.pixels().as_chunks::<4>().0.iter().all(|p| *p == [0, 0, 0, 255]), "player 1 saw nothing");
+        assert!(
+            c.pixels()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| *p == [0, 0, 0, 255]),
+            "player 1 saw nothing"
+        );
     }
 
     #[test]
     fn an_icon_is_a_square_of_its_size_centred_on_its_point_and_cut_at_the_edge() {
         let mut c = MinimapCanvas::new(area());
-        let count = |c: &MinimapCanvas| c.pixels().as_chunks::<4>().0.iter().filter(|p| p[0] == 255).count();
+        let count = |c: &MinimapCanvas| {
+            c.pixels()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[0] == 255)
+                .count()
+        };
         c.icon(Vec2::new(0.1, 0.1), 3, [255, 0, 0, 255]);
         assert_eq!(count(&c), 9);
-        assert_eq!(c.pixel(100, 50), Some([255, 0, 0, 255]), "centred on the point's pixel");
-        assert_eq!((c.pixel(99, 49), c.pixel(101, 51)), (Some([255, 0, 0, 255]), Some([255, 0, 0, 255])));
+        assert_eq!(
+            c.pixel(100, 50),
+            Some([255, 0, 0, 255]),
+            "centred on the point's pixel"
+        );
+        assert_eq!(
+            (c.pixel(99, 49), c.pixel(101, 51)),
+            (Some([255, 0, 0, 255]), Some([255, 0, 0, 255]))
+        );
         c.clear();
         c.icon(Vec2::new(0.0, 0.0), 2, [255, 0, 0, 255]);
         assert_eq!(count(&c), 4, "an even size about a pixel corner");
@@ -697,24 +937,74 @@ mod tests {
         let mut c = MinimapCanvas::new(area());
         let white = [255; 4];
         // A rectangle 20 m × 10 m about the origin: 40 × 20 pixels.
-        let corners = [Vec2::new(-10.0, -5.0), Vec2::new(10.0, -5.0), Vec2::new(10.0, 5.0), Vec2::new(-10.0, 5.0)];
+        let corners = [
+            Vec2::new(-10.0, -5.0),
+            Vec2::new(10.0, -5.0),
+            Vec2::new(10.0, 5.0),
+            Vec2::new(-10.0, 5.0),
+        ];
         let mut out = Vec::new();
         c.write_with_outline(corners, white, &mut out);
-        assert!(c.pixels().as_chunks::<4>().0.iter().all(|p| *p == [0, 0, 0, 255]), "the canvas itself untouched");
+        assert!(
+            c.pixels()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| *p == [0, 0, 0, 255]),
+            "the canvas itself untouched"
+        );
         let at = |x: usize, y: usize| out[(y * 200 + x) * 4];
-        for (x, y) in [(80, 40), (100, 40), (120, 40), (120, 50), (100, 60), (80, 55)] {
+        for (x, y) in [
+            (80, 40),
+            (100, 40),
+            (120, 40),
+            (120, 50),
+            (100, 60),
+            (80, 55),
+        ] {
             assert_eq!(at(x, y), 255, "on the outline at ({x}, {y})");
         }
         assert_eq!(at(100, 50), 0, "inside is not filled");
-        let lit = out.as_chunks::<4>().0.iter().filter(|p| p[0] == 255).count();
-        assert!((118..=124).contains(&lit), "a one-pixel outline round 40 × 20: {lit}");
+        let lit = out
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] == 255)
+            .count();
+        assert!(
+            (118..=124).contains(&lit),
+            "a one-pixel outline round 40 × 20: {lit}"
+        );
         // A view reaching far past the map: drawn where it crosses the canvas, cheaply.
-        c.outline([Vec2::new(-1e6, -1e6), Vec2::new(1e6, -1e6), Vec2::new(0.0, 0.0), Vec2::new(-1e6, 0.0)], white);
+        c.outline(
+            [
+                Vec2::new(-1e6, -1e6),
+                Vec2::new(1e6, -1e6),
+                Vec2::new(0.0, 0.0),
+                Vec2::new(-1e6, 0.0),
+            ],
+            white,
+        );
         assert!(c.pixels().as_chunks::<4>().0.iter().any(|p| p[0] == 255));
         assert_eq!(c.pixel(100, 50), Some(white), "the corner on the map");
         c.clear();
-        c.outline([Vec2::new(-1e6, 1e6), Vec2::new(1e6, 1e6), Vec2::new(1e6, 2e6), Vec2::new(-1e6, 2e6)], white);
-        assert!(c.pixels().as_chunks::<4>().0.iter().all(|p| *p == [0, 0, 0, 255]), "wholly off the map: nothing");
+        c.outline(
+            [
+                Vec2::new(-1e6, 1e6),
+                Vec2::new(1e6, 1e6),
+                Vec2::new(1e6, 2e6),
+                Vec2::new(-1e6, 2e6),
+            ],
+            white,
+        );
+        assert!(
+            c.pixels()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| *p == [0, 0, 0, 255]),
+            "wholly off the map: nothing"
+        );
         c.outline([Vec2::NAN; 4], white);
     }
 }

@@ -58,7 +58,11 @@ impl Repeat {
             Self::Loop => pass.fract(),
             Self::PingPong => {
                 let p = pass % 2.0;
-                if p <= 1.0 { p } else { 2.0 - p }
+                if p <= 1.0 {
+                    p
+                } else {
+                    2.0 - p
+                }
             }
         };
         (t, self == Self::Once && t >= 1.0)
@@ -111,26 +115,48 @@ impl Tween {
     /// To `position` in `seconds`.
     #[must_use]
     pub fn to_position(position: Vec3, seconds: f32) -> Self {
-        Self::new(Pose { position: Some(position), ..Pose::default() }, seconds)
+        Self::new(
+            Pose {
+                position: Some(position),
+                ..Pose::default()
+            },
+            seconds,
+        )
     }
 
     /// To `rotation` in `seconds`, along the shorter arc.
     #[must_use]
     pub fn to_rotation(rotation: Quat, seconds: f32) -> Self {
-        Self::new(Pose { rotation: Some(rotation), ..Pose::default() }, seconds)
+        Self::new(
+            Pose {
+                rotation: Some(rotation),
+                ..Pose::default()
+            },
+            seconds,
+        )
     }
 
     /// To `scale` in `seconds`.
     #[must_use]
     pub fn to_scale(scale: Vec3, seconds: f32) -> Self {
-        Self::new(Pose { scale: Some(scale), ..Pose::default() }, seconds)
+        Self::new(
+            Pose {
+                scale: Some(scale),
+                ..Pose::default()
+            },
+            seconds,
+        )
     }
 
     /// To all of `target`'s position, rotation and scale in `seconds`.
     #[must_use]
     pub fn to_transform(target: &Transform, seconds: f32) -> Self {
         Self::new(
-            Pose { position: Some(target.position), rotation: Some(target.rotation), scale: Some(target.scale) },
+            Pose {
+                position: Some(target.position),
+                rotation: Some(target.rotation),
+                scale: Some(target.scale),
+            },
             seconds,
         )
     }
@@ -168,7 +194,11 @@ impl Tween {
     /// tweens by a delay each is how a board fills column by column rather than all at once.
     #[must_use]
     pub fn with_delay(mut self, seconds: f32) -> Self {
-        self.delay = if seconds.is_finite() { seconds.max(0.0) } else { 0.0 };
+        self.delay = if seconds.is_finite() {
+            seconds.max(0.0)
+        } else {
+            0.0
+        };
         self
     }
 
@@ -227,7 +257,11 @@ impl Tween {
             transform.position = if exact { b } else { a + (b - a) * e };
         }
         if let (Some(a), Some(b)) = (from.rotation, self.to.rotation) {
-            transform.rotation = if exact { b } else { a.slerp(b, e.clamp(0.0, 1.0)) };
+            transform.rotation = if exact {
+                b
+            } else {
+                a.slerp(b, e.clamp(0.0, 1.0))
+            };
         }
         if let (Some(a), Some(b)) = (from.scale, self.to.scale) {
             transform.scale = if exact { b } else { a + (b - a) * e };
@@ -264,15 +298,25 @@ mod tests {
     fn every_curve_starts_at_zero_and_ends_at_one() {
         for e in Ease::ALL {
             assert!(e.apply(0.0).abs() < 1e-5, "{e:?} at 0 = {}", e.apply(0.0));
-            assert!((e.apply(1.0) - 1.0).abs() < 1e-5, "{e:?} at 1 = {}", e.apply(1.0));
+            assert!(
+                (e.apply(1.0) - 1.0).abs() < 1e-5,
+                "{e:?} at 1 = {}",
+                e.apply(1.0)
+            );
             assert_eq!(e.apply(-1.0), e.apply(0.0), "{e:?} must clamp below");
             assert_eq!(e.apply(2.0), e.apply(1.0), "{e:?} must clamp above");
         }
         // The shapes: out-curves are ahead at the half, in-curves behind, back overshoots.
         assert!(Ease::OutCubic.apply(0.5) > 0.5 && Ease::InCubic.apply(0.5) < 0.5);
         assert!((Ease::InOutQuad.apply(0.5) - 0.5).abs() < 1e-6);
-        assert!((0..100).any(|i| Ease::OutBack.apply(i as f32 / 100.0) > 1.0), "OutBack never overshot");
-        assert!((0..100).all(|i| Ease::OutBounce.apply(i as f32 / 100.0) <= 1.0 + 1e-6), "a bounce never passes the end");
+        assert!(
+            (0..100).any(|i| Ease::OutBack.apply(i as f32 / 100.0) > 1.0),
+            "OutBack never overshot"
+        );
+        assert!(
+            (0..100).all(|i| Ease::OutBounce.apply(i as f32 / 100.0) <= 1.0 + 1e-6),
+            "a bounce never passes the end"
+        );
     }
 
     /// A delayed tween holds the entity still for the delay, starts from wherever the entity is
@@ -286,10 +330,16 @@ mod tests {
         assert_eq!(t.position, Vec3::ZERO, "moved during the delay");
         t.position = Vec3::new(2.0, 0.0, 0.0); // something else moved it meanwhile
         tw.advance(0.4, &mut t); // 0.2 of delay left, then 0.2 of tween
-        assert!((t.position.x - (2.0 + 8.0 * 0.2)).abs() < 1e-5, "{}", t.position.x);
+        assert!(
+            (t.position.x - (2.0 + 8.0 * 0.2)).abs() < 1e-5,
+            "{}",
+            t.position.x
+        );
         tw.advance(0.8, &mut t);
         assert!(tw.is_finished() && t.position.x == 10.0);
-        assert!(!Tween::to_scale(Vec3::ONE, 1.0).with_delay(f32::NAN).is_finished());
+        assert!(!Tween::to_scale(Vec3::ONE, 1.0)
+            .with_delay(f32::NAN)
+            .is_finished());
     }
 
     #[test]
@@ -297,7 +347,11 @@ mod tests {
         let mut t = Transform::new(Vec3::new(1.0, 0.0, 0.0));
         let mut tw = Tween::to_position(Vec3::new(3.0, 0.0, 0.0), 1.0);
         tw.advance(0.5, &mut t);
-        assert!((t.position.x - 2.0).abs() < 1e-5, "linear half-way: {}", t.position.x);
+        assert!(
+            (t.position.x - 2.0).abs() < 1e-5,
+            "linear half-way: {}",
+            t.position.x
+        );
         assert!(!tw.is_finished());
         tw.advance(0.7, &mut t);
         assert!(tw.is_finished());
@@ -328,15 +382,27 @@ mod tests {
         let mut t = Transform::new(Vec3::ZERO);
         let mut lp = Tween::to_position(Vec3::X, 1.0).repeating(Repeat::Loop);
         lp.advance(1.25, &mut t);
-        assert!((t.position.x - 0.25).abs() < 1e-5, "loop at 1.25 s: {}", t.position.x);
+        assert!(
+            (t.position.x - 0.25).abs() < 1e-5,
+            "loop at 1.25 s: {}",
+            t.position.x
+        );
         assert!(!lp.is_finished());
 
         let mut t = Transform::new(Vec3::ZERO);
         let mut pp = Tween::to_position(Vec3::X, 1.0).repeating(Repeat::PingPong);
         pp.advance(1.25, &mut t);
-        assert!((t.position.x - 0.75).abs() < 1e-5, "ping-pong at 1.25 s: {}", t.position.x);
+        assert!(
+            (t.position.x - 0.75).abs() < 1e-5,
+            "ping-pong at 1.25 s: {}",
+            t.position.x
+        );
         pp.advance(0.75, &mut t);
-        assert!(t.position.x.abs() < 1e-5, "back at the start at 2 s: {}", t.position.x);
+        assert!(
+            t.position.x.abs() < 1e-5,
+            "back at the start at 2 s: {}",
+            t.position.x
+        );
     }
 
     #[test]
@@ -353,9 +419,16 @@ mod tests {
     #[test]
     fn the_system_drives_the_transform() {
         let mut world = World::new();
-        let e = world.spawn_bundle((Transform::new(Vec3::ZERO), Tween::to_position(Vec3::new(0.0, 2.0, 0.0), 1.0)));
+        let e = world.spawn_bundle((
+            Transform::new(Vec3::ZERO),
+            Tween::to_position(Vec3::new(0.0, 2.0, 0.0), 1.0),
+        ));
         tween_system(&mut world, 0.0);
-        assert_eq!(world.query::<&Transform>().get(e).unwrap().position, Vec3::ZERO, "a paused clock moved it");
+        assert_eq!(
+            world.query::<&Transform>().get(e).unwrap().position,
+            Vec3::ZERO,
+            "a paused clock moved it"
+        );
         tween_system(&mut world, 0.5);
         assert!((world.query::<&Transform>().get(e).unwrap().position.y - 1.0).abs() < 1e-5);
     }

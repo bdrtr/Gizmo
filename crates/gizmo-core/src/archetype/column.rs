@@ -6,8 +6,8 @@
 //! The two are always the same length and row `i` of one always describes row `i` of the
 //! other; every mutating method here updates both together.
 
-use crate::component_key::ComponentKey;
 use super::blob::BlobVec;
+use crate::component_key::ComponentKey;
 use std::alloc::Layout;
 use std::ptr;
 

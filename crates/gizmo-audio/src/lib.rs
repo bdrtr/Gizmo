@@ -31,18 +31,18 @@
 //! distance. No `rodio` types appear in the public API, keeping the dependency
 //! contract internal.
 
-mod filter;
+mod bus;
 /// The master compressor — [`Compressor`](compressor::Compressor), on the summed output between the
 /// equalizer and the limiter.
 pub mod compressor;
 /// The master equalizer — [`Equalizer`](equalizer::Equalizer), the first stage on the summed output.
 pub mod equalizer;
+mod filter;
 /// The master limiter — [`Limiter`](limiter::Limiter), on the summed output.
 pub mod limiter;
-mod bus;
 mod looping;
-mod pan;
 mod mixer;
+mod pan;
 mod playing;
 /// Reverb — [`Reverb`](reverb::Reverb) and the stage every sound is wrapped in.
 pub mod reverb;
@@ -241,14 +241,24 @@ pub struct PlayOptions {
 
 impl Default for PlayOptions {
     fn default() -> Self {
-        Self { bus: default_bus(), looped: false, volume: 1.0, pitch: 1.0, max_distance: DEFAULT_MAX_DISTANCE, pan: 0.0 }
+        Self {
+            bus: default_bus(),
+            looped: false,
+            volume: 1.0,
+            pitch: 1.0,
+            max_distance: DEFAULT_MAX_DISTANCE,
+            pan: 0.0,
+        }
     }
 }
 
 impl PlayOptions {
     /// A one-shot on `bus`, at unity.
     pub fn on_bus(bus: &str) -> Self {
-        Self { bus: bus.to_string(), ..Self::default() }
+        Self {
+            bus: bus.to_string(),
+            ..Self::default()
+        }
     }
 
     /// Sets whether it loops, returning the options.
@@ -309,7 +319,9 @@ impl OfflineMix {
     /// The next `frames` frames of the mix, their channels interleaved: silence where nothing
     /// plays. What the manager started before the call is in it, from where it started.
     pub fn pull(&mut self, frames: usize) -> Vec<f32> {
-        (0..frames * usize::from(self.channels)).map(|_| self.out.next().unwrap_or(0.0)).collect()
+        (0..frames * usize::from(self.channels))
+            .map(|_| self.out.next().unwrap_or(0.0))
+            .collect()
     }
 }
 
@@ -442,13 +454,23 @@ pub fn spatial_gain(distance: f32, max_distance: f32, base_volume: f32) -> f32 {
 /// The distance from the point between two ears to an emitter.
 fn ear_distance(emitter: [f32; 3], left_ear: [f32; 3], right_ear: [f32; 3]) -> f32 {
     let centre = [0, 1, 2].map(|i| (left_ear[i] + right_ear[i]) / 2.0);
-    (0..3).map(|i| (emitter[i] - centre[i]).powi(2)).sum::<f32>().sqrt()
+    (0..3)
+        .map(|i| (emitter[i] - centre[i]).powi(2))
+        .sum::<f32>()
+        .sqrt()
 }
 
 /// A sound's source with its stages around it: the reverb, then the muffle, each reading this
 /// sound's own switch.
-fn wrap<I: rodio::Source>(input: I, reverb: &Arc<reverb::ReverbControl>, env: &SinkEnvironment) -> Muffle<reverb::ReverbStage<I>> {
-    Muffle::new(reverb::ReverbStage::new(input, Arc::clone(reverb), Arc::clone(&env.reverb_send)), Arc::clone(&env.muffle))
+fn wrap<I: rodio::Source>(
+    input: I,
+    reverb: &Arc<reverb::ReverbControl>,
+    env: &SinkEnvironment,
+) -> Muffle<reverb::ReverbStage<I>> {
+    Muffle::new(
+        reverb::ReverbStage::new(input, Arc::clone(reverb), Arc::clone(&env.reverb_send)),
+        Arc::clone(&env.muffle),
+    )
 }
 
 /// How a playing sound was started (`AudioManager::seek` starts it again from another point).
@@ -506,7 +528,8 @@ impl AudioManager {
                 // the manager owns the device for its whole life — so the warning is noise.
                 device_sink.log_on_drop(false);
                 let config = device_sink.config();
-                let (mut manager, master) = Self::on_output(config.channel_count(), config.sample_rate());
+                let (mut manager, master) =
+                    Self::on_output(config.channel_count(), config.sample_rate());
                 device_sink.mixer().add(master);
                 manager._device_sink = Some(device_sink);
                 log::info!("Gizmo Audio: Ses cihazı başlatıldı! 3D Uzamsal (Spatial) Motor Aktif.");
@@ -532,17 +555,31 @@ impl AudioManager {
         let channels = std::num::NonZero::new(channels).expect("an offline mix has a channel");
         let rate = std::num::NonZero::new(sample_rate).expect("an offline mix has a sample rate");
         let (manager, out) = Self::on_output(channels, rate);
-        (manager, OfflineMix { out, channels: channels.get() })
+        (
+            manager,
+            OfflineMix {
+                out,
+                channels: channels.get(),
+            },
+        )
     }
 
     /// A manager whose mix comes out of the returned source instead of a device: what
     /// [`new`](Self::new) hands the device, and what a test pulls samples from.
-    fn on_output(channels: rodio::ChannelCount, rate: rodio::SampleRate) -> (Self, limiter::MasterOut) {
+    fn on_output(
+        channels: rodio::ChannelCount,
+        rate: rodio::SampleRate,
+    ) -> (Self, limiter::MasterOut) {
         let equalizer = equalizer::EqualizerControl::new();
         let compressor = compressor::CompressorControl::new();
         let limiter = limiter::LimiterControl::new();
-        let (bus, master) =
-            limiter::master_bus(channels, rate, Arc::clone(&equalizer), Arc::clone(&compressor), Arc::clone(&limiter));
+        let (bus, master) = limiter::master_bus(
+            channels,
+            rate,
+            Arc::clone(&equalizer),
+            Arc::clone(&compressor),
+            Arc::clone(&limiter),
+        );
         let manager = Self {
             _device_sink: None,
             bus,
@@ -653,9 +690,19 @@ impl AudioManager {
     /// # Errors
     ///
     /// As [`play_looped`](Self::play_looped); `from` keeps playing if the new track cannot start.
-    pub fn crossfade(&mut self, from: Option<u64>, name: &str, secs: f32) -> Result<u64, AudioError> {
+    pub fn crossfade(
+        &mut self,
+        from: Option<u64>,
+        name: &str,
+        secs: f32,
+    ) -> Result<u64, AudioError> {
         // Silent from its first sample: it reaches the device already on the music bus at fade 0.
-        let id = self.start(name, None, &PlayOptions::on_bus(Mixer::MUSIC).looped(true), 0.0)?;
+        let id = self.start(
+            name,
+            None,
+            &PlayOptions::on_bus(Mixer::MUSIC).looped(true),
+            0.0,
+        )?;
         self.mixer.start_fade(id, 1.0, secs, false);
         if let Some(old) = from {
             self.fade_out(old, secs);
@@ -684,7 +731,8 @@ impl AudioManager {
         let speed = self.mixer.speed_for(id);
         if let Some(env) = self.sink_env.get(&id) {
             env.muffle.set_cutoff_hz(self.mixer.cutoff_hz_for(id));
-            env.reverb_send.store(self.mixer.reverb_reaches(id), Ordering::Relaxed);
+            env.reverb_send
+                .store(self.mixer.reverb_reaches(id), Ordering::Relaxed);
         }
         if let Some(sink) = self.active_spatial_sinks.get(&id) {
             sink.set_volume(volume);
@@ -699,14 +747,20 @@ impl AudioManager {
     fn node(&mut self, bus: &str) -> &bus::BusNode {
         let (channels, rate) = self.format;
         let master = &self.bus;
-        self.nodes.entry(bus.to_string()).or_insert_with(|| bus::BusNode::new(channels, rate, master))
+        self.nodes
+            .entry(bus.to_string())
+            .or_insert_with(|| bus::BusNode::new(channels, rate, master))
     }
 
     /// Builds what [`Mixer::sends`] says: a link for each send, fed by its from-bus's output and
     /// read in its to-bus's mixer, at the send's level and the to-bus's gain; a link the mixer no
     /// longer has is closed.
     fn sync_routing(&mut self) {
-        let wanted: Vec<(String, String, f32)> = self.mixer.sends().map(|(a, b, l)| (a.to_string(), b.to_string(), l)).collect();
+        let wanted: Vec<(String, String, f32)> = self
+            .mixer
+            .sends()
+            .map(|(a, b, l)| (a.to_string(), b.to_string(), l))
+            .collect();
         let mut changed: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         self.links.retain(|(from, to), link| {
             let keep = wanted.iter().any(|(a, b, _)| a == from && b == to);
@@ -721,7 +775,9 @@ impl AudioManager {
             let (channels, rate) = self.format;
             if !self.links.contains_key(&(from.clone(), to.clone())) {
                 let link = bus::SendLink::new(channels);
-                self.node(&to).mixer.add(bus::SendReturn::new(Arc::clone(&link), channels, rate));
+                self.node(&to)
+                    .mixer
+                    .add(bus::SendReturn::new(Arc::clone(&link), channels, rate));
                 self.links.insert((from.clone(), to.clone()), link);
                 changed.insert(from.clone());
             }
@@ -730,7 +786,12 @@ impl AudioManager {
             link.set_gain(self.mixer.return_gain(&to));
         }
         for from in changed {
-            let feeds: Vec<Arc<bus::SendLink>> = self.links.iter().filter(|((a, _), _)| *a == from).map(|(_, l)| Arc::clone(l)).collect();
+            let feeds: Vec<Arc<bus::SendLink>> = self
+                .links
+                .iter()
+                .filter(|((a, _), _)| *a == from)
+                .map(|(_, l)| Arc::clone(l))
+                .collect();
             if let Some(node) = self.nodes.get(&from) {
                 node.control.set_sends(feeds);
             }
@@ -751,13 +812,19 @@ impl AudioManager {
     /// audio.update();
     /// ```
     pub fn set_bus_reverb(&mut self, bus: &str, reverb: Option<reverb::Reverb>) {
-        self.node(bus).control.reverb.set(reverb.filter(|r| r.wet > 0.0));
+        self.node(bus)
+            .control
+            .reverb
+            .set(reverb.filter(|r| r.wet > 0.0));
     }
 
     /// The reverb on a bus's sum ([`set_bus_reverb`](Self::set_bus_reverb)), `None` for none.
     #[must_use]
     pub fn bus_reverb(&self, bus: &str) -> Option<reverb::Reverb> {
-        self.nodes.get(bus).map(|n| n.control.reverb.get()).filter(|r| r.wet > 0.0)
+        self.nodes
+            .get(bus)
+            .map(|n| n.control.reverb.get())
+            .filter(|r| r.wet > 0.0)
     }
 
     /// Re-prices every live sink — what a master/bus/environment change means, since those apply
@@ -765,7 +832,11 @@ impl AudioManager {
     fn apply_mix_to_every_sink(&mut self) {
         self.mixer.take_dirty(); // whatever asked for this, it is answered now
         self.sync_routing();
-        for id in self.active_sinks.keys().chain(self.active_spatial_sinks.keys()) {
+        for id in self
+            .active_sinks
+            .keys()
+            .chain(self.active_spatial_sinks.keys())
+        {
             self.apply_mix(*id);
         }
     }
@@ -949,7 +1020,8 @@ impl AudioManager {
         let mut decoder = decode(bytes).map_err(|e| AudioError::Decode(e.to_string()))?;
         // (the decoder itself moves, before anything plays it: no audio thread to wait for)
         if offset > 0.0 {
-            rodio::Source::try_seek(&mut decoder, std::time::Duration::from_secs_f32(offset)).map_err(|e| AudioError::Seek(e.to_string()))?;
+            rodio::Source::try_seek(&mut decoder, std::time::Duration::from_secs_f32(offset))
+                .map_err(|e| AudioError::Seek(e.to_string()))?;
         }
         let id = match again {
             Some(id) => id,
@@ -961,7 +1033,11 @@ impl AudioManager {
                     self.mixer.set_fade(id, fade);
                 }
                 let volume = match spatial {
-                    Some((emitter, left, right)) => spatial_gain(ear_distance(emitter, left, right), options.max_distance, options.volume),
+                    Some((emitter, left, right)) => spatial_gain(
+                        ear_distance(emitter, left, right),
+                        options.max_distance,
+                        options.volume,
+                    ),
                     None => options.volume,
                 };
                 self.mixer.set_sink_volume(id, volume);
@@ -969,9 +1045,13 @@ impl AudioManager {
                 id
             }
         };
-        let env = SinkEnvironment { muffle: MuffleControl::new(), reverb_send: Arc::new(AtomicBool::new(false)) };
+        let env = SinkEnvironment {
+            muffle: MuffleControl::new(),
+            reverb_send: Arc::new(AtomicBool::new(false)),
+        };
         env.muffle.set_cutoff_hz(self.mixer.cutoff_hz_for(id));
-        env.reverb_send.store(self.mixer.reverb_reaches(id), Ordering::Relaxed);
+        env.reverb_send
+            .store(self.mixer.reverb_reaches(id), Ordering::Relaxed);
         let (volume, speed) = (self.mixer.volume_for(id), self.mixer.speed_for(id));
         let reverb = &self.reverb;
         // The muffle and the reverb wrap the source rather than the player: a `Player` hands out no
@@ -980,10 +1060,15 @@ impl AudioManager {
         // before it is connected, connected last (`playing`). Not `repeat_infinite` for a loop: its
         // buffer cannot seek (see `looping`).
         // Panned ahead of the rest (`pan::Panned`), so the reverb hears it where it is.
-        let pan = (spatial.is_none() && options.pan != 0.0 && options.pan.is_finite()).then_some(options.pan);
+        let pan = (spatial.is_none() && options.pan != 0.0 && options.pan.is_finite())
+            .then_some(options.pan);
         let source: Box<dyn rodio::Source + Send> = match (options.looped, pan) {
             (true, None) => Box::new(wrap(Looping::new(Arc::clone(bytes), decoder), reverb, &env)),
-            (true, Some(p)) => Box::new(wrap(pan::Panned::new(Looping::new(Arc::clone(bytes), decoder), p), reverb, &env)),
+            (true, Some(p)) => Box::new(wrap(
+                pan::Panned::new(Looping::new(Arc::clone(bytes), decoder), p),
+                reverb,
+                &env,
+            )),
             (false, None) => Box::new(wrap(decoder, reverb, &env)),
             (false, Some(p)) => Box::new(wrap(pan::Panned::new(decoder, p), reverb, &env)),
         };
@@ -1009,7 +1094,16 @@ impl AudioManager {
         }
         self.sink_env.insert(id, env);
         self.sink_sounds.insert(id, name.to_string());
-        self.sink_starts.insert(id, SinkStart { name: name.to_string(), spatial, options: options.clone(), fade, offset });
+        self.sink_starts.insert(
+            id,
+            SinkStart {
+                name: name.to_string(),
+                spatial,
+                options: options.clone(),
+                fade,
+                offset,
+            },
+        );
         Ok(id)
     }
 
@@ -1032,7 +1126,13 @@ impl AudioManager {
         left_ear: [f32; 3],
         right_ear: [f32; 3],
     ) -> Result<u64, AudioError> {
-        self.play_3d_with(name, emitter_pos, left_ear, right_ear, &PlayOptions::default())
+        self.play_3d_with(
+            name,
+            emitter_pos,
+            left_ear,
+            right_ear,
+            &PlayOptions::default(),
+        )
     }
 
     /// Plays a 3D Spatial sound in a loop
@@ -1049,7 +1149,13 @@ impl AudioManager {
         left_ear: [f32; 3],
         right_ear: [f32; 3],
     ) -> Result<u64, AudioError> {
-        self.play_3d_with(name, emitter_pos, left_ear, right_ear, &PlayOptions::default().looped(true))
+        self.play_3d_with(
+            name,
+            emitter_pos,
+            left_ear,
+            right_ear,
+            &PlayOptions::default().looped(true),
+        )
     }
 
     /// Plays a 3D Spatial sound as `options` say: on its bus from the first sample, looped or
@@ -1127,7 +1233,9 @@ impl AudioManager {
         if let Some(s) = self.active_spatial_sinks.get(&id) {
             return Some(base + s.get_pos().as_secs_f32());
         }
-        self.active_sinks.get(&id).map(|s| base + s.get_pos().as_secs_f32())
+        self.active_sinks
+            .get(&id)
+            .map(|s| base + s.get_pos().as_secs_f32())
     }
 
     /// Moves a playing sound to `secs` from its start — resuming a track where it was, skipping an
@@ -1142,16 +1250,32 @@ impl AudioManager {
     /// it, and in the browser that thread is the page's own: the wait never ended and froze the
     /// tab (a game that resumed its music on its first frame never drew one).
     pub fn seek(&mut self, id: u64, secs: f32) -> Result<(), AudioError> {
-        let Some(start) = self.sink_starts.get(&id).cloned() else { return Err(AudioError::Seek(format!("no playing sound {id}"))) };
-        let paused = self.active_spatial_sinks.get(&id).map(|s| s.is_paused()).or_else(|| self.active_sinks.get(&id).map(|s| s.is_paused()));
-        let Some(paused) = paused else { return Err(AudioError::Seek(format!("no playing sound {id}"))) };
+        let Some(start) = self.sink_starts.get(&id).cloned() else {
+            return Err(AudioError::Seek(format!("no playing sound {id}")));
+        };
+        let paused = self
+            .active_spatial_sinks
+            .get(&id)
+            .map(|s| s.is_paused())
+            .or_else(|| self.active_sinks.get(&id).map(|s| s.is_paused()));
+        let Some(paused) = paused else {
+            return Err(AudioError::Seek(format!("no playing sound {id}")));
+        };
         if let Some(s) = self.active_spatial_sinks.remove(&id) {
             s.stop();
         }
         if let Some(s) = self.active_sinks.remove(&id) {
             s.stop();
         }
-        self.start_at(&start.name, start.spatial, &start.options, start.fade, Some(id), secs.max(0.0), paused)?;
+        self.start_at(
+            &start.name,
+            start.spatial,
+            &start.options,
+            start.fade,
+            Some(id),
+            secs.max(0.0),
+            paused,
+        )?;
         Ok(())
     }
 
@@ -1364,8 +1488,14 @@ mod tests {
         assert!(player.empty(), "a fresh player holds no sound");
 
         player.append(decoder.repeat_infinite());
-        assert!(!player.empty(), "the decoded sound must be queued on the player");
-        assert!(!player.is_paused(), "playback starts running, as it did on 0.17");
+        assert!(
+            !player.empty(),
+            "the decoded sound must be queued on the player"
+        );
+        assert!(
+            !player.is_paused(),
+            "playback starts running, as it did on 0.17"
+        );
 
         // The composed numbers land on a real `Player`: this is the half the mixer's own tests
         // cannot show, since they never touch rodio. `Mixer` decides, the player obeys.
@@ -1385,7 +1515,10 @@ mod tests {
             "and must NOT slow it: the muffle is a low-pass filter inside the source, not a \
              pitch shift — that stand-in was removed 2026-08-18"
         );
-        assert!(mixer.cutoff_hz_for(7) > 0, "the corner is what carries the muffle now");
+        assert!(
+            mixer.cutoff_hz_for(7) > 0,
+            "the corner is what carries the muffle now"
+        );
 
         // Not asserted here: that `stop()` empties the player. Emptiness is decremented as the
         // *mixer pulls samples*, so with no device nothing ever drains — which is also why
@@ -1416,7 +1549,9 @@ mod tests {
         // 8000 frames at 8 kHz = exactly one second.
         manager.load_sound_bytes("beep", wav_bytes(8_000));
 
-        let id = manager.play("beep").expect("a registered WAV must decode and play");
+        let id = manager
+            .play("beep")
+            .expect("a registered WAV must decode and play");
         assert!(manager.is_playing(id), "playback must start immediately");
 
         std::thread::sleep(std::time::Duration::from_millis(1_500));
@@ -1433,7 +1568,9 @@ mod tests {
         // satisfies rodio's span/rate contract well enough to be pulled to the end. A filter that
         // stalls or mis-reports its span is silence, and every arithmetic test would still pass.
         manager.set_underwater(true);
-        let filtered = manager.play("beep").expect("a registered WAV must decode and play");
+        let filtered = manager
+            .play("beep")
+            .expect("a registered WAV must decode and play");
         assert!(manager.is_playing(filtered));
         std::thread::sleep(std::time::Duration::from_millis(1_500));
         manager.update();
@@ -1487,22 +1624,45 @@ mod tests {
         let id = m
             .play_3d_looped("beep", [0.0, 0.0, 0.0], left, right)
             .expect("a registered WAV must play");
-        assert_eq!(spatial(&m, id), (1.0, 1.0), "a fresh sound plays at what it was given");
+        assert_eq!(
+            spatial(&m, id),
+            (1.0, 1.0),
+            "a fresh sound plays at what it was given"
+        );
 
         m.set_underwater(true);
-        assert_eq!(spatial(&m, id), (0.4, 1.0), "the muffle turns it down and does not detune it");
-        assert!(m.sink_env[&id].muffle.cutoff_hz() > 0, "and the filter its source reads is engaged");
+        assert_eq!(
+            spatial(&m, id),
+            (0.4, 1.0),
+            "the muffle turns it down and does not detune it"
+        );
+        assert!(
+            m.sink_env[&id].muffle.cutoff_hz() > 0,
+            "and the filter its source reads is engaged"
+        );
 
         // One frame of `audio_spatial_system` for a live 3D source: attenuation, then Doppler.
         // This is the write that used to erase the muffle — for EVERY 3D sound, one frame after
         // it was asked for.
         m.update_spatial_sink(id, [0.0, 0.0, 0.0], left, right, 100.0, 1.0);
         m.set_pitch(id, 1.0);
-        assert_eq!(spatial(&m, id), (0.4, 1.0), "and it survives the frame that restates it");
+        assert_eq!(
+            spatial(&m, id),
+            (0.4, 1.0),
+            "and it survives the frame that restates it"
+        );
 
         m.set_underwater(false);
-        assert_eq!(spatial(&m, id), (1.0, 1.0), "surfacing is not a 2.5x amplifier");
-        assert_eq!(m.sink_env[&id].muffle.cutoff_hz(), 0, "and the filter goes back to bypass, not to 20 kHz");
+        assert_eq!(
+            spatial(&m, id),
+            (1.0, 1.0),
+            "surfacing is not a 2.5x amplifier"
+        );
+        assert_eq!(
+            m.sink_env[&id].muffle.cutoff_hz(),
+            0,
+            "and the filter goes back to bypass, not to 20 kHz"
+        );
 
         // The global path, with a game moving a volume slider while submerged.
         let g = m.play_looped("beep").expect("a registered WAV must play");
@@ -1511,15 +1671,31 @@ mod tests {
         m.set_underwater(true);
         assert_eq!(global(&m, g), (0.088, 1.0));
         m.set_volume(g, 0.22); // the slider, moved underwater
-        assert_eq!(global(&m, g), (0.088, 1.0), "a value set underwater is muffled, not doubled");
+        assert_eq!(
+            global(&m, g),
+            (0.088, 1.0),
+            "a value set underwater is muffled, not doubled"
+        );
         m.set_underwater(false);
-        assert_eq!(global(&m, g), (0.22, 1.0), "and it comes back as the value it was given");
+        assert_eq!(
+            global(&m, g),
+            (0.22, 1.0),
+            "and it comes back as the value it was given"
+        );
 
         // A bus gain applies to what is already playing, through `update`'s dirty check.
         m.mixer_mut().set_bus_gain(Mixer::DEFAULT_BUS, 0.5);
-        assert_eq!(global(&m, g), (0.22, 1.0), "a gain turned through mixer_mut waits for update");
+        assert_eq!(
+            global(&m, g),
+            (0.22, 1.0),
+            "a gain turned through mixer_mut waits for update"
+        );
         m.update();
-        assert_eq!(global(&m, g), (0.11, 1.0), "and update is where it is heard");
+        assert_eq!(
+            global(&m, g),
+            (0.11, 1.0),
+            "and update is where it is heard"
+        );
     }
 
     /// A scene saved before buses existed must still load — and land somewhere audible.
@@ -1586,7 +1762,10 @@ mod tests {
 
         let loaded: AudioSource = serde_json::from_str(&json).expect("and it round-trips");
         assert_eq!(loaded._internal_sink_id, None);
-        assert!(!loaded.has_played, "the autostart latch is runtime state too");
+        assert!(
+            !loaded.has_played,
+            "the autostart latch is runtime state too"
+        );
         assert_eq!(loaded.sound_name, "music");
 
         // A file written BEFORE the field was skipped still loads, and the stale id is dropped.
@@ -1595,7 +1774,6 @@ mod tests {
         let recovered: AudioSource = serde_json::from_str(old).expect("old scenes still load");
         assert_eq!(recovered._internal_sink_id, None);
     }
-
 }
 
 gizmo_core::impl_component!(AudioSource);
@@ -1637,7 +1815,10 @@ mod spatial_gain_tests {
         for step in 0..200 {
             let distance = step as f32 * 0.5;
             let heard = spatial_gain(distance, 100.0, 0.8) * rodio_distance_modifier(distance);
-            assert!(heard <= 0.8 + 1e-4, "at {distance} m the sound gained volume: {heard}");
+            assert!(
+                heard <= 0.8 + 1e-4,
+                "at {distance} m the sound gained volume: {heard}"
+            );
         }
     }
 
@@ -1686,7 +1867,10 @@ mod position_tests {
         audio.seek(id, 2.5).expect("a looped WAV seeks");
         std::thread::sleep(std::time::Duration::from_millis(50));
         let p = audio.position(id).unwrap();
-        assert!((2.4..3.0).contains(&p), "after seeking to 2.5 s the position is {p}");
+        assert!(
+            (2.4..3.0).contains(&p),
+            "after seeking to 2.5 s the position is {p}"
+        );
         assert!(audio.position(u64::MAX).is_none());
         assert!(audio.seek(u64::MAX, 1.0).is_err());
     }
@@ -1701,10 +1885,15 @@ mod position_tests {
     fn a_one_shot_3d_sound_starts_on_the_engine_s_distance_curve() {
         let mut audio = AudioManager::new().expect("an audio output device");
         audio.load_samples("tone", &vec![0.0; 44_100], 44_100);
-        let id = audio.play_3d("tone", [10.0, 0.0, 0.0], [-0.1, 0.0, 0.0], [0.1, 0.0, 0.0]).unwrap();
+        let id = audio
+            .play_3d("tone", [10.0, 0.0, 0.0], [-0.1, 0.0, 0.0], [0.1, 0.0, 0.0])
+            .unwrap();
         let asked = audio.mixer().volume_for(id);
         let expected = crate::spatial_gain(10.0, crate::DEFAULT_MAX_DISTANCE, 1.0);
-        assert!((asked - expected).abs() < 1e-3 * expected, "asked for {asked}, the curve says {expected}");
+        assert!(
+            (asked - expected).abs() < 1e-3 * expected,
+            "asked for {asked}, the curve says {expected}"
+        );
     }
 
     /// On real hardware: the master bus (and its limiter) carries sound played after a stretch
@@ -1724,7 +1913,10 @@ mod position_tests {
         audio.load_samples("tone", &tone, 44_100);
         let first = audio.play("tone").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(200));
-        assert!(audio.position(first).unwrap_or(0.0) > 0.05, "sound after silence must play");
+        assert!(
+            audio.position(first).unwrap_or(0.0) > 0.05,
+            "sound after silence must play"
+        );
         audio.stop(first);
         audio.take_limiter_gain();
         for _ in 0..8 {
@@ -1732,7 +1924,10 @@ mod position_tests {
         }
         std::thread::sleep(std::time::Duration::from_millis(300));
         let g = audio.take_limiter_gain();
-        assert!(g < 0.3, "eight voices at 0.6 sum near 4.8; the limiter's gain was {g}");
+        assert!(
+            g < 0.3,
+            "eight voices at 0.6 sum near 4.8; the limiter's gain was {g}"
+        );
         audio.set_limiter(None);
         assert_eq!(audio.limiter(), None);
     }
@@ -1752,7 +1947,9 @@ mod device_free_tests {
             std::num::NonZero::new(1).unwrap(),
             std::num::NonZero::new(RATE).unwrap(),
         );
-        let tone: Vec<f32> = (0..RATE).map(|i| 0.5 * (i as f32 * 2.0 * std::f32::consts::PI * 2_000.0 / RATE as f32).sin()).collect();
+        let tone: Vec<f32> = (0..RATE)
+            .map(|i| 0.5 * (i as f32 * 2.0 * std::f32::consts::PI * 2_000.0 / RATE as f32).sin())
+            .collect();
         m.load_samples("tone", &tone, RATE);
         (m, out)
     }
@@ -1780,14 +1977,27 @@ mod device_free_tests {
             let _ = tx.send(r.is_ok());
             m
         });
-        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(true), "seek waited for the mix to be pulled");
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_secs(5)),
+            Ok(true),
+            "seek waited for the mix to be pulled"
+        );
         let mut m = worker.join().unwrap();
-        assert!(energy(&pull(&mut out, 800)) > 1.0, "it plays after the seek");
+        assert!(
+            energy(&pull(&mut out, 800)) > 1.0,
+            "it plays after the seek"
+        );
         let p = m.position(id).expect("still playing on its id");
-        assert!((0.5..0.75).contains(&p), "position after seeking to 0.5 s and 0.1 s played: {p}");
+        assert!(
+            (0.5..0.75).contains(&p),
+            "position after seeking to 0.5 s and 0.1 s played: {p}"
+        );
         m.pause(id);
         m.seek(id, 0.2).unwrap();
-        assert!(pull(&mut out, 800).iter().all(|&s| s == 0.0), "a paused sound stays paused when sought");
+        assert!(
+            pull(&mut out, 800).iter().all(|&s| s == 0.0),
+            "a paused sound stays paused when sought"
+        );
         assert!(m.seek(u64::MAX, 1.0).is_err());
     }
 
@@ -1797,7 +2007,9 @@ mod device_free_tests {
     #[test]
     fn an_offline_mix_is_pulled_by_its_owner() {
         let (mut m, mut mix) = AudioManager::offline(2, RATE);
-        let tone: Vec<f32> = (0..RATE).map(|i| 0.5 * (i as f32 * 2.0 * std::f32::consts::PI * 440.0 / RATE as f32).sin()).collect();
+        let tone: Vec<f32> = (0..RATE)
+            .map(|i| 0.5 * (i as f32 * 2.0 * std::f32::consts::PI * 440.0 / RATE as f32).sin())
+            .collect();
         m.load_samples("tone", &tone, RATE);
         assert_eq!(mix.channels(), 2);
         let before = mix.pull(400);
@@ -1806,7 +2018,12 @@ mod device_free_tests {
         m.play("tone").unwrap();
         let after = mix.pull(800);
         let (left, right): (Vec<f32>, Vec<f32>) = after.chunks(2).map(|f| (f[0], f[1])).unzip();
-        assert!(energy(&left) > 1.0 && energy(&right) > 1.0, "the tone in both channels: {} {}", energy(&left), energy(&right));
+        assert!(
+            energy(&left) > 1.0 && energy(&right) > 1.0,
+            "the tone in both channels: {} {}",
+            energy(&left),
+            energy(&right)
+        );
     }
 
     /// A sound started on a muted bus is silent from its first sample. Until 2026-11-26 a sound
@@ -1817,13 +2034,22 @@ mod device_free_tests {
         let (mut m, mut out) = on_output();
         m.mixer_mut().set_bus_muted(Mixer::MUSIC, true);
         m.update();
-        let id = m.play_with("tone", &PlayOptions::on_bus(Mixer::MUSIC)).unwrap();
+        let id = m
+            .play_with("tone", &PlayOptions::on_bus(Mixer::MUSIC))
+            .unwrap();
         assert_eq!(m.mixer().sink_bus(id), Some(Mixer::MUSIC));
-        assert!(pull(&mut out, 2_000).iter().all(|&s| s == 0.0), "a muted bus let its first samples through");
+        assert!(
+            pull(&mut out, 2_000).iter().all(|&s| s == 0.0),
+            "a muted bus let its first samples through"
+        );
 
         let (mut m, mut out) = on_output();
-        m.play_with("tone", &PlayOptions::on_bus(Mixer::SFX)).unwrap();
-        assert!(energy(&pull(&mut out, 2_000)) > 1.0, "premise: the tone is heard");
+        m.play_with("tone", &PlayOptions::on_bus(Mixer::SFX))
+            .unwrap();
+        assert!(
+            energy(&pull(&mut out, 2_000)) > 1.0,
+            "premise: the tone is heard"
+        );
     }
 
     /// A dry bus plays as it was mixed under water and in a cave: sample for sample what the same
@@ -1832,7 +2058,8 @@ mod device_free_tests {
     #[test]
     fn a_dry_bus_plays_as_mixed_under_water_and_in_a_cave() {
         let (mut m, mut out) = on_output();
-        m.play_with("tone", &PlayOptions::on_bus(Mixer::MUSIC)).unwrap();
+        m.play_with("tone", &PlayOptions::on_bus(Mixer::MUSIC))
+            .unwrap();
         let reference = pull(&mut out, 4_000);
 
         let submerged = |bus: &str| {
@@ -1844,7 +2071,11 @@ mod device_free_tests {
             m.play_with("tone", &PlayOptions::on_bus(bus)).unwrap();
             pull(&mut out, 4_000)
         };
-        assert_eq!(submerged(Mixer::MUSIC), reference, "the dry bus heard the environment");
+        assert_eq!(
+            submerged(Mixer::MUSIC),
+            reference,
+            "the dry bus heard the environment"
+        );
         let in_the_world = submerged(Mixer::SFX);
         assert!(
             energy(&in_the_world) < 0.2 * energy(&reference),
@@ -1859,22 +2090,31 @@ mod device_free_tests {
     #[test]
     fn a_bus_set_dry_mid_sound_leaves_the_environment_at_once() {
         let (mut m, mut out) = on_output();
-        m.play_with("tone", &PlayOptions::on_bus(Mixer::MUSIC)).unwrap();
+        m.play_with("tone", &PlayOptions::on_bus(Mixer::MUSIC))
+            .unwrap();
         let reference = pull(&mut out, 2_000);
 
         let (mut m, mut out) = on_output();
         m.set_underwater(true);
         m.set_reverb(Some(reverb::Reverb::cave()));
-        m.play_with("tone", &PlayOptions::on_bus(Mixer::MUSIC)).unwrap();
+        m.play_with("tone", &PlayOptions::on_bus(Mixer::MUSIC))
+            .unwrap();
         let muffled = pull(&mut out, 1_000);
-        assert!(energy(&muffled) < 0.2 * energy(&reference[..1_000]), "premise: it starts muffled");
+        assert!(
+            energy(&muffled) < 0.2 * energy(&reference[..1_000]),
+            "premise: it starts muffled"
+        );
         m.mixer_mut().set_bus_dry(Mixer::MUSIC, true);
         m.update();
         // The filter is inside the source and is off from the next sample; the level is the
         // player's, which rodio reads every 5 ms (40 samples here). Past that, it is the dry sound.
         const PLAYER_CONTROL_PERIOD: usize = RATE as usize / 200;
         let after = pull(&mut out, 1_000);
-        assert_eq!(after[PLAYER_CONTROL_PERIOD..], reference[1_000 + PLAYER_CONTROL_PERIOD..], "the bus left the water, its sound did not");
+        assert_eq!(
+            after[PLAYER_CONTROL_PERIOD..],
+            reference[1_000 + PLAYER_CONTROL_PERIOD..],
+            "the bus left the water, its sound did not"
+        );
     }
 
     /// A crossfade's new track starts from silence: its first samples are nothing, and it is
@@ -1884,9 +2124,15 @@ mod device_free_tests {
         let (mut m, mut out) = on_output();
         let id = m.crossfade(None, "tone", 1.0).unwrap();
         assert_eq!(m.mixer().sink_bus(id), Some(Mixer::MUSIC));
-        assert!(pull(&mut out, 400).iter().all(|&s| s == 0.0), "the new track came in loud");
+        assert!(
+            pull(&mut out, 400).iter().all(|&s| s == 0.0),
+            "the new track came in loud"
+        );
         m.tick(0.5);
-        assert!(energy(&pull(&mut out, 400)) > 1.0, "and the fade brings it in");
+        assert!(
+            energy(&pull(&mut out, 400)) > 1.0,
+            "and the fade brings it in"
+        );
     }
 
     /// A sound started at a volume plays at it from its first sample: the scene's `AudioSource`
@@ -1894,9 +2140,15 @@ mod device_free_tests {
     #[test]
     fn a_sound_plays_at_its_volume_from_its_first_sample() {
         let (mut m, mut out) = on_output();
-        m.play_with("tone", &PlayOptions::default().volume(0.25)).unwrap();
-        let peak = pull(&mut out, 2_000).iter().fold(0.0f32, |p, s| p.max(s.abs()));
-        assert!(peak <= 0.125 + 1e-6 && peak > 0.1, "peak {peak}: the tone is 0.5 at unity");
+        m.play_with("tone", &PlayOptions::default().volume(0.25))
+            .unwrap();
+        let peak = pull(&mut out, 2_000)
+            .iter()
+            .fold(0.0f32, |p, s| p.max(s.abs()));
+        assert!(
+            peak <= 0.125 + 1e-6 && peak > 0.1,
+            "peak {peak}: the tone is 0.5 at unity"
+        );
     }
 
     /// The output of `m` over `n` samples with a tone on the default bus, after `setup`.
@@ -1913,9 +2165,20 @@ mod device_free_tests {
     #[test]
     fn a_send_copies_a_bus_into_another_a_frame_late() {
         let reference = with_tone(800, |_| {});
-        let sent = with_tone(800, |m| m.mixer_mut().set_send(Mixer::DEFAULT_BUS, "copy", 0.5).unwrap());
-        let late = |lag: usize| (lag..800).all(|n| (sent[n] - reference[n] - 0.5 * reference[n - lag]).abs() < 1e-5);
-        assert!(late(1) || late(0), "the mix is not the bus plus half of it again: {:?} / {:?}", &sent[..6], &reference[..6]);
+        let sent = with_tone(800, |m| {
+            m.mixer_mut()
+                .set_send(Mixer::DEFAULT_BUS, "copy", 0.5)
+                .unwrap()
+        });
+        let late = |lag: usize| {
+            (lag..800).all(|n| (sent[n] - reference[n] - 0.5 * reference[n - lag]).abs() < 1e-5)
+        };
+        assert!(
+            late(1) || late(0),
+            "the mix is not the bus plus half of it again: {:?} / {:?}",
+            &sent[..6],
+            &reference[..6]
+        );
     }
 
     /// What is sent comes out under the to-bus's gain and mute, and under the from-bus's: a send is
@@ -1924,15 +2187,25 @@ mod device_free_tests {
     fn a_send_comes_out_under_both_buses_gains() {
         let reference = with_tone(800, |_| {});
         let returned_muted = with_tone(800, |m| {
-            m.mixer_mut().set_send(Mixer::DEFAULT_BUS, "copy", 0.5).unwrap();
+            m.mixer_mut()
+                .set_send(Mixer::DEFAULT_BUS, "copy", 0.5)
+                .unwrap();
             m.mixer_mut().set_bus_muted("copy", true);
         });
-        assert_eq!(returned_muted, reference, "a muted return bus let its send through");
+        assert_eq!(
+            returned_muted, reference,
+            "a muted return bus let its send through"
+        );
         let source_muted = with_tone(800, |m| {
-            m.mixer_mut().set_send(Mixer::DEFAULT_BUS, "copy", 0.5).unwrap();
+            m.mixer_mut()
+                .set_send(Mixer::DEFAULT_BUS, "copy", 0.5)
+                .unwrap();
             m.mixer_mut().set_bus_muted(Mixer::DEFAULT_BUS, true);
         });
-        assert!(source_muted.iter().all(|&s| s == 0.0), "a muted bus still sent its sound");
+        assert!(
+            source_muted.iter().all(|&s| s == 0.0),
+            "a muted bus still sent its sound"
+        );
     }
 
     /// A return bus with a reverb that keeps none of the dry sound adds the space alone: the mix is
@@ -1947,7 +2220,10 @@ mod device_free_tests {
         };
         let (mut m, mut out) = on_output();
         let reference = blip(&mut m, &mut out);
-        let end = reference.iter().rposition(|&s| s != 0.0).expect("premise: the blip is heard");
+        let end = reference
+            .iter()
+            .rposition(|&s| s != 0.0)
+            .expect("premise: the blip is heard");
 
         let (mut m, mut out) = on_output();
         m.set_bus_reverb("hall", Some(reverb::Reverb::hall().with_dry(0.0)));
@@ -1955,19 +2231,35 @@ mod device_free_tests {
         let alone = blip(&mut m, &mut out);
         assert_eq!(alone, reference, "a return nobody sends to changed the mix");
 
-        m.mixer_mut().set_send(Mixer::DEFAULT_BUS, "hall", 1.0).unwrap();
+        m.mixer_mut()
+            .set_send(Mixer::DEFAULT_BUS, "hall", 1.0)
+            .unwrap();
         m.update();
         let sent = blip(&mut m, &mut out);
-        assert!(energy(&sent[end + 100..]) > 1e-3, "the hall did not ring on after the sound ({})", energy(&sent[end + 100..]));
+        assert!(
+            energy(&sent[end + 100..]) > 1e-3,
+            "the hall did not ring on after the sound ({})",
+            energy(&sent[end + 100..])
+        );
         // Freeverb's shortest comb is 200 samples at 8 kHz: until then the hall adds nothing, and what
         // is heard is the bus's own sound, once.
-        assert_eq!(sent[..150], reference[..150], "the dry sound was not the bus's own, once");
+        assert_eq!(
+            sent[..150],
+            reference[..150],
+            "the dry sound was not the bus's own, once"
+        );
 
-        m.mixer_mut().set_send(Mixer::DEFAULT_BUS, "hall", 0.0).unwrap();
+        m.mixer_mut()
+            .set_send(Mixer::DEFAULT_BUS, "hall", 0.0)
+            .unwrap();
         m.update();
         pull(&mut out, 40_000); // the tail rings down, to some millionths
         let after = blip(&mut m, &mut out);
-        let off = after.iter().zip(&reference).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        let off = after
+            .iter()
+            .zip(&reference)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
         assert!(off < 1e-4, "a send taken away still sent: {off} off");
     }
 
@@ -1975,9 +2267,16 @@ mod device_free_tests {
     #[test]
     fn a_bus_reverb_reaches_that_bus_alone() {
         let reference = with_tone(2_000, |_| {});
-        let elsewhere = with_tone(2_000, |m| m.set_bus_reverb(Mixer::MUSIC, Some(reverb::Reverb::cave())));
-        assert_eq!(elsewhere, reference, "another bus's reverb reached the default bus");
-        let here = with_tone(2_000, |m| m.set_bus_reverb(Mixer::DEFAULT_BUS, Some(reverb::Reverb::cave())));
+        let elsewhere = with_tone(2_000, |m| {
+            m.set_bus_reverb(Mixer::MUSIC, Some(reverb::Reverb::cave()))
+        });
+        assert_eq!(
+            elsewhere, reference,
+            "another bus's reverb reached the default bus"
+        );
+        let here = with_tone(2_000, |m| {
+            m.set_bus_reverb(Mixer::DEFAULT_BUS, Some(reverb::Reverb::cave()))
+        });
         assert_ne!(here, reference, "premise: the bus's own reverb is heard");
         assert_eq!(m_bus_reverb(), Some(reverb::Reverb::cave()));
     }
@@ -1998,22 +2297,44 @@ mod device_free_tests {
             let (mut m, mut out) = on_output();
             m.load_samples("ramp", &ramp, RATE);
             if spatial {
-                m.play_3d_with("ramp", [0.0, 0.0, 0.5], [-0.1, 0.0, 0.0], [0.1, 0.0, 0.0], &PlayOptions::default()).unwrap();
+                m.play_3d_with(
+                    "ramp",
+                    [0.0, 0.0, 0.5],
+                    [-0.1, 0.0, 0.0],
+                    [0.1, 0.0, 0.0],
+                    &PlayOptions::default(),
+                )
+                .unwrap();
             } else {
                 m.play_with("ramp", &PlayOptions::default()).unwrap();
             }
             let heard = pull(&mut out, 1_000);
-            let (start, end) = (heard.iter().position(|&s| s != 0.0), heard.iter().rposition(|&s| s != 0.0));
+            let (start, end) = (
+                heard.iter().position(|&s| s != 0.0),
+                heard.iter().rposition(|&s| s != 0.0),
+            );
             // A spatial sound is stereo, and folding its frames onto this mono output can leave one
             // sample of its last frame after it.
             let last = if spatial { 399..=400 } else { 399..=399 };
-            assert!(start == Some(0) && end.is_some_and(|e| last.contains(&e)), "spatial {spatial}: the sound is heard over {start:?}..{end:?}");
+            assert!(
+                start == Some(0) && end.is_some_and(|e| last.contains(&e)),
+                "spatial {spatial}: the sound is heard over {start:?}..{end:?}"
+            );
             if !spatial {
                 // 16-bit on the way through the WAV it was loaded as.
-                assert!(heard[..400].iter().zip(&ramp).all(|(h, r)| (h - r).abs() < 1e-4), "the sound is not itself");
+                assert!(
+                    heard[..400]
+                        .iter()
+                        .zip(&ramp)
+                        .all(|(h, r)| (h - r).abs() < 1e-4),
+                    "the sound is not itself"
+                );
             } else {
                 let (ratio, asked) = (heard[398] / heard[0], ramp[398] / ramp[0]);
-                assert!((ratio / asked - 1.0).abs() < 1e-2, "spatial: the ramp is bent ({ratio}, not {asked})");
+                assert!(
+                    (ratio / asked - 1.0).abs() < 1e-2,
+                    "spatial: the ramp is bent ({ratio}, not {asked})"
+                );
             }
         }
     }

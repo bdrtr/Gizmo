@@ -164,7 +164,11 @@ mod tests {
 
         let mut input = Input::new();
         input.on_mouse_button_pressed(mouse::LEFT); // the click on "Bind"
-        assert_eq!(state.poll(&mut map, &input), None, "frame zero must not capture");
+        assert_eq!(
+            state.poll(&mut map, &input),
+            None,
+            "frame zero must not capture"
+        );
         assert_eq!(
             map.to_named()["jump"],
             vec!["key:space".to_string()],
@@ -195,7 +199,10 @@ mod tests {
             vec!["key:space".to_string(), "pad:east".to_string()],
             "binding a pad control must not cost the keyboard one — see `add_binding`"
         );
-        assert!(!state.is_listening_for("jump"), "capture ends the listening state");
+        assert!(
+            !state.is_listening_for("jump"),
+            "capture ends the listening state"
+        );
     }
 
     /// Escape must cancel rather than bind itself — the key that means "stop" cannot be the key
@@ -221,7 +228,11 @@ mod tests {
 
     #[test]
     fn escape_is_the_code_the_verified_table_gives() {
-        assert_eq!(escape_code(), 114, "KeyCode::Escape in the desktop convention");
+        assert_eq!(
+            escape_code(),
+            114,
+            "KeyCode::Escape in the desktop convention"
+        );
     }
 
     /// Two rows listening at once would both capture the same press, which is not a thing a

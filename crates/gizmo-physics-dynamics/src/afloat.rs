@@ -43,7 +43,12 @@ impl Swell {
     /// travelling toward +X.
     #[must_use]
     pub fn new(height: f32, length: f32, period: f32) -> Self {
-        Self { height, length, period, heading: 0.0 }
+        Self {
+            height,
+            length,
+            period,
+            heading: 0.0,
+        }
     }
 
     /// The same swell travelling at `heading` radians about +Y from +X.
@@ -64,7 +69,8 @@ impl Swell {
         // The cross train: shorter, faster, turned 0.6 rad off the main one.
         let (s2, c2) = (self.heading + 0.6).sin_cos();
         let across = x * c2 + z * s2;
-        self.height * (k * along - w * time).sin() + 0.5 * self.height * (1.6 * k * across - 1.3 * w * time + 1.0).sin()
+        self.height * (k * along - w * time).sin()
+            + 0.5 * self.height * (1.6 * k * across - 1.3 * w * time + 1.0).sin()
     }
 }
 
@@ -98,7 +104,14 @@ impl Afloat {
     /// on the default [`Swell`], tilting at most 12°.
     #[must_use]
     pub fn new(water_y: f32, length: f32, beam: f32) -> Self {
-        Self { water_y, draft: 0.0, length, beam, max_tilt: 12f32.to_radians(), swell: Swell::default() }
+        Self {
+            water_y,
+            draft: 0.0,
+            length,
+            beam,
+            max_tilt: 12f32.to_radians(),
+            swell: Swell::default(),
+        }
     }
 
     /// The same, its origin `draft` metres below the waterline.
@@ -128,19 +141,35 @@ impl Afloat {
     #[must_use]
     pub fn pose(&self, position: Vec3, rotation: Quat, time: f32) -> (Vec3, Quat) {
         let ahead = rotation * Vec3::NEG_Z;
-        let forward = Vec3::new(ahead.x, 0.0, ahead.z).try_normalize().unwrap_or(Vec3::NEG_Z);
+        let forward = Vec3::new(ahead.x, 0.0, ahead.z)
+            .try_normalize()
+            .unwrap_or(Vec3::NEG_Z);
         let right = Vec3::new(-forward.z, 0.0, forward.x);
         let at = |p: Vec3| self.swell.surface(p.x, p.z, time);
         let (half_length, half_beam) = (self.length * 0.5, self.beam * 0.5);
-        let (bow, stern) = (at(position + forward * half_length), at(position - forward * half_length));
-        let (starboard, port) = (at(position + right * half_beam), at(position - right * half_beam));
+        let (bow, stern) = (
+            at(position + forward * half_length),
+            at(position - forward * half_length),
+        );
+        let (starboard, port) = (
+            at(position + right * half_beam),
+            at(position - right * half_beam),
+        );
         let heave = (bow + stern + starboard + port + at(position)) / 5.0;
         let limit = self.max_tilt.max(0.0);
-        let pitch = (bow - stern).atan2(self.length.max(1e-3)).clamp(-limit, limit);
-        let roll = (starboard - port).atan2(self.beam.max(1e-3)).clamp(-limit, limit);
+        let pitch = (bow - stern)
+            .atan2(self.length.max(1e-3))
+            .clamp(-limit, limit);
+        let roll = (starboard - port)
+            .atan2(self.beam.max(1e-3))
+            .clamp(-limit, limit);
         let yaw = (-forward.x).atan2(-forward.z);
-        let rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll);
-        (Vec3::new(position.x, self.water_y - self.draft + heave, position.z), rotation)
+        let rotation =
+            Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll);
+        (
+            Vec3::new(position.x, self.water_y - self.draft + heave, position.z),
+            rotation,
+        )
     }
 }
 
@@ -178,7 +207,13 @@ pub struct SinkSpec {
 impl Default for SinkSpec {
     /// Floats at 0.45, takes in its own displacement over 6 s at the bow, a slow roll to starboard.
     fn default() -> Self {
-        Self { hull: 0.45, flood: 1.0, flood_time: 6.0, flood_point: Vec3::new(0.0, -0.5, -0.7), kick: Vec3::new(0.0, 0.0, -0.15) }
+        Self {
+            hull: 0.45,
+            flood: 1.0,
+            flood_time: 6.0,
+            flood_point: Vec3::new(0.0, -0.5, -0.7),
+            kick: Vec3::new(0.0, 0.0, -0.15),
+        }
     }
 }
 
@@ -210,11 +245,23 @@ impl Component for Sinking {}
 /// sink as `spec` says: it stops riding the swell ([`Afloat`] is taken off) and becomes a dynamic
 /// box (its own collider, body and velocity) with a [`Sinking`] that floods it. The water's density
 /// is read under the hull's keel: `false`, and nothing changes, when that is in no fluid zone.
-pub fn begin_sinking(world: &mut World, entity: Entity, half_extents: Vec3, spec: SinkSpec) -> bool {
-    let Some(t) = world.get::<Transform>(entity).copied() else { return false };
+pub fn begin_sinking(
+    world: &mut World,
+    entity: Entity,
+    half_extents: Vec3,
+    spec: SinkSpec,
+) -> bool {
+    let Some(t) = world.get::<Transform>(entity).copied() else {
+        return false;
+    };
     // Read at its keel: a hull floating high has its origin above the waterline.
     let keel = t.position - Vec3::Y * half_extents.y;
-    let Some(density) = world.get_resource::<PhysicsWorld>().and_then(|p| p.water_at(keel).map(|w| w.density)) else { return false };
+    let Some(density) = world
+        .get_resource::<PhysicsWorld>()
+        .and_then(|p| p.water_at(keel).map(|w| w.density))
+    else {
+        return false;
+    };
     let collider = Collider::box_collider(half_extents);
     let displaced = collider.volume() * density;
     let mut body = RigidBody::new(displaced * spec.hull.max(0.01), true);
@@ -222,10 +269,18 @@ pub fn begin_sinking(world: &mut World, entity: Entity, half_extents: Vec3, spec
     world.remove_component::<Afloat>(entity);
     world.add_component(entity, collider);
     world.add_component(entity, body);
-    world.add_component(entity, Velocity::new(Vec3::ZERO).with_angular(t.rotation * spec.kick));
     world.add_component(
         entity,
-        Sinking { elapsed: 0.0, flood_time: spec.flood_time, flood_mass: displaced * spec.flood.max(0.0), flood_point: spec.flood_point * half_extents },
+        Velocity::new(Vec3::ZERO).with_angular(t.rotation * spec.kick),
+    );
+    world.add_component(
+        entity,
+        Sinking {
+            elapsed: 0.0,
+            flood_time: spec.flood_time,
+            flood_mass: displaced * spec.flood.max(0.0),
+            flood_point: spec.flood_point * half_extents,
+        },
     );
     true
 }
@@ -233,11 +288,15 @@ pub fn begin_sinking(world: &mut World, entity: Entity, half_extents: Vec3, spec
 /// Floods every [`Sinking`] hull one step of `dt` seconds: the weight of the water in it, pulling
 /// down at its flood point, added to its velocity as the step's impulse.
 pub fn sinking_system(world: &World, dt: f32) {
-    let gravity = world.get_resource::<PhysicsWorld>().map_or(Vec3::new(0.0, -9.81, 0.0), |p| p.integrator.gravity);
+    let gravity = world
+        .get_resource::<PhysicsWorld>()
+        .map_or(Vec3::new(0.0, -9.81, 0.0), |p| p.integrator.gravity);
     // SAFETY: an exclusive system — the scheduler runs a `fn(&World, f32)` alone, so nothing else
     // holds a view of these components while this one does; `PhysicsWorld` is a resource and was
     // read and released above.
-    let mut hulls = unsafe { world.query_filtered_unchecked::<(&mut Sinking, &Transform, &mut Velocity, &mut RigidBody), Without<IsDeleted>>() };
+    let mut hulls = unsafe {
+        world.query_filtered_unchecked::<(&mut Sinking, &Transform, &mut Velocity, &mut RigidBody), Without<IsDeleted>>()
+    };
     for (mut sinking, t, mut velocity, mut body) in hulls.iter_mut() {
         if !body.is_dynamic() {
             continue;
@@ -262,7 +321,10 @@ mod tests {
     fn sea() -> PhysicsWorld {
         let mut p = PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0));
         p.fluid_zones.push(FluidZone {
-            shape: ZoneShape::Box { min: Vec3::new(-50.0, -40.0, -50.0), max: Vec3::new(50.0, 0.0, 50.0) },
+            shape: ZoneShape::Box {
+                min: Vec3::new(-50.0, -40.0, -50.0),
+                max: Vec3::new(50.0, 0.0, 50.0),
+            },
             density: 1000.0,
             linear_drag: 400.0,
             quadratic_drag: 400.0,
@@ -282,26 +344,48 @@ mod tests {
             assert_eq!((p.x, p.z), (3.0, -2.0), "it stays where the game put it");
             let ahead = r * Vec3::NEG_Z;
             let level = Vec3::new(ahead.x, 0.0, ahead.z).normalize();
-            assert!(level.distance(heading * Vec3::NEG_Z) < 1e-4, "the heading kept: {level}");
+            assert!(
+                level.distance(heading * Vec3::NEG_Z) < 1e-4,
+                "the heading kept: {level}"
+            );
             let up = r * Vec3::Y;
-            assert!(up.angle_between(Vec3::Y) <= hull.max_tilt * 1.5 + 1e-4, "tilted no more than it may");
+            assert!(
+                up.angle_between(Vec3::Y) <= hull.max_tilt * 1.5 + 1e-4,
+                "tilted no more than it may"
+            );
             heights.push(p.y);
             // Again from the pose it was given: the same answer (the system runs every frame).
             let (p2, r2) = hull.pose(p, r, time);
-            let same = |a: Quat, b: Quat| (a * Vec3::NEG_Z).distance(b * Vec3::NEG_Z) < 1e-5 && (a * Vec3::Y).distance(b * Vec3::Y) < 1e-5;
-            assert!(p2.distance(p) < 1e-5 && same(r2, r), "a pose read again stays");
+            let same = |a: Quat, b: Quat| {
+                (a * Vec3::NEG_Z).distance(b * Vec3::NEG_Z) < 1e-5
+                    && (a * Vec3::Y).distance(b * Vec3::Y) < 1e-5
+            };
+            assert!(
+                p2.distance(p) < 1e-5 && same(r2, r),
+                "a pose read again stays"
+            );
         }
-        let (lo, hi) = heights.iter().fold((f32::MAX, f32::MIN), |(a, b), &h| (a.min(h), b.max(h)));
+        let (lo, hi) = heights
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), &h| (a.min(h), b.max(h)));
         assert!(hi - lo > 0.1, "it rises and falls: {lo}..{hi}");
-        assert!(lo > -0.5 - 0.4 && hi < -0.5 + 0.4, "about its draft below the still water");
+        assert!(
+            lo > -0.5 - 0.4 && hi < -0.5 + 0.4,
+            "about its draft below the still water"
+        );
     }
 
     #[test]
     fn a_still_sea_holds_a_hull_level_on_its_draft() {
-        let hull = Afloat::new(1.0, 10.0, 3.0).with_draft(0.4).with_swell(Swell::new(0.0, 14.0, 5.0));
+        let hull = Afloat::new(1.0, 10.0, 3.0)
+            .with_draft(0.4)
+            .with_swell(Swell::new(0.0, 14.0, 5.0));
         let (p, r) = hull.pose(Vec3::ZERO, Quat::IDENTITY, 3.0);
         assert!((p.y - 0.6).abs() < 1e-6);
-        assert!((r * Vec3::Y).distance(Vec3::Y) < 1e-6 && (r * Vec3::NEG_Z).distance(Vec3::NEG_Z) < 1e-6);
+        assert!(
+            (r * Vec3::Y).distance(Vec3::Y) < 1e-6
+                && (r * Vec3::NEG_Z).distance(Vec3::NEG_Z) < 1e-6
+        );
     }
 
     #[test]
@@ -311,15 +395,26 @@ mod tests {
         let e = world.spawn_bundle((Transform::new(Vec3::new(5.0, 3.0, 1.0)), hull));
         afloat_system(&mut world, 2.0);
         let t = *world.get::<Transform>(e).unwrap();
-        assert_eq!(t.position, hull.pose(Vec3::new(5.0, 3.0, 1.0), Quat::IDENTITY, 2.0).0);
+        assert_eq!(
+            t.position,
+            hull.pose(Vec3::new(5.0, 3.0, 1.0), Quat::IDENTITY, 2.0).0
+        );
     }
 
     #[test]
     fn a_hull_out_of_the_water_does_not_begin_to_sink() {
         let mut world = World::new();
         world.insert_resource(sea());
-        let e = world.spawn_bundle((Transform::new(Vec3::new(80.0, 0.0, 0.0)), Afloat::new(0.0, 10.0, 3.0)));
-        assert!(!begin_sinking(&mut world, e, Vec3::new(1.5, 1.0, 5.0), SinkSpec::default()));
+        let e = world.spawn_bundle((
+            Transform::new(Vec3::new(80.0, 0.0, 0.0)),
+            Afloat::new(0.0, 10.0, 3.0),
+        ));
+        assert!(!begin_sinking(
+            &mut world,
+            e,
+            Vec3::new(1.5, 1.0, 5.0),
+            SinkSpec::default()
+        ));
         assert!(world.get::<Afloat>(e).is_some());
     }
 
@@ -327,10 +422,19 @@ mod tests {
     fn flooding_pulls_down_at_the_bow() {
         let mut world = World::new();
         world.insert_resource(sea());
-        let e = world.spawn_bundle((Transform::new(Vec3::new(0.0, -0.1, 0.0)), Afloat::new(0.0, 10.0, 3.0)));
-        let spec = SinkSpec { kick: Vec3::ZERO, ..SinkSpec::default() };
+        let e = world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, -0.1, 0.0)),
+            Afloat::new(0.0, 10.0, 3.0),
+        ));
+        let spec = SinkSpec {
+            kick: Vec3::ZERO,
+            ..SinkSpec::default()
+        };
         assert!(begin_sinking(&mut world, e, Vec3::new(1.5, 1.0, 5.0), spec));
-        assert!(world.get::<Afloat>(e).is_none(), "it rides the swell no more");
+        assert!(
+            world.get::<Afloat>(e).is_none(),
+            "it rides the swell no more"
+        );
         for _ in 0..60 {
             sinking_system(&world, 1.0 / 60.0);
         }

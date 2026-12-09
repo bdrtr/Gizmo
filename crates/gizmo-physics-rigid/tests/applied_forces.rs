@@ -108,9 +108,17 @@ fn a_torque_wakes_the_body_it_is_applied_to() {
         physics_step_system(&w, DT);
     }
 
-    let spin = w.query::<&Velocity>().get(b).expect("the box").angular.length();
+    let spin = w
+        .query::<&Velocity>()
+        .get(b)
+        .expect("the box")
+        .angular
+        .length();
     println!("[wake] 5 N·m for 2 s on a sleeping box: {spin:.4} rad/s");
-    assert!(spin > 0.1, "a torque on a sleeping body produced {spin:.4} rad/s");
+    assert!(
+        spin > 0.1,
+        "a torque on a sleeping body produced {spin:.4} rad/s"
+    );
 }
 
 /// A torque is a torque at every frame rate — the angular twin of the force test in

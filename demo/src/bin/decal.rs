@@ -111,10 +111,7 @@ fn main() {
                         Transform::new(Vec3::new((t - 0.5) * 6.0, 0.0, 0.6))
                             .with_scale(Vec3::new(2.2, 3.0, 2.2)),
                         GlobalTransform::default(),
-                        Decal::new(
-                            checker.clone(),
-                            Vec4::new(0.95, 0.35 + t * 0.5, 0.20, 0.85),
-                        ),
+                        Decal::new(checker.clone(), Vec4::new(0.95, 0.35 + t * 0.5, 0.20, 0.85)),
                     ));
                 }
             }

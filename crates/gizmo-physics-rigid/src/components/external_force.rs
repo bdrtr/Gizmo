@@ -1,9 +1,9 @@
 //! [`ExternalForce`] — a force that keeps pushing, every physics step, until it is changed.
 
-use gizmo_math::Vec3;
-use serde::{Deserialize, Serialize};
 #[cfg(feature = "reflect")]
 use bevy_reflect::Reflect;
+use gizmo_math::Vec3;
+use serde::{Deserialize, Serialize};
 
 /// A force and torque applied to a body on **every** physics step while this component is on it —
 /// a boat's engine, a thruster, a steady wind, a conveyor's pull.
@@ -33,14 +33,20 @@ impl ExternalForce {
     /// A force through the centre of mass.
     #[must_use]
     pub fn new(force: Vec3) -> Self {
-        Self { force, torque: Vec3::ZERO }
+        Self {
+            force,
+            torque: Vec3::ZERO,
+        }
     }
 
     /// `force` applied at `point`, for a body whose centre of mass is at `center_of_mass` (both
     /// world space): the same force plus the torque its lever arm gives.
     #[must_use]
     pub fn at_point(force: Vec3, point: Vec3, center_of_mass: Vec3) -> Self {
-        Self { force, torque: (point - center_of_mass).cross(force) }
+        Self {
+            force,
+            torque: (point - center_of_mass).cross(force),
+        }
     }
 
     /// The same push with `torque` added.

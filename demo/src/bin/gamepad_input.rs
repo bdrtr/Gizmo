@@ -165,7 +165,10 @@ fn main() {
                             "tetikler  : sol {:.3} · sağ {:.3}",
                             pad.triggers.0, pad.triggers.1
                         ));
-                        ui.label(format!("dpad      : ({:+.0}, {:+.0})", pad.dpad.0, pad.dpad.1));
+                        ui.label(format!(
+                            "dpad      : ({:+.0}, {:+.0})",
+                            pad.dpad.0, pad.dpad.1
+                        ));
                         ui.label(format!("basılı    : {}", pad.buttons.join(" ")));
                         ui.separator();
                         ui.label(format!(

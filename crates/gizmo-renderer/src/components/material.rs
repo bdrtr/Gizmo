@@ -82,7 +82,9 @@ pub enum MaterialType {
 /// depth write, skipped by the G-buffer, the z-prepass and the shadow pass) — a mode is a way of
 /// blending, and an opaque draw does not blend. Honoured by the PBR and unlit routes; baked-lit,
 /// water, sky and backdrop materials keep their own blending.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, serde::Serialize, serde::Deserialize,
+)]
 #[non_exhaustive]
 pub enum BlendMode {
     /// `src · a + dst · (1 − a)` — glass, a fading object, anything partly see-through. The
@@ -108,15 +110,27 @@ impl BlendMode {
         use wgpu::{BlendComponent, BlendFactor as F, BlendOperation as Op};
         // Destination alpha is left as it was by every mode but `Alpha`: the HDR target's alpha
         // is not read as coverage anywhere, and keeping it means a glow cannot punch a hole in it.
-        let keep_alpha = BlendComponent { src_factor: F::Zero, dst_factor: F::One, operation: Op::Add };
+        let keep_alpha = BlendComponent {
+            src_factor: F::Zero,
+            dst_factor: F::One,
+            operation: Op::Add,
+        };
         match self {
             Self::Alpha => wgpu::BlendState::ALPHA_BLENDING,
             Self::Additive => wgpu::BlendState {
-                color: BlendComponent { src_factor: F::SrcAlpha, dst_factor: F::One, operation: Op::Add },
+                color: BlendComponent {
+                    src_factor: F::SrcAlpha,
+                    dst_factor: F::One,
+                    operation: Op::Add,
+                },
                 alpha: keep_alpha,
             },
             Self::Multiply => wgpu::BlendState {
-                color: BlendComponent { src_factor: F::Dst, dst_factor: F::Zero, operation: Op::Add },
+                color: BlendComponent {
+                    src_factor: F::Dst,
+                    dst_factor: F::Zero,
+                    operation: Op::Add,
+                },
                 alpha: keep_alpha,
             },
             Self::Premultiplied => wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
@@ -370,7 +384,9 @@ pub struct MaterialMaps {
 }
 
 /// What a texture read past its edge finds — see [`MaterialMaps::wrap_u`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 #[non_exhaustive]
 pub enum TextureWrap {
     /// The texture again: tiling.
@@ -405,7 +421,9 @@ impl TextureWrap {
 }
 
 /// How a texture is filtered — see [`MaterialMaps::mag_filter`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 #[non_exhaustive]
 pub enum TextureFilter {
     /// Blended between texels.
@@ -472,7 +490,13 @@ impl MaterialMaps {
 
     /// How every texture of the material is read past its edges and between its texels.
     #[must_use]
-    pub fn with_sampling(mut self, wrap_u: TextureWrap, wrap_v: TextureWrap, mag: TextureFilter, min: TextureFilter) -> Self {
+    pub fn with_sampling(
+        mut self,
+        wrap_u: TextureWrap,
+        wrap_v: TextureWrap,
+        mag: TextureFilter,
+        min: TextureFilter,
+    ) -> Self {
         self.wrap_u = wrap_u;
         self.wrap_v = wrap_v;
         self.mag_filter = mag;
@@ -484,7 +508,12 @@ impl MaterialMaps {
     #[must_use]
     pub fn default_sampling(&self) -> bool {
         (self.wrap_u, self.wrap_v, self.mag_filter, self.min_filter)
-            == (TextureWrap::Repeat, TextureWrap::Repeat, TextureFilter::Linear, TextureFilter::Linear)
+            == (
+                TextureWrap::Repeat,
+                TextureWrap::Repeat,
+                TextureFilter::Linear,
+                TextureFilter::Linear,
+            )
     }
 
     /// Whether no map is named: the material's bind group needs nothing but its base colour.
@@ -502,15 +531,27 @@ impl MaterialMaps {
     /// factor only when there is an emissive map (the default map is white, and would otherwise glow).
     #[must_use]
     pub fn params(&self) -> crate::gpu_types::MaterialParams {
-        let emissive = if self.emissive.is_some() { self.emissive_factor.to_array() } else { [0.0; 3] };
+        let emissive = if self.emissive.is_some() {
+            self.emissive_factor.to_array()
+        } else {
+            [0.0; 3]
+        };
         crate::gpu_types::MaterialParams::new(
             emissive,
             self.normal_scale,
             self.occlusion_strength,
-            crate::gpu_types::UvTransform { offset: self.uv_offset, rotation: self.uv_rotation, scale: self.uv_scale },
+            crate::gpu_types::UvTransform {
+                offset: self.uv_offset,
+                rotation: self.uv_rotation,
+                scale: self.uv_scale,
+            },
             0.0,
         )
-        .with_lightmap(if self.lightmap.is_some() { self.lightmap_intensity } else { 0.0 })
+        .with_lightmap(if self.lightmap.is_some() {
+            self.lightmap_intensity
+        } else {
+            0.0
+        })
     }
 
     /// A lightmap, at `intensity` (1 as baked) — see [`lightmap`](Self::lightmap).
@@ -797,276 +838,279 @@ impl Default for MaterialDesc {
 /// into a smaller, older dialect of "build one".
 macro_rules! material_builders {
     () => {
-    /// Configures this as a PBR material.
-    /// Note: if `albedo.w < 1.0` is given, `is_transparent` is set to `true` automatically.
-    /// `roughness` and `metallic` are clamped into [0.0, 1.0].
-    pub fn with_pbr(mut self, albedo: gizmo_math::Vec4, roughness: f32, metallic: f32) -> Self {
-        self.albedo = albedo;
-        self.roughness = roughness.clamp(0.0, 1.0);
-        self.metallic = metallic.clamp(0.0, 1.0);
-        self.material_type = MaterialType::Pbr;
-        if albedo.w < 1.0 {
-            self.is_transparent = true;
+        /// Configures this as a PBR material.
+        /// Note: if `albedo.w < 1.0` is given, `is_transparent` is set to `true` automatically.
+        /// `roughness` and `metallic` are clamped into [0.0, 1.0].
+        pub fn with_pbr(mut self, albedo: gizmo_math::Vec4, roughness: f32, metallic: f32) -> Self {
+            self.albedo = albedo;
+            self.roughness = roughness.clamp(0.0, 1.0);
+            self.metallic = metallic.clamp(0.0, 1.0);
+            self.material_type = MaterialType::Pbr;
+            if albedo.w < 1.0 {
+                self.is_transparent = true;
+            }
+            self
         }
-        self
-    }
 
-    /// Sets [`Material::maps`]: the normal, metallic-roughness, emissive and occlusion maps the bind
-    /// group is built from.
-    pub fn with_maps(mut self, maps: MaterialMaps) -> Self {
-        self.maps = maps;
-        self
-    }
-
-    /// Sets [`Material::anisotropy`], clamped into `[0, 1]`.
-    pub fn with_anisotropy(mut self, anisotropy: f32) -> Self {
-        self.anisotropy = anisotropy.clamp(0.0, 1.0);
-        self
-    }
-
-    /// Sets [`Material::clear_coat`], clamped into `[0, 1]`.
-    pub fn with_clear_coat(mut self, clear_coat: f32) -> Self {
-        self.clear_coat = clear_coat.clamp(0.0, 1.0);
-        self
-    }
-
-    /// Sets [`Material::clear_coat_roughness`], clamped into `[`[`MIN_COAT_ROUGHNESS`]`, 1]`.
-    pub fn with_clear_coat_roughness(mut self, roughness: f32) -> Self {
-        self.clear_coat_roughness = roughness.clamp(MIN_COAT_ROUGHNESS, 1.0);
-        self
-    }
-
-    /// Sets [`Material::subsurface`], clamped into `[0, 1]`.
-    pub fn with_subsurface(mut self, subsurface: f32) -> Self {
-        self.subsurface = subsurface.clamp(0.0, 1.0);
-        self
-    }
-
-    /// Sets [`Material::reflectance`] directly, clamped into `[`[`MIN_REFLECTANCE`]`, 1]`.
-    pub fn with_reflectance(mut self, reflectance: f32) -> Self {
-        self.reflectance = reflectance.clamp(MIN_REFLECTANCE, 1.0);
-        self
-    }
-
-    /// Sets [`Material::reflectance`] from an index of refraction: `((n - 1) / (n + 1))²`, so
-    /// 1.5 is the default 0.04, 1.33 water and 2.42 diamond. 1.0 is a surface that mirrors nothing.
-    pub fn with_ior(self, ior: f32) -> Self {
-        self.with_reflectance(reflectance_from_ior(ior))
-    }
-
-    /// Sets [`Material::transmission`], clamped into `[0, 1]`. Above zero the material is drawn
-    /// after the opaque world and out of the G-buffer, as a transparent one is.
-    pub fn with_transmission(mut self, transmission: f32) -> Self {
-        self.transmission = transmission.clamp(0.0, 1.0);
-        if self.transmission > 0.0 {
-            self.is_transparent = true;
+        /// Sets [`Material::maps`]: the normal, metallic-roughness, emissive and occlusion maps the bind
+        /// group is built from.
+        pub fn with_maps(mut self, maps: MaterialMaps) -> Self {
+            self.maps = maps;
+            self
         }
-        self
-    }
 
-    /// Sets [`Material::thickness`], in metres, floored at zero.
-    pub fn with_thickness(mut self, thickness: f32) -> Self {
-        self.thickness = thickness.max(0.0);
-        self
-    }
-
-    /// Sets [`Material::specular_tint`], each channel floored at zero.
-    pub fn with_specular_tint(mut self, tint: gizmo_math::Vec3) -> Self {
-        self.specular_tint = tint.max(gizmo_math::Vec3::ZERO);
-        self
-    }
-
-    /// Sets [`Material::porosity`], clamped into `[0, 1]`: 0 for paint, glass, metal and the like, which
-    /// shed the rain.
-    pub fn with_porosity(mut self, porosity: f32) -> Self {
-        self.porosity = porosity.clamp(0.0, 1.0);
-        self
-    }
-
-    /// Sets [`Material::attenuation_color`] and [`Material::attenuation_distance`]: the colour white
-    /// light becomes after `distance` metres inside. Each channel clamped into `[0, 1]`, the distance
-    /// floored at zero, where it means none.
-    pub fn with_attenuation(mut self, color: gizmo_math::Vec3, distance: f32) -> Self {
-        self.attenuation_color = color.clamp(gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ONE);
-        self.attenuation_distance = distance.max(0.0);
-        self
-    }
-
-    /// How much of the light behind comes through [`Material::thickness`] of this material, a channel
-    /// at a time: `attenuation_color ^ (thickness / attenuation_distance)`, white with no attenuation or
-    /// no thickness.
-    #[must_use]
-    pub fn volume_transmittance(&self) -> gizmo_math::Vec3 {
-        if self.attenuation_distance <= 0.0 || self.thickness <= 0.0 {
-            return gizmo_math::Vec3::ONE;
+        /// Sets [`Material::anisotropy`], clamped into `[0, 1]`.
+        pub fn with_anisotropy(mut self, anisotropy: f32) -> Self {
+            self.anisotropy = anisotropy.clamp(0.0, 1.0);
+            self
         }
-        let k = self.thickness / self.attenuation_distance;
-        let c = self.attenuation_color;
-        gizmo_math::Vec3::new(c.x.powf(k), c.y.powf(k), c.z.powf(k))
-    }
 
-    /// Whether the draw loops send this to the glass pass: the engine's own material or a game's
-    /// surface ([`MaterialType::CustomSurface`]), which has a glass pipeline of its own. The surface
-    /// had one and was never sent to it until 2026-11-16, so a surface could not let light through.
-    #[must_use]
-    pub fn is_transmissive(&self) -> bool {
-        self.transmission > 0.0
-            && self.is_transparent
-            && matches!(self.material_type, MaterialType::Pbr | MaterialType::CustomSurface(_))
-    }
-
-    /// Sets transparency by hand.
-    /// Careful: `with_pbr`, `with_unlit` and `with_water` may change transparency automatically
-    /// from the albedo's alpha (w). If you want a definite value, call this last in the builder
-    /// chain.
-    pub fn with_transparent(mut self, transparent: bool) -> Self {
-        self.is_transparent = transparent;
-        self
-    }
-
-    /// Set the cut-out threshold. See [`Self::alpha_cutoff`]; `0.0` turns it off.
-    #[must_use]
-    pub fn with_alpha_cutoff(mut self, cutoff: f32) -> Self {
-        self.alpha_cutoff = cutoff.clamp(0.0, 1.0);
-        self
-    }
-
-    /// Blends this material with `mode` (see [`BlendMode`]). Any mode but `Alpha` also makes it
-    /// transparent; `Alpha` leaves transparency as it was.
-    #[must_use]
-    pub fn with_blend_mode(mut self, mode: BlendMode) -> Self {
-        self.blend_mode = mode;
-        if mode != BlendMode::Alpha {
-            self.is_transparent = true;
+        /// Sets [`Material::clear_coat`], clamped into `[0, 1]`.
+        pub fn with_clear_coat(mut self, clear_coat: f32) -> Self {
+            self.clear_coat = clear_coat.clamp(0.0, 1.0);
+            self
         }
-        self
-    }
 
-    /// Draws this over everything already in the frame — see [`Self::on_top`]. Also makes it
-    /// transparent: it blends, and writes no depth.
-    #[must_use]
-    pub fn with_on_top(mut self, on_top: bool) -> Self {
-        self.on_top = on_top;
-        if on_top {
-            self.is_transparent = true;
+        /// Sets [`Material::clear_coat_roughness`], clamped into `[`[`MIN_COAT_ROUGHNESS`]`, 1]`.
+        pub fn with_clear_coat_roughness(mut self, roughness: f32) -> Self {
+            self.clear_coat_roughness = roughness.clamp(MIN_COAT_ROUGHNESS, 1.0);
+            self
         }
-        self
-    }
 
-    /// Sets whether back faces are drawn.
-    pub fn with_double_sided(mut self, double_sided: bool) -> Self {
-        self.is_double_sided = double_sided;
-        self
-    }
-
-    /// A material that uses light baked into the vertex colour and still receives the sun's
-    /// shadow, and the lights its bake does not hold.
-    ///
-    /// The light is already in the vertex colour, so PBR is unnecessary — but the shadows of dynamic
-    /// objects standing in front of the world cannot be in the file, and neither can a light that moves
-    /// through it: a car's headlights. A light that is not [`in_bake`](crate::components::PointLight::in_bake)
-    /// (the default) lights the surface as it lights any surface; one that is — a street lamp the bake
-    /// holds — adds only its reflection off the surface's rain (`Renderer::wetness`).
-    ///
-    /// To lift a dark scene use [`with_ambient`](Self::with_ambient) and
-    /// [`with_emissive`](Self::with_emissive); both default to zero.
-    pub fn with_baked_lit(mut self, albedo: gizmo_math::Vec4) -> Self {
-        self.albedo = albedo;
-        self.material_type = MaterialType::BakedLit;
-        if albedo.w < 1.0 {
-            self.is_transparent = true;
+        /// Sets [`Material::subsurface`], clamped into `[0, 1]`.
+        pub fn with_subsurface(mut self, subsurface: f32) -> Self {
+            self.subsurface = subsurface.clamp(0.0, 1.0);
+            self
         }
-        self
-    }
 
-    /// Sets [`Material::ambient`] — the light that reaches the surface with the sun out of the
-    /// picture. Negative components are clamped to zero (an ambient that subtracts light is
-    /// always a bug, and it would make the shader's `lit + ambient` go negative).
-    ///
-    /// Only [`MaterialType::BakedLit`] reads it; see the field for the exact expression.
-    pub fn with_ambient(mut self, ambient: gizmo_math::Vec3) -> Self {
-        self.ambient = ambient.max(gizmo_math::Vec3::ZERO);
-        self
-    }
-
-    /// Sets [`Material::emissive`] — light the surface emits itself, independent of its albedo
-    /// and of the sun's shadow. Negative components are clamped to zero.
-    ///
-    /// Added on top of the lit result by the PBR paths (forward and deferred) and by
-    /// [`MaterialType::BakedLit`]; see the field for the exact expression.
-    pub fn with_emissive(mut self, emissive: gizmo_math::Vec3) -> Self {
-        self.emissive = emissive.max(gizmo_math::Vec3::ZERO);
-        self
-    }
-
-    /// Configures this as an unlit material (unaffected by lighting).
-    /// Note: if `albedo.w < 1.0` is given, `is_transparent` is set to `true` automatically.
-    pub fn with_unlit(mut self, albedo: gizmo_math::Vec4) -> Self {
-        self.albedo = albedo;
-        self.material_type = MaterialType::Unlit;
-        if albedo.w < 1.0 {
-            self.is_transparent = true;
+        /// Sets [`Material::reflectance`] directly, clamped into `[`[`MIN_REFLECTANCE`]`, 1]`.
+        pub fn with_reflectance(mut self, reflectance: f32) -> Self {
+            self.reflectance = reflectance.clamp(MIN_REFLECTANCE, 1.0);
+            self
         }
-        self
-    }
 
-    /// Configures this as a generated atmospheric sky — see [`MaterialType::Skybox`]. The mesh's
-    /// own geometry and texture are ignored; for a painted sky use
-    /// [`with_backdrop`](Self::with_backdrop).
-    pub fn with_skybox(mut self) -> Self {
-        self.material_type = MaterialType::Skybox;
-        self
-    }
-
-    /// Configures this material as a painted backdrop: the mesh's own texture and vertex
-    /// colour, drawn before the world, locked to the camera and writing no depth. See
-    /// [`MaterialType::Backdrop`].
-    ///
-    /// `albedo` is a tint multiplied into every pixel; pass [`Vec4::ONE`](gizmo_math::Vec4::ONE)
-    /// to get the artwork unmodified. Unlike the other builders this does NOT flip
-    /// `is_transparent` on a sub-1.0 alpha, because it does not need to: the backdrop pipeline
-    /// always alpha-blends, and `is_transparent` would additionally move the draw into the
-    /// transparent bucket — which is exactly where a backdrop must not be.
-    pub fn with_backdrop(mut self, albedo: gizmo_math::Vec4) -> Self {
-        self.albedo = albedo;
-        self.material_type = MaterialType::Backdrop;
-        self
-    }
-
-    /// Configures this material as a painted backdrop that stays where it was authored — see
-    /// [`MaterialType::BackdropPlaced`].
-    ///
-    /// Same three-line contract as [`with_backdrop`](Self::with_backdrop) — drawn before the
-    /// world, its own pixels, no depth write — except that the geometry keeps its place instead
-    /// of following the camera. Reach for it when the backdrop is *in* the level rather than
-    /// *around* the viewer.
-    pub fn with_backdrop_placed(mut self, albedo: gizmo_math::Vec4) -> Self {
-        self.albedo = albedo;
-        self.material_type = MaterialType::BackdropPlaced;
-        self
-    }
-
-    /// Configures this as a water material.
-    /// `roughness` is set to 0.05 and `metallic` to 0.0, the defaults for water.
-    /// Note: if `base_albedo.w < 1.0` is given, `is_transparent` is set to `true`
-    /// automatically.
-    pub fn with_water(mut self, base_albedo: gizmo_math::Vec4) -> Self {
-        self.albedo = base_albedo;
-        self.roughness = 0.05;
-        self.metallic = 0.0;
-        self.material_type = MaterialType::Water;
-        if base_albedo.w < 1.0 {
-            self.is_transparent = true;
+        /// Sets [`Material::reflectance`] from an index of refraction: `((n - 1) / (n + 1))²`, so
+        /// 1.5 is the default 0.04, 1.33 water and 2.42 diamond. 1.0 is a surface that mirrors nothing.
+        pub fn with_ior(self, ior: f32) -> Self {
+            self.with_reflectance(reflectance_from_ior(ior))
         }
-        self
-    }
 
-    /// Records where the albedo texture came from. This does not load anything — the bind group
-    /// already holds the texture; this is the path it was loaded from.
-    pub fn with_texture_source(mut self, path: String) -> Self {
-        self.texture_source = Some(path);
-        self
-    }
+        /// Sets [`Material::transmission`], clamped into `[0, 1]`. Above zero the material is drawn
+        /// after the opaque world and out of the G-buffer, as a transparent one is.
+        pub fn with_transmission(mut self, transmission: f32) -> Self {
+            self.transmission = transmission.clamp(0.0, 1.0);
+            if self.transmission > 0.0 {
+                self.is_transparent = true;
+            }
+            self
+        }
+
+        /// Sets [`Material::thickness`], in metres, floored at zero.
+        pub fn with_thickness(mut self, thickness: f32) -> Self {
+            self.thickness = thickness.max(0.0);
+            self
+        }
+
+        /// Sets [`Material::specular_tint`], each channel floored at zero.
+        pub fn with_specular_tint(mut self, tint: gizmo_math::Vec3) -> Self {
+            self.specular_tint = tint.max(gizmo_math::Vec3::ZERO);
+            self
+        }
+
+        /// Sets [`Material::porosity`], clamped into `[0, 1]`: 0 for paint, glass, metal and the like, which
+        /// shed the rain.
+        pub fn with_porosity(mut self, porosity: f32) -> Self {
+            self.porosity = porosity.clamp(0.0, 1.0);
+            self
+        }
+
+        /// Sets [`Material::attenuation_color`] and [`Material::attenuation_distance`]: the colour white
+        /// light becomes after `distance` metres inside. Each channel clamped into `[0, 1]`, the distance
+        /// floored at zero, where it means none.
+        pub fn with_attenuation(mut self, color: gizmo_math::Vec3, distance: f32) -> Self {
+            self.attenuation_color = color.clamp(gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ONE);
+            self.attenuation_distance = distance.max(0.0);
+            self
+        }
+
+        /// How much of the light behind comes through [`Material::thickness`] of this material, a channel
+        /// at a time: `attenuation_color ^ (thickness / attenuation_distance)`, white with no attenuation or
+        /// no thickness.
+        #[must_use]
+        pub fn volume_transmittance(&self) -> gizmo_math::Vec3 {
+            if self.attenuation_distance <= 0.0 || self.thickness <= 0.0 {
+                return gizmo_math::Vec3::ONE;
+            }
+            let k = self.thickness / self.attenuation_distance;
+            let c = self.attenuation_color;
+            gizmo_math::Vec3::new(c.x.powf(k), c.y.powf(k), c.z.powf(k))
+        }
+
+        /// Whether the draw loops send this to the glass pass: the engine's own material or a game's
+        /// surface ([`MaterialType::CustomSurface`]), which has a glass pipeline of its own. The surface
+        /// had one and was never sent to it until 2026-11-16, so a surface could not let light through.
+        #[must_use]
+        pub fn is_transmissive(&self) -> bool {
+            self.transmission > 0.0
+                && self.is_transparent
+                && matches!(
+                    self.material_type,
+                    MaterialType::Pbr | MaterialType::CustomSurface(_)
+                )
+        }
+
+        /// Sets transparency by hand.
+        /// Careful: `with_pbr`, `with_unlit` and `with_water` may change transparency automatically
+        /// from the albedo's alpha (w). If you want a definite value, call this last in the builder
+        /// chain.
+        pub fn with_transparent(mut self, transparent: bool) -> Self {
+            self.is_transparent = transparent;
+            self
+        }
+
+        /// Set the cut-out threshold. See [`Self::alpha_cutoff`]; `0.0` turns it off.
+        #[must_use]
+        pub fn with_alpha_cutoff(mut self, cutoff: f32) -> Self {
+            self.alpha_cutoff = cutoff.clamp(0.0, 1.0);
+            self
+        }
+
+        /// Blends this material with `mode` (see [`BlendMode`]). Any mode but `Alpha` also makes it
+        /// transparent; `Alpha` leaves transparency as it was.
+        #[must_use]
+        pub fn with_blend_mode(mut self, mode: BlendMode) -> Self {
+            self.blend_mode = mode;
+            if mode != BlendMode::Alpha {
+                self.is_transparent = true;
+            }
+            self
+        }
+
+        /// Draws this over everything already in the frame — see [`Self::on_top`]. Also makes it
+        /// transparent: it blends, and writes no depth.
+        #[must_use]
+        pub fn with_on_top(mut self, on_top: bool) -> Self {
+            self.on_top = on_top;
+            if on_top {
+                self.is_transparent = true;
+            }
+            self
+        }
+
+        /// Sets whether back faces are drawn.
+        pub fn with_double_sided(mut self, double_sided: bool) -> Self {
+            self.is_double_sided = double_sided;
+            self
+        }
+
+        /// A material that uses light baked into the vertex colour and still receives the sun's
+        /// shadow, and the lights its bake does not hold.
+        ///
+        /// The light is already in the vertex colour, so PBR is unnecessary — but the shadows of dynamic
+        /// objects standing in front of the world cannot be in the file, and neither can a light that moves
+        /// through it: a car's headlights. A light that is not [`in_bake`](crate::components::PointLight::in_bake)
+        /// (the default) lights the surface as it lights any surface; one that is — a street lamp the bake
+        /// holds — adds only its reflection off the surface's rain (`Renderer::wetness`).
+        ///
+        /// To lift a dark scene use [`with_ambient`](Self::with_ambient) and
+        /// [`with_emissive`](Self::with_emissive); both default to zero.
+        pub fn with_baked_lit(mut self, albedo: gizmo_math::Vec4) -> Self {
+            self.albedo = albedo;
+            self.material_type = MaterialType::BakedLit;
+            if albedo.w < 1.0 {
+                self.is_transparent = true;
+            }
+            self
+        }
+
+        /// Sets [`Material::ambient`] — the light that reaches the surface with the sun out of the
+        /// picture. Negative components are clamped to zero (an ambient that subtracts light is
+        /// always a bug, and it would make the shader's `lit + ambient` go negative).
+        ///
+        /// Only [`MaterialType::BakedLit`] reads it; see the field for the exact expression.
+        pub fn with_ambient(mut self, ambient: gizmo_math::Vec3) -> Self {
+            self.ambient = ambient.max(gizmo_math::Vec3::ZERO);
+            self
+        }
+
+        /// Sets [`Material::emissive`] — light the surface emits itself, independent of its albedo
+        /// and of the sun's shadow. Negative components are clamped to zero.
+        ///
+        /// Added on top of the lit result by the PBR paths (forward and deferred) and by
+        /// [`MaterialType::BakedLit`]; see the field for the exact expression.
+        pub fn with_emissive(mut self, emissive: gizmo_math::Vec3) -> Self {
+            self.emissive = emissive.max(gizmo_math::Vec3::ZERO);
+            self
+        }
+
+        /// Configures this as an unlit material (unaffected by lighting).
+        /// Note: if `albedo.w < 1.0` is given, `is_transparent` is set to `true` automatically.
+        pub fn with_unlit(mut self, albedo: gizmo_math::Vec4) -> Self {
+            self.albedo = albedo;
+            self.material_type = MaterialType::Unlit;
+            if albedo.w < 1.0 {
+                self.is_transparent = true;
+            }
+            self
+        }
+
+        /// Configures this as a generated atmospheric sky — see [`MaterialType::Skybox`]. The mesh's
+        /// own geometry and texture are ignored; for a painted sky use
+        /// [`with_backdrop`](Self::with_backdrop).
+        pub fn with_skybox(mut self) -> Self {
+            self.material_type = MaterialType::Skybox;
+            self
+        }
+
+        /// Configures this material as a painted backdrop: the mesh's own texture and vertex
+        /// colour, drawn before the world, locked to the camera and writing no depth. See
+        /// [`MaterialType::Backdrop`].
+        ///
+        /// `albedo` is a tint multiplied into every pixel; pass [`Vec4::ONE`](gizmo_math::Vec4::ONE)
+        /// to get the artwork unmodified. Unlike the other builders this does NOT flip
+        /// `is_transparent` on a sub-1.0 alpha, because it does not need to: the backdrop pipeline
+        /// always alpha-blends, and `is_transparent` would additionally move the draw into the
+        /// transparent bucket — which is exactly where a backdrop must not be.
+        pub fn with_backdrop(mut self, albedo: gizmo_math::Vec4) -> Self {
+            self.albedo = albedo;
+            self.material_type = MaterialType::Backdrop;
+            self
+        }
+
+        /// Configures this material as a painted backdrop that stays where it was authored — see
+        /// [`MaterialType::BackdropPlaced`].
+        ///
+        /// Same three-line contract as [`with_backdrop`](Self::with_backdrop) — drawn before the
+        /// world, its own pixels, no depth write — except that the geometry keeps its place instead
+        /// of following the camera. Reach for it when the backdrop is *in* the level rather than
+        /// *around* the viewer.
+        pub fn with_backdrop_placed(mut self, albedo: gizmo_math::Vec4) -> Self {
+            self.albedo = albedo;
+            self.material_type = MaterialType::BackdropPlaced;
+            self
+        }
+
+        /// Configures this as a water material.
+        /// `roughness` is set to 0.05 and `metallic` to 0.0, the defaults for water.
+        /// Note: if `base_albedo.w < 1.0` is given, `is_transparent` is set to `true`
+        /// automatically.
+        pub fn with_water(mut self, base_albedo: gizmo_math::Vec4) -> Self {
+            self.albedo = base_albedo;
+            self.roughness = 0.05;
+            self.metallic = 0.0;
+            self.material_type = MaterialType::Water;
+            if base_albedo.w < 1.0 {
+                self.is_transparent = true;
+            }
+            self
+        }
+
+        /// Records where the albedo texture came from. This does not load anything — the bind group
+        /// already holds the texture; this is the path it was loaded from.
+        pub fn with_texture_source(mut self, path: String) -> Self {
+            self.texture_source = Some(path);
+            self
+        }
     };
 }
 
@@ -1156,15 +1200,32 @@ mod description_builder_tests {
             .with_double_sided(true)
             .with_alpha_cutoff(0.4);
         assert_eq!(d.albedo, Vec4::new(0.2, 0.4, 0.6, 1.0));
-        assert_eq!((d.roughness, d.metallic), (1.0, 0.0), "with_pbr clamps into [0, 1]");
-        assert_eq!(d.emissive, Vec3::new(1.0, 0.0, 3.0), "negative emission is clamped");
+        assert_eq!(
+            (d.roughness, d.metallic),
+            (1.0, 0.0),
+            "with_pbr clamps into [0, 1]"
+        );
+        assert_eq!(
+            d.emissive,
+            Vec3::new(1.0, 0.0, 3.0),
+            "negative emission is clamped"
+        );
         assert!(d.is_double_sided && !d.is_transparent);
         assert_eq!(d.alpha_cutoff, 0.4);
 
-        let crystal = MaterialDesc::new().with_unlit(Vec4::ONE).with_blend_mode(BlendMode::Additive);
+        let crystal = MaterialDesc::new()
+            .with_unlit(Vec4::ONE)
+            .with_blend_mode(BlendMode::Additive);
         assert_eq!(crystal.material_type, MaterialType::Unlit);
-        assert!(crystal.is_transparent, "a non-alpha blend mode makes the material transparent");
-        assert!(MaterialDesc::new().with_unlit(Vec4::new(1.0, 1.0, 1.0, 0.5)).is_transparent);
+        assert!(
+            crystal.is_transparent,
+            "a non-alpha blend mode makes the material transparent"
+        );
+        assert!(
+            MaterialDesc::new()
+                .with_unlit(Vec4::new(1.0, 1.0, 1.0, 0.5))
+                .is_transparent
+        );
     }
 
     /// `new` is the neutral material, and a chain with no builders resolves to it.
@@ -1174,7 +1235,9 @@ mod description_builder_tests {
         assert_eq!(d, MaterialDesc::default());
         assert_eq!(d.material_type, MaterialType::Pbr);
         assert_eq!((d.albedo, d.roughness, d.metallic), (Vec4::ONE, 0.5, 0.0));
-        assert!(!d.is_transparent && d.texture_source.is_none() && d.blend_mode == BlendMode::Alpha);
+        assert!(
+            !d.is_transparent && d.texture_source.is_none() && d.blend_mode == BlendMode::Alpha
+        );
     }
 }
 
@@ -1209,7 +1272,12 @@ mod baked_lit_shading_tests {
     }
 
     /// The expression as it stood before the knobs existed: `baked · shade · albedo · texture`.
-    fn baked_lit_rgb_before_knobs(vcol: [f32; 3], albedo: [f32; 3], tex: [f32; 3], vis: f32) -> [f32; 3] {
+    fn baked_lit_rgb_before_knobs(
+        vcol: [f32; 3],
+        albedo: [f32; 3],
+        tex: [f32; 3],
+        vis: f32,
+    ) -> [f32; 3] {
         const SUN_SHARE: f32 = 0.45;
         let shade = 1.0 - SUN_SHARE + SUN_SHARE * vis;
         std::array::from_fn(|c| vcol[c] * shade * (albedo[c] * tex[c]))
@@ -1222,7 +1290,12 @@ mod baked_lit_shading_tests {
         let cases = [
             ([1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [1.0, 1.0, 1.0], 1.0),
             ([0.5, 0.5, 0.5], [1.0, 0.8, 0.6], [0.25, 0.5, 0.75], 0.0),
-            ([0.502, 0.376, 0.251], [0.9, 0.9, 0.9], [0.502, 0.502, 0.502], 0.5),
+            (
+                [0.502, 0.376, 0.251],
+                [0.9, 0.9, 0.9],
+                [0.502, 0.502, 0.502],
+                0.5,
+            ),
             ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [1.0, 1.0, 1.0], 1.0),
             ([1.0, 0.0, 0.25], [0.3, 1.0, 0.7], [1.0, 0.1, 0.9], 0.375),
         ];
@@ -1248,7 +1321,10 @@ mod baked_lit_shading_tests {
     fn ambient_lifts_a_scene_the_multiply_chain_cannot() {
         let dark = 64.0 / 255.0;
         let unlifted = baked_lit_rgb([dark; 3], [1.0; 3], [dark; 3], 1.0, [0.0; 3], [0.0; 3]);
-        assert!(unlifted[0] < 0.07, "premise: the bare chain really is this dark ({unlifted:?})");
+        assert!(
+            unlifted[0] < 0.07,
+            "premise: the bare chain really is this dark ({unlifted:?})"
+        );
 
         let lifted = baked_lit_rgb([dark; 3], [1.0; 3], [dark; 3], 1.0, [0.35; 3], [0.0; 3]);
         assert!(
@@ -1263,15 +1339,26 @@ mod baked_lit_shading_tests {
             "a dark-albedo surface must stay darker than a white one under the same ambient"
         );
         // …and it must keep the surface's hue rather than washing it toward neutral.
-        let red = baked_lit_rgb([dark; 3], [1.0, 0.2, 0.2], [1.0; 3], 1.0, [0.4; 3], [0.0; 3]);
-        assert!(red[0] > red[1] * 2.0, "white ambient greyed out a red surface: {red:?}");
+        let red = baked_lit_rgb(
+            [dark; 3],
+            [1.0, 0.2, 0.2],
+            [1.0; 3],
+            1.0,
+            [0.4; 3],
+            [0.0; 3],
+        );
+        assert!(
+            red[0] > red[1] * 2.0,
+            "white ambient greyed out a red surface: {red:?}"
+        );
     }
 
     #[test]
     fn emissive_glows_through_a_black_surface_and_through_shadow() {
         // Emissive is the surface emitting, so albedo and texture must not gate it — a lit
         // window in a black wall is the whole use case.
-        let black_wall = baked_lit_rgb([0.0; 3], [0.0; 3], [0.0; 3], 1.0, [0.0; 3], [1.5, 1.2, 0.6]);
+        let black_wall =
+            baked_lit_rgb([0.0; 3], [0.0; 3], [0.0; 3], 1.0, [0.0; 3], [1.5, 1.2, 0.6]);
         assert_eq!(black_wall, [1.5, 1.2, 0.6]);
         // Nor may the sun's shadow dim it: a fully shadowed emitter emits the same.
         let shadowed = baked_lit_rgb([0.5; 3], [1.0; 3], [1.0; 3], 0.0, [0.0; 3], [1.5, 1.2, 0.6]);

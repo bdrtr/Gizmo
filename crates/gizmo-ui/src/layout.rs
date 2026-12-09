@@ -1,5 +1,6 @@
 use gizmo_core::Entity;
 // Fx, not SipHash: every node's entity is looked up here every frame.
+use gizmo_math::Vec2;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use taffy::geometry::{Rect as TaffyRect, Size as TaffySize};
 use taffy::style::{
@@ -8,14 +9,15 @@ use taffy::style::{
     LengthPercentage, LengthPercentageAuto, Position as TaffyPosition, Style as TaffyStyle,
 };
 use taffy::{AvailableSpace, NodeId, TaffyTree};
-use gizmo_math::Vec2;
 
 use crate::components::{
-    AlignContent, AlignItems, Display, FlexDirection, FlexWrap, GridPlacement, GridTrack, GridTracks,
-    PositionType, Style, UiRect, Val,
+    AlignContent, AlignItems, Display, FlexDirection, FlexWrap, GridPlacement, GridTrack,
+    GridTracks, PositionType, Style, UiRect, Val,
 };
 use taffy::geometry::Line as TaffyLine;
-use taffy::style::{GridPlacement as TaffyGridPlacement, GridTemplateComponent, TrackSizingFunction};
+use taffy::style::{
+    GridPlacement as TaffyGridPlacement, GridTemplateComponent, TrackSizingFunction,
+};
 use taffy::style_helpers::{auto, fr, length, line, percent, span};
 
 /// Shared layout state for the UI, stored as a resource.
@@ -83,22 +85,42 @@ fn to_track(track: GridTrack) -> TrackSizingFunction {
 /// The implicit-track size: taffy's empty list *is* auto, so `Auto` stays empty and the default
 /// style still converts to taffy's default.
 fn to_auto_tracks(track: GridTrack) -> Vec<TrackSizingFunction> {
-    if track == GridTrack::Auto { Vec::new() } else { vec![to_track(track)] }
+    if track == GridTrack::Auto {
+        Vec::new()
+    } else {
+        vec![to_track(track)]
+    }
 }
 
 /// Converts [`GridTracks`] to a taffy template, one track each.
 fn to_template(tracks: &GridTracks) -> Vec<GridTemplateComponent<String>> {
-    tracks.as_slice().iter().map(|&t| GridTemplateComponent::Single(to_track(t))).collect()
+    tracks
+        .as_slice()
+        .iter()
+        .map(|&t| GridTemplateComponent::Single(to_track(t)))
+        .collect()
 }
 
 /// Converts a [`GridPlacement`] to taffy's start/end pair.
 fn to_placement(placement: GridPlacement) -> TaffyLine<TaffyGridPlacement<String>> {
     let auto = TaffyGridPlacement::Auto;
     match placement {
-        GridPlacement::Auto => TaffyLine { start: auto.clone(), end: auto },
-        GridPlacement::Line(l) => TaffyLine { start: line(l), end: auto },
-        GridPlacement::Span(n) => TaffyLine { start: span(n.max(1)), end: auto },
-        GridPlacement::LineSpan(l, n) => TaffyLine { start: line(l), end: span(n.max(1)) },
+        GridPlacement::Auto => TaffyLine {
+            start: auto.clone(),
+            end: auto,
+        },
+        GridPlacement::Line(l) => TaffyLine {
+            start: line(l),
+            end: auto,
+        },
+        GridPlacement::Span(n) => TaffyLine {
+            start: span(n.max(1)),
+            end: auto,
+        },
+        GridPlacement::LineSpan(l, n) => TaffyLine {
+            start: line(l),
+            end: span(n.max(1)),
+        },
     }
 }
 
@@ -228,10 +250,16 @@ impl UiContext {
             border: rect_length_percentage(style.border),
 
             // (unset: the layout mode's own default, CSS's `normal`)
-            align_items: style.align_items.map_or(TaffyAlignItems::NORMAL, to_align_items),
+            align_items: style
+                .align_items
+                .map_or(TaffyAlignItems::NORMAL, to_align_items),
             align_self: style.align_self.map(to_align_items),
-            align_content: style.align_content.map_or(TaffyAlignContent::NORMAL, to_align_content),
-            justify_content: style.justify_content.map_or(TaffyAlignContent::NORMAL, to_align_content),
+            align_content: style
+                .align_content
+                .map_or(TaffyAlignContent::NORMAL, to_align_content),
+            justify_content: style
+                .justify_content
+                .map_or(TaffyAlignContent::NORMAL, to_align_content),
 
             flex_direction: match style.flex_direction {
                 FlexDirection::Row => TaffyFlexDirection::Row,
@@ -301,9 +329,18 @@ impl UiContext {
             return;
         };
         let Some(gutter) = gutter else { return };
-        let Ok(mut style) = self.taffy.style(node_id).cloned() else { return };
-        let y = if gutter > 0.0 { taffy::style::Overflow::Scroll } else { taffy::style::Overflow::Hidden };
-        let want = taffy::geometry::Point { x: taffy::style::Overflow::Hidden, y };
+        let Ok(mut style) = self.taffy.style(node_id).cloned() else {
+            return;
+        };
+        let y = if gutter > 0.0 {
+            taffy::style::Overflow::Scroll
+        } else {
+            taffy::style::Overflow::Hidden
+        };
+        let want = taffy::geometry::Point {
+            x: taffy::style::Overflow::Hidden,
+            y,
+        };
         if style.overflow != want || style.scrollbar_width != gutter {
             style.overflow = want;
             style.scrollbar_width = gutter;
@@ -368,8 +405,16 @@ impl UiContext {
         let mut hidden = false;
         let mut found = None;
         for &a in above.iter().rev() {
-            hidden |= self.taffy.style(a).is_ok_and(|s| s.display == taffy::Display::None);
-            if hidden && self.taffy.hoisted_children(a).is_ok_and(|l| l.contains(&node)) {
+            hidden |= self
+                .taffy
+                .style(a)
+                .is_ok_and(|s| s.display == taffy::Display::None);
+            if hidden
+                && self
+                    .taffy
+                    .hoisted_children(a)
+                    .is_ok_and(|l| l.contains(&node))
+            {
                 found = Some(a);
             }
         }
@@ -416,13 +461,21 @@ impl UiContext {
         self.unlist(old);
         let style = self.taffy.style(old).ok()?.clone();
         let content = self.taffy.get_node_context(old).copied();
-        let mut kids = if leaf { Vec::new() } else { self.taffy.children(old).unwrap_or_default() };
+        let mut kids = if leaf {
+            Vec::new()
+        } else {
+            self.taffy.children(old).unwrap_or_default()
+        };
         kids.retain(|&k| self.taffy.parent(k) == Some(old));
         let place = self.taffy.parent(old).and_then(|p| {
             let kids = self.taffy.children(p).ok()?;
             Some((p, kids.iter().position(|&k| k == old)?))
         });
-        let entity = entity.or_else(|| self.entity_to_node.iter().find_map(|(&e, &n)| (n == old).then_some(e)));
+        let entity = entity.or_else(|| {
+            self.entity_to_node
+                .iter()
+                .find_map(|(&e, &n)| (n == old).then_some(e))
+        });
         let _ = self.taffy.remove(old);
         if let Some(e) = entity {
             self.entity_to_node.remove(&e);
@@ -459,10 +512,22 @@ impl UiContext {
         };
         // A leaf with a content size is as big as it on every side the style leaves `Auto`; one
         // without measures zero, as a taffy leaf with no measure does.
-        let _ = self.taffy.compute_layout_with_measure(node_id, available_space, |inputs, _node, content, style| {
-            let c = content.map_or(Vec2::ZERO, |c| *c);
-            taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, _available| TaffySize { width: known.width.unwrap_or(c.x), height: known.height.unwrap_or(c.y) })
-        });
+        let _ = self.taffy.compute_layout_with_measure(
+            node_id,
+            available_space,
+            |inputs, _node, content, style| {
+                let c = content.map_or(Vec2::ZERO, |c| *c);
+                taffy::compute_leaf_layout(
+                    inputs,
+                    style,
+                    |_, _| 0.0,
+                    |known, _available| TaffySize {
+                        width: known.width.unwrap_or(c.x),
+                        height: known.height.unwrap_or(c.y),
+                    },
+                )
+            },
+        );
     }
 
     /// The last computed `(size, position)` of `entity`, in pixels.
@@ -482,7 +547,11 @@ impl UiContext {
     /// The padding plus border of `entity` from the last layout, layout pixels: left, top, right,
     /// bottom.
     pub(crate) fn insets(&self, entity: Entity) -> gizmo_math::Vec4 {
-        let Some(layout) = self.entity_to_node.get(&entity).and_then(|&n| self.taffy.layout(n).ok()) else {
+        let Some(layout) = self
+            .entity_to_node
+            .get(&entity)
+            .and_then(|&n| self.taffy.layout(n).ok())
+        else {
             return gizmo_math::Vec4::ZERO;
         };
         gizmo_math::Vec4::new(
@@ -495,16 +564,28 @@ impl UiContext {
 
     /// The border widths of `entity` from the last layout: left, top, right, bottom.
     pub(crate) fn borders(&self, entity: Entity) -> gizmo_math::Vec4 {
-        self.entity_to_node.get(&entity).and_then(|&n| self.taffy.layout(n).ok()).map_or(gizmo_math::Vec4::ZERO, |l| gizmo_math::Vec4::new(l.border.left, l.border.top, l.border.right, l.border.bottom))
+        self.entity_to_node
+            .get(&entity)
+            .and_then(|&n| self.taffy.layout(n).ok())
+            .map_or(gizmo_math::Vec4::ZERO, |l| {
+                gizmo_math::Vec4::new(l.border.left, l.border.top, l.border.right, l.border.bottom)
+            })
     }
 
     /// The right and bottom padding plus border of `entity` from the last layout — the room a
     /// scrolled-to-the-end list keeps below its last row, as it keeps above its first.
     pub(crate) fn inner_end(&self, entity: Entity) -> Vec2 {
-        let Some(layout) = self.entity_to_node.get(&entity).and_then(|&n| self.taffy.layout(n).ok()) else {
+        let Some(layout) = self
+            .entity_to_node
+            .get(&entity)
+            .and_then(|&n| self.taffy.layout(n).ok())
+        else {
             return Vec2::ZERO;
         };
-        Vec2::new(layout.padding.right + layout.border.right, layout.padding.bottom + layout.border.bottom)
+        Vec2::new(
+            layout.padding.right + layout.border.right,
+            layout.padding.bottom + layout.border.bottom,
+        )
     }
 
     /// Where `entity`'s margin box ends — its bottom-right corner plus its right and bottom margins —
@@ -512,7 +593,10 @@ impl UiContext {
     /// scrollable overflow. (CSS counts an in-flow flex or grid item's margin there, so a list's last
     /// row keeps its bottom margin below it at the end of the scroll.)
     pub(crate) fn margin_end(&self, entity: Entity) -> Option<Vec2> {
-        let layout = self.entity_to_node.get(&entity).and_then(|&n| self.taffy.layout(n).ok())?;
+        let layout = self
+            .entity_to_node
+            .get(&entity)
+            .and_then(|&n| self.taffy.layout(n).ok())?;
         Some(Vec2::new(
             layout.location.x + layout.size.width + layout.margin.right.max(0.0),
             layout.location.y + layout.size.height + layout.margin.bottom.max(0.0),
@@ -539,8 +623,8 @@ impl UiContext {
 
 #[cfg(test)]
 mod tests {
-    use gizmo_core::Entity;
     use super::*;
+    use gizmo_core::Entity;
     use taffy::style::CompactLength;
 
     /// The two `unsafe impl`s above are still load-bearing, and this is the only
@@ -591,7 +675,13 @@ mod tests {
     fn default_pod_style_converts_to_taffy_default() {
         // (but `relative`: taffy 0.16's default is CSS's `static`, which is no containing block — our absolute
         // children are placed in their parent, as they always were)
-        assert_eq!(UiContext::to_taffy_style(&Style::DEFAULT), TaffyStyle { position: TaffyPosition::Relative, ..TaffyStyle::DEFAULT });
+        assert_eq!(
+            UiContext::to_taffy_style(&Style::DEFAULT),
+            TaffyStyle {
+                position: TaffyPosition::Relative,
+                ..TaffyStyle::DEFAULT
+            }
+        );
     }
 
     /// Pins the auto / percent / px distinction across all three taffy length
@@ -610,20 +700,38 @@ mod tests {
         // three ways — a conversion that mapped everything to `auto` would pass
         // the first assertion alone.
         assert_ne!(to_dimension(Val::Auto), to_dimension(Val::Px(0.0)));
-        assert_ne!(to_dimension(Val::Px(50.0)), to_dimension(Val::Percent(50.0)));
+        assert_ne!(
+            to_dimension(Val::Px(50.0)),
+            to_dimension(Val::Percent(50.0))
+        );
 
         // LengthPercentageAuto (inset, margin) keeps `auto`.
-        assert_eq!(to_length_percentage_auto(Val::Auto), LengthPercentageAuto::auto());
-        assert_eq!(to_length_percentage_auto(Val::Px(8.0)), LengthPercentageAuto::length(8.0));
+        assert_eq!(
+            to_length_percentage_auto(Val::Auto),
+            LengthPercentageAuto::auto()
+        );
+        assert_eq!(
+            to_length_percentage_auto(Val::Px(8.0)),
+            LengthPercentageAuto::length(8.0)
+        );
         assert_eq!(
             to_length_percentage_auto(Val::Percent(25.0)),
             LengthPercentageAuto::percent(0.25)
         );
 
         // LengthPercentage (padding, border, gap) has no `auto`: it becomes zero.
-        assert_eq!(to_length_percentage(Val::Auto), LengthPercentage::length(0.0));
-        assert_eq!(to_length_percentage(Val::Px(8.0)), LengthPercentage::length(8.0));
-        assert_eq!(to_length_percentage(Val::Percent(25.0)), LengthPercentage::percent(0.25));
+        assert_eq!(
+            to_length_percentage(Val::Auto),
+            LengthPercentage::length(0.0)
+        );
+        assert_eq!(
+            to_length_percentage(Val::Px(8.0)),
+            LengthPercentage::length(8.0)
+        );
+        assert_eq!(
+            to_length_percentage(Val::Percent(25.0)),
+            LengthPercentage::percent(0.25)
+        );
     }
 
     /// The soundness argument for the two `unsafe impl`s above is that no
@@ -643,8 +751,13 @@ mod tests {
             CompactLength::PERCENT_TAG,
             CompactLength::AUTO_TAG,
         ];
-        for val in [Val::Auto, Val::Px(0.0), Val::Px(-3.5), Val::Percent(0.0), Val::Percent(100.0)]
-        {
+        for val in [
+            Val::Auto,
+            Val::Px(0.0),
+            Val::Px(-3.5),
+            Val::Percent(0.0),
+            Val::Percent(100.0),
+        ] {
             assert!(
                 plain.contains(&to_dimension(val).into_raw().tag()),
                 "Dimension from {val:?} is not a plain length"
@@ -683,10 +796,17 @@ mod tests {
             height: Val::Percent(50.0),
             ..Default::default()
         };
-        let pod_grower = Style { flex_grow: 1.0, height: Val::Px(30.0), ..Default::default() };
+        let pod_grower = Style {
+            flex_grow: 1.0,
+            height: Val::Px(30.0),
+            ..Default::default()
+        };
 
         let taffy_parent = TaffyStyle {
-            size: TaffySize { width: Dimension::length(400.0), height: Dimension::length(200.0) },
+            size: TaffySize {
+                width: Dimension::length(400.0),
+                height: Dimension::length(200.0),
+            },
             padding: TaffyRect {
                 left: LengthPercentage::length(10.0),
                 right: LengthPercentage::length(5.0),
@@ -701,12 +821,18 @@ mod tests {
             ..TaffyStyle::DEFAULT
         };
         let taffy_fixed = TaffyStyle {
-            size: TaffySize { width: Dimension::length(80.0), height: Dimension::percent(0.5) },
+            size: TaffySize {
+                width: Dimension::length(80.0),
+                height: Dimension::percent(0.5),
+            },
             ..TaffyStyle::DEFAULT
         };
         let taffy_grower = TaffyStyle {
             flex_grow: 1.0,
-            size: TaffySize { width: Dimension::auto(), height: Dimension::length(30.0) },
+            size: TaffySize {
+                width: Dimension::auto(),
+                height: Dimension::length(30.0),
+            },
             ..TaffyStyle::DEFAULT
         };
 
@@ -723,7 +849,9 @@ mod tests {
         let mut raw: TaffyTree = TaffyTree::new();
         let raw_fixed = raw.new_leaf(taffy_fixed).unwrap();
         let raw_grower = raw.new_leaf(taffy_grower).unwrap();
-        let raw_parent = raw.new_with_children(taffy_parent, &[raw_fixed, raw_grower]).unwrap();
+        let raw_parent = raw
+            .new_with_children(taffy_parent, &[raw_fixed, raw_grower])
+            .unwrap();
         raw.compute_layout(
             raw_parent,
             TaffySize {
@@ -733,9 +861,11 @@ mod tests {
         )
         .unwrap();
 
-        for (entity, raw_node, name) in
-            [(Entity::new(1, 0), raw_parent, "parent"), (Entity::new(2, 0), raw_fixed, "fixed"), (Entity::new(3, 0), raw_grower, "grower")]
-        {
+        for (entity, raw_node, name) in [
+            (Entity::new(1, 0), raw_parent, "parent"),
+            (Entity::new(2, 0), raw_fixed, "fixed"),
+            (Entity::new(3, 0), raw_grower, "grower"),
+        ] {
             let (size, pos) = ctx.relative_layout(entity).expect("laid out");
             let expected = raw.layout(raw_node).unwrap();
             assert_eq!(
@@ -758,8 +888,15 @@ mod tests {
         // 80px wide; the height is 50% of the parent's *content* box, which is
         // 200px minus the 20px top padding = 180px, so 90px.
         assert_eq!(fixed_size, Vec2::new(80.0, 90.0));
-        assert_eq!(fixed_pos, Vec2::new(10.0, 20.0), "pushed in by the parent's left/top padding");
-        assert!(grower_size.x > 0.0, "flex_grow child must take the leftover width");
+        assert_eq!(
+            fixed_pos,
+            Vec2::new(10.0, 20.0),
+            "pushed in by the parent's left/top padding"
+        );
+        assert!(
+            grower_size.x > 0.0,
+            "flex_grow child must take the leftover width"
+        );
         assert_eq!(
             grower_pos.x,
             fixed_pos.x + fixed_size.x + 12.0,
@@ -773,7 +910,11 @@ mod tests {
         // frame gives them: nothing is marked to be laid out again. A changed style still is.
         let mut ctx = UiContext::new();
         let (root, a, b) = (Entity::new(1, 0), Entity::new(2, 0), Entity::new(3, 0));
-        let boxed = Style { width: crate::components::Val::Px(40.0), height: crate::components::Val::Px(20.0), ..Default::default() };
+        let boxed = Style {
+            width: crate::components::Val::Px(40.0),
+            height: crate::components::Val::Px(20.0),
+            ..Default::default()
+        };
         for e in [root, a, b] {
             ctx.sync_style(e, &boxed);
         }
@@ -785,9 +926,21 @@ mod tests {
             ctx.sync_style(e, &boxed);
         }
         ctx.set_children(root, &[a, b]);
-        assert!(!ctx.taffy.dirty(node(&ctx, root)).unwrap(), "the same tree again: nothing to lay out");
-        ctx.sync_style(a, &Style { width: crate::components::Val::Px(60.0), ..boxed });
-        assert!(ctx.taffy.dirty(node(&ctx, root)).unwrap(), "a changed style is laid out again");
+        assert!(
+            !ctx.taffy.dirty(node(&ctx, root)).unwrap(),
+            "the same tree again: nothing to lay out"
+        );
+        ctx.sync_style(
+            a,
+            &Style {
+                width: crate::components::Val::Px(60.0),
+                ..boxed
+            },
+        );
+        assert!(
+            ctx.taffy.dirty(node(&ctx, root)).unwrap(),
+            "a changed style is laid out again"
+        );
     }
 
     /// Node lifecycle at the `UiContext` level: styles create nodes, dropping an
@@ -806,6 +959,10 @@ mod tests {
         assert!(ctx.is_tracked(Entity::new(7, 0)));
         assert!(!ctx.is_tracked(Entity::new(8, 0)));
         assert_eq!(ctx.tracked_count(), 1);
-        assert_eq!(ctx.node_count(), 1, "the dropped entity's taffy node must be freed");
+        assert_eq!(
+            ctx.node_count(),
+            1,
+            "the dropped entity's taffy node must be freed"
+        );
     }
 }

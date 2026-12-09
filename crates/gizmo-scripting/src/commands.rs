@@ -240,9 +240,8 @@ pub enum ScriptCommand {
     /// weight.
     ApplyHitstop(u32, u32),
     /// Lock a fighter out of acting for a number of frames after being hit.
-    ApplyHitstun(u32, u32)
+    ApplyHitstun(u32, u32),
 }
-
 
 impl ScriptCommand {
     /// The Lua call that queues this command — `"dialogue.show"`, `"race.start"` — which is the
@@ -322,17 +321,23 @@ impl ScriptCommand {
     pub fn is_finite(&self) -> bool {
         use ScriptCommand::*;
         match self {
-            SetPosition(_, v) | SetScale(_, v) | SetVelocity(_, v) | SetAngularVelocity(_, v)
-            | ApplyForce(_, v) | ApplyImpulse(_, v) | SetAiTarget(_, v) | PlaySound3D(_, v) => {
-                v.is_finite()
-            }
+            SetPosition(_, v)
+            | SetScale(_, v)
+            | SetVelocity(_, v)
+            | SetAngularVelocity(_, v)
+            | ApplyForce(_, v)
+            | ApplyImpulse(_, v)
+            | SetAiTarget(_, v)
+            | PlaySound3D(_, v) => v.is_finite(),
             SetRotation(_, q) => q.is_finite(),
             AddRigidBody { mass, .. } => mass.is_finite(),
-            AddBoxCollider { hx, hy, hz, .. } => {
-                hx.is_finite() && hy.is_finite() && hz.is_finite()
-            }
+            AddBoxCollider { hx, hy, hz, .. } => hx.is_finite() && hy.is_finite() && hz.is_finite(),
             AddSphereCollider { radius, .. } => radius.is_finite(),
-            SetColliderMaterial { friction, restitution, .. } => friction.is_finite() && restitution.is_finite(),
+            SetColliderMaterial {
+                friction,
+                restitution,
+                ..
+            } => friction.is_finite() && restitution.is_finite(),
             SetVehicleEngineForce(_, f) | SetVehicleSteering(_, f) | SetVehicleBrake(_, f) => {
                 f.is_finite()
             }
@@ -341,7 +346,9 @@ impl ScriptCommand {
             | SpawnReserved { position, .. } => position.is_finite(),
             SetColor(_, c) => c.is_finite(),
             ShowDialogue { duration, .. } => duration.is_finite(),
-            AddCheckpoint { position, radius, .. } => position.is_finite() && radius.is_finite(),
+            AddCheckpoint {
+                position, radius, ..
+            } => position.is_finite() && radius.is_finite(),
             SetCameraFov(f) | SetAnimationSpeed(_, f) => f.is_finite(),
             PlayAnimation { blend, .. } => blend.is_finite(),
             SetFighterMove { damage, .. } => damage.is_finite(),
@@ -370,7 +377,6 @@ impl ScriptCommand {
         }
     }
 }
-
 
 /// Thread-safe queue of pending [`ScriptCommand`]s, accessible from Lua callbacks.
 ///
@@ -462,13 +468,26 @@ mod tests {
     fn a_command_carrying_nan_never_reaches_the_queue() {
         let q = CommandQueue::new();
         q.push(ScriptCommand::SetPosition(1, Vec3::new(f32::NAN, 0.0, 0.0)));
-        q.push(ScriptCommand::ApplyForce(1, Vec3::new(0.0, f32::INFINITY, 0.0)));
+        q.push(ScriptCommand::ApplyForce(
+            1,
+            Vec3::new(0.0, f32::INFINITY, 0.0),
+        ));
         q.push(ScriptCommand::SetCameraFov(f32::NAN));
         q.push(ScriptCommand::SetAnimationSpeed(1, f32::NEG_INFINITY));
-        q.push(ScriptCommand::SetRotation(1, Quat::from_xyzw(f32::NAN, 0.0, 0.0, 1.0)));
+        q.push(ScriptCommand::SetRotation(
+            1,
+            Quat::from_xyzw(f32::NAN, 0.0, 0.0, 1.0),
+        ));
 
-        assert_eq!(q.rejected_count(), 5, "every one of these should have been refused");
-        assert!(q.drain().is_empty(), "a non-finite command reached the queue");
+        assert_eq!(
+            q.rejected_count(),
+            5,
+            "every one of these should have been refused"
+        );
+        assert!(
+            q.drain().is_empty(),
+            "a non-finite command reached the queue"
+        );
     }
 
     /// …and the guard must not cost the ordinary case anything.
@@ -492,7 +511,12 @@ mod tests {
     /// per-field check gets written for two of three and then forgotten.
     #[test]
     fn one_bad_field_condemns_the_whole_command() {
-        let bad_z = ScriptCommand::AddBoxCollider { id: 1, hx: 1.0, hy: 1.0, hz: f32::NAN };
+        let bad_z = ScriptCommand::AddBoxCollider {
+            id: 1,
+            hx: 1.0,
+            hy: 1.0,
+            hz: f32::NAN,
+        };
         assert!(!bad_z.is_finite(), "hz was not checked");
         let bad_radius = ScriptCommand::AddCheckpoint {
             id: 1,

@@ -117,13 +117,18 @@ impl GpuFluidSystem {
         height: u32,
     ) -> Self {
         // Holding no fluid until it is given one: every particle not yet placed (see [`lattice`]).
-        let settings = FluidSettings { particles: 0, ..FluidSettings::default() };
+        let settings = FluidSettings {
+            particles: 0,
+            ..FluidSettings::default()
+        };
         let initial_particles = lattice(&settings, num_particles);
         let particles_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Fluid Particles Buffer"),
             contents: bytemuck::cast_slice(&initial_particles),
             // COPY_SRC: read back to be saved with a scene (`read_particles`).
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
         });
 
         let [grid_size_x, grid_size_y, grid_size_z] = settings.grid_size();
@@ -219,7 +224,9 @@ impl GpuFluidSystem {
         let wetting_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Fluid Wetting Buffer"),
             size: (MAX_FLUID_COLLIDERS * 4) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_SRC
+                | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let pipelines = create_fluid_pipelines(
@@ -336,7 +343,13 @@ impl GpuFluidSystem {
     /// step. Each step simulates `active` particles. Returns how many steps it recorded.
     ///
     /// It stepped once for every frame drawn: the water ran on under ⏸ and twice as fast at 120 Hz.
-    pub fn advance(&mut self, encoder: &mut wgpu::CommandEncoder, queue: &wgpu::Queue, elapsed: Option<f32>, active: u32) -> u32 {
+    pub fn advance(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
+        elapsed: Option<f32>,
+        active: u32,
+    ) -> u32 {
         let steps = match elapsed {
             None => 1,
             Some(dt) => {
@@ -349,7 +362,10 @@ impl GpuFluidSystem {
                 n
             }
         };
-        self.leftover.store(self.clock.accumulator().to_bits(), std::sync::atomic::Ordering::Relaxed);
+        self.leftover.store(
+            self.clock.accumulator().to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         for _ in 0..steps {
             self.compute_pass(encoder, queue, true, active);
         }
@@ -364,7 +380,10 @@ impl GpuFluidSystem {
     /// Puts back the time owed — the water's saved clock, on reopening it.
     pub fn set_leftover(&mut self, seconds: f32) {
         self.clock.set_accumulator(seconds);
-        self.leftover.store(self.clock.accumulator().to_bits(), std::sync::atomic::Ordering::Relaxed);
+        self.leftover.store(
+            self.clock.accumulator().to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
 
     /// The shared cell the clock's owed time is mirrored into after every advance.
@@ -381,8 +400,16 @@ impl GpuFluidSystem {
     /// or particle size rebuilds the neighbour grid over it. A new box, particle size or count also
     /// lays the water out again, at rest at the bottom of the box ([`lattice`]) — the particles that
     /// were there belonged to another fluid. `particles` past the pool is held to the pool.
-    pub fn apply_settings(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, settings: FluidSettings) {
-        let settings = FluidSettings { particles: settings.particles.min(self.num_particles), ..settings };
+    pub fn apply_settings(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        settings: FluidSettings,
+    ) {
+        let settings = FluidSettings {
+            particles: settings.particles.min(self.num_particles),
+            ..settings
+        };
         if settings == self.settings {
             return;
         }
@@ -414,28 +441,50 @@ impl GpuFluidSystem {
             );
         }
         if refill {
-            queue.write_buffer(&self.particles_buffer, 0, bytemuck::cast_slice(&lattice(&settings, self.num_particles)));
+            queue.write_buffer(
+                &self.particles_buffer,
+                0,
+                bytemuck::cast_slice(&lattice(&settings, self.num_particles)),
+            );
         }
         // Everything but the per-step block (pointer, colliders, time) the step writes itself.
         let params = params_for(&settings, self.num_particles);
         queue.write_buffer(&self.params_buffer, 0, &bytemuck::bytes_of(&params)[..80]);
-        queue.write_buffer(&self.params_buffer, 116, &bytemuck::bytes_of(&params)[116..]);
+        queue.write_buffer(
+            &self.params_buffer,
+            116,
+            &bytemuck::bytes_of(&params)[116..],
+        );
     }
 
     /// The first `count` particles as they are on the GPU now — **waits** for the GPU to finish
     /// what it was given. For saving the water with a scene, and for tests; not for every frame.
     /// `None` when the GPU would not give the buffer back.
-    pub fn read_particles(&self, device: &wgpu::Device, queue: &wgpu::Queue, count: u32) -> Option<Vec<FluidParticle>> {
-        let size = (count.min(self.num_particles) as u64) * std::mem::size_of::<FluidParticle>() as u64;
+    pub fn read_particles(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        count: u32,
+    ) -> Option<Vec<FluidParticle>> {
+        let size =
+            (count.min(self.num_particles) as u64) * std::mem::size_of::<FluidParticle>() as u64;
         if size == 0 {
             return Some(Vec::new());
         }
-        Some(bytemuck::cast_slice(&read_buffer(device, queue, &self.particles_buffer, size)?).to_vec())
+        Some(
+            bytemuck::cast_slice(&read_buffer(device, queue, &self.particles_buffer, size)?)
+                .to_vec(),
+        )
     }
 
     /// The solver's parameter block as the GPU holds it — waits, like [`Self::read_particles`].
     pub fn read_params(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<FluidParams> {
-        Some(bytemuck::pod_read_unaligned(&read_buffer(device, queue, &self.params_buffer, std::mem::size_of::<FluidParams>() as u64)?))
+        Some(bytemuck::pod_read_unaligned(&read_buffer(
+            device,
+            queue,
+            &self.params_buffer,
+            std::mem::size_of::<FluidParams>() as u64,
+        )?))
     }
 
     /// Puts `particles` in the pool from its start — water saved with a scene, come back where it
@@ -444,7 +493,11 @@ impl GpuFluidSystem {
     pub fn write_particles(&self, queue: &wgpu::Queue, particles: &[FluidParticle]) {
         let n = particles.len().min(self.num_particles as usize);
         if n > 0 {
-            queue.write_buffer(&self.particles_buffer, 0, bytemuck::cast_slice(&particles[..n]));
+            queue.write_buffer(
+                &self.particles_buffer,
+                0,
+                bytemuck::cast_slice(&particles[..n]),
+            );
         }
     }
 
@@ -453,14 +506,26 @@ impl GpuFluidSystem {
     /// shell the water closes over holds at rest. Counted from the water as it is now, and
     /// **waits** for the GPU — once a frame, by the engine's fluid pass, and only when something in
     /// the water is lifted by it. `None` when the counts could not be read back.
-    pub fn count_wetting(&self, device: &wgpu::Device, queue: &wgpu::Queue, colliders: &[FluidCollider]) -> Option<Vec<f32>> {
+    pub fn count_wetting(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        colliders: &[FluidCollider],
+    ) -> Option<Vec<f32>> {
         let n = colliders.len().min(MAX_FLUID_COLLIDERS);
         if n == 0 || self.settings.particles == 0 {
             return Some(vec![0.0; n]);
         }
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Fluid Wetting") });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Fluid Wetting"),
+        });
         encoder.clear_buffer(&self.wetting_buffer, 0, None);
-        self.dispatch(&mut encoder, "Fluid Count Wetting", &self.pipelines.pipeline_count_wetting, self.num_particles.div_ceil(64));
+        self.dispatch(
+            &mut encoder,
+            "Fluid Count Wetting",
+            &self.pipelines.pipeline_count_wetting,
+            self.num_particles.div_ceil(64),
+        );
         queue.submit(Some(encoder.finish()));
         let bytes = read_buffer(device, queue, &self.wetting_buffer, (n * 4) as u64)?;
         let counts: &[u32] = bytemuck::cast_slice(&bytes);
@@ -478,7 +543,12 @@ impl GpuFluidSystem {
                             ball(c.radius + outer) - ball(c.radius + inner)
                         }
                         _ => {
-                            let cube = |g: f32| c.half_extents.iter().map(|e| 2.0 * (e + g)).product::<f32>();
+                            let cube = |g: f32| {
+                                c.half_extents
+                                    .iter()
+                                    .map(|e| 2.0 * (e + g))
+                                    .product::<f32>()
+                            };
                             cube(outer) - cube(inner)
                         }
                     };
@@ -492,7 +562,11 @@ impl GpuFluidSystem {
     pub fn set_colliders(&self, queue: &wgpu::Queue, colliders: &[FluidCollider]) {
         let n = colliders.len().min(MAX_FLUID_COLLIDERS);
         if n > 0 {
-            queue.write_buffer(&self.colliders_buffer, 0, bytemuck::cast_slice(&colliders[..n]));
+            queue.write_buffer(
+                &self.colliders_buffer,
+                0,
+                bytemuck::cast_slice(&colliders[..n]),
+            );
         }
         self.update_colliders_count(queue, n as u32);
     }
@@ -580,14 +654,21 @@ impl GpuFluidSystem {
 pub const FLUID_STEP: f32 = 1.0 / 60.0;
 
 /// The first `size` bytes of `buffer`, copied out and waited for.
-pub(crate) fn read_buffer(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer, size: u64) -> Option<Vec<u8>> {
+pub(crate) fn read_buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    buffer: &wgpu::Buffer,
+    size: u64,
+) -> Option<Vec<u8>> {
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Fluid Readback"),
         size,
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Fluid Readback") });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("Fluid Readback"),
+    });
     encoder.copy_buffer_to_buffer(buffer, 0, &staging, 0, size);
     queue.submit(Some(encoder.finish()));
     let slice = staging.slice(..);
@@ -595,7 +676,10 @@ pub(crate) fn read_buffer(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &w
     slice.map_async(wgpu::MapMode::Read, move |v| {
         let _ = tx.send(v);
     });
-    let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+    let _ = device.poll(wgpu::PollType::Wait {
+        submission_index: None,
+        timeout: None,
+    });
     if !matches!(rx.recv(), Ok(Ok(()))) {
         tracing::warn!(size, "[GpuFluid] a fluid buffer could not be read back");
         return None;
@@ -656,7 +740,11 @@ pub fn lattice(settings: &FluidSettings, pool: u32) -> Vec<FluidParticle> {
     (0..pool as usize)
         .map(|i| {
             let (xi, zi, yi) = (i % nx, (i / nx) % nz, i / (nx * nz));
-            let p = [min[0] + pad + xi as f32 * spacing, min[1] + pad + yi as f32 * spacing, min[2] + pad + zi as f32 * spacing];
+            let p = [
+                min[0] + pad + xi as f32 * spacing,
+                min[1] + pad + yi as f32 * spacing,
+                min[2] + pad + zi as f32 * spacing,
+            ];
             let p = [p[0], p[1].min(max[1] - pad), p[2]];
             FluidParticle {
                 position: p,
@@ -664,14 +752,17 @@ pub fn lattice(settings: &FluidSettings, pool: u32) -> Vec<FluidParticle> {
                 velocity: [0.0; 3],
                 lambda: 0.0,
                 predicted_position: p,
-                phase: if (i as u32) < settings.particles { 0 } else { 0xFFFF_FFFF },
+                phase: if (i as u32) < settings.particles {
+                    0
+                } else {
+                    0xFFFF_FFFF
+                },
                 vorticity: [0.0; 3],
                 _pad_vort: 0.0,
             }
         })
         .collect()
 }
-
 
 crate::view_targets::screen_targets! {
     GpuFluidSystem => FluidTargets {
@@ -698,7 +789,11 @@ mod gpu_dispatch_tests {
         crate::test_gpu::headless_device().await
     }
 
-    async fn read_u32s(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer) -> Vec<u32> {
+    async fn read_u32s(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        buffer: &wgpu::Buffer,
+    ) -> Vec<u32> {
         let size = buffer.size();
         let staging = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Test Staging Buffer"),
@@ -718,7 +813,8 @@ mod gpu_dispatch_tests {
             timeout: None,
         });
         rx.recv().unwrap().unwrap();
-        let data = slice.get_mapped_range()
+        let data = slice
+            .get_mapped_range()
             // wgpu 30 made this fallible; the range is the whole buffer we just mapped, so a
             // failure here is a programming error rather than a runtime condition.
             .expect("a just-mapped buffer's full range is always valid");
@@ -812,25 +908,38 @@ mod gpu_dispatch_tests {
                 }],
             });
             let fmt = wgpu::TextureFormat::Rgba16Float;
-            let mut system = GpuFluidSystem::new(&device, &queue, 256, &global_layout, fmt, 256, 256);
+            let mut system =
+                GpuFluidSystem::new(&device, &queue, 256, &global_layout, fmt, 256, 256);
             assert_eq!(
-                (system.raw_depth_texture.width(), system.raw_depth_texture.height()),
+                (
+                    system.raw_depth_texture.width(),
+                    system.raw_depth_texture.height()
+                ),
                 (256, 256)
             );
             assert_eq!(
-                (system.opaque_bg_texture.width(), system.opaque_bg_texture.height()),
+                (
+                    system.opaque_bg_texture.width(),
+                    system.opaque_bg_texture.height()
+                ),
                 (256, 256)
             );
 
             system.resize(&device, fmt, 512, 384);
 
             assert_eq!(
-                (system.raw_depth_texture.width(), system.raw_depth_texture.height()),
+                (
+                    system.raw_depth_texture.width(),
+                    system.raw_depth_texture.height()
+                ),
                 (512, 384),
                 "resize must recreate raw_depth_texture at the new size"
             );
             assert_eq!(
-                (system.opaque_bg_texture.width(), system.opaque_bg_texture.height()),
+                (
+                    system.opaque_bg_texture.width(),
+                    system.opaque_bg_texture.height()
+                ),
                 (512, 384),
                 "resize must recreate opaque_bg_texture at the new size"
             );

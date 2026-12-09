@@ -31,7 +31,9 @@ use gizmo::physics::{BodyHandle, Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 
 const PHYSICS_HZ: u32 = 120;
 /// Takozun tepesi, menteşenin yeri.
@@ -85,7 +87,11 @@ fn plank_start() -> Transform {
 
 /// Topun yeri, tahtanın kendi çerçevesinde: kenarın iç yüzüne ve üst yüzüne değerek.
 fn ball_on_plank() -> Vec3 {
-    Vec3::new(-PLANK_HALF.x + 2.0 * LIP_HALF.x + BALL_R, PLANK_HALF.y + BALL_R, 0.0)
+    Vec3::new(
+        -PLANK_HALF.x + 2.0 * LIP_HALF.x + BALL_R,
+        PLANK_HALF.y + BALL_R,
+        0.0,
+    )
 }
 
 fn ball_start() -> Transform {
@@ -101,7 +107,8 @@ fn rest_tilt() -> f32 {
 fn setup(world: &mut World, font: FontId) -> Game {
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.9)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.9)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 3.0, LightRole::Sun),
     ));
@@ -149,7 +156,12 @@ fn setup(world: &mut World, font: FontId) -> Game {
     ));
     world.add_child(plank, wood);
     let lip = world.spawn_bundle((
-        Transform::new(Vec3::new(-PLANK_HALF.x + LIP_HALF.x, PLANK_HALF.y + LIP_HALF.y, 0.0)).with_scale(LIP_HALF),
+        Transform::new(Vec3::new(
+            -PLANK_HALF.x + LIP_HALF.x,
+            PLANK_HALF.y + LIP_HALF.y,
+            0.0,
+        ))
+        .with_scale(LIP_HALF),
         GlobalTransform::default(),
         MeshSource("standard_cube".into()),
         MaterialDesc::new().with_pbr(Vec4::new(0.5, 0.33, 0.2, 1.0), 0.6, 0.0),
@@ -177,7 +189,13 @@ fn setup(world: &mut World, font: FontId) -> Game {
         Velocity::default(),
         Collider::sphere(BALL_R),
     ));
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
     Game {
         physics: FixedPhysics::new(PHYSICS_HZ),
         plank,
@@ -228,22 +246,38 @@ fn measure(world: &World, game: &mut Game) {
     let log = game.logs.last_mut().expect("bu turun kaydı");
     let anchor = plank.position + plank.rotation * Vec3::new(0.0, -PLANK_HALF.y, 0.0);
     log.hinge_gap = log.hinge_gap.max(anchor.distance(PIVOT));
-    log.off_plane = log.off_plane.max(1.0 - (plank.rotation * Vec3::Z).z).max(plank.position.z.abs());
+    log.off_plane = log
+        .off_plane
+        .max(1.0 - (plank.rotation * Vec3::Z).z)
+        .max(plank.position.z.abs());
     if game.falling.is_none() {
         let (axis, angle) = plank.rotation.to_axis_angle();
         log.rest_tilt = angle * axis.z.signum();
         log.rest_ball = plank.rotation.inverse() * (ball.position - plank.position);
-        log.asleep = [game.plank, game.ball].iter().filter(|&&e| world.query::<&RigidBody>().get(e).is_some_and(|rb| rb.is_sleeping)).count();
+        log.asleep = [game.plank, game.ball]
+            .iter()
+            .filter(|&&e| {
+                world
+                    .query::<&RigidBody>()
+                    .get(e)
+                    .is_some_and(|rb| rb.is_sleeping)
+            })
+            .count();
     } else {
         log.ball_peak = log.ball_peak.max(ball.position.y);
-        if let Some(b) = game.falling.and_then(|e| world.query::<&Transform>().get(e).copied()) {
+        if let Some(b) = game
+            .falling
+            .and_then(|e| world.query::<&Transform>().get(e).copied())
+        {
             log.box_low = log.box_low.min(b.position.y);
         }
     }
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     game.clock += dt;
     if game.falling.is_none() && game.clock >= DROP_AT {
         measure(world, &mut game);
@@ -261,9 +295,16 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &In
     game.physics.advance(world, dt);
     sync_transforms(world);
     measure(world, &mut game);
-    let peak = game.logs.last().map_or(0.0, |l| l.ball_peak - ball_start().position.y);
+    let peak = game
+        .logs
+        .last()
+        .map_or(0.0, |l| l.ball_peak - ball_start().position.y);
     if let Some(mut text) = world.query_mut::<&mut Text>().get_mut(game.hud) {
-        text.content = format!("Tur {}   Topun yükselişi: {:.2} m", game.round + 1, peak.max(0.0));
+        text.content = format!(
+            "Tur {}   Topun yükselişi: {:.2} m",
+            game.round + 1,
+            peak.max(0.0)
+        );
     }
     world.insert_resource(game);
 }
@@ -276,7 +317,10 @@ fn check(n: usize, log: &RoundLog) -> bool {
     let rest_ok = tilt_ok && ball_off < 0.02 && log.asleep == 2;
     // Atış: top bir metreden fazla yükselir, ama kutunun bıraktığı potansiyel enerjiden fazla değil.
     // Tahtanın kendi enerjisi tur başında ve kutu dinlendiğinde aynıdır (simetrik, ucu yerde).
-    let ball_rest_y = PIVOT.y + Quat::from_rotation_z(rest_tilt()).mul_vec3(ball_on_plank() + Vec3::Y * PLANK_HALF.y).y;
+    let ball_rest_y = PIVOT.y
+        + Quat::from_rotation_z(rest_tilt())
+            .mul_vec3(ball_on_plank() + Vec3::Y * PLANK_HALF.y)
+            .y;
     let gained = BALL_MASS * (log.ball_peak - ball_rest_y);
     let given = BOX_MASS * (BOX_FROM.y - log.box_low);
     let launch_ok = log.ball_peak - ball_rest_y > 1.0 && gained <= given;
@@ -303,15 +347,26 @@ fn self_test() -> bool {
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world);
     let dt = 1.0 / 60.0;
-    while run.world.get_resource::<Game>().is_some_and(|g| g.round < 2) {
+    while run
+        .world
+        .get_resource::<Game>()
+        .is_some_and(|g| g.round < 2)
+    {
         run.frame(dt, update);
     }
     let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
     println!("tahterevalli --test:");
-    let rounds_ok = game.logs[..2].iter().enumerate().map(|(i, l)| check(i + 1, l)).fold(true, |a, b| a & b);
+    let rounds_ok = game.logs[..2]
+        .iter()
+        .enumerate()
+        .map(|(i, l)| check(i + 1, l))
+        .fold(true, |a, b| a & b);
     let same = (game.logs[0].ball_peak - game.logs[1].ball_peak).abs();
     let ok = rounds_ok && same < 0.02;
-    println!("  iki turun atışı {same:.4} m farklı → {}", if ok { "tamam" } else { "BAŞARISIZ" });
+    println!(
+        "  iki turun atışı {same:.4} m farklı → {}",
+        if ok { "tamam" } else { "BAŞARISIZ" }
+    );
     ok
 }
 

@@ -16,11 +16,11 @@ pub use shaders::load_shader_composed;
 #[cfg(gizmo_forward_only)]
 pub use shaders::{load_shader_composed_web, load_shader_composed_web_with};
 
+pub use forward_build::{poll_forward_pipelines, rebuild_forward_pipelines};
 use layouts::{build_layouts, LayoutRefs};
 use pipelines::{build_core_pipelines, build_shadow_pipelines};
-pub use forward_build::{poll_forward_pipelines, rebuild_forward_pipelines};
-pub use pipelines::{CorePipelines, DecalRedraw};
 pub(crate) use pipelines::{forward_pipeline, lit_set, shadow_pipeline, with_fog_weight};
+pub use pipelines::{CorePipelines, DecalRedraw};
 use uniforms::{build_global_uniforms, build_shadow_resources};
 
 use crate::gpu_types::ShadowVsUniform;
@@ -318,13 +318,21 @@ impl SceneView {
             device,
             &scene.global_bind_group_layout,
             label,
-            [&uniform_buffer, &cluster_table_buffer, &cluster_index_buffer],
+            [
+                &uniform_buffer,
+                &cluster_table_buffer,
+                &cluster_index_buffer,
+            ],
             (&scene.behind_view, &scene.behind_depth_view),
             &scene.behind_sampler,
             scene.env_cube.view(),
             &scene.forward_probes,
             (&scene.shadow_texture_view, &scene.shadow_sampler),
-            (&scene.local_shadow_maps.view, &scene.cookies, &scene.forward_decals),
+            (
+                &scene.local_shadow_maps.view,
+                &scene.cookies,
+                &scene.forward_decals,
+            ),
         );
 
         let mk_shadow_uniform = |i: usize, kind: &str| {
@@ -353,10 +361,16 @@ impl SceneView {
         let local_shadow_uniform_buffers: [wgpu::Buffer; MAX_LOCAL_SHADOW_LAYERS] =
             std::array::from_fn(|i| mk_shadow_uniform(i, "local shadow"));
         let local_shadow_pass_bind_groups: [wgpu::BindGroup; MAX_LOCAL_SHADOW_LAYERS] =
-            std::array::from_fn(|i| mk_shadow_bg(&local_shadow_uniform_buffers[i], i, "local shadow"));
+            std::array::from_fn(|i| {
+                mk_shadow_bg(&local_shadow_uniform_buffers[i], i, "local shadow")
+            });
         let instance_capacity = scene.instance_capacity.max(1);
-        let (instance_buffer, instance_bind_group) =
-            instance_store(device, &scene.instance_bind_group_layout, instance_capacity, label);
+        let (instance_buffer, instance_bind_group) = instance_store(
+            device,
+            &scene.instance_bind_group_layout,
+            instance_capacity,
+            label,
+        );
 
         Self {
             uniform_buffer,
@@ -383,19 +397,36 @@ impl SceneState {
     /// The pipeline a transparent draw blending with `mode` uses instead of the default one —
     /// `None` for [`BlendMode::Alpha`](crate::components::BlendMode::Alpha), which is the
     /// `transparent` / `unlit` pipeline itself.
-    pub fn blend_variant(&self, unlit: bool, mode: crate::components::BlendMode) -> Option<&wgpu::RenderPipeline> {
-        let i = crate::components::BlendMode::VARIANTS.iter().position(|m| *m == mode)?;
-        Some(if unlit { &self.core.blend_unlit[i] } else { &self.core.blend_lit[i] })
+    pub fn blend_variant(
+        &self,
+        unlit: bool,
+        mode: crate::components::BlendMode,
+    ) -> Option<&wgpu::RenderPipeline> {
+        let i = crate::components::BlendMode::VARIANTS
+            .iter()
+            .position(|m| *m == mode)?;
+        Some(if unlit {
+            &self.core.blend_unlit[i]
+        } else {
+            &self.core.blend_lit[i]
+        })
     }
 
     /// The pipeline an unlit draw over everything (`Material::on_top`) blending with `mode` uses.
     pub fn on_top_unlit(&self, mode: crate::components::BlendMode) -> &wgpu::RenderPipeline {
-        let i = pipelines::ON_TOP_MODES.iter().position(|m| *m == mode).unwrap_or(0);
+        let i = pipelines::ON_TOP_MODES
+            .iter()
+            .position(|m| *m == mode)
+            .unwrap_or(0);
         &self.core.on_top_unlit[i]
     }
 
     /// The wireframe pipeline's group 5 for this colour (`None`: the frame's, or the lit colour).
-    pub fn wire_color_group(&mut self, device: &wgpu::Device, color: Option<[f32; 3]>) -> std::sync::Arc<wgpu::BindGroup> {
+    pub fn wire_color_group(
+        &mut self,
+        device: &wgpu::Device,
+        color: Option<[f32; 3]>,
+    ) -> std::sync::Arc<wgpu::BindGroup> {
         let key = color.map(|c| c.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
         let layout = &self.wire_color_layout;
         self.wire_colors
@@ -411,7 +442,10 @@ impl SceneState {
                 std::sync::Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("wire colour"),
                     layout,
-                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    }],
                 }))
             })
             .clone()
@@ -439,8 +473,13 @@ impl SceneState {
 
     /// Points every view's group 0 at this frame behind glass, or back at the black texel. Group 0
     /// is the one bind group every pass uses, so this is the only place that has to know.
-    pub fn set_behind_view(&mut self, device: &wgpu::Device, behind: Option<(&wgpu::TextureView, &wgpu::TextureView)>) {
-        let (colour, depth) = behind.unwrap_or((&self.behind_fallback, &self.behind_depth_fallback));
+    pub fn set_behind_view(
+        &mut self,
+        device: &wgpu::Device,
+        behind: Option<(&wgpu::TextureView, &wgpu::TextureView)>,
+    ) {
+        let (colour, depth) =
+            behind.unwrap_or((&self.behind_fallback, &self.behind_depth_fallback));
         self.behind_view = colour.clone();
         self.behind_depth_view = depth.clone();
         let view = (&self.behind_view, &self.behind_depth_view);
@@ -455,14 +494,28 @@ impl SceneState {
                 self.env_cube.view(),
                 &self.forward_probes,
                 (&self.shadow_texture_view, &self.shadow_sampler),
-                (&self.local_shadow_maps.view, &self.cookies, &self.forward_decals),
+                (
+                    &self.local_shadow_maps.view,
+                    &self.cookies,
+                    &self.forward_decals,
+                ),
             )
         };
-        let global = build(&self.global_uniform_buffer, &self.cluster_table_buffer, &self.cluster_index_buffer);
+        let global = build(
+            &self.global_uniform_buffer,
+            &self.cluster_table_buffer,
+            &self.cluster_index_buffer,
+        );
         let views: Vec<wgpu::BindGroup> = self
             .views
             .iter()
-            .map(|v| build(&v.uniform_buffer, &v.cluster_table_buffer, &v.cluster_index_buffer))
+            .map(|v| {
+                build(
+                    &v.uniform_buffer,
+                    &v.cluster_table_buffer,
+                    &v.cluster_index_buffer,
+                )
+            })
             .collect();
         self.global_bind_group = global;
         for (v, group) in self.views.iter_mut().zip(views) {
@@ -483,7 +536,9 @@ impl SceneState {
     ) -> bool {
         let data = crate::irradiance::reflection_uniform(set.as_ref());
         queue.write_buffer(&self.forward_probes.uniform, 0, bytemuck::cast_slice(&data));
-        let shape = set.as_ref().map_or(ProbeShape::default(), |s| ProbeShape::of(&s.probes));
+        let shape = set
+            .as_ref()
+            .map_or(ProbeShape::default(), |s| ProbeShape::of(&s.probes));
         // Called when the probes change, which is rare, so every view's group 0 is simply built again.
         self.forward_probes.view = set.map(|s| s.view.clone());
         let behind = (self.behind_view.clone(), self.behind_depth_view.clone());
@@ -576,7 +631,10 @@ impl SceneState {
         encoder: &mut wgpu::CommandEncoder,
         map: Option<&crate::environment::EnvironmentMap>,
     ) {
-        if self.env_cube.set_map(device, queue, encoder, &self.global_bind_group_layout, map) {
+        if self
+            .env_cube
+            .set_map(device, queue, encoder, &self.global_bind_group_layout, map)
+        {
             let behind = (self.behind_view.clone(), self.behind_depth_view.clone());
             self.set_behind_view(device, Some((&behind.0, &behind.1)));
         }
@@ -594,7 +652,11 @@ impl SceneState {
         if transparent {
             return &self.core.unlit_blended;
         }
-        self.core.unlit_keeps.as_ref().filter(|_| discards).unwrap_or(&self.core.unlit)
+        self.core
+            .unlit_keeps
+            .as_ref()
+            .filter(|_| discards)
+            .unwrap_or(&self.core.unlit)
     }
 
     /// The pipeline for a lit, non-custom draw, on the tier it needs.
@@ -613,7 +675,9 @@ impl SceneState {
         double_sided: bool,
         mode: crate::components::BlendMode,
     ) -> &wgpu::RenderPipeline {
-        let index = crate::components::BlendMode::VARIANTS.iter().position(|m| *m == mode);
+        let index = crate::components::BlendMode::VARIANTS
+            .iter()
+            .position(|m| *m == mode);
         match self.core.lobes.as_ref().filter(|_| lobes) {
             Some(set) => match (transparent, index) {
                 (true, Some(i)) => &set.blend[i],
@@ -626,7 +690,8 @@ impl SceneState {
                 (true, None) => &self.core.transparent,
                 (false, _) if double_sided => &self.core.render_double_sided,
                 (false, _) => self
-                    .core.render_details
+                    .core
+                    .render_details
                     .as_ref()
                     .filter(|_| details)
                     .unwrap_or(&self.core.render),
@@ -639,7 +704,8 @@ impl SceneState {
 /// placeholder while there is none), a sampler and the uniform that places them. See
 /// [`SceneState::set_forward_reflections`].
 pub(crate) struct ForwardProbes {
-    #[cfg_attr(not(gizmo_forward_only), allow(dead_code))] // Bound on group 0 by the forward-only path alone.
+    #[cfg_attr(not(gizmo_forward_only), allow(dead_code))]
+    // Bound on group 0 by the forward-only path alone.
     placeholder: wgpu::TextureView,
     view: Option<wgpu::TextureView>,
     #[cfg_attr(not(gizmo_forward_only), allow(dead_code))]
@@ -675,8 +741,14 @@ impl ProbeShape {
     /// The shader defs that build a lit shader for it.
     pub(crate) fn defs(self) -> [(&'static str, naga_oil::compose::ShaderDefValue); 2] {
         [
-            ("PROBE_BACKGROUND", naga_oil::compose::ShaderDefValue::Bool(self.background)),
-            ("PROBE_BOXES", naga_oil::compose::ShaderDefValue::Bool(self.boxes)),
+            (
+                "PROBE_BACKGROUND",
+                naga_oil::compose::ShaderDefValue::Bool(self.background),
+            ),
+            (
+                "PROBE_BOXES",
+                naga_oil::compose::ShaderDefValue::Bool(self.boxes),
+            ),
         ]
     }
 }
@@ -700,12 +772,16 @@ pub struct LightShape {
 impl LightShape {
     /// The shape of a frame's packed lights (`SceneFrame::lights`, `num_lights` of them live).
     pub fn of(lights: &[crate::gpu_types::LightData]) -> Self {
-        let mut shape = Self { local: !lights.is_empty(), ..Self::default() };
+        let mut shape = Self {
+            local: !lights.is_empty(),
+            ..Self::default()
+        };
         for light in lights {
             let kind = light.params[1] as u32;
             shape.rect |= kind == 3;
             // A tube (a point with a length), or a point or spot with a source radius.
-            shape.sized |= (kind == 0 && light.params[3] > 0.0) || (kind <= 1 && light.params[2] > 0.0);
+            shape.sized |=
+                (kind == 0 && light.params[3] > 0.0) || (kind <= 1 && light.params[2] > 0.0);
         }
         shape
     }
@@ -713,9 +789,18 @@ impl LightShape {
     /// The shader defs that build a lit shader for it.
     pub(crate) fn defs(self) -> [(&'static str, naga_oil::compose::ShaderDefValue); 3] {
         [
-            ("LOCAL_LIGHTS", naga_oil::compose::ShaderDefValue::Bool(self.local)),
-            ("SIZED_LIGHTS", naga_oil::compose::ShaderDefValue::Bool(self.sized)),
-            ("RECT_LIGHTS", naga_oil::compose::ShaderDefValue::Bool(self.rect)),
+            (
+                "LOCAL_LIGHTS",
+                naga_oil::compose::ShaderDefValue::Bool(self.local),
+            ),
+            (
+                "SIZED_LIGHTS",
+                naga_oil::compose::ShaderDefValue::Bool(self.sized),
+            ),
+            (
+                "RECT_LIGHTS",
+                naga_oil::compose::ShaderDefValue::Bool(self.rect),
+            ),
         ]
     }
 }
@@ -725,7 +810,11 @@ impl ForwardProbes {
         let placeholder = device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("no reflection probes"),
-                size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 6 },
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 6,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -752,7 +841,13 @@ impl ForwardProbes {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             },
         );
-        Self { placeholder, view: None, sampler, uniform, shape: ProbeShape::default() }
+        Self {
+            placeholder,
+            view: None,
+            sampler,
+            uniform,
+            shape: ProbeShape::default(),
+        }
     }
 
     #[cfg_attr(not(gizmo_forward_only), allow(dead_code))]
@@ -785,31 +880,89 @@ fn global_group(
 ) -> wgpu::BindGroup {
     #[allow(unused_mut)] // The forward-only path adds to it.
     let mut entries = vec![
-            wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: table.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 2, resource: indices.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(behind) },
-            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(sampler) },
-            wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(environment) },
-            wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(behind_depth) },
+        wgpu::BindGroupEntry {
+            binding: 0,
+            resource: uniform.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 1,
+            resource: table.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 2,
+            resource: indices.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 3,
+            resource: wgpu::BindingResource::TextureView(behind),
+        },
+        wgpu::BindGroupEntry {
+            binding: 4,
+            resource: wgpu::BindingResource::Sampler(sampler),
+        },
+        wgpu::BindGroupEntry {
+            binding: 5,
+            resource: wgpu::BindingResource::TextureView(environment),
+        },
+        wgpu::BindGroupEntry {
+            binding: 14,
+            resource: wgpu::BindingResource::TextureView(behind_depth),
+        },
     ];
     // The reflection probes, the sun's cascades, the local lights' layers and cookies: the forward-only
     // path's only (see `build_layouts`).
     #[cfg(gizmo_forward_only)]
     entries.extend([
-        wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(probes.view()) },
-        wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&probes.sampler) },
-        wgpu::BindGroupEntry { binding: 8, resource: probes.uniform.as_entire_binding() },
-        wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(sun_shadow) },
-        wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::Sampler(sun_shadow_sampler) },
-        wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(local_shadow) },
-        wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&cookies.view) },
-        wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::Sampler(&cookies.sampler) },
-        wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&decals.view) },
-        wgpu::BindGroupEntry { binding: 16, resource: decals.buffer.as_entire_binding() },
-        wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::Sampler(&decals.sampler) },
+        wgpu::BindGroupEntry {
+            binding: 6,
+            resource: wgpu::BindingResource::TextureView(probes.view()),
+        },
+        wgpu::BindGroupEntry {
+            binding: 7,
+            resource: wgpu::BindingResource::Sampler(&probes.sampler),
+        },
+        wgpu::BindGroupEntry {
+            binding: 8,
+            resource: probes.uniform.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 9,
+            resource: wgpu::BindingResource::TextureView(sun_shadow),
+        },
+        wgpu::BindGroupEntry {
+            binding: 10,
+            resource: wgpu::BindingResource::Sampler(sun_shadow_sampler),
+        },
+        wgpu::BindGroupEntry {
+            binding: 11,
+            resource: wgpu::BindingResource::TextureView(local_shadow),
+        },
+        wgpu::BindGroupEntry {
+            binding: 12,
+            resource: wgpu::BindingResource::TextureView(&cookies.view),
+        },
+        wgpu::BindGroupEntry {
+            binding: 13,
+            resource: wgpu::BindingResource::Sampler(&cookies.sampler),
+        },
+        wgpu::BindGroupEntry {
+            binding: 15,
+            resource: wgpu::BindingResource::TextureView(&decals.view),
+        },
+        wgpu::BindGroupEntry {
+            binding: 16,
+            resource: decals.buffer.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 17,
+            resource: wgpu::BindingResource::Sampler(&decals.sampler),
+        },
     ]);
-    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout, entries: &entries })
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some(label),
+        layout,
+        entries: &entries,
+    })
 }
 
 impl SceneState {
@@ -949,7 +1102,13 @@ impl SceneState {
     /// when the rain comes, and when it has gone and the cascades are drawn, so that a dry scene with a
     /// sun holds no layer for it (36 MiB at 3072); the cascades come with it, and the next shadow pass
     /// draws them anyway.
-    pub fn ensure_sun_shadow_maps(&mut self, device: &wgpu::Device, draws: bool, res: u32, rain: bool) -> bool {
+    pub fn ensure_sun_shadow_maps(
+        &mut self,
+        device: &wgpu::Device,
+        draws: bool,
+        res: u32,
+        rain: bool,
+    ) -> bool {
         let res = res.max(1);
         let layers = crate::csm::shadow_array_layers(rain) as u32;
         let size = self.shadow_depth_texture.size();
@@ -974,7 +1133,10 @@ impl SceneState {
     /// a texel ([`LocalShadowMaps::placeholder`](crate::local_shadows::LocalShadowMaps::placeholder)).
     pub fn ensure_local_shadow_layers(&mut self, device: &wgpu::Device, layers: usize) -> bool {
         let layers = layers.min(MAX_LOCAL_SHADOW_LAYERS);
-        if layers == 0 || (layers <= self.local_shadow_maps.layers() && !self.local_shadow_maps.is_placeholder()) {
+        if layers == 0
+            || (layers <= self.local_shadow_maps.layers()
+                && !self.local_shadow_maps.is_placeholder())
+        {
             return false;
         }
         self.local_shadow_maps = crate::local_shadows::LocalShadowMaps::new(device, layers as u32);
@@ -1014,11 +1176,21 @@ impl SceneState {
     pub fn ensure_instance_capacity(&mut self, device: &wgpu::Device, needed: usize) -> bool {
         let layout = &self.instance_bind_group_layout;
         let (buffer, bind_group, capacity) = match self.active_view {
-            None => (&mut self.instance_buffer, &mut self.instance_bind_group, &mut self.instance_capacity),
+            None => (
+                &mut self.instance_buffer,
+                &mut self.instance_bind_group,
+                &mut self.instance_capacity,
+            ),
             Some(i) => {
                 let count = self.views.len();
-                let v = self.views.get_mut(i).unwrap_or_else(|| panic!("active_view = Some({i}) but only {count} view(s) exist"));
-                (&mut v.instance_buffer, &mut v.instance_bind_group, &mut v.instance_capacity)
+                let v = self.views.get_mut(i).unwrap_or_else(|| {
+                    panic!("active_view = Some({i}) but only {count} view(s) exist")
+                });
+                (
+                    &mut v.instance_buffer,
+                    &mut v.instance_bind_group,
+                    &mut v.instance_capacity,
+                )
             }
         };
         if needed <= *capacity {
@@ -1043,7 +1215,8 @@ impl SceneState {
     /// Same condition as [`view_shadow_pass_bind_group`](Self::view_shadow_pass_bind_group).
     #[must_use]
     pub fn view_instance_buffer(&self) -> &wgpu::Buffer {
-        self.active().map_or(&self.instance_buffer, |v| &v.instance_buffer)
+        self.active()
+            .map_or(&self.instance_buffer, |v| &v.instance_buffer)
     }
 
     /// [`view_instance_buffer`](Self::view_instance_buffer)'s bind group, for every pass that draws
@@ -1054,7 +1227,8 @@ impl SceneState {
     /// Same condition as [`view_shadow_pass_bind_group`](Self::view_shadow_pass_bind_group).
     #[must_use]
     pub fn view_instance_bind_group(&self) -> &wgpu::BindGroup {
-        self.active().map_or(&self.instance_bind_group, |v| &v.instance_bind_group)
+        self.active()
+            .map_or(&self.instance_bind_group, |v| &v.instance_bind_group)
     }
 
     /// How many instances [`view_instance_buffer`](Self::view_instance_buffer) holds.
@@ -1064,7 +1238,8 @@ impl SceneState {
     /// Same condition as [`view_shadow_pass_bind_group`](Self::view_shadow_pass_bind_group).
     #[must_use]
     pub fn view_instance_capacity(&self) -> usize {
-        self.active().map_or(self.instance_capacity, |v| v.instance_capacity)
+        self.active()
+            .map_or(self.instance_capacity, |v| v.instance_capacity)
     }
 }
 
@@ -1083,7 +1258,10 @@ fn instance_store(
     });
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         layout,
-        entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: buffer.as_entire_binding(),
+        }],
         label: Some(label),
     });
     (buffer, bind_group)
@@ -1134,8 +1312,13 @@ impl SceneState {
 pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> SceneState {
     let global_uniform_buffer = build_global_uniforms(device);
     // A texel a cascade until a frame draws them (`ensure_sun_shadow_maps`).
-    let (shadow_depth_texture, shadow_texture_view, shadow_cascade_layer_views, shadow_rain_layer_view, shadow_sampler) =
-        build_shadow_resources(device, 1, false);
+    let (
+        shadow_depth_texture,
+        shadow_texture_view,
+        shadow_cascade_layer_views,
+        shadow_rain_layer_view,
+        shadow_sampler,
+    ) = build_shadow_resources(device, 1, false);
     // A texel each until a frame draws a local light's shadow, or a game registers a cookie
     // (`ensure_local_shadow_layers`, `ensure_cookies`).
     let local_shadow_maps = crate::local_shadows::LocalShadowMaps::placeholder(device);
@@ -1152,7 +1335,11 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         device,
         &layouts.global,
         "global_bind_group",
-        [&global_uniform_buffer, &cluster_table_buffer, &cluster_index_buffer],
+        [
+            &global_uniform_buffer,
+            &cluster_table_buffer,
+            &cluster_index_buffer,
+        ],
         (&behind_fallback, &behind_depth_fallback),
         &behind_sampler,
         env_cube.view(),
@@ -1161,18 +1348,34 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         (&local_shadow_maps.view, &cookies, &forward_decals),
     );
 
-    let shadow_bind_group =
-        shadow_group(device, &layouts.shadow, &shadow_texture_view, &shadow_sampler, &local_shadow_maps.view, &cookies);
+    let shadow_bind_group = shadow_group(
+        device,
+        &layouts.shadow,
+        &shadow_texture_view,
+        &shadow_sampler,
+        &local_shadow_maps.view,
+        &cookies,
+    );
 
-    let (shadow_cascade_uniform_buffers, shadow_pass_bind_groups) =
-        shadow_pass_uniforms(device, &layouts.shadow_pass, "Shadow cascade VS uniform", "shadow_pass_bind_group_");
+    let (shadow_cascade_uniform_buffers, shadow_pass_bind_groups) = shadow_pass_uniforms(
+        device,
+        &layouts.shadow_pass,
+        "Shadow cascade VS uniform",
+        "shadow_pass_bind_group_",
+    );
     // The cascades' layout: every shadow pass binds the same group 0.
-    let (local_shadow_uniform_buffers, local_shadow_pass_bind_groups) =
-        shadow_pass_uniforms(device, &layouts.shadow_pass, "Local shadow VS uniform", "local_shadow_pass_bind_group_");
+    let (local_shadow_uniform_buffers, local_shadow_pass_bind_groups) = shadow_pass_uniforms(
+        device,
+        &layouts.shadow_pass,
+        "Local shadow VS uniform",
+        "local_shadow_pass_bind_group_",
+    );
 
-    let (dummy_skeleton_bind_group, identity_joints, no_baked_poses) = dummy_skeleton(device, &layouts.skeleton);
+    let (dummy_skeleton_bind_group, identity_joints, no_baked_poses) =
+        dummy_skeleton(device, &layouts.skeleton);
     let initial_capacity: usize = 8_192;
-    let (instance_buffer, instance_bind_group) = instance_storage(device, &layouts.instance, initial_capacity);
+    let (instance_buffer, instance_bind_group) =
+        instance_storage(device, &layouts.instance, initial_capacity);
 
     let wire_color_layout = layouts::wire_color_layout(device);
     let indirect = crate::irradiance::IrradianceState::layout(device);
@@ -1186,7 +1389,16 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         indirect: &indirect,
         wire_color: &wire_color_layout,
     };
-    let core_pipelines = build_core_pipelines(device, &layout_refs, ProbeShape::default(), false, false, LightShape::default(), false, false);
+    let core_pipelines = build_core_pipelines(
+        device,
+        &layout_refs,
+        ProbeShape::default(),
+        false,
+        false,
+        LightShape::default(),
+        false,
+        false,
+    );
     let pipelines::ShadowPipelines {
         plain: [shadow_pipeline, shadow_open_pipeline],
         cut_out: shadow_cut_out_pipelines,
@@ -1280,11 +1492,18 @@ fn cluster_buffers(device: &wgpu::Device) -> (wgpu::Buffer, wgpu::Buffer) {
 /// distance back to the camera instead of open sky. (No draw reaches it today — a frame with glass
 /// in view builds the real surface first — but the fallback is there for the draw that does.) A
 /// pass, because WebGPU does not let a buffer be written into a `Depth32Float` texture.
-fn behind_fallbacks(device: &wgpu::Device, queue: &wgpu::Queue) -> (wgpu::TextureView, wgpu::TextureView, wgpu::Sampler) {
+fn behind_fallbacks(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> (wgpu::TextureView, wgpu::TextureView, wgpu::Sampler) {
     let texel = |label: &str, format: wgpu::TextureFormat, usage: wgpu::TextureUsages| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1293,21 +1512,32 @@ fn behind_fallbacks(device: &wgpu::Device, queue: &wgpu::Queue) -> (wgpu::Textur
             view_formats: &[],
         })
     };
-    let colour = texel("nothing behind glass yet", wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING)
-        .create_view(&wgpu::TextureViewDescriptor::default());
+    let colour = texel(
+        "nothing behind glass yet",
+        wgpu::TextureFormat::Rgba16Float,
+        wgpu::TextureUsages::TEXTURE_BINDING,
+    )
+    .create_view(&wgpu::TextureViewDescriptor::default());
     let depth = texel(
         "nothing behind glass yet (depth)",
         wgpu::TextureFormat::Depth32Float,
-        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_SRC,
     )
     .create_view(&wgpu::TextureViewDescriptor::default());
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("behind glass: the far plane") });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("behind glass: the far plane"),
+    });
     drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("behind glass: the far plane"),
         color_attachments: &[],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: &depth,
-            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(1.0),
+                store: wgpu::StoreOp::Store,
+            }),
             stencil_ops: None,
         }),
         timestamp_writes: None,
@@ -1347,7 +1577,10 @@ fn shadow_pass_uniforms<const N: usize>(
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(&format!("{group_label}{i}")),
             layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffers[i].as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffers[i].as_entire_binding(),
+            }],
         })
     });
     (buffers, groups)
@@ -1356,7 +1589,10 @@ fn shadow_pass_uniforms<const N: usize>(
 /// The skeleton group a mesh with no skin binds: 128 identity bones, and no baked poses — with the
 /// two buffers, which other groups share: the bones a crowd's group binds and never reads, the
 /// stand-in a live skeleton's binds for baked poses.
-fn dummy_skeleton(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> (Arc<wgpu::BindGroup>, Arc<wgpu::Buffer>, Arc<wgpu::Buffer>) {
+fn dummy_skeleton(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+) -> (Arc<wgpu::BindGroup>, Arc<wgpu::Buffer>, Arc<wgpu::Buffer>) {
     let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Dummy Skeleton Buffer"),
         contents: bytemuck::cast_slice(&[gizmo_math::Mat4::IDENTITY.to_cols_array_2d(); 128]),
@@ -1371,15 +1607,25 @@ fn dummy_skeleton(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> (Arc
         label: Some("dummy_skeleton_bind_group"),
         layout,
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: baked.as_entire_binding() },
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: baked.as_entire_binding(),
+            },
         ],
     }));
     (group, Arc::new(buffer), Arc::new(baked))
 }
 
 /// The instance buffer, room for `capacity` instances, and its group.
-fn instance_storage(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, capacity: usize) -> (wgpu::Buffer, wgpu::BindGroup) {
+fn instance_storage(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    capacity: usize,
+) -> (wgpu::Buffer, wgpu::BindGroup) {
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Instance Buffer"),
         size: (capacity * std::mem::size_of::<crate::InstanceRaw>()) as u64,
@@ -1389,7 +1635,10 @@ fn instance_storage(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, capac
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("instance_bind_group"),
         layout,
-        entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: buffer.as_entire_binding(),
+        }],
     });
     (buffer, group)
 }
@@ -1407,11 +1656,26 @@ fn shadow_group(
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         layout,
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(cascades) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(local) },
-            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&cookies.view) },
-            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&cookies.sampler) },
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(cascades),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(local),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(&cookies.view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(&cookies.sampler),
+            },
         ],
         label: Some("shadow_bind_group"),
     })
@@ -1434,7 +1698,10 @@ fn layout_refs<'a>(scene: &'a SceneState, indirect: &'a wgpu::BindGroupLayout) -
 
 /// The layout a lit forward pipeline has on this path, for one built outside this module: a game's
 /// surface ([`SurfaceMaterial`](crate::custom_material::SurfaceMaterial)).
-pub(crate) fn lit_pipeline_layout(device: &wgpu::Device, scene: &SceneState) -> wgpu::PipelineLayout {
+pub(crate) fn lit_pipeline_layout(
+    device: &wgpu::Device,
+    scene: &SceneState,
+) -> wgpu::PipelineLayout {
     let indirect = crate::irradiance::IrradianceState::layout(device);
     pipelines::lit_pipeline_layout(device, &layout_refs(scene, &indirect))
 }
@@ -1451,17 +1718,16 @@ pub fn rebuild_pipelines(renderer: &mut crate::Renderer) {
     let indirect = crate::irradiance::IrradianceState::layout(device);
     let layouts = layout_refs(&renderer.scene, &indirect);
 
-    let core_pipelines =
-        build_core_pipelines(
-            device,
-            &layouts,
-            renderer.scene.forward_probes.shape,
-            renderer.scene.forward_sun_shadows,
-            renderer.scene.forward_local_light_maps,
-            renderer.scene.forward_lights,
-            renderer.scene.forward_decals_drawn,
-            renderer.scene.forward_rain,
-        );
+    let core_pipelines = build_core_pipelines(
+        device,
+        &layouts,
+        renderer.scene.forward_probes.shape,
+        renderer.scene.forward_sun_shadows,
+        renderer.scene.forward_local_light_maps,
+        renderer.scene.forward_lights,
+        renderer.scene.forward_decals_drawn,
+        renderer.scene.forward_rain,
+    );
     let pipelines::ShadowPipelines {
         plain: [shadow_pipeline, shadow_open_pipeline],
         cut_out: shadow_cut_out_pipelines,
@@ -1499,7 +1765,11 @@ pub fn rebuild_pipelines(renderer: &mut crate::Renderer) {
     if let Some(deferred) = renderer.deferred.as_mut() {
         deferred.rebuild_pipelines(&renderer.device, &renderer.scene);
     }
-    renderer.custom_materials.rebuild_surfaces(&renderer.device, &renderer.scene, renderer.deferred.as_ref());
+    renderer.custom_materials.rebuild_surfaces(
+        &renderer.device,
+        &renderer.scene,
+        renderer.deferred.as_ref(),
+    );
     tracing::info!("[Pipeline] core + shadow + deferred + post-process + text + sprite + surface pipelines rebuilt");
 }
 
@@ -1527,7 +1797,8 @@ mod tests {
                 usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+            let mut encoder =
+                device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
             encoder.copy_texture_to_buffer(
                 wgpu::TexelCopyTextureInfo {
                     texture: scene.behind_depth_fallback.texture(),
@@ -1537,9 +1808,17 @@ mod tests {
                 },
                 wgpu::TexelCopyBufferInfo {
                     buffer: &staging,
-                    layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: Some(1) },
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(256),
+                        rows_per_image: Some(1),
+                    },
                 },
-                wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
             );
             queue.submit(Some(encoder.finish()));
             let slice = staging.slice(..);
@@ -1547,9 +1826,16 @@ mod tests {
             slice.map_async(wgpu::MapMode::Read, move |r| {
                 let _ = tx.send(r);
             });
-            let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+            let _ = device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            });
             rx.recv().expect("mapped").expect("mapped");
-            let depth = f32::from_le_bytes(slice.get_mapped_range().expect("the range")[..4].try_into().expect("four bytes"));
+            let depth = f32::from_le_bytes(
+                slice.get_mapped_range().expect("the range")[..4]
+                    .try_into()
+                    .expect("four bytes"),
+            );
             assert_eq!(depth, 1.0, "the fallback is the far plane");
         });
     }
@@ -1576,17 +1862,35 @@ mod tests {
         let sized = compose(&["LOCAL_LIGHTS", "SIZED_LIGHTS"]);
         let rect = compose(&["LOCAL_LIGHTS", "RECT_LIGHTS"]);
         let desktop = compose_wgsl(src, "shader.wgsl", native_render_defs());
-        assert!(!has(&none, "gizmo_cluster_index") && !none.contains("cluster_light_indices["), "no light, no loop");
-        assert!(has(&plain, "gizmo_cluster_index") && has(&plain, "light_falloff"), "a light, its loop");
+        assert!(
+            !has(&none, "gizmo_cluster_index") && !none.contains("cluster_light_indices["),
+            "no light, no loop"
+        );
+        assert!(
+            has(&plain, "gizmo_cluster_index") && has(&plain, "light_falloff"),
+            "a light, its loop"
+        );
         for (wgsl, label, sphere, rectangle) in [
             (&plain, "plain lights", false, false),
             (&sized, "sized sources", true, false),
             (&rect, "rectangles", false, true),
             (&desktop, "the desktop", true, true),
         ] {
-            assert_eq!(has(wgsl, "compute_sphere_lighting"), sphere, "{label}: the sphere's lighting");
-            assert_eq!(has(wgsl, "compute_tube_lighting"), sphere, "{label}: the tube's lighting");
-            assert_eq!(has(wgsl, "compute_rect_lighting"), rectangle, "{label}: the rectangle's lighting");
+            assert_eq!(
+                has(wgsl, "compute_sphere_lighting"),
+                sphere,
+                "{label}: the sphere's lighting"
+            );
+            assert_eq!(
+                has(wgsl, "compute_tube_lighting"),
+                sphere,
+                "{label}: the tube's lighting"
+            );
+            assert_eq!(
+                has(wgsl, "compute_rect_lighting"),
+                rectangle,
+                "{label}: the rectangle's lighting"
+            );
         }
     }
 
@@ -1603,16 +1907,58 @@ mod tests {
         };
         let shape = |lights: &[LightData]| LightShape::of(lights);
         assert_eq!(shape(&[]), LightShape::default());
-        assert_eq!(shape(&[light(0.0, 0.0, 0.0)]), LightShape { local: true, sized: false, rect: false });
-        assert_eq!(shape(&[light(2.0, 0.0, 0.0)]), LightShape { local: true, sized: false, rect: false }, "a fill light");
-        // A spot's `w` is its cookie, not a length.
-        assert_eq!(shape(&[light(1.0, 0.0, 3.0)]), LightShape { local: true, sized: false, rect: false }, "a cookie");
-        assert!(shape(&[light(1.0, 0.1, 0.0)]).sized, "a spot with a source radius");
-        assert!(shape(&[light(0.0, 0.0, 1.5)]).sized, "a tube");
-        assert_eq!(shape(&[light(3.0, 0.5, 0.25)]), LightShape { local: true, sized: false, rect: true }, "a rectangle's zw are its size");
         assert_eq!(
-            shape(&[light(0.0, 0.0, 0.0), light(3.0, 0.5, 0.25), light(0.0, 0.2, 0.0)]),
-            LightShape { local: true, sized: true, rect: true },
+            shape(&[light(0.0, 0.0, 0.0)]),
+            LightShape {
+                local: true,
+                sized: false,
+                rect: false
+            }
+        );
+        assert_eq!(
+            shape(&[light(2.0, 0.0, 0.0)]),
+            LightShape {
+                local: true,
+                sized: false,
+                rect: false
+            },
+            "a fill light"
+        );
+        // A spot's `w` is its cookie, not a length.
+        assert_eq!(
+            shape(&[light(1.0, 0.0, 3.0)]),
+            LightShape {
+                local: true,
+                sized: false,
+                rect: false
+            },
+            "a cookie"
+        );
+        assert!(
+            shape(&[light(1.0, 0.1, 0.0)]).sized,
+            "a spot with a source radius"
+        );
+        assert!(shape(&[light(0.0, 0.0, 1.5)]).sized, "a tube");
+        assert_eq!(
+            shape(&[light(3.0, 0.5, 0.25)]),
+            LightShape {
+                local: true,
+                sized: false,
+                rect: true
+            },
+            "a rectangle's zw are its size"
+        );
+        assert_eq!(
+            shape(&[
+                light(0.0, 0.0, 0.0),
+                light(3.0, 0.5, 0.25),
+                light(0.0, 0.2, 0.0)
+            ]),
+            LightShape {
+                local: true,
+                sized: true,
+                rect: true
+            },
         );
     }
 
@@ -1624,10 +1970,19 @@ mod tests {
         use super::shaders::{compose_wgsl, native_render_defs, web_render_defs};
         use naga_oil::compose::ShaderDefValue::Bool;
         let src = include_str!("../shaders/shader.wgsl");
-        let lobes = ["compute_direct_lighting_anisotropic", "layer_clear_coat", "subsurface_light"];
+        let lobes = [
+            "compute_direct_lighting_anisotropic",
+            "layer_clear_coat",
+            "subsurface_light",
+        ];
         // The builtin, not the word: `gizmo::surface::SurfaceInput` has a field of that name, and an
         // unused type is no code.
-        let details = ["@builtin(front_facing)", "discard", "dielectric_f0", "instance_keeps"];
+        let details = [
+            "@builtin(front_facing)",
+            "discard",
+            "dielectric_f0",
+            "instance_keeps",
+        ];
         let plain = compose_wgsl(src, "shader.wgsl", web_render_defs());
         let mut defs = web_render_defs();
         defs.insert("DETAILS".to_string(), Bool(true));
@@ -1642,8 +1997,14 @@ mod tests {
             assert!(desktop.contains(lobe), "the desktop shader lost {lobe}");
         }
         for detail in details {
-            assert!(!plain.contains(detail), "a plain surface pays for {detail} on a phone");
-            assert!(with_details.contains(detail), "the details tier lost {detail}");
+            assert!(
+                !plain.contains(detail),
+                "a plain surface pays for {detail} on a phone"
+            );
+            assert!(
+                with_details.contains(detail),
+                "the details tier lost {detail}"
+            );
             assert!(with_lobes.contains(detail), "the lobes tier lost {detail}");
             assert!(desktop.contains(detail), "the desktop shader lost {detail}");
         }
@@ -1729,49 +2090,91 @@ mod tests {
             let shaders: &[(&str, &str)] = &[
                 ("shader.wgsl", include_str!("../shaders/shader.wgsl")),
                 ("gbuffer.wgsl", include_str!("../shaders/gbuffer.wgsl")),
-                ("deferred_lighting.wgsl", include_str!("../shaders/deferred_lighting.wgsl")),
+                (
+                    "deferred_lighting.wgsl",
+                    include_str!("../shaders/deferred_lighting.wgsl"),
+                ),
                 ("env_bake.wgsl", include_str!("../shaders/env_bake.wgsl")),
-                ("environment_sky.wgsl", include_str!("../shaders/environment_sky.wgsl")),
+                (
+                    "environment_sky.wgsl",
+                    include_str!("../shaders/environment_sky.wgsl"),
+                ),
                 ("post_process.wgsl", post.as_str()),
                 ("post_process_wasm.wgsl", post_reduced.as_str()),
                 ("ssao.wgsl", include_str!("../shaders/ssao.wgsl")),
                 ("ssao_blur.wgsl", include_str!("../shaders/ssao_blur.wgsl")),
-                ("ssao_apply.wgsl", include_str!("../shaders/ssao_apply.wgsl")),
+                (
+                    "ssao_apply.wgsl",
+                    include_str!("../shaders/ssao_apply.wgsl"),
+                ),
                 ("ssr.wgsl", include_str!("../shaders/ssr.wgsl")),
                 ("ssr_apply.wgsl", include_str!("../shaders/ssr_apply.wgsl")),
                 ("ssr_blur.wgsl", include_str!("../shaders/ssr_blur.wgsl")),
-                ("ssr_prepare.wgsl", include_str!("../shaders/ssr_prepare.wgsl")),
+                (
+                    "ssr_prepare.wgsl",
+                    include_str!("../shaders/ssr_prepare.wgsl"),
+                ),
                 ("ssgi.wgsl", include_str!("../shaders/ssgi.wgsl")),
                 ("ssgi_blur.wgsl", include_str!("../shaders/ssgi_blur.wgsl")),
-                ("ssgi_apply.wgsl", include_str!("../shaders/ssgi_apply.wgsl")),
+                (
+                    "ssgi_apply.wgsl",
+                    include_str!("../shaders/ssgi_apply.wgsl"),
+                ),
                 ("taa.wgsl", include_str!("../shaders/taa.wgsl")),
                 ("fxaa.wgsl", include_str!("../shaders/fxaa.wgsl")),
-                ("volumetric.wgsl", include_str!("../shaders/volumetric.wgsl")),
-                ("volumetric_apply.wgsl", include_str!("../shaders/volumetric_apply.wgsl")),
+                (
+                    "volumetric.wgsl",
+                    include_str!("../shaders/volumetric.wgsl"),
+                ),
+                (
+                    "volumetric_apply.wgsl",
+                    include_str!("../shaders/volumetric_apply.wgsl"),
+                ),
                 ("sky.wgsl", include_str!("../shaders/sky.wgsl")),
                 ("backdrop.wgsl", include_str!("../shaders/backdrop.wgsl")),
                 ("unlit.wgsl", include_str!("../shaders/unlit.wgsl")),
                 ("baked_lit.wgsl", include_str!("../shaders/baked_lit.wgsl")),
                 ("grid.wgsl", include_str!("../shaders/grid.wgsl")),
                 ("water.wgsl", include_str!("../shaders/water.wgsl")),
-                ("planar_mirror.wgsl", include_str!("../shaders/planar_mirror.wgsl")),
+                (
+                    "planar_mirror.wgsl",
+                    include_str!("../shaders/planar_mirror.wgsl"),
+                ),
                 ("shadow.wgsl", include_str!("../shaders/shadow.wgsl")),
                 ("decal.wgsl", include_str!("../shaders/decal.wgsl")),
-                ("debug_lines.wgsl", include_str!("../shaders/debug_lines.wgsl")),
+                (
+                    "debug_lines.wgsl",
+                    include_str!("../shaders/debug_lines.wgsl"),
+                ),
                 ("mipmap.wgsl", include_str!("../shaders/mipmap.wgsl")),
                 // Self-contained compute shaders (own bindings inline). The fluid
                 // shaders (spatial_hash/fluid_compute) share bindings via
                 // fluid_bindings.wgsl so they are validated by the gpu_fluid
                 // dispatch test instead; fem_compute/particle_compute by their own
                 // GPU tests.
-                ("physics_compute.wgsl", include_str!("../shaders/physics_compute.wgsl")),
-                ("physics_culling.wgsl", include_str!("../shaders/physics_culling.wgsl")),
-                ("physics_debug.wgsl", include_str!("../shaders/physics_debug.wgsl")),
+                (
+                    "physics_compute.wgsl",
+                    include_str!("../shaders/physics_compute.wgsl"),
+                ),
+                (
+                    "physics_culling.wgsl",
+                    include_str!("../shaders/physics_culling.wgsl"),
+                ),
+                (
+                    "physics_debug.wgsl",
+                    include_str!("../shaders/physics_debug.wgsl"),
+                ),
                 // Loaded via create_shader_module in gpu_physics/gpu_particles (not in the
                 // golden render test's pipelines), so validate their naga_oil composition
                 // here — this test auto-composes any src containing `#import`.
-                ("physics_render.wgsl", include_str!("../shaders/physics_render.wgsl")),
-                ("particle_render.wgsl", include_str!("../shaders/particle_render.wgsl")),
+                (
+                    "physics_render.wgsl",
+                    include_str!("../shaders/physics_render.wgsl"),
+                ),
+                (
+                    "particle_render.wgsl",
+                    include_str!("../shaders/particle_render.wgsl"),
+                ),
                 ("text.wgsl", include_str!("../shaders/text.wgsl")),
             ];
 
@@ -1800,13 +2203,22 @@ mod tests {
                 // defs for shaders on the web path.
                 let mut variants: Vec<(&str, String)> = Vec::new();
                 if src.contains("#import") || src.contains("#ifdef") || src.contains("#{") {
-                    variants.push(("native", shaders::compose_wgsl(src, name, shaders::native_render_defs())));
+                    variants.push((
+                        "native",
+                        shaders::compose_wgsl(src, name, shaders::native_render_defs()),
+                    ));
                     if web_path.contains(name) {
-                        variants.push(("web", shaders::compose_wgsl(src, name, shaders::web_render_defs())));
+                        variants.push((
+                            "web",
+                            shaders::compose_wgsl(src, name, shaders::web_render_defs()),
+                        ));
                     }
                     if *name == "unlit.wgsl" {
                         let mut defs = shaders::web_render_defs();
-                        defs.insert("KEEPS".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
+                        defs.insert(
+                            "KEEPS".to_string(),
+                            naga_oil::compose::ShaderDefValue::Bool(true),
+                        );
                         variants.push(("web keeps", shaders::compose_wgsl(src, name, defs)));
                     }
                     if *name == "shader.wgsl" {
@@ -1814,49 +2226,123 @@ mod tests {
                         for (label, shape) in [
                             ("background probe", ["PROBE_BACKGROUND"].as_slice()),
                             ("boxed probes", ["PROBE_BOXES"].as_slice()),
-                            ("both kinds of probe", ["PROBE_BACKGROUND", "PROBE_BOXES"].as_slice()),
+                            (
+                                "both kinds of probe",
+                                ["PROBE_BACKGROUND", "PROBE_BOXES"].as_slice(),
+                            ),
                         ] {
                             let mut probes = shaders::web_render_defs();
                             for def in shape {
-                                probes.insert(def.to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
+                                probes.insert(
+                                    def.to_string(),
+                                    naga_oil::compose::ShaderDefValue::Bool(true),
+                                );
                             }
-                            variants.push((label, shaders::compose_wgsl(src, name, probes.clone())));
+                            variants
+                                .push((label, shaders::compose_wgsl(src, name, probes.clone())));
                             for tier in ["DETAILS", "LOBES", "TRANSMISSION"] {
-                                probes.insert(tier.to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
+                                probes.insert(
+                                    tier.to_string(),
+                                    naga_oil::compose::ShaderDefValue::Bool(true),
+                                );
                             }
                             variants.push((label, shaders::compose_wgsl(src, name, probes)));
                         }
                         let mut sun = shaders::web_render_defs();
-                        sun.insert("SUN_SHADOWS".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
-                        variants.push(("web with the sun's shadow", shaders::compose_wgsl(src, name, sun.clone())));
-                        sun.insert("LOBES".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
-                        sun.insert("DETAILS".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
-                        variants.push(("web with lobes and the sun's shadow", shaders::compose_wgsl(src, name, sun)));
+                        sun.insert(
+                            "SUN_SHADOWS".to_string(),
+                            naga_oil::compose::ShaderDefValue::Bool(true),
+                        );
+                        variants.push((
+                            "web with the sun's shadow",
+                            shaders::compose_wgsl(src, name, sun.clone()),
+                        ));
+                        sun.insert(
+                            "LOBES".to_string(),
+                            naga_oil::compose::ShaderDefValue::Bool(true),
+                        );
+                        sun.insert(
+                            "DETAILS".to_string(),
+                            naga_oil::compose::ShaderDefValue::Bool(true),
+                        );
+                        variants.push((
+                            "web with lobes and the sun's shadow",
+                            shaders::compose_wgsl(src, name, sun),
+                        ));
                         // The local lights' kinds, each alone.
                         for kind in ["LOCAL_LIGHTS", "SIZED_LIGHTS", "RECT_LIGHTS"] {
                             let mut defs = shaders::web_render_defs();
-                            defs.insert("LOCAL_LIGHTS".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
-                            defs.insert(kind.to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
-                            variants.push(("web with a kind of local light", shaders::compose_wgsl(src, name, defs)));
+                            defs.insert(
+                                "LOCAL_LIGHTS".to_string(),
+                                naga_oil::compose::ShaderDefValue::Bool(true),
+                            );
+                            defs.insert(
+                                kind.to_string(),
+                                naga_oil::compose::ShaderDefValue::Bool(true),
+                            );
+                            variants.push((
+                                "web with a kind of local light",
+                                shaders::compose_wgsl(src, name, defs),
+                            ));
                         }
                         // The local lights' layers and cookies, alone and with everything else.
                         let mut local = shaders::web_render_defs();
-                        local.insert("LOCAL_LIGHTS".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
-                        local.insert("LOCAL_LIGHT_MAPS".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
-                        variants.push(("web with the local lights' maps", shaders::compose_wgsl(src, name, local.clone())));
-                        for def in ["SUN_SHADOWS", "DETAILS", "LOBES", "TRANSMISSION", "SIZED_LIGHTS", "RECT_LIGHTS"] {
-                            local.insert(def.to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
+                        local.insert(
+                            "LOCAL_LIGHTS".to_string(),
+                            naga_oil::compose::ShaderDefValue::Bool(true),
+                        );
+                        local.insert(
+                            "LOCAL_LIGHT_MAPS".to_string(),
+                            naga_oil::compose::ShaderDefValue::Bool(true),
+                        );
+                        variants.push((
+                            "web with the local lights' maps",
+                            shaders::compose_wgsl(src, name, local.clone()),
+                        ));
+                        for def in [
+                            "SUN_SHADOWS",
+                            "DETAILS",
+                            "LOBES",
+                            "TRANSMISSION",
+                            "SIZED_LIGHTS",
+                            "RECT_LIGHTS",
+                        ] {
+                            local.insert(
+                                def.to_string(),
+                                naga_oil::compose::ShaderDefValue::Bool(true),
+                            );
                         }
-                        variants.push(("web glass with every shadow", shaders::compose_wgsl(src, name, local)));
+                        variants.push((
+                            "web glass with every shadow",
+                            shaders::compose_wgsl(src, name, local),
+                        ));
                         let mut defs = shaders::web_render_defs();
-                        defs.insert("DETAILS".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
-                        variants.push(("web with details", shaders::compose_wgsl(src, name, defs.clone())));
-                        defs.insert("LOBES".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
-                        variants.push(("web with lobes", shaders::compose_wgsl(src, name, defs.clone())));
-                        defs.insert("TRANSMISSION".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
+                        defs.insert(
+                            "DETAILS".to_string(),
+                            naga_oil::compose::ShaderDefValue::Bool(true),
+                        );
+                        variants.push((
+                            "web with details",
+                            shaders::compose_wgsl(src, name, defs.clone()),
+                        ));
+                        defs.insert(
+                            "LOBES".to_string(),
+                            naga_oil::compose::ShaderDefValue::Bool(true),
+                        );
+                        variants.push((
+                            "web with lobes",
+                            shaders::compose_wgsl(src, name, defs.clone()),
+                        ));
+                        defs.insert(
+                            "TRANSMISSION".to_string(),
+                            naga_oil::compose::ShaderDefValue::Bool(true),
+                        );
                         variants.push(("web glass", shaders::compose_wgsl(src, name, defs)));
                         let mut defs = shaders::native_render_defs();
-                        defs.insert("TRANSMISSION".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
+                        defs.insert(
+                            "TRANSMISSION".to_string(),
+                            naga_oil::compose::ShaderDefValue::Bool(true),
+                        );
                         variants.push(("native glass", shaders::compose_wgsl(src, name, defs)));
                     }
                 } else {

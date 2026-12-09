@@ -32,7 +32,10 @@ pub struct FightRound {
 impl Default for FightRound {
     /// Round 1, 99 seconds.
     fn default() -> Self {
-        Self { round: 1, seconds_left: 99.0 }
+        Self {
+            round: 1,
+            seconds_left: 99.0,
+        }
     }
 }
 
@@ -54,17 +57,32 @@ const BAR_WIDTH_PERCENT: f32 = 42.0;
 
 /// Text in the engine's default face, which the frame resolves by name — this system has no
 /// renderer to load one with.
-fn hud_text(content: &str, size_px: f32, color: Vec4, anchor: TextAnchor, align: TextAlign) -> Text {
-    let mut text = Text::screen(content, crate::renderer::text::FontId::UNRESOLVED, size_px, Vec2::ZERO)
-        .with_anchor(anchor)
-        .with_align(align)
-        .with_color(color);
+fn hud_text(
+    content: &str,
+    size_px: f32,
+    color: Vec4,
+    anchor: TextAnchor,
+    align: TextAlign,
+) -> Text {
+    let mut text = Text::screen(
+        content,
+        crate::renderer::text::FontId::UNRESOLVED,
+        size_px,
+        Vec2::ZERO,
+    )
+    .with_anchor(anchor)
+    .with_align(align)
+    .with_color(color);
     text.font_name = Some("default".to_string());
     text
 }
 
 fn node(world: &mut World, parent: Option<Entity>, style: Style, background: Vec4) -> Entity {
-    let e = world.spawn_bundle(NodeBundle { style, background_color: BackgroundColor(background), ..Default::default() });
+    let e = world.spawn_bundle(NodeBundle {
+        style,
+        background_color: BackgroundColor(background),
+        ..Default::default()
+    });
     if let Some(parent) = parent {
         world.add_child(parent, e);
     }
@@ -74,7 +92,12 @@ fn node(world: &mut World, parent: Option<Entity>, style: Style, background: Vec
 fn at(left: Val, top: Val, right: Val, width: Val, height: Val) -> Style {
     Style {
         position_type: PositionType::Absolute,
-        inset: UiRect { left, top, right, bottom: Val::Auto },
+        inset: UiRect {
+            left,
+            top,
+            right,
+            bottom: Val::Auto,
+        },
         width,
         height,
         ..Default::default()
@@ -86,15 +109,31 @@ fn build(world: &mut World) -> FightHud {
     let root = node(
         world,
         None,
-        Style { width: Val::Percent(100.0), height: Val::Percent(100.0), ..Default::default() },
+        Style {
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            ..Default::default()
+        },
         clear,
     );
     let track = Vec4::new(0.12, 0.12, 0.12, 0.85);
     let bar_style = |left: bool| {
         if left {
-            at(Val::Px(MARGIN), Val::Px(MARGIN), Val::Auto, Val::Percent(BAR_WIDTH_PERCENT), Val::Px(BAR_HEIGHT))
+            at(
+                Val::Px(MARGIN),
+                Val::Px(MARGIN),
+                Val::Auto,
+                Val::Percent(BAR_WIDTH_PERCENT),
+                Val::Px(BAR_HEIGHT),
+            )
         } else {
-            at(Val::Auto, Val::Px(MARGIN), Val::Px(MARGIN), Val::Percent(BAR_WIDTH_PERCENT), Val::Px(BAR_HEIGHT))
+            at(
+                Val::Auto,
+                Val::Px(MARGIN),
+                Val::Px(MARGIN),
+                Val::Percent(BAR_WIDTH_PERCENT),
+                Val::Px(BAR_HEIGHT),
+            )
         }
     };
     let bars = [true, false].map(|left| {
@@ -112,26 +151,81 @@ fn build(world: &mut World) -> FightHud {
         );
         let e = node(world, Some(root), style, clear);
         let (anchor, align, color) = if left {
-            (TextAnchor::CenterLeft, TextAlign::Left, Vec4::new(0.4, 0.7, 1.0, 1.0))
+            (
+                TextAnchor::CenterLeft,
+                TextAlign::Left,
+                Vec4::new(0.4, 0.7, 1.0, 1.0),
+            )
         } else {
-            (TextAnchor::CenterRight, TextAlign::Right, Vec4::new(1.0, 0.47, 0.47, 1.0))
+            (
+                TextAnchor::CenterRight,
+                TextAlign::Right,
+                Vec4::new(1.0, 0.47, 0.47, 1.0),
+            )
         };
         world.add_component(e, hud_text("", 14.0, color, anchor, align));
         e
     });
-    let centre = |top: f32, height: f32| at(Val::Percent(50.0 - 4.0), Val::Px(top), Val::Auto, Val::Percent(8.0), Val::Px(height));
+    let centre = |top: f32, height: f32| {
+        at(
+            Val::Percent(50.0 - 4.0),
+            Val::Px(top),
+            Val::Auto,
+            Val::Percent(8.0),
+            Val::Px(height),
+        )
+    };
     let round = node(world, Some(root), centre(MARGIN - 2.0, 22.0), clear);
-    world.add_component(round, hud_text("", 18.0, Vec4::new(1.0, 0.86, 0.31, 1.0), TextAnchor::Center, TextAlign::Center));
-    let timer = node(world, Some(root), centre(MARGIN + BAR_HEIGHT + 4.0, 28.0), clear);
-    world.add_component(timer, hud_text("", 24.0, Vec4::ONE, TextAnchor::Center, TextAlign::Center));
+    world.add_component(
+        round,
+        hud_text(
+            "",
+            18.0,
+            Vec4::new(1.0, 0.86, 0.31, 1.0),
+            TextAnchor::Center,
+            TextAlign::Center,
+        ),
+    );
+    let timer = node(
+        world,
+        Some(root),
+        centre(MARGIN + BAR_HEIGHT + 4.0, 28.0),
+        clear,
+    );
+    world.add_component(
+        timer,
+        hud_text("", 24.0, Vec4::ONE, TextAnchor::Center, TextAlign::Center),
+    );
     let ko = node(
         world,
         Some(root),
-        at(Val::Percent(20.0), Val::Percent(38.0), Val::Auto, Val::Percent(60.0), Val::Px(120.0)),
+        at(
+            Val::Percent(20.0),
+            Val::Percent(38.0),
+            Val::Auto,
+            Val::Percent(60.0),
+            Val::Px(120.0),
+        ),
         clear,
     );
-    world.add_component(ko, hud_text("", 64.0, Vec4::new(1.0, 0.2, 0.2, 1.0), TextAnchor::Center, TextAlign::Center));
-    FightHud { root, bars, names, round, timer, ko }
+    world.add_component(
+        ko,
+        hud_text(
+            "",
+            64.0,
+            Vec4::new(1.0, 0.2, 0.2, 1.0),
+            TextAnchor::Center,
+            TextAlign::Center,
+        ),
+    );
+    FightHud {
+        root,
+        bars,
+        names,
+        round,
+        timer,
+        ko,
+    }
 }
 
 /// A fighter's place on the HUD: its health, what the bar is full at, and its name.
@@ -150,8 +244,14 @@ fn corners(world: &World) -> [Option<Corner>; 2] {
             2 => 1,
             _ => continue,
         };
-        let name = names.get(e).map_or_else(|| format!("Player {}", f.player_id), |n| n.0.clone());
-        found[slot] = Some(Corner { health: f.health, max: f.max_health, name });
+        let name = names
+            .get(e)
+            .map_or_else(|| format!("Player {}", f.player_id), |n| n.0.clone());
+        found[slot] = Some(Corner {
+            health: f.health,
+            max: f.max_health,
+            name,
+        });
     }
     found
 }
@@ -194,7 +294,11 @@ pub fn fight_hud_system(world: &mut World, dt: f32) {
     };
     let low = |ratio: f32| ratio <= 0.3;
     for (i, c) in [&p1, &p2].into_iter().enumerate() {
-        let ratio = if c.max > 0.0 { (c.health / c.max).clamp(0.0, 1.0) } else { 0.0 };
+        let ratio = if c.max > 0.0 {
+            (c.health / c.max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let fill = match (i, low(ratio)) {
             (0, false) => Vec4::new(0.16, 0.55, 1.0, 1.0),
             (0, true) => Vec4::new(1.0, 0.24, 0.24, 1.0),
@@ -208,12 +312,26 @@ pub fn fight_hud_system(world: &mut World, dt: f32) {
         set_text(world, hud.names[i], &c.name);
     }
     set_text(world, hud.round, &format!("R{}", round.round));
-    set_text(world, hud.timer, &format!("{}", round.seconds_left.ceil() as u32));
+    set_text(
+        world,
+        hud.timer,
+        &format!("{}", round.seconds_left.ceil() as u32),
+    );
     let ko = if standing {
         String::new()
     } else {
-        let winner = if p1.health > 0.0 { &p1.name } else if p2.health > 0.0 { &p2.name } else { "" };
-        if winner.is_empty() { "K.O.".to_string() } else { format!("K.O. — {winner}") }
+        let winner = if p1.health > 0.0 {
+            &p1.name
+        } else if p2.health > 0.0 {
+            &p2.name
+        } else {
+            ""
+        };
+        if winner.is_empty() {
+            "K.O.".to_string()
+        } else {
+            format!("K.O. — {winner}")
+        }
     };
     set_text(world, hud.ko, &ko);
 }
@@ -231,7 +349,11 @@ mod tests {
     }
 
     fn text(world: &World, e: Entity) -> String {
-        world.query::<&Text>().get(e).map(|t| t.content.clone()).unwrap_or_default()
+        world
+            .query::<&Text>()
+            .get(e)
+            .map(|t| t.content.clone())
+            .unwrap_or_default()
     }
 
     /// Two fighters: the bars show their health, the plates their names, the clock counts down
@@ -244,24 +366,65 @@ mod tests {
         let can = fighter(&mut world, "Can", 2, 25.0);
         fight_hud_system(&mut world, 0.5);
         let hud = *world.get_resource::<FightHud>().expect("built");
-        let value = |world: &World, e| world.query::<&ProgressBar>().get(e).map(|b| b.value).unwrap();
-        assert_eq!((value(&world, hud.bars[0]), value(&world, hud.bars[1])), (0.8, 0.25));
-        assert_eq!((text(&world, hud.names[0]), text(&world, hud.names[1])), ("Ece".to_string(), "Can".to_string()));
-        assert_eq!((text(&world, hud.round), text(&world, hud.timer)), ("R1".to_string(), "99".to_string()));
-        assert_eq!(world.get_resource::<FightRound>().map(|r| r.seconds_left), Some(98.5));
+        let value = |world: &World, e| {
+            world
+                .query::<&ProgressBar>()
+                .get(e)
+                .map(|b| b.value)
+                .unwrap()
+        };
+        assert_eq!(
+            (value(&world, hud.bars[0]), value(&world, hud.bars[1])),
+            (0.8, 0.25)
+        );
+        assert_eq!(
+            (text(&world, hud.names[0]), text(&world, hud.names[1])),
+            ("Ece".to_string(), "Can".to_string())
+        );
+        assert_eq!(
+            (text(&world, hud.round), text(&world, hud.timer)),
+            ("R1".to_string(), "99".to_string())
+        );
+        assert_eq!(
+            world.get_resource::<FightRound>().map(|r| r.seconds_left),
+            Some(98.5)
+        );
         assert_eq!(text(&world, hud.ko), "");
-        assert_eq!(world.query::<&Text>().get(hud.timer).and_then(|t| t.font_name.clone()).as_deref(), Some("default"), "the face the frame resolves");
+        assert_eq!(
+            world
+                .query::<&Text>()
+                .get(hud.timer)
+                .and_then(|t| t.font_name.clone())
+                .as_deref(),
+            Some("default"),
+            "the face the frame resolves"
+        );
 
-        world.query_mut::<&mut FighterController>().get_mut(can).unwrap().health = 0.0;
+        world
+            .query_mut::<&mut FighterController>()
+            .get_mut(can)
+            .unwrap()
+            .health = 0.0;
         fight_hud_system(&mut world, 0.5);
         fight_hud_system(&mut world, 0.5);
         assert_eq!(text(&world, hud.ko), "K.O. — Ece");
-        assert_eq!(world.get_resource::<FightRound>().map(|r| r.seconds_left), Some(98.5), "the clock stopped at the K.O.");
-        assert_eq!(world.get_resource::<FightHud>().map(|h| h.root), Some(hud.root), "updated, not built again");
+        assert_eq!(
+            world.get_resource::<FightRound>().map(|r| r.seconds_left),
+            Some(98.5),
+            "the clock stopped at the K.O."
+        );
+        assert_eq!(
+            world.get_resource::<FightHud>().map(|h| h.root),
+            Some(hud.root),
+            "updated, not built again"
+        );
 
         world.despawn(ece);
         fight_hud_system(&mut world, 0.5);
         assert!(world.get_resource::<FightHud>().is_none());
-        assert!(!world.is_alive(hud.root) && !world.is_alive(hud.bars[0]), "taken down with its nodes");
+        assert!(
+            !world.is_alive(hud.root) && !world.is_alive(hud.bars[0]),
+            "taken down with its nodes"
+        );
     }
 }

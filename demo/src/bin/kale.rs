@@ -63,8 +63,13 @@ use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{HeadlessFrames, sync_transforms, FixedPhysics, SimpleAppExt, SimpleSceneState};
-use gizmo::ui::{pointer_over_ui, AlignItems, BackgroundColor, ButtonBundle, Clicked, NodeBundle, Style, UiPlugin, UiRect, Val};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
+use gizmo::ui::{
+    pointer_over_ui, AlignItems, BackgroundColor, ButtonBundle, Clicked, NodeBundle, Style,
+    UiPlugin, UiRect, Val,
+};
 use gizmo::winit::keyboard::KeyCode;
 
 /// Alanın yarı boyutları (ızgara hücreleri 1 m).
@@ -115,7 +120,6 @@ struct Game {
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 /// `sound` kapalıyken ses aygıtı açılmaz.
 fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
-
     // Zemin, kapı (kırmızı) ve kale (mavi).
     world.spawn_bundle((
         Transform::new(Vec3::new(0.0, -0.1, 0.0)).with_scale(Vec3::new(HALF_W, 0.1, HALF_D)),
@@ -124,17 +128,23 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
         MaterialDesc::new().with_pbr(Vec4::new(0.32, 0.42, 0.28, 1.0), 0.9, 0.0),
         MeshRenderer::new(),
     ));
-    for (at, colour) in [(SPAWN, Vec4::new(0.7, 0.2, 0.15, 1.0)), (GOAL, Vec4::new(0.2, 0.35, 0.8, 1.0))] {
+    for (at, colour) in [
+        (SPAWN, Vec4::new(0.7, 0.2, 0.15, 1.0)),
+        (GOAL, Vec4::new(0.2, 0.35, 0.8, 1.0)),
+    ] {
         world.spawn_bundle((
             Transform::new(Vec3::new(at.x, 0.05, at.z)).with_scale(Vec3::new(0.5, 0.05, 0.5)),
             GlobalTransform::default(),
             MeshSource("standard_cube".into()),
-            MaterialDesc::new().with_unlit(colour).with_emissive(colour.truncate() * 0.5),
+            MaterialDesc::new()
+                .with_unlit(colour)
+                .with_emissive(colour.truncate() * 0.5),
             MeshRenderer::new(),
         ));
     }
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.0)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.0)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 3.0, LightRole::Sun),
     ));
@@ -147,7 +157,12 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     });
 
     // Izgara: oyunun kendi alanına oturtulmuş, kuleler elle ekleniyor.
-    let mut grid = NavGrid::centred_on(1.0, (HALF_W * 2.0) as i32, (HALF_D * 2.0) as i32, Vec3::ZERO);
+    let mut grid = NavGrid::centred_on(
+        1.0,
+        (HALF_W * 2.0) as i32,
+        (HALF_D * 2.0) as i32,
+        Vec3::ZERO,
+    );
     grid.needs_rebuild = false;
     world.insert_resource(grid);
 
@@ -165,7 +180,11 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
         ..Default::default()
     });
     let wave_button = world.spawn_bundle(ButtonBundle {
-        style: Style { width: Val::Px(140.0), height: Val::Px(44.0), ..Default::default() },
+        style: Style {
+            width: Val::Px(140.0),
+            height: Val::Px(44.0),
+            ..Default::default()
+        },
         background_color: BackgroundColor(Vec4::new(0.25, 0.4, 0.25, 1.0)),
         ..Default::default()
     });
@@ -178,21 +197,50 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
         world.add_child(bar, wave_button);
     }
 
-    let hud = world
-        .spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopRight, Vec2::new(-16.0, 16.0))
-            .with_align(TextAlign::Right),))
-        ;
-    let banner = world
-        .spawn_bundle((Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.4), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopRight,
+        Vec2::new(-16.0, 16.0),
+    )
+    .with_align(TextAlign::Right),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.4), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
 
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("ates", Blip::new(Wave::Square, 1200.0, 0.05).with_slide(700.0).with_volume(0.12).wav());
-        audio.load_sound_bytes("kur", Blip::new(Wave::Triangle, 300.0, 0.15).with_slide(450.0).with_volume(0.4).wav());
-        audio.load_sound_bytes("olum", Blip::new(Wave::Noise, 900.0, 0.2).with_slide(200.0).with_volume(0.3).wav());
-        audio.load_sound_bytes("kacak", Blip::new(Wave::Saw, 200.0, 0.4).with_slide(90.0).with_volume(0.3).wav());
+        audio.load_sound_bytes(
+            "ates",
+            Blip::new(Wave::Square, 1200.0, 0.05)
+                .with_slide(700.0)
+                .with_volume(0.12)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "kur",
+            Blip::new(Wave::Triangle, 300.0, 0.15)
+                .with_slide(450.0)
+                .with_volume(0.4)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "olum",
+            Blip::new(Wave::Noise, 900.0, 0.2)
+                .with_slide(200.0)
+                .with_volume(0.3)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "kacak",
+            Blip::new(Wave::Saw, 200.0, 0.4)
+                .with_slide(90.0)
+                .with_volume(0.3)
+                .wav(),
+        );
         world.insert_resource(audio);
     }
 
@@ -226,10 +274,16 @@ fn self_test() -> bool {
     let rows = (HALF_D * 2.0) as i32;
     let towers = |w: &World| w.query::<&Tower>().iter().count();
     for z in 0..rows {
-        place_tower(&mut world, &mut game, Vec3::new(-6.5, 0.0, -HALF_D + 0.5 + z as f32));
+        place_tower(
+            &mut world,
+            &mut game,
+            Vec3::new(-6.5, 0.0, -HALF_D + 0.5 + z as f32),
+        );
     }
     let built = towers(&world);
-    let open = world.get_resource::<NavGrid>().is_some_and(|g| g.find_path(SPAWN, GOAL).is_some());
+    let open = world
+        .get_resource::<NavGrid>()
+        .is_some_and(|g| g.find_path(SPAWN, GOAL).is_some());
 
     let mut world = World::new();
     let mut game = setup(&mut world, HeadlessFrames::font(), false);
@@ -242,13 +296,20 @@ fn self_test() -> bool {
         run.frame(1.0 / 60.0, update);
         seen = seen.max(enemies(&run.world));
         let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
-        if (game.to_spawn == 0 && enemies(&run.world) == 0 && run.elapsed > 1.0) || run.elapsed > 180.0 {
+        if (game.to_spawn == 0 && enemies(&run.world) == 0 && run.elapsed > 1.0)
+            || run.elapsed > 180.0
+        {
             break;
         }
     }
     let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
     let (lives, wave, gold) = (game.lives, game.wave, game.gold);
-    let ok = built == rows as usize - 1 && open && wave == 1 && seen > 0 && lives > 5 && run.elapsed < 180.0;
+    let ok = built == rows as usize - 1
+        && open
+        && wave == 1
+        && seen > 0
+        && lives > 5
+        && run.elapsed < 180.0;
     println!(
         "kale --test: {rows} karelik sütuna {built} kule kuruldu, yol açık: {open}; ilk dalga {:.0} s'de bitti, \
          aynı anda en çok {seen} düşman, can {lives}/10, altın {gold} → {}",
@@ -277,19 +338,31 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
 
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         restart(world, &mut game);
     }
     if std::mem::take(&mut game.auto) {
-        for (x, z) in [(-3.0, 0.5), (-3.0, -0.5), (-3.0, 1.5), (2.0, -1.5), (2.0, 2.5), (5.0, 0.5)] {
+        for (x, z) in [
+            (-3.0, 0.5),
+            (-3.0, -0.5),
+            (-3.0, 1.5),
+            (2.0, -1.5),
+            (2.0, 2.5),
+            (5.0, 0.5),
+        ] {
             place_tower(world, &mut game, Vec3::new(x, 0.0, z));
         }
         start_wave(&mut game);
     }
 
-    let wave_clicked = world.query::<&Clicked>().get(game.wave_button).is_some_and(|c| c.0);
+    let wave_clicked = world
+        .query::<&Clicked>()
+        .get(game.wave_button)
+        .is_some_and(|c| c.0);
     if wave_clicked && game.to_spawn == 0 && game.lives > 0 {
         start_wave(&mut game);
     }
@@ -349,12 +422,25 @@ fn camera_controls(world: &mut World, input: &Input) {
     if zoom == 1.0 && pan.is_none() {
         return;
     }
-    let Some(cam) = world.query::<(Entity, &Transform, &Camera)>().iter().next().map(|(entity, t, _)| (entity, Camera::front(t.rotation))) else { return };
+    let Some(cam) = world
+        .query::<(Entity, &Transform, &Camera)>()
+        .iter()
+        .next()
+        .map(|(entity, t, _)| (entity, Camera::front(t.rotation)))
+    else {
+        return;
+    };
     let (id, forward) = cam;
     let mut transforms = world.query_mut::<&mut Transform>();
-    let Some(mut t) = transforms.get_mut(id) else { return };
+    let Some(mut t) = transforms.get_mut(id) else {
+        return;
+    };
     // Bakılan zemin noktası (y = 0) ve ona uzaklık.
-    let along = if forward.y.abs() > 1e-3 { -t.position.y / forward.y } else { 10.0 };
+    let along = if forward.y.abs() > 1e-3 {
+        -t.position.y / forward.y
+    } else {
+        10.0
+    };
     let focus = t.position + forward * along;
     let distance = (along / zoom).clamp(6.0, 30.0);
     let mut next = focus - forward * distance;
@@ -375,11 +461,16 @@ fn ground_under_cursor(world: &World) -> Option<Vec3> {
 
 /// Bir kule: yeterli altın varsa, hücre boşsa ve yol hâlâ açıksa.
 fn place_tower(world: &mut World, game: &mut Game, at: Vec3) {
-    if game.gold < TOWER_COST || at.distance(Vec3::new(SPAWN.x, 0.0, SPAWN.z)) < 1.0 || at.distance(Vec3::new(GOAL.x, 0.0, GOAL.z)) < 1.0 {
+    if game.gold < TOWER_COST
+        || at.distance(Vec3::new(SPAWN.x, 0.0, SPAWN.z)) < 1.0
+        || at.distance(Vec3::new(GOAL.x, 0.0, GOAL.z)) < 1.0
+    {
         return;
     }
     {
-        let Some(mut grid) = world.get_resource_mut::<NavGrid>() else { return };
+        let Some(mut grid) = world.get_resource_mut::<NavGrid>() else {
+            return;
+        };
         let cell = grid.world_to_grid(at);
         if grid.obstacles.contains(&cell) {
             return;
@@ -399,12 +490,14 @@ fn place_tower(world: &mut World, game: &mut Game, at: Vec3) {
         MeshRenderer::new(),
         RigidBody::new_static(),
         Collider::cylinder(0.35, 0.6),
-        Tower { reload: {
-            // Kurulduğu an ateşe hazır: süresi dolmuş bir tek-seferlik zamanlayıcı.
-            let mut t = Timer::once(TOWER_COOLDOWN);
-            t.tick(TOWER_COOLDOWN);
-            t
-        } },
+        Tower {
+            reload: {
+                // Kurulduğu an ateşe hazır: süresi dolmuş bir tek-seferlik zamanlayıcı.
+                let mut t = Timer::once(TOWER_COOLDOWN);
+                t.tick(TOWER_COOLDOWN);
+                t
+            },
+        },
     ));
     // Yürüyen ajanlar yeni duvarı kendileri görüyor: `add_obstacle_world` ızgarayı
     // "değişti" diye işaretliyor, navigasyon o kare herkesi yeniden planlıyor.
@@ -440,7 +533,11 @@ fn spawn_enemies(world: &mut World, game: &mut Game, dt: f32) {
 fn towers_fire(world: &mut World, game: &mut Game, dt: f32) {
     let enemies: Vec<(Entity, Vec3)> = {
         let ts = world.query::<&Transform>();
-        world.query::<(Entity, &Enemy)>().iter().filter_map(|(entity, _)| ts.get(entity).map(|t| (entity, t.position))).collect()
+        world
+            .query::<(Entity, &Enemy)>()
+            .iter()
+            .filter_map(|(entity, _)| ts.get(entity).map(|t| (entity, t.position)))
+            .collect()
     };
     let mut shots: Vec<(Vec3, Vec3, Entity)> = Vec::new();
     {
@@ -466,18 +563,28 @@ fn towers_fire(world: &mut World, game: &mut Game, dt: f32) {
         let len = from.distance(to);
         world.spawn_bundle((
             Transform::new(mid)
-                .with_rotation(Quat::from_rotation_arc(Vec3::Y, (to - from).normalize_or_zero()))
+                .with_rotation(Quat::from_rotation_arc(
+                    Vec3::Y,
+                    (to - from).normalize_or_zero(),
+                ))
                 .with_scale(Vec3::new(0.04, len * 0.5, 0.04)),
             GlobalTransform::default(),
             MeshSource("cylinder".into()),
-            MaterialDesc::new().with_unlit(Vec4::new(1.0, 0.9, 0.4, 1.0)).with_emissive(Vec3::new(3.0, 2.4, 0.8)),
+            MaterialDesc::new()
+                .with_unlit(Vec4::new(1.0, 0.9, 0.4, 1.0))
+                .with_emissive(Vec3::new(3.0, 2.4, 0.8)),
             MeshRenderer::new().with_receives_shadows(false),
             Flash(0.08),
         ));
         play(world, "ates");
         // İsabet noktasında bir avuç kıvılcım — tek seferlik bir yayıcı, `Flash` ile birlikte silinir
         // (parçacıklar GPU'da kendi ömürlerini sürüyor).
-        world.spawn_bundle((Transform::new(to), GlobalTransform::default(), sparks(16, Vec4::new(1.0, 0.85, 0.3, 1.0)), Flash(0.1)));
+        world.spawn_bundle((
+            Transform::new(to),
+            GlobalTransform::default(),
+            sparks(16, Vec4::new(1.0, 0.85, 0.3, 1.0)),
+            Flash(0.1),
+        ));
         let dead = {
             let mut es = world.query_mut::<&mut Enemy>();
             match es.get_mut(enemy) {
@@ -489,15 +596,29 @@ fn towers_fire(world: &mut World, game: &mut Game, dt: f32) {
             }
         };
         if dead {
-            world.spawn_bundle((Transform::new(to), GlobalTransform::default(), sparks(70, Vec4::new(1.0, 0.3, 0.15, 1.0)), Flash(0.1)));
+            world.spawn_bundle((
+                Transform::new(to),
+                GlobalTransform::default(),
+                sparks(70, Vec4::new(1.0, 0.3, 0.15, 1.0)),
+                Flash(0.1),
+            ));
             world.despawn(enemy);
             game.gold += 3;
             play(world, "olum");
         } else {
             // Can azaldıkça soluklaşan renk.
-            let frac = world.query::<&Enemy>().get(enemy).map(|e| e.hp / e.max_hp).unwrap_or(1.0);
+            let frac = world
+                .query::<&Enemy>()
+                .get(enemy)
+                .map(|e| e.hp / e.max_hp)
+                .unwrap_or(1.0);
             if let Some(mut m) = world.query_mut::<&mut Material>().get_mut(enemy) {
-                m.albedo = Vec4::new(0.85, 0.25 + (1.0 - frac) * 0.6, 0.2 + (1.0 - frac) * 0.6, 1.0);
+                m.albedo = Vec4::new(
+                    0.85,
+                    0.25 + (1.0 - frac) * 0.6,
+                    0.2 + (1.0 - frac) * 0.6,
+                    1.0,
+                );
             }
         }
     }
@@ -520,8 +641,14 @@ fn sparks(count: u32, colour: Vec4) -> gizmo::renderer::components::ParticleEmit
 fn enemies_arrive(world: &mut World, game: &mut Game) {
     let arrived: Vec<Entity> = {
         let ts = world.query::<&Transform>();
-        world.query::<(Entity, &Enemy)>().iter()
-            .filter(|(entity, _)| ts.get(*entity).is_some_and(|t| Vec3::new(t.position.x - GOAL.x, 0.0, t.position.z - GOAL.z).length() < 0.6))
+        world
+            .query::<(Entity, &Enemy)>()
+            .iter()
+            .filter(|(entity, _)| {
+                ts.get(*entity).is_some_and(|t| {
+                    Vec3::new(t.position.x - GOAL.x, 0.0, t.position.z - GOAL.z).length() < 0.6
+                })
+            })
             .map(|(entity, _)| entity)
             .collect()
     };
@@ -559,7 +686,13 @@ fn draw_hud(world: &mut World, game: &Game) {
     let alive = world.query::<&Enemy>().iter().count();
     let mut texts = world.query_mut::<&mut Text>();
     if let Some(mut t) = texts.get_mut(game.hud) {
-        t.content = format!("Altın {}   Can {}\nDalga {}   Düşman {}", game.gold, game.lives, game.wave, alive + game.to_spawn as usize);
+        t.content = format!(
+            "Altın {}   Can {}\nDalga {}   Düşman {}",
+            game.gold,
+            game.lives,
+            game.wave,
+            alive + game.to_spawn as usize
+        );
     }
     if let Some(mut t) = texts.get_mut(game.banner) {
         t.content = if game.lives == 0 {
@@ -571,7 +704,6 @@ fn draw_hud(world: &mut World, game: &Game) {
         };
     }
 }
-
 
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {
     // A font the machine has (`GIZMO_FONT`, or the platform's usual faces); without one, the

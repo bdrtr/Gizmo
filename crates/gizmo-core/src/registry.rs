@@ -241,7 +241,17 @@ impl ComponentRegistry {
     ///
     /// Only available with the `reflect` feature.
     #[cfg(feature = "reflect")]
-    pub fn register_reflect<T: bevy_reflect::Reflect + bevy_reflect::FromReflect + bevy_reflect::GetTypeRegistration + crate::component::Component + Clone + 'static>(&mut self, name: &str) {
+    pub fn register_reflect<
+        T: bevy_reflect::Reflect
+            + bevy_reflect::FromReflect
+            + bevy_reflect::GetTypeRegistration
+            + crate::component::Component
+            + Clone
+            + 'static,
+    >(
+        &mut self,
+        name: &str,
+    ) {
         self.reflect_registry.register::<T>();
         let type_id = TypeId::of::<T>();
 
@@ -252,12 +262,20 @@ impl ComponentRegistry {
             component as &dyn bevy_reflect::Reflect as *const dyn bevy_reflect::Reflect
         };
 
-        let insert_reflect_fn: fn(&mut crate::world::World, crate::entity::Entity, &dyn bevy_reflect::PartialReflect) -> Result<(), String> = |world, entity, partial_reflect| {
-            if let Some(concrete) = <T as bevy_reflect::FromReflect>::from_reflect(partial_reflect) {
+        let insert_reflect_fn: fn(
+            &mut crate::world::World,
+            crate::entity::Entity,
+            &dyn bevy_reflect::PartialReflect,
+        ) -> Result<(), String> = |world, entity, partial_reflect| {
+            if let Some(concrete) = <T as bevy_reflect::FromReflect>::from_reflect(partial_reflect)
+            {
                 world.add_component(entity, concrete);
                 Ok(())
             } else {
-                Err(format!("Could not convert PartialReflect to {}", std::any::type_name::<T>()))
+                Err(format!(
+                    "Could not convert PartialReflect to {}",
+                    std::any::type_name::<T>()
+                ))
             }
         };
 
@@ -452,13 +470,19 @@ impl ComponentRegistry {
         })
     }
 
-    fn extend_where(&mut self, other: &ComponentRegistry, keep: impl Fn(&TypeRegistration) -> bool) -> usize {
+    fn extend_where(
+        &mut self,
+        other: &ComponentRegistry,
+        keep: impl Fn(&TypeRegistration) -> bool,
+    ) -> usize {
         let mut added = 0;
         for (name, type_id) in &other.name_to_type {
             if self.name_to_type.contains_key(name) || self.type_to_reg.contains_key(type_id) {
                 continue;
             }
-            let Some(reg) = other.type_to_reg.get(type_id) else { continue };
+            let Some(reg) = other.type_to_reg.get(type_id) else {
+                continue;
+            };
             if !keep(reg) {
                 continue;
             }
@@ -583,9 +607,14 @@ mod editable_tests {
         let mut world = crate::world::World::new();
         let e = world.spawn();
 
-        let add = reg.insert_default_fn("Health").expect("registered editable");
+        let add = reg
+            .insert_default_fn("Health")
+            .expect("registered editable");
         add(&mut world, e);
-        assert_eq!(world.query::<&Health>().get(e).cloned(), Some(Health::default()));
+        assert_eq!(
+            world.query::<&Health>().get(e).cloned(),
+            Some(Health::default())
+        );
 
         let remove = reg.remove_fn("Health").expect("registered editable");
         remove(&mut world, e);
@@ -607,7 +636,10 @@ mod editable_tests {
         reg.register_editable::<Health>("Health").unwrap();
         assert!(reg.unregister::<Health>());
         reg.register_serializable::<Health>("Health").unwrap();
-        assert!(reg.insert_default_fn("Health").is_none(), "stale editor ops survived unregister");
+        assert!(
+            reg.insert_default_fn("Health").is_none(),
+            "stale editor ops survived unregister"
+        );
     }
 
     /// The merge only adds: a name or a type this registry already has is not overwritten.
@@ -623,9 +655,20 @@ mod editable_tests {
 
         assert_eq!(base.extend_from(&game), 1, "only Health is new");
         assert!(base.contains_name("Health"));
-        assert!(base.insert_default_fn("Health").is_some(), "editor ops travel with the merge");
-        assert!(base.get_registration(TypeId::of::<Health>()).unwrap().get_json_fn.is_some());
-        assert_eq!(base.get_name::<Mana>(), Some("Mana"), "the existing name for a type wins");
+        assert!(
+            base.insert_default_fn("Health").is_some(),
+            "editor ops travel with the merge"
+        );
+        assert!(base
+            .get_registration(TypeId::of::<Health>())
+            .unwrap()
+            .get_json_fn
+            .is_some());
+        assert_eq!(
+            base.get_name::<Mana>(),
+            Some("Mana"),
+            "the existing name for a type wins"
+        );
         assert!(!base.contains_name("Mana2"));
         assert_eq!(base.extend_from(&game), 0, "a second merge is a no-op");
     }
@@ -689,10 +732,7 @@ mod tests {
         let mut reg = ComponentRegistry::new();
         reg.register::<Transform>("Shared").unwrap();
         let err = reg.register::<Camera>("Shared").unwrap_err(); // Farklı tip, aynı isim
-        assert!(matches!(
-            err,
-            RegistryError::NameAlreadyRegistered { .. }
-        ));
+        assert!(matches!(err, RegistryError::NameAlreadyRegistered { .. }));
     }
 
     #[test]
@@ -700,10 +740,7 @@ mod tests {
         let mut reg = ComponentRegistry::new();
         reg.register::<Transform>("Transform").unwrap();
         let err = reg.register::<Transform>("transform").unwrap_err(); // Aynı tip, farklı isim
-        assert!(matches!(
-            err,
-            RegistryError::TypeAlreadyRegistered { .. }
-        ));
+        assert!(matches!(err, RegistryError::TypeAlreadyRegistered { .. }));
     }
 
     #[test]

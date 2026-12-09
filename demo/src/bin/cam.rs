@@ -66,7 +66,8 @@ fn material(r: f32, g: f32, b: f32, a: f32) -> MaterialDesc {
 
 fn setup(world: &mut World, font: FontId) {
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.8)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.8)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.97, 0.92), 2.5, LightRole::Sun),
     ));
@@ -117,7 +118,15 @@ fn setup(world: &mut World, font: FontId) {
             material(0.6, 0.85, 0.95, 0.5),
             MeshRenderer::new(),
             Collider::box_collider(half),
-            Breakable { max_pieces: 8, threshold: 2.0, current_health: 2.0, max_health: 2.0, debris_lifetime: DEBRIS_LIFETIME, break_sound: Some("cam".into()), ..Default::default() },
+            Breakable {
+                max_pieces: 8,
+                threshold: 2.0,
+                current_health: 2.0,
+                max_health: 2.0,
+                debris_lifetime: DEBRIS_LIFETIME,
+                break_sound: Some("cam".into()),
+                ..Default::default()
+            },
             Target,
         ));
     }
@@ -135,14 +144,37 @@ fn setup(world: &mut World, font: FontId) {
             Collider::box_collider(half),
             RigidBody::new(20.0, true),
             Velocity::default(),
-            Breakable { max_pieces: 8, threshold: 5.0, current_health: 5.0, max_health: 5.0, debris_lifetime: DEBRIS_LIFETIME, break_sound: Some("kasa".into()), ..Default::default() },
+            Breakable {
+                max_pieces: 8,
+                threshold: 5.0,
+                current_health: 5.0,
+                max_health: 5.0,
+                debris_lifetime: DEBRIS_LIFETIME,
+                break_sound: Some("kasa".into()),
+                ..Default::default()
+            },
             Target,
         ));
     }
-    world.insert_resource(gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -GRAVITY, 0.0)));
+    world.insert_resource(
+        gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -GRAVITY, 0.0)),
+    );
     world.init_events::<BreakEvent>();
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-    world.insert_resource(Game { play: PlayLoop::new(), broken: 0, told: Vec::new(), next_throw: 0.5, clock: 0.0, hud });
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    world.insert_resource(Game {
+        play: PlayLoop::new(),
+        broken: 0,
+        told: Vec::new(),
+        next_throw: 0.5,
+        clock: 0.0,
+        hud,
+    });
 }
 
 /// `at`'a balistik bir atış: `BALL_SPEED` ile yatay uzaklığı geçecek kadar sürede varan hız.
@@ -169,16 +201,28 @@ fn throw(world: &mut World, velocity: Vec3) {
 
 /// Otomatik pilotun sıradaki hedefi: kırılmamış ilk hedef.
 fn next_target(world: &World) -> Option<Vec3> {
-    let mut targets: Vec<(u32, Vec3)> = world.query::<(Entity, &Transform, &Target)>().iter().map(|(e, t, _)| (e.id(), t.position)).collect();
+    let mut targets: Vec<(u32, Vec3)> = world
+        .query::<(Entity, &Transform, &Target)>()
+        .iter()
+        .map(|(e, t, _)| (e.id(), t.position))
+        .collect();
     targets.sort_by_key(|(id, _)| *id);
     targets.first().map(|(_, p)| *p)
 }
 
 fn frame(world: &mut World, dt: f32, input: &Input, auto: bool) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     game.clock += dt;
     if game.clock >= game.next_throw {
-        let shot = if auto { next_target(world).map(aim) } else if input.is_mouse_button_just_pressed(gizmo::core::input::mouse::LEFT) { Some(Vec3::new(0.0, 2.0, BALL_SPEED)) } else { None };
+        let shot = if auto {
+            next_target(world).map(aim)
+        } else if input.is_mouse_button_just_pressed(gizmo::core::input::mouse::LEFT) {
+            Some(Vec3::new(0.0, 2.0, BALL_SPEED))
+        } else {
+            None
+        };
         if let Some(v) = shot {
             throw(world, v);
             game.next_throw = game.clock + THROW_EVERY;
@@ -217,7 +261,11 @@ fn pieces(world: &World) -> Pieces {
         .query::<(Entity, &Transform, &Velocity, &Debris)>()
         .iter()
         .map(|(e, t, v, d)| {
-            let lowest = d.vertices.iter().map(|p| (t.position + t.rotation * *p).y).fold(f32::MAX, f32::min);
+            let lowest = d
+                .vertices
+                .iter()
+                .map(|p| (t.position + t.rotation * *p).y)
+                .fold(f32::MAX, f32::min);
             (v.linear.length(), lowest, drawn.get(e).is_some())
         })
         .collect();
@@ -248,7 +296,11 @@ fn self_test() -> bool {
     let all_broken_at = t;
     let targets_left = world.query::<&Target>().iter().count();
     // Topları kaldır, ki parçaları itmesinler; sonra beş saniye.
-    let balls: Vec<Entity> = world.query::<(Entity, &Ball)>().iter().map(|(e, _)| e).collect();
+    let balls: Vec<Entity> = world
+        .query::<(Entity, &Ball)>()
+        .iter()
+        .map(|(e, _)| e)
+        .collect();
     for b in balls {
         world.despawn(b);
     }

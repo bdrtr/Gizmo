@@ -225,14 +225,22 @@ fn update(world: &mut World, state: &mut Cradle, _dt: f32, input: &Input) {
     // ipin teğeti yönünde bilinen bir hız verir — ip gergin kalır, yani verilen şey hız
     // olur, ipin sert yakalayışı değil. Sürükleme servosunun 15 m/s kelepçesini de
     // aşarlar, ki asıl merak edilen aralık orası.
-    for (k, speed) in [(KeyCode::Digit1, 10.0f32), (KeyCode::Digit2, 20.0), (KeyCode::Digit3, 40.0),
-                       (KeyCode::Digit4, 80.0), (KeyCode::Digit5, 160.0)] {
+    for (k, speed) in [
+        (KeyCode::Digit1, 10.0f32),
+        (KeyCode::Digit2, 20.0),
+        (KeyCode::Digit3, 40.0),
+        (KeyCode::Digit4, 80.0),
+        (KeyCode::Digit5, 160.0),
+    ] {
         if input.is_key_just_pressed(k as u32) {
             let idx = 0;
             let id = state.balls[idx];
             let (pivot, at) = {
                 let ts = world.query::<&Transform>();
-                (state.pivots[idx], ts.get(id).map(|t| t.position).unwrap_or(state.pivots[idx]))
+                (
+                    state.pivots[idx],
+                    ts.get(id).map(|t| t.position).unwrap_or(state.pivots[idx]),
+                )
             };
             // İpe dik yön, salınım düzleminde: (pivot→top) vektörünü 90° çevir.
             let along = (at - pivot).normalize_or_zero();
@@ -254,9 +262,12 @@ fn update(world: &mut World, state: &mut Cradle, _dt: f32, input: &Input) {
         .map(|w| (w.width, w.height))
         .unwrap_or((1280.0, 720.0));
     // Ekran pikselinden dünya ışını (unproject).
-    let ray = state
-        .cam
-        .screen_to_ray(input.mouse_position(), viewport, state.cam_pos, state.cam_rot);
+    let ray = state.cam.screen_to_ray(
+        input.mouse_position(),
+        viewport,
+        state.cam_pos,
+        state.cam_rot,
+    );
     // screen_to_ray SIMD `Ray` döner; fizik Ray/matematik Vec3 ister → dönüştür.
     let (ro, rd) = (Vec3::from(ray.origin), Vec3::from(ray.direction));
     let lmb = input.is_mouse_button_pressed(mouse::LEFT);
@@ -359,7 +370,9 @@ fn update(world: &mut World, state: &mut Cradle, _dt: f32, input: &Input) {
         // Son kareler, halka tampon. Bir kez olan bir şeyi başsız olarak yeniden kurabilmek
         // için tek satır yetmez: olayın kendisi kadar ÖNCESİ de lazım — hangi hızla girildi,
         // kare süresi sıçradı mı, hangi çift yaklaşıyordu.
-        state.history.push_back((_dt, centers.clone(), vels.clone()));
+        state
+            .history
+            .push_back((_dt, centers.clone(), vels.clone()));
         while state.history.len() > HISTORY {
             state.history.pop_front();
         }
@@ -391,7 +404,11 @@ fn update(world: &mut World, state: &mut Cradle, _dt: f32, input: &Input) {
                          {fastest:>5.1} m/s · kare {:.1} ms{}",
                         2.0 * R,
                         _dt * 1000.0,
-                        if overlap >= 2.0 * R { "  ← TAM GEÇİŞ" } else { "" }
+                        if overlap >= 2.0 * R {
+                            "  ← TAM GEÇİŞ"
+                        } else {
+                            ""
+                        }
                     );
                     // Gerçek bir olay (5 cm üstü) tek satırla anlaşılmaz; öncesini de dök.
                     //
@@ -403,14 +420,25 @@ fn update(world: &mut World, state: &mut Cradle, _dt: f32, input: &Input) {
                     // her kademede, ve konsol yine dolmaz.
                     if overlap > 0.05 && overlap > state.dumped_at * 2.0 {
                         state.dumped_at = overlap;
-                        println!("  son {} kare (kare süresi · top {i} ve {j}: konum / hız):", state.history.len());
+                        println!(
+                            "  son {} kare (kare süresi · top {i} ve {j}: konum / hız):",
+                            state.history.len()
+                        );
                         for (k, (fdt, pos, vel)) in state.history.iter().enumerate() {
                             println!(
                                 "  {k:>3}  {:>5.1} ms  {}: ({:>7.2},{:>6.2}) v=({:>6.1},{:>6.1})  \
                                  {}: ({:>7.2},{:>6.2}) v=({:>6.1},{:>6.1})  aralık {:>5.3}",
                                 fdt * 1000.0,
-                                i, pos[i].x, pos[i].y, vel[i].x, vel[i].y,
-                                j, pos[j].x, pos[j].y, vel[j].x, vel[j].y,
+                                i,
+                                pos[i].x,
+                                pos[i].y,
+                                vel[i].x,
+                                vel[i].y,
+                                j,
+                                pos[j].x,
+                                pos[j].y,
+                                vel[j].x,
+                                vel[j].y,
                                 (pos[i] - pos[j]).length()
                             );
                         }
@@ -482,7 +510,6 @@ fn reset(world: &mut World, state: &mut Cradle) {
         }
     }
 }
-
 
 // --------------------------------------------------------------- main
 fn main() {

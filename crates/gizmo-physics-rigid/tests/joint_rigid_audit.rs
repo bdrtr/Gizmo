@@ -140,7 +140,10 @@ enum Verdict {
 
 impl Chain {
     fn verdict(&self) -> Verdict {
-        if !self.mean_len.is_finite() || (self.mean_len - ANCHOR_Y).abs() > 1.0 || self.tail_max_v > 5.0 {
+        if !self.mean_len.is_finite()
+            || (self.mean_len - ANCHOR_Y).abs() > 1.0
+            || self.tail_max_v > 5.0
+        {
             Verdict::Destroyed
         } else if self.tail_max_v > 1.0 {
             Verdict::Ringing
@@ -216,7 +219,10 @@ fn q0_the_scene_reproduces_the_recorded_baseline() {
             let m = measure(mass, iters, LEGACY_HZ, 0.0, FRAMES).final_len;
             let d = m - row[col];
             worst = worst.max(d.abs());
-            println!("    {mass:>6} kg  {iters:>4}   {m:>9.4}   {:>9.4}  {d:>+9.5}", row[col]);
+            println!(
+                "    {mass:>6} kg  {iters:>4}   {m:>9.4}   {:>9.4}  {d:>+9.5}",
+                row[col]
+            );
         }
     }
     println!("    worst |diff| = {worst:.5} m");
@@ -239,7 +245,9 @@ fn q0_the_scene_reproduces_the_recorded_baseline() {
 #[ignore = "measurement; run explicitly with --ignored"]
 fn q1_warm_start_at_factor_one() {
     println!("\nQ1  16-link chain, 10 iterations, {FRAMES} frames @ 1/60");
-    println!("    len = mean chain length over the last quarter (16.000 = rigid); p2p = its swing;");
+    println!(
+        "    len = mean chain length over the last quarter (16.000 = rigid); p2p = its swing;"
+    );
     println!("    v = fastest link anywhere in that window.");
     println!("           legacy Baumgarte (hz = 0)              soft rows (hz = 200)");
     println!("      tip     f       len     p2p       v            len     p2p       v");
@@ -302,8 +310,14 @@ fn q1b_warm_start_at_the_acceptance_horizon() {
         let s = measure(mass, 10, SHIPPED_HZ, f, LONG_FRAMES);
         println!(
             "  {mass:>6} kg  {f:>4.3}  {:>8.3} {:>7.3} {:>7.3} {:<10}  {:>8.3} {:>7.3} {:>7.3} {}",
-            l.mean_len, l.p2p_len, l.tail_max_v, l.tag(),
-            s.mean_len, s.p2p_len, s.tail_max_v, s.tag()
+            l.mean_len,
+            l.p2p_len,
+            l.tail_max_v,
+            l.tag(),
+            s.mean_len,
+            s.p2p_len,
+            s.tail_max_v,
+            s.tag()
         );
         assert!(
             s.verdict() != Verdict::Destroyed,
@@ -317,7 +331,8 @@ fn q1b_warm_start_at_the_acceptance_horizon() {
     // trajectory is not a coincidence — it is the same scene and the same solver.
     println!("\n    cross-check against the author's published legacy figures (end-of-run):");
     // The 1 kg row has no published length — they reported only its max|v| — hence the `None`.
-    for (mass, expect_len, expect_v) in [(200.0f32, Some(4.010f32), 13.99f32), (1.0, None, 1.0421)] {
+    for (mass, expect_len, expect_v) in [(200.0f32, Some(4.010f32), 13.99f32), (1.0, None, 1.0421)]
+    {
         let c = measure(mass, 10, LEGACY_HZ, 1.0, LONG_FRAMES);
         let theirs = expect_len.map_or("  n/a".to_string(), |v| format!("{v:.3}"));
         println!(
@@ -355,13 +370,14 @@ fn q2_cold_sag() {
             let s = measure(mass, iters, SHIPPED_HZ, 0.0, FRAMES);
             println!(
                 "    {mass:>6} kg  {iters:>4}   {:>9.4} ({:>6.4})   {:>9.4} ({:>6.4})   {:>+9.4}",
-                l.mean_len, l.p2p_len, s.mean_len, s.p2p_len, s.mean_len - l.mean_len
+                l.mean_len,
+                l.p2p_len,
+                s.mean_len,
+                s.p2p_len,
+                s.mean_len - l.mean_len
             );
             if iters == 10 {
-                let (le, se) = (
-                    (l.mean_len - ANCHOR_Y).abs(),
-                    (s.mean_len - ANCHOR_Y).abs(),
-                );
+                let (le, se) = ((l.mean_len - ANCHOR_Y).abs(), (s.mean_len - ANCHOR_Y).abs());
                 assert!(
                     se <= le + 1e-3,
                     "cold regression at the SHIPPED iteration count: the {mass} kg chain is \
@@ -425,7 +441,13 @@ fn rope_stretch(mass: f32, hz: f32) -> f32 {
 
     let mut a = RigidBody::new_static();
     a.wake_up();
-    w.add_body(BodyHandle::from_id(1), a, Transform::new(top), Velocity::default(), Collider::sphere(0.05));
+    w.add_body(
+        BodyHandle::from_id(1),
+        a,
+        Transform::new(top),
+        Velocity::default(),
+        Collider::sphere(0.05),
+    );
     let mut b = RigidBody::new(mass, true);
     let col = Collider::sphere(0.25);
     b.update_inertia_from_collider(&col);
@@ -437,7 +459,13 @@ fn rope_stretch(mass: f32, hz: f32) -> f32 {
         Velocity::default(),
         col,
     );
-    w.joints.push(Joint::rope(BodyHandle::from_id(1), BodyHandle::from_id(2), Vec3::ZERO, Vec3::ZERO, 2.0));
+    w.joints.push(Joint::rope(
+        BodyHandle::from_id(1),
+        BodyHandle::from_id(2),
+        Vec3::ZERO,
+        Vec3::ZERO,
+        2.0,
+    ));
     settle(&mut w);
     (w.transforms[1].position - top).length() - 2.0
 }
@@ -468,8 +496,19 @@ fn weld_droop(mass: f32, hz: f32) -> (f32, f32) {
     let col = Collider::box_collider(Vec3::new(1.0, 0.1, 0.1));
     b.update_inertia_from_collider(&col);
     b.wake_up();
-    w.add_body(BodyHandle::from_id(2), b, Transform::new(com), Velocity::default(), col);
-    w.joints.push(Joint::fixed(BodyHandle::from_id(1), BodyHandle::from_id(2), pin - wall, pin - com));
+    w.add_body(
+        BodyHandle::from_id(2),
+        b,
+        Transform::new(com),
+        Velocity::default(),
+        col,
+    );
+    w.joints.push(Joint::fixed(
+        BodyHandle::from_id(1),
+        BodyHandle::from_id(2),
+        pin - wall,
+        pin - com,
+    ));
     settle(&mut w);
     let q = w.transforms[1].rotation;
     let lin = (w.transforms[1].position + q * (pin - com) - pin).length();
@@ -488,12 +527,24 @@ fn hinge_droop(mass: f32, hz: f32) -> (f32, f32) {
 
     let mut a = RigidBody::new_static();
     a.wake_up();
-    w.add_body(BodyHandle::from_id(1), a, Transform::new(top), Velocity::default(), Collider::sphere(0.1));
+    w.add_body(
+        BodyHandle::from_id(1),
+        a,
+        Transform::new(top),
+        Velocity::default(),
+        Collider::sphere(0.1),
+    );
     let mut b = RigidBody::new(mass, true);
     let col = Collider::box_collider(Vec3::new(1.0, 0.1, 0.1));
     b.update_inertia_from_collider(&col);
     b.wake_up();
-    w.add_body(BodyHandle::from_id(2), b, Transform::new(com), Velocity::default(), col);
+    w.add_body(
+        BodyHandle::from_id(2),
+        b,
+        Transform::new(com),
+        Velocity::default(),
+        col,
+    );
     w.joints.push(Joint::hinge(
         BodyHandle::from_id(1),
         BodyHandle::from_id(2),
@@ -536,7 +587,10 @@ fn q3_constraint_error_at_rest_under_load() {
         println!("    {name:<26} {mass:>6}  {l:>11.3e}  {s:>11.3e}   {ratio:>11}");
     };
     for mass in [1.0f32, 100.0] {
-        let (l, s) = (rope_stretch(mass, LEGACY_HZ), rope_stretch(mass, SHIPPED_HZ));
+        let (l, s) = (
+            rope_stretch(mass, LEGACY_HZ),
+            rope_stretch(mass, SHIPPED_HZ),
+        );
         worst_lin = worst_lin.max(s.abs());
         row("rope stretch          [m]", mass, l, s);
     }
@@ -615,7 +669,14 @@ fn q3b_the_fixed_joints_angular_lock_does_not_creep() {
 
     /// Cantilever again, but returning the angle at several horizons and optionally welded with
     /// a fully-locked D6 instead of a `Fixed`, and optionally left free to fall asleep.
-    fn creep(hz: f32, mass: f32, arm: f32, d6: bool, keep_awake: bool, secs: &[f32]) -> (Vec<f32>, f32) {
+    fn creep(
+        hz: f32,
+        mass: f32,
+        arm: f32,
+        d6: bool,
+        keep_awake: bool,
+        secs: &[f32],
+    ) -> (Vec<f32>, f32) {
         let mut w = PhysicsWorld::new().with_gravity(Vec3::new(0.0, -G, 0.0));
         w.joint_solver.rigid_hertz = hz;
         let wall = Vec3::new(0.0, 10.0, 0.0);
@@ -640,7 +701,13 @@ fn q3b_the_fixed_joints_angular_lock_does_not_creep() {
         // body sees a constant torque m·g·arm about Z. α is that over the row's effective
         // inertia about Z — read off the body itself so no collider convention is assumed.
         let alpha = mass * G * arm * inv_i.mul_vec3(Vec3::Z).dot(Vec3::Z);
-        w.add_body(BodyHandle::from_id(2), b, Transform::new(com), Velocity::default(), col);
+        w.add_body(
+            BodyHandle::from_id(2),
+            b,
+            Transform::new(com),
+            Velocity::default(),
+            col,
+        );
         let (ha, hb) = (BodyHandle::from_id(1), BodyHandle::from_id(2));
         w.joints.push(if d6 {
             Joint::d6(ha, hb, pin - wall, pin - com)
@@ -777,13 +844,31 @@ fn q3c_the_static_error_law() {
         let top = Vec3::new(0.0, 0.25, 0.0);
         let mut a = RigidBody::new_static();
         a.wake_up();
-        w.add_body(BodyHandle::from_id(1), a, Transform::new(top), Velocity::default(), Collider::sphere(0.05));
+        w.add_body(
+            BodyHandle::from_id(1),
+            a,
+            Transform::new(top),
+            Velocity::default(),
+            Collider::sphere(0.05),
+        );
         let mut b = RigidBody::new(mass, true);
         let col = Collider::sphere(0.05);
         b.update_inertia_from_collider(&col);
         b.wake_up();
-        w.add_body(BodyHandle::from_id(2), b, Transform::new(Vec3::ZERO), Velocity::default(), col);
-        w.joints.push(Joint::rope(BodyHandle::from_id(1), BodyHandle::from_id(2), Vec3::ZERO, Vec3::ZERO, 0.25));
+        w.add_body(
+            BodyHandle::from_id(2),
+            b,
+            Transform::new(Vec3::ZERO),
+            Velocity::default(),
+            col,
+        );
+        w.joints.push(Joint::rope(
+            BodyHandle::from_id(1),
+            BodyHandle::from_id(2),
+            Vec3::ZERO,
+            Vec3::ZERO,
+            0.25,
+        ));
         settle(&mut w);
         (w.transforms[1].position - top).length() - 0.25
     }
@@ -877,7 +962,10 @@ fn q5_a_jointless_scene_is_bit_identical_across_rigid_hertz() {
     println!("    the top box travelled {moved:.3} m, so the scene is not a vacuous no-op");
     println!("    rigid_hertz          state_hash");
     println!("    {:>11}   {base:#018X}", "0 (legacy)");
-    assert!(moved > 1.0, "the tower never toppled ({moved:.3} m) — this hash proves nothing");
+    assert!(
+        moved > 1.0,
+        "the tower never toppled ({moved:.3} m) — this hash proves nothing"
+    );
     for hz in [30.0f32, SHIPPED_HZ, 1000.0] {
         let (h, _) = tower(hz);
         println!("    {hz:>11}   {h:#018X}");
@@ -982,7 +1070,10 @@ fn q4_per_frame_cost() {
         if base == 0.0 {
             base = best;
         }
-        println!("    {name:<29} {best:>8.1}  {solver_us:>9.1}   {:>8.3}x", best / base);
+        println!(
+            "    {name:<29} {best:>8.1}  {solver_us:>9.1}   {:>8.3}x",
+            best / base
+        );
     }
 
     // The same three configurations with everything but the joint solver removed. `step` also

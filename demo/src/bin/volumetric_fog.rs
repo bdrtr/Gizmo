@@ -210,7 +210,9 @@ fn main() {
             // `GIZMO_VOL_KNOB=<n>` turu durdurup tek adıma kilitliyor. Ölçüm bunu kullanmak
             // ZORUNDA: sahnenin ışığı zamanla dönüyor, yani iki farklı karenin farkı ayarın
             // değil zamanın farkı. Ölçüm notuna bakın.
-            let step = match std::env::var("GIZMO_VOL_KNOB").ok().and_then(|v| v.parse::<usize>().ok())
+            let step = match std::env::var("GIZMO_VOL_KNOB")
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok())
             {
                 Some(n) => n.min(SWEEP.len() - 1),
                 None => (knobs.frame / SWEEP_EVERY) as usize % SWEEP.len(),
@@ -255,7 +257,10 @@ fn main() {
                     gizmo::egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.set_min_width(420.0);
                         ui.heading("Hacimsel sis");
-                        ui.label(format!("hacimsel geçiş: {}", if on { "açık" } else { "yok edildi" }));
+                        ui.label(format!(
+                            "hacimsel geçiş: {}",
+                            if on { "açık" } else { "yok edildi" }
+                        ));
                         ui.separator();
                         if let Some(k) = knobs {
                             let step = (k.frame / SWEEP_EVERY) as usize % SWEEP.len();

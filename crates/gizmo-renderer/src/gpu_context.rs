@@ -85,7 +85,10 @@ impl GpuContext {
         width: u32,
         height: u32,
     ) -> Result<Arc<wgpu::BindGroup>, crate::asset::AssetError> {
-        let mut assets = self.asset_manager.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut assets = self
+            .asset_manager
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         assets.install_decoded_material_texture(
             &self.device,
             &self.queue,
@@ -99,7 +102,11 @@ impl GpuContext {
 
     /// One pass of the lazy asset loader ([`run_asset_loading_system`](crate::asset_loading::run_asset_loading_system))
     /// over `world`, with `asset_manager` — it creates the meshes and textures entities ask for.
-    pub fn run_asset_loading(&self, world: &mut gizmo_core::World, asset_manager: &mut AssetManager) {
+    pub fn run_asset_loading(
+        &self,
+        world: &mut gizmo_core::World,
+        asset_manager: &mut AssetManager,
+    ) {
         crate::asset_loading::run_asset_loading_system(
             world,
             &self.device,

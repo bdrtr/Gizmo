@@ -16,7 +16,9 @@ fn inserting_and_writing_stamp_the_tick_and_reading_does_not() {
     assert_eq!(world.resource_change_tick::<Score>(), None);
 
     world.insert_resource(Score(0));
-    let inserted = world.resource_change_tick::<Score>().expect("just inserted");
+    let inserted = world
+        .resource_change_tick::<Score>()
+        .expect("just inserted");
     assert_eq!(inserted, world.tick);
 
     world.begin_change_frame(world.tick);
@@ -33,7 +35,10 @@ fn inserting_and_writing_stamp_the_tick_and_reading_does_not() {
     assert!(world.is_resource_changed::<Score>());
 
     world.begin_change_frame(world.tick);
-    assert!(!world.is_resource_changed::<Score>(), "a write is news for one frame");
+    assert!(
+        !world.is_resource_changed::<Score>(),
+        "a write is news for one frame"
+    );
 }
 
 fn watch(score: Res<Score>, mut seen: ResMut<Seen>) {
@@ -63,7 +68,10 @@ fn a_system_sees_a_resource_written_between_its_runs_once() {
     schedule.run(&mut world, 0.016);
     schedule.run(&mut world, 0.016);
 
-    assert_eq!(world.get_resource::<Seen>().unwrap().0, vec![true, false, true, false]);
+    assert_eq!(
+        world.get_resource::<Seen>().unwrap().0,
+        vec![true, false, true, false]
+    );
 }
 
 #[test]
@@ -84,5 +92,8 @@ fn res_mut_reports_its_own_write_and_not_a_read() {
 
     // A `ResMut` the system only read through left the resource unchanged on the second run;
     // `bump`'s write is seen once by the next run of `look`, then not again.
-    assert_eq!(world.get_resource::<Seen>().unwrap().0, vec![true, false, true, false]);
+    assert_eq!(
+        world.get_resource::<Seen>().unwrap().0,
+        vec![true, false, true, false]
+    );
 }

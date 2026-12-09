@@ -81,7 +81,8 @@ fn shader_struct_array_strides_match_their_sizes() {
     for name in ["Tetrahedron", "Parameters"] {
         let (size, stride) = wgsl_struct_layout(name);
         assert_eq!(
-            size, stride,
+            size,
+            stride,
             "WGSL `{name}` has size {size} but an array stride of {stride}; the Rust upload \
              packs elements at `size_of::<T>()` with no gap, so the shader would drift by \
              {} bytes per element",

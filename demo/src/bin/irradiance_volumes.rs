@@ -44,7 +44,11 @@ struct VolumeHolder;
 gizmo::core::impl_component!(VolumeHolder);
 
 fn volume() -> IrradianceVolume {
-    IrradianceVolume::new(Vec3::new(-5.0, -0.5, -4.0), Vec3::new(5.0, 3.5, 4.0), [4, 3, 4])
+    IrradianceVolume::new(
+        Vec3::new(-5.0, -0.5, -4.0),
+        Vec3::new(5.0, 3.5, 4.0),
+        [4, 3, 4],
+    )
 }
 
 fn main() {
@@ -68,14 +72,27 @@ fn main() {
                     MeshRenderer::new(),
                 ));
             };
-            slab(Vec3::new(0.0, -0.7, 0.0), Vec3::new(12.0, 0.2, 12.0), Vec4::new(0.8, 0.8, 0.8, 1.0));
-            slab(Vec3::new(-4.6, 1.5, 0.0), Vec3::new(0.15, 2.0, 4.0), Vec4::new(0.9, 0.06, 0.05, 1.0));
-            slab(Vec3::new(4.6, 1.5, 0.0), Vec3::new(0.15, 2.0, 4.0), Vec4::new(0.05, 0.12, 0.9, 1.0));
+            slab(
+                Vec3::new(0.0, -0.7, 0.0),
+                Vec3::new(12.0, 0.2, 12.0),
+                Vec4::new(0.8, 0.8, 0.8, 1.0),
+            );
+            slab(
+                Vec3::new(-4.6, 1.5, 0.0),
+                Vec3::new(0.15, 2.0, 4.0),
+                Vec4::new(0.9, 0.06, 0.05, 1.0),
+            );
+            slab(
+                Vec3::new(4.6, 1.5, 0.0),
+                Vec3::new(0.15, 2.0, 4.0),
+                Vec4::new(0.05, 0.12, 0.9, 1.0),
+            );
 
             // Bir sıra beyaz küre: duvarlara yakın olanlar o duvarın rengini alır.
             for i in 0..7 {
                 scene.world.spawn_bundle((
-                    Transform::new(Vec3::new((i as f32 - 3.0) * 1.2, 0.1, 0.0)).with_scale(Vec3::splat(0.5)),
+                    Transform::new(Vec3::new((i as f32 - 3.0) * 1.2, 0.1, 0.0))
+                        .with_scale(Vec3::splat(0.5)),
                     GlobalTransform::default(),
                     sphere.clone(),
                     Material::new(white.clone()).with_pbr(Vec4::ONE, 0.6, 0.0),
@@ -90,13 +107,24 @@ fn main() {
                 ..Default::default()
             });
             scene.world.spawn_bundle((volume(), VolumeHolder));
-            scene.world.insert_resource(GiState { on: true, rebakes: 0 });
+            scene.world.insert_resource(GiState {
+                on: true,
+                rebakes: 0,
+            });
             scene.spawn_camera(state, Vec3::new(0.0, 3.0, 8.5), Vec3::new(0.0, 0.5, 0.0));
         })
         .add_update_hook(|world, _state, _dt, input| {
-            let Some(mut gi) = world.get_resource::<GiState>().map(|g| *g) else { return };
-            let holder = world.query::<(Entity, &VolumeHolder)>().iter().next().map(|(e, _)| e);
-            let Some(holder) = holder.and_then(|e| world.live(e)) else { return };
+            let Some(mut gi) = world.get_resource::<GiState>().map(|g| *g) else {
+                return;
+            };
+            let holder = world
+                .query::<(Entity, &VolumeHolder)>()
+                .iter()
+                .next()
+                .map(|(e, _)| e);
+            let Some(holder) = holder.and_then(|e| world.live(e)) else {
+                return;
+            };
             if input.is_key_just_pressed(gizmo::winit::keyboard::KeyCode::KeyG as u32) {
                 gi.on = !gi.on;
                 if gi.on {
@@ -114,14 +142,19 @@ fn main() {
             world.insert_resource(gi);
         })
         .set_ui(|world, _state, ctx| {
-            let Some(gi) = world.get_resource::<GiState>().map(|g| *g) else { return };
+            let Some(gi) = world.get_resource::<GiState>().map(|g| *g) else {
+                return;
+            };
             gizmo::egui::Area::new("gi".into())
                 .anchor(gizmo::egui::Align2::RIGHT_TOP, [-12.0, 12.0])
                 .show(ctx, |ui| {
                     gizmo::egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.heading("Işınım hacmi");
                         ui.label("4×3×4 = 48 prob, her biri 6 yöne çizilir");
-                        ui.label(format!("hacim: {} (G)", if gi.on { "açık" } else { "kapalı" }));
+                        ui.label(format!(
+                            "hacim: {} (G)",
+                            if gi.on { "açık" } else { "kapalı" }
+                        ));
                         ui.label(format!("yeniden pişirme: {} (R)", gi.rebakes));
                         ui.separator();
                         ui.label("açıkken küreler yakın duvarın rengini alır:");

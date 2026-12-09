@@ -82,40 +82,66 @@ impl ClipBinding {
     /// emits — then by node index.
     #[must_use]
     pub fn new(clip: &AnimationClip, hierarchy: &SkeletonHierarchy) -> Self {
-        let get_joint_idx = |target_node: usize, target_node_name: &Option<String>| -> Option<usize> {
-            if let Some(name) = target_node_name {
-                // Tam eşleşme
-                if let Some(idx) = hierarchy.joints.iter().position(|j| &j.name == name) {
-                    return Some(idx);
+        let get_joint_idx =
+            |target_node: usize, target_node_name: &Option<String>| -> Option<usize> {
+                if let Some(name) = target_node_name {
+                    // Tam eşleşme
+                    if let Some(idx) = hierarchy.joints.iter().position(|j| &j.name == name) {
+                        return Some(idx);
+                    }
+                    // Gevşek eşleşme (mixamorig: vs mixamorig_ ve /RootNode/ gibi fbx2gltf eklentileri)
+                    let clean = |n: &str| {
+                        n.replace("/RootNode/", "")
+                            .replace("mixamorig:", "")
+                            .replace("mixamorig_", "")
+                            .to_lowercase()
+                    };
+                    let clean_name = clean(name);
+                    if let Some(idx) = hierarchy
+                        .joints
+                        .iter()
+                        .position(|j| clean(&j.name) == clean_name)
+                    {
+                        return Some(idx);
+                    }
                 }
-                // Gevşek eşleşme (mixamorig: vs mixamorig_ ve /RootNode/ gibi fbx2gltf eklentileri)
-                let clean = |n: &str| {
-                    n.replace("/RootNode/", "")
-                        .replace("mixamorig:", "")
-                        .replace("mixamorig_", "")
-                        .to_lowercase()
-                };
-                let clean_name = clean(name);
-                if let Some(idx) = hierarchy.joints.iter().position(|j| clean(&j.name) == clean_name) {
-                    return Some(idx);
-                }
-            }
-            // Fallback: `target_node` is the GLTF *global node index* (channel.target().
-            // node().index()), NOT a bone index. Map it to the bone that was built from that
-            // node — joints record their source `node_index` exactly for this. The old code
-            // used `target_node` directly as a bone index (and only if it happened to be <
-            // joint count), which silently mis-targeted or dropped the track whenever the
-            // armature wasn't the first nodes in the document (common in Blender exports).
-            // This also now recovers a track whose name was present but didn't match a joint.
-            hierarchy.joints.iter().position(|j| j.node_index == target_node)
-        };
-        let translations: Vec<Option<usize>> =
-            clip.translations.iter().map(|t| get_joint_idx(t.target_node, &t.target_node_name)).collect();
-        let rotations: Vec<Option<usize>> =
-            clip.rotations.iter().map(|t| get_joint_idx(t.target_node, &t.target_node_name)).collect();
-        let scales: Vec<Option<usize>> = clip.scales.iter().map(|t| get_joint_idx(t.target_node, &t.target_node_name)).collect();
-        let missed = [&translations, &rotations, &scales].iter().map(|v| v.iter().filter(|j| j.is_none()).count()).sum();
-        Self { translations, rotations, scales, missed }
+                // Fallback: `target_node` is the GLTF *global node index* (channel.target().
+                // node().index()), NOT a bone index. Map it to the bone that was built from that
+                // node — joints record their source `node_index` exactly for this. The old code
+                // used `target_node` directly as a bone index (and only if it happened to be <
+                // joint count), which silently mis-targeted or dropped the track whenever the
+                // armature wasn't the first nodes in the document (common in Blender exports).
+                // This also now recovers a track whose name was present but didn't match a joint.
+                hierarchy
+                    .joints
+                    .iter()
+                    .position(|j| j.node_index == target_node)
+            };
+        let translations: Vec<Option<usize>> = clip
+            .translations
+            .iter()
+            .map(|t| get_joint_idx(t.target_node, &t.target_node_name))
+            .collect();
+        let rotations: Vec<Option<usize>> = clip
+            .rotations
+            .iter()
+            .map(|t| get_joint_idx(t.target_node, &t.target_node_name))
+            .collect();
+        let scales: Vec<Option<usize>> = clip
+            .scales
+            .iter()
+            .map(|t| get_joint_idx(t.target_node, &t.target_node_name))
+            .collect();
+        let missed = [&translations, &rotations, &scales]
+            .iter()
+            .map(|v| v.iter().filter(|j| j.is_none()).count())
+            .sum();
+        Self {
+            translations,
+            rotations,
+            scales,
+            missed,
+        }
     }
 
     /// Whether this binding was made for a clip with these many tracks — what [`evaluate_bound`]
@@ -186,7 +212,11 @@ pub fn evaluate_bound(
         .into_iter()
         .zip(&hierarchy.joints)
         .map(|((t_opt, r_opt, s_opt), joint)| {
-            (t_opt.unwrap_or(joint.bind_translation), r_opt.unwrap_or(joint.bind_rotation), s_opt.unwrap_or(joint.bind_scale))
+            (
+                t_opt.unwrap_or(joint.bind_translation),
+                r_opt.unwrap_or(joint.bind_rotation),
+                s_opt.unwrap_or(joint.bind_scale),
+            )
         })
         .collect()
 }
@@ -199,8 +229,11 @@ pub fn blend_poses(
     alpha: f32,
 ) -> Vec<(Vec3, Quat, Vec3)> {
     debug_assert_eq!(
-        a.len(), b.len(),
-        "blend_poses: Pose dizileri farklı uzunlukta! a={}, b={}", a.len(), b.len()
+        a.len(),
+        b.len(),
+        "blend_poses: Pose dizileri farklı uzunlukta! a={}, b={}",
+        a.len(),
+        b.len()
     );
     // In release the `zip` below silently truncates to the shorter pose (bones past
     // the shorter length keep their old transform). That is a real skeleton-mismatch
@@ -236,9 +269,15 @@ pub fn blend_poses(
 /// as a rotation.
 pub fn decompose_mat4(m: Mat4) -> (Vec3, Quat, Vec3) {
     let t = Vec3::new(m.w_axis.x, m.w_axis.y, m.w_axis.z);
-    let sx = Vec3::new(m.x_axis.x, m.x_axis.y, m.x_axis.z).length().max(1e-6);
-    let sy = Vec3::new(m.y_axis.x, m.y_axis.y, m.y_axis.z).length().max(1e-6);
-    let sz = Vec3::new(m.z_axis.x, m.z_axis.y, m.z_axis.z).length().max(1e-6);
+    let sx = Vec3::new(m.x_axis.x, m.x_axis.y, m.x_axis.z)
+        .length()
+        .max(1e-6);
+    let sy = Vec3::new(m.y_axis.x, m.y_axis.y, m.y_axis.z)
+        .length()
+        .max(1e-6);
+    let sz = Vec3::new(m.z_axis.x, m.z_axis.y, m.z_axis.z)
+        .length()
+        .max(1e-6);
     let scale = Vec3::new(sx, sy, sz);
     let r_mat = Mat4::from_cols(
         gizmo_math::Vec4::new(m.x_axis.x / sx, m.x_axis.y / sx, m.x_axis.z / sx, 0.0),
@@ -324,12 +363,20 @@ mod tests {
         let clip = AnimationClip {
             name: "walk".into(),
             duration: 1.0,
-            translations: vec![translation_track(66, Some("LeftFoot"), Vec3::new(9.0, 9.0, 9.0))],
+            translations: vec![translation_track(
+                66,
+                Some("LeftFoot"),
+                Vec3::new(9.0, 9.0, 9.0),
+            )],
             rotations: vec![],
             scales: vec![],
         };
         let poses = evaluate_clip(&clip, 0.0, &hierarchy);
-        assert!((poses[0].0 - Vec3::new(9.0, 9.0, 9.0)).length() < 0.001, "the foot's translation: {:?}", poses[0].0);
+        assert!(
+            (poses[0].0 - Vec3::new(9.0, 9.0, 9.0)).length() < 0.001,
+            "the foot's translation: {:?}",
+            poses[0].0
+        );
     }
 
     // Regression: a nameless animation channel carries the GLTF *global node index*,
@@ -350,7 +397,7 @@ mod tests {
             duration: 1.0,
             translations: vec![],
             rotations: vec![Track {
-                target_node: 22,       // GLTF node index of "Arm"
+                target_node: 22,        // GLTF node index of "Arm"
                 target_node_name: None, // nameless → exercises the node-index fallback
                 interpolation: InterpolationMode::Linear,
                 keyframes: vec![Keyframe::new(0.0, rot)],
@@ -413,7 +460,10 @@ mod tests {
             scales: vec![],
         };
         let poses = evaluate_clip(&clip, 0.0, &hierarchy);
-        assert!((poses[0].2 - Vec3::ONE).length() < 1e-5, "should keep bind_scale ONE");
+        assert!(
+            (poses[0].2 - Vec3::ONE).length() < 1e-5,
+            "should keep bind_scale ONE"
+        );
     }
 
     // A CubicSpline scale track with tangents must sample via true Hermite, not lerp.
@@ -467,7 +517,11 @@ mod tests {
     #[test]
     fn a_kept_binding_samples_what_matching_every_time_does() {
         let hierarchy = SkeletonHierarchy {
-            joints: vec![make_joint("Hips", 3), make_joint("Spine", 5), make_joint("Head", 9)],
+            joints: vec![
+                make_joint("Hips", 3),
+                make_joint("Spine", 5),
+                make_joint("Head", 9),
+            ],
             root_transform: Mat4::IDENTITY,
         };
         let clip = AnimationClip {
@@ -481,11 +535,24 @@ mod tests {
             scales: vec![scale_track(9, Some("Head"), Vec3::splat(1.1))],
         };
         let binding = ClipBinding::new(&clip, &hierarchy);
-        assert_eq!(evaluate_bound(&clip, &binding, 0.0, &hierarchy), evaluate_clip(&clip, 0.0, &hierarchy));
-        let other = AnimationClip { name: "idle".into(), duration: 1.0, translations: vec![], rotations: vec![], scales: vec![] };
+        assert_eq!(
+            evaluate_bound(&clip, &binding, 0.0, &hierarchy),
+            evaluate_clip(&clip, 0.0, &hierarchy)
+        );
+        let other = AnimationClip {
+            name: "idle".into(),
+            duration: 1.0,
+            translations: vec![],
+            rotations: vec![],
+            scales: vec![],
+        };
         let wrong = ClipBinding::new(&other, &hierarchy);
         assert!(!wrong.fits(&clip));
-        assert_eq!(evaluate_bound(&clip, &wrong, 0.0, &hierarchy), evaluate_clip(&clip, 0.0, &hierarchy), "an unfitting binding is matched afresh");
+        assert_eq!(
+            evaluate_bound(&clip, &wrong, 0.0, &hierarchy),
+            evaluate_clip(&clip, 0.0, &hierarchy),
+            "an unfitting binding is matched afresh"
+        );
     }
 
     #[test]
@@ -549,7 +616,11 @@ mod tests {
             name: "a".into(),
             duration: 1.0,
             translations: vec![],
-            rotations: vec![rotation_track(42, Some("NoSuchBone"), Quat::from_rotation_y(1.0))],
+            rotations: vec![rotation_track(
+                42,
+                Some("NoSuchBone"),
+                Quat::from_rotation_y(1.0),
+            )],
             scales: vec![],
         };
         let poses = evaluate_clip(&clip, 0.0, &hierarchy);
@@ -566,28 +637,65 @@ mod tests {
     fn blend_poses_endpoints_return_each_source() {
         use std::f32::consts::PI;
         let a = vec![(Vec3::ZERO, Quat::IDENTITY, Vec3::ONE)];
-        let b = vec![(Vec3::new(2.0, 0.0, 0.0), Quat::from_rotation_y(PI / 2.0), Vec3::splat(3.0))];
+        let b = vec![(
+            Vec3::new(2.0, 0.0, 0.0),
+            Quat::from_rotation_y(PI / 2.0),
+            Vec3::splat(3.0),
+        )];
         let at0 = blend_poses(&a, &b, 0.0);
-        assert!((at0[0].0 - a[0].0).length() < 1e-5, "alpha 0 → pose A translation");
-        assert!(at0[0].1.dot(a[0].1).abs() > 0.999, "alpha 0 → pose A rotation");
-        assert!((at0[0].2 - a[0].2).length() < 1e-5, "alpha 0 → pose A scale");
+        assert!(
+            (at0[0].0 - a[0].0).length() < 1e-5,
+            "alpha 0 → pose A translation"
+        );
+        assert!(
+            at0[0].1.dot(a[0].1).abs() > 0.999,
+            "alpha 0 → pose A rotation"
+        );
+        assert!(
+            (at0[0].2 - a[0].2).length() < 1e-5,
+            "alpha 0 → pose A scale"
+        );
         let at1 = blend_poses(&a, &b, 1.0);
-        assert!((at1[0].0 - b[0].0).length() < 1e-5, "alpha 1 → pose B translation");
-        assert!(at1[0].1.dot(b[0].1).abs() > 0.999, "alpha 1 → pose B rotation");
-        assert!((at1[0].2 - b[0].2).length() < 1e-5, "alpha 1 → pose B scale");
+        assert!(
+            (at1[0].0 - b[0].0).length() < 1e-5,
+            "alpha 1 → pose B translation"
+        );
+        assert!(
+            at1[0].1.dot(b[0].1).abs() > 0.999,
+            "alpha 1 → pose B rotation"
+        );
+        assert!(
+            (at1[0].2 - b[0].2).length() < 1e-5,
+            "alpha 1 → pose B scale"
+        );
     }
 
     #[test]
     fn blend_poses_midpoint_lerps_ts_slerps_r_and_stays_unit() {
         use std::f32::consts::PI;
         let a = vec![(Vec3::ZERO, Quat::IDENTITY, Vec3::ONE)];
-        let b = vec![(Vec3::new(2.0, 0.0, 0.0), Quat::from_rotation_y(PI / 2.0), Vec3::splat(3.0))];
+        let b = vec![(
+            Vec3::new(2.0, 0.0, 0.0),
+            Quat::from_rotation_y(PI / 2.0),
+            Vec3::splat(3.0),
+        )];
         let mid = blend_poses(&a, &b, 0.5);
         // Translation & scale are linear.
-        assert!((mid[0].0 - Vec3::new(1.0, 0.0, 0.0)).length() < 1e-5, "T midpoint, got {:?}", mid[0].0);
-        assert!((mid[0].2 - Vec3::splat(2.0)).length() < 1e-5, "S midpoint, got {:?}", mid[0].2);
+        assert!(
+            (mid[0].0 - Vec3::new(1.0, 0.0, 0.0)).length() < 1e-5,
+            "T midpoint, got {:?}",
+            mid[0].0
+        );
+        assert!(
+            (mid[0].2 - Vec3::splat(2.0)).length() < 1e-5,
+            "S midpoint, got {:?}",
+            mid[0].2
+        );
         // Rotation is a normalized slerp → 45° about Y.
-        assert!((mid[0].1.length() - 1.0).abs() < 1e-5, "blended R must be unit");
+        assert!(
+            (mid[0].1.length() - 1.0).abs() < 1e-5,
+            "blended R must be unit"
+        );
         assert!(
             mid[0].1.dot(Quat::from_rotation_y(PI / 4.0)).abs() > 0.999,
             "R midpoint should be 45°, got {:?}",
@@ -604,7 +712,10 @@ mod tests {
         let trans = Vec3::new(1.0, -2.0, 5.0);
         let m = Mat4::from_scale_rotation_translation(scale, rot, trans);
         let (t, r, s) = decompose_mat4(m);
-        assert!((t - trans).length() < 1e-4, "translation recovered, got {t:?}");
+        assert!(
+            (t - trans).length() < 1e-4,
+            "translation recovered, got {t:?}"
+        );
         assert!((s - scale).length() < 1e-4, "scale recovered, got {s:?}");
         assert!(r.dot(rot).abs() > 0.999, "rotation recovered, got {r:?}");
     }

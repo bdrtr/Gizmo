@@ -66,10 +66,20 @@ fn collider_material_restitution_reaches_the_solver() {
     // Elastic equal-mass 1-D: the striker nearly stops, the target carries most of
     // the speed. With the material dropped (restitution → default 0.3) B would only
     // get ~2.9 and A would keep ~2.1 (a near-inelastic split).
-    assert!(vb > 3.5, "elastic transfer — B should carry most of the speed, got vb={vb}");
-    assert!(va < 1.6, "elastic transfer — A should nearly stop, got va={va}");
+    assert!(
+        vb > 3.5,
+        "elastic transfer — B should carry most of the speed, got vb={vb}"
+    );
+    assert!(
+        va < 1.6,
+        "elastic transfer — A should nearly stop, got va={va}"
+    );
     // Momentum is (approximately) conserved either way — sanity check.
-    assert!((va + vb - 5.0).abs() < 0.5, "momentum ~conserved, got {}", va + vb);
+    assert!(
+        (va + vb - 5.0).abs() < 0.5,
+        "momentum ~conserved, got {}",
+        va + vb
+    );
 }
 
 /// **A trigger authored in the ECS is a trigger in the solver**: it reports the overlap and
@@ -211,12 +221,22 @@ fn a_physics_material_component_overrides_the_collider_material() {
 
     let vs = world.query::<&Velocity>();
     let vb = vs.get(b).unwrap().linear.x;
-    assert!(vb > 3.5, "the component's restitution 1 did not reach the solver: vb = {vb}");
+    assert!(
+        vb > 3.5,
+        "the component's restitution 1 did not reach the solver: vb = {vb}"
+    );
     drop(vs);
 
     let pw = world.get_resource::<PhysicsWorld>().unwrap();
-    let i = *pw.entity_index_map.get(&a.id()).expect("A is in the physics world");
-    assert_eq!(pw.colliders[i].material, elastic(), "the world's collider — what wheels read — kept the default");
+    let i = *pw
+        .entity_index_map
+        .get(&a.id())
+        .expect("A is in the physics world");
+    assert_eq!(
+        pw.colliders[i].material,
+        elastic(),
+        "the world's collider — what wheels read — kept the default"
+    );
 }
 
 /// Without a component nothing changes: the collider's own material still decides.

@@ -20,7 +20,9 @@ pub struct Graph<K> {
 
 impl<K> Default for Graph<K> {
     fn default() -> Self {
-        Self { edges: BTreeMap::new() }
+        Self {
+            edges: BTreeMap::new(),
+        }
     }
 }
 
@@ -43,7 +45,11 @@ impl<K: Copy + Ord> Graph<K> {
             self.add_node(a);
             return;
         }
-        let length = if length.is_finite() { length.max(0.0) } else { 0.0 };
+        let length = if length.is_finite() {
+            length.max(0.0)
+        } else {
+            0.0
+        };
         self.edges.entry(a).or_default().insert(b, length);
         self.edges.entry(b).or_default().insert(a, length);
     }
@@ -86,7 +92,10 @@ impl<K: Copy + Ord> Graph<K> {
 
     /// `node`'s neighbours and the edges' lengths, in key order (empty for a node not there).
     pub fn neighbours(&self, node: K) -> impl Iterator<Item = (K, f32)> + '_ {
-        self.edges.get(&node).into_iter().flat_map(|e| e.iter().map(|(&k, &l)| (k, l)))
+        self.edges
+            .get(&node)
+            .into_iter()
+            .flat_map(|e| e.iter().map(|(&k, &l)| (k, l)))
     }
 
     /// Every node reachable from `from`, `from` included (empty if it is not in the graph).
@@ -157,7 +166,9 @@ impl<K: Copy + Ord> Graph<K> {
                     continue;
                 }
                 let through = length + edge;
-                let better = best.get(&next).is_none_or(|&(l, prev)| through < l || (through == l && prev.is_some_and(|p| at < p)));
+                let better = best.get(&next).is_none_or(|&(l, prev)| {
+                    through < l || (through == l && prev.is_some_and(|p| at < p))
+                });
                 if better {
                     best.insert(next, (through, Some(at)));
                     open.push(Open(through, next));
@@ -187,7 +198,10 @@ impl<K: Ord> PartialOrd for Open<K> {
 
 impl<K: Ord> Ord for Open<K> {
     fn cmp(&self, other: &Self) -> Ordering {
-        other.0.total_cmp(&self.0).then_with(|| other.1.cmp(&self.1))
+        other
+            .0
+            .total_cmp(&self.0)
+            .then_with(|| other.1.cmp(&self.1))
     }
 }
 
@@ -211,7 +225,10 @@ mod tests {
     #[test]
     fn what_is_connected_to_what() {
         let g = roads();
-        assert_eq!(g.reachable(1).into_iter().collect::<Vec<_>>(), vec![1, 2, 3, 4]);
+        assert_eq!(
+            g.reachable(1).into_iter().collect::<Vec<_>>(),
+            vec![1, 2, 3, 4]
+        );
         assert!(g.connected(2, 4));
         assert!(!g.connected(1, 5));
         assert!(g.connected(7, 7));
@@ -234,7 +251,11 @@ mod tests {
         let mut g = roads();
         g.remove_edge(1, 2);
         g.remove_edge(1, 4);
-        assert_eq!(g.shortest(1, 4), Some((3.5, vec![1, 3, 4])), "only the diagonal is left");
+        assert_eq!(
+            g.shortest(1, 4),
+            Some((3.5, vec![1, 3, 4])),
+            "only the diagonal is left"
+        );
         g.remove_node(3);
         assert!(!g.connected(1, 4));
         assert_eq!(g.neighbours(1).count(), 0);

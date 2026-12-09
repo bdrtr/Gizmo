@@ -131,7 +131,10 @@ fn main() {
             // karışım burada okunuyor. Pişirme de onları görüyor: altlarında ve yanlarında zemin kararıyor.
             let cube = AssetManager::create_cube(device);
             let boxes: Vec<Transform> = (0..4)
-                .map(|i| Transform::new(Vec3::new((i as f32 - 1.5) * 2.0, 0.1, 0.5)).with_scale(Vec3::new(0.5, 0.7, 0.5)))
+                .map(|i| {
+                    Transform::new(Vec3::new((i as f32 - 1.5) * 2.0, 0.1, 0.5))
+                        .with_scale(Vec3::new(0.5, 0.7, 0.5))
+                })
                 .collect();
             for at in &boxes {
                 scene.world.spawn_bundle((
@@ -145,7 +148,11 @@ fn main() {
 
             // Gerçek zamanlı güneş — karışımın "gerçek zamanlı" yarısı.
             let sun_rotation = Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.8);
-            scene.world.spawn_bundle(DirectionalLightBundle { rotation: sun_rotation, intensity: 2.2, ..Default::default() });
+            scene.world.spawn_bundle(DirectionalLightBundle {
+                rotation: sun_rotation,
+                intensity: 2.2,
+                ..Default::default()
+            });
             // Nokta ışığı: `Pbr` bunu görür, `BakedLit` GÖRMEZ. Farkın bir yarısı bu.
             let point = (Vec3::new(0.0, 1.8, 2.4), Vec3::new(0.3, 0.6, 1.0), 8.0, 8.0);
             scene.world.spawn_bundle(PointLightBundle {
@@ -169,7 +176,10 @@ fn main() {
                     Mesh::from_vertices(device, &lightmapped_floor_vertices(), "lightmap::quad"),
                     gizmo::renderer::components::MaterialDesc::default()
                         .with_pbr(FLOOR_ALBEDO.extend(1.0), 0.85, 0.0)
-                        .with_maps(gizmo::renderer::components::MaterialMaps::default().with_lightmap(lightmap, intensity)),
+                        .with_maps(
+                            gizmo::renderer::components::MaterialMaps::default()
+                                .with_lightmap(lightmap, intensity),
+                        ),
                     MeshRenderer::new(),
                 ));
             } else {
@@ -206,7 +216,9 @@ fn main() {
                         match mode {
                             Mode::Lightmap => {
                                 ui.label("pişmiş ışık DOKUDA (256×256), zemin tek dörtgen.");
-                                ui.label("ikinci UV kanalından okunuyor; ortam ışığının yerini alıyor,");
+                                ui.label(
+                                    "ikinci UV kanalından okunuyor; ortam ışığının yerini alıyor,",
+                                );
                                 ui.label("güneş ve nokta ışığı üstüne eklenmeye devam ediyor.");
                             }
                             _ => {
@@ -235,37 +247,63 @@ const BOX_ALBEDO: Vec3 = Vec3::new(0.85, 0.45, 0.30);
 
 /// Sahneyi pişiriyor: zeminin ışık haritası. Tavandaki panel yalnız burada var — pişmiş bir alan
 /// ışığı; güneş ve nokta ışığı sahnede de olduğu için yalnız sekmeleri pişiyor.
-fn bake_floor(floor_at: &Transform, boxes: &[(Transform, &Mesh)], sun: Vec3, point: (Vec3, Vec3, f32, f32)) -> lightmap_bake::Lightmap {
+fn bake_floor(
+    floor_at: &Transform,
+    boxes: &[(Transform, &Mesh)],
+    sun: Vec3,
+    point: (Vec3, Vec3, f32, f32),
+) -> lightmap_bake::Lightmap {
     use lightmap_bake::{BakeLight, BakeMesh, BakeSettings, LightmapBake};
-    let matrix = |t: &Transform| Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
+    let matrix =
+        |t: &Transform| Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
     let mut bake = LightmapBake::new()
-        .with_sky(gizmo::renderer::frame_uniforms::Sky::uniform([0.10, 0.10, 0.11]))
+        .with_sky(gizmo::renderer::frame_uniforms::Sky::uniform([
+            0.10, 0.10, 0.11,
+        ]))
         .with_settings(BakeSettings::default());
     let floor = bake.add_mesh(
-        BakeMesh::new(lightmapped_floor_vertices(), matrix(floor_at)).with_albedo(FLOOR_ALBEDO).receiving(256, 256),
+        BakeMesh::new(lightmapped_floor_vertices(), matrix(floor_at))
+            .with_albedo(FLOOR_ALBEDO)
+            .receiving(256, 256),
     );
     for (at, mesh) in boxes {
         bake.add_mesh(BakeMesh::from_mesh(mesh, matrix(at)).with_albedo(BOX_ALBEDO));
     }
     // Tavandaki panel: 4,4 × 2,4 m, zeminin 3 m üstünde, aşağı bakıyor, sıcak.
     bake.add_mesh(
-        BakeMesh::new(ceiling_panel_vertices(), Mat4::from_translation(floor_at.position + Vec3::Y * 3.0))
-            .with_emissive(Vec3::new(1.0, 0.93, 0.76) * 3.0),
+        BakeMesh::new(
+            ceiling_panel_vertices(),
+            Mat4::from_translation(floor_at.position + Vec3::Y * 3.0),
+        )
+        .with_emissive(Vec3::new(1.0, 0.93, 0.76) * 3.0),
     );
     bake.add_light(BakeLight::directional(sun, Vec3::ONE, 2.2));
     let (position, color, intensity, radius) = point;
     bake.add_light(BakeLight::point(position, color, intensity, radius));
     let started = std::time::Instant::now();
     let baked = bake.run().expect("ışık haritası pişirilemedi");
-    gizmo::gizmo_log!(Info, "ışık haritası pişti: 256×256, {:.2} s", started.elapsed().as_secs_f32());
+    gizmo::gizmo_log!(
+        Info,
+        "ışık haritası pişti: 256×256, {:.2} s",
+        started.elapsed().as_secs_f32()
+    );
     baked.get(floor).expect("zemin alıcı").clone()
 }
 
 /// Tavandaki panelin iki üçgeni, aşağı bakan.
 fn ceiling_panel_vertices() -> Vec<Vertex> {
     let (hx, hz) = (2.2, 1.2);
-    let corner = |x: f32, z: f32| Vertex { position: [x, 0.0, z], normal: [0.0, -1.0, 0.0], ..Default::default() };
-    let (a, b, c, d) = (corner(-hx, -hz), corner(-hx, hz), corner(hx, hz), corner(hx, -hz));
+    let corner = |x: f32, z: f32| Vertex {
+        position: [x, 0.0, z],
+        normal: [0.0, -1.0, 0.0],
+        ..Default::default()
+    };
+    let (a, b, c, d) = (
+        corner(-hx, -hz),
+        corner(-hx, hz),
+        corner(hx, hz),
+        corner(hx, -hz),
+    );
     vec![a, c, b, a, d, c]
 }
 
@@ -285,7 +323,12 @@ fn lightmapped_floor_vertices() -> Vec<Vertex> {
         lightmap_uv: [u, v],
         ..Default::default()
     };
-    let (a, b, c, d) = (corner(0.0, 0.0), corner(0.0, 1.0), corner(1.0, 1.0), corner(1.0, 0.0));
+    let (a, b, c, d) = (
+        corner(0.0, 0.0),
+        corner(0.0, 1.0),
+        corner(1.0, 1.0),
+        corner(1.0, 0.0),
+    );
     vec![a, b, c, a, c, d]
 }
 

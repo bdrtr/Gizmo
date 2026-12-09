@@ -88,7 +88,12 @@ impl FogOfWar {
     #[must_use]
     pub fn uniforms(&self) -> [[f32; 4]; 4] {
         [
-            [self.origin[0], self.origin[1], 1.0 / self.size[0].max(1e-6), 1.0 / self.size[1].max(1e-6)],
+            [
+                self.origin[0],
+                self.origin[1],
+                1.0 / self.size[0].max(1e-6),
+                1.0 / self.size[1].max(1e-6),
+            ],
             [self.floor, self.edge[0], self.edge[1], 1.0],
             self.haze,
             [self.haze_range[0], self.haze_range[1], 0.0, 0.0],
@@ -103,11 +108,19 @@ pub fn sync_fog_of_war(world: &World, renderer: &mut crate::Renderer) {
         renderer.fog_of_war = None;
         return;
     };
-    let stale = renderer.fog_of_war.as_ref().is_none_or(|s| s.version != fog.version || s.width != fog.width || s.height != fog.height);
+    let stale = renderer
+        .fog_of_war
+        .as_ref()
+        .is_none_or(|s| s.version != fog.version || s.width != fog.width || s.height != fog.height);
     if stale {
         renderer.set_fog_of_war_texels(fog.width, fog.height, &fog.texels);
     }
-    renderer.fog_of_war = Some(FogOfWarState { uniforms: fog.uniforms(), version: fog.version, width: fog.width, height: fog.height });
+    renderer.fog_of_war = Some(FogOfWarState {
+        uniforms: fog.uniforms(),
+        version: fog.version,
+        width: fog.width,
+        height: fog.height,
+    });
 }
 
 /// What the renderer keeps of the last [`FogOfWar`] it was sent.
@@ -133,10 +146,17 @@ mod tests {
         f.haze = [0.5, 0.6, 0.7, 0.3];
         let u = f.uniforms();
         assert_eq!(u[0], [0.0, 0.0, 1.0 / 128.0, 1.0 / 64.0]);
-        assert_eq!(u[1], [0.05, 0.5, 7.0, 1.0], "on, with the default floor and edge");
+        assert_eq!(
+            u[1],
+            [0.05, 0.5, 7.0, 1.0],
+            "on, with the default floor and edge"
+        );
         assert_eq!(u[2], [0.5, 0.6, 0.7, 0.3]);
         assert_eq!(u[3], [6.0, 90.0, 0.0, 0.0]);
         assert_eq!(f.texels.len(), 128 * 64);
-        assert!(f.texels.iter().all(|&t| t == 255), "a new grid is all in sight");
+        assert!(
+            f.texels.iter().all(|&t| t == 255),
+            "a new grid is all in sight"
+        );
     }
 }

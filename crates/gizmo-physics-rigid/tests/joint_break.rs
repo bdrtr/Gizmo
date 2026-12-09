@@ -187,7 +187,10 @@ fn a_suspension_spring_reports_its_load_to_break_force() {
     };
 
     let mut strong = build(f32::MAX);
-    assert!(!run(&mut strong, 240), "an unbreakable slider must not break");
+    assert!(
+        !run(&mut strong, 240),
+        "an unbreakable slider must not break"
+    );
 
     // The spring holds a 5 kg mass — ~49 N of load once it settles. A 20 N threshold has to
     // trip. Before this, the spring's impulse never reached the break check at all.
@@ -327,4 +330,3 @@ fn a_zero_length_step_breaks_nothing_and_writes_no_nan() {
         weld.velocities[1].angular
     );
 }
-

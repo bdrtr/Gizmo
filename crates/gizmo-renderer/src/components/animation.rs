@@ -4,9 +4,9 @@ use std::sync::Arc;
 // `gizmo_animation::skeletal`. Re-export them here so existing consumers of
 // `gizmo_renderer::components::{AnimationPlayer, ...}` keep resolving unchanged.
 pub use gizmo_animation::skeletal::{
-    ActiveBlend, AnimationClip, AnimationPlayer, AnimationState, AnimationStateMachine,
-    AnimationLayer, AnimationLayers, AnimationTransition, AnimationUpdate, BlendPoint, BlendSpace, BoneAttachment, BoneMask,
-    LayerBlend, RootMotion, SkeletonHierarchy,
+    ActiveBlend, AnimationClip, AnimationLayer, AnimationLayers, AnimationPlayer, AnimationState,
+    AnimationStateMachine, AnimationTransition, AnimationUpdate, BlendPoint, BlendSpace,
+    BoneAttachment, BoneMask, LayerBlend, RootMotion, SkeletonHierarchy,
 };
 
 /// A skinned mesh's skeleton: the joint hierarchy, the current pose, and the GPU buffer the
@@ -69,15 +69,19 @@ impl ClipBindings {
         hierarchy: &Arc<gizmo_animation::skeletal::SkeletonHierarchy>,
     ) -> Option<Arc<gizmo_animation::skeletal::ClipBinding>> {
         let clip = clips.get(index)?;
-        if let Some((.., b)) =
-            self.entries.iter().find(|(h, t, i, _)| Arc::ptr_eq(h, hierarchy) && Arc::ptr_eq(t, clips) && *i == index)
+        if let Some((.., b)) = self
+            .entries
+            .iter()
+            .find(|(h, t, i, _)| Arc::ptr_eq(h, hierarchy) && Arc::ptr_eq(t, clips) && *i == index)
         {
             return Some(b.clone());
         }
         // What no one uses any more is let go: a table no player holds, a hierarchy replaced.
-        self.entries.retain(|(h, t, ..)| Arc::strong_count(t) > 1 && Arc::ptr_eq(h, hierarchy));
+        self.entries
+            .retain(|(h, t, ..)| Arc::strong_count(t) > 1 && Arc::ptr_eq(h, hierarchy));
         let binding = Arc::new(gizmo_animation::skeletal::ClipBinding::new(clip, hierarchy));
-        self.entries.push((hierarchy.clone(), clips.clone(), index, binding.clone()));
+        self.entries
+            .push((hierarchy.clone(), clips.clone(), index, binding.clone()));
         Some(binding)
     }
 }
@@ -141,16 +145,34 @@ mod binding_tests {
     /// old one's matching.
     #[test]
     fn bindings_are_kept_per_clip_table_and_hierarchy() {
-        let clip = || AnimationClip { name: "a".into(), duration: 1.0, translations: vec![], rotations: vec![], scales: vec![] };
+        let clip = || AnimationClip {
+            name: "a".into(),
+            duration: 1.0,
+            translations: vec![],
+            rotations: vec![],
+            scales: vec![],
+        };
         let clips: Arc<[AnimationClip]> = Arc::from(vec![clip(), clip()].into_boxed_slice());
         let (h, other_h) = (hierarchy(), hierarchy());
         let mut cache = ClipBindings::default();
         let first = cache.get(&clips, 0, &h).expect("clip 0");
-        assert!(Arc::ptr_eq(&first, &cache.get(&clips, 0, &h).unwrap()), "kept, not matched again");
-        assert!(!Arc::ptr_eq(&first, &cache.get(&clips, 1, &h).unwrap()), "another clip, another binding");
+        assert!(
+            Arc::ptr_eq(&first, &cache.get(&clips, 0, &h).unwrap()),
+            "kept, not matched again"
+        );
+        assert!(
+            !Arc::ptr_eq(&first, &cache.get(&clips, 1, &h).unwrap()),
+            "another clip, another binding"
+        );
         let again: Arc<[AnimationClip]> = Arc::from(vec![clip(), clip()].into_boxed_slice());
-        assert!(!Arc::ptr_eq(&first, &cache.get(&again, 0, &h).unwrap()), "another table, another binding");
-        assert!(!Arc::ptr_eq(&first, &cache.get(&clips, 0, &other_h).unwrap()), "another hierarchy, matched again");
+        assert!(
+            !Arc::ptr_eq(&first, &cache.get(&again, 0, &h).unwrap()),
+            "another table, another binding"
+        );
+        assert!(
+            !Arc::ptr_eq(&first, &cache.get(&clips, 0, &other_h).unwrap()),
+            "another hierarchy, matched again"
+        );
         assert!(cache.get(&clips, 7, &h).is_none(), "no such clip");
     }
 }

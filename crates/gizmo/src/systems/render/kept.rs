@@ -77,7 +77,8 @@ pub(super) fn prepare(
     // authored transform is not where the triangles end up, and culling or LOD-ing against it
     // reasons about the wrong place. The INSTANCE below keeps the authored matrix: hand the shader
     // this one and it adds the camera position twice.
-    let drawn_model = crate::renderer::backdrop::camera_locked_model(mat.material_type, &model, cam_pos);
+    let drawn_model =
+        crate::renderer::backdrop::camera_locked_model(mat.material_type, &model, cam_pos);
 
     let local_cx = (mesh.bounds.min.x + mesh.bounds.max.x) * 0.5;
     let local_cy = (mesh.bounds.min.y + mesh.bounds.max.y) * 0.5;
@@ -99,7 +100,8 @@ pub(super) fn prepare(
     // same pipeline as a locked one, and that pipeline adds the camera position in the vertex
     // shader. `instance_model` takes it back out so the two cancel and the geometry lands where the
     // level put it. Identity for everything else. See `renderer::backdrop`.
-    let upload_model = crate::renderer::backdrop::instance_model(mat.material_type, &model, cam_pos);
+    let upload_model =
+        crate::renderer::backdrop::instance_model(mat.material_type, &model, cam_pos);
     let mut instance = crate::renderer::gpu_types::InstanceRaw::new(
         upload_model.to_cols_array_2d(),
         [mat.albedo.x, mat.albedo.y, mat.albedo.z, mat.albedo.w],
@@ -134,8 +136,16 @@ pub(super) fn prepare(
     // its place in a shared one for a mesh made in a `MeshArena`. The second level is a flattened
     // triangle list (`Mesh::new` unpacks meshopt's output), drawn without the mesh's indices.
     let full = match mesh.ibuf {
-        Some(_) => MeshRange { first: mesh.first_index, count: mesh.index_count, base_vertex: mesh.first_vertex as i32 },
-        None => MeshRange { first: mesh.first_vertex, count: mesh.vertex_count, base_vertex: 0 },
+        Some(_) => MeshRange {
+            first: mesh.first_index,
+            count: mesh.index_count,
+            base_vertex: mesh.first_vertex as i32,
+        },
+        None => MeshRange {
+            first: mesh.first_vertex,
+            count: mesh.vertex_count,
+            base_vertex: 0,
+        },
     };
     let has_lod1 = !mesh.lod_vbufs.is_empty();
     let lod1 = if has_lod1 {
@@ -168,7 +178,10 @@ impl Prepared {
     /// Which detail level the view draws: the second, when the mesh has one and its box is more
     /// than fifteen of its radii away (scaled by the object's bias) — a 2 m object switches at 30 m.
     pub(super) fn lod_for(&self, cam_pos: Vec3) -> usize {
-        let distance = crate::renderer::components::effective_lod_distance((self.centre - cam_pos).length(), self.lod_bias);
+        let distance = crate::renderer::components::effective_lod_distance(
+            (self.centre - cam_pos).length(),
+            self.lod_bias,
+        );
         usize::from(self.has_lod1 && distance > self.radius * 15.0)
     }
 }
@@ -205,7 +218,12 @@ impl KeptScene {
     /// changed since the last collection, or all of them when the world or the shading mode is not
     /// the one they were made for. `usable` false — a frame drawing wireframes — drops them all and
     /// keeps none; the answer is whether the walk may use and leave entries.
-    pub(super) fn begin(&mut self, world: &gizmo_core::World, shading_mode: u32, usable: bool) -> bool {
+    pub(super) fn begin(
+        &mut self,
+        world: &gizmo_core::World,
+        shading_mode: u32,
+        usable: bool,
+    ) -> bool {
         use gizmo_core::query::{Changed, Or};
         if !usable || self.world != Some(world.id()) || self.shading_mode != shading_mode {
             self.entries.clear();
@@ -217,16 +235,19 @@ impl KeptScene {
             }
         }
         if !self.entries.is_empty() {
-            let changed = world.query_since::<
-                Entity,
+            let changed = world.query_since::<Entity, Or<
+                Changed<Mesh>,
                 Or<
-                    Changed<Mesh>,
+                    Changed<GlobalTransform>,
                     Or<
-                        Changed<GlobalTransform>,
-                        Or<Changed<Material>, Or<Changed<MeshRenderer>, Changed<crate::renderer::components::PlanarReflection>>>,
+                        Changed<Material>,
+                        Or<
+                            Changed<MeshRenderer>,
+                            Changed<crate::renderer::components::PlanarReflection>,
+                        >,
                     >,
                 >,
-            >(self.since);
+            >>(self.since);
             for entity in changed.iter() {
                 if let Some(entry) = self.entries.get_mut(entity.id() as usize) {
                     *entry = None;
@@ -254,8 +275,15 @@ impl KeptScene {
         if self.entries.len() <= id {
             self.entries.resize(id + 1, None);
         }
-        let slots = self.get(entity, mirror).map_or([None; 2], |kept| kept.slots);
-        self.entries[id] = Some(Kept { entity, mirror, slots, prepared: *prepared });
+        let slots = self
+            .get(entity, mirror)
+            .map_or([None; 2], |kept| kept.slots);
+        self.entries[id] = Some(Kept {
+            entity,
+            mirror,
+            slots,
+            prepared: *prepared,
+        });
     }
 
     /// Notes that `entity`'s detail level `lod` went to the batch in `slot`, of `serial`.

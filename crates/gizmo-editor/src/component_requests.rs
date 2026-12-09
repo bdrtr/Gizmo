@@ -59,12 +59,16 @@ pub fn apply_registry_requests(world: &mut World, state: &mut EditorState) {
     apply_json_updates(world, state);
     if let Some((entity, name)) = state.add_component_request.take() {
         if !add_registered_component(world, entity, &name) {
-            state.log_warning(&format!("Eklenemedi: {name} (register_editable ile kaydedilmemiş)"));
+            state.log_warning(&format!(
+                "Eklenemedi: {name} (register_editable ile kaydedilmemiş)"
+            ));
         }
     }
     if let Some((entity, name)) = state.remove_component_request.take() {
         if !remove_registered_component(world, entity, &name) {
-            state.log_warning(&format!("Silinemedi: {name} (register_editable ile kaydedilmemiş)"));
+            state.log_warning(&format!(
+                "Silinemedi: {name} (register_editable ile kaydedilmemiş)"
+            ));
         }
     }
 }
@@ -102,7 +106,10 @@ mod tests {
 
         st.add_component_request = Some((e, "Health".into()));
         apply_registry_requests(&mut world, &mut st);
-        assert_eq!(world.query::<&Health>().get(e).cloned(), Some(Health::default()));
+        assert_eq!(
+            world.query::<&Health>().get(e).cloned(),
+            Some(Health::default())
+        );
 
         let set = world
             .get_resource::<gizmo_core::ComponentRegistry>()
@@ -111,9 +118,13 @@ mod tests {
             .unwrap()
             .set_json_fn
             .unwrap();
-        st.pending_json_updates.push((e, set, serde_json::json!({ "hp": 2.5, "lives": 4 })));
+        st.pending_json_updates
+            .push((e, set, serde_json::json!({ "hp": 2.5, "lives": 4 })));
         apply_registry_requests(&mut world, &mut st);
-        assert_eq!(world.query::<&Health>().get(e).cloned(), Some(Health { hp: 2.5, lives: 4 }));
+        assert_eq!(
+            world.query::<&Health>().get(e).cloned(),
+            Some(Health { hp: 2.5, lives: 4 })
+        );
 
         st.remove_component_request = Some((e, "Health".into()));
         apply_registry_requests(&mut world, &mut st);
@@ -136,7 +147,8 @@ mod tests {
             .set_json_fn
             .unwrap();
         // `lives` is a u32: a float there is exactly what the old inspector wrote back.
-        st.pending_json_updates.push((e, set, serde_json::json!({ "hp": 1.0, "lives": 3.0 })));
+        st.pending_json_updates
+            .push((e, set, serde_json::json!({ "hp": 1.0, "lives": 3.0 })));
         st.last_error = None;
         apply_registry_requests(&mut world, &mut st);
         assert_eq!(world.query::<&Health>().get(e).map(|h| h.lives), Some(2));

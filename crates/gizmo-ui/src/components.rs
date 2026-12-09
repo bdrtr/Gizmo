@@ -55,17 +55,32 @@ impl UiRect {
 
     /// A rect with the same value on all four sides.
     pub const fn all(value: Val) -> Self {
-        Self { left: value, right: value, top: value, bottom: value }
+        Self {
+            left: value,
+            right: value,
+            top: value,
+            bottom: value,
+        }
     }
 
     /// A rect with one value on the left/right sides and another on top/bottom.
     pub const fn axes(horizontal: Val, vertical: Val) -> Self {
-        Self { left: horizontal, right: horizontal, top: vertical, bottom: vertical }
+        Self {
+            left: horizontal,
+            right: horizontal,
+            top: vertical,
+            bottom: vertical,
+        }
     }
 
     /// A rect with an explicit value per side.
     pub const fn new(left: Val, right: Val, top: Val, bottom: Val) -> Self {
-        Self { left, right, top, bottom }
+        Self {
+            left,
+            right,
+            top,
+            bottom,
+        }
     }
 }
 
@@ -128,12 +143,20 @@ impl GridTracks {
     /// The most tracks one axis holds. Past it a grid is better built from nested ones.
     pub const MAX: usize = 16;
     /// No explicit tracks: every column (row) is implicit, sized by `grid_auto_columns` (`_rows`).
-    pub const NONE: GridTracks = GridTracks { tracks: [GridTrack::Auto; GridTracks::MAX], len: 0 };
+    pub const NONE: GridTracks = GridTracks {
+        tracks: [GridTrack::Auto; GridTracks::MAX],
+        len: 0,
+    };
 
     /// These tracks, in order. **Panics** past [`MAX`](Self::MAX) — a silently shorter grid would
     /// put its last items somewhere else.
     pub fn new(tracks: &[GridTrack]) -> Self {
-        assert!(tracks.len() <= Self::MAX, "{} grid tracks, the most is {}", tracks.len(), Self::MAX);
+        assert!(
+            tracks.len() <= Self::MAX,
+            "{} grid tracks, the most is {}",
+            tracks.len(),
+            Self::MAX
+        );
         let mut out = Self::NONE;
         out.tracks[..tracks.len()].copy_from_slice(tracks);
         out.len = tracks.len() as u8;
@@ -171,7 +194,11 @@ impl TryFrom<Vec<GridTrack>> for GridTracks {
     type Error = String;
     fn try_from(tracks: Vec<GridTrack>) -> Result<Self, String> {
         if tracks.len() > Self::MAX {
-            return Err(format!("{} grid tracks, the most is {}", tracks.len(), Self::MAX));
+            return Err(format!(
+                "{} grid tracks, the most is {}",
+                tracks.len(),
+                Self::MAX
+            ));
         }
         Ok(Self::new(&tracks))
     }
@@ -513,7 +540,8 @@ impl Node {
     /// The size of the box inside its padding and border, window pixels; never negative.
     #[must_use]
     pub fn content_size(&self) -> Vec2 {
-        (self.size - Vec2::new(self.inset.x + self.inset.z, self.inset.y + self.inset.w)).max(Vec2::ZERO)
+        (self.size - Vec2::new(self.inset.x + self.inset.z, self.inset.y + self.inset.w))
+            .max(Vec2::ZERO)
     }
 }
 
@@ -550,7 +578,6 @@ pub enum Interaction {
     /// The pointer is over the element and the primary button is held.
     Pressed,
 }
-
 
 /// How a scene file writes an [`Interaction`]: that there is one.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -778,7 +805,10 @@ impl DropTarget {
     }
 
     pub(crate) fn answer(hovered_by: Option<Entity>, dropped: Option<Entity>) -> Self {
-        Self { hovered_by, dropped }
+        Self {
+            hovered_by,
+            dropped,
+        }
     }
 }
 
@@ -814,7 +844,12 @@ impl Tooltip {
     /// A tooltip with the usual half-second delay.
     #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
-        Self { text: text.into(), delay: 0.5, rested: 0.0, shown_at: None }
+        Self {
+            text: text.into(),
+            delay: 0.5,
+            rested: 0.0,
+            shown_at: None,
+        }
     }
 
     /// With another delay; `0` shows it at once.
@@ -884,7 +919,11 @@ impl Slider {
     #[must_use]
     pub fn new(value: f32) -> Self {
         Self {
-            value: if value.is_nan() { 0.0 } else { value.clamp(0.0, 1.0) },
+            value: if value.is_nan() {
+                0.0
+            } else {
+                value.clamp(0.0, 1.0)
+            },
             step: 0.05,
             fill: Vec4::new(0.25, 0.5, 0.85, 0.9),
             drag: Drag::default(),
@@ -925,7 +964,14 @@ impl Slider {
     }
 
     /// One frame: the drag (with the track's left edge and width), then a key step.
-    pub(crate) fn step_frame(&mut self, pressed_here: bool, held: bool, pointer: Vec2, track: (f32, f32), keys: i32) {
+    pub(crate) fn step_frame(
+        &mut self,
+        pressed_here: bool,
+        held: bool,
+        pointer: Vec2,
+        track: (f32, f32),
+        keys: i32,
+    ) {
         let before = self.value;
         self.drag.step(pressed_here, held, pointer);
         if self.drag.is_dragging() || self.drag.just_ended() {
@@ -965,7 +1011,10 @@ impl ProgressBar {
     /// A bar at `value`, filled green.
     #[must_use]
     pub fn new(value: f32) -> Self {
-        Self { value, fill: Vec4::new(0.3, 0.8, 0.4, 0.95) }
+        Self {
+            value,
+            fill: Vec4::new(0.3, 0.8, 0.4, 0.95),
+        }
     }
 
     /// With another fill colour.
@@ -1048,7 +1097,11 @@ impl Dropdown {
     /// A list of `options` with `selected` chosen.
     #[must_use]
     pub fn new(options: impl IntoIterator<Item = impl Into<String>>, selected: usize) -> Self {
-        Self { options: options.into_iter().map(Into::into).collect(), selected, ..Default::default() }
+        Self {
+            options: options.into_iter().map(Into::into).collect(),
+            selected,
+            ..Default::default()
+        }
     }
 
     /// The selected option's text, `None` with no options.
@@ -1087,7 +1140,10 @@ impl Dropdown {
     /// Where option `i` is drawn while open: a row the button's size, below it.
     #[must_use]
     pub fn option_rect(&self, node: &Node, i: usize) -> (Vec2, Vec2) {
-        (node.position + Vec2::new(0.0, node.size.y * (i + 1) as f32), node.size)
+        (
+            node.position + Vec2::new(0.0, node.size.y * (i + 1) as f32),
+            node.size,
+        )
     }
 
     /// The option at `point` while open, if any.
@@ -1104,7 +1160,15 @@ impl Dropdown {
 
     /// One frame: `clicked` its button's click, `press` a press that began this frame (and where),
     /// `step` ←/→ while focused (−1, 0, 1).
-    pub(crate) fn step_frame(&mut self, clicked: bool, press: Option<Vec2>, on_button: bool, pointer: Vec2, node: &Node, step: i32) {
+    pub(crate) fn step_frame(
+        &mut self,
+        clicked: bool,
+        press: Option<Vec2>,
+        on_button: bool,
+        pointer: Vec2,
+        node: &Node,
+        step: i32,
+    ) {
         self.changed = false;
         let before = self.selected;
         self.hovered = self.option_at(node, pointer);
@@ -1173,19 +1237,34 @@ impl BorderRadius {
     /// Every corner by `r`.
     #[must_use]
     pub const fn all(r: f32) -> Self {
-        Self { top_left: r, top_right: r, bottom_right: r, bottom_left: r }
+        Self {
+            top_left: r,
+            top_right: r,
+            bottom_right: r,
+            bottom_left: r,
+        }
     }
 
     /// Each corner its own, in CSS's order: top left, top right, bottom right, bottom left.
     #[must_use]
     pub const fn new(top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32) -> Self {
-        Self { top_left, top_right, bottom_right, bottom_left }
+        Self {
+            top_left,
+            top_right,
+            bottom_right,
+            bottom_left,
+        }
     }
 
     /// The four, in that order (`x` top left … `w` bottom left).
     #[must_use]
     pub fn to_vec4(self) -> Vec4 {
-        Vec4::new(self.top_left, self.top_right, self.bottom_right, self.bottom_left)
+        Vec4::new(
+            self.top_left,
+            self.top_right,
+            self.bottom_right,
+            self.bottom_left,
+        )
     }
 }
 
@@ -1195,24 +1274,40 @@ impl BorderRadius {
 #[serde(untagged)]
 enum RadiusRepr {
     All(f32),
-    Corners { top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32 },
+    Corners {
+        top_left: f32,
+        top_right: f32,
+        bottom_right: f32,
+        bottom_left: f32,
+    },
 }
 
 impl From<RadiusRepr> for BorderRadius {
     fn from(r: RadiusRepr) -> Self {
         match r {
             RadiusRepr::All(v) => Self::all(v),
-            RadiusRepr::Corners { top_left, top_right, bottom_right, bottom_left } => Self::new(top_left, top_right, bottom_right, bottom_left),
+            RadiusRepr::Corners {
+                top_left,
+                top_right,
+                bottom_right,
+                bottom_left,
+            } => Self::new(top_left, top_right, bottom_right, bottom_left),
         }
     }
 }
 
 impl From<BorderRadius> for RadiusRepr {
     fn from(r: BorderRadius) -> Self {
-        if r.top_left == r.top_right && r.top_left == r.bottom_right && r.top_left == r.bottom_left {
+        if r.top_left == r.top_right && r.top_left == r.bottom_right && r.top_left == r.bottom_left
+        {
             RadiusRepr::All(r.top_left)
         } else {
-            RadiusRepr::Corners { top_left: r.top_left, top_right: r.top_right, bottom_right: r.bottom_right, bottom_left: r.bottom_left }
+            RadiusRepr::Corners {
+                top_left: r.top_left,
+                top_right: r.top_right,
+                bottom_right: r.bottom_right,
+                bottom_left: r.bottom_left,
+            }
         }
     }
 }
@@ -1243,27 +1338,51 @@ impl BackgroundGradient {
     /// `top` at the top edge to `bottom` at the bottom.
     #[must_use]
     pub fn vertical(top: Vec4, bottom: Vec4) -> Self {
-        Self { from: top, to: bottom, horizontal: false, radial: None, angle: None }
+        Self {
+            from: top,
+            to: bottom,
+            horizontal: false,
+            radial: None,
+            angle: None,
+        }
     }
 
     /// `centre` at `at` (fractions of the box) to `edge` at the farthest corner, in an ellipse of the box's
     /// shape.
     #[must_use]
     pub fn radial(at: Vec2, centre: Vec4, edge: Vec4) -> Self {
-        Self { from: centre, to: edge, horizontal: false, radial: Some(at), angle: None }
+        Self {
+            from: centre,
+            to: edge,
+            horizontal: false,
+            radial: Some(at),
+            angle: None,
+        }
     }
 
     /// `left` at the left edge to `right` at the right.
     #[must_use]
     pub fn horizontal(left: Vec4, right: Vec4) -> Self {
-        Self { from: left, to: right, horizontal: true, radial: None, angle: None }
+        Self {
+            from: left,
+            to: right,
+            horizontal: true,
+            radial: None,
+            angle: None,
+        }
     }
 
     /// `from` to `to` along `deg` degrees — CSS's `linear-gradient(<deg>deg, from, to)`: 0 upwards, 90 to the
     /// right, 180 downwards; the corners the line points away from and to get the end colours.
     #[must_use]
     pub fn linear(deg: f32, from: Vec4, to: Vec4) -> Self {
-        Self { from, to, horizontal: false, radial: None, angle: Some(deg) }
+        Self {
+            from,
+            to,
+            horizontal: false,
+            radial: None,
+            angle: Some(deg),
+        }
     }
 }
 
@@ -1343,7 +1462,9 @@ pub struct ContentSize(pub Vec2);
 /// the draw wraps it) once the renderer has faces; a test without a renderer installs one over a
 /// `FontLibrary` of its own.
 #[derive(Clone)]
-pub struct ContentMeasure(pub std::sync::Arc<dyn Fn(&gizmo_core::World, gizmo_core::Entity) -> Option<Vec2> + Send + Sync>);
+pub struct ContentMeasure(
+    pub std::sync::Arc<dyn Fn(&gizmo_core::World, gizmo_core::Entity) -> Option<Vec2> + Send + Sync>,
+);
 
 impl std::fmt::Debug for ContentMeasure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1382,7 +1503,19 @@ pub struct UiCursor(pub gizmo_core::window::CursorShape);
 /// clicks reach the buttons beneath. Now layers paint low to high (backgrounds, then labels, per
 /// layer) and only the highest layer under the cursor is hovered. Within one layer the old rule
 /// holds — overlapping nodes on the same layer are the author's to separate.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct ZIndex(pub i32);
 
 /// Scrolls a node's children: they are laid out as usual, then moved up (and left) by
@@ -1448,7 +1581,17 @@ const FLICK_DECAY_PER_SECOND: f32 = 0.05;
 
 impl Default for Scroll {
     fn default() -> Self {
-        Self { offset: Vec2::ZERO, speed: 40.0, bar: None, max: Vec2::ZERO, barred: false, bar_px: 0.0, grab: None, flick: None, velocity: 0.0 }
+        Self {
+            offset: Vec2::ZERO,
+            speed: 40.0,
+            bar: None,
+            max: Vec2::ZERO,
+            barred: false,
+            bar_px: 0.0,
+            grab: None,
+            flick: None,
+            velocity: 0.0,
+        }
     }
 }
 
@@ -1472,7 +1615,11 @@ impl Scrollbar {
     /// A strip `width` wide with a `thumb`-coloured thumb of `radius` corners.
     #[must_use]
     pub fn new(width: f32, thumb: Vec4, radius: f32) -> Self {
-        Self { width, thumb, radius }
+        Self {
+            width,
+            thumb,
+            radius,
+        }
     }
 }
 
@@ -1521,7 +1668,10 @@ impl Scroll {
     /// classic bar, the whole box for the overlay.
     fn track(&self, node: &Node) -> (f32, f32) {
         if self.bar_shown() && self.bar_px > 0.0 {
-            (node.position.y + node.border.y, (node.size.y - node.border.y - node.border.w).max(1.0))
+            (
+                node.position.y + node.border.y,
+                (node.size.y - node.border.y - node.border.w).max(1.0),
+            )
         } else {
             (node.position.y, node.size.y)
         }
@@ -1539,7 +1689,9 @@ impl Scroll {
         if self.bar_shown() && self.bar_px > 0.0 {
             let w = self.bar_px;
             let (top, track) = self.track(node);
-            let length = (track * track / (track + self.max.y)).max(track.min(2.0 * w)).min(track);
+            let length = (track * track / (track + self.max.y))
+                .max(track.min(2.0 * w))
+                .min(track);
             let y = top + (track - length) * (self.offset.y / self.max.y).clamp(0.0, 1.0);
             let x = node.position.x + node.size.x - node.border.z - w;
             return Some((Vec2::new(x, y), Vec2::new(w, length)));
@@ -1556,7 +1708,11 @@ impl Scroll {
     /// is only there while something overflows.
     pub(crate) fn in_bar_strip(&self, node: &Node, point: Vec2) -> bool {
         // (a classic bar's strip is the bar: the content beside it keeps its clicks)
-        let strip = if self.bar_shown() { self.bar_px + node.border.z } else { BAR_GRAB_WIDTH };
+        let strip = if self.bar_shown() {
+            self.bar_px + node.border.z
+        } else {
+            BAR_GRAB_WIDTH
+        };
         self.max.y > 0.0
             && point.x >= node.position.x + node.size.x - strip
             && point.x < node.position.x + node.size.x
@@ -1575,7 +1731,11 @@ impl Scroll {
         if pressed && self.in_bar_strip(node, pointer) {
             // On the thumb: hold it where it was taken. On the track: centre it under the pointer.
             let on_thumb = pointer.y >= at.y && pointer.y < at.y + size.y;
-            self.grab = Some(if on_thumb { pointer.y - at.y } else { size.y * 0.5 });
+            self.grab = Some(if on_thumb {
+                pointer.y - at.y
+            } else {
+                size.y * 0.5
+            });
         }
         if !held {
             self.grab = None;
@@ -1594,7 +1754,11 @@ impl Scroll {
     /// follows the finger; let go, it keeps sliding at the finger's last speed, decaying.
     pub(crate) fn flick_frame(&mut self, pressed: bool, held: bool, y: f32, dt: f32) {
         if pressed && self.grab.is_none() {
-            self.flick = Some(Flick { start: y, last: y, scrolling: false });
+            self.flick = Some(Flick {
+                start: y,
+                last: y,
+                scrolling: false,
+            });
             self.velocity = 0.0;
         }
         match self.flick.as_mut() {
@@ -1617,9 +1781,13 @@ impl Scroll {
             None => {
                 // Sliding on after a flick.
                 if self.velocity != 0.0 && dt > 0.0 {
-                    self.offset.y = (self.offset.y + self.velocity * dt).clamp(0.0, self.max.y.max(0.0));
+                    self.offset.y =
+                        (self.offset.y + self.velocity * dt).clamp(0.0, self.max.y.max(0.0));
                     self.velocity *= FLICK_DECAY_PER_SECOND.powf(dt);
-                    if self.velocity.abs() < 5.0 || self.offset.y <= 0.0 || self.offset.y >= self.max.y {
+                    if self.velocity.abs() < 5.0
+                        || self.offset.y <= 0.0
+                        || self.offset.y >= self.max.y
+                    {
                         self.velocity = 0.0;
                     }
                 }
@@ -1667,7 +1835,36 @@ pub struct UiRoot;
 /// pointer or the world. Ignored on a node with a parent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SafeAreaRoot;
-gizmo_core::impl_component!(Style, Node, Interaction, Clicked, DoubleClicked, BackgroundColor, UiRoot, SafeAreaRoot, ClipContent, ZIndex, Scroll, Drag, DropTarget, Slider, ProgressBar, Toggle, Dropdown, Tooltip, BorderColor, BorderRadius, BackgroundGradient, BoxShadow, ContentSize, BackdropBlur, UiCursor, Outline, BorderStyle, BorderArc);
+gizmo_core::impl_component!(
+    Style,
+    Node,
+    Interaction,
+    Clicked,
+    DoubleClicked,
+    BackgroundColor,
+    UiRoot,
+    SafeAreaRoot,
+    ClipContent,
+    ZIndex,
+    Scroll,
+    Drag,
+    DropTarget,
+    Slider,
+    ProgressBar,
+    Toggle,
+    Dropdown,
+    Tooltip,
+    BorderColor,
+    BorderRadius,
+    BackgroundGradient,
+    BoxShadow,
+    ContentSize,
+    BackdropBlur,
+    UiCursor,
+    Outline,
+    BorderStyle,
+    BorderArc
+);
 
 #[cfg(test)]
 mod tests {
@@ -1699,7 +1896,10 @@ mod tests {
     fn style_is_copy_plain_old_data() {
         fn assert_copy<T: Copy>() {}
         assert_copy::<Style>();
-        let a = Style { width: Val::Px(3.0), ..Default::default() };
+        let a = Style {
+            width: Val::Px(3.0),
+            ..Default::default()
+        };
         let b = a; // copy, not move
         assert_eq!(a, b);
         assert_eq!(a.width, Val::Px(3.0));
@@ -1719,7 +1919,10 @@ mod tests {
         assert_eq!(s.flex_direction, FlexDirection::Row);
         assert_eq!(s.flex_wrap, FlexWrap::NoWrap);
         assert_eq!(s.flex_grow, 0.0);
-        assert_eq!(s.flex_shrink, 1.0, "CSS default is 1.0; 0.0 would disable shrinking");
+        assert_eq!(
+            s.flex_shrink, 1.0,
+            "CSS default is 1.0; 0.0 would disable shrinking"
+        );
         assert_eq!(s.flex_basis, Val::Auto);
         assert_eq!(s.width, Val::Auto);
         assert_eq!(s.aspect_ratio, None);
@@ -1743,7 +1946,12 @@ mod tests {
         assert_ne!(UiRect::default(), UiRect::AUTO);
         assert_eq!(
             UiRect::axes(Val::Px(4.0), Val::Percent(10.0)),
-            UiRect::new(Val::Px(4.0), Val::Px(4.0), Val::Percent(10.0), Val::Percent(10.0))
+            UiRect::new(
+                Val::Px(4.0),
+                Val::Px(4.0),
+                Val::Percent(10.0),
+                Val::Percent(10.0)
+            )
         );
     }
 }
@@ -1756,8 +1964,14 @@ mod radius_tests {
     /// were apart, reads that number back as four, and keeps four that differ as four.
     #[test]
     fn a_border_radius_reads_one_number_or_four_corners() {
-        assert_eq!(serde_json::to_string(&BorderRadius::all(8.0)).unwrap(), "8.0");
-        assert_eq!(serde_json::from_str::<BorderRadius>("8.0").unwrap(), BorderRadius::all(8.0));
+        assert_eq!(
+            serde_json::to_string(&BorderRadius::all(8.0)).unwrap(),
+            "8.0"
+        );
+        assert_eq!(
+            serde_json::from_str::<BorderRadius>("8.0").unwrap(),
+            BorderRadius::all(8.0)
+        );
         let tab = BorderRadius::new(0.0, 0.0, 8.0, 8.0);
         let json = serde_json::to_string(&tab).unwrap();
         assert_eq!(serde_json::from_str::<BorderRadius>(&json).unwrap(), tab);

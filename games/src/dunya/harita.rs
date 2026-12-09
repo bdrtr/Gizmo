@@ -48,11 +48,26 @@ pub(super) fn build(world: &mut World, font: FontId) -> Map {
     let me = world.spawn_bundle((Text::pinned_at("↑", font, 24.0, at(0.5, 0.5), Vec2::ZERO)
         .with_anchor(TextAnchor::Center)
         .with_color(Vec4::new(1.0, 0.35, 0.2, 1.0)),));
-    let title = world.spawn_bundle((Text::pinned_at("Harita · M", font, 15.0, at(0.0, 1.0), Vec2::new(4.0, 2.0)),));
+    let title = world.spawn_bundle((Text::pinned_at(
+        "Harita · M",
+        font,
+        15.0,
+        at(0.0, 1.0),
+        Vec2::new(4.0, 2.0),
+    ),));
     let marks = (0..MARKS)
-        .map(|_| world.spawn_bundle((Text::pinned_at("", font, 17.0, at(0.0, 0.0), Vec2::ZERO).with_anchor(TextAnchor::Center),)))
+        .map(|_| {
+            world.spawn_bundle((Text::pinned_at("", font, 17.0, at(0.0, 0.0), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center),))
+        })
         .collect();
-    Map { camera, me, title, marks, shown: true }
+    Map {
+        camera,
+        me,
+        title,
+        marks,
+        shown: true,
+    }
 }
 
 fn set_mark(world: &mut World, e: Entity, label: &str, at: Vec2, offset: Vec2, colour: Vec4) {
@@ -76,11 +91,15 @@ pub(super) fn update(world: &mut World, map: &mut Map, me: Vec3, heading: Vec3, 
     }
     let (eye, turn) = {
         let mut ts = world.query_mut::<&mut Transform>();
-        let Some(mut t) = ts.get_mut(map.camera) else { return };
+        let Some(mut t) = ts.get_mut(map.camera) else {
+            return;
+        };
         t.position = Vec3::new(me.x, me.y + 160.0, me.z);
         (t.position, t.rotation)
     };
-    let window = world.get_resource::<WindowInfo>().map(|w| Vec2::new(w.width, w.height));
+    let window = world
+        .get_resource::<WindowInfo>()
+        .map(|w| Vec2::new(w.width, w.height));
     let size = window.map(|w| Vec2::new(w.x * VIEW.width, w.y * VIEW.height));
     // Yürüdüğün yön, sekiz okun biriyle (kuzey yukarıda).
     let arrows = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"];
@@ -88,7 +107,14 @@ pub(super) fn update(world: &mut World, map: &mut Map, me: Vec3, heading: Vec3, 
     let k = ((angle / std::f32::consts::TAU * 8.0).round() as i32).rem_euclid(8) as usize;
     let me_label = if map.shown { arrows[k] } else { "" };
     let centre = Vec2::new(VIEW.x + VIEW.width * 0.5, VIEW.y + VIEW.height * 0.5);
-    set_mark(world, map.me, me_label, centre, Vec2::ZERO, Vec4::new(1.0, 0.35, 0.2, 1.0));
+    set_mark(
+        world,
+        map.me,
+        me_label,
+        centre,
+        Vec2::ZERO,
+        Vec4::new(1.0, 0.35, 0.2, 1.0),
+    );
     if let Some(mut t) = world.query_mut::<&mut Text>().get_mut(map.title) {
         let want = if map.shown { "Harita · M" } else { "" };
         if t.content != want {
@@ -106,7 +132,10 @@ pub(super) fn update(world: &mut World, map: &mut Map, me: Vec3, heading: Vec3, 
                 found.push(("*", t.position, Vec4::new(0.35, 0.95, 1.0, 1.0)));
             }
         }
-        let active: Vec<ChunkCoord> = world.get_resource::<ChunkManager>().map(|m| m.active_chunks.iter().copied().collect()).unwrap_or_default();
+        let active: Vec<ChunkCoord> = world
+            .get_resource::<ChunkManager>()
+            .map(|m| m.active_chunks.iter().copied().collect())
+            .unwrap_or_default();
         for coord in active {
             if let Some(v) = super::canli::village_at(coord) {
                 if near(v) {
@@ -114,7 +143,10 @@ pub(super) fn update(world: &mut World, map: &mut Map, me: Vec3, heading: Vec3, 
                 }
             }
         }
-        for (_, t) in world.query::<(&gizmo::physics::BoatController, &Transform)>().iter() {
+        for (_, t) in world
+            .query::<(&gizmo::physics::BoatController, &Transform)>()
+            .iter()
+        {
             if near(t.position) {
                 found.push(("~", t.position, Vec4::new(0.95, 0.95, 1.0, 1.0)));
             }
@@ -132,13 +164,29 @@ pub(super) fn update(world: &mut World, map: &mut Map, me: Vec3, heading: Vec3, 
             _ => None,
         };
         match placed {
-            Some((label, px, colour)) => set_mark(world, e, label, Vec2::new(VIEW.x, VIEW.y), px, colour),
-            None => set_mark(world, e, "", Vec2::new(VIEW.x, VIEW.y), Vec2::ZERO, Vec4::ONE),
+            Some((label, px, colour)) => {
+                set_mark(world, e, label, Vec2::new(VIEW.x, VIEW.y), px, colour)
+            }
+            None => set_mark(
+                world,
+                e,
+                "",
+                Vec2::new(VIEW.x, VIEW.y),
+                Vec2::ZERO,
+                Vec4::ONE,
+            ),
         }
     }
 }
 
 /// Sınama için: haritada bu kare kaç işaret görünüyor.
 pub(super) fn shown_marks(world: &World, map: &Map) -> usize {
-    map.marks.iter().filter(|e| world.get::<Text>(**e).is_some_and(|t| !t.content.is_empty())).count()
+    map.marks
+        .iter()
+        .filter(|e| {
+            world
+                .get::<Text>(**e)
+                .is_some_and(|t| !t.content.is_empty())
+        })
+        .count()
 }

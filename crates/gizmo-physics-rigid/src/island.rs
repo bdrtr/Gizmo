@@ -1,10 +1,10 @@
+use gizmo_physics_core::BodyHandle;
 /// Island-Based Parallel Solver
 ///
 /// Splits the physics world into connected components (islands).
 /// Islands that are independent of each other are solved in parallel with Rayon by PhysicsWorld.
 /// Islands that are not moving go to sleep and are skipped entirely.
 use gizmo_physics_core::ContactManifold;
-use gizmo_physics_core::BodyHandle;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Island veri yapısı
@@ -62,17 +62,23 @@ impl IslandManager {
     ) -> (Vec<Island>, Vec<Option<usize>>) {
         let mut node: rustc_hash::FxHashMap<u32, usize> = rustc_hash::FxHashMap::default();
         node.reserve(manifolds.len());
-        let node_of = |body: BodyHandle, parent: &mut Vec<usize>, rank: &mut Vec<u8>| -> Option<usize> {
-            if !entity_is_dynamic(body) {
-                return None;
-            }
-            Some(*node.entry(body.id()).or_insert_with(|| {
-                parent.push(parent.len());
-                rank.push(0);
-                parent.len() - 1
-            }))
-        };
-        Self::build(manifolds.iter().map(|m| [m.entity_a, m.entity_b]), manifolds.len(), joints, node_of)
+        let node_of =
+            |body: BodyHandle, parent: &mut Vec<usize>, rank: &mut Vec<u8>| -> Option<usize> {
+                if !entity_is_dynamic(body) {
+                    return None;
+                }
+                Some(*node.entry(body.id()).or_insert_with(|| {
+                    parent.push(parent.len());
+                    rank.push(0);
+                    parent.len() - 1
+                }))
+            };
+        Self::build(
+            manifolds.iter().map(|m| [m.entity_a, m.entity_b]),
+            manifolds.len(),
+            joints,
+            node_of,
+        )
     }
 
     /// [`build_islands_with_joints`](Self::build_islands_with_joints) for manifolds and joints
@@ -186,12 +192,18 @@ impl IslandManager {
                     let root = find(&mut parent, *k);
                     if island_of_root[root] == usize::MAX {
                         island_of_root[root] = islands.len();
-                        islands.push(Island { manifold_indices: Vec::new(), sleeping: false });
+                        islands.push(Island {
+                            manifold_indices: Vec::new(),
+                            sleeping: false,
+                        });
                     }
                     island_of_root[root]
                 }
                 None => {
-                    islands.push(Island { manifold_indices: Vec::new(), sleeping: false });
+                    islands.push(Island {
+                        manifold_indices: Vec::new(),
+                        sleeping: false,
+                    });
                     islands.len() - 1
                 }
             };
@@ -253,7 +265,12 @@ impl IslandManager {
         }
         let mut groups: Vec<(Vec<ContactManifold>, Vec<T>)> = islands
             .iter()
-            .map(|island| (Vec::with_capacity(island.manifold_indices.len()), Vec::with_capacity(island.manifold_indices.len())))
+            .map(|island| {
+                (
+                    Vec::with_capacity(island.manifold_indices.len()),
+                    Vec::with_capacity(island.manifold_indices.len()),
+                )
+            })
             .collect();
         // In manifold order, which is each island's (its `manifold_indices` are ascending).
         for ((island, manifold), end) in island_of.into_iter().zip(manifolds).zip(ends) {
@@ -415,9 +432,9 @@ impl PhysicsMetrics {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gizmo_physics_core::{ContactManifold, ContactPoint};
-    use gizmo_physics_core::BodyHandle;
     use gizmo_math::Vec3;
+    use gizmo_physics_core::BodyHandle;
+    use gizmo_physics_core::{ContactManifold, ContactPoint};
 
     fn make_manifold(ea: u32, eb: u32) -> ContactManifold {
         let mut m = ContactManifold::new(BodyHandle::from_id(ea), BodyHandle::from_id(eb));
@@ -453,34 +470,78 @@ mod tests {
                 make_manifold(a, if a == b { (b + 1) % 40 } else { b })
             })
             .collect();
-        let joints_by_id = [Some((3u32, 17u32)), None, Some((22, 9)), Some((1, 2)), Some((38, 30))];
-        let pair = |j: &Option<(u32, u32)>| j.map(|(a, b)| (BodyHandle::from_id(a), BodyHandle::from_id(b)));
+        let joints_by_id = [
+            Some((3u32, 17u32)),
+            None,
+            Some((22, 9)),
+            Some((1, 2)),
+            Some((38, 30)),
+        ];
+        let pair = |j: &Option<(u32, u32)>| {
+            j.map(|(a, b)| (BodyHandle::from_id(a), BodyHandle::from_id(b)))
+        };
         let joints: Vec<_> = joints_by_id.iter().map(pair).collect();
-        let (by_id, joint_by_id) = IslandManager::build_islands_with_joints(&manifolds, &joints, &is_dyn);
+        let (by_id, joint_by_id) =
+            IslandManager::build_islands_with_joints(&manifolds, &joints, &is_dyn);
 
-        let ends: Vec<[u32; 2]> = manifolds.iter().map(|m| [row(m.entity_a.id()), row(m.entity_b.id())]).collect();
-        let joint_rows: Vec<_> = joints_by_id.iter().map(|j| j.map(|(a, b)| (row(a), row(b)))).collect();
+        let ends: Vec<[u32; 2]> = manifolds
+            .iter()
+            .map(|m| [row(m.entity_a.id()), row(m.entity_b.id())])
+            .collect();
+        let joint_rows: Vec<_> = joints_by_id
+            .iter()
+            .map(|j| j.map(|(a, b)| (row(a), row(b))))
+            .collect();
         let dynamic_row = |r: usize| (0..40u32).any(|id| row(id) as usize == r && id >= 5);
-        let (by_index, joint_by_index) = IslandManager::build_islands_by_index(ends.iter().copied(), &joint_rows, dynamic_row, 40);
+        let (by_index, joint_by_index) = IslandManager::build_islands_by_index(
+            ends.iter().copied(),
+            &joint_rows,
+            dynamic_row,
+            40,
+        );
 
-        assert!(by_id.len() > 3, "the graph should break into several islands, got {}", by_id.len());
+        assert!(
+            by_id.len() > 3,
+            "the graph should break into several islands, got {}",
+            by_id.len()
+        );
         assert_eq!(
-            by_id.iter().map(|i| i.manifold_indices.clone()).collect::<Vec<_>>(),
-            by_index.iter().map(|i| i.manifold_indices.clone()).collect::<Vec<_>>()
+            by_id
+                .iter()
+                .map(|i| i.manifold_indices.clone())
+                .collect::<Vec<_>>(),
+            by_index
+                .iter()
+                .map(|i| i.manifold_indices.clone())
+                .collect::<Vec<_>>()
         );
         assert_eq!(joint_by_id, joint_by_index);
 
         let pairs_of = |groups: Vec<Vec<ContactManifold>>| -> Vec<Vec<(u32, u32)>> {
-            groups.into_iter().map(|g| g.iter().map(|m| (m.entity_a.id(), m.entity_b.id())).collect()).collect()
+            groups
+                .into_iter()
+                .map(|g| {
+                    g.iter()
+                        .map(|m| (m.entity_a.id(), m.entity_b.id()))
+                        .collect()
+                })
+                .collect()
         };
         let split_by_id = pairs_of(IslandManager::split_manifolds(manifolds.clone(), &by_id));
         let split = IslandManager::split_by_island(manifolds, ends, &by_index);
         for (group, group_ends) in &split {
             for (m, end) in group.iter().zip(group_ends) {
-                assert_eq!(*end, [row(m.entity_a.id()), row(m.entity_b.id())], "an end travelled with another manifold");
+                assert_eq!(
+                    *end,
+                    [row(m.entity_a.id()), row(m.entity_b.id())],
+                    "an end travelled with another manifold"
+                );
             }
         }
-        assert_eq!(split_by_id, pairs_of(split.into_iter().map(|(g, _)| g).collect()));
+        assert_eq!(
+            split_by_id,
+            pairs_of(split.into_iter().map(|(g, _)| g).collect())
+        );
     }
 
     #[test]
@@ -513,8 +574,16 @@ mod tests {
         // 1 rests on the ground (0), 3 on it too; 1–2 and 2–3 are joints, 2 touches nothing.
         let manifolds = vec![make_manifold(0, 1), make_manifold(0, 3)];
         let is_dyn = |e: BodyHandle| e.id() != 0;
-        assert_eq!(IslandManager::build_islands(&manifolds, &is_dyn).len(), 2, "without the joints, two islands");
-        let (islands, of_joint) = IslandManager::build_islands_with_joints(&manifolds, &[pair(1, 2), pair(2, 3)], &is_dyn);
+        assert_eq!(
+            IslandManager::build_islands(&manifolds, &is_dyn).len(),
+            2,
+            "without the joints, two islands"
+        );
+        let (islands, of_joint) = IslandManager::build_islands_with_joints(
+            &manifolds,
+            &[pair(1, 2), pair(2, 3)],
+            &is_dyn,
+        );
         assert_eq!(islands.len(), 1, "the chain joins them");
         assert_eq!(islands[0].manifold_indices, vec![0, 1]);
         assert_eq!(of_joint, vec![Some(0), Some(0)]);
@@ -524,14 +593,23 @@ mod tests {
     /// island, and the contacts' islands are exactly `build_islands`'.
     #[test]
     fn a_joint_no_contact_reaches_is_in_no_island() {
-        let manifolds = vec![make_manifold(0, 1), make_manifold(2, 3), make_manifold(0, 3)];
+        let manifolds = vec![
+            make_manifold(0, 1),
+            make_manifold(2, 3),
+            make_manifold(0, 3),
+        ];
         let is_dyn = |e: BodyHandle| e.id() != 0;
         // 5 hangs from the static 0 on a joint, and 6–7 swing together; neither touches anything.
-        let (islands, of_joint) = IslandManager::build_islands_with_joints(&manifolds, &[pair(0, 5), None, pair(6, 7)], &is_dyn);
+        let (islands, of_joint) = IslandManager::build_islands_with_joints(
+            &manifolds,
+            &[pair(0, 5), None, pair(6, 7)],
+            &is_dyn,
+        );
         assert_eq!(islands, IslandManager::build_islands(&manifolds, &is_dyn));
         assert_eq!(of_joint, vec![None, None, None]);
         // A joint to a static body is its dynamic body's.
-        let (_, of_joint) = IslandManager::build_islands_with_joints(&manifolds, &[pair(0, 1)], &is_dyn);
+        let (_, of_joint) =
+            IslandManager::build_islands_with_joints(&manifolds, &[pair(0, 1)], &is_dyn);
         assert_eq!(of_joint, vec![Some(0)]);
     }
 

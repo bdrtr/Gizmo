@@ -40,8 +40,8 @@ impl Default for AnalysisConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            history_frames: 300,   // ~5 sn @ 60fps
-            metric_history: 1024,  // metrik başına ~17 sn @ 60fps
+            history_frames: 300,  // ~5 sn @ 60fps
+            metric_history: 1024, // metrik başına ~17 sn @ 60fps
             detailed_archetypes: true,
         }
     }
@@ -266,13 +266,20 @@ mod tests {
         }
         assert_eq!(a.frame(), 3);
         assert_eq!(a.history().count(), 3);
-        assert_eq!(a.last().unwrap().frame, 2, "last snapshot carries the newest frame index");
+        assert_eq!(
+            a.last().unwrap().frame,
+            2,
+            "last snapshot carries the newest frame index"
+        );
     }
 
     #[test]
     fn disabled_config_makes_collect_a_noop() {
         let w = world_with(1);
-        let mut a = Analyzer::with_config(AnalysisConfig { enabled: false, ..Default::default() });
+        let mut a = Analyzer::with_config(AnalysisConfig {
+            enabled: false,
+            ..Default::default()
+        });
         a.collect(&w);
         a.collect(&w);
         assert_eq!(a.frame(), 0);
@@ -283,7 +290,10 @@ mod tests {
     #[test]
     fn history_ring_is_bounded_and_keeps_newest() {
         let w = world_with(1);
-        let mut a = Analyzer::with_config(AnalysisConfig { history_frames: 2, ..Default::default() });
+        let mut a = Analyzer::with_config(AnalysisConfig {
+            history_frames: 2,
+            ..Default::default()
+        });
         for _ in 0..5 {
             a.collect(&w);
         }

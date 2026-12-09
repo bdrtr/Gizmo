@@ -48,7 +48,10 @@ impl Collector for EcsCollector {
             ("entities", out.ecs.entities as f64),
             ("archetypes", out.ecs.archetypes as f64),
             ("non_empty_archetypes", out.ecs.non_empty_archetypes as f64),
-            ("registered_components", out.ecs.registered_components as f64),
+            (
+                "registered_components",
+                out.ecs.registered_components as f64,
+            ),
             ("resources", out.ecs.resources as f64),
             ("component_bytes", out.ecs.component_bytes as f64),
         ] {
@@ -94,11 +97,16 @@ mod tests {
     #[test]
     fn collect_populates_ecs_stats_and_metric_group() {
         let w = world_with_two_archetypes();
-        let mut c = EcsCollector { detailed_archetypes: true };
+        let mut c = EcsCollector {
+            detailed_archetypes: true,
+        };
         let mut snap = FrameSnapshot::default();
         c.collect(&w, &mut snap);
 
-        assert_eq!(snap.ecs.entities, 3, "3 live entities across both archetypes");
+        assert_eq!(
+            snap.ecs.entities, 3,
+            "3 live entities across both archetypes"
+        );
         assert_eq!(snap.ecs.non_empty_archetypes, 2);
 
         // The high-level counts are mirrored into the "ecs" metric group as a time series.
@@ -112,15 +120,25 @@ mod tests {
     fn detailed_flag_toggles_archetype_table_only() {
         let w = world_with_two_archetypes();
 
-        let mut detailed = EcsCollector { detailed_archetypes: true };
+        let mut detailed = EcsCollector {
+            detailed_archetypes: true,
+        };
         let mut s1 = FrameSnapshot::default();
         detailed.collect(&w, &mut s1);
-        assert!(!s1.archetypes.is_empty(), "detailed run fills the archetype table");
+        assert!(
+            !s1.archetypes.is_empty(),
+            "detailed run fills the archetype table"
+        );
 
-        let mut brief = EcsCollector { detailed_archetypes: false };
+        let mut brief = EcsCollector {
+            detailed_archetypes: false,
+        };
         let mut s2 = FrameSnapshot::default();
         brief.collect(&w, &mut s2);
-        assert!(s2.archetypes.is_empty(), "brief run leaves the archetype table empty");
+        assert!(
+            s2.archetypes.is_empty(),
+            "brief run leaves the archetype table empty"
+        );
         // ...but the top-level stats + metric group are present either way.
         assert_eq!(s2.ecs.entities, 3);
         assert_eq!(s2.metric("ecs", "entities"), Some(3.0));

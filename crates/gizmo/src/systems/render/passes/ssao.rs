@@ -70,5 +70,4 @@ pub fn record_ssao(encoder: &mut wgpu::CommandEncoder, renderer: &Renderer) {
         pass.set_bind_group(0, &ssao.apply_bind_group, &[]);
         pass.draw(0..3, 0..1);
     }
-
 }

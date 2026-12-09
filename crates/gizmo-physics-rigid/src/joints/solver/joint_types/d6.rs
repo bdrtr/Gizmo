@@ -5,7 +5,6 @@
 use super::super::*;
 
 impl JointSolver {
-
     /// Generic 6-DOF joint: for each of 3 linear + 3 angular DOFs (in the joint `frame`),
     /// Locked drives the relative motion to zero, Limited clamps it to `[lower, upper]`,
     /// Free leaves it. Composed entirely from the 1-DOF constraint primitives, so Fixed
@@ -53,9 +52,22 @@ impl JointSolver {
                 }
             };
             self.apply_linear_constraint_soft(
-                    rigid_bodies, transforms, velocities, idx_a, idx_b, axis_w, r_a, r_b, error,
-                    dt, lo_clamp, hi_clamp, compliance, &mut joint.scratch, row::LIN + i,
-                );
+                rigid_bodies,
+                transforms,
+                velocities,
+                idx_a,
+                idx_b,
+                axis_w,
+                r_a,
+                r_b,
+                error,
+                dt,
+                lo_clamp,
+                hi_clamp,
+                compliance,
+                &mut joint.scratch,
+                row::LIN + i,
+            );
         }
 
         // ── Angular DOFs (small-angle rotation vector projected onto the frame axes) ──
@@ -106,11 +118,21 @@ impl JointSolver {
                 }
             };
             self.apply_angular_constraint_soft(
-                    rigid_bodies, transforms, velocities, idx_a, idx_b, axis_w, error, dt,
-                    lo_clamp, hi_clamp, compliance, &mut joint.scratch, row::ANG + i,
-                );
+                rigid_bodies,
+                transforms,
+                velocities,
+                idx_a,
+                idx_b,
+                axis_w,
+                error,
+                dt,
+                lo_clamp,
+                hi_clamp,
+                compliance,
+                &mut joint.scratch,
+                row::ANG + i,
+            );
         }
-
     }
 
     /// Force-based per-axis DRIVES for a D6 joint (motor + spring), applied once per step
@@ -158,8 +180,18 @@ impl JointSolver {
             let v_a = velocities[idx_a].linear + velocities[idx_a].angular.cross(r_a);
             let v_b = velocities[idx_b].linear + velocities[idx_b].angular.cross(r_b);
             let rel_vel = (v_b - v_a).dot(axis_w);
-            let limit = if dr.max_force > 0.0 { dr.max_force } else { f32::INFINITY };
-            let k_inv = Self::linear_row_k_inv(rigid_bodies, transforms, (idx_a, idx_b), (r_a, r_b), axis_w);
+            let limit = if dr.max_force > 0.0 {
+                dr.max_force
+            } else {
+                f32::INFINITY
+            };
+            let k_inv = Self::linear_row_k_inv(
+                rigid_bodies,
+                transforms,
+                (idx_a, idx_b),
+                (r_a, r_b),
+                axis_w,
+            );
             let impulse_mag = Self::implicit_spring_impulse(
                 dr.stiffness,
                 dr.damping,
@@ -207,7 +239,11 @@ impl JointSolver {
             let angle = rvec.dot(axis_local);
             let axis_w = rot_a * axis_local;
             let ang_rel = (velocities[idx_b].angular - velocities[idx_a].angular).dot(axis_w);
-            let limit = if dr.max_force > 0.0 { dr.max_force } else { f32::INFINITY };
+            let limit = if dr.max_force > 0.0 {
+                dr.max_force
+            } else {
+                f32::INFINITY
+            };
             let k_inv = Self::angular_row_k_inv(rigid_bodies, transforms, (idx_a, idx_b), axis_w);
             let torque_impulse = -Self::implicit_spring_impulse(
                 dr.stiffness,

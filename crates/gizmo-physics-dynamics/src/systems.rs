@@ -33,10 +33,10 @@
 //!   `Vec` each step (`gather_colliders`) and scans it. Same defect, different fix (a capsule
 //!   sweep, not a ray); tracked as a follow-up.
 
-use gizmo_core::Entity;
 use gizmo_core::component::IsDeleted;
 use gizmo_core::query::Without;
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 use gizmo_physics_core::components::{CharacterController, FighterController};
 use gizmo_physics_core::{BodyHandle, Collider, Transform};
 use gizmo_physics_rigid::components::{RigidBody, Velocity};
@@ -179,7 +179,13 @@ pub fn vehicle_controller_system(world: &World, dt: f32) {
     // one is live. The read-only `gather_colliders` query above (fallback path only)
     // was already dropped, so there is no overlapping `&`/`&mut` on `Transform` either.
     let query = unsafe {
-        world.query_filtered_unchecked::<(Entity, &mut VehicleController, &mut RigidBody, &Transform, &mut Velocity), Without<IsDeleted>>()
+        world.query_filtered_unchecked::<(
+            Entity,
+            &mut VehicleController,
+            &mut RigidBody,
+            &Transform,
+            &mut Velocity,
+        ), Without<IsDeleted>>()
     };
     {
         let mut query = query;
@@ -224,7 +230,10 @@ pub fn character_controller_system(world: &World, dt: f32) {
 
     let all_colliders = gather_colliders(world);
     // Every collider's world box once for the step, not once per character.
-    let boxes: Vec<gizmo_math::Aabb> = all_colliders.iter().map(|(_, t, c)| c.compute_aabb(t.position, t.rotation)).collect();
+    let boxes: Vec<gizmo_math::Aabb> = all_colliders
+        .iter()
+        .map(|(_, t, c)| c.compute_aabb(t.position, t.rotation))
+        .collect();
     let carried = platform_carry(world, &all_colliders, &boxes, dt);
 
     // Yüzme modu için sahnenin PhysicsWorld'ünden fluid-zone batık sorgusu (yoksa hiç su → kara).
@@ -236,7 +245,13 @@ pub fn character_controller_system(world: &World, dt: f32) {
     // read-only gather query is dropped before this mutable query is opened, so
     // the `&mut Transform` here never aliases the `&Transform` used above.
     let query = unsafe {
-        world.query_filtered_unchecked::<(Entity, &mut CharacterController, &mut Transform, &mut Velocity, &Collider), Without<IsDeleted>>()
+        world.query_filtered_unchecked::<(
+            Entity,
+            &mut CharacterController,
+            &mut Transform,
+            &mut Velocity,
+            &Collider,
+        ), Without<IsDeleted>>()
     };
     // What each character walked into: `(body, unit walking direction, push force, walking
     // speed)`, applied after the character query is dropped.
@@ -252,7 +267,8 @@ pub fn character_controller_system(world: &World, dt: f32) {
             let water_surface_y = phys
                 .as_ref()
                 .and_then(|pw| pw.water_at(transform.position).map(|s| s.surface_y));
-            let walk_speed = gizmo_math::Vec3::new(kcc.target_velocity.x, 0.0, kcc.target_velocity.z).length();
+            let walk_speed =
+                gizmo_math::Vec3::new(kcc.target_velocity.x, 0.0, kcc.target_velocity.z).length();
             hits.clear();
             update_character_prefiltered(
                 BodyHandle::from_id(entity.id()),
@@ -267,7 +283,10 @@ pub fn character_controller_system(world: &World, dt: f32) {
                 &mut hits,
             );
             if kcc.push_force > 0.0 && walk_speed > 0.0 {
-                pushes.extend(hits.iter().map(|&(body, dir)| (body, dir, kcc.push_force, walk_speed)));
+                pushes.extend(
+                    hits.iter()
+                        .map(|&(body, dir)| (body, dir, kcc.push_force, walk_speed)),
+                );
             }
             char_count += 1;
         }
@@ -298,7 +317,8 @@ fn push_bodies(world: &World, pushes: &[(BodyHandle, gizmo_math::Vec3, f32, f32)
         world.query_filtered_unchecked::<(&mut RigidBody, &mut Velocity), Without<IsDeleted>>()
     };
     for &(body, dir, force, speed) in pushes {
-        let Some((mut rb, mut vel)) = bodies.entity(body.id()).and_then(|e| bodies.get_mut(e)) else {
+        let Some((mut rb, mut vel)) = bodies.entity(body.id()).and_then(|e| bodies.get_mut(e))
+        else {
             continue;
         };
         let inv_mass = rb.inv_mass();
@@ -340,8 +360,8 @@ fn platform_carry(
     boxes: &[gizmo_math::Aabb],
     dt: f32,
 ) -> Vec<(u32, gizmo_math::Vec3)> {
-    use gizmo_physics_core::raycast::{Ray, Raycast};
     use gizmo_math::Vec3;
+    use gizmo_physics_core::raycast::{Ray, Raycast};
     let mut out = Vec::new();
     let characters = world.query_filtered::<(Entity, &CharacterController, &Transform, &Collider), Without<IsDeleted>>();
     let velocities = world.query::<&Velocity>();
@@ -353,7 +373,10 @@ fn platform_carry(
         let feet = transform.position - Vec3::new(0.0, height * 0.5 - radius, 0.0);
         let ray = Ray::new(feet, Vec3::NEG_Y);
         let reach = radius + 0.1;
-        let segment = gizmo_math::Aabb { min: (feet - Vec3::Y * reach).into(), max: feet.into() };
+        let segment = gizmo_math::Aabb {
+            min: (feet - Vec3::Y * reach).into(),
+            max: feet.into(),
+        };
         let mut floor: Option<(f32, BodyHandle, Vec3)> = None;
         for ((handle, t, c), aabb) in colliders.iter().zip(boxes) {
             if handle.id() == entity.id() || c.is_trigger || !segment.intersects(*aabb) {
@@ -365,8 +388,15 @@ fn platform_carry(
                 }
             }
         }
-        let Some((d, handle, centre)) = floor else { continue };
-        let Some(v) = velocities.entity(handle.id()).and_then(|e| velocities.get(e)) else { continue };
+        let Some((d, handle, centre)) = floor else {
+            continue;
+        };
+        let Some(v) = velocities
+            .entity(handle.id())
+            .and_then(|e| velocities.get(e))
+        else {
+            continue;
+        };
         let contact = feet - Vec3::Y * d;
         let at_contact = v.linear + v.angular.cross(contact - centre);
         if at_contact != Vec3::ZERO {
@@ -411,7 +441,8 @@ pub fn fighter_frame_system(world: &World, dt: f32) {
 
     // SAFETY: exclusive `fn(&World, f32)` system — the scheduler runs it alone — and
     // `FighterController` is the only component type borrowed here, so nothing aliases.
-    let query = unsafe { world.query_filtered_unchecked::<&mut FighterController, Without<IsDeleted>>() };
+    let query =
+        unsafe { world.query_filtered_unchecked::<&mut FighterController, Without<IsDeleted>>() };
     {
         let mut query = query;
         let mut fighter_count = 0usize;
@@ -604,7 +635,10 @@ pub fn hit_detection_system(world: &World, dt: f32) {
                     continue; // your own hurtboxes are not targets
                 }
                 let victim = victim_owner.unwrap_or(victim_entity);
-                if already_hit.get(&attacker_box.owner.id()).is_some_and(|hit| hit.contains(&victim)) {
+                if already_hit
+                    .get(&attacker_box.owner.id())
+                    .is_some_and(|hit| hit.contains(&victim))
+                {
                     continue; // this move already connected with them
                 }
                 if !hit_volumes_overlap(
@@ -749,12 +783,7 @@ mod tests {
         spawn_ground(&mut world);
         let car = spawn_vehicle(&mut world, 1.0);
 
-        let start_z = world
-            .query::<&Transform>()
-            .get(car)
-            .unwrap()
-            .position
-            .z;
+        let start_z = world.query::<&Transform>().get(car).unwrap().position.z;
 
         let dt = 1.0 / 120.0;
         for _ in 0..300 {
@@ -763,7 +792,11 @@ mod tests {
         }
 
         let end = *world.query::<&Transform>().get(car).unwrap();
-        assert!(end.position.is_finite(), "vehicle position went non-finite: {:?}", end.position);
+        assert!(
+            end.position.is_finite(),
+            "vehicle position went non-finite: {:?}",
+            end.position
+        );
         assert!(
             start_z - end.position.z > 0.2,
             "vehicle should drive forward (-Z): start_z {start_z} -> end_z {} (Δ {})",
@@ -781,12 +814,7 @@ mod tests {
         spawn_ground(&mut world);
         let car = spawn_vehicle(&mut world, 1.0);
 
-        let start_z = world
-            .query::<&Transform>()
-            .get(car)
-            .unwrap()
-            .position
-            .z;
+        let start_z = world.query::<&Transform>().get(car).unwrap().position.z;
 
         let mut schedule = Schedule::new();
         schedule.add_di_system(
@@ -819,16 +847,35 @@ mod tests {
     /// hand each step, the way a game moves a kinematic body — and a character standing still on
     /// it at `(x, 0.6, 0)`: a 1.2 m capsule, feet on the top. Returns the character's position
     /// after `seconds`.
-    fn ride(linear: Vec3, angular: Vec3, with_velocity: bool, x: f32, seconds: f32) -> (Vec3, bool) {
+    fn ride(
+        linear: Vec3,
+        angular: Vec3,
+        with_velocity: bool,
+        x: f32,
+        seconds: f32,
+    ) -> (Vec3, bool) {
         let mut world = World::new();
         let p = world.spawn();
         world.add_component(p, box_collider(2.0, 0.25, 2.0));
         world.add_component(p, Transform::new(Vec3::new(0.0, -0.25, 0.0)));
         if with_velocity {
-            world.add_component(p, Velocity { linear, angular, ..Default::default() });
+            world.add_component(
+                p,
+                Velocity {
+                    linear,
+                    angular,
+                    ..Default::default()
+                },
+            );
         }
         let e = world.spawn();
-        world.add_component(e, CharacterController { is_grounded: true, ..Default::default() });
+        world.add_component(
+            e,
+            CharacterController {
+                is_grounded: true,
+                ..Default::default()
+            },
+        );
         world.add_component(e, Collider::capsule(0.3, 0.3));
         world.add_component(e, Transform::new(Vec3::new(x, 0.6, 0.0)));
         world.add_component(e, Velocity::default());
@@ -843,7 +890,11 @@ mod tests {
             character_controller_system(&world, dt);
         }
         let pos = world.query::<&Transform>().get(e).unwrap().position;
-        let grounded = world.query::<&CharacterController>().get(e).unwrap().is_grounded;
+        let grounded = world
+            .query::<&CharacterController>()
+            .get(e)
+            .unwrap()
+            .is_grounded;
         (pos, grounded)
     }
 
@@ -852,10 +903,18 @@ mod tests {
     #[test]
     fn a_moving_platform_carries_the_character_standing_on_it() {
         let (pos, grounded) = ride(Vec3::new(1.5, 0.0, 0.0), Vec3::ZERO, true, 0.0, 1.0);
-        assert!((pos.x - 1.5).abs() < 0.05, "carried 1.5 m in a second, got x = {}", pos.x);
+        assert!(
+            (pos.x - 1.5).abs() < 0.05,
+            "carried 1.5 m in a second, got x = {}",
+            pos.x
+        );
         assert!(grounded, "it fell off on the way");
         let (still, _) = ride(Vec3::new(1.5, 0.0, 0.0), Vec3::ZERO, false, 0.0, 1.0);
-        assert!(still.x.abs() < 0.05, "no velocity, nothing inherited — got x = {}", still.x);
+        assert!(
+            still.x.abs() < 0.05,
+            "no velocity, nothing inherited — got x = {}",
+            still.x
+        );
     }
 
     /// A lift keeps its passenger on it, up and down, at exactly the lift's height. The ground snap
@@ -864,10 +923,18 @@ mod tests {
     #[test]
     fn a_lift_carries_its_passenger_up_and_down() {
         let (up, grounded) = ride(Vec3::new(0.0, 1.0, 0.0), Vec3::ZERO, true, 0.0, 1.0);
-        assert!((up.y - 1.6).abs() < 0.05, "a 1 m/s lift for 1 s: centre y should be 1.6, got {}", up.y);
+        assert!(
+            (up.y - 1.6).abs() < 0.05,
+            "a 1 m/s lift for 1 s: centre y should be 1.6, got {}",
+            up.y
+        );
         assert!(grounded);
         let (down, grounded) = ride(Vec3::new(0.0, -0.8, 0.0), Vec3::ZERO, true, 0.0, 1.0);
-        assert!((down.y + 0.2).abs() < 0.05, "a 0.8 m/s descent: centre y should be -0.2, got {}", down.y);
+        assert!(
+            (down.y + 0.2).abs() < 0.05,
+            "a 0.8 m/s descent: centre y should be -0.2, got {}",
+            down.y
+        );
         assert!(grounded, "it fell instead of riding down");
     }
 
@@ -879,7 +946,10 @@ mod tests {
         let w = std::f32::consts::FRAC_PI_2;
         let (pos, _) = ride(Vec3::ZERO, Vec3::new(0.0, w, 0.0), true, 1.0, 1.0);
         // A quarter turn about +Y takes +X to −Z.
-        assert!(pos.x.abs() < 0.1 && (pos.z + 1.0).abs() < 0.1, "should be near (0, _, -1), got {pos:?}");
+        assert!(
+            pos.x.abs() < 0.1 && (pos.z + 1.0).abs() < 0.1,
+            "should be near (0, _, -1), got {pos:?}"
+        );
     }
 
     /// A KCC with an `+X` target velocity walks forward on flat ground. The KCC
@@ -906,8 +976,15 @@ mod tests {
         }
 
         let pos = world.query::<&Transform>().get(e).unwrap().position;
-        assert!(pos.is_finite(), "character position went non-finite: {pos:?}");
-        assert!(pos.x > 0.5, "character should have walked forward in +X, got x = {}", pos.x);
+        assert!(
+            pos.is_finite(),
+            "character position went non-finite: {pos:?}"
+        );
+        assert!(
+            pos.x > 0.5,
+            "character should have walked forward in +X, got x = {}",
+            pos.x
+        );
     }
 
     /// A KCC walking into a low ledge (< step_height) climbs onto it: its `y`
@@ -950,7 +1027,11 @@ mod tests {
             "character should have stepped up onto the ledge, y {start_y} -> {}",
             pos.y
         );
-        assert!(pos.x > 1.0, "character should have advanced past the step face, x = {}", pos.x);
+        assert!(
+            pos.x > 1.0,
+            "character should have advanced past the step face, x = {}",
+            pos.x
+        );
     }
 
     /// Determinism guard: on a scene with no vehicle/character components, both
@@ -1041,7 +1122,10 @@ mod tests {
             vehicle_controller_system(&world, dt); // yalnız kontrolcü; kuvvetleri Velocity'ye yazar
         }
         let v = world.query::<&Velocity>().get(car).unwrap().linear;
-        assert!(v.is_finite(), "PhysicsWorld'süz kontrolcü sonlu kalmalı, bulundu {v:?}");
+        assert!(
+            v.is_finite(),
+            "PhysicsWorld'süz kontrolcü sonlu kalmalı, bulundu {v:?}"
+        );
     }
 
     // ================================================================================
@@ -1137,7 +1221,12 @@ mod tests {
         use gizmo_physics_core::components::PhysicsMaterial;
         let surface = |world: &World, car: Entity| -> Vec<f32> {
             let q = world.query::<&VehicleController>();
-            q.get(car).unwrap().wheels.iter().map(|w| w.surface_friction).collect()
+            q.get(car)
+                .unwrap()
+                .wheels
+                .iter()
+                .map(|w| w.surface_friction)
+                .collect()
         };
         let mut world = World::new();
         world.insert_resource(PhysicsWorld::new());
@@ -1145,16 +1234,28 @@ mod tests {
         world.add_component(ground, PhysicsMaterial::ICE);
         let car = spawn_vehicle(&mut world, 0.0);
         let ice = PhysicsMaterial::ICE.dynamic_friction;
-        assert_ne!(ice, box_collider(1.0, 1.0, 1.0).material.dynamic_friction, "the test needs two different values");
+        assert_ne!(
+            ice,
+            box_collider(1.0, 1.0, 1.0).material.dynamic_friction,
+            "the test needs two different values"
+        );
 
         // First step: the physics world is empty, so this is the ECS fallback.
         vehicle_controller_system(&world, 1.0 / 120.0);
-        assert_eq!(surface(&world, car), vec![ice; 4], "fallback path ignored the component");
+        assert_eq!(
+            surface(&world, car),
+            vec![ice; 4],
+            "fallback path ignored the component"
+        );
 
         // After a step: the broadphase path, reading the world's rebuilt collider.
         physics_step_system(&world, 1.0 / 120.0);
         vehicle_controller_system(&world, 1.0 / 120.0);
-        assert_eq!(surface(&world, car), vec![ice; 4], "broadphase path ignored the component");
+        assert_eq!(
+            surface(&world, car),
+            vec![ice; 4],
+            "broadphase path ignored the component"
+        );
     }
 
     /// Before the world's first `physics_step_system` the `PhysicsWorld` holds no bodies at
@@ -1168,7 +1269,11 @@ mod tests {
         let car = spawn_vehicle(&mut world, 0.0);
 
         assert!(
-            world.get_resource::<PhysicsWorld>().unwrap().entities.is_empty(),
+            world
+                .get_resource::<PhysicsWorld>()
+                .unwrap()
+                .entities
+                .is_empty(),
             "nothing has been stepped yet"
         );
         vehicle_controller_system(&world, 1.0 / 120.0);
@@ -1227,25 +1332,75 @@ mod tests {
         }
 
         update_vehicle(
-            handle, &mut legacy.0, &mut legacy.1, &transform, &mut legacy.2, &colliders, 1.0, dt,
+            handle,
+            &mut legacy.0,
+            &mut legacy.1,
+            &transform,
+            &mut legacy.2,
+            &colliders,
+            1.0,
+            dt,
         );
         update_vehicle_with_query(
-            handle, &mut queried.0, &mut queried.1, &transform, &mut queried.2, &*phys, 1.0, dt,
+            handle,
+            &mut queried.0,
+            &mut queried.1,
+            &transform,
+            &mut queried.2,
+            &*phys,
+            1.0,
+            dt,
         );
 
-        for (i, (a, b)) in legacy.0.wheels.iter().zip(queried.0.wheels.iter()).enumerate() {
+        for (i, (a, b)) in legacy
+            .0
+            .wheels
+            .iter()
+            .zip(queried.0.wheels.iter())
+            .enumerate()
+        {
             assert_eq!(a.is_grounded, b.is_grounded, "wheel {i} is_grounded");
-            assert_eq!(a.suspension_length, b.suspension_length, "wheel {i} suspension_length");
-            assert_eq!(a.suspension_force, b.suspension_force, "wheel {i} suspension_force");
-            assert_eq!(a.surface_friction, b.surface_friction, "wheel {i} surface_friction");
-            assert_eq!(a.angular_velocity, b.angular_velocity, "wheel {i} angular_velocity");
+            assert_eq!(
+                a.suspension_length, b.suspension_length,
+                "wheel {i} suspension_length"
+            );
+            assert_eq!(
+                a.suspension_force, b.suspension_force,
+                "wheel {i} suspension_force"
+            );
+            assert_eq!(
+                a.surface_friction, b.surface_friction,
+                "wheel {i} surface_friction"
+            );
+            assert_eq!(
+                a.angular_velocity, b.angular_velocity,
+                "wheel {i} angular_velocity"
+            );
             let (ha, hb) = (a.ground_hit.as_ref(), b.ground_hit.as_ref());
-            assert_eq!(ha.map(|h| h.entity), hb.map(|h| h.entity), "wheel {i} hit entity");
-            assert_eq!(ha.map(|h| h.distance), hb.map(|h| h.distance), "wheel {i} hit distance");
-            assert_eq!(ha.map(|h| h.normal), hb.map(|h| h.normal), "wheel {i} hit normal");
+            assert_eq!(
+                ha.map(|h| h.entity),
+                hb.map(|h| h.entity),
+                "wheel {i} hit entity"
+            );
+            assert_eq!(
+                ha.map(|h| h.distance),
+                hb.map(|h| h.distance),
+                "wheel {i} hit distance"
+            );
+            assert_eq!(
+                ha.map(|h| h.normal),
+                hb.map(|h| h.normal),
+                "wheel {i} hit normal"
+            );
         }
-        assert_eq!(legacy.2.linear, queried.2.linear, "resulting linear velocity");
-        assert_eq!(legacy.2.angular, queried.2.angular, "resulting angular velocity");
+        assert_eq!(
+            legacy.2.linear, queried.2.linear,
+            "resulting linear velocity"
+        );
+        assert_eq!(
+            legacy.2.angular, queried.2.angular,
+            "resulting angular velocity"
+        );
         assert!(
             legacy.0.wheels.iter().any(|w| w.is_grounded),
             "the comparison is vacuous if no wheel touched anything"
@@ -1313,7 +1468,8 @@ mod tests {
             let phys = world.get_resource::<PhysicsWorld>().unwrap();
             let mut total = 0usize;
             for w in &vc.wheels {
-                let attach = transform.position + transform.rotation.mul_vec3(w.attachment_local_pos);
+                let attach =
+                    transform.position + transform.rotation.mul_vec3(w.attachment_local_pos);
                 let dir = transform.rotation.mul_vec3(w.direction_local).normalize();
                 let start = attach - dir * 0.5;
                 let max = w.suspension_rest_length + w.radius + w.suspension_max_travel + 0.5;
@@ -1340,14 +1496,14 @@ mod tests {
             let colliders = gather_colliders(&world);
             let (mut vc, mut rb, mut vel) = (make_vehicle(), rb0, vel0);
             vc.throttle_input = 1.0;
-            update_vehicle(handle, &mut vc, &mut rb, &transform, &mut vel, &colliders, 1.0, dt);
+            update_vehicle(
+                handle, &mut vc, &mut rb, &transform, &mut vel, &colliders, 1.0, dt,
+            );
         }
         let scan_time = t0.elapsed();
 
         println!("\n--- wheel suspension query, {n_colliders} colliders, {STEPS} steps ---");
-        println!(
-            "Collider clones per step   : linear scan {n_colliders:>7}   broadphase       0"
-        );
+        println!("Collider clones per step   : linear scan {n_colliders:>7}   broadphase       0");
         println!(
             "colliders visited per step : linear scan {:>7}   broadphase {candidates:>7}  ({ray_count} rays)",
             n_colliders * ray_count
@@ -1430,10 +1586,7 @@ mod tests {
 
     fn start(world: &mut World, fighter: Entity, m: CombatMove) {
         let mut controllers = world.query_mut::<&mut FighterController>();
-        controllers
-            .get_mut(fighter)
-            .expect("fighter")
-            .start_move(m);
+        controllers.get_mut(fighter).expect("fighter").start_move(m);
     }
 
     /// A fighter that is a rigid body under a group is where its `Transform` says, whatever the
@@ -1448,7 +1601,11 @@ mod tests {
         world.add_component(attacker, RigidBody::new(70.0, true));
         start(&mut world, attacker, jab());
         fight_frame(&mut world);
-        assert_eq!(fight_frame(&mut world).len(), 1, "the fist reaches the defender a metre in front of the fighter");
+        assert_eq!(
+            fight_frame(&mut world).len(),
+            1,
+            "the fist reaches the defender a metre in front of the fighter"
+        );
     }
 
     /// **A move connects once, on the frames it is meant to.**
@@ -1504,7 +1661,10 @@ mod tests {
         let (mut world, attacker, _fist, defender) = versus();
         {
             let mut hurtboxes = world.query_mut::<&mut Hurtbox>();
-            hurtboxes.get_mut(defender).expect("hurtbox").damage_multiplier = 1.5;
+            hurtboxes
+                .get_mut(defender)
+                .expect("hurtbox")
+                .damage_multiplier = 1.5;
         }
         start(&mut world, attacker, jab());
 
@@ -1519,7 +1679,10 @@ mod tests {
             .get(defender)
             .expect("defender")
             .health;
-        assert_eq!(health, 100.0, "the engine reports hits, the game spends them");
+        assert_eq!(
+            health, 100.0,
+            "the engine reports hits, the game spends them"
+        );
     }
 
     /// **A hitbox tagged with a move's name goes live only for that move**, which is what keeps a
@@ -1618,8 +1781,15 @@ mod tests {
         world.add_component(reborn, Hurtbox::new(Vec3::new(0.3, 0.5, 0.3)));
 
         let hits = fight_frame(&mut world);
-        assert_eq!(hits.len(), 1, "the newcomer was immune because of who had its id before");
+        assert_eq!(
+            hits.len(),
+            1,
+            "the newcomer was immune because of who had its id before"
+        );
         assert_eq!(hits[0].victim, reborn);
-        assert!(fight_frame(&mut world).is_empty(), "and it too is hit only once");
+        assert!(
+            fight_frame(&mut world).is_empty(),
+            "and it too is hit only once"
+        );
     }
 }

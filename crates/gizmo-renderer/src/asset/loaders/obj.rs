@@ -14,12 +14,7 @@ impl crate::asset::AssetManager {
         vertices: Vec<Vertex>,
         _aabb: gizmo_math::Aabb,
     ) -> Mesh {
-        let mesh = Mesh::new_indexed(
-            device,
-            &vertices,
-            Vec3::ZERO,
-            format!("obj:{file_path}"),
-        );
+        let mesh = Mesh::new_indexed(device, &vertices, Vec3::ZERO, format!("obj:{file_path}"));
         self.mesh_cache.insert(file_path.to_string(), mesh.clone());
         mesh
     }

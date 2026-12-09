@@ -95,7 +95,9 @@ impl crate::asset::AssetManager {
                     continue;
                 }
 
-                let Some(all_vertices) = gltf_primitive_vertices(&primitive, buffers) else { continue };
+                let Some(all_vertices) = gltf_primitive_vertices(&primitive, buffers) else {
+                    continue;
+                };
 
                 // Use a deterministic cache key that doesn't depend on Debug formatting.
                 let mesh_source = format!(
@@ -143,11 +145,13 @@ impl crate::asset::AssetManager {
     }
 }
 
-
 /// A triangle primitive's corners as the engine's vertices, a flat triangle list — what the loader
 /// uploads and what [`AssetManager::source_vertices`](crate::asset::AssetManager::source_vertices)
 /// reads without a GPU. `None` for a primitive with no positions.
-pub(crate) fn gltf_primitive_vertices(primitive: &gltf::Primitive, buffers: &[gltf::buffer::Data]) -> Option<Vec<Vertex>> {
+pub(crate) fn gltf_primitive_vertices(
+    primitive: &gltf::Primitive,
+    buffers: &[gltf::buffer::Data],
+) -> Option<Vec<Vertex>> {
     let reader = primitive.reader(|buf| Some(&buffers[buf.index()]));
 
     let positions: Vec<[f32; 3]> = reader
@@ -159,11 +163,9 @@ pub(crate) fn gltf_primitive_vertices(primitive: &gltf::Primitive, buffers: &[gl
         return None; // nothing to upload
     }
 
-    let supplied_normals: Option<Vec<[f32; 3]>> =
-        reader.read_normals().map(|it| it.collect());
+    let supplied_normals: Option<Vec<[f32; 3]>> = reader.read_normals().map(|it| it.collect());
 
-    let supplied_tangents: Option<Vec<[f32; 4]>> =
-        reader.read_tangents().map(|it| it.collect());
+    let supplied_tangents: Option<Vec<[f32; 4]>> = reader.read_tangents().map(|it| it.collect());
 
     let tex_coords: Vec<[f32; 2]> = reader
         .read_tex_coords(0)
@@ -171,12 +173,11 @@ pub(crate) fn gltf_primitive_vertices(primitive: &gltf::Primitive, buffers: &[gl
         .unwrap_or_else(|| vec![[0.0, 0.0]; positions.len()]);
 
     // The second set, for the lightmap (`Vertex::lightmap_uv`); none is zeroes.
-    let lightmap_uvs: Option<Vec<[f32; 2]>> = reader.read_tex_coords(1).map(|it| it.into_f32().collect());
+    let lightmap_uvs: Option<Vec<[f32; 2]>> =
+        reader.read_tex_coords(1).map(|it| it.into_f32().collect());
 
-    let joints: Option<Vec<[u16; 4]>> =
-        reader.read_joints(0).map(|it| it.into_u16().collect());
-    let weights: Option<Vec<[f32; 4]>> =
-        reader.read_weights(0).map(|it| it.into_f32().collect());
+    let joints: Option<Vec<[u16; 4]>> = reader.read_joints(0).map(|it| it.into_u16().collect());
+    let weights: Option<Vec<[f32; 4]>> = reader.read_weights(0).map(|it| it.into_f32().collect());
 
     // Expand indexed geometry into a flat vertex list.
     let mut all_vertices: Vec<Vertex> = Vec::new();
@@ -224,7 +225,10 @@ pub(crate) fn gltf_primitive_vertices(primitive: &gltf::Primitive, buffers: &[gl
             joint_indices: j,
             joint_weights: w,
             tangent,
-            lightmap_uv: lightmap_uvs.as_ref().and_then(|l| l.get(idx).copied()).unwrap_or([0.0; 2]),
+            lightmap_uv: lightmap_uvs
+                .as_ref()
+                .and_then(|l| l.get(idx).copied())
+                .unwrap_or([0.0; 2]),
         }
     };
 
@@ -312,7 +316,11 @@ mod tests {
         };
         // Reaching this line at all is the assertion. The identities are the evidence that the
         // walk did the work rather than bailing out at the root.
-        assert_eq!(out, vec![0, 1], "each node of the cycle materialised exactly once");
+        assert_eq!(
+            out,
+            vec![0, 1],
+            "each node of the cycle materialised exactly once"
+        );
     }
 
     /// A node named as a child twice must be materialised once.
@@ -370,9 +378,17 @@ mod tests {
 
     #[test]
     fn skin_weights_arbitrary_sum_to_one() {
-        for w in [[0.1, 0.2, 0.3, 0.05], [0.9, 0.05, 0.02, 0.0], [2.0, 1.0, 0.5, 0.5]] {
+        for w in [
+            [0.1, 0.2, 0.3, 0.05],
+            [0.9, 0.05, 0.02, 0.0],
+            [2.0, 1.0, 0.5, 0.5],
+        ] {
             let n = normalize_skin_weights(w);
-            assert!((wsum(n) - 1.0).abs() < 1e-5, "input {w:?} → {n:?} sum {}", wsum(n));
+            assert!(
+                (wsum(n) - 1.0).abs() < 1e-5,
+                "input {w:?} → {n:?} sum {}",
+                wsum(n)
+            );
         }
     }
 }

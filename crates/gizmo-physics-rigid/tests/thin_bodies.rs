@@ -23,20 +23,43 @@ fn throw_coins(hz: u32, half_height: f32, throws: usize) -> Vec<(f32, f32, bool)
     (0..throws)
         .map(|_| {
             let mut w = PhysicsWorld::new().with_substep_rate(hz).unwrap();
-            w.add_body(BodyHandle::from_id(0), RigidBody::new_static(), Transform::new(Vec3::new(0.0, -0.5, 0.0)), Velocity::default(), Collider::box_collider(Vec3::new(20.0, 0.5, 20.0)));
+            w.add_body(
+                BodyHandle::from_id(0),
+                RigidBody::new_static(),
+                Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+                Velocity::default(),
+                Collider::box_collider(Vec3::new(20.0, 0.5, 20.0)),
+            );
             let c = Collider::cylinder(0.0125, half_height);
             let mut rb = RigidBody::new(0.005, true);
             rb.update_inertia_from_collider(&c);
             let mut t = Transform::new(Vec3::new(0.0, 0.3 + 0.0375 * rnd(&mut seed), 0.0));
-            t.rotation = Quat::from_euler(gizmo_math::EulerRot::XYZ, 6.3 * rnd(&mut seed), 6.3 * rnd(&mut seed), 6.3 * rnd(&mut seed));
-            let mut v = Velocity::new(Vec3::new(rnd(&mut seed) - 0.5, rnd(&mut seed), rnd(&mut seed) - 0.5));
-            v.angular = Vec3::new(rnd(&mut seed) - 0.5, rnd(&mut seed) - 0.5, rnd(&mut seed) - 0.5) * 60.0;
+            t.rotation = Quat::from_euler(
+                gizmo_math::EulerRot::XYZ,
+                6.3 * rnd(&mut seed),
+                6.3 * rnd(&mut seed),
+                6.3 * rnd(&mut seed),
+            );
+            let mut v = Velocity::new(Vec3::new(
+                rnd(&mut seed) - 0.5,
+                rnd(&mut seed),
+                rnd(&mut seed) - 0.5,
+            ));
+            v.angular = Vec3::new(
+                rnd(&mut seed) - 0.5,
+                rnd(&mut seed) - 0.5,
+                rnd(&mut seed) - 0.5,
+            ) * 60.0;
             w.add_body(BodyHandle::from_id(1), rb, t, v, c);
             for _ in 0..600 {
                 w.step(1.0 / 60.0).unwrap();
             }
             let t = w.transforms[1];
-            (t.position.y, (t.rotation * Vec3::Y).y.abs(), w.rigid_bodies[1].is_sleeping)
+            (
+                t.position.y,
+                (t.rotation * Vec3::Y).y.abs(),
+                w.rigid_bodies[1].is_sleeping,
+            )
         })
         .collect()
 }
@@ -45,11 +68,21 @@ fn throw_coins(hz: u32, half_height: f32, throws: usize) -> Vec<(f32, f32, bool)
 fn a_coin_spun_onto_the_floor_rests_on_it_not_in_it() {
     for (hz, half_height) in [(240u32, 0.001f32), (240, 0.0006), (60, 0.001)] {
         for (k, (y, up, asleep)) in throw_coins(hz, half_height, 12).into_iter().enumerate() {
-            assert!(asleep, "{hz} Hz, {half_height} m: coin {k} never came to rest");
-            assert!(up > 0.99, "{hz} Hz, {half_height} m: coin {k} rests off its face ({up})");
+            assert!(
+                asleep,
+                "{hz} Hz, {half_height} m: coin {k} never came to rest"
+            );
+            assert!(
+                up > 0.99,
+                "{hz} Hz, {half_height} m: coin {k} rests off its face ({up})"
+            );
             // At most a quarter of its half thickness in (its slop) and a little for the soft contact
             // at 60 Hz: the coin's centre stays above the floor by most of its half thickness.
-            assert!(y > 0.6 * half_height, "{hz} Hz, {half_height} m: coin {k} rests {:.2} mm in", (half_height - y) * 1e3);
+            assert!(
+                y > 0.6 * half_height,
+                "{hz} Hz, {half_height} m: coin {k} rests {:.2} mm in",
+                (half_height - y) * 1e3
+            );
         }
     }
 }

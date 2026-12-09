@@ -44,15 +44,24 @@ pub struct StudioGame {
     pub(crate) register: Box<dyn Fn(&mut gizmo::core::World) + Send + Sync>,
     /// Builds the game on the play world — its resources, the entities it makes in code — once, on ▶,
     /// after the edited scene has been spawned there.
-    pub(crate) setup: Box<dyn Fn(&mut gizmo::core::World, &mut gizmo::renderer::Renderer) + Send + Sync>,
+    pub(crate) setup:
+        Box<dyn Fn(&mut gizmo::core::World, &mut gizmo::renderer::Renderer) + Send + Sync>,
     /// The game's frame, every frame of ▶ (not under ⏸).
-    pub(crate) update: Box<dyn Fn(&mut gizmo::core::World, f32, &gizmo::core::input::Input) + Send + Sync>,
+    pub(crate) update:
+        Box<dyn Fn(&mut gizmo::core::World, f32, &gizmo::core::input::Input) + Send + Sync>,
     /// What the game sets on the renderer from its world each frame of ▶ — a sky by the time of day,
     /// a fog by the weather: the work a game's `RenderWorld::with_settings` does in its own binary.
-    pub(crate) render_settings: Option<Box<dyn Fn(&gizmo::core::World, &mut gizmo::renderer::Renderer) + Send + Sync>>,
+    pub(crate) render_settings:
+        Option<Box<dyn Fn(&gizmo::core::World, &mut gizmo::renderer::Renderer) + Send + Sync>>,
     /// What the game's own app adds to the studio's — its plugins, its embedded files. Taken by
     /// [`crate::run`] before the app starts.
-    pub(crate) app: Option<Box<dyn FnOnce(gizmo::prelude::App<StudioState>) -> gizmo::prelude::App<StudioState> + Send + Sync>>,
+    pub(crate) app: Option<
+        Box<
+            dyn FnOnce(gizmo::prelude::App<StudioState>) -> gizmo::prelude::App<StudioState>
+                + Send
+                + Sync,
+        >,
+    >,
 }
 
 impl StudioGame {
@@ -60,7 +69,10 @@ impl StudioGame {
     pub fn new(
         name: &str,
         setup: impl Fn(&mut gizmo::core::World, &mut gizmo::renderer::Renderer) + Send + Sync + 'static,
-        update: impl Fn(&mut gizmo::core::World, f32, &gizmo::core::input::Input) + Send + Sync + 'static,
+        update: impl Fn(&mut gizmo::core::World, f32, &gizmo::core::input::Input)
+            + Send
+            + Sync
+            + 'static,
     ) -> Self {
         Self {
             name: name.into(),
@@ -74,21 +86,33 @@ impl StudioGame {
 
     /// The same game, setting the renderer from its world each frame of ▶ (see the field).
     #[must_use]
-    pub fn with_render_settings(mut self, settings: impl Fn(&gizmo::core::World, &mut gizmo::renderer::Renderer) + Send + Sync + 'static) -> Self {
+    pub fn with_render_settings(
+        mut self,
+        settings: impl Fn(&gizmo::core::World, &mut gizmo::renderer::Renderer) + Send + Sync + 'static,
+    ) -> Self {
         self.render_settings = Some(Box::new(settings));
         self
     }
 
     /// The same game, adding to the studio's app what its own adds — `UiPlugin`, embedded models.
     #[must_use]
-    pub fn with_app(mut self, app: impl FnOnce(gizmo::prelude::App<StudioState>) -> gizmo::prelude::App<StudioState> + Send + Sync + 'static) -> Self {
+    pub fn with_app(
+        mut self,
+        app: impl FnOnce(gizmo::prelude::App<StudioState>) -> gizmo::prelude::App<StudioState>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
         self.app = Some(Box::new(app));
         self
     }
 
     /// The same game, registering its components with the editor when the studio opens.
     #[must_use]
-    pub fn with_components(mut self, register: impl Fn(&mut gizmo::core::World) + Send + Sync + 'static) -> Self {
+    pub fn with_components(
+        mut self,
+        register: impl Fn(&mut gizmo::core::World) + Send + Sync + 'static,
+    ) -> Self {
         self.register = Box::new(register);
         self
     }
@@ -192,9 +216,7 @@ impl PrimitiveSize {
             Self::PLANE_SIZE * 0.5,
         )
     }
-
 }
-
 
 #[cfg(test)]
 mod primitive_size_tests {

@@ -173,8 +173,13 @@ impl SsgiState {
         // Blur reads the accumulated history (ping-pong), never the raw ssgi buffer.
         let blur_bg_a = Self::mk_blur_bg(device, &blur_bgl, &history_a_view, &linear_sampler);
         let blur_bg_b = Self::mk_blur_bg(device, &blur_bgl, &history_b_view, &linear_sampler);
-        let apply_bind_group =
-            Self::mk_apply_bg(device, &apply_bgl, &ssgi_blurred_view, &linear_sampler, &deferred.seen_view);
+        let apply_bind_group = Self::mk_apply_bg(
+            device,
+            &apply_bgl,
+            &ssgi_blurred_view,
+            &linear_sampler,
+            &deferred.seen_view,
+        );
 
         let ssgi_pipeline = Self::mk_ssgi_pipeline(device, scene, &ssgi_bgl);
         let blur_pipeline = Self::mk_blur_pipeline(device, &blur_bgl);
@@ -269,8 +274,13 @@ impl SsgiState {
         );
         self.blur_bg_a = Self::mk_blur_bg(device, &self.blur_bgl, &hav, &self.linear_sampler);
         self.blur_bg_b = Self::mk_blur_bg(device, &self.blur_bgl, &hbv, &self.linear_sampler);
-        self.apply_bind_group =
-            Self::mk_apply_bg(device, &self.apply_bgl, &v2, &self.linear_sampler, &deferred.seen_view);
+        self.apply_bind_group = Self::mk_apply_bg(
+            device,
+            &self.apply_bgl,
+            &v2,
+            &self.linear_sampler,
+            &deferred.seen_view,
+        );
 
         self.ssgi_texture = t1;
         self.ssgi_view = v1;
@@ -292,7 +302,13 @@ impl SsgiState {
     /// history, used on the first frame / after a reset).
     /// `jitter` is this frame's TAA projection offset in NDC (`[0, 0]` without TAA): the G-buffer
     /// position the history is reprojected from was found by the jittered raster.
-    pub fn update_params(&self, queue: &wgpu::Queue, alpha: f32, camera_pos: [f32; 3], jitter: [f32; 2]) {
+    pub fn update_params(
+        &self,
+        queue: &wgpu::Queue,
+        alpha: f32,
+        camera_pos: [f32; 3],
+        jitter: [f32; 2],
+    ) {
         let data = SsgiTemporalParams {
             prev_view_proj: self.prev_vp,
             alpha,
@@ -717,9 +733,9 @@ impl SsgiState {
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(
-                            std::mem::size_of::<SsgiTemporalParams>() as u64,
-                        ),
+                        min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<
+                            SsgiTemporalParams,
+                        >() as u64),
                     },
                     count: None,
                 },

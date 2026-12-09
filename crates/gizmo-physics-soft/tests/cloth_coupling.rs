@@ -78,13 +78,19 @@ fn lowest(mass: f32) -> f32 {
 #[test]
 fn a_hammock_holds_a_ball() {
     let y = lowest(1.0);
-    assert!(y > HEIGHT - 0.5, "a 1 kg ball went through the hammock: lowest y {y:.2}");
+    assert!(
+        y > HEIGHT - 0.5,
+        "a 1 kg ball went through the hammock: lowest y {y:.2}"
+    );
 }
 
 #[test]
 fn a_hammock_holds_a_heavy_ball() {
     let y = lowest(5.0);
-    assert!(y > HEIGHT - 1.0, "a 5 kg ball went through the hammock: lowest y {y:.2}");
+    assert!(
+        y > HEIGHT - 1.0,
+        "a 5 kg ball went through the hammock: lowest y {y:.2}"
+    );
 }
 
 /// Damping calms the ball, and brings it to rest.
@@ -122,7 +128,20 @@ fn a_damped_hammock_settles_the_ball() {
     };
     let still = ranges(0.05, 10);
     let springy = ranges(0.99, 4);
-    assert!(still[3] < 0.07, "the ball still moves {:.3} m up and down in the fourth second", still[3]);
-    assert!(springy[3] > still[3] * 3.0, "damping changed nothing: {:.3} vs {:.3} m", springy[3], still[3]);
-    assert!(still[9] < 0.005, "not at rest in the tenth second: {:.4} m of travel", still[9]);
+    assert!(
+        still[3] < 0.07,
+        "the ball still moves {:.3} m up and down in the fourth second",
+        still[3]
+    );
+    assert!(
+        springy[3] > still[3] * 3.0,
+        "damping changed nothing: {:.3} vs {:.3} m",
+        springy[3],
+        still[3]
+    );
+    assert!(
+        still[9] < 0.005,
+        "not at rest in the tenth second: {:.4} m of travel",
+        still[9]
+    );
 }

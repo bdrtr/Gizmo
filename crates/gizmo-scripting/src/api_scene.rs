@@ -2,8 +2,8 @@
 //!
 //! Covers: saving/loading scenes, dialogue, cutscenes, the race system and the camera.
 
-use gizmo_core::Entity;
 use crate::commands::{CommandQueue, ScriptCommand};
+use gizmo_core::Entity;
 use gizmo_core::World;
 use mlua::prelude::*;
 use std::sync::Arc;
@@ -11,28 +11,27 @@ use std::sync::Arc;
 /// Registers the scene and game API functions with Lua.
 pub fn register_scene_api(lua: &Lua, command_queue: Arc<CommandQueue>) -> Result<(), LuaError> {
     crate::api_table::register_protected(lua, "scene", |scene_table| {
-
-    // --- SAHNE KAYDET / YÜKLE ---
-    {
-        let cq = command_queue.clone();
-        scene_table.raw_set(
-            "save",
-            lua.create_function(move |_, path: String| {
-                cq.push(ScriptCommand::SaveScene(path));
-                Ok(())
-            })?,
-        )?;
-    }
-    {
-        let cq = command_queue.clone();
-        scene_table.raw_set(
-            "load",
-            lua.create_function(move |_, path: String| {
-                cq.push(ScriptCommand::LoadScene(path));
-                Ok(())
-            })?,
-        )?;
-    }
+        // --- SAHNE KAYDET / YÜKLE ---
+        {
+            let cq = command_queue.clone();
+            scene_table.raw_set(
+                "save",
+                lua.create_function(move |_, path: String| {
+                    cq.push(ScriptCommand::SaveScene(path));
+                    Ok(())
+                })?,
+            )?;
+        }
+        {
+            let cq = command_queue.clone();
+            scene_table.raw_set(
+                "load",
+                lua.create_function(move |_, path: String| {
+                    cq.push(ScriptCommand::LoadScene(path));
+                    Ok(())
+                })?,
+            )?;
+        }
 
         // Defined once, at registration — the update path re-loaded them every frame, which the
         // comment there called "idempotent" and which the read-only proxy now rejects outright.
@@ -60,145 +59,145 @@ pub fn register_scene_api(lua: &Lua, command_queue: Arc<CommandQueue>) -> Result
 
     // --- DİYALOG ---
     crate::api_table::register_protected(lua, "dialogue", |dialogue_table| {
-    {
-        let cq = command_queue.clone();
-        dialogue_table.set(
-            "show",
-            lua.create_function(
-                move |_, (speaker, text, duration): (String, String, Option<f32>)| {
-                    cq.push(ScriptCommand::ShowDialogue {
-                        speaker,
-                        text,
-                        duration: duration.unwrap_or(3.0),
-                    });
+        {
+            let cq = command_queue.clone();
+            dialogue_table.set(
+                "show",
+                lua.create_function(
+                    move |_, (speaker, text, duration): (String, String, Option<f32>)| {
+                        cq.push(ScriptCommand::ShowDialogue {
+                            speaker,
+                            text,
+                            duration: duration.unwrap_or(3.0),
+                        });
+                        Ok(())
+                    },
+                )?,
+            )?;
+        }
+        {
+            let cq = command_queue.clone();
+            dialogue_table.set(
+                "hide",
+                lua.create_function(move |_, ()| {
+                    cq.push(ScriptCommand::HideDialogue);
                     Ok(())
-                },
-            )?,
-        )?;
-    }
-    {
-        let cq = command_queue.clone();
-        dialogue_table.set(
-            "hide",
-            lua.create_function(move |_, ()| {
-                cq.push(ScriptCommand::HideDialogue);
-                Ok(())
-            })?,
-        )?;
-    }
+                })?,
+            )?;
+        }
         Ok(())
     })?;
 
     // --- ARA SAHNE (CUTSCENE) ---
     crate::api_table::register_protected(lua, "cutscene", |cutscene_table| {
-    {
-        let cq = command_queue.clone();
-        cutscene_table.set(
-            "play",
-            lua.create_function(move |_, name: String| {
-                cq.push(ScriptCommand::TriggerCutscene(name));
-                Ok(())
-            })?,
-        )?;
-    }
-    {
-        let cq = command_queue.clone();
-        cutscene_table.set(
-            "stop",
-            lua.create_function(move |_, ()| {
-                cq.push(ScriptCommand::EndCutscene);
-                Ok(())
-            })?,
-        )?;
-    }
+        {
+            let cq = command_queue.clone();
+            cutscene_table.set(
+                "play",
+                lua.create_function(move |_, name: String| {
+                    cq.push(ScriptCommand::TriggerCutscene(name));
+                    Ok(())
+                })?,
+            )?;
+        }
+        {
+            let cq = command_queue.clone();
+            cutscene_table.set(
+                "stop",
+                lua.create_function(move |_, ()| {
+                    cq.push(ScriptCommand::EndCutscene);
+                    Ok(())
+                })?,
+            )?;
+        }
         Ok(())
     })?;
 
     // --- YARIŞ SİSTEMİ ---
     crate::api_table::register_protected(lua, "race", |race_table| {
-    {
-        let cq = command_queue.clone();
-        race_table.set(
-            "add_checkpoint",
-            lua.create_function(
-                move |_, (id, x, y, z, radius): (u32, f32, f32, f32, Option<f32>)| {
-                    cq.push(ScriptCommand::AddCheckpoint {
-                        id,
-                        position: gizmo_math::Vec3::new(x, y, z),
-                        radius: radius.unwrap_or(5.0),
+        {
+            let cq = command_queue.clone();
+            race_table.set(
+                "add_checkpoint",
+                lua.create_function(
+                    move |_, (id, x, y, z, radius): (u32, f32, f32, f32, Option<f32>)| {
+                        cq.push(ScriptCommand::AddCheckpoint {
+                            id,
+                            position: gizmo_math::Vec3::new(x, y, z),
+                            radius: radius.unwrap_or(5.0),
+                        });
+                        Ok(())
+                    },
+                )?,
+            )?;
+        }
+        {
+            let cq = command_queue.clone();
+            race_table.set(
+                "activate_checkpoint",
+                lua.create_function(move |_, id: u32| {
+                    cq.push(ScriptCommand::ActivateCheckpoint(id));
+                    Ok(())
+                })?,
+            )?;
+        }
+        {
+            let cq = command_queue.clone();
+            race_table.set(
+                "finish",
+                lua.create_function(move |_, winner: String| {
+                    cq.push(ScriptCommand::FinishRace {
+                        winner_name: winner,
                     });
                     Ok(())
-                },
-            )?,
-        )?;
-    }
-    {
-        let cq = command_queue.clone();
-        race_table.set(
-            "activate_checkpoint",
-            lua.create_function(move |_, id: u32| {
-                cq.push(ScriptCommand::ActivateCheckpoint(id));
-                Ok(())
-            })?,
-        )?;
-    }
-    {
-        let cq = command_queue.clone();
-        race_table.set(
-            "finish",
-            lua.create_function(move |_, winner: String| {
-                cq.push(ScriptCommand::FinishRace {
-                    winner_name: winner,
-                });
-                Ok(())
-            })?,
-        )?;
-    }
-    {
-        let cq = command_queue.clone();
-        race_table.set(
-            "reset",
-            lua.create_function(move |_, ()| {
-                cq.push(ScriptCommand::ResetRace);
-                Ok(())
-            })?,
-        )?;
-    }
-    {
-        let cq = command_queue.clone();
-        race_table.set(
-            "start",
-            lua.create_function(move |_, ()| {
-                cq.push(ScriptCommand::StartRace);
-                Ok(())
-            })?,
-        )?;
-    }
+                })?,
+            )?;
+        }
+        {
+            let cq = command_queue.clone();
+            race_table.set(
+                "reset",
+                lua.create_function(move |_, ()| {
+                    cq.push(ScriptCommand::ResetRace);
+                    Ok(())
+                })?,
+            )?;
+        }
+        {
+            let cq = command_queue.clone();
+            race_table.set(
+                "start",
+                lua.create_function(move |_, ()| {
+                    cq.push(ScriptCommand::StartRace);
+                    Ok(())
+                })?,
+            )?;
+        }
         Ok(())
     })?;
 
     // --- KAMERA ---
     crate::api_table::register_protected(lua, "camera", |camera_table| {
-    {
-        let cq = command_queue.clone();
-        camera_table.set(
-            "follow",
-            lua.create_function(move |_, entity_id: u32| {
-                cq.push(ScriptCommand::SetCameraTarget(entity_id));
-                Ok(())
-            })?,
-        )?;
-    }
-    {
-        let cq = command_queue.clone();
-        camera_table.set(
-            "set_fov",
-            lua.create_function(move |_, fov: f32| {
-                cq.push(ScriptCommand::SetCameraFov(fov));
-                Ok(())
-            })?,
-        )?;
-    }
+        {
+            let cq = command_queue.clone();
+            camera_table.set(
+                "follow",
+                lua.create_function(move |_, entity_id: u32| {
+                    cq.push(ScriptCommand::SetCameraTarget(entity_id));
+                    Ok(())
+                })?,
+            )?;
+        }
+        {
+            let cq = command_queue.clone();
+            camera_table.set(
+                "set_fov",
+                lua.create_function(move |_, fov: f32| {
+                    cq.push(ScriptCommand::SetCameraFov(fov));
+                    Ok(())
+                })?,
+            )?;
+        }
         Ok(())
     })?;
 
@@ -229,7 +228,6 @@ pub fn update_scene_api(lua: &Lua, world: &World) -> Result<(), LuaError> {
     }
     scene_table.raw_set("_name_map", name_map)?;
 
-
     Ok(())
 }
 
@@ -246,11 +244,23 @@ mod tests {
         let cq = std::sync::Arc::new(crate::commands::CommandQueue::new());
         register_scene_api(&lua, cq.clone()).unwrap();
         for call in [
-            "scene.save('a')", "scene.load('a')", "dialogue.show('a', 'b')", "dialogue.hide()",
-            "cutscene.play('a')", "cutscene.stop()", "race.start()", "race.finish(1.0)", "race.reset()",
-            "race.add_checkpoint(1, 0, 0, 0, 1)", "race.activate_checkpoint(1)", "camera.follow(1)", "camera.set_fov(60)",
+            "scene.save('a')",
+            "scene.load('a')",
+            "dialogue.show('a', 'b')",
+            "dialogue.hide()",
+            "cutscene.play('a')",
+            "cutscene.stop()",
+            "race.start()",
+            "race.finish(1.0)",
+            "race.reset()",
+            "race.add_checkpoint(1, 0, 0, 0, 1)",
+            "race.activate_checkpoint(1)",
+            "camera.follow(1)",
+            "camera.set_fov(60)",
         ] {
-            lua.load(call).exec().unwrap_or_else(|e| panic!("{call}: {e}"));
+            lua.load(call)
+                .exec()
+                .unwrap_or_else(|e| panic!("{call}: {e}"));
             let cmds = cq.drain();
             assert_eq!(cmds.len(), 1, "{call} queued {cmds:?}");
             let name = call.split('(').next().unwrap();
@@ -270,13 +280,21 @@ mod tests {
     #[test]
     fn dialogue_show_duration_defaults_and_overrides() {
         let (lua, cq) = setup();
-        lua.load(r#"dialogue.show("Ada", "merhaba")"#).exec().unwrap();
-        lua.load(r#"dialogue.show("Ada", "hoşça kal", 1.5)"#).exec().unwrap();
+        lua.load(r#"dialogue.show("Ada", "merhaba")"#)
+            .exec()
+            .unwrap();
+        lua.load(r#"dialogue.show("Ada", "hoşça kal", 1.5)"#)
+            .exec()
+            .unwrap();
 
         let cmds = cq.drain();
         assert_eq!(cmds.len(), 2);
         match &cmds[0] {
-            ScriptCommand::ShowDialogue { speaker, text, duration } => {
+            ScriptCommand::ShowDialogue {
+                speaker,
+                text,
+                duration,
+            } => {
                 assert_eq!(speaker, "Ada");
                 assert_eq!(text, "merhaba");
                 assert!((duration - 3.0).abs() < 1e-6, "varsayılan süre 3.0 olmalı");
@@ -296,13 +314,21 @@ mod tests {
     #[test]
     fn checkpoint_radius_defaults_and_overrides() {
         let (lua, cq) = setup();
-        lua.load("race.add_checkpoint(1, 0.0, 0.0, 0.0)").exec().unwrap();
-        lua.load("race.add_checkpoint(2, 1.0, 2.0, 3.0, 12.0)").exec().unwrap();
+        lua.load("race.add_checkpoint(1, 0.0, 0.0, 0.0)")
+            .exec()
+            .unwrap();
+        lua.load("race.add_checkpoint(2, 1.0, 2.0, 3.0, 12.0)")
+            .exec()
+            .unwrap();
 
         let cmds = cq.drain();
         assert_eq!(cmds.len(), 2);
         match &cmds[0] {
-            ScriptCommand::AddCheckpoint { id, position, radius } => {
+            ScriptCommand::AddCheckpoint {
+                id,
+                position,
+                radius,
+            } => {
                 assert_eq!(*id, 1);
                 assert_eq!(*position, gizmo_math::Vec3::ZERO);
                 assert!((radius - 5.0).abs() < 1e-6, "varsayılan yarıçap 5.0 olmalı");
@@ -310,7 +336,9 @@ mod tests {
             other => panic!("beklenen AddCheckpoint, gelen {other:?}"),
         }
         match &cmds[1] {
-            ScriptCommand::AddCheckpoint { position, radius, .. } => {
+            ScriptCommand::AddCheckpoint {
+                position, radius, ..
+            } => {
                 assert_eq!(*position, gizmo_math::Vec3::new(1.0, 2.0, 3.0));
                 assert!((radius - 12.0).abs() < 1e-6, "verilen yarıçap korunmalı");
             }
@@ -348,7 +376,9 @@ mod tests {
         assert!(matches!(cmds[5], ScriptCommand::EndCutscene));
         assert!(matches!(cmds[6], ScriptCommand::StartRace));
         assert!(matches!(cmds[7], ScriptCommand::ActivateCheckpoint(3)));
-        assert!(matches!(&cmds[8], ScriptCommand::FinishRace { winner_name } if winner_name == "Ada"));
+        assert!(
+            matches!(&cmds[8], ScriptCommand::FinishRace { winner_name } if winner_name == "Ada")
+        );
         assert!(matches!(cmds[9], ScriptCommand::ResetRace));
     }
 

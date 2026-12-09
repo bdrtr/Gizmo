@@ -75,15 +75,21 @@ fn selection_center(world: &World, state: &EditorState) -> Option<gizmo_math::Ve
                 .or_else(|| transforms.get(e).map(|t| t.position))
         })
         .collect();
-    (!positions.is_empty()).then(|| positions.iter().copied().sum::<gizmo_math::Vec3>() / positions.len() as f32)
+    (!positions.is_empty())
+        .then(|| positions.iter().copied().sum::<gizmo_math::Vec3>() / positions.len() as f32)
 }
 
 /// The viewport's camera input: the pointer's NDC, fly mode, look, pan, orbit and zoom — all
 /// cleared while the pointer is elsewhere.
 fn camera_input(ui: &egui::Ui, response: &egui::Response, state: &mut EditorState) {
     let rect = response.rect;
-    let (interact_pos, alt_pressed, scroll_y) =
-        ui.input(|i| (i.pointer.interact_pos(), i.modifiers.alt, i.smooth_scroll_delta.y));
+    let (interact_pos, alt_pressed, scroll_y) = ui.input(|i| {
+        (
+            i.pointer.interact_pos(),
+            i.modifiers.alt,
+            i.smooth_scroll_delta.y,
+        )
+    });
 
     if response.contains_pointer() || response.dragged() {
         if let Some(pos) = interact_pos {
@@ -98,8 +104,8 @@ fn camera_input(ui: &egui::Ui, response: &egui::Response, state: &mut EditorStat
         // `dragged_by`, because a drag only counts once the pointer has moved past egui's
         // threshold — and flying with WASD while holding the mouse perfectly still is the normal
         // case, not an edge one.
-        state.camera.fly_active = response.is_pointer_button_down_on()
-            && ui.input(|i| i.pointer.secondary_down());
+        state.camera.fly_active =
+            response.is_pointer_button_down_on() && ui.input(|i| i.pointer.secondary_down());
 
         // Sağ tık kamerayı çevirmek için (Egui ham input'u yuttuğu için burdan geçirmeliyiz)
         let drag = |button| {
@@ -112,7 +118,11 @@ fn camera_input(ui: &egui::Ui, response: &egui::Response, state: &mut EditorStat
         // Orta tık kamerayı kaydırmak (Pan) için
         state.camera.pan_delta = drag(egui::PointerButton::Middle);
         // Alt + Sol Tık Orbit için
-        state.camera.orbit_delta = if alt_pressed { drag(egui::PointerButton::Primary) } else { None };
+        state.camera.orbit_delta = if alt_pressed {
+            drag(egui::PointerButton::Primary)
+        } else {
+            None
+        };
         // Scroll Zoom için
         state.camera.scroll_delta = (scroll_y.abs() > 0.0).then_some(scroll_y);
     } else {
@@ -128,7 +138,9 @@ fn camera_input(ui: &egui::Ui, response: &egui::Response, state: &mut EditorStat
 /// An asset dragged from the browser and released over the viewport: spawned where the pointer
 /// meets the ground plane (`y = 0`), snapped when snapping is on.
 fn drop_dragged_asset(ui: &egui::Ui, rect: egui::Rect, state: &mut EditorState) {
-    let Some(dragged_path) = state.dragged_asset.clone() else { return };
+    let Some(dragged_path) = state.dragged_asset.clone() else {
+        return;
+    };
     if !ui.input(|i| i.pointer.any_released()) {
         return;
     }
@@ -139,7 +151,9 @@ fn drop_dragged_asset(ui: &egui::Ui, rect: egui::Rect, state: &mut EditorState) 
         let mut spawn_pos = gizmo_math::Vec3::ZERO;
 
         // Fare pozisyonuna göre yer düzlemi (Y=0) ile kesişimi hesapla
-        if let (Some(ndc), Some(view_mat), Some(proj_mat)) = (state.mouse_ndc, state.camera.view, state.camera.proj) {
+        if let (Some(ndc), Some(view_mat), Some(proj_mat)) =
+            (state.mouse_ndc, state.camera.view, state.camera.proj)
+        {
             let view_proj_inv = (proj_mat * view_mat).inverse();
             let ray = gizmo_math::Ray::from_ndc(ndc, view_proj_inv);
 
@@ -147,7 +161,11 @@ fn drop_dragged_asset(ui: &egui::Ui, rect: egui::Rect, state: &mut EditorState) 
                 let t = -ray.origin.y / ray.direction.y;
                 if t > 0.0 {
                     let raw_pos = ray.at(t);
-                    let snap = if state.prefs.snap_enabled { state.prefs.snap_translate } else { 0.0 };
+                    let snap = if state.prefs.snap_enabled {
+                        state.prefs.snap_translate
+                    } else {
+                        0.0
+                    };
                     if snap > 0.0 {
                         spawn_pos = gizmo_math::Vec3::new(
                             (raw_pos.x / snap).round() * snap,
@@ -161,7 +179,10 @@ fn drop_dragged_asset(ui: &egui::Ui, rect: egui::Rect, state: &mut EditorState) 
             }
         }
 
-        state.log_info(&format!("Model sahneye bırakıldı: {} ({:.1}, {:.1}, {:.1})", dragged_path, spawn_pos.x, spawn_pos.y, spawn_pos.z));
+        state.log_info(&format!(
+            "Model sahneye bırakıldı: {} ({:.1}, {:.1}, {:.1})",
+            dragged_path, spawn_pos.x, spawn_pos.y, spawn_pos.z
+        ));
         state.add_asset_to_scene(dragged_path, Some(spawn_pos));
     }
     state.dragged_asset = None; // Her ihtimale karşı sıfırla
@@ -171,12 +192,24 @@ fn drop_dragged_asset(ui: &egui::Ui, rect: egui::Rect, state: &mut EditorState) 
 fn row_matrix(m: gizmo_math::Mat4) -> transform_gizmo_egui::mint::RowMatrix4<f64> {
     use transform_gizmo_egui::mint::Vector4;
     let c = m.to_cols_array_2d();
-    let row = |r: usize| Vector4 { x: c[0][r] as f64, y: c[1][r] as f64, z: c[2][r] as f64, w: c[3][r] as f64 };
-    transform_gizmo_egui::mint::RowMatrix4 { x: row(0), y: row(1), z: row(2), w: row(3) }
+    let row = |r: usize| Vector4 {
+        x: c[0][r] as f64,
+        y: c[1][r] as f64,
+        z: c[2][r] as f64,
+        w: c[3][r] as f64,
+    };
+    transform_gizmo_egui::mint::RowMatrix4 {
+        x: row(0),
+        y: row(1),
+        z: row(2),
+        w: row(3),
+    }
 }
 
 /// The handles the toolbar's gizmo mode shows.
-fn gizmo_modes(mode: crate::editor_state::GizmoMode) -> transform_gizmo_egui::EnumSet<transform_gizmo_egui::GizmoMode> {
+fn gizmo_modes(
+    mode: crate::editor_state::GizmoMode,
+) -> transform_gizmo_egui::EnumSet<transform_gizmo_egui::GizmoMode> {
     use transform_gizmo_egui::GizmoMode as M;
     let set = |modes: &[M]| modes.iter().copied().collect();
     match mode {
@@ -189,7 +222,9 @@ fn gizmo_modes(mode: crate::editor_state::GizmoMode) -> transform_gizmo_egui::En
             M::TranslateXZ,
         ]),
         crate::editor_state::GizmoMode::Rotate => set(&[M::RotateX, M::RotateY, M::RotateZ]),
-        crate::editor_state::GizmoMode::Scale => set(&[M::ScaleX, M::ScaleY, M::ScaleZ, M::ScaleUniform]),
+        crate::editor_state::GizmoMode::Scale => {
+            set(&[M::ScaleX, M::ScaleY, M::ScaleZ, M::ScaleUniform])
+        }
         crate::editor_state::GizmoMode::Select => M::all(),
     }
 }
@@ -197,15 +232,24 @@ fn gizmo_modes(mode: crate::editor_state::GizmoMode) -> transform_gizmo_egui::En
 /// The transform gizmo over the selection: its configuration from the camera, the toolbar and the
 /// snap preferences, then the drag, which moves every selected entity and, when it ends, records
 /// one undoable change. Returns whether the gizmo took the pointer this frame.
-fn transform_gizmo(ui: &mut egui::Ui, world: &World, state: &mut EditorState, rect: egui::Rect) -> bool {
-    let (Some(view_mat), Some(proj_mat)) = (state.camera.view, state.camera.proj) else { return false };
+fn transform_gizmo(
+    ui: &mut egui::Ui,
+    world: &World,
+    state: &mut EditorState,
+    rect: egui::Rect,
+) -> bool {
+    let (Some(view_mat), Some(proj_mat)) = (state.camera.view, state.camera.proj) else {
+        return false;
+    };
     if state.selection.entities.is_empty() {
         return false;
     }
     // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
     let mut transforms = unsafe { world.query_unchecked::<&mut gizmo_physics_core::Transform>() };
 
-    let Some(primary_id) = state.primary_selection() else { return false };
+    let Some(primary_id) = state.primary_selection() else {
+        return false;
+    };
     if transforms.get_mut(primary_id).is_none() {
         return false;
     }
@@ -221,9 +265,21 @@ fn transform_gizmo(ui: &mut egui::Ui, world: &World, state: &mut EditorState, re
 
     let is_ctrl = ui.input(|i| i.modifiers.ctrl);
     let snap_enabled = snap_active(state.prefs.snap_enabled, is_ctrl);
-    let snap_distance = if snap_enabled { state.prefs.snap_translate } else { 0.0 };
-    let snap_angle = if snap_enabled { state.prefs.snap_rotate_deg.to_radians() } else { 0.0 };
-    let snap_scale = if snap_enabled { state.prefs.snap_scale } else { 0.0 };
+    let snap_distance = if snap_enabled {
+        state.prefs.snap_translate
+    } else {
+        0.0
+    };
+    let snap_angle = if snap_enabled {
+        state.prefs.snap_rotate_deg.to_radians()
+    } else {
+        0.0
+    };
+    let snap_scale = if snap_enabled {
+        state.prefs.snap_scale
+    } else {
+        0.0
+    };
 
     let config = GizmoConfig {
         view_matrix: row_matrix(view_mat),
@@ -260,14 +316,39 @@ fn transform_gizmo(ui: &mut egui::Ui, world: &World, state: &mut EditorState, re
 
     for &id in state.selection.entities.iter() {
         if let Some(local) = transforms.get_mut(id).map(|t| *t) {
-            let Some(frame) = crate::carried_bodies::parent_frame(world, id) else { continue };
-            let t = if frame == gizmo_math::Mat4::IDENTITY { local } else { in_frame(frame, &local) };
+            let Some(frame) = crate::carried_bodies::parent_frame(world, id) else {
+                continue;
+            };
+            let t = if frame == gizmo_math::Mat4::IDENTITY {
+                local
+            } else {
+                in_frame(frame, &local)
+            };
             frames.push(frame);
-            let translation = transform_gizmo_egui::mint::Vector3 { x: t.position.x as f64, y: t.position.y as f64, z: t.position.z as f64 };
-            let rotation = transform_gizmo_egui::mint::Quaternion { v: transform_gizmo_egui::mint::Vector3 { x: t.rotation.x as f64, y: t.rotation.y as f64, z: t.rotation.z as f64 }, s: t.rotation.w as f64 };
-            let scale = transform_gizmo_egui::mint::Vector3 { x: t.scale.x as f64, y: t.scale.y as f64, z: t.scale.z as f64 };
+            let translation = transform_gizmo_egui::mint::Vector3 {
+                x: t.position.x as f64,
+                y: t.position.y as f64,
+                z: t.position.z as f64,
+            };
+            let rotation = transform_gizmo_egui::mint::Quaternion {
+                v: transform_gizmo_egui::mint::Vector3 {
+                    x: t.rotation.x as f64,
+                    y: t.rotation.y as f64,
+                    z: t.rotation.z as f64,
+                },
+                s: t.rotation.w as f64,
+            };
+            let scale = transform_gizmo_egui::mint::Vector3 {
+                x: t.scale.x as f64,
+                y: t.scale.y as f64,
+                z: t.scale.z as f64,
+            };
 
-            gizmo_transforms.push(GizmoTransform::from_scale_rotation_translation(scale, rotation, translation));
+            gizmo_transforms.push(GizmoTransform::from_scale_rotation_translation(
+                scale,
+                rotation,
+                translation,
+            ));
             selected_ids.push(id);
         }
     }
@@ -283,19 +364,36 @@ fn transform_gizmo(ui: &mut egui::Ui, world: &World, state: &mut EditorState, re
         // bodies they carry (`carried_bodies`), so one Ctrl+Z puts the bodies back too.
         let mut recorded = selected_ids.clone();
         for &id in &selected_ids {
-            recorded.extend(crate::carried_bodies::bodies_under(world, id, &selected_ids));
+            recorded.extend(crate::carried_bodies::bodies_under(
+                world,
+                id,
+                &selected_ids,
+            ));
         }
-        remember_originals(&mut state.scene.gizmo_original_transforms, &recorded, |id| transforms.get_mut(id).map(|t| *t));
+        remember_originals(
+            &mut state.scene.gizmo_original_transforms,
+            &recorded,
+            |id| transforms.get_mut(id).map(|t| *t),
+        );
 
         for (i, new_t) in new_transforms.iter().enumerate() {
-            let (Some(&entity_id), Some(&frame)) = (selected_ids.get(i), frames.get(i)) else { continue };
-            let Some(before) = transforms.get_mut(entity_id).map(|t| *t) else { continue };
+            let (Some(&entity_id), Some(&frame)) = (selected_ids.get(i), frames.get(i)) else {
+                continue;
+            };
+            let Some(before) = transforms.get_mut(entity_id).map(|t| *t) else {
+                continue;
+            };
             let nt: transform_gizmo_egui::mint::Vector3<f64> = new_t.translation;
             let nr: transform_gizmo_egui::mint::Quaternion<f64> = new_t.rotation;
             let ns: transform_gizmo_egui::mint::Vector3<f64> = new_t.scale;
             let mut placed = before;
             placed.position = gizmo_math::Vec3::new(nt.x as f32, nt.y as f32, nt.z as f32);
-            placed.rotation = gizmo_math::Quat::from_xyzw(nr.v.x as f32, nr.v.y as f32, nr.v.z as f32, nr.s as f32);
+            placed.rotation = gizmo_math::Quat::from_xyzw(
+                nr.v.x as f32,
+                nr.v.y as f32,
+                nr.v.z as f32,
+                nr.s as f32,
+            );
             placed.scale = gizmo_math::Vec3::new(ns.x as f32, ns.y as f32, ns.z as f32);
             // Back into the parent's frame; a root's and a body's frame is the world, written as it is.
             let mut after = if frame == gizmo_math::Mat4::IDENTITY {
@@ -306,7 +404,8 @@ fn transform_gizmo(ui: &mut egui::Ui, world: &World, state: &mut EditorState, re
                 continue;
             };
             after.update_local_matrix();
-            let carried = crate::carried_bodies::carried(world, entity_id, &before, &after, &selected_ids);
+            let carried =
+                crate::carried_bodies::carried(world, entity_id, &before, &after, &selected_ids);
             if let Some(mut t) = transforms.get_mut(entity_id) {
                 *t = after;
             }
@@ -320,11 +419,16 @@ fn transform_gizmo(ui: &mut egui::Ui, world: &World, state: &mut EditorState, re
     }
     if !is_primary_down && !state.scene.gizmo_original_transforms.is_empty() {
         // Fare bırakıldı (Sürükleme bitti), tüm değişiklikleri History'ye bas
-        let changes = changed_transforms(&mut state.scene.gizmo_original_transforms, |id| transforms.get_mut(id).map(|t| *t));
+        let changes = changed_transforms(&mut state.scene.gizmo_original_transforms, |id| {
+            transforms.get_mut(id).map(|t| *t)
+        });
         if !changes.is_empty() {
             let count = changes.len();
-            state.history.push(crate::history::EditorAction::TransformsChanged { changes });
-            state.status_message = format!("💾 {} obje değiştirildi (Geri Almak için Ctrl+Z)", count);
+            state
+                .history
+                .push(crate::history::EditorAction::TransformsChanged { changes });
+            state.status_message =
+                format!("💾 {} obje değiştirildi (Geri Almak için Ctrl+Z)", count);
         }
     }
     false
@@ -332,7 +436,10 @@ fn transform_gizmo(ui: &mut egui::Ui, world: &World, state: &mut EditorState, re
 
 /// `t` carried into the frame `frame` maps from: `frame * t`, as a `Transform`. A shear (a
 /// non-uniform scale under a rotation) has no `Transform`, and the nearest one is kept.
-fn in_frame(frame: gizmo_math::Mat4, t: &gizmo_physics_core::Transform) -> gizmo_physics_core::Transform {
+fn in_frame(
+    frame: gizmo_math::Mat4,
+    t: &gizmo_physics_core::Transform,
+) -> gizmo_physics_core::Transform {
     let local = gizmo_math::Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
     let (scale, rotation, position) = (frame * local).to_scale_rotation_translation();
     let mut out = *t;
@@ -348,7 +455,10 @@ fn in_frame(frame: gizmo_math::Mat4, t: &gizmo_physics_core::Transform) -> gizmo
 /// reads the transform back at the drag's end compares generations: an entity on a reused id
 /// (generation 1 or more) was moved and never recorded, so Ctrl+Z did not undo it.
 fn remember_originals(
-    originals: &mut std::collections::HashMap<gizmo_core::entity::Entity, gizmo_physics_core::Transform>,
+    originals: &mut std::collections::HashMap<
+        gizmo_core::entity::Entity,
+        gizmo_physics_core::Transform,
+    >,
     dragged: &[gizmo_core::entity::Entity],
     mut current: impl FnMut(gizmo_core::entity::Entity) -> Option<gizmo_physics_core::Transform>,
 ) {
@@ -365,9 +475,16 @@ fn remember_originals(
 /// A gizmo drag's end: `(entity, before, after)` for every dragged entity it moved, and the
 /// originals cleared.
 fn changed_transforms(
-    originals: &mut std::collections::HashMap<gizmo_core::entity::Entity, gizmo_physics_core::Transform>,
+    originals: &mut std::collections::HashMap<
+        gizmo_core::entity::Entity,
+        gizmo_physics_core::Transform,
+    >,
     mut current: impl FnMut(gizmo_core::entity::Entity) -> Option<gizmo_physics_core::Transform>,
-) -> Vec<(gizmo_core::entity::Entity, gizmo_physics_core::Transform, gizmo_physics_core::Transform)> {
+) -> Vec<(
+    gizmo_core::entity::Entity,
+    gizmo_physics_core::Transform,
+    gizmo_physics_core::Transform,
+)> {
     let mut changes = Vec::new();
     for (entity, old_t) in originals.drain() {
         if let Some(new_t) = current(entity) {
@@ -446,8 +563,6 @@ pub(crate) fn snap_active(pref_enabled: bool, ctrl_held: bool) -> bool {
     pref_enabled ^ ctrl_held
 }
 
-
-
 /// The prototype's two viewport overlays: a row of state chips at the top, and a RENDER STATS
 /// table at the bottom.
 ///
@@ -461,12 +576,7 @@ pub(crate) fn snap_active(pref_enabled: bool, ctrl_held: bool) -> bool {
 /// Every number here is measured. `RenderStats` is published by the render pipeline from the batch
 /// list it is about to draw, and the frame time comes from `FrameProfiler`. The prototype also
 /// shows VRAM; nothing in this engine measures it, so that row is absent rather than plausible.
-fn draw_viewport_overlays(
-    ui: &egui::Ui,
-    world: &World,
-    state: &EditorState,
-    rect: egui::Rect,
-) {
+fn draw_viewport_overlays(ui: &egui::Ui, world: &World, state: &EditorState, rect: egui::Rect) {
     use crate::theme::palette::*;
 
     let painter = ui.painter();
@@ -493,7 +603,11 @@ fn draw_viewport_overlays(
             crate::editor_state::GizmoMode::Rotate => "Rotate",
             crate::editor_state::GizmoMode::Scale => "Scale",
         },
-        if state.gizmo_local_space { "Local" } else { "Global" }
+        if state.gizmo_local_space {
+            "Local"
+        } else {
+            "Global"
+        }
     );
     let snap_label = format!("Snap {:.2} m", state.prefs.snap_translate);
 
@@ -560,7 +674,12 @@ fn draw_viewport_overlays(
         return; // too small a viewport to be worth covering
     }
     painter.rect_filled(panel, 0.0, CHROME);
-    painter.rect_stroke(panel, 0.0, egui::Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
+    painter.rect_stroke(
+        panel,
+        0.0,
+        egui::Stroke::new(1.0_f32, BORDER),
+        egui::StrokeKind::Inside,
+    );
     painter.text(
         egui::pos2(panel.left() + 8.0, panel.top() + 5.0),
         egui::Align2::LEFT_TOP,
@@ -593,7 +712,6 @@ fn draw_viewport_overlays(
         );
     }
 }
-
 
 /// Arm length of the axis gizmo, centre to handle centre.
 const AXIS_ARM: f32 = 26.0;
@@ -687,14 +805,10 @@ fn draw_axis_gizmo(
         return false; // too small a viewport to spend a corner on
     }
 
-    let centre = egui::pos2(
-        rect.right() - 8.0 - AXIS_HALF,
-        rect.top() + 8.0 + AXIS_HALF,
-    );
+    let centre = egui::pos2(rect.right() - 8.0 - AXIS_HALF, rect.top() + 8.0 + AXIS_HALF);
     let handles = axis_handles(view, centre);
 
-    let (hover_pos, press_origin) =
-        ui.input(|i| (i.pointer.hover_pos(), i.pointer.press_origin()));
+    let (hover_pos, press_origin) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.press_origin()));
 
     // Front-most handle wins the hover: the draw order is back-to-front, so the hit test walks it
     // backwards. Without this, an axis hidden behind another would still take the click.
@@ -761,8 +875,7 @@ fn draw_axis_gizmo(
     // The widget owns its whole disc for the duration of a press, not just the frames where a
     // handle is under the cursor: a press that starts here and drags off must not leave a rubber
     // band behind it.
-    hovered.is_some()
-        || press_origin.is_some_and(|p| p.distance(centre) <= AXIS_HALF)
+    hovered.is_some() || press_origin.is_some_and(|p| p.distance(centre) <= AXIS_HALF)
 }
 
 /// `30588` → `30,588`, the way the prototype prints its triangle count.
@@ -791,14 +904,26 @@ mod focus_tests {
         let mut world = World::new();
         let child = world.spawn();
         world.add_component(child, Transform::new(Vec3::new(0.0, 1.0, 0.0)));
-        world.add_component(child, GlobalTransform { matrix: Mat4::from_translation(Vec3::new(10.0, 1.0, 0.0)) });
+        world.add_component(
+            child,
+            GlobalTransform {
+                matrix: Mat4::from_translation(Vec3::new(10.0, 1.0, 0.0)),
+            },
+        );
         let root = world.spawn();
         world.add_component(root, Transform::new(Vec3::new(0.0, 1.0, 4.0)));
         let mut state = EditorState::default();
         state.select_exclusive(child);
-        assert_eq!(selection_center(&world, &state), Some(Vec3::new(10.0, 1.0, 0.0)));
+        assert_eq!(
+            selection_center(&world, &state),
+            Some(Vec3::new(10.0, 1.0, 0.0))
+        );
         state.toggle_selection(root);
-        assert_eq!(selection_center(&world, &state), Some(Vec3::new(5.0, 1.0, 2.0)), "the mean of both");
+        assert_eq!(
+            selection_center(&world, &state),
+            Some(Vec3::new(5.0, 1.0, 2.0)),
+            "the mean of both"
+        );
         state.clear_selection();
         assert_eq!(selection_center(&world, &state), None);
     }
@@ -924,10 +1049,9 @@ mod axis_gizmo_tests {
                 hb.centre
             );
             let offset = ha.centre - centre;
-            let len3 = ((offset.x / AXIS_ARM).powi(2)
-                + (offset.y / AXIS_ARM).powi(2)
-                + ha.depth.powi(2))
-            .sqrt();
+            let len3 =
+                ((offset.x / AXIS_ARM).powi(2) + (offset.y / AXIS_ARM).powi(2) + ha.depth.powi(2))
+                    .sqrt();
             assert!(
                 (len3 - 1.0).abs() < 1e-4,
                 "a projected unit axis must stay unit length, got {len3}"
@@ -972,7 +1096,8 @@ mod snap_tests {
                 let bytes = line.as_bytes();
                 let mut i = 0;
                 while i + 1 < bytes.len() {
-                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':') {
+                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':')
+                    {
                         end = i;
                         break;
                     }
@@ -989,7 +1114,10 @@ mod snap_tests {
     #[test]
     fn ctrl_inverts_the_preference_in_both_directions() {
         assert!(!snap_active(false, false), "off by default");
-        assert!(snap_active(false, true), "Ctrl is hold-to-snap when the preference is off");
+        assert!(
+            snap_active(false, true),
+            "Ctrl is hold-to-snap when the preference is off"
+        );
         assert!(snap_active(true, false), "on by preference");
         assert!(
             !snap_active(true, true),
@@ -1140,7 +1268,10 @@ mod gizmo_undo_tests {
         world.despawn(gone);
         let cube = world.spawn();
         assert!(cube.generation() > 0, "the id was not reused");
-        world.add_component(cube, gizmo_physics_core::Transform::new(gizmo_math::Vec3::ZERO));
+        world.add_component(
+            cube,
+            gizmo_physics_core::Transform::new(gizmo_math::Vec3::ZERO),
+        );
         (world, cube)
     }
 
@@ -1149,10 +1280,20 @@ mod gizmo_undo_tests {
     #[test]
     fn a_drag_of_an_entity_on_a_reused_id_is_recorded() {
         let (mut world, cube) = world_with_a_reused_id();
-        let read = |world: &World, e| world.query::<&gizmo_physics_core::Transform>().get(e).copied();
+        let read = |world: &World, e| {
+            world
+                .query::<&gizmo_physics_core::Transform>()
+                .get(e)
+                .copied()
+        };
         let mut originals = std::collections::HashMap::new();
         remember_originals(&mut originals, &[cube], |e| read(&world, e));
-        world.query_mut::<&mut gizmo_physics_core::Transform>().get_mut(cube).unwrap().position.x = 2.0;
+        world
+            .query_mut::<&mut gizmo_physics_core::Transform>()
+            .get_mut(cube)
+            .unwrap()
+            .position
+            .x = 2.0;
         let changes = changed_transforms(&mut originals, |e| read(&world, e));
         assert_eq!(changes.len(), 1, "the move was not recorded");
         assert_eq!(changes[0].0, cube);
@@ -1164,8 +1305,17 @@ mod gizmo_undo_tests {
     /// arrow, which runs right from an entity at the viewport's centre.
     fn drag_along_x(world: &World, state: &mut EditorState) {
         state.gizmo_mode = crate::editor_state::GizmoMode::Translate;
-        state.camera.view = Some(gizmo_math::Mat4::look_at_rh(gizmo_math::Vec3::new(0.0, 5.0, 10.0), gizmo_math::Vec3::ZERO, gizmo_math::Vec3::Y));
-        state.camera.proj = Some(gizmo_math::Mat4::perspective_rh(0.8, 640.0 / 480.0, 0.1, 100.0));
+        state.camera.view = Some(gizmo_math::Mat4::look_at_rh(
+            gizmo_math::Vec3::new(0.0, 5.0, 10.0),
+            gizmo_math::Vec3::ZERO,
+            gizmo_math::Vec3::Y,
+        ));
+        state.camera.proj = Some(gizmo_math::Mat4::perspective_rh(
+            0.8,
+            640.0 / 480.0,
+            0.1,
+            100.0,
+        ));
         let ctx = egui::Context::default();
         let primary = |x: f32, pressed| egui::Event::PointerButton {
             pos: egui::pos2(x, 240.0),
@@ -1174,11 +1324,27 @@ mod gizmo_undo_tests {
             modifiers: Default::default(),
         };
         let moved = |x: f32| egui::Event::PointerMoved(egui::pos2(x, 240.0));
-        for events in [vec![moved(360.0)], vec![moved(360.0)], vec![primary(360.0, true)], vec![moved(375.0)], vec![moved(390.0)], vec![primary(390.0, false)], vec![]] {
-            let output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
-                let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(640.0, 480.0))));
-                ui_scene_view(&mut panel, world, state);
-            });
+        for events in [
+            vec![moved(360.0)],
+            vec![moved(360.0)],
+            vec![primary(360.0, true)],
+            vec![moved(375.0)],
+            vec![moved(390.0)],
+            vec![primary(390.0, false)],
+            vec![],
+        ] {
+            let output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(
+                        egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(640.0, 480.0)),
+                    ));
+                    ui_scene_view(&mut panel, world, state);
+                },
+            );
             output.drop_without_applying_deltas();
         }
     }
@@ -1192,18 +1358,34 @@ mod gizmo_undo_tests {
         use gizmo_physics_core::Transform;
         let mut world = World::new();
         let group = world.spawn_bundle((Transform::new(gizmo_math::Vec3::ZERO),));
-        let body = world.spawn_bundle((Transform::new(gizmo_math::Vec3::new(0.0, 2.0, 0.0)), gizmo_physics_rigid::components::RigidBody::new(1.0, true)));
+        let body = world.spawn_bundle((
+            Transform::new(gizmo_math::Vec3::new(0.0, 2.0, 0.0)),
+            gizmo_physics_rigid::components::RigidBody::new(1.0, true),
+        ));
         world.add_child(group, body);
         let mut state = EditorState::default();
         state.select_exclusive(group);
         drag_along_x(&world, &mut state);
         let read = |world: &World, e| *world.get::<Transform>(e).unwrap();
         let (g, b) = (read(&world, group), read(&world, body));
-        assert!(g.position.x > 0.1, "the gizmo did not move the group: {}", g.position);
-        assert!(b.position.abs_diff_eq(gizmo_math::Vec3::new(g.position.x, 2.0, 0.0), 1e-4), "the body stayed behind: {}", b.position);
+        assert!(
+            g.position.x > 0.1,
+            "the gizmo did not move the group: {}",
+            g.position
+        );
+        assert!(
+            b.position
+                .abs_diff_eq(gizmo_math::Vec3::new(g.position.x, 2.0, 0.0), 1e-4),
+            "the body stayed behind: {}",
+            b.position
+        );
         state.history.undo(&mut world);
         assert_eq!(read(&world, group).position, gizmo_math::Vec3::ZERO);
-        assert_eq!(read(&world, body).position, gizmo_math::Vec3::new(0.0, 2.0, 0.0), "the undo left the body where it was carried");
+        assert_eq!(
+            read(&world, body).position,
+            gizmo_math::Vec3::new(0.0, 2.0, 0.0),
+            "the undo left the body where it was carried"
+        );
     }
 
     /// The gizmo of a child stands where the child is drawn, not at its local position read as a
@@ -1214,7 +1396,10 @@ mod gizmo_undo_tests {
         use gizmo_core::hierarchy::HierarchyExt;
         use gizmo_physics_core::Transform;
         let mut world = World::new();
-        let parent = world.spawn_bundle((Transform::new(gizmo_math::Vec3::new(10.0, 0.0, 0.0)).with_rotation(gizmo_math::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)),));
+        let parent = world.spawn_bundle((Transform::new(gizmo_math::Vec3::new(10.0, 0.0, 0.0))
+            .with_rotation(gizmo_math::Quat::from_rotation_y(
+                std::f32::consts::FRAC_PI_2,
+            )),));
         let child = world.spawn_bundle((Transform::new(gizmo_math::Vec3::new(0.0, 0.0, -10.0)),));
         world.add_child(parent, child);
         let mut state = EditorState::default();
@@ -1222,9 +1407,21 @@ mod gizmo_undo_tests {
         drag_along_x(&world, &mut state);
         let t = *world.get::<Transform>(child).unwrap();
         // The world's +X is the parent's +Z: dragged along the world's X, the child's local Z grows.
-        assert!(t.position.z > -9.9, "the gizmo was not on the child: {}", t.position);
-        assert!(t.position.x.abs() < 1e-3 && t.position.y.abs() < 1e-3, "moved off the world's X: {}", t.position);
-        assert!(t.rotation.abs_diff_eq(gizmo_math::Quat::IDENTITY, 1e-4), "a slide turned it: {:?}", t.rotation);
+        assert!(
+            t.position.z > -9.9,
+            "the gizmo was not on the child: {}",
+            t.position
+        );
+        assert!(
+            t.position.x.abs() < 1e-3 && t.position.y.abs() < 1e-3,
+            "moved off the world's X: {}",
+            t.position
+        );
+        assert!(
+            t.rotation.abs_diff_eq(gizmo_math::Quat::IDENTITY, 1e-4),
+            "a slide turned it: {:?}",
+            t.rotation
+        );
     }
 
     /// The whole path, through the real panel: the translate gizmo dragged along X, on an entity on a
@@ -1236,8 +1433,17 @@ mod gizmo_undo_tests {
         let mut state = EditorState::default();
         state.select_exclusive(cube);
         state.gizmo_mode = crate::editor_state::GizmoMode::Translate;
-        state.camera.view = Some(gizmo_math::Mat4::look_at_rh(gizmo_math::Vec3::new(0.0, 5.0, 10.0), gizmo_math::Vec3::ZERO, gizmo_math::Vec3::Y));
-        state.camera.proj = Some(gizmo_math::Mat4::perspective_rh(0.8, 640.0 / 480.0, 0.1, 100.0));
+        state.camera.view = Some(gizmo_math::Mat4::look_at_rh(
+            gizmo_math::Vec3::new(0.0, 5.0, 10.0),
+            gizmo_math::Vec3::ZERO,
+            gizmo_math::Vec3::Y,
+        ));
+        state.camera.proj = Some(gizmo_math::Mat4::perspective_rh(
+            0.8,
+            640.0 / 480.0,
+            0.1,
+            100.0,
+        ));
         let ctx = egui::Context::default();
         let primary = |x: f32, pressed| egui::Event::PointerButton {
             pos: egui::pos2(x, 240.0),
@@ -1247,14 +1453,35 @@ mod gizmo_undo_tests {
         };
         let moved = |x: f32| egui::Event::PointerMoved(egui::pos2(x, 240.0));
         // On the X arrow, which runs right from the cube at the viewport's centre.
-        for events in [vec![moved(360.0)], vec![moved(360.0)], vec![primary(360.0, true)], vec![moved(375.0)], vec![moved(390.0)], vec![primary(390.0, false)], vec![]] {
-            let output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
-                let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(640.0, 480.0))));
-                ui_scene_view(&mut panel, &world, &mut state);
-            });
+        for events in [
+            vec![moved(360.0)],
+            vec![moved(360.0)],
+            vec![primary(360.0, true)],
+            vec![moved(375.0)],
+            vec![moved(390.0)],
+            vec![primary(390.0, false)],
+            vec![],
+        ] {
+            let output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(
+                        egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(640.0, 480.0)),
+                    ));
+                    ui_scene_view(&mut panel, &world, &mut state);
+                },
+            );
             output.drop_without_applying_deltas();
         }
-        let x = world.query::<&gizmo_physics_core::Transform>().get(cube).unwrap().position.x;
+        let x = world
+            .query::<&gizmo_physics_core::Transform>()
+            .get(cube)
+            .unwrap()
+            .position
+            .x;
         assert!(x > 0.1, "the gizmo did not move the cube: x = {x}");
         assert!(state.history.can_undo(), "the drag is not in the history");
     }

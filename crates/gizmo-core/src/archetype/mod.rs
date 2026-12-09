@@ -28,8 +28,8 @@ pub use self::column::*;
 pub use self::sparse_set::*;
 
 use crate::component_key::ComponentKey;
-use std::collections::HashMap;
 use std::cell::UnsafeCell;
+use std::collections::HashMap;
 
 /// The entity's physical location within the World.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,8 +201,10 @@ pub(crate) struct DetachedRows {
 impl Archetype {
     /// Creates a new empty archetype for the specified component types.
     pub fn new(id: u32, component_infos: &[ComponentInfo]) -> Self {
-        let mut column_indices =
-            rustc_hash::FxHashMap::with_capacity_and_hasher(component_infos.len(), Default::default());
+        let mut column_indices = rustc_hash::FxHashMap::with_capacity_and_hasher(
+            component_infos.len(),
+            Default::default(),
+        );
         let mut columns = Vec::with_capacity(component_infos.len());
 
         for (idx, info) in component_infos.iter().enumerate() {
@@ -498,8 +500,14 @@ impl Archetype {
     /// that staged into `target` — the set of detached columns is re-derived from it — nothing
     /// may have pushed into this archetype in between, and it must be consumed exactly once.
     pub(crate) unsafe fn drop_detached_rows(&mut self, target: &Archetype, rows: DetachedRows) {
-        debug_assert_eq!(rows.source_id, self.id, "drop_detached_rows: wrong source archetype");
-        debug_assert_eq!(rows.target_id, target.id, "drop_detached_rows: wrong target archetype");
+        debug_assert_eq!(
+            rows.source_id, self.id,
+            "drop_detached_rows: wrong source archetype"
+        );
+        debug_assert_eq!(
+            rows.target_id, target.id,
+            "drop_detached_rows: wrong target archetype"
+        );
         debug_assert_eq!(
             rows.source_len,
             self.entities.len(),
@@ -819,9 +827,18 @@ impl Archetype {
 #[cfg(test)]
 mod tests {
     use crate::component::Component;
-    #[derive(Clone, Copy)] #[allow(dead_code)] struct F32Comp(f32); impl Component for F32Comp {}
-    #[derive(Clone, Copy)] #[allow(dead_code)] struct U32Comp(u32); impl Component for U32Comp {}
-    #[derive(Clone)] #[allow(dead_code)] struct StringComp(String); impl Component for StringComp {}
+    #[derive(Clone, Copy)]
+    #[allow(dead_code)]
+    struct F32Comp(f32);
+    impl Component for F32Comp {}
+    #[derive(Clone, Copy)]
+    #[allow(dead_code)]
+    struct U32Comp(u32);
+    impl Component for U32Comp {}
+    #[derive(Clone)]
+    #[allow(dead_code)]
+    struct StringComp(String);
+    impl Component for StringComp {}
     use super::*;
     use std::alloc::Layout;
     use std::ptr;
@@ -1136,8 +1153,12 @@ mod tests {
             // SAFETY: test-local — the values match the layouts this archetype was built with,
             // and each is pushed exactly once into its own column.
             unsafe {
-                arch.get_column_mut(ComponentKey::of::<Fuse>()).unwrap().push_raw(&f as *const Fuse as *const u8, 1);
-                arch.get_column_mut(ComponentKey::of::<Payload>()).unwrap().push_raw(&p as *const Payload as *const u8, 1);
+                arch.get_column_mut(ComponentKey::of::<Fuse>())
+                    .unwrap()
+                    .push_raw(&f as *const Fuse as *const u8, 1);
+                arch.get_column_mut(ComponentKey::of::<Payload>())
+                    .unwrap()
+                    .push_raw(&p as *const Payload as *const u8, 1);
             }
             std::mem::forget(f);
             std::mem::forget(p);
@@ -1153,7 +1174,10 @@ mod tests {
             // SAFETY: the token came from this archetype and nothing has touched it since.
             unsafe { arch.drop_detached_row(detached) };
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         // THE ASSERTION. The removal is complete as far as anything can see: one entity left,
         // and every column exactly as long. Before the split, `entities` was popped after the
@@ -1161,9 +1185,17 @@ mod tests {
         assert_eq!(arch.len(), 1);
         for cell in &arch.columns {
             // SAFETY: a shared read of a length; no `&mut Column` is alive here.
-            assert_eq!(unsafe { (*cell.get()).len() }, arch.len(), "column/entities desync");
+            assert_eq!(
+                unsafe { (*cell.get()).len() },
+                arch.len(),
+                "column/entities desync"
+            );
         }
-        assert_eq!(arch.entities()[0].id(), 9, "the survivor moved into the vacated row");
+        assert_eq!(
+            arch.entities()[0].id(),
+            9,
+            "the survivor moved into the vacated row"
+        );
         // The victim's `Payload` was abandoned above the length rather than dropped — the
         // accepted leak on a panic path. A 1 here would mean the drop loop got past the fuse.
         assert_eq!(PAYLOAD_DROPS.load(SeqCst), 0);
@@ -1204,15 +1236,22 @@ mod tests {
             let t = std::mem::ManuallyDrop::new(Tail("t"));
             // SAFETY: test-local, as above.
             unsafe {
-                arch.get_column_mut(ComponentKey::of::<Fuse>()).unwrap().push_raw(&*f as *const Fuse as *const u8, 1);
-                arch.get_column_mut(ComponentKey::of::<Tail>()).unwrap().push_raw(&*t as *const Tail as *const u8, 1);
+                arch.get_column_mut(ComponentKey::of::<Fuse>())
+                    .unwrap()
+                    .push_raw(&*f as *const Fuse as *const u8, 1);
+                arch.get_column_mut(ComponentKey::of::<Tail>())
+                    .unwrap()
+                    .push_raw(&*t as *const Tail as *const u8, 1);
             }
             arch.push_entity(crate::entity::Entity::new(i as u32, 0));
         }
         ARMED.store(true, SeqCst);
 
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| arch.clear()));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         // Every length went to zero BEFORE any destructor ran, so the unwind leaks the values it
         // did not reach and leaves nothing that can be indexed. Before the split, the `Tail`
@@ -1220,7 +1259,11 @@ mod tests {
         assert_eq!(arch.len(), 0);
         for cell in &arch.columns {
             // SAFETY: a shared read of a length.
-            assert_eq!(unsafe { (*cell.get()).len() }, 0, "a column outlived the clear");
+            assert_eq!(
+                unsafe { (*cell.get()).len() },
+                0,
+                "a column outlived the clear"
+            );
         }
     }
 
@@ -1266,17 +1309,35 @@ mod tests {
         let b = std::mem::ManuallyDrop::new(Other(2));
         // SAFETY: test-local, as above.
         unsafe {
-            arch.get_column_mut(ComponentKey::of::<Counted>()).unwrap().push_raw(&*a as *const Counted as *const u8, 1);
-            arch.get_column_mut(ComponentKey::of::<Other>()).unwrap().push_raw(&*b as *const Other as *const u8, 1);
+            arch.get_column_mut(ComponentKey::of::<Counted>())
+                .unwrap()
+                .push_raw(&*a as *const Counted as *const u8, 1);
+            arch.get_column_mut(ComponentKey::of::<Other>())
+                .unwrap()
+                .push_raw(&*b as *const Other as *const u8, 1);
         }
         arch.push_entity(crate::entity::Entity::new(0, 0));
         CLONES.store(0, SeqCst);
 
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // SAFETY: row 0 is live and `new_eids` has exactly `count` ids.
-            unsafe { arch.batch_clone_row(0, 3, &[crate::entity::Entity::new(1, 0), crate::entity::Entity::new(2, 0), crate::entity::Entity::new(3, 0)], 1) }
+            unsafe {
+                arch.batch_clone_row(
+                    0,
+                    3,
+                    &[
+                        crate::entity::Entity::new(1, 0),
+                        crate::entity::Entity::new(2, 0),
+                        crate::entity::Entity::new(3, 0),
+                    ],
+                    1,
+                )
+            }
         }));
-        assert!(unwound.is_err(), "the clone was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the clone was supposed to panic; the fixture is wrong if not"
+        );
 
         // The finished column is truncated back rather than left three rows longer than its
         // neighbour. Without the abandon protocol one column is 4 and the other 1, permanently,
@@ -1284,7 +1345,11 @@ mod tests {
         assert_eq!(arch.len(), 1);
         for cell in &arch.columns {
             // SAFETY: a shared read of a length.
-            assert_eq!(unsafe { (*cell.get()).len() }, 1, "a half-grown column survived");
+            assert_eq!(
+                unsafe { (*cell.get()).len() },
+                1,
+                "a half-grown column survived"
+            );
         }
     }
 }

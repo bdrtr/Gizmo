@@ -1,6 +1,6 @@
+use super::common::*;
 use criterion::Criterion;
 use gizmo_core::world::World;
-use super::common::*;
 
 fn iter(
     query: gizmo_core::query::Query<(
@@ -44,7 +44,9 @@ fn par_for_each(
     });
 }
 
-fn setup_empty_archetypes(setup_sys: impl FnOnce(&mut gizmo_core::system::Schedule)) -> (World, gizmo_core::system::Schedule) {
+fn setup_empty_archetypes(
+    setup_sys: impl FnOnce(&mut gizmo_core::system::Schedule),
+) -> (World, gizmo_core::system::Schedule) {
     let world = World::new();
     let mut schedule = gizmo_core::system::Schedule::new();
     setup_sys(&mut schedule);
@@ -66,22 +68,43 @@ fn add_archetypes(world: &mut World, count: u16) {
         world.add_component(e, ArchetypeData::<9>(1.0));
         world.add_component(e, ArchetypeData::<10>(1.0));
         world.add_component(e, ArchetypeData::<11>(1.0));
-        if i & (1 << 1) != 0 { world.add_component(e, ArchetypeData::<12>(1.0)); }
-        if i & (1 << 2) != 0 { world.add_component(e, ArchetypeData::<13>(1.0)); }
-        if i & (1 << 3) != 0 { world.add_component(e, ArchetypeData::<14>(1.0)); }
-        if i & (1 << 4) != 0 { world.add_component(e, ArchetypeData::<15>(1.0)); }
-        if i & (1 << 5) != 0 { world.add_component(e, ArchetypeData::<16>(1.0)); }
-        if i & (1 << 6) != 0 { world.add_component(e, ArchetypeData::<17>(1.0)); }
-        if i & (1 << 7) != 0 { world.add_component(e, ArchetypeData::<18>(1.0)); }
-        if i & (1 << 8) != 0 { world.add_component(e, ArchetypeData::<19>(1.0)); }
-        if i & (1 << 9) != 0 { world.add_component(e, ArchetypeData::<20>(1.0)); }
-        if i & (1 << 10) != 0 { world.add_component(e, ArchetypeData::<21>(1.0)); }
+        if i & (1 << 1) != 0 {
+            world.add_component(e, ArchetypeData::<12>(1.0));
+        }
+        if i & (1 << 2) != 0 {
+            world.add_component(e, ArchetypeData::<13>(1.0));
+        }
+        if i & (1 << 3) != 0 {
+            world.add_component(e, ArchetypeData::<14>(1.0));
+        }
+        if i & (1 << 4) != 0 {
+            world.add_component(e, ArchetypeData::<15>(1.0));
+        }
+        if i & (1 << 5) != 0 {
+            world.add_component(e, ArchetypeData::<16>(1.0));
+        }
+        if i & (1 << 6) != 0 {
+            world.add_component(e, ArchetypeData::<17>(1.0));
+        }
+        if i & (1 << 7) != 0 {
+            world.add_component(e, ArchetypeData::<18>(1.0));
+        }
+        if i & (1 << 8) != 0 {
+            world.add_component(e, ArchetypeData::<19>(1.0));
+        }
+        if i & (1 << 9) != 0 {
+            world.add_component(e, ArchetypeData::<20>(1.0));
+        }
+        if i & (1 << 10) != 0 {
+            world.add_component(e, ArchetypeData::<21>(1.0));
+        }
     }
 }
 
 pub fn empty_archetypes(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("empty_archetypes");
-    for archetype_count in [10, 100, 1_000] { // reduced max archetypes for bench speed
+    for archetype_count in [10, 100, 1_000] {
+        // reduced max archetypes for bench speed
         let (mut world, mut schedule) = setup_empty_archetypes(|schedule| {
             schedule.add_di_system(iter);
         });

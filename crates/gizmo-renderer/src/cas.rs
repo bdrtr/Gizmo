@@ -91,7 +91,8 @@ impl CasState {
             mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
-        let (input_texture, input_texture_view) = create_input_texture(device, surface_format, 1, 1);
+        let (input_texture, input_texture_view) =
+            create_input_texture(device, surface_format, 1, 1);
         let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("CAS Params Buffer"),
             contents: bytemuck::cast_slice(&[CasParams {
@@ -132,8 +133,13 @@ impl CasState {
                 },
             ],
         });
-        let bind_group =
-            create_bind_group(device, &bind_group_layout, &input_texture_view, &sampler, &params_buffer);
+        let bind_group = create_bind_group(
+            device,
+            &bind_group_layout,
+            &input_texture_view,
+            &sampler,
+            &params_buffer,
+        );
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("CAS Pipeline Layout"),
@@ -215,19 +221,36 @@ impl CasState {
 
     /// Sets the sharpness, clamped to 0..=1 (0 = mildest, 1 = strongest), and uploads it.
     pub fn set_sharpness(&mut self, queue: &wgpu::Queue, sharpness: f32) {
-        self.sharpness = if sharpness.is_finite() { sharpness.clamp(0.0, 1.0) } else { DEFAULT_SHARPNESS };
+        self.sharpness = if sharpness.is_finite() {
+            sharpness.clamp(0.0, 1.0)
+        } else {
+            DEFAULT_SHARPNESS
+        };
         queue.write_buffer(
             &self.params_buffer,
             0,
-            bytemuck::cast_slice(&[CasParams { sharpness: self.sharpness, _padding: [0.0; 3] }]),
+            bytemuck::cast_slice(&[CasParams {
+                sharpness: self.sharpness,
+                _padding: [0.0; 3],
+            }]),
         );
     }
 
     /// Takes the frame's new size, and gives the input it at once while CAS is enabled.
-    pub fn resize(&mut self, device: &wgpu::Device, surface_format: wgpu::TextureFormat, width: u32, height: u32) {
+    pub fn resize(
+        &mut self,
+        device: &wgpu::Device,
+        surface_format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+    ) {
         self.format = surface_format;
         self.size = (width, height);
-        let (w, h) = if self.enabled { (width, height) } else { (1, 1) };
+        let (w, h) = if self.enabled {
+            (width, height)
+        } else {
+            (1, 1)
+        };
         self.rebuild_input(device, w, h);
     }
 }
@@ -272,7 +295,11 @@ fn create_input_texture(
 ) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("CAS Input Texture"),
-        size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: width.max(1),
+            height: height.max(1),
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -298,13 +325,21 @@ fn create_bind_group(
         label: Some("CAS Bind Group"),
         layout,
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(input) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-            wgpu::BindGroupEntry { binding: 2, resource: params.as_entire_binding() },
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(input),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: params.as_entire_binding(),
+            },
         ],
     })
 }
-
 
 crate::view_targets::screen_targets! {
     CasState => CasTargets {
@@ -341,7 +376,12 @@ mod tests {
     }
 
     /// Runs CAS over `input` at `sharpness` and returns the output's red channel, row 1.
-    async fn sharpen(device: &wgpu::Device, queue: &wgpu::Queue, input: &[u8], sharpness: f32) -> Vec<u8> {
+    async fn sharpen(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        input: &[u8],
+        sharpness: f32,
+    ) -> Vec<u8> {
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let mut cas = CasState::new(device, format, W, H);
         cas.enabled = true;
@@ -355,12 +395,24 @@ mod tests {
                 aspect: wgpu::TextureAspect::All,
             },
             input,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * 4), rows_per_image: Some(H) },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(W * 4),
+                rows_per_image: Some(H),
+            },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         let out = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("cas_test_out"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -386,16 +438,29 @@ mod tests {
             },
             wgpu::TexelCopyBufferInfo {
                 buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * 4), rows_per_image: Some(H) },
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(W * 4),
+                    rows_per_image: Some(H),
+                },
             },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         queue.submit(Some(encoder.finish()));
         let slice = staging.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
-        let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         let data = slice.get_mapped_range().expect("mapped").to_vec();
-        (0..W as usize).map(|x| data[(W as usize + x) * 4]).collect()
+        (0..W as usize)
+            .map(|x| data[(W as usize + x) * 4])
+            .collect()
     }
 
     /// CAS sharpens an edge, leaves flat areas alone, and does more at a higher sharpness.
@@ -418,7 +483,11 @@ mod tests {
             let mild = sharpen(&device, &queue, &input, 0.0).await;
             let strong = sharpen(&device, &queue, &input, 1.0).await;
             let step = |row: &[u8]| row[33] as i32 - row[31] as i32;
-            assert!(step(&mild) > 150, "sharpness 0 left the edge step at {} (input 150)", step(&mild));
+            assert!(
+                step(&mild) > 150,
+                "sharpness 0 left the edge step at {} (input 150)",
+                step(&mild)
+            );
             for (x, want) in [(4usize, 50u8), (20, 50), (45, 200), (60, 200)] {
                 assert!(
                     strong[x].abs_diff(want) <= 1,

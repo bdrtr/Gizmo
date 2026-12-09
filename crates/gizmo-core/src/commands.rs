@@ -158,7 +158,9 @@ unsafe impl SystemParam for Commands<'static> {
     ) -> Result<Self::Item<'w>, crate::system::SystemParamFetchError> {
         let queue = <Res<'static, CommandQueue> as SystemParam>::fetch_stateless(world, dt)?;
         let entities =
-            <Res<'static, crate::entity::allocator::Entities> as SystemParam>::fetch_stateless(world, dt)?;
+            <Res<'static, crate::entity::allocator::Entities> as SystemParam>::fetch_stateless(
+                world, dt,
+            )?;
         Ok(Commands { queue, entities })
     }
 
@@ -260,7 +262,10 @@ impl<'a, 'w> EntityCommands<'a, 'w> {
 
     /// Adds every component of `bundle` to the entity in one queued command — the deferred twin
     /// of [`World::add_bundle`]. A dead entity is a silent no-op, like [`insert`](Self::insert).
-    pub fn insert_bundle<B: crate::component::Bundle + Send + Sync + 'static>(&mut self, bundle: B) -> &mut Self {
+    pub fn insert_bundle<B: crate::component::Bundle + Send + Sync + 'static>(
+        &mut self,
+        bundle: B,
+    ) -> &mut Self {
         let e = self.entity;
         self.commands.queue.push(move |world| {
             world.add_bundle(e, bundle);
@@ -370,7 +375,10 @@ mod tests {
     // — which the interpreter's one thread cannot vary, and the parallel scheduler is outside the Miri
     // job's scope on purpose (`ci.yml`). Interpreted, its 32 million spin iterations ran the job into
     // its 45-minute limit on every push from 2026-11-14 (`1ece8cc6`) until this.
-    #[cfg_attr(miri, ignore = "a thread-order test: Miri runs one thread, and the spin takes hours interpreted")]
+    #[cfg_attr(
+        miri,
+        ignore = "a thread-order test: Miri runs one thread, and the spin takes hours interpreted"
+    )]
     fn spawns_from_many_systems_get_the_same_ids_every_run() {
         let one_run = || {
             let mut world = World::new();
@@ -388,14 +396,22 @@ mod tests {
                 });
             }
             schedule.run(&mut world, 0.1);
-            let mut by_id: Vec<(u32, i32)> = world.query::<(crate::entity::Entity, &ComponentA)>().iter().map(|(e, a)| (e.id(), a.0)).collect();
+            let mut by_id: Vec<(u32, i32)> = world
+                .query::<(crate::entity::Entity, &ComponentA)>()
+                .iter()
+                .map(|(e, a)| (e.id(), a.0))
+                .collect();
             by_id.sort();
             by_id
         };
         let first = one_run();
         assert_eq!(first.len(), 8);
         for run in 1..200 {
-            assert_eq!(one_run(), first, "run {run} gave the systems' entities other ids");
+            assert_eq!(
+                one_run(),
+                first,
+                "run {run} gave the systems' entities other ids"
+            );
         }
     }
 
@@ -435,11 +451,20 @@ mod tests {
             commands.spawn_bundle((ComponentA(7), ComponentB(1.5))).id()
         };
         // `entity_count` counts the reserved id already, so the components are what to look at.
-        assert!(world.query::<&ComponentA>().get(e).is_none(), "nothing is observable before the flush");
+        assert!(
+            world.query::<&ComponentA>().get(e).is_none(),
+            "nothing is observable before the flush"
+        );
         world.apply_commands();
         assert!(world.is_alive(e));
-        assert_eq!(world.query::<&ComponentA>().get(e).cloned(), Some(ComponentA(7)));
-        assert_eq!(world.query::<&ComponentB>().get(e).cloned(), Some(ComponentB(1.5)));
+        assert_eq!(
+            world.query::<&ComponentA>().get(e).cloned(),
+            Some(ComponentA(7))
+        );
+        assert_eq!(
+            world.query::<&ComponentB>().get(e).cloned(),
+            Some(ComponentB(1.5))
+        );
     }
 
     /// `insert_bundle` adds to what is there, and leaves a dead entity alone.
@@ -452,13 +477,21 @@ mod tests {
         {
             let mut commands = Commands::fetch_stateless(&world, 0.0).unwrap();
             commands.entity(alive).insert_bundle((ComponentB(2.0),));
-            commands.entity(dead).insert_bundle((ComponentA(9), ComponentB(9.0)));
+            commands
+                .entity(dead)
+                .insert_bundle((ComponentA(9), ComponentB(9.0)));
         }
         world.apply_commands();
         assert!(!world.is_alive(dead), "the dead entity came back");
         assert!(world.query::<&ComponentA>().get(dead).is_none());
-        assert_eq!(world.query::<&ComponentA>().get(alive).cloned(), Some(ComponentA(1)));
-        assert_eq!(world.query::<&ComponentB>().get(alive).cloned(), Some(ComponentB(2.0)));
+        assert_eq!(
+            world.query::<&ComponentA>().get(alive).cloned(),
+            Some(ComponentA(1))
+        );
+        assert_eq!(
+            world.query::<&ComponentB>().get(alive).cloned(),
+            Some(ComponentB(2.0))
+        );
     }
 
     #[test]
@@ -512,7 +545,9 @@ mod tests {
             {
                 let q = world.query::<(Entity, &ComponentA)>();
                 for (id, _) in q.iter() {
-                    commands.entity(Entity::new(id.id(), 0)).remove::<ComponentA>();
+                    commands
+                        .entity(Entity::new(id.id(), 0))
+                        .remove::<ComponentA>();
                 }
             }
         });
@@ -521,7 +556,13 @@ mod tests {
 
         assert_eq!(world.entity_count(), 1);
 
-        assert!(world.query::<&ComponentA>().is_empty(), "ComponentA still exists!");
-        assert!(!world.query::<&ComponentB>().is_empty(), "ComponentB was unexpectedly removed!");
+        assert!(
+            world.query::<&ComponentA>().is_empty(),
+            "ComponentA still exists!"
+        );
+        assert!(
+            !world.query::<&ComponentB>().is_empty(),
+            "ComponentB was unexpectedly removed!"
+        );
     }
 }

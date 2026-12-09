@@ -75,9 +75,19 @@ pub struct SaveData {
 fn segment(game: &str) -> String {
     let s: String = game
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
-    if s.is_empty() { "game".into() } else { s }
+    if s.is_empty() {
+        "game".into()
+    } else {
+        s
+    }
 }
 
 impl SaveData {
@@ -87,7 +97,9 @@ impl SaveData {
     pub fn open(game: &str) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let dir = dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join(segment(game));
+            let dir = dirs::data_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join(segment(game));
             Self::at(dir.join("save.json"))
         }
         #[cfg(target_arch = "wasm32")]
@@ -103,7 +115,10 @@ impl SaveData {
                     }
                 })
                 .unwrap_or_default();
-            Self { values, location: Location::Browser(key) }
+            Self {
+                values,
+                location: Location::Browser(key),
+            }
         }
     }
 
@@ -129,20 +144,28 @@ impl SaveData {
             },
             Err(_) => BTreeMap::new(),
         };
-        Self { values, location: Location::File(path) }
+        Self {
+            values,
+            location: Location::File(path),
+        }
     }
 
     /// A save that is never written anywhere — `save` succeeds and does nothing.
     #[must_use]
     pub fn in_memory() -> Self {
-        Self { values: BTreeMap::new(), location: Location::Memory }
+        Self {
+            values: BTreeMap::new(),
+            location: Location::Memory,
+        }
     }
 
     /// The value under `key`, if there is one of type `T`. A value of another shape reads as
     /// `None` (a save from an older version of the game, say), not as an error.
     #[must_use]
     pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
-        self.values.get(key).and_then(|v| serde_json::from_value(v.clone()).ok())
+        self.values
+            .get(key)
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
     }
 
     /// Stores `value` under `key`, replacing what was there. Kept in memory until
@@ -176,7 +199,8 @@ impl SaveData {
     /// [`SaveError::Io`] when the directory or file cannot be written, [`SaveError::Storage`] when
     /// the browser refuses.
     pub fn save(&self) -> Result<(), SaveError> {
-        let text = serde_json::to_string_pretty(&self.values).map_err(|e| SaveError::Value(e.to_string()))?;
+        let text = serde_json::to_string_pretty(&self.values)
+            .map_err(|e| SaveError::Value(e.to_string()))?;
         match &self.location {
             #[cfg(not(target_arch = "wasm32"))]
             Location::File(path) => {
@@ -258,18 +282,42 @@ mod tests {
         let dir = Dir::new("roundtrip");
         let path = dir.0.join("nested").join("save.json");
         let mut save = SaveData::at(&path);
-        assert_eq!(save.get::<u32>("best"), None, "a missing file is an empty save");
+        assert_eq!(
+            save.get::<u32>("best"),
+            None,
+            "a missing file is an empty save"
+        );
         save.set("best", &42u32).unwrap();
         save.set("name", "Ada").unwrap();
-        save.set("settings", &Settings { volume: 75, fullscreen: true }).unwrap();
+        save.set(
+            "settings",
+            &Settings {
+                volume: 75,
+                fullscreen: true,
+            },
+        )
+        .unwrap();
         save.save().unwrap();
-        assert!(!path.with_extension("json.tmp").exists(), "the temporary file was left behind");
+        assert!(
+            !path.with_extension("json.tmp").exists(),
+            "the temporary file was left behind"
+        );
 
         let again = SaveData::at(&path);
         assert_eq!(again.get::<u32>("best"), Some(42));
         assert_eq!(again.get::<String>("name").as_deref(), Some("Ada"));
-        assert_eq!(again.get::<Settings>("settings"), Some(Settings { volume: 75, fullscreen: true }));
-        assert_eq!(again.get::<String>("best"), None, "a value of another type reads as None");
+        assert_eq!(
+            again.get::<Settings>("settings"),
+            Some(Settings {
+                volume: 75,
+                fullscreen: true
+            })
+        );
+        assert_eq!(
+            again.get::<String>("best"),
+            None,
+            "a value of another type reads as None"
+        );
     }
 
     /// A save it cannot read is moved aside — twice gives two copies — and never overwritten.
@@ -282,14 +330,25 @@ mod tests {
         let mut save = SaveData::at(&path);
         assert!(!save.contains("anything"));
         let bad = path.with_extension("json.bad");
-        assert_eq!(std::fs::read_to_string(&bad).unwrap(), "{ this is not json", "the original is kept");
+        assert_eq!(
+            std::fs::read_to_string(&bad).unwrap(),
+            "{ this is not json",
+            "the original is kept"
+        );
         save.set("best", &1u32).unwrap();
         save.save().unwrap();
-        assert_eq!(std::fs::read_to_string(&bad).unwrap(), "{ this is not json", "a save overwrote it");
+        assert_eq!(
+            std::fs::read_to_string(&bad).unwrap(),
+            "{ this is not json",
+            "a save overwrote it"
+        );
 
         std::fs::write(&path, "also broken").unwrap();
         let _ = SaveData::at(&path);
-        assert!(PathBuf::from(format!("{}.1", bad.display())).exists(), "the second one overwrote the first");
+        assert!(
+            PathBuf::from(format!("{}.1", bad.display())).exists(),
+            "the second one overwrote the first"
+        );
     }
 
     #[test]
@@ -299,7 +358,10 @@ mod tests {
         assert!(save.remove("k") && !save.remove("k"));
         save.save().unwrap();
         assert!(save.path().is_none());
-        assert!(matches!(save.set("bad", &f32::NAN), Ok(())), "NaN becomes null in serde_json, not an error");
+        assert!(
+            matches!(save.set("bad", &f32::NAN), Ok(())),
+            "NaN becomes null in serde_json, not an error"
+        );
     }
 
     #[test]

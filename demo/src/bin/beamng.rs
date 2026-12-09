@@ -82,12 +82,21 @@ impl RenderStage for FemStage {
         // R ile sıfırlama: başlangıç düğüm-tamponunu GPU'ya geri yaz (pozisyon+hız+kuvvet
         // sıfırlanır). Senkron noktasında, yani bu karenin compute'undan önce.
         if let (Some(fem), Some(FemFrame { reset: true, .. })) = (&self.fem, frame) {
-            renderer.queue.write_buffer(&fem.system.nodes_buffer, 0, bytemuck::cast_slice(&fem.initial_nodes));
+            renderer.queue.write_buffer(
+                &fem.system.nodes_buffer,
+                0,
+                bytemuck::cast_slice(&fem.initial_nodes),
+            );
         }
         self.copy.prepare(game, renderer);
     }
 
-    fn draw(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, renderer: &mut Renderer) {
+    fn draw(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        renderer: &mut Renderer,
+    ) {
         // 1. FEM compute — substep sayısı update'te GERÇEK dt'den hesaplandı (FPS-bağımsız).
         if let Some(fem) = &self.fem {
             for _ in 0..self.substeps {
@@ -405,7 +414,9 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> BeamNGState {
         .device
         .create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Ground VBuf"),
-            contents: bytemuck::cast_slice(&gizmo::renderer::gpu_types::pack_vertices(&ground_vertices)),
+            contents: bytemuck::cast_slice(&gizmo::renderer::gpu_types::pack_vertices(
+                &ground_vertices,
+            )),
             usage: wgpu::BufferUsages::VERTEX,
         });
 
@@ -565,7 +576,10 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> BeamNGState {
         index_count,
         initial_nodes: nodes,
     });
-    world.insert_resource(FemFrame { substeps: 40, reset: false });
+    world.insert_resource(FemFrame {
+        substeps: 40,
+        reset: false,
+    });
 
     println!(
         "BeamNG FEM demo hazır. Kontroller: R = yumuşak gövdeyi sıfırla, sağ-tık = kamera orbit, \
@@ -649,7 +663,11 @@ fn main() {
     App::<BeamNGState>::new("Gizmo Engine - BeamNG Style FEM Soft Body", 1280, 720)
         .set_setup(setup)
         .set_update(update)
-        .set_render_stage(FemStage { copy: RenderWorld::new(), fem: None, substeps: 0 })
+        .set_render_stage(FemStage {
+            copy: RenderWorld::new(),
+            fem: None,
+            substeps: 0,
+        })
         .run()
         .expect("uygulama çalıştırılamadı");
 }

@@ -18,16 +18,16 @@ pub fn compute_aba(tree: &mut ArticulatedTree, gravity: Vec3) {
     // PASS 1: Forward Kinematics (Root to Leaves)
     // Compute spatial velocities (v) and bias accelerations (c).
     // -------------------------------------------------------------------------
-    
+
     // Root base velocity and spatial gravity
     let a_grav = SpatialVector::new(Vec3::ZERO, -gravity);
-    
+
     for i in 0..n {
         tree.links[i].S = tree.links[i].compute_motion_subspace();
         let x_i = tree.links[i].compute_spatial_transform(); // Transform from i to parent
-        
+
         let v_J = tree.links[i].S * tree.links[i].q_dot;
-        
+
         if tree.links[i].parent_index == usize::MAX {
             // Root link
             if tree.is_fixed_base {
@@ -47,7 +47,9 @@ pub fn compute_aba(tree: &mut ArticulatedTree, gravity: Vec3) {
 
         // Initialize Articulated Body Inertia (i_a) and bias force (p_a) for Pass 2
         tree.links[i].i_a = tree.links[i].inertia.to_matrix();
-        tree.links[i].p_a = tree.links[i].v.cross_force(tree.links[i].inertia.mul_vec(tree.links[i].v));
+        tree.links[i].p_a = tree.links[i]
+            .v
+            .cross_force(tree.links[i].inertia.mul_vec(tree.links[i].v));
     }
 
     // -------------------------------------------------------------------------
@@ -59,7 +61,7 @@ pub fn compute_aba(tree: &mut ArticulatedTree, gravity: Vec3) {
         let u = tree.links[i].joint_force - tree.links[i].S.dot(tree.links[i].p_a);
         let u_vec = tree.links[i].i_a.mul_vec(tree.links[i].S);
         let d_val = tree.links[i].S.dot(u_vec);
-        
+
         tree.links[i].u = u;
         tree.links[i].u_vec = u_vec;
         tree.links[i].d_val = d_val;
@@ -81,9 +83,8 @@ pub fn compute_aba(tree: &mut ArticulatedTree, gravity: Vec3) {
                 // joint with non-zero velocity (zero-velocity states are unaffected
                 // because c = v × v_J = 0 there, which is why existing q̇=0 tests miss it).
                 let ia_eff = tree.links[i].i_a - u_outer;
-                let pa_eff = tree.links[i].p_a
-                    + ia_eff.mul_vec(tree.links[i].c)
-                    + u_vec * (u / d_val);
+                let pa_eff =
+                    tree.links[i].p_a + ia_eff.mul_vec(tree.links[i].c) + u_vec * (u / d_val);
                 (ia_eff, pa_eff)
             } else {
                 (
@@ -124,7 +125,7 @@ pub fn compute_aba(tree: &mut ArticulatedTree, gravity: Vec3) {
     // -------------------------------------------------------------------------
     for i in 0..n {
         let x_i = tree.links[i].compute_spatial_transform();
-        
+
         let a_parent = if tree.links[i].parent_index == usize::MAX {
             if tree.is_fixed_base {
                 x_i.inverse_transform_motion(a_grav) // Root attached to world, transformed gravity to local frame
@@ -146,13 +147,14 @@ pub fn compute_aba(tree: &mut ArticulatedTree, gravity: Vec3) {
         };
 
         let a_prime = a_parent + tree.links[i].c;
-        
+
         if tree.links[i].d_val > 1e-6 {
-            tree.links[i].q_ddot = (tree.links[i].u - tree.links[i].u_vec.dot(a_prime)) / tree.links[i].d_val;
+            tree.links[i].q_ddot =
+                (tree.links[i].u - tree.links[i].u_vec.dot(a_prime)) / tree.links[i].d_val;
         } else {
             tree.links[i].q_ddot = 0.0;
         }
-        
+
         tree.links[i].a = a_prime + tree.links[i].S * tree.links[i].q_ddot;
     }
 }
@@ -175,7 +177,7 @@ mod tests {
 
         let inertia = SpatialInertia::new(
             1.0,
-            Mat3::IDENTITY, // simple spherical inertia for test
+            Mat3::IDENTITY,            // simple spherical inertia for test
             Vec3::new(0.0, -1.0, 0.0), // CoM is 1 unit down
         );
 
@@ -185,7 +187,7 @@ mod tests {
             transform_to_parent: Vec3::ZERO,
             rotation_to_parent: Quat::IDENTITY,
             inertia,
-            q: 0.0,      // horizontal? No, if joint is Z, rotation is in XY plane. q=0 means straight down? No, local transform.
+            q: 0.0, // horizontal? No, if joint is Z, rotation is in XY plane. q=0 means straight down? No, local transform.
             q_dot: 0.0,
             q_ddot: 0.0,
             joint_force: 0.0,
@@ -205,11 +207,11 @@ mod tests {
 
         // Apply gravity (-9.81 on Y)
         let gravity = Vec3::new(0.0, -9.81, 0.0);
-        
+
         // Initial state: q = 90 degrees (pi/2). If CoM is at (0, -1, 0), rotating it by 90 degrees around Z
         // moves it to (1, 0, 0).
-        tree.links[0].q = std::f32::consts::PI / 2.0; 
-        
+        tree.links[0].q = std::f32::consts::PI / 2.0;
+
         compute_aba(&mut tree, gravity);
 
         println!("Pendulum test trace:");
@@ -265,9 +267,19 @@ mod tests {
         let mut tree = ArticulatedTree::default();
         tree.is_fixed_base = true;
         // 0: kök revolute Z, CoM tam aşağıda (tek başına denge → q̈=0).
-        tree.links.push(link(usize::MAX, JointType::Revolute(Vec3::Z), Vec3::ZERO, Vec3::new(0.0, -1.0, 0.0)));
+        tree.links.push(link(
+            usize::MAX,
+            JointType::Revolute(Vec3::Z),
+            Vec3::ZERO,
+            Vec3::new(0.0, -1.0, 0.0),
+        ));
         // 1: KİLİTLİ çocuk; kökün ucuna bağlı, kütlesi +X'e kaçık (yana ağırlık).
-        tree.links.push(link(0, JointType::Fixed, Vec3::new(0.0, -1.0, 0.0), Vec3::new(1.0, 0.0, 0.0)));
+        tree.links.push(link(
+            0,
+            JointType::Fixed,
+            Vec3::new(0.0, -1.0, 0.0),
+            Vec3::new(1.0, 0.0, 0.0),
+        ));
 
         compute_aba(&mut tree, Vec3::new(0.0, -9.81, 0.0));
 

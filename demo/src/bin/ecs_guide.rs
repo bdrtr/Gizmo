@@ -169,7 +169,10 @@ fn new_round_system(rules: Res<GameRules>, mut state: ResMut<GameState>) {
 }
 
 /// Her oyuncunun puanını ve serisini günceller.
-fn score_system(mut players: Query<(&Player, &mut Score, &mut PlayerStreak)>, mut dice: ResMut<Dice>) {
+fn score_system(
+    mut players: Query<(&Player, &mut Score, &mut PlayerStreak)>,
+    mut dice: ResMut<Dice>,
+) {
     for (player, mut score, mut streak) in players.iter_mut() {
         let scored = dice.roll(2) == 0;
         if scored {
@@ -302,11 +305,7 @@ fn main() {
         .configure_set(SetConfig::new::<AfterRound>().after::<Round>())
         // Turdan önce. `new_round_system` ile `new_player_system` arasındaki sıra da etiketle.
         .add_system(new_round_system.in_set::<BeforeRound>().label("new_round"))
-        .add_system(
-            new_player_system
-                .in_set::<BeforeRound>()
-                .after("new_round"),
-        )
+        .add_system(new_player_system.in_set::<BeforeRound>().after("new_round"))
         .add_system(
             exclusive_player_system
                 .in_set::<BeforeRound>()
@@ -314,11 +313,23 @@ fn main() {
                 .exclusive(),
         )
         // Turun kendisi.
-        .add_system(print_message_system.in_set::<Round>().label("print_message"))
+        .add_system(
+            print_message_system
+                .in_set::<Round>()
+                .label("print_message"),
+        )
         .add_system(score_system.in_set::<Round>().after("print_message"))
         // Turdan sonra.
-        .add_system(score_check_system.in_set::<AfterRound>().label("score_check"))
-        .add_system(print_at_end_round.in_set::<AfterRound>().after("score_check"))
+        .add_system(
+            score_check_system
+                .in_set::<AfterRound>()
+                .label("score_check"),
+        )
+        .add_system(
+            print_at_end_round
+                .in_set::<AfterRound>()
+                .after("score_check"),
+        )
         // Motorda çıkış iletisi yok: turları saymak ve durmak koşucunun işi.
         .set_runner(|mut app| {
             // `schedule` sabit adımlı: bir `run` çağrısı biriktiriciyi boşalttığı için 0..N
@@ -353,7 +364,9 @@ fn main() {
                     break;
                 }
                 if ticks >= TICK_CAP {
-                    println!("\n{TICK_CAP} tik doldu, tur {round}'de duruldu — çizelge ilerlemiyor");
+                    println!(
+                        "\n{TICK_CAP} tik doldu, tur {round}'de duruldu — çizelge ilerlemiyor"
+                    );
                     break;
                 }
             }

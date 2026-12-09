@@ -67,13 +67,18 @@ fn raycast_all_bounds_by_the_surface_it_hit_not_by_the_broadphase() {
     let ray = Ray::new(Vec3::new(-1.0, 0.0, 0.0), Vec3::X);
 
     // Out of range for both.
-    assert!(w.raycast(&ray, 10.0).is_none(), "premise: the surface is past 10 m");
+    assert!(
+        w.raycast(&ray, 10.0).is_none(),
+        "premise: the surface is past 10 m"
+    );
     let near = w.raycast_all(&ray, 10.0);
     assert!(
         near.is_empty(),
         "raycast_all returned {:?} for a 10 m query whose nearest surface is at {:.2} m",
         near.iter().map(|h| h.distance).collect::<Vec<_>>(),
-        w.raycast(&ray, 200.0).map(|h| h.distance).unwrap_or_default()
+        w.raycast(&ray, 200.0)
+            .map(|h| h.distance)
+            .unwrap_or_default()
     );
 
     // In range for both, and they agree on the distance.
@@ -96,36 +101,79 @@ fn a_hit_exactly_at_the_limit_is_inside_it() {
     let ray = Ray::new(Vec3::ZERO, Vec3::X);
     // The box is half-extent 0.5 at x = 10, so its near face is at 9.5.
     let exact = w.raycast_all(&ray, 9.5);
-    assert_eq!(exact.len(), 1, "a hit exactly at the limit must be inside it: {exact:?}");
-    assert!(w.raycast_all(&ray, 9.49).is_empty(), "and just inside the limit, outside it");
+    assert_eq!(
+        exact.len(),
+        1,
+        "a hit exactly at the limit must be inside it: {exact:?}"
+    );
+    assert!(
+        w.raycast_all(&ray, 9.49).is_empty(),
+        "and just inside the limit, outside it"
+    );
 }
 
 #[test]
 fn overlap_shape_finds_the_bodies_it_intersects_and_not_the_others() {
     let (w, h) = world_with_box_at(&[Vec3::ZERO, Vec3::new(5.0, 0.0, 0.0)]);
 
-    let near = w.overlap_shape(&unit_box(), Vec3::new(0.4, 0.0, 0.0), Quat::IDENTITY, QueryFilter::default());
-    assert_eq!(near, vec![h[0]], "a box straddling the origin must find only the body there");
+    let near = w.overlap_shape(
+        &unit_box(),
+        Vec3::new(0.4, 0.0, 0.0),
+        Quat::IDENTITY,
+        QueryFilter::default(),
+    );
+    assert_eq!(
+        near,
+        vec![h[0]],
+        "a box straddling the origin must find only the body there"
+    );
 
-    let far = w.overlap_shape(&unit_box(), Vec3::new(5.2, 0.0, 0.0), Quat::IDENTITY, QueryFilter::default());
+    let far = w.overlap_shape(
+        &unit_box(),
+        Vec3::new(5.2, 0.0, 0.0),
+        Quat::IDENTITY,
+        QueryFilter::default(),
+    );
     assert_eq!(far, vec![h[1]]);
 
-    let between = w.overlap_shape(&unit_box(), Vec3::new(2.5, 0.0, 0.0), Quat::IDENTITY, QueryFilter::default());
-    assert!(between.is_empty(), "empty space must report nothing, got {between:?}");
+    let between = w.overlap_shape(
+        &unit_box(),
+        Vec3::new(2.5, 0.0, 0.0),
+        Quat::IDENTITY,
+        QueryFilter::default(),
+    );
+    assert!(
+        between.is_empty(),
+        "empty space must report nothing, got {between:?}"
+    );
 }
 
 /// The placement check every builder game needs: does this footprint fit?
 #[test]
 fn overlap_answers_whether_a_footprint_is_clear() {
     let (w, _) = world_with_box_at(&[Vec3::ZERO]);
-    let big = ColliderShape::Box(BoxShape { half_extents: Vec3::new(2.0, 0.5, 2.0) });
+    let big = ColliderShape::Box(BoxShape {
+        half_extents: Vec3::new(2.0, 0.5, 2.0),
+    });
 
     assert!(
-        !w.overlap_shape(&big, Vec3::new(1.5, 0.0, 0.0), Quat::IDENTITY, QueryFilter::default()).is_empty(),
+        !w.overlap_shape(
+            &big,
+            Vec3::new(1.5, 0.0, 0.0),
+            Quat::IDENTITY,
+            QueryFilter::default()
+        )
+        .is_empty(),
         "a 4x4 footprint centred 1.5 away from a 1x1 box must overlap it"
     );
     assert!(
-        w.overlap_shape(&big, Vec3::new(10.0, 0.0, 0.0), Quat::IDENTITY, QueryFilter::default()).is_empty(),
+        w.overlap_shape(
+            &big,
+            Vec3::new(10.0, 0.0, 0.0),
+            Quat::IDENTITY,
+            QueryFilter::default()
+        )
+        .is_empty(),
         "the same footprint far away must be clear"
     );
 }
@@ -136,7 +184,12 @@ fn overlap_answers_whether_a_footprint_is_clear() {
 fn exclusion_skips_the_named_bodies() {
     let (w, h) = world_with_box_at(&[Vec3::ZERO]);
 
-    let unfiltered = w.overlap_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, QueryFilter::default());
+    let unfiltered = w.overlap_shape(
+        &unit_box(),
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        QueryFilter::default(),
+    );
     assert_eq!(unfiltered, vec![h[0]]);
 
     let excluded = w.overlap_shape(
@@ -145,7 +198,10 @@ fn exclusion_skips_the_named_bodies() {
         Quat::IDENTITY,
         QueryFilter::default().excluding(&h[..1]),
     );
-    assert!(excluded.is_empty(), "the excluded body must not be reported");
+    assert!(
+        excluded.is_empty(),
+        "the excluded body must not be reported"
+    );
 }
 
 #[test]
@@ -159,17 +215,44 @@ fn a_layer_mask_selects_which_colliders_are_visible() {
     let mut c2 = Collider::box_collider(Vec3::splat(0.5));
     c2.collision_layer = gizmo_physics_core::components::CollisionLayer::new(2);
 
-    w.add_body(on_layer_1, RigidBody::new_static(), Transform::new(Vec3::ZERO), Velocity::default(), c1);
-    w.add_body(on_layer_2, RigidBody::new_static(), Transform::new(Vec3::new(0.2, 0.0, 0.0)), Velocity::default(), c2);
+    w.add_body(
+        on_layer_1,
+        RigidBody::new_static(),
+        Transform::new(Vec3::ZERO),
+        Velocity::default(),
+        c1,
+    );
+    w.add_body(
+        on_layer_2,
+        RigidBody::new_static(),
+        Transform::new(Vec3::new(0.2, 0.0, 0.0)),
+        Velocity::default(),
+        c2,
+    );
     w.step(1.0 / 60.0).unwrap();
 
-    let both = w.overlap_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, QueryFilter::default());
+    let both = w.overlap_shape(
+        &unit_box(),
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        QueryFilter::default(),
+    );
     assert_eq!(both.len(), 2, "an unmasked query sees both layers");
 
-    let only_1 = w.overlap_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, QueryFilter::default().on_layer(1));
+    let only_1 = w.overlap_shape(
+        &unit_box(),
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        QueryFilter::default().on_layer(1),
+    );
     assert_eq!(only_1, vec![on_layer_1]);
 
-    let only_2 = w.overlap_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, QueryFilter::default().on_layer(2));
+    let only_2 = w.overlap_shape(
+        &unit_box(),
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        QueryFilter::default().on_layer(2),
+    );
     assert_eq!(only_2, vec![on_layer_2]);
 }
 
@@ -181,15 +264,32 @@ fn triggers_are_skipped_unless_asked_for() {
     let trigger = BodyHandle::from_id(1);
     let mut c = Collider::box_collider(Vec3::splat(0.5));
     c.is_trigger = true;
-    w.add_body(trigger, RigidBody::new_static(), Transform::new(Vec3::ZERO), Velocity::default(), c);
+    w.add_body(
+        trigger,
+        RigidBody::new_static(),
+        Transform::new(Vec3::ZERO),
+        Velocity::default(),
+        c,
+    );
     w.step(1.0 / 60.0).unwrap();
 
     assert!(
-        w.overlap_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, QueryFilter::default()).is_empty(),
+        w.overlap_shape(
+            &unit_box(),
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            QueryFilter::default()
+        )
+        .is_empty(),
         "the default filter must not report trigger volumes"
     );
     assert_eq!(
-        w.overlap_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, QueryFilter::default().with_triggers()),
+        w.overlap_shape(
+            &unit_box(),
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            QueryFilter::default().with_triggers()
+        ),
         vec![trigger],
         "with_triggers() must report them"
     );
@@ -203,7 +303,10 @@ fn a_filtered_raycast_sees_past_an_excluded_body() {
     let ray = Ray::new(Vec3::new(-2.0, 0.0, 0.0), Vec3::X);
 
     let closest = w.raycast(&ray, 20.0).expect("something is in the way");
-    assert_eq!(closest.entity, h[0], "the unfiltered ray stops at the nearer box");
+    assert_eq!(
+        closest.entity, h[0],
+        "the unfiltered ray stops at the nearer box"
+    );
 
     let past = w
         .raycast_filtered(&ray, 20.0, QueryFilter::default().excluding(&h[..1]))
@@ -227,7 +330,8 @@ fn point_query_reports_containment() {
         "a point inside the box must report it"
     );
     assert!(
-        w.point_query(Vec3::new(3.0, 0.0, 0.0), QueryFilter::default()).is_empty(),
+        w.point_query(Vec3::new(3.0, 0.0, 0.0), QueryFilter::default())
+            .is_empty(),
         "a point in empty space must report nothing"
     );
 }
@@ -242,7 +346,14 @@ fn cast_shape_stops_at_the_first_body_in_the_way() {
     let (w, h) = world_with_box_at(&[Vec3::new(5.0, 0.0, 0.0)]);
 
     let hit = w
-        .cast_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, Vec3::X, 10.0, QueryFilter::default())
+        .cast_shape(
+            &unit_box(),
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::X,
+            10.0,
+            QueryFilter::default(),
+        )
         .expect("the box is directly ahead");
     assert_eq!(hit.entity, h[0]);
     // Two half-extents of 0.5 touch when the centres are 1.0 apart, so the sweep travels ~4.
@@ -270,7 +381,14 @@ fn a_swept_volume_hits_what_a_centre_ray_would_miss() {
 
     // The same path swept with a 0.5-half-extent box reaches it (0.9 < 0.5 + 0.5).
     let hit = w
-        .cast_shape(&unit_box(), origin, Quat::IDENTITY, Vec3::X, 20.0, QueryFilter::default())
+        .cast_shape(
+            &unit_box(),
+            origin,
+            Quat::IDENTITY,
+            Vec3::X,
+            20.0,
+            QueryFilter::default(),
+        )
         .expect("the swept volume is wide enough to clip the box");
     assert_eq!(hit.entity, h[0]);
 }
@@ -279,8 +397,15 @@ fn a_swept_volume_hits_what_a_centre_ray_would_miss() {
 fn cast_shape_reports_nothing_when_the_path_is_clear() {
     let (w, _) = world_with_box_at(&[Vec3::new(5.0, 0.0, 0.0)]);
     assert!(
-        w.cast_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, Vec3::Y, 10.0, QueryFilter::default())
-            .is_none(),
+        w.cast_shape(
+            &unit_box(),
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::Y,
+            10.0,
+            QueryFilter::default()
+        )
+        .is_none(),
         "sweeping straight up must not find the box beside us"
     );
 }
@@ -292,7 +417,14 @@ fn a_cast_that_starts_overlapping_reports_zero_distance() {
     let (w, h) = world_with_box_at(&[Vec3::ZERO]);
 
     let hit = w
-        .cast_shape(&unit_box(), Vec3::new(0.2, 0.0, 0.0), Quat::IDENTITY, Vec3::X, 10.0, QueryFilter::default())
+        .cast_shape(
+            &unit_box(),
+            Vec3::new(0.2, 0.0, 0.0),
+            Quat::IDENTITY,
+            Vec3::X,
+            10.0,
+            QueryFilter::default(),
+        )
         .expect("we start inside the box");
     assert_eq!(hit.entity, h[0]);
     assert_eq!(hit.distance, 0.0);
@@ -303,9 +435,21 @@ fn degenerate_casts_are_rejected_rather_than_guessed_at() {
     let (w, _) = world_with_box_at(&[Vec3::new(5.0, 0.0, 0.0)]);
     let f = QueryFilter::default();
 
-    assert!(w.cast_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, Vec3::ZERO, 10.0, f).is_none(), "zero direction");
-    assert!(w.cast_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, Vec3::X, 0.0, f).is_none(), "zero distance");
-    assert!(w.cast_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, Vec3::X, -1.0, f).is_none(), "negative distance");
+    assert!(
+        w.cast_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, Vec3::ZERO, 10.0, f)
+            .is_none(),
+        "zero direction"
+    );
+    assert!(
+        w.cast_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, Vec3::X, 0.0, f)
+            .is_none(),
+        "zero distance"
+    );
+    assert!(
+        w.cast_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, Vec3::X, -1.0, f)
+            .is_none(),
+        "negative distance"
+    );
 }
 
 /// `cast_body` sweeps a body's own collider and must not immediately hit itself.
@@ -340,12 +484,23 @@ fn overlap_works_for_shape_pairs_other_than_box_box() {
 
     let probe = ColliderShape::Sphere(SphereShape { radius: 0.25 });
     assert_eq!(
-        w.overlap_shape(&probe, Vec3::new(1.1, 0.0, 0.0), Quat::IDENTITY, QueryFilter::default()),
+        w.overlap_shape(
+            &probe,
+            Vec3::new(1.1, 0.0, 0.0),
+            Quat::IDENTITY,
+            QueryFilter::default()
+        ),
         vec![ball],
         "radii 1.0 + 0.25 overlap at centre distance 1.1"
     );
     assert!(
-        w.overlap_shape(&probe, Vec3::new(2.0, 0.0, 0.0), Quat::IDENTITY, QueryFilter::default()).is_empty(),
+        w.overlap_shape(
+            &probe,
+            Vec3::new(2.0, 0.0, 0.0),
+            Quat::IDENTITY,
+            QueryFilter::default()
+        )
+        .is_empty(),
         "and separate at 2.0"
     );
 }
@@ -368,7 +523,14 @@ fn a_thin_wall_is_not_stepped_over_by_a_long_sweep() {
 
     let probe = ColliderShape::Sphere(SphereShape { radius: 0.05 });
     let hit = w
-        .cast_shape(&probe, Vec3::ZERO, Quat::IDENTITY, Vec3::X, 200.0, QueryFilter::default())
+        .cast_shape(
+            &probe,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::X,
+            200.0,
+            QueryFilter::default(),
+        )
         .expect("the wall is directly in the path and must be found");
     assert_eq!(hit.entity, wall);
     assert!(
@@ -389,7 +551,14 @@ fn cast_shape_returns_the_nearest_of_several_bodies_in_the_path() {
     ]);
 
     let hit = w
-        .cast_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, Vec3::X, 20.0, QueryFilter::default())
+        .cast_shape(
+            &unit_box(),
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::X,
+            20.0,
+            QueryFilter::default(),
+        )
         .expect("three boxes ahead");
     assert_eq!(
         hit.entity, h[1],
@@ -405,16 +574,37 @@ fn a_shape_cast_honours_the_layer_mask() {
     let blocker = BodyHandle::from_id(1);
     let mut c = Collider::box_collider(Vec3::splat(0.5));
     c.collision_layer = gizmo_physics_core::components::CollisionLayer::new(3);
-    w.add_body(blocker, RigidBody::new_static(), Transform::new(Vec3::new(5.0, 0.0, 0.0)), Velocity::default(), c);
+    w.add_body(
+        blocker,
+        RigidBody::new_static(),
+        Transform::new(Vec3::new(5.0, 0.0, 0.0)),
+        Velocity::default(),
+        c,
+    );
     w.step(1.0 / 60.0).unwrap();
 
     assert!(
-        w.cast_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, Vec3::X, 20.0, QueryFilter::default()).is_some(),
+        w.cast_shape(
+            &unit_box(),
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::X,
+            20.0,
+            QueryFilter::default()
+        )
+        .is_some(),
         "an unmasked sweep finds it"
     );
     assert!(
-        w.cast_shape(&unit_box(), Vec3::ZERO, Quat::IDENTITY, Vec3::X, 20.0, QueryFilter::default().on_layer(7))
-            .is_none(),
+        w.cast_shape(
+            &unit_box(),
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::X,
+            20.0,
+            QueryFilter::default().on_layer(7)
+        )
+        .is_none(),
         "a sweep masked to a different layer must not"
     );
 }
@@ -429,16 +619,40 @@ fn a_thin_turned_plate_does_not_go_through_a_thin_turned_wall() {
             let mut w = PhysicsWorld::new();
             let mut t = Transform::new(Vec3::ZERO);
             t.rotation = Quat::from_rotation_z(turn);
-            w.add_body(BodyHandle::from_id(1), RigidBody::new_static(), t, Velocity::default(), Collider::box_collider(Vec3::new(0.01, 5.0, 5.0)));
+            w.add_body(
+                BodyHandle::from_id(1),
+                RigidBody::new_static(),
+                t,
+                Velocity::default(),
+                Collider::box_collider(Vec3::new(0.01, 5.0, 5.0)),
+            );
             w.step(1.0 / 240.0).unwrap();
             let n = t.rotation * Vec3::X;
             let plate = Collider::box_collider(Vec3::new(0.01, 0.5, 0.5)).shape;
             for k in 0..50 {
                 let off = 3.0 + 0.013 * k as f32;
-                let hit = w.cast_shape(&plate, -n * off, t.rotation, n, reach, QueryFilter::default());
-                let hit = hit.unwrap_or_else(|| panic!("turned {turn}, {off} m off, reaching {reach}: went through"));
-                assert!((hit.distance - (off - 0.02)).abs() < 2e-3, "turned {turn}, {off} m off: hit at {}", hit.distance);
-                assert!(hit.normal.dot(-n) > 0.999, "turned {turn}: normal {:?}, the wall's {:?}", hit.normal, -n);
+                let hit = w.cast_shape(
+                    &plate,
+                    -n * off,
+                    t.rotation,
+                    n,
+                    reach,
+                    QueryFilter::default(),
+                );
+                let hit = hit.unwrap_or_else(|| {
+                    panic!("turned {turn}, {off} m off, reaching {reach}: went through")
+                });
+                assert!(
+                    (hit.distance - (off - 0.02)).abs() < 2e-3,
+                    "turned {turn}, {off} m off: hit at {}",
+                    hit.distance
+                );
+                assert!(
+                    hit.normal.dot(-n) > 0.999,
+                    "turned {turn}: normal {:?}, the wall's {:?}",
+                    hit.normal,
+                    -n
+                );
             }
         }
     }
@@ -450,7 +664,16 @@ fn a_thin_turned_plate_does_not_go_through_a_thin_turned_wall() {
 fn a_swept_ball_passes_a_box_and_meets_its_corner() {
     let (w, _) = world_with_box_at(&[Vec3::new(6.0, 0.0, 0.0)]);
     let ball = ColliderShape::Sphere(SphereShape { radius: 0.25 });
-    let cast = |y: f32| w.cast_shape(&ball, Vec3::new(0.0, y, 0.0), Quat::IDENTITY, Vec3::X, 20.0, QueryFilter::default());
+    let cast = |y: f32| {
+        w.cast_shape(
+            &ball,
+            Vec3::new(0.0, y, 0.0),
+            Quat::IDENTITY,
+            Vec3::X,
+            20.0,
+            QueryFilter::default(),
+        )
+    };
     let half = match unit_box() {
         ColliderShape::Box(b) => b.half_extents.y,
         other => panic!("the test's box is {other:?}"),
@@ -458,6 +681,14 @@ fn a_swept_ball_passes_a_box_and_meets_its_corner() {
     assert!(cast(half + 0.26).is_none(), "passing 1 cm clear");
     let hit = cast(half + 0.15).expect("15 cm over its top edge");
     // The ball's centre is 0.15 over the edge and r from it: the normal leans by asin(0.15 / 0.25).
-    assert!((hit.normal.y - 0.6).abs() < 0.01 && hit.normal.x < 0.0, "normal {:?}", hit.normal);
-    assert!((hit.distance - (6.0 - half - 0.2)).abs() < 2e-3, "hit at {}", hit.distance);
+    assert!(
+        (hit.normal.y - 0.6).abs() < 0.01 && hit.normal.x < 0.0,
+        "normal {:?}",
+        hit.normal
+    );
+    assert!(
+        (hit.distance - (6.0 - half - 0.2)).abs() < 2e-3,
+        "hit at {}",
+        hit.distance
+    );
 }

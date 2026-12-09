@@ -47,9 +47,16 @@ impl FramePacing {
     /// for it, the delay it left on purpose not counted. Returns how long to leave before the next
     /// frame's update.
     pub(crate) fn record(&mut self, draw: Duration, loop_busy: Duration) -> Duration {
-        let sample = draw.saturating_sub(loop_busy).min(Self::LONGEST * 2).as_secs_f64();
+        let sample = draw
+            .saturating_sub(loop_busy)
+            .min(Self::LONGEST * 2)
+            .as_secs_f64();
         let slack = self.slack.as_secs_f64();
-        let weight = if sample < slack { Self::FALL } else { Self::RISE };
+        let weight = if sample < slack {
+            Self::FALL
+        } else {
+            Self::RISE
+        };
         self.slack = Duration::from_secs_f64(slack + weight * (sample - slack));
         self.delay()
     }
@@ -92,7 +99,11 @@ mod tests {
             delay = pacing.record(ms(20.0), ms(5.0));
         }
         // 15 ms spare, less the margin: 0.5 ms and 5 % of it.
-        assert!((13.25..14.25).contains(&as_ms(delay)), "the update starts {:.2} ms late; it could start 15 ms late", as_ms(delay));
+        assert!(
+            (13.25..14.25).contains(&as_ms(delay)),
+            "the update starts {:.2} ms late; it could start 15 ms late",
+            as_ms(delay)
+        );
         assert!(as_ms(delay) + 5.0 <= 20.0);
     }
 
@@ -107,7 +118,10 @@ mod tests {
         let mut frames = 0;
         while as_ms(pacing.record(ms(8.0), ms(4.0))) + 4.0 > 8.0 {
             frames += 1;
-            assert!(frames < 8, "the delay kept an 8 ms draw idle for {frames} frames");
+            assert!(
+                frames < 8,
+                "the delay kept an 8 ms draw idle for {frames} frames"
+            );
         }
     }
 
@@ -119,7 +133,11 @@ mod tests {
             pacing.record(ms(8.0), ms(4.0));
         }
         let after_spike = pacing.record(ms(40.0), ms(4.0));
-        assert!(as_ms(after_spike) < 12.0, "one 40 ms draw asked for a {:.2} ms sleep", as_ms(after_spike));
+        assert!(
+            as_ms(after_spike) < 12.0,
+            "one 40 ms draw asked for a {:.2} ms sleep",
+            as_ms(after_spike)
+        );
     }
 
     /// A draw that jitters between 18 and 22 ms: the delay leaves room for the fast frames too.
@@ -134,7 +152,11 @@ mod tests {
                 longest = longest.max(delay);
             }
         }
-        assert!(as_ms(longest) + 5.0 <= 18.0, "a {:.2} ms delay keeps an 18 ms draw waiting", as_ms(longest));
+        assert!(
+            as_ms(longest) + 5.0 <= 18.0,
+            "a {:.2} ms delay keeps an 18 ms draw waiting",
+            as_ms(longest)
+        );
     }
 
     /// A stall — a draw that took half a second, again and again — does not turn into long sleeps.

@@ -26,11 +26,11 @@
 //! drawn by the engine's own render hooks is drawn from a copy.
 
 use gizmo::app::RenderStage;
-use gizmo::systems::render::RenderWorld;
 use gizmo::core::system::{IntoSystemConfig, Phase, ResMut};
 use gizmo::core::World;
 use gizmo::prelude::*;
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
+use gizmo::systems::render::RenderWorld;
 use std::time::Instant;
 
 const KEEP: usize = 80;
@@ -115,7 +115,12 @@ impl RenderStage for Shown {
         world.insert_resource(report);
     }
 
-    fn draw(&mut self, encoder: &mut gizmo::wgpu::CommandEncoder, view: &gizmo::wgpu::TextureView, renderer: &mut Renderer) {
+    fn draw(
+        &mut self,
+        encoder: &mut gizmo::wgpu::CommandEncoder,
+        view: &gizmo::wgpu::TextureView,
+        renderer: &mut Renderer,
+    ) {
         // The only world the draw sees — and only to read it.
         let started = Instant::now();
         gizmo::systems::render::draw_frame(self.copy.world(), encoder, view, renderer);
@@ -139,13 +144,18 @@ fn main() {
                 Vec4::new(0.45, 0.90, 0.45, 1.0),
             ];
             let materials = {
-                let mut assets = scene.world.get_resource_mut_or_default::<Assets<Material>>();
+                let mut assets = scene
+                    .world
+                    .get_resource_mut_or_default::<Assets<Material>>();
                 colours
                     .iter()
                     .map(|c| assets.add(Material::new(white.clone()).with_pbr(*c, 0.45, 0.0)))
                     .collect()
             };
-            let cube = scene.world.get_resource_mut_or_default::<Assets<Mesh>>().add(AssetManager::create_cube(device));
+            let cube = scene
+                .world
+                .get_resource_mut_or_default::<Assets<Mesh>>()
+                .add(AssetManager::create_cube(device));
             scene.world.spawn_bundle((
                 Transform::new(Vec3::new(0.0, -1.5, 0.0)).with_scale(Vec3::new(12.0, 0.1, 12.0)),
                 GlobalTransform::default(),
@@ -169,11 +179,17 @@ fn main() {
                 alive: Default::default(),
                 copying: true,
             });
-            scene.world.insert_resource(Report { copying: true, ..Default::default() });
+            scene.world.insert_resource(Report {
+                copying: true,
+                ..Default::default()
+            });
             scene.spawn_camera(state, Vec3::new(0.0, 6.0, 14.0), Vec3::ZERO);
         })
         .add_update_system(play.in_phase(Phase::Update))
-        .set_render_stage(Shown { copy: RenderWorld::new(), draw_ms: 0.0 })
+        .set_render_stage(Shown {
+            copy: RenderWorld::new(),
+            draw_ms: 0.0,
+        })
         .set_ui(|world, _state, ctx| {
             let Some(r) = world.get_resource::<Report>().map(|r| *r) else {
                 return;
@@ -186,14 +202,23 @@ fn main() {
                         ui.heading("Render world: çizim kopyadan");
                         ui.label("ekrandaki her şey ikinci dünyadan çiziliyor");
                         ui.separator();
-                        ui.monospace(format!("oyun dünyası : {:>3} mesh · Brain {:>3}", r.game_entities, r.game_brains));
-                        ui.monospace(format!("kopya        : {:>3} mesh · Brain {:>3}", r.copy_entities, r.copy_brains));
+                        ui.monospace(format!(
+                            "oyun dünyası : {:>3} mesh · Brain {:>3}",
+                            r.game_entities, r.game_brains
+                        ));
+                        ui.monospace(format!(
+                            "kopya        : {:>3} mesh · Brain {:>3}",
+                            r.copy_entities, r.copy_brains
+                        ));
                         ui.monospace(format!(
                             "materyal     : oyun {} · kopya {} (handle ile)",
                             r.game_materials, r.copy_materials
                         ));
                         ui.monospace(format!("kopyalama    : {:.3} ms", r.extract_ms));
-                        ui.monospace(format!("çizim        : {:.3} ms (render thread'de)", r.draw_ms));
+                        ui.monospace(format!(
+                            "çizim        : {:.3} ms (render thread'de)",
+                            r.draw_ms
+                        ));
                         ui.separator();
                         if r.copying {
                             ui.label("Space: kopyalamayı durdur");
@@ -233,7 +258,12 @@ fn play(
         let which = game.materials[game.recoloured as usize % game.materials.len()].clone();
         let hue = (game.recoloured as f32 * 0.37).fract();
         if let Some(material) = materials.get_mut(&which) {
-            material.albedo = Vec4::new(0.3 + 0.7 * hue, 0.9 - 0.6 * hue, 0.4 + 0.5 * (1.0 - hue), 1.0);
+            material.albedo = Vec4::new(
+                0.3 + 0.7 * hue,
+                0.9 - 0.6 * hue,
+                0.4 + 0.5 * (1.0 - hue),
+                1.0,
+            );
         }
     }
 
@@ -269,7 +299,11 @@ fn play(
     for (spin, mut transform) in &mut cubes {
         let age = now - spin.born;
         let angle = age * 1.3 + spin.radius;
-        transform.position = Vec3::new(angle.cos() * spin.radius, spin.height - 0.8, angle.sin() * spin.radius);
+        transform.position = Vec3::new(
+            angle.cos() * spin.radius,
+            spin.height - 0.8,
+            angle.sin() * spin.radius,
+        );
         transform.rotation = Quat::from_rotation_y(age * 2.0) * Quat::from_rotation_x(age * 1.1);
     }
 }

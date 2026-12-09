@@ -203,7 +203,14 @@ impl SsaoState {
             &noise_sampler,
             &kernel_buffer,
         );
-        let blur_bind_group = mk_blur_bg(device, &blur_bgl, &ao_view, &gbuf_sampler, &deferred.world_position_view, &deferred.normal_roughness_view);
+        let blur_bind_group = mk_blur_bg(
+            device,
+            &blur_bgl,
+            &ao_view,
+            &gbuf_sampler,
+            &deferred.world_position_view,
+            &deferred.normal_roughness_view,
+        );
         let apply_bind_group = mk_apply_bg(
             device,
             &apply_bgl,
@@ -268,7 +275,14 @@ impl SsaoState {
             &self.noise_sampler,
             &self.kernel_buffer,
         );
-        self.blur_bind_group = mk_blur_bg(device, &self.blur_bgl, &ao_view, &self.gbuf_sampler, &deferred.world_position_view, &deferred.normal_roughness_view);
+        self.blur_bind_group = mk_blur_bg(
+            device,
+            &self.blur_bgl,
+            &ao_view,
+            &self.gbuf_sampler,
+            &deferred.world_position_view,
+            &deferred.normal_roughness_view,
+        );
         self.apply_bind_group = mk_apply_bg(
             device,
             &self.apply_bgl,
@@ -293,19 +307,39 @@ impl SsaoState {
     /// on flat surfaces. Starts at [`SSAO_DEFAULT_RADIUS`] / [`SSAO_DEFAULT_BIAS`]. Radius is
     /// clamped to 0.01–10 m and bias to 0–1.
     pub fn set_shape(&self, queue: &wgpu::Queue, radius: f32, bias: f32) {
-        let radius = if radius.is_finite() { radius.clamp(0.01, 10.0) } else { SSAO_DEFAULT_RADIUS };
-        let bias = if bias.is_finite() { bias.clamp(0.0, 1.0) } else { SSAO_DEFAULT_BIAS };
+        let radius = if radius.is_finite() {
+            radius.clamp(0.01, 10.0)
+        } else {
+            SSAO_DEFAULT_RADIUS
+        };
+        let bias = if bias.is_finite() {
+            bias.clamp(0.0, 1.0)
+        } else {
+            SSAO_DEFAULT_BIAS
+        };
         let offset = std::mem::offset_of!(SsaoKernel, shape) as u64;
-        queue.write_buffer(&self.kernel_buffer, offset, bytemuck::cast_slice(&[radius, bias]));
+        queue.write_buffer(
+            &self.kernel_buffer,
+            offset,
+            bytemuck::cast_slice(&[radius, bias]),
+        );
     }
 
     /// How many directions each pixel looks in. Starts at [`SsaoQuality::Medium`]. The radius and bias
     /// stay as [`set_shape`](Self::set_shape) left them.
     pub fn set_quality(&self, queue: &wgpu::Queue, quality: SsaoQuality) {
         let kernel = build_kernel(quality.samples());
-        queue.write_buffer(&self.kernel_buffer, 0, bytemuck::cast_slice(&kernel.samples));
+        queue.write_buffer(
+            &self.kernel_buffer,
+            0,
+            bytemuck::cast_slice(&kernel.samples),
+        );
         let count = std::mem::offset_of!(SsaoKernel, shape) as u64 + 8;
-        queue.write_buffer(&self.kernel_buffer, count, bytemuck::cast_slice(&[quality.samples() as f32]));
+        queue.write_buffer(
+            &self.kernel_buffer,
+            count,
+            bytemuck::cast_slice(&[quality.samples() as f32]),
+        );
     }
 
     /// Update the AO strength parameter at runtime.
@@ -350,7 +384,12 @@ fn build_kernel(count: usize) -> SsaoKernel {
         let phi = i as f32 * GOLDEN_ANGLE;
         let t = (i as f32 + 0.5) / count as f32;
         let scale = 0.1 + t * t * 0.9;
-        *sample = [sin_theta * phi.cos() * scale, sin_theta * phi.sin() * scale, cos_theta * scale, 0.0];
+        *sample = [
+            sin_theta * phi.cos() * scale,
+            sin_theta * phi.sin() * scale,
+            cos_theta * scale,
+            0.0,
+        ];
     }
     kernel
 }
@@ -744,7 +783,7 @@ fn mk_ssao_pipeline(
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-            cache: None,
+        cache: None,
     })
 }
 
@@ -787,7 +826,7 @@ fn mk_blur_pipeline(device: &wgpu::Device, bgl: &wgpu::BindGroupLayout) -> wgpu:
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-            cache: None,
+        cache: None,
     })
 }
 
@@ -839,7 +878,7 @@ fn mk_apply_pipeline(device: &wgpu::Device, bgl: &wgpu::BindGroupLayout) -> wgpu
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-            cache: None,
+        cache: None,
     })
 }
 

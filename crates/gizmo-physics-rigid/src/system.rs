@@ -1,7 +1,8 @@
-use gizmo_physics_core::{BodyHandle, Collider, Transform};
-use crate::components::{RigidBody, Velocity};use crate::world::PhysicsWorld;
+use crate::components::{RigidBody, Velocity};
+use crate::world::PhysicsWorld;
 use gizmo_core::entity::Entity;
 use gizmo_core::world::World;
+use gizmo_physics_core::{BodyHandle, Collider, Transform};
 
 /// Gives the body of entity `id` an instantaneous `impulse` (N·s, world space) at world `point`
 /// — linear and angular, about its centre of mass — and wakes it. Returns whether the entity has
@@ -14,9 +15,16 @@ use gizmo_core::world::World;
 /// step carries the velocity it writes. Before this a game borrowed the three components itself,
 /// woke the body by hand and reached into `Integrator` — which the facade does not even export
 /// (`poligon`, 2026-11-02).
-pub fn apply_impulse(world: &mut World, id: Entity, impulse: gizmo_math::Vec3, point: gizmo_math::Vec3) -> bool {
+pub fn apply_impulse(
+    world: &mut World,
+    id: Entity,
+    impulse: gizmo_math::Vec3,
+    point: gizmo_math::Vec3,
+) -> bool {
     let mut q = world.query_mut::<(&mut RigidBody, &Transform, &mut Velocity)>();
-    let Some((mut rb, transform, mut vel)) = q.get_mut(id) else { return false };
+    let Some((mut rb, transform, mut vel)) = q.get_mut(id) else {
+        return false;
+    };
     if !rb.is_dynamic() {
         return false;
     }
@@ -104,7 +112,14 @@ fn body_collider(
     let bodies = world.query::<&RigidBody>();
     let mut visited = std::collections::HashSet::new();
     visited.insert(id);
-    let mut stack = vec![(id, Relative { position: gizmo_math::Vec3::ZERO, rotation: gizmo_math::Quat::IDENTITY, scale: transform.scale })];
+    let mut stack = vec![(
+        id,
+        Relative {
+            position: gizmo_math::Vec3::ZERO,
+            rotation: gizmo_math::Quat::IDENTITY,
+            scale: transform.scale,
+        },
+    )];
     while let Some((curr_id, curr)) = stack.pop() {
         if let Some(children) = children_query.get(curr_id) {
             for &child in &children.0 {
@@ -117,9 +132,15 @@ fn body_collider(
                 // carried with the body (`compound_parts`, `gather_static_colliders`). Merged in, it
                 // took the body's flags — a trigger zone in a moving tray was a solid block, and
                 // nothing ever entered it.
-                if let (Some(local), Some(child_col)) = (local, col_query.get(child).filter(|c| !c.is_trigger)) {
-                    let local_t = gizmo_physics_core::Transform::new(rel.position).with_rotation(rel.rotation);
-                    let above = gizmo_physics_core::components::collider::scale_along(curr.scale, local.rotation);
+                if let (Some(local), Some(child_col)) =
+                    (local, col_query.get(child).filter(|c| !c.is_trigger))
+                {
+                    let local_t = gizmo_physics_core::Transform::new(rel.position)
+                        .with_rotation(rel.rotation);
+                    let above = gizmo_physics_core::components::collider::scale_along(
+                        curr.scale,
+                        local.rotation,
+                    );
                     compound_shapes.push((local_t, Box::new(child_col.shape.scaled(above))));
                 }
                 stack.push((child, rel));
@@ -263,15 +284,24 @@ impl EcsSync {
         self.flags[i] |= Self::WRITTEN;
     }
 
-
     /// Enters `id` in this step's body set and says whether it must be brought over: when the
     /// record does not vouch for it (`full` was asked, it is new to the set, it was written, it
     /// lost a material or its children) or `always`. A body with children always is: what moves
     /// its children's colliders is written on them, not on it.
-    fn needs(&mut self, id: u32, material: bool, children: Option<&gizmo_core::component::Children>, always: bool) -> bool {
+    fn needs(
+        &mut self,
+        id: u32,
+        material: bool,
+        children: Option<&gizmo_core::component::Children>,
+        always: bool,
+    ) -> bool {
         let i = self.slot(id);
         let kept = if material { Self::MATERIAL } else { 0 }
-            | if children.is_some_and(|c| !c.0.is_empty()) { Self::CHILDREN } else { 0 };
+            | if children.is_some_and(|c| !c.0.is_empty()) {
+                Self::CHILDREN
+            } else {
+                0
+            };
         let stayed = self.present[i] == self.epoch.wrapping_sub(1) && self.epoch > 1;
         self.present[i] = self.epoch;
         let flags = self.flags[i];
@@ -296,12 +326,16 @@ impl EcsSync {
     }
 
     fn moved(&self, id: u32) -> bool {
-        self.flags.get(id as usize).is_some_and(|f| f & Self::MOVED != 0)
+        self.flags
+            .get(id as usize)
+            .is_some_and(|f| f & Self::MOVED != 0)
     }
 
     /// Whether `id` was brought over this step.
     fn synced(&self, id: u32) -> bool {
-        self.flags.get(id as usize).is_some_and(|f| f & Self::SYNCED != 0)
+        self.flags
+            .get(id as usize)
+            .is_some_and(|f| f & Self::SYNCED != 0)
     }
 
     /// Closes a step that wrote the ECS back.
@@ -320,7 +354,14 @@ impl EcsSync {
 /// What leaving a body out of the sync relies on, checked wherever tests run (debug builds call
 /// it): the physics world already holds exactly what the sync would have put there — its rows,
 /// its collider, its generation, and a broadphase box the refresh would not have changed.
-fn assert_clean(physics_world: &PhysicsWorld, id: Entity, rb: &RigidBody, transform: &Transform, vel: &Velocity, collider: &Collider) {
+fn assert_clean(
+    physics_world: &PhysicsWorld,
+    id: Entity,
+    rb: &RigidBody,
+    transform: &Transform,
+    vel: &Velocity,
+    collider: &Collider,
+) {
     let Some(&i) = physics_world.entity_index_map.get(&id.id()) else {
         panic!("body {id:?} left out of the sync is not in the physics world");
     };
@@ -333,10 +374,20 @@ fn assert_clean(physics_world: &PhysicsWorld, id: Entity, rb: &RigidBody, transf
         sleeping_dynamic || physics_world.velocities[i] == *vel,
         "body {id:?} left out of the sync has another velocity in the physics world"
     );
-    assert!(physics_world.colliders[i] == *collider, "body {id:?} left out of the sync has another collider in the physics world");
-    assert_eq!(physics_world.ecs_generations.get(&id.id()), Some(&id.generation()), "body {id:?}: another generation");
     assert!(
-        physics_world.spatial_hash.holds(BodyHandle::from_id(id.id()), &crate::world::synced_bounds(rb, transform, vel, collider)),
+        physics_world.colliders[i] == *collider,
+        "body {id:?} left out of the sync has another collider in the physics world"
+    );
+    assert_eq!(
+        physics_world.ecs_generations.get(&id.id()),
+        Some(&id.generation()),
+        "body {id:?}: another generation"
+    );
+    assert!(
+        physics_world.spatial_hash.holds(
+            BodyHandle::from_id(id.id()),
+            &crate::world::synced_bounds(rb, transform, vel, collider)
+        ),
         "body {id:?} left out of the sync is not inside its broadphase box"
     );
 }
@@ -497,22 +548,22 @@ fn note_bodies_without_collider(world: &World, physics_world: &mut PhysicsWorld)
 /// Marks every body the ECS wrote since the last step (`World::query_since`).
 fn mark_written_since(world: &World, sync: &mut EcsSync) {
     use gizmo_core::query::{Changed, Or};
-    let written = world.query_since::<
-        Entity,
+    let written = world.query_since::<Entity, Or<
+        Changed<RigidBody>,
         Or<
-            Changed<RigidBody>,
+            Changed<Transform>,
             Or<
-                Changed<Transform>,
+                Changed<Velocity>,
                 Or<
-                    Changed<Velocity>,
+                    Changed<Collider>,
                     Or<
-                        Changed<Collider>,
-                        Or<Changed<gizmo_physics_core::components::PhysicsMaterial>, Changed<gizmo_core::component::Children>>,
+                        Changed<gizmo_physics_core::components::PhysicsMaterial>,
+                        Changed<gizmo_core::component::Children>,
                     >,
                 >,
             >,
         >,
-    >(sync.since());
+    >>(sync.since());
     for e in written.iter() {
         sync.mark_written(e.id());
     }
@@ -521,8 +572,15 @@ fn mark_written_since(world: &World, sync: &mut EcsSync) {
 /// Whether a body's ECS pose or velocity is not what the physics world holds for it: someone put it
 /// somewhere, or set it moving, since the sync last wrote it back. A velocity counts only past
 /// 1 mm/s apart (a sleeping body's ECS velocity and its row may differ by rounding).
-fn moved_by_hand(physics_world: &PhysicsWorld, id: u32, transform: &Transform, vel: &Velocity) -> bool {
-    let Some(&i) = physics_world.entity_index_map.get(&id) else { return false };
+fn moved_by_hand(
+    physics_world: &PhysicsWorld,
+    id: u32,
+    transform: &Transform,
+    vel: &Velocity,
+) -> bool {
+    let Some(&i) = physics_world.entity_index_map.get(&id) else {
+        return false;
+    };
     let row = &physics_world.velocities[i];
     physics_world.transforms[i].position != transform.position
         || physics_world.transforms[i].rotation != transform.rotation
@@ -533,7 +591,13 @@ fn moved_by_hand(physics_world: &PhysicsWorld, id: u32, transform: &Transform, v
 /// Step 3: the bodies with a `Velocity` that need bringing over (`EcsSync::needs`), with their
 /// compound collider, their inertia when it was never set, this step's forces, and a kinematic
 /// body's velocity toward its target or its pose.
-fn gather_bodies(world: &World, physics_world: &PhysicsWorld, sync: &mut EcsSync, dt: f32, brought: &mut BroughtOver) {
+fn gather_bodies(
+    world: &World,
+    physics_world: &PhysicsWorld,
+    sync: &mut EcsSync,
+    dt: f32,
+    brought: &mut BroughtOver,
+) {
     let children_query = world.query::<&gizmo_core::component::Children>();
     let trans_query = world.query::<&Transform>();
     let col_query = world.query::<&Collider>();
@@ -550,17 +614,42 @@ fn gather_bodies(world: &World, physics_world: &PhysicsWorld, sync: &mut EcsSync
         Option<&crate::components::ExternalForce>,
         // And the engine's own, from the body's surroundings — see `EnvironmentForce`.
         Option<&crate::components::EnvironmentForce>,
-    ), (gizmo_core::query::Without<gizmo_core::pool::Pooled>, gizmo_core::query::Without<gizmo_core::component::IsDeleted>)>();
+    ), (
+        gizmo_core::query::Without<gizmo_core::pool::Pooled>,
+        gizmo_core::query::Without<gizmo_core::component::IsDeleted>,
+    )>();
     for (id, rb, transform, vel, col, material, children, external, environment) in query.iter() {
-        let always = !(rb.is_static() || (rb.is_dynamic() && rb.is_sleeping)) || external.is_some() || environment.is_some();
+        let always = !(rb.is_static() || (rb.is_dynamic() && rb.is_sleeping))
+            || external.is_some()
+            || environment.is_some();
         if !sync.needs(id.id(), material.is_some(), children, always) {
             if cfg!(debug_assertions) {
-                let collider = body_collider(world, id, col, transform, material, children, &children_query, &trans_query, &col_query);
+                let collider = body_collider(
+                    world,
+                    id,
+                    col,
+                    transform,
+                    material,
+                    children,
+                    &children_query,
+                    &trans_query,
+                    &col_query,
+                );
                 assert_clean(physics_world, id, rb, transform, vel, &collider);
             }
             continue;
         }
-        let final_collider = body_collider(world, id, col, transform, material, children, &children_query, &trans_query, &col_query);
+        let final_collider = body_collider(
+            world,
+            id,
+            col,
+            transform,
+            material,
+            children,
+            &children_query,
+            &trans_query,
+            &col_query,
+        );
         // A moving body whose inertia was never set gets its collider's.
         //
         // `RigidBody::new` cannot know the shape, so it stores a 1×1×1-box placeholder,
@@ -579,7 +668,10 @@ fn gather_bodies(world: &World, physics_world: &PhysicsWorld, sync: &mut EcsSync
         // the sync wrote back last step — so it works on a full sync too. A body new to the world
         // keeps the sleep it was given: to put one somewhere asleep, spawn it so, or set it asleep
         // on a later frame.
-        if rb.is_dynamic() && rb.is_sleeping && moved_by_hand(physics_world, id.id(), transform, vel) {
+        if rb.is_dynamic()
+            && rb.is_sleeping
+            && moved_by_hand(physics_world, id.id(), transform, vel)
+        {
             rb.wake_up();
         }
         if !rb.is_static() && rb.local_inertia == RigidBody::UNSET_INERTIA {
@@ -606,7 +698,8 @@ fn gather_bodies(world: &World, physics_world: &PhysicsWorld, sync: &mut EcsSync
             .flatten()
         {
             let com = transform.rotation * rb.center_of_mass;
-            let (linear, angular) = target.velocity_from(transform.position, transform.rotation, com, dt);
+            let (linear, angular) =
+                target.velocity_from(transform.position, transform.rotation, com, dt);
             vel.linear = linear;
             vel.angular = angular;
             brought.targets.push((brought.bodies.len(), target));
@@ -619,13 +712,17 @@ fn gather_bodies(world: &World, physics_world: &PhysicsWorld, sync: &mut EcsSync
             // from under the player. Once it has arrived and is not moved again, it stops.
             let moved = physics_world
                 .last_pose(id.id(), id.generation())
-                .filter(|last| last.position != transform.position || last.rotation != transform.rotation);
+                .filter(|last| {
+                    last.position != transform.position || last.rotation != transform.rotation
+                });
             if let Some(last) = moved {
-                let target = crate::components::KinematicTarget::new(transform.position, transform.rotation);
+                let target =
+                    crate::components::KinematicTarget::new(transform.position, transform.rotation);
                 start.position = last.position;
                 start.rotation = last.rotation;
                 let com = start.rotation * rb.center_of_mass;
-                let (linear, angular) = target.velocity_from(start.position, start.rotation, com, dt);
+                let (linear, angular) =
+                    target.velocity_from(start.position, start.rotation, com, dt);
                 vel.linear = linear;
                 vel.angular = angular;
                 rb.pose_driven = true;
@@ -638,7 +735,9 @@ fn gather_bodies(world: &World, physics_world: &PhysicsWorld, sync: &mut EcsSync
         }
         // Bridge: ECS entity id -> opaque physics BodyHandle (generation is
         // unused by physics; bodies are keyed by id only).
-        brought.bodies.push((BodyHandle::from_id(id.id()), rb, start, vel, final_collider));
+        brought
+            .bodies
+            .push((BodyHandle::from_id(id.id()), rb, start, vel, final_collider));
         brought.entities.push(id);
     }
 }
@@ -654,7 +753,12 @@ fn gather_bodies(world: &World, physics_world: &PhysicsWorld, sync: &mut EcsSync
 /// hold, so it is given one through the command queue and simulated from the next frame on.
 /// Scenes whose bodies all carry a `Velocity` — every one written before this — take neither
 /// branch, so their bodies, their order and their hashes are unchanged.
-fn gather_still_bodies(world: &World, physics_world: &PhysicsWorld, sync: &mut EcsSync, brought: &mut BroughtOver) {
+fn gather_still_bodies(
+    world: &World,
+    physics_world: &PhysicsWorld,
+    sync: &mut EcsSync,
+    brought: &mut BroughtOver,
+) {
     let children_query = world.query::<&gizmo_core::component::Children>();
     let trans_query = world.query::<&Transform>();
     let col_query = world.query::<&Collider>();
@@ -665,19 +769,56 @@ fn gather_still_bodies(world: &World, physics_world: &PhysicsWorld, sync: &mut E
         Option<&Collider>,
         Option<&gizmo_physics_core::components::PhysicsMaterial>,
         Option<&gizmo_core::component::Children>,
-    ), (gizmo_core::query::Without<Velocity>, gizmo_core::query::Without<gizmo_core::pool::Pooled>, gizmo_core::query::Without<gizmo_core::component::IsDeleted>)>();
+    ), (
+        gizmo_core::query::Without<Velocity>,
+        gizmo_core::query::Without<gizmo_core::pool::Pooled>,
+        gizmo_core::query::Without<gizmo_core::component::IsDeleted>,
+    )>();
     for (id, rb, transform, col, material, children) in query.iter() {
         if rb.is_static() {
             if let Some(col) = col {
                 if !sync.needs(id.id(), material.is_some(), children, false) {
                     if cfg!(debug_assertions) {
-                        let collider = body_collider(world, id, col, transform, material, children, &children_query, &trans_query, &col_query);
-                        assert_clean(physics_world, id, rb, transform, &Velocity::default(), &collider);
+                        let collider = body_collider(
+                            world,
+                            id,
+                            col,
+                            transform,
+                            material,
+                            children,
+                            &children_query,
+                            &trans_query,
+                            &col_query,
+                        );
+                        assert_clean(
+                            physics_world,
+                            id,
+                            rb,
+                            transform,
+                            &Velocity::default(),
+                            &collider,
+                        );
                     }
                     continue;
                 }
-                let final_collider = body_collider(world, id, col, transform, material, children, &children_query, &trans_query, &col_query);
-                brought.bodies.push((BodyHandle::from_id(id.id()), *rb, *transform, Velocity::default(), final_collider));
+                let final_collider = body_collider(
+                    world,
+                    id,
+                    col,
+                    transform,
+                    material,
+                    children,
+                    &children_query,
+                    &trans_query,
+                    &col_query,
+                );
+                brought.bodies.push((
+                    BodyHandle::from_id(id.id()),
+                    *rb,
+                    *transform,
+                    Velocity::default(),
+                    final_collider,
+                ));
                 brought.entities.push(id);
             }
         } else if let Ok(queue) = world.try_get_resource::<gizmo_core::commands::CommandQueue>() {
@@ -709,7 +850,12 @@ fn gather_still_bodies(world: &World, physics_world: &PhysicsWorld, sync: &mut E
 /// body with children is, because what moves it is written on its ancestors.
 ///
 /// Appended after every body, so a scene with no bare collider steps exactly as before.
-fn gather_static_colliders(world: &World, physics_world: &PhysicsWorld, sync: &mut EcsSync, brought: &mut BroughtOver) {
+fn gather_static_colliders(
+    world: &World,
+    physics_world: &PhysicsWorld,
+    sync: &mut EcsSync,
+    brought: &mut BroughtOver,
+) {
     use gizmo_core::query::Without;
     let parents = world.query::<&gizmo_core::component::Parent>();
     let bodies = world.query::<&RigidBody>();
@@ -721,7 +867,12 @@ fn gather_static_colliders(world: &World, physics_world: &PhysicsWorld, sync: &m
         &Collider,
         Option<&gizmo_physics_core::components::PhysicsMaterial>,
         Option<&gizmo_core::component::Parent>,
-    ), (Without<RigidBody>, Without<Velocity>, Without<gizmo_core::pool::Pooled>, Without<gizmo_core::component::IsDeleted>)>();
+    ), (
+        Without<RigidBody>,
+        Without<Velocity>,
+        Without<gizmo_core::pool::Pooled>,
+        Without<gizmo_core::component::IsDeleted>,
+    )>();
     for (id, transform, col, material, parent) in query.iter() {
         if parts.solid.contains(&id.id()) {
             continue;
@@ -730,7 +881,9 @@ fn gather_static_colliders(world: &World, physics_world: &PhysicsWorld, sync: &m
         // The pose, and the scale of what is above the collider, which its shape takes.
         let (pose, above) = if let Some((owner, rel, above)) = carried {
             // Where the body holds it, as the body stood at the start of this step.
-            let Some(body) = trans_query.get(owner) else { continue };
+            let Some(body) = trans_query.get(owner) else {
+                continue;
+            };
             brought.trigger_owners.push((id.id(), owner.id()));
             let pose = Transform::new(body.position + body.rotation * rel.position)
                 .with_rotation(body.rotation * rel.rotation)
@@ -739,23 +892,44 @@ fn gather_static_colliders(world: &World, physics_world: &PhysicsWorld, sync: &m
         } else {
             match parent {
                 None => (*transform, gizmo_math::Vec3::ONE),
-                Some(_) => match world_pose_outside_bodies(id, transform, &parents, &bodies, &trans_query) {
-                    Some(found) => found,
-                    None => continue,
-                },
+                Some(_) => {
+                    match world_pose_outside_bodies(id, transform, &parents, &bodies, &trans_query)
+                    {
+                        Some(found) => found,
+                        None => continue,
+                    }
+                }
             }
         };
         let rb = RigidBody::new_static();
         let mut collider = col.clone();
         collider.shape = col.shape.scaled(above);
         collider.material = col.material_with(material);
-        if !sync.needs(id.id(), material.is_some(), None, parent.is_some() || carried.is_some()) {
+        if !sync.needs(
+            id.id(),
+            material.is_some(),
+            None,
+            parent.is_some() || carried.is_some(),
+        ) {
             if cfg!(debug_assertions) {
-                assert_clean(physics_world, id, &rb, &pose, &Velocity::default(), &collider);
+                assert_clean(
+                    physics_world,
+                    id,
+                    &rb,
+                    &pose,
+                    &Velocity::default(),
+                    &collider,
+                );
             }
             continue;
         }
-        brought.bodies.push((BodyHandle::from_id(id.id()), rb, pose, Velocity::default(), collider));
+        brought.bodies.push((
+            BodyHandle::from_id(id.id()),
+            rb,
+            pose,
+            Velocity::default(),
+            collider,
+        ));
         brought.entities.push(id);
     }
 }
@@ -769,7 +943,9 @@ fn forget_owners_in_triggers(physics_world: &mut PhysicsWorld, owners: &[(u32, u
     }
     physics_world.trigger_events.retain(|e| {
         let (a, b) = (e.trigger_entity.id(), e.other_entity.id());
-        !owners.iter().any(|&(trigger, owner)| (a == trigger && b == owner) || (b == trigger && a == owner))
+        !owners
+            .iter()
+            .any(|&(trigger, owner)| (a == trigger && b == owner) || (b == trigger && a == owner))
     });
 }
 
@@ -795,7 +971,11 @@ fn compound_parts(world: &World) -> BodyParts {
     let mut parts = BodyParts::default();
     let roots = world.query_filtered::<(Entity, &gizmo_core::component::Children, &Transform), gizmo_core::query::With<RigidBody>>();
     for (root, children, root_t) in roots.iter() {
-        let top = Relative { position: gizmo_math::Vec3::ZERO, rotation: gizmo_math::Quat::IDENTITY, scale: root_t.scale };
+        let top = Relative {
+            position: gizmo_math::Vec3::ZERO,
+            rotation: gizmo_math::Quat::IDENTITY,
+            scale: root_t.scale,
+        };
         let mut stack: Vec<(Entity, Relative)> = children.0.iter().map(|&c| (c, top)).collect();
         let mut seen = std::collections::HashSet::new();
         while let Some((e, above)) = stack.pop() {
@@ -806,7 +986,10 @@ fn compound_parts(world: &World) -> BodyParts {
             let local = trans_query.get(e).copied().unwrap_or_default();
             let rel = above.then(&local);
             if col_query.get(e).is_some_and(|c| c.is_trigger) {
-                let scale = gizmo_physics_core::components::collider::scale_along(above.scale, local.rotation);
+                let scale = gizmo_physics_core::components::collider::scale_along(
+                    above.scale,
+                    local.rotation,
+                );
                 parts.triggers.insert(e.id(), (root, rel, scale));
             } else {
                 parts.solid.insert(e.id());
@@ -843,13 +1026,22 @@ fn world_pose_outside_bodies(
         chain.push(trans_query.get(up).copied().unwrap_or_default());
         at = up;
     }
-    let mut pose = Relative { position: gizmo_math::Vec3::ZERO, rotation: gizmo_math::Quat::IDENTITY, scale: gizmo_math::Vec3::ONE };
+    let mut pose = Relative {
+        position: gizmo_math::Vec3::ZERO,
+        rotation: gizmo_math::Quat::IDENTITY,
+        scale: gizmo_math::Vec3::ONE,
+    };
     for ancestor in chain.iter().rev() {
         pose = pose.then(ancestor);
     }
     let above = gizmo_physics_core::components::collider::scale_along(pose.scale, local.rotation);
     let pose = pose.then(local);
-    Some((Transform::new(pose.position).with_rotation(pose.rotation).with_scale(local.scale), above))
+    Some((
+        Transform::new(pose.position)
+            .with_rotation(pose.rotation)
+            .with_scale(local.scale),
+        above,
+    ))
 }
 
 /// The stepped rows of the bodies brought over, for the write-back; a driven body lands on its
@@ -881,12 +1073,20 @@ fn read_back(physics_world: &mut PhysicsWorld, brought: &mut BroughtOver) {
 /// Step 5: the step's results into the ECS — the bodies brought over, then those the step changed
 /// without their having been (woken, moved asleep, or every body after a rewind). Each component is
 /// marked changed only where the step changed it.
-fn write_back_to_ecs(world: &World, physics_world: &PhysicsWorld, sync: &mut EcsSync, brought: BroughtOver, write_all: bool) {
+fn write_back_to_ecs(
+    world: &World,
+    physics_world: &PhysicsWorld,
+    sync: &mut EcsSync,
+    brought: BroughtOver,
+    write_all: bool,
+) {
     // SAFETY: scheduled system; scheduler guarantees disjoint mutable access.
     let mut query = unsafe {
         world.query_filtered_unchecked::<(&mut RigidBody, &mut Transform, &mut Velocity), gizmo_core::query::Without<gizmo_core::pool::Pooled>>()
     };
-    for ((_, rb, transform, vel, _collider), entity) in brought.bodies.into_iter().zip(brought.entities) {
+    for ((_, rb, transform, vel, _collider), entity) in
+        brought.bodies.into_iter().zip(brought.entities)
+    {
         // Marked changed only where the step changed something. Every body was written
         // back through `DerefMut` every step, a resting or static one included, which
         // stamped each `Transform`, `Velocity` and `RigidBody` as changed every frame: a
@@ -910,12 +1110,17 @@ fn write_back_to_ecs(world: &World, physics_world: &PhysicsWorld, sync: &mut Ecs
     for i in 0..physics_world.entities.len() {
         let id = physics_world.entities[i].id();
         let rb = physics_world.rigid_bodies[i];
-        let untouched = !write_all && !sync.moved(id) && (sync.synced(id) || rb.is_static() || rb.is_sleeping);
+        let untouched =
+            !write_all && !sync.moved(id) && (sync.synced(id) || rb.is_static() || rb.is_sleeping);
         if untouched && (sync.synced(id) || !cfg!(debug_assertions)) {
             continue;
         }
-        let Some(entity) = world.entity(id) else { continue };
-        let Some((mut ecs_rb, mut ecs_trans, mut ecs_vel)) = query.get_mut(entity) else { continue };
+        let Some(entity) = world.entity(id) else {
+            continue;
+        };
+        let Some((mut ecs_rb, mut ecs_trans, mut ecs_vel)) = query.get_mut(entity) else {
+            continue;
+        };
         if untouched {
             // Debug builds only: what leaving it out relies on.
             assert!(
@@ -953,8 +1158,10 @@ pub struct PhysicsEventLog {
 /// Step 7: the step's trigger and collision events, into the ECS's event queues and the event log.
 fn dispatch_events(world: &World, physics_world: &PhysicsWorld) {
     if let Ok(mut log) = world.try_get_resource_mut::<PhysicsEventLog>() {
-        log.triggers.extend(physics_world.trigger_events.iter().cloned());
-        log.collisions.extend(physics_world.collision_events.iter().cloned());
+        log.triggers
+            .extend(physics_world.trigger_events.iter().cloned());
+        log.collisions
+            .extend(physics_world.collision_events.iter().cloned());
     }
     if let Ok(mut trigger_queue) =
         world.try_get_resource_mut::<gizmo_core::event::Events<gizmo_physics_core::TriggerEvent>>()
@@ -964,8 +1171,8 @@ fn dispatch_events(world: &World, physics_world: &PhysicsWorld) {
         }
     }
 
-    if let Ok(mut collision_queue) =
-        world.try_get_resource_mut::<gizmo_core::event::Events<gizmo_physics_core::CollisionEvent>>()
+    if let Ok(mut collision_queue) = world
+        .try_get_resource_mut::<gizmo_core::event::Events<gizmo_physics_core::CollisionEvent>>()
     {
         for event in &physics_world.collision_events {
             collision_queue.send(event.clone());
@@ -1022,7 +1229,13 @@ pub fn fracture_step(world: &World, dt: f32) -> Vec<crate::components::BreakEven
     // rest.
     // SAFETY: scheduled system; scheduler guarantees disjoint mutable access.
     let query_opt = unsafe {
-        world.query_filtered_unchecked::<(&mut Breakable, &Transform, &Collider, Option<&Velocity>, Option<&RigidBody>), gizmo_core::query::Without<gizmo_core::pool::Pooled>>()
+        world.query_filtered_unchecked::<(
+            &mut Breakable,
+            &Transform,
+            &Collider,
+            Option<&Velocity>,
+            Option<&RigidBody>,
+        ), gizmo_core::query::Without<gizmo_core::pool::Pooled>>()
     };
     let mut query = query_opt;
 
@@ -1101,7 +1314,8 @@ pub fn fracture_step(world: &World, dt: f32) -> Vec<crate::components::BreakEven
                     if breakable.current_health <= 0.0 {
                         // Latch only if it really broke — see `shatter_entity`.
                         let loose = loose_parts(world, entity_a, transform);
-                        let parts_volume: f32 = loose.parts.iter().map(|(_, _, c)| c.volume()).sum();
+                        let parts_volume: f32 =
+                            loose.parts.iter().map(|(_, _, c)| c.volume()).sum();
                         let pieces = shatter_entity(
                             &mut commands,
                             entity_a,
@@ -1117,8 +1331,24 @@ pub fn fracture_step(world: &World, dt: f32) -> Vec<crate::components::BreakEven
                             breakable.is_broken = true;
                             shattered.insert(event.entity_a.id());
                             let vel = vel.copied().unwrap_or_default();
-                            let_go(&mut commands, entity_a, loose, transform, vel, body, per_volume, breakable.debris_lifetime);
-                            breaks.push(report_break(world, entity_a, &breakable, transform.position, impact_point, pieces));
+                            let_go(
+                                &mut commands,
+                                entity_a,
+                                loose,
+                                transform,
+                                vel,
+                                body,
+                                per_volume,
+                                breakable.debris_lifetime,
+                            );
+                            breaks.push(report_break(
+                                world,
+                                entity_a,
+                                &breakable,
+                                transform.position,
+                                impact_point,
+                                pieces,
+                            ));
                         }
                     }
                 }
@@ -1136,7 +1366,8 @@ pub fn fracture_step(world: &World, dt: f32) -> Vec<crate::components::BreakEven
                     breakable.current_health -= max_impulse;
                     if breakable.current_health <= 0.0 {
                         let loose = loose_parts(world, entity_b, transform);
-                        let parts_volume: f32 = loose.parts.iter().map(|(_, _, c)| c.volume()).sum();
+                        let parts_volume: f32 =
+                            loose.parts.iter().map(|(_, _, c)| c.volume()).sum();
                         let pieces = shatter_entity(
                             &mut commands,
                             entity_b,
@@ -1152,8 +1383,24 @@ pub fn fracture_step(world: &World, dt: f32) -> Vec<crate::components::BreakEven
                             breakable.is_broken = true;
                             shattered.insert(event.entity_b.id());
                             let vel = vel.copied().unwrap_or_default();
-                            let_go(&mut commands, entity_b, loose, transform, vel, body, per_volume, breakable.debris_lifetime);
-                            breaks.push(report_break(world, entity_b, &breakable, transform.position, impact_point, pieces));
+                            let_go(
+                                &mut commands,
+                                entity_b,
+                                loose,
+                                transform,
+                                vel,
+                                body,
+                                per_volume,
+                                breakable.debris_lifetime,
+                            );
+                            breaks.push(report_break(
+                                world,
+                                entity_b,
+                                &breakable,
+                                transform.position,
+                                impact_point,
+                                pieces,
+                            ));
                         }
                     }
                 }
@@ -1329,7 +1576,10 @@ fn shatter_entity(
         // spread 14 m, where hulls come to rest within four seconds and 3.3 m.
         let local = center_of_mass_frame(&chunk);
         let chunk_collider = Collider::convex_hull(&local).with_material(collider.material);
-        let mut rb = RigidBody::new(chunk.volume * per_volume.unwrap_or(collider.material.density), true);
+        let mut rb = RigidBody::new(
+            chunk.volume * per_volume.unwrap_or(collider.material.density),
+            true,
+        );
         rb.update_inertia_from_collider(&chunk_collider);
         keep_locks(&mut rb, body);
         let new_vel = locked_velocity(&rb, new_vel);
@@ -1396,12 +1646,24 @@ fn loose_parts(world: &World, body: Entity, transform: &Transform) -> Loose {
     let trans_q = world.query::<&Transform>();
     let col_q = world.query::<&Collider>();
     let bodies = world.query::<&RigidBody>();
-    let mut loose = Loose { parts: Vec::new(), gone: Vec::new() };
+    let mut loose = Loose {
+        parts: Vec::new(),
+        gone: Vec::new(),
+    };
     let mut visited = std::collections::HashSet::new();
     visited.insert(body);
-    let mut stack = vec![(body, Relative { position: gizmo_math::Vec3::ZERO, rotation: gizmo_math::Quat::IDENTITY, scale: transform.scale })];
+    let mut stack = vec![(
+        body,
+        Relative {
+            position: gizmo_math::Vec3::ZERO,
+            rotation: gizmo_math::Quat::IDENTITY,
+            scale: transform.scale,
+        },
+    )];
     while let Some((at, rel)) = stack.pop() {
-        let Some(children) = children_q.get(at) else { continue };
+        let Some(children) = children_q.get(at) else {
+            continue;
+        };
         for &child in &children.0 {
             if !world.is_alive(child) || !visited.insert(child) || bodies.get(child).is_some() {
                 continue;
@@ -1413,11 +1675,14 @@ fn loose_parts(world: &World, body: Entity, transform: &Transform) -> Loose {
                 stack.push((child, here));
                 continue;
             };
-            let above = gizmo_physics_core::components::collider::scale_along(rel.scale, local.rotation);
+            let above =
+                gizmo_physics_core::components::collider::scale_along(rel.scale, local.rotation);
             let mut part = col.clone();
             part.shape = col.shape.scaled(above);
             let position = transform.position + transform.rotation * here.position;
-            let pose = Transform::new(position).with_rotation(transform.rotation * here.rotation).with_scale(here.scale);
+            let pose = Transform::new(position)
+                .with_rotation(transform.rotation * here.rotation)
+                .with_scale(here.scale);
             loose.parts.push((child, pose, part));
         }
     }
@@ -1445,7 +1710,10 @@ fn let_go(
         commands.entity(e).despawn();
     }
     for (child, pose, part) in loose.parts {
-        let moving = Velocity { linear: vel.linear + vel.angular.cross(pose.position - transform.position), ..vel };
+        let moving = Velocity {
+            linear: vel.linear + vel.angular.cross(pose.position - transform.position),
+            ..vel
+        };
         let mass = part.volume() * per_volume.unwrap_or(part.material.density);
         let mut rb = RigidBody::new(mass.max(1e-3), true);
         rb.update_inertia_from_collider(&part);
@@ -1479,8 +1747,16 @@ fn report_break(
     impact_point: gizmo_math::Vec3,
     pieces: u32,
 ) -> crate::components::BreakEvent {
-    let event = crate::components::BreakEvent { body, position, impact_point, pieces, sound: breakable.break_sound.clone() };
-    if let Ok(mut events) = world.try_get_resource_mut::<gizmo_core::event::Events<crate::components::BreakEvent>>() {
+    let event = crate::components::BreakEvent {
+        body,
+        position,
+        impact_point,
+        pieces,
+        sound: breakable.break_sound.clone(),
+    };
+    if let Ok(mut events) =
+        world.try_get_resource_mut::<gizmo_core::event::Events<crate::components::BreakEvent>>()
+    {
         events.send(event.clone());
     }
     event
@@ -1488,7 +1764,11 @@ fn report_break(
 
 /// A chunk's vertices moved into its own frame: about its centre of mass, where its body sits.
 fn center_of_mass_frame(chunk: &crate::fracture::ProceduralChunk) -> Vec<gizmo_math::Vec3> {
-    chunk.vertices.iter().map(|v| *v - chunk.center_of_mass).collect()
+    chunk
+        .vertices
+        .iter()
+        .map(|v| *v - chunk.center_of_mass)
+        .collect()
 }
 
 /// Ages every [`Debris`](crate::components::Debris) piece by `dt` and despawns the ones past
@@ -1578,12 +1858,21 @@ pub fn explosion_step(world: &World, dt: f32) -> Vec<crate::components::BreakEve
     // Check for Breakables that should shatter
     // SAFETY: scheduled system; scheduler guarantees disjoint mutable access.
     let mut breakable_query_opt = unsafe {
-        world.query_filtered_unchecked::<(Entity, &mut crate::components::Breakable, &Transform, &Collider, Option<&Velocity>, Option<&RigidBody>), gizmo_core::query::Without<gizmo_core::pool::Pooled>>()
+        world.query_filtered_unchecked::<(
+            Entity,
+            &mut crate::components::Breakable,
+            &Transform,
+            &Collider,
+            Option<&Velocity>,
+            Option<&RigidBody>,
+        ), gizmo_core::query::Without<gizmo_core::pool::Pooled>>()
     };
     {
         let breakable_query = &mut breakable_query_opt;
         for (_exp_entity, explosion, exp_pos) in &active_explosions {
-            for (entity, mut breakable, transform, collider, vel, body) in breakable_query.iter_mut() {
+            for (entity, mut breakable, transform, collider, vel, body) in
+                breakable_query.iter_mut()
+            {
                 if breakable.is_broken || shattered.contains(&entity) {
                     continue;
                 }
@@ -1598,7 +1887,8 @@ pub fn explosion_step(world: &World, dt: f32) -> Vec<crate::components::BreakEve
                     let impulse_mag = explosion.force * intensity;
                     // The damage reaches as far as `damage_radius`, on its own falloff — until
                     // 2026-11-22 a field nothing read, the damage riding on the push's radius.
-                    let hurt = calculate_intensity(dist, explosion.damage_radius, explosion.falloff);
+                    let hurt =
+                        calculate_intensity(dist, explosion.damage_radius, explosion.falloff);
 
                     if hurt > 0.0 && impulse_mag > breakable.threshold {
                         breakable.current_health -= explosion.damage * hurt;
@@ -1606,20 +1896,47 @@ pub fn explosion_step(world: &World, dt: f32) -> Vec<crate::components::BreakEve
                             let dir = diff / dist;
                             let mut exp_vel = vel.copied().unwrap_or_default();
                             exp_vel.linear += dir * impulse_mag * 0.1; // Estimate mass
-                            // Resolved, not fabricated. A generation-0 handle to a recycled
-                            // slot makes `shatter_entity`'s despawn a silent no-op while the
-                            // debris still spawns and `is_broken` latches below — leaving the
-                            // original in the scene beside its own debris and, since every
-                            // damage path is gated on `!is_broken` and nothing clears it,
-                            // permanently undamageable.
+                                                                       // Resolved, not fabricated. A generation-0 handle to a recycled
+                                                                       // slot makes `shatter_entity`'s despawn a silent no-op while the
+                                                                       // debris still spawns and `is_broken` latches below — leaving the
+                                                                       // original in the scene beside its own debris and, since every
+                                                                       // damage path is gated on `!is_broken` and nothing clears it,
+                                                                       // permanently undamageable.
                             let loose = loose_parts(world, entity, transform);
-                            let parts_volume: f32 = loose.parts.iter().map(|(_, _, c)| c.volume()).sum();
-                            let pieces = shatter_entity(&mut commands, entity, &breakable, transform, collider, exp_vel, body, parts_volume, dir);
+                            let parts_volume: f32 =
+                                loose.parts.iter().map(|(_, _, c)| c.volume()).sum();
+                            let pieces = shatter_entity(
+                                &mut commands,
+                                entity,
+                                &breakable,
+                                transform,
+                                collider,
+                                exp_vel,
+                                body,
+                                parts_volume,
+                                dir,
+                            );
                             if let Some((pieces, per_volume)) = pieces {
                                 breakable.is_broken = true;
                                 shattered.insert(entity);
-                                let_go(&mut commands, entity, loose, transform, exp_vel, body, per_volume, breakable.debris_lifetime);
-                                breaks.push(report_break(world, entity, &breakable, transform.position, *exp_pos, pieces));
+                                let_go(
+                                    &mut commands,
+                                    entity,
+                                    loose,
+                                    transform,
+                                    exp_vel,
+                                    body,
+                                    per_volume,
+                                    breakable.debris_lifetime,
+                                );
+                                breaks.push(report_break(
+                                    world,
+                                    entity,
+                                    &breakable,
+                                    transform.position,
+                                    *exp_pos,
+                                    pieces,
+                                ));
                             }
                         }
                     }
@@ -1694,8 +2011,6 @@ pub fn explosion_step(world: &World, dt: f32) -> Vec<crate::components::BreakEve
     breaks
 }
 
-
-
 #[cfg(test)]
 mod apply_impulse_tests {
     use super::*;
@@ -1719,19 +2034,55 @@ mod apply_impulse_tests {
         rb.update_inertia_from_collider(&Collider::sphere(0.5));
         rb.is_sleeping = true;
         let ball = body(&mut world, rb);
-        assert!(apply_impulse(&mut world, ball, Vec3::new(4.0, 0.0, 0.0), Vec3::ZERO));
+        assert!(apply_impulse(
+            &mut world,
+            ball,
+            Vec3::new(4.0, 0.0, 0.0),
+            Vec3::ZERO
+        ));
         let v = *world.query::<&Velocity>().get(ball).unwrap();
-        assert!((v.linear - Vec3::new(2.0, 0.0, 0.0)).length() < 1e-5, "{v:?}");
-        assert!(v.angular.length() < 1e-6, "through the centre must not spin it");
-        assert!(!world.query::<&RigidBody>().get(ball).unwrap().is_sleeping, "still asleep");
+        assert!(
+            (v.linear - Vec3::new(2.0, 0.0, 0.0)).length() < 1e-5,
+            "{v:?}"
+        );
+        assert!(
+            v.angular.length() < 1e-6,
+            "through the centre must not spin it"
+        );
+        assert!(
+            !world.query::<&RigidBody>().get(ball).unwrap().is_sleeping,
+            "still asleep"
+        );
 
-        assert!(apply_impulse(&mut world, ball, Vec3::new(4.0, 0.0, 0.0), Vec3::new(0.0, 0.5, 0.0)));
-        assert!(world.query::<&Velocity>().get(ball).unwrap().angular.length() > 0.1, "off-centre must spin it");
+        assert!(apply_impulse(
+            &mut world,
+            ball,
+            Vec3::new(4.0, 0.0, 0.0),
+            Vec3::new(0.0, 0.5, 0.0)
+        ));
+        assert!(
+            world
+                .query::<&Velocity>()
+                .get(ball)
+                .unwrap()
+                .angular
+                .length()
+                > 0.1,
+            "off-centre must spin it"
+        );
 
         let wall = body(&mut world, RigidBody::new_static());
         assert!(!apply_impulse(&mut world, wall, Vec3::X, Vec3::ZERO));
-        assert_eq!(world.query::<&Velocity>().get(wall).unwrap().linear, Vec3::ZERO);
-        assert!(!apply_impulse(&mut world, Entity::new(9999, 0), Vec3::X, Vec3::ZERO));
+        assert_eq!(
+            world.query::<&Velocity>().get(wall).unwrap().linear,
+            Vec3::ZERO
+        );
+        assert!(!apply_impulse(
+            &mut world,
+            Entity::new(9999, 0),
+            Vec3::X,
+            Vec3::ZERO
+        ));
     }
 }
 
@@ -1760,8 +2111,15 @@ mod collider_less_body_tests {
         for _ in 0..30 {
             physics_step_system(&world, 1.0 / 60.0);
         }
-        assert_eq!(world.get_resource::<PhysicsWorld>().unwrap().bodies_without_collider, 1);
-        let y = |e: gizmo_core::entity::Entity| world.query::<&Transform>().get(e).unwrap().position.y;
+        assert_eq!(
+            world
+                .get_resource::<PhysicsWorld>()
+                .unwrap()
+                .bodies_without_collider,
+            1
+        );
+        let y =
+            |e: gizmo_core::entity::Entity| world.query::<&Transform>().get(e).unwrap().position.y;
         assert_eq!(y(bare), 5.0, "not simulated");
         assert!(y(full) < 4.0, "the same body with a collider falls");
     }

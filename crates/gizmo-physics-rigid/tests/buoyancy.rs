@@ -25,7 +25,10 @@ const DT: f32 = 1.0 / 60.0;
 fn pool() -> PhysicsWorld {
     let mut world = PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0));
     world.fluid_zones.push(FluidZone {
-        shape: ZoneShape::Box { min: Vec3::new(-20.0, -10.0, -20.0), max: Vec3::new(20.0, 0.0, 20.0) },
+        shape: ZoneShape::Box {
+            min: Vec3::new(-20.0, -10.0, -20.0),
+            max: Vec3::new(20.0, 0.0, 20.0),
+        },
         density: 1000.0,
         linear_drag: 300.0,
         quadratic_drag: 500.0,
@@ -56,7 +59,14 @@ fn run(world: &mut PhysicsWorld, seconds: f32) {
 fn a_light_box_floats_at_the_depth_its_density_gives() {
     for density in [300.0_f32, 700.0] {
         let mut world = pool();
-        add_box(&mut world, 1, Vec3::splat(0.5), density, Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY);
+        add_box(
+            &mut world,
+            1,
+            Vec3::splat(0.5),
+            density,
+            Vec3::new(0.0, 1.0, 0.0),
+            Quat::IDENTITY,
+        );
         run(&mut world, 12.0);
         let y = world.transforms[0].position.y;
         let under = (0.5 - y) / 1.0; // the share of the 1 m height below y = 0
@@ -79,7 +89,14 @@ fn a_light_box_floats_at_the_depth_its_density_gives() {
 fn a_tipped_hull_rights_itself() {
     let mut world = pool();
     let tilt = Quat::from_rotation_z(30f32.to_radians());
-    add_box(&mut world, 1, Vec3::new(1.0, 0.25, 2.0), 400.0, Vec3::new(0.0, 0.05, 0.0), tilt);
+    add_box(
+        &mut world,
+        1,
+        Vec3::new(1.0, 0.25, 2.0),
+        400.0,
+        Vec3::new(0.0, 0.05, 0.0),
+        tilt,
+    );
     let mut worst = Vec::new();
     for second in 0..30 {
         let mut most = 0f32;
@@ -90,19 +107,37 @@ fn a_tipped_hull_rights_itself() {
         }
         worst.push((second, most));
     }
-    assert!(worst[9].1 < 15.0, "still tipped up to {:.1}° in the tenth second (started at 30°)", worst[9].1);
-    assert!(worst[29].1 < 4.0, "still tipped up to {:.1}° in the thirtieth second", worst[29].1);
+    assert!(
+        worst[9].1 < 15.0,
+        "still tipped up to {:.1}° in the tenth second (started at 30°)",
+        worst[9].1
+    );
+    assert!(
+        worst[29].1 < 4.0,
+        "still tipped up to {:.1}° in the thirtieth second",
+        worst[29].1
+    );
 }
 
 /// Water slows a spinning body as it slows a moving one.
 #[test]
 fn water_slows_a_spinning_body() {
     let mut world = pool();
-    add_box(&mut world, 1, Vec3::new(1.0, 0.25, 2.0), 400.0, Vec3::new(0.0, -0.05, 0.0), Quat::IDENTITY);
+    add_box(
+        &mut world,
+        1,
+        Vec3::new(1.0, 0.25, 2.0),
+        400.0,
+        Vec3::new(0.0, -0.05, 0.0),
+        Quat::IDENTITY,
+    );
     world.velocities[0].angular = Vec3::new(0.0, 3.0, 0.0);
     run(&mut world, 4.0);
     let spin = world.velocities[0].angular.y;
-    assert!(spin.abs() < 1.0, "a hull spun at 3 rad/s still turns at {spin:.2} rad/s after 4 s");
+    assert!(
+        spin.abs() < 1.0,
+        "a hull spun at 3 rad/s still turns at {spin:.2} rad/s after 4 s"
+    );
 }
 
 /// A ball — no orientation to right — floats as it did, and a heavy one still sinks.
@@ -113,12 +148,28 @@ fn a_ball_floats_and_a_stone_sinks() {
     let mut rb = RigidBody::new(200.0 * ball.volume(), true);
     rb.update_inertia_from_collider(&ball);
     rb.wake_up();
-    world.add_body(BodyHandle::from_id(1), rb, Transform::new(Vec3::new(0.0, 1.0, 0.0)), Velocity::default(), ball);
-    add_box(&mut world, 2, Vec3::splat(0.25), 2500.0, Vec3::new(3.0, 1.0, 0.0), Quat::IDENTITY);
+    world.add_body(
+        BodyHandle::from_id(1),
+        rb,
+        Transform::new(Vec3::new(0.0, 1.0, 0.0)),
+        Velocity::default(),
+        ball,
+    );
+    add_box(
+        &mut world,
+        2,
+        Vec3::splat(0.25),
+        2500.0,
+        Vec3::new(3.0, 1.0, 0.0),
+        Quat::IDENTITY,
+    );
     run(&mut world, 8.0);
     let ball_y = world.transforms[0].position.y;
     let stone_y = world.transforms[1].position.y;
-    assert!(ball_y > -0.5 && ball_y < 0.5, "the ball is not at the surface: y {ball_y:.2}");
+    assert!(
+        ball_y > -0.5 && ball_y < 0.5,
+        "the ball is not at the surface: y {ball_y:.2}"
+    );
     assert!(stone_y < -5.0, "the stone did not sink: y {stone_y:.2}");
 }
 
@@ -130,16 +181,32 @@ fn a_ball_floats_and_a_stone_sinks() {
 #[test]
 fn a_small_crate_in_damped_water_settles_at_every_rate() {
     for hz in [60u32, 120, 240] {
-        let mut world = PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)).with_substep_rate(hz).expect("rate");
+        let mut world = PhysicsWorld::new()
+            .with_gravity(Vec3::new(0.0, -9.81, 0.0))
+            .with_substep_rate(hz)
+            .expect("rate");
         world.fluid_zones = pool().fluid_zones;
-        add_box(&mut world, 1, Vec3::splat(0.06), 300.0, Vec3::new(0.0, 0.3, 0.0), Quat::IDENTITY);
+        add_box(
+            &mut world,
+            1,
+            Vec3::splat(0.06),
+            300.0,
+            Vec3::new(0.0, 0.3, 0.0),
+            Quat::IDENTITY,
+        );
         for _ in 0..(8.0 / DT) as usize {
             world.step(DT).unwrap();
-            assert!(world.velocities[0].linear.is_finite(), "{hz} Hz: the crate blew up");
+            assert!(
+                world.velocities[0].linear.is_finite(),
+                "{hz} Hz: the crate blew up"
+            );
         }
         // Archimedes: 30 % of its 0.12 m under, the centre 0.024 m above the surface.
         let y = world.transforms[0].position.y;
-        assert!((y - 0.024).abs() < 0.006, "{hz} Hz: floats at {y}, not 0.024");
+        assert!(
+            (y - 0.024).abs() < 0.006,
+            "{hz} Hz: floats at {y}, not 0.024"
+        );
         let v = world.velocities[0].linear.length();
         assert!(v < 0.05, "{hz} Hz: still moving at {v} m/s");
     }

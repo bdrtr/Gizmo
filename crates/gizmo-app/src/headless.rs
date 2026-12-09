@@ -1,6 +1,6 @@
+use crate::plugin::Plugin;
 use gizmo_core::system::Schedule;
 use gizmo_core::world::World;
-use crate::plugin::Plugin;
 
 /// The headless application builder and runtime.
 ///
@@ -103,7 +103,10 @@ impl<State: 'static> App<State> {
     /// [`gizmo_core::state::add_state`]. Once a frame, before any schedule, a queued
     /// `State::set` is applied and the [`on_exit`](Self::on_exit) / [`on_enter`](Self::on_enter)
     /// hooks run; the first frame enters `initial`.
-    pub fn add_state<S: Clone + PartialEq + Eq + Send + Sync + 'static>(mut self, initial: S) -> Self {
+    pub fn add_state<S: Clone + PartialEq + Eq + Send + Sync + 'static>(
+        mut self,
+        initial: S,
+    ) -> Self {
         gizmo_core::state::add_state(&mut self.world, initial);
         self
     }
@@ -151,14 +154,23 @@ impl<State: 'static> App<State> {
     /// Adds systems to one of the app's schedules: [`Startup`](gizmo_core::system::Startup),
     /// [`Update`](gizmo_core::system::Update) or [`FixedUpdate`](gizmo_core::system::FixedUpdate). `systems`
     /// is one, a tuple of them (no order between them), or `(a, b).chain()`.
-    pub fn add_systems<L: gizmo_core::system::ScheduleLabel, T, C: gizmo_core::system::IntoSystemConfigs<T>>(
+    pub fn add_systems<
+        L: gizmo_core::system::ScheduleLabel,
+        T,
+        C: gizmo_core::system::IntoSystemConfigs<T>,
+    >(
         mut self,
         label: L,
         systems: C,
     ) -> Self {
-        label.with_schedule(&mut self.world, &mut self.schedule, &mut self.update_schedule, |schedule| {
-            systems.into_configs(schedule);
-        });
+        label.with_schedule(
+            &mut self.world,
+            &mut self.schedule,
+            &mut self.update_schedule,
+            |schedule| {
+                systems.into_configs(schedule);
+            },
+        );
         self
     }
 
@@ -281,8 +293,9 @@ impl<State: 'static> App<State> {
             // One frame ended, once — the boundary belongs to the loop that owns the frame, not
             // to `Schedule::run` (which used to end one per run, i.e. several per frame). The
             // windowed loop does the same at the end of its redraw.
-            if let Some(mut profiler) =
-                self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+            if let Some(mut profiler) = self
+                .world
+                .get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
             {
                 profiler.end_frame();
             }
@@ -299,7 +312,11 @@ impl<State: 'static> App<State> {
             // tween never moved and a clip never played.
             gizmo_animation::system::advance_animation(&mut self.world, sim_dt);
 
-            if self.world.get_resource::<gizmo_core::window::AppExit>().is_some() {
+            if self
+                .world
+                .get_resource::<gizmo_core::window::AppExit>()
+                .is_some()
+            {
                 tracing::info!("[App:headless] AppExit requested; leaving the update loop");
                 return Ok(());
             }
@@ -376,14 +393,19 @@ mod exit_tests {
             .set_update(move |world, _, _| {
                 assert_eq!(*world.get_resource::<u8>().unwrap(), 7);
                 assert_eq!(*world.get_resource::<u16>().unwrap(), 9);
-                out.lock().unwrap().clone_from(&world.get_resource::<Log>().unwrap().0);
+                out.lock()
+                    .unwrap()
+                    .clone_from(&world.get_resource::<Log>().unwrap().0);
                 if out.lock().unwrap().len() >= 5 {
                     world.insert_resource(gizmo_core::window::AppExit);
                 }
             })
             .run();
         assert!(result.is_ok());
-        assert_eq!(&seen.lock().unwrap()[..5], ["startup", "first", "second", "first", "second"]);
+        assert_eq!(
+            &seen.lock().unwrap()[..5],
+            ["startup", "first", "second", "first", "second"]
+        );
     }
 
     /// **A headless app plays the animation clock.** A door keyed to slide along x and a crate
@@ -406,8 +428,12 @@ mod exit_tests {
             .set_setup(|world| {
                 let mut clip = AnimationClip::default();
                 clip.tracks.push(
-                    Track::new("", vec![0.0, 1.0], Keyframes::Translation(vec![Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0)]))
-                        .expect("a valid track"),
+                    Track::new(
+                        "",
+                        vec![0.0, 1.0],
+                        Keyframes::Translation(vec![Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0)]),
+                    )
+                    .expect("a valid track"),
                 );
                 let mut player = AnimationPlayer::new().looping(false);
                 player.play(Arc::new(clip));
@@ -431,8 +457,14 @@ mod exit_tests {
             .run();
         assert!(result.is_ok());
         let (x, z) = *moved.lock().unwrap();
-        assert!(x > 0.0, "the keyed door never moved on the headless loop (x = {x})");
-        assert!(z > 0.0, "the tweened crate never moved on the headless loop (z = {z})");
+        assert!(
+            x > 0.0,
+            "the keyed door never moved on the headless loop (x = {x})"
+        );
+        assert!(
+            z > 0.0,
+            "the tweened crate never moved on the headless loop (z = {z})"
+        );
     }
 
     /// **A plugin writes what an app writes**: `app.insert_resource(..)` and `app.add_systems(Startup,
@@ -457,7 +489,9 @@ mod exit_tests {
                 fn second(mut log: ResMut<Log>) {
                     log.0.push("second");
                 }
-                app.insert_resource(Log::default()).add_systems(Startup, start).add_systems(Update, (first, second).chain());
+                app.insert_resource(Log::default())
+                    .add_systems(Startup, start)
+                    .add_systems(Update, (first, second).chain());
             }
         }
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -466,14 +500,19 @@ mod exit_tests {
             .add_plugin(Game)
             .set_setup(|_| ())
             .set_update(move |world, _, _| {
-                out.lock().unwrap().clone_from(&world.get_resource::<Log>().unwrap().0);
+                out.lock()
+                    .unwrap()
+                    .clone_from(&world.get_resource::<Log>().unwrap().0);
                 if out.lock().unwrap().len() >= 5 {
                     world.insert_resource(gizmo_core::window::AppExit);
                 }
             })
             .run();
         assert!(result.is_ok());
-        assert_eq!(&seen.lock().unwrap()[..5], ["start", "first", "second", "first", "second"]);
+        assert_eq!(
+            &seen.lock().unwrap()[..5],
+            ["start", "first", "second", "first", "second"]
+        );
     }
 
     /// A headless app whose game inserts `AppExit` on its third frame returns from `run` — the
@@ -491,6 +530,10 @@ mod exit_tests {
             })
             .run();
         assert!(result.is_ok());
-        assert_eq!(frames.load(std::sync::atomic::Ordering::SeqCst), 3, "it ran past the frame that asked to quit");
+        assert_eq!(
+            frames.load(std::sync::atomic::Ordering::SeqCst),
+            3,
+            "it ran past the frame that asked to quit"
+        );
     }
 }

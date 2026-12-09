@@ -298,23 +298,20 @@ fn measure_listener(world: &mut gizmo::core::World) {
     let (left, right) = listener.ears();
 
     let emitter = {
- let q = world.query::<(&Transform, &Emitter)>();
-        q.iter()
-            .next()
-            .map(|(transform, _)| transform.position)
+        let q = world.query::<(&Transform, &Emitter)>();
+        q.iter().next().map(|(transform, _)| transform.position)
     };
     let Some(emitter) = emitter else { return };
 
     // Kameranın KENDİ sağ vektörü — motorun `Camera::right(rotation)`'ı, görüş matrisini kuran
     // dönüşün ta kendisi. Dinleyicinin kullandığıyla karşılaştırılıyor.
     let camera_right = {
- let q = world
-        .query::<(&Camera, &Transform)>();
-            q.iter()
-                .find(|(camera, _)| camera.primary)
-                .map(|(_, transform)| Camera::right(transform.rotation))
-        }
-        .unwrap_or(Vec3::X);
+        let q = world.query::<(&Camera, &Transform)>();
+        q.iter()
+            .find(|(camera, _)| camera.primary)
+            .map(|(_, transform)| Camera::right(transform.rotation))
+    }
+    .unwrap_or(Vec3::X);
     let right_agreement = listener.right.dot(camera_right);
 
     // Kaynağı kameranın sağına koyup hangi kulağın yakın olduğunu sor: doğrusu sağ kulak.
@@ -387,7 +384,10 @@ fn sine_wav(freq: f32, seconds: f32) -> Vec<u8> {
     for i in 0..sample_count {
         let t = i as f32 / RATE as f32;
         // Uçlarda kısa bir yumuşatma: döngüde tık sesi olmasın.
-        let fade = (t / 0.01).min(1.0).min((seconds - t) / 0.01).clamp(0.0, 1.0);
+        let fade = (t / 0.01)
+            .min(1.0)
+            .min((seconds - t) / 0.01)
+            .clamp(0.0, 1.0);
         let sample = ((t * freq * TAU).sin() * fade * 0.35 * i16::MAX as f32) as i16;
         wav.extend_from_slice(&sample.to_le_bytes());
     }

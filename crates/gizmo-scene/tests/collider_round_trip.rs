@@ -8,13 +8,12 @@
 //! origin. This test lives here because `gizmo-scene` is the layer that actually serialises a
 //! collider, and it is the only crate below the facade with a serialiser to test through.
 
-use gizmo_physics_core::{Collider, ColliderShape};
 use gizmo_math::Vec3;
+use gizmo_physics_core::{Collider, ColliderShape};
 
 #[test]
 fn a_heightfield_comes_back_with_the_bounds_a_scene_file_does_not_store() {
-    let collider =
-        Collider::heightfield(vec![0.0, 1.0, 2.0, 3.0], 2, 2, Vec3::new(1.0, 4.0, 1.0));
+    let collider = Collider::heightfield(vec![0.0, 1.0, 2.0, 3.0], 2, 2, Vec3::new(1.0, 4.0, 1.0));
 
     let text = ron::ser::to_string(&collider).expect("a collider serialises");
     let back: Collider = ron::from_str(&text).expect("and comes back");
@@ -30,7 +29,11 @@ fn a_heightfield_comes_back_with_the_bounds_a_scene_file_does_not_store() {
         "the bounds are `serde(skip)` and must be measured again on load"
     );
     assert_eq!(hf.local_aabb.min.y, 0.0);
-    assert_eq!(hf.cell_counts(), (1, 1), "and the lattice still makes a cell");
+    assert_eq!(
+        hf.cell_counts(),
+        (1, 1),
+        "and the lattice still makes a cell"
+    );
 }
 
 /// A file can hold anything. A sample count that disagrees with the lattice must not be indexed
@@ -44,10 +47,17 @@ fn a_malformed_heightfield_in_a_file_loads_as_nothing_rather_than_panicking() {
     let text = ron::ser::to_string(&good)
         .expect("serialise")
         .replace("[0.0,1.0,2.0,3.0]", "[0.0,1.0,2.0]");
-    assert!(text.contains("[0.0,1.0,2.0]"), "the corruption landed: {text}");
+    assert!(
+        text.contains("[0.0,1.0,2.0]"),
+        "the corruption landed: {text}"
+    );
     let back: Collider = ron::from_str(&text).expect("a malformed field still parses");
     let ColliderShape::Heightfield(hf) = &back.shape else {
         panic!("expected a heightfield")
     };
-    assert_eq!(hf.cell_counts(), (0, 0), "three samples cannot fill a 2×2 lattice");
+    assert_eq!(
+        hf.cell_counts(),
+        (0, 0),
+        "three samples cannot fill a 2×2 lattice"
+    );
 }

@@ -36,7 +36,10 @@ impl std::fmt::Display for LocaleError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Json(e) => write!(f, "string table is not JSON: {e}"),
-            Self::NotAString(k) => write!(f, "string table entry `{k}` is neither a string nor an object"),
+            Self::NotAString(k) => write!(
+                f,
+                "string table entry `{k}` is neither a string nor an object"
+            ),
         }
     }
 }
@@ -59,7 +62,10 @@ impl Locale {
     /// No strings yet, `language` in use, falling back to whichever language was loaded first.
     #[must_use]
     pub fn new(language: &str) -> Self {
-        Self { language: normalise(language), ..Self::default() }
+        Self {
+            language: normalise(language),
+            ..Self::default()
+        }
     }
 
     /// Adds `language`'s strings from a JSON object. Nested objects become dotted keys
@@ -89,7 +95,10 @@ impl Locale {
         if self.fallback.is_none() {
             self.fallback = Some(language.clone());
         }
-        self.tables.entry(language).or_default().insert(key.to_string(), text.to_string());
+        self.tables
+            .entry(language)
+            .or_default()
+            .insert(key.to_string(), text.to_string());
     }
 
     /// Switches language; every [`LocalizedText`] follows on the next frame drawn.
@@ -124,7 +133,12 @@ impl Locale {
         if let Some(s) = self.tables.get(&self.language).and_then(|t| t.get(key)) {
             return s;
         }
-        if let Some(s) = self.fallback.as_ref().and_then(|f| self.tables.get(f)).and_then(|t| t.get(key)) {
+        if let Some(s) = self
+            .fallback
+            .as_ref()
+            .and_then(|f| self.tables.get(f))
+            .and_then(|t| t.get(key))
+        {
             return s;
         }
         if let Ok(mut m) = self.missing.lock() {
@@ -166,7 +180,11 @@ impl Locale {
             .into_iter()
             .flatten()
             .filter_map(|l| self.tables.get(l).map(|t| (l, t)))
-            .find(|(_, t)| FORMS.iter().any(|form| t.contains_key(&format!("{key}.{form}"))));
+            .find(|(_, t)| {
+                FORMS
+                    .iter()
+                    .any(|form| t.contains_key(&format!("{key}.{form}")))
+            });
         let pick = match found {
             Some((language, table)) => {
                 let form = plural_form(language, n);
@@ -189,7 +207,10 @@ impl Locale {
     /// Every key asked for that no table had, sorted — the list a translator needs.
     #[must_use]
     pub fn missing(&self) -> Vec<String> {
-        self.missing.lock().map(|m| m.iter().cloned().collect()).unwrap_or_default()
+        self.missing
+            .lock()
+            .map(|m| m.iter().cloned().collect())
+            .unwrap_or_default()
     }
 
     /// The system's language, if it says: `LC_ALL`, `LC_MESSAGES` or `LANG` on Linux and macOS
@@ -199,7 +220,9 @@ impl Locale {
     pub fn system_language() -> Option<String> {
         #[cfg(target_arch = "wasm32")]
         {
-            web_sys::window().and_then(|w| w.navigator().language()).map(|l| normalise(&l))
+            web_sys::window()
+                .and_then(|w| w.navigator().language())
+                .map(|l| normalise(&l))
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -221,11 +244,19 @@ fn normalise(language: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn flatten(prefix: &str, value: &serde_json::Value, out: &mut HashMap<String, String>) -> Result<(), LocaleError> {
+fn flatten(
+    prefix: &str,
+    value: &serde_json::Value,
+    out: &mut HashMap<String, String>,
+) -> Result<(), LocaleError> {
     match value {
         serde_json::Value::Object(map) => {
             for (k, v) in map {
-                let key = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
+                let key = if prefix.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{prefix}.{k}")
+                };
                 flatten(&key, v, out)?;
             }
             Ok(())
@@ -257,7 +288,11 @@ impl LocalizedText {
     /// The string `key`, with no placeholders.
     #[must_use]
     pub fn new(key: &str) -> Self {
-        Self { key: key.to_string(), args: Vec::new(), count: None }
+        Self {
+            key: key.to_string(),
+            args: Vec::new(),
+            count: None,
+        }
     }
 
     /// With `{name}` filled by `value`.
@@ -277,7 +312,11 @@ impl LocalizedText {
     /// What it shows under `locale`.
     #[must_use]
     pub fn resolve(&self, locale: &Locale) -> String {
-        let args: Vec<(&str, &str)> = self.args.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let args: Vec<(&str, &str)> = self
+            .args
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
         match self.count {
             Some(n) => locale.format_count(&self.key, n, &args),
             None => locale.format(&self.key, &args),
@@ -316,18 +355,47 @@ mod tests {
     #[test]
     fn a_count_takes_the_form_its_language_asks_for() {
         let mut l = Locale::new("ru");
-        l.load_json("ru", r#"{"m": {"one": "монета", "few": "монеты", "many": "монет"}}"#).unwrap();
+        l.load_json(
+            "ru",
+            r#"{"m": {"one": "монета", "few": "монеты", "many": "монет"}}"#,
+        )
+        .unwrap();
         l.load_json("ar", r#"{"m": {"zero": "z", "one": "o", "two": "t", "few": "f", "many": "m", "other": "x"}}"#).unwrap();
-        l.load_json("pl", r#"{"m": {"one": "moneta", "few": "monety", "many": "monet"}}"#).unwrap();
-        l.load_json("en", r#"{"m": {"one": "coin", "other": "coins"}}"#).unwrap();
+        l.load_json(
+            "pl",
+            r#"{"m": {"one": "moneta", "few": "monety", "many": "monet"}}"#,
+        )
+        .unwrap();
+        l.load_json("en", r#"{"m": {"one": "coin", "other": "coins"}}"#)
+            .unwrap();
         l.load_json("tr", r#"{"m": {"other": "altın"}}"#).unwrap();
         let forms = |l: &mut Locale, language: &str, counts: &[i64]| -> Vec<String> {
             l.set_language(language);
-            counts.iter().map(|&n| l.format_count("m", n, &[])).collect()
+            counts
+                .iter()
+                .map(|&n| l.format_count("m", n, &[]))
+                .collect()
         };
-        assert_eq!(forms(&mut l, "ru", &[1, 21, 2, 22, 5, 11, 100]), ["монета", "монета", "монеты", "монеты", "монет", "монет", "монет"]);
-        assert_eq!(forms(&mut l, "ar", &[0, 1, 2, 3, 11, 100]), ["z", "o", "t", "f", "m", "x"]);
-        assert_eq!(forms(&mut l, "pl", &[1, 2, 5, 22]), ["moneta", "monety", "monet", "monety"]);
+        assert_eq!(
+            forms(&mut l, "ru", &[1, 21, 2, 22, 5, 11, 100]),
+            [
+                "монета",
+                "монета",
+                "монеты",
+                "монеты",
+                "монет",
+                "монет",
+                "монет"
+            ]
+        );
+        assert_eq!(
+            forms(&mut l, "ar", &[0, 1, 2, 3, 11, 100]),
+            ["z", "o", "t", "f", "m", "x"]
+        );
+        assert_eq!(
+            forms(&mut l, "pl", &[1, 2, 5, 22]),
+            ["moneta", "monety", "monet", "monety"]
+        );
         assert_eq!(forms(&mut l, "en", &[1, 2, 0]), ["coin", "coins", "coins"]);
         assert_eq!(forms(&mut l, "tr", &[1, 2]), ["altın", "altın"]);
     }
@@ -336,15 +404,35 @@ mod tests {
     #[test]
     fn a_missing_form_falls_back_within_the_language() {
         let mut l = Locale::new("ru");
-        l.load_json("ru", r#"{"m": {"one": "монета"}, "n": {"one": "монета", "other": "монет"}}"#).unwrap();
-        assert_eq!(l.format_count("m", 5, &[]), "монета", "only one form, so that one");
-        assert_eq!(l.format_count("n", 5, &[]), "монет", "`many` is missing, so `other`");
+        l.load_json(
+            "ru",
+            r#"{"m": {"one": "монета"}, "n": {"one": "монета", "other": "монет"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            l.format_count("m", 5, &[]),
+            "монета",
+            "only one form, so that one"
+        );
+        assert_eq!(
+            l.format_count("n", 5, &[]),
+            "монет",
+            "`many` is missing, so `other`"
+        );
     }
 
     fn two_languages() -> Locale {
         let mut l = Locale::new("tr_TR.UTF-8");
-        l.load_json("tr", r#"{"menu": {"start": "Başla", "score": "Skor: {n}"}, "only_tr": "yalnız"}"#).unwrap();
-        l.load_json("en-GB", r#"{"menu": {"start": "Start", "score": "Score: {n}"}}"#).unwrap();
+        l.load_json(
+            "tr",
+            r#"{"menu": {"start": "Başla", "score": "Skor: {n}"}, "only_tr": "yalnız"}"#,
+        )
+        .unwrap();
+        l.load_json(
+            "en-GB",
+            r#"{"menu": {"start": "Start", "score": "Score: {n}"}}"#,
+        )
+        .unwrap();
         l
     }
 
@@ -364,7 +452,11 @@ mod tests {
     fn missing_strings_fall_back_then_show_their_key_and_are_listed() {
         let mut l = two_languages();
         l.set_language("en");
-        assert_eq!(l.get("only_tr"), "yalnız", "the fallback is the first language loaded");
+        assert_eq!(
+            l.get("only_tr"),
+            "yalnız",
+            "the fallback is the first language loaded"
+        );
         assert_eq!(l.get("menu.quit"), "menu.quit");
         assert_eq!(l.get("menu.quit"), "menu.quit");
         l.set_fallback("en");
@@ -379,7 +471,8 @@ mod tests {
     fn a_count_picks_its_form() {
         let mut l = Locale::new("en");
         l.load_json("en", r#"{"coins": {"one": "{n} coin", "other": "{n} coins"}, "left": "{n} left of {total}"}"#).unwrap();
-        l.load_json("tr", r#"{"coins": {"other": "{n} altın"}}"#).unwrap();
+        l.load_json("tr", r#"{"coins": {"other": "{n} altın"}}"#)
+            .unwrap();
         assert_eq!(l.format_count("coins", 1, &[]), "1 coin");
         assert_eq!(l.format_count("coins", 3, &[]), "3 coins");
         assert_eq!(l.format_count("coins", 0, &[]), "0 coins");
@@ -387,8 +480,15 @@ mod tests {
         l.set_language("tr");
         assert_eq!(l.format_count("coins", 1, &[]), "1 altın");
         assert_eq!(l.format_count("coins", 4, &[]), "4 altın");
-        assert!(l.missing().is_empty(), "probing the forms reported them missing: {:?}", l.missing());
-        assert_eq!(LocalizedText::new("coins").with_count(2).resolve(&l), "2 altın");
+        assert!(
+            l.missing().is_empty(),
+            "probing the forms reported them missing: {:?}",
+            l.missing()
+        );
+        assert_eq!(
+            LocalizedText::new("coins").with_count(2).resolve(&l),
+            "2 altın"
+        );
     }
 
     #[test]
@@ -404,15 +504,26 @@ mod tests {
     #[test]
     fn a_bad_table_is_refused_whole() {
         let mut l = Locale::new("tr");
-        assert!(matches!(l.load_json("tr", "{not json"), Err(LocaleError::Json(_))));
+        assert!(matches!(
+            l.load_json("tr", "{not json"),
+            Err(LocaleError::Json(_))
+        ));
         let e = l.load_json("tr", r#"{"a": "fine", "b": 3}"#).unwrap_err();
-        assert!(matches!(e, LocaleError::NotAString(ref k) if k == "b"), "{e}");
+        assert!(
+            matches!(e, LocaleError::NotAString(ref k) if k == "b"),
+            "{e}"
+        );
         assert_eq!(l.get("a"), "a", "half a table was loaded");
     }
 
     #[test]
     fn language_tags_are_normalised() {
-        for (raw, want) in [("tr_TR.UTF-8", "tr"), ("en-US", "en"), ("DE", "de"), ("sr@latin", "sr")] {
+        for (raw, want) in [
+            ("tr_TR.UTF-8", "tr"),
+            ("en-US", "en"),
+            ("DE", "de"),
+            ("sr@latin", "sr"),
+        ] {
             assert_eq!(normalise(raw), want);
         }
     }

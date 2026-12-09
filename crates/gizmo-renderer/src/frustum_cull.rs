@@ -82,7 +82,13 @@ pub fn classify_visibility_world(
     if camera_frustum.intersects_aabb(world_aabb) {
         return Visibility::Camera;
     }
-    unseen_visibility(cascade_frusta, world_aabb, material_type, is_transparent, albedo_alpha)
+    unseen_visibility(
+        cascade_frusta,
+        world_aabb,
+        material_type,
+        is_transparent,
+        albedo_alpha,
+    )
 }
 
 /// What becomes of an object the camera will not see: off screen, or behind an occluder. A caster
@@ -112,11 +118,7 @@ pub fn unseen_visibility(
                 // an instance uploaded and a range drawn for a shadow map nothing writes.
                 | crate::components::MaterialType::Water
         );
-    if is_caster
-        && cascade_frusta
-            .iter()
-            .any(|f| f.intersects_aabb(world_aabb))
-    {
+    if is_caster && cascade_frusta.iter().any(|f| f.intersects_aabb(world_aabb)) {
         Visibility::ShadowOnly
     } else {
         Visibility::Culled
@@ -162,7 +164,15 @@ mod tests {
         // Camera visibility short-circuits before the caster predicate: even a
         // transparent unlit object in view is drawn in the main pass.
         assert_eq!(
-            classify_visibility(&cam, &[], &front, unit_aabb(), MaterialType::Unlit, true, 0.1),
+            classify_visibility(
+                &cam,
+                &[],
+                &front,
+                unit_aabb(),
+                MaterialType::Unlit,
+                true,
+                0.1
+            ),
             Visibility::Camera
         );
     }
@@ -177,7 +187,15 @@ mod tests {
         assert!(visible_in_frustum(&cascade, &behind, unit_aabb()));
 
         assert_eq!(
-            classify_visibility(&cam, &[cascade], &behind, unit_aabb(), MaterialType::Pbr, false, 1.0),
+            classify_visibility(
+                &cam,
+                &[cascade],
+                &behind,
+                unit_aabb(),
+                MaterialType::Pbr,
+                false,
+                1.0
+            ),
             Visibility::ShadowOnly
         );
         // Water is NOT — it was until 2026-08-24, when it was still routed as PBR and this line
@@ -185,7 +203,15 @@ mod tests {
         // now and every shadow pass in both hosts skips it, so keeping an off-screen water
         // surface would upload an instance for a shadow map nothing writes.
         assert_eq!(
-            classify_visibility(&cam, &[cascade], &behind, unit_aabb(), MaterialType::Water, false, 1.0),
+            classify_visibility(
+                &cam,
+                &[cascade],
+                &behind,
+                unit_aabb(),
+                MaterialType::Water,
+                false,
+                1.0
+            ),
             Visibility::Culled
         );
     }
@@ -196,13 +222,29 @@ mod tests {
         let behind = Mat4::from_translation(Vec3::new(0.0, 0.0, 50.0));
         // No cascades at all.
         assert_eq!(
-            classify_visibility(&cam, &[], &behind, unit_aabb(), MaterialType::Pbr, false, 1.0),
+            classify_visibility(
+                &cam,
+                &[],
+                &behind,
+                unit_aabb(),
+                MaterialType::Pbr,
+                false,
+                1.0
+            ),
             Visibility::Culled
         );
         // A cascade that does not contain the object.
         let far_cascade = cam_frustum(Vec3::new(500.0, 0.0, 5.0));
         assert_eq!(
-            classify_visibility(&cam, &[far_cascade], &behind, unit_aabb(), MaterialType::Pbr, false, 1.0),
+            classify_visibility(
+                &cam,
+                &[far_cascade],
+                &behind,
+                unit_aabb(),
+                MaterialType::Pbr,
+                false,
+                1.0
+            ),
             Visibility::Culled
         );
     }
@@ -215,12 +257,28 @@ mod tests {
 
         // Transparent → not a caster.
         assert_eq!(
-            classify_visibility(&cam, &[cascade], &behind, unit_aabb(), MaterialType::Pbr, true, 1.0),
+            classify_visibility(
+                &cam,
+                &[cascade],
+                &behind,
+                unit_aabb(),
+                MaterialType::Pbr,
+                true,
+                1.0
+            ),
             Visibility::Culled
         );
         // Faded (albedo alpha below the 0.99 opacity gate) → not a caster.
         assert_eq!(
-            classify_visibility(&cam, &[cascade], &behind, unit_aabb(), MaterialType::Pbr, false, 0.5),
+            classify_visibility(
+                &cam,
+                &[cascade],
+                &behind,
+                unit_aabb(),
+                MaterialType::Pbr,
+                false,
+                0.5
+            ),
             Visibility::Culled
         );
         // Unlit / Skybox / Backdrop / Grid materials never cast.
@@ -253,7 +311,15 @@ mod tests {
 
         // Raw: the camera is 915 units away from where the matrix says it is → culled.
         assert_eq!(
-            classify_visibility(&cam, &[], &authored, bounds, MaterialType::Backdrop, false, 1.0),
+            classify_visibility(
+                &cam,
+                &[],
+                &authored,
+                bounds,
+                MaterialType::Backdrop,
+                false,
+                1.0
+            ),
             Visibility::Culled,
             "premise: the authored transform really is outside this camera's frustum"
         );
@@ -261,7 +327,15 @@ mod tests {
         // Locked: the transform the vertex shader actually uses → on screen.
         let drawn = crate::backdrop::camera_locked_model(MaterialType::Backdrop, &authored, eye);
         assert_eq!(
-            classify_visibility(&cam, &[], &drawn, bounds, MaterialType::Backdrop, false, 1.0),
+            classify_visibility(
+                &cam,
+                &[],
+                &drawn,
+                bounds,
+                MaterialType::Backdrop,
+                false,
+                1.0
+            ),
             Visibility::Camera,
             "a camera-locked backdrop is always in front of the camera; culling it away is \
              how 191 backdrop meshes never reach the screen"
@@ -316,7 +390,13 @@ mod tests {
                 for transparent in [false, true] {
                     for alpha in [1.0f32, 0.99, 0.5] {
                         let local = classify_visibility(
-                            &cam, &cascades, m, unit_aabb(), mt, transparent, alpha,
+                            &cam,
+                            &cascades,
+                            m,
+                            unit_aabb(),
+                            mt,
+                            transparent,
+                            alpha,
                         );
                         let world = classify_visibility_world(
                             &cam,
@@ -326,7 +406,10 @@ mod tests {
                             transparent,
                             alpha,
                         );
-                        assert_eq!(local, world, "{mt:?} transparent={transparent} alpha={alpha}");
+                        assert_eq!(
+                            local, world,
+                            "{mt:?} transparent={transparent} alpha={alpha}"
+                        );
                     }
                 }
             }
@@ -340,12 +423,28 @@ mod tests {
         let behind = Mat4::from_translation(Vec3::new(0.0, 0.0, 50.0));
         // Exactly at the gate (`>= 0.99`) → still a caster.
         assert_eq!(
-            classify_visibility(&cam, &[cascade], &behind, unit_aabb(), MaterialType::Pbr, false, 0.99),
+            classify_visibility(
+                &cam,
+                &[cascade],
+                &behind,
+                unit_aabb(),
+                MaterialType::Pbr,
+                false,
+                0.99
+            ),
             Visibility::ShadowOnly
         );
         // Just below → culled.
         assert_eq!(
-            classify_visibility(&cam, &[cascade], &behind, unit_aabb(), MaterialType::Pbr, false, 0.98),
+            classify_visibility(
+                &cam,
+                &[cascade],
+                &behind,
+                unit_aabb(),
+                MaterialType::Pbr,
+                false,
+                0.98
+            ),
             Visibility::Culled
         );
     }

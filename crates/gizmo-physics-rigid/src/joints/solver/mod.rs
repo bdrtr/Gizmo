@@ -1,7 +1,7 @@
 use super::data::*;
-use gizmo_physics_core::components::Transform;
 use crate::components::{RigidBody, Velocity};
 use gizmo_math::{Mat3, Quat, Vec3};
+use gizmo_physics_core::components::Transform;
 
 /// Accumulated-λ slots ([`JointScratch`]).
 ///
@@ -367,7 +367,16 @@ impl JointSolver {
         // Bilinçli bir kabul; ayrıntı `JointScratch::clear_pass`'ta. `rows`/`impulse_*` her
         // iki yolda da sıfırlanıyor, yani faktör 0'da ayrım gözlemlenemez.
         if self.begin(joints, dt) {
-            self.finish(joints, entity_index_map, rigid_bodies, Poses::of(transforms), velocities, dt, &[], 1);
+            self.finish(
+                joints,
+                entity_index_map,
+                rigid_bodies,
+                Poses::of(transforms),
+                velocities,
+                dt,
+                &[],
+                1,
+            );
         }
     }
 
@@ -434,10 +443,35 @@ impl JointSolver {
     ) -> Vec<(usize, Transform)> {
         let is_coupled = |i: usize| coupled.get(i).copied().unwrap_or(false);
         let poses = if substeps > 1 {
-            self.finish_substepped(joints, entity_index_map, rigid_bodies, transforms, velocities, dt, &is_coupled, substeps)
+            self.finish_substepped(
+                joints,
+                entity_index_map,
+                rigid_bodies,
+                transforms,
+                velocities,
+                dt,
+                &is_coupled,
+                substeps,
+            )
         } else {
-            self.solve_velocity_passes(joints, entity_index_map, rigid_bodies, transforms, velocities, dt, coupled);
-            self.solve_force_joints(joints, entity_index_map, rigid_bodies, transforms, velocities, dt, |_| true);
+            self.solve_velocity_passes(
+                joints,
+                entity_index_map,
+                rigid_bodies,
+                transforms,
+                velocities,
+                dt,
+                coupled,
+            );
+            self.solve_force_joints(
+                joints,
+                entity_index_map,
+                rigid_bodies,
+                transforms,
+                velocities,
+                dt,
+                |_| true,
+            );
             Vec::new()
         };
         check_breaks(joints, entity_index_map, rigid_bodies, velocities, dt);
@@ -482,7 +516,8 @@ impl JointSolver {
         bodies.dedup();
 
         // Where the bodies have got to, advanced step by step: what the joints are solved against.
-        let mut moved: Vec<(usize, Transform)> = bodies.iter().map(|&i| (i, transforms[i])).collect();
+        let mut moved: Vec<(usize, Transform)> =
+            bodies.iter().map(|&i| (i, transforms[i])).collect();
         // The substep's external velocity change, taken back out to be handed in by shares.
         let external: Vec<(Vec3, Vec3)> = bodies
             .iter()
@@ -517,22 +552,47 @@ impl JointSolver {
                 let injecting = warm && pass == 0;
                 for (i, joint) in joints.iter_mut().enumerate() {
                     if free(i, joint) {
-                        self.sweep_one(joint, entity_index_map, rigid_bodies, transforms.with(&moved), velocities, h, injecting);
+                        self.sweep_one(
+                            joint,
+                            entity_index_map,
+                            rigid_bodies,
+                            transforms.with(&moved),
+                            velocities,
+                            h,
+                            injecting,
+                        );
                     }
                 }
             }
-            self.solve_force_joints(joints, entity_index_map, rigid_bodies, transforms.with(&moved), velocities, h, |i| !is_coupled(i));
+            self.solve_force_joints(
+                joints,
+                entity_index_map,
+                rigid_bodies,
+                transforms.with(&moved),
+                velocities,
+                h,
+                |i| !is_coupled(i),
+            );
             for (i, pose) in &mut moved {
                 let mut v = velocities[*i];
                 rigid_bodies[*i].enforce_locks(&mut v);
                 pose.position += v.linear * h;
                 if v.angular.length_squared() > 1e-8 {
-                    pose.rotation = (Quat::from_scaled_axis(v.angular * h) * pose.rotation).normalize();
+                    pose.rotation =
+                        (Quat::from_scaled_axis(v.angular * h) * pose.rotation).normalize();
                 }
             }
         }
         // A force joint an island solved is applied once, over the whole substep, as `finish` does.
-        self.solve_force_joints(joints, entity_index_map, rigid_bodies, transforms, velocities, dt, is_coupled);
+        self.solve_force_joints(
+            joints,
+            entity_index_map,
+            rigid_bodies,
+            transforms,
+            velocities,
+            dt,
+            is_coupled,
+        );
 
         moved.retain(|(i, _)| rigid_bodies[*i].is_dynamic());
         for (_, pose) in &mut moved {
@@ -566,7 +626,15 @@ impl JointSolver {
     ) {
         for joint in joints.iter_mut() {
             joint.scratch.set_relaxing(relax);
-            self.sweep_one(joint, entity_index_map, rigid_bodies, transforms, velocities, dt, injecting);
+            self.sweep_one(
+                joint,
+                entity_index_map,
+                rigid_bodies,
+                transforms,
+                velocities,
+                dt,
+                injecting,
+            );
             joint.scratch.set_relaxing(false);
         }
     }
@@ -602,7 +670,15 @@ impl JointSolver {
         if injecting {
             joint.scratch.set_warm_injection(self.warm_start_factor);
         }
-        self.solve_constraint(joint, rigid_bodies, transforms, velocities, idx_a, idx_b, dt);
+        self.solve_constraint(
+            joint,
+            rigid_bodies,
+            transforms,
+            velocities,
+            idx_a,
+            idx_b,
+            dt,
+        );
         if injecting {
             joint.scratch.set_warm_injection(0.0);
         }
@@ -640,7 +716,15 @@ impl JointSolver {
                 if coupled.get(i).copied().unwrap_or(false) {
                     continue;
                 }
-                self.sweep_one(joint, entity_index_map, rigid_bodies, transforms, velocities, dt, injecting);
+                self.sweep_one(
+                    joint,
+                    entity_index_map,
+                    rigid_bodies,
+                    transforms,
+                    velocities,
+                    dt,
+                    injecting,
+                );
             }
         }
     }
@@ -758,18 +842,42 @@ impl JointSolver {
             // Force-based contributions: Spring is always force-based; Slider/Hinge carry
             // optional suspension/torsional springs (the solve_*_spring fns no-op if off).
             match JointType::from(&joint.data) {
-                JointType::Spring => {
-                    self.solve_spring_joint(joint, rigid_bodies, transforms, velocities, idx_a, idx_b, dt)
-                }
-                JointType::Slider => {
-                    self.solve_slider_spring(joint, rigid_bodies, transforms, velocities, idx_a, idx_b, dt)
-                }
-                JointType::Hinge => {
-                    self.solve_hinge_spring(joint, rigid_bodies, transforms, velocities, idx_a, idx_b, dt)
-                }
-                JointType::D6 => {
-                    self.solve_d6_drives(joint, rigid_bodies, transforms, velocities, idx_a, idx_b, dt)
-                }
+                JointType::Spring => self.solve_spring_joint(
+                    joint,
+                    rigid_bodies,
+                    transforms,
+                    velocities,
+                    idx_a,
+                    idx_b,
+                    dt,
+                ),
+                JointType::Slider => self.solve_slider_spring(
+                    joint,
+                    rigid_bodies,
+                    transforms,
+                    velocities,
+                    idx_a,
+                    idx_b,
+                    dt,
+                ),
+                JointType::Hinge => self.solve_hinge_spring(
+                    joint,
+                    rigid_bodies,
+                    transforms,
+                    velocities,
+                    idx_a,
+                    idx_b,
+                    dt,
+                ),
+                JointType::D6 => self.solve_d6_drives(
+                    joint,
+                    rigid_bodies,
+                    transforms,
+                    velocities,
+                    idx_a,
+                    idx_b,
+                    dt,
+                ),
                 _ => {}
             }
         }
@@ -853,7 +961,15 @@ impl JointSolver {
     /// 240 Hz by every spring in the engine's tests, but a stiff spring tuned there, a heavily damped
     /// light pair or a ragdoll's 1000 N/m bone blew up at 60 Hz. As `dt → 0` it is the explicit form.
     #[inline]
-    pub(crate) fn implicit_spring_impulse(k: f32, c: f32, x: f32, v: f32, v_target: f32, k_inv: f32, dt: f32) -> f32 {
+    pub(crate) fn implicit_spring_impulse(
+        k: f32,
+        c: f32,
+        x: f32,
+        v: f32,
+        v_target: f32,
+        k_inv: f32,
+        dt: f32,
+    ) -> f32 {
         let c_eff = c + k * dt;
         dt * (k * x + c * (v - v_target) + k * dt * v) / (1.0 + k_inv * dt * c_eff)
     }
@@ -873,19 +989,29 @@ impl JointSolver {
                 return 0.0;
             }
             let rn = r.cross(n);
-            rb.inv_mass() + rb.inv_world_inertia_tensor(transforms[idx].rotation).mul_vec3(rn).dot(rn)
+            rb.inv_mass()
+                + rb.inv_world_inertia_tensor(transforms[idx].rotation)
+                    .mul_vec3(rn)
+                    .dot(rn)
         };
         end(idx_a, r_a) + end(idx_b, r_b)
     }
 
     /// The inverse effective mass of an angular row about the unit `axis`. Only the dynamic ends count.
-    pub(crate) fn angular_row_k_inv(rigid_bodies: &[RigidBody], transforms: Poses<'_>, (idx_a, idx_b): (usize, usize), axis: Vec3) -> f32 {
+    pub(crate) fn angular_row_k_inv(
+        rigid_bodies: &[RigidBody],
+        transforms: Poses<'_>,
+        (idx_a, idx_b): (usize, usize),
+        axis: Vec3,
+    ) -> f32 {
         let end = |idx: usize| {
             let rb = &rigid_bodies[idx];
             if !rb.is_dynamic() {
                 return 0.0;
             }
-            rb.inv_world_inertia_tensor(transforms[idx].rotation).mul_vec3(axis).dot(axis)
+            rb.inv_world_inertia_tensor(transforms[idx].rotation)
+                .mul_vec3(axis)
+                .dot(axis)
         };
         end(idx_a) + end(idx_b)
     }
@@ -1073,8 +1199,19 @@ impl JointSolver {
         slot: usize,
     ) -> f32 {
         self.apply_angular_constraint_soft(
-            rigid_bodies, transforms, velocities, idx_a, idx_b, direction, error, dt, lambda_min,
-            lambda_max, 0.0, scratch, slot,
+            rigid_bodies,
+            transforms,
+            velocities,
+            idx_a,
+            idx_b,
+            direction,
+            error,
+            dt,
+            lambda_min,
+            lambda_max,
+            0.0,
+            scratch,
+            slot,
         )
     }
 
@@ -1119,7 +1256,8 @@ impl JointSolver {
         let dyn_a = rigid_bodies[idx_a].is_dynamic();
         let dyn_b = rigid_bodies[idx_b].is_dynamic();
 
-        let k = direction.dot(inv_i_a.mul_vec3(direction)) + direction.dot(inv_i_b.mul_vec3(direction));
+        let k =
+            direction.dot(inv_i_a.mul_vec3(direction)) + direction.dot(inv_i_b.mul_vec3(direction));
         if k < 1e-10 {
             return 0.0;
         }
@@ -1216,8 +1354,21 @@ impl JointSolver {
         slot: usize,
     ) -> f32 {
         self.apply_linear_constraint_soft(
-            rigid_bodies, transforms, velocities, idx_a, idx_b, direction, r_a, r_b, error, dt,
-            lambda_min, lambda_max, 0.0, scratch, slot,
+            rigid_bodies,
+            transforms,
+            velocities,
+            idx_a,
+            idx_b,
+            direction,
+            r_a,
+            r_b,
+            error,
+            dt,
+            lambda_min,
+            lambda_max,
+            0.0,
+            scratch,
+            slot,
         )
     }
 
@@ -1339,9 +1490,17 @@ impl JointSolver {
         let inv_i_a = rigid_bodies[idx_a].inv_world_inertia_tensor(transforms[idx_a].rotation);
         let inv_i_b = rigid_bodies[idx_b].inv_world_inertia_tensor(transforms[idx_b].rotation);
         // `[r]ₓ·p = r × p`.
-        let cross = |r: Vec3| Mat3::from_cols(Vec3::new(0.0, r.z, -r.y), Vec3::new(-r.z, 0.0, r.x), Vec3::new(r.y, -r.x, 0.0));
+        let cross = |r: Vec3| {
+            Mat3::from_cols(
+                Vec3::new(0.0, r.z, -r.y),
+                Vec3::new(-r.z, 0.0, r.x),
+                Vec3::new(r.y, -r.x, 0.0),
+            )
+        };
         let (ra, rb) = (cross(r_a), cross(r_b));
-        let k = Mat3::from_diagonal(Vec3::splat(inv_m_a + inv_m_b)) - ra * inv_i_a * ra - rb * inv_i_b * rb;
+        let k = Mat3::from_diagonal(Vec3::splat(inv_m_a + inv_m_b))
+            - ra * inv_i_a * ra
+            - rb * inv_i_b * rb;
         if k.determinant().abs() < 1e-12 {
             return; // Neither body can move: nothing to solve.
         }
@@ -1358,10 +1517,18 @@ impl JointSolver {
             (error * self.position_bias / dt, 1.0, 0.0)
         };
         let bias = bias.clamp_length_max(self.max_correction_speed);
-        let accumulated = Vec3::new(scratch.row_value(slot), scratch.row_value(slot + 1), scratch.row_value(slot + 2));
+        let accumulated = Vec3::new(
+            scratch.row_value(slot),
+            scratch.row_value(slot + 1),
+            scratch.row_value(slot + 2),
+        );
         // Warm-start injection — see `apply_angular_constraint_soft`.
         let delta = if let Some(factor) = scratch.warm_injection() {
-            Vec3::new(scratch.prev_row_value(slot), scratch.prev_row_value(slot + 1), scratch.prev_row_value(slot + 2)) * factor
+            Vec3::new(
+                scratch.prev_row_value(slot),
+                scratch.prev_row_value(slot + 1),
+                scratch.prev_row_value(slot + 2),
+            ) * factor
         } else {
             k.inverse() * (bias - rel_vel) * mass_scale - accumulated * impulse_scale
         };
@@ -1382,19 +1549,21 @@ impl JointSolver {
     }
 
     // ── joint solvers ─────────────────────────────────────────────────────────
-
 }
 
 // god-file Tier 3 round-2 bölmesi: per-joint çözücüler joint_types alt-modülünde
 mod joint_types;
-
 
 /// The velocities of a joint's two bodies, rows `a` and `b`, both mutable at once.
 ///
 /// Nine impulse applications across the joint types each wrote out the split-borrow that gets
 /// them — an `if a < b` with two `split_at_mut` arms whose bodies had to be kept the mirror of each
 /// other by hand. The two rows are different by the solver's own rule (`joint_bodies`).
-pub(crate) fn pair_mut(velocities: &mut [Velocity], a: usize, b: usize) -> (&mut Velocity, &mut Velocity) {
+pub(crate) fn pair_mut(
+    velocities: &mut [Velocity],
+    a: usize,
+    b: usize,
+) -> (&mut Velocity, &mut Velocity) {
     debug_assert_ne!(a, b, "a joint's two bodies are two rows");
     if a < b {
         let (l, r) = velocities.split_at_mut(b);
@@ -1425,8 +1594,14 @@ impl<'a> Poses<'a> {
     where
         'a: 'b,
     {
-        debug_assert!(moved.windows(2).all(|w| w[0].0 < w[1].0), "moved poses must be sorted and distinct");
-        Poses { base: self.base, moved }
+        debug_assert!(
+            moved.windows(2).all(|w| w[0].0 < w[1].0),
+            "moved poses must be sorted and distinct"
+        );
+        Poses {
+            base: self.base,
+            moved,
+        }
     }
 }
 
@@ -1441,7 +1616,10 @@ impl std::ops::Index<usize> for Poses<'_> {
     }
 }
 
-fn joint_bodies(joint: &Joint, entity_index_map: &crate::world::EntityIndexMap) -> Option<(usize, usize)> {
+fn joint_bodies(
+    joint: &Joint,
+    entity_index_map: &crate::world::EntityIndexMap,
+) -> Option<(usize, usize)> {
     let idx_a = entity_index_map.get(&joint.entity_a.id()).copied()?;
     let idx_b = entity_index_map.get(&joint.entity_b.id()).copied()?;
     (idx_a != idx_b).then_some((idx_a, idx_b))
@@ -1644,7 +1822,14 @@ mod tests {
         // 1) Cisimler ayrılıyor (bağıl hız +1) → yalnız-çeken satır onları yakalar.
         vels[1].linear = Vec3::Y;
         let first = solver.apply_linear_constraint(
-            &bodies, Poses::of(&transforms), &mut vels, 0, 1, Vec3::Y, Vec3::ZERO, Vec3::ZERO,
+            &bodies,
+            Poses::of(&transforms),
+            &mut vels,
+            0,
+            1,
+            Vec3::Y,
+            Vec3::ZERO,
+            Vec3::ZERO,
             0.0, // pozisyon hatası yok → saf hız kısıtı
             1.0 / 60.0,
             f32::NEG_INFINITY,
@@ -1652,7 +1837,10 @@ mod tests {
             &mut scratch,
             row::LIMIT,
         );
-        assert!(first < 0.0, "çeken satır negatif λ uygulamalı, uyguladığı = {first}");
+        assert!(
+            first < 0.0,
+            "çeken satır negatif λ uygulamalı, uyguladığı = {first}"
+        );
         let rel = |v: &[Velocity; 2]| (v[1].linear - v[0].linear).dot(Vec3::Y);
         // Yumuşak satır bir uygulamada `impulse_scale·v` bırakır (bkz. yukarıdaki test).
         let (_, mass_scale, _) = solver.rigid_coefficients(1.0 / 60.0);
@@ -1670,7 +1858,15 @@ mod tests {
         assert!((rel(&vels) - (-1.0)).abs() < 1e-6);
 
         let second = solver.apply_linear_constraint(
-            &bodies, Poses::of(&transforms), &mut vels, 0, 1, Vec3::Y, Vec3::ZERO, Vec3::ZERO, 0.0,
+            &bodies,
+            Poses::of(&transforms),
+            &mut vels,
+            0,
+            1,
+            Vec3::Y,
+            Vec3::ZERO,
+            Vec3::ZERO,
+            0.0,
             1.0 / 60.0,
             f32::NEG_INFINITY,
             0.0,
@@ -1705,8 +1901,20 @@ mod tests {
 
         vels[1].linear = Vec3::Y;
         solver.apply_linear_constraint(
-            &bodies, Poses::of(&transforms), &mut vels, 0, 1, args.0, args.1, args.2, args.3, dt,
-            f32::NEG_INFINITY, 0.0, &mut scratch, row::LIMIT,
+            &bodies,
+            Poses::of(&transforms),
+            &mut vels,
+            0,
+            1,
+            args.0,
+            args.1,
+            args.2,
+            args.3,
+            dt,
+            f32::NEG_INFINITY,
+            0.0,
+            &mut scratch,
+            row::LIMIT,
         );
         let applied_total = *scratch.row(row::LIMIT);
         assert!(applied_total < 0.0);
@@ -1715,12 +1923,27 @@ mod tests {
         vels[0].linear = Vec3::ZERO;
         vels[1].linear = Vec3::Y * -3.0;
         solver.apply_linear_constraint(
-            &bodies, Poses::of(&transforms), &mut vels, 0, 1, args.0, args.1, args.2, args.3, dt,
-            f32::NEG_INFINITY, 0.0, &mut scratch, row::LIMIT,
+            &bodies,
+            Poses::of(&transforms),
+            &mut vels,
+            0,
+            1,
+            args.0,
+            args.1,
+            args.2,
+            args.3,
+            dt,
+            f32::NEG_INFINITY,
+            0.0,
+            &mut scratch,
+            row::LIMIT,
         );
 
         let total = *scratch.row(row::LIMIT);
-        assert_eq!(total, 0.0, "biriken toplam üst sınırda durmalı, durduğu = {total}");
+        assert_eq!(
+            total, 0.0,
+            "biriken toplam üst sınırda durmalı, durduğu = {total}"
+        );
         assert!(
             (vels[1].linear - vels[0].linear).dot(Vec3::Y) < 0.0,
             "yalnız-çeken satır cisimleri AYIRMAMALI; bağıl hız = {}",
@@ -1756,7 +1979,10 @@ mod tests {
                 2.0,
             )]
         };
-        let start = [Velocity::default(), Velocity::new(Vec3::new(0.0, -4.0, 0.0))];
+        let start = [
+            Velocity::default(),
+            Velocity::new(Vec3::new(0.0, -4.0, 0.0)),
+        ];
 
         // Tek geçiş.
         let mut joints = fresh();

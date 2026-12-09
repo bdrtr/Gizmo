@@ -209,7 +209,7 @@ pub struct ArticulatedLink {
     /// existing `q` in place without converting it — radians and metres are not the same
     /// number.
     pub joint_type: JointType,
-    
+
     // Sabit yapısal transformasyon (Parent linkin sonundan bu linkin başlangıcına)
     /// Constant offset in metres from the parent frame's origin to this link's joint
     /// frame origin, expressed in the **parent** frame. This is geometry, not state: the
@@ -248,19 +248,19 @@ pub struct ArticulatedLink {
     /// `[-π, π]`, so a hinge left spinning accumulates a large `q` where f32 angle
     /// resolution degrades. Write it directly to pose the tree;
     /// [`system::step_articulated_trees`] integrates it from `q_dot`.
-    pub q: f32,       // Eklem pozisyonu/açısı
+    pub q: f32, // Eklem pozisyonu/açısı
     /// Joint velocity in rad/s or m/s, matching the unit of `q`.
     ///
     /// Besides being integrated, it is what produces the Coriolis/centrifugal bias
     /// term `c = v × (S·q_dot)` — which vanishes identically for any link whose `q_dot`
     /// is zero, so a test built only from rest states cannot observe bias-term errors.
-    pub q_dot: f32,   // Eklem hızı
+    pub q_dot: f32, // Eklem hızı
     /// Joint acceleration in rad/s² or m/s² — an **output**. [`aba::compute_aba`]
     /// overwrites it on every call, so anything stored here beforehand is discarded, and
     /// it comes out `0.0` for a joint the solver considers locked or numerically
     /// singular.
-    pub q_ddot: f32,  // Eklem ivmesi (Hesaplanacak)
-    
+    pub q_ddot: f32, // Eklem ivmesi (Hesaplanacak)
+
     /// Applied joint effort τ: a torque in N·m for [`JointType::Revolute`], a force in
     /// newtons for [`JointType::Prismatic`], without effect on a [`JointType::Fixed`]
     /// joint.
@@ -275,7 +275,8 @@ pub struct ArticulatedLink {
     /// Spatial velocity of this link expressed in **its own** frame: angular half rad/s,
     /// linear half m/s. Built in the first pass as the parent's velocity carried down
     /// through the joint plus the joint's own contribution `S·q_dot`.
-    #[serde(skip)] pub v: SpatialVector,     // Spatial velocity
+    #[serde(skip)]
+    pub v: SpatialVector, // Spatial velocity
     /// Spatial acceleration of this link in its own frame, produced by the last pass.
     ///
     /// Not a world-frame acceleration: on the fixed-base path gravity is injected as a
@@ -283,34 +284,40 @@ pub struct ArticulatedLink {
     /// acceleration relative to free fall: a link whose true acceleration is exactly
     /// `gravity` reads about zero here. `q_ddot` is unaffected by that offset and is the
     /// true joint acceleration.
-    #[serde(skip)] pub a: SpatialVector,     // Spatial acceleration (Coriolis/bias)
+    #[serde(skip)]
+    pub a: SpatialVector, // Spatial acceleration (Coriolis/bias)
     /// Velocity-product (Coriolis/centrifugal) bias acceleration `c = v × (S·q_dot)`, in
     /// the link frame. Exactly zero whenever this joint's `q_dot` is zero, whatever the
     /// rest of the tree is doing.
-    #[serde(skip)] pub c: SpatialVector,     // Velocity product acceleration
+    #[serde(skip)]
+    pub c: SpatialVector, // Velocity product acceleration
     /// Articulated-body inertia `I^A`: the effective 6×6 inertia this link presents to
     /// its parent once its entire subtree has been folded in.
     ///
     /// Re-seeded from `inertia` at the start of every solve and then accumulated into by
     /// each child during the backward pass, so it only means anything once
     /// [`aba::compute_aba`] has returned — mid-solve it is a partial sum.
-    #[serde(skip)] pub i_a: SpatialMatrix,   // Articulated Body Inertia
+    #[serde(skip)]
+    pub i_a: SpatialMatrix, // Articulated Body Inertia
     /// Articulated bias force `p^A` in the link frame (angular half N·m, linear half N):
     /// the force this link would need in order to have zero acceleration — gyroscopic
     /// terms plus whatever the subtree pushes back. Accumulated alongside `i_a` and just
     /// as partial until the solve finishes.
-    #[serde(skip)] pub p_a: SpatialVector,   // Bias force
+    #[serde(skip)]
+    pub p_a: SpatialVector, // Bias force
     /// Motion subspace `S` — the joint axis as a 6-vector in the link's own frame: unit
     /// length for a movable joint with a usable axis, `SpatialVector::ZERO` for a
     /// [`JointType::Fixed`] (or zero-axis) joint, which is how the solver detects a
     /// locked DOF. Capitalised because it is Featherstone's symbol, which is what the
     /// module-level `allow(non_snake_case)` is for.
-    #[serde(skip)] pub S: SpatialVector,     // Motion subspace (Joint axis in spatial coords)
+    #[serde(skip)]
+    pub S: SpatialVector, // Motion subspace (Joint axis in spatial coords)
     /// Residual joint effort `u = τ − Sᵀ·p^A`, in N·m or N: the applied effort minus the
     /// part already accounted for by the bias force. It is the leading term of the `q̈`
     /// numerator, from which the parent's acceleration contribution `Uᵀa'` is then
     /// subtracted.
-    #[serde(skip)] pub u: f32,               // tau - S^T * p_a
+    #[serde(skip)]
+    pub u: f32, // tau - S^T * p_a
     /// Articulated joint inertia `D = Sᵀ·I^A·S` — the scalar inertia felt at this single
     /// DOF, kg·m² for a hinge and kg for a slider.
     ///
@@ -318,12 +325,14 @@ pub struct ArticulatedLink {
     /// a relative one: at or below that the joint is treated as locked (`q̈ = 0`, full
     /// inertia passed up to the parent), so a genuinely featherweight joint is caught by
     /// the same branch as a `Fixed` one.
-    #[serde(skip)] pub d_val: f32,               // S^T * i_a * S
+    #[serde(skip)]
+    pub d_val: f32, // S^T * i_a * S
     /// `U = I^A·S`, the articulated inertia applied to the joint axis. It feeds three
     /// terms per link: the rank-1 `U D⁻¹ Uᵀ` projected out of `I^A` before it is handed to
     /// the parent, the `U D⁻¹ u` term added to the bias force passed up alongside it, and
     /// the `Uᵀa'` subtraction in the `q̈` numerator.
-    #[serde(skip)] pub u_vec: SpatialVector,     // i_a * S
+    #[serde(skip)]
+    pub u_vec: SpatialVector, // i_a * S
 }
 
 impl ArticulatedLink {
@@ -342,16 +351,17 @@ impl ArticulatedLink {
         // edilmemiş eksen NaN/bozuk dönüş (ve ölçeklenmiş q̈) üretir.
         let (local_rot, local_trans) = match self.joint_type {
             JointType::Fixed => (Quat::IDENTITY, Vec3::ZERO),
-            JointType::Revolute(axis) => {
-                (Quat::from_axis_angle(axis.normalize_or_zero(), self.q), Vec3::ZERO)
-            }
+            JointType::Revolute(axis) => (
+                Quat::from_axis_angle(axis.normalize_or_zero(), self.q),
+                Vec3::ZERO,
+            ),
             JointType::Prismatic(axis) => (Quat::IDENTITY, axis.normalize_or_zero() * self.q),
         };
 
         // Toplam transform (Parent'a göre)
         let total_rot = self.rotation_to_parent * local_rot;
         let total_trans = self.transform_to_parent + self.rotation_to_parent.mul_vec3(local_trans);
-        
+
         SpatialTransform::new(total_rot, total_trans)
     }
 
@@ -396,7 +406,7 @@ pub struct ArticulatedTree {
     /// base and the value is really a forest — stepped as one unit, with no coupling
     /// between the separate roots beyond the shared base.
     pub links: Vec<ArticulatedLink>, // links[0] her zaman ROOT'tur.
-    
+
     // Kök gövdenin (Base) uzaydaki konumu
     /// Where the base frame sits in the world, in metres — bookkeeping only.
     ///

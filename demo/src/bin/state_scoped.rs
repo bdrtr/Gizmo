@@ -201,10 +201,19 @@ fn main() {
                         ui.set_min_width(470.0);
                         ui.heading("Duruma ait varlıklar");
                         ui.label(format!("durum: {}", r.state.label()));
-                        ui.label(format!("yaşayan kapsamlı varlık: {} (beklenen {})", r.alive, PER_STATE));
-                        ui.label(format!("zirve: {} — sızıntı olsa burada büyürdü", r.peak_alive));
+                        ui.label(format!(
+                            "yaşayan kapsamlı varlık: {} (beklenen {})",
+                            r.alive, PER_STATE
+                        ));
+                        ui.label(format!(
+                            "zirve: {} — sızıntı olsa burada büyürdü",
+                            r.peak_alive
+                        ));
                         ui.separator();
-                        ui.label(format!("geçiş: {} · doğan: {} · silinen: {}", r.transitions, r.spawned, r.despawned));
+                        ui.label(format!(
+                            "geçiş: {} · doğan: {} · silinen: {}",
+                            r.transitions, r.spawned, r.despawned
+                        ));
                         ui.label(format!(
                             "ilk duruma elle önyükleme: {}",
                             if r.bootstrapped { "AÇIK" } else { "KAPALI" }
@@ -320,7 +329,9 @@ fn scoped_lifecycle(world: &mut World) {
     report.alive = alive;
     report.peak_alive = report.peak_alive.max(alive);
 
-    if std::env::var("GIZMO_SCOPED_SELFTEST").is_ok() && (report.frame + PERIOD / 2).is_multiple_of(PERIOD) {
+    if std::env::var("GIZMO_SCOPED_SELFTEST").is_ok()
+        && (report.frame + PERIOD / 2).is_multiple_of(PERIOD)
+    {
         gizmo::gizmo_log!(
             Info,
             "kare {:>4} · durum {:<5} · yaşayan {} · zirve {} · geçiş {} · doğan {} · silinen {} · önyükleme {}",

@@ -1,12 +1,12 @@
+use crate::asset::AssetManager;
+use crate::components::{Material, Mesh, MeshRenderer};
+use gizmo_core::component::{MaterialSource, MeshSource};
 use gizmo_core::query::Without;
 use gizmo_core::Entity;
 use gizmo_core::World;
-use gizmo_core::component::{MeshSource, MaterialSource};
-use crate::components::{Mesh, Material, MeshRenderer};
-use crate::asset::AssetManager;
+use wgpu::BindGroupLayout;
 use wgpu::Device;
 use wgpu::Queue;
-use wgpu::BindGroupLayout;
 
 /// The [`MeshData`](crate::components::MeshData) an entity's mesh was uploaded from, so a replaced
 /// `MeshData` is uploaded again. Internal bookkeeping of the asset loader.
@@ -42,7 +42,8 @@ pub fn run_asset_loading_system(
 ) {
     let mut missing_meshes = Vec::new();
     // Lightmap receivers whose mesh needs its second UV set: (entity, source, receiver, has no mesh).
-    let mut receivers: Vec<(Entity, String, crate::components::LightmapReceiver, bool)> = Vec::new();
+    let mut receivers: Vec<(Entity, String, crate::components::LightmapReceiver, bool)> =
+        Vec::new();
     // Geometry made in code (`MeshData`) waiting for its upload — first time, or because the
     // entity's `MeshData` was replaced since.
     let mut missing_data: Vec<(u32, crate::components::MeshData)> = Vec::new();
@@ -67,7 +68,12 @@ pub fn run_asset_loading_system(
         // with it: they were a look-up each per entity, every frame, thousands of them on a map of
         // trees.
         for (id, data, from, mesh) in world
-            .query::<(Entity, &crate::components::MeshData, Option<&UploadedFrom>, Option<&Mesh>)>()
+            .query::<(
+                Entity,
+                &crate::components::MeshData,
+                Option<&UploadedFrom>,
+                Option<&Mesh>,
+            )>()
             .iter()
         {
             live_data.push(data.key());
@@ -109,7 +115,10 @@ pub fn run_asset_loading_system(
 
         // MaterialSource var ama GPU Material yok mu?
         let descs = world.query::<&crate::components::MaterialDesc>();
-        for (id, src) in world.query_filtered::<(Entity, &MaterialSource), Without<Material>>().iter() {
+        for (id, src) in world
+            .query_filtered::<(Entity, &MaterialSource), Without<Material>>()
+            .iter()
+        {
             if descs.get(id).is_some() {
                 renderer_only.push(id);
             } else {
@@ -129,7 +138,9 @@ pub fn run_asset_loading_system(
     }
 
     for (id, data) in missing_data {
-        let Some(entity) = world.get_entity(id) else { continue };
+        let Some(entity) = world.get_entity(id) else {
+            continue;
+        };
         match asset_manager.mesh_from_data(device, &data) {
             Some(mesh) => world.add_component(entity, mesh),
             // Emptied: nothing to draw, so no mesh — not the last shape it had.
@@ -138,7 +149,9 @@ pub fn run_asset_loading_system(
         world.add_component(entity, UploadedFrom(data));
     }
     for (id, src, receiver, meshless) in receivers {
-        let Some(entity) = world.live(id) else { continue };
+        let Some(entity) = world.live(id) else {
+            continue;
+        };
         match asset_manager.receiver_mesh(device, &src, receiver.width, receiver.height) {
             Some(mesh) => world.add_component(entity, mesh),
             // Warned about in `receiver_mesh`: drawn as it is, without the lightmap's UVs.
@@ -161,12 +174,14 @@ pub fn run_asset_loading_system(
         add_mesh_renderers(world, renderer_only);
         return;
     }
-    let default_texture_bind_group = asset_manager.create_white_texture(device, queue, texture_bind_group_layout);
+    let default_texture_bind_group =
+        asset_manager.create_white_texture(device, queue, texture_bind_group_layout);
 
     // Eksik Mesh'leri yükle ve world'e ekle
     for (id, mesh_src) in missing_meshes {
         if let Some(entity) = world.live(id) {
-            let mesh = asset_manager.mesh_from_source(device, queue, texture_bind_group_layout, &mesh_src);
+            let mesh =
+                asset_manager.mesh_from_source(device, queue, texture_bind_group_layout, &mesh_src);
 
             world.add_component(entity, mesh);
         }
@@ -223,7 +238,10 @@ fn add_mesh_renderers(world: &mut World, renderer_only: Vec<Entity>) {
     }
     let needed: Vec<Entity> = {
         let renderers = world.query::<&MeshRenderer>();
-        renderer_only.into_iter().filter(|id| renderers.get(*id).is_none()).collect()
+        renderer_only
+            .into_iter()
+            .filter(|id| renderers.get(*id).is_none())
+            .collect()
     };
     for id in needed {
         if let Some(e) = world.live(id) {
@@ -243,7 +261,8 @@ mod tests {
                 let mut end = line.len();
                 let mut i = 0;
                 while i + 1 < bytes.len() {
-                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':') {
+                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':')
+                    {
                         end = i;
                         break;
                     }
@@ -269,13 +288,34 @@ mod tests {
             .collect();
         // The loader builds a key's mesh with `AssetManager::mesh_from_source` (shared, since
         // 2026-11-14, with what builds a `LodGroupDesc` back), and that asks the primitive cache first.
-        assert!(code.contains("asset_manager.mesh_from_source(device,queue,texture_bind_group_layout,&mesh_src)"), "the loader no longer builds a key's mesh through `mesh_from_source`");
-        let builder: String = code_only(include_str!("asset/mod.rs")).chars().filter(|c| !c.is_whitespace()).collect();
-        let body = builder.split("pubfnmesh_from_source(").nth(1).expect("`mesh_from_source` exists");
+        assert!(
+            code.contains(
+                "asset_manager.mesh_from_source(device,queue,texture_bind_group_layout,&mesh_src)"
+            ),
+            "the loader no longer builds a key's mesh through `mesh_from_source`"
+        );
+        let builder: String = code_only(include_str!("asset/mod.rs"))
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let body = builder
+            .split("pubfnmesh_from_source(")
+            .nth(1)
+            .expect("`mesh_from_source` exists");
         let body = body.split("pubfnrebuilds_mesh(").next().unwrap_or(body);
-        assert!(body.contains("self.primitive_mesh(device,key)"), "`mesh_from_source` no longer asks the primitive cache");
-        for direct in ["AssetManager::create_sphere(", "AssetManager::create_cube(", "AssetManager::create_plane("] {
-            assert!(!code.contains(direct) && !body.contains(direct), "a key's mesh is built with `{direct}..)` per entity again");
+        assert!(
+            body.contains("self.primitive_mesh(device,key)"),
+            "`mesh_from_source` no longer asks the primitive cache"
+        );
+        for direct in [
+            "AssetManager::create_sphere(",
+            "AssetManager::create_cube(",
+            "AssetManager::create_plane(",
+        ] {
+            assert!(
+                !code.contains(direct) && !body.contains(direct),
+                "a key's mesh is built with `{direct}..)` per entity again"
+            );
         }
     }
 
@@ -331,15 +371,26 @@ mod receiver_tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device");
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("a noop device");
         let layout = crate::pipeline::layouts::build_layouts(&device).texture;
-        Gpu { device, queue, layout }
+        Gpu {
+            device,
+            queue,
+            layout,
+        }
     }
 
     /// A one-UV-set glTF quad (no `TEXCOORD_1`) — a model a lightmap could not be read on.
@@ -351,11 +402,20 @@ mod receiver_tests {
     fn write_one_uv_gltf() -> String {
         static CALL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let call = CALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("gizmo-gltf-uv1-{}-{call}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("gizmo-gltf-uv1-{}-{call}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let mut bin: Vec<u8> = Vec::new();
-        let f32s = |bin: &mut Vec<u8>, v: &[f32]| v.iter().for_each(|x| bin.extend_from_slice(&x.to_le_bytes()));
-        for p in [[-1.5f32, -1.5, 0.0], [1.5, -1.5, 0.0], [1.5, 1.5, 0.0], [-1.5, 1.5, 0.0]] {
+        let f32s = |bin: &mut Vec<u8>, v: &[f32]| {
+            v.iter()
+                .for_each(|x| bin.extend_from_slice(&x.to_le_bytes()))
+        };
+        for p in [
+            [-1.5f32, -1.5, 0.0],
+            [1.5, -1.5, 0.0],
+            [1.5, 1.5, 0.0],
+            [-1.5, 1.5, 0.0],
+        ] {
             f32s(&mut bin, &p);
         }
         for _ in 0..4 {
@@ -368,7 +428,9 @@ mod receiver_tests {
             bin.extend_from_slice(&i.to_le_bytes());
         }
         std::fs::write(dir.join("quad.bin"), &bin).expect("bin");
-        let view = |offset: usize, length: usize| format!(r#"{{"buffer":0,"byteOffset":{offset},"byteLength":{length}}}"#);
+        let view = |offset: usize, length: usize| {
+            format!(r#"{{"buffer":0,"byteOffset":{offset},"byteLength":{length}}}"#)
+        };
         let json = format!(
             r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0,"name":"Quad"}}],
             "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2}},"indices":3}}]}}],
@@ -379,7 +441,10 @@ mod receiver_tests {
                          {{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"}},
                          {{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}}]}}"#,
             len = bin.len(),
-            v0 = view(0, 48), v1 = view(48, 48), v2 = view(96, 32), v3 = view(128, 12),
+            v0 = view(0, 48),
+            v1 = view(48, 48),
+            v2 = view(96, 32),
+            v3 = view(128, 12),
         );
         let path = dir.join("quad.gltf");
         std::fs::write(&path, json).expect("gltf");
@@ -392,8 +457,14 @@ mod receiver_tests {
         let dir = std::env::temp_dir().join(format!("gizmo-gltf-materials-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let mut bin: Vec<u8> = Vec::new();
-        for p in [[-1.0f32, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]] {
-            p.iter().for_each(|x| bin.extend_from_slice(&x.to_le_bytes()));
+        for p in [
+            [-1.0f32, -1.0, 0.0],
+            [1.0, -1.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [-1.0, 1.0, 0.0],
+        ] {
+            p.iter()
+                .for_each(|x| bin.extend_from_slice(&x.to_le_bytes()));
         }
         for i in [0u16, 1, 2, 0, 2, 3] {
             bin.extend_from_slice(&i.to_le_bytes());
@@ -424,10 +495,22 @@ mod receiver_tests {
         let mut assets = AssetManager::new();
         let model = write_two_material_gltf();
         let white = assets.create_white_texture(&gpu.device, &gpu.queue, &gpu.layout);
-        let scene = assets.load_gltf_scene(&gpu.device, &gpu.queue, &gpu.layout, white, &model).expect("the model imports");
-        let names: Vec<Option<&str>> = scene.roots[0].primitives.iter().map(|p| p.material_name.as_deref()).collect();
+        let scene = assets
+            .load_gltf_scene(&gpu.device, &gpu.queue, &gpu.layout, white, &model)
+            .expect("the model imports");
+        let names: Vec<Option<&str>> = scene.roots[0]
+            .primitives
+            .iter()
+            .map(|p| p.material_name.as_deref())
+            .collect();
         assert_eq!(names, [Some("atlas"), Some("player_colour")]);
-        assert!(scene.roots[0].primitives.iter().all(|p| p.material.is_some()), "each has its material");
+        assert!(
+            scene.roots[0]
+                .primitives
+                .iter()
+                .all(|p| p.material.is_some()),
+            "each has its material"
+        );
     }
 
     /// What `source_vertices` reads on the CPU is what the loader uploads, corner for corner: every
@@ -439,20 +522,48 @@ mod receiver_tests {
         let mut assets = AssetManager::new();
         let model = write_one_uv_gltf();
         let white = assets.create_white_texture(&gpu.device, &gpu.queue, &gpu.layout);
-        assets.load_gltf_scene(&gpu.device, &gpu.queue, &gpu.layout, white, &model).expect("the quad imports");
-        let mut keys: Vec<String> = AssetManager::PRIMITIVE_MESH_KEYS.iter().map(|k| k.to_string()).collect();
+        assets
+            .load_gltf_scene(&gpu.device, &gpu.queue, &gpu.layout, white, &model)
+            .expect("the quad imports");
+        let mut keys: Vec<String> = AssetManager::PRIMITIVE_MESH_KEYS
+            .iter()
+            .map(|k| k.to_string())
+            .collect();
         keys.extend(
-            ["plane_3", "plane_2_4", "circle_1_12", "sphere_0.5_8_12", "cylinder_1_2_8", "cone_1_2_8", "torus_1_0.3_8_12", "capsule_0.5_1_4_8", "sprite_quad_2_1", "tetrahedron_1", "conical_frustum_1_0.5_2_8"]
-                .map(String::from),
+            [
+                "plane_3",
+                "plane_2_4",
+                "circle_1_12",
+                "sphere_0.5_8_12",
+                "cylinder_1_2_8",
+                "cone_1_2_8",
+                "torus_1_0.3_8_12",
+                "capsule_0.5_1_4_8",
+                "sprite_quad_2_1",
+                "tetrahedron_1",
+                "conical_frustum_1_0.5_2_8",
+            ]
+            .map(String::from),
         );
         // The key as the import spells it: the path normalised (`/`, not Windows' `\`), as every key a
         // scene holds came from the import.
-        keys.push(format!("gltf_mesh_{}_Quad_p0", AssetManager::normalize_path(&model)));
+        keys.push(format!(
+            "gltf_mesh_{}_Quad_p0",
+            AssetManager::normalize_path(&model)
+        ));
         for key in &keys {
             let uploaded = assets.mesh_from_source(&gpu.device, &gpu.queue, &gpu.layout, key);
-            assert_ne!(uploaded.source, "__async_loading__", "{key} loaded the placeholder, not the mesh");
-            let read = assets.source_vertices(key).unwrap_or_else(|| panic!("{key} read nothing"));
-            let positions: Vec<gizmo_math::Vec3> = read.iter().map(|v| gizmo_math::Vec3::from(v.position)).collect();
+            assert_ne!(
+                uploaded.source, "__async_loading__",
+                "{key} loaded the placeholder, not the mesh"
+            );
+            let read = assets
+                .source_vertices(key)
+                .unwrap_or_else(|| panic!("{key} read nothing"));
+            let positions: Vec<gizmo_math::Vec3> = read
+                .iter()
+                .map(|v| gizmo_math::Vec3::from(v.position))
+                .collect();
             assert_eq!(*uploaded.cpu_vertices, positions, "{key}");
         }
         assert!(assets.source_vertices("no_such_mesh.obj").is_none());
@@ -467,33 +578,75 @@ mod receiver_tests {
         let mut assets = AssetManager::new();
         let model = write_one_uv_gltf();
         let white = assets.create_white_texture(&gpu.device, &gpu.queue, &gpu.layout);
-        assets.load_gltf_scene(&gpu.device, &gpu.queue, &gpu.layout, white, &model).expect("the quad imports");
+        assets
+            .load_gltf_scene(&gpu.device, &gpu.queue, &gpu.layout, white, &model)
+            .expect("the quad imports");
         let gltf_key = format!("gltf_mesh_{}_Quad_p0", AssetManager::normalize_path(&model));
 
         let mut world = World::new();
-        let cube = world.spawn_bundle((MeshSource("standard_cube".into()), LightmapReceiver::new(32, 32)));
+        let cube = world.spawn_bundle((
+            MeshSource("standard_cube".into()),
+            LightmapReceiver::new(32, 32),
+        ));
         let quad = world.spawn_bundle((MeshSource(gltf_key.clone()),));
         let plain = world.spawn_bundle((MeshSource("sphere".into()),));
-        run_asset_loading_system(&mut world, &gpu.device, &gpu.queue, &gpu.layout, &mut assets);
-        assert!(world.get::<Mesh>(quad).unwrap().cpu_lightmap.is_none(), "a model that is not a receiver was laid out");
+        run_asset_loading_system(
+            &mut world,
+            &gpu.device,
+            &gpu.queue,
+            &gpu.layout,
+            &mut assets,
+        );
+        assert!(
+            world.get::<Mesh>(quad).unwrap().cpu_lightmap.is_none(),
+            "a model that is not a receiver was laid out"
+        );
         assert!(world.get::<Mesh>(plain).unwrap().cpu_lightmap.is_none());
 
         // Receivers added after their plain mesh was loaded.
         world.add_component(quad, LightmapReceiver::new(64, 64));
         world.add_component(plain, LightmapReceiver::new(16, 16));
-        run_asset_loading_system(&mut world, &gpu.device, &gpu.queue, &gpu.layout, &mut assets);
+        run_asset_loading_system(
+            &mut world,
+            &gpu.device,
+            &gpu.queue,
+            &gpu.layout,
+            &mut assets,
+        );
 
-        for (entity, key, resolution) in [(cube, "standard_cube", 32), (quad, gltf_key.as_str(), 64), (plain, "sphere", 16)] {
+        for (entity, key, resolution) in [
+            (cube, "standard_cube", 32),
+            (quad, gltf_key.as_str(), 64),
+            (plain, "sphere", 16),
+        ] {
             let mesh = world.get::<Mesh>(entity).unwrap();
-            let drawn = mesh.lightmap_vertices().unwrap_or_else(|| panic!("{key}: drawn without a second UV set"));
-            let baked = AssetManager::receiver_vertices(assets.source_vertices(key), resolution).unwrap();
-            let uv = |v: &[crate::gpu_types::Vertex]| v.iter().map(|v| v.lightmap_uv).collect::<Vec<_>>();
-            assert_eq!(uv(&drawn), uv(&baked), "{key}: drawn at other UVs than it bakes at");
+            let drawn = mesh
+                .lightmap_vertices()
+                .unwrap_or_else(|| panic!("{key}: drawn without a second UV set"));
+            let baked =
+                AssetManager::receiver_vertices(assets.source_vertices(key), resolution).unwrap();
+            let uv = |v: &[crate::gpu_types::Vertex]| {
+                v.iter().map(|v| v.lightmap_uv).collect::<Vec<_>>()
+            };
+            assert_eq!(
+                uv(&drawn),
+                uv(&baked),
+                "{key}: drawn at other UVs than it bakes at"
+            );
             assert!(drawn.iter().any(|v| v.lightmap_uv != [0.0, 0.0]));
         }
         // Once laid out, left alone: the same upload the next frame.
         let before = world.get::<Mesh>(cube).unwrap().vbuf.clone();
-        run_asset_loading_system(&mut world, &gpu.device, &gpu.queue, &gpu.layout, &mut assets);
-        assert!(std::sync::Arc::ptr_eq(&before, &world.get::<Mesh>(cube).unwrap().vbuf));
+        run_asset_loading_system(
+            &mut world,
+            &gpu.device,
+            &gpu.queue,
+            &gpu.layout,
+            &mut assets,
+        );
+        assert!(std::sync::Arc::ptr_eq(
+            &before,
+            &world.get::<Mesh>(cube).unwrap().vbuf
+        ));
     }
 }

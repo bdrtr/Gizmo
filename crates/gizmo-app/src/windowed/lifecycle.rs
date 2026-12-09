@@ -52,14 +52,21 @@ impl<State: 'static> App<State> {
             } else {
                 tracing::error!("[App::run] on Android without `gizmo_app::android::set_app`");
             }
-            builder.build().map_err(crate::AppError::EventLoopCreation)?
+            builder
+                .build()
+                .map_err(crate::AppError::EventLoopCreation)?
         };
         // A game on a phone or a tablet fills the screen: the system bars (a tablet's taskbar
         // among them) are hidden unless the game asks for `Windowed`. Inserted, not assumed, so a
         // game that reads the mode to toggle it reads what the screen shows.
         #[cfg(target_os = "android")]
-        if self.world.get_resource::<gizmo_core::window::WindowMode>().is_none() {
-            self.world.insert_resource(gizmo_core::window::WindowMode::Fullscreen);
+        if self
+            .world
+            .get_resource::<gizmo_core::window::WindowMode>()
+            .is_none()
+        {
+            self.world
+                .insert_resource(gizmo_core::window::WindowMode::Fullscreen);
         }
         let mut builder = WindowAttributes::default().with_title(&self.window_title);
         // In the browser the page decides the canvas's size: it is styled 100 % of the page below,
@@ -116,7 +123,9 @@ impl<State: 'static> App<State> {
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let ran = event_loop.run_app(&mut self).map_err(crate::AppError::EventLoop);
+            let ran = event_loop
+                .run_app(&mut self)
+                .map_err(crate::AppError::EventLoop);
             // The frame still on the render thread is finished here, on this thread, before
             // anything else of the app is dropped: a panic in it is raised now, as any draw's
             // panic is at a sync point — dropping the pipeline joins the thread and has to discard
@@ -177,7 +186,9 @@ impl<State: 'static> App<State> {
     /// `self.window` is `None`. A build that panicked panics here, with its message.
     #[cfg(not(target_arch = "wasm32"))]
     fn try_finish_init(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(pending) = self.pending_init.as_mut() else { return };
+        let Some(pending) = self.pending_init.as_mut() else {
+            return;
+        };
         let mut renderer = match pending.built.try_recv() {
             Ok(renderer) => renderer,
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
@@ -194,7 +205,9 @@ impl<State: 'static> App<State> {
                 panic!("building the renderer failed: {message}")
             }
         };
-        let Some(pending) = self.pending_init.take() else { return };
+        let Some(pending) = self.pending_init.take() else {
+            return;
+        };
         let had_surface = pending.surface.is_some();
         renderer.attach_surface(pending.instance, pending.surface);
         if !had_surface && pending.on_screen {
@@ -214,7 +227,12 @@ impl<State: 'static> App<State> {
     /// may have changed while the renderer was made, and the `Resized` that said so found none to
     /// resize — and the first frame asked for. Both paths' end: the native build thread's and the web's
     /// `spawn_local`.
-    fn complete_initialize(&mut self, window: Arc<winit::window::Window>, renderer: Renderer, event_loop: &ActiveEventLoop) {
+    fn complete_initialize(
+        &mut self,
+        window: Arc<winit::window::Window>,
+        renderer: Renderer,
+        event_loop: &ActiveEventLoop,
+    ) {
         if let Err(e) = self.finish_initialize(window.clone(), renderer) {
             tracing::error!("App initialization failed: {}", e);
             self.init_error = Some(e);
@@ -234,7 +252,9 @@ impl<State: 'static> App<State> {
             r.size
         });
         if let Some(effective) = effective {
-            let mut info = self.world.get_resource_mut_or_default::<gizmo_core::window::WindowInfo>();
+            let mut info = self
+                .world
+                .get_resource_mut_or_default::<gizmo_core::window::WindowInfo>();
             info.width = effective.width as f32;
             info.height = effective.height as f32;
         }
@@ -322,7 +342,8 @@ impl<State: 'static> App<State> {
 
         #[cfg(feature = "egui")]
         let painter = {
-            let (editor, painter) = EguiContext::new(&renderer.device, renderer.config.format, &window, 1);
+            let (editor, painter) =
+                EguiContext::new(&renderer.device, renderer.config.format, &window, 1);
             self.editor = Some(editor);
             tracing::debug!("[App] egui overlay context initialized");
             painter
@@ -353,7 +374,11 @@ impl<State: 'static> App<State> {
             stage,
         };
         #[cfg(not(target_arch = "wasm32"))]
-        let gpu = if threaded { FramePipeline::threaded(side) } else { FramePipeline::inline(side) };
+        let gpu = if threaded {
+            FramePipeline::threaded(side)
+        } else {
+            FramePipeline::inline(side)
+        };
         #[cfg(target_arch = "wasm32")]
         let gpu = FramePipeline::inline(side);
         tracing::info!(render_thread = gpu.is_threaded(), "[App] draw side ready");
@@ -395,7 +420,8 @@ impl<State: 'static> App<State> {
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 fn system_clipboard() -> gizmo_core::window::Clipboard {
     let board = std::sync::Arc::new(std::sync::Mutex::new(None::<arboard::Clipboard>));
-    let open = |b: &std::sync::Mutex<Option<arboard::Clipboard>>, f: &mut dyn FnMut(&mut arboard::Clipboard)| {
+    let open = |b: &std::sync::Mutex<Option<arboard::Clipboard>>,
+                f: &mut dyn FnMut(&mut arboard::Clipboard)| {
         let Ok(mut held) = b.lock() else { return };
         if held.is_none() {
             match arboard::Clipboard::new() {
@@ -414,22 +440,34 @@ fn system_clipboard() -> gizmo_core::window::Clipboard {
     gizmo_core::window::Clipboard::new(
         move || {
             let mut out = None;
-            open(&board, &mut |c| out = c.get_text().map_err(|error| tracing::debug!(%error, "[App] no text on the clipboard")).ok());
+            open(&board, &mut |c| {
+                out = c
+                    .get_text()
+                    .map_err(|error| tracing::debug!(%error, "[App] no text on the clipboard"))
+                    .ok()
+            });
             out
         },
-        move |text| open(&w, &mut |c| {
-            if let Err(error) = c.set_text(text.to_string()) {
-                tracing::warn!(%error, "[App] the clipboard would not take the text");
-            }
-        }),
+        move |text| {
+            open(&w, &mut |c| {
+                if let Err(error) = c.set_text(text.to_string()) {
+                    tracing::warn!(%error, "[App] the clipboard would not take the text");
+                }
+            })
+        },
     )
 }
 
 impl<State: 'static> ApplicationHandler for App<State> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        self.world.insert_resource(gizmo_core::window::WindowVisibility::new(false));
+        self.world
+            .insert_resource(gizmo_core::window::WindowVisibility::new(false));
         #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
-        if self.world.get_resource::<gizmo_core::window::Clipboard>().is_none() {
+        if self
+            .world
+            .get_resource::<gizmo_core::window::Clipboard>()
+            .is_none()
+        {
             self.world.insert_resource(system_clipboard());
         }
         // Back while the renderer is being built: it is given a new surface when it is done.
@@ -511,7 +549,8 @@ impl<State: 'static> ApplicationHandler for App<State> {
     /// outlive it. Nothing is drawn until `resumed` makes another.
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
         // (Android: in the background — the game can no longer be seen)
-        self.world.insert_resource(gizmo_core::window::WindowVisibility::new(true));
+        self.world
+            .insert_resource(gizmo_core::window::WindowVisibility::new(true));
         // Gone while the renderer is being built: its surface goes now, which the build never touches.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(pending) = self.pending_init.as_mut() {
@@ -571,11 +610,21 @@ fn on_requested_monitor(
     event_loop: &winit::event_loop::ActiveEventLoop,
     attrs: winit::window::WindowAttributes,
 ) -> Option<winit::window::WindowAttributes> {
-    let Ok(wanted) = std::env::var("GIZMO_MONITOR") else { return Some(attrs) };
-    match event_loop.available_monitors().find(|m| m.name().is_some_and(|n| n.contains(&wanted))) {
-        Some(monitor) => Some(attrs.with_fullscreen(Some(winit::window::Fullscreen::Borderless(Some(monitor))))),
+    let Ok(wanted) = std::env::var("GIZMO_MONITOR") else {
+        return Some(attrs);
+    };
+    match event_loop
+        .available_monitors()
+        .find(|m| m.name().is_some_and(|n| n.contains(&wanted)))
+    {
+        Some(monitor) => {
+            Some(attrs.with_fullscreen(Some(winit::window::Fullscreen::Borderless(Some(monitor)))))
+        }
         None => {
-            let names: Vec<String> = event_loop.available_monitors().filter_map(|m| m.name()).collect();
+            let names: Vec<String> = event_loop
+                .available_monitors()
+                .filter_map(|m| m.name())
+                .collect();
             tracing::error!("[App] GIZMO_MONITOR={wanted}: no monitor by that name (there are {names:?}); not opening a window");
             eprintln!("GIZMO_MONITOR={wanted}: no monitor by that name (there are {names:?}); not opening a window");
             None

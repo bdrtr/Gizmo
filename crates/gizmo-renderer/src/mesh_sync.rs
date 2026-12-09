@@ -81,12 +81,19 @@ pub fn describe_meshes(world: &mut World) {
             .query_since::<(Entity, &Mesh), Or<Changed<Mesh>, Without<DescribedMesh>>>(since)
             .iter()
             .filter_map(|(e, mesh)| {
-                let d = decide(&mesh.source, sources.get(e).is_some(), described.get(e).map(|d| d.0.as_str()));
+                let d = decide(
+                    &mesh.source,
+                    sources.get(e).is_some(),
+                    described.get(e).map(|d| d.0.as_str()),
+                );
                 (d != Describe::Nothing).then(|| (e, mesh.source.clone(), d))
             })
             .collect()
     };
-    world.insert_resource(MeshDescribeTick { world: world.id(), tick: now });
+    world.insert_resource(MeshDescribeTick {
+        world: world.id(),
+        tick: now,
+    });
     for (entity, source, describe) in work {
         match describe {
             Describe::Write => world.add_component(entity, MeshSource(source.clone())),
@@ -121,7 +128,12 @@ pub fn undescribed_meshes(world: &World) -> Vec<Entity> {
                 .map(|(e, _)| e)
                 .filter(|e| lod_descs.get(*e).is_none()),
         )
-        .filter(|e| !gizmo_core::component::is_editor_only(markers.get(*e).is_some(), names.get(*e).map(|n| n.0.as_str())))
+        .filter(|e| {
+            !gizmo_core::component::is_editor_only(
+                markers.get(*e).is_some(),
+                names.get(*e).map(|n| n.0.as_str()),
+            )
+        })
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect()
@@ -137,14 +149,41 @@ mod tests {
     #[test]
     fn a_built_mesh_is_described_by_its_own_name() {
         for key in [
-            "sphere_0.5_20_20", "plane_10", "plane_4_8", "circle_1.5_32", "cylinder_0.25_2_24", "cone_1_2_12",
-            "torus_1_0.25_24_12", "capsule_0.5_1_8_16", "sprite_quad_2_1", "tetrahedron_1", "conical_frustum_1_0.5_2_16",
-            "standard_cube", "sphere", "obj:models/rock.obj", "gltf_mesh_assets/car.glb_Body_p0",
+            "sphere_0.5_20_20",
+            "plane_10",
+            "plane_4_8",
+            "circle_1.5_32",
+            "cylinder_0.25_2_24",
+            "cone_1_2_12",
+            "torus_1_0.25_24_12",
+            "capsule_0.5_1_8_16",
+            "sprite_quad_2_1",
+            "tetrahedron_1",
+            "conical_frustum_1_0.5_2_16",
+            "standard_cube",
+            "sphere",
+            "obj:models/rock.obj",
+            "gltf_mesh_assets/car.glb_Body_p0",
         ] {
-            assert!(AssetManager::rebuilds_mesh(key), "{key} is built again and was not recognised");
+            assert!(
+                AssetManager::rebuilds_mesh(key),
+                "{key} is built again and was not recognised"
+            );
         }
-        for key in ["extrusion_6", "sweep_4_12", "editor_grid", "terrain:hm.png", "sphere_0.5_20", "sphere_x_1_1", "sphere_1_0_8", "cylinder_1_2_nan"] {
-            assert!(!AssetManager::rebuilds_mesh(key), "{key} is not a key anything builds from");
+        for key in [
+            "extrusion_6",
+            "sweep_4_12",
+            "editor_grid",
+            "terrain:hm.png",
+            "sphere_0.5_20",
+            "sphere_x_1_1",
+            "sphere_1_0_8",
+            "cylinder_1_2_nan",
+        ] {
+            assert!(
+                !AssetManager::rebuilds_mesh(key),
+                "{key} is not a key anything builds from"
+            );
         }
     }
 
@@ -157,10 +196,22 @@ mod tests {
         // A key already there when first seen (a scene's, a game's) stays.
         assert_eq!(decide("sphere_1_16_16", true, None), Describe::Adopt);
         // Unchanged: nothing.
-        assert_eq!(decide("sphere_1_16_16", true, Some("sphere_1_16_16")), Describe::Nothing);
+        assert_eq!(
+            decide("sphere_1_16_16", true, Some("sphere_1_16_16")),
+            Describe::Nothing
+        );
         // Swapped for another buildable mesh: the key follows; for an unbuildable one: it goes.
-        assert_eq!(decide("cone_1_2_12", true, Some("sphere_1_16_16")), Describe::Write);
-        assert_eq!(decide("extrusion_6", true, Some("sphere_1_16_16")), Describe::Clear);
-        assert_eq!(decide("extrusion_6", false, Some("sphere_1_16_16")), Describe::Adopt);
+        assert_eq!(
+            decide("cone_1_2_12", true, Some("sphere_1_16_16")),
+            Describe::Write
+        );
+        assert_eq!(
+            decide("extrusion_6", true, Some("sphere_1_16_16")),
+            Describe::Clear
+        );
+        assert_eq!(
+            decide("extrusion_6", false, Some("sphere_1_16_16")),
+            Describe::Adopt
+        );
     }
 }

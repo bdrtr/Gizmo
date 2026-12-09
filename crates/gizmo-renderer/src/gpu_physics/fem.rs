@@ -152,19 +152,25 @@ impl GpuFemSystem {
         use crate::descriptors::{buffer_entry, compute_pipeline, whole_buffer_entries};
         use wgpu::BufferBindingType::{Storage, Uniform};
         let compute = wgpu::ShaderStages::COMPUTE;
-        let compute_bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            entries: &[
-                buffer_entry(0, compute, Uniform),
-                buffer_entry(1, compute, Storage { read_only: false }),
-                buffer_entry(2, compute, Storage { read_only: true }),
-                buffer_entry(3, compute, Storage { read_only: true }),
-            ],
-            label: Some("fem_compute_layout"),
-        });
+        let compute_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                entries: &[
+                    buffer_entry(0, compute, Uniform),
+                    buffer_entry(1, compute, Storage { read_only: false }),
+                    buffer_entry(2, compute, Storage { read_only: true }),
+                    buffer_entry(3, compute, Storage { read_only: true }),
+                ],
+                label: Some("fem_compute_layout"),
+            });
 
         let compute_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             layout: &compute_bind_group_layout,
-            entries: &whole_buffer_entries(&[&params_buffer, &nodes_buffer, &elements_buffer, &colliders_buffer]),
+            entries: &whole_buffer_entries(&[
+                &params_buffer,
+                &nodes_buffer,
+                &elements_buffer,
+                &colliders_buffer,
+            ]),
             label: Some("fem_compute_bind_group"),
         });
 
@@ -179,7 +185,9 @@ impl GpuFemSystem {
             immediate_size: 0,
         });
 
-        let stage = |label: &str, entry: &str| compute_pipeline(device, label, &pipeline_layout, &compute_shader, entry);
+        let stage = |label: &str, entry: &str| {
+            compute_pipeline(device, label, &pipeline_layout, &compute_shader, entry)
+        };
         let pipeline_clear = stage("FEM Clear Forces", "clear_forces");
         let pipeline_stress = stage("FEM Compute Stress", "compute_stress");
         let pipeline_integrate = stage("FEM Integrate", "integrate");

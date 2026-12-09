@@ -37,9 +37,16 @@ fn a_target_is_reached_in_one_step_and_held_exactly() {
     world.add_component(b, goal);
     step(&mut world);
     let t = *world.query::<&Transform>().get(b).unwrap();
-    assert_eq!((t.position, t.rotation), (goal.position, goal.rotation), "not exactly on the target");
+    assert_eq!(
+        (t.position, t.rotation),
+        (goal.position, goal.rotation),
+        "not exactly on the target"
+    );
     let v = *world.query::<&Velocity>().get(b).unwrap();
-    assert!((v.angular.x - 0.15 / DT).abs() < 1e-2, "the step's velocity is the motion: {v:?}");
+    assert!(
+        (v.angular.x - 0.15 / DT).abs() < 1e-2,
+        "the step's velocity is the motion: {v:?}"
+    );
     // Held: many steps later, still exactly there, not moving.
     for _ in 0..60 {
         step(&mut world);
@@ -54,7 +61,10 @@ fn a_target_is_reached_in_one_step_and_held_exactly() {
     world.add_component(ball, RigidBody::new(1.0, true));
     world.add_component(ball, Velocity::default());
     world.add_component(ball, Collider::sphere(0.2));
-    world.add_component(ball, KinematicTarget::new(Vec3::new(20.0, 5.0, 0.0), Quat::IDENTITY));
+    world.add_component(
+        ball,
+        KinematicTarget::new(Vec3::new(20.0, 5.0, 0.0), Quat::IDENTITY),
+    );
     for _ in 0..60 {
         step(&mut world);
     }
@@ -79,7 +89,10 @@ fn a_tilting_board_rolls_the_ball_on_it_downhill() {
     // Tilt about z by up to 8°, a little each step (a mouse moving), so +x goes down.
     for i in 1..=120 {
         let angle = -(8f32.to_radians()) * (i as f32 / 120.0);
-        world.add_component(b, KinematicTarget::new(Vec3::ZERO, Quat::from_rotation_z(angle)));
+        world.add_component(
+            b,
+            KinematicTarget::new(Vec3::ZERO, Quat::from_rotation_z(angle)),
+        );
         step(&mut world);
     }
     for _ in 0..60 {
@@ -89,7 +102,10 @@ fn a_tilting_board_rolls_the_ball_on_it_downhill() {
     assert!(p.x > 0.5, "the ball did not roll downhill: {p:?}");
     // Still on the board's surface: the surface at x is at -x·tan(8°) + 0.1, plus the radius.
     let surface = -p.x * 8f32.to_radians().tan() + 0.1 + 0.2;
-    assert!((p.y - surface).abs() < 0.08, "the ball left the board: {p:?} (surface {surface})");
+    assert!(
+        (p.y - surface).abs() < 0.08,
+        "the ball left the board: {p:?} (surface {surface})"
+    );
 }
 
 /// A board made of tiles with a gap (`Collider::compound`): a ball over a tile rests on it, a
@@ -98,7 +114,12 @@ fn a_tilting_board_rolls_the_ball_on_it_downhill() {
 fn a_compound_board_holds_a_ball_on_a_tile_and_drops_one_through_the_gap() {
     let mut world = World::new();
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
-    let tile = |x: f32| (Transform::new(Vec3::new(x, -0.1, 0.0)), Collider::box_collider(Vec3::new(0.5, 0.1, 0.5)));
+    let tile = |x: f32| {
+        (
+            Transform::new(Vec3::new(x, -0.1, 0.0)),
+            Collider::box_collider(Vec3::new(0.5, 0.1, 0.5)),
+        )
+    };
     let board = world.spawn();
     world.add_component(board, Transform::new(Vec3::ZERO));
     world.add_component(board, RigidBody::new_kinematic());
@@ -119,9 +140,19 @@ fn a_compound_board_holds_a_ball_on_a_tile_and_drops_one_through_the_gap() {
     for _ in 0..120 {
         step(&mut world);
     }
-    let y = |w: &World, e: gizmo_core::entity::Entity| w.query::<&Transform>().get(e).unwrap().position.y;
-    assert!((y(&world, on_tile) - 0.3).abs() < 0.05, "on the tile: {}", y(&world, on_tile));
-    assert!(y(&world, over_gap) < -1.0, "through the gap: {}", y(&world, over_gap));
+    let y = |w: &World, e: gizmo_core::entity::Entity| {
+        w.query::<&Transform>().get(e).unwrap().position.y
+    };
+    assert!(
+        (y(&world, on_tile) - 0.3).abs() < 0.05,
+        "on the tile: {}",
+        y(&world, on_tile)
+    );
+    assert!(
+        y(&world, over_gap) < -1.0,
+        "through the gap: {}",
+        y(&world, over_gap)
+    );
 }
 
 /// A ball with CCD rolling down a floor of seventeen box tiles (one compound) goes nearly as far
@@ -144,10 +175,16 @@ fn a_ball_rolls_across_tile_seams_as_on_one_slab() {
         world.add_component(board, RigidBody::new_static());
         let floor = if tiles {
             Collider::compound((-8..=8).map(|x| {
-                (Transform::new(Vec3::new(x as f32, -0.1, 0.0)), Collider::box_collider(Vec3::new(0.5, 0.1, 0.5)))
+                (
+                    Transform::new(Vec3::new(x as f32, -0.1, 0.0)),
+                    Collider::box_collider(Vec3::new(0.5, 0.1, 0.5)),
+                )
             }))
         } else {
-            Collider::compound([(Transform::new(Vec3::new(0.0, -0.1, 0.0)), Collider::box_collider(Vec3::new(8.5, 0.1, 0.5)))])
+            Collider::compound([(
+                Transform::new(Vec3::new(0.0, -0.1, 0.0)),
+                Collider::box_collider(Vec3::new(8.5, 0.1, 0.5)),
+            )])
         };
         world.add_component(board, floor);
         let ball = world.spawn();
@@ -166,8 +203,14 @@ fn a_ball_rolls_across_tile_seams_as_on_one_slab() {
     };
     let (slab, tiles) = (run(false), run(true));
     let analytic = 0.5 * 9.81 * 0.16f32.sin() * 5.0 / 7.0 * 4.0;
-    assert!((slab - analytic).abs() < 0.1 * analytic, "slab {slab} vs analytic {analytic}");
-    assert!((tiles - slab).abs() < 0.03 * slab, "tiles {tiles} vs slab {slab}");
+    assert!(
+        (slab - analytic).abs() < 0.1 * analytic,
+        "slab {slab} vs analytic {analytic}"
+    );
+    assert!(
+        (tiles - slab).abs() < 0.03 * slab,
+        "tiles {tiles} vs slab {slab}"
+    );
 }
 
 /// **A kinematic body moved by its `Transform` alone** — an animation's write, a script's — is
@@ -182,26 +225,49 @@ fn a_kinematic_body_moved_by_its_transform_is_carried_there_and_stops() {
     let b = board(&mut world);
     step(&mut world);
     let goal = Vec3::new(0.3, 0.0, 0.0);
-    world.query_mut::<&mut Transform>().get_mut(b).unwrap().position = goal;
+    world
+        .query_mut::<&mut Transform>()
+        .get_mut(b)
+        .unwrap()
+        .position = goal;
     step(&mut world);
     let t = *world.query::<&Transform>().get(b).unwrap();
     assert_eq!(t.position, goal, "not exactly where it was moved");
     let v = *world.query::<&Velocity>().get(b).unwrap();
-    assert!((v.linear.x - 0.3 / DT).abs() < 1e-2, "the step's velocity is the move: {v:?}");
+    assert!(
+        (v.linear.x - 0.3 / DT).abs() < 1e-2,
+        "the step's velocity is the move: {v:?}"
+    );
     step(&mut world);
     let t = *world.query::<&Transform>().get(b).unwrap();
     assert_eq!(t.position, goal, "it drifted on past where it was moved");
-    assert_eq!(world.query::<&Velocity>().get(b).unwrap().linear, Vec3::ZERO, "it did not stop");
+    assert_eq!(
+        world.query::<&Velocity>().get(b).unwrap().linear,
+        Vec3::ZERO,
+        "it did not stop"
+    );
 
     // A kinematic body driven by its velocity keeps it.
     let rolling = board(&mut world);
-    world.query_mut::<&mut Transform>().get_mut(rolling).unwrap().position = Vec3::new(0.0, 5.0, 0.0);
-    world.query_mut::<&mut Velocity>().get_mut(rolling).unwrap().linear = Vec3::new(1.0, 0.0, 0.0);
+    world
+        .query_mut::<&mut Transform>()
+        .get_mut(rolling)
+        .unwrap()
+        .position = Vec3::new(0.0, 5.0, 0.0);
+    world
+        .query_mut::<&mut Velocity>()
+        .get_mut(rolling)
+        .unwrap()
+        .linear = Vec3::new(1.0, 0.0, 0.0);
     for _ in 0..12 {
         step(&mut world);
     }
     let x = world.query::<&Transform>().get(rolling).unwrap().position.x;
-    assert!((x - 12.0 * DT).abs() < 1e-4, "a velocity-driven kinematic body moved {x}, not {}", 12.0 * DT);
+    assert!(
+        (x - 12.0 * DT).abs() < 1e-4,
+        "a velocity-driven kinematic body moved {x}, not {}",
+        12.0 * DT
+    );
 }
 
 /// The marble maze again, tilted by writing the board's `Transform` a little each step as an
@@ -222,7 +288,11 @@ fn a_board_tilted_by_its_transform_rolls_the_ball_on_it_downhill() {
     }
     for i in 1..=120 {
         let angle = -(8f32.to_radians()) * (i as f32 / 120.0);
-        world.query_mut::<&mut Transform>().get_mut(b).unwrap().rotation = Quat::from_rotation_z(angle);
+        world
+            .query_mut::<&mut Transform>()
+            .get_mut(b)
+            .unwrap()
+            .rotation = Quat::from_rotation_z(angle);
         step(&mut world);
     }
     for _ in 0..60 {
@@ -231,7 +301,10 @@ fn a_board_tilted_by_its_transform_rolls_the_ball_on_it_downhill() {
     let p = world.query::<&Transform>().get(ball).unwrap().position;
     assert!(p.x > 0.5, "the ball did not roll downhill: {p:?}");
     let surface = -p.x * 8f32.to_radians().tan() + 0.1 + 0.2;
-    assert!((p.y - surface).abs() < 0.08, "the ball left the board: {p:?} (surface {surface})");
+    assert!(
+        (p.y - surface).abs() < 0.08,
+        "the ball left the board: {p:?} (surface {surface})"
+    );
 }
 
 /// **A teleport is a move with its target set too.** A kinematic body moved by its `Transform` alone
@@ -245,7 +318,11 @@ fn a_kinematic_body_moved_with_its_target_set_too_teleports() {
     let b = board(&mut world);
     step(&mut world);
     let away = Vec3::new(30.0, 0.0, 0.0);
-    world.query_mut::<&mut Transform>().get_mut(b).unwrap().position = away;
+    world
+        .query_mut::<&mut Transform>()
+        .get_mut(b)
+        .unwrap()
+        .position = away;
     world.add_component(b, KinematicTarget::new(away, Quat::IDENTITY));
     step(&mut world);
     assert_eq!(world.query::<&Transform>().get(b).unwrap().position, away);

@@ -17,22 +17,41 @@ const TILT: f32 = 12.0;
 /// from a wall running down the slope and drifting into it at `drift` m/s (`None`: no wall).
 fn rolled(ccd: bool, wall_gap: Option<f32>, drift: f32) -> f32 {
     let t = TILT.to_radians();
-    let mut world = PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81 * t.cos(), 9.81 * t.sin()));
+    let mut world =
+        PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81 * t.cos(), 9.81 * t.sin()));
     let mut floor = RigidBody::new_static();
     floor.wake_up();
-    world.add_body(BodyHandle::from_id(1), floor, Transform::new(Vec3::new(0.0, -0.05, 0.0)), Velocity::default(), Collider::box_collider(Vec3::new(5.0, 0.05, 5.0)));
+    world.add_body(
+        BodyHandle::from_id(1),
+        floor,
+        Transform::new(Vec3::new(0.0, -0.05, 0.0)),
+        Velocity::default(),
+        Collider::box_collider(Vec3::new(5.0, 0.05, 5.0)),
+    );
     let r = 0.05;
     if let Some(gap) = wall_gap {
         let mut wall = RigidBody::new_static();
         wall.wake_up();
-        world.add_body(BodyHandle::from_id(3), wall, Transform::new(Vec3::new(r + gap + 0.05, 0.08, 0.0)), Velocity::default(), Collider::box_collider(Vec3::new(0.05, 0.08, 5.0)));
+        world.add_body(
+            BodyHandle::from_id(3),
+            wall,
+            Transform::new(Vec3::new(r + gap + 0.05, 0.08, 0.0)),
+            Velocity::default(),
+            Collider::box_collider(Vec3::new(0.05, 0.08, 5.0)),
+        );
     }
     let col = Collider::sphere(r);
     let mut rb = RigidBody::new(0.08, true);
     rb.ccd_enabled = ccd;
     rb.update_inertia_from_collider(&col);
     rb.wake_up();
-    world.add_body(BodyHandle::from_id(2), rb, Transform::new(Vec3::new(0.0, r, 0.0)), Velocity::new(Vec3::new(drift, 0.0, 0.0)), col);
+    world.add_body(
+        BodyHandle::from_id(2),
+        rb,
+        Transform::new(Vec3::new(0.0, r, 0.0)),
+        Velocity::new(Vec3::new(drift, 0.0, 0.0)),
+        col,
+    );
     let ball = world.entities.iter().position(|e| e.id() == 2).unwrap();
     for _ in 0..60 {
         world.step(1.0 / 60.0).unwrap();
@@ -52,5 +71,8 @@ fn a_ccd_ball_beside_a_wall_rolls_down() {
 #[test]
 fn ccd_does_not_slow_a_rolling_ball() {
     let (plain, ccd) = (rolled(false, None, 0.0), rolled(true, None, 0.0));
-    assert!(ccd > plain * 0.97, "a CCD ball rolled {ccd:.3} m, a plain one {plain:.3} m");
+    assert!(
+        ccd > plain * 0.97,
+        "a CCD ball rolled {ccd:.3} m, a plain one {plain:.3} m"
+    );
 }

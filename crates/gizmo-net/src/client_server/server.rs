@@ -1,5 +1,7 @@
 use super::error::NetError;
-use super::protocol::{connection_config, ClientChannel, ClientMessage, ServerChannel, ServerMessage, PROTOCOL_ID};
+use super::protocol::{
+    connection_config, ClientChannel, ClientMessage, ServerChannel, ServerMessage, PROTOCOL_ID,
+};
 use renet::RenetServer;
 use renet_netcode::{NetcodeServerTransport, ServerAuthentication, ServerConfig};
 use std::net::UdpSocket;
@@ -78,14 +80,23 @@ impl NetworkServer {
     /// [`receive`](Self::receive) and the client's pair) are what a game needed and did not have:
     /// talking to a client meant depending on `renet` and a serializer itself, picking channel
     /// numbers and a byte format, and keeping both ends in agreement by hand.
-    pub fn send(&mut self, client_id: u64, channel: ServerChannel, message: &ServerMessage) -> Result<(), NetError> {
+    pub fn send(
+        &mut self,
+        client_id: u64,
+        channel: ServerChannel,
+        message: &ServerMessage,
+    ) -> Result<(), NetError> {
         let bytes = message.encode()?;
         self.server.send_message(client_id, channel, bytes);
         Ok(())
     }
 
     /// Queues `message` for every connected client on `channel`.
-    pub fn broadcast(&mut self, channel: ServerChannel, message: &ServerMessage) -> Result<(), NetError> {
+    pub fn broadcast(
+        &mut self,
+        channel: ServerChannel,
+        message: &ServerMessage,
+    ) -> Result<(), NetError> {
         let bytes = message.encode()?;
         self.server.broadcast_message(channel, bytes);
         Ok(())
@@ -95,7 +106,10 @@ impl NetworkServer {
     /// with a warning.
     pub fn receive(&mut self, client_id: u64) -> Vec<ClientMessage> {
         let mut out = Vec::new();
-        while let Some(bytes) = self.server.receive_message(client_id, ClientChannel::Command) {
+        while let Some(bytes) = self
+            .server
+            .receive_message(client_id, ClientChannel::Command)
+        {
             out.extend(ClientMessage::decode(&bytes));
         }
         out
@@ -113,7 +127,8 @@ mod frame_drive_tests {
                 let mut end = line.len();
                 let mut i = 0;
                 while i + 1 < bytes.len() {
-                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':') {
+                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':')
+                    {
                         end = i;
                         break;
                     }

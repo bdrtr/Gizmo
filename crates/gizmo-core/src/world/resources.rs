@@ -34,7 +34,10 @@ pub(crate) struct ResourceCell {
 
 impl ResourceCell {
     fn new(value: Box<dyn std::any::Any + Send + Sync>, tick: u32) -> Self {
-        Self { value: RwLock::new(value), changed: AtomicU32::new(tick) }
+        Self {
+            value: RwLock::new(value),
+            changed: AtomicU32::new(tick),
+        }
     }
 
     fn changed(&self) -> u32 {
@@ -175,9 +178,21 @@ impl World {
     /// The world's own two — its entity allocator and its command queue, which `World::new` puts
     /// in every world and which say which ids are alive *here* — never move, whatever `take` says:
     /// moved, the other world's ids would be read against this one's allocator.
-    pub fn move_resources_to(&mut self, other: &mut World, take: impl Fn(TypeId) -> bool) -> Vec<TypeId> {
-        let own = [TypeId::of::<crate::entity::allocator::Entities>(), TypeId::of::<crate::commands::CommandQueue>()];
-        let types: Vec<TypeId> = self.resources.keys().copied().filter(|t| !own.contains(t) && take(*t)).collect();
+    pub fn move_resources_to(
+        &mut self,
+        other: &mut World,
+        take: impl Fn(TypeId) -> bool,
+    ) -> Vec<TypeId> {
+        let own = [
+            TypeId::of::<crate::entity::allocator::Entities>(),
+            TypeId::of::<crate::commands::CommandQueue>(),
+        ];
+        let types: Vec<TypeId> = self
+            .resources
+            .keys()
+            .copied()
+            .filter(|t| !own.contains(t) && take(*t))
+            .collect();
         for type_id in &types {
             if let Some(cell) = self.resources.remove(type_id) {
                 cell.changed.store(other.tick, Ordering::Relaxed);
@@ -281,7 +296,9 @@ impl World {
     /// frame's reference tick, as `Changed<T>` does for components.
     #[must_use]
     pub fn resource_change_tick<T: 'static>(&self) -> Option<u32> {
-        self.resources.get(&TypeId::of::<T>()).map(ResourceCell::changed)
+        self.resources
+            .get(&TypeId::of::<T>())
+            .map(ResourceCell::changed)
     }
 
     /// Whether resource `T` was written since this frame's reference tick
@@ -289,14 +306,18 @@ impl World {
     /// `false` when there is no `T`.
     #[must_use]
     pub fn is_resource_changed<T: 'static>(&self) -> bool {
-        self.resource_change_tick::<T>().is_some_and(|tick| tick > self.change_ref_tick)
+        self.resource_change_tick::<T>()
+            .is_some_and(|tick| tick > self.change_ref_tick)
     }
 
     /// Removes a global Resource from the ECS entirely and returns its ownership
     pub fn remove_resource<T: 'static>(&mut self) -> Option<T> {
         let type_id = TypeId::of::<T>();
         let Some(cell) = self.resources.remove(&type_id) else {
-            tracing::trace!(resource = std::any::type_name::<T>(), "remove_resource: not present");
+            tracing::trace!(
+                resource = std::any::type_name::<T>(),
+                "remove_resource: not present"
+            );
             return None;
         };
         // Poisoned RwLock: a previous holder panicked. The original code swallowed this
@@ -404,11 +425,23 @@ mod tests {
         play.insert_resource(String::from("play"));
         let moved = host.move_resources_to(&mut play, |t| t == TypeId::of::<String>());
         assert_eq!(moved, vec![TypeId::of::<String>()]);
-        assert_eq!(play.get_resource::<String>().map(|s| s.clone()).as_deref(), Some("host"), "replaced the play world's own");
+        assert_eq!(
+            play.get_resource::<String>().map(|s| s.clone()).as_deref(),
+            Some("host"),
+            "replaced the play world's own"
+        );
         assert!(host.get_resource::<String>().is_none());
-        assert_eq!(host.get_resource::<u32>().map(|v| *v), Some(1), "the rest stay");
+        assert_eq!(
+            host.get_resource::<u32>().map(|v| *v),
+            Some(1),
+            "the rest stay"
+        );
         play.move_resources_to(&mut host, |t| moved.contains(&t));
-        assert_eq!(host.get_resource::<String>().map(|s| s.clone()).as_deref(), Some("host"), "and come back");
+        assert_eq!(
+            host.get_resource::<String>().map(|s| s.clone()).as_deref(),
+            Some("host"),
+            "and come back"
+        );
         // The world's own never move, even when asked for everything.
         let everything = host.move_resources_to(&mut play, |_| true);
         assert!(!everything.contains(&TypeId::of::<crate::entity::allocator::Entities>()));

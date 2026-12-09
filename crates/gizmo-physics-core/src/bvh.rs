@@ -375,7 +375,9 @@ impl BvhTree {
         let mut stack = Vec::with_capacity(32);
         stack.push(0usize);
         while let Some(i) = stack.pop() {
-            let Some(node) = self.nodes.get(i) else { continue };
+            let Some(node) = self.nodes.get(i) else {
+                continue;
+            };
             if !node.aabb.intersects(query) {
                 continue;
             }

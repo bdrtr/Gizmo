@@ -59,7 +59,11 @@ impl MaterialPacker {
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
             ],
@@ -77,14 +81,26 @@ impl MaterialPacker {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
                 }),
-                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    ..Default::default()
+                },
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
@@ -114,12 +130,28 @@ impl MaterialPacker {
     /// The ORM texture of an occlusion map and a metallic-roughness map (white for either a material
     /// does not have): red the occlusion, green and blue the metallic-roughness map's, at the size
     /// of the larger, mipmapped.
-    pub(crate) fn orm(&self, device: &wgpu::Device, queue: &wgpu::Queue, occlusion: &wgpu::TextureView, metallic_roughness: &wgpu::TextureView) -> wgpu::TextureView {
+    pub(crate) fn orm(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        occlusion: &wgpu::TextureView,
+        metallic_roughness: &wgpu::TextureView,
+    ) -> wgpu::TextureView {
         let (width, height) = largest(&[occlusion, metallic_roughness]);
         let texture = target(device, "material_orm", width, height, 1, ORM_FORMAT);
         let mips = mip_level_count(width, height);
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("material_orm") });
-        self.draw(device, &mut encoder, &self.orm, (occlusion, metallic_roughness), &texture, 0, (width, height));
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("material_orm"),
+        });
+        self.draw(
+            device,
+            &mut encoder,
+            &self.orm,
+            (occlusion, metallic_roughness),
+            &texture,
+            0,
+            (width, height),
+        );
         self.orm_mips.record(device, &mut encoder, &texture, mips);
         queue.submit(Some(encoder.finish()));
         texture.create_view(&wgpu::TextureViewDescriptor::default())
@@ -128,20 +160,48 @@ impl MaterialPacker {
     /// A surface's own textures as the layers of one array, each drawn at the size of the largest,
     /// mipmapped: at least two layers, the last repeated, since an array of one is a plain 2D texture
     /// to WebGL2 and cannot be bound where an array is declared.
-    pub(crate) fn layers(&self, device: &wgpu::Device, queue: &wgpu::Queue, sources: &[&wgpu::TextureView]) -> wgpu::TextureView {
-        assert!(!sources.is_empty(), "a surface's texture array has at least one source");
+    pub(crate) fn layers(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        sources: &[&wgpu::TextureView],
+    ) -> wgpu::TextureView {
+        assert!(
+            !sources.is_empty(),
+            "a surface's texture array has at least one source"
+        );
         let (width, height) = largest(sources);
         let count = sources.len().max(2) as u32;
-        let texture = target(device, "surface_textures", width, height, count, SURFACE_FORMAT);
+        let texture = target(
+            device,
+            "surface_textures",
+            width,
+            height,
+            count,
+            SURFACE_FORMAT,
+        );
         let mips = mip_level_count(width, height);
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("surface_textures") });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("surface_textures"),
+        });
         for layer in 0..count {
             let source = sources[(layer as usize).min(sources.len() - 1)];
-            self.draw(device, &mut encoder, &self.copy, (source, source), &texture, layer, (width, height));
+            self.draw(
+                device,
+                &mut encoder,
+                &self.copy,
+                (source, source),
+                &texture,
+                layer,
+                (width, height),
+            );
         }
         self.copy_mips.record(device, &mut encoder, &texture, mips);
         queue.submit(Some(encoder.finish()));
-        texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
+        texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -165,10 +225,22 @@ impl MaterialPacker {
             label: Some("material_pack"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(first) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(second) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 3, resource: size.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(first),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(second),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: size.as_entire_binding(),
+                },
             ],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor {
@@ -185,7 +257,10 @@ impl MaterialPacker {
                 view: &view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -206,10 +281,21 @@ fn largest(views: &[&wgpu::TextureView]) -> (u32, u32) {
     })
 }
 
-fn target(device: &wgpu::Device, label: &str, width: u32, height: u32, layers: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
+fn target(
+    device: &wgpu::Device,
+    label: &str,
+    width: u32,
+    height: u32,
+    layers: u32,
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: layers },
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: layers,
+        },
         mip_level_count: mip_level_count(width, height),
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -224,33 +310,81 @@ fn target(device: &wgpu::Device, label: &str, width: u32, height: u32, layers: u
 mod tests {
     use super::*;
 
-    fn solid(device: &wgpu::Device, queue: &wgpu::Queue, (w, h): (u32, u32), rgba: [u8; 4], format: wgpu::TextureFormat) -> wgpu::TextureView {
+    fn solid(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        (w, h): (u32, u32),
+        rgba: [u8; 4],
+        format: wgpu::TextureFormat,
+    ) -> wgpu::TextureView {
         let pixels: Vec<u8> = (0..w * h).flat_map(|_| rgba).collect();
-        let (view, _) = crate::asset::AssetManager::upload_rgba_texture_for_tests(device, queue, &pixels, w, h, format);
+        let (view, _) = crate::asset::AssetManager::upload_rgba_texture_for_tests(
+            device, queue, &pixels, w, h, format,
+        );
         view
     }
 
     /// Every texel of `layer`'s `level`, RGBA.
-    fn read(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureView, layer: u32, level: u32) -> Vec<[u8; 4]> {
+    fn read(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        view: &wgpu::TextureView,
+        layer: u32,
+        level: u32,
+    ) -> Vec<[u8; 4]> {
         let texture = view.texture();
-        let (w, h) = ((texture.width() >> level).max(1), (texture.height() >> level).max(1));
-        let row = (4 * w).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: u64::from(row * h), usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        let (w, h) = (
+            (texture.width() >> level).max(1),
+            (texture.height() >> level).max(1),
+        );
+        let row = (4 * w).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row * h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
         let mut encoder = device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture, mip_level: level, origin: wgpu::Origin3d { x: 0, y: 0, z: layer }, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: level,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: layer,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         queue.submit(Some(encoder.finish()));
         let slice = buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-        device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
         let data = slice.get_mapped_range().expect("mapped");
-        (0..h).flat_map(|y| (0..w).map(move |x| (y, x))).map(|(y, x)| {
-            let i = (y * row + x * 4) as usize;
-            [data[i], data[i + 1], data[i + 2], data[i + 3]]
-        }).collect()
+        (0..h)
+            .flat_map(|y| (0..w).map(move |x| (y, x)))
+            .map(|(y, x)| {
+                let i = (y * row + x * 4) as usize;
+                [data[i], data[i + 1], data[i + 2], data[i + 3]]
+            })
+            .collect()
     }
 
     /// The ORM texture is the occlusion map's red with the metallic-roughness map's green and blue,
@@ -289,13 +423,31 @@ mod tests {
         let green = solid(&device, &queue, (16, 8), [0, 255, 0, 255], SURFACE_FORMAT);
         let array = packer.layers(&device, &queue, &[&red, &green]);
         let t = array.texture();
-        assert_eq!((t.width(), t.height(), t.depth_or_array_layers()), (16, 8, 2));
+        assert_eq!(
+            (t.width(), t.height(), t.depth_or_array_layers()),
+            (16, 8, 2)
+        );
         for level in 0..t.mip_level_count() {
-            assert!(read(&device, &queue, &array, 0, level).iter().all(|&p| p == [255, 0, 0, 255]), "layer 0, level {level}");
-            assert!(read(&device, &queue, &array, 1, level).iter().all(|&p| p == [0, 255, 0, 255]), "layer 1, level {level}");
+            assert!(
+                read(&device, &queue, &array, 0, level)
+                    .iter()
+                    .all(|&p| p == [255, 0, 0, 255]),
+                "layer 0, level {level}"
+            );
+            assert!(
+                read(&device, &queue, &array, 1, level)
+                    .iter()
+                    .all(|&p| p == [0, 255, 0, 255]),
+                "layer 1, level {level}"
+            );
         }
         let one = packer.layers(&device, &queue, &[&green]);
         assert_eq!(one.texture().depth_or_array_layers(), 2);
-        assert!(read(&device, &queue, &one, 1, 0).iter().all(|&p| p == [0, 255, 0, 255]), "the one texture is repeated");
+        assert!(
+            read(&device, &queue, &one, 1, 0)
+                .iter()
+                .all(|&p| p == [0, 255, 0, 255]),
+            "the one texture is repeated"
+        );
     }
 }

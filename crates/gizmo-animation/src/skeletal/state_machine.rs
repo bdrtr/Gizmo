@@ -79,13 +79,25 @@ impl AnimationState {
     /// A state that plays clip `clip_index`, looping, at its authored rate.
     #[must_use]
     pub fn clip(name: &str, clip_index: usize) -> Self {
-        Self { name: name.into(), clip_index, looped: true, speed: 1.0, blend: None }
+        Self {
+            name: name.into(),
+            clip_index,
+            looped: true,
+            speed: 1.0,
+            blend: None,
+        }
     }
 
     /// A state that blends clips by a parameter ([`BlendSpace`]), looping, at their authored rate.
     #[must_use]
     pub fn blended(name: &str, blend: BlendSpace) -> Self {
-        Self { name: name.into(), clip_index: 0, looped: true, speed: 1.0, blend: Some(blend) }
+        Self {
+            name: name.into(),
+            clip_index: 0,
+            looped: true,
+            speed: 1.0,
+            blend: Some(blend),
+        }
     }
 
     /// The same state, holding its last frame instead of looping.
@@ -140,14 +152,26 @@ impl BlendSpace {
     pub fn one_d(parameter: &str, points: &[(usize, f32)]) -> Self {
         Self {
             parameter: parameter.into(),
-            points: points.iter().map(|&(clip_index, x)| BlendPoint { clip_index, at: [x, 0.0] }).collect(),
+            points: points
+                .iter()
+                .map(|&(clip_index, x)| BlendPoint {
+                    clip_index,
+                    at: [x, 0.0],
+                })
+                .collect(),
         }
     }
 
     /// A two-dimensional space: each clip at a point of `parameter`.
     #[must_use]
     pub fn two_d(parameter: &str, points: &[(usize, [f32; 2])]) -> Self {
-        Self { parameter: parameter.into(), points: points.iter().map(|&(clip_index, at)| BlendPoint { clip_index, at }).collect() }
+        Self {
+            parameter: parameter.into(),
+            points: points
+                .iter()
+                .map(|&(clip_index, at)| BlendPoint { clip_index, at })
+                .collect(),
+        }
     }
 
     /// Each point's weight at `at`, in the order of [`points`](Self::points), summing to 1 (empty
@@ -173,7 +197,11 @@ impl BlendSpace {
                     }
                     least = least.min(1.0 - (p - pi).dot(d) / length_squared);
                 }
-                if least.is_finite() { least.max(0.0) } else { 1.0 }
+                if least.is_finite() {
+                    least.max(0.0)
+                } else {
+                    1.0
+                }
             })
             .collect();
         let total: f32 = weights.iter().sum();
@@ -183,7 +211,10 @@ impl BlendSpace {
             }
         } else {
             // Every point at the same place: the first speaks for them.
-            weights.iter_mut().enumerate().for_each(|(i, w)| *w = if i == 0 { 1.0 } else { 0.0 });
+            weights
+                .iter_mut()
+                .enumerate()
+                .for_each(|(i, w)| *w = if i == 0 { 1.0 } else { 0.0 });
         }
         weights
     }
@@ -484,7 +515,10 @@ impl AnimationStateMachine {
     /// A parameter's value; `[0, 0]` for one never set.
     #[must_use]
     pub fn parameter(&self, name: &str) -> [f32; 2] {
-        self.parameters.iter().find(|(n, _)| n == name).map_or([0.0; 2], |(_, v)| *v)
+        self.parameters
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or([0.0; 2], |(_, v)| *v)
     }
 
     /// The clips `state` plays at `time` — `(clip index, time into that clip, weight)`, the weights
@@ -503,7 +537,11 @@ impl AnimationStateMachine {
                 .iter()
                 .zip(space.weights(self.parameter(&space.parameter)))
                 .filter(|(_, w)| *w > 1.0e-4)
-                .filter_map(|(point, w)| self.clips.get(point.clip_index).map(|clip| (point.clip_index, time * clip.duration, w)))
+                .filter_map(|(point, w)| {
+                    self.clips
+                        .get(point.clip_index)
+                        .map(|clip| (point.clip_index, time * clip.duration, w))
+                })
                 .collect(),
         }
     }
@@ -531,7 +569,11 @@ impl AnimationStateMachine {
                     .iter()
                     .map(|&(clip, _, w)| self.clips.get(clip).map_or(0.0, |c| c.duration) * w)
                     .sum();
-                if cycle > 1.0e-6 { speed / cycle } else { 0.0 }
+                if cycle > 1.0e-6 {
+                    speed / cycle
+                } else {
+                    0.0
+                }
             }
         }
     }
@@ -581,7 +623,8 @@ impl AnimationStateMachine {
     /// speed `2.0` a clip reporting 2.0 s here is done after 1 s of wall clock. For a blended state
     /// it is 1: its playhead is a phase ([`BlendSpace`]).
     pub fn current_clip_duration(&self) -> f32 {
-        self.find_state(&self.current_state).map_or(1.0, |s| self.state_duration(s))
+        self.find_state(&self.current_state)
+            .map_or(1.0, |s| self.state_duration(s))
     }
 
     /// Playback rate of the current state: a dimensionless multiplier on the frame `dt`, not a
@@ -691,8 +734,8 @@ mod tests {
         // must not satisfy a specific trigger query on the frame the clip ends —
         // otherwise the "jump" input is swallowed and the FSM goes to idle.
         let m = machine(vec![
-            tr("run", "idle", None, true),           // auto-return when run finishes
-            tr("run", "jump", Some("jump"), false),  // jump on trigger
+            tr("run", "idle", None, true),          // auto-return when run finishes
+            tr("run", "jump", Some("jump"), false), // jump on trigger
         ]);
         let hit = m
             .find_transition("run", Some("jump"), true)
@@ -726,7 +769,8 @@ mod tests {
         assert!(m.find_transition("run", Some("crouch"), true).is_none());
         // ...and matches its own trigger regardless of clip_finished.
         assert_eq!(
-            m.find_transition("run", Some("jump"), false).map(|t| t.to.as_str()),
+            m.find_transition("run", Some("jump"), false)
+                .map(|t| t.to.as_str()),
             Some("jump")
         );
     }
@@ -758,9 +802,20 @@ mod tests {
 
     #[test]
     fn active_blend_alpha_ramps_and_clamps() {
-        assert_eq!(active_blend(0.0, 0.4).alpha(), 0.0, "start fully on the source");
-        assert!((active_blend(0.2, 0.4).alpha() - 0.5).abs() < 1e-6, "linear ramp midpoint");
-        assert_eq!(active_blend(0.4, 0.4).alpha(), 1.0, "end fully on the destination");
+        assert_eq!(
+            active_blend(0.0, 0.4).alpha(),
+            0.0,
+            "start fully on the source"
+        );
+        assert!(
+            (active_blend(0.2, 0.4).alpha() - 0.5).abs() < 1e-6,
+            "linear ramp midpoint"
+        );
+        assert_eq!(
+            active_blend(0.4, 0.4).alpha(),
+            1.0,
+            "end fully on the destination"
+        );
         // Overshooting the blend duration must clamp, not exceed 1.0.
         assert_eq!(active_blend(10.0, 0.4).alpha(), 1.0, "alpha clamps at 1.0");
     }
@@ -779,8 +834,14 @@ mod tests {
         let mut m = machine(vec![]);
         m.trigger("run");
         m.trigger("jump");
-        assert_eq!(m.drain_triggers(), vec!["run".to_string(), "jump".to_string()]);
-        assert!(m.drain_triggers().is_empty(), "queue must be empty after draining");
+        assert_eq!(
+            m.drain_triggers(),
+            vec!["run".to_string(), "jump".to_string()]
+        );
+        assert!(
+            m.drain_triggers().is_empty(),
+            "queue must be empty after draining"
+        );
     }
 
     // ── Current-state metadata accessors ───────────────────────────────
@@ -803,7 +864,13 @@ mod tests {
     }
 
     fn clip(name: &str, duration: f32) -> AnimationClip {
-        AnimationClip { name: name.into(), duration, translations: vec![], rotations: vec![], scales: vec![] }
+        AnimationClip {
+            name: name.into(),
+            duration,
+            translations: vec![],
+            rotations: vec![],
+            scales: vec![],
+        }
     }
 
     /// Along a line: a point's clip alone at the point, linear between two, the outermost beyond
@@ -815,20 +882,34 @@ mod tests {
         assert_eq!(w(1.5), vec![1.0, 0.0]);
         assert_eq!(w(4.6), vec![0.0, 1.0]);
         let half = w(3.05);
-        assert!((half[0] - 0.5).abs() < 1e-5 && (half[1] - 0.5).abs() < 1e-5, "{half:?}");
+        assert!(
+            (half[0] - 0.5).abs() < 1e-5 && (half[1] - 0.5).abs() < 1e-5,
+            "{half:?}"
+        );
         assert_eq!(w(0.0), vec![1.0, 0.0], "below the first point, the first");
         assert_eq!(w(9.0), vec![0.0, 1.0], "past the last, the last");
         // Three along the line: the middle one only between its neighbours.
         let three = BlendSpace::one_d("speed", &[(0, 0.0), (1, 1.0), (2, 2.0)]);
         let at = three.weights([0.5, 0.0]);
-        assert!((at[0] - 0.5).abs() < 1e-5 && (at[1] - 0.5).abs() < 1e-5 && at[2].abs() < 1e-6, "{at:?}");
+        assert!(
+            (at[0] - 0.5).abs() < 1e-5 && (at[1] - 0.5).abs() < 1e-5 && at[2].abs() < 1e-6,
+            "{at:?}"
+        );
     }
 
     /// In a plane: a point alone at itself, the weights summing to one anywhere, and the centre of
     /// four points around it shared between them evenly.
     #[test]
     fn a_two_dimensional_space_weighs_the_points_around_the_parameter() {
-        let space = BlendSpace::two_d("heading", &[(0, [0.0, 1.0]), (1, [1.0, 0.0]), (2, [0.0, -1.0]), (3, [-1.0, 0.0])]);
+        let space = BlendSpace::two_d(
+            "heading",
+            &[
+                (0, [0.0, 1.0]),
+                (1, [1.0, 0.0]),
+                (2, [0.0, -1.0]),
+                (3, [-1.0, 0.0]),
+            ],
+        );
         assert_eq!(space.weights([1.0, 0.0]), vec![0.0, 1.0, 0.0, 0.0]);
         for at in [[0.3, 0.4], [-0.9, 0.2], [2.0, 2.0], [0.0, 0.0]] {
             let sum: f32 = space.weights(at).iter().sum();
@@ -838,7 +919,10 @@ mod tests {
         assert!(centre.iter().all(|w| (w - 0.25).abs() < 1e-5), "{centre:?}");
         // Between forward and right, those two.
         let between = space.weights([0.5, 0.5]);
-        assert!(between[0] > 0.3 && between[1] > 0.3 && between[2] < 1e-5 && between[3] < 1e-5, "{between:?}");
+        assert!(
+            between[0] > 0.3 && between[1] > 0.3 && between[2] < 1e-5 && between[3] < 1e-5,
+            "{between:?}"
+        );
     }
 
     /// **The clips keep step.** A 1 s walk and a 0.5 s run half and half: both are sampled at the
@@ -847,20 +931,42 @@ mod tests {
     #[test]
     fn a_blended_state_samples_every_clip_at_one_phase() {
         let clips: Arc<[AnimationClip]> = Arc::from(vec![clip("walk", 1.0), clip("run", 0.5)]);
-        let state = AnimationState::blended("move", BlendSpace::one_d("speed", &[(0, 1.0), (1, 3.0)]));
+        let state =
+            AnimationState::blended("move", BlendSpace::one_d("speed", &[(0, 1.0), (1, 3.0)]));
         let mut m = AnimationStateMachine::new("move", clips, vec![state.clone()], vec![]);
         m.set_parameter("speed", 2.0);
         let rate = m.state_rate(&state, 1.0);
-        assert!((rate - 1.0 / 0.75).abs() < 1e-5, "the phase goes round in 0.75 s: {rate}");
+        assert!(
+            (rate - 1.0 / 0.75).abs() < 1e-5,
+            "the phase goes round in 0.75 s: {rate}"
+        );
         let at = m.state_clips(&state, 0.375 * rate);
         assert_eq!(at.len(), 2);
-        assert!((at[0].1 - 0.5).abs() < 1e-5, "the walk half-way: {:?}", at[0]);
-        assert!((at[1].1 - 0.25).abs() < 1e-5, "the run half-way: {:?}", at[1]);
+        assert!(
+            (at[0].1 - 0.5).abs() < 1e-5,
+            "the walk half-way: {:?}",
+            at[0]
+        );
+        assert!(
+            (at[1].1 - 0.25).abs() < 1e-5,
+            "the run half-way: {:?}",
+            at[1]
+        );
         assert!((at[0].2 - 0.5).abs() < 1e-5 && (at[1].2 - 0.5).abs() < 1e-5);
-        assert_eq!(m.current_clip_duration(), 1.0, "a blended state's playhead is a phase");
+        assert_eq!(
+            m.current_clip_duration(),
+            1.0,
+            "a blended state's playhead is a phase"
+        );
         // At the run's end of the space the run alone, and the walk weighs nothing.
         m.set_parameter("speed", 3.0);
-        assert_eq!(m.state_clips(&state, 0.0).iter().map(|c| c.0).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(
+            m.state_clips(&state, 0.0)
+                .iter()
+                .map(|c| c.0)
+                .collect::<Vec<_>>(),
+            vec![1]
+        );
         assert_eq!(m.current_clip_index(), Some(1));
     }
 
@@ -871,7 +977,10 @@ mod tests {
         m.set_parameter("speed", 2.0);
         m.set_parameter_2d("heading", [0.5, -1.0]);
         m.set_parameter("speed", 3.0);
-        assert_eq!((m.parameter("speed"), m.parameter("heading")), ([3.0, 0.0], [0.5, -1.0]));
+        assert_eq!(
+            (m.parameter("speed"), m.parameter("heading")),
+            ([3.0, 0.0], [0.5, -1.0])
+        );
     }
 
     #[test]

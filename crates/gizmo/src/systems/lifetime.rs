@@ -31,8 +31,8 @@
 //! assert!(!world.is_alive(spark), "the expired spark must be despawned");
 //! ```
 
-use gizmo_core::Entity;
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 use gizmo_physics_core::Transform;
 
 /// Automatically despawns the entity after `remaining` seconds. Every frame the system
@@ -134,7 +134,11 @@ impl gizmo_core::system::System for LifetimeSystem {
             world.despawn(entity);
         }
         if despawned_after > 0 || despawned_below_y > 0 {
-            tracing::debug!(despawned_after, despawned_below_y, "LifetimeSystem: despawned what ran out of time or fell");
+            tracing::debug!(
+                despawned_after,
+                despawned_below_y,
+                "LifetimeSystem: despawned what ran out of time or fell"
+            );
         }
     }
 }
@@ -203,17 +207,29 @@ mod tests {
     #[test]
     fn an_unread_lifetime_component_is_reported() {
         let mut world = world_with_commands();
-        assert!(!lifetime_components_are_inert(&world), "no component, nothing to report");
+        assert!(
+            !lifetime_components_are_inert(&world),
+            "no component, nothing to report"
+        );
         let e = world.spawn();
         world.add_component(e, DespawnAfter::secs(1.0));
-        assert!(lifetime_components_are_inert(&world), "attached and nothing reads it");
+        assert!(
+            lifetime_components_are_inert(&world),
+            "attached and nothing reads it"
+        );
         world.insert_resource(LifetimeActive);
-        assert!(!lifetime_components_are_inert(&world), "the plugin's marker says it is read");
+        assert!(
+            !lifetime_components_are_inert(&world),
+            "the plugin's marker says it is read"
+        );
         world.remove_resource::<LifetimeActive>();
         world.despawn(e);
         let b = world.spawn();
         world.add_component(b, DespawnBelowY::new(-10.0));
-        assert!(lifetime_components_are_inert(&world), "the kill-plane counts too");
+        assert!(
+            lifetime_components_are_inert(&world),
+            "the kill-plane counts too"
+        );
     }
 
     /// Installing the plugin is what silences the warning: it must leave its marker behind.
@@ -246,7 +262,10 @@ mod tests {
             })
             .run();
         assert!(result.is_ok());
-        assert!(gone.load(std::sync::atomic::Ordering::SeqCst), "the plugin's system never despawned it");
+        assert!(
+            gone.load(std::sync::atomic::Ordering::SeqCst),
+            "the plugin's system never despawned it"
+        );
     }
 
     #[test]

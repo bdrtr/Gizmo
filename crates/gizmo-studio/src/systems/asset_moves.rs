@@ -36,7 +36,11 @@ pub fn handle_asset_move(world: &mut World, editor_state: &mut EditorState, play
             let moves = Moves::new(&moved);
             let rewritten = rewrite_world(world, &moves);
             rewrite_editor(editor_state, &moves, &from, &to);
-            let message = format!("Taşındı: {} → {} ({rewritten} referans güncellendi)", from.display(), to.display());
+            let message = format!(
+                "Taşındı: {} → {} ({rewritten} referans güncellendi)",
+                from.display(),
+                to.display()
+            );
             editor_state.log_info(&message);
             editor_state.status_message = message;
         }
@@ -58,7 +62,9 @@ impl Moves {
 
     /// Where the file `path` went, or `None` if it did not move.
     fn path(&self, path: &str) -> Option<String> {
-        self.0.get(&AssetManager::normalize_path(path.trim())).cloned()
+        self.0
+            .get(&AssetManager::normalize_path(path.trim()))
+            .cloned()
     }
 
     /// A mesh key with the file it names moved: an `obj:` path, a glTF sub-mesh key rebuilt around
@@ -94,24 +100,40 @@ impl Moves {
 pub(crate) fn rewrite_world(world: &mut World, moves: &Moves) -> usize {
     use gizmo::core::component::{MaterialSource, MeshSource, PrefabRequest};
     use gizmo::renderer::components::{
-        DecalDesc, LodGroupDesc, Material, MaterialDesc, MaterialMaps, Mesh, ParticleEmitter, SpotLight, Sprite, Terrain, Text,
-        Tilemap,
+        DecalDesc, LodGroupDesc, Material, MaterialDesc, MaterialMaps, Mesh, ParticleEmitter,
+        SpotLight, Sprite, Terrain, Text, Tilemap,
     };
     let mut n = 0;
     n += each(world, |c: &MeshSource| moves.mesh(&c.0).map(MeshSource));
-    n += each(world, |c: &Mesh| moves.mesh(&c.source).map(|source| {
-        let mut out = c.clone();
-        out.source = source;
-        out
-    }));
-    n += each(world, |c: &PrefabRequest| moves.path(&c.0).map(PrefabRequest));
+    n += each(world, |c: &Mesh| {
+        moves.mesh(&c.source).map(|source| {
+            let mut out = c.clone();
+            out.source = source;
+            out
+        })
+    });
+    n += each(world, |c: &PrefabRequest| {
+        moves.path(&c.0).map(PrefabRequest)
+    });
     n += each(world, |c: &MaterialSource| {
-        moves.texture_opt(&c.texture_source).map(|texture_source| MaterialSource { texture_source, ..c.clone() })
+        moves
+            .texture_opt(&c.texture_source)
+            .map(|texture_source| MaterialSource {
+                texture_source,
+                ..c.clone()
+            })
     });
 
     let maps = |m: &MaterialMaps| -> Option<MaterialMaps> {
-        let fields = [&m.normal, &m.metallic_roughness, &m.emissive, &m.occlusion, &m.lightmap];
-        let new: Vec<Option<Option<String>>> = fields.iter().map(|f| moves.texture_opt(f)).collect();
+        let fields = [
+            &m.normal,
+            &m.metallic_roughness,
+            &m.emissive,
+            &m.occlusion,
+            &m.lightmap,
+        ];
+        let new: Vec<Option<Option<String>>> =
+            fields.iter().map(|f| moves.texture_opt(f)).collect();
         if new.iter().all(Option::is_none) {
             return None;
         }
@@ -143,7 +165,12 @@ pub(crate) fn rewrite_world(world: &mut World, moves: &Moves) -> usize {
         })
     });
 
-    n += each(world, |c: &Terrain| moves.path(&c.heightmap_path).map(|heightmap_path| Terrain { heightmap_path, ..c.clone() }));
+    n += each(world, |c: &Terrain| {
+        moves.path(&c.heightmap_path).map(|heightmap_path| Terrain {
+            heightmap_path,
+            ..c.clone()
+        })
+    });
     n += each(world, |c: &ParticleEmitter| {
         moves.texture_opt(&c.texture_source).map(|texture_source| {
             let mut out = c.clone();
@@ -151,8 +178,20 @@ pub(crate) fn rewrite_world(world: &mut World, moves: &Moves) -> usize {
             out
         })
     });
-    n += each(world, |c: &DecalDesc| moves.texture_opt(&c.texture_source).map(|texture_source| DecalDesc { texture_source, ..c.clone() }));
-    n += each(world, |c: &SpotLight| moves.texture_opt(&c.cookie).map(|cookie| SpotLight { cookie, ..c.clone() }));
+    n += each(world, |c: &DecalDesc| {
+        moves
+            .texture_opt(&c.texture_source)
+            .map(|texture_source| DecalDesc {
+                texture_source,
+                ..c.clone()
+            })
+    });
+    n += each(world, |c: &SpotLight| {
+        moves.texture_opt(&c.cookie).map(|cookie| SpotLight {
+            cookie,
+            ..c.clone()
+        })
+    });
     n += each(world, |c: &LodGroupDesc| {
         let new: Vec<Option<String>> = c.levels.iter().map(|l| moves.mesh(&l.mesh)).collect();
         new.iter().any(Option::is_some).then(|| {
@@ -167,7 +206,11 @@ pub(crate) fn rewrite_world(world: &mut World, moves: &Moves) -> usize {
     });
     n += each(world, |c: &Text| {
         let font = c.font_name.as_deref().and_then(|f| moves.path(f));
-        let spans: Vec<Option<String>> = c.spans.iter().map(|s| s.font_name.as_deref().and_then(|f| moves.path(f))).collect();
+        let spans: Vec<Option<String>> = c
+            .spans
+            .iter()
+            .map(|s| s.font_name.as_deref().and_then(|f| moves.path(f)))
+            .collect();
         (font.is_some() || spans.iter().any(Option::is_some)).then(|| {
             let mut out = c.clone();
             if let Some(font) = font {
@@ -191,16 +234,20 @@ pub(crate) fn rewrite_world(world: &mut World, moves: &Moves) -> usize {
             Some(out)
         })
     };
-    n += each(world, |c: &Sprite| image(&c.image_name).map(|image_name| {
-        let mut out = c.clone();
-        out.image_name = image_name;
-        out
-    }));
-    n += each(world, |c: &Tilemap| image(&c.tileset_name).map(|tileset_name| {
-        let mut out = c.clone();
-        out.tileset_name = tileset_name;
-        out
-    }));
+    n += each(world, |c: &Sprite| {
+        image(&c.image_name).map(|image_name| {
+            let mut out = c.clone();
+            out.image_name = image_name;
+            out
+        })
+    });
+    n += each(world, |c: &Tilemap| {
+        image(&c.tileset_name).map(|tileset_name| {
+            let mut out = c.clone();
+            out.tileset_name = tileset_name;
+            out
+        })
+    });
     n += each(world, |c: &gizmo::renderer::gltf_model::GltfModel| {
         moves.path(&c.path).map(|path| {
             let mut out = c.clone();
@@ -209,20 +256,30 @@ pub(crate) fn rewrite_world(world: &mut World, moves: &Moves) -> usize {
         })
     });
     n += each(world, |c: &gizmo::scripting::Script| {
-        moves.path(&c.file_path).map(|file_path| gizmo::scripting::Script { file_path, ..c.clone() })
+        moves
+            .path(&c.file_path)
+            .map(|file_path| gizmo::scripting::Script {
+                file_path,
+                ..c.clone()
+            })
     });
     // A sound is named by what it was loaded as; a name that is a moved file's path follows it.
-    n += each(world, |c: &AudioSource| moves.path(&c.sound_name).map(|sound_name| {
-        let mut out = c.clone();
-        out.sound_name = sound_name;
-        out
-    }));
+    n += each(world, |c: &AudioSource| {
+        moves.path(&c.sound_name).map(|sound_name| {
+            let mut out = c.clone();
+            out.sound_name = sound_name;
+            out
+        })
+    });
     n
 }
 
 /// Replaces each `T` that `edit` gives a new value for; reports how many. A component left as it was
 /// is not written, so nothing is marked changed that did not change.
-fn each<T: gizmo::core::Component + Clone>(world: &mut World, edit: impl Fn(&T) -> Option<T>) -> usize {
+fn each<T: gizmo::core::Component + Clone>(
+    world: &mut World,
+    edit: impl Fn(&T) -> Option<T>,
+) -> usize {
     let mut n = 0;
     let mut query = world.query_mut::<&mut T>();
     for mut c in query.iter_mut() {
@@ -236,16 +293,25 @@ fn each<T: gizmo::core::Component + Clone>(world: &mut World, edit: impl Fn(&T) 
 
 /// The editor's own paths that named what moved: the open scene, the script being edited, the
 /// browser's selection and the folder it shows; and the browser's listings, read again.
-pub(crate) fn rewrite_editor(editor_state: &mut EditorState, moves: &Moves, from: &std::path::Path, to: &std::path::Path) {
+pub(crate) fn rewrite_editor(
+    editor_state: &mut EditorState,
+    moves: &Moves,
+    from: &std::path::Path,
+    to: &std::path::Path,
+) {
     let follow = |p: &str| -> Option<String> {
         moves.path(p).or_else(|| {
             // A folder that moved, or a path inside one.
-            let (p, from) = (AssetManager::normalize_path(p), AssetManager::normalize_path(&from.to_string_lossy()));
+            let (p, from) = (
+                AssetManager::normalize_path(p),
+                AssetManager::normalize_path(&from.to_string_lossy()),
+            );
             let to = AssetManager::normalize_path(&to.to_string_lossy());
             if p == from {
                 Some(to)
             } else {
-                p.strip_prefix(&format!("{from}/")).map(|rest| format!("{to}/{rest}"))
+                p.strip_prefix(&format!("{from}/"))
+                    .map(|rest| format!("{to}/{rest}"))
             }
         })
     };
@@ -255,7 +321,12 @@ pub(crate) fn rewrite_editor(editor_state: &mut EditorState, moves: &Moves, from
     if let Some(new) = editor_state.script.active_path.as_deref().and_then(follow) {
         editor_state.script.active_path = Some(new);
     }
-    if let Some(new) = editor_state.assets.selected.as_ref().and_then(|p| follow(&p.to_string_lossy())) {
+    if let Some(new) = editor_state
+        .assets
+        .selected
+        .as_ref()
+        .and_then(|p| follow(&p.to_string_lossy()))
+    {
         editor_state.assets.selected = Some(PathBuf::from(new));
     }
     if let Some(new) = follow(&editor_state.assets.root) {
@@ -292,7 +363,10 @@ mod tests {
             world.add_component(e, c);
             e
         };
-        let sub = spawn(&mut world, MeshSource("gltf_mesh_assets/car.glb_wheel_front_left_p0".into()));
+        let sub = spawn(
+            &mut world,
+            MeshSource("gltf_mesh_assets/car.glb_wheel_front_left_p0".into()),
+        );
         let obj = spawn(&mut world, MeshSource("obj:./assets/rock.obj".into()));
         let cube = spawn(&mut world, MeshSource("standard_cube".into()));
         let other = spawn(&mut world, MeshSource("assets/tree.obj".into()));
@@ -302,24 +376,57 @@ mod tests {
             ..Default::default()
         };
         world.add_component(cube, desc);
-        let mat = MaterialSource { albedo: [1.0; 4], roughness: 0.5, metallic: 0.0, unlit: 0.0, texture_source: Some("assets/bark.png".into()) };
+        let mat = MaterialSource {
+            albedo: [1.0; 4],
+            roughness: 0.5,
+            metallic: 0.0,
+            unlit: 0.0,
+            texture_source: Some("assets/bark.png".into()),
+        };
         world.add_component(other, mat);
         world.add_component(obj, gizmo::scripting::Script::new("scripts/door.lua"));
         world.add_component(sub, Terrain::new("assets/height.png".into(), 1.0, 1.0, 1.0));
 
         let n = rewrite_world(&mut world, &moves());
         let mesh = |e| world.query::<&MeshSource>().get(e).unwrap().0.clone();
-        assert_eq!(mesh(sub), "gltf_mesh_assets/vehicles/car.glb_wheel_front_left_p0");
+        assert_eq!(
+            mesh(sub),
+            "gltf_mesh_assets/vehicles/car.glb_wheel_front_left_p0"
+        );
         assert_eq!(mesh(obj), "obj:assets/stone.obj");
         assert_eq!(mesh(cube), "standard_cube");
         assert_eq!(mesh(other), "assets/tree.obj");
         let desc = world.query::<&MaterialDesc>().get(cube).unwrap().clone();
-        assert_eq!(desc.texture_source.as_deref(), Some("gltf:assets/vehicles/car.glb#2"));
+        assert_eq!(
+            desc.texture_source.as_deref(),
+            Some("gltf:assets/vehicles/car.glb#2")
+        );
         assert_eq!(desc.maps.normal.as_deref(), Some("assets/wood/bark.png"));
-        assert_eq!(world.query::<&MaterialSource>().get(other).unwrap().texture_source.as_deref(), Some("assets/wood/bark.png"));
-        assert_eq!(world.query::<&gizmo::scripting::Script>().get(obj).unwrap().file_path, "scripts/gate.lua");
-        assert_eq!(world.query::<&Terrain>().get(sub).unwrap().heightmap_path, "assets/height.png");
-        assert_eq!(n, 5, "two meshes, a material description, a material source, a script");
+        assert_eq!(
+            world
+                .query::<&MaterialSource>()
+                .get(other)
+                .unwrap()
+                .texture_source
+                .as_deref(),
+            Some("assets/wood/bark.png")
+        );
+        assert_eq!(
+            world
+                .query::<&gizmo::scripting::Script>()
+                .get(obj)
+                .unwrap()
+                .file_path,
+            "scripts/gate.lua"
+        );
+        assert_eq!(
+            world.query::<&Terrain>().get(sub).unwrap().heightmap_path,
+            "assets/height.png"
+        );
+        assert_eq!(
+            n, 5,
+            "two meshes, a material description, a material source, a script"
+        );
     }
 
     /// The browser's move, end to end on a real directory: the file goes with its sidecar, keeps its
@@ -358,6 +465,10 @@ mod tests {
         editor.assets.move_request = Some((new.clone(), old.clone()));
         handle_asset_move(&mut world, &mut editor, true);
         assert!(new.exists() && !old.exists(), "moved during play");
-        assert!(editor.status_message.contains("Play"), "{}", editor.status_message);
+        assert!(
+            editor.status_message.contains("Play"),
+            "{}",
+            editor.status_message
+        );
     }
 }

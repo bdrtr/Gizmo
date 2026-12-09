@@ -16,15 +16,20 @@ mod parallel;
 mod standalone;
 mod tgs;
 mod wide;
-#[cfg(not(target_arch = "wasm32"))]
-use rayon::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use crate::parallel_compat::*;
+#[cfg(not(target_arch = "wasm32"))]
+use rayon::prelude::*;
 
 /// The lever a contact's rolling resistance acts through: how far the rolling body's centre of
 /// mass stands off the contact along its normal — a ball's radius, a wheel's — averaged over the
 /// moving sides of the pair.
-pub(super) fn rolling_lever(r_a: Vec3, r_b: Vec3, normal: Vec3, (dyn_a, dyn_b): (bool, bool)) -> f32 {
+pub(super) fn rolling_lever(
+    r_a: Vec3,
+    r_b: Vec3,
+    normal: Vec3,
+    (dyn_a, dyn_b): (bool, bool),
+) -> f32 {
     let (a, b) = (r_a.dot(normal).abs(), r_b.dot(normal).abs());
     match (dyn_a, dyn_b) {
         (true, true) => 0.5 * (a + b),
@@ -189,160 +194,160 @@ fn support_order_manifolds(
     // 240 Hz, every run, from 77afdc15 to the fix). Taken, it finds an empty one and makes its own.
     let mut taken = ORDER_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
     let depth = (|| {
-    let sc = &mut taken;
-    let local = &mut sc.local;
-    let global = &mut sc.global;
-    let is_anchor = &mut sc.is_anchor;
-    let medges = &mut sc.medges;
-    if local.len() < rigid_bodies.len() {
-        local.resize(rigid_bodies.len(), u32::MAX);
-    }
-    global.clear();
-    is_anchor.clear();
-    medges.clear();
-    medges.reserve(n);
-
-    for &ManifoldEnds { bodies: [a, b], .. } in ends.iter() {
-        if a == NO_ROW || b == NO_ROW {
-            medges.push(None);
-            continue;
+        let sc = &mut taken;
+        let local = &mut sc.local;
+        let global = &mut sc.global;
+        let is_anchor = &mut sc.is_anchor;
+        let medges = &mut sc.medges;
+        if local.len() < rigid_bodies.len() {
+            local.resize(rigid_bodies.len(), u32::MAX);
         }
-        let (ga, gb) = (a as usize, b as usize);
-        let mut ends = [0u32; 2];
-        for (slot, &gidx) in ends.iter_mut().zip([ga, gb].iter()) {
-            *slot = match local[gidx] {
-                u32::MAX => {
-                    let li = global.len() as u32;
-                    local[gidx] = li;
-                    global.push(gidx);
-                    is_anchor.push(!rigid_bodies[gidx].is_dynamic());
-                    li
+        global.clear();
+        is_anchor.clear();
+        medges.clear();
+        medges.reserve(n);
+
+        for &ManifoldEnds { bodies: [a, b], .. } in ends.iter() {
+            if a == NO_ROW || b == NO_ROW {
+                medges.push(None);
+                continue;
+            }
+            let (ga, gb) = (a as usize, b as usize);
+            let mut ends = [0u32; 2];
+            for (slot, &gidx) in ends.iter_mut().zip([ga, gb].iter()) {
+                *slot = match local[gidx] {
+                    u32::MAX => {
+                        let li = global.len() as u32;
+                        local[gidx] = li;
+                        global.push(gidx);
+                        is_anchor.push(!rigid_bodies[gidx].is_dynamic());
+                        li
+                    }
+                    li => li,
+                };
+            }
+            medges.push(Some((ends[0], ends[1])));
+        }
+
+        let v = global.len();
+        // `local` back to all-unset for the next island, touching only what this one set.
+        for &g in global.iter() {
+            local[g] = u32::MAX;
+        }
+        // Dış vektör asla küçültülmez ve iç vektörler `clear` edilir: kapasiteleri korunur,
+        // yani kalıcı durumda düğüm başına tahsis sıfır.
+        let adj = &mut sc.adj;
+        if adj.len() < v {
+            adj.resize_with(v, Vec::new);
+        }
+        for a in adj[..v].iter_mut() {
+            a.clear();
+        }
+        for &(a, b) in medges.iter().flatten() {
+            adj[a as usize].push(b);
+            adj[b as usize].push(a);
+        }
+
+        // ── 2) Multi-source BFS from anchors → support depth (min contacts to an anchor). ──
+        // BFS yields the min graph distance regardless of visitation order, so `depth` is a
+        // deterministic function of the island's contact graph.
+        const INF: u32 = u32::MAX;
+        let depth = &mut sc.depth;
+        depth.clear();
+        depth.resize(v, INF);
+        let queue = &mut sc.queue;
+        queue.clear();
+        for li in 0..v {
+            if is_anchor[li] {
+                depth[li] = 0;
+                queue.push_back(li as u32);
+            }
+        }
+        // Anchor-free island (e.g. two boxes colliding mid-air): root the BFS at the body
+        // with the lowest GLOBAL index — deterministic, so the order stays pair-invariant.
+        if queue.is_empty() {
+            let mut root = 0u32;
+            let mut best = usize::MAX;
+            for (li, &g) in global.iter().enumerate() {
+                if g < best {
+                    best = g;
+                    root = li as u32;
                 }
-                li => li,
-            };
+            }
+            depth[root as usize] = 0;
+            queue.push_back(root);
         }
-        medges.push(Some((ends[0], ends[1])));
-    }
-
-    let v = global.len();
-    // `local` back to all-unset for the next island, touching only what this one set.
-    for &g in global.iter() {
-        local[g] = u32::MAX;
-    }
-    // Dış vektör asla küçültülmez ve iç vektörler `clear` edilir: kapasiteleri korunur,
-    // yani kalıcı durumda düğüm başına tahsis sıfır.
-    let adj = &mut sc.adj;
-    if adj.len() < v {
-        adj.resize_with(v, Vec::new);
-    }
-    for a in adj[..v].iter_mut() {
-        a.clear();
-    }
-    for &(a, b) in medges.iter().flatten() {
-        adj[a as usize].push(b);
-        adj[b as usize].push(a);
-    }
-
-    // ── 2) Multi-source BFS from anchors → support depth (min contacts to an anchor). ──
-    // BFS yields the min graph distance regardless of visitation order, so `depth` is a
-    // deterministic function of the island's contact graph.
-    const INF: u32 = u32::MAX;
-    let depth = &mut sc.depth;
-    depth.clear();
-    depth.resize(v, INF);
-    let queue = &mut sc.queue;
-    queue.clear();
-    for li in 0..v {
-        if is_anchor[li] {
-            depth[li] = 0;
-            queue.push_back(li as u32);
-        }
-    }
-    // Anchor-free island (e.g. two boxes colliding mid-air): root the BFS at the body
-    // with the lowest GLOBAL index — deterministic, so the order stays pair-invariant.
-    if queue.is_empty() {
-        let mut root = 0u32;
-        let mut best = usize::MAX;
-        for (li, &g) in global.iter().enumerate() {
-            if g < best {
-                best = g;
-                root = li as u32;
+        let mut max_depth = 0u32;
+        while let Some(u) = queue.pop_front() {
+            let du = depth[u as usize];
+            max_depth = max_depth.max(du);
+            for &w in &adj[u as usize] {
+                if depth[w as usize] == INF {
+                    depth[w as usize] = du + 1;
+                    queue.push_back(w);
+                }
             }
         }
-        depth[root as usize] = 0;
-        queue.push_back(root);
-    }
-    let mut max_depth = 0u32;
-    while let Some(u) = queue.pop_front() {
-        let du = depth[u as usize];
-        max_depth = max_depth.max(du);
-        for &w in &adj[u as usize] {
-            if depth[w as usize] == INF {
-                depth[w as usize] = du + 1;
-                queue.push_back(w);
+
+        if !reorder {
+            return max_depth; // caller only wanted the depth (e.g. for adaptive iterations).
+        }
+
+        // ── 3) Sort key per manifold → deterministic total order. ──
+        // (max_depth, min_depth, min_entity_id, max_entity_id): anchor-closest contact
+        // first; the canonical entity pair is unique per manifold so the key is a strict
+        // total order → independent of the input (emission) order.
+        let key_of = |i: usize| -> (u32, u32, u32, u32) {
+            let ea = manifolds[i].entity_a.id();
+            let eb = manifolds[i].entity_b.id();
+            let (ida, idb) = if ea <= eb { (ea, eb) } else { (eb, ea) };
+            match medges[i] {
+                Some((la, lb)) => {
+                    let (da, db) = (depth[la as usize], depth[lb as usize]);
+                    let (lo, hi) = if da <= db { (da, db) } else { (db, da) };
+                    (hi, lo, ida, idb)
+                }
+                None => (INF, INF, ida, idb),
+            }
+        };
+        // The keys worked out once, not on every comparison of the sort: the same comparisons, so the
+        // same order.
+        let keys = &mut sc.keys;
+        keys.clear();
+        keys.extend((0..n).map(key_of));
+        let order = &mut sc.order;
+        order.clear();
+        order.extend(0..n);
+        // A pair is in the island once, so no two keys are equal and any sort leaves one order: on
+        // several threads for a big island.
+        #[cfg(test)]
+        if let Some(job) = WHILE_SORTING.with(|hook| hook.take()) {
+            job();
+        }
+        if n >= tgs::PARALLEL_MANIFOLDS {
+            order.par_sort_unstable_by_key(|&i| keys[i]);
+        } else {
+            order.sort_unstable_by_key(|&i| keys[i]);
+        }
+
+        // ── 4) Apply the permutation to `manifolds` in place (no clone of the Vec-bearing
+        // ContactManifold). `pos[orig] = destination slot`; cycle-swap into place. ──
+        let pos = &mut sc.pos;
+        pos.clear();
+        pos.resize(n, 0);
+        for (slot, &orig) in order.iter().enumerate() {
+            pos[orig] = slot;
+        }
+        for i in 0..n {
+            while pos[i] != i {
+                let target = pos[i];
+                manifolds.swap(i, target);
+                ends.swap(i, target);
+                pos.swap(i, target);
             }
         }
-    }
 
-    if !reorder {
-        return max_depth; // caller only wanted the depth (e.g. for adaptive iterations).
-    }
-
-    // ── 3) Sort key per manifold → deterministic total order. ──
-    // (max_depth, min_depth, min_entity_id, max_entity_id): anchor-closest contact
-    // first; the canonical entity pair is unique per manifold so the key is a strict
-    // total order → independent of the input (emission) order.
-    let key_of = |i: usize| -> (u32, u32, u32, u32) {
-        let ea = manifolds[i].entity_a.id();
-        let eb = manifolds[i].entity_b.id();
-        let (ida, idb) = if ea <= eb { (ea, eb) } else { (eb, ea) };
-        match medges[i] {
-            Some((la, lb)) => {
-                let (da, db) = (depth[la as usize], depth[lb as usize]);
-                let (lo, hi) = if da <= db { (da, db) } else { (db, da) };
-                (hi, lo, ida, idb)
-            }
-            None => (INF, INF, ida, idb),
-        }
-    };
-    // The keys worked out once, not on every comparison of the sort: the same comparisons, so the
-    // same order.
-    let keys = &mut sc.keys;
-    keys.clear();
-    keys.extend((0..n).map(key_of));
-    let order = &mut sc.order;
-    order.clear();
-    order.extend(0..n);
-    // A pair is in the island once, so no two keys are equal and any sort leaves one order: on
-    // several threads for a big island.
-    #[cfg(test)]
-    if let Some(job) = WHILE_SORTING.with(|hook| hook.take()) {
-        job();
-    }
-    if n >= tgs::PARALLEL_MANIFOLDS {
-        order.par_sort_unstable_by_key(|&i| keys[i]);
-    } else {
-        order.sort_unstable_by_key(|&i| keys[i]);
-    }
-
-    // ── 4) Apply the permutation to `manifolds` in place (no clone of the Vec-bearing
-    // ContactManifold). `pos[orig] = destination slot`; cycle-swap into place. ──
-    let pos = &mut sc.pos;
-    pos.clear();
-    pos.resize(n, 0);
-    for (slot, &orig) in order.iter().enumerate() {
-        pos[orig] = slot;
-    }
-    for i in 0..n {
-        while pos[i] != i {
-            let target = pos[i];
-            manifolds.swap(i, target);
-            ends.swap(i, target);
-            pos.swap(i, target);
-        }
-    }
-
-    max_depth
+        max_depth
     })();
     ORDER_SCRATCH.with(|cell| *cell.borrow_mut() = taken);
     depth
@@ -639,8 +644,18 @@ impl ContactPair {
     }
 
     /// [`of`](Self::of) for two bodies known by their rows.
-    fn of_rows(idx_a: usize, idx_b: usize, rigid_bodies: &[RigidBody], transforms: &[Transform]) -> Self {
-        let com = |i: usize| transforms[i].position + transforms[i].rotation.mul_vec3(rigid_bodies[i].center_of_mass);
+    fn of_rows(
+        idx_a: usize,
+        idx_b: usize,
+        rigid_bodies: &[RigidBody],
+        transforms: &[Transform],
+    ) -> Self {
+        let com = |i: usize| {
+            transforms[i].position
+                + transforms[i]
+                    .rotation
+                    .mul_vec3(rigid_bodies[i].center_of_mass)
+        };
         Self {
             idx_a,
             idx_b,
@@ -660,10 +675,20 @@ impl ContactPair {
     /// worked it out again — two id lookups and two world inertia tensors a manifold, four times a
     /// substep. The values are pure functions of the bodies and their transforms, which no solve
     /// changes, so this is the same numbers.
-    pub(crate) fn all(ends: &[ManifoldEnds], rigid_bodies: &[RigidBody], transforms: &[Transform]) -> Vec<Option<Self>> {
-        let of = |&ManifoldEnds { bodies: [a, b], .. }: &ManifoldEnds| (a != NO_ROW && b != NO_ROW).then(|| Self::of_rows(a as usize, b as usize, rigid_bodies, transforms));
+    pub(crate) fn all(
+        ends: &[ManifoldEnds],
+        rigid_bodies: &[RigidBody],
+        transforms: &[Transform],
+    ) -> Vec<Option<Self>> {
+        let of = |&ManifoldEnds { bodies: [a, b], .. }: &ManifoldEnds| {
+            (a != NO_ROW && b != NO_ROW)
+                .then(|| Self::of_rows(a as usize, b as usize, rigid_bodies, transforms))
+        };
         if ends.len() >= tgs::PARALLEL_MANIFOLDS {
-            ends.par_iter().with_min_len(tgs::MANIFOLDS_PER_CHUNK).map(of).collect()
+            ends.par_iter()
+                .with_min_len(tgs::MANIFOLDS_PER_CHUNK)
+                .map(of)
+                .collect()
         } else {
             ends.iter().map(of).collect()
         }
@@ -715,7 +740,6 @@ impl ConstraintSolver {
         mu * normal_impulse.abs()
     }
 
-
     // ─────────────────────────────────────────────────────────────────────────
     // ANA SOLVER: Manifold listesi üzerinde PGS (Projected Gauss-Seidel)
     // ─────────────────────────────────────────────────────────────────────────
@@ -752,10 +776,29 @@ impl ConstraintSolver {
         island_bodies: &[usize],
         dt: f32,
     ) -> SolveStats {
-        let row = |e: gizmo_physics_core::BodyHandle| entity_index_map.get(&e.id()).map_or(NO_ROW, |&i| i as u32);
-        let mut ends: Vec<ManifoldEnds> =
-            manifolds.iter().map(|m| ManifoldEnds { bodies: [row(m.entity_a), row(m.entity_b)], cache: NO_ROW }).collect();
-        self.solve_contacts_with(manifolds, &mut ends, rigid_bodies, transforms, velocities, pos_corrections, bounces, entity_index_map, island_bodies, dt, None)
+        let row = |e: gizmo_physics_core::BodyHandle| {
+            entity_index_map.get(&e.id()).map_or(NO_ROW, |&i| i as u32)
+        };
+        let mut ends: Vec<ManifoldEnds> = manifolds
+            .iter()
+            .map(|m| ManifoldEnds {
+                bodies: [row(m.entity_a), row(m.entity_b)],
+                cache: NO_ROW,
+            })
+            .collect();
+        self.solve_contacts_with(
+            manifolds,
+            &mut ends,
+            rigid_bodies,
+            transforms,
+            velocities,
+            pos_corrections,
+            bounces,
+            entity_index_map,
+            island_bodies,
+            dt,
+            None,
+        )
     }
 
     /// [`solve_contacts`](Self::solve_contacts), running `between` before each of its sweeps: an
@@ -800,7 +843,11 @@ impl ConstraintSolver {
                 island_depth,
                 n_iterations,
                 n_manifolds = manifolds.len(),
-                solver = if self.use_tgs_soft { "tgs-soft" } else { "split-impulse" },
+                solver = if self.use_tgs_soft {
+                    "tgs-soft"
+                } else {
+                    "split-impulse"
+                },
                 block_solver = self.block_solver,
                 direct_chain = self.direct_chain_solve,
                 "solving tall (bucklable) stack island"
@@ -856,34 +903,51 @@ impl ConstraintSolver {
     /// ([`friction_limit`](Self::friction_limit)): sliding when the bodies' points slip past each
     /// other faster than [`static_friction_velocity_threshold`](Self::static_friction_velocity_threshold)
     /// and the contact was sliding already or static friction gave all it had this step.
-    fn record_sliding(&self, manifolds: &mut [ContactManifold], pairs: &[Option<ContactPair>], velocities: &[Velocity]) {
+    fn record_sliding(
+        &self,
+        manifolds: &mut [ContactManifold],
+        pairs: &[Option<ContactPair>],
+        velocities: &[Velocity],
+    ) {
         let record = |(m, pair): (&mut ContactManifold, &Option<ContactPair>)| {
             let Some(pair) = pair else {
                 return;
             };
             let (va, vb) = (&velocities[pair.idx_a], &velocities[pair.idx_b]);
             for c in m.contacts.iter_mut() {
-                let rel = (vb.linear + vb.angular.cross(c.point - pair.com_b)) - (va.linear + va.angular.cross(c.point - pair.com_a));
+                let rel = (vb.linear + vb.angular.cross(c.point - pair.com_b))
+                    - (va.linear + va.angular.cross(c.point - pair.com_a));
                 let slip = rel - c.normal * rel.dot(c.normal);
                 // Coulomb's hysteresis: a contact at rest starts to slide only when static friction
                 // gave all it had — its tangential impulse at the `μ_s·λ_n` cone — and one sliding goes
                 // on until its points stop. A resting contact whose points move a little without the
                 // static budget running out (a piece rocking on its edge) stays at rest; with no such
                 // test, one that slipped past 1 cm/s for a step paid `μ_d` from then on and crept.
-                let gave_all = c.tangent_impulse.length() >= 0.99 * m.static_friction * c.normal_impulse.max(0.0);
-                c.sliding = slip.length() > self.static_friction_velocity_threshold && (c.sliding || gave_all);
+                let gave_all = c.tangent_impulse.length()
+                    >= 0.99 * m.static_friction * c.normal_impulse.max(0.0);
+                c.sliding = slip.length() > self.static_friction_velocity_threshold
+                    && (c.sliding || gave_all);
             }
         };
         // Each manifold's own points from read-only velocities: in parallel for a big island.
         if manifolds.len() >= tgs::PARALLEL_MANIFOLDS {
-            manifolds.par_iter_mut().zip(pairs).with_min_len(tgs::MANIFOLDS_PER_CHUNK).for_each(record);
+            manifolds
+                .par_iter_mut()
+                .zip(pairs)
+                .with_min_len(tgs::MANIFOLDS_PER_CHUNK)
+                .for_each(record);
         } else {
             manifolds.iter_mut().zip(pairs).for_each(record);
         }
     }
 
     /// The island's support depth, its contacts support-ordered on the way when that is on.
-    fn island_depth(&self, manifolds: &mut [ContactManifold], ends: &mut [ManifoldEnds], rigid_bodies: &[RigidBody]) -> u32 {
+    fn island_depth(
+        &self,
+        manifolds: &mut [ContactManifold],
+        ends: &mut [ManifoldEnds],
+        rigid_bodies: &[RigidBody],
+    ) -> u32 {
         // ── Support order + island depth ──
         // Support-order the island's contacts (bottom-up from anchors) when enabled — a
         // deterministic, pair-emission-invariant total order that lets the block solver's
@@ -979,12 +1043,32 @@ impl ConstraintSolver {
         dt: f32,
         between: BetweenSweeps<'_>,
     ) {
-        let (spec_off, spec_vn0) = Self::speculative_closing_speeds(manifolds, rigid_bodies, transforms, velocities, entity_index_map);
-        self.warm_start_split_impulse(manifolds, rigid_bodies, transforms, velocities, entity_index_map);
+        let (spec_off, spec_vn0) = Self::speculative_closing_speeds(
+            manifolds,
+            rigid_bodies,
+            transforms,
+            velocities,
+            entity_index_map,
+        );
+        self.warm_start_split_impulse(
+            manifolds,
+            rigid_bodies,
+            transforms,
+            velocities,
+            entity_index_map,
+        );
 
         // ── İteratif PGS ─────────────────────────────────────────────────────
         let inv_dt = if dt > 0.0 { 1.0 / dt } else { 0.0 };
-        self.pgs_sweeps(manifolds, rigid_bodies, transforms, velocities, entity_index_map, inv_dt, between);
+        self.pgs_sweeps(
+            manifolds,
+            rigid_bodies,
+            transforms,
+            velocities,
+            entity_index_map,
+            inv_dt,
+            between,
+        );
         self.speculative_bounces(
             manifolds,
             (rigid_bodies, transforms, entity_index_map),
@@ -996,7 +1080,16 @@ impl ConstraintSolver {
         );
 
         if self.split_impulse_enabled {
-            self.split_impulse_positions(manifolds, rigid_bodies, transforms, entity_index_map, velocities.len(), inv_dt, dt, pos_corrections);
+            self.split_impulse_positions(
+                manifolds,
+                rigid_bodies,
+                transforms,
+                entity_index_map,
+                velocities.len(),
+                inv_dt,
+                dt,
+                pos_corrections,
+            );
         }
     }
 
@@ -1031,17 +1124,28 @@ impl ConstraintSolver {
             if m.restitution <= 0.0 {
                 continue;
             }
-            let (Some(&idx_a), Some(&idx_b)) = (entity_index_map.get(&m.entity_a.id()), entity_index_map.get(&m.entity_b.id())) else {
+            let (Some(&idx_a), Some(&idx_b)) = (
+                entity_index_map.get(&m.entity_a.id()),
+                entity_index_map.get(&m.entity_b.id()),
+            ) else {
                 continue;
             };
-            let com_a = transforms[idx_a].position + transforms[idx_a].rotation.mul_vec3(rigid_bodies[idx_a].center_of_mass);
-            let com_b = transforms[idx_b].position + transforms[idx_b].rotation.mul_vec3(rigid_bodies[idx_b].center_of_mass);
+            let com_a = transforms[idx_a].position
+                + transforms[idx_a]
+                    .rotation
+                    .mul_vec3(rigid_bodies[idx_a].center_of_mass);
+            let com_b = transforms[idx_b].position
+                + transforms[idx_b]
+                    .rotation
+                    .mul_vec3(rigid_bodies[idx_b].center_of_mass);
             for (cid, c) in m.contacts.iter().enumerate() {
                 if c.penetration >= 0.0 {
                     continue;
                 }
-                let va = velocities[idx_a].linear + velocities[idx_a].angular.cross(c.point - com_a);
-                let vb = velocities[idx_b].linear + velocities[idx_b].angular.cross(c.point - com_b);
+                let va =
+                    velocities[idx_a].linear + velocities[idx_a].angular.cross(c.point - com_a);
+                let vb =
+                    velocities[idx_b].linear + velocities[idx_b].angular.cross(c.point - com_b);
                 spec_vn0[spec_off[mid] + cid] = (vb - va).dot(c.normal);
             }
         }
@@ -1058,8 +1162,18 @@ impl ConstraintSolver {
         entity_index_map: &crate::world::EntityIndexMap,
     ) {
         for manifold in manifolds {
-            let Some(ContactPair { idx_a, idx_b, inv_m_a, inv_m_b, inv_i_a, inv_i_b, dyn_a, dyn_b, com_a, com_b }) =
-                ContactPair::of(manifold, rigid_bodies, transforms, entity_index_map)
+            let Some(ContactPair {
+                idx_a,
+                idx_b,
+                inv_m_a,
+                inv_m_b,
+                inv_i_a,
+                inv_i_b,
+                dyn_a,
+                dyn_b,
+                com_a,
+                com_b,
+            }) = ContactPair::of(manifold, rigid_bodies, transforms, entity_index_map)
             else {
                 continue;
             };
@@ -1125,17 +1239,32 @@ impl ConstraintSolver {
             let reverse = iter % 2 == 1;
             for mi in 0..n_manifolds {
                 let mid = if reverse { n_manifolds - 1 - mi } else { mi };
-                let Some(pair) = ContactPair::of(&manifolds[mid], rigid_bodies, transforms, entity_index_map) else {
+                let Some(pair) =
+                    ContactPair::of(&manifolds[mid], rigid_bodies, transforms, entity_index_map)
+                else {
                     continue;
                 };
                 let manifold = &mut manifolds[mid];
-                let materials = (manifold.friction, manifold.static_friction, manifold.restitution, manifold.rolling_friction);
+                let materials = (
+                    manifold.friction,
+                    manifold.static_friction,
+                    manifold.restitution,
+                    manifold.rolling_friction,
+                );
                 let slop = self.slop.min(manifold.slop);
                 let n_contacts = manifold.contacts.len();
                 for ci in 0..n_contacts {
                     let cid = if reverse { n_contacts - 1 - ci } else { ci };
                     let roll = &mut acc_roll[roll_at[mid] + cid];
-                    self.pgs_contact(&mut manifold.contacts[cid], pair, materials, slop, velocities, inv_dt, roll);
+                    self.pgs_contact(
+                        &mut manifold.contacts[cid],
+                        pair,
+                        materials,
+                        slop,
+                        velocities,
+                        inv_dt,
+                        roll,
+                    );
                 }
             }
         }
@@ -1161,7 +1290,18 @@ impl ConstraintSolver {
         let acc_n = contact.normal_impulse;
         let acc_t = contact.tangent_impulse;
 
-        let ContactPair { idx_a, idx_b, inv_m_a, inv_m_b, inv_i_a, inv_i_b, dyn_a, dyn_b, com_a, com_b } = pair;
+        let ContactPair {
+            idx_a,
+            idx_b,
+            inv_m_a,
+            inv_m_b,
+            inv_i_a,
+            inv_i_b,
+            dyn_a,
+            dyn_b,
+            com_a,
+            com_b,
+        } = pair;
         let r_a = contact_pt - com_a;
         let r_b = contact_pt - com_b;
 
@@ -1293,12 +1433,7 @@ impl ConstraintSolver {
 
         // The circular Coulomb cone: μ_s for a contact at rest at the last step's end, μ_d for one
         // sliding — see `friction_limit`.
-        let limit = self.friction_limit(
-            contact.sliding,
-            static_friction,
-            friction,
-            new_acc_n,
-        );
+        let limit = self.friction_limit(contact.sliding, static_friction, friction, new_acc_n);
         let mag = (new1 * new1 + new2 * new2).sqrt();
         if mag > limit && mag > 1e-12 {
             let s = limit / mag;
@@ -1322,7 +1457,10 @@ impl ConstraintSolver {
             (idx_a, idx_b),
             (dyn_a, dyn_b),
             (inv_i_a, inv_i_b),
-            (rolling_friction, rolling_lever(r_a, r_b, normal, (dyn_a, dyn_b))),
+            (
+                rolling_friction,
+                rolling_lever(r_a, r_b, normal, (dyn_a, dyn_b)),
+            ),
             new_acc_n,
             *acc_roll,
         );
@@ -1334,7 +1472,11 @@ impl ConstraintSolver {
     fn speculative_bounces(
         &self,
         manifolds: &[ContactManifold],
-        (rigid_bodies, transforms, entity_index_map): (&[RigidBody], &[Transform], &crate::world::EntityIndexMap),
+        (rigid_bodies, transforms, entity_index_map): (
+            &[RigidBody],
+            &[Transform],
+            &crate::world::EntityIndexMap,
+        ),
         velocities: &mut [Velocity],
         bounces: &mut [(Vec3, Vec3)],
         island_bodies: &[usize],
@@ -1353,13 +1495,19 @@ impl ConstraintSolver {
         // was tried: that correction lands before integration, and the CCD sweep from there
         // stopped the bullet on the wall's far side.)
         let speculative = spec_vn0.iter().any(|v| !v.is_nan());
-        let before: Vec<(usize, Velocity)> =
-            if speculative { island_bodies.iter().map(|&i| (i, velocities[i])).collect() } else { Vec::new() };
+        let before: Vec<(usize, Velocity)> = if speculative {
+            island_bodies.iter().map(|&i| (i, velocities[i])).collect()
+        } else {
+            Vec::new()
+        };
         // Each point's impulse over the pass, starting from what the sweeps left: a manifold of
         // several points is solved over several sweeps, as the sweeps solve it. One pass, one point
         // at a time, was enough for the one point of a CCD bullet; a box face's four, coupled through
         // the rotation, overshot (two 1200 kg cars parted at 7.2 m/s where e = 0.3 gives 4.5).
-        let mut acc: Vec<f32> = manifolds.iter().flat_map(|m| m.contacts.iter().map(|c| c.normal_impulse)).collect();
+        let mut acc: Vec<f32> = manifolds
+            .iter()
+            .flat_map(|m| m.contacts.iter().map(|c| c.normal_impulse))
+            .collect();
         // Swept until no point changes by more than a millinewton-second per kilogram it moves, or
         // `MAX_BOUNCE_SWEEPS`: the two cars above take about twenty.
         const MAX_BOUNCE_SWEEPS: usize = 32;
@@ -1368,75 +1516,92 @@ impl ConstraintSolver {
         while changed && sweep < MAX_BOUNCE_SWEEPS {
             sweep += 1;
             changed = false;
-        for mid in 0..manifolds.len() {
-            let e = manifolds[mid].restitution;
-            if e <= 0.0 {
-                continue;
-            }
-            let Some(ContactPair { idx_a, idx_b, inv_m_a, inv_m_b, inv_i_a, inv_i_b, dyn_a, dyn_b, com_a, com_b }) =
-                ContactPair::of(&manifolds[mid], rigid_bodies, transforms, entity_index_map)
-            else {
-                continue;
-            };
-            if !dyn_a && !dyn_b {
-                continue;
-            }
-            for cid in 0..manifolds[mid].contacts.len() {
-                let vn0 = spec_vn0[spec_off[mid] + cid];
-                // An impact meeting within this step at the speed it had (`gap ≤ |v₀|·dt`),
-                // faster than the threshold. Asking whether the solve pushed is not that question
-                // — a warm-started impulse is positive before anything closes, and the bullet
-                // turned 4.7 m short of the wall on it.
-                //
-                // A contact already touching (`gap ≤ slop`) bounces only when the bounce itself
-                // clears the threshold (`e·|v₀|`): a CCD golf ball rolling over the terrain's
-                // facets meets a fresh one at every crease at 1–2 m/s, and bouncing each at
-                // e = 0.1 — 0.1–0.2 m/s, the micro-bounce the threshold exists to suppress — sent
-                // it into another basin of the course every time (`golf --test`: 28 strokes and a
-                // hole it never finished; 17 with CCD off, 13 with this rule). A cradle's touching
-                // ball at 5 m/s and e = 1 does clear it, and has to bounce here: the speculative
-                // contact has already taken its approach speed, so the real contact next step
-                // has nothing left to bounce with.
-                let gap = -manifolds[mid].contacts[cid].penetration;
-                let impact = !vn0.is_nan()
-                    && -vn0 > self.restitution_velocity_threshold
-                    && gap <= -vn0 * dt
-                    && (gap > self.slop.min(manifolds[mid].slop) || e * -vn0 > self.restitution_velocity_threshold);
-                if !impact {
+            for mid in 0..manifolds.len() {
+                let e = manifolds[mid].restitution;
+                if e <= 0.0 {
                     continue;
                 }
-                let acc_n = acc[spec_off[mid] + cid];
-                let c = &manifolds[mid].contacts[cid];
-                let (normal, r_a, r_b) = (c.normal, c.point - com_a, c.point - com_b);
-                let va = velocities[idx_a].linear + velocities[idx_a].angular.cross(r_a);
-                let vb = velocities[idx_b].linear + velocities[idx_b].angular.cross(r_b);
-                let vn = (vb - va).dot(normal);
-                let (rna, rnb) = (r_a.cross(normal), r_b.cross(normal));
-                let k_n = inv_m_a + inv_m_b + inv_i_a.mul_vec3(rna).dot(rna) + inv_i_b.mul_vec3(rnb).dot(rnb);
-                if k_n < 1e-8 {
+                let Some(ContactPair {
+                    idx_a,
+                    idx_b,
+                    inv_m_a,
+                    inv_m_b,
+                    inv_i_a,
+                    inv_i_b,
+                    dyn_a,
+                    dyn_b,
+                    com_a,
+                    com_b,
+                }) = ContactPair::of(&manifolds[mid], rigid_bodies, transforms, entity_index_map)
+                else {
+                    continue;
+                };
+                if !dyn_a && !dyn_b {
                     continue;
                 }
-                // The bounce goes into the velocity only, never into the contact's accumulated
-                // impulse: that is the warm start of the next step, and a bounce kept there was
-                // pushed again at the start of every step after — a golf ball rolling over the
-                // terrain's facets hopped 8 cm at each crease and ran off the course.
-                let new_acc = (acc_n - (vn + e * vn0) / k_n).max(0.0);
-                acc[spec_off[mid] + cid] = new_acc;
-                changed |= (new_acc - acc_n).abs() * (inv_m_a + inv_m_b) > 1e-3;
-                let imp_n = normal * (new_acc - acc_n);
-                if dyn_a {
-                    velocities[idx_a].linear -= imp_n * inv_m_a;
-                    velocities[idx_a].angular -= inv_i_a.mul_vec3(r_a.cross(imp_n));
-                }
-                if dyn_b {
-                    velocities[idx_b].linear += imp_n * inv_m_b;
-                    velocities[idx_b].angular += inv_i_b.mul_vec3(r_b.cross(imp_n));
+                for cid in 0..manifolds[mid].contacts.len() {
+                    let vn0 = spec_vn0[spec_off[mid] + cid];
+                    // An impact meeting within this step at the speed it had (`gap ≤ |v₀|·dt`),
+                    // faster than the threshold. Asking whether the solve pushed is not that question
+                    // — a warm-started impulse is positive before anything closes, and the bullet
+                    // turned 4.7 m short of the wall on it.
+                    //
+                    // A contact already touching (`gap ≤ slop`) bounces only when the bounce itself
+                    // clears the threshold (`e·|v₀|`): a CCD golf ball rolling over the terrain's
+                    // facets meets a fresh one at every crease at 1–2 m/s, and bouncing each at
+                    // e = 0.1 — 0.1–0.2 m/s, the micro-bounce the threshold exists to suppress — sent
+                    // it into another basin of the course every time (`golf --test`: 28 strokes and a
+                    // hole it never finished; 17 with CCD off, 13 with this rule). A cradle's touching
+                    // ball at 5 m/s and e = 1 does clear it, and has to bounce here: the speculative
+                    // contact has already taken its approach speed, so the real contact next step
+                    // has nothing left to bounce with.
+                    let gap = -manifolds[mid].contacts[cid].penetration;
+                    let impact = !vn0.is_nan()
+                        && -vn0 > self.restitution_velocity_threshold
+                        && gap <= -vn0 * dt
+                        && (gap > self.slop.min(manifolds[mid].slop)
+                            || e * -vn0 > self.restitution_velocity_threshold);
+                    if !impact {
+                        continue;
+                    }
+                    let acc_n = acc[spec_off[mid] + cid];
+                    let c = &manifolds[mid].contacts[cid];
+                    let (normal, r_a, r_b) = (c.normal, c.point - com_a, c.point - com_b);
+                    let va = velocities[idx_a].linear + velocities[idx_a].angular.cross(r_a);
+                    let vb = velocities[idx_b].linear + velocities[idx_b].angular.cross(r_b);
+                    let vn = (vb - va).dot(normal);
+                    let (rna, rnb) = (r_a.cross(normal), r_b.cross(normal));
+                    let k_n = inv_m_a
+                        + inv_m_b
+                        + inv_i_a.mul_vec3(rna).dot(rna)
+                        + inv_i_b.mul_vec3(rnb).dot(rnb);
+                    if k_n < 1e-8 {
+                        continue;
+                    }
+                    // The bounce goes into the velocity only, never into the contact's accumulated
+                    // impulse: that is the warm start of the next step, and a bounce kept there was
+                    // pushed again at the start of every step after — a golf ball rolling over the
+                    // terrain's facets hopped 8 cm at each crease and ran off the course.
+                    let new_acc = (acc_n - (vn + e * vn0) / k_n).max(0.0);
+                    acc[spec_off[mid] + cid] = new_acc;
+                    changed |= (new_acc - acc_n).abs() * (inv_m_a + inv_m_b) > 1e-3;
+                    let imp_n = normal * (new_acc - acc_n);
+                    if dyn_a {
+                        velocities[idx_a].linear -= imp_n * inv_m_a;
+                        velocities[idx_a].angular -= inv_i_a.mul_vec3(r_a.cross(imp_n));
+                    }
+                    if dyn_b {
+                        velocities[idx_b].linear += imp_n * inv_m_b;
+                        velocities[idx_b].angular += inv_i_b.mul_vec3(r_b.cross(imp_n));
+                    }
                 }
             }
-        }
         }
         for (i, kept) in before {
-            bounces[i] = (velocities[i].linear - kept.linear, velocities[i].angular - kept.angular);
+            bounces[i] = (
+                velocities[i].linear - kept.linear,
+                velocities[i].angular - kept.angular,
+            );
             velocities[i] = kept;
         }
     }
@@ -1479,8 +1644,18 @@ impl ConstraintSolver {
         let pos_iterations = (self.iterations / 2).max(4);
         for _ in 0..pos_iterations {
             for mid in 0..manifolds.len() {
-                let Some(ContactPair { idx_a, idx_b, inv_m_a, inv_m_b, inv_i_a, inv_i_b, dyn_a, dyn_b, com_a, com_b }) =
-                    ContactPair::of(&manifolds[mid], rigid_bodies, transforms, entity_index_map)
+                let Some(ContactPair {
+                    idx_a,
+                    idx_b,
+                    inv_m_a,
+                    inv_m_b,
+                    inv_i_a,
+                    inv_i_b,
+                    dyn_a,
+                    dyn_b,
+                    com_a,
+                    com_b,
+                }) = ContactPair::of(&manifolds[mid], rigid_bodies, transforms, entity_index_map)
                 else {
                     continue;
                 };
@@ -1608,7 +1783,11 @@ pub struct SolveStats {
 /// substep, each sank in turn to the others' depth, and a 2×12×2 crate block rocked itself over
 /// in three seconds.
 pub(super) fn resting_level(contacts: &[gizmo_physics_core::ContactPoint], slop: f32) -> f32 {
-    contacts.iter().map(|c| c.penetration).fold(0.0f32, f32::max).min(slop)
+    contacts
+        .iter()
+        .map(|c| c.penetration)
+        .fold(0.0f32, f32::max)
+        .min(slop)
 }
 
 /// How much shallower than its manifold's deepest a point must be to sink to it
@@ -1628,21 +1807,43 @@ mod support_order_tests {
     }
 
     /// The support ordering of `ms`, their ends looked up by id; checks the ends went with them.
-    fn order_by_ids(ms: &mut [ContactManifold], rigid_bodies: &[RigidBody], entity_index_map: &rustc_hash::FxHashMap<u32, usize>) {
-        let row = |e: gizmo_physics_core::BodyHandle| entity_index_map.get(&e.id()).map_or(NO_ROW, |&i| i as u32);
+    fn order_by_ids(
+        ms: &mut [ContactManifold],
+        rigid_bodies: &[RigidBody],
+        entity_index_map: &rustc_hash::FxHashMap<u32, usize>,
+    ) {
+        let row = |e: gizmo_physics_core::BodyHandle| {
+            entity_index_map.get(&e.id()).map_or(NO_ROW, |&i| i as u32)
+        };
         // The cache slot carries the manifold's place in the input, to follow it through the moves.
-        let mut ends: Vec<ManifoldEnds> =
-            ms.iter().enumerate().map(|(k, m)| ManifoldEnds { bodies: [row(m.entity_a), row(m.entity_b)], cache: k as u32 }).collect();
+        let mut ends: Vec<ManifoldEnds> = ms
+            .iter()
+            .enumerate()
+            .map(|(k, m)| ManifoldEnds {
+                bodies: [row(m.entity_a), row(m.entity_b)],
+                cache: k as u32,
+            })
+            .collect();
         let pairs: Vec<(u32, u32)> = id_pairs(ms);
         support_order_manifolds(ms, &mut ends, rigid_bodies, true);
         for (m, end) in ms.iter().zip(&ends) {
-            assert_eq!(end.bodies, [row(m.entity_a), row(m.entity_b)], "a manifold's ends did not move with it");
-            assert_eq!(pairs[end.cache as usize], (m.entity_a.id(), m.entity_b.id()), "a manifold's slot did not move with it");
+            assert_eq!(
+                end.bodies,
+                [row(m.entity_a), row(m.entity_b)],
+                "a manifold's ends did not move with it"
+            );
+            assert_eq!(
+                pairs[end.cache as usize],
+                (m.entity_a.id(), m.entity_b.id()),
+                "a manifold's slot did not move with it"
+            );
         }
     }
 
     fn id_pairs(ms: &[ContactManifold]) -> Vec<(u32, u32)> {
-        ms.iter().map(|m| (m.entity_a.id(), m.entity_b.id())).collect()
+        ms.iter()
+            .map(|m| (m.entity_a.id(), m.entity_b.id()))
+            .collect()
     }
 
     /// The ordering is a deterministic TOTAL order independent of the input (broadphase
@@ -1654,8 +1855,9 @@ mod support_order_tests {
         for _ in 0..5 {
             rigid_bodies.push(RigidBody::new(1.0, true));
         }
-        let entity_index_map: rustc_hash::FxHashMap<u32, usize> =
-            (0..rigid_bodies.len() as u32).map(|i| (i, i as usize)).collect();
+        let entity_index_map: rustc_hash::FxHashMap<u32, usize> = (0..rigid_bodies.len() as u32)
+            .map(|i| (i, i as usize))
+            .collect();
 
         // Chain contacts: ground↔1, 1↔2, 2↔3, 3↔4, 4↔5.
         let chain = [(0u32, 1u32), (1, 2), (2, 3), (3, 4), (4, 5)];
@@ -1675,8 +1877,14 @@ mod support_order_tests {
         }
 
         // (1) Pair-order-invariance: every emission order yields the identical solve order.
-        assert_eq!(results[0], results[1], "shuffled emission changed the solve order");
-        assert_eq!(results[0], results[2], "reversed emission changed the solve order");
+        assert_eq!(
+            results[0], results[1],
+            "shuffled emission changed the solve order"
+        );
+        assert_eq!(
+            results[0], results[2],
+            "reversed emission changed the solve order"
+        );
 
         // (2) Bottom-up from the anchor: the ground contact (0,1) is solved first, then
         //     the chain propagates outward.
@@ -1699,12 +1907,22 @@ mod support_order_tests {
         fn bodies() -> (Vec<RigidBody>, rustc_hash::FxHashMap<u32, usize>) {
             let mut rigid_bodies = vec![RigidBody::new_static()];
             rigid_bodies.extend((0..64).map(|_| RigidBody::new(1.0, true)));
-            let map = (0..rigid_bodies.len() as u32).map(|i| (i, i as usize)).collect();
+            let map = (0..rigid_bodies.len() as u32)
+                .map(|i| (i, i as usize))
+                .collect();
             (rigid_bodies, map)
         }
         // A chain from the ground, handed over out of order.
         fn chain(len: u32) -> Vec<ContactManifold> {
-            let mut ms: Vec<ContactManifold> = (0..len).map(|k| if k == 0 { manifold(0, 1) } else { manifold(k, k + 1) }).collect();
+            let mut ms: Vec<ContactManifold> = (0..len)
+                .map(|k| {
+                    if k == 0 {
+                        manifold(0, 1)
+                    } else {
+                        manifold(k, k + 1)
+                    }
+                })
+                .collect();
             ms.reverse();
             ms
         }
@@ -1719,12 +1937,20 @@ mod support_order_tests {
         }
         let (outer_alone, inner_alone) = (ordered(40), ordered(12));
 
-        WHILE_SORTING.with(|hook| hook.set(Some(|| NESTED.with(|n| *n.borrow_mut() = ordered(12)))));
+        WHILE_SORTING
+            .with(|hook| hook.set(Some(|| NESTED.with(|n| *n.borrow_mut() = ordered(12)))));
         let outer = ordered(40);
-        assert!(WHILE_SORTING.with(|hook| hook.take()).is_none(), "the nested ordering never ran");
+        assert!(
+            WHILE_SORTING.with(|hook| hook.take()).is_none(),
+            "the nested ordering never ran"
+        );
         assert_eq!(outer, outer_alone);
         assert_eq!(NESTED.with(|n| n.borrow().clone()), inner_alone);
-        assert_eq!(ordered(40), outer_alone, "the scratch put back after the nested call is unusable");
+        assert_eq!(
+            ordered(40),
+            outer_alone,
+            "the scratch put back after the nested call is unusable"
+        );
     }
 
     /// Anchor-free island (no static body): still a deterministic total order,
@@ -1736,8 +1962,9 @@ mod support_order_tests {
         for _ in 0..4 {
             rigid_bodies.push(RigidBody::new(1.0, true));
         }
-        let entity_index_map: rustc_hash::FxHashMap<u32, usize> =
-            (0..rigid_bodies.len() as u32).map(|i| (i, i as usize)).collect();
+        let entity_index_map: rustc_hash::FxHashMap<u32, usize> = (0..rigid_bodies.len() as u32)
+            .map(|i| (i, i as usize))
+            .collect();
 
         let a: Vec<(u32, u32)> = vec![(1, 2), (2, 3), (3, 4)];
         let b: Vec<(u32, u32)> = vec![(3, 4), (1, 2), (2, 3)];
@@ -1746,6 +1973,10 @@ mod support_order_tests {
         let mut mb: Vec<ContactManifold> = b.iter().map(|&(x, y)| manifold(x, y)).collect();
         order_by_ids(&mut ma, &rigid_bodies, &entity_index_map);
         order_by_ids(&mut mb, &rigid_bodies, &entity_index_map);
-        assert_eq!(id_pairs(&ma), id_pairs(&mb), "anchor-free order must be emission-invariant");
+        assert_eq!(
+            id_pairs(&ma),
+            id_pairs(&mb),
+            "anchor-free order must be emission-invariant"
+        );
     }
 }

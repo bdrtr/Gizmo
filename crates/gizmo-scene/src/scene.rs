@@ -1,7 +1,7 @@
-use gizmo_core::Entity;
 use crate::error::SceneError;
+use gizmo_core::component::{MaterialSource, MeshSource};
+use gizmo_core::Entity;
 use gizmo_core::{EntityName, World};
-use gizmo_core::component::{MeshSource, MaterialSource};
 use serde::{Deserialize, Serialize};
 use std::fs;
 
@@ -391,8 +391,14 @@ impl PrefabData {
 pub fn migrate_camera_aim(entities: &mut [EntityData]) {
     use gizmo_math::Quat;
     use gizmo_physics_core::components::Transform;
-    let transform_of = |e: &EntityData| -> Option<Transform> { ron::from_str(e.components.get("Transform")?).ok() };
-    let by_id: HashMap<u32, usize> = entities.iter().enumerate().map(|(i, e)| (e.original_id, i)).collect();
+    let transform_of = |e: &EntityData| -> Option<Transform> {
+        ron::from_str(e.components.get("Transform")?).ok()
+    };
+    let by_id: HashMap<u32, usize> = entities
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (e.original_id, i))
+        .collect();
     let world_rotation = |mut index: Option<usize>| -> Quat {
         let mut rotation = Quat::IDENTITY;
         for _ in 0..1024 {
@@ -406,15 +412,25 @@ pub fn migrate_camera_aim(entities: &mut [EntityData]) {
     };
     let mut aims = Vec::new();
     for (i, e) in entities.iter().enumerate() {
-        let Some(camera) = e.components.get("Camera") else { continue };
-        let Ok(ron::Value::Map(fields)) = ron::from_str::<ron::Value>(camera) else { continue };
+        let Some(camera) = e.components.get("Camera") else {
+            continue;
+        };
+        let Ok(ron::Value::Map(fields)) = ron::from_str::<ron::Value>(camera) else {
+            continue;
+        };
         let angle = |name: &str| match fields.get(&ron::Value::String(name.to_string())) {
             Some(ron::Value::Number(n)) => Some(n.into_f64() as f32),
             _ => None,
         };
-        let (Some(yaw), Some(pitch)) = (angle("yaw"), angle("pitch")) else { continue };
-        let pitch = pitch.clamp(-std::f32::consts::FRAC_PI_2 + 0.001, std::f32::consts::FRAC_PI_2 - 0.001);
-        let aim = Quat::from_rotation_y(-yaw - std::f32::consts::FRAC_PI_2) * Quat::from_rotation_x(pitch);
+        let (Some(yaw), Some(pitch)) = (angle("yaw"), angle("pitch")) else {
+            continue;
+        };
+        let pitch = pitch.clamp(
+            -std::f32::consts::FRAC_PI_2 + 0.001,
+            std::f32::consts::FRAC_PI_2 - 0.001,
+        );
+        let aim = Quat::from_rotation_y(-yaw - std::f32::consts::FRAC_PI_2)
+            * Quat::from_rotation_x(pitch);
         let parent = e.parent_id.and_then(|p| by_id.get(&p).copied());
         aims.push((i, (world_rotation(parent).inverse() * aim).normalize()));
     }
@@ -678,15 +694,14 @@ impl SceneData {
         }
         let entities_data = Self::serialize_entities(
             world,
-            world
-                .iter_alive_entities()
-                .into_iter()
-                .collect(),
+            world.iter_alive_entities().into_iter().collect(),
             registry,
         );
 
         let mut joints = Vec::new();
-        if let Ok(physics_world) = world.try_get_resource::<gizmo_physics_rigid::world::PhysicsWorld>() {
+        if let Ok(physics_world) =
+            world.try_get_resource::<gizmo_physics_rigid::world::PhysicsWorld>()
+        {
             joints = physics_world.joints.clone();
         }
 
@@ -790,8 +805,12 @@ impl SceneData {
         // one to anything else — not saved, or a stale handle — as `Entity::INVALID`; for a copy
         // into this same world, one to any live entity is kept (see `Outside`).
         let _references = match outside {
-            Outside::Nothing => gizmo_core::entity::references::saving(entity_ids.iter().filter_map(|e| world.live(*e))),
-            Outside::SameWorld => gizmo_core::entity::references::saving(world.iter_alive_entities()),
+            Outside::Nothing => gizmo_core::entity::references::saving(
+                entity_ids.iter().filter_map(|e| world.live(*e)),
+            ),
+            Outside::SameWorld => {
+                gizmo_core::entity::references::saving(world.iter_alive_entities())
+            }
         };
 
         for &id in &entity_ids {
@@ -823,7 +842,10 @@ impl SceneData {
                 // renderer, a layer above.
                 texture_uuid: None,
             });
-            let parent_id = parents.get(id).filter(|p| world.is_alive(p.0)).map(|p| p.0.id());
+            let parent_id = parents
+                .get(id)
+                .filter(|p| world.is_alive(p.0))
+                .map(|p| p.0.id());
 
             let mut dynamic_components = std::collections::BTreeMap::new();
 
@@ -863,9 +885,7 @@ impl SceneData {
             // a structural group/pivot whose presence keeps its subtree attached on
             // reload (children resolve their `parent_id` back to it). Dropping it left
             // the children pointing at a missing id → detached subtree.
-            let is_group_node = children_store
-                .get(id)
-                .is_some_and(|c| !c.0.is_empty());
+            let is_group_node = children_store.get(id).is_some_and(|c| !c.0.is_empty());
 
             if name.is_some()
                 || mesh_source.is_some()
@@ -885,7 +905,7 @@ impl SceneData {
                 });
             }
         }
-        
+
         // Operation detail (counts), not a lifecycle event: the outer `save`/`save_prefab`
         // emit the single info! line. Warn only when a component was actually dropped.
         if dropped_components > 0 {
@@ -1037,12 +1057,7 @@ impl SceneData {
             "[Scene] sahne dosyası ayrıştırıldı",
         );
 
-        let id_map = Self::instantiate_entities(
-            entities,
-            None,
-            world,
-            registry,
-        );
+        let id_map = Self::instantiate_entities(entities, None, world, registry);
 
         let joints_added = Self::add_joints(scene.joints, &id_map, world);
 
@@ -1065,9 +1080,14 @@ impl SceneData {
     ) -> usize {
         let mut joints_added = 0usize;
         let mut joints_skipped = 0usize;
-        if let Ok(mut physics_world) = world.try_get_resource_mut::<gizmo_physics_rigid::world::PhysicsWorld>() {
+        if let Ok(mut physics_world) =
+            world.try_get_resource_mut::<gizmo_physics_rigid::world::PhysicsWorld>()
+        {
             for mut joint in joints {
-                if let (Some(&new_a), Some(&new_b)) = (id_map.get(&joint.entity_a.id()), id_map.get(&joint.entity_b.id())) {
+                if let (Some(&new_a), Some(&new_b)) = (
+                    id_map.get(&joint.entity_a.id()),
+                    id_map.get(&joint.entity_b.id()),
+                ) {
                     joint.entity_a = gizmo_physics_rigid::BodyHandle::from_id(new_a.id());
                     joint.entity_b = gizmo_physics_rigid::BodyHandle::from_id(new_b.id());
                     physics_world.joints.push(joint);
@@ -1099,14 +1119,20 @@ impl SceneData {
     /// `SceneData` is `#[non_exhaustive]`, so a game could not write the struct itself: building
     /// one meant a `default()` with its fields assigned one by one, and the joints left out
     /// (`atolye` found it).
-    pub fn of_entities(world: &World, entity_ids: Vec<Entity>, registry: &gizmo_core::registry::ComponentRegistry) -> Self {
+    pub fn of_entities(
+        world: &World,
+        entity_ids: Vec<Entity>,
+        registry: &gizmo_core::registry::ComponentRegistry,
+    ) -> Self {
         let wanted: std::collections::HashSet<u32> = entity_ids.iter().map(|e| e.id()).collect();
         let joints = world
             .try_get_resource::<gizmo_physics_rigid::world::PhysicsWorld>()
             .map(|pw| {
                 pw.joints
                     .iter()
-                    .filter(|j| wanted.contains(&j.entity_a.id()) && wanted.contains(&j.entity_b.id()))
+                    .filter(|j| {
+                        wanted.contains(&j.entity_a.id()) && wanted.contains(&j.entity_b.id())
+                    })
                     .cloned()
                     .collect()
             })
@@ -1123,7 +1149,11 @@ impl SceneData {
     /// [`load_into`](Self::load_into), for a scene from [`from_ron_str`](Self::from_ron_str) or
     /// [`of_entities`](Self::of_entities). It adds to the world; clearing what was there is the
     /// caller's call.
-    pub fn instantiate(self, world: &mut World, registry: &gizmo_core::registry::ComponentRegistry) -> HashMap<u32, Entity> {
+    pub fn instantiate(
+        self,
+        world: &mut World,
+        registry: &gizmo_core::registry::ComponentRegistry,
+    ) -> HashMap<u32, Entity> {
         let id_map = Self::instantiate_entities(self.entities, None, world, registry);
         Self::add_joints(self.joints, &id_map, world);
         id_map
@@ -1190,11 +1220,13 @@ impl SceneData {
         // Per-load aggregates for the exit summary.
         let mut components_loaded = 0usize;
         let mut components_failed = 0usize;
-        let mut unknown_type_names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut unknown_type_names: std::collections::BTreeSet<String> =
+            std::collections::BTreeSet::new();
         // A component's `Entity` fields are read as the entities their saved ids became; an id
         // this batch does not hold reads as `Entity::INVALID` — or, for a copy into this same
         // world, as the live entity it names.
-        let mut references_map: HashMap<u32, Entity> = live_before.into_iter().map(|e| (e.id(), e)).collect();
+        let mut references_map: HashMap<u32, Entity> =
+            live_before.into_iter().map(|e| (e.id(), e)).collect();
         references_map.extend(id_map.iter().map(|(&saved, &new)| (saved, new)));
         let references = gizmo_core::entity::references::loading(&references_map);
 
@@ -1204,7 +1236,7 @@ impl SceneData {
             if let Some(n) = data.name {
                 world.add_component(entity, EntityName::new(&n));
             }
-            
+
             for (comp_name, comp_val) in &data.components {
                 match registry.get_type_id(comp_name) {
                     Some(type_id) => {
@@ -1242,13 +1274,16 @@ impl SceneData {
             }
 
             if let Some(mat_data) = data.material_source {
-                world.add_component(entity, MaterialSource {
-                    albedo: mat_data.albedo,
-                    roughness: mat_data.roughness,
-                    metallic: mat_data.metallic,
-                    unlit: mat_data.unlit,
-                    texture_source: mat_data.texture_source,
-                });
+                world.add_component(
+                    entity,
+                    MaterialSource {
+                        albedo: mat_data.albedo,
+                        roughness: mat_data.roughness,
+                        metallic: mat_data.metallic,
+                        unlit: mat_data.unlit,
+                        texture_source: mat_data.texture_source,
+                    },
+                );
             }
 
             // Resolve the parent to a freshly-spawned id. If `parent_id` names an
@@ -1339,7 +1374,8 @@ impl SceneData {
             i += 1;
         }
 
-        let mut entities_data = Self::serialize_entities_in(world, ids_to_save.clone(), registry, outside);
+        let mut entities_data =
+            Self::serialize_entities_in(world, ids_to_save.clone(), registry, outside);
 
         // A "bare" root (e.g. an empty group/pivot node carrying only a `Children`
         // component, with no name/mesh/material/dynamic components) is dropped by the
@@ -1369,9 +1405,13 @@ impl SceneData {
         }
 
         let mut joints = Vec::new();
-        if let Ok(physics_world) = world.try_get_resource::<gizmo_physics_rigid::world::PhysicsWorld>() {
+        if let Ok(physics_world) =
+            world.try_get_resource::<gizmo_physics_rigid::world::PhysicsWorld>()
+        {
             for joint in &physics_world.joints {
-                if ids_to_save.iter().any(|e| e.id() == joint.entity_a.id()) && ids_to_save.iter().any(|e| e.id() == joint.entity_b.id()) {
+                if ids_to_save.iter().any(|e| e.id() == joint.entity_a.id())
+                    && ids_to_save.iter().any(|e| e.id() == joint.entity_b.id())
+                {
                     joints.push(joint.clone());
                 }
             }
@@ -1406,7 +1446,13 @@ impl SceneData {
         file_path: &str,
         registry: &gizmo_core::registry::ComponentRegistry,
     ) -> Result<(), SceneError> {
-        Self::save_prefab_with_identity(world, root_entity_id, file_path, registry, &NoAssetIdentity)
+        Self::save_prefab_with_identity(
+            world,
+            root_entity_id,
+            file_path,
+            registry,
+            &NoAssetIdentity,
+        )
     }
 
     /// [`save_prefab`](Self::save_prefab), plus the UUID fallback for every asset the subtree
@@ -1557,7 +1603,8 @@ impl SceneData {
         }
 
         let entity_count = prefab.entities.len();
-        let new_root_id = Self::spawn_prefab(prefab, parent_entity, world, registry, Outside::Nothing);
+        let new_root_id =
+            Self::spawn_prefab(prefab, parent_entity, world, registry, Outside::Nothing);
         tracing::info!(path = %file_path, entity_count, "[Scene] Prefab yüklendi");
         Ok(new_root_id)
     }
@@ -1574,7 +1621,8 @@ impl SceneData {
     ) -> Option<Entity> {
         let saved_root = prefab.root_id;
 
-        let id_map = Self::instantiate_entities_in(prefab.entities, parent_entity, world, registry, outside);
+        let id_map =
+            Self::instantiate_entities_in(prefab.entities, parent_entity, world, registry, outside);
 
         let new_root_id = id_map.get(&saved_root).copied();
         if new_root_id.is_none() {
@@ -1605,9 +1653,14 @@ impl SceneData {
 
         let mut joints_added = 0usize;
         let mut joints_skipped = 0usize;
-        if let Ok(mut physics_world) = world.try_get_resource_mut::<gizmo_physics_rigid::world::PhysicsWorld>() {
+        if let Ok(mut physics_world) =
+            world.try_get_resource_mut::<gizmo_physics_rigid::world::PhysicsWorld>()
+        {
             for mut joint in prefab.joints {
-                if let (Some(&new_a), Some(&new_b)) = (id_map.get(&joint.entity_a.id()), id_map.get(&joint.entity_b.id())) {
+                if let (Some(&new_a), Some(&new_b)) = (
+                    id_map.get(&joint.entity_a.id()),
+                    id_map.get(&joint.entity_b.id()),
+                ) {
                     joint.entity_a = gizmo_physics_rigid::BodyHandle::from_id(new_a.id());
                     joint.entity_b = gizmo_physics_rigid::BodyHandle::from_id(new_b.id());
                     physics_world.joints.push(joint);
@@ -1637,7 +1690,11 @@ impl SceneData {
     /// outside it names the same entity as the original's (a duplicated turret aims at the same
     /// player). A prefab written to a file cannot do the second — the file goes to other worlds —
     /// so this does not go through one.
-    pub fn duplicate(world: &mut World, root: Entity, registry: &gizmo_core::registry::ComponentRegistry) -> Option<Entity> {
+    pub fn duplicate(
+        world: &mut World,
+        root: Entity,
+        registry: &gizmo_core::registry::ComponentRegistry,
+    ) -> Option<Entity> {
         let root = world.live(root)?;
         let prefab = Self::prefab_data(world, root, registry, Outside::SameWorld);
         Self::spawn_prefab(prefab, None, world, registry, Outside::SameWorld)
@@ -1712,7 +1769,10 @@ mod tests {
 
         let deserialized: PrefabData = ron::from_str(&serialized).unwrap();
         assert_eq!(deserialized.joints.len(), 1);
-        assert!(matches!(deserialized.joints[0].data, gizmo_physics_rigid::joints::data::JointData::Fixed));
+        assert!(matches!(
+            deserialized.joints[0].data,
+            gizmo_physics_rigid::joints::data::JointData::Fixed
+        ));
     }
 
     // DEKLARATİF SAHNE (P4): bir geliştiricinin ELLE yazacağı bir RON "level" doğrudan
@@ -1745,7 +1805,8 @@ mod tests {
             joints: [],
         )"#;
 
-        let scene: SceneData = ron::from_str(ron_scene).expect("el-yazımı sahne RON'u geçerli olmalı");
+        let scene: SceneData =
+            ron::from_str(ron_scene).expect("el-yazımı sahne RON'u geçerli olmalı");
         let registry = crate::registry::default_scene_registry();
         let mut world = World::new();
         SceneData::instantiate_entities(scene.entities, None, &mut world, &registry);
@@ -1760,17 +1821,29 @@ mod tests {
                 .find(|&id| names.get(id).map(|n| n.0.as_str()) == Some(want))
                 .and_then(|id| transforms.get(id).map(|t| t.position))
         };
-        assert_eq!(pos_of("ground"), Some(Vec3::new(0.0, -0.5, 0.0)), "ground pozisyonu");
-        assert_eq!(pos_of("box_a"), Some(Vec3::new(-1.0, 1.0, 0.0)), "box_a pozisyonu");
-        assert_eq!(pos_of("box_b"), Some(Vec3::new(1.0, 2.0, 0.0)), "box_b pozisyonu");
+        assert_eq!(
+            pos_of("ground"),
+            Some(Vec3::new(0.0, -0.5, 0.0)),
+            "ground pozisyonu"
+        );
+        assert_eq!(
+            pos_of("box_a"),
+            Some(Vec3::new(-1.0, 1.0, 0.0)),
+            "box_a pozisyonu"
+        );
+        assert_eq!(
+            pos_of("box_b"),
+            Some(Vec3::new(1.0, 2.0, 0.0)),
+            "box_b pozisyonu"
+        );
     }
 
     // Faz 5 — sahne kaydet/yükle GÜVENİLİRLİĞİ: bir dünya kaydedilip TAZE bir dünyaya
     // yüklendiğinde isim + bileşen değerleri + hiyerarşi KORUNMALI (round-trip sadakati).
     #[test]
     fn scene_save_load_roundtrip_preserves_components_and_hierarchy() {
-        use gizmo_physics_core::components::Transform;
         use gizmo_math::Vec3;
+        use gizmo_physics_core::components::Transform;
 
         // Gerçek registry ile (reflect AÇIK ise reflect serileştirmesi, KAPALI ise serde
         // fallback — her iki yolda da Transform değerleri round-trip'te korunmalı).
@@ -1811,16 +1884,30 @@ mod tests {
         // Transform değerleri korunmalı.
         {
             let ts = loaded.query::<&Transform>();
-            let pt = ts.get(p).expect("Parent Transform yok (reflect round-trip bozuk)");
+            let pt = ts
+                .get(p)
+                .expect("Parent Transform yok (reflect round-trip bozuk)");
             let ct = ts.get(c).expect("Child Transform yok");
-            assert_eq!(pt.position, Vec3::new(1.0, 2.0, 3.0), "Parent pozisyonu round-trip'te bozuldu");
-            assert_eq!(ct.position, Vec3::new(-4.0, 5.0, -6.0), "Child pozisyonu round-trip'te bozuldu");
+            assert_eq!(
+                pt.position,
+                Vec3::new(1.0, 2.0, 3.0),
+                "Parent pozisyonu round-trip'te bozuldu"
+            );
+            assert_eq!(
+                ct.position,
+                Vec3::new(-4.0, 5.0, -6.0),
+                "Child pozisyonu round-trip'te bozuldu"
+            );
         }
 
         // Hiyerarşi korunmalı: Child'ın Parent'ı yeni p id'sine çözülmeli.
         {
             let parents = loaded.query::<&Parent>();
-            assert_eq!(parents.get(c).map(|x| x.0), Some(p), "ebeveyn-çocuk ilişkisi round-trip'te bozuldu");
+            assert_eq!(
+                parents.get(c).map(|x| x.0),
+                Some(p),
+                "ebeveyn-çocuk ilişkisi round-trip'te bozuldu"
+            );
         }
     }
 
@@ -1929,7 +2016,11 @@ mod tests {
             .count();
         assert_eq!(c_count, 1, "paylaşılan çocuk C tam bir kez görünmeli");
         // host + ROOT + A + B + C = 5 (eski kod 6. bir boş entity sızdırırdı).
-        assert_eq!(alive.len(), 5, "diamond'da sızan yinelenmiş entity olmamalı");
+        assert_eq!(
+            alive.len(),
+            5,
+            "diamond'da sızan yinelenmiş entity olmamalı"
+        );
     }
 
     #[test]
@@ -2005,8 +2096,8 @@ mod tests {
     // okunduğu için hayatta kalırdı → kısmi, sinsi bozulma.
     #[test]
     fn save_preserves_components_for_recycled_id_entity() {
-        use gizmo_physics_core::components::Transform;
         use gizmo_math::Vec3;
+        use gizmo_physics_core::components::Transform;
 
         let registry = crate::registry::default_scene_registry();
         let mut world = World::new();
@@ -2018,7 +2109,11 @@ mod tests {
 
         let e = world.spawn();
         assert_eq!(e.id(), burned_id, "ön koşul: id yeniden kullanılmalı");
-        assert_ne!(e.generation(), 0, "ön koşul: recycled entity generation ≥ 1");
+        assert_ne!(
+            e.generation(),
+            0,
+            "ön koşul: recycled entity generation ≥ 1"
+        );
         world.add_component(e, EntityName::new("Recycled"));
         world.add_component(e, Transform::new(Vec3::new(7.0, 8.0, 9.0)));
 
@@ -2041,10 +2136,14 @@ mod tests {
                 .expect("Recycled entity yüklenmedi")
         };
         let ts = loaded.query::<&Transform>();
-        let t = ts
-            .get(id)
-            .expect("recycled-id entity'nin Transform'ı kaydedilirken DÜŞTÜ (generation-0 lookup bug)");
-        assert_eq!(t.position, Vec3::new(7.0, 8.0, 9.0), "Transform değeri korunmadı");
+        let t = ts.get(id).expect(
+            "recycled-id entity'nin Transform'ı kaydedilirken DÜŞTÜ (generation-0 lookup bug)",
+        );
+        assert_eq!(
+            t.position,
+            Vec3::new(7.0, 8.0, 9.0),
+            "Transform değeri korunmadı"
+        );
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -2076,14 +2175,20 @@ mod tests {
         ] {
             let encoded = ron::ser::to_string(&mat).expect("MaterialData serialize");
             let decoded: MaterialData = ron::from_str(&encoded).expect("MaterialData deserialize");
-            assert_eq!(decoded, mat, "MaterialData RON round-trip must be bit-faithful");
+            assert_eq!(
+                decoded, mat,
+                "MaterialData RON round-trip must be bit-faithful"
+            );
         }
     }
 
     #[test]
     fn entity_data_ron_round_trip_is_lossless() {
         let mut components = std::collections::BTreeMap::new();
-        components.insert("Transform".to_string(), "(position:(1.0,2.0,3.0))".to_string());
+        components.insert(
+            "Transform".to_string(),
+            "(position:(1.0,2.0,3.0))".to_string(),
+        );
         components.insert("RigidBody".to_string(), "(mass:5.0)".to_string());
         let entity = EntityData {
             original_id: 42,
@@ -2103,7 +2208,10 @@ mod tests {
         };
         let encoded = ron::ser::to_string(&entity).expect("EntityData serialize");
         let decoded: EntityData = ron::from_str(&encoded).expect("EntityData deserialize");
-        assert_eq!(decoded, entity, "EntityData RON round-trip must be bit-faithful");
+        assert_eq!(
+            decoded, entity,
+            "EntityData RON round-trip must be bit-faithful"
+        );
     }
 
     // Backward-compat: `SceneData.joints` is `#[serde(default)]`, so an OLDER scene file
@@ -2113,7 +2221,10 @@ mod tests {
     fn scene_data_parses_when_joints_field_is_omitted() {
         let ron = r#"(entities: [])"#;
         let scene: SceneData = ron::from_str(ron).expect("scene without `joints` must parse");
-        assert!(scene.joints.is_empty(), "omitted joints must default to empty");
+        assert!(
+            scene.joints.is_empty(),
+            "omitted joints must default to empty"
+        );
         assert!(scene.entities.is_empty());
     }
 
@@ -2122,11 +2233,19 @@ mod tests {
     // and an empty component map instead of failing to parse.
     #[test]
     fn entity_data_parses_when_default_fields_are_omitted() {
-        let ron = r#"(original_id: 9, name: Some("bare"), mesh_source: None, material_source: None)"#;
-        let entity: EntityData = ron::from_str(ron).expect("entity with omitted defaults must parse");
+        let ron =
+            r#"(original_id: 9, name: Some("bare"), mesh_source: None, material_source: None)"#;
+        let entity: EntityData =
+            ron::from_str(ron).expect("entity with omitted defaults must parse");
         assert_eq!(entity.original_id, 9);
-        assert_eq!(entity.parent_id, None, "omitted parent_id must default to None");
-        assert!(entity.components.is_empty(), "omitted components must default to empty");
+        assert_eq!(
+            entity.parent_id, None,
+            "omitted parent_id must default to None"
+        );
+        assert!(
+            entity.components.is_empty(),
+            "omitted components must default to empty"
+        );
     }
 
     // Every joint variant must survive a RON round trip through `PrefabData` with its
@@ -2165,7 +2284,10 @@ mod tests {
         let mut d6 = Joint::d6(h1, h2, z, z);
         if let JointData::D6(ref mut d) = d6.data {
             d.linear[0] = D6Motion::Free;
-            d.angular[1] = D6Motion::Limited { lower: -1.0, upper: 1.0 };
+            d.angular[1] = D6Motion::Limited {
+                lower: -1.0,
+                upper: 1.0,
+            };
         }
 
         let prefab = PrefabData {
@@ -2220,8 +2342,18 @@ mod tests {
         match &decoded.joints[5].data {
             JointData::D6(d) => {
                 assert_eq!(d.linear[0], D6Motion::Free);
-                assert_eq!(d.angular[1], D6Motion::Limited { lower: -1.0, upper: 1.0 });
-                assert_eq!(d.angular[0], D6Motion::Locked, "untouched DOF must stay Locked");
+                assert_eq!(
+                    d.angular[1],
+                    D6Motion::Limited {
+                        lower: -1.0,
+                        upper: 1.0
+                    }
+                );
+                assert_eq!(
+                    d.angular[0],
+                    D6Motion::Locked,
+                    "untouched DOF must stay Locked"
+                );
             }
             other => panic!("joint 5 should be D6, got {other:?}"),
         }
@@ -2245,14 +2377,21 @@ mod tests {
         joint.is_broken = true; // runtime state — must NOT persist.
 
         let prefab = PrefabData {
-            version: CURRENT_SCENE_VERSION, root_id: 1, entities: vec![], joints: vec![joint] };
+            version: CURRENT_SCENE_VERSION,
+            root_id: 1,
+            entities: vec![],
+            joints: vec![joint],
+        };
         let encoded = ron::ser::to_string(&prefab).unwrap();
         let decoded: PrefabData = ron::from_str(&encoded).unwrap();
 
         let j = &decoded.joints[0];
         assert_eq!(j.break_force, 321.0, "break_force must persist");
         assert_eq!(j.break_torque, 654.0, "break_torque must persist");
-        assert!(!j.is_broken, "is_broken is #[serde(skip)] and must reset to false on load");
+        assert!(
+            !j.is_broken,
+            "is_broken is #[serde(skip)] and must reset to false on load"
+        );
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -2292,7 +2431,11 @@ mod tests {
         let id_map = SceneData::instantiate_entities(entities, None, &mut world, &registry);
         let new_p = id_map[&1000];
         let new_c = id_map[&1001];
-        assert_ne!(new_p.id(), 1000, "original id must be remapped to a fresh world id");
+        assert_ne!(
+            new_p.id(),
+            1000,
+            "original id must be remapped to a fresh world id"
+        );
         assert_ne!(new_c.id(), 1001);
 
         // Child's Parent points at the REMAPPED parent id.
@@ -2307,7 +2450,10 @@ mod tests {
         // And the parent's Children list gained the remapped child (back-link built).
         let children = world.query::<&Children>();
         assert!(
-            children.get(new_p).map(|c| c.0.contains(&new_c)).unwrap_or(false),
+            children
+                .get(new_p)
+                .map(|c| c.0.contains(&new_c))
+                .unwrap_or(false),
             "parent's Children must include the remapped child"
         );
     }
@@ -2331,8 +2477,7 @@ mod tests {
             components: std::collections::BTreeMap::new(),
         }];
 
-        let id_map =
-            SceneData::instantiate_entities(entities, Some(host), &mut world, &registry);
+        let id_map = SceneData::instantiate_entities(entities, Some(host), &mut world, &registry);
         let new = id_map[&500];
 
         let parents = world.query::<&Parent>();
@@ -2356,16 +2501,18 @@ mod tests {
         let player = world.spawn();
         world.add_component(player, EntityName::new("Player"));
 
-        let ids: Vec<Entity> = world
-            .iter_alive_entities()
-            .into_iter()
-            .collect();
+        let ids: Vec<Entity> = world.iter_alive_entities().into_iter().collect();
         let data = SceneData::serialize_entities(&world, ids, &registry);
         let names: Vec<String> = data.iter().filter_map(|d| d.name.clone()).collect();
 
-        assert!(names.contains(&"Player".to_string()), "real entity must be serialized");
         assert!(
-            !names.iter().any(|n| n == "Editor Camera" || n == "Highlight Box"),
+            names.contains(&"Player".to_string()),
+            "real entity must be serialized"
+        );
+        assert!(
+            !names
+                .iter()
+                .any(|n| n == "Editor Camera" || n == "Highlight Box"),
             "editor scaffolding must be filtered out of saves"
         );
     }
@@ -2375,8 +2522,8 @@ mod tests {
     // that the serde fallback path in `serde_bridge` preserves component values, not just names.
     #[test]
     fn collider_survives_full_disk_round_trip_with_shape_intact() {
-        use gizmo_physics_core::components::{Collider, ColliderShape};
         use gizmo_math::Vec3;
+        use gizmo_physics_core::components::{Collider, ColliderShape};
 
         let registry = crate::registry::default_scene_registry();
         let mut world = World::new();
@@ -2406,7 +2553,11 @@ mod tests {
         let col = colliders.get(id).expect("Collider round-trip'te düştü");
         match &col.shape {
             ColliderShape::Box(b) => {
-                assert_eq!(b.half_extents, Vec3::new(1.5, 2.5, 3.5), "box extents bozuldu")
+                assert_eq!(
+                    b.half_extents,
+                    Vec3::new(1.5, 2.5, 3.5),
+                    "box extents bozuldu"
+                )
             }
             other => panic!("shape Box olmalı, {other:?} bulundu"),
         }
@@ -2469,8 +2620,16 @@ mod tests {
             .expect("PhysicsWorld resource yüklendi");
         assert_eq!(pw.joints.len(), 1, "joint round-trip'te kayboldu");
         let j = &pw.joints[0];
-        assert_eq!(j.entity_a.id(), new_a.id(), "entity_a yeni id'ye remap edilmeli");
-        assert_eq!(j.entity_b.id(), new_b.id(), "entity_b yeni id'ye remap edilmeli");
+        assert_eq!(
+            j.entity_a.id(),
+            new_a.id(),
+            "entity_a yeni id'ye remap edilmeli"
+        );
+        assert_eq!(
+            j.entity_b.id(),
+            new_b.id(),
+            "entity_b yeni id'ye remap edilmeli"
+        );
         assert_eq!(j.break_force, 123.0, "break_force korunmalı");
         assert_eq!(j.break_torque, 456.0, "break_torque korunmalı");
     }
@@ -2487,7 +2646,10 @@ mod tests {
             .into_owned();
         let _ = std::fs::remove_file(&missing); // ensure absent
         let err = SceneData::load_into(&missing, &mut world, &registry).unwrap_err();
-        assert!(matches!(err, SceneError::Io(_)), "missing file must be an Io error");
+        assert!(
+            matches!(err, SceneError::Io(_)),
+            "missing file must be an Io error"
+        );
     }
 
     // Error path: a file that exists but contains garbage RON must surface as
@@ -2503,7 +2665,10 @@ mod tests {
         std::fs::write(&path, b"this is not valid ron @@@ {{{").expect("write temp");
         let err = SceneData::load_into(&path, &mut world, &registry).unwrap_err();
         let _ = std::fs::remove_file(&path);
-        assert!(matches!(err, SceneError::Parse(_)), "garbage RON must be a Parse error");
+        assert!(
+            matches!(err, SceneError::Parse(_)),
+            "garbage RON must be a Parse error"
+        );
     }
 
     // Name lookup helpers (the Lua/editor query surface): exact-match hit, miss returns
@@ -2546,8 +2711,14 @@ mod asset_identity_tests {
         /// `entries` are (current path, uuid) — the shape a scan produces.
         fn new(entries: &[(&str, &str)]) -> Self {
             Self {
-                by_path: entries.iter().map(|(p, u)| (p.to_string(), u.to_string())).collect(),
-                by_uuid: entries.iter().map(|(p, u)| (u.to_string(), p.to_string())).collect(),
+                by_path: entries
+                    .iter()
+                    .map(|(p, u)| (p.to_string(), u.to_string()))
+                    .collect(),
+                by_uuid: entries
+                    .iter()
+                    .map(|(p, u)| (u.to_string(), p.to_string()))
+                    .collect(),
             }
         }
     }
@@ -2581,7 +2752,7 @@ mod asset_identity_tests {
     /// Save with the asset at its old path, move the file (the registry now reports the new
     /// location for the same UUID), load — and the scene points at the new path. Without the
     /// identity stamp the reference would be exactly as stale as the path it was written from.
-        /// **A soft-deleted entity is not saved.** The editor marks a delete (`IsDeleted`) and sweeps
+    /// **A soft-deleted entity is not saved.** The editor marks a delete (`IsDeleted`) and sweeps
     /// it seconds later; a save in between wrote the entity, and the marker not being scene data,
     /// it came back undeleted.
     #[test]
@@ -2599,24 +2770,48 @@ mod asset_identity_tests {
         assert_eq!(names, vec![Some("kept".to_string())]);
     }
 
-#[test]
+    #[test]
     fn a_moved_asset_is_found_again_by_identity() {
         let at_save = Registry::new(&[
-            ("demo/assets/old/tree.obj", "11111111-1111-1111-1111-111111111111"),
-            ("demo/assets/old/bark.png", "22222222-2222-2222-2222-222222222222"),
+            (
+                "demo/assets/old/tree.obj",
+                "11111111-1111-1111-1111-111111111111",
+            ),
+            (
+                "demo/assets/old/bark.png",
+                "22222222-2222-2222-2222-222222222222",
+            ),
         ]);
         let mut scene = scene_with("demo/assets/old/tree.obj", "demo/assets/old/bark.png");
-        assert_eq!(scene.stamp_asset_identity(&at_save), 2, "both references gained an identity");
+        assert_eq!(
+            scene.stamp_asset_identity(&at_save),
+            2,
+            "both references gained an identity"
+        );
 
         // The file moved with its sidecar; a fresh scan reports the new path for the same UUID.
         let at_load = Registry::new(&[
-            ("demo/assets/props/tree.obj", "11111111-1111-1111-1111-111111111111"),
-            ("demo/assets/props/bark.png", "22222222-2222-2222-2222-222222222222"),
+            (
+                "demo/assets/props/tree.obj",
+                "11111111-1111-1111-1111-111111111111",
+            ),
+            (
+                "demo/assets/props/bark.png",
+                "22222222-2222-2222-2222-222222222222",
+            ),
         ]);
         assert_eq!(scene.repair_asset_paths(&at_load), 2);
-        assert_eq!(scene.entities[0].mesh_source.as_deref(), Some("demo/assets/props/tree.obj"));
         assert_eq!(
-            scene.entities[0].material_source.as_ref().unwrap().texture_source.as_deref(),
+            scene.entities[0].mesh_source.as_deref(),
+            Some("demo/assets/props/tree.obj")
+        );
+        assert_eq!(
+            scene.entities[0]
+                .material_source
+                .as_ref()
+                .unwrap()
+                .texture_source
+                .as_deref(),
             Some("demo/assets/props/bark.png")
         );
     }
@@ -2699,7 +2894,10 @@ mod asset_identity_tests {
     /// not rewrite paths for its own sake.
     #[test]
     fn nothing_moves_when_nothing_moved() {
-        let reg = Registry::new(&[("demo/assets/tree.obj", "11111111-1111-1111-1111-111111111111")]);
+        let reg = Registry::new(&[(
+            "demo/assets/tree.obj",
+            "11111111-1111-1111-1111-111111111111",
+        )]);
         let mut scene = scene_with("demo/assets/tree.obj", "demo/assets/bark.png");
         scene.stamp_asset_identity(&reg);
         let before = scene.to_ron_string().expect("encode");
@@ -2714,7 +2912,10 @@ mod asset_identity_tests {
         let mut scene = scene_with("demo/assets/tree.obj", "demo/assets/bark.png");
         scene.entities[0].mesh_uuid = Some("99999999-9999-9999-9999-999999999999".into());
         assert_eq!(scene.repair_asset_paths(&Registry::new(&[])), 0);
-        assert_eq!(scene.entities[0].mesh_source.as_deref(), Some("demo/assets/tree.obj"));
+        assert_eq!(
+            scene.entities[0].mesh_source.as_deref(),
+            Some("demo/assets/tree.obj")
+        );
         // And the identity-blind resolver is the same no-op, which is what `save`/`load_into` use.
         assert_eq!(scene.repair_asset_paths(&NoAssetIdentity), 0);
         assert_eq!(scene.stamp_asset_identity(&NoAssetIdentity), 0);
@@ -2751,10 +2952,24 @@ mod asset_identity_tests {
             ron::from_str(e.components.get("Transform").expect("a transform")).unwrap()
         };
         // `Camera::forward_from` — where the old fields pointed.
-        let forward = |yaw: f32, pitch: f32| Vec3::new(yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos());
+        let forward = |yaw: f32, pitch: f32| {
+            Vec3::new(
+                yaw.cos() * pitch.cos(),
+                pitch.sin(),
+                yaw.sin() * pitch.cos(),
+            )
+        };
         let root = transform(1);
-        assert_eq!(root.position, Vec3::new(-7.0, 3.0, 0.0), "the position stays");
-        assert!((root.rotation * Vec3::NEG_Z - forward(0.0, -0.3)).length() < 1e-5, "{:?}", root.rotation * Vec3::NEG_Z);
+        assert_eq!(
+            root.position,
+            Vec3::new(-7.0, 3.0, 0.0),
+            "the position stays"
+        );
+        assert!(
+            (root.rotation * Vec3::NEG_Z - forward(0.0, -0.3)).length() < 1e-5,
+            "{:?}",
+            root.rotation * Vec3::NEG_Z
+        );
         assert!((root.rotation * Vec3::X).y.abs() < 1e-5, "no roll");
         // Under a parent turned 45° about Y: the world aim is what the fields said.
         let parent = transform(2).rotation;
@@ -2772,7 +2987,10 @@ mod asset_identity_tests {
                    parent_id: None, components: {})])";
         let mut scene = SceneData::from_ron_str(old).expect("a pre-identity scene must still load");
         assert_eq!(scene.entities[0].mesh_uuid, None);
-        assert_eq!(scene.entities[0].mesh_source.as_deref(), Some("demo/assets/tree.obj"));
+        assert_eq!(
+            scene.entities[0].mesh_source.as_deref(),
+            Some("demo/assets/tree.obj")
+        );
         assert_eq!(scene.repair_asset_paths(&Registry::new(&[])), 0);
     }
 
@@ -2785,8 +3003,8 @@ mod asset_identity_tests {
     /// every prefab built on it while a *scene* referencing the same file repaired itself.
     #[test]
     fn a_prefab_whose_model_moved_is_still_loadable() {
-        use gizmo_core::World;
         use gizmo_core::component::MeshSource;
+        use gizmo_core::World;
 
         let registry = gizmo_core::registry::ComponentRegistry::new();
         let mut world = World::new();
@@ -2797,7 +3015,8 @@ mod asset_identity_tests {
             "demo/assets/old/tree.obj",
             "33333333-3333-3333-3333-333333333333",
         )]);
-        let path = std::env::temp_dir().join(format!("gizmo_prefab_id_{}.prefab", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("gizmo_prefab_id_{}.prefab", std::process::id()));
         let path = path.to_string_lossy().to_string();
         SceneData::save_prefab_with_identity(&world, root, &path, &registry, &at_save)
             .expect("save");
@@ -2832,8 +3051,8 @@ mod asset_identity_tests {
     /// resolver records nothing, which is what every prefab in the tree already looks like.
     #[test]
     fn a_prefab_saved_without_a_resolver_records_no_identity() {
-        use gizmo_core::World;
         use gizmo_core::component::MeshSource;
+        use gizmo_core::World;
 
         let registry = gizmo_core::registry::ComponentRegistry::new();
         let mut world = World::new();
@@ -2847,13 +3066,15 @@ mod asset_identity_tests {
         let written = std::fs::read_to_string(&path).expect("the prefab is on disk");
         let _ = std::fs::remove_file(&path);
 
-        assert!(written.contains("demo/assets/old/tree.obj"), "the path is written as before");
+        assert!(
+            written.contains("demo/assets/old/tree.obj"),
+            "the path is written as before"
+        );
         assert!(
             !written.contains("mesh_uuid: Some("),
             "no resolver, no identity — `NoAssetIdentity` answers None to everything"
         );
     }
-
 }
 
 #[cfg(test)]
@@ -2887,22 +3108,33 @@ mod of_entities_tests {
         {
             let mut pw = world.get_resource_mut::<PhysicsWorld>().unwrap();
             let h = |i: usize| BodyHandle::from_id(ids[i].id());
-            pw.joints.push(Joint::rope(h(0), h(1), Vec3::ZERO, Vec3::ZERO, 2.5));
-            pw.joints.push(Joint::rope(h(1), h(3), Vec3::ZERO, Vec3::ZERO, 4.5));
+            pw.joints
+                .push(Joint::rope(h(0), h(1), Vec3::ZERO, Vec3::ZERO, 2.5));
+            pw.joints
+                .push(Joint::rope(h(1), h(3), Vec3::ZERO, Vec3::ZERO, 4.5));
         }
         let part = SceneData::of_entities(&world, ids[..3].to_vec(), &registry);
         assert_eq!(part.entities.len(), 3);
-        assert_eq!(part.joints.len(), 1, "the 1–3 joint reaches outside the part");
+        assert_eq!(
+            part.joints.len(),
+            1,
+            "the 1–3 joint reaches outside the part"
+        );
         let ron = part.to_ron_string().unwrap();
 
         let mut fresh = World::new();
         fresh.insert_resource(PhysicsWorld::new());
         let _offset = fresh.spawn(); // so the new ids differ from the saved ones
-        let map = SceneData::from_ron_str(&ron).unwrap().instantiate(&mut fresh, &registry);
+        let map = SceneData::from_ron_str(&ron)
+            .unwrap()
+            .instantiate(&mut fresh, &registry);
         assert_eq!(map.len(), 3);
         let xs: Vec<f32> = {
             let ts = fresh.query::<&Transform>();
-            let mut v: Vec<f32> = map.values().filter_map(|&id| ts.get(id).map(|t| t.position.x)).collect();
+            let mut v: Vec<f32> = map
+                .values()
+                .filter_map(|&id| ts.get(id).map(|t| t.position.x))
+                .collect();
             v.sort_by(f32::total_cmp);
             v
         };
@@ -2910,6 +3142,10 @@ mod of_entities_tests {
         let pw = fresh.get_resource::<PhysicsWorld>().unwrap();
         assert_eq!(pw.joints.len(), 1);
         let j = &pw.joints[0];
-        assert_eq!((j.entity_a.id(), j.entity_b.id()), (map[&ids[0].id()].id(), map[&ids[1].id()].id()), "the joint still names the saved ids");
+        assert_eq!(
+            (j.entity_a.id(), j.entity_b.id()),
+            (map[&ids[0].id()].id(), map[&ids[1].id()].id()),
+            "the joint still names the saved ids"
+        );
     }
 }

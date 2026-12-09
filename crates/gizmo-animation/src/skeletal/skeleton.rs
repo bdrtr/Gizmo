@@ -209,7 +209,10 @@ impl SkeletonHierarchy {
             globals.iter().all(|g| g.is_some()),
             "SkeletonHierarchy: Bazı joint'lere ulaşılamadı! Dairesel bağımlılık veya kopuk hiyerarşi olabilir."
         );
-        globals.into_iter().map(|m| m.unwrap_or(Mat4::IDENTITY)).collect()
+        globals
+            .into_iter()
+            .map(|m| m.unwrap_or(Mat4::IDENTITY))
+            .collect()
     }
 }
 
@@ -241,17 +244,18 @@ mod tests {
         let local_poses = vec![Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0))];
         let globals = hierarchy.calculate_global_matrices(&local_poses);
         assert_eq!(globals.len(), 1);
-        let pos = Vec3::new(globals[0].w_axis.x, globals[0].w_axis.y, globals[0].w_axis.z);
+        let pos = Vec3::new(
+            globals[0].w_axis.x,
+            globals[0].w_axis.y,
+            globals[0].w_axis.z,
+        );
         assert!((pos - Vec3::new(1.0, 2.0, 3.0)).length() < 0.001);
     }
 
     #[test]
     fn test_skeleton_chain_propagation() {
         let hierarchy = SkeletonHierarchy {
-            joints: vec![
-                make_joint("root", 0, None),
-                make_joint("child", 1, Some(0)),
-            ],
+            joints: vec![make_joint("root", 0, None), make_joint("child", 1, Some(0))],
             root_transform: Mat4::IDENTITY,
         };
         let local_poses = vec![
@@ -259,9 +263,15 @@ mod tests {
             Mat4::from_translation(Vec3::new(0.0, 2.0, 0.0)),
         ];
         let globals = hierarchy.calculate_global_matrices(&local_poses);
-        let child_pos = Vec3::new(globals[1].w_axis.x, globals[1].w_axis.y, globals[1].w_axis.z);
-        assert!((child_pos - Vec3::new(1.0, 2.0, 0.0)).length() < 0.001,
-            "Child global = root + child local");
+        let child_pos = Vec3::new(
+            globals[1].w_axis.x,
+            globals[1].w_axis.y,
+            globals[1].w_axis.z,
+        );
+        assert!(
+            (child_pos - Vec3::new(1.0, 2.0, 0.0)).length() < 0.001,
+            "Child global = root + child local"
+        );
     }
 
     #[test]
@@ -272,9 +282,15 @@ mod tests {
         };
         let local_poses = vec![Mat4::from_translation(Vec3::new(0.0, 5.0, 0.0))];
         let globals = hierarchy.calculate_global_matrices(&local_poses);
-        let pos = Vec3::new(globals[0].w_axis.x, globals[0].w_axis.y, globals[0].w_axis.z);
-        assert!((pos - Vec3::new(10.0, 5.0, 0.0)).length() < 0.001,
-            "Root transform should be applied to root joints");
+        let pos = Vec3::new(
+            globals[0].w_axis.x,
+            globals[0].w_axis.y,
+            globals[0].w_axis.z,
+        );
+        assert!(
+            (pos - Vec3::new(10.0, 5.0, 0.0)).length() < 0.001,
+            "Root transform should be applied to root joints"
+        );
     }
 
     #[test]
@@ -293,8 +309,16 @@ mod tests {
             Mat4::from_translation(Vec3::new(1.0, 0.0, 0.0)),
         ];
         let globals = hierarchy.calculate_global_matrices(&local_poses);
-        let left_pos = Vec3::new(globals[1].w_axis.x, globals[1].w_axis.y, globals[1].w_axis.z);
-        let right_pos = Vec3::new(globals[2].w_axis.x, globals[2].w_axis.y, globals[2].w_axis.z);
+        let left_pos = Vec3::new(
+            globals[1].w_axis.x,
+            globals[1].w_axis.y,
+            globals[1].w_axis.z,
+        );
+        let right_pos = Vec3::new(
+            globals[2].w_axis.x,
+            globals[2].w_axis.y,
+            globals[2].w_axis.z,
+        );
         assert!((left_pos - Vec3::new(-1.0, 1.0, 0.0)).length() < 0.001);
         assert!((right_pos - Vec3::new(1.0, 1.0, 0.0)).length() < 0.001);
     }
@@ -318,7 +342,11 @@ mod tests {
         let globals = hierarchy.calculate_global_matrices(&local_poses);
         assert_eq!(globals.len(), 2);
         // The bad joint is treated as a root => root_transform (identity) * local.
-        let bad_pos = Vec3::new(globals[1].w_axis.x, globals[1].w_axis.y, globals[1].w_axis.z);
+        let bad_pos = Vec3::new(
+            globals[1].w_axis.x,
+            globals[1].w_axis.y,
+            globals[1].w_axis.z,
+        );
         assert!((bad_pos - Vec3::new(0.0, 2.0, 0.0)).length() < 0.001);
     }
 
@@ -326,12 +354,19 @@ mod tests {
     fn test_skeleton_deep_chain() {
         // 5-joint zinciri: her biri X'te +1
         let hierarchy = SkeletonHierarchy {
-            joints: (0..5).map(|i| make_joint(&format!("j{i}"), i, if i == 0 { None } else { Some(i-1) })).collect(),
+            joints: (0..5)
+                .map(|i| make_joint(&format!("j{i}"), i, if i == 0 { None } else { Some(i - 1) }))
+                .collect(),
             root_transform: Mat4::IDENTITY,
         };
-        let local_poses: Vec<Mat4> = (0..5).map(|_| Mat4::from_translation(Vec3::new(1.0, 0.0, 0.0))).collect();
+        let local_poses: Vec<Mat4> = (0..5)
+            .map(|_| Mat4::from_translation(Vec3::new(1.0, 0.0, 0.0)))
+            .collect();
         let globals = hierarchy.calculate_global_matrices(&local_poses);
         let tip_x = globals[4].w_axis.x;
-        assert!((tip_x - 5.0).abs() < 0.001, "5 joint zinciri, tip X=5.0 olmalı, got {tip_x}");
+        assert!(
+            (tip_x - 5.0).abs() < 0.001,
+            "5 joint zinciri, tip X=5.0 olmalı, got {tip_x}"
+        );
     }
 }

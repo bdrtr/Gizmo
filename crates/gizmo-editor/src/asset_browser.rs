@@ -4,10 +4,10 @@ use crate::editor_state::EditorState;
 use egui;
 use std::path::{Path, PathBuf};
 
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 /// The file name of a prefab saved as `stem` — an entity's name, say. Spaces become `_`, and so does
 /// every character a file system refuses: Windows' `<>:"/\|?*` and control characters. A slash would
@@ -15,7 +15,13 @@ use std::time::Instant;
 pub(crate) fn prefab_file_name(stem: &str) -> String {
     let clean: String = stem
         .chars()
-        .map(|c| if c == ' ' || "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c })
+        .map(|c| {
+            if c == ' ' || "<>:\"/\\|?*".contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     format!("{clean}.prefab")
 }
@@ -47,8 +53,7 @@ pub fn ui_asset_browser(ui: &mut egui::Ui, state: &mut EditorState) {
     // `TREE + grid + DETAIL`, and below that width the grid — the column the panel is actually
     // for — gets nothing. The detail pane already only appears when there is a selection, so the
     // usual layout is two columns wide, not three.
-    state.assets.workspace_root =
-        tree_root_for(&state.assets.workspace_root, &state.assets.root);
+    state.assets.workspace_root = tree_root_for(&state.assets.workspace_root, &state.assets.root);
     if ui.available_width() > TREE_WIDTH + 260.0 {
         egui::Panel::left("asset_tree")
             .exact_size(TREE_WIDTH)
@@ -102,35 +107,45 @@ fn rename_dialog(ui: &mut egui::Ui, state: &mut EditorState) {
     };
     let mut keep = true;
     let mut refusal = None;
-    egui::Window::new("Yeniden Adlandır").collapsible(false).resizable(false).show(ui.ctx(), |ui| {
-        ui.label(from.display().to_string());
-        let field = ui.text_edit_singleline(&mut name);
-        // Typed into as soon as it opens, without taking the focus back from anything else.
-        if ui.memory(|m| m.focused().is_none()) {
-            field.request_focus();
-        }
-        // ⏎ while the box is open confirms it, wherever the focus went.
-        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let target = rename_target(&from, &name);
-        if let Err(why) = target {
-            if name.trim() != from.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() {
-                refusal = Some(why);
+    egui::Window::new("Yeniden Adlandır")
+        .collapsible(false)
+        .resizable(false)
+        .show(ui.ctx(), |ui| {
+            ui.label(from.display().to_string());
+            let field = ui.text_edit_singleline(&mut name);
+            // Typed into as soon as it opens, without taking the focus back from anything else.
+            if ui.memory(|m| m.focused().is_none()) {
+                field.request_focus();
             }
-        }
-        if let Some(why) = refusal {
-            ui.label(egui::RichText::new(why).color(egui::Color32::YELLOW));
-        }
-        ui.horizontal(|ui| {
-            let ok = ui.add_enabled(target.is_ok(), egui::Button::new("Tamam")).clicked();
-            if (ok || enter) && target.is_ok() {
-                state.assets.move_request = target.clone().ok().map(|to| (from.clone(), to));
-                keep = false;
+            // ⏎ while the box is open confirms it, wherever the focus went.
+            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let target = rename_target(&from, &name);
+            if let Err(why) = target {
+                if name.trim()
+                    != from
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default()
+                {
+                    refusal = Some(why);
+                }
             }
-            if ui.button("İptal").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                keep = false;
+            if let Some(why) = refusal {
+                ui.label(egui::RichText::new(why).color(egui::Color32::YELLOW));
             }
+            ui.horizontal(|ui| {
+                let ok = ui
+                    .add_enabled(target.is_ok(), egui::Button::new("Tamam"))
+                    .clicked();
+                if (ok || enter) && target.is_ok() {
+                    state.assets.move_request = target.clone().ok().map(|to| (from.clone(), to));
+                    keep = false;
+                }
+                if ui.button("İptal").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    keep = false;
+                }
+            });
         });
-    });
     if keep {
         state.assets.rename = Some((from, name));
     }
@@ -184,7 +199,6 @@ fn header(ui: &mut egui::Ui, state: &mut EditorState) {
                 .hint_text("Filter assets…"),
         );
         ui.separator();
-
     });
 }
 
@@ -286,9 +300,7 @@ fn save_selection_as_prefab(state: &mut EditorState) {
 fn asset_grid(ui: &mut egui::Ui, state: &mut EditorState) {
     let root = std::path::PathBuf::from(&state.assets.root);
     if !root.exists() || !root.is_dir() {
-        ui.label(
-            egui::RichText::new("⚠ Asset dizini bulunamadı").color(egui::Color32::YELLOW),
-        );
+        ui.label(egui::RichText::new("⚠ Asset dizini bulunamadı").color(egui::Color32::YELLOW));
         return;
     }
 
@@ -296,7 +308,8 @@ fn asset_grid(ui: &mut egui::Ui, state: &mut EditorState) {
         Ok(entries) => entries,
         Err(e) => {
             ui.label(
-                egui::RichText::new(format!("⚠ Klasör okunamadı: {e}")).color(egui::Color32::YELLOW),
+                egui::RichText::new(format!("⚠ Klasör okunamadı: {e}"))
+                    .color(egui::Color32::YELLOW),
             );
             return;
         }
@@ -351,7 +364,11 @@ fn take_listing(
         file_cache.sort_by(|a, b| b.2.cmp(&a.2).then(a.1.cmp(&b.1)));
         assets.cached_dir = Some((assets.root.clone(), now, file_cache));
     }
-    Ok(assets.cached_dir.as_mut().map(|(_, _, cache)| std::mem::take(cache)).unwrap_or_default())
+    Ok(assets
+        .cached_dir
+        .as_mut()
+        .map(|(_, _, cache)| std::mem::take(cache))
+        .unwrap_or_default())
 }
 
 /// One entry's tile: its icon and short name, and what a click, a double click, a drag and a right
@@ -363,7 +380,9 @@ fn asset_tile(ui: &mut egui::Ui, state: &mut EditorState, path: &Path, name: &st
     ui.vertical(|ui| {
         ui.set_width(82.0);
 
-        let btn_text = egui::RichText::new(kind.icon()).size(30.0).color(icon_color(kind));
+        let btn_text = egui::RichText::new(kind.icon())
+            .size(30.0)
+            .color(icon_color(kind));
         let response = ui.add(
             egui::Button::new(btn_text)
                 .min_size(egui::vec2(72.0, 52.0))
@@ -384,7 +403,11 @@ fn asset_tile(ui: &mut egui::Ui, state: &mut EditorState, path: &Path, name: &st
         }
         // A tile dropped on a folder moves into it, identity and all; the viewport never sees it.
         if is_dir && response.contains_pointer() && ui.input(|i| i.pointer.any_released()) {
-            if let Some(to) = state.dragged_asset.as_deref().and_then(|from| move_into(Path::new(from), path)) {
+            if let Some(to) = state
+                .dragged_asset
+                .as_deref()
+                .and_then(|from| move_into(Path::new(from), path))
+            {
                 let from = PathBuf::from(state.dragged_asset.take().unwrap_or_default());
                 state.assets.move_request = Some((from, to));
             }
@@ -452,7 +475,10 @@ fn open_on_click(state: &mut EditorState, kind: AssetKind, path: &str, name: &st
 
 /// A tile's right-click menu.
 fn tile_menu(ui: &mut egui::Ui, state: &mut EditorState, kind: AssetKind, path: &str, name: &str) {
-    if kind == AssetKind::Mesh && is_importable_model(name) && ui.button("⚙️ Sahneye Ekle").clicked() {
+    if kind == AssetKind::Mesh
+        && is_importable_model(name)
+        && ui.button("⚙️ Sahneye Ekle").clicked()
+    {
         state.add_asset_to_scene(path.to_string(), None);
         ui.close();
     }
@@ -469,7 +495,10 @@ fn tile_menu(ui: &mut egui::Ui, state: &mut EditorState, kind: AssetKind, path: 
         ui.close();
     }
     if ui.button("📋 Yolu Kopyala").clicked() {
-        ui.output_mut(|o| o.commands.push(egui::OutputCommand::CopyText(path.to_string())));
+        ui.output_mut(|o| {
+            o.commands
+                .push(egui::OutputCommand::CopyText(path.to_string()))
+        });
         ui.close();
     }
 }
@@ -602,7 +631,9 @@ pub fn entry_kind(name: &str, is_dir: bool) -> AssetKind {
 /// with the meshes, but nothing in the engine reads one.
 pub fn is_importable_model(filename: &str) -> bool {
     let ext = filename.rsplit('.').next().unwrap_or("");
-    ["obj", "gltf", "glb"].iter().any(|e| ext.eq_ignore_ascii_case(e))
+    ["obj", "gltf", "glb"]
+        .iter()
+        .any(|e| ext.eq_ignore_ascii_case(e))
 }
 
 /// Does one directory entry survive the browser's two filters?
@@ -721,11 +752,7 @@ fn cached_subfolders(
 fn draw_folder_tree(ui: &mut egui::Ui, state: &mut EditorState) {
     use crate::theme::palette::*;
 
-    ui.label(
-        egui::RichText::new("FOLDERS")
-            .size(10.0)
-            .color(TEXT_MUTED),
-    );
+    ui.label(egui::RichText::new("FOLDERS").size(10.0).color(TEXT_MUTED));
     ui.separator();
 
     let root = std::path::PathBuf::from(state.assets.workspace_root.clone());
@@ -738,12 +765,14 @@ fn draw_folder_tree(ui: &mut egui::Ui, state: &mut EditorState) {
         // The workspace itself is a row, so there is somewhere to click to get back to the top.
         let at_root = Path::new(&state.assets.root) == root;
         if ui
-            .add(egui::Button::new(
-                egui::RichText::new(format!("🗀 {root_name}"))
-                    .size(11.0)
-                    .color(if at_root { ACCENT } else { TEXT_BODY }),
+            .add(
+                egui::Button::new(
+                    egui::RichText::new(format!("🗀 {root_name}"))
+                        .size(11.0)
+                        .color(if at_root { ACCENT } else { TEXT_BODY }),
+                )
+                .frame(false),
             )
-            .frame(false))
             .clicked()
         {
             state.assets.root = root.to_string_lossy().to_string();
@@ -758,20 +787,17 @@ fn tree_children(ui: &mut egui::Ui, state: &mut EditorState, dir: &Path, depth: 
     use crate::theme::palette::*;
 
     if depth >= TREE_MAX_DEPTH {
-        ui.label(
-            egui::RichText::new("… too deep")
-                .size(10.0)
-                .color(TEXT_DIM),
-        );
+        ui.label(egui::RichText::new("… too deep").size(10.0).color(TEXT_DIM));
         return;
     }
 
     let (kids, total) = cached_subfolders(state, dir);
     for (path, name) in kids {
         let current = Path::new(&state.assets.root) == path;
-        let header = egui::RichText::new(&name)
-            .size(11.0)
-            .color(if current { ACCENT } else { TEXT_BODY });
+        let header =
+            egui::RichText::new(&name)
+                .size(11.0)
+                .color(if current { ACCENT } else { TEXT_BODY });
 
         let response = egui::CollapsingHeader::new(header)
             .id_salt(&path)
@@ -831,16 +857,21 @@ fn draw_asset_detail(ui: &mut egui::Ui, state: &mut EditorState) {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(label).size(10.0).color(TEXT_DIM));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    egui::RichText::new(value)
-                        .size(10.0)
-                        .color(if dim { TEXT_DIM } else { TEXT_BODY }),
-                );
+                ui.label(egui::RichText::new(value).size(10.0).color(if dim {
+                    TEXT_DIM
+                } else {
+                    TEXT_BODY
+                }));
             });
         });
     };
 
-    row(ui, "type", format!("{:?}", entry_kind(&name, path.is_dir())).to_lowercase(), false);
+    row(
+        ui,
+        "type",
+        format!("{:?}", entry_kind(&name, path.is_dir())).to_lowercase(),
+        false,
+    );
 
     match std::fs::metadata(&path) {
         Ok(m) => row(ui, "size", format_size(m.len()), false),
@@ -884,7 +915,10 @@ mod tests {
     #[test]
     fn a_prefab_file_name_is_valid_everywhere() {
         use super::prefab_file_name;
-        assert_eq!(prefab_file_name("Directional Light"), "Directional_Light.prefab");
+        assert_eq!(
+            prefab_file_name("Directional Light"),
+            "Directional_Light.prefab"
+        );
         assert_eq!(prefab_file_name("Entity(3:0)"), "Entity(3_0).prefab");
         assert_eq!(prefab_file_name("a/b\\c?*"), "a_b_c__.prefab");
         assert_eq!(prefab_file_name("Kale Kapısı"), "Kale_Kapısı.prefab");
@@ -929,11 +963,23 @@ mod tests {
         for &e in &ids[1..] {
             state.toggle_selection(e);
         }
-        let primary = state.selection.primary.expect("the last one clicked is the primary");
+        let primary = state
+            .selection
+            .primary
+            .expect("the last one clicked is the primary");
         super::save_selection_as_prefab(&mut state);
-        let (saved, path) = state.prefab_save_request.take().expect("a prefab was asked for");
-        assert_eq!(saved, primary, "with eight selected the prefab was of {saved:?}, not the primary");
-        assert!(path.ends_with(&format!("prefab_{}v0.prefab", primary.id())), "{path}");
+        let (saved, path) = state
+            .prefab_save_request
+            .take()
+            .expect("a prefab was asked for");
+        assert_eq!(
+            saved, primary,
+            "with eight selected the prefab was of {saved:?}, not the primary"
+        );
+        assert!(
+            path.ends_with(&format!("prefab_{}v0.prefab", primary.id())),
+            "{path}"
+        );
     }
 
     /// An asset goes into the scene where it was dropped, and one that was not dropped somewhere
@@ -944,12 +990,21 @@ mod tests {
         let mut state = crate::EditorState::default();
         let here = Vec3::new(3.0, 0.0, -2.0);
         state.add_asset_to_scene("props/chair.glb".into(), Some(here));
-        assert_eq!(state.gltf_load_request.take(), Some(("props/chair.glb".to_string(), Some(here))));
+        assert_eq!(
+            state.gltf_load_request.take(),
+            Some(("props/chair.glb".to_string(), Some(here)))
+        );
         // Dropped on the hierarchy, or added from the browser's menu.
         state.add_asset_to_scene("props/table.GLB".into(), None);
-        assert_eq!(state.gltf_load_request.take(), Some(("props/table.GLB".to_string(), None)));
+        assert_eq!(
+            state.gltf_load_request.take(),
+            Some(("props/table.GLB".to_string(), None))
+        );
         state.add_asset_to_scene("door.prefab".into(), Some(here));
-        assert_eq!(state.prefab_load_request.take(), Some(("door.prefab".to_string(), None, Some(here))));
+        assert_eq!(
+            state.prefab_load_request.take(),
+            Some(("door.prefab".to_string(), None, Some(here)))
+        );
         // Geometry the browser lists with the meshes, but that nothing in the engine reads.
         state.add_asset_to_scene("rig.fbx".into(), None);
         assert_eq!(state.gltf_load_request, None);
@@ -959,19 +1014,31 @@ mod tests {
     /// menu and a scene dropped on the viewport loaded it straight away and lost that work.
     #[test]
     fn every_way_of_opening_a_scene_asks_about_unsaved_work() {
-        let mut state = crate::EditorState { has_unsaved_changes: true, ..Default::default() };
+        let mut state = crate::EditorState {
+            has_unsaved_changes: true,
+            ..Default::default()
+        };
         state.add_asset_to_scene("levels/forest.gizmo".into(), None);
-        assert_eq!(state.scene.load_confirm_dialog.as_deref(), Some("levels/forest.gizmo"));
+        assert_eq!(
+            state.scene.load_confirm_dialog.as_deref(),
+            Some("levels/forest.gizmo")
+        );
         assert_eq!(state.scene.load_request, None);
         state.scene.load_confirm_dialog = None;
         state.request_scene_load("levels/forest.giz".into());
-        assert_eq!(state.scene.load_confirm_dialog.as_deref(), Some("levels/forest.giz"));
+        assert_eq!(
+            state.scene.load_confirm_dialog.as_deref(),
+            Some("levels/forest.giz")
+        );
         assert_eq!(state.scene.load_request, None);
 
         state.scene.load_confirm_dialog = None;
         state.has_unsaved_changes = false;
         state.request_scene_load("levels/forest.gizmo".into());
-        assert_eq!(state.scene.load_request.as_deref(), Some("levels/forest.gizmo"));
+        assert_eq!(
+            state.scene.load_request.as_deref(),
+            Some("levels/forest.gizmo")
+        );
         assert_eq!(state.status_message, "Sahne yükleniyor: forest.gizmo");
     }
 
@@ -979,10 +1046,9 @@ mod tests {
     fn painted_texts(state: &mut crate::EditorState) -> Vec<String> {
         let ctx = egui::Context::default();
         let output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(900.0, 500.0),
-            )));
+            let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(
+                egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 500.0)),
+            ));
             super::ui_asset_browser(&mut panel, state);
         });
         fn collect(shape: &egui::Shape, out: &mut Vec<String>) {
@@ -993,7 +1059,10 @@ mod tests {
             }
         }
         let mut texts = Vec::new();
-        output.shapes.iter().for_each(|s| collect(&s.shape, &mut texts));
+        output
+            .shapes
+            .iter()
+            .for_each(|s| collect(&s.shape, &mut texts));
         output.drop_without_applying_deltas();
         texts
     }
@@ -1004,7 +1073,8 @@ mod tests {
     #[test]
     fn an_unreadable_folder_does_not_show_the_previous_one() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("gizmo_unreadable_test_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("gizmo_unreadable_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (open, shut) = (dir.join("open"), dir.join("shut"));
         std::fs::create_dir_all(&open).unwrap();
@@ -1016,7 +1086,10 @@ mod tests {
         let mut state = crate::EditorState::default();
         state.assets.root = open.to_string_lossy().to_string();
         state.assets.workspace_root = state.assets.root.clone();
-        assert!(painted_texts(&mut state).iter().any(|t| t == "grass.png"), "the readable folder lists");
+        assert!(
+            painted_texts(&mut state).iter().any(|t| t == "grass.png"),
+            "the readable folder lists"
+        );
         state.assets.root = shut.to_string_lossy().to_string();
         let texts = painted_texts(&mut state);
 
@@ -1025,8 +1098,14 @@ mod tests {
         if readable_anyway {
             return;
         }
-        assert!(!texts.iter().any(|t| t == "grass.png"), "the unreadable folder showed the other one's files: {texts:?}");
-        assert!(texts.iter().any(|t| t.starts_with("⚠ Klasör okunamadı")), "{texts:?}");
+        assert!(
+            !texts.iter().any(|t| t == "grass.png"),
+            "the unreadable folder showed the other one's files: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t.starts_with("⚠ Klasör okunamadı")),
+            "{texts:?}"
+        );
     }
 
     use super::{cached_subfolders, tree_dir_is_listable, tree_root_for, TREE_MAX_CHILDREN};
@@ -1038,7 +1117,10 @@ mod tests {
     fn the_tree_follows_you_out_of_the_workspace_and_not_into_it() {
         // Staying inside keeps the workspace, at every depth.
         assert_eq!(tree_root_for("demo/assets", "demo/assets"), "demo/assets");
-        assert_eq!(tree_root_for("demo/assets", "demo/assets/textures"), "demo/assets");
+        assert_eq!(
+            tree_root_for("demo/assets", "demo/assets/textures"),
+            "demo/assets"
+        );
         assert_eq!(
             tree_root_for("demo/assets", "demo/assets/textures/pbr/wood"),
             "demo/assets"
@@ -1085,7 +1167,10 @@ mod tests {
 
         let names: Vec<&str> = kids.iter().map(|(_, n)| n.as_str()).collect();
         assert_eq!(names, vec!["apple", "zebra"], "folders only, alphabetical");
-        assert_eq!(total, 2, "the total is what survived the filter, before the cap");
+        assert_eq!(
+            total, 2,
+            "the total is what survived the filter, before the cap"
+        );
         assert!(total <= TREE_MAX_CHILDREN, "nothing was dropped here");
 
         // A second call inside the cache window must not re-read the directory. Prove it by
@@ -1110,7 +1195,6 @@ mod tests {
         assert_eq!(total, 0);
     }
 
-
     #[test]
     fn the_type_chip_keeps_its_kind_and_every_folder() {
         assert!(entry_passes("hero.glb", false, "", Some(AssetKind::Mesh)));
@@ -1119,7 +1203,10 @@ mod tests {
             entry_passes("textures", true, "", Some(AssetKind::Mesh)),
             "a folder must survive every type chip, or the filter traps you in the directory"
         );
-        assert!(entry_passes("anything.xyz", false, "", None), "All filters nothing");
+        assert!(
+            entry_passes("anything.xyz", false, "", None),
+            "All filters nothing"
+        );
     }
 
     #[test]
@@ -1127,8 +1214,18 @@ mod tests {
         assert!(entry_passes("Hero.GLB", false, "hero", None));
         assert!(!entry_passes("Hero.GLB", false, "villain", None));
         // Both filters have to pass.
-        assert!(entry_passes("Hero.GLB", false, "hero", Some(AssetKind::Mesh)));
-        assert!(!entry_passes("Hero.PNG", false, "hero", Some(AssetKind::Mesh)));
+        assert!(entry_passes(
+            "Hero.GLB",
+            false,
+            "hero",
+            Some(AssetKind::Mesh)
+        ));
+        assert!(!entry_passes(
+            "Hero.PNG",
+            false,
+            "hero",
+            Some(AssetKind::Mesh)
+        ));
     }
 
     /// The chips cover kinds that `asset_kind` can actually produce.
@@ -1233,10 +1330,24 @@ mod rename_tests {
     #[test]
     fn a_rename_keeps_the_folder_and_the_extension() {
         let file = Path::new("demo/assets/tree.obj");
-        assert_eq!(rename_target(file, " oak.obj "), Ok(PathBuf::from("demo/assets/oak.obj")));
-        assert!(rename_target(file, "oak.png").is_err(), "an OBJ renamed to a texture");
+        assert_eq!(
+            rename_target(file, " oak.obj "),
+            Ok(PathBuf::from("demo/assets/oak.obj"))
+        );
+        assert!(
+            rename_target(file, "oak.png").is_err(),
+            "an OBJ renamed to a texture"
+        );
         assert!(rename_target(file, "oak").is_err(), "an extension dropped");
-        for bad in ["", "  ", "tree.obj", "../tree2.obj", "sub/oak.obj", "sub\\oak.obj", ".."] {
+        for bad in [
+            "",
+            "  ",
+            "tree.obj",
+            "../tree2.obj",
+            "sub/oak.obj",
+            "sub\\oak.obj",
+            "..",
+        ] {
             assert!(rename_target(file, bad).is_err(), "{bad:?} was allowed");
         }
     }
@@ -1246,11 +1357,21 @@ mod rename_tests {
     #[test]
     fn a_drop_on_a_folder_moves_into_it() {
         let (file, props) = (Path::new("a/tree.obj"), Path::new("a/props"));
-        assert_eq!(move_into(file, props), Some(PathBuf::from("a/props/tree.obj")));
+        assert_eq!(
+            move_into(file, props),
+            Some(PathBuf::from("a/props/tree.obj"))
+        );
         assert_eq!(move_into(file, Path::new("a")), None, "already there");
         assert_eq!(move_into(props, props), None, "onto itself");
-        assert_eq!(move_into(Path::new("a"), Path::new("a/props")), None, "into itself");
-        assert_eq!(move_into(props, Path::new("b")), Some(PathBuf::from("b/props")));
+        assert_eq!(
+            move_into(Path::new("a"), Path::new("a/props")),
+            None,
+            "into itself"
+        );
+        assert_eq!(
+            move_into(props, Path::new("b")),
+            Some(PathBuf::from("b/props"))
+        );
     }
 
     /// The box asks for the move on ⏎ with a good name, and says why for a bad one without asking.
@@ -1267,7 +1388,10 @@ mod rename_tests {
         state.assets.rename = Some((file.clone(), "oak.png".into()));
         let ctx = egui::Context::default();
         let frame = |state: &mut crate::EditorState, events: Vec<egui::Event>| {
-            let input = egui::RawInput { events, ..Default::default() };
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
             let output = ctx.run_ui(input, |ui| super::ui_asset_browser(ui, state));
             let mut texts = Vec::new();
             fn collect(shape: &egui::Shape, out: &mut Vec<String>) {
@@ -1277,7 +1401,10 @@ mod rename_tests {
                     _ => {}
                 }
             }
-            output.shapes.iter().for_each(|s| collect(&s.shape, &mut texts));
+            output
+                .shapes
+                .iter()
+                .for_each(|s| collect(&s.shape, &mut texts));
             output.drop_without_applying_deltas();
             texts
         };
@@ -1294,10 +1421,19 @@ mod rename_tests {
         // An egui window spends its first frame measuring itself, unseen.
         frame(&mut state, vec![]);
         let texts = frame(&mut state, vec![]);
-        assert!(texts.iter().any(|t| t == "Yeniden Adlandır"), "no rename box: {texts:?}");
-        assert!(texts.iter().any(|t| t.starts_with("Uzantı değiştirilemez")), "no reason given: {texts:?}");
+        assert!(
+            texts.iter().any(|t| t == "Yeniden Adlandır"),
+            "no rename box: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t.starts_with("Uzantı değiştirilemez")),
+            "no reason given: {texts:?}"
+        );
         frame(&mut state, enter());
-        assert!(state.assets.move_request.is_none(), "a refused name was moved");
+        assert!(
+            state.assets.move_request.is_none(),
+            "a refused name was moved"
+        );
         assert!(state.assets.rename.is_some(), "and the box stays open");
 
         state.assets.rename = Some((file.clone(), "oak.obj".into()));

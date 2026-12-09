@@ -67,13 +67,13 @@
 
 pub mod api_ai;
 pub mod api_animation;
-pub mod api_table;
 pub mod api_audio;
 pub mod api_entity;
 pub mod api_fighter;
 pub mod api_input;
 pub mod api_physics;
 pub mod api_scene;
+pub mod api_table;
 pub mod api_time;
 pub mod api_vehicle;
 pub mod commands;

@@ -7,12 +7,12 @@
 //! the ray then has to be cut with the ground by hand. `kale` wrote those fifteen lines; this is
 //! them, once.
 
-use gizmo_core::Entity;
 use crate::core::input::Input;
 use crate::core::window::WindowInfo;
 use crate::core::World;
 use crate::math::{Ray, Vec3};
 use crate::renderer::components::{active_camera, Camera};
+use gizmo_core::Entity;
 
 /// The ray from the camera through the mouse cursor, or `None` when there is no camera, no
 /// window size or no [`Input`] resource.
@@ -41,7 +41,9 @@ pub fn screen_ray(world: &World, point: (f32, f32)) -> Option<Ray> {
 
     let cameras = world.query::<&Camera>();
     // A viewport camera under the cursor, else the camera the frame is drawn through.
-    let in_viewport = world.query::<(Entity, &Camera)>().iter()
+    let in_viewport = world
+        .query::<(Entity, &Camera)>()
+        .iter()
         .filter_map(|(entity, c)| c.viewport.map(|v| (entity, c.order, v)))
         .filter(|(_, _, v)| {
             let (x, y) = (cursor.0 / window.0, cursor.1 / window.1);
@@ -96,7 +98,10 @@ pub fn ray_on_heights(ray: &Ray, field: &crate::terrain::HeightField) -> Option<
         }
         (0.0, field.grid().width().max(field.grid().depth()) * 2.0)
     } else {
-        let (a, b) = ((high - origin.y) / direction.y, (low - origin.y) / direction.y);
+        let (a, b) = (
+            (high - origin.y) / direction.y,
+            (low - origin.y) / direction.y,
+        );
         (a.min(b).max(0.0), a.max(b))
     };
     if to < from || above(from) < 0.0 {
@@ -158,7 +163,10 @@ pub fn world_to_screen(world: &World, point: Vec3) -> Option<crate::math::Vec2> 
     let id = active_camera(world)?;
     let camera = *world.query::<&Camera>().get(id)?;
     let (origin, size) = match camera.viewport {
-        Some(v) => ((v.x * window.0, v.y * window.1), (v.width * window.0, v.height * window.1)),
+        Some(v) => (
+            (v.x * window.0, v.y * window.1),
+            (v.width * window.0, v.height * window.1),
+        ),
         None => ((0.0, 0.0), window),
     };
     let (at, turn) = camera_pose(world, id)?;
@@ -171,7 +179,8 @@ pub fn world_to_screen(world: &World, point: Vec3) -> Option<crate::math::Vec2> 
 /// read `GlobalTransform` first, which in game code is a frame behind: a camera spawned this frame
 /// read as the origin, and one following a player was a frame late against the frame it renders.
 fn camera_pose(world: &World, id: Entity) -> Option<(Vec3, crate::math::Quat)> {
-    let (_, rotation, at) = crate::systems::transform::world_matrix(world, world.live(id)?)?.to_scale_rotation_translation();
+    let (_, rotation, at) = crate::systems::transform::world_matrix(world, world.live(id)?)?
+        .to_scale_rotation_translation();
     Some((at, rotation))
 }
 
@@ -211,7 +220,10 @@ mod tests {
         for (w, h) in [(1280.0, 720.0), (472.0, 492.0)] {
             let world = scene(w, h, (w * 0.5, h * 0.5));
             let hit = cursor_on_plane(&world, Vec3::ZERO, Vec3::Y).expect("the ground is in view");
-            assert!(hit.length() < 1e-3, "{w}×{h}: the centre ray should hit the origin, got {hit:?}");
+            assert!(
+                hit.length() < 1e-3,
+                "{w}×{h}: the centre ray should hit the origin, got {hit:?}"
+            );
         }
     }
 
@@ -241,16 +253,25 @@ mod tests {
                 }
                 let want = cursor_ray(&at_p).unwrap();
                 let got = screen_ray(&elsewhere, p).unwrap();
-                assert!(want.origin.distance(got.origin) < 1e-5 && want.direction.distance(got.direction) < 1e-5, "{p:?} split {split}: {want:?} / {got:?}");
+                assert!(
+                    want.origin.distance(got.origin) < 1e-5
+                        && want.direction.distance(got.direction) < 1e-5,
+                    "{p:?} split {split}: {want:?} / {got:?}"
+                );
             }
         }
     }
 
     #[test]
     fn moving_the_cursor_moves_the_ground_point_the_right_way() {
-        let up = cursor_on_plane(&scene(1280.0, 720.0, (640.0, 200.0)), Vec3::ZERO, Vec3::Y).unwrap();
-        let right = cursor_on_plane(&scene(1280.0, 720.0, (1000.0, 360.0)), Vec3::ZERO, Vec3::Y).unwrap();
-        assert!(up.z < -0.5, "higher on screen is further from the camera (−Z), got {up:?}");
+        let up =
+            cursor_on_plane(&scene(1280.0, 720.0, (640.0, 200.0)), Vec3::ZERO, Vec3::Y).unwrap();
+        let right =
+            cursor_on_plane(&scene(1280.0, 720.0, (1000.0, 360.0)), Vec3::ZERO, Vec3::Y).unwrap();
+        assert!(
+            up.z < -0.5,
+            "higher on screen is further from the camera (−Z), got {up:?}"
+        );
         assert!(right.x > 0.5, "right on screen is +X, got {right:?}");
     }
 
@@ -262,7 +283,8 @@ mod tests {
         for (w, h) in [(1280.0, 720.0), (472.0, 492.0)] {
             for cursor in [(w * 0.5, h * 0.5), (w * 0.2, h * 0.7), (w * 0.9, h * 0.35)] {
                 let world = scene(w, h, cursor);
-                let ground = cursor_on_plane(&world, Vec3::ZERO, Vec3::Y).expect("ground under the cursor");
+                let ground =
+                    cursor_on_plane(&world, Vec3::ZERO, Vec3::Y).expect("ground under the cursor");
                 let back = world_to_screen(&world, ground).expect("in front of the camera");
                 assert!(
                     (back.x - cursor.0).abs() < 0.05 && (back.y - cursor.1).abs() < 0.05,
@@ -270,7 +292,11 @@ mod tests {
                 );
             }
             let world = scene(w, h, (0.0, 0.0));
-            assert_eq!(world_to_screen(&world, Vec3::new(0.0, 12.0, 14.0)), None, "behind the camera");
+            assert_eq!(
+                world_to_screen(&world, Vec3::new(0.0, 12.0, 14.0)),
+                None,
+                "behind the camera"
+            );
         }
         let mut world = scene(1000.0, 500.0, (0.0, 0.0));
         let id = active_camera(&world).unwrap();
@@ -278,7 +304,10 @@ mod tests {
             c.viewport = Some(Viewport::right_half());
         }
         let centre = world_to_screen(&world, Vec3::ZERO).unwrap();
-        assert!((centre.x - 750.0).abs() < 0.05 && (centre.y - 250.0).abs() < 0.05, "{centre:?}");
+        assert!(
+            (centre.x - 750.0).abs() < 0.05 && (centre.y - 250.0).abs() < 0.05,
+            "{centre:?}"
+        );
     }
 
     /// A camera spawned this frame, before any propagation: its `GlobalTransform` is still the
@@ -294,18 +323,29 @@ mod tests {
             primary: true,
             ..Default::default()
         });
-        world.insert_resource(WindowInfo { width: 800.0, height: 600.0 });
+        world.insert_resource(WindowInfo {
+            width: 800.0,
+            height: 600.0,
+        });
         let mut input = Input::new();
         input.set_mouse_position(400.0, 300.0);
         world.insert_resource(input);
         let hit = cursor_on_plane(&world, Vec3::ZERO, Vec3::Y).expect("the ground is in view");
-        assert!(hit.length() < 1e-3, "the ray came from the stale GlobalTransform: {hit:?}");
+        assert!(
+            hit.length() < 1e-3,
+            "the ray came from the stale GlobalTransform: {hit:?}"
+        );
     }
 
     /// Looking at the sky: no ground point.
     #[test]
     fn a_cursor_above_the_horizon_has_no_ground_point() {
-        assert!(cursor_on_plane(&scene(1280.0, 720.0, (640.0, 0.0)), Vec3::new(0.0, 20.0, 0.0), Vec3::Y).is_none());
+        assert!(cursor_on_plane(
+            &scene(1280.0, 720.0, (640.0, 0.0)),
+            Vec3::new(0.0, 20.0, 0.0),
+            Vec3::Y
+        )
+        .is_none());
     }
 
     /// In split screen the camera under the cursor casts the ray, through its own rectangle: the
@@ -325,6 +365,9 @@ mod tests {
         }
         propagate(&mut world);
         let hit = cursor_on_plane(&world, Vec3::ZERO, Vec3::Y).unwrap();
-        assert!((hit - Vec3::new(20.0, 0.0, 0.0)).length() < 1e-2, "the right camera's centre is (20, 0, 0), got {hit:?}");
+        assert!(
+            (hit - Vec3::new(20.0, 0.0, 0.0)).length() < 1e-2,
+            "the right camera's centre is (20, 0, 0), got {hit:?}"
+        );
     }
 }

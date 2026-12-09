@@ -43,7 +43,13 @@ pub struct Compressor {
 impl Default for Compressor {
     /// A gentle glue for a game's mix: −18 dBFS, 4:1, 10 ms attack, 150 ms release, no makeup.
     fn default() -> Self {
-        Self { threshold_db: -18.0, ratio: 4.0, attack: 0.010, release: 0.150, makeup_db: 0.0 }
+        Self {
+            threshold_db: -18.0,
+            ratio: 4.0,
+            attack: 0.010,
+            release: 0.150,
+            makeup_db: 0.0,
+        }
     }
 }
 
@@ -51,13 +57,23 @@ impl Compressor {
     /// A compressor at `threshold_db` and `ratio`, with the default attack and release.
     #[must_use]
     pub fn new(threshold_db: f32, ratio: f32) -> Self {
-        Self { threshold_db, ratio, ..Self::default() }.clamped()
+        Self {
+            threshold_db,
+            ratio,
+            ..Self::default()
+        }
+        .clamped()
     }
 
     /// The same compressor with other attack and release times, in seconds.
     #[must_use]
     pub fn with_times(self, attack: f32, release: f32) -> Self {
-        Self { attack, release, ..self }.clamped()
+        Self {
+            attack,
+            release,
+            ..self
+        }
+        .clamped()
     }
 
     /// The same compressor with a makeup gain, in dB.
@@ -67,7 +83,13 @@ impl Compressor {
     }
 
     fn clamped(self) -> Self {
-        let fix = |v: f32, fallback: f32, lo: f32, hi: f32| if v.is_nan() { fallback } else { v.clamp(lo, hi) };
+        let fix = |v: f32, fallback: f32, lo: f32, hi: f32| {
+            if v.is_nan() {
+                fallback
+            } else {
+                v.clamp(lo, hi)
+            }
+        };
         let d = Self::default();
         Self {
             threshold_db: fix(self.threshold_db, d.threshold_db, -60.0, 0.0),
@@ -102,12 +124,15 @@ impl CompressorControl {
     pub(crate) fn set(&self, compressor: Option<Compressor>) {
         let c = compressor.map(Compressor::clamped);
         let d = c.unwrap_or_default();
-        self.threshold_db.store(d.threshold_db.to_bits(), Ordering::Relaxed);
+        self.threshold_db
+            .store(d.threshold_db.to_bits(), Ordering::Relaxed);
         self.attack.store(d.attack.to_bits(), Ordering::Relaxed);
         self.release.store(d.release.to_bits(), Ordering::Relaxed);
-        self.makeup_db.store(d.makeup_db.to_bits(), Ordering::Relaxed);
+        self.makeup_db
+            .store(d.makeup_db.to_bits(), Ordering::Relaxed);
         // The ratio last: it is what turns the stage on.
-        self.ratio.store(c.map_or(0.0f32, |c| c.ratio).to_bits(), Ordering::Release);
+        self.ratio
+            .store(c.map_or(0.0f32, |c| c.ratio).to_bits(), Ordering::Release);
     }
 
     pub(crate) fn get(&self) -> Option<Compressor> {
@@ -123,7 +148,10 @@ impl CompressorControl {
 
     /// The deepest reduction, in dB, since the last call (`0` if it never acted), and resets it.
     pub(crate) fn take_max_reduction(&self) -> f32 {
-        f32::from_bits(self.max_reduction_db.swap(0.0f32.to_bits(), Ordering::Relaxed))
+        f32::from_bits(
+            self.max_reduction_db
+                .swap(0.0f32.to_bits(), Ordering::Relaxed),
+        )
     }
 
     fn note_reduction(&self, db: f32) {
@@ -213,7 +241,11 @@ impl<S: Source> CompressorStage<S> {
 
         let peak = self.frame[..n].iter().fold(0.0f32, |m, s| m.max(s.abs()));
         self.envelope = peak.max(self.envelope * self.release_coefficient);
-        let level_db = if self.envelope > 1e-9 { 20.0 * self.envelope.log10() } else { -180.0 };
+        let level_db = if self.envelope > 1e-9 {
+            20.0 * self.envelope.log10()
+        } else {
+            -180.0
+        };
         let target = (level_db - threshold).max(0.0) * (1.0 - 1.0 / ratio);
         // Deepening, at the attack's pace; easing, with the level — whose fall is the release.
         // Following the wave's own level, frame by frame, the reduction sank toward zero at every
@@ -294,24 +326,38 @@ mod tests {
     fn run(input: &[f32], compressor: Option<Compressor>) -> (Vec<f32>, f32) {
         let control = CompressorControl::new();
         control.set(compressor);
-        let src = SamplesBuffer::new(NonZero::new(2).unwrap(), NonZero::new(RATE).unwrap(), input.to_vec());
+        let src = SamplesBuffer::new(
+            NonZero::new(2).unwrap(),
+            NonZero::new(RATE).unwrap(),
+            input.to_vec(),
+        );
         let out: Vec<f32> = CompressorStage::new(src, control.clone()).collect();
         (out, control.take_max_reduction())
     }
 
     /// The left channel's peak over `range` of frames, in dBFS.
     fn peak_db(samples: &[f32], frames: std::ops::Range<usize>) -> f32 {
-        let peak = samples[frames.start * 2..frames.end * 2].iter().step_by(2).fold(0.0f32, |m, s| m.max(s.abs()));
+        let peak = samples[frames.start * 2..frames.end * 2]
+            .iter()
+            .step_by(2)
+            .fold(0.0f32, |m, s| m.max(s.abs()));
         20.0 * peak.log10()
     }
 
     #[test]
     fn off_and_below_the_threshold_are_bit_exact() {
         let loud = tone(-3.0, 0.2);
-        assert_eq!(run(&loud, None).0, loud, "off must change nothing, however loud");
+        assert_eq!(
+            run(&loud, None).0,
+            loud,
+            "off must change nothing, however loud"
+        );
         let quiet = tone(-24.0, 0.2);
         let (out, reduction) = run(&quiet, Some(Compressor::default()));
-        assert_eq!(out, quiet, "a mix under the threshold must come through untouched");
+        assert_eq!(
+            out, quiet,
+            "a mix under the threshold must come through untouched"
+        );
         assert_eq!(reduction, 0.0);
     }
 
@@ -321,11 +367,20 @@ mod tests {
         let input = tone(-6.0, 1.0);
         let (out, reduction) = run(&input, Some(Compressor::new(-18.0, 4.0)));
         let settled = peak_db(&out, RATE as usize / 2..RATE as usize);
-        assert!((settled + 15.0).abs() < 0.5, "−6 dBFS at −18 dB, 4:1 settled at {settled} dBFS, not −15");
-        assert!((reduction - 9.0).abs() < 0.5, "the reported reduction is {reduction} dB, not 9");
+        assert!(
+            (settled + 15.0).abs() < 0.5,
+            "−6 dBFS at −18 dB, 4:1 settled at {settled} dBFS, not −15"
+        );
+        assert!(
+            (reduction - 9.0).abs() < 0.5,
+            "the reported reduction is {reduction} dB, not 9"
+        );
         // One gain per frame: the right channel stays exactly half the left.
         for f in out.chunks(2) {
-            assert!((f[1] - f[0] * 0.5).abs() <= 1e-6, "a frame's channels got different gains: {f:?}");
+            assert!(
+                (f[1] - f[0] * 0.5).abs() <= 1e-6,
+                "a frame's channels got different gains: {f:?}"
+            );
         }
     }
 
@@ -334,7 +389,10 @@ mod tests {
         let input = tone(-6.0, 1.0);
         let (out, _) = run(&input, Some(Compressor::new(-18.0, 4.0).with_makeup(6.0)));
         let settled = peak_db(&out, RATE as usize / 2..RATE as usize);
-        assert!((settled + 9.0).abs() < 0.5, "with 6 dB of makeup it settled at {settled} dBFS, not −9");
+        assert!(
+            (settled + 9.0).abs() < 0.5,
+            "with 6 dB of makeup it settled at {settled} dBFS, not −9"
+        );
     }
 
     #[test]
@@ -345,18 +403,33 @@ mod tests {
         input.extend(tone(-30.0, 1.5));
         let compressor = Compressor::new(-18.0, 4.0).with_times(0.005, 0.1);
         let (out, _) = run(&input, Some(compressor));
-        let gain_db = |frames: std::ops::Range<usize>| peak_db(&out, frames.clone()) - peak_db(&input, frames);
+        let gain_db = |frames: std::ops::Range<usize>| {
+            peak_db(&out, frames.clone()) - peak_db(&input, frames)
+        };
         let loud_at = (RATE as f32 * 0.2) as usize;
         let quiet_at = loud_at + RATE as usize;
         let ms = |m: f32| (RATE as f32 * m / 1_000.0) as usize;
         // A millisecond into the loud part it has barely started; 30 ms in (six attacks) it is on.
-        assert!(gain_db(loud_at..loud_at + ms(1.0)) > -3.0, "the reduction came on at once");
-        assert!((gain_db(loud_at + ms(30.0)..loud_at + ms(40.0)) + 9.0).abs() < 0.5, "the reduction was not on after six attack times");
+        assert!(
+            gain_db(loud_at..loud_at + ms(1.0)) > -3.0,
+            "the reduction came on at once"
+        );
+        assert!(
+            (gain_db(loud_at + ms(30.0)..loud_at + ms(40.0)) + 9.0).abs() < 0.5,
+            "the reduction was not on after six attack times"
+        );
         // Just after the loud part it is still turned down; 1.2 s later (twelve releases) it is
         // gone, to the bit.
-        assert!(gain_db(quiet_at..quiet_at + ms(10.0)) < -6.0, "the release let go at once");
+        assert!(
+            gain_db(quiet_at..quiet_at + ms(10.0)) < -6.0,
+            "the release let go at once"
+        );
         let late = quiet_at + ms(1_200.0);
-        assert_eq!(out[late * 2..(late + ms(10.0)) * 2], input[late * 2..(late + ms(10.0)) * 2], "the release never let go");
+        assert_eq!(
+            out[late * 2..(late + ms(10.0)) * 2],
+            input[late * 2..(late + ms(10.0)) * 2],
+            "the release never let go"
+        );
     }
 
     #[test]
@@ -365,9 +438,15 @@ mod tests {
         assert_eq!(run(&input, Some(Compressor::new(-18.0, 1.0))).0, input);
         let control = CompressorControl::new();
         assert_eq!(control.get(), None);
-        let c = Compressor::new(-12.0, 8.0).with_times(0.002, 0.3).with_makeup(3.0);
+        let c = Compressor::new(-12.0, 8.0)
+            .with_times(0.002, 0.3)
+            .with_makeup(3.0);
         control.set(Some(c));
         assert_eq!(control.get(), Some(c));
-        assert_eq!(Compressor::new(f32::NAN, 0.2).ratio, 1.0, "a ratio below one is clamped to one");
+        assert_eq!(
+            Compressor::new(f32::NAN, 0.2).ratio,
+            1.0,
+            "a ratio below one is clamped to one"
+        );
     }
 }

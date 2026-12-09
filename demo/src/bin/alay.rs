@@ -42,7 +42,11 @@ const START: Vec3 = Vec3::new(-40.0, 0.0, 0.0);
 const ACROSS: Vec3 = Vec3::new(40.0, 0.0, 0.0);
 
 /// Üç tür: safı (0 önde), en yüksek hızı, rengi.
-const KINDS: [(u8, f32, &str); 3] = [(0, 3.2, "#B71C1C"), (0, 2.6, "#E65100"), (1, 3.0, "#1565C0")];
+const KINDS: [(u8, f32, &str); 3] = [
+    (0, 3.2, "#B71C1C"),
+    (0, 2.6, "#E65100"),
+    (1, 3.0, "#1565C0"),
+];
 
 #[derive(Clone, Copy)]
 struct Soldier {
@@ -81,21 +85,40 @@ fn spawn_regiment(world: &mut World, visual: bool) -> Regiment {
     let mut s = 0x9E37_79B9_7F4A_7C15u64;
     for i in 0..SOLDIERS {
         // Karışık bir kalabalık: türler rastgele yerde.
-        let at = START + Vec3::new((i % 20) as f32 * 1.4 - 14.0, 0.0, (i / 20) as f32 * 1.4 - 10.5);
+        let at = START
+            + Vec3::new(
+                (i % 20) as f32 * 1.4 - 14.0,
+                0.0,
+                (i / 20) as f32 * 1.4 - 10.5,
+            );
         let kind = (rng(&mut s) % 3) as usize;
         let e = world.spawn();
         world.add_component(e, Transform::new(at).with_scale(Vec3::new(0.5, 1.0, 0.5)));
         world.add_component(e, Velocity::default());
-        world.add_component(e, NavAgent::new(KINDS[kind].1, 12.0, 0.4).with_separation(0.6, 1.2).yielding());
+        world.add_component(
+            e,
+            NavAgent::new(KINDS[kind].1, 12.0, 0.4)
+                .with_separation(0.6, 1.2)
+                .yielding(),
+        );
         world.add_component(e, Soldier { kind });
         if visual {
             world.add_component(e, GlobalTransform::default());
             world.add_component(e, MeshSource("standard_cube".into()));
-            world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex(KINDS[kind].2).to_vec4(), 0.8, 0.0));
+            world.add_component(
+                e,
+                MaterialDesc::new().with_pbr(Color::srgb_hex(KINDS[kind].2).to_vec4(), 0.8, 0.0),
+            );
             world.add_component(e, MeshRenderer::new());
         }
     }
-    let mut regiment = Regiment { worst_ai_ms: 0.0, recent_ai_ms: 0.0, fastest: 0.0, goal: ACROSS, slots: Vec::new() };
+    let mut regiment = Regiment {
+        worst_ai_ms: 0.0,
+        recent_ai_ms: 0.0,
+        fastest: 0.0,
+        goal: ACROSS,
+        slots: Vec::new(),
+    };
     order(world, &mut regiment, ACROSS);
     regiment
 }
@@ -107,10 +130,18 @@ fn order(world: &mut World, regiment: &mut Regiment, goal: Vec3) {
         world
             .query::<(Entity, &Soldier)>()
             .iter()
-            .filter_map(|(e, s)| Some(Member { key: e, at: ts.get(e)?.position, rank: KINDS[s.kind].0, speed: KINDS[s.kind].1 }))
+            .filter_map(|(e, s)| {
+                Some(Member {
+                    key: e,
+                    at: ts.get(e)?.position,
+                    rank: KINDS[s.kind].0,
+                    speed: KINDS[s.kind].1,
+                })
+            })
             .collect()
     };
-    let centre = members.iter().map(|m| m.at).fold(Vec3::ZERO, |a, p| a + p) / members.len().max(1) as f32;
+    let centre =
+        members.iter().map(|m| m.at).fold(Vec3::ZERO, |a, p| a + p) / members.len().max(1) as f32;
     let facing = Vec2::new(goal.x - centre.x, goal.z - centre.z);
     let pace = formation::pace(&members);
     regiment.slots = formation::slots(&members, goal, facing, SPACING);
@@ -129,7 +160,11 @@ fn step(world: &mut World, regiment: &mut Regiment, dt: f32) {
     let ms = t0.elapsed().as_secs_f32() * 1000.0;
     regiment.worst_ai_ms = regiment.worst_ai_ms.max(ms);
     regiment.recent_ai_ms = regiment.recent_ai_ms * 0.95 + ms * 0.05;
-    let moves: Vec<(Entity, Vec3)> = world.query::<(Entity, &Velocity)>().iter().map(|(e, v)| (e, v.linear)).collect();
+    let moves: Vec<(Entity, Vec3)> = world
+        .query::<(Entity, &Velocity)>()
+        .iter()
+        .map(|(e, v)| (e, v.linear))
+        .collect();
     let steps: Vec<(Entity, Vec3)> = {
         let grid = world.get_resource::<NavGrid>();
         let ts = world.query::<&Transform>();
@@ -139,7 +174,9 @@ fn step(world: &mut World, regiment: &mut Regiment, dt: f32) {
                 regiment.fastest = regiment.fastest.max(Vec2::new(v.x, v.z).length());
                 let next = ts.get(id)?.position + Vec3::new(v.x, 0.0, v.z) * dt;
                 // Irmağa yürümesin: bir sonraki hücre kapalıysa durur, yol bulucu çevirir.
-                grid.as_ref().is_none_or(|g| g.is_walkable(g.world_to_grid(next))).then_some((id, next))
+                grid.as_ref()
+                    .is_none_or(|g| g.is_walkable(g.world_to_grid(next)))
+                    .then_some((id, next))
             })
             .collect()
     };
@@ -154,7 +191,11 @@ fn step(world: &mut World, regiment: &mut Regiment, dt: f32) {
 fn standing(world: &World, regiment: &Regiment) -> (usize, f32) {
     let ts = world.query::<&Transform>();
     let ss = world.query::<&Soldier>();
-    let arrived = regiment.slots.iter().filter(|&&(e, slot)| ts.get(e).is_some_and(|t| t.position.distance(slot) < 1.5)).count();
+    let arrived = regiment
+        .slots
+        .iter()
+        .filter(|&&(e, slot)| ts.get(e).is_some_and(|t| t.position.distance(slot) < 1.5))
+        .count();
     let forward = (regiment.goal - START).normalize_or_zero();
     let mean = |rank: u8| {
         let along: Vec<f32> = regiment
@@ -192,8 +233,15 @@ fn self_test() -> bool {
     let fields = world.get_resource::<FlowFields>().map_or(0, |f| f.built());
     let pace = KINDS.iter().map(|k| k.1).fold(f32::MAX, f32::min);
     let (arrived, lead) = standing(&world, &regiment);
-    let finite = world.query::<&Transform>().iter().all(|t| t.position.is_finite());
-    let ok = fields == 1 && regiment.fastest <= pace + 0.05 && arrived * 100 >= SOLDIERS * 97 && lead > 3.0 && finite;
+    let finite = world
+        .query::<&Transform>()
+        .iter()
+        .all(|t| t.position.is_finite());
+    let ok = fields == 1
+        && regiment.fastest <= pace + 0.05
+        && arrived * 100 >= SOLDIERS * 97
+        && lead > 3.0
+        && finite;
     println!(
         "alay --test: {SOLDIERS} asker, {fields} akış alanı; en hızlısı {:.2} m/s (en yavaşın hızı {pace:.2}); {arrived} asker yerinde; ön saf arka saftan {lead:.1} m önde; en uzun yapay zekâ karesi {:.1} ms → {}",
         regiment.fastest,
@@ -216,7 +264,8 @@ fn main() {
         .with_simple_scene(|scene, _state| {
             let font = load_font(scene.renderer);
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.1)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.1)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.95, 0.88), 1.8, LightRole::Sun),
             ));
@@ -239,7 +288,11 @@ fn main() {
             for &(a, b) in FORDS.iter().chain([(45, 45)].iter()) {
                 let (z0, z1) = (from as f32, a as f32);
                 scene.world.spawn_bundle((
-                    Transform::new(Vec3::new(0.0, 0.0, (z0 + z1) * 0.5)).with_scale(Vec3::new(2.0, 0.05, (z1 - z0) * 0.5)),
+                    Transform::new(Vec3::new(0.0, 0.0, (z0 + z1) * 0.5)).with_scale(Vec3::new(
+                        2.0,
+                        0.05,
+                        (z1 - z0) * 0.5,
+                    )),
                     GlobalTransform::default(),
                     MeshSource("standard_cube".into()),
                     MaterialDesc::new().with_pbr(Color::srgb_hex("#1E5A8C").to_vec4(), 0.3, 0.0),
@@ -248,7 +301,13 @@ fn main() {
                 from = b;
             }
             let regiment = spawn_regiment(scene.world, true);
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
             scene.world.insert_resource(Game { regiment, hud });
         })
         .replace_update(update)
@@ -257,17 +316,25 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     if input.is_mouse_button_just_pressed(1) {
         if let Some(p) = gizmo::pointer::cursor_on_plane(world, Vec3::ZERO, Vec3::Y) {
-            let walkable = world.get_resource::<NavGrid>().is_some_and(|g| g.is_walkable(g.world_to_grid(p)));
+            let walkable = world
+                .get_resource::<NavGrid>()
+                .is_some_and(|g| g.is_walkable(g.world_to_grid(p)));
             if walkable {
                 order(world, &mut game.regiment, Vec3::new(p.x, 0.0, p.z));
             }
         }
     }
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
-        let gone: Vec<Entity> = world.query::<(Entity, &Soldier)>().iter().map(|(e, _)| e).collect();
+        let gone: Vec<Entity> = world
+            .query::<(Entity, &Soldier)>()
+            .iter()
+            .map(|(e, _)| e)
+            .collect();
         for id in gone {
             if let Some(e) = world.live(id) {
                 world.despawn(e);

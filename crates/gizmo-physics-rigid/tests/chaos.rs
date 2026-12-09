@@ -72,10 +72,23 @@ fn storm(seed: u64, frames: u32) -> Outcome {
         (Vec3::new(0.0, 15.0, -20.5), Vec3::new(21.0, 15.0, 0.5)),
     ];
     for (at, half) in statics {
-        world.spawn_bundle((Transform::new(at), RigidBody::new_static(), Velocity::default(), Collider::box_collider(half)));
+        world.spawn_bundle((
+            Transform::new(at),
+            RigidBody::new_static(),
+            Velocity::default(),
+            Collider::box_collider(half),
+        ));
     }
     let mut bodies: Vec<Entity> = Vec::new();
-    let mut out = Outcome { hash: 0, spawned: 0, despawned: 0, joints_made: 0, joints_cut: 0, worst_speed: 0.0, farthest: 0.0 };
+    let mut out = Outcome {
+        hash: 0,
+        spawned: 0,
+        despawned: 0,
+        joints_made: 0,
+        joints_cut: 0,
+        worst_speed: 0.0,
+        farthest: 0.0,
+    };
 
     for frame in 0..frames {
         // A few changes a frame, more of them early so the scene fills.
@@ -83,16 +96,28 @@ fn storm(seed: u64, frames: u32) -> Outcome {
         for _ in 0..changes {
             match rng.pick(10) {
                 0..=3 if bodies.len() < 120 => {
-                    let at = Vec3::new(rng.range(-15.0, 15.0), rng.range(1.0, 12.0), rng.range(-15.0, 15.0));
+                    let at = Vec3::new(
+                        rng.range(-15.0, 15.0),
+                        rng.range(1.0, 12.0),
+                        rng.range(-15.0, 15.0),
+                    );
                     let col = if rng.unit() < 0.5 {
                         Collider::sphere(rng.range(0.2, 0.8))
                     } else {
-                        Collider::box_collider(Vec3::new(rng.range(0.2, 0.8), rng.range(0.2, 0.8), rng.range(0.2, 0.8)))
+                        Collider::box_collider(Vec3::new(
+                            rng.range(0.2, 0.8),
+                            rng.range(0.2, 0.8),
+                            rng.range(0.2, 0.8),
+                        ))
                     };
                     let mut rb = RigidBody::new(rng.range(0.5, 20.0), true);
                     rb.ccd_enabled = rng.unit() < 0.3;
                     rb.update_inertia_from_collider(&col);
-                    let v = Vec3::new(rng.range(-8.0, 8.0), rng.range(-4.0, 8.0), rng.range(-8.0, 8.0));
+                    let v = Vec3::new(
+                        rng.range(-8.0, 8.0),
+                        rng.range(-4.0, 8.0),
+                        rng.range(-8.0, 8.0),
+                    );
                     let id = world.spawn_bundle((Transform::new(at), rb, Velocity::new(v), col));
                     bodies.push(id);
                     out.spawned += 1;
@@ -110,7 +135,13 @@ fn storm(seed: u64, frames: u32) -> Outcome {
                     if a != b {
                         let length = rng.range(0.5, 4.0);
                         if let Some(mut pw) = world.get_resource_mut::<PhysicsWorld>() {
-                            pw.joints.push(Joint::rope(BodyHandle::from_id(a.id()), BodyHandle::from_id(b.id()), Vec3::ZERO, Vec3::ZERO, length));
+                            pw.joints.push(Joint::rope(
+                                BodyHandle::from_id(a.id()),
+                                BodyHandle::from_id(b.id()),
+                                Vec3::ZERO,
+                                Vec3::ZERO,
+                                length,
+                            ));
                         }
                         out.joints_made += 1;
                     }
@@ -126,7 +157,11 @@ fn storm(seed: u64, frames: u32) -> Outcome {
                 }
                 8 if !bodies.is_empty() => {
                     let id = bodies[rng.pick(bodies.len())];
-                    let kick = Vec3::new(rng.range(-15.0, 15.0), rng.range(0.0, 15.0), rng.range(-15.0, 15.0));
+                    let kick = Vec3::new(
+                        rng.range(-15.0, 15.0),
+                        rng.range(0.0, 15.0),
+                        rng.range(-15.0, 15.0),
+                    );
                     if let Some(mut v) = world.query_mut::<&mut Velocity>().get_mut(id) {
                         v.linear = kick;
                     }
@@ -148,14 +183,32 @@ fn storm(seed: u64, frames: u32) -> Outcome {
 
         // After every step: finite, in bounds, sane speeds, no joint naming a dead body.
         for &id in &bodies {
-            let p = world.query::<&Transform>().get(id).map(|t| t.position).expect("a live body has a Transform");
-            let v = world.query::<&Velocity>().get(id).map(|v| v.linear).unwrap_or(Vec3::ZERO);
-            assert!(p.is_finite() && v.is_finite(), "frame {frame}: body {id} is not finite: p {p:?} v {v:?}");
+            let p = world
+                .query::<&Transform>()
+                .get(id)
+                .map(|t| t.position)
+                .expect("a live body has a Transform");
+            let v = world
+                .query::<&Velocity>()
+                .get(id)
+                .map(|v| v.linear)
+                .unwrap_or(Vec3::ZERO);
+            assert!(
+                p.is_finite() && v.is_finite(),
+                "frame {frame}: body {id} is not finite: p {p:?} v {v:?}"
+            );
             out.farthest = out.farthest.max(p.length());
             out.worst_speed = out.worst_speed.max(v.length());
             let inside = p.x.abs() < 20.0 && p.z.abs() < 20.0 && p.y > -0.5 && p.y < 30.0;
-            assert!(inside, "frame {frame}: body {id} is outside the closed box, at {p:?} (v {v:?})");
-            assert!(v.length() < SPEED_LIMIT, "frame {frame}: body {id} moves at {} m/s", v.length());
+            assert!(
+                inside,
+                "frame {frame}: body {id} is outside the closed box, at {p:?} (v {v:?})"
+            );
+            assert!(
+                v.length() < SPEED_LIMIT,
+                "frame {frame}: body {id} moves at {} m/s",
+                v.length()
+            );
         }
         let pw = world.get_resource::<PhysicsWorld>().expect("physics world");
         for j in &pw.joints {
@@ -168,7 +221,10 @@ fn storm(seed: u64, frames: u32) -> Outcome {
             }
         }
     }
-    out.hash = world.get_resource::<PhysicsWorld>().expect("physics world").state_hash();
+    out.hash = world
+        .get_resource::<PhysicsWorld>()
+        .expect("physics world")
+        .state_hash();
     out
 }
 
@@ -183,7 +239,10 @@ fn check(seed: u64, frames: u32) {
         a.spawned > frames / 5 && a.despawned > frames / 10 && a.joints_made > frames / 30,
         "the storm was too calm to mean anything"
     );
-    assert_eq!(a.hash, b.hash, "seed {seed:#x}: the same storm twice gave two different worlds");
+    assert_eq!(
+        a.hash, b.hash,
+        "seed {seed:#x}: the same storm twice gave two different worlds"
+    );
 }
 
 /// One storm, twice. ~50 s unoptimised (the suite's profile), ~5 s with `--release`.

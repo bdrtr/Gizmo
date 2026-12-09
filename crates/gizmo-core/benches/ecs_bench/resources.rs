@@ -27,7 +27,11 @@ fn create_resource_world() -> World {
     insert_hundred!(world, 2);
     insert_hundred!(world, 3);
     insert_hundred!(world, 4);
-    assert_eq!(world.resource_count() - before, 500, "five hundred types, each once");
+    assert_eq!(
+        world.resource_count() - before,
+        500,
+        "five hundred types, each once"
+    );
     world
 }
 

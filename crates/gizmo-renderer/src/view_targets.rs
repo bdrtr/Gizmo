@@ -106,7 +106,10 @@ impl ViewTargets {
             decal: renderer.decal.as_ref().map(|s| s.take_screen_targets()),
             ssao: renderer.ssao.as_ref().map(|s| s.take_screen_targets()),
             ssr: renderer.ssr.as_ref().map(|s| s.take_screen_targets()),
-            volumetric: renderer.volumetric.as_ref().map(|s| s.take_screen_targets()),
+            volumetric: renderer
+                .volumetric
+                .as_ref()
+                .map(|s| s.take_screen_targets()),
             fxaa: renderer.fxaa.as_ref().map(|s| s.take_screen_targets()),
             smaa: renderer.smaa.as_ref().map(|s| s.take_screen_targets()),
             cas: renderer.cas.as_ref().map(|s| s.take_screen_targets()),
@@ -120,15 +123,37 @@ impl ViewTargets {
     /// each taken from that build of it.
     pub(crate) fn fits(&self, renderer: &crate::Renderer) -> bool {
         renderer.post.built_beside(&self.post)
-            && fits(renderer.deferred.as_ref(), self.deferred.as_ref(), |s, t| s.built_beside(t))
-            && fits(renderer.decal.as_ref(), self.decal.as_ref(), |s, t| s.built_beside(t))
-            && fits(renderer.ssao.as_ref(), self.ssao.as_ref(), |s, t| s.built_beside(t))
-            && fits(renderer.ssr.as_ref(), self.ssr.as_ref(), |s, t| s.built_beside(t))
-            && fits(renderer.volumetric.as_ref(), self.volumetric.as_ref(), |s, t| s.built_beside(t))
-            && fits(renderer.fxaa.as_ref(), self.fxaa.as_ref(), |s, t| s.built_beside(t))
-            && fits(renderer.smaa.as_ref(), self.smaa.as_ref(), |s, t| s.built_beside(t))
-            && fits(renderer.cas.as_ref(), self.cas.as_ref(), |s, t| s.built_beside(t))
-            && fits(renderer.gpu_fluid.as_ref(), self.fluid.as_ref(), |s, t| s.built_beside(t))
+            && fits(
+                renderer.deferred.as_ref(),
+                self.deferred.as_ref(),
+                |s, t| s.built_beside(t),
+            )
+            && fits(renderer.decal.as_ref(), self.decal.as_ref(), |s, t| {
+                s.built_beside(t)
+            })
+            && fits(renderer.ssao.as_ref(), self.ssao.as_ref(), |s, t| {
+                s.built_beside(t)
+            })
+            && fits(renderer.ssr.as_ref(), self.ssr.as_ref(), |s, t| {
+                s.built_beside(t)
+            })
+            && fits(
+                renderer.volumetric.as_ref(),
+                self.volumetric.as_ref(),
+                |s, t| s.built_beside(t),
+            )
+            && fits(renderer.fxaa.as_ref(), self.fxaa.as_ref(), |s, t| {
+                s.built_beside(t)
+            })
+            && fits(renderer.smaa.as_ref(), self.smaa.as_ref(), |s, t| {
+                s.built_beside(t)
+            })
+            && fits(renderer.cas.as_ref(), self.cas.as_ref(), |s, t| {
+                s.built_beside(t)
+            })
+            && fits(renderer.gpu_fluid.as_ref(), self.fluid.as_ref(), |s, t| {
+                s.built_beside(t)
+            })
     }
 
     /// Exchanges this set with the renderer's targets, the frame under the glass and the size

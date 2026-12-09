@@ -1,7 +1,7 @@
-use gizmo_math::Vec3;
-use serde::{Deserialize, Serialize};
 #[cfg(feature = "reflect")]
 use bevy_reflect::Reflect;
+use gizmo_math::Vec3;
+use serde::{Deserialize, Serialize};
 
 /// Motion state of a body: its current linear and angular velocity, plus a previous-step
 /// copy of both that position integration reads.

@@ -67,8 +67,11 @@ fn every_addable_component_survives_a_save() {
     );
 
     let registry = gizmo::full_scene_registry();
-    let saved: std::collections::BTreeSet<String> =
-        registry.all_names().into_iter().map(str::to_string).collect();
+    let saved: std::collections::BTreeSet<String> = registry
+        .all_names()
+        .into_iter()
+        .map(str::to_string)
+        .collect();
 
     let mut lost = Vec::new();
     for name in &menu {
@@ -118,7 +121,10 @@ fn a_particle_emitter_a_terrain_and_a_bone_attachment_survive_the_file() {
     emitter.spawn_rate = 42.0;
     world.add_component(e, emitter);
 
-    world.add_component(e, Terrain::new("heightmaps/valley.png".to_string(), 77.0, 55.0, 12.0));
+    world.add_component(
+        e,
+        Terrain::new("heightmaps/valley.png".to_string(), 77.0, 55.0, 12.0),
+    );
 
     world.add_component(
         e,
@@ -137,7 +143,9 @@ fn a_particle_emitter_a_terrain_and_a_bone_attachment_survive_the_file() {
     gizmo::scene::SceneData::load_into(&path, &mut loaded, &registry).expect("load");
     let _ = std::fs::remove_file(&path);
 
-    let id = loaded.query::<(Entity, &Transform)>().iter()
+    let id = loaded
+        .query::<(Entity, &Transform)>()
+        .iter()
         .map(|(entity, _)| entity)
         .next()
         .expect("the entity survived");
@@ -153,7 +161,11 @@ fn a_particle_emitter_a_terrain_and_a_bone_attachment_survive_the_file() {
     let terrain = loaded.query::<&Terrain>();
     let terrain = terrain.get(id).expect("the terrain survived");
     assert_eq!(
-        (terrain.heightmap_path.as_str(), terrain.width, terrain.max_height),
+        (
+            terrain.heightmap_path.as_str(),
+            terrain.width,
+            terrain.max_height
+        ),
         ("heightmaps/valley.png", 77.0, 12.0),
         "and the terrain with the recipe it was authored from"
     );
@@ -226,15 +238,25 @@ fn a_material_description_survives_the_file() {
     gizmo::scene::SceneData::load_into(&path, &mut loaded, &registry).expect("load");
     let _ = std::fs::remove_file(&path);
 
-    let id = loaded.query::<(Entity, &Transform)>().iter()
+    let id = loaded
+        .query::<(Entity, &Transform)>()
+        .iter()
         .map(|(entity, _)| entity)
         .next()
         .expect("the entity survived");
     let descs = loaded.query::<&MaterialDesc>();
     let desc = descs.get(id).expect("the material description survived");
 
-    assert_eq!(desc.albedo, Vec4::new(0.2, 0.4, 0.6, 1.0), "the colour the user picked");
-    assert_eq!((desc.roughness, desc.metallic), (0.3, 0.8), "and the PBR scalars");
+    assert_eq!(
+        desc.albedo,
+        Vec4::new(0.2, 0.4, 0.6, 1.0),
+        "the colour the user picked"
+    );
+    assert_eq!(
+        (desc.roughness, desc.metallic),
+        (0.3, 0.8),
+        "and the PBR scalars"
+    );
     assert_eq!(desc.emissive, Vec3::new(0.0, 1.0, 0.0), "and the glow");
     assert_eq!(
         desc.texture_source.as_deref(),
@@ -242,7 +264,11 @@ fn a_material_description_survives_the_file() {
         "and the texture path — which is what lets the load rebuild the bind group at all"
     );
     assert!(desc.is_double_sided, "and the flags");
-    assert_eq!(desc.blend_mode, gizmo::renderer::components::BlendMode::Multiply, "and how it blends");
+    assert_eq!(
+        desc.blend_mode,
+        gizmo::renderer::components::BlendMode::Multiply,
+        "and how it blends"
+    );
 }
 
 /// **A navigation agent survives the file** — the whole point of registering it.
@@ -275,7 +301,9 @@ fn a_nav_agent_survives_the_file_with_its_tuning_and_not_its_route() {
     gizmo::scene::SceneData::load_into(&path, &mut loaded, &registry).expect("load");
     let _ = std::fs::remove_file(&path);
 
-    let id = loaded.query::<(Entity, &Transform)>().iter()
+    let id = loaded
+        .query::<(Entity, &Transform)>()
+        .iter()
         .map(|(entity, _)| entity)
         .next()
         .expect("the entity survived");
@@ -288,7 +316,11 @@ fn a_nav_agent_survives_the_file_with_its_tuning_and_not_its_route() {
         "the tuning is what an author sets, so it is what a file keeps"
     );
     assert_eq!(agent.target, Some(Vec3::new(30.0, 0.0, 12.0)));
-    assert_eq!(agent.path_len(), 0, "a route through the old level is not data");
+    assert_eq!(
+        agent.path_len(),
+        0,
+        "a route through the old level is not data"
+    );
     assert_eq!(agent.state, NavAgentState::Idle);
 }
 
@@ -329,7 +361,9 @@ fn a_graded_camera_survives_the_file_with_its_look_and_its_exposure() {
     gizmo::scene::SceneData::load_into(&path, &mut loaded, &registry).expect("load");
     let _ = std::fs::remove_file(&path);
 
-    let id = loaded.query::<(Entity, &Transform)>().iter()
+    let id = loaded
+        .query::<(Entity, &Transform)>()
+        .iter()
         .map(|(entity, _)| entity)
         .next()
         .expect("the entity survived");
@@ -337,13 +371,24 @@ fn a_graded_camera_survives_the_file_with_its_look_and_its_exposure() {
     let grades = loaded.query::<&PostProcess>();
     let g = grades.get(id).expect("the look survived");
     assert_eq!(
-        (g.bloom_intensity, g.bloom_threshold, g.vignette, g.chromatic_aberration),
+        (
+            g.bloom_intensity,
+            g.bloom_threshold,
+            g.vignette,
+            g.chromatic_aberration
+        ),
         (1.7, 0.6, 0.35, 0.02),
         "every value an artist set is what the file has to keep"
     );
-    assert_eq!((g.dof_focus_dist, g.dof_focus_range, g.dof_blur_size), (12.0, 3.0, 5.0));
+    assert_eq!(
+        (g.dof_focus_dist, g.dof_focus_range, g.dof_blur_size),
+        (12.0, 3.0, 5.0)
+    );
     assert_eq!(g.film_grain, 0.4);
-    assert!(!g.is_neutral(), "a graded camera that reloads as neutral is the bug this replaced");
+    assert!(
+        !g.is_neutral(),
+        "a graded camera that reloads as neutral is the bug this replaced"
+    );
     drop(grades);
 
     assert_eq!(
@@ -466,8 +511,11 @@ fn every_component_the_inspector_edits_survives_a_save() {
     );
 
     let registry = gizmo::full_scene_registry();
-    let saved: std::collections::BTreeSet<String> =
-        registry.all_names().into_iter().map(str::to_string).collect();
+    let saved: std::collections::BTreeSet<String> = registry
+        .all_names()
+        .into_iter()
+        .map(str::to_string)
+        .collect();
 
     let mut unclassified = Vec::new();
     let mut lost = Vec::new();
@@ -535,7 +583,8 @@ fn a_mesh_renderers_lod_bias_and_shadow_mode_survive_the_file() {
             .with_shadows(ShadowCasting::Only),
     );
 
-    let path = std::env::temp_dir().join(format!("gizmo_meshrenderer_{}.scene", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("gizmo_meshrenderer_{}.scene", std::process::id()));
     let path = path.to_string_lossy().to_string();
     let registry = gizmo::full_scene_registry();
     gizmo::scene::SceneData::save(&world, &path, &registry).expect("save");
@@ -544,7 +593,9 @@ fn a_mesh_renderers_lod_bias_and_shadow_mode_survive_the_file() {
     gizmo::scene::SceneData::load_into(&path, &mut loaded, &registry).expect("load");
     let _ = std::fs::remove_file(&path);
 
-    let id = loaded.query::<(Entity, &Transform)>().iter()
+    let id = loaded
+        .query::<(Entity, &Transform)>()
+        .iter()
         .map(|(entity, _)| entity)
         .next()
         .expect("the entity survived");

@@ -124,8 +124,14 @@ mod tests {
     fn write_trace_event_escapes_name_and_category() {
         let mut out = String::new();
         write_trace_event(&mut out, "a\"b", "c\\d", 3, 0.0, 0.0, None);
-        assert!(out.contains("\"name\":\"a\\\"b\""), "name must be escaped: {out}");
-        assert!(out.contains("\"cat\":\"c\\\\d\""), "cat must be escaped: {out}");
+        assert!(
+            out.contains("\"name\":\"a\\\"b\""),
+            "name must be escaped: {out}"
+        );
+        assert!(
+            out.contains("\"cat\":\"c\\\\d\""),
+            "cat must be escaped: {out}"
+        );
     }
 
     #[test]

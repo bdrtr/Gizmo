@@ -118,7 +118,9 @@ fn snorm16(v: f32) -> i16 {
 /// remainder given to the largest, so a skinned vertex's weights sum to 255 — 1.0 in the shader —
 /// rather than to 254 or 256, which would shrink or swell it. Weights that summed to zero stay zero.
 fn unorm8_weights(w: [f32; 4]) -> [u8; 4] {
-    let target = (w.iter().map(|x| x.clamp(0.0, 1.0)).sum::<f32>() * 255.0).round().clamp(0.0, 255.0) as i32;
+    let target = (w.iter().map(|x| x.clamp(0.0, 1.0)).sum::<f32>() * 255.0)
+        .round()
+        .clamp(0.0, 255.0) as i32;
     let mut q = w.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as i32);
     let largest = (0..4).max_by(|&a, &b| w[a].total_cmp(&w[b])).unwrap_or(0);
     q[largest] = (q[largest] + target - q.iter().sum::<i32>()).clamp(0, 255);
@@ -128,11 +130,20 @@ fn unorm8_weights(w: [f32; 4]) -> [u8; 4] {
 impl From<&Vertex> for GpuVertex {
     fn from(v: &Vertex) -> Self {
         let half = |x: f32| half::f16::from_f32(x).to_bits();
-        debug_assert!(v.joint_indices.iter().all(|&j| j < 256), "a joint index past 255: {:?}", v.joint_indices);
+        debug_assert!(
+            v.joint_indices.iter().all(|&j| j < 256),
+            "a joint index past 255: {:?}",
+            v.joint_indices
+        );
         Self {
             position: v.position,
             color: v.color.map(half),
-            normal: [snorm16(v.normal[0]), snorm16(v.normal[1]), snorm16(v.normal[2]), 0],
+            normal: [
+                snorm16(v.normal[0]),
+                snorm16(v.normal[1]),
+                snorm16(v.normal[2]),
+                0,
+            ],
             tex_coords: v.tex_coords,
             joint_indices: v.joint_indices.map(|j| j.min(255) as u8),
             joint_weights: unorm8_weights(v.joint_weights),
@@ -156,14 +167,46 @@ impl GpuVertex {
     /// is one slip away from a pipeline that reads normals out of the tex-coords.
     pub fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
         const ATTRIBUTES: [wgpu::VertexAttribute; 8] = [
-            wgpu::VertexAttribute { offset: std::mem::offset_of!(GpuVertex, position) as u64, shader_location: 0, format: wgpu::VertexFormat::Float32x3 },
-            wgpu::VertexAttribute { offset: std::mem::offset_of!(GpuVertex, color) as u64, shader_location: 1, format: wgpu::VertexFormat::Float16x4 },
-            wgpu::VertexAttribute { offset: std::mem::offset_of!(GpuVertex, normal) as u64, shader_location: 2, format: wgpu::VertexFormat::Snorm16x4 },
-            wgpu::VertexAttribute { offset: std::mem::offset_of!(GpuVertex, tex_coords) as u64, shader_location: 3, format: wgpu::VertexFormat::Float32x2 },
-            wgpu::VertexAttribute { offset: std::mem::offset_of!(GpuVertex, joint_indices) as u64, shader_location: 4, format: wgpu::VertexFormat::Uint8x4 },
-            wgpu::VertexAttribute { offset: std::mem::offset_of!(GpuVertex, joint_weights) as u64, shader_location: 5, format: wgpu::VertexFormat::Unorm8x4 },
-            wgpu::VertexAttribute { offset: std::mem::offset_of!(GpuVertex, tangent) as u64, shader_location: 6, format: wgpu::VertexFormat::Snorm16x4 },
-            wgpu::VertexAttribute { offset: std::mem::offset_of!(GpuVertex, lightmap_uv) as u64, shader_location: 7, format: wgpu::VertexFormat::Float32x2 },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(GpuVertex, position) as u64,
+                shader_location: 0,
+                format: wgpu::VertexFormat::Float32x3,
+            },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(GpuVertex, color) as u64,
+                shader_location: 1,
+                format: wgpu::VertexFormat::Float16x4,
+            },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(GpuVertex, normal) as u64,
+                shader_location: 2,
+                format: wgpu::VertexFormat::Snorm16x4,
+            },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(GpuVertex, tex_coords) as u64,
+                shader_location: 3,
+                format: wgpu::VertexFormat::Float32x2,
+            },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(GpuVertex, joint_indices) as u64,
+                shader_location: 4,
+                format: wgpu::VertexFormat::Uint8x4,
+            },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(GpuVertex, joint_weights) as u64,
+                shader_location: 5,
+                format: wgpu::VertexFormat::Unorm8x4,
+            },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(GpuVertex, tangent) as u64,
+                shader_location: 6,
+                format: wgpu::VertexFormat::Snorm16x4,
+            },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(GpuVertex, lightmap_uv) as u64,
+                shader_location: 7,
+                format: wgpu::VertexFormat::Float32x2,
+            },
         ];
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuVertex>() as wgpu::BufferAddress,
@@ -172,7 +215,6 @@ impl GpuVertex {
         }
     }
 }
-
 
 /// One punctual light as the shaders read it: point, spot and directional in a single 64-byte
 /// record, discriminated by `params.y`.
@@ -407,9 +449,17 @@ impl ShadowVsUniform {
     /// This pass's light, seen from `camera_position` at `elapsed_time` seconds: a cut-out's shadow is
     /// cut where the frame shows it cut.
     #[must_use]
-    pub fn new(light_view_proj: [[f32; 4]; 4], camera_position: [f32; 3], elapsed_time: f32) -> Self {
+    pub fn new(
+        light_view_proj: [[f32; 4]; 4],
+        camera_position: [f32; 3],
+        elapsed_time: f32,
+    ) -> Self {
         let [x, y, z] = camera_position;
-        Self { light_view_proj, camera_position: [x, y, z, 1.0], params: [elapsed_time, 0.0, 0.0, 0.0] }
+        Self {
+            light_view_proj,
+            camera_position: [x, y, z, 1.0],
+            params: [elapsed_time, 0.0, 0.0, 0.0],
+        }
     }
 }
 
@@ -539,7 +589,10 @@ pub struct SceneUniforms {
     // `the_scene_block_fits_the_uniform_binding_floor_…`.
 }
 
-const _: () = assert!(crate::frame_uniforms::MAX_LIGHTS.is_multiple_of(4), "light_shadows packs four slots to a row");
+const _: () = assert!(
+    crate::frame_uniforms::MAX_LIGHTS.is_multiple_of(4),
+    "light_shadows packs four slots to a row"
+);
 
 /// One local shadow layer as the shaders read it — `common.wgsl`'s `LocalShadowLayer`, built from a
 /// [`LocalShadowLayer`](crate::local_shadows::LocalShadowLayer).
@@ -695,8 +748,18 @@ impl InstanceRaw {
             metallic,
             unlit,
             packed_pbr_params: pack_pbr_params(anisotropy, clear_coat, subsurface),
-            ambient: [ambient[0].max(0.0), ambient[1].max(0.0), ambient[2].max(0.0), 0.0],
-            emissive: [emissive[0].max(0.0), emissive[1].max(0.0), emissive[2].max(0.0), 0.0],
+            ambient: [
+                ambient[0].max(0.0),
+                ambient[1].max(0.0),
+                ambient[2].max(0.0),
+                0.0,
+            ],
+            emissive: [
+                emissive[0].max(0.0),
+                emissive[1].max(0.0),
+                emissive[2].max(0.0),
+                0.0,
+            ],
             optics: [0.0; 4],
             texture: [0.0; 4],
             skin: [0.0; 4],
@@ -708,7 +771,10 @@ impl InstanceRaw {
     #[must_use]
     #[inline]
     pub fn with_texture_of(mut self, material: &crate::components::Material) -> Self {
-        self.texture[0] = material.pool.as_ref().map_or(0.0, |slot| (slot.layer() + 1) as f32);
+        self.texture[0] = material
+            .pool
+            .as_ref()
+            .map_or(0.0, |slot| (slot.layer() + 1) as f32);
         self
     }
 
@@ -732,7 +798,11 @@ impl InstanceRaw {
     #[inline]
     pub fn with_fog_of_war(mut self, darkened: bool) -> Self {
         let flags = self.texture[3] as u32 & !INSTANCE_FOG_EXEMPT;
-        self.texture[3] = (if darkened { flags } else { flags | INSTANCE_FOG_EXEMPT }) as f32;
+        self.texture[3] = (if darkened {
+            flags
+        } else {
+            flags | INSTANCE_FOG_EXEMPT
+        }) as f32;
         self
     }
 
@@ -810,7 +880,9 @@ impl InstanceRaw {
             self.optics[1] = 1.0 - t.y;
             self.optics[2] = 1.0 - t.z;
         }
-        if material.material_type == crate::components::MaterialType::Pbr && material.clear_coat > 0.0 {
+        if material.material_type == crate::components::MaterialType::Pbr
+            && material.clear_coat > 0.0
+        {
             self.ambient[2] = material.clear_coat_roughness;
         }
         self
@@ -919,7 +991,11 @@ pub struct UvTransform {
 
 impl Default for UvTransform {
     fn default() -> Self {
-        Self { offset: [0.0, 0.0], rotation: 0.0, scale: [1.0, 1.0] }
+        Self {
+            offset: [0.0, 0.0],
+            rotation: 0.0,
+            scale: [1.0, 1.0],
+        }
     }
 }
 
@@ -939,21 +1015,44 @@ mod tonemap_default_tests {
     fn a_glass_volume_packs_into_the_route_flag_and_back() {
         use crate::components::MaterialDesc;
         use gizmo_math::Vec3;
-        let once = MaterialDesc::new().with_thickness(0.5).with_attenuation(Vec3::new(0.25, 1.0, 0.5), 0.5);
-        assert_eq!(once.volume_transmittance(), Vec3::new(0.25, 1.0, 0.5), "through its own distance, the colour");
+        let once = MaterialDesc::new()
+            .with_thickness(0.5)
+            .with_attenuation(Vec3::new(0.25, 1.0, 0.5), 0.5);
+        assert_eq!(
+            once.volume_transmittance(),
+            Vec3::new(0.25, 1.0, 0.5),
+            "through its own distance, the colour"
+        );
         let twice = once.clone().with_thickness(1.0).volume_transmittance();
-        assert!((twice - Vec3::new(0.0625, 1.0, 0.25)).abs().max_element() < 1e-6, "twice as far, squared: {twice}");
-        assert_eq!(once.clone().with_attenuation(Vec3::new(0.25, 1.0, 0.5), 0.0).volume_transmittance(), Vec3::ONE);
-        assert_eq!(once.clone().with_thickness(0.0).volume_transmittance(), Vec3::ONE, "a thin pane has no volume");
+        assert!(
+            (twice - Vec3::new(0.0625, 1.0, 0.25)).abs().max_element() < 1e-6,
+            "twice as far, squared: {twice}"
+        );
+        assert_eq!(
+            once.clone()
+                .with_attenuation(Vec3::new(0.25, 1.0, 0.5), 0.0)
+                .volume_transmittance(),
+            Vec3::ONE
+        );
+        assert_eq!(
+            once.clone().with_thickness(0.0).volume_transmittance(),
+            Vec3::ONE,
+            "a thin pane has no volume"
+        );
 
         let packed = super::pack_volume(Vec3::new(0.25, 1.0, 0.5));
         let back = (packed as f32) as u32;
         assert_eq!(back, packed, "exact in an f32");
-        let unpacked = [(back >> 16) & 255, (back >> 8) & 255, back & 255].map(|v| v as f32 / 255.0);
+        let unpacked =
+            [(back >> 16) & 255, (back >> 8) & 255, back & 255].map(|v| v as f32 / 255.0);
         for (got, want) in unpacked.iter().zip([0.25, 1.0, 0.5]) {
             assert!((got - want).abs() <= 0.5 / 255.0 + 1e-6, "{unpacked:?}");
         }
-        assert_eq!(super::pack_volume(Vec3::ONE), 0xFF_FFFF, "white, so `optics.w` stores 0 for no volume");
+        assert_eq!(
+            super::pack_volume(Vec3::ONE),
+            0xFF_FFFF,
+            "white, so `optics.w` stores 0 for no volume"
+        );
     }
 
     use super::*;
@@ -991,8 +1090,15 @@ mod tonemap_default_tests {
     fn the_block_is_still_a_whole_number_of_vec4s() {
         assert_eq!(std::mem::size_of::<PostProcessUniforms>() % 16, 0);
         assert_eq!(std::mem::size_of::<PostProcessUniforms>(), 368);
-        assert_eq!(std::mem::offset_of!(PostProcessUniforms, reproject), 96, "the matrix must start on a vec4 boundary");
-        assert_eq!(std::mem::offset_of!(PostProcessUniforms, inv_view_proj), 192);
+        assert_eq!(
+            std::mem::offset_of!(PostProcessUniforms, reproject),
+            96,
+            "the matrix must start on a vec4 boundary"
+        );
+        assert_eq!(
+            std::mem::offset_of!(PostProcessUniforms, inv_view_proj),
+            192
+        );
         assert_eq!(std::mem::offset_of!(PostProcessUniforms, fog_of_war), 256);
         assert_eq!(std::mem::offset_of!(PostProcessUniforms, display_fog), 320);
     }
@@ -1019,8 +1125,16 @@ mod tests {
         // `instances[i]` reads the wrong offsets for i > 0 — see
         // `every_instance_shader_declares_the_full_struct`.
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 176, "InstanceRaw");
-        assert_eq!(std::mem::size_of::<MaterialParams>(), 48, "MaterialParams = 3×vec4");
-        assert_eq!(std::mem::size_of::<LocalShadowLayerRaw>(), 80, "LocalShadowLayerRaw = mat4 + vec4");
+        assert_eq!(
+            std::mem::size_of::<MaterialParams>(),
+            48,
+            "MaterialParams = 3×vec4"
+        );
+        assert_eq!(
+            std::mem::size_of::<LocalShadowLayerRaw>(),
+            80,
+            "LocalShadowLayerRaw = mat4 + vec4"
+        );
         // The fixed part is 3 312 bytes (3 328 with `display_fog`, 2026-11-28 to 2026-11-30; 560 until `fog` / `fog_shape` and `shadow_bias` were
         // appended, 2026-11-02; 608 until the three `sky_*` rows, 2026-11-03; 656 until the local
         // shadow layers, 2026-11-11; 3 216 until `wetness`, 3 232 until the rain map, 2026-11-19); each light slot is 64 bytes of `LightData` and 4 of
@@ -1038,13 +1152,20 @@ mod tests {
     fn vertex_desc_offsets_are_packed_and_in_bounds() {
         let d = GpuVertex::desc();
         assert_eq!(d.array_stride as usize, std::mem::size_of::<GpuVertex>());
-        assert_eq!(std::mem::size_of::<GpuVertex>(), 60, "the packed vertex is 60 bytes");
+        assert_eq!(
+            std::mem::size_of::<GpuVertex>(),
+            60,
+            "the packed vertex is 60 bytes"
+        );
 
         // Offsets strictly increase, shader locations run 0..=7, everything fits.
         let mut prev: Option<u64> = None;
         for (i, a) in d.attributes.iter().enumerate() {
             assert_eq!(a.shader_location, i as u32, "attribute {i} shader_location");
-            assert!(a.offset + a.format.size() <= d.array_stride, "attribute {i} runs past the stride");
+            assert!(
+                a.offset + a.format.size() <= d.array_stride,
+                "attribute {i} runs past the stride"
+            );
             if let Some(p) = prev {
                 assert!(a.offset > p, "attribute {i} offset must increase");
             }
@@ -1053,7 +1174,10 @@ mod tests {
         // The attributes tile the stride exactly: no gap that a field could fall into unseen,
         // no overlap that would read one field as another.
         let covered: u64 = d.attributes.iter().map(|a| a.format.size()).sum();
-        assert_eq!(covered, d.array_stride, "the attributes cover the vertex, byte for byte");
+        assert_eq!(
+            covered, d.array_stride,
+            "the attributes cover the vertex, byte for byte"
+        );
     }
 
     /// A vertex comes back from its packing as itself, to the precision each format keeps: the
@@ -1078,17 +1202,35 @@ mod tests {
         assert_eq!(g.lightmap_uv, v.lightmap_uv);
         for (half, f) in g.color.iter().zip(v.color) {
             let back = half::f16::from_bits(*half).to_f32();
-            assert!((back - f).abs() <= f.abs() * 1.0e-3, "colour {f} came back as {back}");
+            assert!(
+                (back - f).abs() <= f.abs() * 1.0e-3,
+                "colour {f} came back as {back}"
+            );
         }
         let snorm = |x: i16| (f32::from(x) / 32767.0).max(-1.0);
         for i in 0..3 {
-            assert!((snorm(g.normal[i]) - v.normal[i]).abs() < 1.0e-4, "normal {i}");
+            assert!(
+                (snorm(g.normal[i]) - v.normal[i]).abs() < 1.0e-4,
+                "normal {i}"
+            );
         }
-        assert_eq!(g.tangent.map(snorm), [0.0, 1.0, 0.0, -1.0], "the handedness stays exactly ±1");
+        assert_eq!(
+            g.tangent.map(snorm),
+            [0.0, 1.0, 0.0, -1.0],
+            "the handedness stays exactly ±1"
+        );
         assert_eq!(g.joint_indices, [0, 7, 127, 3]);
-        assert_eq!(g.joint_weights.iter().map(|&w| u32::from(w)).sum::<u32>(), 255, "{:?}", g.joint_weights);
+        assert_eq!(
+            g.joint_weights.iter().map(|&w| u32::from(w)).sum::<u32>(),
+            255,
+            "{:?}",
+            g.joint_weights
+        );
         for i in 0..4 {
-            assert!((f32::from(g.joint_weights[i]) / 255.0 - v.joint_weights[i]).abs() <= 1.5 / 255.0, "weight {i}");
+            assert!(
+                (f32::from(g.joint_weights[i]) / 255.0 - v.joint_weights[i]).abs() <= 1.5 / 255.0,
+                "weight {i}"
+            );
         }
         // An unskinned vertex keeps zero weights — the identity in the shader.
         assert_eq!(GpuVertex::from(&Vertex::default()).joint_weights, [0; 4]);
@@ -1098,7 +1240,12 @@ mod tests {
     // slot is invisible: the shader would read a neighbouring field and quietly shade with it.
     #[test]
     fn instance_new_puts_the_material_knobs_in_their_own_slots() {
-        let model = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [7.0, 8.0, 9.0, 1.0]];
+        let model = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [7.0, 8.0, 9.0, 1.0],
+        ];
         let i = InstanceRaw::new(
             model,
             [0.1, 0.2, 0.3, 0.4],
@@ -1123,8 +1270,16 @@ mod tests {
             "the constructor packs the triple; no call site may assemble this slot"
         );
         // Distinct values on both sides so a swapped pair cannot pass.
-        assert_eq!(i.ambient, [0.01, 0.02, 0.03, 0.0], "ambient must not pick up emissive");
-        assert_eq!(i.emissive, [4.0, 5.0, 6.0, 0.0], "emissive must not pick up ambient");
+        assert_eq!(
+            i.ambient,
+            [0.01, 0.02, 0.03, 0.0],
+            "ambient must not pick up emissive"
+        );
+        assert_eq!(
+            i.emissive,
+            [4.0, 5.0, 6.0, 0.0],
+            "emissive must not pick up ambient"
+        );
     }
 
     /// The cut-out threshold rides in `ambient.w`, and it is a *separate* step so that a caller
@@ -1136,12 +1291,29 @@ mod tests {
     /// war is 3, and taking its cut away leaves 2.
     #[test]
     fn the_clip_and_fog_flags_share_texture_w_without_clearing_each_other() {
-        let base = InstanceRaw::new([[0.0; 4]; 4], [1.0; 4], 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, [0.0; 3], [0.0; 3]);
+        let base = InstanceRaw::new(
+            [[0.0; 4]; 4],
+            [1.0; 4],
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            [0.0; 3],
+            [0.0; 3],
+        );
         assert_eq!(base.texture[3], 0.0, "nothing cut, darkened, by default");
         let both = base.with_fog_of_war(false).with_clip(Some(2.5));
-        assert_eq!((both.texture[2], both.texture[3]), (2.5, (INSTANCE_CLIPPED | INSTANCE_FOG_EXEMPT) as f32));
+        assert_eq!(
+            (both.texture[2], both.texture[3]),
+            (2.5, (INSTANCE_CLIPPED | INSTANCE_FOG_EXEMPT) as f32)
+        );
         assert_eq!(both.with_clip(None).texture[3], INSTANCE_FOG_EXEMPT as f32);
-        assert_eq!(both.with_fog_of_war(true).texture[3], INSTANCE_CLIPPED as f32);
+        assert_eq!(
+            both.with_fog_of_war(true).texture[3],
+            INSTANCE_CLIPPED as f32
+        );
     }
 
     #[test]
@@ -1170,7 +1342,11 @@ mod tests {
         assert_eq!(cut.emissive, base.emissive, "nor is emissive");
 
         assert_eq!(base.with_alpha_cutoff(9.0).ambient[3], 1.0, "clamped above");
-        assert_eq!(base.with_alpha_cutoff(-1.0).ambient[3], 0.0, "clamped below");
+        assert_eq!(
+            base.with_alpha_cutoff(-1.0).ambient[3],
+            0.0,
+            "clamped below"
+        );
     }
 
     #[test]
@@ -1181,7 +1357,12 @@ mod tests {
         // to `lit * base`, `optics` read as a white tint and no volume, `texture` as the
         // material's own base colour, and `skin` as no crowd's baked poses.
         let i = InstanceRaw::new(
-            [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+            [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
             [1.0, 1.0, 1.0, 1.0],
             0.5,
             0.0,
@@ -1193,7 +1374,11 @@ mod tests {
             [0.0; 3],
         );
         let bytes = bytemuck::bytes_of(&i);
-        assert_eq!(&bytes[96..], &[0u8; 80], "unset knobs must be all-zero bytes");
+        assert_eq!(
+            &bytes[96..],
+            &[0u8; 80],
+            "unset knobs must be all-zero bytes"
+        );
         assert_eq!(std::mem::offset_of!(InstanceRaw, ambient), 96);
         assert_eq!(std::mem::offset_of!(InstanceRaw, emissive), 112);
     }
@@ -1202,18 +1387,61 @@ mod tests {
     // order, and a zero (which has no sign a shader can read) must not swallow the flag.
     #[test]
     fn reflectance_and_the_shadow_flag_share_a_slot_without_touching_each_other() {
-        let base = InstanceRaw::new([[0.0; 4]; 4], [1.0; 4], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, [0.0; 3], [0.0; 3]);
-        assert_eq!(base.emissive[3], 0.0, "an instance that says nothing stays zero");
+        let base = InstanceRaw::new(
+            [[0.0; 4]; 4],
+            [1.0; 4],
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            [0.0; 3],
+            [0.0; 3],
+        );
+        assert_eq!(
+            base.emissive[3], 0.0,
+            "an instance that says nothing stays zero"
+        );
         assert_eq!(base.with_shadow_receiving(true).emissive[3], 0.0);
         let d = crate::components::DIELECTRIC_REFLECTANCE;
-        assert_eq!(base.with_shadow_receiving(false).emissive[3], -d, "the flag on the default");
+        assert_eq!(
+            base.with_shadow_receiving(false).emissive[3],
+            -d,
+            "the flag on the default"
+        );
         assert_eq!(base.with_reflectance(0.16).emissive[3], 0.16);
-        assert_eq!(base.with_reflectance(0.16).with_shadow_receiving(false).emissive[3], -0.16);
-        assert_eq!(base.with_shadow_receiving(false).with_reflectance(0.16).emissive[3], -0.16);
-        assert_eq!(base.with_shadow_receiving(false).with_reflectance(0.16).with_shadow_receiving(true).emissive[3], 0.16);
+        assert_eq!(
+            base.with_reflectance(0.16)
+                .with_shadow_receiving(false)
+                .emissive[3],
+            -0.16
+        );
+        assert_eq!(
+            base.with_shadow_receiving(false)
+                .with_reflectance(0.16)
+                .emissive[3],
+            -0.16
+        );
+        assert_eq!(
+            base.with_shadow_receiving(false)
+                .with_reflectance(0.16)
+                .with_shadow_receiving(true)
+                .emissive[3],
+            0.16
+        );
         let floor = crate::components::MIN_REFLECTANCE;
-        assert_eq!(base.with_reflectance(0.0).emissive[3], floor, "a zero would read as the default");
-        assert_eq!(base.with_shadow_receiving(false).with_reflectance(0.0).emissive[3], -floor);
+        assert_eq!(
+            base.with_reflectance(0.0).emissive[3],
+            floor,
+            "a zero would read as the default"
+        );
+        assert_eq!(
+            base.with_shadow_receiving(false)
+                .with_reflectance(0.0)
+                .emissive[3],
+            -floor
+        );
         assert_eq!(base.with_reflectance(5.0).emissive[3], 1.0);
     }
 
@@ -1231,8 +1459,16 @@ mod tests {
             [-1.0, f32::NAN, 0.25],
             [f32::NEG_INFINITY, 2.0, f32::NAN],
         );
-        assert_eq!(i.ambient, [0.0, 0.0, 0.25, 0.0], "negative/NaN ambient must be floored");
-        assert_eq!(i.emissive, [0.0, 2.0, 0.0, 0.0], "negative/NaN emissive must be floored");
+        assert_eq!(
+            i.ambient,
+            [0.0, 0.0, 0.25, 0.0],
+            "negative/NaN ambient must be floored"
+        );
+        assert_eq!(
+            i.emissive,
+            [0.0, 2.0, 0.0, 0.0],
+            "negative/NaN emissive must be floored"
+        );
     }
 
     #[test]
@@ -1241,15 +1477,25 @@ mod tests {
         // bug that made decal/skid-mark layers draw as opaque geometry: the alpha was in the
         // Rust struct's neighbourhood but never described to the pipeline.
         let d = GpuVertex::desc();
-        let colour = d.attributes.iter().find(|a| a.shader_location == 1).expect("colour attribute");
+        let colour = d
+            .attributes
+            .iter()
+            .find(|a| a.shader_location == 1)
+            .expect("colour attribute");
         assert_eq!(
             colour.format,
             wgpu::VertexFormat::Float16x4,
             "vertex colour must be RGBA — a three-component format silently drops the alpha channel"
         );
         // The attribute must cover the whole `color` field and nothing else.
-        assert_eq!(colour.offset as usize, std::mem::offset_of!(GpuVertex, color));
-        assert_eq!(colour.offset as usize + 8, std::mem::offset_of!(GpuVertex, normal));
+        assert_eq!(
+            colour.offset as usize,
+            std::mem::offset_of!(GpuVertex, color)
+        );
+        assert_eq!(
+            colour.offset as usize + 8,
+            std::mem::offset_of!(GpuVertex, normal)
+        );
     }
 
     #[test]
@@ -1268,7 +1514,11 @@ mod tests {
 
     #[test]
     fn material_params_new_packs_fields_into_documented_slots() {
-        let uv = UvTransform { offset: [0.1, 0.2], rotation: 0.5, scale: [2.0, 3.0] };
+        let uv = UvTransform {
+            offset: [0.1, 0.2],
+            rotation: 0.5,
+            scale: [2.0, 3.0],
+        };
         let p = MaterialParams::new([1.0, 2.0, 3.0], 0.7, 0.4, uv, 0.25);
         // emissive.xyz + normal_scale
         assert_eq!(p.emissive_and_normal_scale, [1.0, 2.0, 3.0, 0.7]);
@@ -1286,7 +1536,10 @@ mod tests {
         assert_eq!(d.uv_scale, [1.0, 1.0, 0.0, 0.0]);
         // Default UvTransform folded into MaterialParams::new must reproduce Default.
         let via_new = MaterialParams::new([0.0; 3], 1.0, 1.0, UvTransform::default(), 0.0);
-        assert_eq!(via_new.emissive_and_normal_scale, d.emissive_and_normal_scale);
+        assert_eq!(
+            via_new.emissive_and_normal_scale,
+            d.emissive_and_normal_scale
+        );
         assert_eq!(via_new.occlusion_uv_rot_offset, d.occlusion_uv_rot_offset);
         assert_eq!(via_new.uv_scale, d.uv_scale);
     }
@@ -1294,11 +1547,27 @@ mod tests {
     #[test]
     fn uv_transform_is_identity_only_for_the_identity() {
         assert!(UvTransform::default().is_identity());
-        assert!(!UvTransform { offset: [0.1, 0.0], ..Default::default() }.is_identity());
-        assert!(!UvTransform { rotation: 0.001, ..Default::default() }.is_identity());
-        assert!(!UvTransform { scale: [1.0, 2.0], ..Default::default() }.is_identity());
+        assert!(!UvTransform {
+            offset: [0.1, 0.0],
+            ..Default::default()
+        }
+        .is_identity());
+        assert!(!UvTransform {
+            rotation: 0.001,
+            ..Default::default()
+        }
+        .is_identity());
+        assert!(!UvTransform {
+            scale: [1.0, 2.0],
+            ..Default::default()
+        }
+        .is_identity());
         // A non-unit scale of exactly 0 is still "not identity".
-        assert!(!UvTransform { scale: [0.0, 0.0], ..Default::default() }.is_identity());
+        assert!(!UvTransform {
+            scale: [0.0, 0.0],
+            ..Default::default()
+        }
+        .is_identity());
     }
 }
 
@@ -1350,7 +1619,10 @@ mod pbr_pack_tests {
         let (aniso, cc, ss) = unpack(pack_pbr_params(0.0, 1.0, 0.0));
         assert!(cc >= 0.99, "clear_coat=1.0 lost (got {cc})");
         assert_eq!(ss, 0.0, "clear_coat=1.0 leaked a phantom subsurface ({ss})");
-        assert_eq!(aniso, 0.0, "clear_coat=1.0 leaked into anisotropy ({aniso})");
+        assert_eq!(
+            aniso, 0.0,
+            "clear_coat=1.0 leaked into anisotropy ({aniso})"
+        );
 
         // anisotropy = 1.0 → survives, no leak into clear_coat.
         let (aniso, cc, ss) = unpack(pack_pbr_params(1.0, 0.0, 0.0));
@@ -1382,9 +1654,11 @@ mod pbr_pack_tests {
                 for k in (0..=100).step_by(5) {
                     let (a, c, s) = (i as f32 / 100.0, j as f32 / 100.0, k as f32 / 100.0);
                     let (da, dc, ds) = unpack(pack_pbr_params(a, c, s));
-                    for (got, want, name) in
-                        [(da, a, "anisotropy"), (dc, c, "clear_coat"), (ds, s, "subsurface")]
-                    {
+                    for (got, want, name) in [
+                        (da, a, "anisotropy"),
+                        (dc, c, "clear_coat"),
+                        (ds, s, "subsurface"),
+                    ] {
                         assert!(
                             (got - want).abs() <= 0.011,
                             "{name} {want} came back as {got} (a={a} c={c} s={s}) — a field is \

@@ -19,13 +19,21 @@ fn arb_pos(extent: f32) -> impl Strategy<Value = Vec3> {
 }
 
 fn arb_quat() -> impl Strategy<Value = Quat> {
-    (-1.0f32..1.0, -1.0f32..1.0, -1.0f32..1.0, 0.0f32..std::f32::consts::TAU).prop_map(
-        |(x, y, z, angle)| {
-            let axis = Vec3::new(x, y, z);
-            let axis = if axis.length_squared() < 1e-6 { Vec3::Y } else { axis.normalize() };
-            Quat::from_axis_angle(axis, angle)
-        },
+    (
+        -1.0f32..1.0,
+        -1.0f32..1.0,
+        -1.0f32..1.0,
+        0.0f32..std::f32::consts::TAU,
     )
+        .prop_map(|(x, y, z, angle)| {
+            let axis = Vec3::new(x, y, z);
+            let axis = if axis.length_squared() < 1e-6 {
+                Vec3::Y
+            } else {
+                axis.normalize()
+            };
+            Quat::from_axis_angle(axis, angle)
+        })
 }
 
 fn arb_half() -> impl Strategy<Value = Vec3> {

@@ -65,8 +65,8 @@
 //!   * `GIZMO_FONT=<yol>` — HUD fontu
 //!   * `KRISTAL_OYNA=1` — menüyü atlayıp doğrudan oyunla aç (ekran görüntüsü için)
 
-use gizmo::audio::synth::{Blip, Wave};
 use gizmo::app::save::SaveData;
+use gizmo::audio::synth::{Blip, Wave};
 use gizmo::audio::AudioManager;
 use gizmo::core::input::{Input, MoveKeys};
 use gizmo::core::query::{Query, With};
@@ -103,7 +103,6 @@ gizmo::core::impl_component!(Hunter);
 #[derive(Clone, Copy)]
 struct Crystal;
 gizmo::core::impl_component!(Crystal);
-
 
 /// Bir turun durumu.
 #[derive(Clone, Copy)]
@@ -142,11 +141,19 @@ impl gizmo::app::Plugin for KristalPlugin {
         let (world, update_schedule) = (parts.world, parts.update_schedule);
         let keep_records = self.keep_records;
         gizmo::core::state::add_state(world, self.initial);
-        gizmo::core::state::on_enter(world, Screen::Menu, |world| banner(world, "KRİSTAL AVCISI\nEnter ile başla", [0.6, 0.85, 1.0]));
+        gizmo::core::state::on_enter(world, Screen::Menu, |world| {
+            banner(world, "KRİSTAL AVCISI\nEnter ile başla", [0.6, 0.85, 1.0])
+        });
         gizmo::core::state::on_enter(world, Screen::Playing, start_round);
         gizmo::core::state::on_enter(world, Screen::Over, move |world| {
-            play(world.get_resource_mut::<AudioManager>().as_deref_mut(), "bitis");
-            let (score, best) = world.get_resource::<Run>().map(|r| (r.score, r.best)).unwrap_or((0, 0));
+            play(
+                world.get_resource_mut::<AudioManager>().as_deref_mut(),
+                "bitis",
+            );
+            let (score, best) = world
+                .get_resource::<Run>()
+                .map(|r| (r.score, r.best))
+                .unwrap_or((0, 0));
             // En iyi skor kalıcı: bir sonraki açılışta da orada.
             let mut save = SaveData::open("kristal_avcisi");
             if keep_records && save.get::<u32>("best").unwrap_or(0) < best {
@@ -155,7 +162,11 @@ impl gizmo::app::Plugin for KristalPlugin {
                     gizmo::gizmo_log!(Warning, "en iyi skor kaydedilemedi: {e}");
                 }
             }
-            banner(world, &format!("Oyun bitti — {score} kristal\nen iyi {best}\nEnter ile menü"), [1.0, 0.75, 0.3]);
+            banner(
+                world,
+                &format!("Oyun bitti — {score} kristal\nen iyi {best}\nEnter ile menü"),
+                [1.0, 0.75, 0.3],
+            );
         });
         // Menü ve bitiş ekranı: Enter.
         update_schedule.add_di_system(press_enter.in_phase(Phase::Update));
@@ -172,7 +183,6 @@ impl gizmo::app::Plugin for KristalPlugin {
 /// Sahneyi kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır). `sound` kapalıyken
 /// ses aygıtı açılmaz.
 fn setup(world: &mut World, font: FontId, sound: bool) {
-
     // Kalıcı sahne: zemin, duvarlar, ışıklar. Durumlardan bağımsız. Kurulumda GPU var ama
     // gerekmiyor — hook'larla aynı GPU'suz tarif.
     world.spawn_bundle(block(
@@ -180,7 +190,12 @@ fn setup(world: &mut World, font: FontId, sound: bool) {
         Vec3::new(ARENA, 0.1, ARENA),
         MaterialDesc::new().with_pbr(Vec4::new(0.35, 0.36, 0.42, 1.0), 0.7, 0.0),
     ));
-    for (x, z, sx, sz) in [(ARENA, 0.0, 0.2, ARENA), (-ARENA, 0.0, 0.2, ARENA), (0.0, ARENA, ARENA, 0.2), (0.0, -ARENA, ARENA, 0.2)] {
+    for (x, z, sx, sz) in [
+        (ARENA, 0.0, 0.2, ARENA),
+        (-ARENA, 0.0, 0.2, ARENA),
+        (0.0, ARENA, ARENA, 0.2),
+        (0.0, -ARENA, ARENA, 0.2),
+    ] {
         world.spawn_bundle(block(
             Vec3::new(x, 0.5, z),
             Vec3::new(sx, 0.5, sz),
@@ -190,15 +205,18 @@ fn setup(world: &mut World, font: FontId, sound: bool) {
     // Arenanın iki yanında aşağı bakan sıcak panel ışıklar.
     for x in [-5.0f32, 5.0] {
         world.spawn_bundle((
-            Transform::new(Vec3::new(x, 4.0, 0.0)).with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+            Transform::new(Vec3::new(x, 4.0, 0.0))
+                .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
             GlobalTransform::default(),
             RectLight::new(Vec3::new(1.0, 0.85, 0.6), 6.0, 14.0, 3.0, 1.5),
         ));
     }
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-1.0)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-1.0)),
         GlobalTransform::default(),
-        DirectionalLight::new(Vec3::new(0.7, 0.75, 1.0), 0.8, LightRole::Sun).with_angular_radius(0.02),
+        DirectionalLight::new(Vec3::new(0.7, 0.75, 1.0), 0.8, LightRole::Sun)
+            .with_angular_radius(0.02),
     ));
 
     let camera = world.spawn_bundle(CameraBundle {
@@ -216,25 +234,66 @@ fn setup(world: &mut World, font: FontId, sound: bool) {
     }
 
     // `pinned`: pencere boyutu ne olursa olsun sol üst köşe ve orta — mutlak piksel değil.
-    let status = world
-        .spawn_bundle((Text::pinned("", font, 24.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),))
-        ;
-    let banner_text = world
-        .spawn_bundle((Text::pinned("", font, 40.0, TextAnchor::Center, Vec2::new(0.0, -40.0))
-            .with_align(TextAlign::Center),))
-        ;
-    world.insert_resource(Hud { status, banner: banner_text });
+    let status = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        24.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let banner_text = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        40.0,
+        TextAnchor::Center,
+        Vec2::new(0.0, -40.0),
+    )
+    .with_align(TextAlign::Center),));
+    world.insert_resource(Hud {
+        status,
+        banner: banner_text,
+    });
     // En iyi skor bir önceki oturumdan.
     let best = SaveData::open("kristal_avcisi").get("best").unwrap_or(0);
-    world.insert_resource(Run { score: 0, lives: 3, time_left: ROUND_SECONDS, grace: 0.0, best });
+    world.insert_resource(Run {
+        score: 0,
+        lives: 3,
+        time_left: ROUND_SECONDS,
+        grace: 0.0,
+        best,
+    });
     world.insert_resource(gizmo::renderer::screen_fade::ScreenFade::default());
     world.insert_resource(Rng::new(0x9E37_79B9));
     // Sesler dosyadan değil sayılardan. Cihaz yoksa kaynak hiç konmuyor, `play` susuyor.
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("kristal", Blip::new(Wave::Square, 660.0, 0.12).with_slide(1320.0).with_volume(0.25).wav());
-        audio.load_sound_bytes("yakalandi", Blip::new(Wave::Noise, 1800.0, 0.35).with_slide(120.0).with_volume(0.5).wav());
-        audio.load_sound_bytes("basla", Blip::new(Wave::Sine, 440.0, 0.25).with_slide(880.0).with_volume(0.35).wav());
-        audio.load_sound_bytes("bitis", Blip::new(Wave::Saw, 330.0, 0.8).with_slide(80.0).with_volume(0.3).wav());
+        audio.load_sound_bytes(
+            "kristal",
+            Blip::new(Wave::Square, 660.0, 0.12)
+                .with_slide(1320.0)
+                .with_volume(0.25)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "yakalandi",
+            Blip::new(Wave::Noise, 1800.0, 0.35)
+                .with_slide(120.0)
+                .with_volume(0.5)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "basla",
+            Blip::new(Wave::Sine, 440.0, 0.25)
+                .with_slide(880.0)
+                .with_volume(0.35)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "bitis",
+            Blip::new(Wave::Saw, 330.0, 0.8)
+                .with_slide(80.0)
+                .with_volume(0.3)
+                .wav(),
+        );
         world.insert_resource(audio);
     }
 }
@@ -246,17 +305,36 @@ fn setup(world: &mut World, font: FontId, sound: bool) {
 fn self_test() -> bool {
     let mut world = World::new();
     setup(&mut world, HeadlessFrames::font(), false);
-    let mut run = HeadlessFrames::new(world).add_plugin(KristalPlugin { initial: Screen::Playing, keep_records: false });
+    let mut run = HeadlessFrames::new(world).add_plugin(KristalPlugin {
+        initial: Screen::Playing,
+        keep_records: false,
+    });
     let keys = [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD].map(|k| k as u32);
-    let over = |w: &World| w.get_resource::<State<Screen>>().is_some_and(|s| *s.get() == Screen::Over);
+    let over = |w: &World| {
+        w.get_resource::<State<Screen>>()
+            .is_some_and(|s| *s.get() == Screen::Over)
+    };
     let mut lost = 0u32;
     let mut lives_before = 3u32;
     while run.elapsed < ROUND_SECONDS + 10.0 && !over(&run.world) {
         let (player, target) = {
             let tfs = run.world.query::<&Transform>();
-            let player = run.world.query::<(Entity, &Player)>().iter().find_map(|(entity, _)| tfs.get(entity).map(|t| t.position));
-            let crystals: Vec<Vec3> = run.world.query::<(Entity, &Crystal)>().iter().filter_map(|(entity, _)| tfs.get(entity).map(|t| t.position)).collect();
-            let target = player.and_then(|p| crystals.into_iter().min_by(|a, b| a.distance(p).total_cmp(&b.distance(p))));
+            let player = run
+                .world
+                .query::<(Entity, &Player)>()
+                .iter()
+                .find_map(|(entity, _)| tfs.get(entity).map(|t| t.position));
+            let crystals: Vec<Vec3> = run
+                .world
+                .query::<(Entity, &Crystal)>()
+                .iter()
+                .filter_map(|(entity, _)| tfs.get(entity).map(|t| t.position))
+                .collect();
+            let target = player.and_then(|p| {
+                crystals
+                    .into_iter()
+                    .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+            });
             (player, target)
         };
         for &k in &keys {
@@ -280,8 +358,12 @@ fn self_test() -> bool {
         lost += lives_before.saturating_sub(lives);
         lives_before = lives;
     }
-    let (score, time_left) = run.world.get_resource::<Run>().map_or((0, 0.0), |r| (r.score, r.time_left));
-    let leftovers = run.world.query::<(Entity, &Player)>().iter().count() + run.world.query::<(Entity, &Crystal)>().iter().count();
+    let (score, time_left) = run
+        .world
+        .get_resource::<Run>()
+        .map_or((0, 0.0), |r| (r.score, r.time_left));
+    let leftovers = run.world.query::<(Entity, &Player)>().iter().count()
+        + run.world.query::<(Entity, &Crystal)>().iter().count();
     let ok = over(&run.world) && score >= 3 && leftovers == 0;
     println!(
         "kristal_avcisi --test: tur {:.0} s sürdü (kalan süre {time_left:.0} s), {score} kristal, {lost} kez yakalandı; bitişte kalan tur varlığı {leftovers} → {}",
@@ -295,9 +377,16 @@ fn main() {
     if std::env::args().any(|a| a == "--test") {
         gizmo::simple::run_self_test(self_test);
     }
-    let initial = if std::env::var_os("KRISTAL_OYNA").is_some() { Screen::Playing } else { Screen::Menu };
+    let initial = if std::env::var_os("KRISTAL_OYNA").is_some() {
+        Screen::Playing
+    } else {
+        Screen::Menu
+    };
     App::<SimpleSceneState>::new("Gizmo Engine - Kristal Avcisi", 1280, 720)
-        .add_plugin(KristalPlugin { initial, keep_records: true })
+        .add_plugin(KristalPlugin {
+            initial,
+            keep_records: true,
+        })
         .with_simple_scene(|scene, _state| {
             let r = &mut *scene.renderer;
             r.fog = Some(Fog::new([0.05, 0.06, 0.12], 0.02).with_height(0.15, -1.0));
@@ -319,11 +408,23 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, _dt: f32, _input: &I
 /// Oyuna giriş: oyuncuyu, kristalleri ve ilk avcıyı doğur; turu sıfırla. Hepsi
 /// `DespawnOnExit(Playing)` taşıyor — bitişte motor kendisi topluyor.
 fn start_round(world: &mut World) {
-    play(world.get_resource_mut::<AudioManager>().as_deref_mut(), "basla");
-    let mut rng = world.get_resource::<Rng>().map(|r| r.clone()).unwrap_or_else(|| Rng::new(1));
+    play(
+        world.get_resource_mut::<AudioManager>().as_deref_mut(),
+        "basla",
+    );
+    let mut rng = world
+        .get_resource::<Rng>()
+        .map(|r| r.clone())
+        .unwrap_or_else(|| Rng::new(1));
     banner(world, "", [1.0; 3]);
     let best = world.get_resource::<Run>().map(|r| r.best).unwrap_or(0);
-    world.insert_resource(Run { score: 0, lives: 3, time_left: ROUND_SECONDS, grace: 1.0, best });
+    world.insert_resource(Run {
+        score: 0,
+        lives: 3,
+        time_left: ROUND_SECONDS,
+        grace: 1.0,
+        best,
+    });
 
     world.spawn_bundle((
         // `"sphere"`in yarıçapı 1: 0.5'lik bir top için yarım ölçek.
@@ -343,7 +444,11 @@ fn start_round(world: &mut World) {
 }
 
 /// Zemin ve duvarlar: ölçeklenmiş birer küp.
-fn block(at: Vec3, half: Vec3, material: MaterialDesc) -> impl gizmo::core::component::Bundle + Send + Sync + 'static {
+fn block(
+    at: Vec3,
+    half: Vec3,
+    material: MaterialDesc,
+) -> impl gizmo::core::component::Bundle + Send + Sync + 'static {
     (
         Transform::new(at).with_scale(half),
         GlobalTransform::default(),
@@ -410,7 +515,9 @@ fn play(audio: Option<&mut AudioManager>, name: &str) {
 }
 
 fn banner(world: &mut World, text: &str, colour: [f32; 3]) {
-    let Some(hud) = world.get_resource::<Hud>().map(|h| *h) else { return };
+    let Some(hud) = world.get_resource::<Hud>().map(|h| *h) else {
+        return;
+    };
     let mut texts = world.query_mut::<&mut Text>();
     if let Some(mut t) = texts.get_mut(hud.banner) {
         t.content = text.to_string();
@@ -434,7 +541,12 @@ fn playing(state: &State<Screen>) -> bool {
     *state.get() == Screen::Playing
 }
 
-fn move_player(mut players: Query<&mut Transform, With<Player>>, input: Res<Input>, time: Res<Time>, state: Res<State<Screen>>) {
+fn move_player(
+    mut players: Query<&mut Transform, With<Player>>,
+    input: Res<Input>,
+    time: Res<Time>,
+    state: Res<State<Screen>>,
+) {
     if !playing(&state) {
         return;
     }
@@ -443,7 +555,10 @@ fn move_player(mut players: Query<&mut Transform, With<Player>>, input: Res<Inpu
     let dir = Vec3::new(x + ax, 0.0, -(z + az));
     let step = dir.normalize_or_zero() * PLAYER_SPEED * time.dt();
     for mut tf in players.iter_mut() {
-        tf.position = (tf.position + step).clamp(Vec3::new(-ARENA + 0.6, 0.5, -ARENA + 0.6), Vec3::new(ARENA - 0.6, 0.5, ARENA - 0.6));
+        tf.position = (tf.position + step).clamp(
+            Vec3::new(-ARENA + 0.6, 0.5, -ARENA + 0.6),
+            Vec3::new(ARENA - 0.6, 0.5, ARENA - 0.6),
+        );
     }
 }
 
@@ -451,11 +566,18 @@ fn player_position(players: &Query<&Transform, With<Player>>) -> Option<Vec3> {
     players.iter().next().map(|tf| tf.position)
 }
 
-fn chase(mut hunters: Query<&mut Transform, With<Hunter>>, players: Query<&Transform, With<Player>>, time: Res<Time>, state: Res<State<Screen>>) {
+fn chase(
+    mut hunters: Query<&mut Transform, With<Hunter>>,
+    players: Query<&Transform, With<Player>>,
+    time: Res<Time>,
+    state: Res<State<Screen>>,
+) {
     if !playing(&state) {
         return;
     }
-    let Some(target) = player_position(&players) else { return };
+    let Some(target) = player_position(&players) else {
+        return;
+    };
     for mut tf in hunters.iter_mut() {
         let to = (target - tf.position) * Vec3::new(1.0, 0.0, 1.0);
         tf.position += to.normalize_or_zero() * HUNTER_SPEED * time.dt();
@@ -476,7 +598,9 @@ fn collect(
     if !playing(&state) {
         return;
     }
-    let Some(player) = player_position(&players) else { return };
+    let Some(player) = player_position(&players) else {
+        return;
+    };
     let spin = Quat::from_rotation_y(time.dt() * 2.0) * Quat::from_rotation_x(time.dt() * 1.3);
     for mut tf in crystals.iter_mut() {
         tf.rotation = spin * tf.rotation;
@@ -484,8 +608,11 @@ fn collect(
             run.score += 1;
             play(audio.as_deref_mut(), "kristal");
             tf.position = arena_point(&mut rng);
-            let corner = Vec3::new(if rng.bool() { -1.0 } else { 1.0 }, 0.0, if rng.bool() { -1.0 } else { 1.0 })
-                * (ARENA - 1.5)
+            let corner = Vec3::new(
+                if rng.bool() { -1.0 } else { 1.0 },
+                0.0,
+                if rng.bool() { -1.0 } else { 1.0 },
+            ) * (ARENA - 1.5)
                 + Vec3::Y * 0.5;
             commands.spawn_bundle(hunter(corner));
         }
@@ -506,7 +633,9 @@ fn get_caught(
         return;
     }
     run.grace = (run.grace - time.dt()).max(0.0);
-    let Some(player) = player_position(&players) else { return };
+    let Some(player) = player_position(&players) else {
+        return;
+    };
     let caught = hunters.iter().any(|tf| tf.position.distance(player) < 0.9);
     if caught && run.grace == 0.0 {
         run.lives = run.lives.saturating_sub(1);
@@ -539,13 +668,17 @@ fn tick_clock(mut run: ResMut<Run>, mut state: ResMut<State<Screen>>, time: Res<
 fn draw_hud(mut texts: Query<&mut Text>, run: Res<Run>, hud: Res<Hud>, state: Res<State<Screen>>) {
     if let Some(mut t) = texts.get_mut(hud.status) {
         t.content = if playing(&state) {
-            format!("Kristal {}   Can {}   Süre {:.0}", run.score, run.lives, run.time_left.ceil())
+            format!(
+                "Kristal {}   Can {}   Süre {:.0}",
+                run.score,
+                run.lives,
+                run.time_left.ceil()
+            )
         } else {
             String::new()
         };
     }
 }
-
 
 /// `GIZMO_FONT`, sonra bilinen sistem yolları, sonra sentetik yüz.
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {

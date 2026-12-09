@@ -164,7 +164,9 @@ fn main() {
                         ui.monospace(format!("sol  (DespawnAfter) : {} yaşayan", r.engine_alive));
                         ui.monospace(format!("sağ  (elle kuyruk)  : {} yaşayan", r.manual_alive));
                         if r.engine_alive == r.manual_alive {
-                            ui.label("  -> iki yol aynı sayıda: kuyruk motoru birebir taklit ediyor");
+                            ui.label(
+                                "  -> iki yol aynı sayıda: kuyruk motoru birebir taklit ediyor",
+                            );
                         } else {
                             ui.colored_label(
                                 gizmo::egui::Color32::from_rgb(230, 160, 80),
@@ -254,10 +256,8 @@ fn tick(world: &mut World, dt: f32, input: &Input) {
         }
     }
 
-    let engine_alive = world
-        .query::<&EngineSide>().iter().count();
-    let manual_alive = world
-        .query::<&ManualSide>().iter().count();
+    let engine_alive = world.query::<&EngineSide>().iter().count();
+    let manual_alive = world.query::<&ManualSide>().iter().count();
 
     let Some(mut report) = world.get_resource_mut::<DelayReport>() else {
         return;

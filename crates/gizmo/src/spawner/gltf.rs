@@ -37,8 +37,10 @@ impl<'a> Commands<'a> {
                 trans.update_local_matrix();
 
                 self.world.add_component(root, trans);
-                self.world
-                    .add_component(root, gizmo_physics_core::components::GlobalTransform::default());
+                self.world.add_component(
+                    root,
+                    gizmo_physics_core::components::GlobalTransform::default(),
+                );
                 self.world
                     .add_component(root, EntityName(format!("GLTF: {}", path)));
                 self.world
@@ -46,7 +48,10 @@ impl<'a> Commands<'a> {
 
                 let mut skeletons = Vec::new();
                 for skel_data in &asset.skeletons {
-                    skeletons.push(self.renderer.create_skeleton(std::sync::Arc::new(skel_data.clone())));
+                    skeletons.push(
+                        self.renderer
+                            .create_skeleton(std::sync::Arc::new(skel_data.clone())),
+                    );
                 }
 
                 let joints = Joints::of(&asset.skeletons);
@@ -143,8 +148,10 @@ impl<'a> Commands<'a> {
                 trans.update_local_matrix();
 
                 self.world.add_component(root, trans);
-                self.world
-                    .add_component(root, gizmo_physics_core::components::GlobalTransform::default());
+                self.world.add_component(
+                    root,
+                    gizmo_physics_core::components::GlobalTransform::default(),
+                );
                 self.world
                     .add_component(root, EntityName(format!("GLTF: {}", completion.path)));
                 self.world
@@ -152,7 +159,10 @@ impl<'a> Commands<'a> {
 
                 let mut skeletons = Vec::new();
                 for skel_data in &asset.skeletons {
-                    skeletons.push(self.renderer.create_skeleton(std::sync::Arc::new(skel_data.clone())));
+                    skeletons.push(
+                        self.renderer
+                            .create_skeleton(std::sync::Arc::new(skel_data.clone())),
+                    );
                 }
 
                 let joints = Joints::of(&asset.skeletons);

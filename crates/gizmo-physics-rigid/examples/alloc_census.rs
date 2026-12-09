@@ -71,7 +71,13 @@ fn dynamic_box(world: &mut PhysicsWorld, id: u32, pos: Vec3, half: f32) {
     rb.wake_up();
     let col = Collider::box_collider(Vec3::splat(half)).with_material(PhysicsMaterial::default());
     rb.update_inertia_from_collider(&col);
-    world.add_body(BodyHandle::from_id(id), rb, Transform::new(pos), Velocity::default(), col);
+    world.add_body(
+        BodyHandle::from_id(id),
+        rb,
+        Transform::new(pos),
+        Velocity::default(),
+        col,
+    );
 }
 
 /// A tower that is still awake and in contact — the shape `headless_stress_test` runs, and the
@@ -119,7 +125,10 @@ fn measure(name: &str, mut world: PhysicsWorld, warmup: u32, steps: u32) {
 }
 
 fn main() {
-    println!("{:<24} {:>12} {:>16} {:>12} {:>16}", "scene", "allocs", "per step", "bytes", "per step");
+    println!(
+        "{:<24} {:>12} {:>16} {:>12} {:>16}",
+        "scene", "allocs", "per step", "bytes", "per step"
+    );
     measure("stack/8 (awake)", scene_stack(8), 0, 60);
     measure("stack/24 (awake)", scene_stack(24), 0, 60);
     measure("stack/24 (settled)", scene_stack(24), 120, 60);

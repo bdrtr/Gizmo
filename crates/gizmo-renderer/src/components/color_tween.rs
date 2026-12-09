@@ -72,7 +72,11 @@ impl ColorTween {
     /// as [`Tween::with_delay`](gizmo_animation::tween::Tween::with_delay).
     #[must_use]
     pub fn with_delay(mut self, seconds: f32) -> Self {
-        self.delay = if seconds.is_finite() { seconds.max(0.0) } else { 0.0 };
+        self.delay = if seconds.is_finite() {
+            seconds.max(0.0)
+        } else {
+            0.0
+        };
         self
     }
 
@@ -130,7 +134,12 @@ pub fn color_tween_system(world: &mut World, dt: f32) {
     if dt <= 0.0 {
         return;
     }
-    let mut q = world.query_mut::<(&mut ColorTween, Option<&mut Sprite>, Option<&mut Text>, Option<&mut Material>)>();
+    let mut q = world.query_mut::<(
+        &mut ColorTween,
+        Option<&mut Sprite>,
+        Option<&mut Text>,
+        Option<&mut Material>,
+    )>();
     for (mut tween, sprite, text, material) in q.iter_mut() {
         if tween.is_finished() {
             continue;
@@ -175,7 +184,10 @@ mod tests {
         let mut t = ColorTween::to(Vec4::ZERO, 1.0).with_delay(0.5);
         assert_eq!(t.advance(0.4, Vec4::ONE), Vec4::ONE);
         let c = t.advance(0.6, Vec4::new(0.5, 0.5, 0.5, 1.0)); // 0.1 left of the delay, 0.5 of the tween
-        assert!((c.x - 0.25).abs() < 1e-5 && (c.w - 0.5).abs() < 1e-5, "{c:?}");
+        assert!(
+            (c.x - 0.25).abs() < 1e-5 && (c.w - 0.5).abs() < 1e-5,
+            "{c:?}"
+        );
     }
 
     #[test]
@@ -200,9 +212,19 @@ mod tests {
             ColorTween::to(Vec4::new(0.0, 0.0, 0.0, 1.0), 1.0),
         ));
         color_tween_system(&mut world, 0.0);
-        assert_eq!(world.query::<&Sprite>().get(e).unwrap().color, Vec4::ONE, "a paused clock changed it");
+        assert_eq!(
+            world.query::<&Sprite>().get(e).unwrap().color,
+            Vec4::ONE,
+            "a paused clock changed it"
+        );
         color_tween_system(&mut world, 1.0);
-        assert_eq!(world.query::<&Sprite>().get(e).unwrap().color, Vec4::new(0.0, 0.0, 0.0, 1.0));
-        assert_eq!(world.query::<&Text>().get(e).unwrap().color, Vec4::new(0.0, 0.0, 0.0, 1.0));
+        assert_eq!(
+            world.query::<&Sprite>().get(e).unwrap().color,
+            Vec4::new(0.0, 0.0, 0.0, 1.0)
+        );
+        assert_eq!(
+            world.query::<&Text>().get(e).unwrap().color,
+            Vec4::new(0.0, 0.0, 0.0, 1.0)
+        );
     }
 }

@@ -7,8 +7,8 @@
 //!   2) lag/jitter/paket-kaybı altında bir peer, geç gelen girdileri rollback ederek
 //!      "ground truth" peer'e YAKINSAR (state_hash eşitliği = senkron) — exit kriteri.
 
-use gizmo_physics_core::BodyHandle;
 use gizmo_math::Vec3;
+use gizmo_physics_core::BodyHandle;
 use gizmo_physics_core::{Collider, Transform};
 use gizmo_physics_rigid::{PhysicsWorld, RigidBody, Velocity};
 
@@ -81,7 +81,11 @@ fn rollback_resimulation_matches_continuous() {
         apply_input(&mut w, input_at(t));
         w.step(DT).ok();
     }
-    assert_eq!(w.state_hash(), truth, "kontrol: kesintisiz sim deterministik değil");
+    assert_eq!(
+        w.state_hash(),
+        truth,
+        "kontrol: kesintisiz sim deterministik değil"
+    );
 
     w.restore_snapshot(&snap);
     for t in 20..40 {
@@ -119,7 +123,12 @@ fn rollback_netcode_converges_under_lag_jitter_loss() {
     let mut snaps: Vec<gizmo_physics_rigid::WorldSnapshot> = Vec::with_capacity(N + 1);
 
     // Bir tick'i ileri sürer (girdi uygula + step), snaps[t]'yi t'nin başında kaydeder.
-    fn advance(peer: &mut PhysicsWorld, snaps: &mut Vec<gizmo_physics_rigid::WorldSnapshot>, t: usize, input: f32) {
+    fn advance(
+        peer: &mut PhysicsWorld,
+        snaps: &mut Vec<gizmo_physics_rigid::WorldSnapshot>,
+        t: usize,
+        input: f32,
+    ) {
         if snaps.len() == t {
             snaps.push(peer.snapshot());
         } else {
@@ -304,7 +313,11 @@ fn rollback_restores_a_broken_joint() {
     for _ in 20..60 {
         w.step(DT).ok();
     }
-    assert_eq!(w.state_hash(), truth, "control: the continuous sim is not deterministic");
+    assert_eq!(
+        w.state_hash(),
+        truth,
+        "control: the continuous sim is not deterministic"
+    );
 
     w.restore_snapshot(&snap);
     assert!(
@@ -379,7 +392,10 @@ fn rollback_restores_the_latched_joint_reference_pose() {
         JointData::BallSocket(d) => d.initial_relative_rotation,
         _ => unreachable!(),
     };
-    assert!(latched.is_some(), "precondition: stepping must latch the reference pose");
+    assert!(
+        latched.is_some(),
+        "precondition: stepping must latch the reference pose"
+    );
 
     world.restore_snapshot(&snap);
     let after = match world.joints[0].data {

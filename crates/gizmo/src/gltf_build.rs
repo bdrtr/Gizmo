@@ -17,7 +17,18 @@ pub(crate) struct Joints(std::collections::HashMap<usize, usize>);
 
 impl Joints {
     pub(crate) fn of(skins: &[gizmo_renderer::SkeletonHierarchy]) -> Self {
-        Self(skins.first().map(|s| s.joints.iter().enumerate().map(|(bone, j)| (j.node_index, bone)).collect()).unwrap_or_default())
+        Self(
+            skins
+                .first()
+                .map(|s| {
+                    s.joints
+                        .iter()
+                        .enumerate()
+                        .map(|(bone, j)| (j.node_index, bone))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        )
     }
 }
 
@@ -34,7 +45,9 @@ pub(crate) struct Place {
 /// for each of its nodes would never move, and would cost every frame's transform propagation and
 /// render extraction all the same (a villager's 20 bones, 600 villagers: 12 000 idle entities).
 fn bare_bones(node: &gizmo_renderer::asset::GltfNodeData, joints: &Joints) -> bool {
-    joints.0.contains_key(&node.index) && node.primitives.is_empty() && node.children.iter().all(|c| bare_bones(c, joints))
+    joints.0.contains_key(&node.index)
+        && node.primitives.is_empty()
+        && node.children.iter().all(|c| bare_bones(c, joints))
 }
 
 pub(crate) fn spawn_gltf_node_flat(
@@ -58,12 +71,31 @@ pub(crate) fn spawn_gltf_node_flat(
     // bind pose left it while the body moved. It hangs from the model's root instead, its place
     // written each frame by `BoneAttachmentSystem` from the bone's pose and its offset from it.
     let local = {
-        let r = Quat::from_xyzw(node.rotation[0], node.rotation[1], node.rotation[2], node.rotation[3]);
-        let r = if r.is_nan() || r.length() < 0.0001 { Quat::IDENTITY } else { r.normalize() };
-        gizmo_math::Mat4::from_scale_rotation_translation(Vec3::from(node.scale), r, Vec3::from(node.translation))
+        let r = Quat::from_xyzw(
+            node.rotation[0],
+            node.rotation[1],
+            node.rotation[2],
+            node.rotation[3],
+        );
+        let r = if r.is_nan() || r.length() < 0.0001 {
+            Quat::IDENTITY
+        } else {
+            r.normalize()
+        };
+        gizmo_math::Mat4::from_scale_rotation_translation(
+            Vec3::from(node.scale),
+            r,
+            Vec3::from(node.translation),
+        )
     };
-    let on_bone = place.bone.filter(|_| !node.primitives.is_empty() && node.skin_index.is_none());
-    let parent_id = if on_bone.is_some() { place.root } else { parent_id };
+    let on_bone = place
+        .bone
+        .filter(|_| !node.primitives.is_empty() && node.skin_index.is_none());
+    let parent_id = if on_bone.is_some() {
+        place.root
+    } else {
+        parent_id
+    };
     let entity = world.spawn();
     let name = node.name.clone().unwrap_or_else(|| "GLTF_Node".to_string());
     world.add_component(entity, EntityName(name));
@@ -105,19 +137,31 @@ pub(crate) fn spawn_gltf_node_flat(
         t = Transform::default();
         t.update_local_matrix();
     }
-    
+
     world.add_component(entity, t);
-    world.add_component(entity, gizmo_physics_core::components::GlobalTransform::default());
+    world.add_component(
+        entity,
+        gizmo_physics_core::components::GlobalTransform::default(),
+    );
     if let Some((bone, above)) = on_bone {
         world.add_component(
             entity,
-            gizmo_renderer::components::BoneAttachment { bone_index: bone, offset: above * local },
+            gizmo_renderer::components::BoneAttachment {
+                bone_index: bone,
+                offset: above * local,
+            },
         );
     }
     // What the node's children inherit: a bone of their own, or the way down from the one above.
     let below = match joints.0.get(&node.index) {
-        Some(&bone) => Place { root: place.root, bone: Some((bone, gizmo_math::Mat4::IDENTITY)) },
-        None => Place { root: place.root, bone: place.bone.map(|(b, above)| (b, above * local)) },
+        Some(&bone) => Place {
+            root: place.root,
+            bone: Some((bone, gizmo_math::Mat4::IDENTITY)),
+        },
+        None => Place {
+            root: place.root,
+            bone: place.bone.map(|(b, above)| (b, above * local)),
+        },
     };
 
     // Per-node/per-primitive → iç-döngü/özyineleme detayı, bu yüzden trace! (bir glTF yüzlerce
@@ -147,7 +191,10 @@ pub(crate) fn spawn_gltf_node_flat(
         let mut prim_t = Transform::new(Vec3::ZERO);
         prim_t.update_local_matrix();
         world.add_component(prim, prim_t);
-        world.add_component(prim, gizmo_physics_core::components::GlobalTransform::default());
+        world.add_component(
+            prim,
+            gizmo_physics_core::components::GlobalTransform::default(),
+        );
         world.add_component(prim, Parent(entity));
         world.add_component(prim, Children(Vec::new()));
 
@@ -158,7 +205,13 @@ pub(crate) fn spawn_gltf_node_flat(
         // model and the loader reads the file again when it opens. Without it a saved model
         // reopened with no geometry at all.
         world.add_component(prim, gizmo_core::component::MeshSource(mesh.source.clone()));
-        world.add_component(prim, primitive.material.clone().unwrap_or_else(|| default_mat.clone()));
+        world.add_component(
+            prim,
+            primitive
+                .material
+                .clone()
+                .unwrap_or_else(|| default_mat.clone()),
+        );
         world.add_component(prim, MeshRenderer::new());
 
         if let Some(skin_idx) = node.skin_index {
@@ -173,12 +226,15 @@ pub(crate) fn spawn_gltf_node_flat(
             let cx = extents.x.max(0.01);
             let cy = extents.y.max(0.01);
             let cz = extents.z.max(0.01);
-            
+
             // Eğer merkeze tam oturmuyorsa Compound(offset_box) kullanarak hizala
             if center_offset.length_squared() > 0.0001 {
                 world.add_component(
                     prim,
-                    gizmo_physics_core::Collider::offset_box(center_offset.into(), gizmo_math::Vec3::new(cx, cy, cz)),
+                    gizmo_physics_core::Collider::offset_box(
+                        center_offset.into(),
+                        gizmo_math::Vec3::new(cx, cy, cz),
+                    ),
                 );
             } else {
                 world.add_component(prim, gizmo_physics_core::Collider::new_aabb(cx, cy, cz));
@@ -210,7 +266,6 @@ pub(crate) fn spawn_gltf_node_flat(
     }
 }
 
-
 /// Builds every glTF model asked for by name: a root carrying a
 /// [`GltfModel`](gizmo_renderer::gltf_model::GltfModel) and nothing under it gets the file's nodes,
 /// meshes and materials as its descendants, exactly as [`Commands::spawn_gltf`](crate::spawner::Commands::spawn_gltf) would have made
@@ -233,7 +288,9 @@ pub(crate) fn build_requested_gltf_models(world: &mut World, renderer: &Renderer
         world
             .query::<(Entity, &GltfModel)>()
             .iter()
-            .filter(|(e, _)| resolved.get(*e).is_none() && children.get(*e).is_none_or(|c| c.0.is_empty()))
+            .filter(|(e, _)| {
+                resolved.get(*e).is_none() && children.get(*e).is_none_or(|c| c.0.is_empty())
+            })
             .map(|(e, m)| (e, m.path.clone()))
             .collect()
     };
@@ -241,11 +298,25 @@ pub(crate) fn build_requested_gltf_models(world: &mut World, renderer: &Renderer
         return;
     }
     let (scenes, default_mat) = {
-        let mut assets = renderer.asset_manager.write().unwrap_or_else(|p| p.into_inner());
-        let white = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+        let mut assets = renderer
+            .asset_manager
+            .write()
+            .unwrap_or_else(|p| p.into_inner());
+        let white = assets.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
         let scenes: Vec<_> = pending
             .iter()
-            .map(|(_, path)| assets.gltf_scene(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout, path))
+            .map(|(_, path)| {
+                assets.gltf_scene(
+                    &renderer.device,
+                    &renderer.queue,
+                    &renderer.scene.texture_bind_group_layout,
+                    path,
+                )
+            })
             .collect();
         (scenes, Material::new(white))
     };
@@ -264,7 +335,16 @@ pub(crate) fn build_requested_gltf_models(world: &mut World, renderer: &Renderer
         // No skeletons here: the resolver gives each skinned mesh its own, found by its source.
         let joints = Joints::of(&scene.skeletons);
         for node in &scene.roots {
-            spawn_gltf_node_flat(world, node, root, Place { root, bone: None }, &joints, default_mat.clone(), false, &[]);
+            spawn_gltf_node_flat(
+                world,
+                node,
+                root,
+                Place { root, bone: None },
+                &joints,
+                default_mat.clone(),
+                false,
+                &[],
+            );
         }
         tracing::debug!(path, entity = root.id(), "[GltfModel] built from its file");
     }
@@ -299,16 +379,41 @@ mod tests {
     fn a_chain_of_bare_bones_becomes_no_entities() {
         // Armature → hips → (spine → hand → socket), (thigh → shin); all but Armature and socket
         // are joints.
-        let arm = node(2, "spine", vec![node(3, "hand", vec![node(4, "socket", Vec::new())])]);
+        let arm = node(
+            2,
+            "spine",
+            vec![node(3, "hand", vec![node(4, "socket", Vec::new())])],
+        );
         let leg = node(5, "thigh", vec![node(6, "shin", Vec::new())]);
         let tree = node(0, "Armature", vec![node(1, "hips", vec![arm, leg])]);
-        let joints = Joints([(1, 0), (2, 1), (3, 2), (5, 3), (6, 4)].into_iter().collect());
+        let joints = Joints(
+            [(1, 0), (2, 1), (3, 2), (5, 3), (6, 4)]
+                .into_iter()
+                .collect(),
+        );
         let mut world = World::new();
         let root = world.spawn();
         world.add_component(root, Children(Vec::new()));
-        spawn_gltf_node_flat(&mut world, &tree, root, Place { root, bone: None }, &joints, crate::test_gpu::noop_material(), false, &[]);
-        let mut names: Vec<String> = world.query::<&EntityName>().iter().map(|n| n.0.clone()).collect();
+        spawn_gltf_node_flat(
+            &mut world,
+            &tree,
+            root,
+            Place { root, bone: None },
+            &joints,
+            crate::test_gpu::noop_material(),
+            false,
+            &[],
+        );
+        let mut names: Vec<String> = world
+            .query::<&EntityName>()
+            .iter()
+            .map(|n| n.0.clone())
+            .collect();
         names.sort();
-        assert_eq!(names, ["Armature", "hand", "hips", "socket", "spine"], "the leg, bones alone, is not there");
+        assert_eq!(
+            names,
+            ["Armature", "hand", "hips", "socket", "spine"],
+            "the leg, bones alone, is not there"
+        );
     }
 }

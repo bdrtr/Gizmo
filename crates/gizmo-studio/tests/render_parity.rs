@@ -126,7 +126,11 @@ fn neither_draw_loop_answers_the_shared_per_entity_questions_itself() {
             }
         }
     }
-    assert!(offenders.is_empty(), "draw loops answering shared questions again:\n  {}", offenders.join("\n  "));
+    assert!(
+        offenders.is_empty(),
+        "draw loops answering shared questions again:\n  {}",
+        offenders.join("\n  ")
+    );
 }
 
 /// **Both hosts must turn a `Terrain` recipe into a mesh**, and it must be the same conversion.
@@ -151,12 +155,20 @@ fn both_hosts_build_the_mesh_a_terrain_recipe_names() {
     // The game builds it in its frame's preparation; the editor prepares its frame with that
     // same function.
     let hosts = [
-        ("game", workspace.join("crates/gizmo/src/systems/render/mod.rs"), "terrain_mesh_system("),
-        ("editor", workspace.join("crates/gizmo-studio/src/render_pipeline/mod.rs"), "prepare_frame(world, renderer)"),
+        (
+            "game",
+            workspace.join("crates/gizmo/src/systems/render/mod.rs"),
+            "terrain_mesh_system(",
+        ),
+        (
+            "editor",
+            workspace.join("crates/gizmo-studio/src/render_pipeline/mod.rs"),
+            "prepare_frame(world, renderer)",
+        ),
     ];
     for (host, file, call) in hosts {
-        let src = std::fs::read_to_string(&file)
-            .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        let src =
+            std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         assert!(
             code_only(&src).contains(call),
             "the {host} host never builds the mesh a `Terrain` names, so a scene that loads with \
@@ -212,8 +224,13 @@ fn with_its_preparation(editor: String, workspace: &std::path::Path) -> String {
         .expect("the game's frame source")
         .replace("\r\n", "\n");
     let body = |signature: &str| -> String {
-        let start = game.find(signature).unwrap_or_else(|| panic!("`{signature}` is gone"));
-        let end = game[start..].find("\n}\n").map(|e| start + e + 3).expect("its body ends");
+        let start = game
+            .find(signature)
+            .unwrap_or_else(|| panic!("`{signature}` is gone"));
+        let end = game[start..]
+            .find("\n}\n")
+            .map(|e| start + e + 3)
+            .expect("its body ends");
         game[start..end].to_string()
     };
     // `apply_root_motion` too: `prepare_frame` calls it, and it is where `RootMotion` is read.
@@ -253,12 +270,17 @@ fn draw_path_sources() -> (String, String) {
     };
     (
         read_all(workspace.join("crates/gizmo/src/systems/render")),
-        with_its_preparation(read_all(workspace.join("crates/gizmo-studio/src/render_pipeline")), &workspace),
+        with_its_preparation(
+            read_all(workspace.join("crates/gizmo-studio/src/render_pipeline")),
+            &workspace,
+        ),
     )
 }
 
 fn collect_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -285,18 +307,36 @@ fn the_studio_draws_both_panels_through_the_game_path() {
     assert!(!files.is_empty(), "no sources under {}", dir.display());
     let code: String = files
         .iter()
-        .map(|f| std::fs::read_to_string(f).unwrap_or_default().replace("\r\n", "\n"))
-        .map(|src| src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n"))
+        .map(|f| {
+            std::fs::read_to_string(f)
+                .unwrap_or_default()
+                .replace("\r\n", "\n")
+        })
+        .map(|src| {
+            src.lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let calls = code.matches("draw_camera_into(").count();
     assert!(calls >= 2, "the studio's panels are not both drawn through the game path ({calls} calls of `draw_camera_into`)");
-    for pass_work in ["set_pipeline(", "draw_indexed(", ".draw(", "collect_scene_setup(", "record_shadow_passes("] {
+    for pass_work in [
+        "set_pipeline(",
+        "draw_indexed(",
+        ".draw(",
+        "collect_scene_setup(",
+        "record_shadow_passes(",
+    ] {
         assert!(
             !code.contains(pass_work),
             "the studio's render code does `{pass_work}` itself: a second renderer is growing back"
         );
     }
     let passes = code.matches("begin_render_pass(").count();
-    assert_eq!(passes, 1, "the studio begins {passes} render passes of its own; the one it needs clears the window");
+    assert_eq!(
+        passes, 1,
+        "the studio begins {passes} render passes of its own; the one it needs clears the window"
+    );
 }

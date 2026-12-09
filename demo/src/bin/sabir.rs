@@ -36,8 +36,8 @@ use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::text::FontId;
 use gizmo::simple::{HeadlessFrames, SimpleAppExt, SimpleSceneState};
 use gizmo::ui::{
-    BackgroundColor, ButtonBundle, Clicked, DoubleClicked, Drag, DropTarget, NodeBundle, PositionType, Style, UiPlugin, UiRect,
-    UiScale, UiTransform, UiTween, Val, ZIndex,
+    BackgroundColor, ButtonBundle, Clicked, DoubleClicked, Drag, DropTarget, NodeBundle,
+    PositionType, Style, UiPlugin, UiRect, UiScale, UiTransform, UiTween, Val, ZIndex,
 };
 use gizmo::winit::keyboard::KeyCode;
 
@@ -58,7 +58,9 @@ const SLOP: f32 = 6.0;
 const AUTO_EVERY: f32 = 0.08;
 
 const SUITS: [&str; 4] = ["♠", "♥", "♦", "♣"];
-const RANKS: [&str; 13] = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+const RANKS: [&str; 13] = [
+    "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
+];
 
 const TABLE: Vec4 = Vec4::new(0.07, 0.3, 0.16, 1.0);
 const SLOT: Vec4 = Vec4::new(0.05, 0.22, 0.12, 1.0);
@@ -113,7 +115,12 @@ impl Board {
                 pile.push((deck.pop().expect("elli iki kart"), row == col));
             }
         }
-        Self { stock: deck, waste: Vec::new(), foundations: Default::default(), tableau }
+        Self {
+            stock: deck,
+            waste: Vec::new(),
+            foundations: Default::default(),
+            tableau,
+        }
     }
 
     fn won(&self) -> bool {
@@ -175,7 +182,9 @@ impl Board {
 
     /// `run` (`run_from`'un verdiği) `to`'ya konabilir mi.
     fn accepts(&self, to: Pile, run: &[Card]) -> bool {
-        let Some(&first) = run.first() else { return false };
+        let Some(&first) = run.first() else {
+            return false;
+        };
         match to {
             Pile::Foundation(f) => {
                 run.len() == 1
@@ -237,18 +246,27 @@ impl Board {
     fn foundation_for(&self, card: Card) -> Option<Pile> {
         let run = self.run_from(card);
         (run.len() == 1).then_some(())?;
-        (0..4).map(Pile::Foundation).find(|&p| self.accepts(p, &run))
+        (0..4)
+            .map(Pile::Foundation)
+            .find(|&p| self.accepts(p, &run))
     }
 
     /// Deste ve açılanlar bitti, sütunlarda kapalı kart yok: gerisi kendiliğinden gider.
     fn settled(&self) -> bool {
-        self.stock.is_empty() && self.waste.is_empty() && self.tableau.iter().flatten().all(|(_, up)| *up)
+        self.stock.is_empty()
+            && self.waste.is_empty()
+            && self.tableau.iter().flatten().all(|(_, up)| *up)
     }
 
     /// Temele gidebilen en küçük açık kart, otomatik bitiriş için.
     fn next_home(&self) -> Option<Card> {
-        let tops = self.tableau.iter().filter_map(|t| t.last().map(|(c, _)| *c)).chain(self.waste.last().copied());
-        tops.filter(|&c| self.foundation_for(c).is_some()).min_by_key(|&c| rank(c))
+        let tops = self
+            .tableau
+            .iter()
+            .filter_map(|t| t.last().map(|(c, _)| *c))
+            .chain(self.waste.last().copied());
+        tops.filter(|&c| self.foundation_for(c).is_some())
+            .min_by_key(|&c| rank(c))
     }
 }
 
@@ -289,17 +307,28 @@ struct Game {
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 /// `sound` kapalıyken ses aygıtı açılmaz.
 fn setup(world: &mut World, font: FontId, sound: bool, seed: u64) -> Game {
-    world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+    world.spawn_bundle(CameraBundle {
+        primary: true,
+        ..Default::default()
+    });
     world.insert_resource(UiScale::fit(W, H));
 
     let table = world.spawn_bundle(NodeBundle {
-        style: Style { width: Val::Px(W), height: Val::Px(H), ..Default::default() },
+        style: Style {
+            width: Val::Px(W),
+            height: Val::Px(H),
+            ..Default::default()
+        },
         background_color: BackgroundColor(TABLE),
         ..Default::default()
     });
     let place = |left: f32, top: f32, width: f32, height: f32| Style {
         position_type: PositionType::Absolute,
-        inset: UiRect { left: Val::Px(left), top: Val::Px(top), ..UiRect::default() },
+        inset: UiRect {
+            left: Val::Px(left),
+            top: Val::Px(top),
+            ..UiRect::default()
+        },
         width: Val::Px(width),
         height: Val::Px(height),
         ..Default::default()
@@ -321,7 +350,12 @@ fn setup(world: &mut World, font: FontId, sound: bool, seed: u64) -> Game {
         });
         world.add_component(e, DropTarget::default());
         // Her tür boş bir temele gidebilir; temel ilk gelen Asın türünün oluyor.
-        world.add_component(e, Text::screen("A", font, 40.0, Vec2::ZERO).with_anchor(TextAnchor::Center).with_color(SLOT_LIT));
+        world.add_component(
+            e,
+            Text::screen("A", font, 40.0, Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_color(SLOT_LIT),
+        );
         world.add_child(table, e);
         slots.push((e, Pile::Foundation(f)));
     }
@@ -335,7 +369,11 @@ fn setup(world: &mut World, font: FontId, sound: bool, seed: u64) -> Game {
         world.add_child(table, e);
         // Boş bir sütunun yeri görünsün.
         let mark = world.spawn_bundle(NodeBundle {
-            style: Style { width: Val::Px(CARD_W), height: Val::Px(CARD_H), ..Default::default() },
+            style: Style {
+                width: Val::Px(CARD_W),
+                height: Val::Px(CARD_H),
+                ..Default::default()
+            },
             background_color: BackgroundColor(SLOT),
             ..Default::default()
         });
@@ -348,13 +386,23 @@ fn setup(world: &mut World, font: FontId, sound: bool, seed: u64) -> Game {
     for (c, view) in views.iter_mut().enumerate() {
         // Etiket kartın sol üstünde, dolgunun içinde: üst üste binen kartlarda görünen şerit.
         let e = world.spawn_bundle(ButtonBundle {
-            style: Style { padding: UiRect { left: Val::Px(7.0), top: Val::Px(2.0), ..UiRect::default() }, ..place(LEFT, TOP, CARD_W, CARD_H) },
+            style: Style {
+                padding: UiRect {
+                    left: Val::Px(7.0),
+                    top: Val::Px(2.0),
+                    ..UiRect::default()
+                },
+                ..place(LEFT, TOP, CARD_W, CARD_H)
+            },
             background_color: BackgroundColor(BACK),
             ..Default::default()
         });
         world.add_component(e, CardView(c as Card));
         world.add_component(e, Drag::default());
-        world.add_component(e, Text::screen("", font, 22.0, Vec2::ZERO).with_anchor(TextAnchor::TopLeft));
+        world.add_component(
+            e,
+            Text::screen("", font, 22.0, Vec2::ZERO).with_anchor(TextAnchor::TopLeft),
+        );
         world.add_child(table, e);
         *view = e;
     }
@@ -367,7 +415,12 @@ fn setup(world: &mut World, font: FontId, sound: bool, seed: u64) -> Game {
             ..Default::default()
         });
         world.add_component(e, Button(command));
-        world.add_component(e, Text::screen(label, font, 20.0, Vec2::ZERO).with_anchor(TextAnchor::Center).with_color(FACE));
+        world.add_component(
+            e,
+            Text::screen(label, font, 20.0, Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_color(FACE),
+        );
         world.add_child(table, e);
     };
     button("Geri", Command::Undo, 24.0);
@@ -377,7 +430,10 @@ fn setup(world: &mut World, font: FontId, sound: bool, seed: u64) -> Game {
         background_color: BackgroundColor(Vec4::ZERO),
         ..Default::default()
     });
-    world.add_component(status, Text::screen("", font, 20.0, Vec2::ZERO).with_color(FACE));
+    world.add_component(
+        status,
+        Text::screen("", font, 20.0, Vec2::ZERO).with_color(FACE),
+    );
     world.add_child(table, status);
     let banner = world.spawn_bundle(NodeBundle {
         style: place(W * 0.5 - 220.0, H * 0.5 - 40.0, 440.0, 80.0),
@@ -385,13 +441,32 @@ fn setup(world: &mut World, font: FontId, sound: bool, seed: u64) -> Game {
         ..Default::default()
     });
     world.add_component(banner, ZIndex(500));
-    world.add_component(banner, Text::screen("", font, 44.0, Vec2::ZERO).with_anchor(TextAnchor::Center).with_color(FACE));
+    world.add_component(
+        banner,
+        Text::screen("", font, 44.0, Vec2::ZERO)
+            .with_anchor(TextAnchor::Center)
+            .with_color(FACE),
+    );
     world.add_child(table, banner);
 
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("tak", Blip::new(Wave::Triangle, 520.0, 0.04).with_volume(0.25).wav());
-        audio.load_sound_bytes("temel", Blip::new(Wave::Sine, 660.0, 0.1).with_slide(990.0).with_volume(0.3).wav());
-        audio.load_sound_bytes("yok", Blip::new(Wave::Square, 180.0, 0.08).with_volume(0.15).wav());
+        audio.load_sound_bytes(
+            "tak",
+            Blip::new(Wave::Triangle, 520.0, 0.04)
+                .with_volume(0.25)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "temel",
+            Blip::new(Wave::Sine, 660.0, 0.1)
+                .with_slide(990.0)
+                .with_volume(0.3)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "yok",
+            Blip::new(Wave::Square, 180.0, 0.08).with_volume(0.15).wav(),
+        );
         world.insert_resource(audio);
     }
 
@@ -434,7 +509,10 @@ fn place_of(board: &Board, card: Card) -> (Vec2, i32) {
         }
         Pile::Foundation(f) => (Vec2::new(column_x(3 + f), TOP), 1 + i as i32),
         Pile::Tableau(t) => {
-            let y = board.tableau[t][..i].iter().map(|(_, up)| if *up { UP_STEP } else { DOWN_STEP }).sum::<f32>();
+            let y = board.tableau[t][..i]
+                .iter()
+                .map(|(_, up)| if *up { UP_STEP } else { DOWN_STEP })
+                .sum::<f32>();
             (Vec2::new(column_x(t), ROW + y), 1 + i as i32)
         }
     }
@@ -449,7 +527,11 @@ fn lay_out(world: &mut World, game: &mut Game, slide: bool) {
         let (_, _, up) = game.board.find(c);
         let before = game.shown[usize::from(c)];
         if let Some(mut style) = world.query_mut::<&mut Style>().get_mut(e) {
-            let want = UiRect { left: Val::Px(at.x), top: Val::Px(at.y), ..UiRect::default() };
+            let want = UiRect {
+                left: Val::Px(at.x),
+                top: Val::Px(at.y),
+                ..UiRect::default()
+            };
             if style.inset != want {
                 style.inset = want;
             }
@@ -457,12 +539,26 @@ fn lay_out(world: &mut World, game: &mut Game, slide: bool) {
         world.add_component(e, ZIndex(layer));
         if slide && before != at {
             let from = before - at;
-            world.add_component(e, UiTransform { translation: from, opacity: 1.0, ..Default::default() });
-            world.add_component(e, UiTween::translation(Vec2::ZERO, 0.18).with_ease(Ease::OutCubic));
+            world.add_component(
+                e,
+                UiTransform {
+                    translation: from,
+                    opacity: 1.0,
+                    ..Default::default()
+                },
+            );
+            world.add_component(
+                e,
+                UiTween::translation(Vec2::ZERO, 0.18).with_ease(Ease::OutCubic),
+            );
         }
         game.shown[usize::from(c)] = at;
         set_fill(world, e, if up { FACE } else { BACK });
-        let (label, colour) = if up { (name(c), if red(c) { RED } else { BLACK }) } else { (String::new(), BLACK) };
+        let (label, colour) = if up {
+            (name(c), if red(c) { RED } else { BLACK })
+        } else {
+            (String::new(), BLACK)
+        };
         if let Some(mut t) = world.query_mut::<&mut Text>().get_mut(e) {
             if t.content != label {
                 t.content = label;
@@ -472,7 +568,15 @@ fn lay_out(world: &mut World, game: &mut Game, slide: bool) {
     }
     let status = format!("Hamle {}\nDeste {}", game.moves, game.board.stock.len());
     set_text(world, game.status, &status);
-    set_text(world, game.banner, if game.board.won() { "Bitti — tebrikler!" } else { "" });
+    set_text(
+        world,
+        game.banner,
+        if game.board.won() {
+            "Bitti — tebrikler!"
+        } else {
+            ""
+        },
+    );
 }
 
 /// `card`'ı `to`'ya oynar: olduysa geri almak için önceki tahtayı saklar, ses ve yerleşim.
@@ -483,7 +587,14 @@ fn play(world: &mut World, game: &mut Game, card: Card, to: Pile) -> bool {
     }
     game.history.push(before);
     game.moves += 1;
-    sound(world, if matches!(to, Pile::Foundation(_)) { "temel" } else { "tak" });
+    sound(
+        world,
+        if matches!(to, Pile::Foundation(_)) {
+            "temel"
+        } else {
+            "tak"
+        },
+    );
     lay_out(world, game, true);
     true
 }
@@ -531,23 +642,44 @@ fn self_test() -> bool {
         "dağıtım: 28 sütunda, 24 destede, her sütunun yalnız üstü açık",
         dealt.whole()
             && dealt.stock.len() == 24
-            && dealt.tableau.iter().enumerate().all(|(i, t)| t.len() == i + 1 && t.iter().rev().skip(1).all(|(_, up)| !up) && t.last().unwrap().1),
+            && dealt.tableau.iter().enumerate().all(|(i, t)| {
+                t.len() == i + 1 && t.iter().rev().skip(1).all(|(_, up)| !up) && t.last().unwrap().1
+            }),
     ));
     let c = |r: u8, s: usize| (s * 13) as u8 + r - 1;
-    let mut b = Board { stock: vec![], waste: vec![], foundations: Default::default(), tableau: Default::default() };
+    let mut b = Board {
+        stock: vec![],
+        waste: vec![],
+        foundations: Default::default(),
+        tableau: Default::default(),
+    };
     b.tableau[0] = vec![(c(5, 0), false), (c(9, 0), true)]; // kapalı 5♠, açık 9♠
     b.tableau[1] = vec![(c(8, 1), true), (c(7, 3), true)]; // 8♥ ve üstünde 7♣
     b.tableau[2] = vec![(c(1, 2), true)]; // A♦
     b.tableau[3] = vec![(c(13, 1), true)]; // K♥
     b.waste = vec![c(2, 2)]; // 2♦
-    checks.push(("aynı renge konmuyor (7♣ → 9♠ değil, 8♥ → 9♠ değil değil)", !b.clone().play(c(7, 3), Pile::Tableau(0))));
+    checks.push((
+        "aynı renge konmuyor (7♣ → 9♠ değil, 8♥ → 9♠ değil değil)",
+        !b.clone().play(c(7, 3), Pile::Tableau(0)),
+    ));
     let mut moved = b.clone();
-    checks.push(("8♥ ile 7♣ birlikte 9♠'nin üstüne", moved.play(c(8, 1), Pile::Tableau(0)) && moved.tableau[0].len() == 4 && moved.tableau[1].is_empty()));
+    checks.push((
+        "8♥ ile 7♣ birlikte 9♠'nin üstüne",
+        moved.play(c(8, 1), Pile::Tableau(0))
+            && moved.tableau[0].len() == 4
+            && moved.tableau[1].is_empty(),
+    ));
     checks.push(("A♦ temele, 2♦ üstüne", {
         let mut f = b.clone();
-        f.play(c(1, 2), Pile::Foundation(0)) && f.play(c(2, 2), Pile::Foundation(0)) && f.foundations[0].len() == 2 && f.waste.is_empty()
+        f.play(c(1, 2), Pile::Foundation(0))
+            && f.play(c(2, 2), Pile::Foundation(0))
+            && f.foundations[0].len() == 2
+            && f.waste.is_empty()
     }));
-    checks.push(("2♦ boş temele gitmiyor", !b.clone().play(c(2, 2), Pile::Foundation(1))));
+    checks.push((
+        "2♦ boş temele gitmiyor",
+        !b.clone().play(c(2, 2), Pile::Foundation(1)),
+    ));
     checks.push(("Papaz boş sütuna gidiyor, 9 gitmiyor", {
         let mut k = moved.clone();
         k.play(c(13, 1), Pile::Tableau(1)) && !moved.clone().play(c(9, 0), Pile::Tableau(1))
@@ -558,19 +690,35 @@ fn self_test() -> bool {
         e.tableau[4] = vec![(c(10, 1), true)];
         e.play(c(9, 0), Pile::Tableau(4)) && e.tableau[0] == vec![(c(5, 0), true)]
     }));
-    let mut cycle = Board { stock: vec![1, 2, 3], ..b.clone() };
+    let mut cycle = Board {
+        stock: vec![1, 2, 3],
+        ..b.clone()
+    };
     cycle.waste.clear();
     let opened = cycle.draw() && cycle.draw() && cycle.draw();
-    checks.push(("deste bitince açılanlar sırasıyla geri dönüyor", opened && cycle.draw() && cycle.stock == vec![1, 2, 3] && cycle.waste.is_empty()));
+    checks.push((
+        "deste bitince açılanlar sırasıyla geri dönüyor",
+        opened && cycle.draw() && cycle.stock == vec![1, 2, 3] && cycle.waste.is_empty(),
+    ));
 
     // Gerçek fareyle, pencere olmadan: 1280×720'lik bir pencere.
     let mut world = World::new();
-    world.insert_resource(gizmo::core::window::WindowInfo { width: W, height: H });
+    world.insert_resource(gizmo::core::window::WindowInfo {
+        width: W,
+        height: H,
+    });
     let mut game = setup(&mut world, HeadlessFrames::font(), false, 11);
     game.auto = Some(1_000_000);
     // Elle kurulmuş bir masa: 9♠ sütun 0'da, 8♥ sütun 1'de, A♣ açılanlarda.
-    game.board = Board { stock: vec![], waste: vec![], foundations: Default::default(), tableau: Default::default() };
-    let rest: Vec<Card> = (0..52).filter(|&k| ![c(9, 0), c(8, 1), c(1, 3)].contains(&k)).collect();
+    game.board = Board {
+        stock: vec![],
+        waste: vec![],
+        foundations: Default::default(),
+        tableau: Default::default(),
+    };
+    let rest: Vec<Card> = (0..52)
+        .filter(|&k| ![c(9, 0), c(8, 1), c(1, 3)].contains(&k))
+        .collect();
     game.board.stock = rest;
     game.board.tableau[0] = vec![(c(9, 0), true)];
     game.board.tableau[1] = vec![(c(8, 1), true)];
@@ -591,7 +739,10 @@ fn self_test() -> bool {
         let (p, _) = place_of(&game.board, card);
         p + Vec2::new(CARD_W * 0.5, 10.0)
     };
-    let (from, to) = (at(&run, c(8, 1)), at(&run, c(9, 0)) + Vec2::new(0.0, UP_STEP));
+    let (from, to) = (
+        at(&run, c(8, 1)),
+        at(&run, c(9, 0)) + Vec2::new(0.0, UP_STEP),
+    );
     run.input.set_mouse_position(from.x, from.y);
     frames(&mut run, 1);
     run.input.on_mouse_button_pressed(0);
@@ -603,8 +754,17 @@ fn self_test() -> bool {
     }
     run.input.on_mouse_button_released(0);
     frames(&mut run, 2);
-    let board = |run: &HeadlessFrames| run.world.get_resource::<Game>().expect("oyun").board.clone();
-    checks.push(("fareyle 8♥ sürüklendi, 9♠'nin üstünde", board(&run).tableau[0] == vec![(c(9, 0), true), (c(8, 1), true)]));
+    let board = |run: &HeadlessFrames| {
+        run.world
+            .get_resource::<Game>()
+            .expect("oyun")
+            .board
+            .clone()
+    };
+    checks.push((
+        "fareyle 8♥ sürüklendi, 9♠'nin üstünde",
+        board(&run).tableau[0] == vec![(c(9, 0), true), (c(8, 1), true)],
+    ));
     // A♣'ye çift tıkla: temele gider.
     let ace = at(&run, c(1, 3));
     run.input.set_mouse_position(ace.x, ace.y);
@@ -615,7 +775,10 @@ fn self_test() -> bool {
         run.input.on_mouse_button_released(0);
         frames(&mut run, 3);
     }
-    checks.push(("çift tıklanan A♣ temelde", board(&run).foundations.iter().any(|f| f == &vec![c(1, 3)])));
+    checks.push((
+        "çift tıklanan A♣ temelde",
+        board(&run).foundations.iter().any(|f| f == &vec![c(1, 3)]),
+    ));
     // Desteye tıkla: bir kart açılır.
     let deck = Vec2::new(LEFT + CARD_W * 0.5, TOP + CARD_H * 0.5);
     let before = board(&run).stock.len();
@@ -625,7 +788,10 @@ fn self_test() -> bool {
     frames(&mut run, 1);
     run.input.on_mouse_button_released(0);
     frames(&mut run, 2);
-    checks.push(("desteye tıklanınca bir kart açıldı", board(&run).stock.len() + 1 == before && board(&run).waste.len() == 1));
+    checks.push((
+        "desteye tıklanınca bir kart açıldı",
+        board(&run).stock.len() + 1 == before && board(&run).waste.len() == 1,
+    ));
     // Açılan kartı boş bir sütunun ortasına sürükle (Papaz değilse yerinde kalmalı).
     let opened = *board(&run).waste.last().expect("açılan kart");
     let start = at(&run, opened);
@@ -639,7 +805,11 @@ fn self_test() -> bool {
     run.input.on_mouse_button_released(0);
     frames(&mut run, 2);
     let after = board(&run);
-    let kept = if rank(opened) == 13 { after.tableau[5] == vec![(opened, true)] } else { after.waste.last() == Some(&opened) };
+    let kept = if rank(opened) == 13 {
+        after.tableau[5] == vec![(opened, true)]
+    } else {
+        after.waste.last() == Some(&opened)
+    };
     checks.push(("boş sütuna yalnız Papaz gidiyor", kept));
     // Geri al: son hamle geri geliyor.
     let undone_from = board(&run);
@@ -647,7 +817,10 @@ fn self_test() -> bool {
     frames(&mut run, 1);
     run.input.on_key_released(KeyCode::KeyU as u32);
     frames(&mut run, 1);
-    checks.push(("U son hamleyi geri aldı", board(&run) != undone_from && board(&run).whole()));
+    checks.push((
+        "U son hamleyi geri aldı",
+        board(&run) != undone_from && board(&run).whole(),
+    ));
 
     // Kendi kendine oynayan bir el: her hamleden sonra kartlar eksiksiz.
     let mut rng = Rng::new(3);
@@ -662,13 +835,25 @@ fn self_test() -> bool {
     }
     checks.push(("açgözlü bir oyun boyunca 52 kart, her biri bir kez", whole));
 
-    let failed: Vec<&str> = checks.iter().filter(|(_, ok)| !ok).map(|(name, _)| *name).collect();
+    let failed: Vec<&str> = checks
+        .iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(name, _)| *name)
+        .collect();
     println!(
         "sabir --test: {} sınamadan {} geçti{} → {}",
         checks.len(),
         checks.len() - failed.len(),
-        if failed.is_empty() { String::new() } else { format!("; geçmeyen: {}", failed.join(", ")) },
-        if failed.is_empty() { "tamam" } else { "BAŞARISIZ" }
+        if failed.is_empty() {
+            String::new()
+        } else {
+            format!("; geçmeyen: {}", failed.join(", "))
+        },
+        if failed.is_empty() {
+            "tamam"
+        } else {
+            "BAŞARISIZ"
+        }
     );
     failed.is_empty()
 }
@@ -681,7 +866,9 @@ fn greedy_move(b: &mut Board) -> bool {
         return b.play(c, to);
     }
     for from in 0..7 {
-        let Some(i) = b.tableau[from].iter().position(|(_, up)| *up) else { continue };
+        let Some(i) = b.tableau[from].iter().position(|(_, up)| *up) else {
+            continue;
+        };
         let card = b.tableau[from][i].0;
         // Kapalı kartı açmayan bir Papaz taşıması boşuna.
         if i == 0 && rank(card) == 13 {
@@ -715,7 +902,9 @@ fn main() {
         .add_plugin(UiPlugin)
         .with_simple_scene(|scene, _state| {
             let font = load_font(scene.renderer);
-            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_secs());
+            let seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(1, |d| d.as_secs());
             let game = setup(scene.world, font, true, seed);
             scene.world.insert_resource(game);
         })
@@ -725,13 +914,20 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let k = world.get_resource::<UiScale>().map_or(1.0, |s| s.factor());
 
     // Düğmeler ve tuşlar.
     let pressed: Vec<Command> = {
         let clicked = world.query::<&Clicked>();
-        world.query::<(Entity, &Button)>().iter().filter(|(e, _)| clicked.get(*e).is_some_and(|c| c.0)).map(|(_, b)| b.0).collect()
+        world
+            .query::<(Entity, &Button)>()
+            .iter()
+            .filter(|(e, _)| clicked.get(*e).is_some_and(|c| c.0))
+            .map(|(_, b)| b.0)
+            .collect()
     };
     if pressed.contains(&Command::Undo) || input.is_key_just_pressed(KeyCode::KeyU as u32) {
         undo(world, &mut game);
@@ -750,11 +946,19 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             .iter()
             .filter_map(|(e, v)| {
                 let d = drags.get(e).copied()?;
-                Some((v.0, d, clicks.get(e).is_some_and(|c| c.0), doubles.get(e).is_some_and(DoubleClicked::get)))
+                Some((
+                    v.0,
+                    d,
+                    clicks.get(e).is_some_and(|c| c.0),
+                    doubles.get(e).is_some_and(DoubleClicked::get),
+                ))
             })
             .collect()
     };
-    let mut clicked_deck = world.query::<&Clicked>().get(game.stock_slot).is_some_and(|c| c.0);
+    let mut clicked_deck = world
+        .query::<&Clicked>()
+        .get(game.stock_slot)
+        .is_some_and(|c| c.0);
     for (card, drag, click, double) in drags {
         let (pile, _, _) = game.board.find(card);
         if drag.just_started() {
@@ -768,21 +972,33 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
                     let e = game.views[usize::from(c)];
                     world.remove_component::<UiTween>(e);
                     world.add_component(e, ZIndex(200 + j as i32));
-                    world.add_component(e, UiTransform { translation: drag.delta() / k, opacity: 1.0, ..Default::default() });
+                    world.add_component(
+                        e,
+                        UiTransform {
+                            translation: drag.delta() / k,
+                            opacity: 1.0,
+                            ..Default::default()
+                        },
+                    );
                 }
             }
         }
         if drag.just_ended() {
             let run = game.dragging.take().filter(|r| r.first() == Some(&card));
             if let Some(run) = run {
-                let target = drag.dropped_on().and_then(|t| game.slots.iter().find(|(e, _)| *e == t).map(|(_, p)| *p));
+                let target = drag
+                    .dropped_on()
+                    .and_then(|t| game.slots.iter().find(|(e, _)| *e == t).map(|(_, p)| *p));
                 // Kart sürüklenmeden bırakıldıysa tıklamadır; sürüklendiyse bıraktığı yer.
                 let played = moved && target.is_some_and(|to| play(world, &mut game, card, to));
                 if !played {
                     // Yerine kayarak dönüyor.
                     for &c in &run {
                         let e = game.views[usize::from(c)];
-                        world.add_component(e, UiTween::translation(Vec2::ZERO, 0.2).with_ease(Ease::OutBack));
+                        world.add_component(
+                            e,
+                            UiTween::translation(Vec2::ZERO, 0.2).with_ease(Ease::OutBack),
+                        );
                     }
                     if moved {
                         sound(world, "yok");
@@ -831,11 +1047,22 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
 
     // Bırakma yerleri, üstlerinde bir şey varken yanıyor.
     for &(e, pile) in &game.slots {
-        let lit = world.query::<&DropTarget>().get(e).is_some_and(|t| t.hovered_by().is_some());
+        let lit = world
+            .query::<&DropTarget>()
+            .get(e)
+            .is_some_and(|t| t.hovered_by().is_some());
         if let Pile::Foundation(_) = pile {
             set_fill(world, e, if lit { SLOT_LIT } else { SLOT });
         } else {
-            set_fill(world, e, if lit { SLOT_LIT.truncate().extend(0.35) } else { Vec4::ZERO });
+            set_fill(
+                world,
+                e,
+                if lit {
+                    SLOT_LIT.truncate().extend(0.35)
+                } else {
+                    Vec4::ZERO
+                },
+            );
         }
     }
     world.insert_resource(game);

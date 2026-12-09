@@ -137,7 +137,9 @@ fn main() {
                         match SceneData::save(world, &path, &registry) {
                             Ok(()) => (
                                 format!("kaydedildi → {path}"),
-                                std::fs::metadata(&path).map(|m| m.len() as usize).unwrap_or(0),
+                                std::fs::metadata(&path)
+                                    .map(|m| m.len() as usize)
+                                    .unwrap_or(0),
                             ),
                             Err(e) => (format!("kayıt hatası: {e}"), 0),
                         }
@@ -216,7 +218,10 @@ fn demo_registry() -> SceneRegistry {
 /// hepsini içeriyor, ama bu demoda görülmek istenen şey kutuların gidip geri gelmesi.
 fn despawn_crates(world: &mut World) {
     let doomed: Vec<Entity> = world
-        .query::<(Entity, &Crate)>().iter().map(|(entity, _)| entity).collect();
+        .query::<(Entity, &Crate)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     for entity in doomed {
         world.despawn(entity);
     }

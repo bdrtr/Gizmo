@@ -75,7 +75,11 @@ impl PointLight {
     /// This light with contact shadows reaching `metres` toward it (see
     /// [`contact_shadow_length`](Self::contact_shadow_length)), clamped to 0..=5.
     pub fn with_contact_shadows(mut self, metres: f32) -> Self {
-        self.contact_shadow_length = if metres.is_finite() { metres.clamp(0.0, 5.0) } else { 0.0 };
+        self.contact_shadow_length = if metres.is_finite() {
+            metres.clamp(0.0, 5.0)
+        } else {
+            0.0
+        };
         self
     }
 
@@ -88,13 +92,21 @@ impl PointLight {
     /// This light as a tube `metres` long along the entity's local X axis (see
     /// [`source_length`](Self::source_length)).
     pub fn with_source_length(mut self, metres: f32) -> Self {
-        self.source_length = if metres.is_finite() { metres.max(0.0) } else { 0.0 };
+        self.source_length = if metres.is_finite() {
+            metres.max(0.0)
+        } else {
+            0.0
+        };
         self
     }
 
     /// This light as a sphere of `metres` radius (see [`source_radius`](Self::source_radius)).
     pub fn with_source_radius(mut self, metres: f32) -> Self {
-        self.source_radius = if metres.is_finite() { metres.max(0.0) } else { 0.0 };
+        self.source_radius = if metres.is_finite() {
+            metres.max(0.0)
+        } else {
+            0.0
+        };
         self
     }
 }
@@ -168,7 +180,11 @@ impl DirectionalLight {
     /// This light with contact shadows reaching `metres` toward it (see
     /// [`contact_shadow_length`](Self::contact_shadow_length)), clamped to 0..=5.
     pub fn with_contact_shadows(mut self, metres: f32) -> Self {
-        self.contact_shadow_length = if metres.is_finite() { metres.clamp(0.0, 5.0) } else { 0.0 };
+        self.contact_shadow_length = if metres.is_finite() {
+            metres.clamp(0.0, 5.0)
+        } else {
+            0.0
+        };
         self
     }
 
@@ -181,7 +197,11 @@ impl DirectionalLight {
     /// This light with soft shadows from a disc of `radians` angular radius (see
     /// [`angular_radius`](Self::angular_radius)), clamped to 0..=0.5.
     pub fn with_angular_radius(mut self, radians: f32) -> Self {
-        self.angular_radius = if radians.is_finite() { radians.clamp(0.0, 0.5) } else { 0.0 };
+        self.angular_radius = if radians.is_finite() {
+            radians.clamp(0.0, 0.5)
+        } else {
+            0.0
+        };
         self
     }
 }
@@ -275,7 +295,11 @@ impl SpotLight {
     /// This light with contact shadows reaching `metres` toward it (see
     /// [`contact_shadow_length`](Self::contact_shadow_length)), clamped to 0..=5.
     pub fn with_contact_shadows(mut self, metres: f32) -> Self {
-        self.contact_shadow_length = if metres.is_finite() { metres.clamp(0.0, 5.0) } else { 0.0 };
+        self.contact_shadow_length = if metres.is_finite() {
+            metres.clamp(0.0, 5.0)
+        } else {
+            0.0
+        };
         self
     }
 
@@ -294,7 +318,11 @@ impl SpotLight {
     /// This light with a spherical source of `metres` radius (see
     /// [`source_radius`](Self::source_radius)).
     pub fn with_source_radius(mut self, metres: f32) -> Self {
-        self.source_radius = if metres.is_finite() { metres.max(0.0) } else { 0.0 };
+        self.source_radius = if metres.is_finite() {
+            metres.max(0.0)
+        } else {
+            0.0
+        };
         self
     }
 }
@@ -373,7 +401,11 @@ impl RectLight {
     /// This light with contact shadows reaching `metres` toward it (see
     /// [`contact_shadow_length`](Self::contact_shadow_length)), clamped to 0..=5.
     pub fn with_contact_shadows(mut self, metres: f32) -> Self {
-        self.contact_shadow_length = if metres.is_finite() { metres.clamp(0.0, 5.0) } else { 0.0 };
+        self.contact_shadow_length = if metres.is_finite() {
+            metres.clamp(0.0, 5.0)
+        } else {
+            0.0
+        };
         self
     }
 
@@ -392,7 +424,10 @@ mod tests {
     fn point_light_clamps_negative_intensity_and_radius() {
         let l = PointLight::new(Vec3::new(1.0, 0.0, 0.0), -5.0, -1.0);
         assert_eq!(l.intensity, 0.0, "negative intensity clamped to 0");
-        assert_eq!(l.radius, 0.001, "non-positive radius clamped to the 0.001 floor");
+        assert_eq!(
+            l.radius, 0.001,
+            "non-positive radius clamped to the 0.001 floor"
+        );
         // Valid values pass through untouched.
         let ok = PointLight::new(Vec3::ONE, 3.0, 2.0);
         assert_eq!(ok.intensity, 3.0);

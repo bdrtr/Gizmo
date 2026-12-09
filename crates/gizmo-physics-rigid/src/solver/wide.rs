@@ -36,15 +36,27 @@ impl V3 {
     }
     #[inline]
     fn scale(self, s: F) -> V3 {
-        V3 { x: self.x * s, y: self.y * s, z: self.z * s }
+        V3 {
+            x: self.x * s,
+            y: self.y * s,
+            z: self.z * s,
+        }
     }
     #[inline]
     fn add(self, o: V3) -> V3 {
-        V3 { x: self.x + o.x, y: self.y + o.y, z: self.z + o.z }
+        V3 {
+            x: self.x + o.x,
+            y: self.y + o.y,
+            z: self.z + o.z,
+        }
     }
     #[inline]
     fn sub(self, o: V3) -> V3 {
-        V3 { x: self.x - o.x, y: self.y - o.y, z: self.z - o.z }
+        V3 {
+            x: self.x - o.x,
+            y: self.y - o.y,
+            z: self.z - o.z,
+        }
     }
     #[inline]
     fn set(&mut self, lane: usize, v: Vec3) {
@@ -69,7 +81,12 @@ impl V3 {
     #[inline]
     fn lanes(self) -> [Vec3; LANES] {
         let (x, y, z) = (self.x.to_array(), self.y.to_array(), self.z.to_array());
-        [Vec3::new(x[0], y[0], z[0]), Vec3::new(x[1], y[1], z[1]), Vec3::new(x[2], y[2], z[2]), Vec3::new(x[3], y[3], z[3])]
+        [
+            Vec3::new(x[0], y[0], z[0]),
+            Vec3::new(x[1], y[1], z[1]),
+            Vec3::new(x[2], y[2], z[2]),
+            Vec3::new(x[3], y[3], z[3]),
+        ]
     }
 }
 
@@ -219,14 +236,25 @@ impl WideBlock {
     /// `velocities` points at the island's velocities, and no other thread writes this block's
     /// bodies while it runs (the colouring).
     unsafe fn gather(&self, velocities: *const Velocity) -> (V3, V3, V3, V3) {
-        let (mut la, mut wa, mut lb, mut wb) = ([Vec3::ZERO; LANES], [Vec3::ZERO; LANES], [Vec3::ZERO; LANES], [Vec3::ZERO; LANES]);
+        let (mut la, mut wa, mut lb, mut wb) = (
+            [Vec3::ZERO; LANES],
+            [Vec3::ZERO; LANES],
+            [Vec3::ZERO; LANES],
+            [Vec3::ZERO; LANES],
+        );
         for lane in 0..LANES {
             if self.block[lane].is_none() {
                 continue;
             }
             // SAFETY: by the function's contract.
-            let (va, vb) = unsafe { (&*velocities.add(self.body_a[lane]), &*velocities.add(self.body_b[lane])) };
-            (la[lane], wa[lane], lb[lane], wb[lane]) = (va.linear, va.angular, vb.linear, vb.angular);
+            let (va, vb) = unsafe {
+                (
+                    &*velocities.add(self.body_a[lane]),
+                    &*velocities.add(self.body_b[lane]),
+                )
+            };
+            (la[lane], wa[lane], lb[lane], wb[lane]) =
+                (va.linear, va.angular, vb.linear, vb.angular);
         }
         (V3::of(la), V3::of(wa), V3::of(lb), V3::of(wb))
     }
@@ -269,9 +297,19 @@ impl WideBlock {
             let (n, t1, t2) = (s.acc_n * f, s.acc_t1 * f, s.acc_t2 * f);
             let linear = s.normal.scale(n).add(s.t1.scale(t1)).add(s.t2.scale(t2));
             la = la.sub(linear.scale(self.inv_m_a));
-            wa = wa.sub(s.in_a.scale(n).add(s.it1_a.scale(t1)).add(s.it2_a.scale(t2)));
+            wa = wa.sub(
+                s.in_a
+                    .scale(n)
+                    .add(s.it1_a.scale(t1))
+                    .add(s.it2_a.scale(t2)),
+            );
             lb = lb.add(linear.scale(self.inv_m_b));
-            wb = wb.add(s.in_b.scale(n).add(s.it1_b.scale(t1)).add(s.it2_b.scale(t2)));
+            wb = wb.add(
+                s.in_b
+                    .scale(n)
+                    .add(s.it1_b.scale(t1))
+                    .add(s.it2_b.scale(t2)),
+            );
         }
         // SAFETY: by the function's contract.
         unsafe { self.scatter(velocities, (la, wa, lb, wb)) };
@@ -296,7 +334,11 @@ impl WideBlock {
     ) {
         // SAFETY: by the function's contract.
         let (mut la, mut wa, mut lb, mut wb) = unsafe { self.gather(velocities) };
-        let (mut dl, mut da_w, mut db_w) = ([Vec3::ZERO; LANES], [Vec3::ZERO; LANES], [Vec3::ZERO; LANES]);
+        let (mut dl, mut da_w, mut db_w) = (
+            [Vec3::ZERO; LANES],
+            [Vec3::ZERO; LANES],
+            [Vec3::ZERO; LANES],
+        );
         for lane in 0..LANES {
             if self.block[lane].is_none() {
                 continue;
@@ -317,20 +359,39 @@ impl WideBlock {
             let penetration = s.pen0 - (dlin.dot(s.normal) + dwb.dot(s.rn_b) - dwa.dot(s.rn_a));
             let vn = rel.dot(s.normal) + wb.dot(s.rn_b) - wa.dot(s.rn_a);
             let tvn = if apply_restitution {
-                let bounces = s.restitution.cmpgt(zero) & (s.pen0.cmpge(zero) | s.acc_n.cmpgt(zero)) & s.vn0.cmplt(threshold);
+                let bounces = s.restitution.cmpgt(zero)
+                    & (s.pen0.cmpge(zero) | s.acc_n.cmpgt(zero))
+                    & s.vn0.cmplt(threshold);
                 F::select(bounces, -s.restitution * s.vn0, zero)
             } else {
                 zero
             };
             let soft = if use_bias {
-                F::select(penetration.cmpgt(s.slop), (F::splat(bias_rate) * (penetration - s.slop)).min(F::splat(solver.max_bias_velocity)), zero)
+                F::select(
+                    penetration.cmpgt(s.slop),
+                    (F::splat(bias_rate) * (penetration - s.slop))
+                        .min(F::splat(solver.max_bias_velocity)),
+                    zero,
+                )
             } else {
                 zero
             };
             // A point shallower than its manifold's deepest may sink to it (`super::resting_level`).
-            let gap_or_soft = F::select(penetration.cmplt(zero), penetration * F::splat(inv_dt), soft);
+            let gap_or_soft = F::select(
+                penetration.cmplt(zero),
+                penetration * F::splat(inv_dt),
+                soft,
+            );
             let sinks = penetration.cmplt(s.level - F::splat(super::LEVEL_NOISE));
-            let bias = F::select(tvn.cmpgt(zero), zero, F::select(sinks, (penetration - s.level) * F::splat(inv_dt), gap_or_soft));
+            let bias = F::select(
+                tvn.cmpgt(zero),
+                zero,
+                F::select(
+                    sinks,
+                    (penetration - s.level) * F::splat(inv_dt),
+                    gap_or_soft,
+                ),
+            );
             rhs[k] = tvn + bias - vn;
             acc[k] = s.acc_n;
         }
@@ -353,7 +414,13 @@ impl WideBlock {
                 continue;
             }
             let lane_of = |v: &[F; 4]| [v[0][lane], v[1][lane], v[2][lane], v[3][lane]];
-            let found = super::block::solve_normal_block_with(n, groups[gi as usize].matrix(), None, &lane_of(&rhs), &lane_of(&acc));
+            let found = super::block::solve_normal_block_with(
+                n,
+                groups[gi as usize].matrix(),
+                None,
+                &lane_of(&rhs),
+                &lane_of(&acc),
+            );
             for (k, l) in lambda.iter_mut().enumerate() {
                 l[lane] = found[k];
             }
@@ -379,7 +446,11 @@ impl WideBlock {
             let mu = F::select(s.sliding.cmpgt(zero), s.friction, s.static_friction);
             let limit = mu * s.acc_n.abs();
             let mag = (new1 * new1 + new2 * new2).sqrt();
-            let scale = F::select(mag.cmpgt(limit) & mag.cmpgt(F::splat(1e-12)), limit / mag, F::ONE);
+            let scale = F::select(
+                mag.cmpgt(limit) & mag.cmpgt(F::splat(1e-12)),
+                limit / mag,
+                F::ONE,
+            );
             new1 *= scale;
             new2 *= scale;
             let (d1, d2) = (new1 - a1, new2 - a2);
@@ -405,7 +476,8 @@ impl WideBlock {
             for k in 0..self.n[lane] {
                 let s = &self.slots[k];
                 let (t1, t2) = (s.t1.get(lane), s.t2.get(lane));
-                prepared[self.start[lane] + k].set_impulses(s.acc_n[lane], t1 * s.acc_t1[lane] + t2 * s.acc_t2[lane]);
+                prepared[self.start[lane] + k]
+                    .set_impulses(s.acc_n[lane], t1 * s.acc_t1[lane] + t2 * s.acc_t2[lane]);
             }
         }
     }

@@ -27,7 +27,11 @@ fn record_surface_effects_marked(
     // SSR and SSGI belong to that surface and are added after the opaque forward draws, so in
     // proportion to it: not over an unlit or baked-lit surface, or a game's own pipeline, drawn in
     // front of it.
-    if let Some(def) = renderer.deferred.as_ref().filter(|_| surface_effects_on(renderer)) {
+    if let Some(def) = renderer
+        .deferred
+        .as_ref()
+        .filter(|_| surface_effects_on(renderer))
+    {
         def.record_seen(encoder, renderer.scene.view_bind_group());
         mark(encoder, "gpu.seen");
     }
@@ -35,7 +39,11 @@ fn record_surface_effects_marked(
     // ── SSR: Screen Space Reflections ───────────────────────────────────────────
     if let Some(ssr) = renderer.ssr.as_ref().filter(|s| s.enabled) {
         // The shaping numbers go up every frame — 48 bytes, no rebuild.
-        let frame = renderer.taa.as_ref().filter(|t| t.enabled).map_or(0, |t| t.frame_index);
+        let frame = renderer
+            .taa
+            .as_ref()
+            .filter(|t| t.enabled)
+            .map_or(0, |t| t.frame_index);
         ssr.upload(&renderer.queue, frame);
         ssr.record_prepare(encoder);
         mark(encoder, "gpu.ssr_prepare");
@@ -56,7 +64,7 @@ fn record_surface_effects_marked(
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            multiview_mask: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&ssr.ssr_pipeline);
             pass.set_bind_group(0, renderer.scene.view_bind_group(), &[]);
@@ -88,7 +96,7 @@ fn record_surface_effects_marked(
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            multiview_mask: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&ssr.apply_pipeline);
             pass.set_bind_group(0, &ssr.apply_bind_group, &[]);
@@ -115,7 +123,7 @@ fn record_surface_effects_marked(
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            multiview_mask: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&ssgi.ssgi_pipeline);
             pass.set_bind_group(0, renderer.scene.view_bind_group(), &[]);
@@ -142,7 +150,7 @@ fn record_surface_effects_marked(
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            multiview_mask: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&ssgi.temporal_pipeline);
             pass.set_bind_group(0, resolve_bg, &[]);
@@ -165,7 +173,7 @@ fn record_surface_effects_marked(
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            multiview_mask: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&ssgi.blur_pipeline);
             pass.set_bind_group(0, ssgi.current_blur_bg(), &[]);
@@ -188,7 +196,7 @@ fn record_surface_effects_marked(
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            multiview_mask: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&ssgi.apply_pipeline);
             pass.set_bind_group(0, &ssgi.apply_bind_group, &[]);
@@ -199,7 +207,8 @@ fn record_surface_effects_marked(
 
 /// Whether SSR or SSGI draws this frame: what [`record_surface_effects`] records anything for.
 pub fn surface_effects_on(renderer: &Renderer) -> bool {
-    renderer.ssr.as_ref().is_some_and(|s| s.enabled) || renderer.ssgi.as_ref().is_some_and(|s| s.enabled)
+    renderer.ssr.as_ref().is_some_and(|s| s.enabled)
+        || renderer.ssgi.as_ref().is_some_and(|s| s.enabled)
 }
 
 /// Whether the volumetric light draws this frame: on, and something in the view scatters.
@@ -212,20 +221,29 @@ pub fn volumetric_on(renderer: &Renderer) -> bool {
 /// The air in front is added over everything by [`record_screen_space_effects`]. The march splits the
 /// air at the depth [`record_veil_depth`](super::forward) drew; with nothing that blends (`blends`
 /// false), all of it is in front, the term behind is nothing, and its full-screen pass is not drawn.
-pub fn record_volumetric_march(encoder: &mut wgpu::CommandEncoder, renderer: &Renderer, blends: bool) {
+pub fn record_volumetric_march(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &Renderer,
+    blends: bool,
+) {
     let Some(vol) = renderer.volumetric.as_ref().filter(|s| s.draws()) else {
         return;
     };
     // The shaping numbers go up every frame, so `vol.params.steps = 8.0` is the whole gesture — no
     // rebuild, no bind-group churn. 32 bytes.
-    renderer.queue.write_buffer(&vol.params_buffer, 0, bytemuck::bytes_of(&vol.params));
+    renderer
+        .queue
+        .write_buffer(&vol.params_buffer, 0, bytemuck::bytes_of(&vol.params));
     {
         let target = |view| {
             Some(wgpu::RenderPassColorAttachment {
                 view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
             })
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -243,19 +261,34 @@ pub fn record_volumetric_march(encoder: &mut wgpu::CommandEncoder, renderer: &Re
         pass.draw(0..3, 0..1);
     }
     if blends {
-        apply_volumetric(encoder, renderer, &vol.behind_apply_bind_group, "Volumetric Apply Pass (behind)");
+        apply_volumetric(
+            encoder,
+            renderer,
+            &vol.behind_apply_bind_group,
+            "Volumetric Apply Pass (behind)",
+        );
     }
 }
 
 /// The air in front of the nearest surface that blends, added over the whole frame, after what blends.
 pub fn record_screen_space_effects(encoder: &mut wgpu::CommandEncoder, renderer: &Renderer) {
     if let Some(vol) = renderer.volumetric.as_ref().filter(|s| s.draws()) {
-        apply_volumetric(encoder, renderer, &vol.apply_bind_group, "Volumetric Apply Pass");
+        apply_volumetric(
+            encoder,
+            renderer,
+            &vol.apply_bind_group,
+            "Volumetric Apply Pass",
+        );
     }
 }
 
 /// One of the march's two terms, added into the HDR target.
-fn apply_volumetric(encoder: &mut wgpu::CommandEncoder, renderer: &Renderer, term: &wgpu::BindGroup, label: &str) {
+fn apply_volumetric(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &Renderer,
+    term: &wgpu::BindGroup,
+    label: &str,
+) {
     let Some(vol) = renderer.volumetric.as_ref() else {
         return;
     };
@@ -265,7 +298,10 @@ fn apply_volumetric(encoder: &mut wgpu::CommandEncoder, renderer: &Renderer, ter
             view: &renderer.post.hdr_texture_view,
             depth_slice: None,
             resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
         })],
         depth_stencil_attachment: None,
         timestamp_writes: None,

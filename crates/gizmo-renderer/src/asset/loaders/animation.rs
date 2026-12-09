@@ -15,7 +15,11 @@ fn build_keyframes<V, T>(
     cubic: bool,
     conv: impl Fn(&V) -> T,
 ) -> Vec<Keyframe<T>> {
-    let (stride, off) = if cubic { (3usize, 1usize) } else { (1usize, 0usize) };
+    let (stride, off) = if cubic {
+        (3usize, 1usize)
+    } else {
+        (1usize, 0usize)
+    };
     times
         .iter()
         .enumerate()
@@ -24,9 +28,7 @@ fn build_keyframes<V, T>(
             let value = conv(vals.get(base + off)?);
             if cubic {
                 match (vals.get(base), vals.get(base + 2)) {
-                    (Some(a), Some(b)) => {
-                        Some(Keyframe::with_tangents(t, value, conv(a), conv(b)))
-                    }
+                    (Some(a), Some(b)) => Some(Keyframe::with_tangents(t, value, conv(a), conv(b))),
                     // Malformed cubic block → keep the value, sampler falls back to lerp.
                     _ => Some(Keyframe::new(t, value)),
                 }
@@ -76,8 +78,12 @@ pub(super) fn parse_animations(
                 match outputs {
                     gltf::animation::util::ReadOutputs::Translations(tr) => {
                         let vals: Vec<[f32; 3]> = tr.collect();
-                        let cubic = matches!(interp, gizmo_animation::skeletal::InterpolationMode::CubicSpline);
-                        let keyframes = build_keyframes(&times, &vals, cubic, |v| Vec3::new(v[0], v[1], v[2]));
+                        let cubic = matches!(
+                            interp,
+                            gizmo_animation::skeletal::InterpolationMode::CubicSpline
+                        );
+                        let keyframes =
+                            build_keyframes(&times, &vals, cubic, |v| Vec3::new(v[0], v[1], v[2]));
                         translations.push(Track {
                             target_node,
                             target_node_name: target_node_name.clone(),
@@ -87,8 +93,13 @@ pub(super) fn parse_animations(
                     }
                     gltf::animation::util::ReadOutputs::Rotations(rt) => {
                         let vals: Vec<[f32; 4]> = rt.into_f32().collect();
-                        let cubic = matches!(interp, gizmo_animation::skeletal::InterpolationMode::CubicSpline);
-                        let keyframes = build_keyframes(&times, &vals, cubic, |v| Quat::from_xyzw(v[0], v[1], v[2], v[3]));
+                        let cubic = matches!(
+                            interp,
+                            gizmo_animation::skeletal::InterpolationMode::CubicSpline
+                        );
+                        let keyframes = build_keyframes(&times, &vals, cubic, |v| {
+                            Quat::from_xyzw(v[0], v[1], v[2], v[3])
+                        });
                         rotations.push(Track {
                             target_node,
                             target_node_name: target_node_name.clone(),
@@ -98,8 +109,12 @@ pub(super) fn parse_animations(
                     }
                     gltf::animation::util::ReadOutputs::Scales(sc) => {
                         let vals: Vec<[f32; 3]> = sc.collect();
-                        let cubic = matches!(interp, gizmo_animation::skeletal::InterpolationMode::CubicSpline);
-                        let keyframes = build_keyframes(&times, &vals, cubic, |v| Vec3::new(v[0], v[1], v[2]));
+                        let cubic = matches!(
+                            interp,
+                            gizmo_animation::skeletal::InterpolationMode::CubicSpline
+                        );
+                        let keyframes =
+                            build_keyframes(&times, &vals, cubic, |v| Vec3::new(v[0], v[1], v[2]));
                         scales.push(Track {
                             target_node,
                             target_node_name,

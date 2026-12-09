@@ -31,13 +31,25 @@ fn adding_a_second_child_marks_the_list_changed() {
     let mut schedule = Schedule::new();
     schedule.add_systems(record_changed_children);
     schedule.run(&mut world, 0.016);
-    assert_eq!(world.get_resource::<Seen>().map(|s| s.0.clone()), Some(vec![parent]), "the list arriving is a change");
+    assert_eq!(
+        world.get_resource::<Seen>().map(|s| s.0.clone()),
+        Some(vec![parent]),
+        "the list arriving is a change"
+    );
     schedule.run(&mut world, 0.016);
-    assert_eq!(world.get_resource::<Seen>().map(|s| s.0.clone()), Some(vec![]), "and is seen once");
+    assert_eq!(
+        world.get_resource::<Seen>().map(|s| s.0.clone()),
+        Some(vec![]),
+        "and is seen once"
+    );
 
     world.add_child(parent, second);
     schedule.run(&mut world, 0.016);
-    assert_eq!(world.get_resource::<Seen>().map(|s| s.0.clone()), Some(vec![parent]), "the second child is a change too");
+    assert_eq!(
+        world.get_resource::<Seen>().map(|s| s.0.clone()),
+        Some(vec![parent]),
+        "the second child is a change too"
+    );
 }
 
 /// **A dead entity's handle reads nothing.** Its id goes back to the allocator and the next spawn gets it
@@ -51,10 +63,26 @@ fn a_stale_handle_reads_nothing_through_the_raw_pointer() {
     world.despawn(old);
     let new = world.spawn();
     world.add_component(new, Score(2));
-    assert_eq!(new.id(), old.id(), "the id was reused, which is what makes the stale handle dangerous");
-    assert!(world.get_component_ptr(old, TypeId::of::<Score>()).is_none(), "a stale handle read the new entity");
-    assert!(world.get_component_mut_ptr(old, TypeId::of::<Score>()).is_none(), "and could write it");
-    let ptr = world.get_component_ptr(new, TypeId::of::<Score>()).expect("the live entity's own");
+    assert_eq!(
+        new.id(),
+        old.id(),
+        "the id was reused, which is what makes the stale handle dangerous"
+    );
+    assert!(
+        world
+            .get_component_ptr(old, TypeId::of::<Score>())
+            .is_none(),
+        "a stale handle read the new entity"
+    );
+    assert!(
+        world
+            .get_component_mut_ptr(old, TypeId::of::<Score>())
+            .is_none(),
+        "and could write it"
+    );
+    let ptr = world
+        .get_component_ptr(new, TypeId::of::<Score>())
+        .expect("the live entity's own");
     // SAFETY: keyed by `Score`'s `TypeId` on a live entity, read before any structural change.
     assert_eq!(unsafe { (*(ptr as *const Score)).0 }, 2);
 }

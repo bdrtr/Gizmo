@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use gizmo_core::input::FighterInputBuffer;
+use serde::{Deserialize, Serialize};
 
 /// Timing of a single fighting-game move, measured in **frames** rather than seconds.
 ///
@@ -165,7 +165,7 @@ pub struct FighterController {
     /// Unlike `is_blocking`, no method here ever changes it: a stunned fighter keeps whatever
     /// crouch state it had.
     pub is_crouching: bool,
-    
+
     // Aktif saldırı durumu ve Frame Data takibi
     /// The move being executed, or `None` when the fighter is neutral.
     ///
@@ -180,7 +180,7 @@ pub struct FighterController {
     /// not validated: an index past the move's total length is not rejected, it simply falls
     /// outside the active window until the next tick ends the move.
     pub current_move_frame: u32,
-    
+
     // Combo / Input handling
     /// Rolling motion/command history that combo recognition reads, 60 frames deep as
     /// constructed by [`FighterController::new`] and `default()`.
@@ -196,7 +196,7 @@ pub struct FighterController {
     /// flight is forgotten.
     #[serde(skip)]
     pub input_buffer: FighterInputBuffer,
-    
+
     // Hitstop / Hitstun (Kare cinsinden bekleme süresi)
     /// Frames of hit-freeze still pending; `0` when the fighter is not frozen.
     ///
@@ -270,7 +270,7 @@ impl FighterController {
             ..Default::default()
         }
     }
-    
+
     /// Starts `combat_move` from frame 0, forgetting whoever the previous move had already hit.
     ///
     /// The three steps belong together and were being written out by hand at every call site —
@@ -305,7 +305,8 @@ impl FighterController {
     pub fn is_in_active_window(&self) -> bool {
         if let Some(move_data) = &self.active_move {
             let fd = &move_data.frame_data;
-            self.current_move_frame >= fd.startup && self.current_move_frame < (fd.startup + fd.active)
+            self.current_move_frame >= fd.startup
+                && self.current_move_frame < (fd.startup + fd.active)
         } else {
             false
         }
@@ -401,7 +402,10 @@ mod tests {
             assert!(f.is_locked(), "tick {spent}: still inside the freeze");
             f.tick();
         }
-        assert!(!f.is_locked(), "three frames of hitstop must end after three ticks");
+        assert!(
+            !f.is_locked(),
+            "three frames of hitstop must end after three ticks"
+        );
         assert_eq!(f.hitstop_frames, 0);
 
         // And it stays free — the saturating subtraction must not wrap into a fresh freeze.
@@ -421,7 +425,10 @@ mod tests {
         f.tick();
         assert!(f.is_locked(), "second stun frame");
         f.tick();
-        assert!(!f.is_locked(), "two frames of stun must end after two ticks");
+        assert!(
+            !f.is_locked(),
+            "two frames of stun must end after two ticks"
+        );
     }
 
     /// A frozen fighter's move does not advance, and resumes on exactly the frame it froze on.
@@ -439,10 +446,16 @@ mod tests {
             f.current_move_frame, 2,
             "the move must not advance while the fighter is frozen"
         );
-        assert!(f.active_move.is_some(), "a hitstop does not cancel the move");
+        assert!(
+            f.active_move.is_some(),
+            "a hitstop does not cancel the move"
+        );
 
         f.tick();
-        assert_eq!(f.current_move_frame, 3, "and it resumes from where it froze");
+        assert_eq!(
+            f.current_move_frame, 3,
+            "and it resumes from where it froze"
+        );
     }
 
     /// The active window opens for exactly `active` frames, and the move ends after exactly
@@ -451,7 +464,10 @@ mod tests {
     fn a_move_runs_for_its_total_length_and_hits_for_its_active_window() {
         let (startup, active, recovery) = (5, 3, 2);
         let mut f = with_move(startup, active, recovery);
-        assert_eq!(f.active_move.as_ref().unwrap().frame_data.total_frames(), 10);
+        assert_eq!(
+            f.active_move.as_ref().unwrap().frame_data.total_frames(),
+            10
+        );
 
         let mut hitting = Vec::new();
         for tick in 1..=10 {

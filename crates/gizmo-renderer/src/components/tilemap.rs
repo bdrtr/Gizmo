@@ -109,7 +109,14 @@ impl Tilemap {
         legend: impl Fn(char) -> Option<u32>,
     ) -> Self {
         let width = rows.iter().map(|r| r.chars().count()).max().unwrap_or(0) as u32;
-        let mut map = Self::new(tileset, tileset_columns, tileset_rows, width, rows.len() as u32, tile_size);
+        let mut map = Self::new(
+            tileset,
+            tileset_columns,
+            tileset_rows,
+            width,
+            rows.len() as u32,
+            tile_size,
+        );
         for (y, row) in rows.iter().enumerate() {
             for (x, c) in row.chars().enumerate() {
                 map.set(x as u32, y as u32, legend(c));
@@ -174,7 +181,9 @@ impl Tilemap {
     ///
     /// A tile-based game's fog used to need a darker copy of every tile in the tileset.
     pub fn set_tint(&mut self, x: u32, y: u32, tint: Vec4) -> bool {
-        let Some(i) = self.index(x, y) else { return false };
+        let Some(i) = self.index(x, y) else {
+            return false;
+        };
         if self.tints.is_empty() {
             if tint == Vec4::ONE {
                 return true;
@@ -189,7 +198,9 @@ impl Tilemap {
     /// the map.
     #[must_use]
     pub fn tint(&self, x: u32, y: u32) -> Vec4 {
-        self.index(x, y).and_then(|i| self.tints.get(i).copied()).unwrap_or(Vec4::ONE)
+        self.index(x, y)
+            .and_then(|i| self.tints.get(i).copied())
+            .unwrap_or(Vec4::ONE)
     }
 
     /// Every tile back to white, and the per-tile tints dropped.
@@ -236,7 +247,10 @@ impl Tilemap {
     /// [`cell_at`](Self::cell_at).
     #[must_use]
     pub fn cell_center(&self, x: u32, y: u32) -> Vec2 {
-        Vec2::new((x as f32 + 0.5) * self.tile_size.x, -(y as f32 + 0.5) * self.tile_size.y)
+        Vec2::new(
+            (x as f32 + 0.5) * self.tile_size.x,
+            -(y as f32 + 0.5) * self.tile_size.y,
+        )
     }
 
     /// The cells a camera can see, as `[x0, y0, x1, y1)` (ends exclusive), given the matrix from
@@ -250,7 +264,10 @@ impl Tilemap {
     #[must_use]
     pub fn visible_cells(&self, clip_from_map: Mat4) -> [u32; 4] {
         let all = [0, 0, self.width, self.height];
-        if self.width == 0 || self.height == 0 || !(self.tile_size.x > 0.0 && self.tile_size.y > 0.0) {
+        if self.width == 0
+            || self.height == 0
+            || !(self.tile_size.x > 0.0 && self.tile_size.y > 0.0)
+        {
             return all;
         }
         let inv = clip_from_map.inverse();
@@ -258,14 +275,23 @@ impl Tilemap {
             return all;
         }
         let (mut lo, mut hi) = (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY));
-        for ndc in [Vec2::new(-1.0, -1.0), Vec2::new(1.0, -1.0), Vec2::new(-1.0, 1.0), Vec2::new(1.0, 1.0)] {
+        for ndc in [
+            Vec2::new(-1.0, -1.0),
+            Vec2::new(1.0, -1.0),
+            Vec2::new(-1.0, 1.0),
+            Vec2::new(1.0, 1.0),
+        ] {
             // Near (z = 0) and far (z = 1) points of this corner's ray, in map space.
             let unproject = |z: f32| {
                 let p = inv * Vec4::new(ndc.x, ndc.y, z, 1.0);
                 (p.w.abs() > 1e-12).then(|| p.truncate() / p.w)
             };
-            let (Some(a), Some(b)) = (unproject(0.0), unproject(1.0)) else { return all };
-            let Some(hit) = ray_hits_plane(a, b) else { return all };
+            let (Some(a), Some(b)) = (unproject(0.0), unproject(1.0)) else {
+                return all;
+            };
+            let Some(hit) = ray_hits_plane(a, b) else {
+                return all;
+            };
             lo = lo.min(hit);
             hi = hi.max(hit);
         }
@@ -316,13 +342,16 @@ impl Tilemap {
             .filter_map(move |(x, y)| self.get(x, y).map(|t| (x, y, t)))
             .filter(move |&(_, _, t)| t < sheet)
             .map(move |(x, y, t)| {
-            let mut s = base.clone();
-            s.set_frame(t, self.tileset_columns, self.tileset_rows);
-            if !self.tints.is_empty() {
-                s.color *= self.tint(x, y);
-            }
-            (Vec2::new(x as f32 * self.tile_size.x, -(y as f32) * self.tile_size.y), s)
-        })
+                let mut s = base.clone();
+                s.set_frame(t, self.tileset_columns, self.tileset_rows);
+                if !self.tints.is_empty() {
+                    s.color *= self.tint(x, y);
+                }
+                (
+                    Vec2::new(x as f32 * self.tile_size.x, -(y as f32) * self.tile_size.y),
+                    s,
+                )
+            })
     }
 }
 
@@ -345,34 +374,66 @@ mod tests {
     /// a map that never tints allocates nothing; clearing drops them all.
     #[test]
     fn a_tile_tint_multiplies_into_that_tile_only() {
-        let mut m = Tilemap::new(SpriteImageId(0), 2, 1, 3, 2, Vec2::ONE).with_color(Vec4::new(0.5, 1.0, 1.0, 1.0));
+        let mut m = Tilemap::new(SpriteImageId(0), 2, 1, 3, 2, Vec2::ONE)
+            .with_color(Vec4::new(0.5, 1.0, 1.0, 1.0));
         m.fill(0, 0, 3, 2, Some(0));
-        assert!(m.set_tint(1, 0, Vec4::ONE) && m.tints.is_empty(), "a white tint allocated the table");
+        assert!(
+            m.set_tint(1, 0, Vec4::ONE) && m.tints.is_empty(),
+            "a white tint allocated the table"
+        );
         assert!(m.set_tint(1, 0, Vec4::new(0.2, 0.2, 0.2, 1.0)));
         assert!(!m.set_tint(9, 9, Vec4::ZERO));
         let colours: Vec<(Vec2, Vec4)> = m.tile_sprites().map(|(at, s)| (at, s.color)).collect();
-        let at = |x: f32, y: f32| colours.iter().find(|(p, _)| *p == Vec2::new(x, -y)).unwrap().1;
-        assert_eq!(at(1.0, 0.0), Vec4::new(0.1, 0.2, 0.2, 1.0), "tint × map colour");
-        assert_eq!(at(0.0, 0.0), Vec4::new(0.5, 1.0, 1.0, 1.0), "an untinted neighbour changed");
+        let at = |x: f32, y: f32| {
+            colours
+                .iter()
+                .find(|(p, _)| *p == Vec2::new(x, -y))
+                .unwrap()
+                .1
+        };
+        assert_eq!(
+            at(1.0, 0.0),
+            Vec4::new(0.1, 0.2, 0.2, 1.0),
+            "tint × map colour"
+        );
+        assert_eq!(
+            at(0.0, 0.0),
+            Vec4::new(0.5, 1.0, 1.0, 1.0),
+            "an untinted neighbour changed"
+        );
         m.set(1, 0, Some(1));
-        assert_eq!(m.tint(1, 0), Vec4::new(0.2, 0.2, 0.2, 1.0), "the tint stays with the cell");
+        assert_eq!(
+            m.tint(1, 0),
+            Vec4::new(0.2, 0.2, 0.2, 1.0),
+            "the tint stays with the cell"
+        );
         m.clear_tints();
         assert!(m.tints.is_empty() && m.tint(1, 0) == Vec4::ONE);
     }
 
     fn map() -> Tilemap {
-        Tilemap::from_rows(SpriteImageId(0), 2, 2, Vec2::new(2.0, 1.0), &["ab.", "..b", "a"], |c| match c {
-            'a' => Some(0),
-            'b' => Some(3),
-            _ => None,
-        })
+        Tilemap::from_rows(
+            SpriteImageId(0),
+            2,
+            2,
+            Vec2::new(2.0, 1.0),
+            &["ab.", "..b", "a"],
+            |c| match c {
+                'a' => Some(0),
+                'b' => Some(3),
+                _ => None,
+            },
+        )
     }
 
     #[test]
     fn rows_read_top_down_and_the_widest_row_sets_the_width() {
         let m = map();
         assert_eq!(m.size(), (3, 3));
-        assert_eq!((m.get(0, 0), m.get(1, 0), m.get(2, 0)), (Some(0), Some(3), None));
+        assert_eq!(
+            (m.get(0, 0), m.get(1, 0), m.get(2, 0)),
+            (Some(0), Some(3), None)
+        );
         assert_eq!(m.get(2, 1), Some(3));
         assert_eq!(m.get(0, 2), Some(0));
         assert_eq!(m.get(9, 9), None);
@@ -388,7 +449,10 @@ mod tests {
         assert_eq!(m.tiles().count(), 4, "2 columns × 2 rows survive the clip");
         m.fill(0, 0, 4, 3, None);
         assert_eq!(m.tiles().count(), 0);
-        assert!(Tilemap::new(SpriteImageId(0), 1, 1, 0, 5, Vec2::ONE).tiles().next().is_none());
+        assert!(Tilemap::new(SpriteImageId(0), 1, 1, 0, 5, Vec2::ONE)
+            .tiles()
+            .next()
+            .is_none());
     }
 
     /// The map hangs right and DOWN from the origin: a point just below-right of the origin is
@@ -409,13 +473,22 @@ mod tests {
     /// Each tile becomes a top-left-anchored sprite at its cell's corner, showing its tileset cell.
     #[test]
     fn tiles_become_sprites_at_their_cells_showing_their_cells() {
-        let m = map().with_layer(4).with_color(Vec4::new(1.0, 0.5, 0.5, 1.0));
+        let m = map()
+            .with_layer(4)
+            .with_color(Vec4::new(1.0, 0.5, 0.5, 1.0));
         let sprites: Vec<_> = m.tile_sprites().collect();
         assert_eq!(sprites.len(), 4);
         let (offset, s) = &sprites[2]; // (2, 1) = tile 3
         assert_eq!(*offset, Vec2::new(4.0, -1.0));
-        assert_eq!(s.uv_rect, [0.5, 0.5, 1.0, 1.0], "cell 3 of a 2 × 2 sheet is bottom-right");
-        assert_eq!((s.anchor, s.size, s.layer), (Vec2::ZERO, Vec2::new(2.0, 1.0), 4));
+        assert_eq!(
+            s.uv_rect,
+            [0.5, 0.5, 1.0, 1.0],
+            "cell 3 of a 2 × 2 sheet is bottom-right"
+        );
+        assert_eq!(
+            (s.anchor, s.size, s.layer),
+            (Vec2::ZERO, Vec2::new(2.0, 1.0), 4)
+        );
         assert_eq!(s.color, Vec4::new(1.0, 0.5, 0.5, 1.0));
         // A tile number past the sheet draws nothing rather than wrapping onto another cell.
         let mut bad = Tilemap::new(SpriteImageId(0), 2, 1, 1, 1, Vec2::ONE);
@@ -443,21 +516,37 @@ mod tests {
         // Looking at x ∈ [90, 110], y ∈ [-55, -45] → columns 90..110, rows 45..55.
         let vp = ortho_view(Vec2::new(100.0, -50.0), Vec2::new(10.0, 5.0));
         let [x0, y0, x1, y1] = m.visible_cells(vp);
-        assert!((x1 - x0) * (y1 - y0) < 400, "asked for {} cells of 500 000", (x1 - x0) * (y1 - y0));
-        let window: std::collections::HashSet<_> = m.tile_sprites_in([x0, y0, x1, y1]).map(|(o, _)| o.to_array().map(f32::to_bits)).collect();
+        assert!(
+            (x1 - x0) * (y1 - y0) < 400,
+            "asked for {} cells of 500 000",
+            (x1 - x0) * (y1 - y0)
+        );
+        let window: std::collections::HashSet<_> = m
+            .tile_sprites_in([x0, y0, x1, y1])
+            .map(|(o, _)| o.to_array().map(f32::to_bits))
+            .collect();
         let mut on_screen = 0;
         for (offset, s) in m.tile_sprites() {
             // Any corner inside the clip box means the tile is on screen.
-            let visible = [(0.0, 0.0), (1.0, 0.0), (0.0, -1.0), (1.0, -1.0)].iter().any(|&(dx, dy)| {
-                let c = vp * Vec4::new(offset.x + dx * s.size.x, offset.y + dy * s.size.y, 0.0, 1.0);
-                c.x.abs() < c.w && c.y.abs() < c.w
-            });
+            let visible = [(0.0, 0.0), (1.0, 0.0), (0.0, -1.0), (1.0, -1.0)]
+                .iter()
+                .any(|&(dx, dy)| {
+                    let c = vp
+                        * Vec4::new(offset.x + dx * s.size.x, offset.y + dy * s.size.y, 0.0, 1.0);
+                    c.x.abs() < c.w && c.y.abs() < c.w
+                });
             if visible {
                 on_screen += 1;
-                assert!(window.contains(&offset.to_array().map(f32::to_bits)), "tile at {offset:?} is on screen but culled");
+                assert!(
+                    window.contains(&offset.to_array().map(f32::to_bits)),
+                    "tile at {offset:?} is on screen but culled"
+                );
             }
         }
-        assert!(on_screen >= 200, "the probe saw only {on_screen} tiles — it checks nothing");
+        assert!(
+            on_screen >= 200,
+            "the probe saw only {on_screen} tiles — it checks nothing"
+        );
     }
 
     /// A perspective camera tilted to see past the horizon cannot bound the map, so it gets all of
@@ -466,11 +555,25 @@ mod tests {
     fn a_view_that_sees_the_horizon_gets_the_whole_map() {
         let m = big_map();
         let proj = Mat4::perspective_rh(1.0, 1.6, 0.1, 1000.0);
-        let straight = proj * Mat4::look_at_rh(Vec3::new(100.0, -50.0, 20.0), Vec3::new(100.0, -50.0, 0.0), Vec3::Y);
+        let straight = proj
+            * Mat4::look_at_rh(
+                Vec3::new(100.0, -50.0, 20.0),
+                Vec3::new(100.0, -50.0, 0.0),
+                Vec3::Y,
+            );
         let [x0, y0, x1, y1] = m.visible_cells(straight);
         assert!(x1 - x0 < 100 && y1 - y0 < 100, "{:?}", [x0, y0, x1, y1]);
-        let grazing = proj * Mat4::look_at_rh(Vec3::new(100.0, -50.0, 2.0), Vec3::new(100.0, 50.0, 1.5), Vec3::Z);
+        let grazing = proj
+            * Mat4::look_at_rh(
+                Vec3::new(100.0, -50.0, 2.0),
+                Vec3::new(100.0, 50.0, 1.5),
+                Vec3::Z,
+            );
         assert_eq!(m.visible_cells(grazing), [0, 0, 1000, 500]);
-        assert_eq!(m.visible_cells(Mat4::ZERO), [0, 0, 1000, 500], "a singular matrix culls nothing");
+        assert_eq!(
+            m.visible_cells(Mat4::ZERO),
+            [0, 0, 1000, 500],
+            "a singular matrix culls nothing"
+        );
     }
 }

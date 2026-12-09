@@ -4,18 +4,30 @@ use super::super::*;
 /// it is drawn by its front faces alone (`front_faces`: its mesh closes, and the pass is the sun's) and
 /// whether it cuts (a cut-out, a LOD crossfade). `None`: nothing it can cast with, which is a surface
 /// where there is no shadow pass. The volumetric veil draws through it too (`passes::forward`).
-pub(super) fn caster_pipeline<'a>(renderer: &'a Renderer, item: &DrawItem, front_faces: bool) -> Option<&'a wgpu::RenderPipeline> {
+pub(super) fn caster_pipeline<'a>(
+    renderer: &'a Renderer,
+    item: &DrawItem,
+    front_faces: bool,
+) -> Option<&'a wgpu::RenderPipeline> {
     match item.surface {
         // A surface that never cuts casts as a plain solid does: no fragment stage to run.
         Some(id) => {
             let surface = renderer.custom_materials.surface(id)?;
             if surface.is_solid() {
-                Some(renderer.scene.shadow_pipeline_for(front_faces, item.discards))
+                Some(
+                    renderer
+                        .scene
+                        .shadow_pipeline_for(front_faces, item.discards),
+                )
             } else {
                 surface.shadow_pipeline(front_faces)
             }
         }
-        None => Some(renderer.scene.shadow_pipeline_for(front_faces, item.discards)),
+        None => Some(
+            renderer
+                .scene
+                .shadow_pipeline_for(front_faces, item.discards),
+        ),
     }
 }
 
@@ -35,9 +47,22 @@ pub(super) fn bind_caster<'a>(
     solid: &mut Option<&'a wgpu::BindGroup>,
 ) {
     plan.set_pipeline(pipeline);
-    let skeleton = item.skeleton_bind_group.as_ref().unwrap_or(&renderer.scene.dummy_skeleton_bind_group);
-    let cuts = item.discards || item.surface.is_some_and(|id| renderer.custom_materials.surface(id).is_some_and(|s| !s.is_solid()));
-    let material = if cuts { item.bind_group.as_ref() } else { *solid.get_or_insert(item.bind_group.as_ref()) };
+    let skeleton = item
+        .skeleton_bind_group
+        .as_ref()
+        .unwrap_or(&renderer.scene.dummy_skeleton_bind_group);
+    let cuts = item.discards
+        || item.surface.is_some_and(|id| {
+            renderer
+                .custom_materials
+                .surface(id)
+                .is_some_and(|s| !s.is_solid())
+        });
+    let material = if cuts {
+        item.bind_group.as_ref()
+    } else {
+        *solid.get_or_insert(item.bind_group.as_ref())
+    };
     plan.set_bind_group(1, material);
     plan.set_bind_group(2, skeleton.as_ref());
 }
@@ -62,7 +87,10 @@ fn casts_into_shadow_maps(renderer: &Renderer, item: &DrawItem, stops: Stops) ->
     }
     // A game's surface casts as `Pbr` does — the branches below — unless its id has nothing behind
     // it, which draws nothing, its shadow included.
-    if item.surface.is_some_and(|id| renderer.custom_materials.surface(id).is_none()) {
+    if item
+        .surface
+        .is_some_and(|id| renderer.custom_materials.surface(id).is_none())
+    {
         return false;
     }
     // A custom material routes as `unlit` — that is what keeps it out of the deferred path — but
@@ -70,12 +98,19 @@ fn casts_into_shadow_maps(renderer: &Renderer, item: &DrawItem, stops: Stops) ->
     // care how a fragment would have shaded, so the material itself decides, through
     // `CustomMaterial::casts_shadows`. Without this arm the flag would be a field that reads `true`
     // and does nothing, which is the exact defect `CAPABILITY_GAPS.md` §D keeps a list of.
-    match item.custom.map(|id| renderer.custom_materials.get(id).is_some_and(|c| c.casts_shadows)) {
+    match item.custom.map(|id| {
+        renderer
+            .custom_materials
+            .get(id)
+            .is_some_and(|c| c.casts_shadows)
+    }) {
         Some(cast) => cast,
         // Baked-lit geometry casts. It is `unlit` in the sense of skipping the deferred path, but it
         // is a solid world and a world that does not occlude the sun has no shadows in it at all. What
         // is transparent lets the light through, and not the rain.
-        None => !((item.unlit && !item.baked_lit) || (item.is_transparent && stops == Stops::Light)),
+        None => {
+            !((item.unlit && !item.baked_lit) || (item.is_transparent && stops == Stops::Light))
+        }
     }
 }
 
@@ -108,7 +143,11 @@ fn record_caster_pass(
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: target,
             depth_ops: Some(wgpu::Operations {
-                load: if clear { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
+                load: if clear {
+                    wgpu::LoadOp::Clear(1.0)
+                } else {
+                    wgpu::LoadOp::Load
+                },
                 store: wgpu::StoreOp::Store,
             }),
             stencil_ops: None,
@@ -128,14 +167,21 @@ fn record_caster_pass(
         if !casts_into_shadow_maps(renderer, item, stops) {
             continue;
         }
-        let Some(pipeline) = caster_pipeline(renderer, item, item.closed && !local) else { continue };
+        let Some(pipeline) = caster_pipeline(renderer, item, item.closed && !local) else {
+            continue;
+        };
         // The runs of this batch's instances — camera-visible ones (region A) and off-screen
         // casters (region B) alike — that this pass's frustum meets, each a draw. Through
         // `record_draw`, which binds the index buffer: the point light's cube drew `0..vertex_count`
         // unindexed until 2026-11-11, so an indexed mesh — every primitive and import — cast its
         // deduplicated corners taken three at a time, a plane its first triangle and nothing of the
         // second.
-        let mut ranges = gizmo_renderer::shadow_culling::visible_ranges(&item.shadow_chunks, &frustum, uploaded_instances).peekable();
+        let mut ranges = gizmo_renderer::shadow_culling::visible_ranges(
+            &item.shadow_chunks,
+            &frustum,
+            uploaded_instances,
+        )
+        .peekable();
         if ranges.peek().is_some() {
             bind_caster(&mut plan, renderer, item, pipeline, &mut solid);
         }
@@ -189,13 +235,17 @@ pub fn record_rain_map(
 /// One pass over all of them is a clear of the whole texture.
 fn clear_sun_layers(encoder: &mut wgpu::CommandEncoder, renderer: &Renderer) -> bool {
     let layers = renderer.scene.shadow_depth_texture.depth_or_array_layers();
-    let Some(mask) = std::num::NonZeroU32::new(1u32.checked_shl(layers).map_or(u32::MAX, |b| b - 1))
-        .filter(|_| {
-            renderer.device.features().contains(wgpu::Features::MULTIVIEW)
-                && layers > 1
-                && layers <= renderer.device.limits().max_multiview_view_count
-        })
-    else {
+    let Some(mask) = std::num::NonZeroU32::new(
+        1u32.checked_shl(layers).map_or(u32::MAX, |b| b - 1),
+    )
+    .filter(|_| {
+        renderer
+            .device
+            .features()
+            .contains(wgpu::Features::MULTIVIEW)
+            && layers > 1
+            && layers <= renderer.device.limits().max_multiview_view_count
+    }) else {
         return false;
     };
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -203,7 +253,10 @@ fn clear_sun_layers(encoder: &mut wgpu::CommandEncoder, renderer: &Renderer) -> 
         color_attachments: &[],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: &renderer.scene.shadow_texture_view,
-            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(1.0),
+                store: wgpu::StoreOp::Store,
+            }),
             stencil_ops: None,
         }),
         timestamp_writes: None,
@@ -230,7 +283,12 @@ pub fn record_shadow_passes(
     // The whole array at once where it can be, before any cascade draws into it (`clear_sun_layers`).
     let cleared = cascades.is_some() && clear_sun_layers(encoder, renderer);
     // As many as this path draws (`CASCADES_DRAWN`: one on the forward-only path).
-    for (i, view_proj) in cascades.into_iter().flatten().take(crate::renderer::csm::CASCADES_DRAWN).enumerate() {
+    for (i, view_proj) in cascades
+        .into_iter()
+        .flatten()
+        .take(crate::renderer::csm::CASCADES_DRAWN)
+        .enumerate()
+    {
         drawn += record_caster_pass(
             encoder,
             renderer,
@@ -246,7 +304,9 @@ pub fn record_shadow_passes(
         );
         passes += 1;
     }
-    let local_layers = &local_layers[..local_layers.len().min(renderer.scene.local_shadow_maps.layers())];
+    let local_layers = &local_layers[..local_layers
+        .len()
+        .min(renderer.scene.local_shadow_maps.layers())];
     for (i, layer) in local_layers.iter().enumerate() {
         drawn += record_caster_pass(
             encoder,

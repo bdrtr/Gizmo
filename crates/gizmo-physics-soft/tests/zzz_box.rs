@@ -3,7 +3,13 @@ use gizmo_physics_core::{BodyHandle, Collider, Transform};
 use gizmo_physics_soft::Cloth;
 
 // Deepest penetration of the cloth SURFACE (bilinear per quad) into an axis-aligned box.
-fn box_surface_pen(cloth: &Cloth, grid: usize, center: Vec3, he: Vec3, thickness: f32) -> (f32, Vec3) {
+fn box_surface_pen(
+    cloth: &Cloth,
+    grid: usize,
+    center: Vec3,
+    he: Vec3,
+    thickness: f32,
+) -> (f32, Vec3) {
     let heb = he + Vec3::splat(thickness);
     let get = |x: usize, y: usize| cloth.nodes[y * grid + x].position;
     let mut pen = 0.0f32;
@@ -21,7 +27,9 @@ fn box_surface_pen(cloth: &Cloth, grid: usize, center: Vec3, he: Vec3, thickness
                         + p11 * (u * v);
                     let l = p - center;
                     if l.x.abs() < heb.x && l.y.abs() < heb.y && l.z.abs() < heb.z {
-                        let d = (heb.x - l.x.abs()).min(heb.y - l.y.abs()).min(heb.z - l.z.abs());
+                        let d = (heb.x - l.x.abs())
+                            .min(heb.y - l.y.abs())
+                            .min(heb.z - l.z.abs());
                         if d > pen {
                             pen = d;
                             worst = p;
@@ -40,7 +48,11 @@ fn probe_box_drape() {
     let center = Vec3::new(0.0, 1.3, 0.0);
     let he = Vec3::new(1.15, 1.15, 1.15);
     let colliders = vec![
-        (BodyHandle::from_id(1), Transform::new(center), Collider::box_collider(he)),
+        (
+            BodyHandle::from_id(1),
+            Transform::new(center),
+            Collider::box_collider(he),
+        ),
         (
             BodyHandle::from_id(2),
             Transform::new(Vec3::new(0.0, -0.25, 0.0)),

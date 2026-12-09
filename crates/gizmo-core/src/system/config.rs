@@ -1,5 +1,5 @@
-use crate::component_key::ComponentKey;
 use super::*;
+use crate::component_key::ComponentKey;
 use crate::world::World;
 use std::any::TypeId;
 
@@ -221,7 +221,9 @@ impl SystemConfig {
     /// batcher. When the relative order matters, state it with
     /// [`label`](Self::label) + [`before`](Self::before)/[`after`](Self::after).
     pub fn reads<T: 'static>(mut self) -> Self {
-        self.added_info.component_reads.push(ComponentKey::of::<T>());
+        self.added_info
+            .component_reads
+            .push(ComponentKey::of::<T>());
         self
     }
     /// Declares that this system writes component type `T`, on top of whatever its parameters
@@ -232,7 +234,9 @@ impl SystemConfig {
     /// [`exclusive`](Self::exclusive). Same caveats as [`reads`](Self::reads): additive only,
     /// and it constrains batching, not order.
     pub fn writes<T: 'static>(mut self) -> Self {
-        self.added_info.component_writes.push(ComponentKey::of::<T>());
+        self.added_info
+            .component_writes
+            .push(ComponentKey::of::<T>());
         self
     }
     /// Declares a read of resource type `T`.
@@ -345,7 +349,7 @@ pub trait IntoSystemConfig<Params> {
     {
         self.into_config().label(l)
     }
-    
+
     /// Starts a config and joins set `S`, which also gives this system `S`'s name as a label.
     /// See [`SystemConfig::in_set`].
     fn in_set<S: SystemSet>(self) -> SystemConfig
@@ -354,7 +358,7 @@ pub trait IntoSystemConfig<Params> {
     {
         self.into_config().in_set::<S>()
     }
-    
+
     /// Starts a config ordering this system ahead of every system labelled `target` in the
     /// same phase. See [`SystemConfig::before`] — in particular, an unmatched label only
     /// warns.
@@ -364,7 +368,7 @@ pub trait IntoSystemConfig<Params> {
     {
         self.into_config().before(target)
     }
-    
+
     /// Starts a config ordering this system ahead of every member of set `S`, without joining
     /// `S`. See [`SystemConfig::before_set`].
     fn before_set<S: SystemSet>(self) -> SystemConfig
@@ -373,7 +377,7 @@ pub trait IntoSystemConfig<Params> {
     {
         self.into_config().before_set::<S>()
     }
-    
+
     /// Starts a config ordering this system after every system labelled `target` in the same
     /// phase. See [`SystemConfig::after`].
     fn after(self, target: &'static str) -> SystemConfig
@@ -467,7 +471,6 @@ impl IntoSystemConfig<()> for SystemConfig {
     }
 }
 
-
 /// Registers one system, or a tuple of 2–8 systems, on a [`Schedule`] in a single call —
 /// the trait behind [`Schedule::add_systems`].
 ///
@@ -506,7 +509,10 @@ pub trait IntoSystemGroup<Marker>: Sized {
 
 /// `group` gated by one `condition`, evaluated once per schedule run — see
 /// [`SystemGroup::run_if`].
-fn gate(group: SystemGroup, condition: Box<dyn FnMut(&World) -> bool + Send + Sync>) -> SystemGroup {
+fn gate(
+    group: SystemGroup,
+    condition: Box<dyn FnMut(&World) -> bool + Send + Sync>,
+) -> SystemGroup {
     let shared = std::sync::Arc::new(SharedCondition {
         condition: std::sync::Mutex::new(condition),
         memo: std::sync::Mutex::new(None),
@@ -750,4 +756,3 @@ impl_into_system_chain!(P1 S1, P2 S2, P3 S3, P4 S4, P5 S5);
 impl_into_system_chain!(P1 S1, P2 S2, P3 S3, P4 S4, P5 S5, P6 S6);
 impl_into_system_chain!(P1 S1, P2 S2, P3 S3, P4 S4, P5 S5, P6 S6, P7 S7);
 impl_into_system_chain!(P1 S1, P2 S2, P3 S3, P4 S4, P5 S5, P6 S6, P7 S7, P8 S8);
-

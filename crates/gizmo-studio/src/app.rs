@@ -6,9 +6,9 @@
 //! from a binary of its own, since an application cannot see the types of a crate it was not built
 //! with.
 
+use crate::{render, setup, update, StudioGame, StudioState};
 use gizmo::editor::EditorState;
 use gizmo::prelude::*;
-use crate::{render, setup, update, StudioGame, StudioState};
 
 /// The window icon, embedded from the workspace's canonical logo.
 ///
@@ -24,7 +24,10 @@ pub const LOGO: &[u8] = include_bytes!("../../../media/logo.png");
 ///
 /// What the windowed app's `run` reports: no window, no GPU.
 pub fn run(game: Option<StudioGame>) -> Result<(), gizmo::app::AppError> {
-    let title = game.as_ref().map_or_else(|| "Gizmo Studio".to_string(), |g| format!("Gizmo Studio — {}", g.name));
+    let title = game.as_ref().map_or_else(
+        || "Gizmo Studio".to_string(),
+        |g| format!("Gizmo Studio — {}", g.name),
+    );
     let mut game = game;
     let extend = game.as_mut().and_then(|g| g.app.take());
     let game = game.map(std::sync::Arc::new);
@@ -103,11 +106,17 @@ mod main_tests {
         let rgba = image.into_rgba8();
         let (w, h) = rgba.dimensions();
         assert_eq!(w, h, "a window icon is square; {w}x{h} is not");
-        assert!(w >= 64, "an icon smaller than 64 px has nothing left after scaling");
+        assert!(
+            w >= 64,
+            "an icon smaller than 64 px has nothing left after scaling"
+        );
         // Transparent corners, not a white card: the icon sits on whatever the OS puts behind it.
-        assert_eq!(rgba.get_pixel(0, 0)[3], 0, "the logo must keep its transparent background");
-        gizmo::winit::window::Icon::from_rgba(rgba.into_raw(), w, h)
-            .expect("winit must accept it");
+        assert_eq!(
+            rgba.get_pixel(0, 0)[3],
+            0,
+            "the logo must keep its transparent background"
+        );
+        gizmo::winit::window::Icon::from_rgba(rgba.into_raw(), w, h).expect("winit must accept it");
     }
 
     /// **The editor's own physics step must stay gated.**
@@ -146,7 +155,12 @@ mod main_tests {
                 .join("\n")
         }
 
-        let code = code_only(include_str!("app.rs").split("#[cfg(test)]").next().unwrap_or(""));
+        let code = code_only(
+            include_str!("app.rs")
+                .split("#[cfg(test)]")
+                .next()
+                .unwrap_or(""),
+        );
         let call = code
             .find("cpu_physics_step_system(")
             .expect("the editor still steps physics in edit mode; if that changed, so must this");
@@ -164,7 +178,10 @@ mod main_tests {
         let ai = code
             .find("ai_frame(")
             .expect("the editor still runs AI in edit mode; if that changed, so must this");
-        assert!(gate < ai, "the editor's AI frame must be gated on the play session too");
+        assert!(
+            gate < ai,
+            "the editor's AI frame must be gated on the play session too"
+        );
         let close = code[gate..]
             .find("\n        }")
             .map(|o| gate + o)

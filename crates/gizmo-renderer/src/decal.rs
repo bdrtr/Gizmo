@@ -62,8 +62,12 @@ pub const MAX_DECALS: usize = 1024;
 
 /// One decal's slot in the uniform arena, in bytes: [`DecalUniforms`]' size, which is the 256-byte
 /// minimum a dynamically-offset uniform binding may step by. A draw binds decal `i` at `i ×` this.
-pub const DECAL_STRIDE: wgpu::BufferAddress = std::mem::size_of::<DecalUniforms>() as wgpu::BufferAddress;
-const _: () = assert!(DECAL_STRIDE == 256, "a dynamic uniform offset steps by 256 bytes");
+pub const DECAL_STRIDE: wgpu::BufferAddress =
+    std::mem::size_of::<DecalUniforms>() as wgpu::BufferAddress;
+const _: () = assert!(
+    DECAL_STRIDE == 256,
+    "a dynamic uniform offset steps by 256 bytes"
+);
 
 /// The unit cube from -0.5 to 0.5 every decal is drawn as, one triangle list.
 const CUBE: [[f32; 3]; 36] = [
@@ -172,7 +176,10 @@ impl DecalState {
     pub fn new(device: &wgpu::Device, scene: &SceneState, deferred: &DeferredState) -> Self {
         use crate::descriptors::fragment_texture;
         let layout_of = |label: &str, entry: wgpu::BindGroupLayoutEntry| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &[entry] })
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some(label),
+                entries: &[entry],
+            })
         };
         let decal_uniform_bgl = layout_of(
             "Decal Uniform BGL",
@@ -189,7 +196,11 @@ impl DecalState {
         );
         let world_pos_bgl = layout_of(
             "Decal WorldPos BGL",
-            fragment_texture(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
+            fragment_texture(
+                0,
+                wgpu::TextureViewDimension::D2,
+                wgpu::TextureSampleType::Float { filterable: false },
+            ),
         );
         let world_pos_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Decal WorldPos BG"),
@@ -205,7 +216,12 @@ impl DecalState {
         let pipeline = decal_pipeline(
             device,
             "Decal Pipeline",
-            &load_shader_composed(device, "demo/assets/shaders/decal.wgsl", include_str!("shaders/decal.wgsl"), "decal"),
+            &load_shader_composed(
+                device,
+                "demo/assets/shaders/decal.wgsl",
+                include_str!("shaders/decal.wgsl"),
+                "decal",
+            ),
             [global, &world_pos_bgl, texture, &decal_uniform_bgl],
             // Decals alpha-blend into the albedo G-buffer (deferred RT0), so this MUST match that
             // texture's format. Bound to the shared constant so it can never drift back to the
@@ -297,18 +313,29 @@ pub const DECAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrg
 /// projection of such a box does not bound it. What the forward-only path's decals are drawn inside
 /// (`DecalRedraw`).
 #[must_use]
-pub fn screen_rect(view_proj: gizmo_math::Mat4, bounds: gizmo_math::Aabb, width: u32, height: u32) -> Option<[u32; 4]> {
+pub fn screen_rect(
+    view_proj: gizmo_math::Mat4,
+    bounds: gizmo_math::Aabb,
+    width: u32,
+    height: u32,
+) -> Option<[u32; 4]> {
     if width == 0 || height == 0 || bounds.is_empty() {
         return None;
     }
-    let (mut lo, mut hi) = (gizmo_math::Vec2::splat(f32::INFINITY), gizmo_math::Vec2::splat(f32::NEG_INFINITY));
+    let (mut lo, mut hi) = (
+        gizmo_math::Vec2::splat(f32::INFINITY),
+        gizmo_math::Vec2::splat(f32::NEG_INFINITY),
+    );
     for corner in bounds.corners() {
         let clip = view_proj * gizmo_math::Vec4::new(corner.x, corner.y, corner.z, 1.0);
         if clip.w <= 1e-4 {
             return Some([0, 0, width, height]);
         }
         let ndc = gizmo_math::Vec2::new(clip.x, clip.y) / clip.w;
-        let px = gizmo_math::Vec2::new((ndc.x * 0.5 + 0.5) * width as f32, (0.5 - ndc.y * 0.5) * height as f32);
+        let px = gizmo_math::Vec2::new(
+            (ndc.x * 0.5 + 0.5) * width as f32,
+            (0.5 - ndc.y * 0.5) * height as f32,
+        );
         lo = lo.min(px);
         hi = hi.max(px);
     }
@@ -335,13 +362,21 @@ pub struct GpuDecal {
     /// To the 16-byte stride of a storage array of structs.
     pub _pad: [u32; 3],
 }
-const _: () = assert!(std::mem::size_of::<GpuDecal>() == 96, "shader.wgsl's GpuDecal is 96 bytes");
+const _: () = assert!(
+    std::mem::size_of::<GpuDecal>() == 96,
+    "shader.wgsl's GpuDecal is 96 bytes"
+);
 
 impl GpuDecal {
     /// The decal whose box `model` maps the unit cube to, tinted `tint`, its texture in `layer`.
     #[must_use]
     pub fn new(model: gizmo_math::Mat4, tint: gizmo_math::Vec4, layer: u32) -> Self {
-        Self { inv_model: model.inverse().to_cols_array(), tint: tint.to_array(), layer, _pad: [0; 3] }
+        Self {
+            inv_model: model.inverse().to_cols_array(),
+            tint: tint.to_array(),
+            layer,
+            _pad: [0; 3],
+        }
     }
 }
 
@@ -380,7 +415,13 @@ impl ForwardDecals {
     /// The array and buffer a frame with decals needs: [`DECAL_LAYERS`] of [`DECAL_LAYER_SIZE`]²,
     /// and room for [`MAX_DECALS`].
     pub fn resident(device: &wgpu::Device) -> Self {
-        Self::sized(device, DECAL_LAYER_SIZE, DECAL_LAYERS, DECAL_LAYER_MIPS, MAX_DECALS)
+        Self::sized(
+            device,
+            DECAL_LAYER_SIZE,
+            DECAL_LAYERS,
+            DECAL_LAYER_MIPS,
+            MAX_DECALS,
+        )
     }
 
     /// Whether this is the full array rather than [`placeholder`](Self::placeholder)'s texel.
@@ -392,7 +433,11 @@ impl ForwardDecals {
     fn sized(device: &wgpu::Device, size: u32, layers: u32, mips: u32, decals: usize) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("forward_decals"),
-            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: layers },
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: layers,
+            },
             mip_level_count: mips,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -420,7 +465,14 @@ impl ForwardDecals {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        Self { texture, view, sampler, buffer, layers: vec![None; layers as usize], copy: None }
+        Self {
+            texture,
+            view,
+            sampler,
+            buffer,
+            layers: vec![None; layers as usize],
+            copy: None,
+        }
     }
 
     /// The layer of each of `textures` — `None` for one that found none, when this frame shows more
@@ -434,15 +486,27 @@ impl ForwardDecals {
         textures: &[std::sync::Arc<wgpu::TextureView>],
     ) -> Vec<Option<u32>> {
         use std::sync::Arc;
-        let shown = |layer: &Option<Arc<wgpu::TextureView>>| layer.as_ref().is_some_and(|held| textures.iter().any(|t| Arc::ptr_eq(t, held)));
+        let shown = |layer: &Option<Arc<wgpu::TextureView>>| {
+            layer
+                .as_ref()
+                .is_some_and(|held| textures.iter().any(|t| Arc::ptr_eq(t, held)))
+        };
         let mut copies: Vec<(u32, Arc<wgpu::TextureView>)> = Vec::new();
         let placed = textures
             .iter()
             .map(|texture| {
-                if let Some(at) = self.layers.iter().position(|l| l.as_ref().is_some_and(|held| Arc::ptr_eq(held, texture))) {
+                if let Some(at) = self
+                    .layers
+                    .iter()
+                    .position(|l| l.as_ref().is_some_and(|held| Arc::ptr_eq(held, texture)))
+                {
                     return Some(at as u32);
                 }
-                let free = self.layers.iter().position(|l| l.is_none()).or_else(|| self.layers.iter().position(|l| !shown(l)))?;
+                let free = self
+                    .layers
+                    .iter()
+                    .position(|l| l.is_none())
+                    .or_else(|| self.layers.iter().position(|l| !shown(l)))?;
                 self.layers[free] = Some(texture.clone());
                 copies.push((free as u32, texture.clone()));
                 Some(free as u32)
@@ -464,16 +528,29 @@ impl ForwardDecals {
     }
 
     /// Every level of each `(layer, texture)`, filtered down from the texture, in one submission.
-    fn copy_in(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, copies: &[(u32, std::sync::Arc<wgpu::TextureView>)]) {
+    fn copy_in(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        copies: &[(u32, std::sync::Arc<wgpu::TextureView>)],
+    ) {
         let copy = self.copy.get_or_insert_with(|| DecalCopy::new(device));
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("forward_decals_copy") });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("forward_decals_copy"),
+        });
         for (layer, source) in copies {
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("forward_decals_copy_source"),
                 layout: &copy.layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(source) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&copy.sampler) },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(source),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&copy.sampler),
+                    },
                 ],
             });
             for level in 0..self.texture.mip_level_count() {
@@ -492,7 +569,10 @@ impl ForwardDecals {
                         view: &target,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
                     })],
                     depth_stencil_attachment: None,
                     timestamp_writes: None,
@@ -514,7 +594,11 @@ impl DecalCopy {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("forward_decals_copy_layout"),
             entries: &[
-                fragment_texture(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: true }),
+                fragment_texture(
+                    0,
+                    wgpu::TextureViewDimension::D2,
+                    wgpu::TextureSampleType::Float { filterable: true },
+                ),
                 fragment_sampler(1, wgpu::SamplerBindingType::Filtering),
             ],
         });
@@ -530,12 +614,21 @@ impl DecalCopy {
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("forward_decals_copy"),
             layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: DECAL_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: DECAL_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
             }),
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
@@ -552,7 +645,11 @@ impl DecalCopy {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        Self { pipeline, layout, sampler }
+        Self {
+            pipeline,
+            layout,
+            sampler,
+        }
     }
 }
 
@@ -562,7 +659,8 @@ mod screen_rect_tests {
     use gizmo_math::{Aabb, Mat4, Vec3};
 
     fn camera() -> Mat4 {
-        Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, 0.1, 100.0) * Mat4::look_at_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y)
+        Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, 0.1, 100.0)
+            * Mat4::look_at_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y)
     }
 
     /// A box in front of the camera covers its own rectangle; one beside the view none; one the
@@ -572,12 +670,40 @@ mod screen_rect_tests {
         let vp = camera();
         // A metre-wide box whose near face is 9.5 m ahead, a 90° view 100 px wide: ±0.5/9.5 of the half
         // width, 2.6 px each side of the middle, rounded out.
-        let [x0, y0, x1, y1] = screen_rect(vp, Aabb::new(Vec3::new(-0.5, -0.5, -10.5), Vec3::new(0.5, 0.5, -9.5)), 100, 100).expect("in view");
+        let [x0, y0, x1, y1] = screen_rect(
+            vp,
+            Aabb::new(Vec3::new(-0.5, -0.5, -10.5), Vec3::new(0.5, 0.5, -9.5)),
+            100,
+            100,
+        )
+        .expect("in view");
         assert_eq!([x0, y0, x1, y1], [47, 47, 53, 53]);
         // Up and to the right on the screen: the top right.
-        let [x0, _, _, y1] = screen_rect(vp, Aabb::new(Vec3::new(4.0, 4.0, -10.5), Vec3::new(5.0, 5.0, -9.5)), 100, 100).expect("in view");
-        assert!(x0 > 50 && y1 < 50, "up and right lands top right: x0 {x0}, y1 {y1}");
-        assert_eq!(screen_rect(vp, Aabb::new(Vec3::new(30.0, -0.5, -10.5), Vec3::new(31.0, 0.5, -9.5)), 100, 100), None, "beside the view");
-        assert_eq!(screen_rect(vp, Aabb::new(Vec3::splat(-1.0), Vec3::splat(1.0)), 100, 100), Some([0, 0, 100, 100]), "around the camera");
+        let [x0, _, _, y1] = screen_rect(
+            vp,
+            Aabb::new(Vec3::new(4.0, 4.0, -10.5), Vec3::new(5.0, 5.0, -9.5)),
+            100,
+            100,
+        )
+        .expect("in view");
+        assert!(
+            x0 > 50 && y1 < 50,
+            "up and right lands top right: x0 {x0}, y1 {y1}"
+        );
+        assert_eq!(
+            screen_rect(
+                vp,
+                Aabb::new(Vec3::new(30.0, -0.5, -10.5), Vec3::new(31.0, 0.5, -9.5)),
+                100,
+                100
+            ),
+            None,
+            "beside the view"
+        );
+        assert_eq!(
+            screen_rect(vp, Aabb::new(Vec3::splat(-1.0), Vec3::splat(1.0)), 100, 100),
+            Some([0, 0, 100, 100]),
+            "around the camera"
+        );
     }
 }

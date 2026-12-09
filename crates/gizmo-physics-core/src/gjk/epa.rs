@@ -14,7 +14,11 @@ impl Gjk {
         let support = |dir: Vec3| {
             let sa = Self::support_point(shape_a, pos_a, rot_a, dir);
             let sb = Self::support_point(shape_b, pos_b, rot_b, -dir);
-            SupportPoint { v: sa - sb, a: sa, b: sb }
+            SupportPoint {
+                v: sa - sb,
+                a: sa,
+                b: sb,
+            }
         };
 
         let mut faces: Vec<(usize, usize, usize)> = Vec::new();
@@ -217,7 +221,12 @@ impl Gjk {
     /// (objects pulled together instead of pushed apart) or, during expansion,
     /// mislabel which faces "see" the new support point and corrupt the
     /// polytope. Winding order is purely geometric and immune to that.
-    pub(crate) fn compute_face_normal(simplex: &[SupportPoint], a: usize, b: usize, c: usize) -> Vec3 {
+    pub(crate) fn compute_face_normal(
+        simplex: &[SupportPoint],
+        a: usize,
+        b: usize,
+        c: usize,
+    ) -> Vec3 {
         let ab = simplex[b].v - simplex[a].v;
         let ac = simplex[c].v - simplex[a].v;
         ab.cross(ac).try_normalize().unwrap_or(Vec3::X)
@@ -235,7 +244,6 @@ impl Gjk {
             edges.push((a, b));
         }
     }
-
 }
 
 #[cfg(test)]

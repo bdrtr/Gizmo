@@ -69,8 +69,8 @@
 //! after the rebuild must be inserted, or it disappears. That is the cost of the door being a door;
 //! see [`VisibilityIndex::rebuild_from`].
 
-use gizmo_core::Entity;
 use crate::core::World;
+use gizmo_core::Entity;
 use gizmo_physics_core::components::GlobalTransform;
 use gizmo_renderer::components::Mesh;
 use gizmo_renderer::visibility::RenderAabbTree;

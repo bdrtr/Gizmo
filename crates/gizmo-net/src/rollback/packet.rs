@@ -14,9 +14,9 @@
 //! with a `Pong`, or acts on a `FullState`: those variants exist so an application (or a
 //! future resync path) can carry them over the same socket.
 
-use serde::{Deserialize, Serialize};
 use super::input_buffer::PlayerInput;
 use super::snapshot::PhysicsStateSnapshot;
+use serde::{Deserialize, Serialize};
 
 /// The envelope wrapping everything sent over the network.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -98,7 +98,12 @@ mod tests {
 
     #[test]
     fn input_packet_roundtrips() {
-        let inp = PlayerInput { tick: 123, buttons: 0b1010, joystick_x: -12, joystick_y: 34 };
+        let inp = PlayerInput {
+            tick: 123,
+            buttons: 0b1010,
+            joystick_x: -12,
+            joystick_y: 34,
+        };
         let bytes = enc(&NetworkPacket::Input(inp));
         match dec::<NetworkPacket>(&bytes) {
             NetworkPacket::Input(back) => assert_eq!(back, inp),

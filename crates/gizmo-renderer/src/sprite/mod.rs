@@ -63,7 +63,9 @@ impl SpriteImageId {
 }
 
 /// How an image is sampled between texels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 #[non_exhaustive]
 pub enum SpriteFilter {
     /// Bilinear, with mipmaps — smooth when scaled, up or down. Photographs, painted art, UI.
@@ -108,7 +110,10 @@ impl std::fmt::Display for SpriteError {
         match self {
             Self::Empty => write!(f, "the image has no pixels"),
             Self::TooLarge { width, height, max } => {
-                write!(f, "a {width}×{height} image exceeds the device's {max}-texel limit")
+                write!(
+                    f,
+                    "a {width}×{height} image exceeds the device's {max}-texel limit"
+                )
             }
             Self::WrongLength { expected, actual } => {
                 write!(f, "expected {expected} bytes of RGBA8, got {actual}")
@@ -154,17 +159,61 @@ struct SpriteInstance {
 
 impl SpriteInstance {
     const ATTRS: [wgpu::VertexAttribute; 11] = [
-        wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 16, shader_location: 1, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 32, shader_location: 2, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 48, shader_location: 3, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 64, shader_location: 4, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 80, shader_location: 5, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 96, shader_location: 6, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 112, shader_location: 7, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 128, shader_location: 8, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 144, shader_location: 9, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 160, shader_location: 10, format: wgpu::VertexFormat::Float32x4 },
+        wgpu::VertexAttribute {
+            offset: 0,
+            shader_location: 0,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 16,
+            shader_location: 1,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 32,
+            shader_location: 2,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 48,
+            shader_location: 3,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 64,
+            shader_location: 4,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 80,
+            shader_location: 5,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 96,
+            shader_location: 6,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 112,
+            shader_location: 7,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 128,
+            shader_location: 8,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 144,
+            shader_location: 9,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 160,
+            shader_location: 10,
+            format: wgpu::VertexFormat::Float32x4,
+        },
     ];
 
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -230,7 +279,11 @@ impl ImageName {
     /// The image at `path`, sampled by `filter`, with no normal map.
     #[must_use]
     pub fn new(path: &str, filter: SpriteFilter) -> Self {
-        Self { path: path.to_string(), filter, normal_map: None }
+        Self {
+            path: path.to_string(),
+            filter,
+            normal_map: None,
+        }
     }
 }
 
@@ -390,18 +443,25 @@ impl SpriteRenderer {
         let uniform = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
             count: None,
         };
         let lights_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Sprite Lights Layout"),
             entries: &[uniform(0), uniform(1), uniform(2), uniform(3)],
         });
-        let ambient = wgpu::util::DeviceExt::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
-            label: Some("Sprite Ambient"),
-            contents: bytemuck::cast_slice(&[1.0f32, 1.0, 1.0, 0.0]),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+        let ambient = wgpu::util::DeviceExt::create_buffer_init(
+            device,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("Sprite Ambient"),
+                contents: bytemuck::cast_slice(&[1.0f32, 1.0, 1.0, 0.0]),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            },
+        );
         let zeroed = |label: &str, size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -420,7 +480,11 @@ impl SpriteRenderer {
         });
         let lights = (
             no_lights.clone(),
-            Self::lights_group(device, &lights_layout, [&no_lights, &ambient, &occluder_edges, &occluder_ids]),
+            Self::lights_group(
+                device,
+                &lights_layout,
+                [&no_lights, &ambient, &occluder_edges, &occluder_ids],
+            ),
         );
         let (pipeline_world, overlay) =
             Self::build_pipelines(device, &layout, &lights_layout, color_format, depth_format);
@@ -554,7 +618,13 @@ impl SpriteRenderer {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) {
-        let (world, overlay) = Self::build_pipelines(device, &self.layout, &self.lights_layout, color_format, depth_format);
+        let (world, overlay) = Self::build_pipelines(
+            device,
+            &self.layout,
+            &self.lights_layout,
+            color_format,
+            depth_format,
+        );
         self.pipeline_world = world;
         self.overlay = overlay;
     }
@@ -582,7 +652,10 @@ impl SpriteRenderer {
         }
         let expected = width as usize * height as usize * 4;
         if rgba.len() != expected {
-            return Err(SpriteError::WrongLength { expected, actual: rgba.len() });
+            return Err(SpriteError::WrongLength {
+                expected,
+                actual: rgba.len(),
+            });
         }
         let id = u32::try_from(self.images.len()).map_err(|_| SpriteError::TooLarge {
             width,
@@ -590,10 +663,24 @@ impl SpriteRenderer {
             max,
         })?;
 
-        let view = Self::upload_texture(device, queue, rgba, width, height, wgpu::TextureFormat::Rgba8UnormSrgb, filter);
+        let view = Self::upload_texture(
+            device,
+            queue,
+            rgba,
+            width,
+            height,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            filter,
+        );
         let normal = self.flat_normal(device, queue);
         let bind_group = self.bind(device, &view, &normal, filter);
-        self.images.push(Image { bind_group, view, filter, size: [width, height], name: None });
+        self.images.push(Image {
+            bind_group,
+            view,
+            filter,
+            size: [width, height],
+            name: None,
+        });
         Ok(SpriteImageId(id))
     }
 
@@ -606,12 +693,22 @@ impl SpriteRenderer {
     ///
     /// [`SpriteError::Empty`] for an id this renderer did not hand out, [`SpriteError::WrongLength`]
     /// when `rgba` is not the image's own size.
-    pub fn update_rgba(&mut self, queue: &wgpu::Queue, image: SpriteImageId, rgba: &[u8]) -> Result<(), SpriteError> {
-        let Some(img) = self.images.get(image.0 as usize) else { return Err(SpriteError::Empty) };
+    pub fn update_rgba(
+        &mut self,
+        queue: &wgpu::Queue,
+        image: SpriteImageId,
+        rgba: &[u8],
+    ) -> Result<(), SpriteError> {
+        let Some(img) = self.images.get(image.0 as usize) else {
+            return Err(SpriteError::Empty);
+        };
         let [width, height] = img.size;
         let expected = width as usize * height as usize * 4;
         if rgba.len() != expected {
-            return Err(SpriteError::WrongLength { expected, actual: rgba.len() });
+            return Err(SpriteError::WrongLength {
+                expected,
+                actual: rgba.len(),
+            });
         }
         let levels = match img.filter {
             SpriteFilter::Linear => mip_chain(rgba, width, height),
@@ -620,10 +717,23 @@ impl SpriteRenderer {
         let texture = img.view.texture();
         let write = |level: u32, data: &[u8], w: u32, h: u32| {
             queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture, mip_level: level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: level,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
                 data,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
-                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: Some(h),
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
             );
         };
         write(0, rgba, width, height);
@@ -648,7 +758,11 @@ impl SpriteRenderer {
             SpriteFilter::Linear => mip_chain(rgba, width, height),
             SpriteFilter::Nearest => Vec::new(),
         };
-        let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+        let extent = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Sprite Image"),
             size: extent,
@@ -661,10 +775,23 @@ impl SpriteRenderer {
         });
         let write = |level: u32, data: &[u8], w: u32, h: u32| {
             queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: level,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
                 data,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
-                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: Some(h),
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
             );
         };
         write(0, rgba, width, height);
@@ -677,12 +804,28 @@ impl SpriteRenderer {
     /// The flat normal every image without a normal map is bound with, made the first time it is asked for.
     fn flat_normal(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
         self.flat_normal
-            .get_or_insert_with(|| Self::upload_texture(device, queue, &[128, 128, 255, 255], 1, 1, wgpu::TextureFormat::Rgba8Unorm, SpriteFilter::Nearest))
+            .get_or_insert_with(|| {
+                Self::upload_texture(
+                    device,
+                    queue,
+                    &[128, 128, 255, 255],
+                    1,
+                    1,
+                    wgpu::TextureFormat::Rgba8Unorm,
+                    SpriteFilter::Nearest,
+                )
+            })
             .clone()
     }
 
     /// An image's bind group: its colours, its sampler, its normal map.
-    fn bind(&self, device: &wgpu::Device, view: &wgpu::TextureView, normal: &wgpu::TextureView, filter: SpriteFilter) -> wgpu::BindGroup {
+    fn bind(
+        &self,
+        device: &wgpu::Device,
+        view: &wgpu::TextureView,
+        normal: &wgpu::TextureView,
+        filter: SpriteFilter,
+    ) -> wgpu::BindGroup {
         let sampler = match filter {
             SpriteFilter::Linear => &self.linear,
             SpriteFilter::Nearest => &self.nearest,
@@ -691,9 +834,18 @@ impl SpriteRenderer {
             label: Some("Sprite Image Bind Group"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(normal) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(normal),
+                },
             ],
         })
     }
@@ -720,12 +872,23 @@ impl SpriteRenderer {
         }
         let expected = width as usize * height as usize * 4;
         if rgba.len() != expected {
-            return Err(SpriteError::WrongLength { expected, actual: rgba.len() });
+            return Err(SpriteError::WrongLength {
+                expected,
+                actual: rgba.len(),
+            });
         }
         let Some(filter) = self.images.get(image.0 as usize).map(|i| i.filter) else {
             return Err(SpriteError::Empty);
         };
-        let normal = Self::upload_texture(device, queue, rgba, width, height, wgpu::TextureFormat::Rgba8Unorm, filter);
+        let normal = Self::upload_texture(
+            device,
+            queue,
+            rgba,
+            width,
+            height,
+            wgpu::TextureFormat::Rgba8Unorm,
+            filter,
+        );
         let view = self.images[image.0 as usize].view.clone();
         let bind_group = self.bind(device, &view, &normal, filter);
         self.images[image.0 as usize].bind_group = bind_group;
@@ -744,7 +907,9 @@ impl SpriteRenderer {
         image: SpriteImageId,
         bytes: &[u8],
     ) -> Result<(), SpriteError> {
-        let img = image::load_from_memory(bytes).map_err(|_| SpriteError::Invalid)?.to_rgba8();
+        let img = image::load_from_memory(bytes)
+            .map_err(|_| SpriteError::Invalid)?
+            .to_rgba8();
         let (w, h) = img.dimensions();
         self.set_normal_map_rgba(device, queue, image, img.as_raw(), w, h)
     }
@@ -760,7 +925,10 @@ impl SpriteRenderer {
     /// The image loaded under `name`, if one is.
     #[must_use]
     pub fn by_name(&self, name: &ImageName) -> Option<SpriteImageId> {
-        self.images.iter().position(|i| i.name.as_ref() == Some(name)).map(|i| SpriteImageId(i as u32))
+        self.images
+            .iter()
+            .position(|i| i.name.as_ref() == Some(name))
+            .map(|i| SpriteImageId(i as u32))
     }
 
     /// The name an image was loaded under, `None` for pixels loaded without one or an id from
@@ -816,7 +984,10 @@ impl SpriteRenderer {
             }
             let expected = image.width as usize * image.height as usize * 4;
             if image.rgba.len() != expected {
-                return Err(SpriteError::WrongLength { expected, actual: image.rgba.len() });
+                return Err(SpriteError::WrongLength {
+                    expected,
+                    actual: image.rgba.len(),
+                });
             }
         }
         let sizes: Vec<[u32; 2]> = images.iter().map(|i| [i.width, i.height]).collect();
@@ -824,7 +995,11 @@ impl SpriteRenderer {
         let Some(packed) = pack_atlas(&sizes, max) else {
             let widest = sizes.iter().map(|s| s[0]).max().unwrap_or(0);
             let tallest = sizes.iter().map(|s| s[1]).max().unwrap_or(0);
-            return Err(SpriteError::TooLarge { width: widest, height: tallest, max });
+            return Err(SpriteError::TooLarge {
+                width: widest,
+                height: tallest,
+                max,
+            });
         };
         let rgba = compose_atlas(images, &packed);
         let image = self.load_rgba(device, queue, &rgba, packed.width, packed.height, filter)?;
@@ -844,7 +1019,9 @@ impl SpriteRenderer {
         bytes: &[u8],
         filter: SpriteFilter,
     ) -> Result<SpriteImageId, SpriteError> {
-        let img = image::load_from_memory(bytes).map_err(|_| SpriteError::Invalid)?.to_rgba8();
+        let img = image::load_from_memory(bytes)
+            .map_err(|_| SpriteError::Invalid)?
+            .to_rgba8();
         let (w, h) = img.dimensions();
         self.load_rgba(device, queue, img.as_raw(), w, h, filter)
     }
@@ -870,7 +1047,8 @@ impl SpriteRenderer {
     /// node's image inside a node that clips (`ClipContent`, a scrolled list), with CSS's `border-radius` when
     /// it has one. `None` cuts nothing. World sprites ignore it. [`begin_frame`](Self::begin_frame) resets it.
     pub fn set_clip(&mut self, clip: Option<([Vec2; 2], Vec4)>) {
-        self.clip = clip.map(|([lo, hi], r)| ([lo.x, lo.y, hi.x, hi.y], r.max(Vec4::ZERO).to_array()));
+        self.clip =
+            clip.map(|([lo, hi], r)| ([lo.x, lo.y, hi.x, hi.y], r.max(Vec4::ZERO).to_array()));
     }
 
     /// The overlay layer the screen sprites queued next are drawn in: a UI node's layer (its
@@ -900,10 +1078,21 @@ impl SpriteRenderer {
             instance.clip_rect = rect;
             instance.clip_radii = radii;
         }
-        let list = if world { &mut self.world } else { &mut self.screen };
+        let list = if world {
+            &mut self.world
+        } else {
+            &mut self.screen
+        };
         let seq = list.len() as u32;
         let overlay = if world { 0 } else { self.overlay_layer };
-        list.push(Queued { image: sprite.image.0, layer: sprite.layer, overlay, depth, seq, instance });
+        list.push(Queued {
+            image: sprite.image.0,
+            layer: sprite.layer,
+            overlay,
+            depth,
+            seq,
+            instance,
+        });
     }
 
     /// Sorts this frame's quads, uploads them, and groups them into draws.
@@ -923,8 +1112,12 @@ impl SpriteRenderer {
             self.buffer = Self::instance_buffer(device, capacity);
             self.capacity = capacity;
         }
-        let instances: Vec<SpriteInstance> =
-            self.world.iter().chain(self.screen.iter()).map(|q| q.instance).collect();
+        let instances: Vec<SpriteInstance> = self
+            .world
+            .iter()
+            .chain(self.screen.iter())
+            .map(|q| q.instance)
+            .collect();
         queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&instances));
         self.runs_world = runs(&self.world, 0);
         self.runs_screen = runs(&self.screen, self.world.len() as u32);
@@ -957,9 +1150,17 @@ impl SpriteRenderer {
         occluders: &OccluderEdges,
     ) {
         let count = occluders.edges.len().min(MAX_OCCLUDER_EDGES);
-        queue.write_buffer(&self.ambient, 0, bytemuck::cast_slice(&[ambient.x, ambient.y, ambient.z, count as f32]));
+        queue.write_buffer(
+            &self.ambient,
+            0,
+            bytemuck::cast_slice(&[ambient.x, ambient.y, ambient.z, count as f32]),
+        );
         if count > 0 {
-            queue.write_buffer(&self.occluder_edges, 0, bytemuck::cast_slice(&occluders.edges[..count]));
+            queue.write_buffer(
+                &self.occluder_edges,
+                0,
+                bytemuck::cast_slice(&occluders.edges[..count]),
+            );
             let mut ids = occluders.ids[..count].to_vec();
             ids.resize(count.next_multiple_of(4), 0);
             queue.write_buffer(&self.occluder_ids, 0, bytemuck::cast_slice(&ids));
@@ -967,18 +1168,38 @@ impl SpriteRenderer {
         if self.lights.0 != *scene {
             self.lights = (
                 scene.clone(),
-                Self::lights_group(device, &self.lights_layout, [scene, &self.ambient, &self.occluder_edges, &self.occluder_ids]),
+                Self::lights_group(
+                    device,
+                    &self.lights_layout,
+                    [
+                        scene,
+                        &self.ambient,
+                        &self.occluder_edges,
+                        &self.occluder_ids,
+                    ],
+                ),
             );
         }
     }
 
-    fn lights_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, buffers: [&wgpu::Buffer; 4]) -> wgpu::BindGroup {
+    fn lights_group(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        buffers: [&wgpu::Buffer; 4],
+    ) -> wgpu::BindGroup {
         let entries: Vec<wgpu::BindGroupEntry<'_>> = buffers
             .iter()
             .enumerate()
-            .map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() })
+            .map(|(i, b)| wgpu::BindGroupEntry {
+                binding: i as u32,
+                resource: b.as_entire_binding(),
+            })
             .collect();
-        device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("Sprite Lights"), layout, entries: &entries })
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Sprite Lights"),
+            layout,
+            entries: &entries,
+        })
     }
 
     fn draw_runs(&self, pass: &mut wgpu::RenderPass<'_>, list: &[Run]) {
@@ -1009,7 +1230,12 @@ impl SpriteRenderer {
         format: wgpu::TextureFormat,
         layer: i32,
     ) {
-        let runs: Vec<Run> = self.runs_screen.iter().filter(|r| r.overlay == layer).cloned().collect();
+        let runs: Vec<Run> = self
+            .runs_screen
+            .iter()
+            .filter(|r| r.overlay == layer)
+            .cloned()
+            .collect();
         if runs.is_empty() {
             return;
         }
@@ -1035,17 +1261,30 @@ impl SpriteRenderer {
 /// The sprite's instance and its sort depth, or `None` if it draws nothing.
 ///
 /// Pure arithmetic, so the placement — the part with the sign errors — is testable without a GPU.
-fn place(sprite: &Sprite, model: Mat4, view_proj: Mat4, screen_size: Vec2) -> Option<(SpriteInstance, f32)> {
+fn place(
+    sprite: &Sprite,
+    model: Mat4,
+    view_proj: Mat4,
+    screen_size: Vec2,
+) -> Option<(SpriteInstance, f32)> {
     if !(sprite.size.x > 0.0 && sprite.size.y > 0.0) || sprite.color.w <= 0.0 {
         return None;
     }
     // Image-space corners, (0, 0) the top-left: TL, TR, BL, BR — the order the shader expects.
-    const CORNERS: [Vec2; 4] =
-        [Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0), Vec2::new(1.0, 1.0)];
+    const CORNERS: [Vec2; 4] = [
+        Vec2::new(0.0, 0.0),
+        Vec2::new(1.0, 0.0),
+        Vec2::new(0.0, 1.0),
+        Vec2::new(1.0, 1.0),
+    ];
     let mut corners = [[0.0f32; 4]; 4];
     let mut plane = [[0.0f32; 4]; 3];
     // A corner's offset from the anchor in image space (y down), turned clockwise as seen.
-    let (sin, cos) = if sprite.rotation == 0.0 { (0.0, 1.0) } else { sprite.rotation.sin_cos() };
+    let (sin, cos) = if sprite.rotation == 0.0 {
+        (0.0, 1.0)
+    } else {
+        sprite.rotation.sin_cos()
+    };
     let offset = |c: Vec2| {
         let o = (c - sprite.anchor) * sprite.size;
         Vec2::new(o.x * cos - o.y * sin, o.x * sin + o.y * cos)
@@ -1062,7 +1301,9 @@ fn place(sprite: &Sprite, model: Mat4, view_proj: Mat4, screen_size: Vec2) -> Op
             }
             // Where a lit sprite is, for its lights: a corner and the edges to its neighbours.
             plane = [
-                world[0].extend(if sprite.lit { 1.0 } else { 0.0 }).to_array(),
+                world[0]
+                    .extend(if sprite.lit { 1.0 } else { 0.0 })
+                    .to_array(),
                 (world[1] - world[0]).extend(0.0).to_array(),
                 (world[2] - world[0]).extend(0.0).to_array(),
             ];
@@ -1070,13 +1311,22 @@ fn place(sprite: &Sprite, model: Mat4, view_proj: Mat4, screen_size: Vec2) -> Op
             // NDC depth grows with distance under both of the engine's projections, so one key
             // serves perspective AND orthographic — where clip `w` is a constant 1 and would sort
             // nothing. Behind the camera counts as farthest; the clipper discards it anyway.
-            if anchor.w > 0.0 { anchor.z / anchor.w } else { f32::INFINITY }
+            if anchor.w > 0.0 {
+                anchor.z / anchor.w
+            } else {
+                f32::INFINITY
+            }
         }
         SpriteSpace::Screen { position } => {
             let size = Vec2::new(screen_size.x.max(1.0), screen_size.y.max(1.0));
             for (out, c) in corners.iter_mut().zip(CORNERS) {
                 let px = position + offset(c);
-                *out = [px.x / size.x * 2.0 - 1.0, 1.0 - px.y / size.y * 2.0, 0.0, 1.0];
+                *out = [
+                    px.x / size.x * 2.0 - 1.0,
+                    1.0 - px.y / size.y * 2.0,
+                    0.0,
+                    1.0,
+                ];
             }
             0.0
         }
@@ -1092,19 +1342,39 @@ fn place(sprite: &Sprite, model: Mat4, view_proj: Mat4, screen_size: Vec2) -> Op
         std::mem::swap(&mut v0, &mut v1);
     }
     let [world_origin, world_u, world_v] = plane;
-    Some((SpriteInstance { corners, uv: [u0, v0, u1, v1], color: sprite.color.to_array(), world_origin, world_u, world_v, clip_rect: NO_CLIP, clip_radii: [0.0; 4] }, depth))
+    Some((
+        SpriteInstance {
+            corners,
+            uv: [u0, v0, u1, v1],
+            color: sprite.color.to_array(),
+            world_origin,
+            world_u,
+            world_v,
+            clip_rect: NO_CLIP,
+            clip_radii: [0.0; 4],
+        },
+        depth,
+    ))
 }
 
 /// Layer, then far to near, then queue order.
 fn sort_world(list: &mut [Queued]) {
     list.sort_by(|a, b| {
-        a.layer.cmp(&b.layer).then(b.depth.total_cmp(&a.depth)).then(a.seq.cmp(&b.seq))
+        a.layer
+            .cmp(&b.layer)
+            .then(b.depth.total_cmp(&a.depth))
+            .then(a.seq.cmp(&b.seq))
     });
 }
 
 /// Layer, then queue order.
 fn sort_screen(list: &mut [Queued]) {
-    list.sort_by(|a, b| a.overlay.cmp(&b.overlay).then(a.layer.cmp(&b.layer)).then(a.seq.cmp(&b.seq)));
+    list.sort_by(|a, b| {
+        a.overlay
+            .cmp(&b.overlay)
+            .then(a.layer.cmp(&b.layer))
+            .then(a.seq.cmp(&b.seq))
+    });
 }
 
 /// Consecutive same-image stretches of a sorted list, offset by `base` into the buffer.
@@ -1114,7 +1384,12 @@ fn runs(list: &[Queued], base: u32) -> Vec<Run> {
         let i = base + i as u32;
         match out.last_mut() {
             Some(run) if run.image == q.image && run.overlay == q.overlay => run.end = i + 1,
-            _ => out.push(Run { image: q.image, overlay: q.overlay, start: i, end: i + 1 }),
+            _ => out.push(Run {
+                image: q.image,
+                overlay: q.overlay,
+                start: i,
+                end: i + 1,
+            }),
         }
     }
     out
@@ -1162,7 +1437,12 @@ impl PackedAtlas {
             .zip(sizes)
             .map(|(&[x, y], &size)| SpriteRegion {
                 image,
-                uv_rect: [x as f32 / w, y as f32 / h, (x + size[0]) as f32 / w, (y + size[1]) as f32 / h],
+                uv_rect: [
+                    x as f32 / w,
+                    y as f32 / h,
+                    (x + size[0]) as f32 / w,
+                    (y + size[1]) as f32 / h,
+                ],
                 size,
             })
             .collect()
@@ -1173,9 +1453,14 @@ impl PackedAtlas {
 /// `max` a side. `None` if they do not fit.
 fn pack_atlas(sizes: &[[u32; 2]], max: u32) -> Option<PackedAtlas> {
     let cell = |s: [u32; 2]| [s[0] + 2 * ATLAS_MARGIN, s[1] + 2 * ATLAS_MARGIN];
-    let area: u64 = sizes.iter().map(|&s| u64::from(cell(s)[0]) * u64::from(cell(s)[1])).sum();
+    let area: u64 = sizes
+        .iter()
+        .map(|&s| u64::from(cell(s)[0]) * u64::from(cell(s)[1]))
+        .sum();
     let widest = sizes.iter().map(|&s| cell(s)[0]).max().unwrap_or(1);
-    let mut width = ((area as f64).sqrt().ceil() as u32).max(widest).next_power_of_two();
+    let mut width = ((area as f64).sqrt().ceil() as u32)
+        .max(widest)
+        .next_power_of_two();
     let mut order: Vec<usize> = (0..sizes.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse((sizes[i][1], sizes[i][0])));
     while width <= max {
@@ -1230,12 +1515,20 @@ struct MipLevel {
 
 fn srgb_to_linear(c: u8) -> f32 {
     let c = f32::from(c) / 255.0;
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 fn linear_to_srgb(c: f32) -> u8 {
     let c = c.clamp(0.0, 1.0);
-    let s = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    let s = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
     (s * 255.0 + 0.5) as u8
 }
 
@@ -1269,13 +1562,21 @@ fn mip_chain(rgba: &[u8], width: u32, height: u32) -> Vec<MipLevel> {
                 }
                 for c in 0..3 {
                     // Wholly transparent: nothing weights it, so keep what is there for the next level's edge.
-                    let v = if alpha > 0.0 { sum[c] / alpha } else { sum_plain[c] / samples };
+                    let v = if alpha > 0.0 {
+                        sum[c] / alpha
+                    } else {
+                        sum_plain[c] / samples
+                    };
                     out.push(linear_to_srgb(v));
                 }
                 out.push((alpha / samples * 255.0 + 0.5) as u8);
             }
         }
-        levels.push(MipLevel { rgba: out, width: nw, height: nh });
+        levels.push(MipLevel {
+            rgba: out,
+            width: nw,
+            height: nh,
+        });
         (w, h) = (nw, nh);
     }
     levels
@@ -1306,7 +1607,11 @@ mod tests {
         let rgba = [255, 0, 0, 255, 0, 0, 0, 0];
         let level = &mip_chain(&rgba, 2, 1)[0];
         assert_eq!(&level.rgba[..3], &[255, 0, 0], "the colour survives");
-        assert!((i32::from(level.rgba[3]) - 128).abs() <= 1, "alpha {}", level.rgba[3]);
+        assert!(
+            (i32::from(level.rgba[3]) - 128).abs() <= 1,
+            "alpha {}",
+            level.rgba[3]
+        );
     }
 
     /// **Averaging is in linear light.** A black and white checker shrinks to what looks like its average,
@@ -1315,7 +1620,11 @@ mod tests {
     fn a_checker_shrinks_to_its_real_brightness() {
         let rgba = [0, 0, 0, 255, 255, 255, 255, 255];
         let level = &mip_chain(&rgba, 2, 1)[0];
-        assert!((i32::from(level.rgba[0]) - 188).abs() <= 1, "{}", level.rgba[0]);
+        assert!(
+            (i32::from(level.rgba[0]) - 188).abs() <= 1,
+            "{}",
+            level.rgba[0]
+        );
     }
 
     fn overlap(a: ([u32; 2], [u32; 2]), b: ([u32; 2], [u32; 2])) -> bool {
@@ -1328,7 +1637,9 @@ mod tests {
     /// Nothing overlaps, margins included, everything is inside, across a spread of sizes.
     #[test]
     fn an_atlas_packs_without_overlap() {
-        let sizes: Vec<[u32; 2]> = (0..40).map(|i| [8 + (i * 37) % 90, 8 + (i * 53) % 70]).collect();
+        let sizes: Vec<[u32; 2]> = (0..40)
+            .map(|i| [8 + (i * 37) % 90, 8 + (i * 53) % 70])
+            .collect();
         let packed = pack_atlas(&sizes, 4096).expect("fits");
         assert!(packed.width.is_power_of_two() && packed.height.is_power_of_two());
         for (i, (&at, &size)) in packed.at.iter().zip(&sizes).enumerate() {
@@ -1340,7 +1651,10 @@ mod tests {
             }
         }
         assert_eq!(pack_atlas(&[[5000, 5000]], 4096), None);
-        assert_eq!(pack_atlas(&[[3000, 3000], [3000, 3000], [3000, 3000]], 4096), None);
+        assert_eq!(
+            pack_atlas(&[[3000, 3000], [3000, 3000], [3000, 3000]], 4096),
+            None
+        );
     }
 
     /// Each image lands where its region says, and its edge is repeated into the margin.
@@ -1349,8 +1663,16 @@ mod tests {
         let red = [255u8, 0, 0, 255].repeat(4);
         let blue = [0u8, 0, 255, 255].repeat(9);
         let images = [
-            AtlasImage { rgba: &red, width: 2, height: 2 },
-            AtlasImage { rgba: &blue, width: 3, height: 3 },
+            AtlasImage {
+                rgba: &red,
+                width: 2,
+                height: 2,
+            },
+            AtlasImage {
+                rgba: &blue,
+                width: 3,
+                height: 3,
+            },
         ];
         let sizes = [[2, 2], [3, 3]];
         let packed = pack_atlas(&sizes, 256).unwrap();
@@ -1364,7 +1686,11 @@ mod tests {
         assert_eq!(at(rx, ry), [255, 0, 0, 255]);
         assert_eq!(at(rx + 1, ry + 1), [255, 0, 0, 255]);
         assert_eq!(at(bx + 2, by + 2), [0, 0, 255, 255]);
-        assert_eq!(at(rx - ATLAS_MARGIN, ry - ATLAS_MARGIN), [255, 0, 0, 255], "the margin repeats the edge");
+        assert_eq!(
+            at(rx - ATLAS_MARGIN, ry - ATLAS_MARGIN),
+            [255, 0, 0, 255],
+            "the margin repeats the edge"
+        );
         assert_eq!(at(bx + 2 + ATLAS_MARGIN, by), [0, 0, 255, 255]);
 
         let regions = packed.regions(&sizes, SpriteImageId(7));
@@ -1384,20 +1710,43 @@ mod tests {
     const SCREEN: Vec2 = Vec2::new(200.0, 100.0);
 
     fn ndc_to_px(c: [f32; 4]) -> Vec2 {
-        Vec2::new((c[0] / c[3] + 1.0) * 0.5 * SCREEN.x, (1.0 - c[1] / c[3]) * 0.5 * SCREEN.y)
+        Vec2::new(
+            (c[0] / c[3] + 1.0) * 0.5 * SCREEN.x,
+            (1.0 - c[1] / c[3]) * 0.5 * SCREEN.y,
+        )
     }
 
     /// Screen sprites land in pixels where the arithmetic says, with y flipped exactly once.
     #[test]
     fn a_screen_sprite_covers_its_pixel_box() {
-        let s = Sprite::screen(SpriteImageId(0), Vec2::new(20.0, 10.0), Vec2::new(50.0, 30.0));
+        let s = Sprite::screen(
+            SpriteImageId(0),
+            Vec2::new(20.0, 10.0),
+            Vec2::new(50.0, 30.0),
+        );
         let (inst, depth) = place(&s, Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap();
         assert_eq!(depth, 0.0);
         let px: Vec<Vec2> = inst.corners.iter().map(|&c| ndc_to_px(c)).collect();
-        assert!((px[0] - Vec2::new(50.0, 30.0)).length() < 1e-4, "top-left {:?}", px[0]);
-        assert!((px[1] - Vec2::new(70.0, 30.0)).length() < 1e-4, "top-right {:?}", px[1]);
-        assert!((px[2] - Vec2::new(50.0, 40.0)).length() < 1e-4, "bottom-left {:?}", px[2]);
-        assert!((px[3] - Vec2::new(70.0, 40.0)).length() < 1e-4, "bottom-right {:?}", px[3]);
+        assert!(
+            (px[0] - Vec2::new(50.0, 30.0)).length() < 1e-4,
+            "top-left {:?}",
+            px[0]
+        );
+        assert!(
+            (px[1] - Vec2::new(70.0, 30.0)).length() < 1e-4,
+            "top-right {:?}",
+            px[1]
+        );
+        assert!(
+            (px[2] - Vec2::new(50.0, 40.0)).length() < 1e-4,
+            "bottom-left {:?}",
+            px[2]
+        );
+        assert!(
+            (px[3] - Vec2::new(70.0, 40.0)).length() < 1e-4,
+            "bottom-right {:?}",
+            px[3]
+        );
         // In NDC the top must be ABOVE the bottom — the assertion a missing flip fails.
         assert!(inst.corners[0][1] > inst.corners[2][1]);
     }
@@ -1407,32 +1756,67 @@ mod tests {
     /// sprite turns the same way as seen from in front, in its own plane.
     #[test]
     fn rotation_turns_the_quad_clockwise_about_its_anchor() {
-        let line = Sprite::screen(SpriteImageId(0), Vec2::new(40.0, 4.0), Vec2::new(100.0, 100.0))
-            .with_anchor(Vec2::new(0.0, 0.5))
-            .with_rotation(std::f32::consts::FRAC_PI_2);
+        let line = Sprite::screen(
+            SpriteImageId(0),
+            Vec2::new(40.0, 4.0),
+            Vec2::new(100.0, 100.0),
+        )
+        .with_anchor(Vec2::new(0.0, 0.5))
+        .with_rotation(std::f32::consts::FRAC_PI_2);
         let (inst, _) = place(&line, Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap();
         let px: Vec<Vec2> = inst.corners.iter().map(|&c| ndc_to_px(c)).collect();
         // Top-left / top-right (image space) are now on the right of the line, 2 px off its axis.
-        assert!((px[0] - Vec2::new(102.0, 100.0)).length() < 1e-3, "top-left {:?}", px[0]);
-        assert!((px[1] - Vec2::new(102.0, 140.0)).length() < 1e-3, "top-right {:?}", px[1]);
-        assert!((px[2] - Vec2::new(98.0, 100.0)).length() < 1e-3, "bottom-left {:?}", px[2]);
-        assert!((px[3] - Vec2::new(98.0, 140.0)).length() < 1e-3, "bottom-right {:?}", px[3]);
+        assert!(
+            (px[0] - Vec2::new(102.0, 100.0)).length() < 1e-3,
+            "top-left {:?}",
+            px[0]
+        );
+        assert!(
+            (px[1] - Vec2::new(102.0, 140.0)).length() < 1e-3,
+            "top-right {:?}",
+            px[1]
+        );
+        assert!(
+            (px[2] - Vec2::new(98.0, 100.0)).length() < 1e-3,
+            "bottom-left {:?}",
+            px[2]
+        );
+        assert!(
+            (px[3] - Vec2::new(98.0, 140.0)).length() < 1e-3,
+            "bottom-right {:?}",
+            px[3]
+        );
         // Unturned, the same sprite is where it was.
-        let (flat, _) = place(&line.clone().with_rotation(0.0), Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap();
+        let (flat, _) = place(
+            &line.clone().with_rotation(0.0),
+            Mat4::IDENTITY,
+            Mat4::IDENTITY,
+            SCREEN,
+        )
+        .unwrap();
         assert!((ndc_to_px(flat.corners[1]) - Vec2::new(140.0, 98.0)).length() < 1e-3);
         // A world sprite, seen from +Z: its top-right corner turns from (1, 1) to (1, −1).
-        let card = Sprite::world(SpriteImageId(0), Vec2::new(2.0, 2.0)).with_rotation(std::f32::consts::FRAC_PI_2);
+        let card = Sprite::world(SpriteImageId(0), Vec2::new(2.0, 2.0))
+            .with_rotation(std::f32::consts::FRAC_PI_2);
         let (inst, _) = place(&card, Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap();
         let tr = Vec2::new(inst.corners[1][0], inst.corners[1][1]);
         assert!((tr - Vec2::new(1.0, -1.0)).length() < 1e-5, "{tr:?}");
-        assert!(inst.world_u[1] < -1.9, "the image's right runs down the world: {:?}", inst.world_u);
+        assert!(
+            inst.world_u[1] < -1.9,
+            "the image's right runs down the world: {:?}",
+            inst.world_u
+        );
     }
 
     /// The anchor moves the box by its fraction of the size, on each axis separately.
     #[test]
     fn the_anchor_is_a_fraction_of_the_size_per_axis() {
-        let s = Sprite::screen(SpriteImageId(0), Vec2::new(20.0, 10.0), Vec2::new(50.0, 30.0))
-            .with_anchor(Vec2::new(0.5, 1.0));
+        let s = Sprite::screen(
+            SpriteImageId(0),
+            Vec2::new(20.0, 10.0),
+            Vec2::new(50.0, 30.0),
+        )
+        .with_anchor(Vec2::new(0.5, 1.0));
         let (inst, _) = place(&s, Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap();
         // Centred horizontally (10 px left), standing on the point (10 px up).
         assert!((ndc_to_px(inst.corners[0]) - Vec2::new(40.0, 20.0)).length() < 1e-4);
@@ -1451,16 +1835,36 @@ mod tests {
         let (inst, _) = place(&s, model, Mat4::IDENTITY, SCREEN).unwrap();
         let p = |i: usize| Vec3::new(inst.corners[i][0], inst.corners[i][1], inst.corners[i][2]);
         // Centred: the 2×4 quad spans x ±1 (×3 scale = ±3) and y ±2, on the z = −5 plane.
-        assert!((p(0) - Vec3::new(7.0, 2.0, -5.0)).length() < 1e-5, "top-left {}", p(0));
-        assert!((p(3) - Vec3::new(13.0, -2.0, -5.0)).length() < 1e-5, "bottom-right {}", p(3));
+        assert!(
+            (p(0) - Vec3::new(7.0, 2.0, -5.0)).length() < 1e-5,
+            "top-left {}",
+            p(0)
+        );
+        assert!(
+            (p(3) - Vec3::new(13.0, -2.0, -5.0)).length() < 1e-5,
+            "bottom-right {}",
+            p(3)
+        );
 
         // A quarter turn about Z takes the image's top (+Y) to −X.
         let turned = Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2);
-        let (inst, _) = place(&s.with_anchor(Vec2::new(0.5, 0.0)), turned, Mat4::IDENTITY, SCREEN).unwrap();
+        let (inst, _) = place(
+            &s.with_anchor(Vec2::new(0.5, 0.0)),
+            turned,
+            Mat4::IDENTITY,
+            SCREEN,
+        )
+        .unwrap();
         let mid_top = (Vec4::from(inst.corners[0]) + Vec4::from(inst.corners[1])) * 0.5;
-        assert!(mid_top.truncate().length() < 1e-5, "the anchored top edge stays on the origin");
+        assert!(
+            mid_top.truncate().length() < 1e-5,
+            "the anchored top edge stays on the origin"
+        );
         let mid_bottom = (Vec4::from(inst.corners[2]) + Vec4::from(inst.corners[3])) * 0.5;
-        assert!((mid_bottom.x - 4.0).abs() < 1e-5, "the bottom swings to +X: {mid_bottom}");
+        assert!(
+            (mid_bottom.x - 4.0).abs() < 1e-5,
+            "the bottom swings to +X: {mid_bottom}"
+        );
     }
 
     /// Depth is a usable sort key under an orthographic camera, where clip `w` is constant.
@@ -1470,15 +1874,34 @@ mod tests {
         let view = Mat4::look_at_rh(Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO, Vec3::Y);
         let vp = proj * view;
         let s = Sprite::world(SpriteImageId(0), Vec2::ONE);
-        let at = |z: f32| place(&s, Mat4::from_translation(Vec3::new(0.0, 0.0, z)), vp, SCREEN).unwrap().1;
-        assert!(at(-3.0) > at(0.0) && at(0.0) > at(2.0), "farther must sort larger");
+        let at = |z: f32| {
+            place(
+                &s,
+                Mat4::from_translation(Vec3::new(0.0, 0.0, z)),
+                vp,
+                SCREEN,
+            )
+            .unwrap()
+            .1
+        };
+        assert!(
+            at(-3.0) > at(0.0) && at(0.0) > at(2.0),
+            "farther must sort larger"
+        );
     }
 
     #[test]
     fn flips_swap_the_uv_edges_and_leave_the_corners_alone() {
-        let s = Sprite::screen(SpriteImageId(0), Vec2::ONE, Vec2::ZERO).with_uv_rect([0.1, 0.2, 0.3, 0.4]);
+        let s = Sprite::screen(SpriteImageId(0), Vec2::ONE, Vec2::ZERO)
+            .with_uv_rect([0.1, 0.2, 0.3, 0.4]);
         let (plain, _) = place(&s, Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap();
-        let (flipped, _) = place(&s.with_flip(true, true), Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap();
+        let (flipped, _) = place(
+            &s.with_flip(true, true),
+            Mat4::IDENTITY,
+            Mat4::IDENTITY,
+            SCREEN,
+        )
+        .unwrap();
         assert_eq!(plain.uv, [0.1, 0.2, 0.3, 0.4]);
         assert_eq!(flipped.uv, [0.3, 0.4, 0.1, 0.2]);
         assert_eq!(plain.corners, flipped.corners);
@@ -1493,13 +1916,28 @@ mod tests {
         nan.size = Vec2::new(f32::NAN, 1.0);
         let clear = base.clone().with_color(Vec4::new(1.0, 1.0, 1.0, 0.0));
         let broken = Mat4::from_translation(Vec3::new(f32::INFINITY, 0.0, 0.0));
-        for (label, s, m) in [("zero size", &zero, Mat4::IDENTITY), ("NaN size", &nan, Mat4::IDENTITY), ("transparent", &clear, Mat4::IDENTITY), ("infinite transform", &base, broken)] {
-            assert!(place(s, m, Mat4::IDENTITY, SCREEN).is_none(), "{label} drew something");
+        for (label, s, m) in [
+            ("zero size", &zero, Mat4::IDENTITY),
+            ("NaN size", &nan, Mat4::IDENTITY),
+            ("transparent", &clear, Mat4::IDENTITY),
+            ("infinite transform", &base, broken),
+        ] {
+            assert!(
+                place(s, m, Mat4::IDENTITY, SCREEN).is_none(),
+                "{label} drew something"
+            );
         }
     }
 
     fn q(image: u32, layer: i32, depth: f32, seq: u32) -> Queued {
-        Queued { image, layer, overlay: 0, depth, seq, instance: SpriteInstance::default_zeroed() }
+        Queued {
+            image,
+            layer,
+            overlay: 0,
+            depth,
+            seq,
+            instance: SpriteInstance::default_zeroed(),
+        }
     }
 
     impl SpriteInstance {
@@ -1511,7 +1949,12 @@ mod tests {
     /// Layer beats depth, depth goes far to near, and equal keys keep queue order.
     #[test]
     fn world_sort_is_layer_then_far_to_near_then_queue_order() {
-        let mut list = vec![q(0, 1, 0.9, 0), q(1, 0, 0.2, 1), q(2, 0, 0.8, 2), q(3, 0, 0.2, 3)];
+        let mut list = vec![
+            q(0, 1, 0.9, 0),
+            q(1, 0, 0.2, 1),
+            q(2, 0, 0.8, 2),
+            q(3, 0, 0.2, 3),
+        ];
         sort_world(&mut list);
         let order: Vec<u32> = list.iter().map(|q| q.image).collect();
         assert_eq!(order, vec![2, 1, 3, 0]);
@@ -1529,13 +1972,33 @@ mod tests {
     /// paint order is the sort's and batching must not reorder it.
     #[test]
     fn runs_merge_neighbours_and_never_reorder() {
-        let list = vec![q(5, 0, 0.0, 0), q(5, 0, 0.0, 1), q(7, 0, 0.0, 2), q(5, 0, 0.0, 3)];
+        let list = vec![
+            q(5, 0, 0.0, 0),
+            q(5, 0, 0.0, 1),
+            q(7, 0, 0.0, 2),
+            q(5, 0, 0.0, 3),
+        ];
         assert_eq!(
             runs(&list, 10),
             vec![
-                Run { image: 5, overlay: 0, start: 10, end: 12 },
-                Run { image: 7, overlay: 0, start: 12, end: 13 },
-                Run { image: 5, overlay: 0, start: 13, end: 14 },
+                Run {
+                    image: 5,
+                    overlay: 0,
+                    start: 10,
+                    end: 12
+                },
+                Run {
+                    image: 7,
+                    overlay: 0,
+                    start: 12,
+                    end: 13
+                },
+                Run {
+                    image: 5,
+                    overlay: 0,
+                    start: 13,
+                    end: 14
+                },
             ]
         );
         assert!(runs(&[], 0).is_empty());
@@ -1544,9 +2007,13 @@ mod tests {
     /// A scene saved before images had normal maps reads as flat; one with a map keeps it.
     #[test]
     fn an_image_name_carries_its_normal_map_and_an_old_one_reads_flat() {
-        let old: ImageName = ron::from_str(r#"(path: "wall.png", filter: Linear)"#).expect("an old name reads");
+        let old: ImageName =
+            ron::from_str(r#"(path: "wall.png", filter: Linear)"#).expect("an old name reads");
         assert_eq!(old, ImageName::new("wall.png", SpriteFilter::Linear));
-        let mapped = ImageName { normal_map: Some("wall_n.png".into()), ..old.clone() };
+        let mapped = ImageName {
+            normal_map: Some("wall_n.png".into()),
+            ..old.clone()
+        };
         let back: ImageName = ron::from_str(&ron::to_string(&mapped).unwrap()).unwrap();
         assert_eq!(back.normal_map.as_deref(), Some("wall_n.png"));
         assert_ne!(back, old, "with a normal map, another image");
@@ -1564,7 +2031,10 @@ mod tests {
         assert_eq!(std::mem::offset_of!(SpriteInstance, clip_radii), 160);
         // The vertex layout says the same, attribute by attribute.
         for (i, attr) in SpriteInstance::ATTRS.iter().enumerate() {
-            assert_eq!((attr.offset, attr.shader_location), (16 * i as u64, i as u32));
+            assert_eq!(
+                (attr.offset, attr.shader_location),
+                (16 * i as u64, i as u32)
+            );
         }
     }
 }

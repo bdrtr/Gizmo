@@ -303,5 +303,12 @@ fn full_step(c: &mut Criterion) {
     g.finish();
 }
 
-criterion_group!(benches, broadphase, dense_contacts, solver, joints, full_step);
+criterion_group!(
+    benches,
+    broadphase,
+    dense_contacts,
+    solver,
+    joints,
+    full_step
+);
 criterion_main!(benches);

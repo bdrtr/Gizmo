@@ -29,7 +29,9 @@ use gizmo_core::entity::Entity;
 use gizmo_core::world::World;
 use gizmo_math::Vec3;
 use gizmo_physics_core::{Collider, Transform};
-use gizmo_physics_rigid::components::{Breakable, Explosion, ExplosionFalloff, RigidBody, Velocity};
+use gizmo_physics_rigid::components::{
+    Breakable, Explosion, ExplosionFalloff, RigidBody, Velocity,
+};
 use gizmo_physics_rigid::system::physics_explosion_system;
 
 /// A blast at the origin that reaches 10 m and carries far more damage than the breakables
@@ -289,7 +291,11 @@ fn shatter_lone_cube(filler: usize) -> (u32, Vec<[f32; 3]>) {
     for _ in 0..filler {
         world.spawn();
     }
-    let e = spawn_breakable(&mut world, Collider::box_collider(Vec3::splat(0.5)), BODY_POS);
+    let e = spawn_breakable(
+        &mut world,
+        Collider::box_collider(Vec3::splat(0.5)),
+        BODY_POS,
+    );
 
     blast_once(&mut world);
     assert!(!world.is_alive(e), "the cube must have shattered");
@@ -381,7 +387,11 @@ fn the_box_path_is_bit_identical() {
         Collider::box_collider(Vec3::splat(0.5)),
         Vec3::new(2.0, 0.0, 0.0),
     );
-    assert_eq!(e.id(), 0, "the pinned values below are entity id 0's pattern");
+    assert_eq!(
+        e.id(),
+        0,
+        "the pinned values below are entity id 0's pattern"
+    );
 
     blast_once(&mut world);
     assert!(!world.is_alive(e));
@@ -436,7 +446,11 @@ fn a_recycled_id_breakable_shatters_instead_of_outliving_its_own_debris() {
     world.despawn(throwaway);
 
     let e = spawn_breakable(&mut world, Collider::sphere(0.5), Vec3::new(2.0, 0.0, 0.0));
-    assert_eq!(e.id(), throwaway.id(), "sanity: the allocator recycled the id");
+    assert_eq!(
+        e.id(),
+        throwaway.id(),
+        "sanity: the allocator recycled the id"
+    );
     assert_ne!(
         e.generation(),
         0,
@@ -478,7 +492,11 @@ fn a_recycled_id_explosion_fires_once_and_then_despawns() {
 
     // The blast lands on the recycled id.
     let blast = world.spawn();
-    assert_eq!(blast.id(), throwaway.id(), "sanity: the allocator recycled the id");
+    assert_eq!(
+        blast.id(),
+        throwaway.id(),
+        "sanity: the allocator recycled the id"
+    );
     assert_ne!(blast.generation(), 0, "sanity: bumped generation");
     world.add_component(
         blast,
@@ -522,7 +540,9 @@ fn a_recycled_id_explosion_fires_once_and_then_despawns() {
 /// fixture, is needed to reach the branch.
 #[test]
 fn a_recycled_id_breakable_still_takes_contact_damage() {
-    use gizmo_physics_core::{BodyHandle, CollisionEvent, CollisionEventType, ContactPoint, ContactPoints};
+    use gizmo_physics_core::{
+        BodyHandle, CollisionEvent, CollisionEventType, ContactPoint, ContactPoints,
+    };
     use gizmo_physics_rigid::system::physics_fracture_system;
     use gizmo_physics_rigid::PhysicsWorld;
 
@@ -531,7 +551,11 @@ fn a_recycled_id_breakable_still_takes_contact_damage() {
     let throwaway = world.spawn();
     world.despawn(throwaway);
     let e = spawn_breakable(&mut world, Collider::sphere(0.5), Vec3::ZERO);
-    assert_eq!(e.id(), throwaway.id(), "sanity: the allocator recycled the id");
+    assert_eq!(
+        e.id(),
+        throwaway.id(),
+        "sanity: the allocator recycled the id"
+    );
     assert_ne!(e.generation(), 0, "sanity: bumped generation");
 
     // A SECOND breakable, also on a recycled slot, so the event pair can be filled both ways.

@@ -35,9 +35,9 @@
 //! the next frame. Nothing in the editor can do that today — the inspector has no delete button
 //! for a material — but a game that removes one by hand should remove the description with it.
 
-use gizmo_core::Entity;
 use crate::components::{Material, MaterialDesc};
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 
 /// The description as this pass last left it — what tells "the game edited the description" from
 /// "the game edited the material", since after either edit the two simply differ.
@@ -62,7 +62,11 @@ enum Sync {
 /// A description that differs from the last synced one was edited by the game, and wins — even
 /// if the material was edited in the same frame. Otherwise a material that differs from its
 /// description was edited, and its description follows.
-fn decide(material: &MaterialDesc, desc: Option<&MaterialDesc>, synced: Option<&MaterialDesc>) -> Sync {
+fn decide(
+    material: &MaterialDesc,
+    desc: Option<&MaterialDesc>,
+    synced: Option<&MaterialDesc>,
+) -> Sync {
     match (desc, synced) {
         (Some(d), Some(s)) if d != s => Sync::TakeDescription(d.clone()),
         (Some(d), _) if d == material => match synced {
@@ -119,7 +123,10 @@ pub fn sync_material_descriptions(world: &mut World) {
     {
         let descs = world.query::<&MaterialDesc>();
         let synced = world.query::<&SyncedDesc>();
-        let changed = world.query_since::<(Entity, &Material), Or<Changed<Material>, Changed<MaterialDesc>>>(since);
+        let changed = world
+            .query_since::<(Entity, &Material), Or<Changed<Material>, Changed<MaterialDesc>>>(
+                since,
+            );
         for (entity, material) in changed.iter() {
             let live = MaterialDesc::from(material);
             match decide(&live, descs.get(entity), synced.get(entity).map(|s| &s.0)) {
@@ -128,7 +135,10 @@ pub fn sync_material_descriptions(world: &mut World) {
             }
         }
     }
-    world.insert_resource(MaterialSyncTick { world: world.id(), tick: now });
+    world.insert_resource(MaterialSyncTick {
+        world: world.id(),
+        tick: now,
+    });
     if decided.is_empty() {
         return;
     }
@@ -164,7 +174,10 @@ pub fn sync_material_descriptions(world: &mut World) {
             }
         }
     }
-    tracing::debug!(count, "[Material] material and description brought together");
+    tracing::debug!(
+        count,
+        "[Material] material and description brought together"
+    );
 }
 
 /// Build a [`Material`] for every entity that carries a [`MaterialDesc`] and no material — which
@@ -177,7 +190,9 @@ pub fn sync_material_descriptions(world: &mut World) {
 pub fn resolve_material_descriptions(world: &mut World, renderer: &crate::Renderer) {
     let pending: Vec<(u32, MaterialDesc)> = {
         let materials = world.query::<&Material>();
-        world.query::<(Entity, &MaterialDesc)>().iter()
+        world
+            .query::<(Entity, &MaterialDesc)>()
+            .iter()
             .filter(|(entity, _)| materials.get(*entity).is_none())
             .map(|(entity, desc)| (entity.id(), desc.clone()))
             .collect()
@@ -192,7 +207,10 @@ pub fn resolve_material_descriptions(world: &mut World, renderer: &crate::Render
         // map draws one when it opens. What will not load is warned about and neutral.
         let bind_group = renderer.material_bind_group(desc.texture_source.as_deref(), &desc.maps);
         if let Some(e) = world.get_entity(entity) {
-            let bound = BoundSources { texture_source: desc.texture_source.clone(), maps: desc.maps.clone() };
+            let bound = BoundSources {
+                texture_source: desc.texture_source.clone(),
+                maps: desc.maps.clone(),
+            };
             world.add_component(e, desc.into_material(bind_group));
             world.add_component(e, bound);
         }
@@ -245,9 +263,15 @@ pub fn rebind_changed_materials(world: &mut World, renderer: &crate::Renderer) {
         let bound = world.query::<&BoundSources>();
         let mut adopt = Vec::new();
         let mut changed = Vec::new();
-        let candidates = world.query_since::<(Entity, &Material), Or<Changed<Material>, Without<BoundSources>>>(since);
+        let candidates = world
+            .query_since::<(Entity, &Material), Or<Changed<Material>, Without<BoundSources>>>(
+                since,
+            );
         for (entity, material) in candidates.iter() {
-            let now = BoundSources { texture_source: material.texture_source.clone(), maps: material.maps.clone() };
+            let now = BoundSources {
+                texture_source: material.texture_source.clone(),
+                maps: material.maps.clone(),
+            };
             match bound.get(entity) {
                 // Seen for the first time with maps its bind group was not built from: built again.
                 None if !material.maps_are_bound() => changed.push((entity, now)),
@@ -258,17 +282,26 @@ pub fn rebind_changed_materials(world: &mut World, renderer: &crate::Renderer) {
         }
         (adopt, changed)
     };
-    world.insert_resource(MaterialRebindTick { world: world.id(), tick: now });
+    world.insert_resource(MaterialRebindTick {
+        world: world.id(),
+        tick: now,
+    });
     // A material seen for the first time that names no texture may still be drawn over one this
     // renderer loaded or generated — built as `Material::new(renderer.load_texture(path)?)`. Its
     // bind group says which; naming it here is what a save writes, so the material comes back
     // textured instead of white. The bind group stays as it is.
-    let assets = renderer.asset_manager.read().unwrap_or_else(|p| p.into_inner());
+    let assets = renderer
+        .asset_manager
+        .read()
+        .unwrap_or_else(|p| p.into_inner());
     let adopt: Vec<(Entity, BoundSources)> = adopt
         .into_iter()
         .map(|(entity, mut sources)| {
             if sources.texture_source.is_none() && sources.maps.is_empty() {
-                let named = world.query::<&Material>().get(entity).and_then(|m| assets.texture_source_of(&m.bind_group));
+                let named = world
+                    .query::<&Material>()
+                    .get(entity)
+                    .and_then(|m| assets.texture_source_of(&m.bind_group));
                 if let Some(name) = named {
                     sources.texture_source = Some(name);
                 }
@@ -292,7 +325,8 @@ pub fn rebind_changed_materials(world: &mut World, renderer: &crate::Renderer) {
     }
     let count = changed.len();
     for (entity, sources) in changed {
-        let bind_group = renderer.material_bind_group(sources.texture_source.as_deref(), &sources.maps);
+        let bind_group =
+            renderer.material_bind_group(sources.texture_source.as_deref(), &sources.maps);
         if let Some(mut material) = world.query_mut::<&mut Material>().get_mut(entity) {
             material.bind_group = bind_group;
             // Built from its sources, so its base colour is its own texture: no pool layer any more.
@@ -350,7 +384,10 @@ mod tests {
 
         let text = ron::to_string(&desc).expect("serialize");
         let back: MaterialDesc = ron::from_str(&text).expect("deserialize");
-        assert_eq!(back, desc, "a field was lost or changed on the way through RON");
+        assert_eq!(
+            back, desc,
+            "a field was lost or changed on the way through RON"
+        );
     }
 
     /// An untextured material is a legitimate description, and must not round-trip into `Some("")`
@@ -428,13 +465,20 @@ mod tests {
             }
         }
         text.replace_range(start..end, "");
-        assert!(!text.contains("normal_scale"), "the cut left part of the maps: {text}");
+        assert!(
+            !text.contains("normal_scale"),
+            "the cut left part of the maps: {text}"
+        );
         let old: MaterialDesc = ron::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
         assert_eq!(old.maps, crate::components::MaterialMaps::default());
 
-        let partial: crate::components::MaterialMaps = ron::from_str("(normal: Some(\"n.png\"))").expect("one field");
+        let partial: crate::components::MaterialMaps =
+            ron::from_str("(normal: Some(\"n.png\"))").expect("one field");
         assert_eq!(partial.normal.as_deref(), Some("n.png"));
-        assert_eq!((partial.normal_scale, partial.occlusion_strength), (1.0, 1.0));
+        assert_eq!(
+            (partial.normal_scale, partial.occlusion_strength),
+            (1.0, 1.0)
+        );
     }
 
     /// The emissive factor shines through the emissive map only: without one the slot is white, and
@@ -442,12 +486,21 @@ mod tests {
     #[test]
     fn the_emissive_factor_needs_an_emissive_map() {
         let factor = gizmo_math::Vec3::new(1.0, 0.5, 0.25);
-        let mut maps = crate::components::MaterialMaps { emissive_factor: factor, ..Default::default() };
+        let mut maps = crate::components::MaterialMaps {
+            emissive_factor: factor,
+            ..Default::default()
+        };
         assert_eq!(maps.params().emissive_and_normal_scale[..3], [0.0; 3]);
         maps.emissive = Some("glow.png".to_string());
-        assert_eq!(maps.params().emissive_and_normal_scale[..3], [1.0, 0.5, 0.25]);
+        assert_eq!(
+            maps.params().emissive_and_normal_scale[..3],
+            [1.0, 0.5, 0.25]
+        );
         let neutral = crate::components::MaterialMaps::default().params();
-        assert_eq!(bytemuck::bytes_of(&neutral), bytemuck::bytes_of(&crate::gpu_types::MaterialParams::default()));
+        assert_eq!(
+            bytemuck::bytes_of(&neutral),
+            bytemuck::bytes_of(&crate::gpu_types::MaterialParams::default())
+        );
     }
 }
 
@@ -457,10 +510,16 @@ mod decide_tests {
     use crate::components::MaterialDesc;
 
     fn red() -> MaterialDesc {
-        MaterialDesc { albedo: gizmo_math::Vec4::new(1.0, 0.0, 0.0, 1.0), ..Default::default() }
+        MaterialDesc {
+            albedo: gizmo_math::Vec4::new(1.0, 0.0, 0.0, 1.0),
+            ..Default::default()
+        }
     }
     fn green() -> MaterialDesc {
-        MaterialDesc { albedo: gizmo_math::Vec4::new(0.0, 1.0, 0.0, 1.0), ..Default::default() }
+        MaterialDesc {
+            albedo: gizmo_math::Vec4::new(0.0, 1.0, 0.0, 1.0),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -475,22 +534,30 @@ mod decide_tests {
 
     #[test]
     fn an_edited_description_wins() {
-        assert_eq!(decide(&red(), Some(&green()), Some(&red())), Sync::TakeDescription(green()));
+        assert_eq!(
+            decide(&red(), Some(&green()), Some(&red())),
+            Sync::TakeDescription(green())
+        );
     }
 
     #[test]
     fn an_edited_material_wins() {
-        assert_eq!(decide(&green(), Some(&red()), Some(&red())), Sync::TakeMaterial(green()));
+        assert_eq!(
+            decide(&green(), Some(&red()), Some(&red())),
+            Sync::TakeMaterial(green())
+        );
     }
 
     /// A description loaded with a scene and a material resolved from it agree but were never
     /// synced: remember them, nothing to apply.
     #[test]
     fn a_resolved_pair_is_remembered() {
-        assert_eq!(decide(&red(), Some(&red()), None), Sync::TakeMaterial(red()));
+        assert_eq!(
+            decide(&red(), Some(&red()), None),
+            Sync::TakeMaterial(red())
+        );
     }
 }
-
 
 /// Pixels a game writes into a texture of its own while it runs — three.js's `DataTexture` with
 /// `needsUpdate`: a fog-of-war grid its water shader reads, anything it computes — from code that has no
@@ -517,7 +584,12 @@ impl TextureWrite {
     /// `rgba` (`width × height × 4` bytes) into the texture called `key`.
     #[must_use]
     pub fn new(key: impl Into<String>, width: u32, height: u32, rgba: Vec<u8>) -> Self {
-        Self { key: key.into(), width, height, rgba }
+        Self {
+            key: key.into(),
+            width,
+            height,
+            rgba,
+        }
     }
 }
 
@@ -525,15 +597,25 @@ impl TextureWrite {
 /// A texture made (again) — its first write, or a new size — has the materials naming it built again over it;
 /// a write the renderer refuses is logged and dropped, and the rest still land.
 pub fn apply_texture_writes(world: &mut World, renderer: &crate::Renderer) {
-    let Some(mut writes) = world.get_resource_mut::<TextureWrites>() else { return };
+    let Some(mut writes) = world.get_resource_mut::<TextureWrites>() else {
+        return;
+    };
     let list = std::mem::take(&mut writes.0);
     drop(writes);
     for w in list {
         match renderer.write_data_texture(&w.key, &w.rgba, w.width, w.height) {
             Ok(false) => {}
             Ok(true) => {
-                let names = |m: &Material| m.texture_source.as_deref() == Some(w.key.as_str()) || format!("{:?}", m.maps).contains(&format!("{:?}", w.key));
-                let ids: Vec<Entity> = world.query::<(Entity, &Material)>().iter().filter(|(_, m)| names(m)).map(|(e, _)| e).collect();
+                let names = |m: &Material| {
+                    m.texture_source.as_deref() == Some(w.key.as_str())
+                        || format!("{:?}", m.maps).contains(&format!("{:?}", w.key))
+                };
+                let ids: Vec<Entity> = world
+                    .query::<(Entity, &Material)>()
+                    .iter()
+                    .filter(|(_, m)| names(m))
+                    .map(|(e, _)| e)
+                    .collect();
                 for e in ids {
                     if let Some(mut m) = world.query_mut::<&mut Material>().get_mut(e) {
                         let bg = renderer.material_bind_group(m.texture_source.as_deref(), &m.maps);
@@ -541,7 +623,9 @@ pub fn apply_texture_writes(world: &mut World, renderer: &crate::Renderer) {
                     }
                 }
             }
-            Err(error) => tracing::warn!(key = %w.key, %error, "[Material] a texture write was refused"),
+            Err(error) => {
+                tracing::warn!(key = %w.key, %error, "[Material] a texture write was refused")
+            }
         }
     }
 }

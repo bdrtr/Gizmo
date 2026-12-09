@@ -16,21 +16,43 @@ use gizmo_physics_core::{BodyHandle, Collider, Transform};
 use gizmo_physics_rigid::{PhysicsWorld, RigidBody, Velocity};
 
 fn material(restitution: f32) -> PhysicsMaterial {
-    PhysicsMaterial { restitution, static_friction: 0.5, dynamic_friction: 0.5, restitution_combine: CombineMode::Max, ..Default::default() }
+    PhysicsMaterial {
+        restitution,
+        static_friction: 0.5,
+        dynamic_friction: 0.5,
+        restitution_combine: CombineMode::Max,
+        ..Default::default()
+    }
 }
 
 /// A 1 kg body of `shape` turned `tilt` about z, 3 m over a floor, falling at `speed` with a third
 /// of it sideways, in a world without gravity at `hz`. The floor is a box whose top is at 0.
 fn dropped(hz: u32, shape: Collider, tilt: f32, speed: f32, restitution: f32) -> PhysicsWorld {
-    let mut w = PhysicsWorld::new().with_gravity(Vec3::ZERO).with_substep_rate(hz).unwrap();
+    let mut w = PhysicsWorld::new()
+        .with_gravity(Vec3::ZERO)
+        .with_substep_rate(hz)
+        .unwrap();
     let c = shape.with_material(material(restitution));
     let mut rb = RigidBody::new(1.0, false);
     rb.update_inertia_from_collider(&c);
     let mut t = Transform::new(Vec3::new(0.0, 3.0, 0.0));
     t.rotation = Quat::from_rotation_z(tilt);
-    w.add_body(BodyHandle::from_id(0), rb, t, Velocity::new(Vec3::new(speed * 0.3, -speed, 0.0)), c);
-    let floor = Collider::box_collider(Vec3::new(50.0, 0.5, 50.0)).with_material(material(restitution));
-    w.add_body(BodyHandle::from_id(1), RigidBody::new_static(), Transform::new(Vec3::new(0.0, -0.5, 0.0)), Velocity::default(), floor);
+    w.add_body(
+        BodyHandle::from_id(0),
+        rb,
+        t,
+        Velocity::new(Vec3::new(speed * 0.3, -speed, 0.0)),
+        c,
+    );
+    let floor =
+        Collider::box_collider(Vec3::new(50.0, 0.5, 50.0)).with_material(material(restitution));
+    w.add_body(
+        BodyHandle::from_id(1),
+        RigidBody::new_static(),
+        Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+        Velocity::default(),
+        floor,
+    );
     w
 }
 
@@ -56,19 +78,34 @@ fn a_box_struck_on_its_corner_turns_as_a_rigid_impact_does() {
     let inertia = (4.0 * half.x * half.x + 4.0 * half.y * half.y) / 12.0;
     let corner = Quat::from_rotation_z(tilt) * Vec3::new(-half.x, -half.y, 0.0);
     let (rx, ry) = (corner.x, corner.y);
-    let k = [[1.0 + ry * ry / inertia, -rx * ry / inertia], [-rx * ry / inertia, 1.0 + rx * rx / inertia]];
+    let k = [
+        [1.0 + ry * ry / inertia, -rx * ry / inertia],
+        [-rx * ry / inertia, 1.0 + rx * rx / inertia],
+    ];
     let det = k[0][0] * k[1][1] - k[0][1] * k[1][0];
     // A fast pair at each of these: the corner meets the floor where it is held.
     for (hz, speed) in [(60, 60.0f32), (60, 200.0), (240, 200.0)] {
         let v = Vec3::new(speed * 0.3, -speed, 0.0);
-        let j = Vec3::new(k[1][1] * -v.x - k[0][1] * -v.y, -k[1][0] * -v.x + k[0][0] * -v.y, 0.0) / det;
+        let j = Vec3::new(
+            k[1][1] * -v.x - k[0][1] * -v.y,
+            -k[1][0] * -v.x + k[0][0] * -v.y,
+            0.0,
+        ) / det;
         assert!(j.x.abs() <= 0.5 * j.y, "premise: the corner sticks");
         let expected = (v + j, (rx * j.y - ry * j.x) / inertia);
         let mut w = dropped(hz, Collider::box_collider(half), tilt, speed, 0.0);
         let (linear, angular) = after_first_impact(&mut w, hz, speed);
         let at = format!("{hz} Hz, {speed} m/s");
-        assert!((linear - expected.0).length() < 0.01 * speed, "{at}: leaves the floor at {linear:?}, a rigid impact at {:?}", expected.0);
-        assert!((angular.z - expected.1).abs() < 0.01 * expected.1.abs(), "{at}: turns {angular:?}, a rigid impact {}", expected.1);
+        assert!(
+            (linear - expected.0).length() < 0.01 * speed,
+            "{at}: leaves the floor at {linear:?}, a rigid impact at {:?}",
+            expected.0
+        );
+        assert!(
+            (angular.z - expected.1).abs() < 0.01 * expected.1.abs(),
+            "{at}: turns {angular:?}, a rigid impact {}",
+            expected.1
+        );
     }
 }
 
@@ -77,11 +114,27 @@ fn a_box_struck_on_its_corner_turns_as_a_rigid_impact_does() {
 #[test]
 fn a_capsule_landing_end_first_bounces_alike_at_every_rate() {
     for speed in [20.0f32, 60.0, 200.0] {
-        let fine = after_first_impact(&mut dropped(960, Collider::capsule(0.1, 0.4), 0.4, speed, 0.5), 960, speed);
+        let fine = after_first_impact(
+            &mut dropped(960, Collider::capsule(0.1, 0.4), 0.4, speed, 0.5),
+            960,
+            speed,
+        );
         for hz in [60, 240] {
-            let (linear, angular) = after_first_impact(&mut dropped(hz, Collider::capsule(0.1, 0.4), 0.4, speed, 0.5), hz, speed);
-            assert!((linear - fine.0).length() < 0.02 * speed, "{hz} Hz, {speed} m/s: bounces at {linear:?}, at 960 Hz {:?}", fine.0);
-            assert!((angular - fine.1).length() < 0.02 * fine.1.length(), "{hz} Hz, {speed} m/s: turns {angular:?}, at 960 Hz {:?}", fine.1);
+            let (linear, angular) = after_first_impact(
+                &mut dropped(hz, Collider::capsule(0.1, 0.4), 0.4, speed, 0.5),
+                hz,
+                speed,
+            );
+            assert!(
+                (linear - fine.0).length() < 0.02 * speed,
+                "{hz} Hz, {speed} m/s: bounces at {linear:?}, at 960 Hz {:?}",
+                fine.0
+            );
+            assert!(
+                (angular - fine.1).length() < 0.02 * fine.1.length(),
+                "{hz} Hz, {speed} m/s: turns {angular:?}, at 960 Hz {:?}",
+                fine.1
+            );
         }
     }
 }
@@ -93,7 +146,14 @@ fn a_capsule_landing_end_first_bounces_alike_at_every_rate() {
 /// went through (2026-11-26, before `held_turning`).
 #[test]
 fn a_turning_impact_does_not_end_in_the_floor() {
-    for (what, shape, rest) in [("box", Collider::box_collider(Vec3::new(0.5, 0.2, 0.3)), 0.2f32), ("capsule", Collider::capsule(0.1, 0.4), 0.1)] {
+    for (what, shape, rest) in [
+        (
+            "box",
+            Collider::box_collider(Vec3::new(0.5, 0.2, 0.3)),
+            0.2f32,
+        ),
+        ("capsule", Collider::capsule(0.1, 0.4), 0.1),
+    ] {
         for restitution in [0.0, 0.5] {
             for speed in [20.0f32, 60.0, 200.0] {
                 for hz in [60, 240] {
@@ -132,7 +192,12 @@ fn a_spinning_box_or_capsule_does_not_go_into_a_hill() {
         }
         Collider::trimesh(v, idx)
     };
-    let field = Collider::heightfield((0..=n).flat_map(|_| (0..=n).map(|x| hill(at(x)))).collect(), n + 1, n + 1, Vec3::new(0.5, 1.0, 0.5));
+    let field = Collider::heightfield(
+        (0..=n).flat_map(|_| (0..=n).map(|x| hill(at(x)))).collect(),
+        n + 1,
+        n + 1,
+        Vec3::new(0.5, 1.0, 0.5),
+    );
     let mut seed = 5u32;
     let mut u = || {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -143,12 +208,23 @@ fn a_spinning_box_or_capsule_does_not_go_into_a_hill() {
         for hz in [60, 240] {
             for _ in 0..100 {
                 let (speed, size) = (20.0 + 600.0 * u() * u(), 0.05 + 0.25 * u());
-                let shape = if u() < 0.5 { Collider::box_collider(Vec3::new(size, size * 0.6, size * 0.4)) } else { Collider::capsule(size * 0.4, size) };
-                let turn = Quat::from_euler(gizmo_math::EulerRot::XYZ, 6.3 * u(), 6.3 * u(), 6.3 * u());
+                let shape = if u() < 0.5 {
+                    Collider::box_collider(Vec3::new(size, size * 0.6, size * 0.4))
+                } else {
+                    Collider::capsule(size * 0.4, size)
+                };
+                let turn =
+                    Quat::from_euler(gizmo_math::EulerRot::XYZ, 6.3 * u(), 6.3 * u(), 6.3 * u());
                 let spin = Vec3::new(u() - 0.5, u() - 0.5, u() - 0.5) * 100.0;
                 let from = Vec3::new(-9.0 + u(), size + 0.05 + 2.0 * u(), u());
                 let mut w = PhysicsWorld::new().with_substep_rate(hz).unwrap();
-                w.add_body(BodyHandle::from_id(1), RigidBody::new_static(), Transform::new(Vec3::ZERO), Velocity::default(), ground.clone());
+                w.add_body(
+                    BodyHandle::from_id(1),
+                    RigidBody::new_static(),
+                    Transform::new(Vec3::ZERO),
+                    Velocity::default(),
+                    ground.clone(),
+                );
                 let mut rb = RigidBody::new(1.0, true);
                 rb.update_inertia_from_collider(&shape);
                 let mut t = Transform::new(from);
@@ -167,5 +243,10 @@ fn a_spinning_box_or_capsule_does_not_go_into_a_hill() {
             }
         }
     }
-    assert!(inside.is_empty(), "{} of 400 ended inside the hill, e.g. {:?}", inside.len(), &inside[..inside.len().min(3)]);
+    assert!(
+        inside.is_empty(),
+        "{} of 400 ended inside the hill, e.g. {:?}",
+        inside.len(),
+        &inside[..inside.len().min(3)]
+    );
 }

@@ -19,10 +19,20 @@ fn widest(w: &PhysicsWorld) -> f32 {
     w.joints
         .iter()
         .map(|j| {
-            let a = w.entity_index_map.get(&j.entity_a.id()).copied().expect("body");
-            let b = w.entity_index_map.get(&j.entity_b.id()).copied().expect("body");
+            let a = w
+                .entity_index_map
+                .get(&j.entity_a.id())
+                .copied()
+                .expect("body");
+            let b = w
+                .entity_index_map
+                .get(&j.entity_b.id())
+                .copied()
+                .expect("body");
             let (ta, tb) = (&w.transforms[a], &w.transforms[b]);
-            ((ta.position + ta.rotation * j.local_anchor_a) - (tb.position + tb.rotation * j.local_anchor_b)).length()
+            ((ta.position + ta.rotation * j.local_anchor_a)
+                - (tb.position + tb.rotation * j.local_anchor_b))
+                .length()
         })
         .fold(0.0, f32::max)
 }
@@ -31,7 +41,13 @@ fn widest(w: &PhysicsWorld) -> f32 {
 /// height `y`, over ground whose top is at 0.
 fn chain(hz: u32, links: u32, last_mass: f32, y: f32) -> PhysicsWorld {
     let mut w = PhysicsWorld::new().with_substep_rate(hz).expect("rate");
-    w.add_body(BodyHandle::from_id(0), RigidBody::new_static(), Transform::new(Vec3::new(0.0, y, 0.0)), Velocity::default(), Collider::sphere(0.05));
+    w.add_body(
+        BodyHandle::from_id(0),
+        RigidBody::new_static(),
+        Transform::new(Vec3::new(0.0, y, 0.0)),
+        Velocity::default(),
+        Collider::sphere(0.05),
+    );
     w.add_body(
         BodyHandle::from_id(100),
         RigidBody::new_static(),
@@ -45,9 +61,24 @@ fn chain(hz: u32, links: u32, last_mass: f32, y: f32) -> PhysicsWorld {
         rb.update_inertia_from_collider(&col);
         rb.linear_damping = 0.0;
         rb.angular_damping = 0.0;
-        w.add_body(BodyHandle::from_id(i), rb, Transform::new(Vec3::new(0.5 * i as f32 - 0.25, y, 0.0)), Velocity::default(), col);
-        let anchor = if i == 1 { Vec3::ZERO } else { Vec3::new(0.25, 0.0, 0.0) };
-        w.joints.push(Joint::ball_socket(BodyHandle::from_id(i - 1), BodyHandle::from_id(i), anchor, Vec3::new(-0.25, 0.0, 0.0)));
+        w.add_body(
+            BodyHandle::from_id(i),
+            rb,
+            Transform::new(Vec3::new(0.5 * i as f32 - 0.25, y, 0.0)),
+            Velocity::default(),
+            col,
+        );
+        let anchor = if i == 1 {
+            Vec3::ZERO
+        } else {
+            Vec3::new(0.25, 0.0, 0.0)
+        };
+        w.joints.push(Joint::ball_socket(
+            BodyHandle::from_id(i - 1),
+            BodyHandle::from_id(i),
+            anchor,
+            Vec3::new(-0.25, 0.0, 0.0),
+        ));
     }
     w
 }
@@ -79,7 +110,10 @@ fn a_chain_carrying_a_heavy_load_holds_at_every_rate_as_at_240() {
         assert!(worst < 0.01, "{hz} Hz: a joint opened {worst} m");
         for i in 1..=8 {
             let d = (w.transforms[i + 1].position - at_240.transforms[i + 1].position).length();
-            assert!(d < 1e-3, "{hz} Hz: link {i} is {d} m from where it is at 240 Hz");
+            assert!(
+                d < 1e-3,
+                "{hz} Hz: link {i} is {d} m from where it is at 240 Hz"
+            );
         }
     }
 }
@@ -112,17 +146,37 @@ fn a_heavy_chain_landing_on_the_ground_holds_at_every_rate() {
 fn a_hanging_load_reads_its_weight_at_every_rate() {
     for hz in RATES {
         let mut w = PhysicsWorld::new().with_substep_rate(hz).expect("rate");
-        w.add_body(BodyHandle::from_id(0), RigidBody::new_static(), Transform::new(Vec3::ZERO), Velocity::default(), Collider::sphere(0.05));
+        w.add_body(
+            BodyHandle::from_id(0),
+            RigidBody::new_static(),
+            Transform::new(Vec3::ZERO),
+            Velocity::default(),
+            Collider::sphere(0.05),
+        );
         let mut rb = RigidBody::new(3.0, true);
         let col = Collider::box_collider(Vec3::splat(0.1));
         rb.update_inertia_from_collider(&col);
-        w.add_body(BodyHandle::from_id(1), rb, Transform::new(Vec3::new(0.0, -1.0, 0.0)), Velocity::default(), col);
-        w.joints.push(Joint::ball_socket(BodyHandle::from_id(0), BodyHandle::from_id(1), Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0)));
+        w.add_body(
+            BodyHandle::from_id(1),
+            rb,
+            Transform::new(Vec3::new(0.0, -1.0, 0.0)),
+            Velocity::default(),
+            col,
+        );
+        w.joints.push(Joint::ball_socket(
+            BodyHandle::from_id(0),
+            BodyHandle::from_id(1),
+            Vec3::ZERO,
+            Vec3::new(0.0, 1.0, 0.0),
+        ));
         for _ in 0..120 {
             w.step(1.0 / 60.0).expect("step");
         }
         let force = w.joints[0].last_force();
         let weight = 3.0 * 9.81;
-        assert!((force - weight).abs() < 0.05 * weight, "{hz} Hz: the joint carries {force} N, not {weight}");
+        assert!(
+            (force - weight).abs() < 0.05 * weight,
+            "{hz} Hz: the joint carries {force} N, not {weight}"
+        );
     }
 }

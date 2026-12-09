@@ -16,11 +16,20 @@ use gizmo_physics_rigid::{PhysicsWorld, RigidBody, Velocity};
 const RATES: [u32; 3] = [60, 120, 240];
 
 fn world(hz: u32) -> PhysicsWorld {
-    PhysicsWorld::new().with_gravity(Vec3::ZERO).with_substep_rate(hz).expect("rate")
+    PhysicsWorld::new()
+        .with_gravity(Vec3::ZERO)
+        .with_substep_rate(hz)
+        .expect("rate")
 }
 
 fn elastic() -> PhysicsMaterial {
-    PhysicsMaterial { restitution: 1.0, static_friction: 0.0, dynamic_friction: 0.0, restitution_combine: CombineMode::Max, ..Default::default() }
+    PhysicsMaterial {
+        restitution: 1.0,
+        static_friction: 0.0,
+        dynamic_friction: 0.0,
+        restitution_combine: CombineMode::Max,
+        ..Default::default()
+    }
 }
 
 fn ball(world: &mut PhysicsWorld, id: u32, x: f32, r: f32, vx: f32) {
@@ -54,7 +63,11 @@ fn a_touching_row_keeps_its_order_at_any_rate() {
                 w.step(1.0 / 60.0).expect("step");
                 for i in 1..5 {
                     let gap = w.transforms[i].position.x - w.transforms[i - 1].position.x;
-                    assert!(gap > 0.75, "{hz} Hz, {v} m/s: balls {} and {i} are {gap} m apart, their diameters 1", i - 1);
+                    assert!(
+                        gap > 0.75,
+                        "{hz} Hz, {v} m/s: balls {} and {i} are {gap} m apart, their diameters 1",
+                        i - 1
+                    );
                 }
             }
         }
@@ -86,7 +99,10 @@ fn a_fast_small_ball_does_not_pass_a_thin_wall_at_any_rate() {
             w.step(1.0 / 60.0).expect("step");
         }
         let x = w.transforms[1].position.x;
-        assert!(x < 10.0, "{hz} Hz: the ball went through the wall to x = {x}");
+        assert!(
+            x < 10.0,
+            "{hz} Hz: the ball went through the wall to x = {x}"
+        );
         assert!(x.is_finite());
     }
 }

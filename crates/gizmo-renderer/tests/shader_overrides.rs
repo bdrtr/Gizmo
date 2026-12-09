@@ -21,7 +21,10 @@ fn sources(dir: &Path, out: &mut Vec<(String, String)>) {
         if path.is_dir() {
             sources(&path, out);
         } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push((path.display().to_string(), std::fs::read_to_string(&path).expect("a source file")));
+            out.push((
+                path.display().to_string(),
+                std::fs::read_to_string(&path).expect("a source file"),
+            ));
         }
     }
 }
@@ -31,7 +34,9 @@ fn wgsl_literals(line: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     let mut at = 0;
     while let Some(open) = line[at..].find('"').map(|o| at + o) {
-        let Some(close) = line[open + 1..].find('"').map(|c| open + 1 + c) else { break };
+        let Some(close) = line[open + 1..].find('"').map(|c| open + 1 + c) else {
+            break;
+        };
         let literal = &line[open + 1..close];
         if literal.ends_with(".wgsl") {
             found.push((literal.to_string(), line[..open].to_string()));
@@ -48,7 +53,10 @@ fn is_include(before: &str) -> bool {
 #[test]
 fn every_shader_override_is_under_demo_assets_and_names_its_own_file() {
     let mut files = Vec::new();
-    sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
     let mut wrong = Vec::new();
     let mut checked = 0;
     for (path, text) in &files {
@@ -61,15 +69,22 @@ fn every_shader_override_is_under_demo_assets_and_names_its_own_file() {
                 // A path handed to a shader loader — on the call's line or as an argument on its own
                 // line under it — or read from disk directly. Not the copy compiled in, nor a name
                 // naga_oil composes by (`file_path`), nor a test's source path.
-                let loader_above = before.trim().is_empty() && lines[i.saturating_sub(3)..i].iter().any(|l| l.contains("load_shader"));
+                let loader_above = before.trim().is_empty()
+                    && lines[i.saturating_sub(3)..i]
+                        .iter()
+                        .any(|l| l.contains("load_shader"));
                 let read = before.trim_end().ends_with("read_to_string(");
-                if is_include(&before) || !(before.contains("load_shader") || loader_above || read) {
+                if is_include(&before) || !(before.contains("load_shader") || loader_above || read)
+                {
                     continue;
                 }
                 checked += 1;
                 let name = literal.rsplit('/').next().unwrap_or_default();
                 if literal != format!("demo/assets/shaders/{name}") {
-                    wrong.push(format!("{path}:{}: `{literal}` is not under demo/assets/shaders/", i + 1));
+                    wrong.push(format!(
+                        "{path}:{}: `{literal}` is not under demo/assets/shaders/",
+                        i + 1
+                    ));
                     continue;
                 }
                 // The compiled-in copy is the next `include_str!` of a `.wgsl`, at the same call.
@@ -80,12 +95,21 @@ fn every_shader_override_is_under_demo_assets_and_names_its_own_file() {
                     .map(|(l, _)| l);
                 match beside {
                     Some(copy) if copy.rsplit('/').next() == Some(name) => {}
-                    Some(copy) => wrong.push(format!("{path}:{}: `{literal}` overrides `{copy}`", i + 1)),
+                    Some(copy) => {
+                        wrong.push(format!("{path}:{}: `{literal}` overrides `{copy}`", i + 1))
+                    }
                     None => {} // read on its own (`std::fs::read_to_string`), its copy further down
                 }
             }
         }
     }
-    assert!(checked >= 30, "the scan found only {checked} overrides; it has stopped reading them");
-    assert!(wrong.is_empty(), "shader overrides out of place:\n{}", wrong.join("\n"));
+    assert!(
+        checked >= 30,
+        "the scan found only {checked} overrides; it has stopped reading them"
+    );
+    assert!(
+        wrong.is_empty(),
+        "shader overrides out of place:\n{}",
+        wrong.join("\n")
+    );
 }

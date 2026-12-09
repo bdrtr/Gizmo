@@ -40,7 +40,9 @@ pub(crate) fn publish_water_volumes(world: &mut World) {
         if current.is_some_and(|w| w.zones == physics.fluid_zones) {
             return;
         }
-        WaterVolumes { zones: physics.fluid_zones.clone() }
+        WaterVolumes {
+            zones: physics.fluid_zones.clone(),
+        }
     };
     world.insert_resource(fresh);
 }

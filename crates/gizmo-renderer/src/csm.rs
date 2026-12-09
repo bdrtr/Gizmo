@@ -12,7 +12,11 @@ pub const CASCADE_COUNT: usize = 4;
 /// `SceneUniforms::light_view_proj` that one, and its lit shaders read it at a coordinate worked out per
 /// vertex (`SUN_SHADOW_PER_VERTEX`). On an Adreno 618 choosing one of four per pixel and filtering it
 /// 3×3, as the desktop does, took a game from 105 fps to 39 (2026-11-12).
-pub const CASCADES_DRAWN: usize = if cfg!(gizmo_forward_only) { 1 } else { CASCADE_COUNT };
+pub const CASCADES_DRAWN: usize = if cfg!(gizmo_forward_only) {
+    1
+} else {
+    CASCADE_COUNT
+};
 
 /// The sun's array's layer past the cascades on the desktop: the rain map (`crate::rain_map`), the
 /// scene's depth seen from straight above, which keeps what is under cover dry. In the cascades' array so
@@ -55,7 +59,11 @@ pub const INTEGRATED_SHADOW_MAP_RES: u32 = 2048;
 /// a staircase; over 40 m about 4 cm, and the steps are gone. It costs nothing there: on an Adreno 618 the
 /// same game read 100.6 fps over 40 m against 98.9 over 100 m (2026-11-12, two runs of 20 readings each,
 /// in turn). A game sets its own with `ShadowSettings::with_distance`.
-pub const SHADOW_DISTANCE: f32 = if cfg!(gizmo_forward_only) { 40.0 } else { 100.0 };
+pub const SHADOW_DISTANCE: f32 = if cfg!(gizmo_forward_only) {
+    40.0
+} else {
+    100.0
+};
 
 /// Blend between logarithmic (1.0) and uniform (0.0) cascade splits. 0.75 leans
 /// logarithmic for denser near-camera texels while keeping the far cascade sane.
@@ -237,7 +245,10 @@ impl ShadowSettings {
             wgpu::DeviceType::IntegratedGpu => SHADOW_MAP_RES.min(INTEGRATED_SHADOW_MAP_RES),
             _ => SHADOW_MAP_RES,
         };
-        Self { resolution, ..Self::default() }
+        Self {
+            resolution,
+            ..Self::default()
+        }
     }
 
     /// Whether this frame draws shadow maps: [`enabled`](Self::enabled), and on the forward-only path
@@ -262,20 +273,34 @@ impl ShadowSettings {
 
     /// Shadows out to `metres` (floored at 1 m), split as by default.
     pub fn with_distance(mut self, metres: f32) -> Self {
-        self.distance = if metres.is_finite() { metres.max(1.0) } else { SHADOW_DISTANCE };
+        self.distance = if metres.is_finite() {
+            metres.max(1.0)
+        } else {
+            SHADOW_DISTANCE
+        };
         self
     }
 
     /// The split blend, clamped to 0..=1.
     pub fn with_lambda(mut self, lambda: f32) -> Self {
-        self.lambda = if lambda.is_finite() { lambda.clamp(0.0, 1.0) } else { CASCADE_LAMBDA };
+        self.lambda = if lambda.is_finite() {
+            lambda.clamp(0.0, 1.0)
+        } else {
+            CASCADE_LAMBDA
+        };
         self
     }
 
     /// The two bias multipliers (see [`depth_bias`](Self::depth_bias) and
     /// [`normal_offset`](Self::normal_offset)), each clamped to 0..=50.
     pub fn with_bias(mut self, depth: f32, normal: f32) -> Self {
-        let clamp = |v: f32| if v.is_finite() { v.clamp(0.0, 50.0) } else { 1.0 };
+        let clamp = |v: f32| {
+            if v.is_finite() {
+                v.clamp(0.0, 50.0)
+            } else {
+                1.0
+            }
+        };
         self.depth_bias = clamp(depth);
         self.normal_offset = clamp(normal);
         self
@@ -403,7 +428,11 @@ pub struct SceneExtent {
 
 impl Default for SceneExtent {
     fn default() -> Self {
-        Self { building: Aabb::empty(), unbounded: false, last: None }
+        Self {
+            building: Aabb::empty(),
+            unbounded: false,
+            last: None,
+        }
     }
 }
 
@@ -434,7 +463,10 @@ impl SceneExtent {
         use crate::components::MaterialType;
         !matches!(
             material_type,
-            MaterialType::Skybox | MaterialType::Backdrop | MaterialType::BackdropPlaced | MaterialType::Grid
+            MaterialType::Skybox
+                | MaterialType::Backdrop
+                | MaterialType::BackdropPlaced
+                | MaterialType::Grid
         )
     }
 
@@ -520,7 +552,11 @@ pub fn directional_cascade_view_projs(
     // meant a sun straight overhead — noon, the most ordinary configuration there is — produced a
     // degenerate `look_at_rh` and a cascade matrix of **NaN** end to end, so every shadow lookup
     // that frame sampled nothing. Measured, not guessed: `an_overhead_sun_does_not_produce_nan`.
-    let light_up = if light_dir.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
+    let light_up = if light_dir.y.abs() > 0.99 {
+        Vec3::Z
+    } else {
+        Vec3::Y
+    };
     // **One light basis for every cascade, fixed in the world.** It used to be rebuilt per cascade
     // around `slice_center`, which follows the camera — and a snap grid expressed in a space whose
     // origin moves with the camera moves with the camera too, which is most of why the snapping
@@ -597,9 +633,18 @@ mod tests {
     fn an_integrated_gpu_starts_with_smaller_cascades() {
         let integrated = ShadowSettings::for_device(wgpu::DeviceType::IntegratedGpu);
         let discrete = ShadowSettings::for_device(wgpu::DeviceType::DiscreteGpu);
-        assert_eq!(integrated.resolution, SHADOW_MAP_RES.min(INTEGRATED_SHADOW_MAP_RES));
+        assert_eq!(
+            integrated.resolution,
+            SHADOW_MAP_RES.min(INTEGRATED_SHADOW_MAP_RES)
+        );
         assert_eq!(discrete.resolution, SHADOW_MAP_RES);
-        assert_eq!(ShadowSettings { resolution: SHADOW_MAP_RES, ..integrated }, ShadowSettings::default());
+        assert_eq!(
+            ShadowSettings {
+                resolution: SHADOW_MAP_RES,
+                ..integrated
+            },
+            ShadowSettings::default()
+        );
     }
 
     /// Shadow maps are drawn by default on every path; `enabled` off draws none, on either path, and
@@ -608,8 +653,19 @@ mod tests {
     fn shadow_maps_are_drawn_unless_turned_off() {
         let on = ShadowSettings::default();
         assert!(on.draws_maps());
-        assert!(!ShadowSettings { enabled: false, ..on }.draws_maps());
-        assert_eq!(ShadowSettings { forward_only: false, ..on }.draws_maps(), !cfg!(gizmo_forward_only));
+        assert!(!ShadowSettings {
+            enabled: false,
+            ..on
+        }
+        .draws_maps());
+        assert_eq!(
+            ShadowSettings {
+                forward_only: false,
+                ..on
+            }
+            .draws_maps(),
+            !cfg!(gizmo_forward_only)
+        );
     }
 
     /// Source with its comments removed.
@@ -628,7 +684,8 @@ mod tests {
                 let bytes = line.as_bytes();
                 let mut i = 0;
                 while i + 1 < bytes.len() {
-                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':') {
+                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':')
+                    {
                         end = i;
                         break;
                     }
@@ -661,12 +718,23 @@ mod tests {
         ] {
             let (cam, fwd) = (Vec3::new(0.0, 2.0, 0.0), Vec3::X);
             let m = directional_cascade_view_projs(
-                cam, fwd, 16.0 / 9.0, 0.785, 0.1, &splits, light, SHADOW_MAP_RES,
+                cam,
+                fwd,
+                16.0 / 9.0,
+                0.785,
+                0.1,
+                &splits,
+                light,
+                SHADOW_MAP_RES,
             );
             // Dilimin ortasındaki bir noktanın üstünde yükselen bir yayıcı.
             let mut limits = Vec::new();
             for ci in 0..CASCADE_COUNT {
-                let d = if ci == 0 { splits[0] * 0.5 } else { (splits[ci - 1] + splits[ci]) * 0.5 };
+                let d = if ci == 0 {
+                    splits[0] * 0.5
+                } else {
+                    (splits[ci - 1] + splits[ci]) * 0.5
+                };
                 let base = cam + fwd * d;
                 let mut last_ok = 0.0f32;
                 for h_i in 0..400 {
@@ -674,7 +742,11 @@ mod tests {
                     let p = Vec3::new(base.x, base.y + h, base.z);
                     let c = m[ci] * Vec4::new(p.x, p.y, p.z, 1.0);
                     let z = c.z / c.w;
-                    if (0.0..=1.0).contains(&z) { last_ok = h; } else { break; }
+                    if (0.0..=1.0).contains(&z) {
+                        last_ok = h;
+                    } else {
+                        break;
+                    }
                 }
                 limits.push(last_ok);
             }
@@ -717,14 +789,30 @@ mod tests {
             let (cam, fwd) = (Vec3::new(a, 2.0, 0.0), Vec3::new(a.cos(), 0.0, a.sin()));
             let (right, up) = camera_right_up(fwd);
             let m = directional_cascade_view_projs(
-                cam, fwd, aspect, fov, 0.1, &splits, light, SHADOW_MAP_RES,
+                cam,
+                fwd,
+                aspect,
+                fov,
+                0.1,
+                &splits,
+                light,
+                SHADOW_MAP_RES,
             );
             for d_i in 1..40 {
                 let d = 0.1 + (SHADOW_DISTANCE - 0.1) * (d_i as f32 / 40.0);
-                let ci = splits.iter().position(|&s| d < s).unwrap_or(CASCADE_COUNT - 1);
+                let ci = splits
+                    .iter()
+                    .position(|&s| d < s)
+                    .unwrap_or(CASCADE_COUNT - 1);
                 let hh = d * (fov * 0.5).tan();
                 let hw = hh * aspect;
-                for &(sx, sy) in &[(0.0f32, 0.0f32), (0.98, 0.98), (-0.98, 0.98), (0.98, -0.98), (-0.98, -0.98)] {
+                for &(sx, sy) in &[
+                    (0.0f32, 0.0f32),
+                    (0.98, 0.98),
+                    (-0.98, 0.98),
+                    (0.98, -0.98),
+                    (-0.98, -0.98),
+                ] {
                     let p = cam + fwd * d + right * (sx * hw) + up * (sy * hh);
                     let c = m[ci] * Vec4::new(p.x, p.y, p.z, 1.0);
                     let uv = ((c.x / c.w) * 0.5 + 0.5, (c.y / c.w) * -0.5 + 0.5);
@@ -809,10 +897,7 @@ mod tests {
                 SHADOW_MAP_RES,
             );
             let c = m[0] * Vec4::new(point.x, point.y, point.z, 1.0);
-            let uv = (
-                (c.x / c.w) * 0.5 + 0.5,
-                (c.y / c.w) * -0.5 + 0.5,
-            );
+            let uv = ((c.x / c.w) * 0.5 + 0.5, (c.y / c.w) * -0.5 + 0.5);
             let res = SHADOW_MAP_RES as f32;
             ((uv.0 * res).fract(), (uv.1 * res).fract())
         };
@@ -842,7 +927,6 @@ mod tests {
         }
     }
 
-
     // Pure, deterministic, GPU-free coverage of the CSM cascade math (the CPU core of the
     // directional-shadow path). Complements the headless golden render test, which can't
     // reliably frame a shadow, and the compose/exposure tests, without any adapter.
@@ -850,14 +934,23 @@ mod tests {
     fn cascade_splits_are_monotonic_and_bounded() {
         let splits = cascade_split_distances(0.1, 100.0, CASCADE_LAMBDA);
         for i in 1..CASCADE_COUNT {
-            assert!(splits[i] > splits[i - 1], "splits must strictly increase: {splits:?}");
+            assert!(
+                splits[i] > splits[i - 1],
+                "splits must strictly increase: {splits:?}"
+            );
         }
-        assert!(splits[0] > 0.1, "first split must be beyond the near plane: {splits:?}");
+        assert!(
+            splits[0] > 0.1,
+            "first split must be beyond the near plane: {splits:?}"
+        );
         assert!(
             (splits[CASCADE_COUNT - 1] - 100.0).abs() < 1e-3,
             "last split must equal the shadow far distance: {splits:?}"
         );
-        assert!(splits.iter().all(|s| s.is_finite()), "splits must be finite: {splits:?}");
+        assert!(
+            splits.iter().all(|s| s.is_finite()),
+            "splits must be finite: {splits:?}"
+        );
     }
 
     #[test]
@@ -869,7 +962,10 @@ mod tests {
             "degenerate range produced non-finite splits: {splits:?}"
         );
         for i in 1..CASCADE_COUNT {
-            assert!(splits[i] >= splits[i - 1], "splits must stay non-decreasing when clamped");
+            assert!(
+                splits[i] >= splits[i - 1],
+                "splits must stay non-decreasing when clamped"
+            );
         }
     }
 
@@ -916,7 +1012,10 @@ mod tests {
         let log = cascade_split_distances(1.0, 100.0, 1.0);
         let uni = cascade_split_distances(1.0, 100.0, 0.0);
         // First cascade covers less distance under the log scheme.
-        assert!(log[0] < uni[0], "log near split should be tighter: {log:?} vs {uni:?}");
+        assert!(
+            log[0] < uni[0],
+            "log near split should be tighter: {log:?} vs {uni:?}"
+        );
         // Log splits grow geometrically: ratio between successive splits is ~constant.
         let r0 = log[1] / log[0];
         let r1 = log[2] / log[1];
@@ -927,19 +1026,52 @@ mod tests {
     /// parameterised call agree bit for bit; a shorter distance ends the range there.
     #[test]
     fn shadow_settings_default_to_the_old_constants() {
-        let args = (Vec3::ZERO, Vec3::NEG_Z, 1.6, 0.8, 0.1, 1500.0, Vec3::new(0.3, -1.0, 0.2));
-        let a = compute_directional_cascades(args.0, args.1, args.2, args.3, args.4, args.5, args.6);
-        let b = compute_directional_cascades_with(args.0, args.1, args.2, args.3, args.4, args.5, args.6, ShadowSettings::default(), None);
+        let args = (
+            Vec3::ZERO,
+            Vec3::NEG_Z,
+            1.6,
+            0.8,
+            0.1,
+            1500.0,
+            Vec3::new(0.3, -1.0, 0.2),
+        );
+        let a =
+            compute_directional_cascades(args.0, args.1, args.2, args.3, args.4, args.5, args.6);
+        let b = compute_directional_cascades_with(
+            args.0,
+            args.1,
+            args.2,
+            args.3,
+            args.4,
+            args.5,
+            args.6,
+            ShadowSettings::default(),
+            None,
+        );
         assert_eq!(a.splits, b.splits);
         assert_eq!(a.view_projs, b.view_projs);
         let short = compute_directional_cascades_with(
-            args.0, args.1, args.2, args.3, args.4, args.5, args.6,
+            args.0,
+            args.1,
+            args.2,
+            args.3,
+            args.4,
+            args.5,
+            args.6,
             ShadowSettings::default().with_distance(40.0),
             None,
         );
         assert!((short.splits[3] - 40.0).abs() < 1e-4, "{:?}", short.splits);
-        assert_eq!(ShadowSettings::default().with_lambda(7.0).lambda, 1.0, "clamped");
-        assert_eq!(ShadowSettings::default().with_distance(-3.0).distance, 1.0, "floored");
+        assert_eq!(
+            ShadowSettings::default().with_lambda(7.0).lambda,
+            1.0,
+            "clamped"
+        );
+        assert_eq!(
+            ShadowSettings::default().with_distance(-3.0).distance,
+            1.0,
+            "floored"
+        );
     }
 
     /// `pinbol`'s camera: 2.3 m up and back, pitched 0.85 rad down, a phone held upright.
@@ -968,7 +1100,10 @@ mod tests {
             })
             .fold(f32::MIN, f32::max);
         let seen = seen_depth(view_proj, eye, forward, table).expect("the table is in view");
-        assert!((seen - deepest).abs() < 1e-3, "seen {seen}, deepest corner {deepest}");
+        assert!(
+            (seen - deepest).abs() < 1e-3,
+            "seen {seen}, deepest corner {deepest}"
+        );
         assert!(seen < 4.5, "{seen}");
     }
 
@@ -982,11 +1117,17 @@ mod tests {
         let forward = Vec3::new(0.0, pitch.sin(), -pitch.cos());
         let view_proj = Mat4::perspective_rh(60f32.to_radians(), 1.0, 0.1, 2000.0)
             * Mat4::look_at_rh(eye, eye + forward, Vec3::Y);
-        let floor = Aabb::new(Vec3::new(-500.0, -0.1, -500.0), Vec3::new(500.0, 0.0, 500.0));
+        let floor = Aabb::new(
+            Vec3::new(-500.0, -0.1, -500.0),
+            Vec3::new(500.0, 0.0, 500.0),
+        );
         let seen = seen_depth(view_proj, eye, forward, floor).expect("the floor is in view");
         let top_edge_down = forward.y + (-pitch).cos() * 30f32.to_radians().tan();
         let expected = -10.1 / top_edge_down;
-        assert!((seen - expected).abs() < 0.02, "seen {seen}, expected {expected}");
+        assert!(
+            (seen - expected).abs() < 0.02,
+            "seen {seen}, expected {expected}"
+        );
     }
 
     /// What the camera cannot see, it is not fitted to — and a box that is no box is not one either.
@@ -1003,13 +1144,23 @@ mod tests {
     /// The reach is past the fade band and on a half octave: 4.1 m seen is 4.82 m needed, given 2^2.5.
     #[test]
     fn the_reach_rounds_up_to_a_half_octave_past_the_fade() {
-        assert!((fitted_reach(4.1) - 2f32.powf(2.5)).abs() < 1e-4, "{}", fitted_reach(4.1));
+        assert!(
+            (fitted_reach(4.1) - 2f32.powf(2.5)).abs() < 1e-4,
+            "{}",
+            fitted_reach(4.1)
+        );
         assert_eq!(fitted_reach(0.0), 1.0);
         assert_eq!(fitted_reach(-3.0), 1.0);
         for seen in [0.5f32, 1.0, 3.3, 7.9, 40.0, 333.0] {
             let reach = fitted_reach(seen);
-            assert!(reach * (1.0 - SHADOW_FADE_FRACTION) >= seen - 1e-4, "{seen} → {reach}");
-            assert!(reach * (1.0 - SHADOW_FADE_FRACTION) < seen * std::f32::consts::SQRT_2 + 1.0, "{seen} → {reach}");
+            assert!(
+                reach * (1.0 - SHADOW_FADE_FRACTION) >= seen - 1e-4,
+                "{seen} → {reach}"
+            );
+            assert!(
+                reach * (1.0 - SHADOW_FADE_FRACTION) < seen * std::f32::consts::SQRT_2 + 1.0,
+                "{seen} → {reach}"
+            );
         }
     }
 
@@ -1033,16 +1184,38 @@ mod tests {
                 seen,
             )
         };
-        let width = |c: &ShadowCascades| 2.0 / c.view_projs[CASCADE_COUNT - 1].x_axis.truncate().length();
+        let width =
+            |c: &ShadowCascades| 2.0 / c.view_projs[CASCADE_COUNT - 1].x_axis.truncate().length();
         let table = cascades(fit, Some(4.1));
-        assert!((table.splits[CASCADE_COUNT - 1] - fitted_reach(4.1)).abs() < 1e-4, "{:?}", table.splits);
+        assert!(
+            (table.splits[CASCADE_COUNT - 1] - fitted_reach(4.1)).abs() < 1e-4,
+            "{:?}",
+            table.splits
+        );
         let whole = cascades(fit.with_fit_to_scene(false), Some(4.1));
         assert_eq!(whole.splits[CASCADE_COUNT - 1], SHADOW_DISTANCE);
-        assert!(width(&table) * 4.0 < width(&whole), "{} against {}", width(&table), width(&whole));
-        assert_eq!(cascades(fit, Some(1000.0)).splits[CASCADE_COUNT - 1], SHADOW_DISTANCE);
-        assert_eq!(cascades(fit, None).splits[CASCADE_COUNT - 1], SHADOW_DISTANCE);
-        assert_eq!(cascades(fit, Some(f32::NAN)).splits[CASCADE_COUNT - 1], SHADOW_DISTANCE);
-        assert_eq!(cascades(fit, Some(4.1)).view_projs, cascades(fit, Some(4.6)).view_projs);
+        assert!(
+            width(&table) * 4.0 < width(&whole),
+            "{} against {}",
+            width(&table),
+            width(&whole)
+        );
+        assert_eq!(
+            cascades(fit, Some(1000.0)).splits[CASCADE_COUNT - 1],
+            SHADOW_DISTANCE
+        );
+        assert_eq!(
+            cascades(fit, None).splits[CASCADE_COUNT - 1],
+            SHADOW_DISTANCE
+        );
+        assert_eq!(
+            cascades(fit, Some(f32::NAN)).splits[CASCADE_COUNT - 1],
+            SHADOW_DISTANCE
+        );
+        assert_eq!(
+            cascades(fit, Some(4.1)).view_projs,
+            cascades(fit, Some(4.6)).view_projs
+        );
         assert_eq!(ShadowSettings::default().fit_to_scene, CASCADES_DRAWN == 1);
     }
 
@@ -1063,13 +1236,21 @@ mod tests {
         extent.include(Aabb::new(Vec3::ZERO, Vec3::ONE));
         extent.include(Aabb::new(Vec3::ZERO, Vec3::new(f32::INFINITY, 1.0, 1.0)));
         extent.begin_frame();
-        assert_eq!(extent.last(), None, "a frame that drew something without end");
+        assert_eq!(
+            extent.last(),
+            None,
+            "a frame that drew something without end"
+        );
         let mut walk = SceneExtent::default();
         walk.include(Aabb::new(Vec3::splat(3.0), Vec3::splat(4.0)));
         extent.include(Aabb::new(Vec3::ZERO, Vec3::ONE));
         extent.absorb(walk);
         extent.begin_frame();
-        assert_eq!(extent.last(), Some(Aabb::new(Vec3::ZERO, Vec3::splat(4.0))), "two walks, one frame");
+        assert_eq!(
+            extent.last(),
+            Some(Aabb::new(Vec3::ZERO, Vec3::splat(4.0))),
+            "two walks, one frame"
+        );
     }
 
     // ── Shadow-distance fade (the cure for the hard brightness step at SHADOW_DISTANCE) ──
@@ -1110,7 +1291,11 @@ mod tests {
         }
         // …and nothing survives at or past the end of the covered range.
         for d in [far, far + 1.0, far * 10.0] {
-            assert_eq!(shadow_distance_fade(d, far), 0.0, "fade must be spent by {d} m");
+            assert_eq!(
+                shadow_distance_fade(d, far),
+                0.0,
+                "fade must be spent by {d} m"
+            );
         }
     }
 
@@ -1122,7 +1307,10 @@ mod tests {
         while d <= far * 1.2 {
             let f = shadow_distance_fade(d, far);
             assert!((0.0..=1.0).contains(&f), "fade out of range at {d} m: {f}");
-            assert!(f <= prev + 1e-6, "fade must never increase with distance ({d} m: {prev} → {f})");
+            assert!(
+                f <= prev + 1e-6,
+                "fade must never increase with distance ({d} m: {prev} → {f})"
+            );
             prev = f;
             d += 0.05;
         }
@@ -1192,7 +1380,10 @@ mod tests {
             for d in [0.0f32, 0.25, 10.0] {
                 let f = shadow_distance_fade(d, far);
                 assert!(f.is_finite(), "fade not finite for far={far}, d={d}: {f}");
-                assert!((0.0..=1.0).contains(&f), "fade out of range for far={far}, d={d}: {f}");
+                assert!(
+                    (0.0..=1.0).contains(&f),
+                    "fade out of range for far={far}, d={d}: {f}"
+                );
             }
         }
     }
@@ -1209,10 +1400,16 @@ mod tests {
             common.contains(&expected),
             "common.wgsl must declare `{expected}` — the shader fade band has drifted from csm::SHADOW_FADE_FRACTION"
         );
-        assert!(common.contains("fn shadow_distance_fade("), "common.wgsl lost its shadow_distance_fade mirror");
+        assert!(
+            common.contains("fn shadow_distance_fade("),
+            "common.wgsl lost its shadow_distance_fade mirror"
+        );
         let users = [
             ("baked_lit.wgsl", include_str!("shaders/baked_lit.wgsl")),
-            ("deferred_lighting.wgsl", include_str!("shaders/deferred_lighting.wgsl")),
+            (
+                "deferred_lighting.wgsl",
+                include_str!("shaders/deferred_lighting.wgsl"),
+            ),
             ("shader.wgsl", include_str!("shaders/shader.wgsl")),
         ];
         for (name, src) in users {

@@ -70,14 +70,12 @@ fn main() {
             let mut state = FluidDemo::new();
 
             // Kamera — Transform + Camera + isim tek bundle'da
-            state.cam_id = world
-                .spawn_bundle((
-                    Transform::new(state.cam_pos)
-                        .with_rotation(Camera::rotation_from(state.cam_yaw, state.cam_pitch)),
-                    Camera::new(FRAC_PI_3, 0.1, 500.0, true),
-                    EntityName("Kamera".into()),
-                ))
-                ;
+            state.cam_id = world.spawn_bundle((
+                Transform::new(state.cam_pos)
+                    .with_rotation(Camera::rotation_from(state.cam_yaw, state.cam_pitch)),
+                Camera::new(FRAC_PI_3, 0.1, 500.0, true),
+                EntityName("Kamera".into()),
+            ));
 
             // Güneş ışığı
             world.spawn_bundle((
@@ -341,9 +339,16 @@ fn fluid_only_render_pass(
         {
             let transforms = world.query::<&Transform>();
 
-            for (ent, interactor) in world.query::<(Entity, &gizmo::renderer::components::FluidInteractor)>().iter() {
+            for (ent, interactor) in world
+                .query::<(Entity, &gizmo::renderer::components::FluidInteractor)>()
+                .iter()
+            {
                 if let Some(trans) = transforms.get(ent) {
-                    colliders.push(gizmo::renderer::gpu_fluid::FluidCollider::of(&interactor.shape, trans.position, Vec3::ZERO));
+                    colliders.push(gizmo::renderer::gpu_fluid::FluidCollider::of(
+                        &interactor.shape,
+                        trans.position,
+                        Vec3::ZERO,
+                    ));
                 }
             }
         }

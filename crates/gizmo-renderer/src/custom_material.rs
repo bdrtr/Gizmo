@@ -344,7 +344,9 @@ pub enum SurfaceError {
 impl std::fmt::Display for SurfaceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Compose(message) => write!(f, "a surface material's WGSL did not compose: {message}"),
+            Self::Compose(message) => {
+                write!(f, "a surface material's WGSL did not compose: {message}")
+            }
             Self::Graph(error) => write!(f, "a surface material's shader graph: {error}"),
         }
     }
@@ -413,9 +415,24 @@ impl SurfaceMaterial {
     /// # Errors
     ///
     /// [`SurfaceError::Compose`] when the WGSL does not compose or validate inside any of them.
-    pub fn from_wgsl(renderer: &crate::Renderer, label: &str, wgsl: &str) -> Result<Self, SurfaceError> {
-        let pipelines = SurfacePipelines::build(&renderer.device, &renderer.scene, renderer.deferred.as_ref(), label, wgsl)?;
-        Ok(Self { label: label.to_string(), wgsl: wgsl.to_string(), pipelines, solid: false })
+    pub fn from_wgsl(
+        renderer: &crate::Renderer,
+        label: &str,
+        wgsl: &str,
+    ) -> Result<Self, SurfaceError> {
+        let pipelines = SurfacePipelines::build(
+            &renderer.device,
+            &renderer.scene,
+            renderer.deferred.as_ref(),
+            label,
+            wgsl,
+        )?;
+        Ok(Self {
+            label: label.to_string(),
+            wgsl: wgsl.to_string(),
+            pipelines,
+            solid: false,
+        })
     }
 
     /// This surface never cuts — its `material_surface` never sets `alpha` under `alpha_cutoff` — so
@@ -468,13 +485,19 @@ impl SurfaceMaterial {
     /// The G-buffer pass's pipeline for a draw of this surface, `None` where there is no G-buffer.
     #[must_use]
     pub fn gbuffer_pipeline(&self, double_sided: bool) -> Option<&wgpu::RenderPipeline> {
-        self.pipelines.deferred.as_ref().map(|d| &d.gbuffer[usize::from(double_sided)])
+        self.pipelines
+            .deferred
+            .as_ref()
+            .map(|d| &d.gbuffer[usize::from(double_sided)])
     }
 
     /// The depth prepass's, likewise.
     #[must_use]
     pub fn prepass_pipeline(&self, double_sided: bool) -> Option<&wgpu::RenderPipeline> {
-        self.pipelines.deferred.as_ref().map(|d| &d.prepass[usize::from(double_sided)])
+        self.pipelines
+            .deferred
+            .as_ref()
+            .map(|d| &d.prepass[usize::from(double_sided)])
     }
 
     /// The lit forward pipeline for a draw of this surface, as
@@ -489,8 +512,18 @@ impl SurfaceMaterial {
         double_sided: bool,
         mode: crate::components::BlendMode,
     ) -> &wgpu::RenderPipeline {
-        let set = self.pipelines.lobes.as_ref().filter(|_| lobes).unwrap_or(&self.pipelines.lit);
-        match (transparent, crate::components::BlendMode::VARIANTS.iter().position(|m| *m == mode)) {
+        let set = self
+            .pipelines
+            .lobes
+            .as_ref()
+            .filter(|_| lobes)
+            .unwrap_or(&self.pipelines.lit);
+        match (
+            transparent,
+            crate::components::BlendMode::VARIANTS
+                .iter()
+                .position(|m| *m == mode),
+        ) {
             (true, Some(i)) => &set.blend[i],
             (true, None) => &set.transparent,
             (false, _) if double_sided => &set.render_double_sided,
@@ -517,17 +550,28 @@ impl SurfaceMaterial {
     /// `front_facing` is the face turned to the light.
     #[must_use]
     pub fn shadow_pipeline(&self, front_faces: bool) -> Option<&wgpu::RenderPipeline> {
-        self.pipelines.shadow.as_ref().map(|shadow| &shadow[usize::from(!front_faces)])
+        self.pipelines
+            .shadow
+            .as_ref()
+            .map(|shadow| &shadow[usize::from(!front_faces)])
     }
 
     /// Builds the pipelines again from the WGSL it was made with, against the engine's shaders as they
     /// are now. It composed once, and the engine's shaders it is composed into are the engine's to
     /// keep valid, so a failure here is a broken engine shader rather than the game's: it is logged
     /// and the old pipelines are kept.
-    fn rebuild(&mut self, device: &wgpu::Device, scene: &crate::pipeline::SceneState, deferred: Option<&crate::deferred::DeferredState>) {
+    fn rebuild(
+        &mut self,
+        device: &wgpu::Device,
+        scene: &crate::pipeline::SceneState,
+        deferred: Option<&crate::deferred::DeferredState>,
+    ) {
         match SurfacePipelines::build(device, scene, deferred, &self.label, &self.wgsl) {
             Ok(pipelines) => self.pipelines = pipelines,
-            Err(e) => tracing::error!("surface material `{}` kept its old pipelines: {e}", self.label),
+            Err(e) => tracing::error!(
+                "surface material `{}` kept its old pipelines: {e}",
+                self.label
+            ),
         }
     }
 }
@@ -541,7 +585,10 @@ impl SurfacePipelines {
         wgsl: &str,
     ) -> Result<Self, SurfaceError> {
         use naga_oil::compose::ShaderDefValue::Bool;
-        let module = |file: &str, embedded: &str, name: &str, extra: &[(&str, naga_oil::compose::ShaderDefValue)]| {
+        let module = |file: &str,
+                      embedded: &str,
+                      name: &str,
+                      extra: &[(&str, naga_oil::compose::ShaderDefValue)]| {
             // The engine's own shaders are read from disk first on the desktop path, as every one of
             // its pipelines reads them, so a hot-reloaded `gbuffer.wgsl` reaches a surface too.
             #[cfg(not(gizmo_forward_only))]
@@ -554,17 +601,35 @@ impl SurfacePipelines {
             let (source, defs) = {
                 let _ = file;
                 let probes = scene.forward_probes.shape.defs();
-                let sun = ("SUN_SHADOWS", naga_oil::compose::ShaderDefValue::Bool(scene.forward_sun_shadows));
-                let local = ("LOCAL_LIGHT_MAPS", naga_oil::compose::ShaderDefValue::Bool(scene.forward_local_light_maps));
-                let rain = ("RAIN", naga_oil::compose::ShaderDefValue::Bool(scene.forward_rain));
+                let sun = (
+                    "SUN_SHADOWS",
+                    naga_oil::compose::ShaderDefValue::Bool(scene.forward_sun_shadows),
+                );
+                let local = (
+                    "LOCAL_LIGHT_MAPS",
+                    naga_oil::compose::ShaderDefValue::Bool(scene.forward_local_light_maps),
+                );
+                let rain = (
+                    "RAIN",
+                    naga_oil::compose::ShaderDefValue::Bool(scene.forward_rain),
+                );
                 let lights = scene.forward_lights.defs();
-                let defs: Vec<_> =
-                    probes.iter().copied().chain([sun, local, rain]).chain(lights).chain(extra.iter().copied()).collect();
-                (embedded.to_string(), surface_defs(crate::pipeline::shaders::web_render_defs(), &defs))
+                let defs: Vec<_> = probes
+                    .iter()
+                    .copied()
+                    .chain([sun, local, rain])
+                    .chain(lights)
+                    .chain(extra.iter().copied())
+                    .collect();
+                (
+                    embedded.to_string(),
+                    surface_defs(crate::pipeline::shaders::web_render_defs(), &defs),
+                )
             };
             let name = format!("{label} ({name})");
-            let composed = crate::pipeline::shaders::try_compose_wgsl(&source, &name, defs, Some(wgsl))
-                .map_err(SurfaceError::Compose)?;
+            let composed =
+                crate::pipeline::shaders::try_compose_wgsl(&source, &name, defs, Some(wgsl))
+                    .map_err(SurfaceError::Compose)?;
             Ok::<_, SurfaceError>(device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(&name),
                 source: wgpu::ShaderSource::Wgsl(composed.into()),
@@ -574,15 +639,28 @@ impl SurfacePipelines {
         let lit_file = "demo/assets/shaders/shader.wgsl";
         // What the forward-only path builds its `DETAILS` tier with, and its glass; on the desktop path
         // every lit shader has them already.
-        let details: &[(&str, naga_oil::compose::ShaderDefValue)] =
-            if cfg!(gizmo_forward_only) { &[("DETAILS", Bool(true))] } else { &[] };
+        let details: &[(&str, naga_oil::compose::ShaderDefValue)] = if cfg!(gizmo_forward_only) {
+            &[("DETAILS", Bool(true))]
+        } else {
+            &[]
+        };
         let with_lobes: &[(&str, naga_oil::compose::ShaderDefValue)] =
             &[("DETAILS", Bool(true)), ("LOBES", Bool(true))];
 
         let layout = crate::pipeline::lit_pipeline_layout(device, scene);
-        let lit = crate::pipeline::lit_set(device, &layout, &module(lit_file, lit_wgsl, "lit", details)?, label);
+        let lit = crate::pipeline::lit_set(
+            device,
+            &layout,
+            &module(lit_file, lit_wgsl, "lit", details)?,
+            label,
+        );
         let lobes = if cfg!(gizmo_forward_only) {
-            Some(crate::pipeline::lit_set(device, &layout, &module(lit_file, lit_wgsl, "lobes", with_lobes)?, &format!("{label}, lobes")))
+            Some(crate::pipeline::lit_set(
+                device,
+                &layout,
+                &module(lit_file, lit_wgsl, "lobes", with_lobes)?,
+                &format!("{label}, lobes"),
+            ))
         } else {
             None
         };
@@ -590,7 +668,11 @@ impl SurfacePipelines {
             lit_file,
             lit_wgsl,
             "glass",
-            &[("DETAILS", Bool(true)), ("LOBES", Bool(true)), ("TRANSMISSION", Bool(true))],
+            &[
+                ("DETAILS", Bool(true)),
+                ("LOBES", Bool(true)),
+                ("TRANSMISSION", Bool(true)),
+            ],
         )?;
         let glass = [Some(wgpu::Face::Back), None].map(|cull| {
             crate::pipeline::forward_pipeline(
@@ -623,27 +705,49 @@ impl SurfacePipelines {
             ];
             // Front faces alone, then both — as the engine's own (`pipelines::build_shadow_pipelines`).
             Some([Some(wgpu::Face::Back), None].map(|cull| {
-                crate::pipeline::shadow_pipeline(device, groups, &caster, cull, true, &format!("{label} (shadow)"))
+                crate::pipeline::shadow_pipeline(
+                    device,
+                    groups,
+                    &caster,
+                    cull,
+                    true,
+                    &format!("{label} (shadow)"),
+                )
             }))
         };
 
         let deferred = match deferred {
             Some(state) => {
-                let geometry = module("demo/assets/shaders/gbuffer.wgsl", include_str!("shaders/gbuffer.wgsl"), "G-buffer", &[])?;
+                let geometry = module(
+                    "demo/assets/shaders/gbuffer.wgsl",
+                    include_str!("shaders/gbuffer.wgsl"),
+                    "G-buffer",
+                    &[],
+                )?;
                 let motion = &state.motion.layout;
                 let sides = [Some(wgpu::Face::Back), None];
                 Some(DeferredSurface {
                     gbuffer: sides.map(|cull| {
-                        crate::deferred::DeferredState::create_gbuffer_pipeline(device, scene, motion, &geometry, "fs_main", false, cull, label)
+                        crate::deferred::DeferredState::create_gbuffer_pipeline(
+                            device, scene, motion, &geometry, "fs_main", false, cull, label,
+                        )
                     }),
                     prepass: sides.map(|cull| {
-                        crate::deferred::DeferredState::create_z_prepass_pipeline(device, scene, motion, &geometry, cull, true, label)
+                        crate::deferred::DeferredState::create_z_prepass_pipeline(
+                            device, scene, motion, &geometry, cull, true, label,
+                        )
                     }),
                 })
             }
             None => None,
         };
-        Ok(Self { deferred, lit, lobes, glass, shadow })
+        Ok(Self {
+            deferred,
+            lit,
+            lobes,
+            glass,
+            shadow,
+        })
     }
 }
 
@@ -657,7 +761,9 @@ fn surface_defs(
     extra: &[(&str, naga_oil::compose::ShaderDefValue)],
 ) -> std::collections::HashMap<String, naga_oil::compose::ShaderDefValue> {
     use naga_oil::compose::ShaderDefValue::Bool;
-    for (name, value) in std::iter::once(("CUSTOM_SURFACE", Bool(true))).chain(extra.iter().copied()) {
+    for (name, value) in
+        std::iter::once(("CUSTOM_SURFACE", Bool(true))).chain(extra.iter().copied())
+    {
         if value == Bool(false) {
             defs.remove(name);
         } else {
@@ -721,7 +827,9 @@ impl MaterialRegistry {
     /// Registers a surface and returns its id. Ids are handed out as [`register`](Self::register)'s
     /// are, in an order of their own, with the same caveat about a saved scene.
     pub fn register_surface(&mut self, surface: SurfaceMaterial) -> SurfaceId {
-        let id = SurfaceId(u32::try_from(self.surfaces.len()).expect("a registry never reaches 4 billion"));
+        let id = SurfaceId(
+            u32::try_from(self.surfaces.len()).expect("a registry never reaches 4 billion"),
+        );
         self.surfaces.push(Some(surface));
         id
     }
@@ -749,7 +857,11 @@ impl MaterialRegistry {
     }
 
     /// Registers a surface built from a graph whose WGSL is `wgsl`.
-    pub(crate) fn register_graph_surface(&mut self, wgsl: String, surface: SurfaceMaterial) -> SurfaceId {
+    pub(crate) fn register_graph_surface(
+        &mut self,
+        wgsl: String,
+        surface: SurfaceMaterial,
+    ) -> SurfaceId {
         let id = self.register_surface(surface);
         self.graph_surfaces.insert(wgsl, id);
         id
@@ -757,7 +869,10 @@ impl MaterialRegistry {
 
     /// Releases every graph's surface not in `used`, pipelines and all. Its id resolves to `None`
     /// from then on, and is not handed out again. Surfaces registered by hand are never released.
-    pub(crate) fn release_graph_surfaces_except(&mut self, used: &std::collections::HashSet<SurfaceId>) {
+    pub(crate) fn release_graph_surfaces_except(
+        &mut self,
+        used: &std::collections::HashSet<SurfaceId>,
+    ) {
         let surfaces = &mut self.surfaces;
         self.graph_surfaces.retain(|_, id| {
             let keep = used.contains(id);
@@ -809,7 +924,9 @@ fn check_instance_stride(composed: &str) -> Result<(), String> {
     let module = naga::front::wgsl::parse_str(composed).map_err(|e| e.to_string())?;
     let want = std::mem::size_of::<crate::gpu_types::InstanceRaw>() as u32;
     for (_, var) in module.global_variables.iter() {
-        let Some(binding) = &var.binding else { continue };
+        let Some(binding) = &var.binding else {
+            continue;
+        };
         if binding.group != group || binding.binding != 0 {
             continue;
         }
@@ -842,18 +959,35 @@ mod tests {
             )
         };
         let old = "m0: vec4<f32>, m1: vec4<f32>, m2: vec4<f32>, m3: vec4<f32>, a: vec4<f32>, p: vec4<f32>, b: vec4<f32>, e: vec4<f32>,";
-        let err = super::check_instance_stride(&shader(old)).expect_err("eight vec4s are an old record");
-        assert!(err.contains("128") && err.contains("176") && err.contains("optics"), "{err}");
+        let err =
+            super::check_instance_stride(&shader(old)).expect_err("eight vec4s are an old record");
+        assert!(
+            err.contains("128") && err.contains("176") && err.contains("optics"),
+            "{err}"
+        );
         let before_texture = format!("{old} o: vec4<f32>,");
-        let err = super::check_instance_stride(&shader(&before_texture)).expect_err("nine vec4s are an old record");
-        assert!(err.contains("144") && err.contains("176") && err.contains("texture"), "{err}");
+        let err = super::check_instance_stride(&shader(&before_texture))
+            .expect_err("nine vec4s are an old record");
+        assert!(
+            err.contains("144") && err.contains("176") && err.contains("texture"),
+            "{err}"
+        );
         let before_skin = format!("{before_texture} t: vec4<f32>,");
-        let err = super::check_instance_stride(&shader(&before_skin)).expect_err("ten vec4s are an old record");
-        assert!(err.contains("160") && err.contains("176") && err.contains("skin"), "{err}");
+        let err = super::check_instance_stride(&shader(&before_skin))
+            .expect_err("ten vec4s are an old record");
+        assert!(
+            err.contains("160") && err.contains("176") && err.contains("skin"),
+            "{err}"
+        );
         let now = format!("{before_skin} s: vec4<f32>,");
         assert_eq!(super::check_instance_stride(&shader(&now)), Ok(()));
-        let none = "@vertex fn vs_main() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }";
-        assert_eq!(super::check_instance_stride(none), Ok(()), "a shader that reads no instances");
+        let none =
+            "@vertex fn vs_main() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }";
+        assert_eq!(
+            super::check_instance_stride(none),
+            Ok(()),
+            "a shader that reads no instances"
+        );
     }
 
     /// **A surface composes into every shader it is drawn with, on both paths.** On the desktop: the
@@ -873,28 +1007,51 @@ mod tests {
                        }\n";
         let gbuffer = include_str!("shaders/gbuffer.wgsl");
         let lit = include_str!("shaders/shader.wgsl");
-        let with = |mut defs: std::collections::HashMap<String, naga_oil::compose::ShaderDefValue>, extra: &[&str]| {
-            defs.insert("CUSTOM_SURFACE".to_string(), Bool(true));
-            for def in extra {
-                defs.insert((*def).to_string(), Bool(true));
-            }
-            defs
-        };
+        let with =
+            |mut defs: std::collections::HashMap<String, naga_oil::compose::ShaderDefValue>,
+             extra: &[&str]| {
+                defs.insert("CUSTOM_SURFACE".to_string(), Bool(true));
+                for def in extra {
+                    defs.insert((*def).to_string(), Bool(true));
+                }
+                defs
+            };
         let cases = [
             (gbuffer, with(native_render_defs(), &[]), "desktop G-buffer"),
             (lit, with(native_render_defs(), &[]), "desktop lit"),
-            (lit, with(native_render_defs(), &["TRANSMISSION"]), "desktop glass"),
-            (lit, with(web_render_defs(), &["DETAILS"]), "forward-only lit"),
-            (lit, with(web_render_defs(), &["DETAILS", "LOBES"]), "forward-only lobes"),
-            (lit, with(web_render_defs(), &["DETAILS", "LOBES", "TRANSMISSION"]), "forward-only glass"),
+            (
+                lit,
+                with(native_render_defs(), &["TRANSMISSION"]),
+                "desktop glass",
+            ),
+            (
+                lit,
+                with(web_render_defs(), &["DETAILS"]),
+                "forward-only lit",
+            ),
+            (
+                lit,
+                with(web_render_defs(), &["DETAILS", "LOBES"]),
+                "forward-only lobes",
+            ),
+            (
+                lit,
+                with(web_render_defs(), &["DETAILS", "LOBES", "TRANSMISSION"]),
+                "forward-only glass",
+            ),
         ];
         for (source, defs, name) in cases {
-            let composed = try_compose_wgsl(source, name, defs, Some(surface)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let composed = try_compose_wgsl(source, name, defs, Some(surface))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
             // The surface's own numbers are in what is drawn: its function is the one called.
-            assert!(composed.contains("0.123f") && composed.contains("0.789f"), "{name} lost the surface's function");
+            assert!(
+                composed.contains("0.123f") && composed.contains("0.789f"),
+                "{name} lost the surface's function"
+            );
         }
         // And without one, the engine's material is: `evaluate_surface` samples the normal map.
-        let engine = try_compose_wgsl(gbuffer, "engine G-buffer", native_render_defs(), None).expect("the engine's G-buffer composes");
+        let engine = try_compose_wgsl(gbuffer, "engine G-buffer", native_render_defs(), None)
+            .expect("the engine's G-buffer composes");
         assert!(engine.contains("t_normal") && !engine.contains("0.123f"));
     }
 
@@ -910,13 +1067,25 @@ mod tests {
                        fn material_surface(input: SurfaceInput) -> Surface { return standard_surface(input); }\n";
         let lit = include_str!("shaders/shader.wgsl");
         let composed = |background| {
-            let defs = super::surface_defs(web_render_defs(), &[("PROBE_BACKGROUND", Bool(background)), ("DETAILS", Bool(true))]);
+            let defs = super::surface_defs(
+                web_render_defs(),
+                &[
+                    ("PROBE_BACKGROUND", Bool(background)),
+                    ("DETAILS", Bool(true)),
+                ],
+            );
             assert_eq!(defs.contains_key("PROBE_BACKGROUND"), background);
             assert!(defs.contains_key("CUSTOM_SURFACE") && defs.contains_key("DETAILS"));
             try_compose_wgsl(lit, "probes", defs, Some(surface)).expect("composes")
         };
-        assert!(!composed(false).contains("probe_background"), "a scene with no probe pays for one");
-        assert!(composed(true).contains("probe_background"), "a scene with a probe lost it");
+        assert!(
+            !composed(false).contains("probe_background"),
+            "a scene with no probe pays for one"
+        );
+        assert!(
+            composed(true).contains("probe_background"),
+            "a scene with a probe lost it"
+        );
     }
 
     /// A surface may mean something else by group 1, as a [`CustomMaterial`] may: one that declares its
@@ -944,10 +1113,20 @@ mod tests {
                            return s;\n\
                        }\n";
         let mut defs = native_render_defs();
-        defs.insert("CUSTOM_SURFACE".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
-        for (source, name) in [(include_str!("shaders/gbuffer.wgsl"), "G-buffer"), (include_str!("shaders/shader.wgsl"), "lit")] {
-            let composed = try_compose_wgsl(source, name, defs.clone(), Some(surface)).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert!(!composed.contains("t_normal") && !composed.contains("MaterialParams"), "{name} carries the engine's material");
+        defs.insert(
+            "CUSTOM_SURFACE".to_string(),
+            naga_oil::compose::ShaderDefValue::Bool(true),
+        );
+        for (source, name) in [
+            (include_str!("shaders/gbuffer.wgsl"), "G-buffer"),
+            (include_str!("shaders/shader.wgsl"), "lit"),
+        ] {
+            let composed = try_compose_wgsl(source, name, defs.clone(), Some(surface))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                !composed.contains("t_normal") && !composed.contains("MaterialParams"),
+                "{name} carries the engine's material"
+            );
         }
     }
 
@@ -957,10 +1136,20 @@ mod tests {
     fn a_surface_that_does_not_compose_is_an_error() {
         use crate::pipeline::shaders::{native_render_defs, try_compose_wgsl};
         let mut defs = native_render_defs();
-        defs.insert("CUSTOM_SURFACE".to_string(), naga_oil::compose::ShaderDefValue::Bool(true));
+        defs.insert(
+            "CUSTOM_SURFACE".to_string(),
+            naga_oil::compose::ShaderDefValue::Bool(true),
+        );
         let gbuffer = include_str!("shaders/gbuffer.wgsl");
-        assert!(try_compose_wgsl(gbuffer, "broken", defs.clone(), Some("fn material_surface(")).is_err());
-        let missing = try_compose_wgsl(gbuffer, "missing", defs, Some("fn something_else() {}")).expect_err("no material_surface");
+        assert!(try_compose_wgsl(
+            gbuffer,
+            "broken",
+            defs.clone(),
+            Some("fn material_surface(")
+        )
+        .is_err());
+        let missing = try_compose_wgsl(gbuffer, "missing", defs, Some("fn something_else() {}"))
+            .expect_err("no material_surface");
         assert!(missing.contains("material_surface"), "{missing}");
     }
 

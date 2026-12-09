@@ -30,9 +30,12 @@ fn sync_one(
 ) -> (SpriteImageId, Option<ImageName>) {
     let unresolved = image == SpriteImageId::UNRESOLVED;
     let image_changed = synced.is_none_or(|s| s != image);
-    let renamed = !image_changed && name.is_some() && renderer.sprite_image_name(image) != name.as_ref();
+    let renamed =
+        !image_changed && name.is_some() && renderer.sprite_image_name(image) != name.as_ref();
     if unresolved || renamed {
-        let Some(n) = name.as_ref() else { return (image, name) };
+        let Some(n) = name.as_ref() else {
+            return (image, name);
+        };
         return match renderer.sprite_image_by_name(n) {
             Ok(id) => (id, name),
             Err(error) => {
@@ -49,7 +52,12 @@ fn sync_one(
 
 /// Keeps every sprite's and tilemap's image and its name in step — see the [module docs](self).
 pub fn sync_sprite_images(world: &mut World, renderer: &mut crate::Renderer) {
-    let sprites: Vec<(Entity, SpriteImageId, Option<ImageName>, Option<SpriteImageId>)> = {
+    let sprites: Vec<(
+        Entity,
+        SpriteImageId,
+        Option<ImageName>,
+        Option<SpriteImageId>,
+    )> = {
         let synced = world.query::<&SyncedImage>();
         world
             .query::<(Entity, &Sprite)>()
@@ -69,12 +77,24 @@ pub fn sync_sprite_images(world: &mut World, renderer: &mut crate::Renderer) {
             world.add_component(entity, SyncedImage(id));
         }
     }
-    let maps: Vec<(Entity, SpriteImageId, Option<ImageName>, Option<SpriteImageId>)> = {
+    let maps: Vec<(
+        Entity,
+        SpriteImageId,
+        Option<ImageName>,
+        Option<SpriteImageId>,
+    )> = {
         let synced = world.query::<&SyncedTileset>();
         world
             .query::<(Entity, &Tilemap)>()
             .iter()
-            .map(|(e, m)| (e, m.tileset, m.tileset_name.clone(), synced.get(e).map(|s| s.0)))
+            .map(|(e, m)| {
+                (
+                    e,
+                    m.tileset,
+                    m.tileset_name.clone(),
+                    synced.get(e).map(|s| s.0),
+                )
+            })
             .collect()
     };
     for (entity, image, name, synced) in maps {
@@ -103,7 +123,9 @@ pub struct SpriteImageWrites(pub Vec<(SpriteImageId, Vec<u8>)>);
 /// [`Renderer::update_sprite_rgba`](crate::Renderer::update_sprite_rgba). A write the renderer refuses
 /// (an unknown image, pixels of another size) is logged and dropped; the rest still land.
 pub fn apply_sprite_image_writes(world: &mut World, renderer: &mut crate::Renderer) {
-    let Some(mut writes) = world.get_resource_mut::<SpriteImageWrites>() else { return };
+    let Some(mut writes) = world.get_resource_mut::<SpriteImageWrites>() else {
+        return;
+    };
     let list = std::mem::take(&mut writes.0);
     drop(writes);
     for (image, rgba) in list {

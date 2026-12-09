@@ -31,7 +31,7 @@ pub fn record_taa_and_overlays(
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            multiview_mask: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&taa.resolve_pipeline);
             pass.set_bind_group(0, resolve_bg, &[]);
@@ -57,7 +57,7 @@ pub fn record_taa_and_overlays(
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            multiview_mask: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&taa.blit_pipeline);
             pass.set_bind_group(0, &taa.empty_bg, &[]);
@@ -70,7 +70,9 @@ pub fn record_taa_and_overlays(
     // preparation took from the game's `Gizmos` (`GizmoFrame`): the draw reads it and leaves the
     // game's lines alone — ending their frame is `prepare_frame`'s.
     // An editor's view draws the editor's own lines over them (`EditorLines`), and no other view does.
-    let frame = world.get_resource::<crate::renderer::GizmoFrame>().filter(|_| debug_lines);
+    let frame = world
+        .get_resource::<crate::renderer::GizmoFrame>()
+        .filter(|_| debug_lines);
     let editor = world
         .get_resource::<crate::renderer::EditorLines>()
         .filter(|_| debug_lines && renderer.draws_editor_furniture);
@@ -112,7 +114,7 @@ pub fn record_taa_and_overlays(
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            multiview_mask: None,
+                multiview_mask: None,
             });
             debug_renderer.render(
                 &mut pass,

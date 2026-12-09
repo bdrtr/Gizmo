@@ -14,10 +14,10 @@
 //! dynamic body does fall; it just re-zeroes each time this system runs instead of
 //! accelerating. Kinematic agents are the case that stays level.
 
-use gizmo_core::Entity;
 use crate::components::NavAgent;
 use crate::pathfinding::NavGrid;
 use crate::steering;
+use gizmo_core::Entity;
 use gizmo_core::World;
 use gizmo_math::Vec3;
 use gizmo_physics_core::Transform;
@@ -216,8 +216,14 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     // bucket the size of a whole reach puts a crowd in nine of them.
     let (agent_entities, cell): (Vec<Entity>, f32) = {
         let agents = world.query::<(Entity, &NavAgent)>();
-        let widest = agents.iter().map(|(_, a)| a.separation_radius.max(reach(a).min(near_search(a.radius)))).fold(0.0f32, f32::max);
-        (agents.iter().map(|(entity, _)| entity).collect(), widest.max(0.01))
+        let widest = agents
+            .iter()
+            .map(|(_, a)| a.separation_radius.max(reach(a).min(near_search(a.radius))))
+            .fold(0.0f32, f32::max);
+        (
+            agents.iter().map(|(entity, _)| entity).collect(),
+            widest.max(0.01),
+        )
     };
     let agent_count = agent_entities.len();
 
@@ -237,7 +243,10 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     // pass (it writes velocities only), so one snapshot serves every agent. Buckets are XZ cells
     // as wide as the largest separation radius, so an agent's neighbours lie in the cells its
     // own radius overlaps. Measured, 1000 / 2000 agents: 13.1 / 53.2 ms a frame with the scan.
-    let positions: Vec<Option<Vec3>> = agent_entities.iter().map(|&id| transforms.get(id).map(|t| t.position)).collect();
+    let positions: Vec<Option<Vec3>> = agent_entities
+        .iter()
+        .map(|&id| transforms.get(id).map(|t| t.position))
+        .collect();
     // What avoidance reads of the others, as the frame began: how they move, how wide they are,
     // whether they will step aside (they avoid, and have somewhere to go).
     let others: Vec<(Vec3, f32, bool)> = agent_entities
@@ -245,24 +254,37 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
         .map(|&id| {
             let velocity = velocities.get_mut(id).map_or(Vec3::ZERO, |v| v.linear);
             let agent = agents.get_mut(id);
-            let (radius, steps_aside) = agent.map_or((0.0, false), |a| (a.radius, a.avoidance && a.target.is_some()));
+            let (radius, steps_aside) = agent.map_or((0.0, false), |a| {
+                (a.radius, a.avoidance && a.target.is_some())
+            });
             (velocity, radius, steps_aside)
         })
         .collect();
-    let groups: Vec<Option<u32>> = agent_entities.iter().map(|&id| agents.get_mut(id).and_then(|a| a.separation_group)).collect();
+    let groups: Vec<Option<u32>> = agent_entities
+        .iter()
+        .map(|&id| agents.get_mut(id).and_then(|a| a.separation_group))
+        .collect();
     // How fast the ground under each agent (`NavGrid::set_speed_world`) is for it: the ground's speed, by its road affinity.
     let terrain: Vec<f32> = positions
         .iter()
         .zip(agent_entities.iter())
         .map(|(p, &id)| {
             let ground = p.map_or(1.0, |p| grid.speed_at_world(p));
-            let (affinity, bonus) = agents.get_mut(id).map_or((1.0, 1.0), |a| (a.road_affinity, a.road_bonus));
+            let (affinity, bonus) = agents
+                .get_mut(id)
+                .map_or((1.0, 1.0), |a| (a.road_affinity, a.road_bonus));
             let on_road = if ground > 1.0 { bonus } else { 1.0 };
             ((1.0 + (ground - 1.0) * affinity) * on_road).max(0.1)
         })
         .collect();
-    let moving: Vec<bool> = agent_entities.iter().map(|&id| agents.get_mut(id).is_some_and(|a| a.target.is_some())).collect();
-    let afloat: Vec<bool> = agent_entities.iter().map(|&id| agents.get_mut(id).is_some_and(|a| a.travel.is_afloat())).collect();
+    let moving: Vec<bool> = agent_entities
+        .iter()
+        .map(|&id| agents.get_mut(id).is_some_and(|a| a.target.is_some()))
+        .collect();
+    let afloat: Vec<bool> = agent_entities
+        .iter()
+        .map(|&id| agents.get_mut(id).is_some_and(|a| a.travel.is_afloat()))
+        .collect();
     let crowd = Crowd::new(positions, others, groups, terrain, moving, afloat, cell);
     let mut nearby: Vec<usize> = Vec::new();
 
@@ -270,10 +292,15 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     // an agent's state before its route is known. What it decides is a list of route requests.
     let mut requests: Vec<RouteRequest> = Vec::new();
     for (index, &agent_id) in agent_entities.iter().enumerate() {
-        let (Some(t), true) = (transforms.get(agent_id), velocities.get_mut(agent_id).is_some()) else {
+        let (Some(t), true) = (
+            transforms.get(agent_id),
+            velocities.get_mut(agent_id).is_some(),
+        ) else {
             continue;
         };
-        let Some(mut agent) = agents.get_mut(agent_id) else { continue };
+        let Some(mut agent) = agents.get_mut(agent_id) else {
+            continue;
+        };
         let Some(target_pos) = agent.target else {
             // Stall detection measures an order, from its start: an agent without one keeps no
             // count. Otherwise the time it stood still last — stopped, or stuck before it was
@@ -282,8 +309,22 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             agent.last_agent_pos = None;
             continue;
         };
-        if let Some(to) = decide_replan(&mut agent, agent_id, t, target_pos, dt, grid_changed, &mut tally) {
-            requests.push(RouteRequest { index, from: t.position, to, group: agent.flow_goal, who: agent.mover() });
+        if let Some(to) = decide_replan(
+            &mut agent,
+            agent_id,
+            t,
+            target_pos,
+            dt,
+            grid_changed,
+            &mut tally,
+        ) {
+            requests.push(RouteRequest {
+                index,
+                from: t.position,
+                to,
+                group: agent.flow_goal,
+                who: agent.mover(),
+            });
         }
     }
 
@@ -301,14 +342,36 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
 
     // Pass 3, in agent order: take the route, then steer.
     for (index, &agent_id) in agent_entities.iter().enumerate() {
-        let Some(t) = transforms.get(agent_id) else { continue };
-        let Some(mut v) = velocities.get_mut(agent_id) else { continue };
+        let Some(t) = transforms.get(agent_id) else {
+            continue;
+        };
+        let Some(mut v) = velocities.get_mut(agent_id) else {
+            continue;
+        };
         let mut agent = agents.get_mut(agent_id).unwrap();
-        steer(&mut agent, &mut v, agent_id, t, planned[index].take(), &crowd, index, &mut nearby, dt, &mut tally);
+        steer(
+            &mut agent,
+            &mut v,
+            agent_id,
+            t,
+            planned[index].take(),
+            &crowd,
+            index,
+            &mut nearby,
+            dt,
+            &mut tally,
+        );
         keep_to_its_ground(grid, agent.travel, &mut v, t.position, dt);
     }
 
-    let NavTally { recalc: recalc_count, path_found, path_failed, newly_failed, stuck: stuck_count, reached: reached_count } = tally;
+    let NavTally {
+        recalc: recalc_count,
+        path_found,
+        path_failed,
+        newly_failed,
+        stuck: stuck_count,
+        reached: reached_count,
+    } = tally;
     // Çıkışta AGGREGATE — yalnız bir navigasyon kararı olduysa logla (sessiz frame'ler gürültü yapmasın).
     if recalc_count > 0 || stuck_count > 0 || reached_count > 0 || path_failed > 0 {
         tracing::debug!(
@@ -341,7 +404,11 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
 /// An agent's reach: how far it looks for neighbours, to separate from or to avoid (what it could
 /// cover in its avoidance horizon, and two bodies' width).
 fn reach(a: &NavAgent) -> f32 {
-    let avoid = if a.avoidance { a.max_speed * a.time_horizon + 2.0 * a.radius } else { 0.0 };
+    let avoid = if a.avoidance {
+        a.max_speed * a.time_horizon + 2.0 * a.radius
+    } else {
+        0.0
+    };
     a.separation_radius.max(avoid)
 }
 
@@ -397,7 +464,17 @@ impl Crowd {
         cell: f32,
     ) -> Self {
         let widest = others.iter().map(|o| o.1).fold(0.0, f32::max);
-        let mut crowd = Crowd { positions, others, groups, terrain, moving, afloat, widest, buckets: std::collections::HashMap::new(), cell };
+        let mut crowd = Crowd {
+            positions,
+            others,
+            groups,
+            terrain,
+            moving,
+            afloat,
+            widest,
+            buckets: std::collections::HashMap::new(),
+            cell,
+        };
         for (k, p) in crowd.positions.iter().enumerate() {
             if let Some(p) = p {
                 crowd.buckets.entry(crowd.key(*p)).or_default().push(k);
@@ -407,7 +484,10 @@ impl Crowd {
     }
 
     fn key(&self, p: Vec3) -> (i32, i32) {
-        ((p.x / self.cell).floor() as i32, (p.z / self.cell).floor() as i32)
+        (
+            (p.x / self.cell).floor() as i32,
+            (p.z / self.cell).floor() as i32,
+        )
     }
 
     /// How an idle agent `index` of `radius` at `at` is pushed by the agents with somewhere to go
@@ -416,7 +496,10 @@ impl Crowd {
     /// harder the deeper, at most a unit vector. Summed in agent order.
     fn yield_push(&self, index: usize, at: Vec3, radius: f32, nearby: &mut Vec<usize>) -> Vec3 {
         let within = radius + self.widest + YIELD_GAP;
-        let (lo, hi) = (self.key(at - Vec3::splat(within)), self.key(at + Vec3::splat(within)));
+        let (lo, hi) = (
+            self.key(at - Vec3::splat(within)),
+            self.key(at + Vec3::splat(within)),
+        );
         nearby.clear();
         for x in lo.0..=hi.0 {
             for z in lo.1..=hi.1 {
@@ -428,15 +511,25 @@ impl Crowd {
         nearby.sort_unstable();
         let mut push = Vec3::ZERO;
         for &k in nearby.iter() {
-            let (Some(p), true) = (self.positions[k], k != index && self.moving[k] && self.afloat[k] == self.afloat[index]) else { continue };
+            let (Some(p), true) = (
+                self.positions[k],
+                k != index && self.moving[k] && self.afloat[k] == self.afloat[index],
+            ) else {
+                continue;
+            };
             let reach = radius + self.others[k].1 + YIELD_GAP;
             let away = Vec3::new(at.x - p.x, 0.0, at.z - p.z);
             let d = away.length();
             if d > f32::EPSILON && d < reach {
-                let walk = Vec3::new(self.others[k].0.x, 0.0, self.others[k].0.z).normalize_or_zero();
+                let walk =
+                    Vec3::new(self.others[k].0.x, 0.0, self.others[k].0.z).normalize_or_zero();
                 let aside = away - walk * away.dot(walk);
                 // Straight in its way: either side; the one to the walker's right, the same every run.
-                let aside = if aside.length() > d * 0.1 { aside.normalize() } else { Vec3::new(-walk.z, 0.0, walk.x).normalize_or(away / d) };
+                let aside = if aside.length() > d * 0.1 {
+                    aside.normalize()
+                } else {
+                    Vec3::new(-walk.z, 0.0, walk.x).normalize_or(away / d)
+                };
                 push += aside * (1.0 - d / reach);
             }
         }
@@ -462,14 +555,26 @@ impl Crowd {
         let look = reach(agent);
         let mut neighbor_positions = Vec::new();
         let mut avoid_neighbours: Vec<(f32, crate::avoidance::Neighbour)> = Vec::new();
-        let first = if agent.avoidance { look.min(near_search(agent.radius)).max(radius) } else { radius };
+        let first = if agent.avoidance {
+            look.min(near_search(agent.radius)).max(radius)
+        } else {
+            radius
+        };
         for (pass, within) in [first, look].into_iter().enumerate() {
-            if within <= 0.0 || (pass == 1 && (!agent.avoidance || within <= first || avoid_neighbours.len() >= MAX_AVOIDED)) {
+            if within <= 0.0
+                || (pass == 1
+                    && (!agent.avoidance
+                        || within <= first
+                        || avoid_neighbours.len() >= MAX_AVOIDED))
+            {
                 continue;
             }
             neighbor_positions.clear();
             avoid_neighbours.clear();
-            let (lo, hi) = (self.key(t.position - Vec3::splat(within)), self.key(t.position + Vec3::splat(within)));
+            let (lo, hi) = (
+                self.key(t.position - Vec3::splat(within)),
+                self.key(t.position + Vec3::splat(within)),
+            );
             nearby.clear();
             for x in lo.0..=hi.0 {
                 for z in lo.1..=hi.1 {
@@ -487,7 +592,9 @@ impl Crowd {
                 if let Some(p) = self.positions[k] {
                     let dist_sq = (p - t.position).length_squared();
                     // Separated from everyone, or — with a group — from its own group alone.
-                    let pushes = agent.separation_group.is_none_or(|g| self.groups[k] == Some(g));
+                    let pushes = agent
+                        .separation_group
+                        .is_none_or(|g| self.groups[k] == Some(g));
                     if pushes && dist_sq < radius * radius {
                         neighbor_positions.push(p);
                     }
@@ -557,7 +664,10 @@ fn decide_replan(
     // A route that was searched for and does not exist is not "used up": retrying it every
     // frame is the same answer bought again — measured, 4000 agents on a cluttered grid put
     // ~950 searches into every frame that way. It waits for the schedule, a wall or a move.
-    let target_moved = agent.recalc.last_target_pos.is_none_or(|last| (last - target_pos).length() > 2.0);
+    let target_moved = agent
+        .recalc
+        .last_target_pos
+        .is_none_or(|last| (last - target_pos).length() > 2.0);
     let forced = (agent.is_done() && !agent.route_failed()) || grid_changed || target_moved;
     let scheduled = agent.recalc.timer <= 0.0;
 
@@ -601,7 +711,12 @@ fn route_end(grid: &NavGrid, from: Vec3, to: Vec3, who: crate::pathfinding::Move
             .filter(|c| grid.walkable_as(*c, who))
             .map(|c| grid.grid_to_world(c))
             // Nearest the agent; ties by position, the same on every machine.
-            .min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)).then(a.x.total_cmp(&b.x)).then(a.z.total_cmp(&b.z)));
+            .min_by(|a, b| {
+                a.distance(from)
+                    .total_cmp(&b.distance(from))
+                    .then(a.x.total_cmp(&b.x))
+                    .then(a.z.total_cmp(&b.z))
+            });
         if let Some(at) = open {
             return Vec3::new(at.x, to.y, at.z);
         }
@@ -616,20 +731,36 @@ pub const FLOW_GROUP: usize = 8;
 /// Pass 2: the routes the replans asked for, in their order. A goal cell [`FLOW_GROUP`] or more of
 /// them share — or one a kept field already covers — is read off a flow field; the rest are A*
 /// searches.
-fn find_routes(grid: &NavGrid, mut flows: Option<&mut crate::flow::FlowFields>, requests: &[RouteRequest]) -> Vec<Option<Vec<Vec3>>> {
+fn find_routes(
+    grid: &NavGrid,
+    mut flows: Option<&mut crate::flow::FlowFields>,
+    requests: &[RouteRequest],
+) -> Vec<Option<Vec<Vec3>>> {
     // Each request's ends snapped to open ground, its group's goal too.
     let requests: Vec<RouteRequest> = requests
         .iter()
-        .map(|r| RouteRequest { to: route_end(grid, r.from, r.to, r.who), group: r.group.map(|g| route_end(grid, r.from, g, r.who)), ..*r })
+        .map(|r| RouteRequest {
+            to: route_end(grid, r.from, r.to, r.who),
+            group: r.group.map(|g| route_end(grid, r.from, g, r.who)),
+            ..*r
+        })
         .collect();
     // The goal cells (with the key of who asks) a group asks for, in the order first asked, so
     // fields are built in the same order every run.
     if let Some(flows) = flows.as_deref_mut() {
-        let mut counts: Vec<(crate::pathfinding::GridPos, crate::pathfinding::Mover, usize, Vec3)> = Vec::new();
+        let mut counts: Vec<(
+            crate::pathfinding::GridPos,
+            crate::pathfinding::Mover,
+            usize,
+            Vec3,
+        )> = Vec::new();
         for r in &requests {
             let to = r.group.unwrap_or(r.to);
             let cell = grid.world_to_grid(to);
-            match counts.iter_mut().find(|(c, w, _, _)| *c == cell && *w == r.who) {
+            match counts
+                .iter_mut()
+                .find(|(c, w, _, _)| *c == cell && *w == r.who)
+            {
                 Some(entry) => entry.2 += 1,
                 None => counts.push((cell, r.who, 1, to)),
             }
@@ -683,7 +814,12 @@ struct RouteRequest {
 }
 
 /// The route pass 2 found for this agent, if it asked for one: taken, or the failure recorded.
-fn take_route(agent: &mut NavAgent, agent_id: Entity, route: Option<Option<Vec<Vec3>>>, tally: &mut NavTally) {
+fn take_route(
+    agent: &mut NavAgent,
+    agent_id: Entity,
+    route: Option<Option<Vec<Vec3>>>,
+    tally: &mut NavTally,
+) {
     if let Some(route) = route {
         if let Some(new_path) = route {
             let path_len = new_path.len();
@@ -731,7 +867,10 @@ fn steer(
         if agent.yields {
             // Out of the way of whoever walks into it, no faster than it would walk; and, nobody
             // pressing, back to where it arrived.
-            let top = agent.speed_cap.map_or(agent.max_speed, |cap| cap.min(agent.max_speed)) * crowd.terrain[index];
+            let top = agent
+                .speed_cap
+                .map_or(agent.max_speed, |cap| cap.min(agent.max_speed))
+                * crowd.terrain[index];
             let push = crowd.yield_push(index, t.position, agent.radius, nearby);
             let wanted = match agent.holds {
                 Some(home) if push == Vec3::ZERO => {
@@ -767,7 +906,10 @@ fn steer(
     let (neighbor_positions, avoid_neighbours) = crowd.neighbours(index, t, agent, nearby);
 
     // Its top speed this frame: its own, on the ground it stands on (a road is faster).
-    let top = agent.speed_cap.map_or(agent.max_speed, |cap| cap.min(agent.max_speed)) * crowd.terrain[index];
+    let top = agent
+        .speed_cap
+        .map_or(agent.max_speed, |cap| cap.min(agent.max_speed))
+        * crowd.terrain[index];
     let Some(along_route) = path_velocity(agent, v, agent_id, t, target_pos, top, dt, tally) else {
         return;
     };
@@ -776,11 +918,24 @@ fn steer(
     // reached no faster than its acceleration limit. (Integrating `desired − current` steering
     // terms instead closed on the desired velocity in a fixed second whatever `steering_force`
     // said, and a weighted sum of two such terms counted the current velocity twice.)
-    let push = steering::separation_velocity(t.position, &neighbor_positions, agent.separation_radius, top);
+    let push = steering::separation_velocity(
+        t.position,
+        &neighbor_positions,
+        agent.separation_radius,
+        top,
+    );
     let desired = (along_route + push * agent.separation_weight).clamp_length_max(top);
     v.linear = steering::approach(v.linear, desired, agent.steering_force, dt);
 
-    apply_avoidance(agent, v, t, crowd.others[index].0, avoid_neighbours, top, dt);
+    apply_avoidance(
+        agent,
+        v,
+        t,
+        crowd.others[index].0,
+        avoid_neighbours,
+        top,
+        dt,
+    );
 
     // Ajanın uzaya uçuşunu engellemek için Y eksenindeki suni birikimleri sıfırla
     v.linear.y = 0.0;
@@ -798,7 +953,13 @@ fn steer(
 /// crowding a ford waded into the river beside it. On a grid with no water nothing is looked up.
 ///
 /// [`Travel`]: crate::pathfinding::Travel
-fn keep_to_its_ground(grid: &NavGrid, travel: crate::pathfinding::Travel, v: &mut Velocity, at: Vec3, dt: f32) {
+fn keep_to_its_ground(
+    grid: &NavGrid,
+    travel: crate::pathfinding::Travel,
+    v: &mut Velocity,
+    at: Vec3,
+    dt: f32,
+) {
     if !grid.has_water() {
         return;
     }
@@ -844,12 +1005,19 @@ fn path_velocity(
         // too, and until 2026-11-29 one sent less than 2.5 arrival radii off counted as arrived
         // without taking a step.
         if dist_to_node < agent.arrival_radius
-            || (v.linear.length() < 0.2 && agent.stuck_timer >= STALL_GRACE && dist_to_node < agent.arrival_radius * 2.5)
+            || (v.linear.length() < 0.2
+                && agent.stuck_timer >= STALL_GRACE
+                && dist_to_node < agent.arrival_radius * 2.5)
         {
             agent.advance(); // O(1) — remove(0) yerine indeks ilerlet
             if agent.is_done() {
                 // Arrived: slow down toward the target as fast as the agent may.
-                let wanted = steering::arrive_velocity(t.position, target_pos, top, agent.arrival_radius * 2.0);
+                let wanted = steering::arrive_velocity(
+                    t.position,
+                    target_pos,
+                    top,
+                    agent.arrival_radius * 2.0,
+                );
                 v.linear = steering::approach(v.linear, wanted, agent.steering_force, dt);
                 v.linear.y = 0.0;
 
@@ -896,7 +1064,8 @@ fn path_velocity(
             return None;
         }
         // The target is in its own cell: straight at it.
-        desired = steering::arrive_velocity(t.position, target_pos, top, agent.arrival_radius * 2.0);
+        desired =
+            steering::arrive_velocity(t.position, target_pos, top, agent.arrival_radius * 2.0);
         agent.state = crate::components::NavAgentState::Moving;
     }
     Some(desired)
@@ -922,7 +1091,8 @@ fn apply_avoidance(
         }
         // Nearest first, and so the same order whatever the buckets gave.
         avoid_neighbours.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let neighbours: Vec<crate::avoidance::Neighbour> = avoid_neighbours.iter().map(|(_, n)| *n).collect();
+        let neighbours: Vec<crate::avoidance::Neighbour> =
+            avoid_neighbours.iter().map(|(_, n)| *n).collect();
         let chosen = crate::avoidance::avoid(
             gizmo_math::Vec2::new(t.position.x, t.position.z),
             gizmo_math::Vec2::new(own.x, own.z),
@@ -998,7 +1168,11 @@ mod frame_tests {
         let dt = 1.0 / 60.0;
         for _ in 0..(seconds / dt) as usize {
             ai_navigation_system(world, dt);
-            let moves: Vec<(gizmo_core::Entity, Vec3)> = world.query::<(gizmo_core::Entity, &Velocity)>().iter().map(|(e, v)| (e, v.linear)).collect();
+            let moves: Vec<(gizmo_core::Entity, Vec3)> = world
+                .query::<(gizmo_core::Entity, &Velocity)>()
+                .iter()
+                .map(|(e, v)| (e, v.linear))
+                .collect();
             let mut t = world.query_mut::<&mut Transform>();
             for (e, v) in moves {
                 t.get_mut(e).unwrap().position += v * dt;
@@ -1024,7 +1198,14 @@ mod frame_tests {
         let ids: Vec<gizmo_core::Entity> = (0..40)
             .map(|k| {
                 let e = world.spawn();
-                world.add_component(e, Transform::new(Vec3::new(-25.0 + (k % 8) as f32 * 1.5, 0.0, -12.0 + (k / 8) as f32 * 1.5)));
+                world.add_component(
+                    e,
+                    Transform::new(Vec3::new(
+                        -25.0 + (k % 8) as f32 * 1.5,
+                        0.0,
+                        -12.0 + (k / 8) as f32 * 1.5,
+                    )),
+                );
                 world.add_component(e, Velocity::default());
                 let mut a = NavAgent::new(3.0, 12.0, 0.6);
                 a.target = Some(target);
@@ -1036,8 +1217,15 @@ mod frame_tests {
         let flows = world.get_resource::<crate::flow::FlowFields>().unwrap();
         assert_eq!(flows.built(), 1, "one field for the crowd");
         let t = world.query::<&Transform>();
-        let far: Vec<f32> = ids.iter().map(|&e| t.get(e).unwrap().position.distance(target)).filter(|d| *d > 6.0).collect();
-        assert!(far.is_empty(), "every agent got there (some held by the crowd round the spot): {far:?}");
+        let far: Vec<f32> = ids
+            .iter()
+            .map(|&e| t.get(e).unwrap().position.distance(target))
+            .filter(|d| *d > 6.0)
+            .collect();
+        assert!(
+            far.is_empty(),
+            "every agent got there (some held by the crowd round the spot): {far:?}"
+        );
     }
 
     /// A group sent as one — each to its own slot, all with one group goal and one pace — routes
@@ -1059,9 +1247,17 @@ mod frame_tests {
         // Slots 3 m apart, room to walk between those already standing.
         let ids: Vec<(gizmo_core::Entity, Vec3)> = (0..30)
             .map(|k| {
-                let slot = goal + Vec3::new((k % 6) as f32 * 3.0 - 7.5, 0.0, (k / 6) as f32 * 3.0 - 6.0);
+                let slot =
+                    goal + Vec3::new((k % 6) as f32 * 3.0 - 7.5, 0.0, (k / 6) as f32 * 3.0 - 6.0);
                 let e = world.spawn();
-                world.add_component(e, Transform::new(Vec3::new(-28.0 + (k % 6) as f32 * 1.6, 0.0, -14.0 + (k / 6) as f32 * 1.6)));
+                world.add_component(
+                    e,
+                    Transform::new(Vec3::new(
+                        -28.0 + (k % 6) as f32 * 1.6,
+                        0.0,
+                        -14.0 + (k / 6) as f32 * 1.6,
+                    )),
+                );
                 world.add_component(e, Velocity::default());
                 let mut a = NavAgent::new(4.0, 12.0, 0.6);
                 a.set_target_in_group(slot, goal, Some(pace));
@@ -1074,17 +1270,32 @@ mod frame_tests {
         // About 80 m round the wall at 2 m/s, and the crowd.
         for _ in 0..(70.0 / dt) as usize {
             ai_navigation_system(&world, dt);
-            let moves: Vec<(gizmo_core::Entity, Vec3)> = world.query::<(gizmo_core::Entity, &Velocity)>().iter().map(|(e, v)| (e, v.linear)).collect();
+            let moves: Vec<(gizmo_core::Entity, Vec3)> = world
+                .query::<(gizmo_core::Entity, &Velocity)>()
+                .iter()
+                .map(|(e, v)| (e, v.linear))
+                .collect();
             let mut t = world.query_mut::<&mut Transform>();
             for (e, v) in moves {
                 fastest = fastest.max(gizmo_math::Vec2::new(v.x, v.z).length());
                 t.get_mut(e).unwrap().position += v * dt;
             }
         }
-        assert_eq!(world.get_resource::<crate::flow::FlowFields>().unwrap().built(), 1, "one field for the group");
+        assert_eq!(
+            world
+                .get_resource::<crate::flow::FlowFields>()
+                .unwrap()
+                .built(),
+            1,
+            "one field for the group"
+        );
         assert!(fastest <= pace + 0.05, "kept to the pace: {fastest} m/s");
         let t = world.query::<&Transform>();
-        let off: Vec<f32> = ids.iter().map(|&(e, slot)| t.get(e).unwrap().position.distance(slot)).filter(|d| *d > 1.5).collect();
+        let off: Vec<f32> = ids
+            .iter()
+            .map(|&(e, slot)| t.get(e).unwrap().position.distance(slot))
+            .filter(|d| *d > 1.5)
+            .collect();
         assert!(off.is_empty(), "every member at its slot: {off:?}");
     }
 
@@ -1119,9 +1330,23 @@ mod frame_tests {
         let stranger = spawn(&mut world, Some(2), -3.5);
         walk(&mut world, 12.0);
         let t = world.query::<&Transform>();
-        assert!(t.get(friend).unwrap().position.distance(target) < 1.0, "through the gate: {:?}", t.get(friend).unwrap().position);
-        assert!(t.get(stranger).unwrap().position.x < 0.0, "still on its side");
-        assert!(world.query::<&NavAgent>().get(stranger).unwrap().route_failed(), "no route, and it knows");
+        assert!(
+            t.get(friend).unwrap().position.distance(target) < 1.0,
+            "through the gate: {:?}",
+            t.get(friend).unwrap().position
+        );
+        assert!(
+            t.get(stranger).unwrap().position.x < 0.0,
+            "still on its side"
+        );
+        assert!(
+            world
+                .query::<&NavAgent>()
+                .get(stranger)
+                .unwrap()
+                .route_failed(),
+            "no route, and it knows"
+        );
     }
 
     /// An idle agent that yields steps aside for one walking through where it stands, and walks
@@ -1154,7 +1379,11 @@ mod frame_tests {
             let mut widest: f32 = 0.0;
             for _ in 0..(8.0 / dt) as usize {
                 ai_navigation_system(&world, dt);
-                let moves: Vec<(gizmo_core::Entity, Vec3)> = world.query::<(gizmo_core::Entity, &Velocity)>().iter().map(|(e, v)| (e, v.linear)).collect();
+                let moves: Vec<(gizmo_core::Entity, Vec3)> = world
+                    .query::<(gizmo_core::Entity, &Velocity)>()
+                    .iter()
+                    .map(|(e, v)| (e, v.linear))
+                    .collect();
                 let mut t = world.query_mut::<&mut Transform>();
                 for (e, v) in moves {
                     t.get_mut(e).unwrap().position += v * dt;
@@ -1164,7 +1393,12 @@ mod frame_tests {
                 assert!(off.x.abs() <= off.z.abs() + 0.05, "pushed ahead: {off:?}");
                 widest = widest.max(off.length());
             }
-            let back = world.query::<&Transform>().get(standing).unwrap().position.distance(home);
+            let back = world
+                .query::<&Transform>()
+                .get(standing)
+                .unwrap()
+                .position
+                .distance(home);
             if yields {
                 assert!(widest > 0.2, "stepped aside: {widest}");
                 assert!(back < 0.3, "came back: {back}");
@@ -1183,7 +1417,10 @@ mod frame_tests {
         assert!(road > plain * 1.8, "plain {plain} m, road {road} m in 3 s");
         // A cart built for roads gains more from the same road: 1 + (1.5 − 1) × 1.5 = 1.75.
         let (walker, cart) = (walked(1.5, 1.0), walked(1.5, 1.5));
-        assert!((cart / walker - 1.75 / 1.5).abs() < 0.06, "walker {walker} m, cart {cart} m");
+        assert!(
+            (cart / walker - 1.75 / 1.5).abs() < 0.06,
+            "walker {walker} m, cart {cart} m"
+        );
     }
 
     /// A road bonus is a factor on any road, the same on a slow one as on a fast one, and nothing
@@ -1192,10 +1429,16 @@ mod frame_tests {
     fn a_road_bonus_speeds_an_agent_on_every_road_alike() {
         for road in [1.25, 1.5] {
             let (without, with) = (walked_with(road, 1.0, 1.0), walked_with(road, 1.0, 1.1));
-            assert!((with / without - 1.1).abs() < 0.03, "on a road of {road}: {without} m, then {with} m");
+            assert!(
+                (with / without - 1.1).abs() < 0.03,
+                "on a road of {road}: {without} m, then {with} m"
+            );
         }
         let (without, with) = (walked_with(1.0, 1.0, 1.0), walked_with(1.0, 1.0, 1.1));
-        assert!((with - without).abs() < 0.01, "open ground: {without} m, then {with} m");
+        assert!(
+            (with - without).abs() < 0.01,
+            "open ground: {without} m, then {with} m"
+        );
     }
 
     /// How far an agent at 2 m/s walks in 3 s over ground of `speed`, by its road affinity and
@@ -1243,7 +1486,10 @@ mod frame_tests {
                     let e = world.spawn();
                     world.add_component(e, Transform::new(Vec3::new(-20.0, 0.0, z)));
                     world.add_component(e, Velocity::default());
-                    let mut agent = NavAgent::new(2.0, 10.0, 0.5).with_separation(2.0, 1.5).with_separation_group(group).without_avoidance();
+                    let mut agent = NavAgent::new(2.0, 10.0, 0.5)
+                        .with_separation(2.0, 1.5)
+                        .with_separation_group(group)
+                        .without_avoidance();
                     agent.target = Some(Vec3::new(20.0, 0.0, z));
                     world.add_component(e, agent);
                     e
@@ -1255,7 +1501,10 @@ mod frame_tests {
         };
         let (same, other) = (gap_after(1, 1), gap_after(1, 2));
         assert!(same > 1.0, "one group spreads: {same} m apart");
-        assert!(other < 0.6, "two groups do not push each other: {other} m apart");
+        assert!(
+            other < 0.6,
+            "two groups do not push each other: {other} m apart"
+        );
     }
 
     /// Regression (2026-11-30): an agent sent into an obstacle — a building clicked — had no route,
@@ -1286,7 +1535,10 @@ mod frame_tests {
         let at = world.query::<&Transform>().get(e).unwrap().position;
         assert!(agent.target.is_none(), "arrived, at {at:?}");
         assert!(!agent.route_failed(), "a route was found");
-        assert!((2.5..=4.5).contains(&at.x) && (4.0..=9.0).contains(&at.z), "beside the block's near side: {at:?}");
+        assert!(
+            (2.5..=4.5).contains(&at.x) && (4.0..=9.0).contains(&at.z),
+            "beside the block's near side: {at:?}"
+        );
     }
 
     /// Regression (2026-11-29): when an agent replans was set by its entity id, so the same agents
@@ -1313,7 +1565,14 @@ mod frame_tests {
             let ids: Vec<gizmo_core::Entity> = (0..8u32)
                 .map(|k| {
                     let e = world.spawn();
-                    world.add_component(e, Transform::new(Vec3::new(-10.0 + (k % 4) as f32 * 1.5, 0.0, -6.0 + (k / 4) as f32 * 3.0)));
+                    world.add_component(
+                        e,
+                        Transform::new(Vec3::new(
+                            -10.0 + (k % 4) as f32 * 1.5,
+                            0.0,
+                            -6.0 + (k / 4) as f32 * 3.0,
+                        )),
+                    );
                     world.add_component(e, Velocity::default());
                     let mut a = NavAgent::new(2.0, 10.0, 0.5).with_phase_key(k);
                     a.target = Some(Vec3::new(10.0, 0.0, 4.0 - k as f32));
@@ -1323,12 +1582,21 @@ mod frame_tests {
                 .collect();
             walk(&mut world, 12.0);
             let t = world.query::<&Transform>();
-            let at: Vec<[u32; 3]> = ids.iter().map(|&e| t.get(e).unwrap().position.to_array().map(f32::to_bits)).collect();
+            let at: Vec<[u32; 3]> = ids
+                .iter()
+                .map(|&e| t.get(e).unwrap().position.to_array().map(f32::to_bits))
+                .collect();
             (ids[0].id(), at)
         };
         let ((first_id, alone), (shifted_id, crowded)) = (run(0), run(37));
-        assert_ne!(first_id, shifted_id, "the second world's agents have other entity ids");
-        assert_eq!(alone, crowded, "the same agents, the same orders: the same walk");
+        assert_ne!(
+            first_id, shifted_id,
+            "the second world's agents have other entity ids"
+        );
+        assert_eq!(
+            alone, crowded,
+            "the same agents, the same orders: the same walk"
+        );
     }
 
     /// Regression (2026-11-29): agents spawned on one point, moving alike, parted the same way —
@@ -1358,9 +1626,15 @@ mod frame_tests {
         let t = world.query::<&Transform>();
         let at: Vec<Vec3> = ids.iter().map(|&e| t.get(e).unwrap().position).collect();
         for p in &at {
-            assert!(p.distance(target) < 2.5, "an agent ended at {p:?}, far from the target");
+            assert!(
+                p.distance(target) < 2.5,
+                "an agent ended at {p:?}, far from the target"
+            );
         }
-        assert!(at[0].distance(at[1]) > 0.3 && at[1].distance(at[2]) > 0.3, "they never parted: {at:?}");
+        assert!(
+            at[0].distance(at[1]) > 0.3 && at[1].distance(at[2]) > 0.3,
+            "they never parted: {at:?}"
+        );
     }
 
     /// Regression (2026-11-29): `steering_force` is the agent's acceleration limit. Every agent
@@ -1384,8 +1658,14 @@ mod frame_tests {
             world.query::<&Velocity>().get(e).unwrap().linear.length()
         };
         let (slow, fast) = (speed_after(2.0), speed_after(40.0));
-        assert!((slow - 0.5).abs() < 0.05, "2 m/s² for 0.25 s is 0.5 m/s, got {slow}");
-        assert!(fast > 3.9, "40 m/s² reaches the 4 m/s top speed within 0.1 s, got {fast}");
+        assert!(
+            (slow - 0.5).abs() < 0.05,
+            "2 m/s² for 0.25 s is 0.5 m/s, got {slow}"
+        );
+        assert!(
+            fast > 3.9,
+            "40 m/s² reaches the 4 m/s top speed within 0.1 s, got {fast}"
+        );
     }
 
     /// Regression (2026-11-29): an agent at rest sent less than 2.5 arrival radii away was "stalled"
@@ -1403,8 +1683,15 @@ mod frame_tests {
         });
         walk(&mut world, 3.0);
         let at = world.query::<&Transform>().get(e).unwrap().position;
-        assert!(at.distance(to) < radius, "stopped {} m short of where it was sent", at.distance(to));
-        assert!(world.query::<&NavAgent>().get(e).unwrap().target.is_none(), "the order is done");
+        assert!(
+            at.distance(to) < radius,
+            "stopped {} m short of where it was sent",
+            at.distance(to)
+        );
+        assert!(
+            world.query::<&NavAgent>().get(e).unwrap().target.is_none(),
+            "the order is done"
+        );
     }
 
     /// The stall count is per order: an agent that stood stuck, then was stopped, does not carry
@@ -1426,7 +1713,11 @@ mod frame_tests {
         ai_navigation_system(&world, 1.0 / 60.0);
         let radius = NavAgent::default().arrival_radius;
         let to = Vec3::new(radius * 2.0, 0.0, 0.0);
-        world.query_mut::<&mut NavAgent>().get_mut(e).unwrap().set_target(to);
+        world
+            .query_mut::<&mut NavAgent>()
+            .get_mut(e)
+            .unwrap()
+            .set_target(to);
         walk(&mut world, 3.0);
         let at = world.query::<&Transform>().get(e).unwrap().position;
         assert!(at.distance(to) < radius, "stopped at {at:?}, {to:?} wanted");
@@ -1444,7 +1735,10 @@ mod frame_tests {
 
         let velocities = world.query::<&Velocity>();
         let v = velocities.get(e).unwrap().linear;
-        assert!(v.x > 0.0, "the agent should be steered toward +X, got {v:?}");
+        assert!(
+            v.x > 0.0,
+            "the agent should be steered toward +X, got {v:?}"
+        );
         assert_eq!(v.y, 0.0, "navigation never adds vertical velocity");
 
         let agents = world.query::<&NavAgent>();
@@ -1455,8 +1749,8 @@ mod frame_tests {
     /// out — and the new route is longer, because it goes round.
     #[test]
     fn a_wall_on_the_route_makes_the_agent_replan_at_once() {
-        
-        let (mut world, e) = world_with_agent(Vec3::new(0.5, 0.0, 0.5), Some(Vec3::new(8.5, 0.0, 0.5)));
+        let (mut world, e) =
+            world_with_agent(Vec3::new(0.5, 0.0, 0.5), Some(Vec3::new(8.5, 0.0, 0.5)));
         world.insert_resource({
             let mut g = NavGrid::centred_on(1.0, 32, 32, Vec3::ZERO);
             g.needs_rebuild = false;
@@ -1476,7 +1770,10 @@ mod frame_tests {
         }
         ai_navigation_system(&world, step);
         let detour = world.query::<&NavAgent>().get(e).unwrap().path_len();
-        assert!(detour > straight, "still on the old route: {straight} waypoints before, {detour} after");
+        assert!(
+            detour > straight,
+            "still on the old route: {straight} waypoints before, {detour} after"
+        );
 
         // And an unchanged grid does not replan every frame.
         {
@@ -1487,7 +1784,11 @@ mod frame_tests {
         }
         let advanced = world.query::<&NavAgent>().get(e).unwrap().path_index();
         ai_navigation_system(&world, step);
-        assert_eq!(world.query::<&NavAgent>().get(e).unwrap().path_index(), advanced, "replanned with nothing changed");
+        assert_eq!(
+            world.query::<&NavAgent>().get(e).unwrap().path_index(),
+            advanced,
+            "replanned with nothing changed"
+        );
     }
 
     /// **Two agents walking at each other step aside and pass.** Head-on along a corridor-free grid,
@@ -1525,7 +1826,9 @@ mod frame_tests {
                 ai_navigation_system(&world, dt);
                 let moves: Vec<(Entity, Vec3)> = {
                     let v = world.query::<&Velocity>();
-                    ids.iter().map(|&id| (id, v.get(id).unwrap().linear)).collect()
+                    ids.iter()
+                        .map(|&id| (id, v.get(id).unwrap().linear))
+                        .collect()
                 };
                 let mut t = world.query_mut::<&mut Transform>();
                 for (id, vel) in moves {
@@ -1533,13 +1836,23 @@ mod frame_tests {
                 }
                 drop(t);
                 let t = world.query::<&Transform>();
-                nearest = nearest.min((t.get(ids[0]).unwrap().position - t.get(ids[1]).unwrap().position).length());
+                nearest = nearest.min(
+                    (t.get(ids[0]).unwrap().position - t.get(ids[1]).unwrap().position).length(),
+                );
             }
-            let arrived = ids.iter().all(|&id| world.query::<&NavAgent>().get(id).is_some_and(|a| a.target.is_none()));
+            let arrived = ids.iter().all(|&id| {
+                world
+                    .query::<&NavAgent>()
+                    .get(id)
+                    .is_some_and(|a| a.target.is_none())
+            });
             (nearest, arrived)
         };
         let (avoiding, arrived) = closest(NavAgent::default());
-        assert!(avoiding >= 0.8 - 0.05, "they came {avoiding} m apart, under their bodies' 0.8 m");
+        assert!(
+            avoiding >= 0.8 - 0.05,
+            "they came {avoiding} m apart, under their bodies' 0.8 m"
+        );
         assert!(arrived, "both arrived");
         let (blind, blind_arrived) = closest(NavAgent::default().without_avoidance());
         assert!(!blind_arrived && blind < avoiding, "without avoidance they meet and stay stuck face to face: {blind} m apart, arrived {blind_arrived}");
@@ -1573,7 +1886,9 @@ mod frame_tests {
                 ai_navigation_system(&world, dt);
                 let moves: Vec<(Entity, Vec3)> = {
                     let v = world.query::<&Velocity>();
-                    ids.iter().map(|&id| (id, v.get(id).unwrap().linear)).collect()
+                    ids.iter()
+                        .map(|&id| (id, v.get(id).unwrap().linear))
+                        .collect()
                 };
                 let mut t = world.query_mut::<&mut Transform>();
                 for (id, vel) in moves {
@@ -1587,12 +1902,23 @@ mod frame_tests {
         let pushed = gap_after(NavAgent::default());
         let tight = gap_after(NavAgent::default().with_separation(0.8, 1.5));
         let off = gap_after(NavAgent::default().with_separation(1.5, 0.0));
-        assert!(pushed > 1.1, "the default 1.5 m radius pushes 1 m neighbours apart: {pushed}");
-        assert!((tight - 1.0).abs() < 1e-3, "a 0.8 m radius leaves 1 m alone: {tight}");
-        assert!((off - 1.0).abs() < 1e-3, "weight 0 leaves them alone: {off}");
+        assert!(
+            pushed > 1.1,
+            "the default 1.5 m radius pushes 1 m neighbours apart: {pushed}"
+        );
+        assert!(
+            (tight - 1.0).abs() < 1e-3,
+            "a 0.8 m radius leaves 1 m alone: {tight}"
+        );
+        assert!(
+            (off - 1.0).abs() < 1e-3,
+            "weight 0 leaves them alone: {off}"
+        );
 
-        let old: NavAgent = serde_json::from_str(r#"{"target":null,"max_speed":5.0,"steering_force":10.0,"arrival_radius":0.5}"#)
-            .expect("a pre-separation scene row");
+        let old: NavAgent = serde_json::from_str(
+            r#"{"target":null,"max_speed":5.0,"steering_force":10.0,"arrival_radius":0.5}"#,
+        )
+        .expect("a pre-separation scene row");
         assert_eq!((old.separation_radius, old.separation_weight), (1.5, 1.5));
     }
 
@@ -1614,8 +1940,17 @@ mod frame_tests {
             let mut ids = Vec::new();
             for _ in 0..120 {
                 let e = world.spawn();
-                world.add_component(e, Transform::new(Vec3::new(rng.range(-6.0..6.0), 0.0, rng.range(-6.0..6.0))));
-                world.add_component(e, Velocity { linear: Vec3::new(rng.range(-1.0..1.0), 0.0, rng.range(-1.0..1.0)), ..Default::default() });
+                world.add_component(
+                    e,
+                    Transform::new(Vec3::new(rng.range(-6.0..6.0), 0.0, rng.range(-6.0..6.0))),
+                );
+                world.add_component(
+                    e,
+                    Velocity {
+                        linear: Vec3::new(rng.range(-1.0..1.0), 0.0, rng.range(-1.0..1.0)),
+                        ..Default::default()
+                    },
+                );
                 let mut a = NavAgent::default().with_separation(rng.range(0.4..3.0), 1.5);
                 a.target = Some(Vec3::new(20.0, 0.0, rng.range(-5.0..5.0)));
                 world.add_component(e, a);
@@ -1631,9 +1966,21 @@ mod frame_tests {
         };
         let bucketed = crowd(0.5);
         let scanned = crowd(1000.0);
-        let differ = bucketed.iter().zip(&scanned).filter(|(a, b)| a.to_array().map(f32::to_bits) != b.to_array().map(f32::to_bits)).count();
-        assert_eq!(differ, 0, "{differ} of {} velocities differ from the full scan", bucketed.len());
-        assert!(bucketed.iter().any(|v| v.z.abs() > 0.5), "the crowd is pushed at all");
+        let differ = bucketed
+            .iter()
+            .zip(&scanned)
+            .filter(|(a, b)| a.to_array().map(f32::to_bits) != b.to_array().map(f32::to_bits))
+            .count();
+        assert_eq!(
+            differ,
+            0,
+            "{differ} of {} velocities differ from the full scan",
+            bucketed.len()
+        );
+        assert!(
+            bucketed.iter().any(|v| v.z.abs() > 0.5),
+            "the crowd is pushed at all"
+        );
     }
 
     /// A crowd spawned together plans together once, and then spreads out: after the first
@@ -1650,7 +1997,14 @@ mod frame_tests {
         let mut ids = Vec::new();
         for i in 0..300u32 {
             let e = world.spawn();
-            world.add_component(e, Transform::new(Vec3::new((i % 20) as f32 * 1.2 - 30.0, 0.0, (i / 20) as f32 * 1.2 - 30.0)));
+            world.add_component(
+                e,
+                Transform::new(Vec3::new(
+                    (i % 20) as f32 * 1.2 - 30.0,
+                    0.0,
+                    (i / 20) as f32 * 1.2 - 30.0,
+                )),
+            );
             world.add_component(e, Velocity::default());
             let mut a = NavAgent::default();
             a.target = Some(Vec3::new(50.0, 0.0, 50.0));
@@ -1659,7 +2013,9 @@ mod frame_tests {
         }
         let timers = |world: &World| -> Vec<f32> {
             let agents = world.query::<&NavAgent>();
-            ids.iter().map(|&id| agents.get(id).unwrap().recalc.timer).collect()
+            ids.iter()
+                .map(|&id| agents.get(id).unwrap().recalc.timer)
+                .collect()
         };
         let dt = 1.0 / 60.0;
         ai_navigation_system(&world, dt);
@@ -1668,7 +2024,11 @@ mod frame_tests {
             let before = timers(&world);
             ai_navigation_system(&world, dt);
             // A replan reloads the timer, so it goes up; otherwise it only counts down.
-            let replanned = timers(&world).iter().zip(&before).filter(|(after, b)| after > b).count();
+            let replanned = timers(&world)
+                .iter()
+                .zip(&before)
+                .filter(|(after, b)| after > b)
+                .count();
             worst = worst.max(replanned);
         }
         // 300 agents over a 30-frame interval is 10 a frame; the golden-ratio slots are not
@@ -1682,7 +2042,8 @@ mod frame_tests {
     /// starts depended on it.
     #[test]
     fn an_agent_sent_to_its_own_cell_arrives() {
-        let (mut world, e) = world_with_agent(Vec3::new(3.5, 0.0, 3.5), Some(Vec3::new(3.6, 0.0, 3.4)));
+        let (mut world, e) =
+            world_with_agent(Vec3::new(3.5, 0.0, 3.5), Some(Vec3::new(3.6, 0.0, 3.4)));
         world.insert_resource({
             let mut g = NavGrid::centred_on(1.0, 16, 16, Vec3::ZERO);
             g.needs_rebuild = false;
@@ -1721,7 +2082,16 @@ mod frame_tests {
         let mut world = World::new();
         let mut grid = NavGrid::new(1.0, 20, 20);
         // A ring of walls around cell (15, 15).
-        for (x, z) in [(14, 14), (15, 14), (16, 14), (14, 15), (16, 15), (14, 16), (15, 16), (16, 16)] {
+        for (x, z) in [
+            (14, 14),
+            (15, 14),
+            (16, 14),
+            (14, 15),
+            (16, 15),
+            (14, 16),
+            (15, 16),
+            (16, 16),
+        ] {
             grid.add_obstacle_world(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5));
         }
         grid.needs_rebuild = false;
@@ -1743,9 +2113,16 @@ mod frame_tests {
             timers.push(world.query::<&NavAgent>().get(e).unwrap().recalc.timer);
         }
         let searches = timers.windows(2).filter(|w| w[1] >= w[0]).count();
-        assert!(searches <= 2, "{searches} searches in 30 frames: timers {timers:?}");
+        assert!(
+            searches <= 2,
+            "{searches} searches in 30 frames: timers {timers:?}"
+        );
         // A reachable target clears the flag.
-        world.query_mut::<&mut NavAgent>().get_mut(e).unwrap().set_target(Vec3::new(8.5, 0.0, 2.5));
+        world
+            .query_mut::<&mut NavAgent>()
+            .get_mut(e)
+            .unwrap()
+            .set_target(Vec3::new(8.5, 0.0, 2.5));
         ai_navigation_system(&world, dt);
         let a = world.query::<&NavAgent>().get(e).cloned().unwrap();
         assert!(!a.route_failed() && a.path_len() > 0);
@@ -1781,8 +2158,15 @@ mod frame_tests {
         ai_navigation_system(&world, 1.0 / 60.0);
         let grid = world.get_resource::<NavGrid>().unwrap();
         for &(id, start, target) in &ids {
-            let alone = grid.find_smooth_path(start, target).map(|p| p.len()).unwrap_or(0);
-            assert_eq!(world.query::<&NavAgent>().get(id).unwrap().path_len(), alone, "agent {id}");
+            let alone = grid
+                .find_smooth_path(start, target)
+                .map(|p| p.len())
+                .unwrap_or(0);
+            assert_eq!(
+                world.query::<&NavAgent>().get(id).unwrap().path_len(),
+                alone,
+                "agent {id}"
+            );
         }
         drop(grid);
         let (again, _) = build();

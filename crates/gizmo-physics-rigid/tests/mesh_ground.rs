@@ -34,7 +34,11 @@ fn grid(n: i32, upside_down: bool) -> Collider {
     let mut idx = Vec::new();
     for j in 0..=n {
         for i in 0..=n {
-            v.push(Vec3::new(i as f32 - n as f32 / 2.0, 0.0, j as f32 - n as f32 / 2.0));
+            v.push(Vec3::new(
+                i as f32 - n as f32 / 2.0,
+                0.0,
+                j as f32 - n as f32 / 2.0,
+            ));
         }
     }
     let row = (n + 1) as u32;
@@ -98,10 +102,18 @@ fn a_tilted_box_sunk_into_a_mesh_comes_up_out_of_it() {
     for upside_down in [false, true] {
         let mut world = scene();
         ground(&mut world, Vec3::ZERO, grid(10, upside_down));
-        let b = car_box(&mut world, Vec3::new(0.3, 0.5, 0.0), Quat::from_rotation_x(0.35));
+        let b = car_box(
+            &mut world,
+            Vec3::new(0.3, 0.5, 0.0),
+            Quat::from_rotation_x(0.35),
+        );
         step(&world, 480);
         let y = world.query::<&Transform>().get(b).unwrap().position.y;
-        assert!(y > 0.25 && y < 1.0, "wound {}: it should rest on the mesh, centre ~0.3 m up: {y}", if upside_down { "down" } else { "up" });
+        assert!(
+            y > 0.25 && y < 1.0,
+            "wound {}: it should rest on the mesh, centre ~0.3 m up: {y}",
+            if upside_down { "down" } else { "up" }
+        );
     }
 }
 
@@ -122,8 +134,14 @@ fn a_box_sliding_across_the_seam_of_two_meshes_is_neither_stopped_nor_thrown() {
         farthest = farthest.max(world.query::<&Transform>().get(b).unwrap().position.z);
         fastest_up = fastest_up.max(world.query::<&Velocity>().get(b).unwrap().linear.y.abs());
     }
-    assert!(farthest > 2.5, "stopped at the seam: its centre got to z = {farthest}");
-    assert!(fastest_up < 0.5, "thrown at the seam: |vy| reached {fastest_up} m/s");
+    assert!(
+        farthest > 2.5,
+        "stopped at the seam: its centre got to z = {farthest}"
+    );
+    assert!(
+        fastest_up < 0.5,
+        "thrown at the seam: |vy| reached {fastest_up} m/s"
+    );
 }
 
 /// **A CCD ball rolling from one mesh onto the next is not bumped by the one it leaves.** The
@@ -153,5 +171,9 @@ fn a_ccd_ball_rolling_across_the_seam_of_two_meshes_is_not_bumped() {
         highest = highest.max(p.y);
     }
     assert!(farthest > 3.0, "stopped at the seam: got to z = {farthest}");
-    assert!(highest < 0.304, "bumped up at the seam: centre rose {:.1} mm", (highest - 0.3) * 1000.0);
+    assert!(
+        highest < 0.304,
+        "bumped up at the seam: centre rose {:.1} mm",
+        (highest - 0.3) * 1000.0
+    );
 }

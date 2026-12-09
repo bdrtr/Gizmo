@@ -172,7 +172,13 @@ mod tests {
     use super::*;
 
     fn rec(name: &'static str, start_ns: u64, dur_ns: u64, thread: u64) -> TraceRecord {
-        TraceRecord { name, target: "gizmo::test".to_string(), start_ns, dur_ns, thread }
+        TraceRecord {
+            name,
+            target: "gizmo::test".to_string(),
+            start_ns,
+            dur_ns,
+            thread,
+        }
     }
 
     #[test]
@@ -181,7 +187,10 @@ mod tests {
         assert!(sink.is_empty());
         assert_eq!(sink.len(), 0);
         assert!(sink.records().is_empty());
-        assert_eq!(sink.to_chrome_trace(), "{\"traceEvents\":[],\"displayTimeUnit\":\"ms\"}");
+        assert_eq!(
+            sink.to_chrome_trace(),
+            "{\"traceEvents\":[],\"displayTimeUnit\":\"ms\"}"
+        );
     }
 
     #[test]
@@ -207,7 +216,10 @@ mod tests {
         assert!(out.contains("\"name\":\"solve\""));
         assert!(out.contains("\"ts\":3.000"), "ns→us scale wrong: {out}");
         assert!(out.contains("\"dur\":1.500"), "ns→us scale wrong: {out}");
-        assert!(out.contains("\"tid\":23456"), "thread must be reduced mod 100000: {out}");
+        assert!(
+            out.contains("\"tid\":23456"),
+            "thread must be reduced mod 100000: {out}"
+        );
         // Record target becomes the trace category.
         assert!(out.contains("\"cat\":\"gizmo::test\""));
     }
@@ -221,7 +233,15 @@ mod tests {
         // Two objects, one separating comma between them, wrapped in the array shell.
         assert!(out.starts_with("{\"traceEvents\":[{"));
         assert!(out.ends_with("}],\"displayTimeUnit\":\"ms\"}"));
-        assert_eq!(out.matches("\"ph\":\"X\"").count(), 2, "one event per record");
-        assert_eq!(out.matches("},{").count(), 1, "exactly one inter-event separator");
+        assert_eq!(
+            out.matches("\"ph\":\"X\"").count(),
+            2,
+            "one event per record"
+        );
+        assert_eq!(
+            out.matches("},{").count(),
+            1,
+            "exactly one inter-event separator"
+        );
     }
 }

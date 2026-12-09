@@ -383,8 +383,16 @@ mod tests {
 
         let s = store.get("x").unwrap();
         assert_eq!(s.kind, MetricKind::Gauge, "first-registered kind must win");
-        assert_eq!(s.values().collect::<Vec<_>>(), vec![60.0], "gauge ring must be intact");
-        assert_eq!(s.total(), 0.0, "counter delta must not leak into the gauge series");
+        assert_eq!(
+            s.values().collect::<Vec<_>>(),
+            vec![60.0],
+            "gauge ring must be intact"
+        );
+        assert_eq!(
+            s.total(),
+            0.0,
+            "counter delta must not leak into the gauge series"
+        );
     }
 
     #[test]
@@ -464,7 +472,11 @@ mod tests {
         }
         let s = store.stats("d").unwrap();
         assert!((s.mean - 5.0).abs() < 1e-12);
-        assert!((s.stddev - 2.0).abs() < 1e-12, "expected population stddev 2, got {}", s.stddev);
+        assert!(
+            (s.stddev - 2.0).abs() < 1e-12,
+            "expected population stddev 2, got {}",
+            s.stddev
+        );
     }
 
     #[test]
@@ -475,8 +487,16 @@ mod tests {
             store.sample("p", v as f64);
         }
         let s = store.stats("p").unwrap();
-        assert!((s.p99 - 99.01).abs() < 1e-9, "p99 interpolation wrong: {}", s.p99);
-        assert!((s.p50 - 50.5).abs() < 1e-9, "median of 1..=100 is 50.5, got {}", s.p50);
+        assert!(
+            (s.p99 - 99.01).abs() < 1e-9,
+            "p99 interpolation wrong: {}",
+            s.p99
+        );
+        assert!(
+            (s.p50 - 50.5).abs() < 1e-9,
+            "median of 1..=100 is 50.5, got {}",
+            s.p50
+        );
     }
 
     #[test]
@@ -495,7 +515,11 @@ mod tests {
         store.gauge("g", 2.0);
         let s = store.get("g").unwrap();
         assert_eq!(s.len(), 1);
-        assert_eq!(s.values().collect::<Vec<_>>(), vec![2.0], "only newest value kept");
+        assert_eq!(
+            s.values().collect::<Vec<_>>(),
+            vec![2.0],
+            "only newest value kept"
+        );
     }
 
     #[test]
@@ -506,7 +530,10 @@ mod tests {
         store.gauge("zeta", 1.0);
         store.gauge("alpha", 1.0);
         store.gauge("mid", 1.0);
-        assert_eq!(store.names().collect::<Vec<_>>(), vec!["alpha", "mid", "zeta"]);
+        assert_eq!(
+            store.names().collect::<Vec<_>>(),
+            vec!["alpha", "mid", "zeta"]
+        );
     }
 
     #[test]
@@ -546,7 +573,15 @@ mod tests {
         let mut store = MetricStore::new(10);
         store.counter_add("c", 7.0); // accumulated, not yet flushed to the ring
         let s = store.get("c").unwrap();
-        assert_eq!(s.last(), 0.0, "ring empty until end_frame → last defaults to 0");
-        assert_eq!(s.total(), 7.0, "but the cumulative total already reflects the add");
+        assert_eq!(
+            s.last(),
+            0.0,
+            "ring empty until end_frame → last defaults to 0"
+        );
+        assert_eq!(
+            s.total(),
+            7.0,
+            "but the cumulative total already reflects the add"
+        );
     }
 }

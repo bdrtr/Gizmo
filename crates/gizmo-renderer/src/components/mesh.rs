@@ -99,7 +99,15 @@ fn lightmap_corners(vertices: &[crate::gpu_types::Vertex]) -> Option<Arc<[Lightm
     vertices
         .iter()
         .any(|v| v.lightmap_uv != [0.0, 0.0])
-        .then(|| vertices.iter().map(|v| LightmapCorner { normal: v.normal, lightmap_uv: v.lightmap_uv }).collect())
+        .then(|| {
+            vertices
+                .iter()
+                .map(|v| LightmapCorner {
+                    normal: v.normal,
+                    lightmap_uv: v.lightmap_uv,
+                })
+                .collect()
+        })
 }
 
 /// Whether a triangle list (every three positions one triangle) closes over a volume: every edge
@@ -116,9 +124,10 @@ pub fn triangles_close(positions: &[Vec3]) -> bool {
     if positions.is_empty() || !positions.len().is_multiple_of(3) {
         return false;
     }
-    let (low, high) = positions
-        .iter()
-        .fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    let (low, high) = positions.iter().fold(
+        (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+        |(lo, hi), p| (lo.min(*p), hi.max(*p)),
+    );
     let size = (high - low).max_element();
     if !size.is_finite() || size <= 0.0 {
         return false;
@@ -146,7 +155,8 @@ pub fn triangles_close(positions: &[Vec3]) -> bool {
     }
     edges.sort_unstable();
     // Each directed edge, as many times as it runs that way, against the same count of its reverse.
-    let count = |edge: u64| edges.partition_point(|&e| e <= edge) - edges.partition_point(|&e| e < edge);
+    let count =
+        |edge: u64| edges.partition_point(|&e| e <= edge) - edges.partition_point(|&e| e < edge);
     let mut i = 0;
     while i < edges.len() {
         let edge = edges[i];
@@ -178,12 +188,23 @@ pub(crate) fn lod1_vertices(
         0,
     )
     .ok()?;
-    let lod1_indices =
-        meshopt::simplify(indices, &adapter, indices.len() / 2, 0.1, meshopt::SimplifyOptions::empty(), None);
+    let lod1_indices = meshopt::simplify(
+        indices,
+        &adapter,
+        indices.len() / 2,
+        0.1,
+        meshopt::SimplifyOptions::empty(),
+        None,
+    );
     if lod1_indices.is_empty() || lod1_indices.len() >= indices.len() {
         return None;
     }
-    Some(lod1_indices.iter().map(|&i| unique_vertices[i as usize]).collect())
+    Some(
+        lod1_indices
+            .iter()
+            .map(|&i| unique_vertices[i as usize])
+            .collect(),
+    )
 }
 
 /// [`lod1_vertices`], uploaded.
@@ -248,7 +269,8 @@ impl Mesh {
             "`{source}`: its vertex buffer is not `gpu_types::pack_vertices(vertices)`"
         );
         let bounds = gizmo_math::Aabb::from_points(vertices.iter().map(|v| v.position));
-        let cpu_vertices: Arc<Vec<Vec3>> = Arc::new(vertices.iter().map(|v| Vec3::from(v.position)).collect());
+        let cpu_vertices: Arc<Vec<Vec3>> =
+            Arc::new(vertices.iter().map(|v| Vec3::from(v.position)).collect());
         // Only a triangle list has edges to match; `new_indexed` hands in its unique vertices with
         // the LOD off and works this out from its own triangle list afterwards.
         let closed = generate_lod && triangles_close(&cpu_vertices);
@@ -298,7 +320,11 @@ impl Mesh {
     /// that lives for a frame never pays back: no index buffer, no closedness test (`closed` is
     /// false), no LOD. What a [`MeshData::changing`](crate::components::MeshData::changing) is
     /// uploaded as.
-    pub fn new_changing(device: &wgpu::Device, vertices: &[crate::gpu_types::Vertex], source: String) -> Self {
+    pub fn new_changing(
+        device: &wgpu::Device,
+        vertices: &[crate::gpu_types::Vertex],
+        source: String,
+    ) -> Self {
         use wgpu::util::DeviceExt;
         let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(&source),
@@ -344,81 +370,84 @@ impl Mesh {
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-        let (unique_count, indices) = meshopt::generate_vertex_remap(vertices, None);
+            let (unique_count, indices) = meshopt::generate_vertex_remap(vertices, None);
 
-        let mut unique_vertices = vec![crate::gpu_types::Vertex::default(); unique_count];
-        for (i, &new_idx) in indices.iter().enumerate() {
-            unique_vertices[new_idx as usize] = vertices[i];
-        }
-
-        let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(&format!("VBuf (indexed): {source}")),
-            contents: bytemuck::cast_slice(&crate::gpu_types::pack_vertices(&unique_vertices)),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        // 16-bit indeksler, sığdığı sürece: indeks tamponunun bandını ve belleğini yarıya
-        // indiriyor, ve motorun ürettiği her şey rahatça sığıyor (en büyük primitif torus,
-        // 561 tekil vertex). `meshopt` `u32` üretiyor, daraltma burada yapılıyor.
-        //
-        // Eşik `<= 65536`: `u16`'nın taşıyabildiği en büyük indeks 65535, dolayısıyla o kadar
-        // TEKİL VERTEX adreslenebilir. Sınırı `< 65536` yazmak son vertex'i boşuna kaybederdi;
-        // `<= 65537` yazmak sessizce sarardı.
-        let (index_format, index_bytes): (wgpu::IndexFormat, Vec<u8>) = if unique_count <= 65536 {
-            let narrow: Vec<u16> = indices.iter().map(|&i| i as u16).collect();
-            (
-                wgpu::IndexFormat::Uint16,
-                bytemuck::cast_slice(&narrow).to_vec(),
-            )
-        } else {
-            (
-                wgpu::IndexFormat::Uint32,
-                bytemuck::cast_slice(&indices).to_vec(),
-            )
-        };
-        let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(&format!("IBuf: {source}")),
-            // `create_buffer_init` boyutu `COPY_BUFFER_ALIGNMENT`'a kendisi yuvarlıyor, yani
-            // tek sayıda `u16` indeks (2 bayt hizası, 4 değil) sorun değil.
-            contents: &index_bytes,
-            usage: wgpu::BufferUsages::INDEX,
-        });
-
-        // `Mesh::new`'e TEKİLLEŞTİRİLMİŞ diziyi veriyoruz — `vertex_count` ile `vbuf.size()`
-        // arasındaki debug_assert ancak böyle tutar, ve `bounds` iki durumda da aynı nokta
-        // kümesinden çıkıyor.
-        // No triangle-list LOD from `Mesh::new`: `unique_vertices` is not a triangle list, and
-        // feeding it to that path is how a large indexed mesh (every glTF and OBJ import) used to
-        // get a LOD1 of nonsense — each three consecutive unique vertices taken as a triangle.
-        let mut mesh = Mesh::from_vertices_with_lod(
-            device,
-            Arc::new(vbuf),
-            &unique_vertices,
-            center_offset,
-            source,
-            false,
-        );
-        // The LOD from the real topology, under the same gate as the flat path: it counts
-        // corners (index-list entries), which is what a flat mesh's vertex count also is.
-        if indices.len() > LOD_MIN_CORNERS {
-            if let Some((buf, count)) = build_lod1(device, &unique_vertices, &indices, &mesh.source) {
-                mesh.lod_vbufs.push(buf);
-                mesh.lod_vertex_counts.push(count);
-                mesh.lod_first_vertices.push(0);
+            let mut unique_vertices = vec![crate::gpu_types::Vertex::default(); unique_count];
+            for (i, &new_idx) in indices.iter().enumerate() {
+                unique_vertices[new_idx as usize] = vertices[i];
             }
-        }
-        mesh.index_count = indices.len() as u32;
-        mesh.index_format = index_format;
-        mesh.ibuf = Some(Arc::new(ibuf));
 
-        // `cpu_vertices` ORİJİNAL üçgen listesine geri alınıyor. Tekilleştirilmiş diziyi
-        // orada bırakmak sessiz bir bozulma olurdu: alanın tüketicileri onu üçlü gruplar
-        // hâlinde yürüyor (`demo/src/bin/wind_tunnel.rs:535` — `i, i+1, i+2`, adım 3), ve
-        // tekilleştirilmiş bir dizide ardışık üçlüler artık üçgen DEĞİL. Bellek açısından
-        // bu bir gerileme de değil: bu alan zaten tam listeyi tutuyordu.
-        mesh.cpu_vertices = Arc::new(vertices.iter().map(|v| Vec3::from(v.position)).collect());
-        mesh.cpu_lightmap = lightmap_corners(vertices);
-        mesh.closed = triangles_close(&mesh.cpu_vertices);
-        mesh
+            let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(&format!("VBuf (indexed): {source}")),
+                contents: bytemuck::cast_slice(&crate::gpu_types::pack_vertices(&unique_vertices)),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            // 16-bit indeksler, sığdığı sürece: indeks tamponunun bandını ve belleğini yarıya
+            // indiriyor, ve motorun ürettiği her şey rahatça sığıyor (en büyük primitif torus,
+            // 561 tekil vertex). `meshopt` `u32` üretiyor, daraltma burada yapılıyor.
+            //
+            // Eşik `<= 65536`: `u16`'nın taşıyabildiği en büyük indeks 65535, dolayısıyla o kadar
+            // TEKİL VERTEX adreslenebilir. Sınırı `< 65536` yazmak son vertex'i boşuna kaybederdi;
+            // `<= 65537` yazmak sessizce sarardı.
+            let (index_format, index_bytes): (wgpu::IndexFormat, Vec<u8>) = if unique_count <= 65536
+            {
+                let narrow: Vec<u16> = indices.iter().map(|&i| i as u16).collect();
+                (
+                    wgpu::IndexFormat::Uint16,
+                    bytemuck::cast_slice(&narrow).to_vec(),
+                )
+            } else {
+                (
+                    wgpu::IndexFormat::Uint32,
+                    bytemuck::cast_slice(&indices).to_vec(),
+                )
+            };
+            let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(&format!("IBuf: {source}")),
+                // `create_buffer_init` boyutu `COPY_BUFFER_ALIGNMENT`'a kendisi yuvarlıyor, yani
+                // tek sayıda `u16` indeks (2 bayt hizası, 4 değil) sorun değil.
+                contents: &index_bytes,
+                usage: wgpu::BufferUsages::INDEX,
+            });
+
+            // `Mesh::new`'e TEKİLLEŞTİRİLMİŞ diziyi veriyoruz — `vertex_count` ile `vbuf.size()`
+            // arasındaki debug_assert ancak böyle tutar, ve `bounds` iki durumda da aynı nokta
+            // kümesinden çıkıyor.
+            // No triangle-list LOD from `Mesh::new`: `unique_vertices` is not a triangle list, and
+            // feeding it to that path is how a large indexed mesh (every glTF and OBJ import) used to
+            // get a LOD1 of nonsense — each three consecutive unique vertices taken as a triangle.
+            let mut mesh = Mesh::from_vertices_with_lod(
+                device,
+                Arc::new(vbuf),
+                &unique_vertices,
+                center_offset,
+                source,
+                false,
+            );
+            // The LOD from the real topology, under the same gate as the flat path: it counts
+            // corners (index-list entries), which is what a flat mesh's vertex count also is.
+            if indices.len() > LOD_MIN_CORNERS {
+                if let Some((buf, count)) =
+                    build_lod1(device, &unique_vertices, &indices, &mesh.source)
+                {
+                    mesh.lod_vbufs.push(buf);
+                    mesh.lod_vertex_counts.push(count);
+                    mesh.lod_first_vertices.push(0);
+                }
+            }
+            mesh.index_count = indices.len() as u32;
+            mesh.index_format = index_format;
+            mesh.ibuf = Some(Arc::new(ibuf));
+
+            // `cpu_vertices` ORİJİNAL üçgen listesine geri alınıyor. Tekilleştirilmiş diziyi
+            // orada bırakmak sessiz bir bozulma olurdu: alanın tüketicileri onu üçlü gruplar
+            // hâlinde yürüyor (`demo/src/bin/wind_tunnel.rs:535` — `i, i+1, i+2`, adım 3), ve
+            // tekilleştirilmiş bir dizide ardışık üçlüler artık üçgen DEĞİL. Bellek açısından
+            // bu bir gerileme de değil: bu alan zaten tam listeyi tutuyordu.
+            mesh.cpu_vertices = Arc::new(vertices.iter().map(|v| Vec3::from(v.position)).collect());
+            mesh.cpu_lightmap = lightmap_corners(vertices);
+            mesh.closed = triangles_close(&mesh.cpu_vertices);
+            mesh
         }
     }
 
@@ -494,7 +523,8 @@ impl Mesh {
         let bytes: &[u8] = bytemuck::cast_slice(&packed);
         // Within this mesh's own vertices: in a shared buffer, past them is another mesh.
         debug_assert!(vertices.len() <= self.vertex_count as usize);
-        let offset = u64::from(self.first_vertex) * std::mem::size_of::<crate::gpu_types::GpuVertex>() as u64;
+        let offset = u64::from(self.first_vertex)
+            * std::mem::size_of::<crate::gpu_types::GpuVertex>() as u64;
         debug_assert!(offset + bytes.len() as u64 <= self.vbuf.size());
         queue.write_buffer(&self.vbuf, offset, bytes);
     }
@@ -556,7 +586,13 @@ impl Mesh {
             }
             let placed_vertices = arena.place_vertices(&unique_vertices);
             let placed_indices = arena.place_indices(&indices);
-            let mut mesh = Self::assemble(placed_vertices.buffer, &unique_vertices, center_offset, source, false);
+            let mut mesh = Self::assemble(
+                placed_vertices.buffer,
+                &unique_vertices,
+                center_offset,
+                source,
+                false,
+            );
             mesh.first_vertex = placed_vertices.first;
             mesh.ibuf = Some(placed_indices.buffer);
             mesh.first_index = placed_indices.first;
@@ -592,7 +628,8 @@ impl Mesh {
         source: String,
         triangles: bool,
     ) -> Self {
-        let cpu_vertices: Arc<Vec<Vec3>> = Arc::new(vertices.iter().map(|v| Vec3::from(v.position)).collect());
+        let cpu_vertices: Arc<Vec<Vec3>> =
+            Arc::new(vertices.iter().map(|v| Vec3::from(v.position)).collect());
         Self {
             vbuf,
             vertex_count: vertices.len() as u32,
@@ -708,7 +745,14 @@ impl ShadowCasting {
 impl MeshRenderer {
     /// The default render settings: no LOD bias, casting and receiving shadows.
     pub fn new() -> Self {
-        Self { lod_bias: 1.0, shadows: ShadowCasting::On, receives_shadows: true, render_order: 0, clip_above: None, fog_of_war: true }
+        Self {
+            lod_bias: 1.0,
+            shadows: ShadowCasting::On,
+            receives_shadows: true,
+            render_order: 0,
+            clip_above: None,
+            fog_of_war: true,
+        }
     }
 
     /// Builder form: `MeshRenderer::new().with_lod_bias(2.0)`.
@@ -748,7 +792,6 @@ impl MeshRenderer {
         self
     }
 }
-
 
 /// The distance a LOD decision should be made against, given an object's bias.
 ///
@@ -813,12 +856,24 @@ mod lod_tests {
         let point = |r: usize, s: usize| {
             let theta = std::f32::consts::PI * r as f32 / rings as f32;
             let phi = std::f32::consts::TAU * (s % segments) as f32 / segments as f32;
-            Vertex { position: [theta.sin() * phi.cos(), theta.cos(), theta.sin() * phi.sin()], ..Default::default() }
+            Vertex {
+                position: [
+                    theta.sin() * phi.cos(),
+                    theta.cos(),
+                    theta.sin() * phi.sin(),
+                ],
+                ..Default::default()
+            }
         };
         let mut flat = Vec::new();
         for r in 0..rings {
             for s in 0..segments {
-                let (a, b, c, d) = (point(r, s), point(r + 1, s), point(r + 1, s + 1), point(r, s + 1));
+                let (a, b, c, d) = (
+                    point(r, s),
+                    point(r + 1, s),
+                    point(r + 1, s + 1),
+                    point(r, s + 1),
+                );
                 flat.extend([a, b, c, a, c, d]);
             }
         }
@@ -854,10 +909,19 @@ mod lod_tests {
         };
         let sphere = crate::asset::AssetManager::create_sphere(&device, 1.0, 48, 72);
         assert!(sphere.ibuf.is_some(), "the primitive is indexed");
-        assert!(sphere.index_count as usize > LOD_MIN_CORNERS, "{} corners", sphere.index_count);
-        assert_eq!(sphere.lod_vbufs.len(), 1, "an indexed mesh past the gate has a LOD1");
         assert!(
-            sphere.lod_vertex_counts[0] <= sphere.index_count / 2 + 3 && sphere.lod_vertex_counts[0].is_multiple_of(3),
+            sphere.index_count as usize > LOD_MIN_CORNERS,
+            "{} corners",
+            sphere.index_count
+        );
+        assert_eq!(
+            sphere.lod_vbufs.len(),
+            1,
+            "an indexed mesh past the gate has a LOD1"
+        );
+        assert!(
+            sphere.lod_vertex_counts[0] <= sphere.index_count / 2 + 3
+                && sphere.lod_vertex_counts[0].is_multiple_of(3),
             "about half the corners, whole triangles: {} of {}",
             sphere.lod_vertex_counts[0],
             sphere.index_count
@@ -872,14 +936,28 @@ mod lod_tests {
     #[test]
     fn lod1_from_the_indices_keeps_the_surface() {
         let (unique, indices) = sphere(48, 72);
-        assert!(indices.len() > LOD_MIN_CORNERS, "a mesh this size gets a LOD");
+        assert!(
+            indices.len() > LOD_MIN_CORNERS,
+            "a mesh this size gets a LOD"
+        );
         let lod = lod1_vertices(&unique, &indices).expect("the simplifier removes something");
-        assert!(lod.len() <= indices.len() / 2 + 3, "about half the corners: {} of {}", lod.len(), indices.len());
+        assert!(
+            lod.len() <= indices.len() / 2 + 3,
+            "about half the corners: {} of {}",
+            lod.len(),
+            indices.len()
+        );
         let full = std::f32::consts::PI * 4.0;
         let kept = area(&lod);
-        assert!((kept - full).abs() < 0.15 * full, "LOD1 covers the sphere: area {kept:.2} against {full:.2}");
+        assert!(
+            (kept - full).abs() < 0.15 * full,
+            "LOD1 covers the sphere: area {kept:.2} against {full:.2}"
+        );
         let nonsense = area(&unique[..unique.len() / 3 * 3]);
-        assert!(nonsense < 0.2 * full, "the old reading of the unique array covers next to nothing: {nonsense:.2}");
+        assert!(
+            nonsense < 0.2 * full,
+            "the old reading of the unique array covers next to nothing: {nonsense:.2}"
+        );
     }
 }
 
@@ -897,12 +975,42 @@ mod closed_tests {
     fn cube(skip: Option<usize>) -> Vec<Vec3> {
         let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
         let faces = [
-            [p(1., -1., -1.), p(-1., -1., -1.), p(-1., 1., -1.), p(1., 1., -1.)],
-            [p(-1., -1., 1.), p(1., -1., 1.), p(1., 1., 1.), p(-1., 1., 1.)],
-            [p(-1., -1., -1.), p(1., -1., -1.), p(1., -1., 1.), p(-1., -1., 1.)],
-            [p(-1., 1., 1.), p(1., 1., 1.), p(1., 1., -1.), p(-1., 1., -1.)],
-            [p(-1., -1., -1.), p(-1., -1., 1.), p(-1., 1., 1.), p(-1., 1., -1.)],
-            [p(1., -1., 1.), p(1., -1., -1.), p(1., 1., -1.), p(1., 1., 1.)],
+            [
+                p(1., -1., -1.),
+                p(-1., -1., -1.),
+                p(-1., 1., -1.),
+                p(1., 1., -1.),
+            ],
+            [
+                p(-1., -1., 1.),
+                p(1., -1., 1.),
+                p(1., 1., 1.),
+                p(-1., 1., 1.),
+            ],
+            [
+                p(-1., -1., -1.),
+                p(1., -1., -1.),
+                p(1., -1., 1.),
+                p(-1., -1., 1.),
+            ],
+            [
+                p(-1., 1., 1.),
+                p(1., 1., 1.),
+                p(1., 1., -1.),
+                p(-1., 1., -1.),
+            ],
+            [
+                p(-1., -1., -1.),
+                p(-1., -1., 1.),
+                p(-1., 1., 1.),
+                p(-1., 1., -1.),
+            ],
+            [
+                p(1., -1., 1.),
+                p(1., -1., -1.),
+                p(1., 1., -1.),
+                p(1., 1., 1.),
+            ],
         ];
         faces
             .iter()
@@ -920,13 +1028,20 @@ mod closed_tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device");
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("a noop device");
 
         use super::Mesh;
         let mut vertices = crate::asset::AssetManager::plane_subdivided_data(2.0, 3);
@@ -939,12 +1054,23 @@ mod closed_tests {
             let back = mesh.lightmap_vertices().expect("a second UV set");
             assert_eq!(back.len(), vertices.len(), "{}", mesh.source);
             for (b, v) in back.iter().zip(&vertices) {
-                assert_eq!((b.position, b.normal, b.lightmap_uv), (v.position, v.normal, v.lightmap_uv), "{}", mesh.source);
+                assert_eq!(
+                    (b.position, b.normal, b.lightmap_uv),
+                    (v.position, v.normal, v.lightmap_uv),
+                    "{}",
+                    mesh.source
+                );
             }
         }
         let plain = crate::asset::AssetManager::plane_data(2.0);
-        assert!(Mesh::from_vertices(&device, &plain, "plain").cpu_lightmap.is_none());
-        assert!(Mesh::new_indexed(&device, &plain, Vec3::ZERO, "plain".into()).lightmap_vertices().is_none());
+        assert!(Mesh::from_vertices(&device, &plain, "plain")
+            .cpu_lightmap
+            .is_none());
+        assert!(
+            Mesh::new_indexed(&device, &plain, Vec3::ZERO, "plain".into())
+                .lightmap_vertices()
+                .is_none()
+        );
     }
 
     /// The engine's solids close and its flat shapes do not; a cube closes with its corners split
@@ -954,17 +1080,43 @@ mod closed_tests {
         use crate::asset::AssetManager;
         assert!(triangles_close(&cube(None)), "a cube");
         for face in 0..6 {
-            assert!(!triangles_close(&cube(Some(face))), "a cube without face {face}");
+            assert!(
+                !triangles_close(&cube(Some(face))),
+                "a cube without face {face}"
+            );
         }
-        assert!(triangles_close(&positions(&AssetManager::sphere_data(1.0, 16, 24))), "a sphere");
+        assert!(
+            triangles_close(&positions(&AssetManager::sphere_data(1.0, 16, 24))),
+            "a sphere"
+        );
         for latitudes in [4, 7, 8] {
-            assert!(triangles_close(&positions(&AssetManager::capsule_data(0.5, 1.0, latitudes, 16))), "a capsule of {latitudes}");
+            assert!(
+                triangles_close(&positions(&AssetManager::capsule_data(
+                    0.5, 1.0, latitudes, 16
+                ))),
+                "a capsule of {latitudes}"
+            );
         }
-        assert!(triangles_close(&positions(&AssetManager::cylinder_data(0.5, 1.0, 12))), "a cylinder");
-        assert!(triangles_close(&positions(&AssetManager::cone_data(0.5, 1.0, 12))), "a cone");
-        assert!(!triangles_close(&positions(&AssetManager::plane_data(2.0))), "a plane");
-        assert!(!triangles_close(&positions(&AssetManager::plane_subdivided_data(2.0, 4))), "a subdivided plane");
-        assert!(!triangles_close(&positions(&AssetManager::circle_data(1.0, 12))), "a disc");
+        assert!(
+            triangles_close(&positions(&AssetManager::cylinder_data(0.5, 1.0, 12))),
+            "a cylinder"
+        );
+        assert!(
+            triangles_close(&positions(&AssetManager::cone_data(0.5, 1.0, 12))),
+            "a cone"
+        );
+        assert!(
+            !triangles_close(&positions(&AssetManager::plane_data(2.0))),
+            "a plane"
+        );
+        assert!(
+            !triangles_close(&positions(&AssetManager::plane_subdivided_data(2.0, 4))),
+            "a subdivided plane"
+        );
+        assert!(
+            !triangles_close(&positions(&AssetManager::circle_data(1.0, 12))),
+            "a disc"
+        );
     }
 
     /// A sheet drawn as two layers wound opposite ways closes — and casting it from its front faces
@@ -978,10 +1130,19 @@ mod closed_tests {
         assert!(triangles_close(&both), "a sheet and its reverse");
         let mut flipped = cube(None);
         flipped.swap(1, 2);
-        assert!(!triangles_close(&flipped), "a cube with one triangle wound the wrong way");
+        assert!(
+            !triangles_close(&flipped),
+            "a cube with one triangle wound the wrong way"
+        );
         assert!(!triangles_close(&[]), "nothing");
-        assert!(!triangles_close(&cube(None)[..7]), "not a multiple of three");
-        assert!(!triangles_close(&[Vec3::ZERO; 6]), "only degenerate triangles");
+        assert!(
+            !triangles_close(&cube(None)[..7]),
+            "not a multiple of three"
+        );
+        assert!(
+            !triangles_close(&[Vec3::ZERO; 6]),
+            "only degenerate triangles"
+        );
     }
 
     /// Every way a mesh is made answers: the engine's solids close through `new_indexed` (which hands
@@ -996,11 +1157,19 @@ mod closed_tests {
             return;
         };
         assert!(AssetManager::create_cube(&device).closed, "a cube");
-        assert!(AssetManager::create_sphere(&device, 1.0, 12, 16).closed, "a sphere");
+        assert!(
+            AssetManager::create_sphere(&device, 1.0, 12, 16).closed,
+            "a sphere"
+        );
         assert!(!AssetManager::create_plane(&device, 2.0).closed, "a plane");
-        let flat = super::Mesh::from_vertices(&device, &AssetManager::sphere_data(1.0, 12, 16), "flat sphere");
+        let flat = super::Mesh::from_vertices(
+            &device,
+            &AssetManager::sphere_data(1.0, 12, 16),
+            "flat sphere",
+        );
         assert!(flat.closed, "a sphere made flat");
-        let sheet = super::Mesh::from_vertices(&device, &AssetManager::plane_data(2.0), "flat plane");
+        let sheet =
+            super::Mesh::from_vertices(&device, &AssetManager::plane_data(2.0), "flat plane");
         assert!(!sheet.closed, "a plane made flat");
     }
 

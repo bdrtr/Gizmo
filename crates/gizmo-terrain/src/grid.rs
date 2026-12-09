@@ -48,11 +48,17 @@ impl TerrainGrid {
     pub fn spanning(width: f32, depth: f32, spacing: f32) -> Result<Self, TerrainError> {
         let ok = |v: f32| v > 0.0 && v.is_finite();
         if !(ok(width) && ok(depth) && ok(spacing)) {
-            return Err(TerrainError::CellSize { cell: Vec2::new(width, depth) / spacing });
+            return Err(TerrainError::CellSize {
+                cell: Vec2::new(width, depth) / spacing,
+            });
         }
         let count = |extent: f32| ((extent / spacing).round() as u32).max(1) + 1;
         let (cols, rows) = (count(width), count(depth));
-        Self::new(cols, rows, Vec2::new(width / (cols - 1) as f32, depth / (rows - 1) as f32))
+        Self::new(
+            cols,
+            rows,
+            Vec2::new(width / (cols - 1) as f32, depth / (rows - 1) as f32),
+        )
     }
 
     /// Samples along X.
@@ -94,7 +100,12 @@ impl TerrainGrid {
     /// Every sample, as a region.
     #[must_use]
     pub fn all(&self) -> SampleRegion {
-        SampleRegion { first_col: 0, first_row: 0, last_col: self.cols - 1, last_row: self.rows - 1 }
+        SampleRegion {
+            first_col: 0,
+            first_row: 0,
+            last_col: self.cols - 1,
+            last_row: self.rows - 1,
+        }
     }
 
     /// The index of sample `(col, row)` in the field's row-major samples.
@@ -104,14 +115,22 @@ impl TerrainGrid {
     /// When the sample is not on the grid.
     #[must_use]
     pub fn index(&self, col: u32, row: u32) -> usize {
-        assert!(col < self.cols && row < self.rows, "sample ({col}, {row}) is off a {}×{} grid", self.cols, self.rows);
+        assert!(
+            col < self.cols && row < self.rows,
+            "sample ({col}, {row}) is off a {}×{} grid",
+            self.cols,
+            self.rows
+        );
         row as usize * self.cols as usize + col as usize
     }
 
     /// Where sample `(col, row)` is, `(x, z)` in the field's own frame.
     #[must_use]
     pub fn sample_xz(&self, col: u32, row: u32) -> Vec2 {
-        Vec2::new(-self.width() * 0.5 + col as f32 * self.cell.x, -self.depth() * 0.5 + row as f32 * self.cell.y)
+        Vec2::new(
+            -self.width() * 0.5 + col as f32 * self.cell.x,
+            -self.depth() * 0.5 + row as f32 * self.cell.y,
+        )
     }
 
     /// The cell `(x, z)` falls in and where in it, `(col, row, u, v)` with `u, v` in `0..=1` from
@@ -120,7 +139,10 @@ impl TerrainGrid {
     pub fn locate(&self, x: f32, z: f32) -> (u32, u32, f32, f32) {
         let fx = ((x + self.width() * 0.5) / self.cell.x).clamp(0.0, (self.cols - 1) as f32);
         let fz = ((z + self.depth() * 0.5) / self.cell.y).clamp(0.0, (self.rows - 1) as f32);
-        let (col, row) = ((fx as u32).min(self.cols - 2), (fz as u32).min(self.rows - 2));
+        let (col, row) = (
+            (fx as u32).min(self.cols - 2),
+            (fz as u32).min(self.rows - 2),
+        );
         (col, row, fx - col as f32, fz - row as f32)
     }
 
@@ -131,7 +153,12 @@ impl TerrainGrid {
     /// is the same two planes.
     #[must_use]
     pub fn cell_corners(&self, col: u32, row: u32) -> [[(u32, u32); 3]; 2] {
-        let (c00, c01, c10, c11) = ((col, row), (col + 1, row), (col, row + 1), (col + 1, row + 1));
+        let (c00, c01, c10, c11) = (
+            (col, row),
+            (col + 1, row),
+            (col, row + 1),
+            (col + 1, row + 1),
+        );
         [[c00, c10, c11], [c00, c11, c01]]
     }
 
@@ -143,7 +170,11 @@ impl TerrainGrid {
     pub fn interpolate(&self, x: f32, z: f32, value: impl Fn(u32, u32) -> f32) -> f32 {
         let (col, row, u, v) = self.locate(x, z);
         let v00 = value(col, row);
-        let (v01, v10, v11) = (value(col + 1, row), value(col, row + 1), value(col + 1, row + 1));
+        let (v01, v10, v11) = (
+            value(col + 1, row),
+            value(col, row + 1),
+            value(col + 1, row + 1),
+        );
         if v >= u {
             v00 + (v11 - v10) * u + (v10 - v00) * v
         } else {
@@ -168,7 +199,13 @@ impl TerrainGrid {
 
     fn samples_covering(&self, min: Vec2, max: Vec2, outward: bool) -> Option<SampleRegion> {
         let (half_w, half_d) = (self.width() * 0.5, self.depth() * 0.5);
-        if max.x < -half_w || max.y < -half_d || min.x > half_w || min.y > half_d || min.x > max.x || min.y > max.y {
+        if max.x < -half_w
+            || max.y < -half_d
+            || min.x > half_w
+            || min.y > half_d
+            || min.x > max.x
+            || min.y > max.y
+        {
             return None;
         }
         // A sample within a micrometre of the edge counts as on it: a footprint that ends exactly on
@@ -178,13 +215,31 @@ impl TerrainGrid {
         let to_row = |z: f32| (z + half_d) / self.cell.y;
         let (lo_c, hi_c, lo_r, hi_r) = (to_col(min.x), to_col(max.x), to_row(min.y), to_row(max.y));
         let (first_col, last_col, first_row, last_row) = if outward {
-            ((lo_c + SNAP).floor(), (hi_c - SNAP).ceil(), (lo_r + SNAP).floor(), (hi_r - SNAP).ceil())
+            (
+                (lo_c + SNAP).floor(),
+                (hi_c - SNAP).ceil(),
+                (lo_r + SNAP).floor(),
+                (hi_r - SNAP).ceil(),
+            )
         } else {
-            ((lo_c - SNAP).ceil(), (hi_c + SNAP).floor(), (lo_r - SNAP).ceil(), (hi_r + SNAP).floor())
+            (
+                (lo_c - SNAP).ceil(),
+                (hi_c + SNAP).floor(),
+                (lo_r - SNAP).ceil(),
+                (hi_r + SNAP).floor(),
+            )
         };
         // A rectangle thinner than the snap between two lines covers the cell it is in.
-        let (first_col, last_col) = if outward && last_col < first_col { (first_col, first_col + 1.0) } else { (first_col, last_col) };
-        let (first_row, last_row) = if outward && last_row < first_row { (first_row, first_row + 1.0) } else { (first_row, last_row) };
+        let (first_col, last_col) = if outward && last_col < first_col {
+            (first_col, first_col + 1.0)
+        } else {
+            (first_col, last_col)
+        };
+        let (first_row, last_row) = if outward && last_row < first_row {
+            (first_row, first_row + 1.0)
+        } else {
+            (first_row, last_row)
+        };
         let clamp = |v: f32, n: u32| v.clamp(0.0, (n - 1) as f32) as u32;
         let region = SampleRegion {
             first_col: clamp(first_col, self.cols),
@@ -192,7 +247,10 @@ impl TerrainGrid {
             last_col: clamp(last_col, self.cols),
             last_row: clamp(last_row, self.rows),
         };
-        (first_col <= last_col && first_row <= last_row && region.first_col <= region.last_col && region.first_row <= region.last_row)
+        (first_col <= last_col
+            && first_row <= last_row
+            && region.first_col <= region.last_col
+            && region.first_row <= region.last_row)
             .then_some(region)
     }
 }
@@ -217,7 +275,8 @@ impl SampleRegion {
     /// Whether sample `(col, row)` is in the region.
     #[must_use]
     pub fn contains(&self, col: u32, row: u32) -> bool {
-        (self.first_col..=self.last_col).contains(&col) && (self.first_row..=self.last_row).contains(&row)
+        (self.first_col..=self.last_col).contains(&col)
+            && (self.first_row..=self.last_row).contains(&row)
     }
 
     /// The smallest region holding both.
@@ -234,12 +293,14 @@ impl SampleRegion {
     /// How many samples are in it.
     #[must_use]
     pub fn sample_count(&self) -> usize {
-        (self.last_col - self.first_col + 1) as usize * (self.last_row - self.first_row + 1) as usize
+        (self.last_col - self.first_col + 1) as usize
+            * (self.last_row - self.first_row + 1) as usize
     }
 
     /// Every `(col, row)` in it, row by row.
     pub fn samples(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
-        (self.first_row..=self.last_row).flat_map(move |row| (self.first_col..=self.last_col).map(move |col| (col, row)))
+        (self.first_row..=self.last_row)
+            .flat_map(move |row| (self.first_col..=self.last_col).map(move |col| (col, row)))
     }
 }
 
@@ -262,9 +323,18 @@ mod tests {
 
     #[test]
     fn a_grid_without_a_cell_is_refused() {
-        assert_eq!(TerrainGrid::new(1, 5, Vec2::ONE), Err(TerrainError::TooFewSamples { cols: 1, rows: 5 }));
-        assert!(matches!(TerrainGrid::new(3, 3, Vec2::new(0.0, 1.0)), Err(TerrainError::CellSize { .. })));
-        assert!(matches!(TerrainGrid::new(3, 3, Vec2::new(f32::NAN, 1.0)), Err(TerrainError::CellSize { .. })));
+        assert_eq!(
+            TerrainGrid::new(1, 5, Vec2::ONE),
+            Err(TerrainError::TooFewSamples { cols: 1, rows: 5 })
+        );
+        assert!(matches!(
+            TerrainGrid::new(3, 3, Vec2::new(0.0, 1.0)),
+            Err(TerrainError::CellSize { .. })
+        ));
+        assert!(matches!(
+            TerrainGrid::new(3, 3, Vec2::new(f32::NAN, 1.0)),
+            Err(TerrainError::CellSize { .. })
+        ));
     }
 
     /// A footprint that ends on sample lines covers those lines and no more; one between them takes
@@ -272,17 +342,68 @@ mod tests {
     #[test]
     fn the_samples_around_a_rectangle_cover_every_cell_it_touches() {
         let grid = TerrainGrid::spanning(20.0, 20.0, 2.0).unwrap(); // samples at -10, -8, …, 10
-        let on_lines = grid.samples_around(Vec2::new(-4.0, 0.0), Vec2::new(2.0, 4.0)).unwrap();
-        assert_eq!(on_lines, SampleRegion { first_col: 3, first_row: 5, last_col: 6, last_row: 7 });
-        let between = grid.samples_around(Vec2::new(-3.0, 0.5), Vec2::new(1.0, 3.5)).unwrap();
-        assert_eq!(between, SampleRegion { first_col: 3, first_row: 5, last_col: 6, last_row: 7 });
-        let inside = grid.samples_in(Vec2::new(-3.0, 0.5), Vec2::new(1.0, 3.5)).unwrap();
-        assert_eq!(inside, SampleRegion { first_col: 4, first_row: 6, last_col: 5, last_row: 6 });
-        assert_eq!(grid.samples_around(Vec2::new(30.0, 0.0), Vec2::new(40.0, 4.0)), None, "off the field");
-        let edge = grid.samples_around(Vec2::new(8.0, 8.0), Vec2::new(14.0, 14.0)).unwrap();
-        assert_eq!((edge.last_col, edge.last_row), (10, 10), "clamped to the field");
-        let sliver = grid.samples_around(Vec2::new(1.0, 1.0), Vec2::new(1.0, 1.0)).unwrap();
-        assert_eq!(sliver, SampleRegion { first_col: 5, first_row: 5, last_col: 6, last_row: 6 }, "a point covers its cell");
+        let on_lines = grid
+            .samples_around(Vec2::new(-4.0, 0.0), Vec2::new(2.0, 4.0))
+            .unwrap();
+        assert_eq!(
+            on_lines,
+            SampleRegion {
+                first_col: 3,
+                first_row: 5,
+                last_col: 6,
+                last_row: 7
+            }
+        );
+        let between = grid
+            .samples_around(Vec2::new(-3.0, 0.5), Vec2::new(1.0, 3.5))
+            .unwrap();
+        assert_eq!(
+            between,
+            SampleRegion {
+                first_col: 3,
+                first_row: 5,
+                last_col: 6,
+                last_row: 7
+            }
+        );
+        let inside = grid
+            .samples_in(Vec2::new(-3.0, 0.5), Vec2::new(1.0, 3.5))
+            .unwrap();
+        assert_eq!(
+            inside,
+            SampleRegion {
+                first_col: 4,
+                first_row: 6,
+                last_col: 5,
+                last_row: 6
+            }
+        );
+        assert_eq!(
+            grid.samples_around(Vec2::new(30.0, 0.0), Vec2::new(40.0, 4.0)),
+            None,
+            "off the field"
+        );
+        let edge = grid
+            .samples_around(Vec2::new(8.0, 8.0), Vec2::new(14.0, 14.0))
+            .unwrap();
+        assert_eq!(
+            (edge.last_col, edge.last_row),
+            (10, 10),
+            "clamped to the field"
+        );
+        let sliver = grid
+            .samples_around(Vec2::new(1.0, 1.0), Vec2::new(1.0, 1.0))
+            .unwrap();
+        assert_eq!(
+            sliver,
+            SampleRegion {
+                first_col: 5,
+                first_row: 5,
+                last_col: 6,
+                last_row: 6
+            },
+            "a point covers its cell"
+        );
     }
 
     #[test]

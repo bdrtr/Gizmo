@@ -5,9 +5,9 @@
 //! which keeps undo safe and stops the memory from leaking.
 
 use crate::state::StudioState;
+use gizmo::core::HierarchyExt;
 use gizmo::editor::EditorState;
 use gizmo::prelude::*;
-use gizmo::core::HierarchyExt;
 
 /// The garbage-collection interval, in seconds
 const GC_INTERVAL: f32 = 3.0;
@@ -30,7 +30,10 @@ pub fn garbage_collection_system(
         // Soft-deleted entity'leri topla
         let mut to_despawn = Vec::new();
         {
-            for (entity, _) in world.query::<(Entity, &gizmo::core::component::IsDeleted)>().iter() {
+            for (entity, _) in world
+                .query::<(Entity, &gizmo::core::component::IsDeleted)>()
+                .iter()
+            {
                 to_despawn.push(entity);
             }
         }

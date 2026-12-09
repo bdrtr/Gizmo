@@ -1,19 +1,21 @@
-use gizmo_core::Entity;
-use criterion::Criterion;
-use gizmo_core::{
-    component::Component,
-    world::World,
-};
 use super::common::*;
+use criterion::Criterion;
+use gizmo_core::Entity;
+use gizmo_core::{component::Component, world::World};
 
-fn all_added_detection_generic<T: Component + Default + Clone>(group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>, entity_count: u32) {
+fn all_added_detection_generic<T: Component + Default + Clone>(
+    group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
+    entity_count: u32,
+) {
     group.bench_function(
         format!("{}_entities_{}", entity_count, core::any::type_name::<T>()),
         |bencher| {
             bencher.iter_batched_ref(
                 || {
                     let mut world = World::new();
-                    let entities: Vec<_> = world.spawn_batch(std::iter::repeat_n((T::default(),), entity_count as usize)).collect();
+                    let entities: Vec<_> = world
+                        .spawn_batch(std::iter::repeat_n((T::default(),), entity_count as usize))
+                        .collect();
                     // `Added` here is an EQUALITY test — `ticks.added == world.tick` — not a
                     // "newer than the last run" comparison. So the tick has to be advanced past
                     // the spawn for this bench to measure the miss path: leave it where it is and
@@ -57,7 +59,9 @@ fn all_changed_detection_generic<T: Component + Default + Clone>(
             bencher.iter_batched_ref(
                 || {
                     let mut world = World::new();
-                    let entities: Vec<_> = world.spawn_batch(std::iter::repeat_n((T::default(),), entity_count as usize)).collect();
+                    let entities: Vec<_> = world
+                        .spawn_batch(std::iter::repeat_n((T::default(),), entity_count as usize))
+                        .collect();
                     world.increment_tick();
                     let mut query_mut = world.query_mut::<&mut T>();
                     for mut component in query_mut.iter_mut() {
@@ -110,7 +114,9 @@ fn few_changed_detection_generic<T: Component + Default + Clone>(
             bencher.iter_batched_ref(
                 || {
                     let mut world = World::new();
-                    let mut entities: Vec<_> = world.spawn_batch(std::iter::repeat_n((T::default(),), entity_count as usize)).collect();
+                    let mut entities: Vec<_> = world
+                        .spawn_batch(std::iter::repeat_n((T::default(),), entity_count as usize))
+                        .collect();
                     world.increment_tick();
 
                     use rand::seq::SliceRandom;
@@ -157,7 +163,9 @@ fn none_changed_detection_generic<T: Component + Default + Clone>(
             bencher.iter_batched_ref(
                 || {
                     let mut world = World::new();
-                    let entities: Vec<_> = world.spawn_batch(std::iter::repeat_n((T::default(),), entity_count as usize)).collect();
+                    let entities: Vec<_> = world
+                        .spawn_batch(std::iter::repeat_n((T::default(),), entity_count as usize))
+                        .collect();
                     // Advance the change-detection FRAME (not just the raw tick):
                     // spawned components are stamped `changed` at the spawn tick, so
                     // to make them "before this frame" the reference tick must move
@@ -204,12 +212,24 @@ fn add_archetypes_entities<T: Component + Default + Clone>(
         for _j in 0..entity_count {
             let e = world.spawn();
             world.add_component(e, T::default());
-            if i & (1 << 0) != 0 { world.add_component(e, ArchetypeData::<0>(1.0)); }
-            if i & (1 << 1) != 0 { world.add_component(e, ArchetypeData::<1>(1.0)); }
-            if i & (1 << 2) != 0 { world.add_component(e, ArchetypeData::<2>(1.0)); }
-            if i & (1 << 3) != 0 { world.add_component(e, ArchetypeData::<3>(1.0)); }
-            if i & (1 << 4) != 0 { world.add_component(e, ArchetypeData::<4>(1.0)); }
-            if i & (1 << 5) != 0 { world.add_component(e, ArchetypeData::<5>(1.0)); }
+            if i & (1 << 0) != 0 {
+                world.add_component(e, ArchetypeData::<0>(1.0));
+            }
+            if i & (1 << 1) != 0 {
+                world.add_component(e, ArchetypeData::<1>(1.0));
+            }
+            if i & (1 << 2) != 0 {
+                world.add_component(e, ArchetypeData::<2>(1.0));
+            }
+            if i & (1 << 3) != 0 {
+                world.add_component(e, ArchetypeData::<3>(1.0));
+            }
+            if i & (1 << 4) != 0 {
+                world.add_component(e, ArchetypeData::<4>(1.0));
+            }
+            if i & (1 << 5) != 0 {
+                world.add_component(e, ArchetypeData::<5>(1.0));
+            }
         }
     }
 }
@@ -247,7 +267,9 @@ fn multiple_archetype_none_changed_detection_generic<T: Component + Default + Cl
                     {
                         let mut query_mut = query_mut;
                         for (mut d0, mut d1, mut d2) in query_mut.iter_mut() {
-                            d0.0 += 1.0; d1.0 += 1.0; d2.0 += 1.0;
+                            d0.0 += 1.0;
+                            d1.0 += 1.0;
+                            d2.0 += 1.0;
                         }
                     }
                     world

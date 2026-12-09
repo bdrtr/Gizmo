@@ -32,7 +32,9 @@ use gizmo::physics::{Collider, CollisionEventType, RigidBody, TriggerEvent, Velo
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 
 const PHYSICS_HZ: u32 = 480;
 const BALL_R: f32 = 0.028_575;
@@ -66,14 +68,26 @@ struct Game {
 }
 
 fn felt() -> PhysicsMaterial {
-    PhysicsMaterial::default().with_friction(0.2).with_rolling_friction(0.02).with_restitution(0.5)
+    PhysicsMaterial::default()
+        .with_friction(0.2)
+        .with_rolling_friction(0.02)
+        .with_restitution(0.5)
 }
 
 fn ball_material() -> PhysicsMaterial {
-    PhysicsMaterial::default().with_friction(0.05).with_rolling_friction(0.02).with_restitution(0.95)
+    PhysicsMaterial::default()
+        .with_friction(0.05)
+        .with_rolling_friction(0.02)
+        .with_restitution(0.95)
 }
 
-fn slab(world: &mut World, centre: Vec3, half: Vec3, colour: Vec4, material: PhysicsMaterial) -> Entity {
+fn slab(
+    world: &mut World,
+    centre: Vec3,
+    half: Vec3,
+    colour: Vec4,
+    material: PhysicsMaterial,
+) -> Entity {
     world.spawn_bundle((
         Transform::new(centre).with_scale(half),
         GlobalTransform::default(),
@@ -88,9 +102,17 @@ fn slab(world: &mut World, centre: Vec3, half: Vec3, colour: Vec4, material: Phy
 /// boşluktan geçen top çuhanın kenarından düşer.
 fn build_table(world: &mut World) {
     let green = Vec4::new(0.05, 0.42, 0.2, 1.0);
-    slab(world, Vec3::new(0.0, -0.05, 0.0), Vec3::new(HALF_X, 0.05, HALF_Z), green, felt());
+    slab(
+        world,
+        Vec3::new(0.0, -0.05, 0.0),
+        Vec3::new(HALF_X, 0.05, HALF_Z),
+        green,
+        felt(),
+    );
     let rail = Vec4::new(0.35, 0.2, 0.1, 1.0);
-    let cushion = PhysicsMaterial::default().with_friction(0.15).with_restitution(0.8);
+    let cushion = PhysicsMaterial::default()
+        .with_friction(0.15)
+        .with_restitution(0.8);
     let y = CUSHION_HEIGHT * 0.5;
     // Uzun bantlar: her yanda iki parça, orta cebin iki yanında.
     let long = (HALF_X - CORNER_MOUTH - MIDDLE_MOUTH * 0.5) * 0.5;
@@ -98,19 +120,43 @@ fn build_table(world: &mut World) {
         let z = side * (HALF_Z + CUSHION * 0.5);
         for half in [-1.0, 1.0] {
             let x = half * (MIDDLE_MOUTH * 0.5 + long);
-            slab(world, Vec3::new(x, y, z), Vec3::new(long, y, CUSHION * 0.5), rail, cushion);
+            slab(
+                world,
+                Vec3::new(x, y, z),
+                Vec3::new(long, y, CUSHION * 0.5),
+                rail,
+                cushion,
+            );
         }
         // Kısa bantlar.
         let x = side * (HALF_X + CUSHION * 0.5);
-        slab(world, Vec3::new(x, y, 0.0), Vec3::new(CUSHION * 0.5, y, HALF_Z - CORNER_MOUTH), rail, cushion);
+        slab(
+            world,
+            Vec3::new(x, y, 0.0),
+            Vec3::new(CUSHION * 0.5, y, HALF_Z - CORNER_MOUTH),
+            rail,
+            cushion,
+        );
     }
     // Cepler: çuhanın altında, düşen topu yakalayan tetikler; altlarında topları tutan bir taban.
-    let corners = [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)].map(|(sx, sz)| Vec3::new(sx * HALF_X, -0.15, sz * HALF_Z));
+    let corners = [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)]
+        .map(|(sx, sz)| Vec3::new(sx * HALF_X, -0.15, sz * HALF_Z));
     let middles = [-1.0, 1.0].map(|sz| Vec3::new(0.0, -0.15, sz * (HALF_Z + 0.03)));
     for at in corners.into_iter().chain(middles) {
-        world.spawn_bundle((Transform::new(at), GlobalTransform::default(), Collider::box_collider(Vec3::new(0.14, 0.1, 0.14)).with_trigger(true), Pocket));
+        world.spawn_bundle((
+            Transform::new(at),
+            GlobalTransform::default(),
+            Collider::box_collider(Vec3::new(0.14, 0.1, 0.14)).with_trigger(true),
+            Pocket,
+        ));
     }
-    slab(world, Vec3::new(0.0, -0.4, 0.0), Vec3::new(2.0, 0.05, 1.5), Vec4::new(0.1, 0.1, 0.1, 1.0), PhysicsMaterial::default());
+    slab(
+        world,
+        Vec3::new(0.0, -0.4, 0.0),
+        Vec3::new(2.0, 0.05, 1.5),
+        Vec4::new(0.1, 0.1, 0.1, 1.0),
+        PhysicsMaterial::default(),
+    );
 }
 
 fn ball(world: &mut World, number: u8, at: Vec3) -> Entity {
@@ -118,7 +164,12 @@ fn ball(world: &mut World, number: u8, at: Vec3) -> Entity {
         Vec4::new(0.95, 0.95, 0.9, 1.0)
     } else {
         let hue = number as f32 / 15.0;
-        Vec4::new(0.5 + 0.5 * (hue * std::f32::consts::TAU).sin(), 0.5 + 0.5 * (hue * std::f32::consts::TAU + 2.1).sin(), 0.5 + 0.5 * (hue * std::f32::consts::TAU + 4.2).sin(), 1.0)
+        Vec4::new(
+            0.5 + 0.5 * (hue * std::f32::consts::TAU).sin(),
+            0.5 + 0.5 * (hue * std::f32::consts::TAU + 2.1).sin(),
+            0.5 + 0.5 * (hue * std::f32::consts::TAU + 4.2).sin(),
+            1.0,
+        )
     };
     world.spawn_bundle((
         Transform::new(Vec3::new(at.x, BALL_R, at.z)).with_scale(Vec3::splat(BALL_R)),
@@ -173,8 +224,20 @@ fn setup(world: &mut World, font: FontId, balls: impl FnOnce(&mut World) -> Enti
     });
     build_table(world);
     let cue = balls(world);
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-    Game { physics: driver, cue, aim: 0.0, potted: Vec::new(), hud }
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    Game {
+        physics: driver,
+        cue,
+        aim: 0.0,
+        potted: Vec::new(),
+        hud,
+    }
 }
 
 /// Beyaz topa `speed` m/s'lik bir vuruş, nişanın yönünde.
@@ -190,7 +253,9 @@ fn strike(world: &mut World, game: &Game, speed: f32) {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let (turn, _) = input.move_axis();
     game.aim += turn * dt * 1.5;
     if input.is_key_just_pressed(KeyCode::Space as u32) && world.is_alive(game.cue) {
@@ -200,18 +265,26 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     sync_transforms(world);
 
     // Cebe düşenler: kuyruk karenin bütün adımlarının girişlerini tutuyor.
-    let entered: Vec<u32> = match world.get_resource_mut::<gizmo::core::event::Events<TriggerEvent>>() {
-        Some(mut events) => events
-            .drain()
-            .filter(|e| e.event_type == CollisionEventType::Started)
-            .filter(|e| world.query::<&Pocket>().get(world.entity(e.trigger_entity.id()).unwrap_or(game.cue)).is_some())
-            .map(|e| e.other_entity.id())
-            .collect(),
-        None => Vec::new(),
-    };
+    let entered: Vec<u32> =
+        match world.get_resource_mut::<gizmo::core::event::Events<TriggerEvent>>() {
+            Some(mut events) => events
+                .drain()
+                .filter(|e| e.event_type == CollisionEventType::Started)
+                .filter(|e| {
+                    world
+                        .query::<&Pocket>()
+                        .get(world.entity(e.trigger_entity.id()).unwrap_or(game.cue))
+                        .is_some()
+                })
+                .map(|e| e.other_entity.id())
+                .collect(),
+            None => Vec::new(),
+        };
     for id in entered {
         let Some(e) = world.entity(id) else { continue };
-        let Some(&Ball(n)) = world.query::<&Ball>().get(e) else { continue };
+        let Some(&Ball(n)) = world.query::<&Ball>().get(e) else {
+            continue;
+        };
         if !game.potted.contains(&n) {
             game.potted.push(n);
         }
@@ -226,7 +299,12 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
 
 /// Bir vuruş, pencere açmadan: `balls` masayı kurar ve beyazı döndürür, `aim` nişanlar, en çok
 /// `seconds` koşar — bütün toplar durunca daha önce biter. Her karede en hızlı topun hızı izlenir.
-fn shot(balls: impl FnOnce(&mut World) -> Entity, aim: f32, speed: f32, seconds: f32) -> (World, Game, f32) {
+fn shot(
+    balls: impl FnOnce(&mut World) -> Entity,
+    aim: f32,
+    speed: f32,
+    seconds: f32,
+) -> (World, Game, f32) {
     let mut world = World::new();
     let mut game = setup(&mut world, HeadlessFrames::font(), balls);
     game.aim = aim;
@@ -271,8 +349,13 @@ fn self_test() -> bool {
     let target = target.expect("hedef");
     let t = position(&world, target);
     let c = position(&world, game.cue);
-    let straight = t.is_some_and(|p| p.x > 0.3 && p.x < 1.2 && p.z.abs() < 1e-3 && (p.y - BALL_R).abs() < 0.002) && c.is_some_and(|p| p.z.abs() < 1e-3);
-    println!("bilardo --test: kafa kafaya — hedef {t:?}, beyaz {c:?} → {}", if straight { "çizgide" } else { "SAPTI" });
+    let straight = t.is_some_and(|p| {
+        p.x > 0.3 && p.x < 1.2 && p.z.abs() < 1e-3 && (p.y - BALL_R).abs() < 0.002
+    }) && c.is_some_and(|p| p.z.abs() < 1e-3);
+    println!(
+        "bilardo --test: kafa kafaya — hedef {t:?}, beyaz {c:?} → {}",
+        if straight { "çizgide" } else { "SAPTI" }
+    );
 
     // 2. Cebe: hedef top köşe cebinin 0.4 m önünde, beyaz onun arkasında, ikisi cebe bakan çizgide.
     let pocket = Vec3::new(HALF_X, 0.0, HALF_Z);
@@ -287,7 +370,11 @@ fn self_test() -> bool {
         6.0,
     );
     let potted = game_pot.potted.contains(&1);
-    println!("bilardo --test: cebe vuruş — cepte {:?} → {}", game_pot.potted, if potted { "girdi" } else { "GİRMEDİ" });
+    println!(
+        "bilardo --test: cebe vuruş — cepte {:?} → {}",
+        game_pot.potted,
+        if potted { "girdi" } else { "GİRMEDİ" }
+    );
 
     // 3. Açılış.
     let (world, game, fastest) = shot(
@@ -315,8 +402,14 @@ fn self_test() -> bool {
     }
     let total = on_table + game.potted.len();
     // Toplar yuvarlanır: yarıçapsız yuvarlanma direnciyle bu masa 2.9 saniyede duruyordu, şimdi 7.2.
-    let lasted = world.get_resource::<gizmo::core::time::Time>().map_or(0.0, |t| t.elapsed() as f32);
-    let broke_clean = astray.is_empty() && total == 16 && moving == 0 && fastest <= BREAK_SPEED * 1.02 && lasted > 5.0;
+    let lasted = world
+        .get_resource::<gizmo::core::time::Time>()
+        .map_or(0.0, |t| t.elapsed() as f32);
+    let broke_clean = astray.is_empty()
+        && total == 16
+        && moving == 0
+        && fastest <= BREAK_SPEED * 1.02
+        && lasted > 5.0;
     println!(
         "bilardo --test: açılış — {lasted:.1} s'de durdu; çuhada {on_table}, cepte {} {:?}, kaçan {astray:?}, hâlâ yuvarlanan {moving}, en hızlı {fastest:.2} m/s → {}",
         game.potted.len(),

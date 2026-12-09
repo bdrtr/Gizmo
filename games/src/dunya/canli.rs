@@ -60,14 +60,29 @@ pub(super) struct Quest {
 /// Köylünün kimliğinden, hep aynı iş.
 pub(super) fn quest_of(id: (i32, i32, u8)) -> Quest {
     match hash(id.0, id.1, 300 + id.2 as u32) % 4 {
-        0 => Quest { want: ("odun", 6), reward: ("kristal", 1) },
-        1 => Quest { want: ("tas", 4), reward: ("kamp_atesi", 1) },
-        2 => Quest { want: ("odun", 10), reward: ("cit", 4) },
-        _ => Quest { want: ("tas", 6), reward: ("kristal", 1) },
+        0 => Quest {
+            want: ("odun", 6),
+            reward: ("kristal", 1),
+        },
+        1 => Quest {
+            want: ("tas", 4),
+            reward: ("kamp_atesi", 1),
+        },
+        2 => Quest {
+            want: ("odun", 10),
+            reward: ("cit", 4),
+        },
+        _ => Quest {
+            want: ("tas", 6),
+            reward: ("kristal", 1),
+        },
     }
 }
 
-const NAMES: [&str; 12] = ["Ayşe", "Mehmet", "Zeynep", "Ali", "Elif", "Hasan", "Fatma", "Emre", "Selin", "Kemal", "Derya", "Murat"];
+const NAMES: [&str; 12] = [
+    "Ayşe", "Mehmet", "Zeynep", "Ali", "Elif", "Hasan", "Fatma", "Emre", "Selin", "Kemal", "Derya",
+    "Murat",
+];
 
 /// Bu hücrede bir köy var mı, varsa ortası: dört hücreden birinde, başlangıçtan uzakta, düz ve
 /// karsız bir yerde.
@@ -81,7 +96,9 @@ pub(super) fn village_at(coord: ChunkCoord) -> Option<Vec3> {
     for k in 0..9 {
         let (dx, dz) = (((k % 3) as f32 - 1.0) * 22.0, ((k / 3) as f32 - 1.0) * 22.0);
         let (x, z) = (centre.x + dx, centre.z + dz);
-        let s = slope(x, z) + (slope(x + 6.0, z) + slope(x - 6.0, z) + slope(x, z + 6.0) + slope(x, z - 6.0)) * 0.25;
+        let s = slope(x, z)
+            + (slope(x + 6.0, z) + slope(x - 6.0, z) + slope(x, z + 6.0) + slope(x, z - 6.0))
+                * 0.25;
         if best.is_none_or(|(b, _)| s < b) {
             best = Some((s, Vec3::new(x, height(x, z), z)));
         }
@@ -95,7 +112,11 @@ fn walker(world: &mut World, at: Vec3, radius: f32, half_height: f32, speed: f32
     world.spawn_bundle((
         Transform::new(at + Vec3::Y * (half_height + radius + 0.2)),
         GlobalTransform::default(),
-        CharacterController { speed, jump_speed: 0.0, ..Default::default() },
+        CharacterController {
+            speed,
+            jump_speed: 0.0,
+            ..Default::default()
+        },
         Velocity::default(),
         Collider::capsule(radius, half_height),
     ))
@@ -103,48 +124,118 @@ fn walker(world: &mut World, at: Vec3, radius: f32, half_height: f32, speed: f32
 
 fn spawn_sheep(world: &mut World, at: Vec3, seed: u32) -> Entity {
     let e = walker(world, at, 0.3, 0.15, 1.2);
-    world.add_component(e, Wanderer { home: at, radius: 14.0, speed: 1.2, wary: 6.0, flee_speed: 3.8, goal: None, timer: 0.0, seed });
+    world.add_component(
+        e,
+        Wanderer {
+            home: at,
+            radius: 14.0,
+            speed: 1.2,
+            wary: 6.0,
+            flee_speed: 3.8,
+            goal: None,
+            timer: 0.0,
+            seed,
+        },
+    );
     world.add_component(e, Animal);
     world.add_component(e, BehaviorTree::new(animal_tree()));
     // Ayakları kapsülün dibinde (0,3 + 0,15), boyu 0,95 m.
-    super::karakter::dress(world, e, super::modeller::SHEEP, 0.45, 0.95, &super::karakter::SHEEP);
+    super::karakter::dress(
+        world,
+        e,
+        super::modeller::SHEEP,
+        0.45,
+        0.95,
+        &super::karakter::SHEEP,
+    );
     e
 }
 
 fn spawn_deer(world: &mut World, at: Vec3, seed: u32) -> Entity {
     let e = walker(world, at, 0.35, 0.3, 1.8);
-    world.add_component(e, Wanderer { home: at, radius: 22.0, speed: 1.8, wary: 12.0, flee_speed: 6.5, goal: None, timer: 0.0, seed });
+    world.add_component(
+        e,
+        Wanderer {
+            home: at,
+            radius: 22.0,
+            speed: 1.8,
+            wary: 12.0,
+            flee_speed: 6.5,
+            goal: None,
+            timer: 0.0,
+            seed,
+        },
+    );
     world.add_component(e, Animal);
     world.add_component(e, BehaviorTree::new(animal_tree()));
     // Ayakları kapsülün dibinde (0,35 + 0,3), başıyla 1,6 m.
-    super::karakter::dress(world, e, super::modeller::DEER, 0.65, 1.6, &super::karakter::DEER);
+    super::karakter::dress(
+        world,
+        e,
+        super::modeller::DEER,
+        0.65,
+        1.6,
+        &super::karakter::DEER,
+    );
     e
 }
 
 fn spawn_villager(world: &mut World, at: Vec3, id: (i32, i32, u8), home: Vec3) -> Entity {
     let name = NAMES[(hash(id.0, id.1, 400 + id.2 as u32) % NAMES.len() as u32) as usize];
     let e = walker(world, at, 0.33, 0.5, 1.4);
-    world.add_component(e, Wanderer { home, radius: 9.0, speed: 1.4, wary: 4.0, flee_speed: 0.0, goal: None, timer: 0.0, seed: hash(id.0, id.1, id.2 as u32) });
+    world.add_component(
+        e,
+        Wanderer {
+            home,
+            radius: 9.0,
+            speed: 1.4,
+            wary: 4.0,
+            flee_speed: 0.0,
+            goal: None,
+            timer: 0.0,
+            seed: hash(id.0, id.1, id.2 as u32),
+        },
+    );
     world.add_component(e, Villager { id, name });
     world.add_component(e, BehaviorTree::new(villager_tree()));
     // Bir maceracı: ayakları kapsülün dibinde (0,33 + 0,5), boyu 1,66 m.
-    super::karakter::dress(world, e, super::karakter::villager_model(id), 0.83, 1.66, &super::karakter::PERSON);
+    super::karakter::dress(
+        world,
+        e,
+        super::karakter::villager_model(id),
+        0.83,
+        1.66,
+        &super::karakter::PERSON,
+    );
     e
 }
 
 /// Bir köy yapısı (ev, kuyu): `model` `scale` kat büyük, modelin kutusu kadar katı bir kutu; dibi
 /// ayak izinin en alçak köşesinde, toprağa biraz gömük, ki yamaçta havada kalmasın.
-fn spawn_building(world: &mut World, at: Vec3, yaw: f32, model: (&str, Vec3), scale: f32, visual: bool) -> Entity {
+fn spawn_building(
+    world: &mut World,
+    at: Vec3,
+    yaw: f32,
+    model: (&str, Vec3),
+    scale: f32,
+    visual: bool,
+) -> Entity {
     let (path, half) = model;
     let turn = Quat::from_rotation_y(yaw);
     let foot = Vec3::new(half.x, 0.0, half.z) * scale;
-    let ground = [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (0.0, 0.0)]
-        .iter()
-        .map(|(sx, sz)| {
-            let p = at + turn * Vec3::new(foot.x * sx, 0.0, foot.z * sz);
-            height(p.x, p.z)
-        })
-        .fold(f32::MAX, f32::min)
+    let ground = [
+        (-1.0f32, -1.0f32),
+        (1.0, -1.0),
+        (-1.0, 1.0),
+        (1.0, 1.0),
+        (0.0, 0.0),
+    ]
+    .iter()
+    .map(|(sx, sz)| {
+        let p = at + turn * Vec3::new(foot.x * sx, 0.0, foot.z * sz);
+        height(p.x, p.z)
+    })
+    .fold(f32::MAX, f32::min)
         - 0.15;
     let size = Vec3::new(half.x, half.y * 0.5, half.z) * scale;
     let e = world.spawn_bundle((
@@ -155,28 +246,55 @@ fn spawn_building(world: &mut World, at: Vec3, yaw: f32, model: (&str, Vec3), sc
         Collider::box_collider(size),
     ));
     if visual {
-        super::modeller::place(world, e, path, Vec3::Y * -size.y, Quat::IDENTITY, Vec3::splat(scale));
+        super::modeller::place(
+            world,
+            e,
+            path,
+            Vec3::Y * -size.y,
+            Quat::IDENTITY,
+            Vec3::splat(scale),
+        );
     }
     e
 }
 
 /// Bir hücrenin canlıları ve köyü; hücreyle birlikte silinecek varlıkları `spawned`'a ekler.
-pub(super) fn populate_chunk(world: &mut World, coord: ChunkCoord, visual: bool, spawned: &mut Vec<Entity>) {
+pub(super) fn populate_chunk(
+    world: &mut World,
+    coord: ChunkCoord,
+    visual: bool,
+    spawned: &mut Vec<Entity>,
+) {
     let centre = ChunkManager::chunk_to_world_pos(coord);
     let mut rng = ChunkRng(hash(coord.0, coord.1, 202));
     // Hayvanlar: iki küçük sürü — çimende (alçak, düz).
     for herd in 0..2u32 {
-        let (x, z) = (centre.x + (rng.next() - 0.5) * 70.0, centre.z + (rng.next() - 0.5) * 70.0);
+        let (x, z) = (
+            centre.x + (rng.next() - 0.5) * 70.0,
+            centre.z + (rng.next() - 0.5) * 70.0,
+        );
         let deer = rng.next() < 0.35;
-        let count = if deer { 2 } else { 3 + (rng.next() * 2.0) as u32 };
-        if slope(x, z) > 0.35 || height(x, z) > 20.0 || super::su::wet(x, z, 0.5) || Vec2::new(x, z).length() < 15.0 {
+        let count = if deer {
+            2
+        } else {
+            3 + (rng.next() * 2.0) as u32
+        };
+        if slope(x, z) > 0.35
+            || height(x, z) > 20.0
+            || super::su::wet(x, z, 0.5)
+            || Vec2::new(x, z).length() < 15.0
+        {
             continue;
         }
         for k in 0..count {
             let (ax, az) = (x + (rng.next() - 0.5) * 6.0, z + (rng.next() - 0.5) * 6.0);
             let at = Vec3::new(ax, height(ax, az), az);
             let seed = hash(coord.0, coord.1, 600 + herd * 10 + k);
-            spawned.push(if deer { spawn_deer(world, at, seed) } else { spawn_sheep(world, at, seed) });
+            spawned.push(if deer {
+                spawn_deer(world, at, seed)
+            } else {
+                spawn_sheep(world, at, seed)
+            });
         }
     }
     // Köy.
@@ -189,20 +307,45 @@ pub(super) fn populate_chunk(world: &mut World, coord: ChunkCoord, visual: bool,
         let model = super::modeller::HOUSES[(hash(coord.0, coord.1, 800 + k) % 2) as usize];
         spawned.push(spawn_building(world, house, yaw, model, 6.0, visual));
     }
-    spawned.extend(super::insa::spawn_structure(world, super::insa::Build::Fire, at, 0.0, visual, false));
-    spawned.push(spawn_building(world, at + Vec3::new(-4.5, 0.0, -3.5), 0.6, super::modeller::WELL, 3.2, visual));
+    spawned.extend(super::insa::spawn_structure(
+        world,
+        super::insa::Build::Fire,
+        at,
+        0.0,
+        visual,
+        false,
+    ));
+    spawned.push(spawn_building(
+        world,
+        at + Vec3::new(-4.5, 0.0, -3.5),
+        0.6,
+        super::modeller::WELL,
+        3.2,
+        visual,
+    ));
     for k in 0..2u8 {
         let p = at + Vec3::new(if k == 0 { 3.0 } else { -3.0 }, 0.0, 2.0);
-        spawned.push(spawn_villager(world, Vec3::new(p.x, height(p.x, p.z), p.z), (coord.0, coord.1, k), at));
+        spawned.push(spawn_villager(
+            world,
+            Vec3::new(p.x, height(p.x, p.z), p.z),
+            (coord.0, coord.1, k),
+            at,
+        ));
     }
 }
 
 fn animal_tree() -> BtNode {
-    BtNode::selector([BtNode::sequence([BtNode::condition("korkmus"), BtNode::action("kac")]), BtNode::sequence([BtNode::action("dolas"), BtNode::action("otla")])])
+    BtNode::selector([
+        BtNode::sequence([BtNode::condition("korkmus"), BtNode::action("kac")]),
+        BtNode::sequence([BtNode::action("dolas"), BtNode::action("otla")]),
+    ])
 }
 
 fn villager_tree() -> BtNode {
-    BtNode::selector([BtNode::sequence([BtNode::condition("korkmus"), BtNode::action("bak")]), BtNode::sequence([BtNode::action("dolas"), BtNode::action("otla")])])
+    BtNode::selector([
+        BtNode::sequence([BtNode::condition("korkmus"), BtNode::action("bak")]),
+        BtNode::sequence([BtNode::action("dolas"), BtNode::action("otla")]),
+    ])
 }
 
 fn position(world: &World, e: Entity) -> Option<Vec3> {
@@ -210,7 +353,13 @@ fn position(world: &World, e: Entity) -> Option<Vec3> {
 }
 
 fn scared(e: Entity, world: &World) -> bool {
-    let (Some(w), Some(p), Some(seen)) = (world.get::<Wanderer>(e), position(world, e), world.get_resource::<Seen>()) else { return false };
+    let (Some(w), Some(p), Some(seen)) = (
+        world.get::<Wanderer>(e),
+        position(world, e),
+        world.get_resource::<Seen>(),
+    ) else {
+        return false;
+    };
     Vec2::new(p.x - seen.0.x, p.z - seen.0.z).length() < w.wary
 }
 
@@ -233,7 +382,11 @@ fn library() -> BtLibrary {
         .with_condition("korkmus", scared)
         // Oyuncudan uzağa, ürktüğü uzaklığın iki katına dek.
         .with_action("kac", |e, world, dt| {
-            let (Some(w), Some(p), Some(seen)) = (world.get::<Wanderer>(e).copied(), position(world, e), world.get_resource::<Seen>().map(|s| *s)) else {
+            let (Some(w), Some(p), Some(seen)) = (
+                world.get::<Wanderer>(e).copied(),
+                position(world, e),
+                world.get_resource::<Seen>().map(|s| *s),
+            ) else {
                 return BtStatus::Failure;
             };
             let away = Vec3::new(p.x - seen.0.x, 0.0, p.z - seen.0.z);
@@ -251,12 +404,19 @@ fn library() -> BtLibrary {
         })
         // Köylü: dur, oyuncuya dön.
         .with_action("bak", |e, world, dt| {
-            let (Some(p), Some(seen)) = (position(world, e), world.get_resource::<Seen>().map(|s| *s)) else { return BtStatus::Failure };
+            let (Some(p), Some(seen)) =
+                (position(world, e), world.get_resource::<Seen>().map(|s| *s))
+            else {
+                return BtStatus::Failure;
+            };
             walk(world, e, Vec3::ZERO, 0.0, dt);
             let to = Vec3::new(seen.0.x - p.x, 0.0, seen.0.z - p.z).normalize_or_zero();
             if to != Vec3::ZERO {
                 if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(e) {
-                    t.rotation = t.rotation.slerp(Quat::from_rotation_arc(Vec3::NEG_Z, to), (dt * 5.0).min(1.0));
+                    t.rotation = t.rotation.slerp(
+                        Quat::from_rotation_arc(Vec3::NEG_Z, to),
+                        (dt * 5.0).min(1.0),
+                    );
                 }
             }
             BtStatus::Success
@@ -266,7 +426,10 @@ fn library() -> BtLibrary {
             if scared(e, world) {
                 return BtStatus::Failure;
             }
-            let (Some(mut w), Some(p)) = (world.get::<Wanderer>(e).copied(), position(world, e)) else { return BtStatus::Failure };
+            let (Some(mut w), Some(p)) = (world.get::<Wanderer>(e).copied(), position(world, e))
+            else {
+                return BtStatus::Failure;
+            };
             let goal = *w.goal.get_or_insert_with(|| {
                 let mut r = ChunkRng(w.seed);
                 let (a, d) = (r.next() * std::f32::consts::TAU, r.next().sqrt() * w.radius);
@@ -298,7 +461,9 @@ fn library() -> BtLibrary {
             }
             walk(world, e, Vec3::ZERO, 0.0, dt);
             let mut wanderers = world.query_mut::<&mut Wanderer>();
-            let Some(mut w) = wanderers.get_mut(e) else { return BtStatus::Failure };
+            let Some(mut w) = wanderers.get_mut(e) else {
+                return BtStatus::Failure;
+            };
             w.timer += dt;
             let rest = 2.0 + (w.seed % 400) as f32 / 100.0;
             if w.timer >= rest {
@@ -327,7 +492,11 @@ pub(super) fn nearest_villager(world: &World, me: Vec3) -> Option<(Entity, Villa
         .query::<(Entity, &Villager, &Transform)>()
         .iter()
         .filter(|(_, _, t)| t.position.distance(me) < 3.5)
-        .min_by(|a, b| a.2.position.distance(me).total_cmp(&b.2.position.distance(me)))
+        .min_by(|a, b| {
+            a.2.position
+                .distance(me)
+                .total_cmp(&b.2.position.distance(me))
+        })
         .map(|(e, v, _)| (e, *v))
 }
 
@@ -338,7 +507,9 @@ fn item_name(game: &Game, item: &str, count: u32) -> String {
 /// T: en yakın köylüyle konuş — iş al, getirdiğini ver, ya da selam.
 pub(super) fn talk(world: &mut World, game: &mut Game) -> bool {
     let me = focus(world, game);
-    let Some((who, villager)) = nearest_villager(world, me) else { return false };
+    let Some((who, villager)) = nearest_villager(world, me) else {
+        return false;
+    };
     // İkisi de el sallıyor.
     super::karakter::act(world, game.player, "Interact");
     super::karakter::act(world, who, "Interact");
@@ -349,22 +520,38 @@ pub(super) fn talk(world: &mut World, game: &mut Game) -> bool {
         0 => {
             game.quests.insert(villager.id, 1);
             game.dirty = true;
-            format!("{}: {} getirir misin? Karşılığında {} veririm.", villager.name, item_name(game, item, need), item_name(game, quest.reward.0, quest.reward.1))
+            format!(
+                "{}: {} getirir misin? Karşılığında {} veririm.",
+                villager.name,
+                item_name(game, item, need),
+                item_name(game, quest.reward.0, quest.reward.1)
+            )
         }
         1 => {
-            let have = world.get::<Inventory>(game.player).map_or(0, |b| b.count(item));
+            let have = world
+                .get::<Inventory>(game.player)
+                .map_or(0, |b| b.count(item));
             if have < need {
-                format!("{}: {} bekliyorum — {have} tane var.", villager.name, item_name(game, item, need))
+                format!(
+                    "{}: {} bekliyorum — {have} tane var.",
+                    villager.name,
+                    item_name(game, item, need)
+                )
             } else {
                 let taken = {
                     let mut bags = world.query_mut::<&mut Inventory>();
-                    bags.get_mut(game.player).is_some_and(|mut b| b.remove(item, need))
+                    bags.get_mut(game.player)
+                        .is_some_and(|mut b| b.remove(item, need))
                 };
                 if taken && give(world, game, quest.reward.0, quest.reward.1) {
                     game.quests.insert(villager.id, 2);
                     game.sounds.push("is");
                     game.dirty = true;
-                    format!("{}: Sağ ol! Al bakalım: {}.", villager.name, item_name(game, quest.reward.0, quest.reward.1))
+                    format!(
+                        "{}: Sağ ol! Al bakalım: {}.",
+                        villager.name,
+                        item_name(game, quest.reward.0, quest.reward.1)
+                    )
                 } else {
                     // Ödül sığmadı: verdiğini geri ver.
                     if taken {
@@ -383,14 +570,24 @@ pub(super) fn talk(world: &mut World, game: &mut Game) -> bool {
 /// HUD için: süren işler, kısaca.
 pub(super) fn quest_lines(world: &World, game: &Game) -> String {
     let bag = world.get::<Inventory>(game.player);
-    let mut active: Vec<_> = game.quests.iter().filter(|(_, s)| **s == 1).map(|(id, _)| *id).collect();
+    let mut active: Vec<_> = game
+        .quests
+        .iter()
+        .filter(|(_, s)| **s == 1)
+        .map(|(id, _)| *id)
+        .collect();
     active.sort_unstable();
     active
         .iter()
         .map(|id| {
             let q = quest_of(*id);
             let have = bag.map_or(0, |b| b.count(q.want.0));
-            format!("iş: {} ({}/{})", game.catalog.name(q.want.0), have.min(q.want.1), q.want.1)
+            format!(
+                "iş: {} ({}/{})",
+                game.catalog.name(q.want.0),
+                have.min(q.want.1),
+                q.want.1
+            )
         })
         .collect::<Vec<_>>()
         .join(" · ")

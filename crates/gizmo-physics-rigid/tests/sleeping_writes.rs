@@ -63,11 +63,20 @@ fn settled_box() -> (World, gizmo_core::entity::Entity) {
 }
 
 fn x_of(world: &World, e: gizmo_core::entity::Entity) -> f32 {
-    world.query::<&Transform>().get(e).expect("transform").position.x
+    world
+        .query::<&Transform>()
+        .get(e)
+        .expect("transform")
+        .position
+        .x
 }
 
 fn is_asleep(world: &World, e: gizmo_core::entity::Entity) -> bool {
-    world.query::<&RigidBody>().get(e).expect("body").is_sleeping
+    world
+        .query::<&RigidBody>()
+        .get(e)
+        .expect("body")
+        .is_sleeping
 }
 
 /// A velocity written to a sleeping body through the ECS wakes it and moves it at once — and arms
@@ -102,7 +111,10 @@ fn a_velocity_written_to_a_sleeping_body_wakes_it_and_fires_nothing_later() {
     for _ in 0..400 {
         physics_step_system(&world, 1.0 / 60.0);
     }
-    assert!(is_asleep(&world, body), "scenario invalid: the box did not settle again");
+    assert!(
+        is_asleep(&world, body),
+        "scenario invalid: the box did not settle again"
+    );
     let x0 = x_of(&world, body);
 
     // Now something unrelated wakes it — the editor's button, a neighbour, a blast.
@@ -130,7 +142,10 @@ fn a_velocity_written_to_a_sleeping_body_wakes_it_and_fires_nothing_later() {
 #[test]
 fn the_same_write_works_when_the_writer_wakes_the_body() {
     let (mut world, body) = settled_box();
-    assert!(is_asleep(&world, body), "scenario invalid: the box never fell asleep");
+    assert!(
+        is_asleep(&world, body),
+        "scenario invalid: the box never fell asleep"
+    );
     let x0 = x_of(&world, body);
 
     {
@@ -185,8 +200,20 @@ fn a_sleeping_neighbour_does_not_bank_a_velocity_it_never_spends() {
     // Two unit boxes overlapping slightly, so a manifold exists and they share an island.
     let a = BodyHandle::from_id(1);
     let b = BodyHandle::from_id(2);
-    pw.add_body(a, rb, Transform::new(Vec3::new(0.0, 0.0, 0.0)), Velocity::default(), collider.clone());
-    pw.add_body(b, rb, Transform::new(Vec3::new(0.98, 0.0, 0.0)), Velocity::default(), collider);
+    pw.add_body(
+        a,
+        rb,
+        Transform::new(Vec3::new(0.0, 0.0, 0.0)),
+        Velocity::default(),
+        collider.clone(),
+    );
+    pw.add_body(
+        b,
+        rb,
+        Transform::new(Vec3::new(0.98, 0.0, 0.0)),
+        Velocity::default(),
+        collider,
+    );
 
     for _ in 0..400 {
         pw.step(1.0 / 60.0).ok();

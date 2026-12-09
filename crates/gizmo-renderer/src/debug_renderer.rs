@@ -141,7 +141,7 @@ impl Gizmos {
     /// covers — which is otherwise invisible by construction.
     pub fn draw_frustum(&mut self, view_proj: gizmo_math::Mat4, color: [f32; 4]) {
         let inv = view_proj.inverse();
-        
+
         let corners_ndc = [
             Vec3::new(-1.0, -1.0, 1.0), // Near bottom left
             Vec3::new(1.0, -1.0, 1.0),  // Near bottom right
@@ -419,7 +419,11 @@ impl GizmoRendererSystem {
                 "[GizmoDebug] debug line vertices exceed buffer capacity; tail dropped"
             );
         }
-        tracing::trace!(vertices = draw_count, depth_test, "[GizmoDebug] drawing lines");
+        tracing::trace!(
+            vertices = draw_count,
+            depth_test,
+            "[GizmoDebug] drawing lines"
+        );
         if depth_test {
             rpass.set_pipeline(&self.pipeline);
         } else {
@@ -452,7 +456,11 @@ mod lifetime_tests {
 
         // A frame that steps nothing still shows the step's line — once, not the frame's twice.
         line(&mut g, 2.0);
-        assert_eq!(g.vertex_count(), 4, "a frame with no step lost or doubled lines");
+        assert_eq!(
+            g.vertex_count(),
+            4,
+            "a frame with no step lost or doubled lines"
+        );
         g.clear();
 
         // Two steps in one frame: only the second one's line is shown.

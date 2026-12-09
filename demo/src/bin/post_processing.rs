@@ -95,7 +95,9 @@ struct Scanlines {
 
 /// Motorun bitirdiği karenin ÜSTÜNE kendi geçişimiz: boru hattı ilk karede kuruluyor ve kapanışta
 /// yaşıyor.
-fn scanlines() -> impl FnMut(&World, &mut wgpu::CommandEncoder, &wgpu::TextureView, &mut Renderer) + Send + 'static {
+fn scanlines(
+) -> impl FnMut(&World, &mut wgpu::CommandEncoder, &wgpu::TextureView, &mut Renderer) + Send + 'static
+{
     let mut pass: Option<Scanlines> = None;
     move |_copy, encoder, view, renderer| {
         let sl = pass.get_or_insert_with(|| {
@@ -169,7 +171,11 @@ fn scanlines() -> impl FnMut(&World, &mut wgpu::CommandEncoder, &wgpu::TextureVi
 fn main() {
     let on = !matches!(std::env::var("GIZMO_PP").as_deref(), Ok("0"));
     // Kapalıyken geçiş hiç eklenmiyor: kare, motorun karesi.
-    let stage = if on { RenderWorld::new().with_pass(scanlines()) } else { RenderWorld::new() };
+    let stage = if on {
+        RenderWorld::new().with_pass(scanlines())
+    } else {
+        RenderWorld::new()
+    };
 
     App::<SimpleSceneState>::new("Gizmo Engine - Post Processing", 1280, 720)
         .with_simple_scene(|scene, state| {
@@ -216,7 +222,10 @@ fn main() {
                     gizmo::egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.set_min_width(420.0);
                         ui.heading("Kendi son-işlem geçişin");
-                        ui.label(format!("kendi geçişimiz: {}", if on { "açık" } else { "kapalı" }));
+                        ui.label(format!(
+                            "kendi geçişimiz: {}",
+                            if on { "açık" } else { "kapalı" }
+                        ));
                         ui.separator();
                         ui.label("with_pass ham encoder + hedef view veriyor —");
                         ui.label("kendi boru hattını kurup üstüne çizebiliyorsun.");

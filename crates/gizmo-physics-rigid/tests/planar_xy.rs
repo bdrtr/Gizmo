@@ -46,13 +46,20 @@ fn drop_box(body: RigidBody) -> (Vec3, gizmo_math::Quat) {
 fn a_planar_body_stays_on_its_plane_and_turns_only_about_z() {
     // The probe has to push: unlocked, the box leaves the plane.
     let (free, _) = drop_box(RigidBody::new(1.0, true));
-    assert!(free.z.abs() > 0.05, "the probe does not push off the plane (z = {}) — the test proves nothing", free.z);
+    assert!(
+        free.z.abs() > 0.05,
+        "the probe does not push off the plane (z = {}) — the test proves nothing",
+        free.z
+    );
 
     let (pos, rot) = drop_box(RigidBody::new(1.0, true).planar_xy());
     assert_eq!(pos.z, 0.0, "a planar body drifted off z = 0 to {}", pos.z);
     // Rotation only about Z: the body's own Z axis still points along world Z.
     let z_axis = rot * Vec3::Z;
-    assert!((z_axis - Vec3::Z).length() < 1e-4, "a planar body tipped out of the plane: local Z is {z_axis:?}");
+    assert!(
+        (z_axis - Vec3::Z).length() < 1e-4,
+        "a planar body tipped out of the plane: local Z is {z_axis:?}"
+    );
     assert!(pos.y < 1.2, "it did fall");
 }
 
@@ -73,24 +80,58 @@ fn a_planar_body_bounced_off_a_tilted_surface_stays_in_its_plane() {
     use gizmo_physics_core::components::{CombineMode, PhysicsMaterial};
     for hz in [60, 240] {
         for speed in [10.0f32, 60.0, 200.0] {
-            let mut w = gizmo_physics_rigid::PhysicsWorld::new().with_substep_rate(hz).unwrap().with_gravity(gizmo_math::Vec3::ZERO);
-            let bouncy = PhysicsMaterial { restitution: 0.8, restitution_combine: CombineMode::Max, ..Default::default() };
+            let mut w = gizmo_physics_rigid::PhysicsWorld::new()
+                .with_substep_rate(hz)
+                .unwrap()
+                .with_gravity(gizmo_math::Vec3::ZERO);
+            let bouncy = PhysicsMaterial {
+                restitution: 0.8,
+                restitution_combine: CombineMode::Max,
+                ..Default::default()
+            };
             let mut ramp = gizmo_physics_core::Transform::new(gizmo_math::Vec3::ZERO);
-            ramp.rotation = gizmo_math::Quat::from_rotation_x(0.5) * gizmo_math::Quat::from_rotation_z(0.3);
-            w.add_body(gizmo_physics_core::BodyHandle::from_id(1), gizmo_physics_rigid::RigidBody::new_static(), ramp, gizmo_physics_rigid::Velocity::default(), gizmo_physics_core::Collider::box_collider(gizmo_math::Vec3::new(5.0, 0.2, 5.0)).with_material(bouncy));
-            for (id, shape) in [(2u32, gizmo_physics_core::Collider::sphere(0.2)), (3, gizmo_physics_core::Collider::box_collider(gizmo_math::Vec3::new(0.3, 0.1, 0.2)))] {
+            ramp.rotation =
+                gizmo_math::Quat::from_rotation_x(0.5) * gizmo_math::Quat::from_rotation_z(0.3);
+            w.add_body(
+                gizmo_physics_core::BodyHandle::from_id(1),
+                gizmo_physics_rigid::RigidBody::new_static(),
+                ramp,
+                gizmo_physics_rigid::Velocity::default(),
+                gizmo_physics_core::Collider::box_collider(gizmo_math::Vec3::new(5.0, 0.2, 5.0))
+                    .with_material(bouncy),
+            );
+            for (id, shape) in [
+                (2u32, gizmo_physics_core::Collider::sphere(0.2)),
+                (
+                    3,
+                    gizmo_physics_core::Collider::box_collider(gizmo_math::Vec3::new(
+                        0.3, 0.1, 0.2,
+                    )),
+                ),
+            ] {
                 let c = shape.with_material(bouncy);
                 let mut rb = gizmo_physics_rigid::RigidBody::new(1.0, true).planar_xy();
                 rb.update_inertia_from_collider(&c);
                 let x = if id == 2 { -1.0 } else { 1.0 };
-                w.add_body(gizmo_physics_core::BodyHandle::from_id(id), rb, gizmo_physics_core::Transform::new(gizmo_math::Vec3::new(x, 3.0, 0.0)), gizmo_physics_rigid::Velocity::new(gizmo_math::Vec3::new(0.0, -speed, 0.0)), c);
+                w.add_body(
+                    gizmo_physics_core::BodyHandle::from_id(id),
+                    rb,
+                    gizmo_physics_core::Transform::new(gizmo_math::Vec3::new(x, 3.0, 0.0)),
+                    gizmo_physics_rigid::Velocity::new(gizmo_math::Vec3::new(0.0, -speed, 0.0)),
+                    c,
+                );
             }
             for frame in 0..60 {
                 w.step(1.0 / 60.0).unwrap();
                 for id in [2u32, 3] {
                     let i = *w.entity_index_map.get(&id).unwrap();
                     let (p, v) = (w.transforms[i].position, w.velocities[i]);
-                    assert!(v.linear.z == 0.0 && p.z == 0.0, "{hz} Hz, {speed} m/s, body {id}, frame {frame}: z {}, vz {}", p.z, v.linear.z);
+                    assert!(
+                        v.linear.z == 0.0 && p.z == 0.0,
+                        "{hz} Hz, {speed} m/s, body {id}, frame {frame}: z {}, vz {}",
+                        p.z,
+                        v.linear.z
+                    );
                     assert!(v.angular.x == 0.0 && v.angular.y == 0.0, "{hz} Hz, {speed} m/s, body {id}, frame {frame}: turns out of the plane {:?}", v.angular);
                 }
             }
@@ -110,16 +151,32 @@ fn a_planar_body_ends_every_step_in_its_plane_asleep_or_awake() {
             let mut w = PhysicsWorld::new().with_substep_rate(hz).unwrap();
             let mut ramp = Transform::new(Vec3::ZERO);
             ramp.rotation = gizmo_math::Quat::from_rotation_x(tilt);
-            w.add_body(gizmo_physics_core::BodyHandle::from_id(1), RigidBody::new_static(), ramp, Velocity::default(), Collider::box_collider(Vec3::new(5.0, 0.2, 5.0)));
+            w.add_body(
+                gizmo_physics_core::BodyHandle::from_id(1),
+                RigidBody::new_static(),
+                ramp,
+                Velocity::default(),
+                Collider::box_collider(Vec3::new(5.0, 0.2, 5.0)),
+            );
             let c = Collider::box_collider(Vec3::new(0.3, 0.1, 0.2));
             let mut rb = RigidBody::new(1.0, true).planar_xy();
             rb.update_inertia_from_collider(&c);
-            w.add_body(gizmo_physics_core::BodyHandle::from_id(2), rb, Transform::new(Vec3::new(0.0, 1.0, 0.0)), Velocity::default(), c);
+            w.add_body(
+                gizmo_physics_core::BodyHandle::from_id(2),
+                rb,
+                Transform::new(Vec3::new(0.0, 1.0, 0.0)),
+                Velocity::default(),
+                c,
+            );
             let mut slept = false;
             for frame in 0..600 {
                 w.step(1.0 / 60.0).unwrap();
                 let v = w.velocities[1];
-                assert_eq!((v.linear.z, v.angular.x, v.angular.y), (0.0, 0.0, 0.0), "{hz} Hz, tilt {tilt}, frame {frame}: {v:?}");
+                assert_eq!(
+                    (v.linear.z, v.angular.x, v.angular.y),
+                    (0.0, 0.0, 0.0),
+                    "{hz} Hz, tilt {tilt}, frame {frame}: {v:?}"
+                );
                 slept |= w.rigid_bodies[1].is_sleeping;
             }
             assert!(slept, "premise: {hz} Hz, tilt {tilt}: it falls asleep");

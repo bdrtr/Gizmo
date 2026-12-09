@@ -61,11 +61,7 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> DemoState {
     world.spawn_bundle((
         Transform::new(Vec3::new(0.0, 5.0, 15.0))
             .with_rotation(Camera::rotation_from(-std::f32::consts::FRAC_PI_2, -0.2)),
-        Camera::new(
-            std::f32::consts::FRAC_PI_3,
-            0.1,
-            5000.0,
-            true),
+        Camera::new(std::f32::consts::FRAC_PI_3, 0.1, 5000.0, true),
         EntityName("Main Camera".into()),
     ));
 
@@ -318,8 +314,8 @@ fn update(world: &mut World, state: &mut DemoState, dt: f32, input: &Input) {
 
         // GÜVENLİK: tek-thread demo; GhostTrail bileşeni, tutulan Gizmos kaynak-guard'ından ayrık.
         {
-            let mut q = 
-            unsafe { world.query_unchecked::<(&mut GhostTrail, &Transform, &Collider)>() };
+            let mut q =
+                unsafe { world.query_unchecked::<(&mut GhostTrail, &Transform, &Collider)>() };
             for (mut ghost, trans, col) in q.iter_mut() {
                 // Bu kareyi sakla, en eskiyi at.
                 ghost.history.push_front(*trans);

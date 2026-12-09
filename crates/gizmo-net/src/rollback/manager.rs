@@ -54,7 +54,8 @@ impl RollbackManager {
 
     /// Registers a player and allocates an input buffer of `buffer_capacity` ticks for them.
     pub fn register_player(&mut self, player_id: u32, buffer_capacity: usize) {
-        self.input_buffers.insert(player_id, InputBuffer::new(player_id, buffer_capacity));
+        self.input_buffers
+            .insert(player_id, InputBuffer::new(player_id, buffer_capacity));
         tracing::info!(
             player_id,
             buffer_capacity,
@@ -67,10 +68,10 @@ impl RollbackManager {
     pub fn receive_remote_input(&mut self, player_id: u32, input: PlayerInput) {
         if let Some(buffer) = self.input_buffers.get_mut(&player_id) {
             let past_predicted = buffer.get_or_predict(input.tick);
-            
+
             buffer.insert(input);
 
-            // Eğer daha önceden (bu tick için) tahmin ettiğimiz girdi ile, 
+            // Eğer daha önceden (bu tick için) tahmin ettiğimiz girdi ile,
             // az önce uzaktan gelen GERÇEK girdi farklıysa ROLLBACK tetiklenir!
             let prediction_diverged = past_predicted.buttons != input.buttons
                 || past_predicted.joystick_x != input.joystick_x
@@ -105,7 +106,9 @@ impl RollbackManager {
     /// A world without one is not an error: a game may run the netcode over something else, and
     /// then the ECS snapshot is all there is.
     fn save_physics(&mut self, world: &World, tick: u64) {
-        let Ok(pw) = world.try_get_resource::<PhysicsWorld>() else { return };
+        let Ok(pw) = world.try_get_resource::<PhysicsWorld>() else {
+            return;
+        };
         self.physics_buffer.push_back((tick, pw.snapshot()));
         while self.physics_buffer.len() > self.physics_capacity {
             self.physics_buffer.pop_front();
@@ -117,7 +120,9 @@ impl RollbackManager {
         let Some((_, snap)) = self.physics_buffer.iter().find(|(t, _)| *t == tick) else {
             return false;
         };
-        let Ok(mut pw) = world.try_get_resource_mut::<PhysicsWorld>() else { return false };
+        let Ok(mut pw) = world.try_get_resource_mut::<PhysicsWorld>() else {
+            return false;
+        };
         pw.restore_snapshot(snap);
 
         // …and back into the ECS, which is the half the next step reads from.
@@ -134,7 +139,14 @@ impl RollbackManager {
             .entities
             .iter()
             .enumerate()
-            .map(|(i, e)| (e.id(), pw.rigid_bodies[i], pw.transforms[i], pw.velocities[i]))
+            .map(|(i, e)| {
+                (
+                    e.id(),
+                    pw.rigid_bodies[i],
+                    pw.transforms[i],
+                    pw.velocities[i],
+                )
+            })
             .collect();
         drop(pw);
 
@@ -143,7 +155,8 @@ impl RollbackManager {
         let mut transforms =
             unsafe { world.query_unchecked::<&mut gizmo_physics_core::components::Transform>() };
         // SAFETY: as above — Velocity is a distinct component type from Transform.
-        let mut velocities = unsafe { world.query_unchecked::<&mut gizmo_physics_rigid::Velocity>() };
+        let mut velocities =
+            unsafe { world.query_unchecked::<&mut gizmo_physics_rigid::Velocity>() };
         // SAFETY: as above — RigidBody is distinct from both Transform and Velocity.
         let mut rigid_bodies =
             unsafe { world.query_unchecked::<&mut gizmo_physics_rigid::RigidBody>() };
@@ -171,7 +184,8 @@ impl RollbackManager {
     /// advance the frontier.
     pub fn record_resimulated_tick(&mut self, world: &World) {
         let tick = self.current_tick;
-        self.state_buffer.save(PhysicsStateSnapshot::capture(world, tick));
+        self.state_buffer
+            .save(PhysicsStateSnapshot::capture(world, tick));
         self.save_physics(world, tick);
         self.current_tick += 1;
     }
@@ -260,15 +274,15 @@ mod tests {
     use super::*;
     use crate::rollback::input_buffer::PlayerInput;
     use gizmo_core::World;
+    use gizmo_math::Vec3;
     use gizmo_physics_core::components::transform::Transform;
     use gizmo_physics_rigid::components::velocity::Velocity;
-    use gizmo_math::Vec3;
 
     #[test]
     fn test_rollback_prediction_and_restore() {
         let mut world = World::new();
         let ent = world.spawn();
-        
+
         let mut t = Transform::default();
         t.position = Vec3::new(10.0, 0.0, 0.0);
         world.add_component(ent, t);
@@ -341,7 +355,10 @@ mod tests {
         for _ in 0..TOTAL {
             manager.end_frame(&world);
         }
-        assert_eq!(manager.latest_tick, TOTAL, "düz koşu {TOTAL} tick ilerletti");
+        assert_eq!(
+            manager.latest_tick, TOTAL,
+            "düz koşu {TOTAL} tick ilerletti"
+        );
 
         // 24'e dön: geri yüklenen durum 24'ün SONU, yani 25 adım atılmış bir dünya.
         manager.rollback_target_tick = Some(REWIND_TO);
@@ -387,7 +404,10 @@ mod tests {
     fn begin_frame_without_target_is_noop() {
         let mut world = World::new();
         let mut m = RollbackManager::new(60);
-        assert!(!m.begin_frame(&mut world), "rollback hedefi yokken false dönmeli");
+        assert!(
+            !m.begin_frame(&mut world),
+            "rollback hedefi yokken false dönmeli"
+        );
     }
 
     // Kayıtlı olmayan oyuncudan gelen girdi sessizce yoksayılmalı (panik/rollback yok).
@@ -414,7 +434,10 @@ mod tests {
         let mut m = RollbackManager::new(60);
         m.register_player(1, 60);
         m.receive_remote_input(1, btn(5, 1)); // current_tick=0, tick 5 gelecek
-        assert_eq!(m.rollback_target_tick, None, "gelecek tick rollback tetiklememeli");
+        assert_eq!(
+            m.rollback_target_tick, None,
+            "gelecek tick rollback tetiklememeli"
+        );
     }
 
     // Birden çok sapmada rollback hedefi en ESKİ (minimum) sapan tick olmalı; daha yeni
@@ -427,9 +450,17 @@ mod tests {
         m.receive_remote_input(1, btn(5, 1)); // tahmin nötr(0) → sapar
         assert_eq!(m.rollback_target_tick, Some(5));
         m.receive_remote_input(1, btn(3, 2)); // tahmin son onaylanan(1) → 2≠1 sapar
-        assert_eq!(m.rollback_target_tick, Some(3), "hedef en eski sapan tick olmalı");
+        assert_eq!(
+            m.rollback_target_tick,
+            Some(3),
+            "hedef en eski sapan tick olmalı"
+        );
         m.receive_remote_input(1, btn(8, 4)); // daha yeni sapma
-        assert_eq!(m.rollback_target_tick, Some(3), "daha yeni sapma hedefi ileri çekmemeli");
+        assert_eq!(
+            m.rollback_target_tick,
+            Some(3),
+            "daha yeni sapma hedefi ileri çekmemeli"
+        );
     }
 
     // Hedef snapshot tamponda yoksa (çok eski / pencere aşımı) begin_frame PANİK ETMEMELİ:
@@ -439,7 +470,13 @@ mod tests {
         let mut world = World::new();
         let mut m = RollbackManager::new(4);
         m.rollback_target_tick = Some(999);
-        assert!(!m.begin_frame(&mut world), "eksik snapshot'ta false dönmeli");
-        assert_eq!(m.rollback_target_tick, None, "desync sonrası hedef temizlenmeli");
+        assert!(
+            !m.begin_frame(&mut world),
+            "eksik snapshot'ta false dönmeli"
+        );
+        assert_eq!(
+            m.rollback_target_tick, None,
+            "desync sonrası hedef temizlenmeli"
+        );
     }
 }

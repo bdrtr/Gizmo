@@ -2,8 +2,17 @@ use super::*;
 
 impl GpuFluidSystem {
     /// One compute pass of `pipeline` over `workgroups` groups, with the solver's bind group.
-    pub(crate) fn dispatch(&self, encoder: &mut wgpu::CommandEncoder, label: &str, pipeline: &wgpu::ComputePipeline, workgroups: u32) {
-        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(label), timestamp_writes: None });
+    pub(crate) fn dispatch(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        label: &str,
+        pipeline: &wgpu::ComputePipeline,
+        workgroups: u32,
+    ) {
+        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some(label),
+            timestamp_writes: None,
+        });
         cpass.set_bind_group(0, &self.pipelines.compute_bind_group, &[0]);
         cpass.set_pipeline(pipeline);
         cpass.dispatch_workgroups(workgroups, 1, 1);
@@ -138,9 +147,19 @@ impl GpuFluidSystem {
                 cpass.set_pipeline(&self.pipelines.pipeline_apply_delta_p);
                 cpass.dispatch_workgroups(workgroups_parts, 1, 1);
             }
-            self.dispatch(encoder, "Fluid Commit Positions", &self.pipelines.pipeline_commit_positions, workgroups_parts);
+            self.dispatch(
+                encoder,
+                "Fluid Commit Positions",
+                &self.pipelines.pipeline_commit_positions,
+                workgroups_parts,
+            );
         }
-        self.dispatch(encoder, "Fluid Derive Velocity", &self.pipelines.pipeline_derive_velocity, workgroups_parts);
+        self.dispatch(
+            encoder,
+            "Fluid Derive Velocity",
+            &self.pipelines.pipeline_derive_velocity,
+            workgroups_parts,
+        );
 
         // 4. AAA: VORTICITY CONFINEMENT — ω = ∇ × v (curl of velocity)
         {
@@ -163,7 +182,12 @@ impl GpuFluidSystem {
             cpass.set_pipeline(&self.pipelines.pipeline_update_velocity);
             cpass.dispatch_workgroups(workgroups_parts, 1, 1);
         }
-        self.dispatch(encoder, "Fluid Commit Velocity", &self.pipelines.pipeline_commit_velocity, workgroups_parts);
+        self.dispatch(
+            encoder,
+            "Fluid Commit Velocity",
+            &self.pipelines.pipeline_commit_velocity,
+            workgroups_parts,
+        );
 
         // 6. AAA: CLASSIFY PARTICLES — Foam / Spray / Droplet detection
         {

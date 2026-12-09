@@ -274,11 +274,22 @@ impl PhysicsWorld {
                 continue;
             }
             let t = &self.transforms[i];
-            if let Some((distance, normal)) =
-                Self::sweep_against(shape, pos, rot, dir, max_distance, &self.colliders[i].shape, t.position, t.rotation)
-            {
+            if let Some((distance, normal)) = Self::sweep_against(
+                shape,
+                pos,
+                rot,
+                dir,
+                max_distance,
+                &self.colliders[i].shape,
+                t.position,
+                t.rotation,
+            ) {
                 if best.is_none_or(|b| distance < b.distance) {
-                    best = Some(ShapeCastHit { entity, distance, normal });
+                    best = Some(ShapeCastHit {
+                        entity,
+                        distance,
+                        normal,
+                    });
                 }
             }
         }
@@ -308,10 +319,26 @@ impl PhysicsWorld {
     ) -> Option<(f32, Vec3)> {
         // The whole way in a second.
         let way = dir * max_distance;
-        let (contact, gap) =
-            Gjk::speculative_meeting(shape, pos, rot, way, 1.0, target_shape, target_pos, target_rot, Vec3::ZERO, 0.0, 1.0)?;
+        let (contact, gap) = Gjk::speculative_meeting(
+            shape,
+            pos,
+            rot,
+            way,
+            1.0,
+            target_shape,
+            target_pos,
+            target_rot,
+            Vec3::ZERO,
+            0.0,
+            1.0,
+        )?;
         let closing = way.dot(contact.normal);
-        (closing > 0.0).then(|| ((gap / closing * max_distance).min(max_distance), -contact.normal))
+        (closing > 0.0).then(|| {
+            (
+                (gap / closing * max_distance).min(max_distance),
+                -contact.normal,
+            )
+        })
     }
 
     /// Convenience: sweep the collider a body already has.

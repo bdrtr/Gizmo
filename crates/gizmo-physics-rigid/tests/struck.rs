@@ -14,27 +14,54 @@ use gizmo_physics_rigid::joints::Joint;
 use gizmo_physics_rigid::{PhysicsWorld, RigidBody, Velocity};
 
 fn elastic() -> PhysicsMaterial {
-    PhysicsMaterial { restitution: 1.0, static_friction: 0.0, dynamic_friction: 0.0, restitution_combine: CombineMode::Max, ..Default::default() }
+    PhysicsMaterial {
+        restitution: 1.0,
+        static_friction: 0.0,
+        dynamic_friction: 0.0,
+        restitution_combine: CombineMode::Max,
+        ..Default::default()
+    }
 }
 
 fn world(hz: u32) -> PhysicsWorld {
-    PhysicsWorld::new().with_gravity(Vec3::ZERO).with_substep_rate(hz).unwrap()
+    PhysicsWorld::new()
+        .with_gravity(Vec3::ZERO)
+        .with_substep_rate(hz)
+        .unwrap()
 }
 
 fn ball(w: &mut PhysicsWorld, id: u32, at: Vec3, v: Vec3, r: f32) {
     let c = Collider::sphere(r).with_material(elastic());
     let mut rb = RigidBody::new(1.0, false);
     rb.update_inertia_from_collider(&c);
-    w.add_body(BodyHandle::from_id(id), rb, Transform::new(at), Velocity::new(v), c);
+    w.add_body(
+        BodyHandle::from_id(id),
+        rb,
+        Transform::new(at),
+        Velocity::new(v),
+        c,
+    );
 }
 
 fn fixed(w: &mut PhysicsWorld, id: u32, t: Transform, c: Collider) {
-    w.add_body(BodyHandle::from_id(id), RigidBody::new_static(), t, Velocity::default(), c.with_material(elastic()));
+    w.add_body(
+        BodyHandle::from_id(id),
+        RigidBody::new_static(),
+        t,
+        Velocity::default(),
+        c.with_material(elastic()),
+    );
 }
 
 /// A 0.5 m ball struck at `speed` by another, in front of `wall` `behind` it and turned by `turn`:
 /// whether either ball got to the far side of it.
-fn struck_through(hz: u32, speed: f32, behind: f32, turn: f32, wall: &dyn Fn() -> Collider) -> bool {
+fn struck_through(
+    hz: u32,
+    speed: f32,
+    behind: f32,
+    turn: f32,
+    wall: &dyn Fn() -> Collider,
+) -> bool {
     let mut w = world(hz);
     ball(&mut w, 0, Vec3::X * -2.02, Vec3::X * speed, 0.5);
     ball(&mut w, 1, Vec3::ZERO, Vec3::ZERO, 0.5);
@@ -44,7 +71,10 @@ fn struck_through(hz: u32, speed: f32, behind: f32, turn: f32, wall: &dyn Fn() -
     fixed(&mut w, 2, t, wall());
     for _ in 0..60 {
         w.step(1.0 / 60.0).unwrap();
-        if (0..2).any(|i| (w.transforms[i].position - at).dot(normal) > 0.0 && w.transforms[i].position.length() < 15.0) {
+        if (0..2).any(|i| {
+            (w.transforms[i].position - at).dot(normal) > 0.0
+                && w.transforms[i].position.length() < 15.0
+        }) {
             return true;
         }
     }
@@ -55,7 +85,9 @@ fn struck_through(hz: u32, speed: f32, behind: f32, turn: f32, wall: &dyn Fn() -
 fn a_struck_ball_does_not_go_through_the_wall_behind_it() {
     let boxed = || Collider::box_collider(Vec3::new(0.02, 20.0, 20.0));
     let mesh = || {
-        let v = [(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)].map(|(y, z)| Vec3::new(0.0, y, z)).to_vec();
+        let v = [(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)]
+            .map(|(y, z)| Vec3::new(0.0, y, z))
+            .to_vec();
         Collider::trimesh(v, vec![0, 1, 2, 0, 2, 3])
     };
     for (what, wall) in [("box", &boxed as &dyn Fn() -> Collider), ("mesh", &mesh)] {
@@ -63,7 +95,10 @@ fn a_struck_ball_does_not_go_through_the_wall_behind_it() {
             for speed in [20.0, 80.0, 160.0, 320.0] {
                 for behind in [0.02, 0.3, 1.0] {
                     for turn in [0.0, 0.5] {
-                        assert!(!struck_through(hz, speed, behind, turn, wall), "{hz} Hz, {speed} m/s, a {what} wall {behind} m behind, turned {turn}");
+                        assert!(
+                            !struck_through(hz, speed, behind, turn, wall),
+                            "{hz} Hz, {speed} m/s, a {what} wall {behind} m behind, turned {turn}"
+                        );
                     }
                 }
             }
@@ -83,12 +118,23 @@ fn a_sleeping_row_keeps_its_order_when_struck() {
             for _ in 0..240 {
                 w.step(1.0 / 60.0).unwrap();
             }
-            assert!(w.rigid_bodies.iter().all(|b| b.is_sleeping), "premise: the row is awake");
+            assert!(
+                w.rigid_bodies.iter().all(|b| b.is_sleeping),
+                "premise: the row is awake"
+            );
             ball(&mut w, 0, Vec3::X * -4.0, Vec3::X * speed, 0.5);
             for _ in 0..120 {
                 w.step(1.0 / 60.0).unwrap();
-                let row: Vec<(u32, f32)> =
-                    (0..5).map(|id| (id, w.transforms[*w.entity_index_map.get(&id).unwrap()].position.x)).collect();
+                let row: Vec<(u32, f32)> = (0..5)
+                    .map(|id| {
+                        (
+                            id,
+                            w.transforms[*w.entity_index_map.get(&id).unwrap()]
+                                .position
+                                .x,
+                        )
+                    })
+                    .collect();
                 for pair in row.windows(2) {
                     assert!(pair[1].1 - pair[0].1 > 0.3, "{hz} Hz, {speed} m/s: {row:?}");
                 }
@@ -106,15 +152,32 @@ fn a_struck_row_keeps_its_momentum() {
             let mut w = world(hz);
             ball(&mut w, 0, Vec3::X * -2.02, Vec3::X * speed, 0.5);
             for i in 1..5u32 {
-                ball(&mut w, i, Vec3::X * (i as f32 - 1.0) * 1.01, Vec3::ZERO, 0.5);
+                ball(
+                    &mut w,
+                    i,
+                    Vec3::X * (i as f32 - 1.0) * 1.01,
+                    Vec3::ZERO,
+                    0.5,
+                );
             }
             for _ in 0..30 {
                 w.step(1.0 / 60.0).unwrap();
             }
             let momentum: f32 = w.velocities.iter().map(|v| v.linear.x).sum();
-            let energy: f32 = w.velocities.iter().map(|v| v.linear.length_squared()).sum::<f32>() / (speed * speed);
-            assert!((momentum / speed - 1.0).abs() < 0.01, "{hz} Hz, {speed} m/s: momentum {momentum}");
-            assert!(energy <= 1.001, "{hz} Hz, {speed} m/s: energy {energy} times what it was");
+            let energy: f32 = w
+                .velocities
+                .iter()
+                .map(|v| v.linear.length_squared())
+                .sum::<f32>()
+                / (speed * speed);
+            assert!(
+                (momentum / speed - 1.0).abs() < 0.01,
+                "{hz} Hz, {speed} m/s: momentum {momentum}"
+            );
+            assert!(
+                energy <= 1.001,
+                "{hz} Hz, {speed} m/s: energy {energy} times what it was"
+            );
         }
     }
 }
@@ -135,7 +198,15 @@ fn what_a_struck_ball_does_not_collide_with_does_not_hold_it() {
         }
         fixed(&mut w, 2, Transform::new(Vec3::X * 0.82), wall);
         if what == "joint" {
-            let mut joint = Joint::spring(BodyHandle::from_id(1), BodyHandle::from_id(2), Vec3::ZERO, Vec3::ZERO, 0.0, 0.0, 0.0);
+            let mut joint = Joint::spring(
+                BodyHandle::from_id(1),
+                BodyHandle::from_id(2),
+                Vec3::ZERO,
+                Vec3::ZERO,
+                0.0,
+                0.0,
+                0.0,
+            );
             joint.collision_enabled = false;
             w.joints.push(joint);
         }
@@ -173,7 +244,12 @@ fn a_fast_ball_does_not_go_into_a_hill() {
         }
         Collider::trimesh(v, idx)
     };
-    let field = Collider::heightfield((0..=n).flat_map(|_| (0..=n).map(|x| hill(at(x)))).collect(), n + 1, n + 1, Vec3::new(0.5, 1.0, 0.5));
+    let field = Collider::heightfield(
+        (0..=n).flat_map(|_| (0..=n).map(|x| hill(at(x)))).collect(),
+        n + 1,
+        n + 1,
+        Vec3::new(0.5, 1.0, 0.5),
+    );
     let mut seed = 3u32;
     let mut u = || {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -185,11 +261,23 @@ fn a_fast_ball_does_not_go_into_a_hill() {
                 let (speed, r) = (20.0 + 600.0 * u() * u(), 0.05 + 0.3 * u());
                 let from = Vec3::new(-9.0 + u(), r + 0.05 + 2.0 * u(), u());
                 let mut w = PhysicsWorld::new().with_substep_rate(hz).unwrap();
-                w.add_body(BodyHandle::from_id(1), RigidBody::new_static(), Transform::new(Vec3::ZERO), Velocity::default(), ground.clone());
+                w.add_body(
+                    BodyHandle::from_id(1),
+                    RigidBody::new_static(),
+                    Transform::new(Vec3::ZERO),
+                    Velocity::default(),
+                    ground.clone(),
+                );
                 let c = Collider::sphere(r);
                 let mut rb = RigidBody::new(1.0, true);
                 rb.update_inertia_from_collider(&c);
-                w.add_body(BodyHandle::from_id(2), rb, Transform::new(from), Velocity::new(Vec3::X * speed), c);
+                w.add_body(
+                    BodyHandle::from_id(2),
+                    rb,
+                    Transform::new(from),
+                    Velocity::new(Vec3::X * speed),
+                    c,
+                );
                 for _ in 0..40 {
                     w.step(1.0 / 60.0).unwrap();
                     let p = w.transforms[1].position;

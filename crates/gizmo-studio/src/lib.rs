@@ -23,6 +23,8 @@
 //! The binary (`main.rs`) is only the entry point: [`run`] boots a [`gizmo::App`](gizmo::prelude::App) window and wires
 //! the setup/update/UI/render hooks to the modules below — on a game, too ([`StudioGame`]).
 
+/// The mesh an entity draws, from its component or from its handle into `Assets`.
+pub mod drawn_mesh;
 /// The studio's render hook: editor objects, the scene/game viewports and their render targets.
 pub mod render;
 /// The studio's two panels, both drawn through the game path (`draw_camera_into`).
@@ -32,8 +34,6 @@ pub mod setup;
 /// The studio's runtime state — cameras, timers, frame counters — and the table every spawned
 /// primitive's size is read from.
 pub mod state;
-/// The mesh an entity draws, from its component or from its handle into `Assets`.
-pub mod drawn_mesh;
 /// Viewport picking: the mouse ray, OBB selection and the rubber band.
 pub mod studio_input;
 /// The per-frame systems the studio's update hook runs, one module each.

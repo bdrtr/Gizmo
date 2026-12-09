@@ -225,7 +225,6 @@ enum RefKind {
     Sound,
 }
 
-
 /// The file a stored reference names, or `None` when it names no file at all.
 ///
 /// **Every one of these encodings is a way to be wrong about what a scene references**, which is
@@ -260,10 +259,17 @@ fn referenced_file(value: &str, kind: RefKind) -> Option<String> {
         // than from the filesystem.
         RefKind::Texture if value.starts_with("gltf_tex_") => None,
         // A texture the engine generates (`__uv_debug_texture__`): no file to ship.
-        RefKind::Texture if gizmo::renderer::asset::AssetManager::is_generated_texture_key(value) => None,
+        RefKind::Texture
+            if gizmo::renderer::asset::AssetManager::is_generated_texture_key(value) =>
+        {
+            None
+        }
         // An image inside a model (`gltf:<file>#<n>`, since 2026-11-13): the model is the file.
-        RefKind::Texture if gizmo::renderer::asset::loaders::split_gltf_image_key(value).is_some() => {
-            gizmo::renderer::asset::loaders::split_gltf_image_key(value).map(|(file, _)| file.to_string())
+        RefKind::Texture
+            if gizmo::renderer::asset::loaders::split_gltf_image_key(value).is_some() =>
+        {
+            gizmo::renderer::asset::loaders::split_gltf_image_key(value)
+                .map(|(file, _)| file.to_string())
         }
         RefKind::Texture | RefKind::Path | RefKind::Sound => Some(value.to_string()),
     }
@@ -339,7 +345,11 @@ fn audit_scene_assets(world: &World, project_root: &std::path::Path) -> Vec<Miss
     {
         let terrains = world.query::<&gizmo::renderer::components::Terrain>();
         for t in terrains.iter() {
-            refs.push(("Arazi heightmap".into(), t.heightmap_path.clone(), RefKind::Path));
+            refs.push((
+                "Arazi heightmap".into(),
+                t.heightmap_path.clone(),
+                RefKind::Path,
+            ));
         }
     }
     {
@@ -475,7 +485,11 @@ pub fn handle_build_requests(world: &mut World, editor_state: &mut EditorState, 
     if !std::mem::take(&mut editor_state.build.request) {
         return;
     }
-    if editor_state.build.is_building.load(std::sync::atomic::Ordering::SeqCst) {
+    if editor_state
+        .build
+        .is_building
+        .load(std::sync::atomic::Ordering::SeqCst)
+    {
         editor_state.log_warning("Bir build zaten sürüyor — bitmesini bekleyin.");
         return;
     }
@@ -532,7 +546,14 @@ fn run_build(
     };
     log("\n== [Adım 2/3] Derleme Başarılı! Dosyalar Kopyalanıyor ==");
     let export_dir = std::path::Path::new("export/gizmo_game");
-    if let Some(package) = package(&plan, built.as_deref(), staged_scene, missing_assets, export_dir, &log) {
+    if let Some(package) = package(
+        &plan,
+        built.as_deref(),
+        staged_scene,
+        missing_assets,
+        export_dir,
+        &log,
+    ) {
         for line in verdict(&package, plan.exe) {
             log(&line);
         }
@@ -547,7 +568,10 @@ fn run_build(
 /// reports. It was looked for under `target/release`, and a build with `CARGO_TARGET_DIR` set, or a
 /// `target-dir` in a cargo config, wrote it somewhere else: the copy failed, and the build said it
 /// was done.
-fn compile(plan: &BuildPlan, tx: &std::sync::mpsc::Sender<String>) -> Option<Option<std::path::PathBuf>> {
+fn compile(
+    plan: &BuildPlan,
+    tx: &std::sync::mpsc::Sender<String>,
+) -> Option<Option<std::path::PathBuf>> {
     let log = |msg: &str| {
         let _ = tx.send(msg.to_string());
     };
@@ -624,7 +648,8 @@ fn compile(plan: &BuildPlan, tx: &std::sync::mpsc::Sender<String>) -> Option<Opt
 /// runtime's executable.
 fn runtime_artifact(line: &str) -> Option<Option<std::path::PathBuf>> {
     let message: serde_json::Value = serde_json::from_str(line).ok()?;
-    let is_runtime = message["reason"] == "compiler-artifact" && message["target"]["name"] == RUNTIME_BIN;
+    let is_runtime =
+        message["reason"] == "compiler-artifact" && message["target"]["name"] == RUNTIME_BIN;
     Some(
         message["executable"]
             .as_str()
@@ -683,13 +708,25 @@ fn package(
 
     let scene = ship_scene(staged_scene, export_dir, log);
     let unshipped = ship_named_assets(missing_assets, export_dir, log);
-    Some(Package { exe, scene, unshipped })
+    Some(Package {
+        exe,
+        scene,
+        unshipped,
+    })
 }
 
 /// The runtime into the package, executable. Whether it got there.
-fn ship_runtime(plan: &BuildPlan, built: Option<&std::path::Path>, export_dir: &std::path::Path, log: &dyn Fn(&str)) -> bool {
+fn ship_runtime(
+    plan: &BuildPlan,
+    built: Option<&std::path::Path>,
+    export_dir: &std::path::Path,
+    log: &dyn Fn(&str),
+) -> bool {
     let Some(src_exe) = built else {
-        log(&format!("HATA: Cargo, '{}' için bir çalıştırılabilir dosya bildirmedi", RUNTIME_BIN));
+        log(&format!(
+            "HATA: Cargo, '{}' için bir çalıştırılabilir dosya bildirmedi",
+            RUNTIME_BIN
+        ));
         return false;
     };
     let dst_exe = export_dir.join(plan.exe);
@@ -725,7 +762,11 @@ fn ship_runtime(plan: &BuildPlan, built: Option<&std::path::Path>, export_dir: &
 /// The scene the editor was showing, under the name the runtime opens with no argument. After the
 /// directory copies on purpose: `scenes/` may ship a project's other scenes, and this is the one the
 /// game starts in. Whether it got there.
-fn ship_scene(staged_scene: &Result<std::path::PathBuf, String>, export_dir: &std::path::Path, log: &dyn Fn(&str)) -> bool {
+fn ship_scene(
+    staged_scene: &Result<std::path::PathBuf, String>,
+    export_dir: &std::path::Path,
+    log: &dyn Fn(&str),
+) -> bool {
     let scene_dst = export_dir.join("scenes").join(EXPORT_SCENE_NAME);
     match staged_scene {
         Ok(src) => {
@@ -753,7 +794,11 @@ fn ship_scene(staged_scene: &Result<std::path::PathBuf, String>, export_dir: &st
 /// taken at the path the scene already stores for it — no rewriting, which is where every hazard in
 /// this area lives — and what is left is returned, to be said out loud rather than left for the
 /// player to discover.
-fn ship_named_assets(missing_assets: &[MissingAsset], export_dir: &std::path::Path, log: &dyn Fn(&str)) -> Vec<(MissingAsset, String)> {
+fn ship_named_assets(
+    missing_assets: &[MissingAsset],
+    export_dir: &std::path::Path,
+    log: &dyn Fn(&str),
+) -> Vec<(MissingAsset, String)> {
     let mut unshipped = Vec::new();
     let mut taken = 0usize;
     for m in missing_assets {
@@ -766,7 +811,9 @@ fn ship_named_assets(missing_assets: &[MissingAsset], export_dir: &std::path::Pa
                 match ship_referenced_file(&m.path, std::path::Path::new("."), export_dir) {
                     ShipOutcome::Copied => taken += 1,
                     ShipOutcome::Skipped(why) => unshipped.push((m.clone(), why.to_string())),
-                    ShipOutcome::Failed(e) => unshipped.push((m.clone(), format!("kopyalanamadı: {e}"))),
+                    ShipOutcome::Failed(e) => {
+                        unshipped.push((m.clone(), format!("kopyalanamadı: {e}")))
+                    }
                 }
             }
         }
@@ -791,7 +838,10 @@ fn ship_named_assets(missing_assets: &[MissingAsset], export_dir: &std::path::Pa
 fn verdict(package: &Package, exe_name: &str) -> Vec<String> {
     let mut lines = Vec::new();
     if !package.unshipped.is_empty() {
-        lines.push(format!("\n== UYARI: {} varlık pakete giremedi ==", package.unshipped.len()));
+        lines.push(format!(
+            "\n== UYARI: {} varlık pakete giremedi ==",
+            package.unshipped.len()
+        ));
         for (m, why) in &package.unshipped {
             lines.push(format!("  {} '{}' — {why}", m.what, m.path));
         }
@@ -803,10 +853,15 @@ fn verdict(package: &Package, exe_name: &str) -> Vec<String> {
         );
     }
     if !package.exe {
-        lines.push("\n❌ BUILD TAMAMLANAMADI: oyunun çalıştırılabilir dosyası pakete girmedi.".to_string());
+        lines.push(
+            "\n❌ BUILD TAMAMLANAMADI: oyunun çalıştırılabilir dosyası pakete girmedi.".to_string(),
+        );
         lines.push("'export/gizmo_game/' içinde çalıştırılacak bir şey yok — yukarıdaki HATA satırına bakın.".to_string());
     } else if package.scene && !package.unshipped.is_empty() {
-        lines.push(format!("\n⚠ BUILD TAMAMLANDI — {} varlık eksik", package.unshipped.len()));
+        lines.push(format!(
+            "\n⚠ BUILD TAMAMLANDI — {} varlık eksik",
+            package.unshipped.len()
+        ));
         lines.push(format!(
             "Oyun 'export/gizmo_game/' dizininde çalışır ama yukarıdaki \
              varlıklar olmadan — çalıştır: ./{}",
@@ -834,7 +889,8 @@ mod export_copy_tests {
     use super::*;
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("gizmo_export_{}_{}", name, std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("gizmo_export_{}_{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("scratch dizini");
         dir
@@ -879,7 +935,10 @@ mod export_copy_tests {
              this is what EVERY textured model dragged into the editor stores"
         );
         assert_eq!(
-            referenced_file(gizmo::renderer::asset::AssetManager::UV_DEBUG_TEXTURE, RefKind::Texture),
+            referenced_file(
+                gizmo::renderer::asset::AssetManager::UV_DEBUG_TEXTURE,
+                RefKind::Texture
+            ),
             None,
             "a generated texture is no file"
         );
@@ -893,7 +952,11 @@ mod export_copy_tests {
             Some("demo/assets/grass.jpg")
         );
 
-        assert_eq!(referenced_file("", RefKind::Path), None, "an unset field names nothing");
+        assert_eq!(
+            referenced_file("", RefKind::Path),
+            None,
+            "an unset field names nothing"
+        );
         assert_eq!(referenced_file("   ", RefKind::Path), None);
     }
 
@@ -901,7 +964,10 @@ mod export_copy_tests {
     #[test]
     fn only_a_relative_path_under_a_shipped_tree_reaches_the_package() {
         assert!(ships_with_export("demo/assets/grass.jpg"));
-        assert!(ships_with_export("./demo/assets/grass.jpg"), "a leading ./ is the same file");
+        assert!(
+            ships_with_export("./demo/assets/grass.jpg"),
+            "a leading ./ is the same file"
+        );
         assert!(ships_with_export("scripts/player.lua"));
         assert!(ships_with_export("media/logo.png"));
 
@@ -948,10 +1014,7 @@ mod export_copy_tests {
         // (2) Under a shipped tree: must not be reported, whether or not the test's working
         //     directory happens to contain it.
         let shipped = world.spawn();
-        world.add_component(
-            shipped,
-            gizmo::scripting::Script::new("scripts/player.lua"),
-        );
+        world.add_component(shipped, gizmo::scripting::Script::new("scripts/player.lua"));
 
         // (3) A sound named rather than pathed — the game's to register, not the packager's.
         let sound = world.spawn();
@@ -976,7 +1039,8 @@ mod export_copy_tests {
         world.add_component(
             mapped,
             gizmo::renderer::components::MaterialDesc::default().with_maps(
-                gizmo::renderer::components::MaterialMaps::default().with_normal("assets/missing_n.png", 1.0),
+                gizmo::renderer::components::MaterialMaps::default()
+                    .with_normal("assets/missing_n.png", 1.0),
             ),
         );
 
@@ -1085,7 +1149,9 @@ mod export_copy_tests {
             "a path with `..` must not be written through: {outcome:?}"
         );
         assert!(
-            !export.parent().is_some_and(|p| p.join("secret.png").exists()),
+            !export
+                .parent()
+                .is_some_and(|p| p.join("secret.png").exists()),
             "and nothing may land beside the export directory"
         );
     }
@@ -1104,8 +1170,16 @@ mod export_copy_tests {
         let glb = ship_referenced_file("models/car.glb", &project, &export);
         let obj = ship_referenced_file("models/rock.obj", &project, &export);
 
-        assert_eq!(glb, ShipOutcome::Copied, "a .glb embeds everything it needs");
-        assert_eq!(obj, ShipOutcome::Copied, "and tobj discards the .mtl half anyway");
+        assert_eq!(
+            glb,
+            ShipOutcome::Copied,
+            "a .glb embeds everything it needs"
+        );
+        assert_eq!(
+            obj,
+            ShipOutcome::Copied,
+            "and tobj discards the .mtl half anyway"
+        );
         assert!(export.join("models/car.glb").exists());
         assert!(export.join("models/rock.obj").exists());
     }
@@ -1180,8 +1254,14 @@ mod export_copy_tests {
         let dst = root.join("out/scripts");
         let line = describe_copy("scripts", "scripts", copy_export_dir(&src, dst.clone()));
 
-        assert!(line.contains("Kopyalandı") && line.contains('2'), "{line:?}");
-        assert!(dst.join("player.lua").is_file(), "üst seviye dosya taşınmadı");
+        assert!(
+            line.contains("Kopyalandı") && line.contains('2'),
+            "{line:?}"
+        );
+        assert!(
+            dst.join("player.lua").is_file(),
+            "üst seviye dosya taşınmadı"
+        );
         assert!(
             dst.join("enemies/slime.lua").is_file(),
             "alt dizindeki dosya taşınmadı — recursion kırık"
@@ -1321,46 +1401,102 @@ mod export_copy_tests {
         let mut loaded = World::new();
         gizmo::register_editor_component::<Fuel>(&mut loaded, "Fuel").unwrap();
         let registry = gizmo::scene_registry_for(&loaded);
-        gizmo::scene::SceneData::load_into(&staged.to_string_lossy(), &mut loaded, &registry).expect("it loads back");
+        gizmo::scene::SceneData::load_into(&staged.to_string_lossy(), &mut loaded, &registry)
+            .expect("it loads back");
         let _ = std::fs::remove_file(&staged);
-        assert_eq!(loaded.query::<&Fuel>().iter().next().cloned(), Some(Fuel { litres: 40.0 }));
+        assert_eq!(
+            loaded.query::<&Fuel>().iter().next().cloned(),
+            Some(Fuel { litres: 40.0 })
+        );
     }
 
     /// The runtime is taken from where cargo says it wrote it — not looked for under
     /// `target/release`, which a `CARGO_TARGET_DIR` or a cargo config's `target-dir` moves.
     #[test]
     fn the_runtime_is_taken_from_where_cargo_says_it_wrote_it() {
-        assert!(cargo_args(&build_plan(BuildTarget::Native)).iter().any(|a| a == "--message-format=json-render-diagnostics"));
+        assert!(cargo_args(&build_plan(BuildTarget::Native))
+            .iter()
+            .any(|a| a == "--message-format=json-render-diagnostics"));
         let artifact = format!(
             r#"{{"reason":"compiler-artifact","target":{{"name":"{RUNTIME_BIN}","kind":["bin"]}},"executable":"/elsewhere/release/{RUNTIME_BIN}","fresh":true}}"#
         );
-        assert_eq!(runtime_artifact(&artifact), Some(Some(std::path::PathBuf::from(format!("/elsewhere/release/{RUNTIME_BIN}")))));
+        assert_eq!(
+            runtime_artifact(&artifact),
+            Some(Some(std::path::PathBuf::from(format!(
+                "/elsewhere/release/{RUNTIME_BIN}"
+            ))))
+        );
         let a_library = r#"{"reason":"compiler-artifact","target":{"name":"gizmo_core","kind":["lib"]},"executable":null}"#;
-        assert_eq!(runtime_artifact(a_library), Some(None), "another artifact is not the runtime");
-        assert_eq!(runtime_artifact(r#"{"reason":"build-finished","success":true}"#), Some(None));
-        assert_eq!(runtime_artifact("   Compiling demo v0.11.0"), None, "a plain line goes to the log");
+        assert_eq!(
+            runtime_artifact(a_library),
+            Some(None),
+            "another artifact is not the runtime"
+        );
+        assert_eq!(
+            runtime_artifact(r#"{"reason":"build-finished","success":true}"#),
+            Some(None)
+        );
+        assert_eq!(
+            runtime_artifact("   Compiling demo v0.11.0"),
+            None,
+            "a plain line goes to the log"
+        );
     }
 
     /// A package without the runtime never says it is ready. The copy's error went to the log and
     /// the last lines said "Oyununuz hazır" over a package with nothing to run.
     #[test]
     fn a_package_without_the_runtime_never_says_it_is_ready() {
-        let without = verdict(&Package { exe: false, scene: true, unshipped: Vec::new() }, RUNTIME_BIN);
-        assert!(without.iter().any(|l| l.contains("TAMAMLANAMADI")), "{without:?}");
-        assert!(!without.iter().any(|l| l.contains("hazır") || l.contains("🎉")), "{without:?}");
-        let with = verdict(&Package { exe: true, scene: true, unshipped: Vec::new() }, RUNTIME_BIN);
+        let without = verdict(
+            &Package {
+                exe: false,
+                scene: true,
+                unshipped: Vec::new(),
+            },
+            RUNTIME_BIN,
+        );
+        assert!(
+            without.iter().any(|l| l.contains("TAMAMLANAMADI")),
+            "{without:?}"
+        );
+        assert!(
+            !without
+                .iter()
+                .any(|l| l.contains("hazır") || l.contains("🎉")),
+            "{without:?}"
+        );
+        let with = verdict(
+            &Package {
+                exe: true,
+                scene: true,
+                unshipped: Vec::new(),
+            },
+            RUNTIME_BIN,
+        );
         assert!(with.iter().any(|l| l.contains("hazır")), "{with:?}");
 
         // And the packaging step reports the missing runtime when cargo named none.
         let dir = std::env::temp_dir().join(format!("gizmo_export_test_{}", std::process::id()));
         let lines = std::cell::RefCell::new(Vec::new());
-        let package = package(&build_plan(BuildTarget::Native), None, &Err("no scene".into()), &[], &dir, &|l: &str| {
-            lines.borrow_mut().push(l.to_string())
-        })
+        let package = package(
+            &build_plan(BuildTarget::Native),
+            None,
+            &Err("no scene".into()),
+            &[],
+            &dir,
+            &|l: &str| lines.borrow_mut().push(l.to_string()),
+        )
         .expect("the export directory is made");
         let _ = std::fs::remove_dir_all(&dir);
         assert!(!package.exe && !package.scene);
-        assert!(lines.borrow().iter().any(|l| l.contains("çalıştırılabilir dosya bildirmedi")), "{:?}", lines.borrow());
+        assert!(
+            lines
+                .borrow()
+                .iter()
+                .any(|l| l.contains("çalıştırılabilir dosya bildirmedi")),
+            "{:?}",
+            lines.borrow()
+        );
     }
 
     /// A build request under ▶ is refused — the export would ship the running game — and so is one
@@ -1374,12 +1510,20 @@ mod export_copy_tests {
         handle_build_requests(&mut world, &mut ed, true);
         assert!(!ed.build.request, "the request is taken");
         assert!(ed.build.logs_rx.is_none(), "a build was started in play");
-        assert!(!ed.build.is_building.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(!ed
+            .build
+            .is_building
+            .load(std::sync::atomic::Ordering::SeqCst));
 
         ed.build.request = true;
-        ed.build.is_building.store(true, std::sync::atomic::Ordering::SeqCst);
+        ed.build
+            .is_building
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         handle_build_requests(&mut world, &mut ed, false);
-        assert!(ed.build.logs_rx.is_none(), "a second build was started beside the first");
+        assert!(
+            ed.build.logs_rx.is_none(),
+            "a second build was started beside the first"
+        );
     }
 
     /// The export ships the paths the runtime reads, not paths nobody writes.
@@ -1408,8 +1552,9 @@ mod export_copy_tests {
             scripts.1
         );
         assert!(
-            !EXPORT_DIRS.iter().any(|(_, src)| *src == "demo/scenes"
-                || *src == "demo/scripts"),
+            !EXPORT_DIRS
+                .iter()
+                .any(|(_, src)| *src == "demo/scenes" || *src == "demo/scripts"),
             "an export source points at a directory nothing in the engine writes to"
         );
     }

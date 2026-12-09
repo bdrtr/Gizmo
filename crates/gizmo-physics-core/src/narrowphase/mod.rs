@@ -48,7 +48,6 @@ use gizmo_math::{Quat, Vec3};
 /// no self-pair check here.
 pub struct NarrowPhase;
 
-
 /// The face axis of a box (`rotation` is the box's) closest to `normal`, signed to match it.
 fn face_axis(normal: Vec3, rotation: Quat) -> Vec3 {
     [Vec3::X, Vec3::Y, Vec3::Z]
@@ -85,7 +84,12 @@ fn drop_seam_contacts(per_part: Vec<(Option<Quat>, Vec<ContactPoint>)>) -> Vec<C
         .flat_map(|(i, (rot, contacts))| {
             contacts.iter().filter_map(move |c| {
                 let r = (*rot)?;
-                (face_axis(c.normal, r).dot(c.normal) >= 0.999).then_some((i, c.point, c.normal, c.penetration))
+                (face_axis(c.normal, r).dot(c.normal) >= 0.999).then_some((
+                    i,
+                    c.point,
+                    c.normal,
+                    c.penetration,
+                ))
             })
         })
         .collect();
@@ -162,7 +166,13 @@ impl NarrowPhase {
     /// 4·10⁻⁵ rad (and not even mirrored when the pair was swapped). Every bounce spun the ball, so a
     /// ball dropped straight onto a floor rolled away diagonally — 0.82 m from a 3 m drop with a
     /// 0.25 m ball, 1.54 m with a 0.5 m one.
-    pub fn sphere_box(sph_pos: Vec3, r: f32, box_pos: Vec3, box_rot: Quat, half: Vec3) -> Option<ContactPoint> {
+    pub fn sphere_box(
+        sph_pos: Vec3,
+        r: f32,
+        box_pos: Vec3,
+        box_rot: Quat,
+        half: Vec3,
+    ) -> Option<ContactPoint> {
         let local = box_rot.inverse() * (sph_pos - box_pos);
         let closest = local.clamp(-half, half);
         let off = local - closest;
@@ -176,7 +186,13 @@ impl NarrowPhase {
         } else {
             // The centre is inside the box: out through the face it is nearest.
             let room = half - local.abs();
-            let axis = if room.x <= room.y && room.x <= room.z { 0 } else if room.y <= room.z { 1 } else { 2 };
+            let axis = if room.x <= room.y && room.x <= room.z {
+                0
+            } else if room.y <= room.z {
+                1
+            } else {
+                2
+            };
             let mut out = Vec3::ZERO;
             out[axis] = if local[axis] >= 0.0 { 1.0 } else { -1.0 };
             let mut point = local;
@@ -184,7 +200,11 @@ impl NarrowPhase {
             (point, out, r + room[axis])
         };
         // `out` points from the box toward the sphere; the contact's normal runs sphere → box.
-        Some(mk_contact(box_pos + box_rot * point, -(box_rot * out), depth))
+        Some(mk_contact(
+            box_pos + box_rot * point,
+            -(box_rot * out),
+            depth,
+        ))
     }
 
     /// A sphere against a convex `shape`: the contact from its centre's closest point on the shape,
@@ -196,14 +216,21 @@ impl NarrowPhase {
     /// a flat face's centre and tilted, so a ball dropped onto a hull floor or a cylinder's face
     /// spun at every bounce and rolled away (0.82 m and 0.49 m from a 3 m drop, measured
     /// 2026-11-23). Two GJK runs instead of GJK and EPA.
-    pub fn sphere_convex(centre: Vec3, r: f32, shape: &ColliderShape, pos: Vec3, rot: Quat) -> Option<Vec<ContactPoint>> {
+    pub fn sphere_convex(
+        centre: Vec3,
+        r: f32,
+        shape: &ColliderShape,
+        pos: Vec3,
+        rot: Quat,
+    ) -> Option<Vec<ContactPoint>> {
         let point = ColliderShape::Sphere(crate::components::SphereShape { radius: 0.0 });
         if Gjk::test_collision(&point, centre, Quat::IDENTITY, shape, pos, rot) {
             return None;
         }
         // `distance` answers for separated shapes, which a point outside the shape is: the gap,
         // and the direction from the shape to the centre.
-        let (gap, from_shape) = Gjk::distance(|d| centre - Gjk::support_point(shape, pos, rot, -d))?;
+        let (gap, from_shape) =
+            Gjk::distance(|d| centre - Gjk::support_point(shape, pos, rot, -d))?;
         if gap >= r {
             return Some(Vec::new());
         }
@@ -211,7 +238,11 @@ impl NarrowPhase {
             // Touching the surface with the centre: no direction to trust; EPA's.
             return None;
         }
-        Some(vec![mk_contact(centre - from_shape * gap, -from_shape, r - gap)])
+        Some(vec![mk_contact(
+            centre - from_shape * gap,
+            -from_shape,
+            r - gap,
+        )])
     }
 
     /// Box–Plane contact.  Returns up to **8** corner contacts — one per penetrating
@@ -242,9 +273,16 @@ impl NarrowPhase {
                         -plane_n,
                         -signed_dist,
                     ))
-                } else if touches && signed_dist <= contacts::SPECULATIVE_MARGIN && (corner - bpos).dot(plane_n) < 0.0 {
+                } else if touches
+                    && signed_dist <= contacts::SPECULATIVE_MARGIN
+                    && (corner - bpos).dot(plane_n) < 0.0
+                {
                     // About to touch, on the plane under it.
-                    Some(mk_contact(corner - plane_n * signed_dist, -plane_n, -signed_dist))
+                    Some(mk_contact(
+                        corner - plane_n * signed_dist,
+                        -plane_n,
+                        -signed_dist,
+                    ))
                 } else {
                     None
                 }
@@ -254,11 +292,18 @@ impl NarrowPhase {
 
     /// [`shape_plane`](Self::shape_plane)'s contact and, for a shape that can lie along the plane,
     /// the rest of what it rests on (`contacts::feature_on_plane`).
-    fn shape_plane_contacts(shape: &ColliderShape, pos: Vec3, rot: Quat, plane_n: Vec3, plane_d: f32) -> Vec<ContactPoint> {
+    fn shape_plane_contacts(
+        shape: &ColliderShape,
+        pos: Vec3,
+        rot: Quat,
+        plane_n: Vec3,
+        plane_d: f32,
+    ) -> Vec<ContactPoint> {
         let Some(deepest) = Self::shape_plane(shape, pos, rot, plane_n, plane_d) else {
             return Vec::new();
         };
-        feature_on_plane(shape, pos, rot, plane_n, plane_d, deepest).unwrap_or_else(|| vec![deepest])
+        feature_on_plane(shape, pos, rot, plane_n, plane_d, deepest)
+            .unwrap_or_else(|| vec![deepest])
     }
 
     /// Whether a pair's contact is a patch clipped from the faces (`clip_polyhedra`): a box or a hull
@@ -266,9 +311,17 @@ impl NarrowPhase {
     /// two of those round shapes, one of which can lie on the other's flat end (a cylinder's or a
     /// cone's — two capsules have none, and keep EPA's point).
     fn clips_faces(a: &ColliderShape, b: &ColliderShape) -> bool {
-        let polyhedron = |s: &ColliderShape| matches!(s, ColliderShape::Box(_) | ColliderShape::ConvexHull(_));
-        let lies = |s: &ColliderShape| polyhedron(s) || matches!(s, ColliderShape::Cylinder(_) | ColliderShape::Cone(_) | ColliderShape::Capsule(_));
-        let flat_end = |s: &ColliderShape| matches!(s, ColliderShape::Cylinder(_) | ColliderShape::Cone(_));
+        let polyhedron =
+            |s: &ColliderShape| matches!(s, ColliderShape::Box(_) | ColliderShape::ConvexHull(_));
+        let lies = |s: &ColliderShape| {
+            polyhedron(s)
+                || matches!(
+                    s,
+                    ColliderShape::Cylinder(_) | ColliderShape::Cone(_) | ColliderShape::Capsule(_)
+                )
+        };
+        let flat_end =
+            |s: &ColliderShape| matches!(s, ColliderShape::Cylinder(_) | ColliderShape::Cone(_));
         (polyhedron(a) || polyhedron(b) || flat_end(a) || flat_end(b)) && lies(a) && lies(b)
     }
 
@@ -303,7 +356,11 @@ impl NarrowPhase {
     /// index, until `test` says to stop (`false`). Returns whether it stopped. The edge crosses are
     /// only worked out once all six faces have been tried: most candidate pairs are apart along a
     /// face, and the crosses with their square roots were most of what a separated pair cost.
-    fn for_each_separating_axis(ax: &[Vec3; 3], bx: &[Vec3; 3], mut test: impl FnMut(usize, Vec3) -> bool) -> bool {
+    fn for_each_separating_axis(
+        ax: &[Vec3; 3],
+        bx: &[Vec3; 3],
+        mut test: impl FnMut(usize, Vec3) -> bool,
+    ) -> bool {
         let mut index = 0usize;
         for &axis in ax.iter().chain(bx.iter()) {
             if !test(index, axis) {
@@ -328,7 +385,11 @@ impl NarrowPhase {
 
     /// A box's three axes in the world.
     fn box_frame(rot: Quat) -> [Vec3; 3] {
-        [rot.mul_vec3(Vec3::X), rot.mul_vec3(Vec3::Y), rot.mul_vec3(Vec3::Z)]
+        [
+            rot.mul_vec3(Vec3::X),
+            rot.mul_vec3(Vec3::Y),
+            rot.mul_vec3(Vec3::Z),
+        ]
     }
 
     /// Do two oriented boxes overlap? The same fifteen-axis SAT sweep as
@@ -352,7 +413,9 @@ impl NarrowPhase {
         let hb_ = [hb.x, hb.y, hb.z];
         let t = pos_b - pos_a;
 
-        let separated = Self::for_each_separating_axis(&ax, &bx, |_, axis| sat_penetration(&axis, &ax, &ha_, &bx, &hb_, t) >= 0.0);
+        let separated = Self::for_each_separating_axis(&ax, &bx, |_, axis| {
+            sat_penetration(&axis, &ax, &ha_, &bx, &hb_, t) >= 0.0
+        });
         !separated
     }
 
@@ -403,27 +466,26 @@ impl NarrowPhase {
         // was the reference, and the manifold measured B's flat face against A's corner — depths
         // that did not describe the overlap. An edge–edge axis belongs to neither box, and there
         // the better-aligned box is the reference, as before.
-        let (ref_pos, ref_rot, ref_h, inc_pos, inc_rot, inc_h, ref_is_a) =
-            if best_index < 3 {
+        let (ref_pos, ref_rot, ref_h, inc_pos, inc_rot, inc_h, ref_is_a) = if best_index < 3 {
+            (pos_a, rot_a, ha, pos_b, rot_b, hb, true)
+        } else if best_index < 6 {
+            (pos_b, rot_b, hb, pos_a, rot_a, ha, false)
+        } else {
+            // Edge–edge: choose the box whose local axis is better aligned.
+            let dot_a = ax
+                .iter()
+                .map(|a| a.dot(normal).abs())
+                .fold(0.0f32, f32::max);
+            let dot_b = bx
+                .iter()
+                .map(|b| b.dot(normal).abs())
+                .fold(0.0f32, f32::max);
+            if dot_a >= dot_b {
                 (pos_a, rot_a, ha, pos_b, rot_b, hb, true)
-            } else if best_index < 6 {
-                (pos_b, rot_b, hb, pos_a, rot_a, ha, false)
             } else {
-                // Edge–edge: choose the box whose local axis is better aligned.
-                let dot_a = ax
-                    .iter()
-                    .map(|a| a.dot(normal).abs())
-                    .fold(0.0f32, f32::max);
-                let dot_b = bx
-                    .iter()
-                    .map(|b| b.dot(normal).abs())
-                    .fold(0.0f32, f32::max);
-                if dot_a >= dot_b {
-                    (pos_a, rot_a, ha, pos_b, rot_b, hb, true)
-                } else {
-                    (pos_b, rot_b, hb, pos_a, rot_a, ha, false)
-                }
-            };
+                (pos_b, rot_b, hb, pos_a, rot_a, ha, false)
+            }
+        };
 
         // `clip_box_box` measures depth along a normal that must point reference→incident,
         // but `normal` follows the A→B convention. When B is the reference those are
@@ -434,7 +496,14 @@ impl NarrowPhase {
         // empty-result fallback below already did this flip; the primary path did not.
         let clip_normal = if ref_is_a { normal } else { -normal };
         let mut contacts = clip_box_box(
-            clip_normal, min_pen, ref_pos, ref_rot, ref_h, inc_pos, inc_rot, inc_h,
+            clip_normal,
+            min_pen,
+            ref_pos,
+            ref_rot,
+            ref_h,
+            inc_pos,
+            inc_rot,
+            inc_h,
         );
         if !ref_is_a {
             for c in &mut contacts {
@@ -448,7 +517,14 @@ impl NarrowPhase {
         // the reference slab bounds.
         if contacts.is_empty() {
             contacts = clip_box_box(
-                -clip_normal, min_pen, inc_pos, inc_rot, inc_h, ref_pos, ref_rot, ref_h,
+                -clip_normal,
+                min_pen,
+                inc_pos,
+                inc_rot,
+                inc_h,
+                ref_pos,
+                ref_rot,
+                ref_h,
             );
             // The swapped clip tags contacts with `-clip_normal`; convert back to A→B.
             if ref_is_a {
@@ -582,7 +658,11 @@ impl NarrowPhase {
             verts.clear();
             let mut ok = true;
             for k in 0..3 {
-                match mesh.indices.get(base + k).and_then(|i| mesh.vertices.get(*i as usize)) {
+                match mesh
+                    .indices
+                    .get(base + k)
+                    .and_then(|i| mesh.vertices.get(*i as usize))
+                {
                     Some(v) => verts.push(*v),
                     // A corrupt index is skipped rather than panicking: this is the hot path over
                     // data that may have come from a file.
@@ -601,15 +681,23 @@ impl NarrowPhase {
                 // triangle the shape is on: a mesh says nothing about which side is solid — a road
                 // and a wall are both just triangles — and its winding is whatever the file had.
                 let world = local.map(|v| mesh_pos + mesh_rot * v);
-                let front = (world[1] - world[0]).cross(world[2] - world[0]).dot(pos - world[0]) >= 0.0;
+                let front = (world[1] - world[0])
+                    .cross(world[2] - world[0])
+                    .dot(pos - world[0])
+                    >= 0.0;
                 let t = tri as usize;
                 let (tri_w, ridge_kind) = if front {
                     (world, crate::components::TriMeshShape::EDGE_RIDGE_FRONT)
                 } else {
-                    ([world[0], world[2], world[1]], crate::components::TriMeshShape::EDGE_RIDGE_BACK)
+                    (
+                        [world[0], world[2], world[1]],
+                        crate::components::TriMeshShape::EDGE_RIDGE_BACK,
+                    )
                 };
                 // Turned over, corners 1 and 2 swap, and with them the edges opposite them.
-                let ridge = |edge: usize| mesh.edge_kind(t, if front { edge } else { [0, 2, 1][edge] }) == ridge_kind;
+                let ridge = |edge: usize| {
+                    mesh.edge_kind(t, if front { edge } else { [0, 2, 1][edge] }) == ridge_kind
+                };
                 if let Some(c) = Self::terrain_contact(c, shape, pos, rot, tri_w, ridge) {
                     patched |= Self::push_surface_contact(&mut out, c, shape, pos, rot, tri_w);
                 }
@@ -630,15 +718,28 @@ impl NarrowPhase {
     /// Adds one triangle's contact with a surface's shape to `out`: for a box or a convex hull on the
     /// triangle's face, the patch it rests on (`clip_on_triangle`), else the one point. Says whether
     /// it was a patch.
-    fn push_surface_contact(out: &mut Vec<ContactPoint>, c: ContactPoint, shape: &ColliderShape, pos: Vec3, rot: Quat, triangle: [Vec3; 3]) -> bool {
-        let n = (triangle[1] - triangle[0]).cross(triangle[2] - triangle[0]).normalize_or_zero();
+    fn push_surface_contact(
+        out: &mut Vec<ContactPoint>,
+        c: ContactPoint,
+        shape: &ColliderShape,
+        pos: Vec3,
+        rot: Quat,
+        triangle: [Vec3; 3],
+    ) -> bool {
+        let n = (triangle[1] - triangle[0])
+            .cross(triangle[2] - triangle[0])
+            .normalize_or_zero();
         // On the face, not over an edge — by `terrain_contact`'s own measure — the contact pushes the
         // shape straight off the plane. Along the face normal exactly, not EPA's: EPA's is up to 2° off
         // it here, and a lying cylinder given that sideways share at one end started to roll and never
         // stopped (2026-11-25).
         if n != Vec3::ZERO && n.dot(c.normal).abs() > Self::ON_THE_FACE {
             // Wound with its normal towards the shape, which is where the contact pushes it.
-            let (towards, up) = if n.dot(c.normal) < 0.0 { (triangle, n) } else { ([triangle[0], triangle[2], triangle[1]], -n) };
+            let (towards, up) = if n.dot(c.normal) < 0.0 {
+                (triangle, n)
+            } else {
+                ([triangle[0], triangle[2], triangle[1]], -n)
+            };
             let patch = clip_on_triangle(shape, pos, rot, towards, -up);
             if !patch.is_empty() {
                 out.extend(patch);
@@ -658,7 +759,9 @@ impl NarrowPhase {
         }
         let mut kept: Vec<ContactPoint> = Vec::with_capacity(out.len());
         for c in out {
-            if !kept.iter().any(|k| k.point.distance_squared(c.point) < 1e-8 && k.normal.dot(c.normal) > 0.9999) {
+            if !kept.iter().any(|k| {
+                k.point.distance_squared(c.point) < 1e-8 && k.normal.dot(c.normal) > 0.9999
+            }) {
                 kept.push(c);
             }
         }
@@ -672,7 +775,9 @@ impl NarrowPhase {
         out.sort_by(|a, b| b.penetration.total_cmp(&a.penetration));
         let mut kept: Vec<ContactPoint> = Vec::with_capacity(4);
         for c in out {
-            if !kept.iter().any(|k| k.point.distance_squared(c.point) < 1e-8 && k.normal.dot(c.normal) > 0.9999) {
+            if !kept.iter().any(|k| {
+                k.point.distance_squared(c.point) < 1e-8 && k.normal.dot(c.normal) > 0.9999
+            }) {
                 kept.push(c);
             }
             if kept.len() == 4 {
@@ -760,10 +865,12 @@ impl NarrowPhase {
                     verts.clear();
                     verts.extend_from_slice(&tri);
                     if let Some(c) = Gjk::get_contact(shape, pos, rot, &face, hf_pos, hf_rot) {
-                        let ridge = |edge: usize| Self::heightfield_edge_is_ridge(hf, row, col, k, edge);
+                        let ridge =
+                            |edge: usize| Self::heightfield_edge_is_ridge(hf, row, col, k, edge);
                         let world = tri.map(|v| hf_pos + hf_rot * v);
                         if let Some(c) = Self::terrain_contact(c, shape, pos, rot, world, ridge) {
-                            patched |= Self::push_surface_contact(&mut out, c, shape, pos, rot, world);
+                            patched |=
+                                Self::push_surface_contact(&mut out, c, shape, pos, rot, world);
                         }
                     }
                 }
@@ -822,11 +929,19 @@ impl NarrowPhase {
             // point a rounding error above the plane, and it is touching all the same. Dropping that
             // contact left a CCD ball on terrain only its speculative one, which has no friction,
             // and it rolled for 520 frames where a ball without CCD stopped in 14.
-            if depth <= -Self::TOUCHING || !Self::barycentric(deepest + face * depth, tri).is_some_and(|w| w.iter().all(|&x| x > -1e-3)) {
+            if depth <= -Self::TOUCHING
+                || !Self::barycentric(deepest + face * depth, tri)
+                    .is_some_and(|w| w.iter().all(|&x| x > -1e-3))
+            {
                 return None;
             }
             let depth = depth.max(0.0);
-            return Some(ContactPoint { point: deepest + face * (depth * 0.5), normal: -face, penetration: depth, ..c });
+            return Some(ContactPoint {
+                point: deepest + face * (depth * 0.5),
+                normal: -face,
+                penetration: depth,
+                ..c
+            });
         }
         // Which feature of the triangle EPA's contact is on: its witness on the triangle, in the
         // triangle's barycentric weights. A weight near zero puts it on the edge opposite.
@@ -846,7 +961,12 @@ impl NarrowPhase {
             return None;
         }
         let point = deepest + face * (depth * 0.5);
-        Some(ContactPoint { point, normal: -face, penetration: depth, ..c })
+        Some(ContactPoint {
+            point,
+            normal: -face,
+            penetration: depth,
+            ..c
+        })
     }
 
     /// `p`'s barycentric weights in triangle `t` (for `t[0]`, `t[1]`, `t[2]`), measured in the
@@ -871,7 +991,13 @@ impl NarrowPhase {
     /// which terrain is taken to go on (a world is tiled out of fields).
     ///
     /// [`HeightfieldShape::cell_triangles`]: crate::components::HeightfieldShape::cell_triangles
-    fn heightfield_edge_is_ridge(hf: &crate::components::HeightfieldShape, row: u32, col: u32, tri: usize, edge: usize) -> bool {
+    fn heightfield_edge_is_ridge(
+        hf: &crate::components::HeightfieldShape,
+        row: u32,
+        col: u32,
+        tri: usize,
+        edge: usize,
+    ) -> bool {
         // The two samples of the edge and the sample opposite it in the triangle across: for
         // `[p00, p10, p11]` and `[p00, p11, p01]`, edge `i` runs between the other two corners.
         let (r, c) = (row as i64, col as i64);
@@ -883,7 +1009,8 @@ impl NarrowPhase {
             (_, 1) => ((r, c + 1), (r, c), (r - 1, c)),
             (_, _) => ((r, c), (r + 1, c + 1), (r + 1, c)),
         };
-        let valid = |(r, c): (i64, i64)| r >= 0 && c >= 0 && r < hf.rows as i64 && c < hf.cols as i64;
+        let valid =
+            |(r, c): (i64, i64)| r >= 0 && c >= 0 && r < hf.rows as i64 && c < hf.cols as i64;
         if !valid(across) {
             return false;
         }
@@ -953,7 +1080,10 @@ impl NarrowPhase {
                     let wp = pos_a + rot_a.mul_vec3(local_t.position);
                     let wr = rot_a * local_t.rotation;
                     let boxed = matches!(**sub, ColliderShape::Box(_)).then_some(wr);
-                    (boxed, Self::test_collision_manifold(sub, wp, wr, shape_b, pos_b, rot_b))
+                    (
+                        boxed,
+                        Self::test_collision_manifold(sub, wp, wr, shape_b, pos_b, rot_b),
+                    )
                 })
                 .collect();
             return drop_seam_contacts(per_part);
@@ -965,7 +1095,10 @@ impl NarrowPhase {
                     let wp = pos_b + rot_b.mul_vec3(local_t.position);
                     let wr = rot_b * local_t.rotation;
                     let boxed = matches!(**sub, ColliderShape::Box(_)).then_some(wr);
-                    (boxed, Self::test_collision_manifold(shape_a, pos_a, rot_a, sub, wp, wr))
+                    (
+                        boxed,
+                        Self::test_collision_manifold(shape_a, pos_a, rot_a, sub, wp, wr),
+                    )
                 })
                 .collect();
             return drop_seam_contacts(per_part);
@@ -1019,23 +1152,29 @@ impl NarrowPhase {
 
             // Sphere – Box, exactly (see `sphere_box`), and its mirror
             (ColliderShape::Sphere(sp), ColliderShape::Box(b)) => {
-                Self::sphere_box(pos_a, sp.radius, pos_b, rot_b, b.half_extents).into_iter().collect()
+                Self::sphere_box(pos_a, sp.radius, pos_b, rot_b, b.half_extents)
+                    .into_iter()
+                    .collect()
             }
-            (ColliderShape::Box(b), ColliderShape::Sphere(sp)) => Self::sphere_box(pos_b, sp.radius, pos_a, rot_a, b.half_extents)
-                .map(|mut c| {
-                    c.normal = -c.normal;
-                    c
-                })
-                .into_iter()
-                .collect(),
-
+            (ColliderShape::Box(b), ColliderShape::Sphere(sp)) => {
+                Self::sphere_box(pos_b, sp.radius, pos_a, rot_a, b.half_extents)
+                    .map(|mut c| {
+                        c.normal = -c.normal;
+                        c
+                    })
+                    .into_iter()
+                    .collect()
+            }
 
             // Generic – Plane (A is arbitrary, B is plane)
-            (_, ColliderShape::Plane(p)) => Self::shape_plane_contacts(shape_a, pos_a, rot_a, p.normal, p.distance),
+            (_, ColliderShape::Plane(p)) => {
+                Self::shape_plane_contacts(shape_a, pos_a, rot_a, p.normal, p.distance)
+            }
 
             // Plane – Generic (A is plane, B is arbitrary; flip normal)
             (ColliderShape::Plane(p), _) => {
-                let mut cs = Self::shape_plane_contacts(shape_b, pos_b, rot_b, p.normal, p.distance);
+                let mut cs =
+                    Self::shape_plane_contacts(shape_b, pos_b, rot_b, p.normal, p.distance);
                 for c in &mut cs {
                     c.normal = -c.normal;
                 }
@@ -1082,17 +1221,26 @@ impl NarrowPhase {
 
             // A sphere against any other convex shape: its centre's closest point, by GJK's distance,
             // while the centre is outside (see `sphere_convex`); EPA when it is inside.
-            (ColliderShape::Sphere(sp), _) => Self::sphere_convex(pos_a, sp.radius, shape_b, pos_b, rot_b)
-                .unwrap_or_else(|| Gjk::get_contact(shape_a, pos_a, rot_a, shape_b, pos_b, rot_b).into_iter().collect()),
-            (_, ColliderShape::Sphere(sp)) => match Self::sphere_convex(pos_b, sp.radius, shape_a, pos_a, rot_a) {
-                Some(mut cs) => {
-                    for c in &mut cs {
-                        c.normal = -c.normal;
+            (ColliderShape::Sphere(sp), _) => {
+                Self::sphere_convex(pos_a, sp.radius, shape_b, pos_b, rot_b).unwrap_or_else(|| {
+                    Gjk::get_contact(shape_a, pos_a, rot_a, shape_b, pos_b, rot_b)
+                        .into_iter()
+                        .collect()
+                })
+            }
+            (_, ColliderShape::Sphere(sp)) => {
+                match Self::sphere_convex(pos_b, sp.radius, shape_a, pos_a, rot_a) {
+                    Some(mut cs) => {
+                        for c in &mut cs {
+                            c.normal = -c.normal;
+                        }
+                        cs
                     }
-                    cs
+                    None => Gjk::get_contact(shape_a, pos_a, rot_a, shape_b, pos_b, rot_b)
+                        .into_iter()
+                        .collect(),
                 }
-                None => Gjk::get_contact(shape_a, pos_a, rot_a, shape_b, pos_b, rot_b).into_iter().collect(),
-            },
+            }
 
             // A convex hull against a hull or a box, or a cylinder, a cone or a capsule against either:
             // EPA's normal, then the faces clipped to a patch of up to four points (`clip_polyhedra`);
@@ -1100,8 +1248,16 @@ impl NarrowPhase {
             (a, b) if Self::clips_faces(a, b) => {
                 match Gjk::get_contact(shape_a, pos_a, rot_a, shape_b, pos_b, rot_b) {
                     Some(epa) => {
-                        let patch = clip_polyhedra((shape_a, pos_a, rot_a), (shape_b, pos_b, rot_b), epa.normal);
-                        if patch.is_empty() { vec![epa] } else { patch }
+                        let patch = clip_polyhedra(
+                            (shape_a, pos_a, rot_a),
+                            (shape_b, pos_b, rot_b),
+                            epa.normal,
+                        );
+                        if patch.is_empty() {
+                            vec![epa]
+                        } else {
+                            patch
+                        }
                     }
                     None => Vec::new(),
                 }
@@ -1120,7 +1276,10 @@ impl NarrowPhase {
 
         // Per-pair narrowphase result (hot path → trace only). `contact_count == 0`
         // means the pair did not actually overlap this frame.
-        tracing::trace!(contact_count = contacts.len(), "narrowphase manifold generated");
+        tracing::trace!(
+            contact_count = contacts.len(),
+            "narrowphase manifold generated"
+        );
 
         contacts
     }
@@ -1151,8 +1310,8 @@ mod trimesh_tests {
             vertices: Arc::new(vertices),
             indices: Arc::new(indices),
             bvh: Arc::new(bvh),
-                local_aabb: Default::default(),
-                ridges: Default::default(),
+            local_aabb: Default::default(),
+            ridges: Default::default(),
         })
     }
 
@@ -1161,26 +1320,50 @@ mod trimesh_tests {
     fn a_box_on_a_trimesh_floor_is_pushed_up() {
         let (v, i) = quad(0.0, 20.0);
         let floor = trimesh(v, i);
-        let b = ColliderShape::Box(BoxShape { half_extents: Vec3::splat(0.5) });
+        let b = ColliderShape::Box(BoxShape {
+            half_extents: Vec3::splat(0.5),
+        });
 
         // Sunk 0.1 into the floor.
         let cs = NarrowPhase::test_collision_manifold(
-            &b, Vec3::new(0.0, 0.4, 0.0), Quat::IDENTITY,
-            &floor, Vec3::ZERO, Quat::IDENTITY,
+            &b,
+            Vec3::new(0.0, 0.4, 0.0),
+            Quat::IDENTITY,
+            &floor,
+            Vec3::ZERO,
+            Quat::IDENTITY,
         );
-        assert!(!cs.is_empty(), "a box overlapping the floor must produce contacts");
+        assert!(
+            !cs.is_empty(),
+            "a box overlapping the floor must produce contacts"
+        );
         // Normal points A→B, i.e. from the box down into the floor.
         for c in &cs {
-            assert!(c.normal.y < -0.7, "normal {:?} is not into the floor", c.normal);
-            assert!(c.penetration > 0.0 && c.penetration < 0.5, "penetration {}", c.penetration);
+            assert!(
+                c.normal.y < -0.7,
+                "normal {:?} is not into the floor",
+                c.normal
+            );
+            assert!(
+                c.penetration > 0.0 && c.penetration < 0.5,
+                "penetration {}",
+                c.penetration
+            );
         }
 
         // Clear of the floor: no contacts.
         let none = NarrowPhase::test_collision_manifold(
-            &b, Vec3::new(0.0, 3.0, 0.0), Quat::IDENTITY,
-            &floor, Vec3::ZERO, Quat::IDENTITY,
+            &b,
+            Vec3::new(0.0, 3.0, 0.0),
+            Quat::IDENTITY,
+            &floor,
+            Vec3::ZERO,
+            Quat::IDENTITY,
         );
-        assert!(none.is_empty(), "a box well above the floor must not touch it");
+        assert!(
+            none.is_empty(),
+            "a box well above the floor must not touch it"
+        );
     }
 
     /// **The bug this arm was added for.** A ring of ground with a hole in the middle is
@@ -1202,13 +1385,19 @@ mod trimesh_tests {
             i.extend(qi.into_iter().map(|k| k + base));
         }
         let ring = trimesh(v, i);
-        let b = ColliderShape::Box(BoxShape { half_extents: Vec3::splat(0.5) });
+        let b = ColliderShape::Box(BoxShape {
+            half_extents: Vec3::splat(0.5),
+        });
 
         // Dead centre, at the height the ground would be: the hull says "solid", the mesh says
         // "nothing here".
         let inside = NarrowPhase::test_collision_manifold(
-            &b, Vec3::new(0.0, 0.0, 0.0), Quat::IDENTITY,
-            &ring, Vec3::ZERO, Quat::IDENTITY,
+            &b,
+            Vec3::new(0.0, 0.0, 0.0),
+            Quat::IDENTITY,
+            &ring,
+            Vec3::ZERO,
+            Quat::IDENTITY,
         );
         assert!(
             inside.is_empty(),
@@ -1218,10 +1407,17 @@ mod trimesh_tests {
 
         // And the ring itself still collides, so the emptiness above is not simply "nothing works".
         let on_ring = NarrowPhase::test_collision_manifold(
-            &b, Vec3::new(6.0, 0.4, 0.0), Quat::IDENTITY,
-            &ring, Vec3::ZERO, Quat::IDENTITY,
+            &b,
+            Vec3::new(6.0, 0.4, 0.0),
+            Quat::IDENTITY,
+            &ring,
+            Vec3::ZERO,
+            Quat::IDENTITY,
         );
-        assert!(!on_ring.is_empty(), "the ring's own surface must still be solid");
+        assert!(
+            !on_ring.is_empty(),
+            "the ring's own surface must still be solid"
+        );
     }
 
     /// The mesh's transform is honoured: the same box and mesh, with the mesh moved and turned,
@@ -1230,17 +1426,27 @@ mod trimesh_tests {
     fn a_moved_and_turned_mesh_is_collided_in_its_own_space() {
         let (v, i) = quad(0.0, 20.0);
         let floor = trimesh(v, i);
-        let b = ColliderShape::Box(BoxShape { half_extents: Vec3::splat(0.5) });
+        let b = ColliderShape::Box(BoxShape {
+            half_extents: Vec3::splat(0.5),
+        });
         let mesh_pos = Vec3::new(3.0, 1.0, -2.0);
         let mesh_rot = Quat::from_rotation_y(0.7);
 
         let cs = NarrowPhase::test_collision_manifold(
-            &b, mesh_pos + Vec3::new(0.0, 0.4, 0.0), Quat::IDENTITY,
-            &floor, mesh_pos, mesh_rot,
+            &b,
+            mesh_pos + Vec3::new(0.0, 0.4, 0.0),
+            Quat::IDENTITY,
+            &floor,
+            mesh_pos,
+            mesh_rot,
         );
         assert!(!cs.is_empty(), "a moved floor is still a floor");
         for c in &cs {
-            assert!(c.normal.y < -0.7, "normal {:?} is not into the floor", c.normal);
+            assert!(
+                c.normal.y < -0.7,
+                "normal {:?} is not into the floor",
+                c.normal
+            );
         }
     }
 
@@ -1250,14 +1456,34 @@ mod trimesh_tests {
     fn the_mirrored_pair_flips_the_normal() {
         let (v, i) = quad(0.0, 20.0);
         let floor = trimesh(v, i);
-        let b = ColliderShape::Box(BoxShape { half_extents: Vec3::splat(0.5) });
+        let b = ColliderShape::Box(BoxShape {
+            half_extents: Vec3::splat(0.5),
+        });
         let at = Vec3::new(0.0, 0.4, 0.0);
 
-        let fwd = NarrowPhase::test_collision_manifold(&b, at, Quat::IDENTITY, &floor, Vec3::ZERO, Quat::IDENTITY);
-        let rev = NarrowPhase::test_collision_manifold(&floor, Vec3::ZERO, Quat::IDENTITY, &b, at, Quat::IDENTITY);
+        let fwd = NarrowPhase::test_collision_manifold(
+            &b,
+            at,
+            Quat::IDENTITY,
+            &floor,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+        );
+        let rev = NarrowPhase::test_collision_manifold(
+            &floor,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            &b,
+            at,
+            Quat::IDENTITY,
+        );
         assert_eq!(fwd.len(), rev.len());
         assert!(!fwd.is_empty());
-        assert!(rev[0].normal.y > 0.7, "mesh→box must point up out of the floor: {:?}", rev[0].normal);
+        assert!(
+            rev[0].normal.y > 0.7,
+            "mesh→box must point up out of the floor: {:?}",
+            rev[0].normal
+        );
     }
 
     /// A mesh against a **plane** keeps going to `shape_plane`, not to the new arm.
@@ -1277,25 +1503,46 @@ mod trimesh_tests {
         });
         // Both orders: neither may reach GJK with a plane in hand.
         let _ = NarrowPhase::test_collision_manifold(
-            &mesh, Vec3::ZERO, Quat::IDENTITY, &plane, Vec3::ZERO, Quat::IDENTITY);
+            &mesh,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            &plane,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+        );
         let _ = NarrowPhase::test_collision_manifold(
-            &plane, Vec3::ZERO, Quat::IDENTITY, &mesh, Vec3::ZERO, Quat::IDENTITY);
+            &plane,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            &mesh,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+        );
     }
 
     /// An empty mesh, and a mesh whose indices point past its vertices, produce no contacts and
     /// no panic. Meshes arrive from files.
     #[test]
     fn a_degenerate_mesh_is_survived() {
-        let b = ColliderShape::Box(BoxShape { half_extents: Vec3::splat(0.5) });
+        let b = ColliderShape::Box(BoxShape {
+            half_extents: Vec3::splat(0.5),
+        });
         let empty = ColliderShape::TriMesh(TriMeshShape {
             vertices: Arc::new(Vec::new()),
             indices: Arc::new(Vec::new()),
             bvh: Arc::new(crate::bvh::BvhTree::default()),
-                local_aabb: Default::default(),
-                ridges: Default::default(),
+            local_aabb: Default::default(),
+            ridges: Default::default(),
         });
         assert!(NarrowPhase::test_collision_manifold(
-            &b, Vec3::ZERO, Quat::IDENTITY, &empty, Vec3::ZERO, Quat::IDENTITY).is_empty());
+            &b,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            &empty,
+            Vec3::ZERO,
+            Quat::IDENTITY
+        )
+        .is_empty());
 
         // A BVH that claims a triangle the index array cannot supply.
         let (v, i) = quad(0.0, 5.0);
@@ -1304,18 +1551,27 @@ mod trimesh_tests {
             vertices: Arc::new(v),
             indices: Arc::new(vec![0, 1, 2]), // one triangle where the BVH indexes two
             bvh: Arc::new(bvh),
-                local_aabb: Default::default(),
-                ridges: Default::default(),
+            local_aabb: Default::default(),
+            ridges: Default::default(),
         });
         let _ = NarrowPhase::test_collision_manifold(
-            &b, Vec3::new(0.0, 0.4, 0.0), Quat::IDENTITY, &broken, Vec3::ZERO, Quat::IDENTITY);
+            &b,
+            Vec3::new(0.0, 0.4, 0.0),
+            Quat::IDENTITY,
+            &broken,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+        );
     }
 }
 
 // The contact-generation helpers moved to `contacts`; import the ones the pair methods above
 // call so their bodies stay verbatim. The 377-line test suite moved to `tests`.
 mod contacts;
-use contacts::{box_corners, clip_box_box, clip_on_triangle, clip_polyhedra, feature_on_plane, mk_contact, sat_penetration, select_4_contacts};
+use contacts::{
+    box_corners, clip_box_box, clip_on_triangle, clip_polyhedra, feature_on_plane, mk_contact,
+    sat_penetration, select_4_contacts,
+};
 
 #[cfg(test)]
 mod tests;

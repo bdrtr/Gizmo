@@ -5,7 +5,6 @@
 use super::super::*;
 
 impl JointSolver {
-
     /// Distance/rope joint: a 1-DOF LINEAR limit along the (dynamic) anchor-to-anchor
     /// direction. It is an INEQUALITY — force is applied only when a bound is violated.
     /// `length > max_length` (rope taut) pulls together only (`lambda ≤ 0`); `length <
@@ -54,9 +53,10 @@ impl JointSolver {
                 data.max_length - length, // < 0
                 dt,
                 f32::NEG_INFINITY,
-                0.0, // pull only
+                0.0,             // pull only
                 data.compliance, // 0 = rigid rope; >0 = elastic/stretchy
-                &mut joint.scratch, row::LIMIT,
+                &mut joint.scratch,
+                row::LIMIT,
             );
         } else if length < data.min_length {
             self.apply_linear_constraint_soft(
@@ -73,7 +73,8 @@ impl JointSolver {
                 0.0, // push only
                 f32::INFINITY,
                 data.compliance,
-                &mut joint.scratch, row::LIMIT,
+                &mut joint.scratch,
+                row::LIMIT,
             );
         }
     }

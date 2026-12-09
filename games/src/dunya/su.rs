@@ -37,7 +37,10 @@ pub(super) fn basin(x: f32, z: f32) -> f32 {
 /// Dünyanın suyu.
 pub(super) fn install(physics: &mut PhysicsWorld) {
     physics.fluid_zones.push(FluidZone {
-        shape: ZoneShape::Box { min: Vec3::new(-1.0e6, WATER - 200.0, -1.0e6), max: Vec3::new(1.0e6, WATER, 1.0e6) },
+        shape: ZoneShape::Box {
+            min: Vec3::new(-1.0e6, WATER - 200.0, -1.0e6),
+            max: Vec3::new(1.0e6, WATER, 1.0e6),
+        },
         density: 1000.0,
         linear_drag: 150.0,
         quadratic_drag: 150.0,
@@ -53,19 +56,29 @@ pub(super) fn wet(x: f32, z: f32, margin: f32) -> bool {
 }
 
 /// Hücrenin su yüzeyi, hücrede su varsa: hücreyle gelip giden yarı saydam bir düzlem.
-pub(super) fn surface(world: &mut World, coord: ChunkCoord, lowest: f32, visual: bool) -> Option<Entity> {
+pub(super) fn surface(
+    world: &mut World,
+    coord: ChunkCoord,
+    lowest: f32,
+    visual: bool,
+) -> Option<Entity> {
     if !visual || lowest >= WATER {
         return None;
     }
     let centre = ChunkManager::chunk_to_world_pos(coord);
-    Some(world.spawn_bundle((
-        Transform::new(Vec3::new(centre.x, WATER, centre.z)),
-        GlobalTransform::default(),
-        MeshSource("plane_100".into()),
-        // Dalgacıklı, saydam su (`su.wgsl`): pencereli oyun gölgelendiricisini kurarken kaydetti.
-        world.get_resource::<super::modeller::WaterLook>().map(|w| w.0.clone()).expect("the windowed game registers the water's surface first"),
-        MeshRenderer::new(),
-    )))
+    Some(
+        world.spawn_bundle((
+            Transform::new(Vec3::new(centre.x, WATER, centre.z)),
+            GlobalTransform::default(),
+            MeshSource("plane_100".into()),
+            // Dalgacıklı, saydam su (`su.wgsl`): pencereli oyun gölgelendiricisini kurarken kaydetti.
+            world
+                .get_resource::<super::modeller::WaterLook>()
+                .map(|w| w.0.clone())
+                .expect("the windowed game registers the water's surface first"),
+            MeshRenderer::new(),
+        )),
+    )
 }
 
 /// Kıyıda bir kayık yeri: hücrenin ızgarasında suyu 0,7–2 m derin, kıyıya en yakın nokta.
@@ -79,14 +92,21 @@ pub(super) fn boat_berth(coord: ChunkCoord) -> Option<(Vec3, f32)> {
     let mut best: Option<(f32, Vec3, f32)> = None;
     for i in 0..20 {
         for j in 0..20 {
-            let (x, z) = (centre.x - 47.5 + i as f32 * 5.0, centre.z - 47.5 + j as f32 * 5.0);
+            let (x, z) = (
+                centre.x - 47.5 + i as f32 * 5.0,
+                centre.z - 47.5 + j as f32 * 5.0,
+            );
             let depth = WATER - height(x, z);
             if !(0.7..2.0).contains(&depth) {
                 continue;
             }
             // Kıyıya yakın: dört yanından biri kuru.
             let sides = [(4.0f32, 0.0f32), (-4.0, 0.0), (0.0, 4.0), (0.0, -4.0)];
-            let dry: Vec<Vec2> = sides.iter().filter(|(dx, dz)| !wet(x + dx, z + dz, 0.0)).map(|(dx, dz)| Vec2::new(*dx, *dz)).collect();
+            let dry: Vec<Vec2> = sides
+                .iter()
+                .filter(|(dx, dz)| !wet(x + dx, z + dz, 0.0))
+                .map(|(dx, dz)| Vec2::new(*dx, *dz))
+                .collect();
             if dry.is_empty() {
                 continue;
             }
@@ -118,14 +138,24 @@ pub(super) fn spawn_boat(world: &mut World, at: Vec3, yaw: f32, visual: bool) ->
     ));
     if visual {
         // Modelin dibi gövdenin dibinde; burnu modelde +Z, kayığın önü −Z.
-        super::modeller::place(world, boat, super::modeller::BOAT, Vec3::new(0.0, -HULL.y, 0.0), Quat::from_rotation_y(std::f32::consts::PI), Vec3::splat(1.15));
+        super::modeller::place(
+            world,
+            boat,
+            super::modeller::BOAT,
+            Vec3::new(0.0, -HULL.y, 0.0),
+            Quat::from_rotation_y(std::f32::consts::PI),
+            Vec3::splat(1.15),
+        );
     }
     boat
 }
 
 /// Yeni yüklenen hücrelerde, daha önce kayık konmadıysa, kıyıya bir kayık.
 pub(super) fn place_boats(world: &mut World, game: &mut Game) {
-    let active: Vec<ChunkCoord> = world.get_resource::<ChunkManager>().map(|m| m.active_chunks.iter().copied().collect()).unwrap_or_default();
+    let active: Vec<ChunkCoord> = world
+        .get_resource::<ChunkManager>()
+        .map(|m| m.active_chunks.iter().copied().collect())
+        .unwrap_or_default();
     for coord in active {
         if !game.boat_chunks.insert(coord) {
             continue;
@@ -140,7 +170,9 @@ pub(super) fn place_boats(world: &mut World, game: &mut Game) {
 /// Bir kayığın sürülüşü: W/S gaz, A/D dümen (artısı sağa, motorun kuralı).
 pub(super) fn drive(world: &mut World, boat: Entity, throttle: f32, rudder: f32) -> bool {
     let mut boats = world.query_mut::<&mut BoatController>();
-    let Some(mut b) = boats.get_mut(boat) else { return false };
+    let Some(mut b) = boats.get_mut(boat) else {
+        return false;
+    };
     b.throttle_input = throttle;
     b.rudder_input = rudder;
     true

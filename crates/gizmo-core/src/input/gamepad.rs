@@ -611,7 +611,12 @@ impl Gamepad {
     /// `threshold` is a magnitude and is compared against the raw axis value, not the
     /// deadzoned one — a threshold *is* a deadzone for this purpose, and applying both would
     /// make the effective trigger point depend on a setting the caller did not mention.
-    pub fn is_axis_beyond(&self, axis: GamepadAxis, direction: AxisDirection, threshold: f32) -> bool {
+    pub fn is_axis_beyond(
+        &self,
+        axis: GamepadAxis,
+        direction: AxisDirection,
+        threshold: f32,
+    ) -> bool {
         beyond(self.axis(axis), direction, threshold)
     }
 
@@ -819,7 +824,8 @@ impl Gamepads {
     fn entry(&mut self, id: GamepadId) -> &mut Gamepad {
         let at = self.pads.partition_point(|p| p.id < id);
         if self.pads.get(at).map(|p| p.id) != Some(id) {
-            self.pads.insert(at, Gamepad::new(id, "", self.default_deadzone));
+            self.pads
+                .insert(at, Gamepad::new(id, "", self.default_deadzone));
         }
         &mut self.pads[at]
     }
@@ -954,7 +960,10 @@ mod tests {
 
         input.on_gamepad_disconnected(PAD);
 
-        let pad = input.gamepads().get(PAD).expect("pad survives its last frame");
+        let pad = input
+            .gamepads()
+            .get(PAD)
+            .expect("pad survives its last frame");
         assert!(!pad.is_connected());
         assert!(!pad.is_pressed(GamepadButton::South));
         assert!(
@@ -1061,8 +1070,14 @@ mod tests {
         let diagonal = (x * x + y * y).sqrt();
         let (sx, sy) = apply_stick_deadzone(1.0, 0.0, 0.15);
         let straight = (sx * sx + sy * sy).sqrt();
-        assert!((diagonal - 1.0).abs() < 1e-5, "diagonal magnitude {diagonal}");
-        assert!((straight - 1.0).abs() < 1e-5, "straight magnitude {straight}");
+        assert!(
+            (diagonal - 1.0).abs() < 1e-5,
+            "diagonal magnitude {diagonal}"
+        );
+        assert!(
+            (straight - 1.0).abs() < 1e-5,
+            "straight magnitude {straight}"
+        );
     }
 
     /// Output is continuous at the edge of the disc and reaches exactly 1 at full deflection:
@@ -1075,7 +1090,10 @@ mod tests {
             "just past the edge must be near zero, got {just_out}"
         );
         let (full, _) = apply_stick_deadzone(1.0, 0.0, 0.15);
-        assert!((full - 1.0).abs() < 1e-6, "full deflection must reach 1, got {full}");
+        assert!(
+            (full - 1.0).abs() < 1e-6,
+            "full deflection must reach 1, got {full}"
+        );
 
         // Halfway along the live travel is halfway along the output.
         let (half, _) = apply_stick_deadzone(0.15 + 0.85 / 2.0, 0.0, 0.15);
@@ -1148,10 +1166,9 @@ mod tests {
         assert_eq!(input.gamepads().get(PAD).unwrap().left_stick().0, 0.0);
         assert!(input.gamepads().get(PAD2).unwrap().left_stick().0 > 0.0);
         assert!(
-            !input.gamepads_mut().set_deadzone_for(
-                GamepadId::new(9),
-                GamepadDeadzone::default()
-            ),
+            !input
+                .gamepads_mut()
+                .set_deadzone_for(GamepadId::new(9), GamepadDeadzone::default()),
             "an absent pad reports that it was not set"
         );
     }
@@ -1230,7 +1247,10 @@ mod tests {
         for (name, _) in NAMED_GAMEPAD_BUTTONS {
             assert_eq!(*name, name.to_ascii_lowercase(), "names are lower-case");
         }
-        assert_eq!(gamepad_button_from_name("SOUTH"), Some(GamepadButton::South));
+        assert_eq!(
+            gamepad_button_from_name("SOUTH"),
+            Some(GamepadButton::South)
+        );
         assert_eq!(gamepad_button_from_name("no such button"), None);
         assert_eq!(gamepad_axis_from_name("south"), None);
     }
@@ -1258,7 +1278,10 @@ mod tests {
         assert_eq!(i.mouse_scroll(), 2.0 - 0.5);
         assert_eq!(i.mouse_scroll_pixels(), (30.0, 200.0 - 50.0));
         i.begin_frame();
-        assert_eq!((i.mouse_scroll(), i.mouse_scroll_pixels()), (0.0, (0.0, 0.0)));
+        assert_eq!(
+            (i.mouse_scroll(), i.mouse_scroll_pixels()),
+            (0.0, (0.0, 0.0))
+        );
     }
 
     #[test]

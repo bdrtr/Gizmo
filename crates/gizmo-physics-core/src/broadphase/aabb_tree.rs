@@ -23,7 +23,7 @@ struct Node {
     left: usize,
     right: usize,
     entity: Option<BodyHandle>, // Sadece yaprak node'larda dolu
-    height: i32,            // -1 = boş/serbest
+    height: i32,                // -1 = boş/serbest
 }
 
 impl Node {
@@ -163,7 +163,12 @@ impl DynamicAabbTree {
     /// back on nearly every one (Box2D's `aabbMultiplier`). Only the candidate pairs grow; nothing
     /// that tests them exactly changes. Measured 2026-11-25 on 4000 spheres settling at 60 Hz: the
     /// reinsertions were 1.3–2.1 ms of the broad phase's 1.5–2.4.
-    pub fn insert_moving(&mut self, entity: BodyHandle, aabb: Aabb, displacement: gizmo_math::Vec3) {
+    pub fn insert_moving(
+        &mut self,
+        entity: BodyHandle,
+        aabb: Aabb,
+        displacement: gizmo_math::Vec3,
+    ) {
         if self.holds(entity, &aabb) {
             return;
         }
@@ -367,21 +372,27 @@ impl DynamicAabbTree {
 
             // The cheapest the leaf could cost under a child: a leaf child is a sibling candidate in
             // itself; an internal one is a lower bound to descend by.
-            let side = |child: usize, best: &mut usize, best_cost: &mut f32| -> (f32, f32, f32, bool) {
-                let node = &self.nodes[child];
-                let direct = surface_area(&merge_aabb(&node.aabb, leaf_aabb));
-                if node.is_leaf() {
-                    let cost = direct + inherited_cost;
-                    if cost < *best_cost {
-                        *best = child;
-                        *best_cost = cost;
+            let side =
+                |child: usize, best: &mut usize, best_cost: &mut f32| -> (f32, f32, f32, bool) {
+                    let node = &self.nodes[child];
+                    let direct = surface_area(&merge_aabb(&node.aabb, leaf_aabb));
+                    if node.is_leaf() {
+                        let cost = direct + inherited_cost;
+                        if cost < *best_cost {
+                            *best = child;
+                            *best_cost = cost;
+                        }
+                        (f32::MAX, direct, 0.0, true)
+                    } else {
+                        let area = surface_area(&node.aabb);
+                        (
+                            inherited_cost + direct + (leaf_area - area).min(0.0),
+                            direct,
+                            area,
+                            false,
+                        )
                     }
-                    (f32::MAX, direct, 0.0, true)
-                } else {
-                    let area = surface_area(&node.aabb);
-                    (inherited_cost + direct + (leaf_area - area).min(0.0), direct, area, false)
-                }
-            };
+                };
             let (mut lower1, direct1, area1, leaf1) = side(child1, &mut best, &mut best_cost);
             let (mut lower2, direct2, area2, leaf2) = side(child2, &mut best, &mut best_cost);
             if leaf1 && leaf2 {
@@ -600,7 +611,11 @@ impl DynamicAabbTree {
             self.descent_pair(a, b, pairs);
             return;
         }
-        let (x, y) = if split_a { ((split.left, b), (split.right, b)) } else { ((a, split.left), (a, split.right)) };
+        let (x, y) = if split_a {
+            ((split.left, b), (split.right, b))
+        } else {
+            ((a, split.left), (a, split.right))
+        };
         let (mut first, mut second) = rayon::join(
             || {
                 let mut found = Vec::new();
@@ -660,7 +675,11 @@ impl DynamicAabbTree {
     /// A simultaneous descent of the two trees, splitting the larger box at each step: what lets
     /// a broadphase keep the bodies that never move in a tree of their own, never walked against
     /// itself, and pay only for what the moving ones reach.
-    pub fn query_pairs_with(&self, other: &DynamicAabbTree, pairs: &mut Vec<(BodyHandle, BodyHandle)>) {
+    pub fn query_pairs_with(
+        &self,
+        other: &DynamicAabbTree,
+        pairs: &mut Vec<(BodyHandle, BodyHandle)>,
+    ) {
         if self.root == NULL || other.root == NULL {
             return;
         }
@@ -676,7 +695,11 @@ impl DynamicAabbTree {
             match (na.is_leaf(), nb.is_leaf()) {
                 (true, true) => {
                     if let (Some(ea), Some(eb)) = (na.entity, nb.entity) {
-                        pairs.push(if ea.id() < eb.id() { (ea, eb) } else { (eb, ea) });
+                        pairs.push(if ea.id() < eb.id() {
+                            (ea, eb)
+                        } else {
+                            (eb, ea)
+                        });
                     }
                 }
                 (true, false) => {
@@ -930,4 +953,3 @@ fn ray_aabb_inv(origin: Vec3, inv_dir: Vec3, aabb: &Aabb, max_t: f32) -> Option<
         Some(tmin.max(0.0)) // ray başlangıcından itibaren t
     }
 }
-

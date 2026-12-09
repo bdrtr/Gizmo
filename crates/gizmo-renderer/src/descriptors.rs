@@ -33,13 +33,21 @@ pub(crate) fn buffer_entry(
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
-        ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
+        ty: wgpu::BindingType::Buffer {
+            ty,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
         count: None,
     }
 }
 
 /// A single-sampled 2D float texture at `binding`, seen by `visibility`.
-pub(crate) fn texture_2d_entry(binding: u32, visibility: wgpu::ShaderStages, filterable: bool) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn texture_2d_entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    filterable: bool,
+) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
@@ -62,7 +70,11 @@ pub(crate) fn texture_entry(
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
-        ty: wgpu::BindingType::Texture { sample_type, view_dimension: dimension, multisampled: false },
+        ty: wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension: dimension,
+            multisampled: false,
+        },
         count: None,
     }
 }
@@ -74,24 +86,46 @@ pub(crate) fn fragment_texture(
     dimension: wgpu::TextureViewDimension,
     sample_type: wgpu::TextureSampleType,
 ) -> wgpu::BindGroupLayoutEntry {
-    texture_entry(binding, wgpu::ShaderStages::FRAGMENT, dimension, sample_type)
+    texture_entry(
+        binding,
+        wgpu::ShaderStages::FRAGMENT,
+        dimension,
+        sample_type,
+    )
 }
 
 /// A sampler of `kind` at `binding`, seen by `visibility`.
-pub(crate) fn sampler_entry(binding: u32, visibility: wgpu::ShaderStages, kind: wgpu::SamplerBindingType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry { binding, visibility, ty: wgpu::BindingType::Sampler(kind), count: None }
+pub(crate) fn sampler_entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    kind: wgpu::SamplerBindingType,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Sampler(kind),
+        count: None,
+    }
 }
 
 /// [`sampler_entry`] seen by the fragment stage.
-pub(crate) fn fragment_sampler(binding: u32, kind: wgpu::SamplerBindingType) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn fragment_sampler(
+    binding: u32,
+    kind: wgpu::SamplerBindingType,
+) -> wgpu::BindGroupLayoutEntry {
     sampler_entry(binding, wgpu::ShaderStages::FRAGMENT, kind)
 }
 
 /// A bind group's entries for `buffers`, each bound whole at its index: the first at binding 0.
-pub(crate) fn whole_buffer_entries<'a>(buffers: &[&'a wgpu::Buffer]) -> Vec<wgpu::BindGroupEntry<'a>> {
+pub(crate) fn whole_buffer_entries<'a>(
+    buffers: &[&'a wgpu::Buffer],
+) -> Vec<wgpu::BindGroupEntry<'a>> {
     buffers
         .iter()
         .zip(0u32..)
-        .map(|(buffer, binding)| wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() })
+        .map(|(buffer, binding)| wgpu::BindGroupEntry {
+            binding,
+            resource: buffer.as_entire_binding(),
+        })
         .collect()
 }

@@ -136,7 +136,10 @@ pub fn apply(ctx: &egui::Context) {
         (TextStyle::Body, FontId::new(TEXT_SIZE, Proportional)),
         (TextStyle::Button, FontId::new(TEXT_SIZE, Proportional)),
         (TextStyle::Small, FontId::new(10.0, Proportional)),
-        (TextStyle::Monospace, FontId::new(11.0, egui::FontFamily::Monospace)),
+        (
+            TextStyle::Monospace,
+            FontId::new(11.0, egui::FontFamily::Monospace),
+        ),
     ]
     .into();
 
@@ -232,7 +235,6 @@ pub fn visuals() -> egui::Visuals {
     v
 }
 
-
 /// A section heading in the Inspector, the way the prototype draws them: the component's name in
 /// accent-coloured caps, no emoji.
 ///
@@ -286,7 +288,10 @@ pub fn segmented<T: PartialEq + Copy>(
     let cell_w = options
         .iter()
         .map(|(_, label)| {
-            ui.painter().layout_no_wrap((*label).to_string(), font.clone(), TEXT_BODY).size().x
+            ui.painter()
+                .layout_no_wrap((*label).to_string(), font.clone(), TEXT_BODY)
+                .size()
+                .x
         })
         .fold(0.0_f32, f32::max)
         + SPACE_3;
@@ -356,12 +361,27 @@ pub fn toggle(ui: &mut egui::Ui, value: &mut bool, label: &str) -> bool {
     use palette::*;
 
     let font = egui::FontId::proportional(11.0);
-    let w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), TEXT_BODY).size().x + SPACE_3;
+    let w = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font.clone(), TEXT_BODY)
+        .size()
+        .x
+        + SPACE_3;
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, ROW_HEIGHT), egui::Sense::click());
 
     let on = *value;
     let painter = ui.painter();
-    painter.rect_filled(rect, 0.0, if on { ACCENT } else if resp.hovered() { SURFACE } else { CHROME });
+    painter.rect_filled(
+        rect,
+        0.0,
+        if on {
+            ACCENT
+        } else if resp.hovered() {
+            SURFACE
+        } else {
+            CHROME
+        },
+    );
     painter.rect_stroke(
         rect,
         0.0,
@@ -498,6 +518,11 @@ mod tests {
         );
         // A const block, because both sides are constants: clippy is right that this cannot fail
         // at runtime, and the honest form of "cannot fail at runtime" is a compile-time check.
-        const { assert!(TEXT_SIZE <= 12.0, "the prototype's frame sets 12 px and overrides downward") };
+        const {
+            assert!(
+                TEXT_SIZE <= 12.0,
+                "the prototype's frame sets 12 px and overrides downward"
+            )
+        };
     }
 }

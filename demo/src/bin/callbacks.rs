@@ -112,8 +112,7 @@ fn main() {
                 // 2. "Sıradan sistem" biçimi: `Query<&Callback>` alıp sayıyor. Burada sorguyu
                 //    kapatma kendi kuruyor — parametre çıkarımı yok.
                 callback("sorgu kuran", |world, _entity| {
-                    let n = world
-                        .query::<&Callback>().iter().count();
+                    let n = world.query::<&Callback>().iter().count();
                     format!("dünyada {n} geri çağrı var")
                 }),
                 // 3. "Dışlayıcı sistem" biçimi: `|world: &mut World|`. Burada ayrıcalıklı bir
@@ -209,7 +208,7 @@ fn run_next(world: &mut World, input: &Input) {
     // Bekleyen ilk geri çağrıyı bul. Bileşeni klonluyoruz — `Arc` sayesinde ucuz, ve kapatmayı
     // çalıştırırken dünyayı ödünç almamış oluyoruz.
     let next = {
- let q = world.query::<(Entity, &Callback, &Pending)>();
+        let q = world.query::<(Entity, &Callback, &Pending)>();
         q.iter()
             .next()
             .map(|(entity, cb, _)| (entity.id(), cb.clone()))

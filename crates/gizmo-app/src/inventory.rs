@@ -43,7 +43,10 @@ impl ItemInfo {
     /// An item called `name`, up to `max_stack` in a slot.
     #[must_use]
     pub fn new(name: impl Into<String>, max_stack: u32) -> Self {
-        Self { name: name.into(), max_stack: max_stack.max(1) }
+        Self {
+            name: name.into(),
+            max_stack: max_stack.max(1),
+        }
     }
 }
 
@@ -71,7 +74,9 @@ impl ItemCatalog {
     /// How many of `key` fit in one slot ([`DEFAULT_MAX_STACK`](Self::DEFAULT_MAX_STACK) if unknown).
     #[must_use]
     pub fn max_stack(&self, key: &str) -> u32 {
-        self.items.get(key).map_or(Self::DEFAULT_MAX_STACK, |i| i.max_stack)
+        self.items
+            .get(key)
+            .map_or(Self::DEFAULT_MAX_STACK, |i| i.max_stack)
     }
 
     /// The name to show for `key`: its registered name, or the key itself.
@@ -94,7 +99,10 @@ impl ItemStack {
     /// `count` of `item`.
     #[must_use]
     pub fn new(item: impl Into<String>, count: u32) -> Self {
-        Self { item: item.into(), count }
+        Self {
+            item: item.into(),
+            count,
+        }
     }
 }
 
@@ -109,7 +117,9 @@ impl Inventory {
     /// `slots` empty slots.
     #[must_use]
     pub fn new(slots: usize) -> Self {
-        Self { slots: vec![None; slots] }
+        Self {
+            slots: vec![None; slots],
+        }
     }
 
     /// Every slot, in order.
@@ -139,7 +149,12 @@ impl Inventory {
     /// How many of `item` it holds, over every slot.
     #[must_use]
     pub fn count(&self, item: &str) -> u32 {
-        self.slots.iter().flatten().filter(|s| s.item == item).map(|s| s.count).sum()
+        self.slots
+            .iter()
+            .flatten()
+            .filter(|s| s.item == item)
+            .map(|s| s.count)
+            .sum()
     }
 
     /// Whether it holds at least `count` of `item`.
@@ -204,7 +219,9 @@ impl Inventory {
         if from == to || from >= self.slots.len() || to >= self.slots.len() {
             return false;
         }
-        let Some(moving) = self.slots[from].take() else { return false };
+        let Some(moving) = self.slots[from].take() else {
+            return false;
+        };
         match self.slots[to].take() {
             None => self.slots[to] = Some(moving),
             Some(mut there) if there.item == moving.item => {
@@ -255,7 +272,10 @@ impl Recipe {
     /// A recipe making `count` of `item` out of nothing yet — add inputs with [`needs`](Self::needs).
     #[must_use]
     pub fn new(item: impl Into<String>, count: u32) -> Self {
-        Self { inputs: Vec::new(), output: ItemStack::new(item, count) }
+        Self {
+            inputs: Vec::new(),
+            output: ItemStack::new(item, count),
+        }
     }
 
     /// This recipe, also using up `count` of `item`.
@@ -268,7 +288,11 @@ impl Recipe {
     /// How many of `item` the recipe uses up, over all its inputs.
     #[must_use]
     pub fn needed(&self, item: &str) -> u32 {
-        self.inputs.iter().filter(|s| s.item == item).map(|s| s.count).sum()
+        self.inputs
+            .iter()
+            .filter(|s| s.item == item)
+            .map(|s| s.count)
+            .sum()
     }
 }
 
@@ -322,7 +346,11 @@ impl Inventory {
             let need = recipe.needed(&input.item);
             let have = self.count(&input.item);
             if have < need {
-                return Err(CraftError::Missing { item: input.item.clone(), have, need });
+                return Err(CraftError::Missing {
+                    item: input.item.clone(),
+                    have,
+                    need,
+                });
             }
         }
         let mut after = self.clone();
@@ -356,7 +384,11 @@ mod tests {
         let mut bag = Inventory::new(3);
         assert_eq!(bag.add(&c, "wood", 15), 0);
         assert_eq!(bag.add(&c, "sword", 1), 0);
-        assert_eq!(bag.add(&c, "wood", 30), 5, "20 + 5 more fit in the third slot... and 5 do not");
+        assert_eq!(
+            bag.add(&c, "wood", 30),
+            5,
+            "20 + 5 more fit in the third slot... and 5 do not"
+        );
         assert_eq!(bag.slot(0), Some(&ItemStack::new("wood", 20)));
         assert_eq!(bag.slot(1), Some(&ItemStack::new("sword", 1)));
         assert_eq!(bag.slot(2), Some(&ItemStack::new("wood", 20)));
@@ -422,16 +454,31 @@ mod tests {
         assert_eq!(sword.needed("wood"), 5);
         let mut bag = Inventory::new(2);
         bag.add(&c, "wood", 4);
-        assert_eq!(bag.craft(&c, &sword), Err(CraftError::Missing { item: "wood".into(), have: 4, need: 5 }));
+        assert_eq!(
+            bag.craft(&c, &sword),
+            Err(CraftError::Missing {
+                item: "wood".into(),
+                have: 4,
+                need: 5
+            })
+        );
         assert_eq!(bag.count("wood"), 4, "a failed craft spent wood");
         bag.add(&c, "wood", 21); // 20 + 5: both slots taken
         bag.add(&c, "sword", 0);
-        assert_eq!(bag.check_craft(&c, &sword), Ok(()), "five of 25 wood leave the second slot free");
+        assert_eq!(
+            bag.check_craft(&c, &sword),
+            Ok(()),
+            "five of 25 wood leave the second slot free"
+        );
         assert!(bag.craft(&c, &sword).is_ok());
         assert_eq!((bag.count("wood"), bag.count("sword")), (20, 1));
         // Now both slots hold something the next sword cannot share: no room.
         assert_eq!(bag.craft(&c, &sword), Err(CraftError::NoRoom));
-        assert_eq!((bag.count("wood"), bag.count("sword")), (20, 1), "a craft with no room spent wood");
+        assert_eq!(
+            (bag.count("wood"), bag.count("sword")),
+            (20, 1),
+            "a craft with no room spent wood"
+        );
         // The output may take the slot an input emptied.
         let mut tight = Inventory::new(1);
         tight.add(&c, "wood", 5);

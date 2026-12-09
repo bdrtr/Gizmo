@@ -23,7 +23,9 @@ use std::marker::PhantomData;
 /// resumable per-row state machine of `next`. The override always restarts from the first
 /// matching archetype and does not consult how far `next` has already advanced, so call it on
 /// a *fresh* iterator: on a partially consumed one it replays the items already yielded.
-pub struct QueryIter<'a, 'w, D: WorldQuery, F: WorldQuery = ()>(pub(super) QueryRows<'a, 'w, (D, F)>);
+pub struct QueryIter<'a, 'w, D: WorldQuery, F: WorldQuery = ()>(
+    pub(super) QueryRows<'a, 'w, (D, F)>,
+);
 
 impl<'a, 'w, D: WorldQuery, F: WorldQuery> Iterator for QueryIter<'a, 'w, D, F>
 where

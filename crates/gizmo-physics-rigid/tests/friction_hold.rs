@@ -34,7 +34,12 @@ const MU_S: f32 = 0.6;
 
 fn scene_at(hz: u32) -> World {
     let mut w = World::new();
-    w.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -GRAVITY, 0.0)).with_substep_rate(hz).expect("rate"));
+    w.insert_resource(
+        PhysicsWorld::new()
+            .with_gravity(Vec3::new(0.0, -GRAVITY, 0.0))
+            .with_substep_rate(hz)
+            .expect("rate"),
+    );
     w
 }
 
@@ -120,7 +125,11 @@ fn drift_at_rate(fraction: f32, seconds: f32, hz: u32) -> f32 {
 fn a_box_pushed_below_its_friction_limit_holds_for_minutes() {
     let seconds = 200.0;
     let drift = drift_at(0.90, seconds);
-    println!("[creep] 90 % of limit: {:.6} m over {seconds} s ({:.9} m/s)", drift, drift / seconds);
+    println!(
+        "[creep] 90 % of limit: {:.6} m over {seconds} s ({:.9} m/s)",
+        drift,
+        drift / seconds
+    );
     assert!(
         drift < 0.05,
         "a box at 90 % of its static limit drifted {drift:.4} m in {seconds} s — friction is not \
@@ -233,8 +242,14 @@ fn a_box_pushed_past_its_limit_does_slide() {
 fn static_friction_holds_and_gives_way_at_every_rate() {
     for hz in [60u32, 120, 240] {
         let held = drift_at_rate(0.95, 10.0, hz);
-        assert!(held < 0.002, "{hz} Hz: a box pushed at 95 % of its static limit drifted {held} m in 10 s");
+        assert!(
+            held < 0.002,
+            "{hz} Hz: a box pushed at 95 % of its static limit drifted {held} m in 10 s"
+        );
         let pushed = drift_at_rate(1.05, 2.0, hz);
-        assert!(pushed > 0.1, "{hz} Hz: a box pushed past its static limit moved only {pushed} m in 2 s");
+        assert!(
+            pushed > 0.1,
+            "{hz} Hz: a box pushed past its static limit moved only {pushed} m in 2 s"
+        );
     }
 }

@@ -5,7 +5,6 @@
 use super::super::*;
 
 impl JointSolver {
-
     pub(crate) fn solve_spring_joint(
         &self,
         joint: &mut Joint,
@@ -41,7 +40,13 @@ impl JointSolver {
         // The impulse pulling them together, solved implicitly (`implicit_spring_impulse`): the
         // stretch is positive when B is beyond the rest length, the rate when B moves away from A.
         let relative_vel = (v_b - v_a).dot(direction);
-        let k_inv = Self::linear_row_k_inv(rigid_bodies, transforms, (idx_a, idx_b), (r_a, r_b), direction);
+        let k_inv = Self::linear_row_k_inv(
+            rigid_bodies,
+            transforms,
+            (idx_a, idx_b),
+            (r_a, r_b),
+            direction,
+        );
         let pull_impulse = Self::implicit_spring_impulse(
             data.stiffness,
             data.damping,
@@ -64,7 +69,6 @@ impl JointSolver {
         } else {
             pull_impulse
         };
-
 
         if clamped_impulse.abs() < 1e-10 {
             return;

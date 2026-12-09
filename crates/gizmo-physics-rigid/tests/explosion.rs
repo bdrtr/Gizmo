@@ -107,7 +107,10 @@ fn explosion_wakes_exactly_the_bodies_it_moves() {
          skips it and the impulse ({:?}) is silently swallowed",
         hit_v.linear
     );
-    assert_eq!(hit_rb.sleep_counter, 0, "waking must reset the sleep counter");
+    assert_eq!(
+        hit_rb.sleep_counter, 0,
+        "waking must reset the sleep counter"
+    );
     // The impulse itself is unchanged by the fix: 12.5 · (1 − 3/5) / 1 kg = 5 m/s, +x.
     assert!(
         (hit_v.linear - Vec3::new(5.0, 0.0, 0.0)).length() < 1e-3,

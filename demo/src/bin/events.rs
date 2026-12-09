@@ -34,8 +34,8 @@
 //! ## Kontroller
 //!   * **Sağ-tık + fare** — bak · **WASDQE** — kamera (sahne tek bir can çubuğu)
 
-use gizmo::core::system::{IntoSystemConfig, Phase, Res, ResMut};
 use gizmo::core::query::{Query, With};
+use gizmo::core::system::{IntoSystemConfig, Phase, Res, ResMut};
 use gizmo::prelude::*;
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
 
@@ -264,10 +264,7 @@ fn play_damage_received_particle_effect(
 }
 
 /// Can çubuğunun boyunu cana göre ayarlar — zincirin görünür ucu.
-fn update_health_bar(
-    mut bars: Query<&mut Transform, With<HealthBar>>,
-    combat: Res<Combat>,
-) {
+fn update_health_bar(mut bars: Query<&mut Transform, With<HealthBar>>, combat: Res<Combat>) {
     let ratio = combat.health as f32 / MAX_HEALTH as f32;
     for mut transform in bars.iter_mut() {
         transform.scale.x = 2.0 * ratio.max(0.02);

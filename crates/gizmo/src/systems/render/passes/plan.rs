@@ -27,8 +27,15 @@ enum Cmd<'a> {
     /// The blend constant, every channel this value: the fog of war's weight a forward draw blends into the
     /// HDR target's alpha (`gizmo_renderer`'s `with_fog_weight`).
     BlendConstant(f64),
-    Draw { vertices: Range<u32>, instances: Range<u32> },
-    DrawIndexed { indices: Range<u32>, base_vertex: i32, instances: Range<u32> },
+    Draw {
+        vertices: Range<u32>,
+        instances: Range<u32>,
+    },
+    DrawIndexed {
+        indices: Range<u32>,
+        base_vertex: i32,
+        instances: Range<u32>,
+    },
 }
 
 /// Bind group slots a plan keeps track of.
@@ -94,19 +101,32 @@ impl<'a> PassPlan<'a> {
     pub(crate) fn set_fog_weight(&mut self, darkened: bool) {
         if self.fog_weight != Some(darkened) {
             self.fog_weight = Some(darkened);
-            self.cmds.push(Cmd::BlendConstant(if darkened { 1.0 } else { 0.0 }));
+            self.cmds
+                .push(Cmd::BlendConstant(if darkened { 1.0 } else { 0.0 }));
         }
     }
 
     pub(crate) fn draw(&mut self, vertices: Range<u32>, instances: Range<u32>) {
         if !vertices.is_empty() && !instances.is_empty() {
-            self.cmds.push(Cmd::Draw { vertices, instances });
+            self.cmds.push(Cmd::Draw {
+                vertices,
+                instances,
+            });
         }
     }
 
-    pub(crate) fn draw_indexed(&mut self, indices: Range<u32>, base_vertex: i32, instances: Range<u32>) {
+    pub(crate) fn draw_indexed(
+        &mut self,
+        indices: Range<u32>,
+        base_vertex: i32,
+        instances: Range<u32>,
+    ) {
         if !indices.is_empty() && !instances.is_empty() {
-            self.cmds.push(Cmd::DrawIndexed { indices, base_vertex, instances });
+            self.cmds.push(Cmd::DrawIndexed {
+                indices,
+                base_vertex,
+                instances,
+            });
         }
     }
 
@@ -135,7 +155,10 @@ impl<'a> PassPlan<'a> {
             };
             let mut end = i + 1;
             while end < self.cmds.len()
-                && matches!((&self.cmds[end], indexed), (Cmd::Draw { .. }, false) | (Cmd::DrawIndexed { .. }, true))
+                && matches!(
+                    (&self.cmds[end], indexed),
+                    (Cmd::Draw { .. }, false) | (Cmd::DrawIndexed { .. }, true)
+                )
             {
                 end += 1;
             }
@@ -143,13 +166,20 @@ impl<'a> PassPlan<'a> {
                 let offset = (args.len() * 4) as u64;
                 for cmd in &self.cmds[i..end] {
                     match cmd {
-                        Cmd::Draw { vertices, instances } => args.extend([
+                        Cmd::Draw {
+                            vertices,
+                            instances,
+                        } => args.extend([
                             vertices.end - vertices.start,
                             instances.end - instances.start,
                             vertices.start,
                             instances.start,
                         ]),
-                        Cmd::DrawIndexed { indices, base_vertex, instances } => args.extend([
+                        Cmd::DrawIndexed {
+                            indices,
+                            base_vertex,
+                            instances,
+                        } => args.extend([
                             indices.end - indices.start,
                             instances.end - instances.start,
                             indices.start,
@@ -169,7 +199,12 @@ impl<'a> PassPlan<'a> {
     /// Records the plan into `pass`: what it set, in order, and its draws — each run of two or
     /// more with nothing set between them as one multi-draw when `multi` (the device has indirect
     /// execution and `INDIRECT_FIRST_INSTANCE`), every one on its own otherwise.
-    pub(crate) fn replay(self, pass: &mut wgpu::RenderPass<'_>, device: &wgpu::Device, multi: bool) -> Replayed {
+    pub(crate) fn replay(
+        self,
+        pass: &mut wgpu::RenderPass<'_>,
+        device: &wgpu::Device,
+        multi: bool,
+    ) -> Replayed {
         use wgpu::util::DeviceExt;
         // The runs, found first: their arguments go into one buffer, which has to exist before
         // the first of them is recorded.
@@ -187,7 +222,9 @@ impl<'a> PassPlan<'a> {
         while i < self.cmds.len() {
             if let (Some(Some((offset, count))), Some(buffer)) = (runs.get(i), indirect.as_ref()) {
                 match self.cmds[i] {
-                    Cmd::DrawIndexed { .. } => pass.multi_draw_indexed_indirect(buffer, *offset, *count),
+                    Cmd::DrawIndexed { .. } => {
+                        pass.multi_draw_indexed_indirect(buffer, *offset, *count)
+                    }
                     _ => pass.multi_draw_indirect(buffer, *offset, *count),
                 }
                 replayed.draws += count;
@@ -200,13 +237,25 @@ impl<'a> PassPlan<'a> {
                 Cmd::BindGroup(index, group) => pass.set_bind_group(*index, *group, &[]),
                 Cmd::Vertex(buffer) => pass.set_vertex_buffer(0, buffer.slice(..)),
                 Cmd::Index(buffer, format) => pass.set_index_buffer(buffer.slice(..), *format),
-                Cmd::BlendConstant(v) => pass.set_blend_constant(wgpu::Color { r: *v, g: *v, b: *v, a: *v }),
-                Cmd::Draw { vertices, instances } => {
+                Cmd::BlendConstant(v) => pass.set_blend_constant(wgpu::Color {
+                    r: *v,
+                    g: *v,
+                    b: *v,
+                    a: *v,
+                }),
+                Cmd::Draw {
+                    vertices,
+                    instances,
+                } => {
                     pass.draw(vertices.clone(), instances.clone());
                     replayed.draws += 1;
                     replayed.commands += 1;
                 }
-                Cmd::DrawIndexed { indices, base_vertex, instances } => {
+                Cmd::DrawIndexed {
+                    indices,
+                    base_vertex,
+                    instances,
+                } => {
                     pass.draw_indexed(indices.clone(), *base_vertex, instances.clone());
                     replayed.draws += 1;
                     replayed.commands += 1;
@@ -226,13 +275,20 @@ mod tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device").0
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .expect("a noop device")
+            .0
     }
 
     /// What is set again unchanged records nothing, so draws sharing what is bound stay next to each
@@ -241,10 +297,30 @@ mod tests {
     #[test]
     fn a_plan_merges_runs_of_draws_with_nothing_set_between() {
         let device = noop();
-        let buffer = |usage| device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 64, usage, mapped_at_creation: false });
-        let (vertices, other_vertices, indices) = (buffer(wgpu::BufferUsages::VERTEX), buffer(wgpu::BufferUsages::VERTEX), buffer(wgpu::BufferUsages::INDEX));
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[] });
-        let group = |_: u8| device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &layout, entries: &[] });
+        let buffer = |usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: 64,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let (vertices, other_vertices, indices) = (
+            buffer(wgpu::BufferUsages::VERTEX),
+            buffer(wgpu::BufferUsages::VERTEX),
+            buffer(wgpu::BufferUsages::INDEX),
+        );
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[],
+        });
+        let group = |_: u8| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &layout,
+                entries: &[],
+            })
+        };
         let (red, green) = (group(0), group(1));
 
         let mut plan = PassPlan::default();
@@ -283,18 +359,32 @@ mod tests {
             .collect();
         assert_eq!(
             kinds,
-            ["group", "vertex", "draw", "draw", "draw", "group", "draw", "vertex", "index", "indexed", "indexed", "draw", "blend", "draw", "blend", "draw"],
+            [
+                "group", "vertex", "draw", "draw", "draw", "group", "draw", "vertex", "index",
+                "indexed", "indexed", "draw", "blend", "draw", "blend", "draw"
+            ],
         );
         let (args, runs) = plan.runs(true);
         assert_eq!(runs[2], Some((0, 3)), "three draws, one run");
-        assert_eq!(runs[9], Some((48, 2)), "two indexed draws, after the three four-word ones");
-        assert_eq!(runs.iter().flatten().count(), 2, "a single draw is left alone");
+        assert_eq!(
+            runs[9],
+            Some((48, 2)),
+            "two indexed draws, after the three four-word ones"
+        );
+        assert_eq!(
+            runs.iter().flatten().count(),
+            2,
+            "a single draw is left alone"
+        );
         assert_eq!(
             args,
             [3, 1, 0, 0, 6, 2, 3, 1, 3, 1, 9, 3, 6, 1, 0, 10, 5, 3, 2, 6, 20, 6],
             "(count, instances, first, first instance) and (indices, instances, first index, base vertex, first instance)"
         );
         let (args, runs) = plan.runs(false);
-        assert!(args.is_empty() && runs.is_empty(), "nothing is merged without multi-draw");
+        assert!(
+            args.is_empty() && runs.is_empty(),
+            "nothing is merged without multi-draw"
+        );
     }
 }

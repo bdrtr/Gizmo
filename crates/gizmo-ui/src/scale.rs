@@ -34,15 +34,25 @@ impl UiScale {
     /// A fixed factor: `2.0` draws every layout pixel as two window pixels.
     #[must_use]
     pub fn fixed(factor: f32) -> Self {
-        let factor = if factor.is_finite() { factor.max(Self::MIN) } else { 1.0 };
-        Self { design: None, factor }
+        let factor = if factor.is_finite() {
+            factor.max(Self::MIN)
+        } else {
+            1.0
+        };
+        Self {
+            design: None,
+            factor,
+        }
     }
 
     /// Scales a layout designed for `width` × `height` to the window: the largest factor at which
     /// both still fit, up or down, recomputed every frame as the window changes.
     #[must_use]
     pub fn fit(width: f32, height: f32) -> Self {
-        Self { design: Some(Vec2::new(width.max(1.0), height.max(1.0))), factor: 1.0 }
+        Self {
+            design: Some(Vec2::new(width.max(1.0), height.max(1.0))),
+            factor: 1.0,
+        }
     }
 
     /// The factor in effect — for `fit`, the one the last layout used.
@@ -71,7 +81,9 @@ impl UiScale {
     #[must_use]
     pub fn factor_for(&self, window: Vec2) -> f32 {
         match self.design {
-            Some(d) if window.x > 0.0 && window.y > 0.0 => (window.x / d.x).min(window.y / d.y).max(Self::MIN),
+            Some(d) if window.x > 0.0 && window.y > 0.0 => {
+                (window.x / d.x).min(window.y / d.y).max(Self::MIN)
+            }
             Some(_) => self.factor,
             None => self.factor,
         }
@@ -88,9 +100,17 @@ impl UiScale {
 /// by this factor elsewhere: a health bar 7 % right of its soldier on a phone.
 #[must_use]
 pub fn window_px_per_layout_px(world: &gizmo_core::World) -> f32 {
-    let density = world.get_resource::<gizmo_core::window::DisplayScale>().map_or(1.0, |d| d.get());
-    let k = world.get_resource::<UiScale>().map_or(density, |s| s.on_display(density));
-    if k.is_finite() && k > 0.0 { k } else { 1.0 }
+    let density = world
+        .get_resource::<gizmo_core::window::DisplayScale>()
+        .map_or(1.0, |d| d.get());
+    let k = world
+        .get_resource::<UiScale>()
+        .map_or(density, |s| s.on_display(density));
+    if k.is_finite() && k > 0.0 {
+        k
+    } else {
+        1.0
+    }
 }
 
 #[cfg(test)]
@@ -102,7 +122,11 @@ mod tests {
         let s = UiScale::fit(1280.0, 720.0);
         assert_eq!(s.factor_for(Vec2::new(640.0, 720.0)), 0.5);
         assert_eq!(s.factor_for(Vec2::new(2560.0, 2000.0)), 2.0);
-        assert_eq!(s.factor_for(Vec2::new(0.0, 0.0)), 1.0, "a minimised window keeps the last factor");
+        assert_eq!(
+            s.factor_for(Vec2::new(0.0, 0.0)),
+            1.0,
+            "a minimised window keeps the last factor"
+        );
         assert_eq!(UiScale::fixed(1.5).factor_for(Vec2::new(100.0, 100.0)), 1.5);
         assert_eq!(UiScale::fixed(0.0).factor(), UiScale::MIN);
         assert_eq!(UiScale::fixed(f32::NAN).factor(), 1.0);
@@ -114,9 +138,14 @@ mod tests {
         assert_eq!(UiScale::fixed(2.0).on_display(1.5), 3.0);
         let mut world = gizmo_core::World::new();
         assert_eq!(window_px_per_layout_px(&world), 1.0);
-        world.insert_resource(gizmo_core::window::DisplayScale::from_window(1500.0, 2400.0, 2.0));
+        world.insert_resource(gizmo_core::window::DisplayScale::from_window(
+            1500.0, 2400.0, 2.0,
+        ));
         world.insert_resource(UiScale::fixed(0.5));
-        assert!((window_px_per_layout_px(&world) - 0.625).abs() < 1e-6, "0.5 of a density of 1.25");
+        assert!(
+            (window_px_per_layout_px(&world) - 0.625).abs() < 1e-6,
+            "0.5 of a density of 1.25"
+        );
         let mut fit = UiScale::fit(1280.0, 720.0);
         fit.set_factor(0.5);
         assert_eq!(fit.on_display(1.5), 0.5);

@@ -1,7 +1,7 @@
-use crate::component_key::ComponentKey;
 use super::World;
 use crate::archetype::ComponentInfo;
 use crate::component::Component;
+use crate::component_key::ComponentKey;
 use crate::entity::Entity;
 
 use std::any::TypeId;
@@ -33,7 +33,8 @@ impl World {
         if let Some(&existing) = self.dynamic_components.get(descriptor.name()) {
             return Err(crate::dynamic::DynamicComponentError::NameTaken(existing));
         }
-        let index = u32::try_from(self.dynamic_components.len()).expect("fewer than 2^32 runtime components");
+        let index = u32::try_from(self.dynamic_components.len())
+            .expect("fewer than 2^32 runtime components");
         let key = ComponentKey::from_dynamic(crate::component_key::DynamicComponentId(index));
         let info = descriptor.into_info(key);
         self.dynamic_components.insert(info.type_name, key);
@@ -60,13 +61,19 @@ impl World {
     /// [`WorldQuery`](crate::query::WorldQuery)). A table component is read through its archetype's
     /// column, [`Archetype::get_column`](crate::archetype::Archetype::get_column).
     #[must_use]
-    pub fn sparse_set(&self, key: impl Into<ComponentKey>) -> Option<&crate::archetype::sparse_set::ComponentSparseSet> {
+    pub fn sparse_set(
+        &self,
+        key: impl Into<ComponentKey>,
+    ) -> Option<&crate::archetype::sparse_set::ComponentSparseSet> {
         self.sparse_sets.get(&key.into())
     }
 
     /// The hook lists of the component `key`, to push onto: what `register_on_add::<T>` and its siblings
     /// do, for a component named by key — one defined at runtime has no `T` to name.
-    pub fn component_hooks_mut(&mut self, key: impl Into<ComponentKey>) -> &mut crate::world::ComponentHooks {
+    pub fn component_hooks_mut(
+        &mut self,
+        key: impl Into<ComponentKey>,
+    ) -> &mut crate::world::ComponentHooks {
         self.component_hooks.entry(key.into()).or_default()
     }
 
@@ -143,7 +150,11 @@ impl World {
             if !crate::hotpatch::hot_call!(condition_body::<C>, &mut condition, &*world) {
                 return;
             }
-            let event = crate::observer::On { event: E::witness(), entity, _marker: std::marker::PhantomData };
+            let event = crate::observer::On {
+                event: E::witness(),
+                entity,
+                _marker: std::marker::PhantomData,
+            };
             crate::hotpatch::hot_call!(observer_body::<E, T, F>, &mut system, event);
         }));
 
@@ -198,7 +209,11 @@ impl World {
     /// The clear is the sharper case and stays: it resets the generation counter as well as the
     /// id counter, so a surviving listener's key comes back attached to an unrelated entity and
     /// would run for a stranger, which is what used to happen.
-    pub fn observe<E: crate::observer::EntityEvent, F>(&mut self, entity: Entity, listener: F) -> &mut Self
+    pub fn observe<E: crate::observer::EntityEvent, F>(
+        &mut self,
+        entity: Entity,
+        listener: F,
+    ) -> &mut Self
     where
         F: FnMut(&mut World, crate::observer::On<E>) + Send + Sync + 'static,
     {
@@ -221,7 +236,9 @@ impl World {
         }
         map.entry(entity)
             .or_default()
-            .push(Box::new(move |world, event| crate::hotpatch::hot_call!(body::<E, F>, &mut listener, world, event)));
+            .push(Box::new(move |world, event| {
+                crate::hotpatch::hot_call!(body::<E, F>, &mut listener, world, event)
+            }));
         self
     }
 
@@ -396,7 +413,9 @@ impl World {
         fn body<E, F: FnMut(&mut World, &E)>(listener: &mut F, world: &mut World, event: &E) {
             listener(world, event)
         }
-        list.push(Box::new(move |world, event| crate::hotpatch::hot_call!(body::<E, F>, &mut listener, world, event)));
+        list.push(Box::new(move |world, event| {
+            crate::hotpatch::hot_call!(body::<E, F>, &mut listener, world, event)
+        }));
         self
     }
 
@@ -500,7 +519,10 @@ impl World {
     /// registered from inside that same type's dispatch, whose position afterwards is not
     /// guaranteed (see [`ComponentHooks`](crate::world::ComponentHooks)) — and all `on_add`
     /// hooks precede that insert's `on_set` hooks.
-    pub fn register_on_add<T: Component>(&mut self, hook: impl FnMut(&mut World, Entity) + Send + Sync + 'static) {
+    pub fn register_on_add<T: Component>(
+        &mut self,
+        hook: impl FnMut(&mut World, Entity) + Send + Sync + 'static,
+    ) {
         self.component_hooks
             .entry(ComponentKey::of::<T>())
             .or_default()
@@ -514,7 +536,10 @@ impl World {
     ///
     /// Read [`RemoveHook`](crate::world::RemoveHook) before relying on it: whether the component is still readable
     /// when the hook runs depends on the removal path and on `T`'s storage type.
-    pub fn register_on_remove<T: Component>(&mut self, hook: impl FnMut(&mut World, Entity) + Send + Sync + 'static) {
+    pub fn register_on_remove<T: Component>(
+        &mut self,
+        hook: impl FnMut(&mut World, Entity) + Send + Sync + 'static,
+    ) {
         self.component_hooks
             .entry(ComponentKey::of::<T>())
             .or_default()
@@ -529,7 +554,10 @@ impl World {
     /// It is a *write* notification, not a change notification — the hook fires even when
     /// the new value equals the old one, and it cannot see either value except by reading
     /// the entity out of the `&mut World` it is handed.
-    pub fn register_on_set<T: Component>(&mut self, hook: impl FnMut(&mut World, Entity) + Send + Sync + 'static) {
+    pub fn register_on_set<T: Component>(
+        &mut self,
+        hook: impl FnMut(&mut World, Entity) + Send + Sync + 'static,
+    ) {
         self.component_hooks
             .entry(ComponentKey::of::<T>())
             .or_default()
@@ -554,7 +582,10 @@ impl World {
     /// dispatch is running inside, which is the only way a replace notification can read the
     /// new value, look at the rest of the entity, or queue work. The observer is the shorter
     /// spelling of the same list — not a different mechanism.
-    pub fn register_on_replace<T: Component>(&mut self, hook: impl FnMut(&mut World, Entity) + Send + Sync + 'static) {
+    pub fn register_on_replace<T: Component>(
+        &mut self,
+        hook: impl FnMut(&mut World, Entity) + Send + Sync + 'static,
+    ) {
         self.component_hooks
             .entry(ComponentKey::of::<T>())
             .or_default()
@@ -571,13 +602,20 @@ impl World {
     /// before any `on_remove` hook and before the id is freed, so the entity is still alive
     /// and fully readable. Hooks accumulate and cannot be unregistered; one registered from
     /// inside a despawn hook does not run for the entity currently being despawned.
-    pub fn register_despawn_hook(&mut self, hook: impl FnMut(&mut World, Entity) + Send + Sync + 'static) {
+    pub fn register_despawn_hook(
+        &mut self,
+        hook: impl FnMut(&mut World, Entity) + Send + Sync + 'static,
+    ) {
         self.despawn_hooks.push(hot_hook(hook));
     }
 }
 
 /// What an observer's closure is called through, so `hot_call!` has a function item to look up.
-fn observer_body<E: crate::observer::Lifecycle, T: Component, F: FnMut(crate::observer::On<E, T>)>(
+fn observer_body<
+    E: crate::observer::Lifecycle,
+    T: Component,
+    F: FnMut(crate::observer::On<E, T>),
+>(
     system: &mut F,
     event: crate::observer::On<E, T>,
 ) {
@@ -591,7 +629,9 @@ fn condition_body<C: FnMut(&World) -> bool>(condition: &mut C, world: &World) ->
 
 /// A hook, boxed for its list, with its call going through `hot_call!` while the closure's type is still
 /// known — after the box it would not be (`crate::hotpatch`).
-fn hot_hook<F: FnMut(&mut World, Entity) + Send + Sync + 'static>(mut hook: F) -> Box<dyn FnMut(&mut World, Entity) + Send + Sync> {
+fn hot_hook<F: FnMut(&mut World, Entity) + Send + Sync + 'static>(
+    mut hook: F,
+) -> Box<dyn FnMut(&mut World, Entity) + Send + Sync> {
     fn body<F: FnMut(&mut World, Entity)>(hook: &mut F, world: &mut World, entity: Entity) {
         hook(world, entity)
     }

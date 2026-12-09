@@ -128,7 +128,12 @@ impl GpuCollider {
     /// An empty slot: a shape type the solver has no case for, so it collides with nothing. An
     /// empty slot used to be an AABB with both corners at the origin — a box the size of whatever
     /// touched it, there.
-    pub const NONE: GpuCollider = GpuCollider { shape_type: 0xFF, _pad1: [0; 3], data1: [0.0; 4], data2: [0.0; 4] };
+    pub const NONE: GpuCollider = GpuCollider {
+        shape_type: 0xFF,
+        _pad1: [0; 3],
+        data1: [0.0; 4],
+        data2: [0.0; 4],
+    };
 }
 
 // ═══ Joint / Constraint Sistemi ═══

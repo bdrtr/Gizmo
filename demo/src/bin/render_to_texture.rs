@@ -183,8 +183,7 @@ fn main() {
             let torus = AssetManager::create_torus(device, 1.0, 0.35, 24, 16);
 
             scene.world.spawn_bundle((
-                Transform::new(Vec3::new(-1.8, 0.0, 0.0))
-                    .with_rotation(Quat::from_rotation_x(0.5)),
+                Transform::new(Vec3::new(-1.8, 0.0, 0.0)).with_rotation(Quat::from_rotation_x(0.5)),
                 GlobalTransform::default(),
                 torus,
                 Material::new(white.clone()).with_pbr(Vec4::new(0.90, 0.50, 0.25, 1.0), 0.45, 0.0),
@@ -221,7 +220,10 @@ fn main() {
             scene.spawn_camera(state, Vec3::new(0.0, 1.4, 6.5), Vec3::ZERO);
             let front = scene
                 .world
-                .query::<(Entity, &Camera)>().iter().next().map(|(entity, _)| entity);
+                .query::<(Entity, &Camera)>()
+                .iter()
+                .next()
+                .map(|(entity, _)| entity);
             if let Some(id) = front.and_then(|id| scene.world.live(id)) {
                 scene.world.add_component(id, CameraTag(0));
             }
@@ -258,7 +260,10 @@ fn main() {
                         ui.set_min_width(440.0);
                         ui.heading("Dokuya çizim");
                         ui.label(format!("kare {}", r.frame));
-                        ui.label(format!("tepedeki kameranın dokusu {}x{}", r.size.0, r.size.1));
+                        ui.label(format!(
+                            "tepedeki kameranın dokusu {}x{}",
+                            r.size.0, r.size.1
+                        ));
                         ui.separator();
                         ui.label("her karede İKİ görüntü:");
                         ui.label("  1) tepeden kamera -> kendi dokusu (CameraTarget)");
@@ -269,7 +274,9 @@ fn main() {
                         ui.label("oyun kodunda kamera seçimi ya da ikinci çizim yok.");
                         if let Some(dir) = &dump {
                             ui.separator();
-                            ui.monospace(format!("{DUMP_FRAME}. karede -> {dir}/rtt_offscreen.png"));
+                            ui.monospace(format!(
+                                "{DUMP_FRAME}. karede -> {dir}/rtt_offscreen.png"
+                            ));
                         }
                     });
                 });
@@ -283,16 +290,30 @@ fn main() {
 /// dokusu çizilip gönderilmiş, ve kopyada kameranın `CameraTarget`'i duruyor.
 fn dump_target(
     dir: Option<String>,
-) -> impl FnMut(&World, &mut wgpu::CommandEncoder, &wgpu::TextureView, &mut Renderer) + Send + 'static {
+) -> impl FnMut(&World, &mut wgpu::CommandEncoder, &wgpu::TextureView, &mut Renderer) + Send + 'static
+{
     let mut frame = 0u32;
     move |copy, _encoder, _view, renderer| {
         frame += 1;
-        let Some(dir) = dir.as_deref().filter(|_| frame == DUMP_FRAME) else { return };
-        let Some(target) = copy.query::<&CameraTarget>().iter().next().cloned() else { return };
+        let Some(dir) = dir.as_deref().filter(|_| frame == DUMP_FRAME) else {
+            return;
+        };
+        let Some(target) = copy.query::<&CameraTarget>().iter().next().cloned() else {
+            return;
+        };
         let path = std::path::Path::new(dir).join("rtt_offscreen.png");
         let (w, h) = target.size();
-        match gizmo::renderer::capture::texture_to_png(&renderer.device, &renderer.queue, target.texture(), &path) {
-            Ok(()) => gizmo::gizmo_log!(Info, "tepedeki kameranın dokusu yazıldı: {} ({w}x{h})", path.display()),
+        match gizmo::renderer::capture::texture_to_png(
+            &renderer.device,
+            &renderer.queue,
+            target.texture(),
+            &path,
+        ) {
+            Ok(()) => gizmo::gizmo_log!(
+                Info,
+                "tepedeki kameranın dokusu yazıldı: {} ({w}x{h})",
+                path.display()
+            ),
             Err(e) => gizmo::gizmo_log!(Warning, "doku yazılamadı: {e}"),
         }
     }

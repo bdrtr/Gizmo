@@ -1,6 +1,6 @@
-use std::net::{UdpSocket, SocketAddr};
-use std::io::ErrorKind;
 use super::packet::NetworkPacket;
+use std::io::ErrorKind;
+use std::net::{SocketAddr, UdpSocket};
 
 /// The non-blocking UDP communication layer, for native (desktop) environments.
 #[derive(Debug)]
@@ -37,8 +37,9 @@ pub fn encode_packet(packet: &NetworkPacket) -> std::io::Result<Vec<u8>> {
 ///
 /// See [`encode_packet`] — the configuration is shared, deliberately.
 pub fn decode_packet(bytes: &[u8]) -> std::io::Result<NetworkPacket> {
-    let (packet, consumed) = bincode::serde::decode_from_slice::<NetworkPacket, _>(bytes, WIRE_CONFIG)
-        .map_err(|e| std::io::Error::new(ErrorKind::InvalidData, e))?;
+    let (packet, consumed) =
+        bincode::serde::decode_from_slice::<NetworkPacket, _>(bytes, WIRE_CONFIG)
+            .map_err(|e| std::io::Error::new(ErrorKind::InvalidData, e))?;
     // bincode 1's `deserialize` rejected trailing bytes; 2.x's `decode_from_slice` reports how
     // many it consumed and is happy to leave a tail. Restoring the strictness deliberately: a
     // datagram with junk after a valid packet is a malformed datagram, and silently accepting it
@@ -46,7 +47,10 @@ pub fn decode_packet(bytes: &[u8]) -> std::io::Result<NetworkPacket> {
     if consumed != bytes.len() {
         return Err(std::io::Error::new(
             ErrorKind::InvalidData,
-            format!("trailing bytes after packet: consumed {consumed} of {}", bytes.len()),
+            format!(
+                "trailing bytes after packet: consumed {consumed} of {}",
+                bytes.len()
+            ),
         ));
     }
     Ok(packet)
@@ -57,11 +61,14 @@ impl UdpTransport {
     pub fn bind(local_port: u16) -> std::io::Result<Self> {
         let addr = format!("0.0.0.0:{}", local_port);
         let socket = UdpSocket::bind(addr)?;
-        
+
         // Oyun döngüsünü (main loop) kilitlememesi için non-blocking yapıyoruz
         socket.set_nonblocking(true)?;
 
-        tracing::info!(local_port, "UDP taşıma katmanı porta bağlandı (non-blocking)");
+        tracing::info!(
+            local_port,
+            "UDP taşıma katmanı porta bağlandı (non-blocking)"
+        );
         Ok(Self {
             socket,
             remote_addr: None,

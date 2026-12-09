@@ -24,7 +24,12 @@ fn seeded(seed: &mut u32) -> f32 {
 fn goes_through(seed: &mut u32, hz: u32, ccd: bool) -> Option<String> {
     let mut u = || seeded(seed);
     let half = 0.02 + 0.38 * u();
-    let wall_turn = Quat::from_euler(gizmo_math::EulerRot::XYZ, 0.6 * (u() - 0.5), 1.2 * (u() - 0.5), 1.2 * (u() - 0.5));
+    let wall_turn = Quat::from_euler(
+        gizmo_math::EulerRot::XYZ,
+        0.6 * (u() - 0.5),
+        1.2 * (u() - 0.5),
+        1.2 * (u() - 0.5),
+    );
     let speed = 50.0 + 2950.0 * u() * u();
     let kind = (u() * 3.0) as u32;
     let size = 0.05 + 0.3 * u();
@@ -33,10 +38,19 @@ fn goes_through(seed: &mut u32, hz: u32, ccd: bool) -> Option<String> {
     let aside = Vec3::new(0.0, u() - 0.5, u() - 0.5) * 1.6;
     let dir = (normal + wall_turn * aside).normalize();
 
-    let mut w = PhysicsWorld::new().with_substep_rate(hz).unwrap().with_gravity(Vec3::ZERO);
+    let mut w = PhysicsWorld::new()
+        .with_substep_rate(hz)
+        .unwrap()
+        .with_gravity(Vec3::ZERO);
     let mut wall = Transform::new(Vec3::ZERO);
     wall.rotation = wall_turn;
-    w.add_body(BodyHandle::from_id(1), RigidBody::new_static(), wall, Velocity::default(), Collider::box_collider(Vec3::new(half, 20.0, 20.0)));
+    w.add_body(
+        BodyHandle::from_id(1),
+        RigidBody::new_static(),
+        wall,
+        Velocity::default(),
+        Collider::box_collider(Vec3::new(half, 20.0, 20.0)),
+    );
     let shape = match kind {
         0 => Collider::sphere(size),
         1 => Collider::box_collider(Vec3::new(size, size * 0.7, size * 0.4)),
@@ -47,13 +61,23 @@ fn goes_through(seed: &mut u32, hz: u32, ccd: bool) -> Option<String> {
     rb.ccd_enabled = ccd;
     let mut at = Transform::new(-dir * 8.0);
     at.rotation = body_turn;
-    w.add_body(BodyHandle::from_id(2), rb, at, Velocity::new(dir * speed), shape);
+    w.add_body(
+        BodyHandle::from_id(2),
+        rb,
+        at,
+        Velocity::new(dir * speed),
+        shape,
+    );
     for _ in 0..40 {
         w.step(1.0 / 60.0).unwrap();
         let i = *w.entity_index_map.get(&2).unwrap();
         let local = wall_turn.inverse() * w.transforms[i].position;
         if local.x > half && local.y.abs() < 19.0 && local.z.abs() < 19.0 {
-            return Some(format!("{} {size:.3} m at {speed:.0} m/s into a wall {:.3} m thick", ["sphere", "box", "capsule"][kind as usize], 2.0 * half));
+            return Some(format!(
+                "{} {size:.3} m at {speed:.0} m/s into a wall {:.3} m thick",
+                ["sphere", "box", "capsule"][kind as usize],
+                2.0 * half
+            ));
         }
     }
     None
@@ -64,8 +88,15 @@ fn no_seeded_shot_goes_through_a_turned_wall() {
     for ccd in [false, true] {
         for hz in [60, 240] {
             let mut seed = 7 + hz;
-            let through: Vec<String> = (0..600).filter_map(|_| goes_through(&mut seed, hz, ccd)).collect();
-            assert!(through.is_empty(), "{hz} Hz, CCD {ccd}: {} of 600 went through, e.g. {:?}", through.len(), &through[..through.len().min(3)]);
+            let through: Vec<String> = (0..600)
+                .filter_map(|_| goes_through(&mut seed, hz, ccd))
+                .collect();
+            assert!(
+                through.is_empty(),
+                "{hz} Hz, CCD {ccd}: {} of 600 went through, e.g. {:?}",
+                through.len(),
+                &through[..through.len().min(3)]
+            );
         }
     }
 }
@@ -77,20 +108,54 @@ fn no_seeded_shot_goes_through_a_turned_wall() {
 fn no_shot_goes_through_a_ridge() {
     let roof = |x: f32| -0.5 * x.abs();
     let mesh = {
-        let v = [(-8.0, -8.0), (0.0, -8.0), (8.0, -8.0), (-8.0, 8.0), (0.0, 8.0), (8.0, 8.0)].map(|(x, z)| Vec3::new(x, roof(x), z)).to_vec();
+        let v = [
+            (-8.0, -8.0),
+            (0.0, -8.0),
+            (8.0, -8.0),
+            (-8.0, 8.0),
+            (0.0, 8.0),
+            (8.0, 8.0),
+        ]
+        .map(|(x, z)| Vec3::new(x, roof(x), z))
+        .to_vec();
         Collider::trimesh(v, vec![0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5])
     };
-    let field = Collider::heightfield((0..17).flat_map(|_| (0..17).map(|x| roof(x as f32 - 8.0))).collect(), 17, 17, Vec3::ONE);
+    let field = Collider::heightfield(
+        (0..17)
+            .flat_map(|_| (0..17).map(|x| roof(x as f32 - 8.0)))
+            .collect(),
+        17,
+        17,
+        Vec3::ONE,
+    );
     for (what, ground) in [("mesh", mesh), ("field", field)] {
         for hz in [60, 240] {
             for speed in [60.0, 300.0, 1000.0] {
                 for off in [0.0, 0.01, 0.03] {
-                    for (shape, r) in [(Collider::sphere(0.1), 0.1), (Collider::box_collider(Vec3::splat(0.15)), 0.15)] {
-                        let mut w = PhysicsWorld::new().with_substep_rate(hz).unwrap().with_gravity(Vec3::ZERO);
-                        w.add_body(BodyHandle::from_id(1), RigidBody::new_static(), Transform::new(Vec3::ZERO), Velocity::default(), ground.clone());
+                    for (shape, r) in [
+                        (Collider::sphere(0.1), 0.1),
+                        (Collider::box_collider(Vec3::splat(0.15)), 0.15),
+                    ] {
+                        let mut w = PhysicsWorld::new()
+                            .with_substep_rate(hz)
+                            .unwrap()
+                            .with_gravity(Vec3::ZERO);
+                        w.add_body(
+                            BodyHandle::from_id(1),
+                            RigidBody::new_static(),
+                            Transform::new(Vec3::ZERO),
+                            Velocity::default(),
+                            ground.clone(),
+                        );
                         let mut rb = RigidBody::new(1.0, true);
                         rb.update_inertia_from_collider(&shape);
-                        w.add_body(BodyHandle::from_id(2), rb, Transform::new(Vec3::new(off, 6.0, 0.3)), Velocity::new(Vec3::Y * -speed), shape);
+                        w.add_body(
+                            BodyHandle::from_id(2),
+                            rb,
+                            Transform::new(Vec3::new(off, 6.0, 0.3)),
+                            Velocity::new(Vec3::Y * -speed),
+                            shape,
+                        );
                         for _ in 0..20 {
                             w.step(1.0 / 60.0).unwrap();
                             let p = w.transforms[1].position;
@@ -132,9 +197,16 @@ fn no_shot_goes_through_a_gently_folded_mesh() {
     let mut seed = 21u32;
     for hz in [60, 240] {
         for k in 0..600 {
-            let (r, speed) = (0.05 + 0.2 * seeded(&mut seed), 40.0 + 200.0 * seeded(&mut seed));
+            let (r, speed) = (
+                0.05 + 0.2 * seeded(&mut seed),
+                40.0 + 200.0 * seeded(&mut seed),
+            );
             // A vertex, the middle of an edge (along x, along z, across the cell), or anywhere.
-            let cell = Vec3::new((seeded(&mut seed) * 8.0).floor() - 4.0, 0.0, (seeded(&mut seed) * 8.0).floor() - 4.0);
+            let cell = Vec3::new(
+                (seeded(&mut seed) * 8.0).floor() - 4.0,
+                0.0,
+                (seeded(&mut seed) * 8.0).floor() - 4.0,
+            );
             let within = match k % 5 {
                 0 => Vec3::ZERO,
                 1 => Vec3::X * 0.5,
@@ -147,9 +219,24 @@ fn no_shot_goes_through_a_gently_folded_mesh() {
             let c = Collider::sphere(r);
             let mut rb = RigidBody::new(1.0, true);
             rb.update_inertia_from_collider(&c);
-            let mut w = PhysicsWorld::new().with_substep_rate(hz).unwrap().with_gravity(Vec3::ZERO);
-            w.add_body(BodyHandle::from_id(1), RigidBody::new_static(), Transform::new(Vec3::ZERO), Velocity::default(), ground.clone());
-            w.add_body(BodyHandle::from_id(2), rb, Transform::new(from), Velocity::new(Vec3::Y * -speed), c);
+            let mut w = PhysicsWorld::new()
+                .with_substep_rate(hz)
+                .unwrap()
+                .with_gravity(Vec3::ZERO);
+            w.add_body(
+                BodyHandle::from_id(1),
+                RigidBody::new_static(),
+                Transform::new(Vec3::ZERO),
+                Velocity::default(),
+                ground.clone(),
+            );
+            w.add_body(
+                BodyHandle::from_id(2),
+                rb,
+                Transform::new(from),
+                Velocity::new(Vec3::Y * -speed),
+                c,
+            );
             for _ in 0..12 {
                 w.step(1.0 / 60.0).unwrap();
                 let p = w.transforms[1].position;

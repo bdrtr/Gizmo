@@ -49,8 +49,8 @@ impl PhysicsStateSnapshot {
     #[tracing::instrument(skip_all, name = "snapshot_capture")]
     pub fn capture(world: &World, tick: u64) -> Self {
         use gizmo_physics_core::components::transform::Transform;
-        use gizmo_physics_rigid::components::velocity::Velocity;
         use gizmo_physics_rigid::components::rigid_body::RigidBody;
+        use gizmo_physics_rigid::components::velocity::Velocity;
 
         let transforms = world.query::<&Transform>();
         let velocities = world.query::<&Velocity>();
@@ -60,7 +60,7 @@ impl PhysicsStateSnapshot {
 
         for ent in world.iter_alive_entities() {
             let id = ent;
-            
+
             // Sadece Transform ve Velocity'si olan (hareketli) objeleri snapshot al
             if let (Some(t), Some(v)) = (transforms.get(id), velocities.get(id)) {
                 let is_sleeping = rigid_bodies.get(id).is_some_and(|rb| rb.is_sleeping);
@@ -77,7 +77,11 @@ impl PhysicsStateSnapshot {
         }
 
         // Per-frame sıcak yol → trace seviyesi; alan hesabı yalnızca Vec::len() (bedava).
-        tracing::trace!(tick, entity_count = states.len(), "Fizik snapshot'ı yakalandı");
+        tracing::trace!(
+            tick,
+            entity_count = states.len(),
+            "Fizik snapshot'ı yakalandı"
+        );
         Self { tick, states }
     }
 
@@ -85,8 +89,8 @@ impl PhysicsStateSnapshot {
     #[tracing::instrument(skip_all, name = "snapshot_restore")]
     pub fn restore(&self, world: &mut World) {
         use gizmo_physics_core::components::transform::Transform;
-        use gizmo_physics_rigid::components::velocity::Velocity;
         use gizmo_physics_rigid::components::rigid_body::RigidBody;
+        use gizmo_physics_rigid::components::velocity::Velocity;
 
         // SAFETY: exclusive `&mut World`; Transform/Velocity/RigidBody are distinct component
         // types, so these three mutable queries never alias the same storage.
@@ -153,7 +157,9 @@ impl RollbackBuffer {
         // capacity=0 ilk save/get'te panik üretir. İmza değiştirmeden en az 1
         // kapasiteye normalize ediyoruz (başarı yolu etkilenmez).
         if capacity == 0 {
-            tracing::warn!("RollbackBuffer kapasitesi 0 verildi, 1'e normalize edildi (çağıran hatası)");
+            tracing::warn!(
+                "RollbackBuffer kapasitesi 0 verildi, 1'e normalize edildi (çağıran hatası)"
+            );
         }
         let capacity = capacity.max(1);
         Self {
@@ -222,7 +228,11 @@ mod tests {
 
         // 4) Aynı id slot'una YENİ bir entity düşür (gen farklı) ve TAZE durum ver.
         let e2 = world.spawn();
-        assert_eq!(e2.id(), e.id(), "test id slot'unun yeniden kullanılmasına dayanır");
+        assert_eq!(
+            e2.id(),
+            e.id(),
+            "test id slot'unun yeniden kullanılmasına dayanır"
+        );
         assert_ne!(e2, e, "yeni entity'nin generation'ı farklı olmalı");
         world.add_component(e2, Transform::new(Vec3::new(-5.0, -5.0, -5.0)));
         world.add_component(e2, Velocity::new(Vec3::new(0.0, 0.0, 0.0)));
@@ -231,7 +241,9 @@ mod tests {
         snap.restore(&mut world);
 
         let transforms = world.query::<&Transform>();
-        let t = transforms.get(e2).expect("yeni entity'nin transform'u olmalı");
+        let t = transforms
+            .get(e2)
+            .expect("yeni entity'nin transform'u olmalı");
         assert_eq!(
             t.position,
             Vec3::new(-5.0, -5.0, -5.0),
@@ -266,7 +278,10 @@ mod tests {
     // --- RollbackBuffer (saf halka-tampon mantığı) ---
 
     fn snap(tick: u64) -> PhysicsStateSnapshot {
-        PhysicsStateSnapshot { tick, states: Vec::new() }
+        PhysicsStateSnapshot {
+            tick,
+            states: Vec::new(),
+        }
     }
 
     #[test]
@@ -331,7 +346,11 @@ mod tests {
         world.add_component(moving, Velocity::new(Vec3::new(2.0, 0.0, 0.0)));
 
         let snap = PhysicsStateSnapshot::capture(&world, 0);
-        assert_eq!(snap.states.len(), 1, "yalnız Transform+Velocity yakalanmalı");
+        assert_eq!(
+            snap.states.len(),
+            1,
+            "yalnız Transform+Velocity yakalanmalı"
+        );
         assert_eq!(snap.states[0].entity, moving);
     }
 

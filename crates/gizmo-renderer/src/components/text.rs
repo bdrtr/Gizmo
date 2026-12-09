@@ -106,7 +106,11 @@ impl TextGradient {
     /// From `top` to `bottom`.
     #[must_use]
     pub fn vertical(top: Vec4, bottom: Vec4) -> Self {
-        Self { top, middle: None, bottom }
+        Self {
+            top,
+            middle: None,
+            bottom,
+        }
     }
 
     /// With a stop `at` (0..1 down the box) in `color`: CSS's `linear-gradient(180deg, top, color 50%, bottom)`
@@ -136,7 +140,11 @@ impl TextShadow {
     /// A shadow moved by `offset`, blurred by `blur` (CSS's radius), in `color`.
     #[must_use]
     pub fn new(offset: Vec2, blur: f32, color: Vec4) -> Self {
-        Self { offset, blur: blur.max(0.0), color }
+        Self {
+            offset,
+            blur: blur.max(0.0),
+            color,
+        }
     }
 }
 
@@ -169,7 +177,14 @@ impl InlineBox {
     /// A box of `fill` with no border, no rounding, no padding and no margin.
     #[must_use]
     pub fn new(fill: Vec4) -> Self {
-        Self { fill, border: Vec4::ZERO, border_width: 0.0, radius: 0.0, pad: Vec2::ZERO, margin: 0.0 }
+        Self {
+            fill,
+            border: Vec4::ZERO,
+            border_width: 0.0,
+            radius: 0.0,
+            pad: Vec2::ZERO,
+            margin: 0.0,
+        }
     }
 
     /// With a border of `width` in `color`.
@@ -223,7 +238,13 @@ impl Span {
     /// White text in the look of the [`Text`] around it.
     #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
-        Self { text: text.into(), color: Vec4::ONE, font: None, size_px: None, boxed: None }
+        Self {
+            text: text.into(),
+            color: Vec4::ONE,
+            font: None,
+            size_px: None,
+            boxed: None,
+        }
     }
 
     /// Drawn in a box of its own, in the line ([`InlineBox`]).
@@ -286,7 +307,14 @@ impl TextSpan {
     /// face and its size.
     #[must_use]
     pub fn new(start: u32) -> Self {
-        Self { start, color: Vec4::ONE, font: None, size_px: None, font_name: None, boxed: None }
+        Self {
+            start,
+            color: Vec4::ONE,
+            font: None,
+            size_px: None,
+            font_name: None,
+            boxed: None,
+        }
     }
 }
 
@@ -351,14 +379,23 @@ impl Text {
     /// the top-right corner 16 px in is `pinned(.., TextAnchor::TopRight, Vec2::new(-16.0, 16.0))`.
     /// See [`TextSpace::Pinned`] for why this is not a [`screen`](Self::screen) position.
     #[must_use]
-    pub fn pinned(content: impl Into<String>, font: FontId, size_px: f32, anchor: TextAnchor, offset: Vec2) -> Self {
+    pub fn pinned(
+        content: impl Into<String>,
+        font: FontId,
+        size_px: f32,
+        anchor: TextAnchor,
+        offset: Vec2,
+    ) -> Self {
         Self {
             content: content.into(),
             font,
             size_px,
             color: Vec4::ONE,
             anchor,
-            space: TextSpace::Pinned { at: anchor.factors(), offset },
+            space: TextSpace::Pinned {
+                at: anchor.factors(),
+                offset,
+            },
             max_width: None,
             align: TextAlign::Start,
             spans: Vec::new(),
@@ -381,7 +418,13 @@ impl Text {
     /// `pinned_at(.., Vec2::new(0.5, 0.3), Vec2::ZERO).with_anchor(TextAnchor::Center)`.
     /// [`pinned`](Self::pinned) is this with `at` taken from the anchor.
     #[must_use]
-    pub fn pinned_at(content: impl Into<String>, font: FontId, size_px: f32, at: Vec2, offset: Vec2) -> Self {
+    pub fn pinned_at(
+        content: impl Into<String>,
+        font: FontId,
+        size_px: f32,
+        at: Vec2,
+        offset: Vec2,
+    ) -> Self {
         Self {
             content: content.into(),
             font,
@@ -431,13 +474,21 @@ impl Text {
     /// Empty, and no allocation, for a text in one.
     #[must_use]
     pub fn style_runs(&self) -> Vec<crate::text::StyleRun> {
-        if self.spans.iter().all(|s| s.font.is_none() && s.size_px.is_none() && s.boxed.is_none()) {
+        if self
+            .spans
+            .iter()
+            .all(|s| s.font.is_none() && s.size_px.is_none() && s.boxed.is_none())
+        {
             return Vec::new();
         }
         self.spans
             .iter()
             .map(|s| {
-                let run = crate::text::StyleRun::new(s.start, s.font.unwrap_or(self.font), s.size_px.unwrap_or(self.size_px));
+                let run = crate::text::StyleRun::new(
+                    s.start,
+                    s.font.unwrap_or(self.font),
+                    s.size_px.unwrap_or(self.size_px),
+                );
                 match s.boxed {
                     Some(b) => run.boxed(b.margin, b.inset()),
                     None => run,
@@ -626,7 +677,10 @@ impl TextSpace {
     #[must_use]
     pub fn with_scaled_margin(self, k: f32) -> Self {
         match self {
-            Self::Pinned { at, offset } => Self::Pinned { at, offset: offset * k },
+            Self::Pinned { at, offset } => Self::Pinned {
+                at,
+                offset: offset * k,
+            },
             other => other,
         }
     }
@@ -724,7 +778,11 @@ mod tests {
         ];
         for (i, a) in all.iter().enumerate() {
             for b in &all[i + 1..] {
-                assert_ne!(a.factors(), b.factors(), "{a:?} and {b:?} anchor to the same point");
+                assert_ne!(
+                    a.factors(),
+                    b.factors(),
+                    "{a:?} and {b:?} anchor to the same point"
+                );
             }
         }
         assert_eq!(TextAnchor::TopLeft.factors(), Vec2::ZERO);

@@ -131,7 +131,10 @@ fn main() {
                         "bu karede Changed<Tracked>: {} küp",
                         counters.seen_this_frame
                     ));
-                    ui.label(format!("toplam görülen değişiklik: {}", counters.seen_total));
+                    ui.label(format!(
+                        "toplam görülen değişiklik: {}",
+                        counters.seen_total
+                    ));
                     ui.separator();
                     ui.label(format!(
                         "damgasız yazma (bypass): {} kez — filtre hiçbirini görmedi",
@@ -151,7 +154,6 @@ fn main() {
 const COOL: Vec4 = Vec4::new(0.25, 0.45, 0.85, 1.0);
 /// Bu karede değişen küpün rengi.
 const HOT: Vec4 = Vec4::new(1.0, 0.35, 0.15, 1.0);
-
 
 /// 1. sistem: küplerin bir kısmının değerini değiştirir — ama **yalnız gerçekten farklıysa**.
 ///

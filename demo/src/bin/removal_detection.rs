@@ -325,7 +325,10 @@ fn rebuild(world: &mut gizmo::core::World) {
     // Mesh ve malzeme yeniden üretilmiyor: hayatta kalan bir varlıktan (zeminden) kopyalanıyor,
     // çünkü GPU kaynağı yaratmak cihaz ister ve burada cihaz yok.
     let template = world
-        .query::<(&Mesh, &Material)>().iter().next().map(|(m, mat)| (m.clone(), mat.clone()));
+        .query::<(&Mesh, &Material)>()
+        .iter()
+        .next()
+        .map(|(m, mat)| (m.clone(), mat.clone()));
     let Some((mesh, material)) = template else {
         return;
     };
@@ -346,7 +349,10 @@ fn watch_restart(mut audit: ResMut<RemovalAudit>, input: Res<Input>, time: Res<T
     }
 
     let report_at = TRIGGER_AT + 1.0;
-    if before < report_at && audit.elapsed >= report_at && std::env::var("GIZMO_REMOVAL_SELFTEST").is_ok() {
+    if before < report_at
+        && audit.elapsed >= report_at
+        && std::env::var("GIZMO_REMOVAL_SELFTEST").is_ok()
+    {
         for probe in &audit.probes {
             gizmo::gizmo_log!(
                 Info,

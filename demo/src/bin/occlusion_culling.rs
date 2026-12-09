@@ -219,7 +219,7 @@ enum Mode {
     Behind,
     /// Kamera ters yöne bakıyor — küpler frustum'un dışında. Frustum culling'in ölçüsü bu.
     Away,
-    /// **Yalnız duvar, sıfır küp.** `Behind` ile arasındaki fark, tamamen görünmez 
+    /// **Yalnız duvar, sıfır küp.** `Behind` ile arasındaki fark, tamamen görünmez
     /// geometrinin maliyetidir — duvarın kendi maliyeti iki tarafta da aynı olduğu için düşer.
     WallOnly,
     /// Küpler var ama **`MeshRenderer` taşımıyorlar**: dönüşüm sistemleri onları geziyor,
@@ -466,10 +466,12 @@ fn measure(
     if !bench.frame.is_multiple_of(PROBE_PERIOD) {
         return;
     }
-    let cam = cameras
-        .iter_mut()
-        .next()
-        .map(|(c, t)| (c.get_projection(16.0 / 9.0), Camera::view(t.position, t.rotation)));
+    let cam = cameras.iter_mut().next().map(|(c, t)| {
+        (
+            c.get_projection(16.0 / 9.0),
+            Camera::view(t.position, t.rotation),
+        )
+    });
     if let Some((proj, view)) = cam {
         let frustum = gizmo::math::Frustum::from_matrix(&(proj * view));
         let unit = gizmo::math::Aabb {

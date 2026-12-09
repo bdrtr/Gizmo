@@ -69,7 +69,8 @@ pub mod prelude {
     pub use super::{
         ai_navigation_system, alignment, arrive, avoid_obstacles, behavior_tree_system, cohesion,
         combined_steering, seek, separate, BehaviorTree, BtLibrary, BtNode, BtStatus,
-        ContextScorer, GoapAction, GoapGoal, GoapPlanner, GoapState, LinearCurve,
-        LogisticCurve, Mover, NavAgent, NavAgentState, NavGrid, SteeringWeights, Surface, Travel, UtilityAction, UtilityBrain, UtilityConsideration, UtilityCurve,
+        ContextScorer, GoapAction, GoapGoal, GoapPlanner, GoapState, LinearCurve, LogisticCurve,
+        Mover, NavAgent, NavAgentState, NavGrid, SteeringWeights, Surface, Travel, UtilityAction,
+        UtilityBrain, UtilityConsideration, UtilityCurve,
     };
 }

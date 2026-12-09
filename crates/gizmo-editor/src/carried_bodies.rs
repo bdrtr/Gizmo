@@ -96,7 +96,9 @@ pub(crate) fn carried(
     if before == after {
         return Vec::new();
     }
-    let Some(frame) = parent_frame(world, moved) else { return Vec::new() };
+    let Some(frame) = parent_frame(world, moved) else {
+        return Vec::new();
+    };
     let then = frame * local(before);
     if then.determinant().abs() <= f32::EPSILON {
         return Vec::new();
@@ -106,8 +108,11 @@ pub(crate) fn carried(
         .into_iter()
         .filter_map(|body| {
             let now = *world.get::<Transform>(body)?;
-            let (scale, rotation, position) = (change * local(&now)).to_scale_rotation_translation();
-            let mut next = Transform::new(position).with_rotation(rotation.normalize()).with_scale(scale);
+            let (scale, rotation, position) =
+                (change * local(&now)).to_scale_rotation_translation();
+            let mut next = Transform::new(position)
+                .with_rotation(rotation.normalize())
+                .with_scale(scale);
             next.update_local_matrix();
             Some((body, now, next))
         })
@@ -127,12 +132,16 @@ mod tests {
     fn a_moved_group_carries_its_bodies_as_children() {
         let mut world = World::new();
         let group = world.spawn_bundle((Transform::new(Vec3::new(1.0, 0.0, 0.0)),));
-        let body = world.spawn_bundle((Transform::new(Vec3::new(3.0, 0.0, 0.0)), RigidBody::new(1.0, true)));
+        let body = world.spawn_bundle((
+            Transform::new(Vec3::new(3.0, 0.0, 0.0)),
+            RigidBody::new(1.0, true),
+        ));
         let mesh = world.spawn_bundle((Transform::new(Vec3::new(0.0, 0.5, 0.0)),));
         world.add_child(group, body);
         world.add_child(body, mesh);
         let before = *world.get::<Transform>(group).unwrap();
-        let after = Transform::new(Vec3::new(1.0, 0.0, 5.0)).with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
+        let after = Transform::new(Vec3::new(1.0, 0.0, 5.0))
+            .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
 
         let moved = carried(&world, group, &before, &after, &[]);
         assert_eq!(moved.len(), 1, "the body and only the body: {moved:?}");
@@ -140,8 +149,15 @@ mod tests {
         assert_eq!(who, body);
         assert_eq!(then.position, Vec3::new(3.0, 0.0, 0.0));
         // Two metres along the group's X, which now points along −Z.
-        assert!(now.position.abs_diff_eq(Vec3::new(1.0, 0.0, 3.0), 1e-5), "the body landed at {}", now.position);
-        assert!((now.rotation * Vec3::X).abs_diff_eq(Vec3::NEG_Z, 1e-5), "turned with the group");
+        assert!(
+            now.position.abs_diff_eq(Vec3::new(1.0, 0.0, 3.0), 1e-5),
+            "the body landed at {}",
+            now.position
+        );
+        assert!(
+            (now.rotation * Vec3::X).abs_diff_eq(Vec3::NEG_Z, 1e-5),
+            "turned with the group"
+        );
         assert!(now.scale.abs_diff_eq(Vec3::ONE, 1e-5));
     }
 
@@ -150,17 +166,28 @@ mod tests {
     #[test]
     fn the_change_is_read_in_the_world_through_the_parents() {
         let mut world = World::new();
-        let top = world.spawn_bundle((Transform::new(Vec3::new(10.0, 0.0, 0.0)).with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)),));
+        let top = world.spawn_bundle((Transform::new(Vec3::new(10.0, 0.0, 0.0))
+            .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)),));
         let group = world.spawn_bundle((Transform::new(Vec3::ZERO),));
-        let body = world.spawn_bundle((Transform::new(Vec3::new(4.0, 1.0, 0.0)), RigidBody::new(1.0, true)));
+        let body = world.spawn_bundle((
+            Transform::new(Vec3::new(4.0, 1.0, 0.0)),
+            RigidBody::new(1.0, true),
+        ));
         world.add_child(top, group);
         world.add_child(group, body);
         let before = *world.get::<Transform>(group).unwrap();
         let after = Transform::new(Vec3::X);
         let (_, _, now) = carried(&world, group, &before, &after, &[])[0];
         // The parent's X is the world's −Z.
-        assert!(now.position.abs_diff_eq(Vec3::new(4.0, 1.0, -1.0), 1e-5), "the body landed at {}", now.position);
-        assert!(now.rotation.abs_diff_eq(Quat::IDENTITY, 1e-5), "a slide turns nothing");
+        assert!(
+            now.position.abs_diff_eq(Vec3::new(4.0, 1.0, -1.0), 1e-5),
+            "the body landed at {}",
+            now.position
+        );
+        assert!(
+            now.rotation.abs_diff_eq(Quat::IDENTITY, 1e-5),
+            "a slide turns nothing"
+        );
     }
 
     /// A body moved by hand in the same edit is not carried as well, a body under a body goes with
@@ -172,21 +199,38 @@ mod tests {
         let picked = world.spawn_bundle((Transform::new(Vec3::X), RigidBody::new(1.0, true)));
         let outer = world.spawn_bundle((Transform::new(Vec3::Y), RigidBody::new(1.0, true)));
         let inner = world.spawn_bundle((Transform::new(Vec3::Z), RigidBody::new(1.0, true)));
-        let elsewhere = world.spawn_bundle((Transform::new(Vec3::splat(9.0)), RigidBody::new(1.0, true)));
+        let elsewhere =
+            world.spawn_bundle((Transform::new(Vec3::splat(9.0)), RigidBody::new(1.0, true)));
         world.add_child(group, picked);
         world.add_child(group, outer);
         world.add_child(outer, inner);
         let before = *world.get::<Transform>(group).unwrap();
         let after = Transform::new(Vec3::splat(2.0));
-        let who: Vec<Entity> = carried(&world, group, &before, &after, &[picked]).into_iter().map(|(e, _, _)| e).collect();
+        let who: Vec<Entity> = carried(&world, group, &before, &after, &[picked])
+            .into_iter()
+            .map(|(e, _, _)| e)
+            .collect();
         let mut want = vec![outer, inner];
         want.sort_unstable();
         assert_eq!(who, want, "the outer body and the one under it, not the picked one nor one elsewhere ({elsewhere:?})");
         assert!(carried(&world, group, &before, &before, &[]).is_empty());
         // Moving a body carries the body under it.
         let o = *world.get::<Transform>(outer).unwrap();
-        let moved = carried(&world, outer, &o, &Transform::new(Vec3::new(0.0, 3.0, 0.0)), &[]);
+        let moved = carried(
+            &world,
+            outer,
+            &o,
+            &Transform::new(Vec3::new(0.0, 3.0, 0.0)),
+            &[],
+        );
         assert_eq!(moved.len(), 1);
-        assert!(moved[0].2.position.abs_diff_eq(Vec3::new(0.0, 2.0, 1.0), 1e-5), "{}", moved[0].2.position);
+        assert!(
+            moved[0]
+                .2
+                .position
+                .abs_diff_eq(Vec3::new(0.0, 2.0, 1.0), 1e-5),
+            "{}",
+            moved[0].2.position
+        );
     }
 }

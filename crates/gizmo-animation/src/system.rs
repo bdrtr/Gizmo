@@ -67,7 +67,11 @@ pub fn advance_animation(world: &mut World, dt: f32) {
 /// `color_tween_system`** — a keyed track wins over a `ColorTween` on the same field, deliberately —
 /// and `gizmo_app`'s headless loop.
 pub fn keyed_animation_system(world: &mut World, dt: f32) {
-    let players: Vec<Entity> = world.query::<(Entity, &AnimationPlayer)>().iter().map(|(e, _)| e).collect();
+    let players: Vec<Entity> = world
+        .query::<(Entity, &AnimationPlayer)>()
+        .iter()
+        .map(|(e, _)| e)
+        .collect();
     // Property samples, in player order then track order: (clip, track index, target, value).
     let mut properties: Vec<(Arc<AnimationClip>, usize, Entity, InterpolatedValue)> = Vec::new();
     // Transform tracks holding value keyframes (a hand-edited or deserialised clip).
@@ -80,14 +84,21 @@ pub fn keyed_animation_system(world: &mut World, dt: f32) {
                 if player.playing {
                     player.advance(dt, clip.duration());
                 }
-                Some((clip, player.elapsed_time, std::mem::take(&mut player.target_entities)))
+                Some((
+                    clip,
+                    player.elapsed_time,
+                    std::mem::take(&mut player.target_entities),
+                ))
             })
         }) else {
             continue;
         };
 
         let stale = clip.tracks.iter().any(|t| {
-            !t.target_name.is_empty() && targets.get(&t.target_name).is_none_or(|e| !world.is_alive(*e))
+            !t.target_name.is_empty()
+                && targets
+                    .get(&t.target_name)
+                    .is_none_or(|e| !world.is_alive(*e))
         });
         if stale {
             targets = resolve_targets(world, root, &clip);
@@ -95,7 +106,11 @@ pub fn keyed_animation_system(world: &mut World, dt: f32) {
 
         let mut transforms = world.query_mut::<&mut Transform>();
         for (i, track) in clip.tracks.iter().enumerate() {
-            let target = if track.target_name.is_empty() { Some(root) } else { targets.get(&track.target_name).copied() };
+            let target = if track.target_name.is_empty() {
+                Some(root)
+            } else {
+                targets.get(&track.target_name).copied()
+            };
             let Some(target) = target else { continue };
             if track.property.is_some() {
                 match track.sample(time) {
@@ -201,7 +216,11 @@ pub fn keyed_animation_system(world: &mut World, dt: f32) {
 
 /// Each named track's target in `root`'s hierarchy: a walk of `Children` from `root`, every entity
 /// visited once (a cycle cannot hold it), the first of each name winning.
-fn resolve_targets(world: &World, root: Entity, clip: &crate::clip::AnimationClip) -> std::collections::HashMap<String, Entity> {
+fn resolve_targets(
+    world: &World,
+    root: Entity,
+    clip: &crate::clip::AnimationClip,
+) -> std::collections::HashMap<String, Entity> {
     let names = world.query::<&EntityName>();
     let children = world.query::<&Children>();
     let mut found = std::collections::HashMap::new();
@@ -253,7 +272,9 @@ mod tests {
             // Told apart on purpose: `expect` here would report a panicking worker — whose own
             // message has already been printed — as a walk that looped for `secs` seconds.
             Err(RecvTimeoutError::Timeout) => {
-                panic!("the animation frame did not finish within {secs}s — a `Children` cycle looped")
+                panic!(
+                    "the animation frame did not finish within {secs}s — a `Children` cycle looped"
+                )
             }
             Err(RecvTimeoutError::Disconnected) => {
                 panic!("the worker panicked before answering; its own message is above")
@@ -322,8 +343,14 @@ mod tests {
         // Terminating at all is the assertion. These two are the evidence that the frame did
         // the work rather than bailing out early: a system skipped for a missing resource would
         // leave both at zero and pass this test even with the guard deleted.
-        assert_eq!(targets, 1, "the walk left the cycle and went on to resolve `bone`");
-        assert!(elapsed > 0.0, "the player advanced, so the system really ran");
+        assert_eq!(
+            targets, 1,
+            "the walk left the cycle and went on to resolve `bone`"
+        );
+        assert!(
+            elapsed > 0.0,
+            "the player advanced, so the system really ran"
+        );
     }
 
     /// End-to-end (sample -> apply) proof that a non-uniform scale track reaches
@@ -360,18 +387,26 @@ mod tests {
 
     fn glow_registry() -> PropertyRegistry {
         let mut r = PropertyRegistry::default();
-        r.register::<Glow, f32>("Glow.power", |g| g.power, |g, v| g.power = v).unwrap();
-        r.register_lanes::<Glow, gizmo_math::Vec4>("Glow.tint", |g| g.tint, |g, v| g.tint = v).unwrap();
+        r.register::<Glow, f32>("Glow.power", |g| g.power, |g, v| g.power = v)
+            .unwrap();
+        r.register_lanes::<Glow, gizmo_math::Vec4>("Glow.tint", |g| g.tint, |g, v| g.tint = v)
+            .unwrap();
         r
     }
 
     fn glow() -> Glow {
-        Glow { power: 0.0, tint: gizmo_math::Vec4::ONE }
+        Glow {
+            power: 0.0,
+            tint: gizmo_math::Vec4::ONE,
+        }
     }
 
     fn player_of(tracks: Vec<Track>, playing: bool) -> AnimationPlayer {
         AnimationPlayer {
-            clip: Some(std::sync::Arc::new(AnimationClip { name: "clip".into(), tracks })),
+            clip: Some(std::sync::Arc::new(AnimationClip {
+                name: "clip".into(),
+                tracks,
+            })),
             playing,
             looping: false,
             ..Default::default()
@@ -379,7 +414,13 @@ mod tests {
     }
 
     fn power_track(target: &str, from: f32, to: f32) -> Track {
-        Track::property(target, "Glow.power", vec![0.0, 1.0], Keyframes::Scalar(vec![from, to])).expect("valid")
+        Track::property(
+            target,
+            "Glow.power",
+            vec![0.0, 1.0],
+            Keyframes::Scalar(vec![from, to]),
+        )
+        .expect("valid")
     }
 
     fn power(world: &World, e: Entity) -> f32 {
@@ -394,19 +435,33 @@ mod tests {
         world.insert_resource(glow_registry());
         let e = world.spawn();
         world.add_component(e, glow());
-        let alpha = Track::property("", "Glow.tint.w", vec![0.0, 1.0], Keyframes::Scalar(vec![1.0, 0.0])).unwrap();
+        let alpha = Track::property(
+            "",
+            "Glow.tint.w",
+            vec![0.0, 1.0],
+            Keyframes::Scalar(vec![1.0, 0.0]),
+        )
+        .unwrap();
         world.add_component(e, player_of(vec![power_track("", 0.0, 10.0), alpha], true));
 
         keyed_animation_system(&mut world, 0.25);
         assert_eq!(power(&world, e), 2.5);
-        assert_eq!(world.get::<Glow>(e).unwrap().tint, gizmo_math::Vec4::new(1.0, 1.0, 1.0, 0.75), "the lane alone");
+        assert_eq!(
+            world.get::<Glow>(e).unwrap().tint,
+            gizmo_math::Vec4::new(1.0, 1.0, 1.0, 0.75),
+            "the lane alone"
+        );
 
         if let Some(mut p) = world.query_mut::<&mut AnimationPlayer>().get_mut(e) {
             p.playing = false;
             p.elapsed_time = 0.8;
         }
         keyed_animation_system(&mut world, 0.25);
-        assert_eq!(power(&world, e), 8.0, "paused, the scrubbed playhead is sampled");
+        assert_eq!(
+            power(&world, e),
+            8.0,
+            "paused, the scrubbed playhead is sampled"
+        );
         keyed_animation_system(&mut world, 0.25);
         assert_eq!(power(&world, e), 8.0, "and it stays");
     }
@@ -439,23 +494,56 @@ mod tests {
             let e = world.spawn();
             world.add_component(e, glow());
             world.add_component(e, Transform::default());
-            let unknown = Track::property("", "Glow.nope", vec![0.0, 1.0], Keyframes::Scalar(vec![1.0, 2.0])).unwrap();
+            let unknown = Track::property(
+                "",
+                "Glow.nope",
+                vec![0.0, 1.0],
+                Keyframes::Scalar(vec![1.0, 2.0]),
+            )
+            .unwrap();
             // A property track keyed with another kind than the property's.
-            let wrong_kind = Track::property("", "Glow.power", vec![0.0, 1.0], Keyframes::Vector2(vec![gizmo_math::Vec2::ONE; 2])).unwrap();
+            let wrong_kind = Track::property(
+                "",
+                "Glow.power",
+                vec![0.0, 1.0],
+                Keyframes::Vector2(vec![gizmo_math::Vec2::ONE; 2]),
+            )
+            .unwrap();
             // A transform track holding value keys, as only a hand-edited file can build.
-            let mut misfiled = Track::new("", vec![0.0, 1.0], Keyframes::Scale(vec![Vec3::ONE; 2])).unwrap();
+            let mut misfiled =
+                Track::new("", vec![0.0, 1.0], Keyframes::Scale(vec![Vec3::ONE; 2])).unwrap();
             misfiled.keyframes = Keyframes::Scalar(vec![3.0, 3.0]);
-            let moved = Track::new("", vec![0.0, 1.0], Keyframes::Translation(vec![Vec3::ZERO, Vec3::X])).unwrap();
-            world.add_component(e, player_of(vec![unknown, wrong_kind, misfiled, moved], true));
+            let moved = Track::new(
+                "",
+                vec![0.0, 1.0],
+                Keyframes::Translation(vec![Vec3::ZERO, Vec3::X]),
+            )
+            .unwrap();
+            world.add_component(
+                e,
+                player_of(vec![unknown, wrong_kind, misfiled, moved], true),
+            );
             keyed_animation_system(&mut world, 0.5);
             keyed_animation_system(&mut world, 0.25);
-            assert_eq!(world.get::<Transform>(e).unwrap().position, Vec3::X * 0.75, "registry: {with_registry}");
+            assert_eq!(
+                world.get::<Transform>(e).unwrap().position,
+                Vec3::X * 0.75,
+                "registry: {with_registry}"
+            );
             assert_eq!(power(&world, e), 0.0, "nothing wrote the field");
-            let mut registry = world.get_resource_mut::<PropertyRegistry>().expect("there is a registry afterwards");
-            assert!(!registry.warn_once("clip/Glow.nope", ""), "the unknown name was warned about already");
+            let mut registry = world
+                .get_resource_mut::<PropertyRegistry>()
+                .expect("there is a registry afterwards");
+            assert!(
+                !registry.warn_once("clip/Glow.nope", ""),
+                "the unknown name was warned about already"
+            );
             assert!(!registry.warn_once("clip/#2", ""), "the misfiled track too");
             if with_registry {
-                assert!(!registry.warn_once("clip/Glow.power", ""), "and the kind mismatch");
+                assert!(
+                    !registry.warn_once("clip/Glow.power", ""),
+                    "and the kind mismatch"
+                );
             }
         }
     }
@@ -475,7 +563,11 @@ mod tests {
         world.add_component(b, Children(vec![lamp]));
         world.add_component(a, player_of(vec![power_track("lamp", 1.0, 1.0)], false));
         world.add_component(b, player_of(vec![power_track("lamp", 7.0, 7.0)], false));
-        let order: Vec<Entity> = world.query::<(Entity, &AnimationPlayer)>().iter().map(|(e, _)| e).collect();
+        let order: Vec<Entity> = world
+            .query::<(Entity, &AnimationPlayer)>()
+            .iter()
+            .map(|(e, _)| e)
+            .collect();
         let last = *order.last().unwrap();
         let t1 = world.begin_change_frame(0);
         world.begin_change_frame(t1);
@@ -483,16 +575,29 @@ mod tests {
         assert_eq!(power(&world, lamp), if last == b { 7.0 } else { 1.0 });
         world.begin_change_frame(t1 + 1);
         keyed_animation_system(&mut world, 0.0);
-        let changed = world.query_filtered::<&Glow, gizmo_core::query::Changed<Glow>>().iter().count();
-        assert_eq!(changed, 0, "held at the winner's value, the field is not rewritten every frame");
+        let changed = world
+            .query_filtered::<&Glow, gizmo_core::query::Changed<Glow>>()
+            .iter()
+            .count();
+        assert_eq!(
+            changed, 0,
+            "held at the winner's value, the field is not rewritten every frame"
+        );
     }
 
     fn tint_track(target: &str, tint: gizmo_math::Vec4) -> Track {
-        Track::property(target, "Glow.tint", vec![0.0], Keyframes::Vector4(vec![tint])).expect("valid")
+        Track::property(
+            target,
+            "Glow.tint",
+            vec![0.0],
+            Keyframes::Vector4(vec![tint]),
+        )
+        .expect("valid")
     }
 
     fn alpha_track(target: &str, a: f32) -> Track {
-        Track::property(target, "Glow.tint.w", vec![0.0], Keyframes::Scalar(vec![a])).expect("valid")
+        Track::property(target, "Glow.tint.w", vec![0.0], Keyframes::Scalar(vec![a]))
+            .expect("valid")
     }
 
     /// A whole-vector track and a lane track on one field are one field: the later player wins
@@ -513,12 +618,20 @@ mod tests {
             world.add_component(b, Children(vec![lamp]));
             world.add_component(a, player_of(vec![], false));
             world.add_component(b, player_of(vec![], false));
-            let queried: Vec<Entity> = world.query::<(Entity, &AnimationPlayer)>().iter().map(|(e, _)| e).collect();
+            let queried: Vec<Entity> = world
+                .query::<(Entity, &AnimationPlayer)>()
+                .iter()
+                .map(|(e, _)| e)
+                .collect();
             assert_eq!(queried.len(), 2);
             let (first, last) = (queried[0], queried[1]);
             let whole = tint_track("lamp", Vec4::new(0.5, 0.5, 0.5, 1.0));
             let lane = alpha_track("lamp", 0.2);
-            let (early, late) = if lane_is_later { (whole, lane) } else { (lane, whole) };
+            let (early, late) = if lane_is_later {
+                (whole, lane)
+            } else {
+                (lane, whole)
+            };
             world.add_component(first, player_of(vec![early], false));
             world.add_component(last, player_of(vec![late], false));
 
@@ -526,13 +639,26 @@ mod tests {
             world.begin_change_frame(t1);
             keyed_animation_system(&mut world, 0.0);
             let tint = world.get::<Glow>(lamp).unwrap().tint;
-            let expected = if lane_is_later { Vec4::new(0.5, 0.5, 0.5, 0.2) } else { Vec4::new(0.5, 0.5, 0.5, 1.0) };
-            assert_eq!(tint, expected, "the later player wins (lane later: {lane_is_later})");
+            let expected = if lane_is_later {
+                Vec4::new(0.5, 0.5, 0.5, 0.2)
+            } else {
+                Vec4::new(0.5, 0.5, 0.5, 1.0)
+            };
+            assert_eq!(
+                tint, expected,
+                "the later player wins (lane later: {lane_is_later})"
+            );
 
             world.begin_change_frame(t1 + 1);
             keyed_animation_system(&mut world, 0.0);
-            let changed = world.query_filtered::<&Glow, gizmo_core::query::Changed<Glow>>().iter().count();
-            assert_eq!(changed, 0, "a held composition is not rewritten every frame (lane later: {lane_is_later})");
+            let changed = world
+                .query_filtered::<&Glow, gizmo_core::query::Changed<Glow>>()
+                .iter()
+                .count();
+            assert_eq!(
+                changed, 0,
+                "a held composition is not rewritten every frame (lane later: {lane_is_later})"
+            );
         }
     }
 
@@ -544,16 +670,23 @@ mod tests {
         world.insert_resource(glow_registry());
         let e = world.spawn();
         world.add_component(e, glow());
-        let red = Track::property("", "Glow.tint.x", vec![0.0], Keyframes::Scalar(vec![0.25])).unwrap();
+        let red =
+            Track::property("", "Glow.tint.x", vec![0.0], Keyframes::Scalar(vec![0.25])).unwrap();
         world.add_component(e, player_of(vec![red, alpha_track("", 0.5)], false));
         keyed_animation_system(&mut world, 0.0);
-        assert_eq!(world.get::<Glow>(e).unwrap().tint, Vec4::new(0.25, 1.0, 1.0, 0.5));
+        assert_eq!(
+            world.get::<Glow>(e).unwrap().tint,
+            Vec4::new(0.25, 1.0, 1.0, 0.5)
+        );
     }
 
     #[test]
     fn apply_translation_and_rotation_channels() {
         let mut t = Transform::default();
-        apply_interpolated(&mut t, InterpolatedValue::Translation(Vec3::new(5.0, 6.0, 7.0)));
+        apply_interpolated(
+            &mut t,
+            InterpolatedValue::Translation(Vec3::new(5.0, 6.0, 7.0)),
+        );
         assert_eq!(t.position, Vec3::new(5.0, 6.0, 7.0));
         apply_interpolated(&mut t, InterpolatedValue::None);
         assert_eq!(t.position, Vec3::new(5.0, 6.0, 7.0), "None is a no-op");

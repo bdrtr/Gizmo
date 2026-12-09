@@ -1,5 +1,5 @@
-use gizmo_core::Entity;
 use gizmo_core::input::Input;
+use gizmo_core::Entity;
 use gizmo_core::World;
 use mlua::prelude::*;
 use mlua::RegistryKey;
@@ -7,10 +7,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use tracing::{debug, error, info, trace, warn};
 
-
 /// Runs `edit` on the `T` of entity `id`, and returns the entity it edited. A command for an entity
 /// that is gone, or that has no `T`, is dropped — the second said so at trace level.
-fn edit<T: gizmo_core::component::Component>(world: &mut World, id: u32, command: &str, edit: impl FnOnce(&mut T)) -> Option<Entity> {
+fn edit<T: gizmo_core::component::Component>(
+    world: &mut World,
+    id: u32,
+    command: &str,
+    edit: impl FnOnce(&mut T),
+) -> Option<Entity> {
     let entity = world.entity(id)?;
     let mut components = world.query_mut::<&mut T>();
     let Some(mut component) = components.get_mut(entity) else {
@@ -22,7 +26,12 @@ fn edit<T: gizmo_core::component::Component>(world: &mut World, id: u32, command
 }
 
 /// Adds `component` to entity `id`; a command for an entity that is gone is dropped, at trace level.
-fn add_to<T: gizmo_core::component::Component>(world: &mut World, id: u32, command: &str, component: T) {
+fn add_to<T: gizmo_core::component::Component>(
+    world: &mut World,
+    id: u32,
+    command: &str,
+    component: T,
+) {
     match world.entity(id) {
         Some(e) => world.add_component(e, component),
         None => trace!(entity = %id, command, "[Scripting] entity bulunamadı, komut atlandı"),
@@ -31,7 +40,12 @@ fn add_to<T: gizmo_core::component::Component>(world: &mut World, id: u32, comma
 
 /// `ApplyForce` and `ApplyImpulse`: adds `delta(mass)` to the linear velocity of a body with a
 /// mass, giving it a `Velocity` first when it has none so the push is not lost, and wakes it.
-fn add_velocity(world: &mut World, id: u32, command: &str, delta: impl FnOnce(f32) -> gizmo_math::Vec3) {
+fn add_velocity(
+    world: &mut World,
+    id: u32,
+    command: &str,
+    delta: impl FnOnce(f32) -> gizmo_math::Vec3,
+) {
     use gizmo_physics_rigid::components::{RigidBody, Velocity};
     let Some(id) = world.entity(id) else { return };
     let Some(mass) = world.query::<&RigidBody>().get(id).map(|rb| rb.mass) else {
@@ -62,12 +76,21 @@ fn add_rigid_body(world: &mut World, id: u32, mass: f32, use_gravity: bool) {
         trace!(entity = %id, "[Scripting] AddRigidBody: entity bulunamadı, komut atlandı");
         return;
     };
-    world.add_component(e, gizmo_physics_rigid::components::RigidBody::new(mass, use_gravity));
-    if world.query::<&gizmo_physics_rigid::components::Velocity>().get(id).is_none() {
-        world.add_component(e, gizmo_physics_rigid::components::Velocity::new(gizmo_math::Vec3::ZERO));
+    world.add_component(
+        e,
+        gizmo_physics_rigid::components::RigidBody::new(mass, use_gravity),
+    );
+    if world
+        .query::<&gizmo_physics_rigid::components::Velocity>()
+        .get(id)
+        .is_none()
+    {
+        world.add_component(
+            e,
+            gizmo_physics_rigid::components::Velocity::new(gizmo_math::Vec3::ZERO),
+        );
     }
 }
-
 
 /// Wakes the body a script just wrote a velocity to.
 ///
@@ -155,10 +178,7 @@ impl std::fmt::Debug for ScriptEngine {
             .field("lua", &"<Lua VM>")
             .field("loaded_scripts", &self.loaded_scripts.keys())
             .field("elapsed_time", &self.elapsed_time)
-            .field(
-                "queued_commands",
-                &self.command_queue.len(),
-            )
+            .field("queued_commands", &self.command_queue.len())
             .field(
                 "queued_logs",
                 &self.log_queue.lock().map(|q| q.len()).unwrap_or(0),
@@ -532,7 +552,10 @@ impl ScriptEngine {
 
         // Replace existing key if it exists to free old memory
         if let Some((_, old_key)) = self.loaded_scripts.insert(path.to_string(), (content, key)) {
-            debug!(path, "[Scripting] Var olan script değiştirildi (hot-reload), eski sürüm boşaltılıyor");
+            debug!(
+                path,
+                "[Scripting] Var olan script değiştirildi (hot-reload), eski sürüm boşaltılıyor"
+            );
             // Eskiden `let _ =` ile sessizce yutuluyordu; başarısızlık Lua registry
             // belleğini sızdırır. Davranış aynı (yine yok say) ama artık en azından loglanır.
             if let Err(e) = self.lua.remove_registry_value(old_key) {
@@ -540,7 +563,11 @@ impl ScriptEngine {
             }
         }
 
-        info!(path, bytes = byte_len, "🔧 [Scripting] Script yüklendi ve izole edildi");
+        info!(
+            path,
+            bytes = byte_len,
+            "🔧 [Scripting] Script yüklendi ve izole edildi"
+        );
         Ok(())
     }
 
@@ -663,7 +690,6 @@ impl ScriptEngine {
         out
     }
 
-
     /// A global of the script loaded from `script_path` — what a game's own code reads to show
     /// a script's state: a score on the HUD, a phase to branch on. `None` when the script is not
     /// loaded, the name is unset, or the value is not a number, boolean or string.
@@ -691,8 +717,16 @@ impl ScriptEngine {
     ///
     /// # Errors
     /// When the script is not loaded.
-    pub fn set_global(&mut self, script_path: &str, name: &str, value: ScriptValue) -> Result<(), String> {
-        let (_, key) = self.loaded_scripts.get(script_path).ok_or_else(|| format!("{script_path} is not loaded"))?;
+    pub fn set_global(
+        &mut self,
+        script_path: &str,
+        name: &str,
+        value: ScriptValue,
+    ) -> Result<(), String> {
+        let (_, key) = self
+            .loaded_scripts
+            .get(script_path)
+            .ok_or_else(|| format!("{script_path} is not loaded"))?;
         let env: mlua::Table = self.lua.registry_value(key).map_err(|e| e.to_string())?;
         match value {
             ScriptValue::Num(n) => env.set(name, n),
@@ -762,7 +796,11 @@ impl ScriptEngine {
         properties: &std::collections::BTreeMap<String, ScriptValue>,
     ) -> Result<bool, String> {
         let Some((_, key)) = self.loaded_scripts.get(script_path) else {
-            trace!(entity_id, script_path, "[Scripting] init_entity: script yüklü değil, sonraya kaldı");
+            trace!(
+                entity_id,
+                script_path,
+                "[Scripting] init_entity: script yüklü değil, sonraya kaldı"
+            );
             return Ok(false);
         };
         let env: mlua::Table = self.lua.registry_value(key).map_err(|e| e.to_string())?;
@@ -794,13 +832,20 @@ impl ScriptEngine {
                     .map_err(|e| self.hook_error("on_entity_update", entity_id, script_path, &e))?;
             }
         } else {
-            trace!(entity_id, script_path, "[Scripting] update_entity: script yüklü değil, atlandı");
+            trace!(
+                entity_id,
+                script_path,
+                "[Scripting] update_entity: script yüklü değil, atlandı"
+            );
         }
         Ok(())
     }
 
     /// An entity's property overrides, as the Lua table its hooks take as `props`.
-    fn props_table(&self, properties: &std::collections::BTreeMap<String, ScriptValue>) -> Result<mlua::Table, String> {
+    fn props_table(
+        &self,
+        properties: &std::collections::BTreeMap<String, ScriptValue>,
+    ) -> Result<mlua::Table, String> {
         let props = self.lua.create_table().map_err(|e| e.to_string())?;
         for (name, value) in properties {
             let set = match value {
@@ -815,11 +860,17 @@ impl ScriptEngine {
 
     /// Calls a per-entity hook; with the world, `entity.spawn` returns the new id and
     /// `physics.ground_at` answers during the call.
-    fn call_hook(&self, world: Option<&World>, call: impl FnOnce() -> mlua::Result<()>) -> mlua::Result<()> {
+    fn call_hook(
+        &self,
+        world: Option<&World>,
+        call: impl FnOnce() -> mlua::Result<()>,
+    ) -> mlua::Result<()> {
         match world {
             Some(world) => {
                 let (lua, queue) = (&self.lua, &self.command_queue);
-                api_physics::with_call_time_queries(lua, world, || api_entity::with_spawn_ids(lua, world, queue, call))
+                api_physics::with_call_time_queries(lua, world, || {
+                    api_entity::with_spawn_ids(lua, world, queue, call)
+                })
             }
             None => call(),
         }
@@ -858,7 +909,12 @@ impl ScriptEngine {
     /// Applies one command to the World, or hands it back (`Some`) when it is not this crate's to
     /// apply: the scene, dialogue, race, camera and vehicle commands, which the host flushing them
     /// applies. A command for an entity that is gone is dropped.
-    fn apply_command(&self, world: &mut World, cmd: ScriptCommand, dt: f32) -> Option<ScriptCommand> {
+    fn apply_command(
+        &self,
+        world: &mut World,
+        cmd: ScriptCommand,
+        dt: f32,
+    ) -> Option<ScriptCommand> {
         use gizmo_physics_core::components::FighterController;
         use gizmo_physics_core::Transform;
         use gizmo_physics_rigid::components::Velocity;
@@ -878,7 +934,9 @@ impl ScriptEngine {
                 }
             }
             ScriptCommand::SetAngularVelocity(id, ang_vel) => {
-                if let Some(e) = edit::<Velocity>(world, id, "SetAngularVelocity", |v| v.angular = ang_vel) {
+                if let Some(e) =
+                    edit::<Velocity>(world, id, "SetAngularVelocity", |v| v.angular = ang_vel)
+                {
                     wake_after_velocity_write(world, e);
                 }
             }
@@ -888,14 +946,32 @@ impl ScriptEngine {
             ScriptCommand::ApplyImpulse(id, impulse) => {
                 add_velocity(world, id, "ApplyImpulse", |mass| impulse * (1.0 / mass));
             }
-            ScriptCommand::AddRigidBody { id, mass, use_gravity } => add_rigid_body(world, id, mass, use_gravity),
+            ScriptCommand::AddRigidBody {
+                id,
+                mass,
+                use_gravity,
+            } => add_rigid_body(world, id, mass, use_gravity),
             ScriptCommand::AddBoxCollider { id, hx, hy, hz } => {
-                add_to(world, id, "AddBoxCollider", gizmo_physics_core::Collider::aabb(gizmo_math::Vec3::new(hx, hy, hz)));
+                add_to(
+                    world,
+                    id,
+                    "AddBoxCollider",
+                    gizmo_physics_core::Collider::aabb(gizmo_math::Vec3::new(hx, hy, hz)),
+                );
             }
             ScriptCommand::AddSphereCollider { id, radius } => {
-                add_to(world, id, "AddSphereCollider", gizmo_physics_core::Collider::sphere(radius));
+                add_to(
+                    world,
+                    id,
+                    "AddSphereCollider",
+                    gizmo_physics_core::Collider::sphere(radius),
+                );
             }
-            ScriptCommand::SetColliderMaterial { id, friction, restitution } => {
+            ScriptCommand::SetColliderMaterial {
+                id,
+                friction,
+                restitution,
+            } => {
                 edit::<gizmo_physics_core::Collider>(world, id, "SetColliderMaterial", |c| {
                     if friction.is_finite() {
                         let f = friction.max(0.0);
@@ -914,7 +990,6 @@ impl ScriptEngine {
             // dependency of this crate — adding one to reach three commands is the wrong trade,
             // and the host that flushes these does have it. So they fall through to `unhandled`
             // like everything else this crate cannot apply itself, and the host is told.
-
             ScriptCommand::SpawnEntity { name, position } => {
                 let entity = world.spawn();
                 world.add_component(entity, gizmo_core::EntityName::new(&name));
@@ -927,13 +1002,22 @@ impl ScriptEngine {
                     q.push(("info".to_string(), msg));
                 }
             }
-            ScriptCommand::SpawnPrefab { name, prefab_type, position } => {
+            ScriptCommand::SpawnPrefab {
+                name,
+                prefab_type,
+                position,
+            } => {
                 let entity = world.spawn();
                 world.add_component(entity, gizmo_core::EntityName::new(&name));
                 world.add_component(entity, Transform::new(position));
                 world.add_component(entity, gizmo_core::PrefabRequest(prefab_type.clone()));
             }
-            ScriptCommand::SpawnReserved { entity, name, position, prefab } => {
+            ScriptCommand::SpawnReserved {
+                entity,
+                name,
+                position,
+                prefab,
+            } => {
                 // Freed between the reservation and now (a `destroy` queued before this
                 // flush cannot do it — it comes after in the queue — but a host could).
                 if !world.is_alive(entity) {
@@ -962,35 +1046,70 @@ impl ScriptEngine {
             ScriptCommand::SetEntityName(id, name) => {
                 edit::<gizmo_core::EntityName>(world, id, "SetEntityName", |n| n.0 = name);
             }
-            ScriptCommand::PlayAnimation { id, name, blend, loop_anim } => {
-                edit::<gizmo_animation::skeletal::AnimationPlayer>(world, id, "PlayAnimation", |player| {
-                    player.play_animation_by_name(&name, blend, loop_anim);
-                });
+            ScriptCommand::PlayAnimation {
+                id,
+                name,
+                blend,
+                loop_anim,
+            } => {
+                edit::<gizmo_animation::skeletal::AnimationPlayer>(
+                    world,
+                    id,
+                    "PlayAnimation",
+                    |player| {
+                        player.play_animation_by_name(&name, blend, loop_anim);
+                    },
+                );
             }
             ScriptCommand::SetAnimationSpeed(id, speed) => {
-                edit::<gizmo_animation::skeletal::AnimationPlayer>(world, id, "SetAnimationSpeed", |player| player.speed = speed);
+                edit::<gizmo_animation::skeletal::AnimationPlayer>(
+                    world,
+                    id,
+                    "SetAnimationSpeed",
+                    |player| player.speed = speed,
+                );
             }
             ScriptCommand::AddNavAgent(id) => {
-                add_to(world, id, "AddNavAgent", gizmo_ai::components::NavAgent::default());
+                add_to(
+                    world,
+                    id,
+                    "AddNavAgent",
+                    gizmo_ai::components::NavAgent::default(),
+                );
             }
             ScriptCommand::SetAiTarget(id, target) => {
-                edit::<gizmo_ai::components::NavAgent>(world, id, "SetAiTarget", |agent| agent.set_target(target));
+                edit::<gizmo_ai::components::NavAgent>(world, id, "SetAiTarget", |agent| {
+                    agent.set_target(target)
+                });
             }
             ScriptCommand::ClearAiTarget(id) => {
                 // Must clear the TARGET, not just the path — clearing only the path leaves target
                 // set, so ai_navigation_system recomputes and keeps going.
-                edit::<gizmo_ai::components::NavAgent>(world, id, "ClearAiTarget", |agent| agent.clear_target());
+                edit::<gizmo_ai::components::NavAgent>(world, id, "ClearAiTarget", |agent| {
+                    agent.clear_target()
+                });
             }
-            ScriptCommand::SetFighterMove { id, name, startup, active, recovery, damage, hitstun, hitstop } => {
+            ScriptCommand::SetFighterMove {
+                id,
+                name,
+                startup,
+                active,
+                recovery,
+                damage,
+                hitstun,
+                hitstop,
+            } => {
                 edit::<FighterController>(world, id, "SetFighterMove", |fighter| {
-                    let mut frame_data = gizmo_physics_core::components::fighter::FrameData::default();
+                    let mut frame_data =
+                        gizmo_physics_core::components::fighter::FrameData::default();
                     frame_data.startup = startup;
                     frame_data.active = active;
                     frame_data.recovery = recovery;
                     frame_data.damage = damage;
                     frame_data.hitstun = hitstun;
                     frame_data.hitstop = hitstop;
-                    let mut combat_move = gizmo_physics_core::components::fighter::CombatMove::default();
+                    let mut combat_move =
+                        gizmo_physics_core::components::fighter::CombatMove::default();
                     combat_move.name = name;
                     combat_move.frame_data = frame_data;
                     // `start_move`, not three assignments: it also forgets who the previous move
@@ -999,13 +1118,19 @@ impl ScriptEngine {
                 });
             }
             ScriptCommand::SetFighterHealth(id, health) => {
-                edit::<FighterController>(world, id, "SetFighterHealth", |fighter| fighter.health = health);
+                edit::<FighterController>(world, id, "SetFighterHealth", |fighter| {
+                    fighter.health = health
+                });
             }
             ScriptCommand::ApplyHitstop(id, frames) => {
-                edit::<FighterController>(world, id, "ApplyHitstop", |fighter| fighter.apply_hitstop(frames));
+                edit::<FighterController>(world, id, "ApplyHitstop", |fighter| {
+                    fighter.apply_hitstop(frames)
+                });
             }
             ScriptCommand::ApplyHitstun(id, frames) => {
-                edit::<FighterController>(world, id, "ApplyHitstun", |fighter| fighter.apply_hitstun(frames));
+                edit::<FighterController>(world, id, "ApplyHitstun", |fighter| {
+                    fighter.apply_hitstun(frames)
+                });
             }
             // The scene, dialogue, race and camera commands used to be matched here by an
             // arm whose body was empty and whose comment said they would "already appear in
@@ -1151,17 +1276,34 @@ mod tests {
         engine.update(&world, &Input::default(), 0.016).unwrap();
         engine.flush_commands(&mut world, 0.016);
         let Some(ScriptValue::Num(id)) = engine.get_global(&path, "made") else {
-            panic!("entity.spawn returned {:?}", engine.get_global(&path, "made"));
+            panic!(
+                "entity.spawn returned {:?}",
+                engine.get_global(&path, "made")
+            );
         };
         let id = world.entity(id as u32).expect("the script's entity");
-        assert_eq!(world.query::<&gizmo_core::EntityName>().get(id).map(|n| n.0.clone()).as_deref(), Some("kutu"));
         assert_eq!(
-            world.query::<&gizmo_physics_core::Transform>().get(id).map(|t| t.position),
+            world
+                .query::<&gizmo_core::EntityName>()
+                .get(id)
+                .map(|n| n.0.clone())
+                .as_deref(),
+            Some("kutu")
+        );
+        assert_eq!(
+            world
+                .query::<&gizmo_physics_core::Transform>()
+                .get(id)
+                .map(|t| t.position),
             Some(Vec3::new(4.0, 5.0, 6.0)),
             "the position set right after the spawn did not reach it"
         );
         assert_eq!(
-            world.query::<&gizmo_core::component::MeshSource>().get(id).map(|m| m.0.clone()).as_deref(),
+            world
+                .query::<&gizmo_core::component::MeshSource>()
+                .get(id)
+                .map(|m| m.0.clone())
+                .as_deref(),
             Some("sphere")
         );
         std::fs::remove_dir_all(&dir).ok();
@@ -1176,12 +1318,29 @@ mod tests {
             "function on_entity_update(id, dt, props)\n  got = entity.spawn('anahtar', 0, 0, 0)\nend\n",
         );
         let mut world = World::new();
-        engine.update_entity(7, &path, 0.016, &Default::default()).unwrap();
-        assert_eq!(engine.get_global(&path, "got"), None, "without the world there is no id to give");
-        engine.update_entity_in(&world, 7, &path, 0.016, &Default::default()).unwrap();
+        engine
+            .update_entity(7, &path, 0.016, &Default::default())
+            .unwrap();
+        assert_eq!(
+            engine.get_global(&path, "got"),
+            None,
+            "without the world there is no id to give"
+        );
+        engine
+            .update_entity_in(&world, 7, &path, 0.016, &Default::default())
+            .unwrap();
         engine.flush_commands(&mut world, 0.016);
-        let Some(ScriptValue::Num(id)) = engine.get_global(&path, "got") else { panic!("no id from on_entity_update") };
-        assert_eq!(world.query::<&gizmo_core::EntityName>().get(world.entity(id as u32).unwrap()).map(|n| n.0.clone()).as_deref(), Some("anahtar"));
+        let Some(ScriptValue::Num(id)) = engine.get_global(&path, "got") else {
+            panic!("no id from on_entity_update")
+        };
+        assert_eq!(
+            world
+                .query::<&gizmo_core::EntityName>()
+                .get(world.entity(id as u32).unwrap())
+                .map(|n| n.0.clone())
+                .as_deref(),
+            Some("anahtar")
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1195,8 +1354,17 @@ mod tests {
         let mut world = World::new();
         engine.update(&world, &Input::default(), 0.016).unwrap();
         engine.flush_commands(&mut world, 0.016);
-        let Some(ScriptValue::Num(id)) = engine.get_global(&path, "made") else { panic!("no id") };
-        assert_eq!(world.query::<&gizmo_core::PrefabRequest>().get(world.entity(id as u32).unwrap()).map(|r| r.0.clone()).as_deref(), Some("crate.prefab"));
+        let Some(ScriptValue::Num(id)) = engine.get_global(&path, "made") else {
+            panic!("no id")
+        };
+        assert_eq!(
+            world
+                .query::<&gizmo_core::PrefabRequest>()
+                .get(world.entity(id as u32).unwrap())
+                .map(|r| r.0.clone())
+                .as_deref(),
+            Some("crate.prefab")
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1209,12 +1377,22 @@ mod tests {
         );
         let world = World::new();
         engine.update(&world, &Input::default(), 0.016).unwrap();
-        assert_eq!(engine.get_global(&path, "score"), Some(ScriptValue::Num(1.0)));
-        engine.set_global(&path, "FAST", ScriptValue::Bool(true)).unwrap();
+        assert_eq!(
+            engine.get_global(&path, "score"),
+            Some(ScriptValue::Num(1.0))
+        );
+        engine
+            .set_global(&path, "FAST", ScriptValue::Bool(true))
+            .unwrap();
         engine.update(&world, &Input::default(), 0.016).unwrap();
-        assert_eq!(engine.get_global(&path, "score"), Some(ScriptValue::Num(11.0)));
+        assert_eq!(
+            engine.get_global(&path, "score"),
+            Some(ScriptValue::Num(11.0))
+        );
         assert_eq!(engine.get_global(&path, "missing"), None);
-        assert!(engine.set_global("not/loaded.lua", "x", ScriptValue::Num(1.0)).is_err());
+        assert!(engine
+            .set_global("not/loaded.lua", "x", ScriptValue::Num(1.0))
+            .is_err());
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1229,7 +1407,9 @@ mod tests {
         let mut world = World::new();
         engine.update(&world, &Input::default(), 0.016).unwrap();
         let back = engine.flush_commands(&mut world, 0.016);
-        let Some(ScriptValue::Num(id)) = engine.get_global(&path, "made") else { panic!("no id") };
+        let Some(ScriptValue::Num(id)) = engine.get_global(&path, "made") else {
+            panic!("no id")
+        };
         assert!(
             back.iter().any(|c| matches!(c, ScriptCommand::SetColor(i, v) if *i == id as u32 && *v == gizmo_math::Vec4::new(0.1, 0.2, 0.3, 1.0))),
             "{back:?}"
@@ -1251,8 +1431,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a_writer.lua");
         let b = dir.join("b_reader.lua");
-        std::fs::write(&a, "function on_update(c)\n  _G.LEAK = 'from-a'\n  IMPLICIT = 'also-a'\nend\n")
-            .unwrap();
+        std::fs::write(
+            &a,
+            "function on_update(c)\n  _G.LEAK = 'from-a'\n  IMPLICIT = 'also-a'\nend\n",
+        )
+        .unwrap();
         std::fs::write(
             &b,
             "function on_update(c)\n  print('LEAK=' .. tostring(_G.LEAK))\n  print('IMPLICIT=' .. tostring(IMPLICIT))\nend\n",
@@ -1262,12 +1445,20 @@ mod tests {
         let mut engine = ScriptEngine::new().unwrap();
         engine.load_script(a.to_str().unwrap()).unwrap();
         engine.load_script(b.to_str().unwrap()).unwrap();
-        engine.update(&World::new(), &Input::default(), 0.016).unwrap();
+        engine
+            .update(&World::new(), &Input::default(), 0.016)
+            .unwrap();
 
         let log = engine.log_queue.lock().unwrap().clone();
         let said = |needle: &str| log.iter().any(|(_, m)| m.contains(needle));
-        assert!(said("LEAK=nil"), "`_G.X` from one script reached another: {log:?}");
-        assert!(said("IMPLICIT=nil"), "an implicit global reached another script: {log:?}");
+        assert!(
+            said("LEAK=nil"),
+            "`_G.X` from one script reached another: {log:?}"
+        );
+        assert!(
+            said("IMPLICIT=nil"),
+            "an implicit global reached another script: {log:?}"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1287,13 +1478,24 @@ mod tests {
 
         let mut engine = ScriptEngine::new().unwrap();
         engine.load_script(path.to_str().unwrap()).unwrap();
-        engine.update(&World::new(), &Input::default(), 0.016).unwrap();
+        engine
+            .update(&World::new(), &Input::default(), 0.016)
+            .unwrap();
 
         let log = engine.log_queue.lock().unwrap().clone();
         let said = |needle: &str| log.iter().any(|(_, m)| m.contains(needle));
-        assert!(said("mine=5"), "a script's own `_G` write must be visible to itself: {log:?}");
-        assert!(said("api=true"), "the engine API must still resolve through `_G`: {log:?}");
-        assert!(said("std=xx"), "the Lua standard library must still resolve: {log:?}");
+        assert!(
+            said("mine=5"),
+            "a script's own `_G` write must be visible to itself: {log:?}"
+        );
+        assert!(
+            said("api=true"),
+            "the engine API must still resolve through `_G`: {log:?}"
+        );
+        assert!(
+            said("std=xx"),
+            "the Lua standard library must still resolve: {log:?}"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1329,8 +1531,13 @@ mod tests {
         engine.load_script(b.to_str().unwrap()).unwrap();
 
         // The vandal's own frame fails — loudly, with the reason — and the victim's does not.
-        let err = engine.update(&World::new(), &Input::default(), 0.016).unwrap_err();
-        assert!(err.contains("read-only"), "expected a read-only refusal, got: {err}");
+        let err = engine
+            .update(&World::new(), &Input::default(), 0.016)
+            .unwrap_err();
+        assert!(
+            err.contains("read-only"),
+            "expected a read-only refusal, got: {err}"
+        );
 
         let log = engine.log_queue.lock().unwrap().clone();
         assert!(
@@ -1392,8 +1599,15 @@ mod tests {
                 .unwrap_or_else(|| panic!("no `{k}` line in {log:?}"))
         };
         let on_slab: f32 = line("on_slab=").parse().expect("a height over the slab");
-        assert!((on_slab - 2.0).abs() < 0.01, "expected the slab top at 2.0, got {on_slab}");
-        assert_eq!(line("off_slab="), "nil", "no floor there must read as nil, not as zero");
+        assert!(
+            (on_slab - 2.0).abs() < 0.01,
+            "expected the slab top at 2.0, got {on_slab}"
+        );
+        assert_eq!(
+            line("off_slab="),
+            "nil",
+            "no floor there must read as nil, not as zero"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1440,8 +1654,14 @@ mod tests {
         let err = engine.update(&world, &input, 0.016).unwrap_err();
         let took = started.elapsed();
 
-        assert!(err.contains("instruction budget"), "unexpected error: {err}");
-        assert!(took.as_secs() < 5, "the guard took {took:?} — that is a hang with extra steps");
+        assert!(
+            err.contains("instruction budget"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            took.as_secs() < 5,
+            "the guard took {took:?} — that is a hang with extra steps"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1454,11 +1674,18 @@ mod tests {
         // `a_` sorts before `b_`, and the script map is ordered by path, so the runaway runs first.
         let runaway = dir.join("a_runaway.lua");
         let neighbour = dir.join("b_neighbour.lua");
-        std::fs::write(&runaway, "function on_update(ctx)\n  while true do end\nend\n").unwrap();
+        std::fs::write(
+            &runaway,
+            "function on_update(ctx)\n  while true do end\nend\n",
+        )
+        .unwrap();
         // Observable through the log queue rather than a new accessor: `print` already routes
         // into it, so the test needs no API the engine would not otherwise have.
-        std::fs::write(&neighbour, "function on_update(ctx)\n  print('neighbour ran')\nend\n")
-            .unwrap();
+        std::fs::write(
+            &neighbour,
+            "function on_update(ctx)\n  print('neighbour ran')\nend\n",
+        )
+        .unwrap();
 
         let mut engine = ScriptEngine::new().unwrap();
         engine.set_instruction_budget(200_000);
@@ -1468,7 +1695,10 @@ mod tests {
         let world = World::new();
         let input = Input::default();
         let err = engine.update(&world, &input, 0.016).unwrap_err();
-        assert!(err.contains("instruction budget"), "unexpected error: {err}");
+        assert!(
+            err.contains("instruction budget"),
+            "unexpected error: {err}"
+        );
 
         let logged = engine
             .log_queue
@@ -1498,7 +1728,9 @@ mod tests {
         engine.set_instruction_budget(500_000_000);
         engine.load_script(path.to_str().unwrap()).unwrap();
 
-        let err = engine.update(&World::new(), &Input::default(), 0.016).unwrap_err();
+        let err = engine
+            .update(&World::new(), &Input::default(), 0.016)
+            .unwrap_err();
         assert!(
             err.to_lowercase().contains("memory"),
             "expected a memory error, got: {err}"
@@ -1538,8 +1770,11 @@ mod tests {
             .join("gizmo_on_update_test.lua")
             .to_string_lossy()
             .into_owned();
-        std::fs::write(&path, "function on_update(ctx)\n  entity.spawn(\"bullet\", 0, 0, 0)\nend\n")
-            .unwrap();
+        std::fs::write(
+            &path,
+            "function on_update(ctx)\n  entity.spawn(\"bullet\", 0, 0, 0)\nend\n",
+        )
+        .unwrap();
         engine.load_script(&path).expect("load_script");
 
         let before = engine.command_queue().len();
@@ -1565,9 +1800,10 @@ mod tests {
         // Kasıtlı olarak Velocity EKLENMEDİ.
         assert!(world.query::<&Velocity>().get(entity).is_none());
 
-        engine
-            .command_queue()
-            .push(ScriptCommand::ApplyForce(entity.id(), Vec3::new(4.0, 0.0, 0.0)));
+        engine.command_queue().push(ScriptCommand::ApplyForce(
+            entity.id(),
+            Vec3::new(4.0, 0.0, 0.0),
+        ));
 
         let dt = 0.5_f32;
         engine.flush_commands(&mut world, dt);
@@ -1577,7 +1813,11 @@ mod tests {
             .get(entity)
             .expect("Velocity ApplyForce tarafından oluşturulmalıydı");
         // accel = force/mass = 4/2 = 2; dv = accel*dt = 2*0.5 = 1.0
-        assert!((v.linear.x - 1.0).abs() < 1e-5, "x hızı yanlış: {}", v.linear.x);
+        assert!(
+            (v.linear.x - 1.0).abs() < 1e-5,
+            "x hızı yanlış: {}",
+            v.linear.x
+        );
     }
 
     /// Regression: with a RigidBody but no Velocity, ApplyImpulse must not vanish silently — a
@@ -1591,9 +1831,10 @@ mod tests {
         world.add_component(entity, RigidBody::new(2.0, false));
         assert!(world.query::<&Velocity>().get(entity).is_none());
 
-        engine
-            .command_queue()
-            .push(ScriptCommand::ApplyImpulse(entity.id(), Vec3::new(6.0, 0.0, 0.0)));
+        engine.command_queue().push(ScriptCommand::ApplyImpulse(
+            entity.id(),
+            Vec3::new(6.0, 0.0, 0.0),
+        ));
 
         engine.flush_commands(&mut world, 0.016);
 
@@ -1602,7 +1843,11 @@ mod tests {
             .get(entity)
             .expect("Velocity ApplyImpulse tarafından oluşturulmalıydı");
         // dv = impulse/mass = 6/2 = 3.0 (dt'den bağımsız)
-        assert!((v.linear.x - 3.0).abs() < 1e-5, "x hızı yanlış: {}", v.linear.x);
+        assert!(
+            (v.linear.x - 3.0).abs() < 1e-5,
+            "x hızı yanlış: {}",
+            v.linear.x
+        );
     }
 
     /// The Transform write commands (SetPosition/SetScale/SetRotation) must apply to an
@@ -1615,9 +1860,17 @@ mod tests {
         world.add_component(e, Transform::new(Vec3::ZERO));
         let id = e;
 
-        engine.command_queue().push(ScriptCommand::SetPosition(id.id(), Vec3::new(1.0, 2.0, 3.0)));
-        engine.command_queue().push(ScriptCommand::SetScale(id.id(), Vec3::new(2.0, 4.0, 8.0)));
-        engine.command_queue().push(ScriptCommand::SetRotation(id.id(), Quat::from_xyzw(1.0, 0.0, 0.0, 0.0)));
+        engine.command_queue().push(ScriptCommand::SetPosition(
+            id.id(),
+            Vec3::new(1.0, 2.0, 3.0),
+        ));
+        engine
+            .command_queue()
+            .push(ScriptCommand::SetScale(id.id(), Vec3::new(2.0, 4.0, 8.0)));
+        engine.command_queue().push(ScriptCommand::SetRotation(
+            id.id(),
+            Quat::from_xyzw(1.0, 0.0, 0.0, 0.0),
+        ));
         engine.flush_commands(&mut world, 0.016);
 
         let transforms = world.query::<&Transform>();
@@ -1636,8 +1889,16 @@ mod tests {
         world.add_component(e, Velocity::new(Vec3::ZERO));
         let id = e;
 
-        engine.command_queue().push(ScriptCommand::SetVelocity(id.id(), Vec3::new(3.0, 0.0, -2.0)));
-        engine.command_queue().push(ScriptCommand::SetAngularVelocity(id.id(), Vec3::new(0.0, 1.0, 0.0)));
+        engine.command_queue().push(ScriptCommand::SetVelocity(
+            id.id(),
+            Vec3::new(3.0, 0.0, -2.0),
+        ));
+        engine
+            .command_queue()
+            .push(ScriptCommand::SetAngularVelocity(
+                id.id(),
+                Vec3::new(0.0, 1.0, 0.0),
+            ));
         engine.flush_commands(&mut world, 0.016);
 
         let vels = world.query::<&Velocity>();
@@ -1656,7 +1917,10 @@ mod tests {
         world.add_component(e, RigidBody::new(0.0, false));
         let id = e;
 
-        engine.command_queue().push(ScriptCommand::ApplyForce(id.id(), Vec3::new(100.0, 0.0, 0.0)));
+        engine.command_queue().push(ScriptCommand::ApplyForce(
+            id.id(),
+            Vec3::new(100.0, 0.0, 0.0),
+        ));
         engine.flush_commands(&mut world, 0.016);
 
         assert!(
@@ -1675,8 +1939,12 @@ mod tests {
         world.add_component(e, Velocity::new(Vec3::ZERO));
         let id = e;
 
-        engine.command_queue().push(ScriptCommand::ApplyForce(id.id(), Vec3::new(4.0, 0.0, 0.0)));
-        engine.command_queue().push(ScriptCommand::ApplyForce(id.id(), Vec3::new(0.0, 6.0, 0.0)));
+        engine
+            .command_queue()
+            .push(ScriptCommand::ApplyForce(id.id(), Vec3::new(4.0, 0.0, 0.0)));
+        engine
+            .command_queue()
+            .push(ScriptCommand::ApplyForce(id.id(), Vec3::new(0.0, 6.0, 0.0)));
         engine.flush_commands(&mut world, 0.5);
 
         let vels = world.query::<&Velocity>();
@@ -1694,7 +1962,11 @@ mod tests {
         let e = world.spawn();
         let id = e;
 
-        engine.command_queue().push(ScriptCommand::AddRigidBody { id: id.id(), mass: 3.0, use_gravity: true });
+        engine.command_queue().push(ScriptCommand::AddRigidBody {
+            id: id.id(),
+            mass: 3.0,
+            use_gravity: true,
+        });
         engine.flush_commands(&mut world, 0.016);
 
         let rbs = world.query::<&RigidBody>();
@@ -1715,8 +1987,18 @@ mod tests {
         let e_sphere = world.spawn();
         let (bid, sid) = (e_box.id(), e_sphere.id());
 
-        engine.command_queue().push(ScriptCommand::AddBoxCollider { id: bid, hx: 1.0, hy: 2.0, hz: 3.0 });
-        engine.command_queue().push(ScriptCommand::AddSphereCollider { id: sid, radius: 4.0 });
+        engine.command_queue().push(ScriptCommand::AddBoxCollider {
+            id: bid,
+            hx: 1.0,
+            hy: 2.0,
+            hz: 3.0,
+        });
+        engine
+            .command_queue()
+            .push(ScriptCommand::AddSphereCollider {
+                id: sid,
+                radius: 4.0,
+            });
         engine.flush_commands(&mut world, 0.016);
 
         let cols = world.query::<&Collider>();
@@ -1737,14 +2019,45 @@ mod tests {
         let mut engine = ScriptEngine::new().unwrap();
         let world = World::new();
         let none = Default::default();
-        assert_eq!(engine.init_entity_in(&world, 1, "absent.lua", &none), Ok(false));
-        engine.load_script_source("plain.lua", "function on_entity_update(id, dt, props) end".into()).unwrap();
-        assert_eq!(engine.init_entity_in(&world, 1, "plain.lua", &none), Ok(true), "no on_init is nothing to wait for");
-        engine.load_script_source("count.lua", "n = 0\nfunction on_init(id, props) n = n + id end".into()).unwrap();
-        assert_eq!(engine.init_entity_in(&world, 5, "count.lua", &none), Ok(true));
-        assert_eq!(engine.eval_number("count.lua", "n"), Some(5.0), "on_init ran with the entity's id");
-        engine.load_script_source("bad.lua", "function on_init(id, props) error('boom') end".into()).unwrap();
-        let err = engine.init_entity_in(&world, 1, "bad.lua", &none).unwrap_err();
+        assert_eq!(
+            engine.init_entity_in(&world, 1, "absent.lua", &none),
+            Ok(false)
+        );
+        engine
+            .load_script_source(
+                "plain.lua",
+                "function on_entity_update(id, dt, props) end".into(),
+            )
+            .unwrap();
+        assert_eq!(
+            engine.init_entity_in(&world, 1, "plain.lua", &none),
+            Ok(true),
+            "no on_init is nothing to wait for"
+        );
+        engine
+            .load_script_source(
+                "count.lua",
+                "n = 0\nfunction on_init(id, props) n = n + id end".into(),
+            )
+            .unwrap();
+        assert_eq!(
+            engine.init_entity_in(&world, 5, "count.lua", &none),
+            Ok(true)
+        );
+        assert_eq!(
+            engine.eval_number("count.lua", "n"),
+            Some(5.0),
+            "on_init ran with the entity's id"
+        );
+        engine
+            .load_script_source(
+                "bad.lua",
+                "function on_init(id, props) error('boom') end".into(),
+            )
+            .unwrap();
+        let err = engine
+            .init_entity_in(&world, 1, "bad.lua", &none)
+            .unwrap_err();
         assert!(err.contains("on_init") && err.contains("boom"), "{err}");
     }
 
@@ -1766,17 +2079,43 @@ mod tests {
         engine.flush_commands(&mut world, 0.016);
         let cols = world.query::<&Collider>();
         let ball = cols.get(e).expect("the sphere").material;
-        assert_eq!((ball.static_friction, ball.dynamic_friction, ball.restitution), (0.0, 0.0, 1.0));
+        assert_eq!(
+            (
+                ball.static_friction,
+                ball.dynamic_friction,
+                ball.restitution
+            ),
+            (0.0, 0.0, 1.0)
+        );
         let block = cols.get(other).expect("the box").material;
         let default = Collider::sphere(1.0).material.restitution;
-        assert_eq!(block.restitution, default, "a NaN drops the command: the box keeps its default material");
+        assert_eq!(
+            block.restitution, default,
+            "a NaN drops the command: the box keeps its default material"
+        );
         let mut clamp = ScriptEngine::new().unwrap();
-        clamp.load_script_source("c.lua", format!("function on_update(dt) physics.set_material({}, -2.0, 3.0) end", other.id())).unwrap();
+        clamp
+            .load_script_source(
+                "c.lua",
+                format!(
+                    "function on_update(dt) physics.set_material({}, -2.0, 3.0) end",
+                    other.id()
+                ),
+            )
+            .unwrap();
         drop(cols);
         clamp.update(&world, &Input::default(), 0.016).unwrap();
         clamp.flush_commands(&mut world, 0.016);
-        let block = world.query::<&Collider>().get(other).expect("the box").material;
-        assert_eq!((block.dynamic_friction, block.restitution), (0.0, 1.0), "clamped into range");
+        let block = world
+            .query::<&Collider>()
+            .get(other)
+            .expect("the box")
+            .material;
+        assert_eq!(
+            (block.dynamic_friction, block.restitution),
+            (0.0, 1.0),
+            "clamped into range"
+        );
     }
 
     /// SpawnEntity: creates a named entity with a Transform and leaves a record in the log
@@ -1787,20 +2126,27 @@ mod tests {
         let mut world = World::new();
 
         let logs_before = engine.log_queue.lock().unwrap().len();
-        engine
-            .command_queue()
-            .push(ScriptCommand::SpawnEntity { name: "hero".into(), position: Vec3::new(5.0, 6.0, 7.0) });
+        engine.command_queue().push(ScriptCommand::SpawnEntity {
+            name: "hero".into(),
+            position: Vec3::new(5.0, 6.0, 7.0),
+        });
         engine.flush_commands(&mut world, 0.016);
 
         // İsimli entity'yi bul.
         let names = world.query::<&gizmo_core::EntityName>();
-        let found = world.query::<(Entity, &gizmo_core::EntityName)>().iter().filter_map(|(entity, _)| names.get(entity).map(|n| (entity, n.0.clone())))
+        let found = world
+            .query::<(Entity, &gizmo_core::EntityName)>()
+            .iter()
+            .filter_map(|(entity, _)| names.get(entity).map(|n| (entity, n.0.clone())))
             .find(|(_, name)| name == "hero");
         let (eid, _) = found.expect("'hero' isimli entity oluşmalıydı");
         drop(names);
 
         let transforms = world.query::<&Transform>();
-        assert_eq!(transforms.get(eid).unwrap().position, Vec3::new(5.0, 6.0, 7.0));
+        assert_eq!(
+            transforms.get(eid).unwrap().position,
+            Vec3::new(5.0, 6.0, 7.0)
+        );
         drop(transforms);
 
         assert!(
@@ -1818,7 +2164,9 @@ mod tests {
         let id = e.id();
         assert!(world.entity(id).is_some());
 
-        engine.command_queue().push(ScriptCommand::DestroyEntity(id));
+        engine
+            .command_queue()
+            .push(ScriptCommand::DestroyEntity(id));
         engine.flush_commands(&mut world, 0.016);
 
         assert!(world.entity(id).is_none(), "entity despawn edilmeliydi");
@@ -1833,7 +2181,9 @@ mod tests {
         world.add_component(e, gizmo_core::EntityName::new("old"));
         let id = e;
 
-        engine.command_queue().push(ScriptCommand::SetEntityName(id.id(), "new".into()));
+        engine
+            .command_queue()
+            .push(ScriptCommand::SetEntityName(id.id(), "new".into()));
         engine.flush_commands(&mut world, 0.016);
 
         let names = world.query::<&gizmo_core::EntityName>();
@@ -1850,19 +2200,33 @@ mod tests {
         let e = world.spawn();
         let id = e;
 
-        engine.command_queue().push(ScriptCommand::AddNavAgent(id.id()));
-        engine.command_queue().push(ScriptCommand::SetAiTarget(id.id(), Vec3::new(9.0, 0.0, 0.0)));
+        engine
+            .command_queue()
+            .push(ScriptCommand::AddNavAgent(id.id()));
+        engine.command_queue().push(ScriptCommand::SetAiTarget(
+            id.id(),
+            Vec3::new(9.0, 0.0, 0.0),
+        ));
         engine.flush_commands(&mut world, 0.016);
         {
             let agents = world.query::<&NavAgent>();
-            assert_eq!(agents.get(id).unwrap().target, Some(Vec3::new(9.0, 0.0, 0.0)));
+            assert_eq!(
+                agents.get(id).unwrap().target,
+                Some(Vec3::new(9.0, 0.0, 0.0))
+            );
         }
 
-        engine.command_queue().push(ScriptCommand::ClearAiTarget(id.id()));
+        engine
+            .command_queue()
+            .push(ScriptCommand::ClearAiTarget(id.id()));
         engine.flush_commands(&mut world, 0.016);
         {
             let agents = world.query::<&NavAgent>();
-            assert_eq!(agents.get(id).unwrap().target, None, "hedef temizlenmeliydi");
+            assert_eq!(
+                agents.get(id).unwrap().target,
+                None,
+                "hedef temizlenmeliydi"
+            );
         }
     }
 
@@ -1891,13 +2255,27 @@ mod tests {
 
         let unhandled = engine.flush_commands(&mut world, 0.016);
 
-        assert_eq!(unhandled.len(), 6, "ses(3) + LoadScene + SaveScene + araç(1) — hepsi dönmeli");
-        assert!(unhandled.iter().any(|c| matches!(c, ScriptCommand::PlaySound(n) if n == "boom")));
-        assert!(unhandled.iter().any(|c| matches!(c, ScriptCommand::PlaySound3D(n, _) if n == "bird")));
-        assert!(unhandled.iter().any(|c| matches!(c, ScriptCommand::StopSound(n) if n == "music")));
-        assert!(unhandled.iter().any(|c| matches!(c, ScriptCommand::LoadScene(n) if n == "level.scene")));
+        assert_eq!(
+            unhandled.len(),
+            6,
+            "ses(3) + LoadScene + SaveScene + araç(1) — hepsi dönmeli"
+        );
+        assert!(unhandled
+            .iter()
+            .any(|c| matches!(c, ScriptCommand::PlaySound(n) if n == "boom")));
+        assert!(unhandled
+            .iter()
+            .any(|c| matches!(c, ScriptCommand::PlaySound3D(n, _) if n == "bird")));
+        assert!(unhandled
+            .iter()
+            .any(|c| matches!(c, ScriptCommand::StopSound(n) if n == "music")));
+        assert!(unhandled
+            .iter()
+            .any(|c| matches!(c, ScriptCommand::LoadScene(n) if n == "level.scene")));
         assert!(
-            unhandled.iter().any(|c| matches!(c, ScriptCommand::SaveScene(n) if n == "slot.scene")),
+            unhandled
+                .iter()
+                .any(|c| matches!(c, ScriptCommand::SaveScene(n) if n == "slot.scene")),
             "SaveScene sessizce yutulmamalı"
         );
         assert!(
@@ -1926,7 +2304,9 @@ mod tests {
                 .to_string_lossy()
                 .into_owned();
             std::fs::write(&path, "function on_update(ctx) end\n").unwrap();
-            engine.load_script(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+            engine
+                .load_script(&path)
+                .unwrap_or_else(|e| panic!("{path}: {e}"));
             written.push(path);
         }
 
@@ -1953,7 +2333,10 @@ mod tests {
         assert_eq!(engine.command_queue().len(), 2);
 
         engine.flush_commands(&mut world, 0.016);
-        assert!(engine.command_queue().is_empty(), "flush kuyruğu boşaltmalı");
+        assert!(
+            engine.command_queue().is_empty(),
+            "flush kuyruğu boşaltmalı"
+        );
     }
 
     /// Script::new always starts with initialized=false (on_init has not run yet).
@@ -1993,7 +2376,10 @@ properties = {
         let declared = engine.declared_properties(&path);
         assert_eq!(declared.get("open_speed"), Some(&ScriptValue::Num(2.4)));
         assert_eq!(declared.get("locked"), Some(&ScriptValue::Bool(false)));
-        assert_eq!(declared.get("label"), Some(&ScriptValue::Text("gate".into())));
+        assert_eq!(
+            declared.get("label"),
+            Some(&ScriptValue::Text("gate".into()))
+        );
         assert!(
             !declared.contains_key("nested"),
             "a table is not an inspector row and must not be guessed at"
@@ -2042,8 +2428,12 @@ end
         engine.update_entity(1, &path, 0.016, &a).unwrap();
         engine.update_entity(2, &path, 0.016, &b).unwrap();
 
-        let seen_1 = engine.eval_number(&path, "seen[1]").expect("entity 1 value");
-        let seen_2 = engine.eval_number(&path, "seen[2]").expect("entity 2 value");
+        let seen_1 = engine
+            .eval_number(&path, "seen[1]")
+            .expect("entity 1 value");
+        let seen_2 = engine
+            .eval_number(&path, "seen[2]")
+            .expect("entity 2 value");
         assert_eq!(seen_1, 1.5);
         assert_eq!(
             seen_2, 9.25,
@@ -2120,11 +2510,17 @@ end
         s.initialized = true;
 
         let json = serde_json::to_string(&s).unwrap();
-        assert!(!json.contains("initialized"), "skip'li alan JSON'da olmamalı: {json}");
+        assert!(
+            !json.contains("initialized"),
+            "skip'li alan JSON'da olmamalı: {json}"
+        );
 
         let back: Script = serde_json::from_str(&json).unwrap();
         assert_eq!(back.file_path, "a.lua");
-        assert!(!back.initialized, "deserialize sonrası initialized=false olmalı");
+        assert!(
+            !back.initialized,
+            "deserialize sonrası initialized=false olmalı"
+        );
     }
 
     /// Security: the engine must disable the dangerous globals (os, io, require, dofile,
@@ -2189,7 +2585,10 @@ end
         let err = engine
             .load_script("/nonexistent/gizmo/definitely_missing_5f2a.lua")
             .unwrap_err();
-        assert!(err.contains("okunamadı"), "okuma hatası mesajı beklenir, gelen: {err}");
+        assert!(
+            err.contains("okunamadı"),
+            "okuma hatası mesajı beklenir, gelen: {err}"
+        );
     }
 
     /// has_function must return true only for functions defined in a loaded script.
@@ -2216,12 +2615,18 @@ end
         std::fs::write(&path, "function on_update(ctx) end\n").unwrap();
         engine.load_script(&path).unwrap();
 
-        assert!(!engine.reload_if_changed(&path).unwrap(), "değişmemişken false");
+        assert!(
+            !engine.reload_if_changed(&path).unwrap(),
+            "değişmemişken false"
+        );
 
         std::fs::write(&path, "function on_update(ctx) end\n-- değişti\n").unwrap();
         assert!(engine.reload_if_changed(&path).unwrap(), "değişince true");
 
-        assert!(!engine.reload_if_changed(&path).unwrap(), "tekrar değişmemişken false");
+        assert!(
+            !engine.reload_if_changed(&path).unwrap(),
+            "tekrar değişmemişken false"
+        );
 
         let _ = std::fs::remove_file(&path);
     }

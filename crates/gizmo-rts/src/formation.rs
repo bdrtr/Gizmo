@@ -32,7 +32,12 @@ pub struct Member<K> {
 /// on `centre`, members `spacing` metres apart. Rank 0 takes the front rows, and each rank starts
 /// a new row; a row is as wide as the group would be square (about √n), so a large group is a
 /// broad block, not a line.
-pub fn slots<K: Copy + Ord>(members: &[Member<K>], centre: Vec3, facing: Vec2, spacing: f32) -> Vec<(K, Vec3)> {
+pub fn slots<K: Copy + Ord>(
+    members: &[Member<K>],
+    centre: Vec3,
+    facing: Vec2,
+    spacing: f32,
+) -> Vec<(K, Vec3)> {
     if members.is_empty() {
         return Vec::new();
     }
@@ -43,7 +48,12 @@ pub fn slots<K: Copy + Ord>(members: &[Member<K>], centre: Vec3, facing: Vec2, s
     let aside = |m: &Member<K>| Vec2::new(m.at.x - centre.x, m.at.z - centre.z).dot(right);
     // By rank, then furthest along the way first (ties by key).
     let mut ordered: Vec<&Member<K>> = members.iter().collect();
-    ordered.sort_by(|a, b| a.rank.cmp(&b.rank).then(along(b).total_cmp(&along(a))).then(a.key.cmp(&b.key)));
+    ordered.sort_by(|a, b| {
+        a.rank
+            .cmp(&b.rank)
+            .then(along(b).total_cmp(&along(a)))
+            .then(a.key.cmp(&b.key))
+    });
     // Rows: each rank fills rows of `width`, a new rank starts a new row; a row's members then
     // left to right as they stand.
     let mut rows: Vec<Vec<&Member<K>>> = Vec::new();
@@ -75,7 +85,11 @@ pub fn slots<K: Copy + Ord>(members: &[Member<K>], centre: Vec3, facing: Vec2, s
 
 /// The group's speed: its slowest member's (0 for an empty group).
 pub fn pace<K>(members: &[Member<K>]) -> f32 {
-    members.iter().map(|m| m.speed).reduce(f32::min).unwrap_or(0.0)
+    members
+        .iter()
+        .map(|m| m.speed)
+        .reduce(f32::min)
+        .unwrap_or(0.0)
 }
 
 #[cfg(test)]
@@ -84,8 +98,20 @@ mod tests {
 
     fn group() -> Vec<Member<u32>> {
         let at = |k: u32| Vec3::new(-20.0 - (k / 6) as f32 * 1.5, 0.0, (k % 6) as f32 * 1.5);
-        let mut g: Vec<Member<u32>> = (0..12).map(|k| Member { key: k, at: at(k), rank: 0, speed: 3.0 }).collect();
-        g.extend((12..18).map(|k| Member { key: k, at: at(k), rank: 1, speed: 2.5 }));
+        let mut g: Vec<Member<u32>> = (0..12)
+            .map(|k| Member {
+                key: k,
+                at: at(k),
+                rank: 0,
+                speed: 3.0,
+            })
+            .collect();
+        g.extend((12..18).map(|k| Member {
+            key: k,
+            at: at(k),
+            rank: 1,
+            speed: 2.5,
+        }));
         g
     }
 
@@ -95,12 +121,24 @@ mod tests {
     fn the_first_to_arrive_goes_deepest_and_nobody_crosses() {
         let facing = Vec2::new(1.0, 0.0);
         let members: Vec<Member<u32>> = (0..4)
-            .map(|k| Member { key: k, at: Vec3::new(-10.0 + k as f32 * 3.0, 0.0, if k % 2 == 0 { -1.0 } else { 1.0 }), rank: 0, speed: 3.0 })
+            .map(|k| Member {
+                key: k,
+                at: Vec3::new(
+                    -10.0 + k as f32 * 3.0,
+                    0.0,
+                    if k % 2 == 0 { -1.0 } else { 1.0 },
+                ),
+                rank: 0,
+                speed: 3.0,
+            })
             .collect();
         let placed = slots(&members, Vec3::ZERO, facing, 2.0);
         let x = |k: u32| placed.iter().find(|(m, _)| *m == k).unwrap().1.x;
         let z = |k: u32| placed.iter().find(|(m, _)| *m == k).unwrap().1.z;
-        assert!(x(3) >= x(0), "the one furthest along stands no further back");
+        assert!(
+            x(3) >= x(0),
+            "the one furthest along stands no further back"
+        );
         // A 2-wide block: keys 3 and 2 (furthest along) in front, 1 and 0 behind; each row in its
         // members' order across (z): the one at z = +1 to the +z side.
         assert!(x(3) > x(1) && x(2) > x(0));
@@ -112,10 +150,19 @@ mod tests {
         let facing = Vec2::new(1.0, 0.0); // marching along +X
         let placed = slots(&group(), Vec3::new(10.0, 0.0, 5.0), facing, 1.5);
         assert_eq!(placed.len(), 18);
-        let x_of = |rank_keys: std::ops::Range<u32>| placed.iter().filter(|(k, _)| rank_keys.contains(k)).map(|(_, p)| p.x).collect::<Vec<f32>>();
+        let x_of = |rank_keys: std::ops::Range<u32>| {
+            placed
+                .iter()
+                .filter(|(k, _)| rank_keys.contains(k))
+                .map(|(_, p)| p.x)
+                .collect::<Vec<f32>>()
+        };
         let front_min = x_of(0..12).into_iter().fold(f32::MAX, f32::min);
         let back_max = x_of(12..18).into_iter().fold(f32::MIN, f32::max);
-        assert!(front_min > back_max, "every front man ahead of every archer: {front_min} vs {back_max}");
+        assert!(
+            front_min > back_max,
+            "every front man ahead of every archer: {front_min} vs {back_max}"
+        );
     }
 
     #[test]
@@ -126,7 +173,11 @@ mod tests {
                 assert!(a.distance(*b) >= 1.5 - 1e-4, "{a:?} and {b:?} too close");
             }
         }
-        let mean = placed.iter().map(|(_, p)| *p).fold(Vec3::ZERO, |s, p| s + p) / placed.len() as f32;
+        let mean = placed
+            .iter()
+            .map(|(_, p)| *p)
+            .fold(Vec3::ZERO, |s, p| s + p)
+            / placed.len() as f32;
         assert!(mean.length() < 1.6, "about centred: {mean:?}");
     }
 

@@ -175,12 +175,9 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> RpgState {
 
     // --- KAMERA ---
     world.spawn_bundle((
-        Transform::new(Vec3::new(0.0, 5.0, 10.0)).with_rotation(Camera::rotation_from(0.0, -PI / 8.0)),
-        Camera::new(
-            std::f32::consts::FRAC_PI_3,
-            0.1,
-            1500.0,
-            true),
+        Transform::new(Vec3::new(0.0, 5.0, 10.0))
+            .with_rotation(Camera::rotation_from(0.0, -PI / 8.0)),
+        Camera::new(std::f32::consts::FRAC_PI_3, 0.1, 1500.0, true),
     ));
 
     // --- GÜNEŞ (DIRECTIONAL LIGHT) ---
@@ -408,10 +405,7 @@ fn update(world: &mut World, state: &mut RpgState, dt: f32, input: &gizmo::core:
     // TPS/FPS Kamera Takibi
     let cam_pos = char_pos + Vec3::new(0.0, 1.5, 0.0);
     {
-        let mut q = world.query_mut::<(
-        &mut Transform,
-        &Camera,
-    )>();
+        let mut q = world.query_mut::<(&mut Transform, &Camera)>();
         for (mut trans, _cam) in q.iter_mut() {
             trans.position = cam_pos;
             trans.rotation = cam_rot;
@@ -425,7 +419,9 @@ fn shader_hot_reload(
     watcher: Option<gizmo::renderer::AssetWatcher>,
 ) -> impl FnMut(&World, &mut Renderer) + Send + 'static {
     move |_game, renderer| {
-        let Some(watcher) = watcher.as_ref() else { return };
+        let Some(watcher) = watcher.as_ref() else {
+            return;
+        };
         let rebuild_shaders = watcher.poll_changes().iter().any(|path| {
             path.extension()
                 .unwrap_or_default()
@@ -444,11 +440,13 @@ fn main() {
     App::<RpgState>::new("Gizmo Engine - Open World RPG Demo", 1600, 900)
         .set_setup(setup)
         .set_update(update)
-        .set_render_stage(RenderWorld::new().with_settings(shader_hot_reload(gizmo::renderer::AssetWatcher::new(&[
-            "assets/shaders",
-            "assets/textures",
-            "assets/models",
-        ]))))
+        .set_render_stage(RenderWorld::new().with_settings(shader_hot_reload(
+            gizmo::renderer::AssetWatcher::new(&[
+                "assets/shaders",
+                "assets/textures",
+                "assets/models",
+            ]),
+        )))
         .run()
         .expect("uygulama çalıştırılamadı");
 }

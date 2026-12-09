@@ -330,7 +330,8 @@ pub struct Renderer {
     pub sprites: Option<crate::sprite::SpriteRenderer>,
     /// Atlases packed from named images, by their name, with their regions in the order asked —
     /// what `load_sprite_atlas_named` hands back again, rather than packing a second copy.
-    named_atlases: std::collections::HashMap<crate::sprite::ImageName, Vec<crate::sprite::SpriteRegion>>,
+    named_atlases:
+        std::collections::HashMap<crate::sprite::ImageName, Vec<crate::sprite::SpriteRegion>>,
 
     // === DAHİLİ ASSET YÖNETİCİSİ (Kolaylık metodları için cache) ===
     /// The texture/mesh cache behind the convenience loaders. Behind a lock because the
@@ -488,7 +489,11 @@ pub const SYSTEM_FONT_PATHS: &[&str] = &[
 ];
 /// Where [`Renderer::load_system_font`] looks, in order, after `GIZMO_FONT`.
 #[cfg(target_os = "windows")]
-pub const SYSTEM_FONT_PATHS: &[&str] = &["C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/tahoma.ttf"];
+pub const SYSTEM_FONT_PATHS: &[&str] = &[
+    "C:/Windows/Fonts/segoeui.ttf",
+    "C:/Windows/Fonts/arial.ttf",
+    "C:/Windows/Fonts/tahoma.ttf",
+];
 /// Where [`Renderer::load_system_font`] looks, in order, after `GIZMO_FONT` — nowhere, here.
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 pub const SYSTEM_FONT_PATHS: &[&str] = &[];
@@ -508,12 +513,28 @@ impl Renderer {
     /// `FluidSimulation`: nothing ran.
     pub fn fluid_or_build(&mut self, particles: u32) -> &mut crate::gpu_fluid::GpuFluidSystem {
         let particles = particles.max(1);
-        if self.gpu_fluid.as_ref().is_some_and(|f| f.num_particles < particles) {
+        if self
+            .gpu_fluid
+            .as_ref()
+            .is_some_and(|f| f.num_particles < particles)
+        {
             self.gpu_fluid = None;
         }
-        let (device, queue, layout) = (&self.device, &self.queue, &self.scene.global_bind_group_layout);
-        let (format, width, height) = (self.post.hdr_texture.format(), self.config.width, self.config.height);
-        self.gpu_fluid.get_or_insert_with(|| crate::gpu_fluid::GpuFluidSystem::new(device, queue, particles, layout, format, width, height))
+        let (device, queue, layout) = (
+            &self.device,
+            &self.queue,
+            &self.scene.global_bind_group_layout,
+        );
+        let (format, width, height) = (
+            self.post.hdr_texture.format(),
+            self.config.width,
+            self.config.height,
+        );
+        self.gpu_fluid.get_or_insert_with(|| {
+            crate::gpu_fluid::GpuFluidSystem::new(
+                device, queue, particles, layout, format, width, height,
+            )
+        })
     }
 
     /// OPT-IN: enable the renderer's own GPU rigid-body physics (default OFF). Idempotent —
@@ -547,7 +568,9 @@ impl Renderer {
         if self.ssr.is_some() {
             return;
         }
-        let Some(def) = self.deferred.as_ref() else { return };
+        let Some(def) = self.deferred.as_ref() else {
+            return;
+        };
         self.ssr = Some(crate::ssr::SsrState::new(
             &self.device,
             &self.scene,
@@ -565,7 +588,9 @@ impl Renderer {
         if self.ssgi.is_some() {
             return;
         }
-        let Some(def) = self.deferred.as_ref() else { return };
+        let Some(def) = self.deferred.as_ref() else {
+            return;
+        };
         self.ssgi = Some(crate::ssgi::SsgiState::new(
             &self.device,
             &self.scene,
@@ -604,7 +629,10 @@ impl Renderer {
     ///
     /// [`FontError::Invalid`](crate::text::FontError::Invalid) if the bytes are not a font this
     /// engine can read.
-    pub fn load_font(&mut self, bytes: Vec<u8>) -> Result<crate::text::FontId, crate::text::FontError> {
+    pub fn load_font(
+        &mut self,
+        bytes: Vec<u8>,
+    ) -> Result<crate::text::FontId, crate::text::FontError> {
         let Some(text) = self.text.as_mut() else {
             // Every construction path builds one; this arm exists so a renderer assembled by hand
             // says so instead of panicking.
@@ -644,7 +672,11 @@ impl Renderer {
         path: impl AsRef<std::path::Path>,
         filter: crate::sprite::SpriteFilter,
     ) -> Result<crate::sprite::SpriteImageId, crate::sprite::SpriteError> {
-        let name = crate::sprite::ImageName { path: path.as_ref().to_string_lossy().into_owned(), filter, normal_map: None };
+        let name = crate::sprite::ImageName {
+            path: path.as_ref().to_string_lossy().into_owned(),
+            filter,
+            normal_map: None,
+        };
         if let Some(id) = self.sprites.as_ref().and_then(|s| s.by_name(&name)) {
             return Ok(id);
         }
@@ -669,7 +701,11 @@ impl Renderer {
         let Some(sprites) = self.sprites.as_mut() else {
             return Err(crate::sprite::SpriteError::Invalid);
         };
-        let name = crate::sprite::ImageName { path: name.to_string(), filter, normal_map: None };
+        let name = crate::sprite::ImageName {
+            path: name.to_string(),
+            filter,
+            normal_map: None,
+        };
         sprites.load_named(&self.device, &self.queue, &name, bytes)
     }
 
@@ -691,7 +727,11 @@ impl Renderer {
         names: &[&str],
         filter: crate::sprite::SpriteFilter,
     ) -> Result<Vec<crate::sprite::SpriteRegion>, crate::sprite::SpriteError> {
-        let name = crate::sprite::ImageName { path: format!("{}{}", Self::ATLAS_PREFIX, names.join("|")), filter, normal_map: None };
+        let name = crate::sprite::ImageName {
+            path: format!("{}{}", Self::ATLAS_PREFIX, names.join("|")),
+            filter,
+            normal_map: None,
+        };
         if let Some(regions) = self.named_atlases.get(&name) {
             return Ok(regions.clone());
         }
@@ -706,13 +746,23 @@ impl Renderer {
                 .map(|b| b.to_vec());
             let bytes = match embedded {
                 Some(bytes) => bytes,
-                None => gizmo_core::vfs::read(member).map_err(crate::sprite::SpriteError::Io)?.to_vec(),
+                None => gizmo_core::vfs::read(member)
+                    .map_err(crate::sprite::SpriteError::Io)?
+                    .to_vec(),
             };
-            decoded.push(image::load_from_memory(&bytes).map_err(|_| crate::sprite::SpriteError::Invalid)?.to_rgba8());
+            decoded.push(
+                image::load_from_memory(&bytes)
+                    .map_err(|_| crate::sprite::SpriteError::Invalid)?
+                    .to_rgba8(),
+            );
         }
         let images: Vec<crate::sprite::AtlasImage<'_>> = decoded
             .iter()
-            .map(|i| crate::sprite::AtlasImage { rgba: i.as_raw(), width: i.width(), height: i.height() })
+            .map(|i| crate::sprite::AtlasImage {
+                rgba: i.as_raw(),
+                width: i.width(),
+                height: i.height(),
+            })
             .collect();
         let regions = self.load_sprite_atlas(&images, filter)?;
         if let (Some(first), Some(sprites)) = (regions.first(), self.sprites.as_mut()) {
@@ -727,7 +777,10 @@ impl Renderer {
 
     /// The name a sprite image goes by in a scene, `None` for pixels loaded without one.
     #[must_use]
-    pub fn sprite_image_name(&self, image: crate::sprite::SpriteImageId) -> Option<&crate::sprite::ImageName> {
+    pub fn sprite_image_name(
+        &self,
+        image: crate::sprite::SpriteImageId,
+    ) -> Option<&crate::sprite::ImageName> {
         self.sprites.as_ref()?.name_of(image)
     }
 
@@ -774,7 +827,10 @@ impl Renderer {
         if let Some(members) = name.path.strip_prefix(Self::ATLAS_PREFIX) {
             let members: Vec<&str> = members.split('|').collect();
             let regions = self.load_sprite_atlas_named(&members, name.filter)?;
-            return regions.first().map(|r| r.image).ok_or(crate::sprite::SpriteError::Empty);
+            return regions
+                .first()
+                .map(|r| r.image)
+                .ok_or(crate::sprite::SpriteError::Empty);
         }
         let embedded = self
             .asset_manager
@@ -800,7 +856,9 @@ impl Renderer {
             .map(|b| b.to_vec());
         match embedded {
             Some(bytes) => Ok(bytes),
-            None => gizmo_core::vfs::read(path).map(|b| b.to_vec()).map_err(crate::sprite::SpriteError::Io),
+            None => gizmo_core::vfs::read(path)
+                .map(|b| b.to_vec())
+                .map_err(crate::sprite::SpriteError::Io),
         }
     }
 
@@ -813,14 +871,24 @@ impl Renderer {
     ///
     /// [`SpriteError::Io`](crate::sprite::SpriteError::Io) when it cannot be read,
     /// [`SpriteError::Invalid`](crate::sprite::SpriteError::Invalid) when it does not decode.
-    pub fn set_sprite_normal_map(&mut self, image: crate::sprite::SpriteImageId, path: &str) -> Result<(), crate::sprite::SpriteError> {
+    pub fn set_sprite_normal_map(
+        &mut self,
+        image: crate::sprite::SpriteImageId,
+        path: &str,
+    ) -> Result<(), crate::sprite::SpriteError> {
         let bytes = self.sprite_asset_bytes(path)?;
         let Some(sprites) = self.sprites.as_mut() else {
             return Err(crate::sprite::SpriteError::Invalid);
         };
         sprites.set_normal_map_encoded(&self.device, &self.queue, image, &bytes)?;
         if let Some(name) = sprites.name_of(image).cloned() {
-            sprites.name_image(image, crate::sprite::ImageName { normal_map: Some(path.to_string()), ..name });
+            sprites.name_image(
+                image,
+                crate::sprite::ImageName {
+                    normal_map: Some(path.to_string()),
+                    ..name
+                },
+            );
         }
         Ok(())
     }
@@ -870,7 +938,11 @@ impl Renderer {
     ///
     /// As there, and [`SpriteError::Invalid`](crate::sprite::SpriteError::Invalid) before the sprite
     /// pass exists.
-    pub fn update_sprite_rgba(&mut self, image: crate::sprite::SpriteImageId, rgba: &[u8]) -> Result<(), crate::sprite::SpriteError> {
+    pub fn update_sprite_rgba(
+        &mut self,
+        image: crate::sprite::SpriteImageId,
+        rgba: &[u8],
+    ) -> Result<(), crate::sprite::SpriteError> {
         let Some(sprites) = self.sprites.as_mut() else {
             return Err(crate::sprite::SpriteError::Invalid);
         };
@@ -918,7 +990,11 @@ impl Renderer {
     /// # Errors
     ///
     /// As [`load_font`](Self::load_font).
-    pub fn load_font_named(&mut self, name: &str, bytes: Vec<u8>) -> Result<crate::text::FontId, crate::text::FontError> {
+    pub fn load_font_named(
+        &mut self,
+        name: &str,
+        bytes: Vec<u8>,
+    ) -> Result<crate::text::FontId, crate::text::FontError> {
         let Some(text) = self.text.as_mut() else {
             return Err(crate::text::FontError::Invalid);
         };
@@ -929,7 +1005,11 @@ impl Renderer {
     /// a path, or a name it was loaded under — or `None` for bytes loaded without one.
     #[must_use]
     pub fn font_name(&self, font: crate::text::FontId) -> Option<String> {
-        self.text.as_ref()?.library().name_of(font).map(str::to_string)
+        self.text
+            .as_ref()?
+            .library()
+            .name_of(font)
+            .map(str::to_string)
     }
 
     /// The face a scene names: one already loaded under that name; for `"default"`,
@@ -941,7 +1021,10 @@ impl Renderer {
     ///
     /// As [`load_font_file`](Self::load_font_file), when the name is neither loaded, embedded nor a
     /// readable font file.
-    pub fn font_by_name(&mut self, name: &str) -> Result<crate::text::FontId, crate::text::FontError> {
+    pub fn font_by_name(
+        &mut self,
+        name: &str,
+    ) -> Result<crate::text::FontId, crate::text::FontError> {
         if let Some(id) = self.text.as_ref().and_then(|t| t.library().by_name(name)) {
             return Ok(id);
         }
@@ -987,7 +1070,9 @@ impl Renderer {
                 match self.load_font_file(&path) {
                     Ok(id) => return Ok(id),
                     // Asked for by name: say so, then fall back to the system's.
-                    Err(e) => tracing::warn!(path, error = %e, "GIZMO_FONT could not be loaded; trying the system fonts"),
+                    Err(e) => {
+                        tracing::warn!(path, error = %e, "GIZMO_FONT could not be loaded; trying the system fonts")
+                    }
                 }
             }
             for path in SYSTEM_FONT_PATHS {
@@ -1010,7 +1095,11 @@ impl Renderer {
     /// The face is named `"default"`, which is what a scene saves a `Text` in it as and what it finds
     /// again on any machine; the second call is the first one's face, not another copy.
     pub fn default_font(&mut self) -> crate::text::FontId {
-        if let Some(id) = self.text.as_ref().and_then(|t| t.library().by_name(Self::DEFAULT_FONT)) {
+        if let Some(id) = self
+            .text
+            .as_ref()
+            .and_then(|t| t.library().by_name(Self::DEFAULT_FONT))
+        {
             return id;
         }
         let id = self.pick_default_font();
@@ -1027,7 +1116,9 @@ impl Renderer {
         #[cfg(feature = "bundled-font")]
         match self.load_font(crate::text::bundled::noto_sans()) {
             Ok(id) => return id,
-            Err(e) => tracing::warn!(error = %e, "the bundled font did not load; falling back to the synthetic face"),
+            Err(e) => {
+                tracing::warn!(error = %e, "the bundled font did not load; falling back to the synthetic face")
+            }
         }
         match self.load_font(crate::text::synthetic::synthetic_face()) {
             Ok(id) => id,
@@ -1098,7 +1189,8 @@ impl Renderer {
         label: &str,
         wgsl: &str,
     ) -> Result<crate::custom_material::SurfaceId, crate::custom_material::SurfaceError> {
-        let surface = crate::custom_material::SurfaceMaterial::from_wgsl(self, label, wgsl)?.solid();
+        let surface =
+            crate::custom_material::SurfaceMaterial::from_wgsl(self, label, wgsl)?.solid();
         Ok(self.custom_materials.register_surface(surface))
     }
 
@@ -1136,7 +1228,10 @@ impl Renderer {
         if let Some(id) = self.custom_materials.graph_surface(&wgsl) {
             return Ok(id);
         }
-        let label = format!("shader graph {}", self.custom_materials.graph_surface_count());
+        let label = format!(
+            "shader graph {}",
+            self.custom_materials.graph_surface_count()
+        );
         let surface = crate::custom_material::SurfaceMaterial::from_wgsl(self, &label, &wgsl)?;
         Ok(self.custom_materials.register_graph_surface(wgsl, surface))
     }
@@ -1212,7 +1307,9 @@ impl Renderer {
     /// no longer existed. Does nothing on a headless renderer, or if the surface cannot be made
     /// (logged).
     pub fn resume_surface(&mut self, window: std::sync::Arc<winit::window::Window>) {
-        let Some(instance) = self.instance.as_ref() else { return };
+        let Some(instance) = self.instance.as_ref() else {
+            return;
+        };
         match instance.create_surface(window.clone()) {
             Ok(surface) => {
                 self.surface = Some(surface);
@@ -1292,7 +1389,10 @@ impl Renderer {
     pub fn set_fog_of_war_texels(&mut self, width: u32, height: u32, texels: &[u8]) {
         let (width, height) = (width.max(1), height.max(1));
         if texels.len() < (width * height) as usize {
-            tracing::warn!("fog of war: {} texels for a {width}x{height} grid; not sent", texels.len());
+            tracing::warn!(
+                "fog of war: {} texels for a {width}x{height} grid; not sent",
+                texels.len()
+            );
             return;
         }
         if self.post.fow_size != (width, height) {
@@ -1312,10 +1412,23 @@ impl Renderer {
             );
         }
         self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &self.post.fow_texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.post.fow_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             &texels[..(width * height) as usize],
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width), rows_per_image: Some(height) },
-            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
         );
     }
 
@@ -1336,9 +1449,13 @@ impl Renderer {
     /// frame that has glass in view.
     pub fn ensure_behind_surface(&mut self) {
         if self.behind.is_none() {
-            let behind =
-                crate::transmission::BehindSurface::new(&self.device, self.size.width, self.size.height);
-            self.scene.set_behind_view(&self.device, Some((behind.view(), behind.depth_view())));
+            let behind = crate::transmission::BehindSurface::new(
+                &self.device,
+                self.size.width,
+                self.size.height,
+            );
+            self.scene
+                .set_behind_view(&self.device, Some((behind.view(), behind.depth_view())));
             self.behind = Some(behind);
         }
     }
@@ -1371,7 +1488,11 @@ impl Renderer {
     /// at the smaller size (`Renderer::with_view_targets`) with its own temporal history; a split
     /// screen's views each take the scale. Takes effect the next frame.
     pub fn set_render_scale(&mut self, scale: f32) {
-        self.render_scale = if scale.is_finite() { scale.clamp(RENDER_SCALE_MIN, 1.0) } else { 1.0 };
+        self.render_scale = if scale.is_finite() {
+            scale.clamp(RENDER_SCALE_MIN, 1.0)
+        } else {
+            1.0
+        };
     }
 
     /// The scale [`set_render_scale`](Self::set_render_scale) set.
@@ -1384,10 +1505,15 @@ impl Renderer {
     /// ([`set_render_scale`](Self::set_render_scale)) — see [`crate::dynamic_resolution`]. `None` (the default)
     /// draws at the game's scale. Setting the same settings again keeps where the scale has got to, so a game
     /// may set them every frame.
-    pub fn set_dynamic_resolution(&mut self, settings: Option<crate::dynamic_resolution::DynamicResolution>) {
+    pub fn set_dynamic_resolution(
+        &mut self,
+        settings: Option<crate::dynamic_resolution::DynamicResolution>,
+    ) {
         match (settings, self.dynamic_resolution.as_ref()) {
             (Some(s), Some(f)) if f.settings == s => {}
-            (Some(s), _) => self.dynamic_resolution = Some(crate::dynamic_resolution::ScaleFollower::new(s)),
+            (Some(s), _) => {
+                self.dynamic_resolution = Some(crate::dynamic_resolution::ScaleFollower::new(s))
+            }
             (None, _) => self.dynamic_resolution = None,
         }
     }
@@ -1402,14 +1528,25 @@ impl Renderer {
     /// [dynamic resolution](Self::set_dynamic_resolution) while the GPU does not keep up.
     #[must_use]
     pub fn scene_scale(&self) -> f32 {
-        self.dynamic_resolution.as_ref().map_or(self.render_scale, |f| f.scale(self.render_scale))
+        self.dynamic_resolution
+            .as_ref()
+            .map_or(self.render_scale, |f| f.scale(self.render_scale))
     }
 
     /// Takes the GPU's time on the frames it has finished ([`GpuTimer::frame_times`](crate::gpu_timer::GpuTimer::frame_times))
     /// into [dynamic resolution](Self::set_dynamic_resolution). The game path calls it once a frame, after the
     /// timer's read-back; without a timer or without dynamic resolution it only lets the times go.
     pub fn follow_gpu_frames(&mut self) {
-        let frames: Vec<f32> = self.gpu_timer.as_mut().map(|t| t.frame_times().iter().map(|d| d.as_secs_f32() * 1000.0).collect()).unwrap_or_default();
+        let frames: Vec<f32> = self
+            .gpu_timer
+            .as_mut()
+            .map(|t| {
+                t.frame_times()
+                    .iter()
+                    .map(|d| d.as_secs_f32() * 1000.0)
+                    .collect()
+            })
+            .unwrap_or_default();
         let chosen = self.render_scale;
         if let Some(follower) = self.dynamic_resolution.as_mut() {
             follower.update(&frames, chosen);
@@ -1466,7 +1603,14 @@ impl Renderer {
         let (w, h) = (new_size.width, new_size.height);
         // TAA history textures + bind groups (needs fresh hdr_view + position_view)
         if let (Some(ref mut taa), Some(ref def)) = (&mut self.taa, &self.deferred) {
-            taa.resize(&self.device, &self.post.hdr_texture_view, &def.world_position_view, &def.velocity_view, w, h);
+            taa.resize(
+                &self.device,
+                &self.post.hdr_texture_view,
+                &def.world_position_view,
+                &def.velocity_view,
+                w,
+                h,
+            );
         }
         if let (Some(ref mut ssgi), Some(ref def)) = (&mut self.ssgi, &self.deferred) {
             ssgi.resize(&self.device, def, &self.post.hdr_texture_view, w, h);
@@ -1520,7 +1664,13 @@ impl Renderer {
         // that ended at SSR's own size before a frame was drawn left it reading the dropped HDR
         // texture, and the reflections froze on the last frame before the resize.
         if let (Some(ref mut ssr), Some(ref def)) = (&mut self.ssr, &self.deferred) {
-            ssr.resize(&self.device, def, &self.post.hdr_texture_view, width, height);
+            ssr.resize(
+                &self.device,
+                def,
+                &self.post.hdr_texture_view,
+                width,
+                height,
+            );
         }
         if let (Some(ref mut ssao), Some(ref def)) = (&mut self.ssao, &self.deferred) {
             ssao.resize(&self.device, def, width, height);
@@ -1551,7 +1701,11 @@ impl Renderer {
     /// its own is drawn at the size it is shown at, not the window's. See [`crate::view_targets`].
     /// Each size's are made on first use and kept while a view of that size is drawn
     /// ([`retain_view_targets`](Self::retain_view_targets)); a [`resize`](Self::resize) drops them.
-    pub fn with_view_targets<R>(&mut self, (width, height): (u32, u32), f: impl FnOnce(&mut Self) -> R) -> R {
+    pub fn with_view_targets<R>(
+        &mut self,
+        (width, height): (u32, u32),
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
         let size = winit::dpi::PhysicalSize::new(width, height);
         if size == self.size || width == 0 || height == 0 {
             return f(self);
@@ -1571,7 +1725,10 @@ impl Renderer {
 
     /// The screen targets at `size`, made by the renderer's own resize and taken, the renderer's own
     /// put back.
-    fn make_view_targets(&mut self, size: winit::dpi::PhysicalSize<u32>) -> crate::view_targets::ViewTargets {
+    fn make_view_targets(
+        &mut self,
+        size: winit::dpi::PhysicalSize<u32>,
+    ) -> crate::view_targets::ViewTargets {
         let mut own = crate::view_targets::ViewTargets::take(self);
         self.resize_screen_targets(size);
         let made = crate::view_targets::ViewTargets::take(self);
@@ -1590,7 +1747,10 @@ impl Renderer {
 
     /// The sizes the views' own screen targets are kept at ([`with_view_targets`](Self::with_view_targets)).
     pub fn view_target_sizes(&self) -> Vec<(u32, u32)> {
-        self.view_targets.iter().map(|t| (t.size.width, t.size.height)).collect()
+        self.view_targets
+            .iter()
+            .map(|t| (t.size.width, t.size.height))
+            .collect()
     }
 
     /// Runs the post-process chain into `output_view`.
@@ -1663,7 +1823,11 @@ impl Renderer {
                 self,
                 encoder,
                 after_composite.unwrap_or(output_view),
-                if after_composite.is_some() { None } else { region },
+                if after_composite.is_some() {
+                    None
+                } else {
+                    region
+                },
             );
         }
         self.gpu_mark(encoder, "gpu.composite");
@@ -1672,13 +1836,17 @@ impl Renderer {
         let cas = self.cas.as_ref().filter(|c| c.enabled);
         if let Some(smaa) = smaa {
             match cas {
-                Some(cas) => crate::smaa::run_smaa_pass(smaa, encoder, &cas.input_texture_view, None),
+                Some(cas) => {
+                    crate::smaa::run_smaa_pass(smaa, encoder, &cas.input_texture_view, None)
+                }
                 None => crate::smaa::run_smaa_pass(smaa, encoder, output_view, region),
             }
         }
         if let Some(fxaa) = fxaa {
             match cas {
-                Some(cas) => crate::fxaa::run_fxaa_pass(fxaa, encoder, &cas.input_texture_view, None),
+                Some(cas) => {
+                    crate::fxaa::run_fxaa_pass(fxaa, encoder, &cas.input_texture_view, None)
+                }
                 None => crate::fxaa::run_fxaa_pass(fxaa, encoder, output_view, region),
             }
         }
@@ -1696,14 +1864,31 @@ impl Renderer {
     /// to be — for the frosted UI boxes of that layer (`crate::ui_backdrop`), and hands it to the text
     /// renderer, which draws those boxes over it.
     /// Only where `bounds` (the layer's frosted boxes, fractions of the output) can read it is made.
-    pub(crate) fn blur_backdrop(&mut self, encoder: &mut wgpu::CommandEncoder, output: &wgpu::Texture, bounds: [f32; 4]) {
+    pub(crate) fn blur_backdrop(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        output: &wgpu::Texture,
+        bounds: [f32; 4],
+    ) {
         let sigma = self.text.as_ref().map_or(0.0, |t| t.backdrop_sigma());
         if sigma <= 0.0 {
             return;
         }
-        let backdrop = self.ui_backdrop.get_or_insert_with(crate::ui_backdrop::Backdrop::new);
-        let blur = self.ui_blur.get_or_insert_with(|| crate::ui_blur::Blur::new(&self.device));
-        if !backdrop.record(&self.device, &self.queue, encoder, blur, output, sigma, bounds) {
+        let backdrop = self
+            .ui_backdrop
+            .get_or_insert_with(crate::ui_backdrop::Backdrop::new);
+        let blur = self
+            .ui_blur
+            .get_or_insert_with(|| crate::ui_blur::Blur::new(&self.device));
+        if !backdrop.record(
+            &self.device,
+            &self.queue,
+            encoder,
+            blur,
+            output,
+            sigma,
+            bounds,
+        ) {
             return;
         }
         if let (Some(text), Some(view)) = (self.text.as_mut(), backdrop.blurred()) {
@@ -1713,21 +1898,45 @@ impl Renderer {
 
     /// Draws and blurs this frame's text shadows offscreen, every layer's, for an overlay drawn in `format` on
     /// an output of `size` pixels (`crate::ui_shadow`): before the overlay pass, which lays them on.
-    pub(crate) fn prepare_text_shadows(&mut self, encoder: &mut wgpu::CommandEncoder, format: wgpu::TextureFormat, size: [u32; 2]) {
-        let Some(text) = self.text.as_ref() else { return };
+    pub(crate) fn prepare_text_shadows(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        format: wgpu::TextureFormat,
+        size: [u32; 2],
+    ) {
+        let Some(text) = self.text.as_ref() else {
+            return;
+        };
         if text.all_shadow_runs().is_empty() && self.ui_shadow.is_none() {
             return;
         }
-        let blur = self.ui_blur.get_or_insert_with(|| crate::ui_blur::Blur::new(&self.device));
-        let shadows = self.ui_shadow.get_or_insert_with(|| crate::ui_shadow::Shadows::new(&self.device));
-        shadows.prepare(&self.device, &self.queue, encoder, blur, text, self.scene.view_bind_group(), size, format);
+        let blur = self
+            .ui_blur
+            .get_or_insert_with(|| crate::ui_blur::Blur::new(&self.device));
+        let shadows = self
+            .ui_shadow
+            .get_or_insert_with(|| crate::ui_shadow::Shadows::new(&self.device));
+        shadows.prepare(
+            &self.device,
+            &self.queue,
+            encoder,
+            blur,
+            text,
+            self.scene.view_bind_group(),
+            size,
+            format,
+        );
     }
 
     /// Draws this frame's HUD — screen sprites, UI backgrounds, screen text — onto `output_view`.
     ///
     /// [`run_post_processing`](Self::run_post_processing) already does this; it is separate for a
     /// split screen, which composes several views with the overlay left out and then draws it once.
-    pub fn record_overlay(&mut self, encoder: &mut wgpu::CommandEncoder, output_view: &wgpu::TextureView) {
+    pub fn record_overlay(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        output_view: &wgpu::TextureView,
+    ) {
         crate::overlay::record(self, encoder, output_view);
         // (the overlay's GPU time: drawn last, after every other mark, it was counted nowhere)
         self.gpu_mark(encoder, "gpu.overlay");
@@ -1762,7 +1971,11 @@ impl Renderer {
     /// surface drawn without the deferred path failed validation).
     #[cfg(not(gizmo_forward_only))]
     pub fn irradiance_group(&self) -> &wgpu::BindGroup {
-        self.deferred.as_ref().map_or(&self.empty_irradiance.bind_group, |def| &def.irradiance.bind_group)
+        self.deferred
+            .as_ref()
+            .map_or(&self.empty_irradiance.bind_group, |def| {
+                &def.irradiance.bind_group
+            })
     }
 
     /// A GPU timestamp: the end of the part called `label` (see [`crate::gpu_timer`]). Nothing
@@ -1801,7 +2014,11 @@ impl Renderer {
         let Some(camera) = camera else {
             return f(self);
         };
-        let slot = match self.view_history.iter().position(|(owner, _)| *owner == camera) {
+        let slot = match self
+            .view_history
+            .iter()
+            .position(|(owner, _)| *owner == camera)
+        {
             Some(slot) => slot,
             None => {
                 let fresh = self.new_view_history();
@@ -1830,9 +2047,15 @@ impl Renderer {
         if swap_ssgi {
             std::mem::swap(&mut self.ssgi, &mut history.ssgi);
         }
-        std::mem::swap(&mut self.previous_view_proj, &mut history.previous_view_proj);
+        std::mem::swap(
+            &mut self.previous_view_proj,
+            &mut history.previous_view_proj,
+        );
         let out = f(self);
-        std::mem::swap(&mut self.previous_view_proj, &mut history.previous_view_proj);
+        std::mem::swap(
+            &mut self.previous_view_proj,
+            &mut history.previous_view_proj,
+        );
         if swap_taa {
             std::mem::swap(&mut self.taa, &mut history.taa);
         }
@@ -1843,7 +2066,11 @@ impl Renderer {
             std::mem::swap(&mut self.auto_exposure, &mut history.auto_exposure);
         }
         // Found again by its camera: `f` holds the whole renderer, and the slot is only a place.
-        match self.view_history.iter_mut().find(|(owner, _)| *owner == camera) {
+        match self
+            .view_history
+            .iter_mut()
+            .find(|(owner, _)| *owner == camera)
+        {
             Some(entry) => entry.1 = history,
             None => self.view_history.push((camera, history)),
         }
@@ -1865,7 +2092,10 @@ impl Renderer {
     /// ([`with_view_history`](Self::with_view_history)), in the order they were first drawn. Each
     /// holds full-size textures, so this is also where a leak of them would show.
     pub fn view_history_cameras(&self) -> Vec<gizmo_core::Entity> {
-        self.view_history.iter().map(|(camera, _)| *camera).collect()
+        self.view_history
+            .iter()
+            .map(|(camera, _)| *camera)
+            .collect()
     }
 
     fn new_view_history(&self) -> ViewHistory {
@@ -1928,7 +2158,8 @@ impl Renderer {
         }
         match (&self.auto_exposure, &self.post.exposure) {
             (Some(own), Some(binding)) => {
-                if history.auto_exposure.is_none() || history.paired.auto_exposure != own.generation {
+                if history.auto_exposure.is_none() || history.paired.auto_exposure != own.generation
+                {
                     history.auto_exposure = Some(crate::auto_exposure::AutoExposureState::new(
                         &self.device,
                         &self.post.hdr_texture_view,
@@ -1945,7 +2176,10 @@ impl Renderer {
 
     /// Uploads the post-process parameters for this frame.
     pub fn update_post_process(&self, queue: &wgpu::Queue, params: PostProcessUniforms) {
-        self.post.bloom_written.store(params.bloom_intensity.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        self.post.bloom_written.store(
+            params.bloom_intensity.to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         queue.write_buffer(
             &self.post.post_params_buffer,
             0,
@@ -1953,7 +2187,11 @@ impl Renderer {
         );
     }
 
-    pub(crate) fn create_depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
+    pub(crate) fn create_depth_texture(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) -> wgpu::TextureView {
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Depth Texture"),
             size: wgpu::Extent3d {
@@ -1966,7 +2204,9 @@ impl Renderer {
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Depth32Float,
             // COPY_SRC: the frame behind glass copies it (`transmission::BehindSurface::capture`).
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         tex.create_view(&wgpu::TextureViewDescriptor::default())
@@ -2017,7 +2257,11 @@ mod tests {
         // Enforce valid atmospheric preset range constraints [0, 3]
         let renderer_presets = vec![0, 1, 2, 3];
         for preset in &renderer_presets {
-            assert!(*preset < 4, "Preset ID {} exceeds maximum allowed atmospheric preset index 3!", preset);
+            assert!(
+                *preset < 4,
+                "Preset ID {} exceeds maximum allowed atmospheric preset index 3!",
+                preset
+            );
         }
     }
 
@@ -2028,7 +2272,11 @@ mod tests {
         let expected_clamps = vec![0.0f32, 0.0f32, 0.45f32, 1.0f32, 1.0f32];
         for (input, expected) in input_weights.into_iter().zip(expected_clamps) {
             let clamped = input.clamp(0.0, 1.0);
-            assert_eq!(clamped, expected, "Clamped weight of {} did not match expected value {}!", input, expected);
+            assert_eq!(
+                clamped, expected,
+                "Clamped weight of {} did not match expected value {}!",
+                input, expected
+            );
         }
     }
 
@@ -2044,7 +2292,11 @@ mod tests {
             expect_scene,
             "SceneUniforms size shifted from 3312 + 68*MAX_LIGHTS bytes!"
         );
-        assert_eq!(std::mem::size_of::<crate::gpu_types::LightData>(), 64, "LightData size shifted from target 64 bytes!");
+        assert_eq!(
+            std::mem::size_of::<crate::gpu_types::LightData>(),
+            64,
+            "LightData size shifted from target 64 bytes!"
+        );
         // 80 since 2026-08-24: the tone-mapping pair (curve + white point) is a fifth vec4. It was
         // 64 when `underwater` + `fog` were added, and the number is asserted rather than derived
         // so that the *next* field also has to be a deliberate change to this line.
@@ -2052,18 +2304,46 @@ mod tests {
         // matrix. 176 since 2026-11-07: bloom's composite mode.
         // 320 since 2026-11-27: the inverse view-projection and the fog of war (`crate::fog_of_war`). 368 since
         // 2026-11-30: the fog in the display encoding, which the composite mixes.
-        assert_eq!(std::mem::size_of::<crate::gpu_types::PostProcessUniforms>(), 368, "PostProcessUniforms is 368 bytes since the display fog joined it");
+        assert_eq!(
+            std::mem::size_of::<crate::gpu_types::PostProcessUniforms>(),
+            368,
+            "PostProcessUniforms is 368 bytes since the display fog joined it"
+        );
         // 144 since 2026-11-08: `optics`, the specular tint and the glass volume. 160 since 2026-11-18:
         // `texture`, the base colour's layer in a texture pool. 176 since 2026-12-01: `skin`, a crowd's
         // baked poses.
-        assert_eq!(std::mem::size_of::<crate::gpu_types::InstanceRaw>(), 176, "InstanceRaw size shifted from target 176 bytes!");
+        assert_eq!(
+            std::mem::size_of::<crate::gpu_types::InstanceRaw>(),
+            176,
+            "InstanceRaw size shifted from target 176 bytes!"
+        );
         // Textured-PBR per-material params: three std140 vec4 slots.
-        assert_eq!(std::mem::size_of::<crate::gpu_types::MaterialParams>(), 48, "MaterialParams size shifted from target 48 bytes!");
-        assert_eq!(std::mem::align_of::<crate::gpu_types::MaterialParams>(), 4, "MaterialParams alignment unexpected!");
+        assert_eq!(
+            std::mem::size_of::<crate::gpu_types::MaterialParams>(),
+            48,
+            "MaterialParams size shifted from target 48 bytes!"
+        );
+        assert_eq!(
+            std::mem::align_of::<crate::gpu_types::MaterialParams>(),
+            4,
+            "MaterialParams alignment unexpected!"
+        );
         // Field offsets must match the WGSL `MaterialParams` layout in gbuffer.wgsl.
-        assert_eq!(std::mem::offset_of!(crate::gpu_types::MaterialParams, emissive_and_normal_scale), 0, "emissive_and_normal_scale must be at offset 0");
-        assert_eq!(std::mem::offset_of!(crate::gpu_types::MaterialParams, occlusion_uv_rot_offset), 16, "occlusion_uv_rot_offset must be at offset 16");
-        assert_eq!(std::mem::offset_of!(crate::gpu_types::MaterialParams, uv_scale), 32, "uv_scale must be at offset 32");
+        assert_eq!(
+            std::mem::offset_of!(crate::gpu_types::MaterialParams, emissive_and_normal_scale),
+            0,
+            "emissive_and_normal_scale must be at offset 0"
+        );
+        assert_eq!(
+            std::mem::offset_of!(crate::gpu_types::MaterialParams, occlusion_uv_rot_offset),
+            16,
+            "occlusion_uv_rot_offset must be at offset 16"
+        );
+        assert_eq!(
+            std::mem::offset_of!(crate::gpu_types::MaterialParams, uv_scale),
+            32,
+            "uv_scale must be at offset 32"
+        );
 
         // Vertex attribute offsetleri shader VertexInput @location'larıyla (ve
         // GpuVertex::desc() ile) BİREBİR uyuşmalı. Bir alan kayarsa skinning/tangent
@@ -2078,8 +2358,16 @@ mod tests {
         assert_eq!(std::mem::offset_of!(GpuVertex, joint_weights), 40);
         assert_eq!(std::mem::offset_of!(GpuVertex, tangent), 44);
         assert_eq!(std::mem::offset_of!(GpuVertex, lightmap_uv), 52);
-        assert_eq!(std::mem::size_of::<GpuVertex>(), 60, "GpuVertex size/layout shifted!");
-        assert_eq!(std::mem::size_of::<crate::gpu_types::Vertex>(), 104, "Vertex size/layout shifted!");
+        assert_eq!(
+            std::mem::size_of::<GpuVertex>(),
+            60,
+            "GpuVertex size/layout shifted!"
+        );
+        assert_eq!(
+            std::mem::size_of::<crate::gpu_types::Vertex>(),
+            104,
+            "Vertex size/layout shifted!"
+        );
     }
 
     /// Regression for M7.0a: the SSGI-apply pass runs at full-res but samples a
@@ -2300,7 +2588,8 @@ mod tests {
             });
             receiver.recv().unwrap().unwrap();
 
-            let data = slice.get_mapped_range()
+            let data = slice
+                .get_mapped_range()
                 // wgpu 30 made this fallible; the range is the whole buffer we just mapped, so a
                 // failure here is a programming error rather than a runtime condition.
                 .expect("a just-mapped buffer's full range is always valid");

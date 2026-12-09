@@ -80,10 +80,16 @@ pub fn property_rows(
             Some(v) if v.kind() == default.kind() => (v.clone(), PropertyStatus::Overridden),
             Some(v) => (
                 v.clone(),
-                PropertyStatus::TypeMismatch { declared_kind: default.kind() },
+                PropertyStatus::TypeMismatch {
+                    declared_kind: default.kind(),
+                },
             ),
         };
-        rows.push(PropertyRow { name: name.clone(), value, status });
+        rows.push(PropertyRow {
+            name: name.clone(),
+            value,
+            status,
+        });
     }
 
     for (name, v) in stored {
@@ -275,7 +281,11 @@ pub fn draw_script_properties(
     // `props.foo` without declaring `foo`, and a scene can carry per-entity data for it. It is
     // also the only way to put back a value whose declaration was removed.
     ui.separator();
-    let refusal = add_refusal(&state.script.new_property_name, &declared, &script.properties);
+    let refusal = add_refusal(
+        &state.script.new_property_name,
+        &declared,
+        &script.properties,
+    );
     ui.horizontal(|ui| {
         ui.add(
             egui::TextEdit::singleline(&mut state.script.new_property_name)
@@ -315,11 +325,16 @@ mod tests {
     use super::*;
 
     fn map(pairs: &[(&str, ScriptValue)]) -> BTreeMap<String, ScriptValue> {
-        pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect()
     }
 
     fn row<'a>(rows: &'a [PropertyRow], name: &str) -> &'a PropertyRow {
-        rows.iter().find(|r| r.name == name).expect("a row for that name")
+        rows.iter()
+            .find(|r| r.name == name)
+            .expect("a row for that name")
     }
 
     /// A property with no override shows the declared default — that is what the script falls
@@ -353,7 +368,9 @@ mod tests {
         );
         assert_eq!(
             row(&rows, "locked").status,
-            PropertyStatus::TypeMismatch { declared_kind: "bool" }
+            PropertyStatus::TypeMismatch {
+                declared_kind: "bool"
+            }
         );
         assert_eq!(
             row(&rows, "locked").value,
@@ -379,11 +396,20 @@ mod tests {
     #[test]
     fn declared_rows_come_first_and_the_order_is_stable() {
         let rows = property_rows(
-            &map(&[("b_declared", ScriptValue::Num(1.0)), ("a_declared", ScriptValue::Num(1.0))]),
-            &map(&[("z_extra", ScriptValue::Num(1.0)), ("a_extra", ScriptValue::Num(1.0))]),
+            &map(&[
+                ("b_declared", ScriptValue::Num(1.0)),
+                ("a_declared", ScriptValue::Num(1.0)),
+            ]),
+            &map(&[
+                ("z_extra", ScriptValue::Num(1.0)),
+                ("a_extra", ScriptValue::Num(1.0)),
+            ]),
         );
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
-        assert_eq!(names, vec!["a_declared", "b_declared", "a_extra", "z_extra"]);
+        assert_eq!(
+            names,
+            vec!["a_declared", "b_declared", "a_extra", "z_extra"]
+        );
     }
 
     /// With no engine loaded there is no declaration to compare against. Every stored value is
@@ -406,21 +432,36 @@ mod tests {
 
         assert!(add_refusal("", &declared, &stored).is_some(), "empty");
         assert!(add_refusal("   ", &declared, &stored).is_some(), "blank");
-        assert!(add_refusal("speed", &declared, &stored).is_some(), "already declared");
-        assert!(add_refusal("extra", &declared, &stored).is_some(), "already stored");
+        assert!(
+            add_refusal("speed", &declared, &stored).is_some(),
+            "already declared"
+        );
+        assert!(
+            add_refusal("extra", &declared, &stored).is_some(),
+            "already stored"
+        );
         // Lua reads these as `props.<name>`; anything else is only reachable as `props["..."]`.
         assert!(add_refusal("has space", &declared, &stored).is_some());
         assert!(add_refusal("has-dash", &declared, &stored).is_some());
-        assert!(add_refusal("2fast", &declared, &stored).is_some(), "leading digit");
+        assert!(
+            add_refusal("2fast", &declared, &stored).is_some(),
+            "leading digit"
+        );
 
         assert!(add_refusal("open_speed2", &declared, &stored).is_none());
-        assert!(add_refusal("  padded  ", &declared, &stored).is_none(), "trimmed before judging");
+        assert!(
+            add_refusal("  padded  ", &declared, &stored).is_none(),
+            "trimmed before judging"
+        );
     }
 
     #[test]
     fn a_new_property_starts_blank_in_the_chosen_kind() {
         assert_eq!(NewPropertyKind::Num.blank(), ScriptValue::Num(0.0));
         assert_eq!(NewPropertyKind::Bool.blank(), ScriptValue::Bool(false));
-        assert_eq!(NewPropertyKind::Text.blank(), ScriptValue::Text(String::new()));
+        assert_eq!(
+            NewPropertyKind::Text.blank(),
+            ScriptValue::Text(String::new())
+        );
     }
 }

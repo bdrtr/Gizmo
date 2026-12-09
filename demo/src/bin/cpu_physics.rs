@@ -89,7 +89,8 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> DemoState {
     // burada elle yazılıydı — ve `FpsLook` motorun sunduğu, hiç kimsenin kullanmadığı bileşendi.
     // Sağ tık kapısı ile koşma, tam da uymadığı için 2026-08-18'de kontrolcüye eklendi.
     world.spawn_bundle((
-        Transform::new(Vec3::new(0.0, 10.0, 20.0)).with_rotation(Camera::rotation_from(-FRAC_PI_2, -0.2)),
+        Transform::new(Vec3::new(0.0, 10.0, 20.0))
+            .with_rotation(Camera::rotation_from(-FRAC_PI_2, -0.2)),
         Camera::new(FRAC_PI_3, 0.1, 5000.0, true),
         FpsLook::new()
             .looking(-FRAC_PI_2, -0.2)
@@ -271,8 +272,15 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> DemoState {
     // Bu blok eskiden elle kuruluyordu: her küp beş dört yüzlüye, her küpte AYNI yönde bölünüyordu,
     // ki komşu küpler ortak yüzlerini çapraz köşegenlerle böler — ağ uyumsuzdu. Sönüm de `5.0`'dı:
     // alan saniyede hızın ne kadarının KALDIĞI (`damping^dt`), 1'in üstü hızı büyütür, söndürmez.
-    let mut soft_body = SoftBodyMesh::block(Vec3::new(-0.8, 14.2, -0.8), Vec3::splat(1.6), [2, 2, 2], 54.0, 1000.0, 0.3)
-        .expect("geçerli Young modülü ve Poisson oranı ile SoftBodyMesh oluşturulmalı");
+    let mut soft_body = SoftBodyMesh::block(
+        Vec3::new(-0.8, 14.2, -0.8),
+        Vec3::splat(1.6),
+        [2, 2, 2],
+        54.0,
+        1000.0,
+        0.3,
+    )
+    .expect("geçerli Young modülü ve Poisson oranı ile SoftBodyMesh oluşturulmalı");
     soft_body.damping = 0.5;
 
     world.spawn_bundle((
@@ -285,9 +293,7 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> DemoState {
     world.insert_resource(asset_manager);
     world.insert_resource(gizmo::renderer::Gizmos::default());
 
-    DemoState {
-        time: 0.0,
-    }
+    DemoState { time: 0.0 }
 }
 
 fn update(world: &mut World, state: &mut DemoState, dt: f32, input: &Input) {
@@ -312,9 +318,10 @@ fn update(world: &mut World, state: &mut DemoState, dt: f32, input: &Input) {
                 // SAFETY: tek-thread'li demo; Velocity bileşeni tutulan PhysicsWorld kaynak
                 // guard'ından ayrık (disjoint).
                 {
-                    let mut q = 
-                    unsafe { world.query_unchecked::<(&mut Velocity, &RigidBody)>() };
-                    if let Some((mut vel, rb)) = q.entity(hit.entity.id()).and_then(|e| q.get_mut(e)) {
+                    let mut q = unsafe { world.query_unchecked::<(&mut Velocity, &RigidBody)>() };
+                    if let Some((mut vel, rb)) =
+                        q.entity(hit.entity.id()).and_then(|e| q.get_mut(e))
+                    {
                         if rb.is_dynamic() {
                             vel.linear += cam_forward * 20.0; // ileri fırlat
                         }

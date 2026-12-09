@@ -69,11 +69,7 @@ fn main() {
             );
             world.add_component(
                 cam_entity,
-                Camera::new(
-                    std::f32::consts::FRAC_PI_3,
-                    0.1,
-                    500.0,
-                    true),
+                Camera::new(std::f32::consts::FRAC_PI_3, 0.1, 500.0, true),
             );
             world.add_component(cam_entity, EntityName("Kamera".into()));
 

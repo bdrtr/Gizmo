@@ -162,7 +162,9 @@ gizmo::core::impl_component!(ScheduleReport);
 fn add_writers(app: App<SimpleSceneState>) -> App<SimpleSceneState> {
     if chain_enabled() {
         return app.add_update_chain(
-            (writer_a, writer_b, writer_c, writer_d, writer_e, writer_f, writer_g, writer_h)
+            (
+                writer_a, writer_b, writer_c, writer_d, writer_e, writer_f, writer_g, writer_h,
+            )
                 .chain()
                 .in_phase(Phase::Update),
         );

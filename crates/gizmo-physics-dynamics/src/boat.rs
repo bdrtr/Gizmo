@@ -80,14 +80,23 @@ impl BoatController {
     /// Whether the propeller at `t` is in the water `world` holds — what thrust needs.
     #[must_use]
     pub fn propeller_in_water(&self, world: &PhysicsWorld, t: &Transform) -> bool {
-        world.water_at(t.position + t.rotation * self.propeller).is_some_and(|w| w.depth > 0.0)
+        world
+            .water_at(t.position + t.rotation * self.propeller)
+            .is_some_and(|w| w.depth > 0.0)
     }
 
     /// The force and torque on a hull at `t` moving at `velocity`, for one step: what
     /// [`boat_controller_system`] applies. `afloat` is whether the hull is in the water at all
     /// (the keel and the dampings work only there); `driving` whether the propeller is.
     #[must_use]
-    pub fn forces(&self, t: &Transform, velocity: &Velocity, mass: f32, afloat: bool, driving: bool) -> (Vec3, Vec3) {
+    pub fn forces(
+        &self,
+        t: &Transform,
+        velocity: &Velocity,
+        mass: f32,
+        afloat: bool,
+        driving: bool,
+    ) -> (Vec3, Vec3) {
         let forward = t.rotation * Vec3::NEG_Z;
         let side = t.rotation * Vec3::X;
         let level_forward = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
@@ -101,12 +110,17 @@ impl BoatController {
             torque += (t.rotation * self.propeller).cross(thrust);
         }
         if afloat {
-            let speed = v.dot(level_forward).clamp(-self.turn_speed_limit, self.turn_speed_limit);
+            let speed = v
+                .dot(level_forward)
+                .clamp(-self.turn_speed_limit, self.turn_speed_limit);
             // Positive rudder turns the bow right: a negative yaw about +Y.
-            torque += Vec3::Y * (-self.rudder_input.clamp(-1.0, 1.0) * speed * self.turn_per_speed - w.y * self.yaw_damping);
+            torque += Vec3::Y
+                * (-self.rudder_input.clamp(-1.0, 1.0) * speed * self.turn_per_speed
+                    - w.y * self.yaw_damping);
             // Level: on a heeled boat the beam is tilted, and a tilted push would lift it.
             force -= level_side * (v.dot(level_side) * mass * self.keel);
-            torque -= forward * (w.dot(forward) * self.roll_damping) + side * (w.dot(side) * self.roll_damping);
+            torque -= forward * (w.dot(forward) * self.roll_damping)
+                + side * (w.dot(side) * self.roll_damping);
         }
         (force, torque)
     }
@@ -117,7 +131,9 @@ impl gizmo_core::component::Component for BoatController {}
 /// Drives every [`BoatController`] one step of `dt` seconds through the world's water — see the
 /// [module](self). A world without a `PhysicsWorld` has no water, and its boats do nothing.
 pub fn boat_controller_system(world: &World, dt: f32) {
-    let Some(physics) = world.get_resource::<PhysicsWorld>() else { return };
+    let Some(physics) = world.get_resource::<PhysicsWorld>() else {
+        return;
+    };
     if physics.fluid_zones.is_empty() {
         return;
     }
@@ -132,7 +148,9 @@ pub fn boat_controller_system(world: &World, dt: f32) {
             continue;
         }
         let afloat = physics.water_at(t.position).is_some_and(|w| w.depth > 0.0)
-            || physics.water_at(t.position - Vec3::Y * 0.5).is_some_and(|w| w.depth > 0.0);
+            || physics
+                .water_at(t.position - Vec3::Y * 0.5)
+                .is_some_and(|w| w.depth > 0.0);
         let driving = boat.propeller_in_water(&physics, t);
         let (force, torque) = boat.forces(t, &velocity, body.mass, afloat, driving);
         if force == Vec3::ZERO && torque == Vec3::ZERO {
@@ -158,7 +176,10 @@ mod tests {
     fn lake() -> PhysicsWorld {
         let mut p = PhysicsWorld::new();
         p.fluid_zones.push(FluidZone {
-            shape: ZoneShape::Box { min: Vec3::new(-100.0, -50.0, -100.0), max: Vec3::new(100.0, 0.0, 100.0) },
+            shape: ZoneShape::Box {
+                min: Vec3::new(-100.0, -50.0, -100.0),
+                max: Vec3::new(100.0, 0.0, 100.0),
+            },
             ..Default::default()
         });
         p
@@ -177,13 +198,19 @@ mod tests {
         boat.rudder_input = 1.0;
         let moving = Velocity::new(Vec3::new(0.0, 0.0, -4.0));
         let (_, tq) = boat.forces(&t, &moving, 400.0, true, true);
-        assert!(tq.y < 0.0, "rudder right at speed yaws right (negative about +Y): {tq:?}");
+        assert!(
+            tq.y < 0.0,
+            "rudder right at speed yaws right (negative about +Y): {tq:?}"
+        );
         let (_, still) = boat.forces(&t, &Velocity::default(), 400.0, true, true);
         assert_eq!(still.y, 0.0, "a rudder steers nothing standing still");
         boat.rudder_input = 0.0;
         let sliding = Velocity::new(Vec3::new(3.0, 0.0, 0.0));
         let (keel, _) = boat.forces(&t, &sliding, 400.0, true, true);
-        assert!((keel.x + 3.0 * 400.0 * 2.0).abs() < 1e-3, "the keel takes out sideways speed: {keel:?}");
+        assert!(
+            (keel.x + 3.0 * 400.0 * 2.0).abs() < 1e-3,
+            "the keel takes out sideways speed: {keel:?}"
+        );
         boat.throttle_input = 1.0;
         let (aground, _) = boat.forces(&t, &Velocity::default(), 400.0, false, false);
         assert_eq!(aground, Vec3::ZERO, "out of the water: no thrust, no keel");
@@ -201,16 +228,29 @@ mod tests {
             boat.rudder_input = rudder;
             let mut body = RigidBody::new(400.0, false);
             body.calculate_box_inertia(1.6, 0.6, 3.2);
-            let e = world.spawn_bundle((boat, Transform::new(at).with_rotation(Quat::IDENTITY), Velocity::default(), body));
+            let e = world.spawn_bundle((
+                boat,
+                Transform::new(at).with_rotation(Quat::IDENTITY),
+                Velocity::default(),
+                body,
+            ));
             for _ in 0..60 {
                 boat_controller_system(&world, 1.0 / 60.0);
             }
             *world.get::<Velocity>(e).unwrap()
         };
         let ahead = run(Vec3::new(0.0, 0.1, 0.0), 0.0);
-        assert!(ahead.linear.z < -5.0, "one second at full throttle: {:?}", ahead.linear);
+        assert!(
+            ahead.linear.z < -5.0,
+            "one second at full throttle: {:?}",
+            ahead.linear
+        );
         let turning = run(Vec3::new(0.0, 0.1, 0.0), 1.0);
-        assert!(turning.angular.y < -0.1, "rudder right turns right: {:?}", turning.angular);
+        assert!(
+            turning.angular.y < -0.1,
+            "rudder right turns right: {:?}",
+            turning.angular
+        );
         let land = run(Vec3::new(0.0, 5.0, 0.0), 1.0);
         assert_eq!(land.linear, Vec3::ZERO, "a boat on land goes nowhere");
     }

@@ -68,12 +68,17 @@ gizmo::core::impl_component!(Ball);
 
 fn registry() -> SceneRegistry {
     let mut reg = gizmo::full_scene_registry();
-    reg.register_serializable::<Block>("Block").expect("'Block' motorun bir adıyla çakışmamalı");
+    reg.register_serializable::<Block>("Block")
+        .expect("'Block' motorun bir adıyla çakışmamalı");
     reg
 }
 
 fn block_position(x: i32, z: i32, level: i32) -> Vec3 {
-    Vec3::new(x as f32 + HALF - GRID as f32 * 0.5, HALF + level as f32, z as f32 + HALF - GRID as f32 * 0.5)
+    Vec3::new(
+        x as f32 + HALF - GRID as f32 * 0.5,
+        HALF + level as f32,
+        z as f32 + HALF - GRID as f32 * 0.5,
+    )
 }
 
 fn colour(i: u8) -> Vec4 {
@@ -81,12 +86,21 @@ fn colour(i: u8) -> Vec4 {
 }
 
 fn blocks(world: &World) -> Vec<(Entity, Block)> {
-    world.query::<(Entity, &Block)>().iter().map(|(entity, b)| (entity, *b)).collect()
+    world
+        .query::<(Entity, &Block)>()
+        .iter()
+        .map(|(entity, b)| (entity, *b))
+        .collect()
 }
 
 /// Sütunun bir sonraki boş katı.
 fn height(world: &World, x: i32, z: i32) -> i32 {
-    blocks(world).iter().filter(|(_, b)| b.x == x && b.z == z).map(|(_, b)| b.level + 1).max().unwrap_or(0)
+    blocks(world)
+        .iter()
+        .filter(|(_, b)| b.x == x && b.z == z)
+        .map(|(_, b)| b.level + 1)
+        .max()
+        .unwrap_or(0)
 }
 
 fn place(world: &mut World, x: i32, z: i32, colour_index: u8) {
@@ -100,19 +114,36 @@ fn place(world: &mut World, x: i32, z: i32, colour_index: u8) {
         RigidBody::new_static(),
         Velocity::default(),
         Collider::box_collider(Vec3::splat(HALF)),
-        Block { x, z, level, colour: colour_index },
+        Block {
+            x,
+            z,
+            level,
+            colour: colour_index,
+        },
     ));
 }
 
 fn remove_top(world: &mut World, x: i32, z: i32) {
-    let top = blocks(world).into_iter().filter(|(_, b)| b.x == x && b.z == z).max_by_key(|(_, b)| b.level);
+    let top = blocks(world)
+        .into_iter()
+        .filter(|(_, b)| b.x == x && b.z == z)
+        .max_by_key(|(_, b)| b.level);
     if let Some(e) = top.and_then(|(id, _)| world.live(id)) {
         world.despawn(e);
     }
 }
 
 fn clear(world: &mut World) {
-    let ids: Vec<Entity> = blocks(world).into_iter().map(|(id, _)| id).chain(world.query::<(Entity, &Ball)>().iter().map(|(entity, _)| entity)).collect();
+    let ids: Vec<Entity> = blocks(world)
+        .into_iter()
+        .map(|(id, _)| id)
+        .chain(
+            world
+                .query::<(Entity, &Ball)>()
+                .iter()
+                .map(|(entity, _)| entity),
+        )
+        .collect();
     for id in ids {
         if let Some(e) = world.live(id) {
             world.despawn(e);
@@ -124,7 +155,9 @@ fn clear(world: &mut World) {
 fn save_level(world: &World) -> Result<String, String> {
     let mut ids: Vec<Entity> = blocks(world).into_iter().map(|(id, _)| id).collect();
     ids.sort_unstable();
-    SceneData::of_entities(world, ids, &registry()).to_ron_string().map_err(|e| e.to_string())
+    SceneData::of_entities(world, ids, &registry())
+        .to_ron_string()
+        .map_err(|e| e.to_string())
 }
 
 /// Tezgâhı boşaltır ve `ron`'daki blokları kurar.
@@ -187,7 +220,13 @@ fn snapshot(world: &World) -> Vec<Look> {
         .map(|(id, b)| {
             let p = ts.get(id).map(|t| t.position).unwrap_or(Vec3::NAN);
             let c = ms.get(id).map(|m| m.albedo).unwrap_or(Vec4::ZERO);
-            (b, [q(p.x), q(p.y), q(p.z)], [q(c.x), q(c.y), q(c.z), q(c.w)], cs.get(id).is_some(), ss.get(id).map(|s| s.0.clone()))
+            (
+                b,
+                [q(p.x), q(p.y), q(p.z)],
+                [q(c.x), q(c.y), q(c.z), q(c.w)],
+                cs.get(id).is_some(),
+                ss.get(id).map(|s| s.0.clone()),
+            )
         })
         .collect();
     out.sort_by_key(|l| (l.0.x, l.0.z, l.0.level));
@@ -209,9 +248,12 @@ fn main() {
     App::<SimpleSceneState>::new("Gizmo Engine - Atölye", 1280, 720)
         .with_simple_scene(|scene, _state| {
             let font = load_font(scene.renderer);
-            scene.world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
+            scene
+                .world
+                .insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.95)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.95)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 1.8, LightRole::Sun),
             ));
@@ -234,18 +276,27 @@ fn main() {
                 Collider::box_collider(Vec3::new(half, 0.1, half)),
             ));
             // İmlecin altındaki sütunu gösteren ince bir çerçeve.
-            let cursor = scene
-                .world
-                .spawn_bundle((
-                    Transform::new(Vec3::new(0.0, 0.02, 0.0)).with_scale(Vec3::new(HALF, 0.02, HALF)),
-                    GlobalTransform::default(),
-                    MeshSource("standard_cube".into()),
-                    MaterialDesc::new().with_unlit(Vec4::new(1.0, 1.0, 1.0, 0.35)),
-                    MeshRenderer::new(),
-                ))
-                ;
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-            scene.world.insert_resource(Game { physics: FixedPhysics::new(60), colour: 0, hud, message: String::new(), cursor });
+            let cursor = scene.world.spawn_bundle((
+                Transform::new(Vec3::new(0.0, 0.02, 0.0)).with_scale(Vec3::new(HALF, 0.02, HALF)),
+                GlobalTransform::default(),
+                MeshSource("standard_cube".into()),
+                MaterialDesc::new().with_unlit(Vec4::new(1.0, 1.0, 1.0, 0.35)),
+                MeshRenderer::new(),
+            ));
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
+            scene.world.insert_resource(Game {
+                physics: FixedPhysics::new(60),
+                colour: 0,
+                hud,
+                message: String::new(),
+                cursor,
+            });
         })
         .replace_update(update)
         .run()
@@ -253,14 +304,27 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
-    for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4].into_iter().enumerate() {
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
+    for (i, key) in [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+    ]
+    .into_iter()
+    .enumerate()
+    {
         if input.is_key_just_pressed(key as u32) {
             game.colour = i as u8;
         }
     }
     let cell = gizmo::pointer::cursor_on_plane(world, Vec3::ZERO, Vec3::Y).and_then(|p| {
-        let (x, z) = ((p.x + GRID as f32 * 0.5).floor() as i32, (p.z + GRID as f32 * 0.5).floor() as i32);
+        let (x, z) = (
+            (p.x + GRID as f32 * 0.5).floor() as i32,
+            (p.z + GRID as f32 * 0.5).floor() as i32,
+        );
         ((0..GRID).contains(&x) && (0..GRID).contains(&z)).then_some((x, z))
     });
     if let Some((x, z)) = cell {
@@ -295,7 +359,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     }
     if input.is_key_just_pressed(KeyCode::F5 as u32) {
         let mut save = SaveData::open("atolye");
-        game.message = match save_level(world).and_then(|ron| save.set("level", &ron).and_then(|()| save.save()).map_err(|e| e.to_string())) {
+        game.message = match save_level(world).and_then(|ron| {
+            save.set("level", &ron)
+                .and_then(|()| save.save())
+                .map_err(|e| e.to_string())
+        }) {
             Ok(()) => format!("{} blok kaydedildi", blocks(world).len()),
             Err(e) => format!("kaydedilemedi: {e}"),
         };

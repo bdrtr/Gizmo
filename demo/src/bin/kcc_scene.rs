@@ -125,7 +125,8 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> KccState {
 
     // --- Kamera (update'te her kare karakterin başına taşınır; bu yalnız ilk kare) ---
     world.spawn_bundle((
-        Transform::new(Vec3::new(0.0, 5.0, 10.0)).with_rotation(Camera::rotation_from(0.0, -PI / 8.0)),
+        Transform::new(Vec3::new(0.0, 5.0, 10.0))
+            .with_rotation(Camera::rotation_from(0.0, -PI / 8.0)),
         Camera::new(FRAC_PI_3, 0.1, 1000.0, true),
     ));
 
@@ -183,10 +184,7 @@ fn update(world: &mut World, state: &mut KccState, dt: f32, input: &Input) {
 
     // --- Karakteri kamera yaw'ına döndür + konumunu oku ---
     let mut char_pos = Vec3::ZERO;
-    if let Some(mut tr) = world
-        .query_mut::<&mut Transform>()
-        .get_mut(state.character)
-    {
+    if let Some(mut tr) = world.query_mut::<&mut Transform>().get_mut(state.character) {
         char_pos = tr.position;
         tr.rotation = Quat::from_rotation_y(state.yaw);
     }

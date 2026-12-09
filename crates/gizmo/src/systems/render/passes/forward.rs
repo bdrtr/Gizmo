@@ -45,8 +45,14 @@ pub fn record_forward_and_fluid(
         let hdr_load = if renderer.deferred.is_some() {
             wgpu::LoadOp::Load
         } else {
-            let [r, g, b] = clear_color.unwrap_or(crate::renderer::frame_uniforms::DEFAULT_BACKGROUND);
-            wgpu::LoadOp::Clear(wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: 1.0 })
+            let [r, g, b] =
+                clear_color.unwrap_or(crate::renderer::frame_uniforms::DEFAULT_BACKGROUND);
+            wgpu::LoadOp::Clear(wgpu::Color {
+                r: r as f64,
+                g: g as f64,
+                b: b as f64,
+                a: 1.0,
+            })
         };
         let depth_load = if renderer.deferred.is_some() {
             wgpu::LoadOp::Load
@@ -60,21 +66,45 @@ pub fn record_forward_and_fluid(
         // be while it is drawn to, so with glass in view the frame is copied there too. `draw_items` is
         // sorted by layer.
         let has_glass = renderer.behind.is_some()
-            && draw_items.iter().any(|item| item.is_transmissive && item.camera_count > 0);
+            && draw_items
+                .iter()
+                .any(|item| item.is_transmissive && item.camera_count > 0);
         // Split only when something stands between the two: a split costs a tiled GPU — a phone's —
         // a store and a load of the whole frame.
         let volumetric = super::screen_space::volumetric_on(renderer);
-        let world_end = if has_glass || volumetric || super::screen_space::surface_effects_on(renderer) {
-            draw_items.partition_point(|item| item.layer < super::super::batching::DrawLayer::Transmissive)
-        } else {
-            draw_items.len()
-        };
-        record_baked_reflective(encoder, renderer, &draw_items[..world_end], uploaded_instances, baked);
+        let world_end =
+            if has_glass || volumetric || super::screen_space::surface_effects_on(renderer) {
+                draw_items.partition_point(|item| {
+                    item.layer < super::super::batching::DrawLayer::Transmissive
+                })
+            } else {
+                draw_items.len()
+            };
+        record_baked_reflective(
+            encoder,
+            renderer,
+            &draw_items[..world_end],
+            uploaded_instances,
+            baked,
+        );
         let mut render_pass = begin_forward_pass(encoder, renderer, hdr_load, depth_load);
         draw_environment_sky(&mut render_pass, renderer);
-        draw_forward_items(&mut render_pass, renderer, &draw_items[..world_end], uploaded_instances, baked);
+        draw_forward_items(
+            &mut render_pass,
+            renderer,
+            &draw_items[..world_end],
+            uploaded_instances,
+            baked,
+        );
         #[cfg(gizmo_forward_only)]
-        redraw_under_decals(&mut render_pass, renderer, &draw_items[..world_end], uploaded_instances, baked, inv_view_proj);
+        redraw_under_decals(
+            &mut render_pass,
+            renderer,
+            &draw_items[..world_end],
+            uploaded_instances,
+            baked,
+            inv_view_proj,
+        );
 
         // Draw GPU Physics Spheres!
         if let Some(physics) = &renderer.gpu_physics {
@@ -100,7 +130,8 @@ pub fn record_forward_and_fluid(
         if volumetric {
             // The veil's pass only while something blends, or to clear what an earlier frame left in it.
             let blended = &draw_items[world_end..];
-            let blends = blended.iter().any(|item| veils(item, uploaded_instances)) || particles_veil(renderer, simulations);
+            let blends = blended.iter().any(|item| veils(item, uploaded_instances))
+                || particles_veil(renderer, simulations);
             if blends || renderer.volumetric.as_ref().is_some_and(|v| v.veil_stale()) {
                 record_veil_depth(encoder, renderer, blended, uploaded_instances, simulations);
                 if let Some(vol) = renderer.volumetric.as_mut() {
@@ -112,11 +143,22 @@ pub fn record_forward_and_fluid(
             renderer.gpu_mark(encoder, "gpu.haze");
         }
         if let Some(behind) = renderer.behind.as_ref().filter(|_| has_glass) {
-            behind.capture(encoder, &renderer.post.hdr_texture, renderer.depth_texture_view.texture());
+            behind.capture(
+                encoder,
+                &renderer.post.hdr_texture,
+                renderer.depth_texture_view.texture(),
+            );
         }
         if world_end < draw_items.len() {
-            let mut render_pass = begin_forward_pass(encoder, renderer, wgpu::LoadOp::Load, wgpu::LoadOp::Load);
-            draw_forward_items(&mut render_pass, renderer, &draw_items[world_end..], uploaded_instances, baked);
+            let mut render_pass =
+                begin_forward_pass(encoder, renderer, wgpu::LoadOp::Load, wgpu::LoadOp::Load);
+            draw_forward_items(
+                &mut render_pass,
+                renderer,
+                &draw_items[world_end..],
+                uploaded_instances,
+                baked,
+            );
         }
         renderer.gpu_mark(encoder, "gpu.transparent");
     }
@@ -170,7 +212,13 @@ pub fn record_forward_and_fluid(
 /// object as if it stood still, and motion blur left it sharp. Not a sky, a backdrop, the grid, water
 /// (its waves move its vertices, which this pass would not), a mirror, or a game's own pipeline (its own
 /// vertex stage); nothing that blends, whose pixels are what stands behind as much as they are its own.
-fn record_forward_motion(encoder: &mut wgpu::CommandEncoder, renderer: &Renderer, draw_items: &[DrawItem], uploaded_instances: u32, baked: BakedRoute) {
+fn record_forward_motion(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &Renderer,
+    draw_items: &[DrawItem],
+    uploaded_instances: u32,
+    baked: BakedRoute,
+) {
     let Some(def) = renderer.deferred.as_ref() else {
         return;
     };
@@ -196,11 +244,17 @@ fn record_forward_motion(encoder: &mut wgpu::CommandEncoder, renderer: &Renderer
             view: &def.velocity_view,
             depth_slice: None,
             resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
         })],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: &renderer.depth_texture_view,
-            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            }),
             stencil_ops: None,
         }),
         timestamp_writes: None,
@@ -214,7 +268,10 @@ fn record_forward_motion(encoder: &mut wgpu::CommandEncoder, renderer: &Renderer
     let mut plan = super::plan::PassPlan::default();
     for item in draw_items.iter().filter(moving) {
         plan.set_pipeline(&def.motion_pipelines[usize::from(item.is_double_sided)]);
-        let skeleton = item.skeleton_bind_group.as_ref().unwrap_or(&renderer.scene.dummy_skeleton_bind_group);
+        let skeleton = item
+            .skeleton_bind_group
+            .as_ref()
+            .unwrap_or(&renderer.scene.dummy_skeleton_bind_group);
         plan.set_bind_group(3, skeleton.as_ref());
         plan.set_bind_group(1, &item.bind_group);
         item.plan_draw(&mut plan, item.camera_instance_range(uploaded_instances));
@@ -247,13 +304,26 @@ fn record_veil_depth(
         .gpu_particles
         .as_ref()
         .filter(|_| particles_veil(renderer, simulations))
-        .map(|p| (p, p.create_depth_bind_group(&renderer.device, &renderer.depth_texture_view, renderer.scene.view_cluster_buffers(), &renderer.scene.cookies)));
+        .map(|p| {
+            (
+                p,
+                p.create_depth_bind_group(
+                    &renderer.device,
+                    &renderer.depth_texture_view,
+                    renderer.scene.view_cluster_buffers(),
+                    &renderer.scene.cookies,
+                ),
+            )
+        });
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("Volumetric Veil Depth"),
         color_attachments: &[],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: &vol.veil_depth_view,
-            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(1.0),
+                store: wgpu::StoreOp::Store,
+            }),
             stencil_ops: None,
         }),
         timestamp_writes: None,
@@ -271,7 +341,9 @@ fn record_veil_depth(
             continue;
         }
         let instances = item.camera_instance_range(uploaded_instances);
-        let Some(pipeline) = super::shadow::caster_pipeline(renderer, item, false) else { continue };
+        let Some(pipeline) = super::shadow::caster_pipeline(renderer, item, false) else {
+            continue;
+        };
         super::shadow::bind_caster(&mut plan, renderer, item, pipeline, &mut solid);
         item.plan_draw(&mut plan, instances);
     }
@@ -294,7 +366,11 @@ fn veils(item: &DrawItem, uploaded_instances: u32) -> bool {
 /// Whether the GPU particles are drawn into the volumetric veil: this view draws the simulations, and
 /// some are alive.
 fn particles_veil(renderer: &Renderer, simulations: bool) -> bool {
-    simulations && renderer.gpu_particles.as_ref().is_some_and(|p| p.active_particles > 0)
+    simulations
+        && renderer
+            .gpu_particles
+            .as_ref()
+            .is_some_and(|p| p.active_particles > 0)
 }
 
 /// The forward-only path's decals: every opaque lit draw a decal's box meets drawn again through the lit
@@ -319,7 +395,10 @@ fn redraw_under_decals(
     if decals.is_empty() || renderer.wire_only {
         return;
     }
-    let (width, height) = (renderer.post.hdr_texture.width(), renderer.post.hdr_texture.height());
+    let (width, height) = (
+        renderer.post.hdr_texture.width(),
+        renderer.post.hdr_texture.height(),
+    );
     let view_proj = gizmo_math::Mat4::from_cols_array_2d(&inv_view_proj).inverse();
     let boxes: Vec<(crate::math::Aabb, [u32; 4])> = decals
         .iter()
@@ -334,7 +413,12 @@ fn redraw_under_decals(
     }
     for item in items {
         let receives = item.visible_in_camera
-            && !(item.is_skybox || item.is_backdrop || item.is_water || item.is_grid || item.baked_lit || item.unlit)
+            && !(item.is_skybox
+                || item.is_backdrop
+                || item.is_water
+                || item.is_grid
+                || item.baked_lit
+                || item.unlit)
             && !(item.is_transparent || item.is_transmissive)
             && item.custom.is_none()
             && item.surface.is_none()
@@ -348,7 +432,14 @@ fn redraw_under_decals(
             .iter()
             .filter(|(b, _)| item.bounds.intersects(*b))
             .map(|(_, rect)| *rect)
-            .reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+            .reduce(|a, b| {
+                [
+                    a[0].min(b[0]),
+                    a[1].min(b[1]),
+                    a[2].max(b[2]),
+                    a[3].max(b[3]),
+                ]
+            })
         else {
             continue;
         };
@@ -357,7 +448,12 @@ fn redraw_under_decals(
         plan.set_pipeline(redraw.pipeline(item.lobes, item.details, item.is_double_sided));
         plan.set_fog_weight(item.fog_of_war);
         plan.set_bind_group(1, &item.bind_group);
-        plan.set_bind_group(BG_SKELETON, item.skeleton_bind_group.as_deref().unwrap_or(&*renderer.scene.dummy_skeleton_bind_group));
+        plan.set_bind_group(
+            BG_SKELETON,
+            item.skeleton_bind_group
+                .as_deref()
+                .unwrap_or(&*renderer.scene.dummy_skeleton_bind_group),
+        );
         item.plan_draw(&mut plan, instances);
         plan.replay(render_pass, &renderer.device, renderer.multi_draw);
     }
@@ -429,15 +525,22 @@ fn draw_forward_items(
         // Neither the sky nor a backdrop is world geometry a wireframe overlay is about,
         // and the wireframe pipeline is `shader.wgsl`: it neither camera-locks nor pins
         // depth, so a backdrop's wireframe would be drawn somewhere the backdrop is not.
-        let wire = item.wire.as_ref().filter(|_| !item.is_skybox && !item.is_backdrop);
+        let wire = item
+            .wire
+            .as_ref()
+            .filter(|_| !item.is_skybox && !item.is_backdrop);
         // A view drawn as lines only (`Renderer::wire_only`): its world geometry is its wireframe
         // alone. The sky, a backdrop and the editor's grid are not geometry, and keep their draw.
-        let lines_only = renderer.wire_only && !item.is_skybox && !item.is_backdrop && !item.is_grid;
+        let lines_only =
+            renderer.wire_only && !item.is_skybox && !item.is_backdrop && !item.is_grid;
         let wire = wire.filter(|_| !item.is_grid);
 
         // Forward: what the G-buffer does not hold (`DrawItem::in_gbuffer` — a baked-lit surface is in it
         // where there is one), and everything where there is none.
-        if (item.is_skybox || !item.in_gbuffer(baked) || renderer.deferred.is_none() || item.is_transparent)
+        if (item.is_skybox
+            || !item.in_gbuffer(baked)
+            || renderer.deferred.is_none()
+            || item.is_transparent)
             && !item.drawn_reflective(baked)
             && !lines_only
         {
@@ -476,7 +579,9 @@ fn draw_forward_items(
 
             // A mirror with this frame's capture shows it; without one (off screen last frame,
             // seen from behind, split screen) it falls through and draws as its plain colour.
-            let mirror = item.mirror.and_then(|owner| renderer.planar.captured(owner.id()));
+            let mirror = item
+                .mirror
+                .and_then(|owner| renderer.planar.captured(owner.id()));
 
             let engine_pipeline = if mirror.is_some() {
                 if item.is_water {
@@ -535,7 +640,11 @@ fn draw_forward_items(
             } else if item.unlit {
                 // A transparent unlit draw blending other than by alpha — a glow, a spark —
                 // takes that mode's variant, which also does not write depth.
-                match item.is_transparent.then(|| renderer.scene.blend_variant(true, item.blend_mode)).flatten() {
+                match item
+                    .is_transparent
+                    .then(|| renderer.scene.blend_variant(true, item.blend_mode))
+                    .flatten()
+                {
                     Some(p) => p,
                     None => renderer.scene.unlit_for(item.discards, item.is_transparent),
                 }
@@ -553,7 +662,13 @@ fn draw_forward_items(
                 if item.is_transmissive {
                     renderer.scene.transmissive_pipeline(item.is_double_sided)
                 } else {
-                    renderer.scene.lit_pipeline(item.lobes, item.details, item.is_transparent, item.is_double_sided, item.blend_mode)
+                    renderer.scene.lit_pipeline(
+                        item.lobes,
+                        item.details,
+                        item.is_transparent,
+                        item.is_double_sided,
+                        item.blend_mode,
+                    )
                 }
             };
 
@@ -565,7 +680,12 @@ fn draw_forward_items(
                     if item.is_transmissive {
                         surface.transmissive_pipeline(item.is_double_sided)
                     } else {
-                        surface.lit_pipeline(item.lobes, item.is_transparent, item.is_double_sided, item.blend_mode)
+                        surface.lit_pipeline(
+                            item.lobes,
+                            item.is_transparent,
+                            item.is_double_sided,
+                            item.blend_mode,
+                        )
                     }
                 })
             });
@@ -622,7 +742,9 @@ fn record_baked_reflective(
     let Some(def) = renderer.deferred.as_ref() else {
         return;
     };
-    let drawn = |item: &&DrawItem| item.drawn_reflective(baked) && item.visible_in_camera && item.camera_count > 0;
+    let drawn = |item: &&DrawItem| {
+        item.drawn_reflective(baked) && item.visible_in_camera && item.camera_count > 0
+    };
     if !draw_items.iter().any(|item| drawn(&item)) {
         return;
     }
@@ -631,7 +753,10 @@ fn record_baked_reflective(
             view,
             depth_slice: None,
             resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
         })
     };
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -645,7 +770,10 @@ fn record_baked_reflective(
         ],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: &renderer.depth_texture_view,
-            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            }),
             stencil_ops: None,
         }),
         timestamp_writes: None,
@@ -660,7 +788,9 @@ fn record_baked_reflective(
     let mut plan = super::plan::PassPlan::default();
     for item in draw_items.iter().filter(drawn) {
         let inst_start = item.first_instance;
-        let inst_end = (item.first_instance + item.camera_count).min(uploaded_instances).max(item.first_instance);
+        let inst_end = (item.first_instance + item.camera_count)
+            .min(uploaded_instances)
+            .max(item.first_instance);
         if inst_end <= inst_start {
             continue;
         }
@@ -668,7 +798,9 @@ fn record_baked_reflective(
         plan.set_bind_group(1, &item.bind_group);
         plan.set_bind_group(
             BG_SKELETON,
-            item.skeleton_bind_group.as_ref().unwrap_or(&renderer.scene.dummy_skeleton_bind_group),
+            item.skeleton_bind_group
+                .as_ref()
+                .unwrap_or(&renderer.scene.dummy_skeleton_bind_group),
         );
         item.plan_draw(&mut plan, inst_start..inst_end);
     }
@@ -687,7 +819,9 @@ fn draw_environment_sky(render_pass: &mut wgpu::RenderPass<'_>, renderer: &Rende
         render_pass.draw(0..3, 0..1);
         return;
     }
-    let Some(def) = renderer.deferred.as_ref() else { return };
+    let Some(def) = renderer.deferred.as_ref() else {
+        return;
+    };
     render_pass.set_pipeline(&def.environment_sky_pipeline);
     render_pass.set_bind_group(1, &def.irradiance.bind_group, &[]);
     render_pass.draw(0..3, 0..1);

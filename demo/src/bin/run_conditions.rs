@@ -146,7 +146,10 @@ fn main() {
                 .in_phase(Phase::Update),
         )
         .set_ui(|world, _state, ctx| {
-            let counter = world.get_resource::<InputCounter>().map(|c| *c).unwrap_or_default();
+            let counter = world
+                .get_resource::<InputCounter>()
+                .map(|c| *c)
+                .unwrap_or_default();
             let ran = world.get_resource::<Ran>().map(|r| *r).unwrap_or_default();
             let frame = world.get_resource::<Time>().map(|t| t.frame()).unwrap_or(0);
             gizmo::egui::Area::new("cond".into())
@@ -157,8 +160,14 @@ fn main() {
                     ui.separator();
                     let mark = |last: u64| if last + 1 >= frame { "KOŞTU" } else { "durdu" };
                     ui.label(format!("sol küp  (Space VEYA sol tık): {}", mark(ran.grow)));
-                    ui.label(format!("orta küp (sayaç var VE değişti): {}", mark(ran.spin)));
-                    ui.label(format!("sağ küp  (2 sn sonra VE 4 sn öncesi): {}", mark(ran.window)));
+                    ui.label(format!(
+                        "orta küp (sayaç var VE değişti): {}",
+                        mark(ran.spin)
+                    ));
+                    ui.label(format!(
+                        "sağ küp  (2 sn sonra VE 4 sn öncesi): {}",
+                        mark(ran.window)
+                    ));
                     ui.separator();
                     ui.label("sol/sağ küp: tipli or/and/not — paralel kalır.");
                     ui.label("orta küp: kapanış biçimi — kendi grubunda tek başına.");

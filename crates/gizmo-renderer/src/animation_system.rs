@@ -1,8 +1,9 @@
-use gizmo_core::Entity;
 use crate::components::Skeleton;
 use gizmo_animation::skeletal::{
-    blend_poses, evaluate_bound, ActiveBlend, AnimationLayers, AnimationPlayer, AnimationStateMachine, LayerBlend, RootMotion,
+    blend_poses, evaluate_bound, ActiveBlend, AnimationLayers, AnimationPlayer,
+    AnimationStateMachine, LayerBlend, RootMotion,
 };
+use gizmo_core::Entity;
 use gizmo_core::World;
 use gizmo_math::Mat4;
 use std::sync::Arc;
@@ -13,15 +14,33 @@ use std::sync::Arc;
 /// Advances every [`AnimationPlayer`], composes the resulting local poses down each skeleton, and
 /// uploads the joint matrices.
 pub fn animation_update_system(world: &mut World, dt: f32, queue: &wgpu::Queue) {
-    animation_update_system_seen(world, dt, queue, &crate::animation_lod::SkeletonsSeen::everything());
+    animation_update_system_seen(
+        world,
+        dt,
+        queue,
+        &crate::animation_lod::SkeletonsSeen::everything(),
+    );
 }
 
 /// [`animation_update_system`], posing each skeleton as often as `seen` says for how big the last
 /// frames drew it ([`crate::animation_lod`]): the game path passes the renderer's record. A skeleton
 /// not posed this frame still has its playhead and its fade advanced.
-pub fn animation_update_system_seen(world: &mut World, dt: f32, queue: &wgpu::Queue, seen: &crate::animation_lod::SkeletonsSeen) {
-    let entities: Vec<Entity> = world.query::<(Entity, &AnimationPlayer)>().iter().map(|(entity, _)| entity).collect();
-    tracing::trace!(players = entities.len(), dt, "[Animation] updating skeletal players");
+pub fn animation_update_system_seen(
+    world: &mut World,
+    dt: f32,
+    queue: &wgpu::Queue,
+    seen: &crate::animation_lod::SkeletonsSeen,
+) {
+    let entities: Vec<Entity> = world
+        .query::<(Entity, &AnimationPlayer)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
+    tracing::trace!(
+        players = entities.len(),
+        dt,
+        "[Animation] updating skeletal players"
+    );
     // SAFETY: exclusive `&mut World`; AnimationPlayer and Skeleton are distinct component
     // types, so these two mutable queries never alias the same storage.
     let mut players = unsafe { world.query_unchecked::<&mut AnimationPlayer>() };
@@ -92,17 +111,31 @@ pub fn animation_update_system_seen(world: &mut World, dt: f32, queue: &wgpu::Qu
             }
             // Went round this frame: root motion runs on through the clip's end and its start.
             let wrapped = player.loop_anim
-                && ((player.speed > 0.0 && player.current_time < before) || (player.speed < 0.0 && player.current_time > before));
+                && ((player.speed > 0.0 && player.current_time < before)
+                    || (player.speed < 0.0 && player.current_time > before));
             // An entity with root motion is posed every frame: its motion is the game's.
             let crowd = crowds.get(entity).is_some() && layers.is_none() && root_motion.is_none();
-            if crowd || !seen.poses(&skeleton, entity.id(), player.update, moved || root_motion.is_some()) {
+            if crowd
+                || !seen.poses(
+                    &skeleton,
+                    entity.id(),
+                    player.update,
+                    moved || root_motion.is_some(),
+                )
+            {
                 // Not posed this frame: the fade's clocks run all the same, so it ends when it would.
                 if let Some(prev_idx) = player.prev_animation {
                     if player.blend_time < player.blend_duration {
                         player.blend_time += dt;
                         if let Some(prev_anim) = animations.get(prev_idx) {
                             let (speed, looped) = (player.speed, player.loop_anim);
-                            advance_and_sample_prev(&mut player.prev_time, dt, speed, prev_anim.duration, looped);
+                            advance_and_sample_prev(
+                                &mut player.prev_time,
+                                dt,
+                                speed,
+                                prev_anim.duration,
+                                looped,
+                            );
                         }
                     } else {
                         player.prev_animation = None;
@@ -110,7 +143,12 @@ pub fn animation_update_system_seen(world: &mut World, dt: f32, queue: &wgpu::Qu
                 }
                 continue;
             }
-            let poses_trs = sample_clip(&mut skeleton, &animations, player.active_animation, player.current_time);
+            let poses_trs = sample_clip(
+                &mut skeleton,
+                &animations,
+                player.active_animation,
+                player.current_time,
+            );
 
             let final_trs = if let Some(prev_idx) = player.prev_animation {
                 if player.blend_time < player.blend_duration {
@@ -130,7 +168,8 @@ pub fn animation_update_system_seen(world: &mut World, dt: f32, queue: &wgpu::Qu
                             prev_anim.duration,
                             looped,
                         );
-                        let prev_poses_trs = sample_clip(&mut skeleton, &animations, prev_idx, prev_sample);
+                        let prev_poses_trs =
+                            sample_clip(&mut skeleton, &animations, prev_idx, prev_sample);
                         let alpha = (player.blend_time / player.blend_duration).clamp(0.0, 1.0);
                         blend_poses(&prev_poses_trs, &poses_trs, alpha)
                     } else {
@@ -152,7 +191,11 @@ pub fn animation_update_system_seen(world: &mut World, dt: f32, queue: &wgpu::Qu
                     };
                     let (end, start) = (at(skeleton, anim.duration), at(skeleton, 0.0));
                     // Played backwards, it goes round from its start to its end.
-                    if player.speed < 0.0 { (start, end) } else { (end, start) }
+                    if player.speed < 0.0 {
+                        (start, end)
+                    } else {
+                        (end, start)
+                    }
                 };
                 take_root_motion(rm, &mut skeleton, &mut final_trs, wrapped.then_some(ends));
             }
@@ -210,13 +253,27 @@ fn advance_and_sample_prev(
 /// The same, for entities driven by an [`AnimationStateMachine`]: it evaluates transitions first,
 /// then blends the active states before composing the pose.
 pub fn animation_state_machine_update_system(world: &mut World, dt: f32, queue: &wgpu::Queue) {
-    animation_state_machine_update_system_seen(world, dt, queue, &crate::animation_lod::SkeletonsSeen::everything());
+    animation_state_machine_update_system_seen(
+        world,
+        dt,
+        queue,
+        &crate::animation_lod::SkeletonsSeen::everything(),
+    );
 }
 
 /// [`animation_state_machine_update_system`], posing as often as `seen` says
 /// ([`crate::animation_lod`]). Times, triggers and transitions run every frame regardless.
-pub fn animation_state_machine_update_system_seen(world: &mut World, dt: f32, queue: &wgpu::Queue, seen: &crate::animation_lod::SkeletonsSeen) {
-    let entities: Vec<Entity> = world.query::<(Entity, &AnimationStateMachine)>().iter().map(|(entity, _)| entity).collect();
+pub fn animation_state_machine_update_system_seen(
+    world: &mut World,
+    dt: f32,
+    queue: &wgpu::Queue,
+    seen: &crate::animation_lod::SkeletonsSeen,
+) {
+    let entities: Vec<Entity> = world
+        .query::<(Entity, &AnimationStateMachine)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     // SAFETY: exclusive `&mut World`; AnimationStateMachine and Skeleton are distinct
     // component types, so these two mutable queries never alias the same storage.
     let mut machines = unsafe { world.query_unchecked::<&mut AnimationStateMachine>() };
@@ -232,7 +289,7 @@ pub fn animation_state_machine_update_system_seen(world: &mut World, dt: f32, qu
             None => continue,
         };
         let machine = &mut *machine_mut;
-        
+
         let mut skeleton_mut = match skeletons.get_mut(entity) {
             Some(s) => s,
             None => continue,
@@ -246,7 +303,8 @@ pub fn animation_state_machine_update_system_seen(world: &mut World, dt: f32, qu
         // Moved by something other than this driver since it last left it: posed this frame.
         let mut layers = layer_sets.get_mut(entity);
         let layers_key = layers.as_ref().map_or(0, |l| l.key());
-        let moved = skeleton.driven != Some((machine_key(machine) ^ layers_key, machine.current_time));
+        let moved =
+            skeleton.driven != Some((machine_key(machine) ^ layers_key, machine.current_time));
 
         let mut root_motion = root_motions.get_mut(entity);
         let before = machine.current_time;
@@ -254,7 +312,9 @@ pub fn animation_state_machine_update_system_seen(world: &mut World, dt: f32, qu
 
         // --- Advance times ---
         // A clip's seconds, or a blended state's phase at the pace of its blended cycle.
-        let rate = machine.find_state(&machine.current_state).map_or(machine.current_speed(), |s| machine.state_rate(s, s.speed));
+        let rate = machine
+            .find_state(&machine.current_state)
+            .map_or(machine.current_speed(), |s| machine.state_rate(s, s.speed));
         machine.current_time += dt * rate;
 
         let clip_duration = machine.current_clip_duration();
@@ -265,14 +325,23 @@ pub fn animation_state_machine_update_system_seen(world: &mut World, dt: f32, qu
 
         machine.current_time = normalize_anim_time(machine.current_time, clip_duration, looped);
         // Went round this frame, outside a fade: root motion runs on through the state's end and start.
-        let wrapped = !fading && looped && ((rate > 0.0 && machine.current_time < before) || (rate < 0.0 && machine.current_time > before));
+        let wrapped = !fading
+            && looped
+            && ((rate > 0.0 && machine.current_time < before)
+                || (rate < 0.0 && machine.current_time > before));
 
-        if let Some((to_rate, to_duration)) = machine.active_blend.as_ref().map(|blend| {
-            match machine.find_state(&blend.to_state) {
-                Some(to) => (machine.state_rate(to, blend.to_speed), machine.state_duration(to)),
-                None => (blend.to_speed, 1.0),
-            }
-        }) {
+        if let Some((to_rate, to_duration)) =
+            machine
+                .active_blend
+                .as_ref()
+                .map(|blend| match machine.find_state(&blend.to_state) {
+                    Some(to) => (
+                        machine.state_rate(to, blend.to_speed),
+                        machine.state_duration(to),
+                    ),
+                    None => (blend.to_speed, 1.0),
+                })
+        {
             if let Some(ref mut blend) = machine.active_blend {
                 blend.elapsed += dt;
                 blend.to_time += dt * to_rate;
@@ -339,7 +408,12 @@ pub fn animation_state_machine_update_system_seen(world: &mut World, dt: f32, qu
             layers.advance(dt, &machine.clips);
         }
         // An entity with root motion is posed every frame: its motion is the game's.
-        if !seen.poses(skeleton, entity.id(), machine.update, moved || root_motion.is_some()) {
+        if !seen.poses(
+            skeleton,
+            entity.id(),
+            machine.update,
+            moved || root_motion.is_some(),
+        ) {
             continue;
         }
 
@@ -370,11 +444,18 @@ pub fn animation_state_machine_update_system_seen(world: &mut World, dt: f32, qu
         if let Some(rm) = root_motion.as_mut() {
             let ends = |skeleton: &mut Skeleton| {
                 let at = |skeleton: &mut Skeleton, time: f32| {
-                    let weighted = machine.find_state(&machine.current_state).map(|s| machine.state_clips(s, time)).unwrap_or_default();
+                    let weighted = machine
+                        .find_state(&machine.current_state)
+                        .map(|s| machine.state_clips(s, time))
+                        .unwrap_or_default();
                     sample_weighted(skeleton, &clips, &weighted).unwrap_or_default()
                 };
                 let (end, start) = (at(skeleton, clip_duration), at(skeleton, 0.0));
-                if rate < 0.0 { (start, end) } else { (end, start) }
+                if rate < 0.0 {
+                    (start, end)
+                } else {
+                    (end, start)
+                }
             };
             take_root_motion(rm, skeleton, &mut poses_trs, wrapped.then_some(ends));
         }
@@ -401,7 +482,14 @@ fn take_root_motion(
     rm: &mut RootMotion,
     skeleton: &mut Skeleton,
     pose: &mut [(gizmo_math::Vec3, gizmo_math::Quat, gizmo_math::Vec3)],
-    ends: Option<impl FnOnce(&mut Skeleton) -> (Vec<(gizmo_math::Vec3, gizmo_math::Quat, gizmo_math::Vec3)>, Vec<(gizmo_math::Vec3, gizmo_math::Quat, gizmo_math::Vec3)>)>,
+    ends: Option<
+        impl FnOnce(
+            &mut Skeleton,
+        ) -> (
+            Vec<(gizmo_math::Vec3, gizmo_math::Quat, gizmo_math::Vec3)>,
+            Vec<(gizmo_math::Vec3, gizmo_math::Quat, gizmo_math::Vec3)>,
+        ),
+    >,
 ) {
     let joint = rm.joint(&skeleton.hierarchy);
     let wrap = ends.and_then(|ends| {
@@ -426,7 +514,11 @@ fn lay_layers(
         if layer.weight <= 0.0 {
             continue;
         }
-        let Some(index) = layer.clip.as_deref().and_then(|name| clips.iter().position(|c| c.name == name)) else {
+        let Some(index) = layer
+            .clip
+            .as_deref()
+            .and_then(|name| clips.iter().position(|c| c.name == name))
+        else {
             continue;
         };
         let now = sample_clip(skeleton, clips, index, layer.time);
@@ -435,7 +527,14 @@ fn lay_layers(
             _ => Vec::new(),
         };
         let mask = layer.mask.weights(&skeleton.hierarchy);
-        gizmo_animation::skeletal::lay_over(pose, &now, &reference, &mask, layer.blend, layer.weight);
+        gizmo_animation::skeletal::lay_over(
+            pose,
+            &now,
+            &reference,
+            &mask,
+            layer.blend,
+            layer.weight,
+        );
     }
 }
 
@@ -456,7 +555,11 @@ fn machine_key(machine: &AnimationStateMachine) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     std::ptr::hash(Arc::as_ptr(&machine.clips), &mut h);
     machine.current_state.hash(&mut h);
-    machine.active_blend.as_ref().map(|b| &b.to_state).hash(&mut h);
+    machine
+        .active_blend
+        .as_ref()
+        .map(|b| &b.to_state)
+        .hash(&mut h);
     h.finish()
 }
 
@@ -488,7 +591,12 @@ fn sample_weighted(
 /// Clip `index` of `clips` at `time`, on `skeleton`, with the skeleton's kept binding of that clip
 /// (`Skeleton::bindings`) — matched to the joints once, not every frame. The caller has checked the
 /// index.
-fn sample_clip(skeleton: &mut Skeleton, clips: &Arc<[gizmo_animation::skeletal::AnimationClip]>, index: usize, time: f32) -> Vec<(gizmo_math::Vec3, gizmo_math::Quat, gizmo_math::Vec3)> {
+fn sample_clip(
+    skeleton: &mut Skeleton,
+    clips: &Arc<[gizmo_animation::skeletal::AnimationClip]>,
+    index: usize,
+    time: f32,
+) -> Vec<(gizmo_math::Vec3, gizmo_math::Quat, gizmo_math::Vec3)> {
     let hierarchy = skeleton.hierarchy.clone();
     match skeleton.bindings.get(clips, index, &hierarchy) {
         Some(binding) => evaluate_bound(&clips[index], &binding, time, &hierarchy),
@@ -500,7 +608,9 @@ fn sample_clip(skeleton: &mut Skeleton, clips: &Arc<[gizmo_animation::skeletal::
 // `gizmo_animation::skeletal::sample` and are imported above.
 
 fn upload_skin_matrices(skeleton: &mut Skeleton, queue: &wgpu::Queue) {
-    skeleton.global_poses = skeleton.hierarchy.calculate_global_matrices(&skeleton.local_poses);
+    skeleton.global_poses = skeleton
+        .hierarchy
+        .calculate_global_matrices(&skeleton.local_poses);
     upload_skin_poses(skeleton, queue);
 }
 
@@ -517,7 +627,12 @@ pub fn upload_skin_poses(skeleton: &Skeleton, queue: &wgpu::Queue) {
         .iter()
         .take(128)
         .enumerate()
-        .map(|(i, joint)| skeleton.global_poses.get(i).map_or(Mat4::IDENTITY, |global| *global * joint.inverse_bind_matrix))
+        .map(|(i, joint)| {
+            skeleton
+                .global_poses
+                .get(i)
+                .map_or(Mat4::IDENTITY, |global| *global * joint.inverse_bind_matrix)
+        })
         .collect();
     if !joint_matrices.is_empty() {
         queue.write_buffer(&skeleton.buffer, 0, bytemuck::cast_slice(&joint_matrices));
@@ -537,7 +652,10 @@ mod tests {
         // previous clip should advance twice as fast.
         let mut prev = 0.0_f32;
         let sample = advance_and_sample_prev(&mut prev, 0.1, 2.0, 5.0, true);
-        assert!((prev - 0.2).abs() < 1e-6, "prev_time should advance dt*speed, got {prev}");
+        assert!(
+            (prev - 0.2).abs() < 1e-6,
+            "prev_time should advance dt*speed, got {prev}"
+        );
         assert!((sample - 0.2).abs() < 1e-6, "sample time got {sample}");
     }
 
@@ -548,8 +666,14 @@ mod tests {
         // old `%=` clamp branch never handled).
         let mut prev = 0.05_f32;
         let sample = advance_and_sample_prev(&mut prev, 0.1, -1.0, 5.0, true);
-        assert!(prev < 0.0, "prev_time accumulates the negative step, got {prev}");
-        assert!((sample - 4.95).abs() < 1e-5, "reverse sample should wrap to ~4.95, got {sample}");
+        assert!(
+            prev < 0.0,
+            "prev_time accumulates the negative step, got {prev}"
+        );
+        assert!(
+            (sample - 4.95).abs() < 1e-5,
+            "reverse sample should wrap to ~4.95, got {sample}"
+        );
         assert!(sample >= 0.0);
     }
 
@@ -561,16 +685,12 @@ mod tests {
         assert_eq!(sample, 5.0, "non-looped prev clamps at duration");
     }
 
-
     #[test]
     fn looped_negative_time_wraps_forward() {
         // Reverse playback drove time just below 0; rem_euclid wraps it near the
         // clip end instead of leaving it negative (which `%` would do).
         let wrapped = normalize_anim_time(-0.1, 5.0, true);
-        assert!(
-            (wrapped - 4.9).abs() < 1e-5,
-            "expected ~4.9, got {wrapped}"
-        );
+        assert!((wrapped - 4.9).abs() < 1e-5, "expected ~4.9, got {wrapped}");
         assert!(wrapped >= 0.0, "wrapped time must be non-negative");
     }
 

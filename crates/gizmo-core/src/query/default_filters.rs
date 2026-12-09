@@ -190,7 +190,10 @@ mod tests {
         assert_eq!(f.len(), 1, "the same type was registered twice");
         assert!(f.contains::<Disabled>());
         assert!(f.remove::<Disabled>());
-        assert!(!f.remove::<Disabled>(), "removing what is not there reported success");
+        assert!(
+            !f.remove::<Disabled>(),
+            "removing what is not there reported success"
+        );
         assert!(f.is_empty());
     }
 

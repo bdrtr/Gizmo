@@ -20,12 +20,12 @@ pub enum CombineMode {
     Average, // (a + b) / 2
     /// Takes the lower of the two coefficients, so one slippery (or dead) surface is enough
     /// to make the whole contact slippery. Outranked only by `Max`.
-    Min,     // a.min(b)
+    Min, // a.min(b)
     /// Takes the higher of the two coefficients. Highest priority, so this is the mode for a
     /// material that must keep its character regardless of what it lands on — an
     /// [`ICE`](PhysicsMaterial::ICE) floor does not make [`RUBBER`](PhysicsMaterial::RUBBER)
     /// slide.
-    Max,     // a.max(b)
+    Max, // a.max(b)
     /// Square root of the product — the usual convention for Coulomb friction coefficients.
     /// For non-negative inputs the result sits between the two operands and never exceeds
     /// their arithmetic mean, and it collapses to zero as soon as either side is zero.
@@ -456,10 +456,21 @@ mod tests {
     #[test]
     fn the_default_material_yields_to_a_surface_that_asks() {
         let default = PhysicsMaterial::default();
-        let road = PhysicsMaterial { restitution: 0.05, restitution_combine: CombineMode::Min, ..Default::default() };
-        assert_eq!(PhysicsMaterial::combine(&default, &default).restitution, 0.3);
+        let road = PhysicsMaterial {
+            restitution: 0.05,
+            restitution_combine: CombineMode::Min,
+            ..Default::default()
+        };
+        assert_eq!(
+            PhysicsMaterial::combine(&default, &default).restitution,
+            0.3
+        );
         assert_eq!(PhysicsMaterial::combine(&default, &road).restitution, 0.05);
-        assert_eq!(PhysicsMaterial::combine(&PhysicsMaterial::bouncy(0.9), &road).restitution, 0.9, "Max still outranks Min");
+        assert_eq!(
+            PhysicsMaterial::combine(&PhysicsMaterial::bouncy(0.9), &road).restitution,
+            0.9,
+            "Max still outranks Min"
+        );
     }
 
     #[test]
@@ -470,12 +481,19 @@ mod tests {
         assert_eq!(m.restitution, 0.9);
         assert_eq!(m.restitution_combine, CombineMode::Max);
         // `with_restitution` / `with_friction` zincirlenebilir + clamp'li.
-        let m2 = PhysicsMaterial::default().with_restitution(1.5).with_friction(0.7);
-        assert_eq!(m2.restitution, 1.0, "restitution [0,1] aralığına clamp'lanmalı");
+        let m2 = PhysicsMaterial::default()
+            .with_restitution(1.5)
+            .with_friction(0.7);
+        assert_eq!(
+            m2.restitution, 1.0,
+            "restitution [0,1] aralığına clamp'lanmalı"
+        );
         assert_eq!(m2.static_friction, 0.7);
         assert_eq!(m2.dynamic_friction, 0.7);
         assert_eq!(
-            PhysicsMaterial::default().with_restitution(-0.5).restitution,
+            PhysicsMaterial::default()
+                .with_restitution(-0.5)
+                .restitution,
             0.0
         );
         // frictionless: sürtünme sıfır.
@@ -612,7 +630,11 @@ mod tests {
     fn presets_encode_sensible_extremes() {
         // Spot-check that the preset table isn't accidentally scrambled. These are all
         // `const` presets, so assert at compile time (a bad edit fails the build).
-        const { assert!(PhysicsMaterial::ICE.dynamic_friction < PhysicsMaterial::RUBBER.dynamic_friction) };
+        const {
+            assert!(
+                PhysicsMaterial::ICE.dynamic_friction < PhysicsMaterial::RUBBER.dynamic_friction
+            )
+        };
         const { assert!(PhysicsMaterial::RUBBER.restitution > PhysicsMaterial::CONCRETE.restitution) };
         const { assert!(PhysicsMaterial::METAL.density > PhysicsMaterial::WOOD.density) };
         // Every preset stays inside physically meaningful ranges.

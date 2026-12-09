@@ -225,13 +225,12 @@ fn advance_stages(world: &mut gizmo::core::World) {
     // Kökün çocuk listesinin bir kopyası — listeyi tutan bileşeni ödünç alırken dünyayı
     // değiştiremeyiz.
     let children: Vec<Entity> = {
- let q = world
-        .query::<(Entity, &Children)>();
-            q.iter()
-                .find(|(entity, _)| *entity == root_id)
-                .map(|(_, c)| c.0.to_vec())
-        }
-        .unwrap_or_default();
+        let q = world.query::<(Entity, &Children)>();
+        q.iter()
+            .find(|(entity, _)| *entity == root_id)
+            .map(|(_, c)| c.0.to_vec())
+    }
+    .unwrap_or_default();
 
     match stage {
         // 2 s: son çocuğu DÜZ despawn ile öldür — bakım çağrısına uğramadan.
@@ -342,7 +341,10 @@ fn build_tree(world: &mut gizmo::core::World, cube: &Mesh, template: &Material) 
 /// **R**: kalan düğümleri silip ağacı yeniden kurar.
 fn rebuild(world: &mut gizmo::core::World) {
     let doomed: Vec<Entity> = world
-        .query::<(Entity, &Node)>().iter().map(|(entity, _)| entity).collect();
+        .query::<(Entity, &Node)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     for id in doomed {
         if let Some(entity) = world.live(id) {
             world.despawn(entity);
@@ -350,7 +352,10 @@ fn rebuild(world: &mut gizmo::core::World) {
     }
 
     let template = world
-        .query::<(&Mesh, &Material)>().iter().next().map(|(m, mat)| (m.clone(), mat.clone()));
+        .query::<(&Mesh, &Material)>()
+        .iter()
+        .next()
+        .map(|(m, mat)| (m.clone(), mat.clone()));
     let Some((mesh, material)) = template else {
         return;
     };

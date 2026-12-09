@@ -41,8 +41,8 @@ use gizmo::renderer::components::{MeshData, Text, TextAnchor};
 use gizmo::renderer::custom_material::SurfaceId;
 use gizmo::simple::{set_text, SimpleAppExt, SimpleSceneState};
 use gizmo::terrain::{
-    ground_material, ground_vertices, Brush, Flatten, Flattened, GroundLayer, GroundNormals, GroundPaint, GroundSurface, HeightCover, HeightField,
-    TerrainGrid, Variation,
+    ground_material, ground_vertices, Brush, Flatten, Flattened, GroundLayer, GroundNormals,
+    GroundPaint, GroundSurface, HeightCover, HeightField, TerrainGrid, Variation,
 };
 
 /// Alanın boyu ve örnek aralığı, metre.
@@ -61,26 +61,48 @@ const BUILDINGS: [((f32, f32), (f32, f32)); 7] = [
     ((-2.0, 35.0), (8.0, 6.0)),
 ];
 /// **B** ile konan yapılar.
-const MORE: [((f32, f32), (f32, f32)); 5] =
-    [((55.0, -15.0), (8.0, 10.0)), ((-55.0, 10.0), (10.0, 10.0)), ((30.0, 50.0), (6.0, 12.0)), ((-30.0, -60.0), (12.0, 8.0)), ((0.0, 60.0), (16.0, 6.0))];
+const MORE: [((f32, f32), (f32, f32)); 5] = [
+    ((55.0, -15.0), (8.0, 10.0)),
+    ((-55.0, 10.0), (10.0, 10.0)),
+    ((30.0, 50.0), (6.0, 12.0)),
+    ((-30.0, -60.0), (12.0, 8.0)),
+    ((0.0, 60.0), (16.0, 6.0)),
+];
 /// Katmanlar: çim, toprak, kaya, kum, kar — dokuların sırası.
 const GRASS: u32 = 0;
 const DIRT: u32 = 1;
 const ROCK: u32 = 2;
 const SAND: u32 = 3;
 const TEXTURES: [(&str, &[u8]); 5] = [
-    ("zemin/grass.jpg", include_bytes!("../../../games/assets/ambientcg/grass.jpg")),
-    ("zemin/dirt.jpg", include_bytes!("../../../games/assets/ambientcg/dirt.jpg")),
-    ("zemin/rock.jpg", include_bytes!("../../../games/assets/ambientcg/rock.jpg")),
-    ("zemin/sand.jpg", include_bytes!("../../../games/assets/ambientcg/sand.jpg")),
-    ("zemin/snow.jpg", include_bytes!("../../../games/assets/ambientcg/snow.jpg")),
+    (
+        "zemin/grass.jpg",
+        include_bytes!("../../../games/assets/ambientcg/grass.jpg"),
+    ),
+    (
+        "zemin/dirt.jpg",
+        include_bytes!("../../../games/assets/ambientcg/dirt.jpg"),
+    ),
+    (
+        "zemin/rock.jpg",
+        include_bytes!("../../../games/assets/ambientcg/rock.jpg"),
+    ),
+    (
+        "zemin/sand.jpg",
+        include_bytes!("../../../games/assets/ambientcg/sand.jpg"),
+    ),
+    (
+        "zemin/snow.jpg",
+        include_bytes!("../../../games/assets/ambientcg/snow.jpg"),
+    ),
 ];
 
 /// Tepeler, kodla: birkaç dalga üst üste, 0 ile ~24 m arası.
 fn hills(spacing: f32) -> HeightField {
     let grid = TerrainGrid::spanning(SIZE, SIZE, spacing).expect("a field of cells");
     HeightField::from_fn(grid, |p| {
-        11.0 + 5.0 * (p.x * 0.045).sin() + 4.0 * (p.y * 0.06 + 1.0).cos() + 3.0 * ((p.x + p.y) * 0.025).sin()
+        11.0 + 5.0 * (p.x * 0.045).sin()
+            + 4.0 * (p.y * 0.06 + 1.0).cos()
+            + 3.0 * ((p.x + p.y) * 0.025).sin()
             + 2.0 * (p.x * 0.13).sin() * (p.y * 0.11).cos()
     })
     .expect("finite heights")
@@ -95,7 +117,12 @@ fn look() -> GroundSurface {
         GroundLayer::new(0.9),
         GroundLayer::new(0.55),
     ])
-    .with_cover(HeightCover { layer: 4, full_at: 22.0, none_at: 20.0, replaces: vec![GRASS, DIRT] })
+    .with_cover(HeightCover {
+        layer: 4,
+        full_at: 22.0,
+        none_at: 20.0,
+        replaces: vec![GRASS, DIRT],
+    })
 }
 
 fn footprint(((x, z), (w, d)): ((f32, f32), (f32, f32))) -> Flatten {
@@ -112,7 +139,12 @@ fn paint(field: &HeightField, sites: &[Flatten]) -> GroundPaint {
     route.push(route[0]);
     paint.brush(DIRT, &Brush::path(route, 2.2).hardness(0.4));
     for s in sites {
-        paint.brush(DIRT, &Brush::circle(s.centre, s.size.max_element() * 0.5 + 2.5).hardness(0.6).strength(0.8));
+        paint.brush(
+            DIRT,
+            &Brush::circle(s.centre, s.size.max_element() * 0.5 + 2.5)
+                .hardness(0.6)
+                .strength(0.8),
+        );
     }
     paint
 }
@@ -126,8 +158,15 @@ struct Ground {
 
 fn build(sites: &[Flatten]) -> Ground {
     let mut field = hills(SPACING);
-    let placed = sites.iter().map(|s| field.flatten(s).expect("every site is on the field")).collect();
-    Ground { field, sites: sites.to_vec(), placed }
+    let placed = sites
+        .iter()
+        .map(|s| field.flatten(s).expect("every site is on the field"))
+        .collect();
+    Ground {
+        field,
+        sites: sites.to_vec(),
+        placed,
+    }
 }
 
 /// Bir tabanın her noktasında (21 × 21) zeminin seviyeden en çok ne kadar ayrıldığı, metre.
@@ -135,7 +174,8 @@ fn tilt(field: &HeightField, site: &Flatten, level: f32) -> f32 {
     let mut worst = 0.0f32;
     for i in 0..=20 {
         for j in 0..=20 {
-            let p = site.centre - site.size * 0.5 + site.size * Vec2::new(i as f32, j as f32) / 20.0;
+            let p =
+                site.centre - site.size * 0.5 + site.size * Vec2::new(i as f32, j as f32) / 20.0;
             worst = worst.max((field.height_at(p.x, p.y) - level).abs());
         }
     }
@@ -150,19 +190,33 @@ fn self_test() -> bool {
     let field = &ground.field;
 
     // Tabanlar, en son yapı konduktan sonra: sıradaki üçünün bantları birbirini eğmemiş olmalı.
-    let worst_tilt = ground.sites.iter().zip(&ground.placed).map(|(s, p)| tilt(field, s, p.level)).fold(0.0f32, f32::max);
+    let worst_tilt = ground
+        .sites
+        .iter()
+        .zip(&ground.placed)
+        .map(|(s, p)| tilt(field, s, p.level))
+        .fold(0.0f32, f32::max);
     let moved_pinned: usize = ground.placed.iter().map(|p| p.moved_pinned).sum();
 
     // Çizilen ile çarpışılan: fizik dünyasına konan çarpıştırıcıya, çizilen üçgenlerin içinden aşağı ışın.
     let mut world = World::new();
     world.insert_resource(PhysicsWorld::new());
-    world.spawn_bundle((Transform::new(Vec3::ZERO), RigidBody::new_static(), Velocity::default(), field.collider()));
+    world.spawn_bundle((
+        Transform::new(Vec3::ZERO),
+        RigidBody::new_static(),
+        Velocity::default(),
+        field.collider(),
+    ));
     gizmo::physics::physics_step_system(&world, 1.0 / 60.0);
     let mesh = ground_vertices(field, None, GroundNormals::Smooth);
     let (mut drawn_vs_hit, mut drawn_vs_height_at, mut rays) = (0.0f32, 0.0f32, 0);
     if let Some(physics) = world.get_resource::<PhysicsWorld>() {
         for tri in mesh.chunks(3).step_by(37) {
-            let p = tri.iter().map(|v| Vec3::from_array(v.position)).fold(Vec3::ZERO, |a, b| a + b) / 3.0;
+            let p = tri
+                .iter()
+                .map(|v| Vec3::from_array(v.position))
+                .fold(Vec3::ZERO, |a, b| a + b)
+                / 3.0;
             let ray = gizmo::physics::Ray::new(Vec3::new(p.x, 100.0, p.z), Vec3::NEG_Y);
             match physics.raycast_excluding(&ray, 200.0, BodyHandle::from_id(u32::MAX)) {
                 Some(hit) => drawn_vs_hit = drawn_vs_hit.max((100.0 - hit.distance - p.y).abs()),
@@ -178,7 +232,11 @@ fn self_test() -> bool {
     // düşen her nokta zeminin üstünde olmalı.
     let (mut picked, mut aimed, mut off_surface) = (0, 0, 0.0f32);
     for tri in mesh.chunks(3).step_by(53) {
-        let p = tri.iter().map(|v| Vec3::from_array(v.position)).fold(Vec3::ZERO, |a, b| a + b) / 3.0;
+        let p = tri
+            .iter()
+            .map(|v| Vec3::from_array(v.position))
+            .fold(Vec3::ZERO, |a, b| a + b)
+            / 3.0;
         let eye = p + Vec3::new(0.0, 40.0, 30.0);
         let ray = gizmo::math::Ray::new(eye, (p - eye).normalize());
         aimed += 1;
@@ -194,7 +252,10 @@ fn self_test() -> bool {
     for (c, r) in grid.all().samples() {
         let p = grid.sample_xz(c, r);
         let near = ground.placed.iter().any(|f| {
-            let (lo, hi) = (grid.sample_xz(f.footprint.first_col, f.footprint.first_row), grid.sample_xz(f.footprint.last_col, f.footprint.last_row));
+            let (lo, hi) = (
+                grid.sample_xz(f.footprint.first_col, f.footprint.first_row),
+                grid.sample_xz(f.footprint.last_col, f.footprint.last_row),
+            );
             (p - p.clamp(lo, hi)).length() < FALLOFF
         });
         let same = field.height(c, r).to_bits() == before.height(c, r).to_bits();
@@ -207,7 +268,11 @@ fn self_test() -> bool {
 
     // Boya.
     let paint = paint(field, &sites);
-    let worst_sum = grid.all().samples().map(|(c, r)| (paint.weights(c, r).iter().sum::<f32>() - 1.0).abs()).fold(0.0f32, f32::max);
+    let worst_sum = grid
+        .all()
+        .samples()
+        .map(|(c, r)| (paint.weights(c, r).iter().sum::<f32>() - 1.0).abs())
+        .fold(0.0f32, f32::max);
 
     // Yeniden kurmak ne sürüyor: 160 m'lik alan, 2 m ve 1 m aralıkla; ağ (yumuşak normaller,
     // boyalı), çarpıştırıcı, bir yapının düzlenmesi.
@@ -259,7 +324,8 @@ fn rebuild_cost(spacing: f32, sites: &[Flatten]) -> (f64, f64, f64) {
         let _ = field.flatten(&sites[k as usize % sites.len()]);
         flatten += t.elapsed().as_secs_f64();
         let t = Instant::now();
-        let vertices = std::hint::black_box(ground_vertices(&field, Some(&paint), GroundNormals::Smooth));
+        let vertices =
+            std::hint::black_box(ground_vertices(&field, Some(&paint), GroundNormals::Smooth));
         mesh += t.elapsed().as_secs_f64();
         let t = Instant::now();
         let c = std::hint::black_box(field.collider());
@@ -286,7 +352,11 @@ fn show(world: &mut World, game: &mut Game) -> String {
     let paint = paint(&game.ground.field, &game.ground.sites);
     let painted = t.elapsed();
     let t = Instant::now();
-    let mesh = MeshData::new(ground_vertices(&game.ground.field, Some(&paint), GroundNormals::Smooth));
+    let mesh = MeshData::new(ground_vertices(
+        &game.ground.field,
+        Some(&paint),
+        GroundNormals::Smooth,
+    ));
     let built = t.elapsed();
     let t = Instant::now();
     let collider = game.ground.field.collider();
@@ -294,7 +364,10 @@ fn show(world: &mut World, game: &mut Game) -> String {
     if let Some(e) = world.live(game.entity) {
         world.add_component(e, mesh);
         world.add_component(e, collider);
-        world.add_component(e, ground_material(game.surface, TEXTURES.map(|(path, _)| path)));
+        world.add_component(
+            e,
+            ground_material(game.surface, TEXTURES.map(|(path, _)| path)),
+        );
     }
     for e in game.houses.drain(..) {
         if let Some(e) = world.live(e) {
@@ -303,14 +376,24 @@ fn show(world: &mut World, game: &mut Game) -> String {
     }
     for (site, placed) in game.ground.sites.iter().zip(&game.ground.placed) {
         let height = 3.0 + site.size.min_element() * 0.3;
-        game.houses.push(world.spawn_bundle((
-            Transform::new(Vec3::new(site.centre.x, placed.level + height * 0.5, site.centre.y))
-                .with_scale(Vec3::new(site.size.x * 0.45, height * 0.5, site.size.y * 0.45)),
-            GlobalTransform::default(),
-            MeshSource("standard_cube".into()),
-            MaterialDesc::new().with_pbr(Color::srgb_hex("#B9A27E").to_vec4(), 0.8, 0.0),
-            MeshRenderer::new(),
-        )));
+        game.houses.push(
+            world.spawn_bundle((
+                Transform::new(Vec3::new(
+                    site.centre.x,
+                    placed.level + height * 0.5,
+                    site.centre.y,
+                ))
+                .with_scale(Vec3::new(
+                    site.size.x * 0.45,
+                    height * 0.5,
+                    site.size.y * 0.45,
+                )),
+                GlobalTransform::default(),
+                MeshSource("standard_cube".into()),
+                MaterialDesc::new().with_pbr(Color::srgb_hex("#B9A27E").to_vec4(), 0.8, 0.0),
+                MeshRenderer::new(),
+            )),
+        );
     }
     format!(
         "{} yapı; boya {:.1} ms, ağ {:.1} ms, çarpıştırıcı {:.2} ms",
@@ -331,14 +414,20 @@ fn main() {
     }
     app.with_simple_scene(|scene, _state| {
         let font = scene.renderer.default_font();
-        let surface = scene.renderer.add_ground_surface("zemin", &look()).unwrap_or_else(|e| panic!("{e}"));
+        let surface = scene
+            .renderer
+            .add_ground_surface("zemin", &look())
+            .unwrap_or_else(|e| panic!("{e}"));
         let sites: Vec<Flatten> = BUILDINGS.iter().map(|&b| footprint(b)).collect();
         let ground = build(&sites);
         // Bir kerelik ölçü: ağın GPU'ya yüklenmesi, 2 m ve 1 m aralıkla — `MeshData::new` köşeleri
         // kaynaştırıp dizinliyor, `MeshData::changing` olduğu gibi yüklüyor.
         for spacing in [2.0, 1.0] {
             let vertices = ground_vertices(&hills(spacing), None, GroundNormals::Smooth);
-            for (how, data) in [("kaynaşan", MeshData::new(vertices.clone())), ("olduğu gibi", MeshData::changing(vertices))] {
+            for (how, data) in [
+                ("kaynaşan", MeshData::new(vertices.clone())),
+                ("olduğu gibi", MeshData::changing(vertices)),
+            ] {
                 let t = Instant::now();
                 let uploaded = AssetManager::new().mesh_from_data(&scene.renderer.device, &data);
                 println!(
@@ -349,9 +438,16 @@ fn main() {
                 );
             }
         }
-        let entity = scene.world.spawn_bundle((Transform::new(Vec3::ZERO), GlobalTransform::default(), RigidBody::new_static(), Velocity::default(), MeshRenderer::new()));
+        let entity = scene.world.spawn_bundle((
+            Transform::new(Vec3::ZERO),
+            GlobalTransform::default(),
+            RigidBody::new_static(),
+            Velocity::default(),
+            MeshRenderer::new(),
+        ));
         scene.world.spawn_bundle((
-            Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.9) * Quat::from_rotation_x(-0.75)),
+            Transform::new(Vec3::ZERO)
+                .with_rotation(Quat::from_rotation_y(0.9) * Quat::from_rotation_x(-0.75)),
             GlobalTransform::default(),
             DirectionalLight::new(Vec3::new(1.0, 0.95, 0.85), 2.2, LightRole::Sun),
         ));
@@ -363,8 +459,22 @@ fn main() {
             far: 600.0,
             ..Default::default()
         });
-        let hud = scene.world.spawn_bundle((Text::pinned("", font, 20.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-        let mut game = Game { ground, entity, surface, houses: Vec::new(), next: 0, hud, last: String::new() };
+        let hud = scene.world.spawn_bundle((Text::pinned(
+            "",
+            font,
+            20.0,
+            TextAnchor::TopLeft,
+            Vec2::new(16.0, 16.0),
+        ),));
+        let mut game = Game {
+            ground,
+            entity,
+            surface,
+            houses: Vec::new(),
+            next: 0,
+            hud,
+            last: String::new(),
+        };
         game.last = show(scene.world, &mut game);
         scene.world.insert_resource(game);
     })
@@ -374,7 +484,9 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, _dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         game.ground = build(&BUILDINGS.map(footprint));
         game.next = 0;
@@ -387,10 +499,22 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, _dt: f32, input: &In
             let flattened = t.elapsed();
             game.ground.sites.push(site);
             game.ground.placed.push(placed);
-            game.last = format!("düzleme {:.2} ms; {}", flattened.as_secs_f64() * 1000.0, show(world, &mut game));
+            game.last = format!(
+                "düzleme {:.2} ms; {}",
+                flattened.as_secs_f64() * 1000.0,
+                show(world, &mut game)
+            );
         }
         game.next += 1;
     }
-    set_text(world, game.hud, &format!("{}\nB: bir yapı daha ({} kaldı)   R: baştan", game.last, MORE.len() - game.next));
+    set_text(
+        world,
+        game.hud,
+        &format!(
+            "{}\nB: bir yapı daha ({} kaldı)   R: baştan",
+            game.last,
+            MORE.len() - game.next
+        ),
+    );
     world.insert_resource(game);
 }

@@ -47,7 +47,10 @@ fn all_shaders() -> Vec<(String, String)> {
         .filter(|p: &PathBuf| p.extension().is_some_and(|x| x == "wgsl"))
         .map(|p| {
             let name = p.file_name().unwrap().to_string_lossy().into_owned();
-            (name, std::fs::read_to_string(&p).expect("shader is readable"))
+            (
+                name,
+                std::fs::read_to_string(&p).expect("shader is readable"),
+            )
         })
         .collect();
     out.sort();
@@ -61,7 +64,11 @@ fn all_shaders() -> Vec<(String, String)> {
 /// naga's front end takes them as they are. The composed ones substitute bind-group indices inline
 /// (`@group(#{INSTANCE_GROUP})`) and only naga_oil can resolve that, so they go through the real
 /// composition path — which is the same module the pipeline would hand to wgpu.
-fn struct_members(shader: &str, src: &str, name_prefix: &str) -> Vec<(String, Vec<(String, u32)>, u32)> {
+fn struct_members(
+    shader: &str,
+    src: &str,
+    name_prefix: &str,
+) -> Vec<(String, Vec<(String, u32)>, u32)> {
     // Cheap pre-filter: parsing 50 shaders to look at 17 is wasted work, and the filter is still
     // "what the file says" rather than a list of file names.
     if !src.contains(&format!("struct {name_prefix}")) {
@@ -70,28 +77,38 @@ fn struct_members(shader: &str, src: &str, name_prefix: &str) -> Vec<(String, Ve
 
     let stripped: String = src
         .lines()
-        .map(|l| if l.trim_start().starts_with('#') { "" } else { l })
+        .map(|l| {
+            if l.trim_start().starts_with('#') {
+                ""
+            } else {
+                l
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let module = match naga::front::wgsl::parse_str(&stripped) {
         Ok(m) => m,
-        Err(plain) => crate::pipeline::shaders::compose_module(
-            src,
-            shader,
-            crate::pipeline::shaders::native_render_defs(),
-        )
-        .unwrap_or_else(|composed| {
-            panic!(
+        Err(plain) => {
+            crate::pipeline::shaders::compose_module(
+                src,
+                shader,
+                crate::pipeline::shaders::native_render_defs(),
+            )
+            .unwrap_or_else(|composed| {
+                panic!(
                 "{shader} declares `{name_prefix}` but could not be read either way, so nothing \
                  checks its layout.\n  as plain WGSL: {plain}\n  composed: {composed}"
             )
-        })
-        .0,
+            })
+            .0
+        }
     };
 
     let mut found = Vec::new();
     for (_, ty) in module.types.iter() {
-        let Some(ty_name) = ty.name.as_deref() else { continue };
+        let Some(ty_name) = ty.name.as_deref() else {
+            continue;
+        };
         if !ty_name.starts_with(name_prefix) {
             continue;
         }
@@ -115,27 +132,69 @@ fn scene_layout() -> Vec<(&'static str, u32)> {
     vec![
         ("view_proj", offset_of!(SceneUniforms, view_proj) as u32),
         ("camera_pos", offset_of!(SceneUniforms, camera_pos) as u32),
-        ("sun_direction", offset_of!(SceneUniforms, sun_direction) as u32),
+        (
+            "sun_direction",
+            offset_of!(SceneUniforms, sun_direction) as u32,
+        ),
         ("sun_color", offset_of!(SceneUniforms, sun_color) as u32),
         ("lights", offset_of!(SceneUniforms, lights) as u32),
-        ("light_view_proj", offset_of!(SceneUniforms, light_view_proj) as u32),
-        ("cascade_splits", offset_of!(SceneUniforms, cascade_splits) as u32),
-        ("camera_forward", offset_of!(SceneUniforms, camera_forward) as u32),
-        ("cascade_params", offset_of!(SceneUniforms, cascade_params) as u32),
+        (
+            "light_view_proj",
+            offset_of!(SceneUniforms, light_view_proj) as u32,
+        ),
+        (
+            "cascade_splits",
+            offset_of!(SceneUniforms, cascade_splits) as u32,
+        ),
+        (
+            "camera_forward",
+            offset_of!(SceneUniforms, camera_forward) as u32,
+        ),
+        (
+            "cascade_params",
+            offset_of!(SceneUniforms, cascade_params) as u32,
+        ),
         ("num_lights", offset_of!(SceneUniforms, num_lights) as u32),
         ("exposure", offset_of!(SceneUniforms, exposure) as u32),
-        ("wireframe_color", offset_of!(SceneUniforms, wireframe_color) as u32),
+        (
+            "wireframe_color",
+            offset_of!(SceneUniforms, wireframe_color) as u32,
+        ),
         ("clear_color", offset_of!(SceneUniforms, clear_color) as u32),
-        ("environment_blend_t", offset_of!(SceneUniforms, environment_blend_t) as u32),
-        ("environment_preset", offset_of!(SceneUniforms, environment_preset) as u32),
-        ("unbaked_lights", offset_of!(SceneUniforms, unbaked_lights) as u32),
+        (
+            "environment_blend_t",
+            offset_of!(SceneUniforms, environment_blend_t) as u32,
+        ),
+        (
+            "environment_preset",
+            offset_of!(SceneUniforms, environment_preset) as u32,
+        ),
+        (
+            "unbaked_lights",
+            offset_of!(SceneUniforms, unbaked_lights) as u32,
+        ),
         // naga_oil reserves the `_<number>` suffix for naga's name mangling, so the WGSL field
         // cannot be called `environment_preset_2`. Only the byte offset has to agree.
-        ("environment_preset_b", offset_of!(SceneUniforms, environment_preset_2) as u32),
-        ("shading_mode", offset_of!(SceneUniforms, shading_mode) as u32),
-        ("inv_view_proj", offset_of!(SceneUniforms, inv_view_proj) as u32),
-        ("cluster_dims", offset_of!(SceneUniforms, cluster_dims) as u32),
-        ("cluster_depth", offset_of!(SceneUniforms, cluster_depth) as u32),
+        (
+            "environment_preset_b",
+            offset_of!(SceneUniforms, environment_preset_2) as u32,
+        ),
+        (
+            "shading_mode",
+            offset_of!(SceneUniforms, shading_mode) as u32,
+        ),
+        (
+            "inv_view_proj",
+            offset_of!(SceneUniforms, inv_view_proj) as u32,
+        ),
+        (
+            "cluster_dims",
+            offset_of!(SceneUniforms, cluster_dims) as u32,
+        ),
+        (
+            "cluster_depth",
+            offset_of!(SceneUniforms, cluster_depth) as u32,
+        ),
         ("fog", offset_of!(SceneUniforms, fog) as u32),
         ("fog_shape", offset_of!(SceneUniforms, fog_shape) as u32),
         ("shadow_bias", offset_of!(SceneUniforms, shadow_bias) as u32),
@@ -143,10 +202,19 @@ fn scene_layout() -> Vec<(&'static str, u32)> {
         ("sky_horizon", offset_of!(SceneUniforms, sky_horizon) as u32),
         ("sky_ground", offset_of!(SceneUniforms, sky_ground) as u32),
         ("wetness", offset_of!(SceneUniforms, wetness) as u32),
-        ("rain_view_proj", offset_of!(SceneUniforms, rain_view_proj) as u32),
+        (
+            "rain_view_proj",
+            offset_of!(SceneUniforms, rain_view_proj) as u32,
+        ),
         ("rain_params", offset_of!(SceneUniforms, rain_params) as u32),
-        ("local_shadow_layers", offset_of!(SceneUniforms, local_shadow_layers) as u32),
-        ("light_shadows", offset_of!(SceneUniforms, light_shadows) as u32),
+        (
+            "local_shadow_layers",
+            offset_of!(SceneUniforms, local_shadow_layers) as u32,
+        ),
+        (
+            "light_shadows",
+            offset_of!(SceneUniforms, light_shadows) as u32,
+        ),
     ]
 }
 
@@ -258,7 +326,11 @@ fn every_scene_uniform_declaration_matches_the_bytes_rust_uploads() {
         "only {} shaders declare a scene block; the copies were expected too: {checked:?}",
         checked.len()
     );
-    assert!(problems.is_empty(), "scene uniform layout disagreements:\n  {}", problems.join("\n  "));
+    assert!(
+        problems.is_empty(),
+        "scene uniform layout disagreements:\n  {}",
+        problems.join("\n  ")
+    );
 }
 
 /// `common.wgsl` says it is the single source of truth. It only is if it is *complete* — a prefix
@@ -271,7 +343,9 @@ fn the_shared_scene_declaration_is_the_whole_block() {
     )
     .expect("common.wgsl");
     let declarations = struct_members("common.wgsl", &src, "SceneUniforms");
-    let (_, fields, span) = declarations.first().expect("common.wgsl declares SceneUniforms");
+    let (_, fields, span) = declarations
+        .first()
+        .expect("common.wgsl declares SceneUniforms");
 
     assert_eq!(
         *span as usize,
@@ -334,7 +408,11 @@ fn every_instance_declaration_matches_the_bytes_rust_uploads() {
          instanced set: {checked:?}",
         checked.len()
     );
-    assert!(problems.is_empty(), "instance layout disagreements:\n  {}", problems.join("\n  "));
+    assert!(
+        problems.is_empty(),
+        "instance layout disagreements:\n  {}",
+        problems.join("\n  ")
+    );
 }
 
 /// The light array's element, same rule. It is the field the prefix copies most often carry
@@ -373,7 +451,11 @@ fn every_light_declaration_matches_the_bytes_rust_uploads() {
     }
 
     assert!(checked >= 2, "only {checked} shaders declare LightData");
-    assert!(problems.is_empty(), "light layout disagreements:\n  {}", problems.join("\n  "));
+    assert!(
+        problems.is_empty(),
+        "light layout disagreements:\n  {}",
+        problems.join("\n  ")
+    );
 }
 
 /// **A shadow pass's uniform**, as `shadow.wgsl` declares it: the light's matrix, and since
@@ -384,8 +466,14 @@ fn every_light_declaration_matches_the_bytes_rust_uploads() {
 fn every_shadow_pass_declaration_matches_the_bytes_rust_uploads() {
     use crate::gpu_types::ShadowVsUniform;
     let truth = vec![
-        ("light_view_proj", offset_of!(ShadowVsUniform, light_view_proj) as u32),
-        ("camera_position", offset_of!(ShadowVsUniform, camera_position) as u32),
+        (
+            "light_view_proj",
+            offset_of!(ShadowVsUniform, light_view_proj) as u32,
+        ),
+        (
+            "camera_position",
+            offset_of!(ShadowVsUniform, camera_position) as u32,
+        ),
         ("params", offset_of!(ShadowVsUniform, params) as u32),
     ];
     let size = std::mem::size_of::<ShadowVsUniform>();
@@ -393,12 +481,27 @@ fn every_shadow_pass_declaration_matches_the_bytes_rust_uploads() {
     let mut checked = Vec::new();
     for (shader, src) in all_shaders() {
         for (struct_name, fields, span) in struct_members(&shader, &src, "ShadowVsUniform") {
-            check(&shader, &struct_name, &fields, span, &truth, size, &mut problems);
+            check(
+                &shader,
+                &struct_name,
+                &fields,
+                span,
+                &truth,
+                size,
+                &mut problems,
+            );
             checked.push(shader.clone());
         }
     }
-    assert!(checked.iter().any(|s| s.contains("shadow.wgsl")), "`shadow.wgsl` no longer declares `ShadowVsUniform`: {checked:?}");
-    assert!(problems.is_empty(), "shadow pass layout disagreements:\n  {}", problems.join("\n  "));
+    assert!(
+        checked.iter().any(|s| s.contains("shadow.wgsl")),
+        "`shadow.wgsl` no longer declares `ShadowVsUniform`: {checked:?}"
+    );
+    assert!(
+        problems.is_empty(),
+        "shadow pass layout disagreements:\n  {}",
+        problems.join("\n  ")
+    );
 }
 
 /// **The GPU bodies' structs**, as the solver, the culling pass and the debug lines declare them —
@@ -432,7 +535,10 @@ fn every_gpu_body_declaration_matches_the_bytes_rust_uploads() {
                 ("velocity", offset_of!(GpuBox, velocity) as u32),
                 ("state", offset_of!(GpuBox, state) as u32),
                 ("rotation", offset_of!(GpuBox, rotation) as u32),
-                ("angular_velocity", offset_of!(GpuBox, angular_velocity) as u32),
+                (
+                    "angular_velocity",
+                    offset_of!(GpuBox, angular_velocity) as u32,
+                ),
                 ("sleep_counter", offset_of!(GpuBox, sleep_counter) as u32),
                 ("color", offset_of!(GpuBox, color) as u32),
                 ("half_extents", offset_of!(GpuBox, half_extents) as u32),
@@ -445,7 +551,10 @@ fn every_gpu_body_declaration_matches_the_bytes_rust_uploads() {
                 ("count", offset_of!(GpuBoxContacts, count) as u32),
                 ("neighbors", offset_of!(GpuBoxContacts, neighbors) as u32),
                 ("normals", offset_of!(GpuBoxContacts, normals) as u32),
-                ("accum_impulse", offset_of!(GpuBoxContacts, accum_impulse) as u32),
+                (
+                    "accum_impulse",
+                    offset_of!(GpuBoxContacts, accum_impulse) as u32,
+                ),
                 ("is_active", offset_of!(GpuBoxContacts, is_active) as u32),
                 ("approach", offset_of!(GpuBoxContacts, approach) as u32),
             ],
@@ -474,8 +583,14 @@ fn every_gpu_body_declaration_matches_the_bytes_rust_uploads() {
                 ("gravity", offset_of!(PhysicsSimParams, gravity) as u32),
                 ("damping", offset_of!(PhysicsSimParams, damping) as u32),
                 ("num_boxes", offset_of!(PhysicsSimParams, num_boxes) as u32),
-                ("num_colliders", offset_of!(PhysicsSimParams, num_colliders) as u32),
-                ("num_joints", offset_of!(PhysicsSimParams, num_joints) as u32),
+                (
+                    "num_colliders",
+                    offset_of!(PhysicsSimParams, num_colliders) as u32,
+                ),
+                (
+                    "num_joints",
+                    offset_of!(PhysicsSimParams, num_joints) as u32,
+                ),
             ],
             size_of::<PhysicsSimParams>(),
         ),
@@ -493,7 +608,15 @@ fn every_gpu_body_declaration_matches_the_bytes_rust_uploads() {
                 if struct_name != *name {
                     continue;
                 }
-                check(&shader, &struct_name, &fields, span, truth, *rust_size, &mut problems);
+                check(
+                    &shader,
+                    &struct_name,
+                    &fields,
+                    span,
+                    truth,
+                    *rust_size,
+                    &mut problems,
+                );
                 // An array element's stride is its span rounded up to its alignment; a span that
                 // differs at all is a stride that differs once the element is in an array.
                 if span as usize != *rust_size {
@@ -506,10 +629,23 @@ fn every_gpu_body_declaration_matches_the_bytes_rust_uploads() {
             }
         }
     }
-    for name in ["StaticCollider", "BoxItem", "BoxContacts", "Joint", "SimParams"] {
-        assert!(checked.iter().any(|c| c.ends_with(&format!(":{name}"))), "no shader declares `{name}` any more: {checked:?}");
+    for name in [
+        "StaticCollider",
+        "BoxItem",
+        "BoxContacts",
+        "Joint",
+        "SimParams",
+    ] {
+        assert!(
+            checked.iter().any(|c| c.ends_with(&format!(":{name}"))),
+            "no shader declares `{name}` any more: {checked:?}"
+        );
     }
-    assert!(problems.is_empty(), "GPU body layout disagreements:\n  {}", problems.join("\n  "));
+    assert!(
+        problems.is_empty(),
+        "GPU body layout disagreements:\n  {}",
+        problems.join("\n  ")
+    );
 }
 
 /// Where a write's pointer has got to, walking from the local variable to the leaf.
@@ -554,7 +690,9 @@ fn writes_a_local_component_by_index(
                 (TypeInner::Vector { .. } | TypeInner::Matrix { .. }, None) => return true,
                 (TypeInner::Matrix { .. }, Some(_)) => Place::Column,
                 (TypeInner::Array { base, .. }, _) => Place::Typed(*base),
-                (TypeInner::Struct { members, .. }, Some(i)) => Place::Typed(members[*i as usize].ty),
+                (TypeInner::Struct { members, .. }, Some(i)) => {
+                    Place::Typed(members[*i as usize].ty)
+                }
                 _ => return false,
             },
         };
@@ -572,8 +710,12 @@ fn store_pointers(block: &naga::Block, out: &mut Vec<naga::Handle<naga::Expressi
                 store_pointers(accept, out);
                 store_pointers(reject, out);
             }
-            Statement::Switch { cases, .. } => cases.iter().for_each(|case| store_pointers(&case.body, out)),
-            Statement::Loop { body, continuing, .. } => {
+            Statement::Switch { cases, .. } => cases
+                .iter()
+                .for_each(|case| store_pointers(&case.body, out)),
+            Statement::Loop {
+                body, continuing, ..
+            } => {
                 store_pointers(body, out);
                 store_pointers(continuing, out);
             }
@@ -598,7 +740,13 @@ fn no_shader_writes_a_local_vector_component_through_a_runtime_index() {
     for (name, src) in all_shaders() {
         let composed = src.contains("#import") || src.contains("#ifdef") || src.contains("#{");
         let module = if composed {
-            crate::pipeline::shaders::compose_module(&src, &name, crate::pipeline::shaders::native_render_defs()).map(|(m, _)| m).ok()
+            crate::pipeline::shaders::compose_module(
+                &src,
+                &name,
+                crate::pipeline::shaders::native_render_defs(),
+            )
+            .map(|(m, _)| m)
+            .ok()
         } else {
             naga::front::wgsl::parse_str(&src).ok()
         };
@@ -606,17 +754,31 @@ fn no_shader_writes_a_local_vector_component_through_a_runtime_index() {
         // read where it is concatenated, if that file is a shader here.
         let Some(module) = module else { continue };
         read += 1;
-        let functions = module.functions.iter().map(|(_, f)| f).chain(module.entry_points.iter().map(|e| &e.function));
+        let functions = module
+            .functions
+            .iter()
+            .map(|(_, f)| f)
+            .chain(module.entry_points.iter().map(|e| &e.function));
         for func in functions {
             let mut pointers = Vec::new();
             store_pointers(&func.body, &mut pointers);
             for pointer in pointers {
                 if writes_a_local_component_by_index(func, &module.types, pointer) {
-                    problems.push(format!("{name}: in `{}`", func.name.as_deref().unwrap_or("?")));
+                    problems.push(format!(
+                        "{name}: in `{}`",
+                        func.name.as_deref().unwrap_or("?")
+                    ));
                 }
             }
         }
     }
-    assert!(read >= 40, "only {read} shaders could be read; the check has stopped seeing them");
-    assert!(problems.is_empty(), "a local vector's component written through a run-time index:\n  {}", problems.join("\n  "));
+    assert!(
+        read >= 40,
+        "only {read} shaders could be read; the check has stopped seeing them"
+    );
+    assert!(
+        problems.is_empty(),
+        "a local vector's component written through a run-time index:\n  {}",
+        problems.join("\n  ")
+    );
 }

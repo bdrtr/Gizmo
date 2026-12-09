@@ -607,7 +607,11 @@ mod tests {
     fn fp32_from_i32_roundtrip() {
         for val in [-100, -1, 0, 1, 42, 1000] {
             let fp = Fp32::from_i32(val);
-            assert_eq!(fp.to_i32(), val, "from_i32({val}).to_i32() roundtrip failed");
+            assert_eq!(
+                fp.to_i32(),
+                val,
+                "from_i32({val}).to_i32() roundtrip failed"
+            );
         }
     }
 
@@ -616,13 +620,18 @@ mod tests {
         // Q16.16 tops out at ±32767.99…; out-of-range ints must SATURATE (like the
         // other ops), not wrap. Old `val << SHIFT` wrapped `40000` to a negative
         // value — the classic bug this guards against.
-        assert!(Fp32::from_i32(40000).to_f32() > 32000.0, "must not wrap to negative");
+        assert!(
+            Fp32::from_i32(40000).to_f32() > 32000.0,
+            "must not wrap to negative"
+        );
         assert!(Fp32::from_i32(100000).to_f32() > 32000.0);
         assert!(Fp32::from_i32(-100000).to_f32() < -32000.0);
         // In-range values still map exactly (no spurious saturation).
         assert_eq!(Fp32::from_i32(32767).to_i32(), 32767);
         // Consistent sign with the float constructor for the same magnitude.
-        assert!(Fp32::from_i32(40000).to_f32().signum() == Fp32::from_f32(40000.0).to_f32().signum());
+        assert!(
+            Fp32::from_i32(40000).to_f32().signum() == Fp32::from_f32(40000.0).to_f32().signum()
+        );
     }
 
     #[test]
@@ -927,8 +936,16 @@ mod tests {
 
     #[test]
     fn fpvec3_add_sub() {
-        let a = FpVec3::new(Fp32::from_f32(1.0), Fp32::from_f32(2.0), Fp32::from_f32(3.0));
-        let b = FpVec3::new(Fp32::from_f32(4.0), Fp32::from_f32(5.0), Fp32::from_f32(6.0));
+        let a = FpVec3::new(
+            Fp32::from_f32(1.0),
+            Fp32::from_f32(2.0),
+            Fp32::from_f32(3.0),
+        );
+        let b = FpVec3::new(
+            Fp32::from_f32(4.0),
+            Fp32::from_f32(5.0),
+            Fp32::from_f32(6.0),
+        );
 
         let sum = a + b;
         assert!(fp_approx(sum.x, 5.0));
@@ -943,7 +960,11 @@ mod tests {
 
     #[test]
     fn fpvec3_scalar_mul_div() {
-        let v = FpVec3::new(Fp32::from_f32(2.0), Fp32::from_f32(4.0), Fp32::from_f32(6.0));
+        let v = FpVec3::new(
+            Fp32::from_f32(2.0),
+            Fp32::from_f32(4.0),
+            Fp32::from_f32(6.0),
+        );
         let scaled = v * Fp32::from_f32(0.5);
         assert!(fp_approx(scaled.x, 1.0));
         assert!(fp_approx(scaled.y, 2.0));
@@ -961,8 +982,16 @@ mod tests {
 
     #[test]
     fn fpvec3_dot() {
-        let a = FpVec3::new(Fp32::from_f32(1.0), Fp32::from_f32(2.0), Fp32::from_f32(3.0));
-        let b = FpVec3::new(Fp32::from_f32(4.0), Fp32::from_f32(5.0), Fp32::from_f32(6.0));
+        let a = FpVec3::new(
+            Fp32::from_f32(1.0),
+            Fp32::from_f32(2.0),
+            Fp32::from_f32(3.0),
+        );
+        let b = FpVec3::new(
+            Fp32::from_f32(4.0),
+            Fp32::from_f32(5.0),
+            Fp32::from_f32(6.0),
+        );
         // 1*4 + 2*5 + 3*6 = 32
         assert!(fp_approx(a.dot(b), 32.0));
     }
@@ -1002,8 +1031,16 @@ mod tests {
     #[test]
     fn fpvec3_cross_anti_commutative() {
         // A × B = -(B × A)
-        let a = FpVec3::new(Fp32::from_f32(1.0), Fp32::from_f32(2.0), Fp32::from_f32(3.0));
-        let b = FpVec3::new(Fp32::from_f32(4.0), Fp32::from_f32(5.0), Fp32::from_f32(6.0));
+        let a = FpVec3::new(
+            Fp32::from_f32(1.0),
+            Fp32::from_f32(2.0),
+            Fp32::from_f32(3.0),
+        );
+        let b = FpVec3::new(
+            Fp32::from_f32(4.0),
+            Fp32::from_f32(5.0),
+            Fp32::from_f32(6.0),
+        );
         let ab = a.cross(b);
         let ba = b.cross(a);
         assert_eq!(ab.x, Fp32::from_raw(-ba.x.0));
@@ -1044,7 +1081,11 @@ mod tests {
     fn fpvec3_normalize_zero_vector() {
         let v = FpVec3::ZERO;
         let n = v.normalize();
-        assert_eq!(n, FpVec3::ZERO, "normalizing zero vector should return zero");
+        assert_eq!(
+            n,
+            FpVec3::ZERO,
+            "normalizing zero vector should return zero"
+        );
     }
 
     #[test]

@@ -217,7 +217,9 @@ fn a_scene_saved_with_a_script_loads_and_that_script_runs() {
     let _ = std::fs::remove_file(&scene);
 
     let id = {
-        world.query::<(Entity, &EntityName)>().iter()
+        world
+            .query::<(Entity, &EntityName)>()
+            .iter()
             .find(|(_, n)| n.0 == "Oyuncu")
             .map(|(entity, _)| entity)
             .expect("the entity survived the file")
@@ -299,7 +301,10 @@ fn a_script_can_make_a_sound() {
         Err(e) => panic!("no audio output device on this machine: {e}"),
     };
     audio
-        .load_sound("beep", concat!(env!("CARGO_MANIFEST_DIR"), "/assets/audio/engine.wav"))
+        .load_sound(
+            "beep",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/assets/audio/engine.wav"),
+        )
         .expect("the demo's own engine.wav must be loadable");
     world.insert_resource(audio);
 
@@ -341,9 +346,15 @@ fn a_script_drives_a_car_through_the_whole_chain() {
 
     let vehicles = world.query::<&gizmo::physics::vehicle::VehicleController>();
     let car = vehicles.get(id).expect("the car is still there");
-    assert_eq!(car.steering_input, 0.5, "steering must reach the controller");
+    assert_eq!(
+        car.steering_input, 0.5,
+        "steering must reach the controller"
+    );
     assert_eq!(car.brake_input, 0.25, "and so must the brake");
-    assert!(car.reverse_input, "a negative engine force is reverse, not forwards");
+    assert!(
+        car.reverse_input,
+        "a negative engine force is reverse, not forwards"
+    );
     assert_eq!(car.throttle_input, 0.6, "and its magnitude is the throttle");
 }
 
@@ -351,7 +362,11 @@ fn a_script_drives_a_car_through_the_whole_chain() {
 fn fighter_state(world: &World, id: Entity) -> (bool, bool, bool) {
     let fighters = world.query::<&gizmo::physics::components::FighterController>();
     let f = fighters.get(id).expect("the fighter is still there");
-    (f.is_locked(), f.is_in_active_window(), f.active_move.is_some())
+    (
+        f.is_locked(),
+        f.is_in_active_window(),
+        f.active_move.is_some(),
+    )
 }
 
 /// **A hitstop asked for from Lua ends.** Three frames must cost three frames.
@@ -609,7 +624,10 @@ fn a_script_can_drive_an_animation_and_read_it_back() {
         Some(1),
         "and it came from `run`, so the first switch happened too"
     );
-    assert_eq!(player.speed, 2.0, "the speed the script set must have landed");
+    assert_eq!(
+        player.speed, 2.0,
+        "the speed the script set must have landed"
+    );
 }
 
 /// A script sees each physics event once, whatever the frame rate. Its lists were the last physics
@@ -630,19 +648,37 @@ end
 "#;
     for fps in [30.0f32, 60.0, 120.0, 240.0] {
         let mut world = World::new();
-        world.insert_resource(gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
+        world.insert_resource(
+            gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)),
+        );
         let mut engine = ScriptEngine::new().expect("Lua");
-        engine.load_script_source("counter.lua", COUNTER.to_string()).expect("the counter loads");
+        engine
+            .load_script_source("counter.lua", COUNTER.to_string())
+            .expect("the counter loads");
         world.insert_resource(engine);
-        world.spawn_bundle((Transform::new(Vec3::new(0.0, 2.0, 0.0)), Collider::box_collider(Vec3::new(1.0, 0.5, 1.0)).with_trigger(true)));
-        world.spawn_bundle((Transform::new(Vec3::new(0.0, 5.0, 0.0)), RigidBody::new(1.0, true), Velocity::default(), Collider::sphere(0.25)));
+        world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, 2.0, 0.0)),
+            Collider::box_collider(Vec3::new(1.0, 0.5, 1.0)).with_trigger(true),
+        ));
+        world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, 5.0, 0.0)),
+            RigidBody::new(1.0, true),
+            Velocity::default(),
+            Collider::sphere(0.25),
+        ));
         let mut play = PlayLoop::new();
         let input = gizmo::core::input::Input::default();
         for _ in 0..(3.0 * fps) as usize {
             play.step(&mut world, 1.0 / fps, &input, &mut |_| {});
         }
-        let enters = world.get_resource_mut::<ScriptEngine>().and_then(|mut e| e.get_global("counter.lua", "enters"));
-        assert_eq!(enters, Some(ScriptValue::Num(1.0)), "at {fps} fps the script counted the one entry {enters:?} times");
+        let enters = world
+            .get_resource_mut::<ScriptEngine>()
+            .and_then(|mut e| e.get_global("counter.lua", "enters"));
+        assert_eq!(
+            enters,
+            Some(ScriptValue::Num(1.0)),
+            "at {fps} fps the script counted the one entry {enters:?} times"
+        );
     }
 }
 
@@ -657,9 +693,19 @@ fn a_material_set_from_a_script_reaches_a_collider_already_simulated() {
     use gizmo::scripting::ScriptEngine;
     let bounce = |bouncy: bool| -> f32 {
         let mut world = World::new();
-        world.insert_resource(gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
-        let floor = world.spawn_bundle((Transform::new(Vec3::new(0.0, -0.5, 0.0)), Collider::box_collider(Vec3::new(5.0, 0.5, 5.0))));
-        let ball = world.spawn_bundle((Transform::new(Vec3::new(0.0, 3.0, 0.0)), RigidBody::new(1.0, true), Velocity::default(), Collider::sphere(0.25)));
+        world.insert_resource(
+            gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)),
+        );
+        let floor = world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+            Collider::box_collider(Vec3::new(5.0, 0.5, 5.0)),
+        ));
+        let ball = world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, 3.0, 0.0)),
+            RigidBody::new(1.0, true),
+            Velocity::default(),
+            Collider::sphere(0.25),
+        ));
         let mut play = PlayLoop::new();
         let input = gizmo::core::input::Input::default();
         // A while in the air first, so the physics world has both colliders before the script runs.
@@ -694,7 +740,10 @@ fn a_material_set_from_a_script_reaches_a_collider_already_simulated() {
     };
     let (plain, bouncy) = (bounce(false), bounce(true));
     assert!(bouncy > 2.0, "a perfectly bouncy ball comes back up near its 3 m: {bouncy:.2} m (the default material: {plain:.2} m)");
-    assert!(plain < 1.0, "and the default material does not: {plain:.2} m");
+    assert!(
+        plain < 1.0,
+        "and the default material does not: {plain:.2} m"
+    );
 }
 
 /// A script's `on_init(id, props)` runs once per entity, before that entity's first
@@ -732,22 +781,46 @@ end
     let b = world.spawn_bundle((Transform::new(Vec3::ZERO), with_x(3.0)));
     let input = Input::default();
     let mut play = PlayLoop::new();
-    let global = |world: &mut World, name: &str| world.get_resource_mut::<ScriptEngine>().and_then(|mut e| e.get_global(&path, name));
+    let global = |world: &mut World, name: &str| {
+        world
+            .get_resource_mut::<ScriptEngine>()
+            .and_then(|mut e| e.get_global(&path, name))
+    };
     play.step(&mut world, 1.0 / 60.0, &input, &mut |_| {});
-    assert_eq!(global(&mut world, "inits"), Some(ScriptValue::Num(2.0)), "one on_init for each of the two entities");
-    assert_eq!(position_of(&world, a), Vec3::new(2.0, 1.0, 0.0), "on_init ran with a's own props, on the first frame");
+    assert_eq!(
+        global(&mut world, "inits"),
+        Some(ScriptValue::Num(2.0)),
+        "one on_init for each of the two entities"
+    );
+    assert_eq!(
+        position_of(&world, a),
+        Vec3::new(2.0, 1.0, 0.0),
+        "on_init ran with a's own props, on the first frame"
+    );
     assert_eq!(position_of(&world, b), Vec3::new(3.0, 1.0, 0.0));
     for _ in 0..5 {
         play.step(&mut world, 1.0 / 60.0, &input, &mut |_| {});
     }
-    assert_eq!(global(&mut world, "inits"), Some(ScriptValue::Num(2.0)), "and once: not again on later frames");
+    assert_eq!(
+        global(&mut world, "inits"),
+        Some(ScriptValue::Num(2.0)),
+        "and once: not again on later frames"
+    );
 
     // One that joins mid-game.
     let c = world.spawn_bundle((Transform::new(Vec3::ZERO), with_x(4.0)));
     play.step(&mut world, 1.0 / 60.0, &input, &mut |_| {});
-    assert_eq!(global(&mut world, "inits"), Some(ScriptValue::Num(3.0)), "an entity spawned mid-game is initialised on its first frame");
+    assert_eq!(
+        global(&mut world, "inits"),
+        Some(ScriptValue::Num(3.0)),
+        "an entity spawned mid-game is initialised on its first frame"
+    );
     assert_eq!(position_of(&world, c), Vec3::new(4.0, 1.0, 0.0));
-    assert_eq!(global(&mut world, "updates_before_init"), Some(ScriptValue::Num(0.0)), "no entity was updated before it was initialised");
+    assert_eq!(
+        global(&mut world, "updates_before_init"),
+        Some(ScriptValue::Num(0.0)),
+        "no entity was updated before it was initialised"
+    );
 
     // One whose file does not exist yet: initialised when it appears, not marked done before.
     let late = std::env::temp_dir().join(format!("gizmo_late_{}.lua", std::process::id()));
@@ -755,10 +828,18 @@ end
     let late_path = late.to_string_lossy().to_string();
     let d = world.spawn_bundle((Transform::new(Vec3::ZERO), Script::new(&late_path)));
     play.step(&mut world, 1.0 / 60.0, &input, &mut |_| {});
-    std::fs::write(&late, "function on_init(id, props) entity.set_position(id, 0, 7, 0) end").expect("write");
+    std::fs::write(
+        &late,
+        "function on_init(id, props) entity.set_position(id, 0, 7, 0) end",
+    )
+    .expect("write");
     play.step(&mut world, 1.0 / 60.0, &input, &mut |_| {});
     let _ = std::fs::remove_file(&late);
-    assert_eq!(position_of(&world, d), Vec3::new(0.0, 7.0, 0.0), "a script that loads late still gets its on_init");
+    assert_eq!(
+        position_of(&world, d),
+        Vec3::new(0.0, 7.0, 0.0),
+        "a script that loads late still gets its on_init"
+    );
 }
 
 /// The editor's ▶ and an exported game step the facade's physics, not the rigid world's alone: a
@@ -770,17 +851,60 @@ fn play_breaks_explodes_and_swings_ropes() {
     use gizmo::physics::components::{Breakable, Debris, Explosion, ExplosionFalloff};
     use gizmo::physics::{Collider, RigidBody, Velocity};
     let mut world = World::new();
-    world.insert_resource(gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
-    let fragile = || Breakable { threshold: 1.0, current_health: 1.0, max_health: 1.0, ..Default::default() };
-    let pane = world.spawn_bundle((Transform::new(Vec3::new(0.0, 1.0, 0.0)), Collider::box_collider(Vec3::new(1.0, 1.0, 0.05)), fragile()));
-    world.spawn_bundle((Transform::new(Vec3::new(0.0, 1.0, -3.0)), RigidBody::new(1.0, false), Velocity::new(Vec3::new(0.0, 0.0, 15.0)), Collider::sphere(0.2)));
-    let crate_ = world.spawn_bundle((Transform::new(Vec3::new(20.0, 1.0, 0.0)), Collider::box_collider(Vec3::splat(0.4)), fragile()));
+    world.insert_resource(
+        gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)),
+    );
+    let fragile = || Breakable {
+        threshold: 1.0,
+        current_health: 1.0,
+        max_health: 1.0,
+        ..Default::default()
+    };
+    let pane = world.spawn_bundle((
+        Transform::new(Vec3::new(0.0, 1.0, 0.0)),
+        Collider::box_collider(Vec3::new(1.0, 1.0, 0.05)),
+        fragile(),
+    ));
+    world.spawn_bundle((
+        Transform::new(Vec3::new(0.0, 1.0, -3.0)),
+        RigidBody::new(1.0, false),
+        Velocity::new(Vec3::new(0.0, 0.0, 15.0)),
+        Collider::sphere(0.2),
+    ));
+    let crate_ = world.spawn_bundle((
+        Transform::new(Vec3::new(20.0, 1.0, 0.0)),
+        Collider::box_collider(Vec3::splat(0.4)),
+        fragile(),
+    ));
     world.spawn_bundle((
         Transform::new(Vec3::new(20.5, 1.0, 0.0)),
-        Explosion { force_radius: 3.0, force: 50.0, damage: 10.0, damage_radius: 3.0, falloff: ExplosionFalloff::Linear, offset: Vec3::ZERO, is_active: true },
+        Explosion {
+            force_radius: 3.0,
+            force: 50.0,
+            damage: 10.0,
+            damage_radius: 3.0,
+            falloff: ExplosionFalloff::Linear,
+            offset: Vec3::ZERO,
+            is_active: true,
+        },
     ));
-    let rope = world.spawn_bundle((Transform::new(Vec3::new(-20.0, 5.0, 0.0)), gizmo::physics::soft_body::Rope::new(Vec3::new(-20.0, 5.0, 0.0), Vec3::X, 8, 0.25, 0.1, true, false)));
-    let tip_before = world.query::<&gizmo::physics::soft_body::Rope>().get(rope).map(|r| r.nodes.last().unwrap().position).unwrap();
+    let rope = world.spawn_bundle((
+        Transform::new(Vec3::new(-20.0, 5.0, 0.0)),
+        gizmo::physics::soft_body::Rope::new(
+            Vec3::new(-20.0, 5.0, 0.0),
+            Vec3::X,
+            8,
+            0.25,
+            0.1,
+            true,
+            false,
+        ),
+    ));
+    let tip_before = world
+        .query::<&gizmo::physics::soft_body::Rope>()
+        .get(rope)
+        .map(|r| r.nodes.last().unwrap().position)
+        .unwrap();
     let mut play = PlayLoop::new();
     for _ in 0..60 {
         play.step(&mut world, 1.0 / 60.0, &Input::default(), &mut |_| {});
@@ -789,8 +913,15 @@ fn play_breaks_explodes_and_swings_ropes() {
     assert!(!world.is_alive(pane), "a pane hit by a ball broke");
     assert!(!world.is_alive(crate_), "a crate in a blast broke");
     assert!(world.query::<&Debris>().iter().count() > 2, "into pieces");
-    let tip = world.query::<&gizmo::physics::soft_body::Rope>().get(rope).map(|r| r.nodes.last().unwrap().position).unwrap();
-    assert!(tip.y < tip_before.y - 0.5, "a rope's free end swung down: {tip_before:?} → {tip:?}");
+    let tip = world
+        .query::<&gizmo::physics::soft_body::Rope>()
+        .get(rope)
+        .map(|r| r.nodes.last().unwrap().position)
+        .unwrap();
+    assert!(
+        tip.y < tip_before.y - 0.5,
+        "a rope's free end swung down: {tip_before:?} → {tip:?}"
+    );
 }
 
 /// A Lua call nothing answers is said, once per call, and a game that answers it takes it first.
@@ -810,7 +941,9 @@ end
         let mut world = World::new();
         world.insert_resource(gizmo::physics::world::PhysicsWorld::new());
         let mut engine = ScriptEngine::new().expect("Lua");
-        engine.load_script_source("asks.lua", ASKS.to_string()).expect("loads");
+        engine
+            .load_script_source("asks.lua", ASKS.to_string())
+            .expect("loads");
         world.insert_resource(engine);
         world
     };
@@ -826,7 +959,11 @@ end
         });
     }
     said.sort();
-    assert_eq!(said, ["dialogue.show", "race.start"], "each unanswered call once, the answered colour never");
+    assert_eq!(
+        said,
+        ["dialogue.show", "race.start"],
+        "each unanswered call once, the answered colour never"
+    );
 
     // A game that answers them takes them before the next step, and nothing is said.
     let mut world = world_with_script();
@@ -843,7 +980,11 @@ end
     }
     assert_eq!(said, 0, "taken, so not reported");
     assert_eq!(taken.len(), 10, "two a frame for five frames: {taken:?}");
-    assert!(matches!(&taken[0], ScriptCommand::ShowDialogue { speaker, .. } if speaker == "Ece"), "with their data: {:?}", taken[0]);
+    assert!(
+        matches!(&taken[0], ScriptCommand::ShowDialogue { speaker, .. } if speaker == "Ece"),
+        "with their data: {:?}",
+        taken[0]
+    );
     assert!(matches!(taken[1], ScriptCommand::StartRace));
 }
 
@@ -859,7 +1000,12 @@ fn a_scene_ui_is_laid_out_and_clicked_in_play() {
     let button = world.spawn_bundle(ButtonBundle {
         style: Style {
             position_type: PositionType::Absolute,
-            inset: UiRect { left: Val::Px(10.0), top: Val::Px(10.0), right: Val::Auto, bottom: Val::Auto },
+            inset: UiRect {
+                left: Val::Px(10.0),
+                top: Val::Px(10.0),
+                right: Val::Auto,
+                bottom: Val::Auto,
+            },
             width: Val::Px(100.0),
             height: Val::Px(40.0),
             ..Default::default()
@@ -880,8 +1026,16 @@ fn a_scene_ui_is_laid_out_and_clicked_in_play() {
         play.step(&mut world, 1.0 / 60.0, &input, &mut |_| {});
         clicked |= world.query::<&Clicked>().get(button).is_some_and(|c| c.0);
     }
-    let node = world.query::<&Node>().get(button).map(|n| (n.size, n.position)).expect("a node");
-    assert_eq!(node, (Vec2::new(100.0, 40.0), Vec2::new(10.0, 10.0)), "laid out");
+    let node = world
+        .query::<&Node>()
+        .get(button)
+        .map(|n| (n.size, n.position))
+        .expect("a node");
+    assert_eq!(
+        node,
+        (Vec2::new(100.0, 40.0), Vec2::new(10.0, 10.0)),
+        "laid out"
+    );
     assert!(clicked, "and a press and release over it is a click");
 }
 
@@ -905,10 +1059,20 @@ fn a_fight_has_its_hud_in_play_laid_out_to_the_window() {
         play.step(&mut world, 1.0 / 60.0, &Input::default(), &mut |_| {});
     }
     let nodes = world.query::<&Node>();
-    let bars: Vec<(f32, Vec2)> = world.query::<(Entity, &ProgressBar)>().iter().map(|(e, b)| (b.value, nodes.get(e).map(|n| n.size).unwrap_or_default())).collect();
+    let bars: Vec<(f32, Vec2)> = world
+        .query::<(Entity, &ProgressBar)>()
+        .iter()
+        .map(|(e, b)| (b.value, nodes.get(e).map(|n| n.size).unwrap_or_default()))
+        .collect();
     assert_eq!(bars.len(), 2, "two bars");
     for (value, size) in &bars {
-        assert!((size.x - 0.42 * 1280.0).abs() < 1.0 && size.y > 0.0, "laid out to the window: {size:?}");
-        assert!(*value == 0.6 || *value == 1.0, "showing the fighters' health: {value}");
+        assert!(
+            (size.x - 0.42 * 1280.0).abs() < 1.0 && size.y > 0.0,
+            "laid out to the window: {size:?}"
+        );
+        assert!(
+            *value == 0.6 || *value == 1.0,
+            "showing the fighters' health: {value}"
+        );
     }
 }

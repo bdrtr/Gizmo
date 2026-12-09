@@ -500,8 +500,8 @@ fn main() {
             // update_camera'da sürer), değilse yarış-takip. ESKİDEN takip bloğu her frame
             // yaw/pitch'i konumdan yeniden hesaplayıp fare sürüklemesini anında eziyordu →
             // orbit işlevsizdi. Artık iki mod ayrık.
-            let orbit =
-                input.is_mouse_button_pressed(gizmo::core::input::mouse::RIGHT) || pad_looking(input);
+            let orbit = input.is_mouse_button_pressed(gizmo::core::input::mouse::RIGHT)
+                || pad_looking(input);
             if let Some(t) = world.query::<&Transform>().get(state.chassis_id) {
                 let car_pos = t.position;
                 if orbit {
@@ -1100,11 +1100,7 @@ fn setup_scene(world: &mut World, renderer: &mut gizmo::renderer::Renderer) -> C
     );
     world.add_component(
         camera_ent,
-        Camera::new(
-            std::f32::consts::FRAC_PI_4,
-            0.1,
-            1000.0,
-            true),
+        Camera::new(std::f32::consts::FRAC_PI_4, 0.1, 1000.0, true),
     );
 
     // Commands kullanabilmek için asset_manager'i world'e ekleyelim
@@ -1215,17 +1211,16 @@ fn setup_scene(world: &mut World, renderer: &mut gizmo::renderer::Renderer) -> C
         "wheelBackRight",
     ];
     for name in wheel_names {
-        let (pos, radius) =
-            derive_wheel(world, chassis_entity, cs, name).unwrap_or_else(|| {
-                // VC konvansiyonu (modelin 180° Y çevirisi dahil): +X = sağ, -Z = ön.
-                let x = if name.contains("Right") { 0.41 } else { -0.41 };
-                let z = if name.contains("Front") {
-                    -0.655
-                } else {
-                    0.947
-                };
-                (Vec3::new(x, 0.2152, z), 0.282)
-            });
+        let (pos, radius) = derive_wheel(world, chassis_entity, cs, name).unwrap_or_else(|| {
+            // VC konvansiyonu (modelin 180° Y çevirisi dahil): +X = sağ, -Z = ön.
+            let x = if name.contains("Right") { 0.41 } else { -0.41 };
+            let z = if name.contains("Front") {
+                -0.655
+            } else {
+                0.947
+            };
+            (Vec3::new(x, 0.2152, z), 0.282)
+        });
         let axle = if name.contains("Front") {
             gizmo::physics::vehicle::Axle::Front
         } else {
@@ -1391,7 +1386,10 @@ fn setup_scene(world: &mut World, renderer: &mut gizmo::renderer::Renderer) -> C
 /// "kamerayı kastediyor" demek için gereken miktar — çubuğa hafifçe dokunmak takip kamerasını
 /// bırakmasın diye.
 fn pad_looking(input: &Input) -> bool {
-    let (x, y) = input.gamepad().map(|p| p.right_stick()).unwrap_or((0.0, 0.0));
+    let (x, y) = input
+        .gamepad()
+        .map(|p| p.right_stick())
+        .unwrap_or((0.0, 0.0));
     x.hypot(y) > 0.2
 }
 

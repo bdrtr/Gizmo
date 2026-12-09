@@ -82,7 +82,12 @@ impl SnapshotInterpolator {
             self.buffer.insert(insert_at, snapshot);
             // Jitter/yeniden-sıralama teşhisi: sırasız gelen örnekler interpolasyon
             // penceresini bozabilir. Per-snapshot → trace seviyesi.
-            tracing::trace!(time, insert_at, buffer_len = self.buffer.len(), "Snapshot sırasız geldi, zaman-sıralı konuma eklendi");
+            tracing::trace!(
+                time,
+                insert_at,
+                buffer_len = self.buffer.len(),
+                "Snapshot sırasız geldi, zaman-sıralı konuma eklendi"
+            );
         }
 
         // Tampon çok büyürse eskileri temizle (Örn: 2 saniyeden eskiler çöp).
@@ -216,7 +221,11 @@ mod tests {
 
         // render_time = 0.5 → tam orta nokta
         let (pos, _rot) = interp.get_interpolated_transform(0.5).unwrap();
-        assert!((pos[0] - 5.0).abs() < 1e-5, "beklenen 5.0, gelen {}", pos[0]);
+        assert!(
+            (pos[0] - 5.0).abs() < 1e-5,
+            "beklenen 5.0, gelen {}",
+            pos[0]
+        );
     }
 
     // REGRESYON (audit round 2): ardışık snapshot'lar zıt yarıkürelerde (q vs -q)
@@ -233,7 +242,11 @@ mod tests {
         let (_pos, rot) = interp.get_interpolated_transform(0.5).unwrap();
         // Short way to halfway (45° about +Y): w ≈ cos22.5 ≈ 0.924, y ≈ sin22.5 ≈ 0.383.
         // The old long-way bug gave w ≈ 0.383 (≈135°) — discriminating.
-        assert!(rot[3] > 0.9, "took the long way: w = {} (expected ≈0.924)", rot[3]);
+        assert!(
+            rot[3] > 0.9,
+            "took the long way: w = {} (expected ≈0.924)",
+            rot[3]
+        );
         assert!(rot[1] > 0.3, "wrong rotation axis sign: y = {}", rot[1]);
     }
 
@@ -295,7 +308,11 @@ mod tests {
         // render_time=0.5 tüm KALAN örneklerden geride → en eski kalan (1.0) döner (x=10).
         // 0.0 budanmasaydı 0.0↔1.0 arası interpolasyon x=5.0 verirdi (ayırt edici).
         let (pos, _rot) = interp.get_interpolated_transform(0.5).unwrap();
-        assert!((pos[0] - 10.0).abs() < 1e-5, "eski snapshot budanmadı: x = {}", pos[0]);
+        assert!(
+            (pos[0] - 10.0).abs() < 1e-5,
+            "eski snapshot budanmadı: x = {}",
+            pos[0]
+        );
     }
 
     // REGRESYON: budama eşiği eklenen `time`'ı DEĞİL, tampondaki en yeni (back) zamanı
@@ -311,7 +328,11 @@ mod tests {
         // 0.5 budandıysa render_time=0.5 en eski KALANı (2.0) döndürür (x=20).
         // Budanmasaydı 0.5↔2.0 arası interpolasyon x=5.0 verirdi (ayırt edici).
         let (pos, _rot) = interp.get_interpolated_transform(0.5).unwrap();
-        assert!((pos[0] - 20.0).abs() < 1e-5, "sırasız eski örnek budanmadı: x = {}", pos[0]);
+        assert!(
+            (pos[0] - 20.0).abs() < 1e-5,
+            "sırasız eski örnek budanmadı: x = {}",
+            pos[0]
+        );
     }
 
     // render_time tüm snapshot'lardan GERİDEyse ilk bilinen örneğe kıstırılır
@@ -337,7 +358,10 @@ mod tests {
             let (_pos, rot) = interp.get_interpolated_transform(ct).unwrap();
             let len =
                 (rot[0] * rot[0] + rot[1] * rot[1] + rot[2] * rot[2] + rot[3] * rot[3]).sqrt();
-            assert!((len - 1.0).abs() < 1e-5, "quaternion birim değil (t={ct}): |q|={len}");
+            assert!(
+                (len - 1.0).abs() < 1e-5,
+                "quaternion birim değil (t={ct}): |q|={len}"
+            );
         }
     }
 }

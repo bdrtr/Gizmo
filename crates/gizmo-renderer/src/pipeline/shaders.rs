@@ -48,12 +48,21 @@ pub(crate) fn native_render_defs() -> HashMap<String, ShaderDefValue> {
         // The sun's cascades, in the shadow group with the rest of the shadows.
         ("SUN_SHADOWS".to_string(), ShaderDefValue::Bool(true)),
         ("SUN_SHADOW_GROUP".to_string(), ShaderDefValue::UInt(2)),
-        ("SUN_SHADOW_TEXTURE_BINDING".to_string(), ShaderDefValue::UInt(0)),
-        ("SUN_SHADOW_SAMPLER_BINDING".to_string(), ShaderDefValue::UInt(1)),
+        (
+            "SUN_SHADOW_TEXTURE_BINDING".to_string(),
+            ShaderDefValue::UInt(0),
+        ),
+        (
+            "SUN_SHADOW_SAMPLER_BINDING".to_string(),
+            ShaderDefValue::UInt(1),
+        ),
         // The rain map, the same array's layer past the cascades (`crate::rain_map`): what keeps the
         // ground under cover dry.
         ("RAIN_MAP".to_string(), ShaderDefValue::Bool(true)),
-        ("RAIN_LAYER".to_string(), ShaderDefValue::UInt(crate::csm::RAIN_LAYER as u32)),
+        (
+            "RAIN_LAYER".to_string(),
+            ShaderDefValue::UInt(crate::csm::RAIN_LAYER as u32),
+        ),
         // The rain's terms in the lit shader, always: the desktop decides per pixel. The forward-only path
         // carries them only while a scene is wet (`SceneState::set_forward_rain`).
         ("RAIN".to_string(), ShaderDefValue::Bool(true)),
@@ -66,18 +75,36 @@ pub(crate) fn native_render_defs() -> HashMap<String, ShaderDefValue> {
         ("LOCAL_LIGHTS".to_string(), ShaderDefValue::Bool(true)),
         ("SIZED_LIGHTS".to_string(), ShaderDefValue::Bool(true)),
         ("RECT_LIGHTS".to_string(), ShaderDefValue::Bool(true)),
-        ("LOCAL_SHADOW_TEXTURE_BINDING".to_string(), ShaderDefValue::UInt(2)),
-        ("COOKIE_TEXTURE_BINDING".to_string(), ShaderDefValue::UInt(3)),
-        ("COOKIE_SAMPLER_BINDING".to_string(), ShaderDefValue::UInt(4)),
+        (
+            "LOCAL_SHADOW_TEXTURE_BINDING".to_string(),
+            ShaderDefValue::UInt(2),
+        ),
+        (
+            "COOKIE_TEXTURE_BINDING".to_string(),
+            ShaderDefValue::UInt(3),
+        ),
+        (
+            "COOKIE_SAMPLER_BINDING".to_string(),
+            ShaderDefValue::UInt(4),
+        ),
         ("SKELETON_GROUP".to_string(), ShaderDefValue::UInt(3)),
         ("INSTANCE_GROUP".to_string(), ShaderDefValue::UInt(4)),
         // The forward pass's sixth group (the native device asks for six): the irradiance
         // volume's group, for its reflection probes. The web has no group left, so no `PROBES`.
         ("PROBES".to_string(), ShaderDefValue::Bool(true)),
         ("REFLECTION_GROUP".to_string(), ShaderDefValue::UInt(5)),
-        ("REFLECTION_TEXTURE_BINDING".to_string(), ShaderDefValue::UInt(2)),
-        ("REFLECTION_SAMPLER_BINDING".to_string(), ShaderDefValue::UInt(3)),
-        ("REFLECTION_UNIFORM_BINDING".to_string(), ShaderDefValue::UInt(4)),
+        (
+            "REFLECTION_TEXTURE_BINDING".to_string(),
+            ShaderDefValue::UInt(2),
+        ),
+        (
+            "REFLECTION_SAMPLER_BINDING".to_string(),
+            ShaderDefValue::UInt(3),
+        ),
+        (
+            "REFLECTION_UNIFORM_BINDING".to_string(),
+            ShaderDefValue::UInt(4),
+        ),
         // The baked irradiance grid, bindings 0–1 of that same group.
         ("IRRADIANCE".to_string(), ShaderDefValue::Bool(true)),
         // Back faces, cut-outs, LOD crossfades and a material's own reflectance, then anisotropy, clear
@@ -110,25 +137,52 @@ pub(crate) fn web_render_defs() -> HashMap<String, ShaderDefValue> {
         // Reflection probes, for the lit pipelines built with `PROBES` while a scene has some: group 0's
         // bindings 6–8, since this path has no group of its own to give them.
         ("REFLECTION_GROUP".to_string(), ShaderDefValue::UInt(0)),
-        ("REFLECTION_TEXTURE_BINDING".to_string(), ShaderDefValue::UInt(6)),
-        ("REFLECTION_SAMPLER_BINDING".to_string(), ShaderDefValue::UInt(7)),
-        ("REFLECTION_UNIFORM_BINDING".to_string(), ShaderDefValue::UInt(8)),
+        (
+            "REFLECTION_TEXTURE_BINDING".to_string(),
+            ShaderDefValue::UInt(6),
+        ),
+        (
+            "REFLECTION_SAMPLER_BINDING".to_string(),
+            ShaderDefValue::UInt(7),
+        ),
+        (
+            "REFLECTION_UNIFORM_BINDING".to_string(),
+            ShaderDefValue::UInt(8),
+        ),
         // The sun's cascades, for the lit pipelines built with `SUN_SHADOWS` while a scene has a sun that
         // casts: group 0's bindings 9–10, this path having no shadow group.
         ("SUN_SHADOW_GROUP".to_string(), ShaderDefValue::UInt(0)),
-        ("SUN_SHADOW_TEXTURE_BINDING".to_string(), ShaderDefValue::UInt(9)),
-        ("SUN_SHADOW_SAMPLER_BINDING".to_string(), ShaderDefValue::UInt(10)),
+        (
+            "SUN_SHADOW_TEXTURE_BINDING".to_string(),
+            ShaderDefValue::UInt(9),
+        ),
+        (
+            "SUN_SHADOW_SAMPLER_BINDING".to_string(),
+            ShaderDefValue::UInt(10),
+        ),
         // And read as a phone can afford: one cascade, a coordinate from the vertices, one tap
         // (`sun_shadow_coord`, `sun_shadow_tap`; `csm::CASCADES_DRAWN`).
-        ("SUN_SHADOW_PER_VERTEX".to_string(), ShaderDefValue::Bool(true)),
+        (
+            "SUN_SHADOW_PER_VERTEX".to_string(),
+            ShaderDefValue::Bool(true),
+        ),
         // The local lights' shadow layers and cookies, for the lit pipelines built with `LOCAL_LIGHT_MAPS`
         // while a frame draws a local light's shadow or a spot's cookie: group 0's bindings 11–13. Read
         // with one tap (`local_shadow_tap`) — a light's coordinate cannot come from the vertices, a
         // fragment's lights being its cluster's.
         ("LOCAL_LIGHT_MAP_GROUP".to_string(), ShaderDefValue::UInt(0)),
-        ("LOCAL_SHADOW_TEXTURE_BINDING".to_string(), ShaderDefValue::UInt(11)),
-        ("COOKIE_TEXTURE_BINDING".to_string(), ShaderDefValue::UInt(12)),
-        ("COOKIE_SAMPLER_BINDING".to_string(), ShaderDefValue::UInt(13)),
+        (
+            "LOCAL_SHADOW_TEXTURE_BINDING".to_string(),
+            ShaderDefValue::UInt(11),
+        ),
+        (
+            "COOKIE_TEXTURE_BINDING".to_string(),
+            ShaderDefValue::UInt(12),
+        ),
+        (
+            "COOKIE_SAMPLER_BINDING".to_string(),
+            ShaderDefValue::UInt(13),
+        ),
         ("LOCAL_SHADOW_TAP".to_string(), ShaderDefValue::Bool(true)),
     ])
 }
@@ -207,10 +261,15 @@ pub(crate) fn compose_module_with(
 /// meant to be used; it keeps each import's composition per set of defs.
 ///
 /// Behind a lock: composing is a few milliseconds a shader, and a renderer composes on one thread.
-fn with_engine_composer<R>(f: impl FnOnce(&mut naga_oil::compose::Composer) -> Result<R, String>) -> Result<R, String> {
+fn with_engine_composer<R>(
+    f: impl FnOnce(&mut naga_oil::compose::Composer) -> Result<R, String>,
+) -> Result<R, String> {
     use std::sync::{Mutex, OnceLock};
     static COMPOSER: OnceLock<Mutex<Option<naga_oil::compose::Composer>>> = OnceLock::new();
-    let mut slot = COMPOSER.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|p| p.into_inner());
+    let mut slot = COMPOSER
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     if slot.is_none() {
         *slot = Some(engine_composer()?);
     }
@@ -253,7 +312,12 @@ fn engine_composer() -> Result<naga_oil::compose::Composer, String> {
                 language: ShaderLanguage::Wgsl,
                 ..Default::default()
             })
-            .map_err(|e| format!("composing {} failed: {e}", file_path.trim_start_matches("gizmo/")))?;
+            .map_err(|e| {
+                format!(
+                    "composing {} failed: {e}",
+                    file_path.trim_start_matches("gizmo/")
+                )
+            })?;
     }
     Ok(composer)
 }
@@ -310,12 +374,17 @@ pub(crate) fn try_compose_wgsl(
     }
 
     let (module, info) = compose_module_with(source, label, shader_defs, custom_surface)?;
-    let out = naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
-        .map_err(|e| format!("emitting WGSL for '{label}' failed: {e}"))?;
-    cache
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .insert(key, (source.to_string(), custom_surface.map(str::to_string), out.clone()));
+    let out =
+        naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
+            .map_err(|e| format!("emitting WGSL for '{label}' failed: {e}"))?;
+    cache.lock().unwrap_or_else(|p| p.into_inner()).insert(
+        key,
+        (
+            source.to_string(),
+            custom_surface.map(str::to_string),
+            out.clone(),
+        ),
+    );
     Ok(out)
 }
 
@@ -439,7 +508,10 @@ mod tests {
         let native = compose_wgsl(SHADER_SRC, "cache_probe", native_render_defs());
         let web = compose_wgsl(SHADER_SRC, "cache_probe", web_render_defs());
         assert_ne!(native, web, "the web schema got the native composition");
-        assert_eq!(native, compose_wgsl(SHADER_SRC, "cache_probe", native_render_defs()));
+        assert_eq!(
+            native,
+            compose_wgsl(SHADER_SRC, "cache_probe", native_render_defs())
+        );
         let mut one_more = native_render_defs();
         one_more.insert("CACHE_PROBE_UNUSED".to_string(), ShaderDefValue::Bool(true));
         // An extra def is an entry of its own; one the shader never reads composes to the same text.
@@ -453,7 +525,10 @@ mod tests {
             ("shader.wgsl", include_str!("../shaders/shader.wgsl")),
             ("unlit.wgsl", include_str!("../shaders/unlit.wgsl")),
             ("water.wgsl", include_str!("../shaders/water.wgsl")),
-            ("planar_mirror.wgsl", include_str!("../shaders/planar_mirror.wgsl")),
+            (
+                "planar_mirror.wgsl",
+                include_str!("../shaders/planar_mirror.wgsl"),
+            ),
             ("sky.wgsl", include_str!("../shaders/sky.wgsl")),
             // The painted backdrop. Its whole job is a vertex transform and a texture fetch,
             // so type-checking it under both schemas is most of what a GPU would tell us —
@@ -484,10 +559,16 @@ mod tests {
         // mask. The march and the shadow pass are drawn on the forward-only path too, composed under this
         // schema there as well (`load_shader_composed`): they bind groups of their own, not the lit ones.
         let native_only: &[(&str, &str)] = &[
-            ("deferred_lighting.wgsl", include_str!("../shaders/deferred_lighting.wgsl")),
+            (
+                "deferred_lighting.wgsl",
+                include_str!("../shaders/deferred_lighting.wgsl"),
+            ),
             ("gbuffer.wgsl", include_str!("../shaders/gbuffer.wgsl")),
             ("shadow.wgsl", include_str!("../shaders/shadow.wgsl")),
-            ("volumetric.wgsl", include_str!("../shaders/volumetric.wgsl")),
+            (
+                "volumetric.wgsl",
+                include_str!("../shaders/volumetric.wgsl"),
+            ),
             ("seen.wgsl", include_str!("../shaders/seen.wgsl")),
         ];
         for (name, src) in native_only {
@@ -509,15 +590,31 @@ mod tests {
         const LIMIT: u32 = 1024;
         let shaders: &[(&str, &str, bool)] = &[
             ("shader.wgsl", include_str!("../shaders/shader.wgsl"), true),
-            ("baked_lit.wgsl", include_str!("../shaders/baked_lit.wgsl"), true),
+            (
+                "baked_lit.wgsl",
+                include_str!("../shaders/baked_lit.wgsl"),
+                true,
+            ),
             ("unlit.wgsl", include_str!("../shaders/unlit.wgsl"), true),
             ("water.wgsl", include_str!("../shaders/water.wgsl"), true),
             ("sky.wgsl", include_str!("../shaders/sky.wgsl"), true),
-            ("backdrop.wgsl", include_str!("../shaders/backdrop.wgsl"), true),
+            (
+                "backdrop.wgsl",
+                include_str!("../shaders/backdrop.wgsl"),
+                true,
+            ),
             ("grid.wgsl", include_str!("../shaders/grid.wgsl"), true),
             ("text.wgsl", include_str!("../shaders/text.wgsl"), true),
-            ("deferred_lighting.wgsl", include_str!("../shaders/deferred_lighting.wgsl"), false),
-            ("gbuffer.wgsl", include_str!("../shaders/gbuffer.wgsl"), false),
+            (
+                "deferred_lighting.wgsl",
+                include_str!("../shaders/deferred_lighting.wgsl"),
+                false,
+            ),
+            (
+                "gbuffer.wgsl",
+                include_str!("../shaders/gbuffer.wgsl"),
+                false,
+            ),
         ];
         let mut offenders = Vec::new();
         for &(name, src, web_too) in shaders {
@@ -544,7 +641,10 @@ mod tests {
                 }
             }
         }
-        assert!(offenders.is_empty(), "functions taking more than {LIMIT} bytes by value: {offenders:#?}");
+        assert!(
+            offenders.is_empty(),
+            "functions taking more than {LIMIT} bytes by value: {offenders:#?}"
+        );
     }
 
     /// **No phone's shader reads a matrix out of a storage buffer.** The crowd's baked poses were an
@@ -558,8 +658,11 @@ mod tests {
         fn holds_matrix(module: &naga::Module, ty: naga::Handle<naga::Type>) -> bool {
             match &module.types[ty].inner {
                 naga::TypeInner::Matrix { .. } => true,
-                naga::TypeInner::Array { base, .. } | naga::TypeInner::BindingArray { base, .. } => holds_matrix(module, *base),
-                naga::TypeInner::Struct { members, .. } => members.iter().any(|m| holds_matrix(module, m.ty)),
+                naga::TypeInner::Array { base, .. }
+                | naga::TypeInner::BindingArray { base, .. } => holds_matrix(module, *base),
+                naga::TypeInner::Struct { members, .. } => {
+                    members.iter().any(|m| holds_matrix(module, m.ty))
+                }
                 _ => false,
             }
         }
@@ -573,12 +676,17 @@ mod tests {
         for &(name, src) in shaders {
             let (module, _) = compose_module(src, name, web_render_defs()).expect("composes");
             for (_, global) in module.global_variables.iter() {
-                if matches!(global.space, naga::AddressSpace::Storage { .. }) && holds_matrix(&module, global.ty) {
+                if matches!(global.space, naga::AddressSpace::Storage { .. })
+                    && holds_matrix(&module, global.ty)
+                {
                     offenders.push(format!("{name}: {}", global.name.as_deref().unwrap_or("?")));
                 }
             }
         }
-        assert!(offenders.is_empty(), "storage buffers holding matrices: {offenders:#?}");
+        assert!(
+            offenders.is_empty(),
+            "storage buffers holding matrices: {offenders:#?}"
+        );
     }
 
     /// **No shader the forward-only path builds holds a matrix that is not square.** The shadow code
@@ -595,7 +703,10 @@ mod tests {
             ("baked_lit.wgsl", include_str!("../shaders/baked_lit.wgsl")),
             ("unlit.wgsl", include_str!("../shaders/unlit.wgsl")),
             ("water.wgsl", include_str!("../shaders/water.wgsl")),
-            ("planar_mirror.wgsl", include_str!("../shaders/planar_mirror.wgsl")),
+            (
+                "planar_mirror.wgsl",
+                include_str!("../shaders/planar_mirror.wgsl"),
+            ),
             ("sky.wgsl", include_str!("../shaders/sky.wgsl")),
             ("backdrop.wgsl", include_str!("../shaders/backdrop.wgsl")),
             ("grid.wgsl", include_str!("../shaders/grid.wgsl")),
@@ -613,11 +724,32 @@ mod tests {
             &["SUN_SHADOWS", "DETAILS", "KEEPS", "LOBES"],
             // With the local lights' shadows and cookies, since 2026-11-13, alone and with the sun's.
             &["LOCAL_LIGHTS", "LOCAL_LIGHT_MAPS"],
-            &["SUN_SHADOWS", "LOCAL_LIGHTS", "SIZED_LIGHTS", "RECT_LIGHTS", "LOCAL_LIGHT_MAPS", "DETAILS", "KEEPS", "LOBES", "TRANSMISSION"],
+            &[
+                "SUN_SHADOWS",
+                "LOCAL_LIGHTS",
+                "SIZED_LIGHTS",
+                "RECT_LIGHTS",
+                "LOCAL_LIGHT_MAPS",
+                "DETAILS",
+                "KEEPS",
+                "LOBES",
+                "TRANSMISSION",
+            ],
             // With the decals, since 2026-11-23: alone, with no local light's loop to share the
             // cluster's index, and with everything.
             &["DECALS"],
-            &["SUN_SHADOWS", "LOCAL_LIGHTS", "SIZED_LIGHTS", "RECT_LIGHTS", "LOCAL_LIGHT_MAPS", "DETAILS", "KEEPS", "LOBES", "TRANSMISSION", "DECALS"],
+            &[
+                "SUN_SHADOWS",
+                "LOCAL_LIGHTS",
+                "SIZED_LIGHTS",
+                "RECT_LIGHTS",
+                "LOCAL_LIGHT_MAPS",
+                "DETAILS",
+                "KEEPS",
+                "LOBES",
+                "TRANSMISSION",
+                "DECALS",
+            ],
         ];
         let mut offenders = Vec::new();
         for &(name, src) in shaders {
@@ -630,14 +762,20 @@ mod tests {
                 for (_, ty) in module.types.iter() {
                     if let naga::TypeInner::Matrix { columns, rows, .. } = ty.inner {
                         if columns as u8 != rows as u8 {
-                            offenders.push(format!("{name} {tier:?}: mat{}x{}", columns as u8, rows as u8));
+                            offenders.push(format!(
+                                "{name} {tier:?}: mat{}x{}",
+                                columns as u8, rows as u8
+                            ));
                         }
                     }
                 }
             }
         }
         offenders.dedup();
-        assert!(offenders.is_empty(), "matrices that are not square on the forward-only path: {offenders:#?}");
+        assert!(
+            offenders.is_empty(),
+            "matrices that are not square on the forward-only path: {offenders:#?}"
+        );
     }
 
     /// **No shader the forward-only path builds hands a matrix it was handed on to another function.**
@@ -661,11 +799,15 @@ mod tests {
                         calls(accept, out);
                         calls(reject, out);
                     }
-                    Statement::Loop { body, continuing, .. } => {
+                    Statement::Loop {
+                        body, continuing, ..
+                    } => {
                         calls(body, out);
                         calls(continuing, out);
                     }
-                    Statement::Switch { cases, .. } => cases.iter().for_each(|c| calls(&c.body, out)),
+                    Statement::Switch { cases, .. } => {
+                        cases.iter().for_each(|c| calls(&c.body, out))
+                    }
                     _ => {}
                 }
             }
@@ -684,11 +826,32 @@ mod tests {
             &["SUN_SHADOWS"],
             &["SUN_SHADOWS", "DETAILS", "KEEPS", "LOBES"],
             &["LOCAL_LIGHTS", "LOCAL_LIGHT_MAPS"],
-            &["SUN_SHADOWS", "LOCAL_LIGHTS", "SIZED_LIGHTS", "RECT_LIGHTS", "LOCAL_LIGHT_MAPS", "DETAILS", "KEEPS", "LOBES", "TRANSMISSION"],
+            &[
+                "SUN_SHADOWS",
+                "LOCAL_LIGHTS",
+                "SIZED_LIGHTS",
+                "RECT_LIGHTS",
+                "LOCAL_LIGHT_MAPS",
+                "DETAILS",
+                "KEEPS",
+                "LOBES",
+                "TRANSMISSION",
+            ],
             // With the decals, since 2026-11-23: alone, with no local light's loop to share the
             // cluster's index, and with everything.
             &["DECALS"],
-            &["SUN_SHADOWS", "LOCAL_LIGHTS", "SIZED_LIGHTS", "RECT_LIGHTS", "LOCAL_LIGHT_MAPS", "DETAILS", "KEEPS", "LOBES", "TRANSMISSION", "DECALS"],
+            &[
+                "SUN_SHADOWS",
+                "LOCAL_LIGHTS",
+                "SIZED_LIGHTS",
+                "RECT_LIGHTS",
+                "LOCAL_LIGHT_MAPS",
+                "DETAILS",
+                "KEEPS",
+                "LOBES",
+                "TRANSMISSION",
+                "DECALS",
+            ],
         ];
         let mut offenders = Vec::new();
         for &(name, src) in shaders {
@@ -703,13 +866,19 @@ mod tests {
                     calls(&function.body, &mut found);
                     for arguments in found {
                         for &argument in arguments {
-                            let Expression::FunctionArgument(i) = function.expressions[argument] else { continue };
+                            let Expression::FunctionArgument(i) = function.expressions[argument]
+                            else {
+                                continue;
+                            };
                             let ty = &module.types[function.arguments[i as usize].ty].inner;
                             if matches!(ty, TypeInner::Matrix { .. }) {
                                 offenders.push(format!(
                                     "{name} {tier:?}: {} hands on its `{}`",
                                     function.name.as_deref().unwrap_or("?"),
-                                    function.arguments[i as usize].name.as_deref().unwrap_or("?"),
+                                    function.arguments[i as usize]
+                                        .name
+                                        .as_deref()
+                                        .unwrap_or("?"),
                                 ));
                             }
                         }
@@ -719,7 +888,10 @@ mod tests {
         }
         offenders.sort();
         offenders.dedup();
-        assert!(offenders.is_empty(), "parameters handed on that the Adreno 618's compiler crashes on: {offenders:#?}");
+        assert!(
+            offenders.is_empty(),
+            "parameters handed on that the Adreno 618's compiler crashes on: {offenders:#?}"
+        );
     }
 
     #[test]
@@ -733,14 +905,23 @@ mod tests {
         // Shadow bindings + sampling are gone (they'd be undefined ids on the 4-group layout).
         // Match the binding DECLARATION, not the bare substring "t_shadow" — the always-present
         // SceneUniforms field `light_shadows` contains "t_shadow" as a substring.
-        assert!(!web.contains("var t_shadow"), "web variant must not declare t_shadow");
-        assert!(!web.contains("var t_local_shadow"), "web variant must not declare the local shadow layers");
+        assert!(
+            !web.contains("var t_shadow"),
+            "web variant must not declare t_shadow"
+        );
+        assert!(
+            !web.contains("var t_local_shadow"),
+            "web variant must not declare the local shadow layers"
+        );
         assert!(
             !web.contains("textureSampleCompare"),
             "web variant must not sample shadows"
         );
         // With no shadow group, instance shifts from 4 to 3 → group 4 disappears entirely.
-        assert!(!web.contains("@group(4)"), "web variant must not use @group(4)");
+        assert!(
+            !web.contains("@group(4)"),
+            "web variant must not use @group(4)"
+        );
     }
 
     /// **With `LOCAL_LIGHT_MAPS`, the web lit shader reads the local lights' layers and cookies from group
@@ -757,17 +938,43 @@ mod tests {
             let web = compose_wgsl(SHADER_SRC, "shader.wgsl", defs);
             let declared = |binding: u32, name: &str| {
                 web.lines().collect::<Vec<_>>().windows(2).any(|w| {
-                    w[0].contains("@group(0)") && w[0].contains(&format!("@binding({binding})")) && w[1].contains(name)
-                        || w[0].contains("@group(0)") && w[0].contains(&format!("@binding({binding})")) && w[0].contains(name)
+                    w[0].contains("@group(0)")
+                        && w[0].contains(&format!("@binding({binding})"))
+                        && w[1].contains(name)
+                        || w[0].contains("@group(0)")
+                            && w[0].contains(&format!("@binding({binding})"))
+                            && w[0].contains(name)
                 })
             };
-            assert!(declared(11, "t_local_shadow"), "sun {sun}: the local layers at group 0, binding 11\n{web}");
-            assert!(declared(12, "t_cookie"), "sun {sun}: the cookies at binding 12");
-            assert!(declared(13, "s_cookie"), "sun {sun}: their sampler at binding 13");
-            assert!(declared(10, "s_shadow"), "sun {sun}: the comparison sampler at binding 10");
-            assert_eq!(web.matches("var s_shadow").count(), 1, "sun {sun}: one comparison sampler");
-            assert!(web.contains("fn local_shadow_tap"), "sun {sun}: the one-tap lookup");
-            assert!(!web.contains("fn local_shadow_visibility"), "sun {sun}: not the desktop's filter");
+            assert!(
+                declared(11, "t_local_shadow"),
+                "sun {sun}: the local layers at group 0, binding 11\n{web}"
+            );
+            assert!(
+                declared(12, "t_cookie"),
+                "sun {sun}: the cookies at binding 12"
+            );
+            assert!(
+                declared(13, "s_cookie"),
+                "sun {sun}: their sampler at binding 13"
+            );
+            assert!(
+                declared(10, "s_shadow"),
+                "sun {sun}: the comparison sampler at binding 10"
+            );
+            assert_eq!(
+                web.matches("var s_shadow").count(),
+                1,
+                "sun {sun}: one comparison sampler"
+            );
+            assert!(
+                web.contains("fn local_shadow_tap"),
+                "sun {sun}: the one-tap lookup"
+            );
+            assert!(
+                !web.contains("fn local_shadow_visibility"),
+                "sun {sun}: not the desktop's filter"
+            );
         }
     }
 
@@ -779,33 +986,47 @@ mod tests {
             "native compose left unresolved naga_oil tokens"
         );
         // Native keeps the CSM shadow bindings + PCF sampling…
-        assert!(native.contains("var t_shadow"), "native variant must keep the shadow bindings");
+        assert!(
+            native.contains("var t_shadow"),
+            "native variant must keep the shadow bindings"
+        );
         assert!(
             native.contains("textureSampleCompare"),
             "native variant must keep shadow sampling"
         );
         // …and instance stays at group 4 (shadow occupies group 2).
-        assert!(native.contains("@group(4)"), "native variant keeps instance at group 4");
+        assert!(
+            native.contains("@group(4)"),
+            "native variant keeps instance at group 4"
+        );
     }
 
     async fn setup_headless_gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
         crate::test_gpu::headless_device().await
     }
 
-    async fn read_mat_cols(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer) -> [f32; 16] {
+    async fn read_mat_cols(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        buffer: &wgpu::Buffer,
+    ) -> [f32; 16] {
         let staging = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("inv_readback"),
             size: 64,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        let mut enc =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         enc.copy_buffer_to_buffer(buffer, 0, &staging, 0, 64);
         queue.submit(Some(enc.finish()));
         let slice = staging.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |v| tx.send(v).unwrap());
-        let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().unwrap().unwrap();
         let data = slice
             // wgpu 30 made this fallible; the range is the whole buffer we just mapped, so a
@@ -847,14 +1068,17 @@ fn main() { m_out = inverse_mat4(m_in); }
         );
 
         pollster::block_on(async {
-            let Some((device, queue)) = setup_headless_gpu().await else { return };
+            let Some((device, queue)) = setup_headless_gpu().await else {
+                return;
+            };
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("inverse_mat4_test"),
                 source: wgpu::ShaderSource::Wgsl(composed.into()),
             });
 
             // The exact camera from the smoke-sliver repro (perspective → 4th row is not affine).
-            let view = Mat4::look_at_rh(Vec3::new(6.0, 3.0, 7.0), Vec3::new(0.0, 2.2, 0.0), Vec3::Y);
+            let view =
+                Mat4::look_at_rh(Vec3::new(6.0, 3.0, 7.0), Vec3::new(0.0, 2.2, 0.0), Vec3::Y);
             let proj = Mat4::perspective_rh(45f32.to_radians(), 16.0 / 9.0, 0.1, 500.0);
             let vp = proj * view;
 
@@ -882,12 +1106,19 @@ fn main() { m_out = inverse_mat4(m_in); }
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: in_buf.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: out_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: in_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: out_buf.as_entire_binding(),
+                    },
                 ],
             });
 
-            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+            let mut enc =
+                device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
             {
                 let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: None,
@@ -906,8 +1137,15 @@ fn main() { m_out = inverse_mat4(m_in); }
             // 1) GPU inverse matches glam element-wise (loose f32 tolerance).
             let g = gpu_inv.to_cols_array();
             let w = want.to_cols_array();
-            let max_err = g.iter().zip(w.iter()).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
-            assert!(max_err < 1e-3, "GPU inverse_mat4 differs from glam by {max_err} (buggy formula?)");
+            let max_err = g
+                .iter()
+                .zip(w.iter())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max);
+            assert!(
+                max_err < 1e-3,
+                "GPU inverse_mat4 differs from glam by {max_err} (buggy formula?)"
+            );
 
             // 2) The concrete bug scenario: unproject a known NDC point back to world. The box
             //    center (0,2,0) projected to NDC then unprojected must return to (0,2,0). The

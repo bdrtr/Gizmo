@@ -17,25 +17,45 @@ use std::sync::Arc;
 /// The ◆ for `property` of `entity`, in the row being drawn: lit when the entity's clip already
 /// keys it. Draws nothing on an entity without a `KeyedAnimationPlayer`, or for a name the
 /// registry does not know.
-pub(crate) fn diamond(ui: &mut egui::Ui, world: &World, state: &mut EditorState, entity: Entity, property: &str) {
+pub(crate) fn diamond(
+    ui: &mut egui::Ui,
+    world: &World,
+    state: &mut EditorState,
+    entity: Entity,
+    property: &str,
+) {
     if !keyable(world, entity, property) {
         return;
     }
     let Some(player) = world.get::<KeyedAnimationPlayer>(entity) else {
         return;
     };
-    let tracked = player
-        .clip
-        .as_ref()
-        .is_some_and(|c| c.tracks.iter().any(|t| t.target_name.is_empty() && t.property.as_deref() == Some(property)));
+    let tracked = player.clip.as_ref().is_some_and(|c| {
+        c.tracks
+            .iter()
+            .any(|t| t.target_name.is_empty() && t.property.as_deref() == Some(property))
+    });
     let (rect, response) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::click());
     #[cfg(test)]
     tests::DRAWN.with(|d| d.borrow_mut().push((property.to_owned(), rect)));
-    let color = if tracked || response.hovered() { ACCENT } else { TEXT_DIM };
+    let color = if tracked || response.hovered() {
+        ACCENT
+    } else {
+        TEXT_DIM
+    };
     crate::animation_panel::diamond(ui.painter(), rect.center(), 4.5, color);
-    let hint = if tracked { "Key at the playhead" } else { "Animate: a track keyed at the playhead" };
-    if response.on_hover_text(format!("{hint} — {property}")).clicked() {
-        state.key_property_requests.push((entity, property.to_owned()));
+    let hint = if tracked {
+        "Key at the playhead"
+    } else {
+        "Animate: a track keyed at the playhead"
+    };
+    if response
+        .on_hover_text(format!("{hint} — {property}"))
+        .clicked()
+    {
+        state
+            .key_property_requests
+            .push((entity, property.to_owned()));
     }
 }
 
@@ -43,7 +63,9 @@ pub(crate) fn diamond(ui: &mut egui::Ui, world: &World, state: &mut EditorState,
 /// the name.
 pub(crate) fn keyable(world: &World, entity: Entity, property: &str) -> bool {
     world.get::<KeyedAnimationPlayer>(entity).is_some()
-        && world.get_resource::<PropertyRegistry>().is_some_and(|r| r.kind(property).is_some())
+        && world
+            .get_resource::<PropertyRegistry>()
+            .is_some_and(|r| r.kind(property).is_some())
 }
 
 /// Sizes the next slider to what is left of the row — and starts a new row first when too little
@@ -76,7 +98,13 @@ impl RowKey<'_> {
     /// The ◆ for `field` of this section's component (`"intensity"` → `"PointLight.intensity"`).
     pub(crate) fn diamond(&self, ui: &mut egui::Ui, field: &str) {
         let name = format!("{}.{field}", self.component);
-        diamond(ui, self.world, &mut self.state.borrow_mut(), self.entity, &name);
+        diamond(
+            ui,
+            self.world,
+            &mut self.state.borrow_mut(),
+            self.entity,
+            &name,
+        );
     }
 
     /// The same row's ◆ on another component of the entity.
@@ -89,7 +117,10 @@ impl RowKey<'_> {
 /// one undo entry per key.
 pub(crate) fn apply_key_requests(world: &World, state: &mut EditorState) {
     for (entity, property) in std::mem::take(&mut state.key_property_requests) {
-        let Some(value) = world.get_resource::<PropertyRegistry>().and_then(|r| r.get(world, entity, &property)) else {
+        let Some(value) = world
+            .get_resource::<PropertyRegistry>()
+            .and_then(|r| r.get(world, entity, &property))
+        else {
             continue;
         };
         // SAFETY: the editor UI runs single-threaded inside the egui draw, and the inspector's rows
@@ -99,12 +130,23 @@ pub(crate) fn apply_key_requests(world: &World, state: &mut EditorState) {
             continue;
         };
         let before = player.clip.clone();
-        let Some(after) = crate::keyed_timeline::key_property(before.as_deref(), player.elapsed_time, &property, value) else {
+        let Some(after) = crate::keyed_timeline::key_property(
+            before.as_deref(),
+            player.elapsed_time,
+            &property,
+            value,
+        ) else {
             continue;
         };
         player.clip = Some(Arc::new(after));
         player.target_entities.clear();
-        state.history.push(crate::history::EditorAction::TransformClipChanged { entity, before, after: player.clip.clone() });
+        state
+            .history
+            .push(crate::history::EditorAction::TransformClipChanged {
+                entity,
+                before,
+                after: player.clip.clone(),
+            });
         state.has_unsaved_changes = true;
     }
 }
@@ -114,8 +156,13 @@ pub(crate) mod tests {
     use crate::editor_state::EditorState;
     use gizmo_core::World;
     use gizmo_math::Vec3;
-    use gizmo_renderer::components::{Camera, DirectionalLight, LightRole, Material, MaterialMaps, PointLight, PostProcess, RectLight, SpotLight};
-    use gizmo_renderer::keyed_animation::{engine_properties, KeyedAnimationPlayer, PropertyRegistry};
+    use gizmo_renderer::components::{
+        Camera, DirectionalLight, LightRole, Material, MaterialMaps, PointLight, PostProcess,
+        RectLight, SpotLight,
+    };
+    use gizmo_renderer::keyed_animation::{
+        engine_properties, KeyedAnimationPlayer, PropertyRegistry,
+    };
     use std::cell::RefCell;
     use std::sync::Arc;
 
@@ -132,15 +179,31 @@ pub(crate) mod tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device");
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[] });
-        Material::new(Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &layout, entries: &[] })))
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("a noop device");
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[],
+        });
+        Material::new(Arc::new(device.create_bind_group(
+            &wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &layout,
+                entries: &[],
+            },
+        )))
     }
 
     fn registry() -> PropertyRegistry {
@@ -150,10 +213,18 @@ pub(crate) mod tests {
     }
 
     /// One inspector frame with `events`, and the ◆s it drew, with where.
-    fn frame(ctx: &egui::Context, world: &World, state: &mut EditorState, events: Vec<egui::Event>) -> Vec<(String, egui::Rect)> {
+    fn frame(
+        ctx: &egui::Context,
+        world: &World,
+        state: &mut EditorState,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Rect)> {
         DRAWN.with(|d| d.borrow_mut().clear());
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 6000.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(420.0, 6000.0),
+            )),
             events,
             ..Default::default()
         };
@@ -166,13 +237,26 @@ pub(crate) mod tests {
     fn drawn(world: &World, state: &mut EditorState) -> Vec<String> {
         let ctx = egui::Context::default();
         frame(&ctx, world, state, Vec::new());
-        frame(&ctx, world, state, Vec::new()).into_iter().map(|(n, _)| n).collect()
+        frame(&ctx, world, state, Vec::new())
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect()
     }
 
     /// A click at `at`: pressed on one frame, released on the next, as a hand does it.
     fn click(ctx: &egui::Context, world: &World, state: &mut EditorState, at: egui::Pos2) {
-        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        frame(ctx, world, state, vec![egui::Event::PointerMoved(at), button(true)]);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(
+            ctx,
+            world,
+            state,
+            vec![egui::Event::PointerMoved(at), button(true)],
+        );
         frame(ctx, world, state, vec![button(false)]);
     }
 
@@ -199,11 +283,22 @@ pub(crate) mod tests {
                 .expect("the intensity's ◆")
         };
         let track = |world: &World| {
-            let clip = world.get::<KeyedAnimationPlayer>(e).and_then(|p| p.clip.clone());
+            let clip = world
+                .get::<KeyedAnimationPlayer>(e)
+                .and_then(|p| p.clip.clone());
             clip.map(|c| {
-                let tracks: Vec<_> = c.tracks.iter().filter(|t| t.property.as_deref() == Some("PointLight.intensity")).cloned().collect();
+                let tracks: Vec<_> = c
+                    .tracks
+                    .iter()
+                    .filter(|t| t.property.as_deref() == Some("PointLight.intensity"))
+                    .cloned()
+                    .collect();
                 assert_eq!(tracks.len(), 1, "one track for the field");
-                (tracks[0].keyframe_timestamps.clone(), tracks[0].sample(0.0), tracks[0].sample(0.5))
+                (
+                    tracks[0].keyframe_timestamps.clone(),
+                    tracks[0].sample(0.0),
+                    tracks[0].sample(0.5),
+                )
             })
         };
 
@@ -212,18 +307,37 @@ pub(crate) mod tests {
         let (times, ..) = track(&world).expect("a clip with the field's track");
         assert_eq!(times, vec![0.0]);
 
-        world.query_mut::<&mut KeyedAnimationPlayer>().get_mut(e).unwrap().elapsed_time = 0.5;
-        world.query_mut::<&mut PointLight>().get_mut(e).unwrap().intensity = 6.0;
+        world
+            .query_mut::<&mut KeyedAnimationPlayer>()
+            .get_mut(e)
+            .unwrap()
+            .elapsed_time = 0.5;
+        world
+            .query_mut::<&mut PointLight>()
+            .get_mut(e)
+            .unwrap()
+            .intensity = 6.0;
         let p = at(&ctx, &world, &mut state);
         click(&ctx, &world, &mut state, p);
         let (times, first, second) = track(&world).expect("the track");
         assert_eq!(times, vec![0.0, 0.5], "a second key on the same track");
         use gizmo_renderer::keyed_animation::InterpolatedValue::Scalar;
-        assert!(matches!(first, Scalar(v) if v == 2.0) && matches!(second, Scalar(v) if v == 6.0), "{first:?} {second:?}");
-        assert_eq!(state.history.undo_stack().len(), 2, "one undo entry per key");
+        assert!(
+            matches!(first, Scalar(v) if v == 2.0) && matches!(second, Scalar(v) if v == 6.0),
+            "{first:?} {second:?}"
+        );
+        assert_eq!(
+            state.history.undo_stack().len(),
+            2,
+            "one undo entry per key"
+        );
 
         state.history.undo(&mut world);
-        assert_eq!(track(&world).expect("the track").0, vec![0.0], "undo takes the second key back");
+        assert_eq!(
+            track(&world).expect("the track").0,
+            vec![0.0],
+            "undo takes the second key back"
+        );
     }
 
     /// An entity with a player and every component the inspector has a section of its own for, a
@@ -244,8 +358,22 @@ pub(crate) mod tests {
             .with_lightmap("l.png", 1.0);
         m.maps.occlusion = Some("o.png".into());
         world.add_component(e, m);
-        world.add_component(e, gizmo_renderer::components::Sprite::world(gizmo_renderer::sprite::SpriteImageId::UNRESOLVED, gizmo_math::Vec2::ONE));
-        world.add_component(e, gizmo_renderer::components::Text::world("hi", gizmo_renderer::text::FontId::UNRESOLVED, 32.0, 64.0));
+        world.add_component(
+            e,
+            gizmo_renderer::components::Sprite::world(
+                gizmo_renderer::sprite::SpriteImageId::UNRESOLVED,
+                gizmo_math::Vec2::ONE,
+            ),
+        );
+        world.add_component(
+            e,
+            gizmo_renderer::components::Text::world(
+                "hi",
+                gizmo_renderer::text::FontId::UNRESOLVED,
+                32.0,
+                64.0,
+            ),
+        );
         e
     }
 
@@ -258,9 +386,14 @@ pub(crate) mod tests {
     fn every_animatable_field_shown_in_the_inspector_has_a_key() {
         let r = registry();
         let lane = |n: &str| {
-            n.rsplit_once('.').is_some_and(|(whole, l)| ["x", "y", "z", "w"].contains(&l) && r.kind(whole).is_some())
+            n.rsplit_once('.').is_some_and(|(whole, l)| {
+                ["x", "y", "z", "w"].contains(&l) && r.kind(whole).is_some()
+            })
         };
-        let expected: Vec<&str> = r.names().filter(|n| !lane(n) && !NO_ROW.iter().any(|(p, _)| n.starts_with(p))).collect();
+        let expected: Vec<&str> = r
+            .names()
+            .filter(|n| !lane(n) && !NO_ROW.iter().any(|(p, _)| n.starts_with(p)))
+            .collect();
 
         let mut world = World::new();
         let e = everything(&mut world);
@@ -278,10 +411,20 @@ pub(crate) mod tests {
         world.add_component(camera, KeyedAnimationPlayer::new());
         seen.extend(drawn(&world, &mut EditorState::default()));
 
-        let missing: Vec<&str> = expected.iter().copied().filter(|n| !seen.iter().any(|s| s == n)).collect();
-        assert!(missing.is_empty(), "animatable fields with no ◆ in the inspector: {missing:?}");
+        let missing: Vec<&str> = expected
+            .iter()
+            .copied()
+            .filter(|n| !seen.iter().any(|s| s == n))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "animatable fields with no ◆ in the inspector: {missing:?}"
+        );
         let unknown: Vec<&String> = seen.iter().filter(|s| r.kind(s).is_none()).collect();
-        assert!(unknown.is_empty(), "a ◆ for a name nothing registers: {unknown:?}");
+        assert!(
+            unknown.is_empty(),
+            "a ◆ for a name nothing registers: {unknown:?}"
+        );
     }
 
     /// **The rows the ◆s and the new material rows widened still fit the inspector** — at the
@@ -310,15 +453,23 @@ pub(crate) mod tests {
             let mut ink = 0.0_f32;
             for _ in 0..2 {
                 let output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                    let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 6000.0))));
+                    let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(
+                        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 6000.0)),
+                    ));
                     panel.set_clip_rect(egui::Rect::EVERYTHING);
                     crate::inspector::ui_inspector(&mut panel, &world, &mut state);
                 });
                 ink = 0.0;
-                output.shapes.iter().for_each(|s| right_edge(&s.shape, &mut ink));
+                output
+                    .shapes
+                    .iter()
+                    .for_each(|s| right_edge(&s.shape, &mut ink));
                 output.drop_without_applying_deltas();
             }
-            assert!(ink <= width + 1.0, "the keyed sections painted out to {ink:.1} px in a {width:.0} px inspector");
+            assert!(
+                ink <= width + 1.0,
+                "the keyed sections painted out to {ink:.1} px in a {width:.0} px inspector"
+            );
         }
     }
 
@@ -336,7 +487,9 @@ pub(crate) mod tests {
 
         let mut world = World::new();
         let mut properties = registry();
-        properties.register::<Health, f32>("Health.hp", |h| h.hp, |h, v| h.hp = v).expect("a free name");
+        properties
+            .register::<Health, f32>("Health.hp", |h| h.hp, |h, v| h.hp = v)
+            .expect("a free name");
         world.insert_resource(properties);
         let mut components = gizmo_core::ComponentRegistry::new();
         components.register_editable::<Health>("Health").unwrap();

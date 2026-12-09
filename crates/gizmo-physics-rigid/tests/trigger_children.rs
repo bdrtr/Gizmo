@@ -31,7 +31,10 @@ fn tray_with_zone(world: &mut World, at: Vec3, zone_at: Vec3) -> (Entity, Entity
     world.add_component(tray, KinematicTarget::new(at, Quat::IDENTITY));
     let zone = world.spawn();
     world.add_component(zone, Transform::new(zone_at));
-    world.add_component(zone, Collider::box_collider(Vec3::new(1.0, 0.5, 1.0)).with_trigger(true));
+    world.add_component(
+        zone,
+        Collider::box_collider(Vec3::new(1.0, 0.5, 1.0)).with_trigger(true),
+    );
     world.add_component(zone, Parent(tray));
     world.add_component(tray, Children(vec![zone]));
     (tray, zone)
@@ -52,7 +55,12 @@ fn run(world: &mut World, n: usize, events: &mut Vec<(u32, u32)>) {
         world.tick += 1;
         physics_step_system(world, 1.0 / 60.0);
         let physics = world.get_resource::<PhysicsWorld>().unwrap();
-        events.extend(physics.trigger_events.iter().map(|e| (e.trigger_entity.id(), e.other_entity.id())));
+        events.extend(
+            physics
+                .trigger_events
+                .iter()
+                .map(|e| (e.trigger_entity.id(), e.other_entity.id())),
+        );
     }
 }
 
@@ -67,8 +75,15 @@ fn a_trigger_under_a_body_is_a_trigger() {
     let b = ball(&mut world, Vec3::new(0.0, 4.0, 0.0));
     let mut events = Vec::new();
     run(&mut world, 180, &mut events);
-    assert!((y(&world, b) - 0.35).abs() < 0.03, "the ball came to rest at y {} — on the zone, not through it to the tray", y(&world, b));
-    assert!(events.iter().any(|&(t, o)| t == zone.id() && o == b.id()), "the ball passed through the zone and no trigger event named it: {events:?}");
+    assert!(
+        (y(&world, b) - 0.35).abs() < 0.03,
+        "the ball came to rest at y {} — on the zone, not through it to the tray",
+        y(&world, b)
+    );
+    assert!(
+        events.iter().any(|&(t, o)| t == zone.id() && o == b.id()),
+        "the ball passed through the zone and no trigger event named it: {events:?}"
+    );
     let _ = tray;
 }
 
@@ -77,12 +92,19 @@ fn a_trigger_under_a_body_is_a_trigger() {
 #[test]
 fn a_carried_trigger_moves_with_its_body() {
     let mut world = world();
-    let (_, zone) = tray_with_zone(&mut world, Vec3::new(10.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
+    let (_, zone) = tray_with_zone(
+        &mut world,
+        Vec3::new(10.0, 0.0, 0.0),
+        Vec3::new(0.0, 1.0, 0.0),
+    );
     let mut events = Vec::new();
     run(&mut world, 10, &mut events);
     let b = ball(&mut world, Vec3::new(10.0, 4.0, 0.0));
     run(&mut world, 120, &mut events);
-    assert!(events.iter().any(|&(t, o)| t == zone.id() && o == b.id()), "the zone stayed behind its tray: {events:?}");
+    assert!(
+        events.iter().any(|&(t, o)| t == zone.id() && o == b.id()),
+        "the zone stayed behind its tray: {events:?}"
+    );
 }
 
 /// A zone sunk into its own moving tray does not report the tray; it does report the ball.
@@ -95,12 +117,18 @@ fn a_carried_trigger_does_not_report_its_own_body() {
     for f in 0..120 {
         // Keep the tray moving, so the narrowphase tests it against the zone every step.
         let at = Vec3::new((f as f32 * 0.05).sin() * 0.5, 0.0, 0.0);
-        *world.query_mut::<&mut KinematicTarget>().get_mut(tray).unwrap() = KinematicTarget::new(at, Quat::IDENTITY);
+        *world
+            .query_mut::<&mut KinematicTarget>()
+            .get_mut(tray)
+            .unwrap() = KinematicTarget::new(at, Quat::IDENTITY);
         run(&mut world, 1, &mut events);
     }
     assert!(
         !events.iter().any(|&(t, o)| (t == zone.id() && o == tray.id()) || (t == tray.id() && o == zone.id())),
         "the zone reported its own tray: {events:?}"
     );
-    assert!(events.iter().any(|&(t, o)| t == zone.id() && o == b.id()), "and the ball in it went unreported");
+    assert!(
+        events.iter().any(|&(t, o)| t == zone.id() && o == b.id()),
+        "and the ball in it went unreported"
+    );
 }

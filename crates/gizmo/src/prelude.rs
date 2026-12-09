@@ -9,21 +9,22 @@ pub use crate::core::{
     component::{Children, MeshSource, Parent},
     in_state,
     system::{FixedUpdate, IntoSystemChain, IntoSystemConfig, Local, Startup, Update},
-    Bundle, BundleExt, Component, DespawnOnEnter, DespawnOnExit, Entity, EntityName, EventMutator, EventReader, EventWriter, Events,
-    PoolManager, Pooled, Res, ResMut, Schedule, State, Time, Timer, TimerMode, WindowInfo, World,
+    Bundle, BundleExt, Component, DespawnOnEnter, DespawnOnExit, Entity, EntityName, EventMutator,
+    EventReader, EventWriter, Events, PoolManager, Pooled, Res, ResMut, Schedule, State, Time,
+    Timer, TimerMode, WindowInfo, World,
 };
 
 // === Hazır Bundle'lar ===
 // The prelude narrows with the feature set rather than disappearing: a headless build still
 // gets the ECS, math, physics and app surface, just not the renderer-backed bundles.
-#[cfg(feature = "render")]
-pub use crate::bundles::{
-    CameraBundle, DirectionalLightBundle, MeshBundle, PointLightBundle, SpotLightBundle,
-};
 #[cfg(all(feature = "render", feature = "physics"))]
 pub use crate::bundles::Prefab;
 #[cfg(feature = "physics")]
 pub use crate::bundles::RigidBodyBundle;
+#[cfg(feature = "render")]
+pub use crate::bundles::{
+    CameraBundle, DirectionalLightBundle, MeshBundle, PointLightBundle, SpotLightBundle,
+};
 
 // === ECS Sorgu Sistemi ===
 pub use crate::core::query::{Changed, Mut, Or, Query, With, Without};
@@ -55,12 +56,12 @@ pub use crate::gizmo_log;
 // feature is what puts even the basic spatial types in the prelude. Moving them into
 // `gizmo-core` would let a render-only or logic-only build have transforms — tracked in
 // docs/ENGINE.md.
-pub use gizmo_physics_core::{Collider, ColliderShape, Transform};
-pub use gizmo_physics_core::components::GlobalTransform;
-#[cfg(feature = "physics")]
-pub use gizmo_physics_rigid::components::{RigidBody, Velocity};
 pub use gizmo_math::Aabb;
 pub use gizmo_math::Rng;
+pub use gizmo_physics_core::components::GlobalTransform;
+pub use gizmo_physics_core::{Collider, ColliderShape, Transform};
+#[cfg(feature = "physics")]
+pub use gizmo_physics_rigid::components::{RigidBody, Velocity};
 // Strings in several languages, and labels that follow the language.
 pub use crate::app::locale::{Locale, LocalizedText};
 #[cfg(feature = "render")]
@@ -69,7 +70,8 @@ pub use crate::renderer::tween::{Ease, Tween};
 // the world's registry of them with the engine's in it — where a game registers its own.
 #[cfg(feature = "render")]
 pub use crate::renderer::keyed_animation::{
-    animatable_properties, PropertyError, PropertyKind, PropertyRegistry, PropertyValue, PropertyVector,
+    animatable_properties, PropertyError, PropertyKind, PropertyRegistry, PropertyValue,
+    PropertyVector,
 };
 
 // === Renderer Bileşenleri ===
@@ -77,11 +79,9 @@ pub use crate::renderer::keyed_animation::{
 pub use crate::renderer::asset::AssetManager;
 // A label typed out a character at a time.
 #[cfg(feature = "render")]
-pub use crate::systems::render::Typewriter;
-#[cfg(feature = "render")]
 pub use crate::renderer::components::{
-    BlendMode, Camera, CameraShake, DirectionalLight, Occluder, PlanarReflection, LightRole, Material, MaterialDesc, Mesh, MeshData, MeshRenderer,
-    PointLight, RectLight, SpotLight,
+    BlendMode, Camera, CameraShake, DirectionalLight, LightRole, Material, MaterialDesc, Mesh,
+    MeshData, MeshRenderer, Occluder, PlanarReflection, PointLight, RectLight, SpotLight,
 };
 #[cfg(feature = "render")]
 pub use crate::renderer::RenderContext;
@@ -89,6 +89,8 @@ pub use crate::renderer::RenderContext;
 pub use crate::renderer::Renderer;
 #[cfg(feature = "render")]
 pub use crate::renderer::{GizmoRendererSystem, Gizmos};
+#[cfg(feature = "render")]
+pub use crate::systems::render::Typewriter;
 
 // === Hazır Sistemler ===
 #[cfg(feature = "render")]
@@ -96,19 +98,19 @@ pub use crate::systems::render::default_render_pass;
 // The frame drawn from a copy of the game world, on the render thread: `set_render_stage(RenderWorld::new())`,
 // with the game's renderer settings (`with_settings`) and passes (`with_pass`) on it.
 #[cfg(feature = "render")]
-pub use crate::systems::render::RenderWorld;
-#[cfg(feature = "render")]
 pub use crate::systems::render::RenderContextExt;
+#[cfg(feature = "render")]
+pub use crate::systems::render::RenderWorld;
 // "Bir komponent ekle, plugin çalıştır, motor halletsin" ergonomik sistemleri —
 // prelude'da öne çıkar (elle her frame yeniden yazma tuzağını önlemek için).
-pub use crate::systems::lifetime::{DespawnAfter, DespawnBelowY, LifetimePlugin};
 #[cfg(feature = "physics")]
-pub use crate::systems::auto_collider::{AutoBoxCollider, derived_box_half_extents};
+pub use crate::systems::auto_collider::{derived_box_half_extents, AutoBoxCollider};
+pub use crate::systems::lifetime::{DespawnAfter, DespawnBelowY, LifetimePlugin};
 pub use crate::systems::spin::{Spin, SpinPlugin};
 // Bir varlığın dünyadaki yeri ŞİMDİ — `GlobalTransform` bir kare geride.
-pub use crate::systems::transform::{world_matrix, world_position};
 #[cfg(feature = "render")]
 pub use crate::systems::fps_look::{FpsLook, FpsLookPlugin};
+pub use crate::systems::transform::{world_matrix, world_position};
 
 // === Uygulama Çerçevesi ===
 
@@ -155,4 +157,4 @@ pub use crate::animation::{clip::*, player::*};
 
 // === Sadelik Modüler Sistemleri (Phase 3) ===
 #[cfg(all(feature = "window", feature = "render", feature = "physics"))]
-pub use crate::simple::{CameraSettings, LightingSettings, CameraState, EditorState};
+pub use crate::simple::{CameraSettings, CameraState, EditorState, LightingSettings};

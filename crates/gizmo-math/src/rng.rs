@@ -68,14 +68,18 @@ impl Rng {
     /// it meets the seed, so swapping the two gives a different generator.
     #[must_use]
     pub fn with_stream(seed: u64, stream: u64) -> Self {
-        Self { state: mix(seed ^ mix(stream.wrapping_add(GAMMA))) }
+        Self {
+            state: mix(seed ^ mix(stream.wrapping_add(GAMMA))),
+        }
     }
 
     /// A child generator, independent of this one from here on, and this one advanced by one
     /// step. For handing each spawned thing its own stream without them sharing one.
     #[must_use]
     pub fn fork(&mut self) -> Self {
-        Self { state: mix(self.u64() ^ GAMMA) }
+        Self {
+            state: mix(self.u64() ^ GAMMA),
+        }
     }
 
     /// The next 64 random bits.
@@ -209,10 +213,18 @@ macro_rules! float_range {
         impl SampleRange for std::ops::Range<$t> {
             type Output = $t;
             fn sample(self, rng: &mut Rng) -> $t {
-                assert!(self.start < self.end, "Rng::range on an empty range {:?}", self);
+                assert!(
+                    self.start < self.end,
+                    "Rng::range on an empty range {:?}",
+                    self
+                );
                 let v = self.start + rng.$unit() * (self.end - self.start);
                 // Rounding can land exactly on `end` for a wide range; keep the half-open promise.
-                if v < self.end { v } else { self.start }
+                if v < self.end {
+                    v
+                } else {
+                    self.start
+                }
             }
         }
         impl sealed::Sealed for std::ops::RangeInclusive<$t> {}
@@ -275,9 +287,18 @@ mod tests {
 
     #[test]
     fn the_same_seed_replays_and_a_different_one_does_not() {
-        let a: Vec<u64> = { let mut r = Rng::new(99); (0..16).map(|_| r.u64()).collect() };
-        let b: Vec<u64> = { let mut r = Rng::new(99); (0..16).map(|_| r.u64()).collect() };
-        let c: Vec<u64> = { let mut r = Rng::new(100); (0..16).map(|_| r.u64()).collect() };
+        let a: Vec<u64> = {
+            let mut r = Rng::new(99);
+            (0..16).map(|_| r.u64()).collect()
+        };
+        let b: Vec<u64> = {
+            let mut r = Rng::new(99);
+            (0..16).map(|_| r.u64()).collect()
+        };
+        let c: Vec<u64> = {
+            let mut r = Rng::new(100);
+            (0..16).map(|_| r.u64()).collect()
+        };
         assert_eq!(a, b);
         assert_ne!(a, c);
     }
@@ -286,7 +307,11 @@ mod tests {
     /// hand-written `seed + stream` or `seed ^ stream` has — gives a different generator.
     #[test]
     fn streams_are_disjoint_and_seed_and_stream_do_not_commute() {
-        let take = |mut r: Rng| (0..64).map(|_| r.u64()).collect::<std::collections::HashSet<_>>();
+        let take = |mut r: Rng| {
+            (0..64)
+                .map(|_| r.u64())
+                .collect::<std::collections::HashSet<_>>()
+        };
         let a = take(Rng::with_stream(5, 0));
         let b = take(Rng::with_stream(5, 1));
         assert!(a.is_disjoint(&b), "streams 0 and 1 share outputs");
@@ -313,7 +338,10 @@ mod tests {
             lo = lo.min(v);
             hi = hi.max(v);
         }
-        assert!(lo < 1e-3 && hi > 1.0 - 1e-3, "[{lo}, {hi}] does not cover [0, 1)");
+        assert!(
+            lo < 1e-3 && hi > 1.0 - 1e-3,
+            "[{lo}, {hi}] does not cover [0, 1)"
+        );
         let d = rng.f64();
         assert!((0.0..1.0).contains(&d));
     }
@@ -328,14 +356,20 @@ mod tests {
             counts[rng.range(0..6usize)] += 1;
         }
         for (i, &c) in counts.iter().enumerate() {
-            assert!((9_000..11_000).contains(&c), "face {i} came up {c} times in 60 000");
+            assert!(
+                (9_000..11_000).contains(&c),
+                "face {i} came up {c} times in 60 000"
+            );
         }
         let mut seen = [false; 5];
         for _ in 0..1_000 {
             let v = rng.range(-2..=2);
             seen[(v + 2) as usize] = true;
         }
-        assert!(seen.iter().all(|&s| s), "an inclusive range missed a value: {seen:?}");
+        assert!(
+            seen.iter().all(|&s| s),
+            "an inclusive range missed a value: {seen:?}"
+        );
         for _ in 0..1_000 {
             assert!((-3..7).contains(&rng.range(-3i64..7)));
             assert!((10..=12).contains(&rng.range(10u32..=12)));
@@ -378,7 +412,10 @@ mod tests {
         let heads = (0..10_000).filter(|_| rng.bool()).count();
         assert!((4_700..5_300).contains(&heads), "{heads} heads in 10 000");
         let quarter = (0..10_000).filter(|_| rng.chance(0.25)).count();
-        assert!((2_300..2_700).contains(&quarter), "{quarter} of 10 000 at p = 0.25");
+        assert!(
+            (2_300..2_700).contains(&quarter),
+            "{quarter} of 10 000 at p = 0.25"
+        );
 
         assert_eq!(rng.pick::<u8>(&[]), None);
         assert_eq!(rng.pick(&[42]), Some(&42));
@@ -386,13 +423,20 @@ mod tests {
         for _ in 0..4_000 {
             picked[*rng.pick(&[0usize, 1, 2, 3]).unwrap()] += 1;
         }
-        assert!(picked.iter().all(|&n| (850..1_150).contains(&n)), "pick is not uniform: {picked:?}");
+        assert!(
+            picked.iter().all(|&n| (850..1_150).contains(&n)),
+            "pick is not uniform: {picked:?}"
+        );
 
         let mut deck: Vec<u32> = (0..52).collect();
         rng.shuffle(&mut deck);
         let mut sorted = deck.clone();
         sorted.sort_unstable();
-        assert_eq!(sorted, (0..52).collect::<Vec<_>>(), "a shuffle lost or duplicated a card");
+        assert_eq!(
+            sorted,
+            (0..52).collect::<Vec<_>>(),
+            "a shuffle lost or duplicated a card"
+        );
         assert_ne!(deck, sorted, "a 52-card shuffle came back in order");
         // Every position takes every value eventually: position 0 over many shuffles.
         let mut first = std::collections::HashSet::new();
@@ -401,7 +445,11 @@ mod tests {
             rng.shuffle(&mut d);
             first.insert(d[0]);
         }
-        assert_eq!(first.len(), 8, "the first slot never received some values: {first:?}");
+        assert_eq!(
+            first.len(),
+            8,
+            "the first slot never received some values: {first:?}"
+        );
     }
 
     /// Directions are unit length and not bunched: the mean of many is near zero, and the share
@@ -418,13 +466,23 @@ mod tests {
             sum += v;
             belt += usize::from(v.z.abs() < 0.5);
         }
-        assert!((sum / 20_000.0).length() < 0.03, "mean direction {:?}", sum / 20_000.0);
-        assert!((9_500..10_500).contains(&belt), "{belt} of 20 000 in the |z| < 0.5 belt");
+        assert!(
+            (sum / 20_000.0).length() < 0.03,
+            "mean direction {:?}",
+            sum / 20_000.0
+        );
+        assert!(
+            (9_500..10_500).contains(&belt),
+            "{belt} of 20 000 in the |z| < 0.5 belt"
+        );
         for _ in 0..1_000 {
             assert!((rng.unit_vec2().length() - 1.0).abs() < 1e-4);
             assert!(rng.in_unit_sphere().length() <= 1.0 + 1e-5);
             let p = rng.in_box(Vec3::new(-1.0, 2.0, 3.0), Vec3::new(1.0, 4.0, 3.5));
-            assert!(p.x >= -1.0 && p.x < 1.0 && p.y >= 2.0 && p.y < 4.0 && p.z >= 3.0 && p.z < 3.5, "{p:?}");
+            assert!(
+                p.x >= -1.0 && p.x < 1.0 && p.y >= 2.0 && p.y < 4.0 && p.z >= 3.0 && p.z < 3.5,
+                "{p:?}"
+            );
         }
     }
 }

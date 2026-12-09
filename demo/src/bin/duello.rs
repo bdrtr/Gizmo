@@ -43,8 +43,8 @@ use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::text::FontId;
 use gizmo::simple::{HeadlessFrames, SimpleAppExt, SimpleSceneState};
 use gizmo::ui::{
-    BackgroundColor, ButtonBundle, Clicked, Drag, DropTarget, NodeBundle, PositionType, Style, Tooltip, UiPlugin,
-    UiRect, UiScale, UiTransform, UiTween, Val, ZIndex,
+    BackgroundColor, ButtonBundle, Clicked, Drag, DropTarget, NodeBundle, PositionType, Style,
+    Tooltip, UiPlugin, UiRect, UiScale, UiTransform, UiTween, Val, ZIndex,
 };
 
 const HAND_MAX: usize = 5;
@@ -63,7 +63,14 @@ enum Kind {
     Draw,
 }
 
-const POOL: [Kind; 6] = [Kind::Strike, Kind::Heavy, Kind::Shield, Kind::Heal, Kind::Fireball, Kind::Draw];
+const POOL: [Kind; 6] = [
+    Kind::Strike,
+    Kind::Heavy,
+    Kind::Shield,
+    Kind::Heal,
+    Kind::Fireball,
+    Kind::Draw,
+];
 
 impl Kind {
     fn name(self) -> &'static str {
@@ -126,7 +133,9 @@ impl Fighter {
 enum Phase {
     Player,
     /// Rakip oynuyor: bir sonraki hamlesine kalan süre.
-    Enemy { wait: f32 },
+    Enemy {
+        wait: f32,
+    },
     Over,
 }
 
@@ -160,29 +169,71 @@ struct Game {
 
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 fn setup(world: &mut World, font: FontId) -> Game {
-    world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+    world.spawn_bundle(CameraBundle {
+        primary: true,
+        ..Default::default()
+    });
     world.insert_resource(UiScale::fit(1280.0, 720.0));
 
     let world = &mut *world;
     let table = world.spawn_bundle(NodeBundle {
         // Pencerenin tamamı: oran 16:9 değilse kalan yer de masa.
-        style: Style { width: Val::Percent(100.0), height: Val::Percent(100.0), ..Default::default() },
+        style: Style {
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            ..Default::default()
+        },
         background_color: BackgroundColor(Vec4::new(0.06, 0.12, 0.09, 1.0)),
         ..Default::default()
     });
     let table_id = table;
-    let foe_box = panel(world, table, Vec2::new(520.0, 40.0), Vec2::new(240.0, 110.0), Vec4::new(0.3, 0.12, 0.12, 1.0), font, 22.0);
+    let foe_box = panel(
+        world,
+        table,
+        Vec2::new(520.0, 40.0),
+        Vec2::new(240.0, 110.0),
+        Vec4::new(0.3, 0.12, 0.12, 1.0),
+        font,
+        22.0,
+    );
     world.add_component(world.live(foe_box).unwrap(), DropTarget::default());
-    let me_box = panel(world, table, Vec2::new(520.0, 380.0), Vec2::new(240.0, 110.0), Vec4::new(0.12, 0.22, 0.3, 1.0), font, 22.0);
+    let me_box = panel(
+        world,
+        table,
+        Vec2::new(520.0, 380.0),
+        Vec2::new(240.0, 110.0),
+        Vec4::new(0.12, 0.22, 0.3, 1.0),
+        font,
+        22.0,
+    );
     world.add_component(world.live(me_box).unwrap(), DropTarget::default());
-    let deck_box = panel(world, table, DECK_AT, CARD, Vec4::new(0.2, 0.17, 0.12, 1.0), font, 20.0);
-    let log = panel(world, table, Vec2::new(40.0, 230.0), Vec2::new(420.0, 90.0), Vec4::ZERO, font, 20.0);
+    let deck_box = panel(
+        world,
+        table,
+        DECK_AT,
+        CARD,
+        Vec4::new(0.2, 0.17, 0.12, 1.0),
+        font,
+        20.0,
+    );
+    let log = panel(
+        world,
+        table,
+        Vec2::new(40.0, 230.0),
+        Vec2::new(420.0, 90.0),
+        Vec4::ZERO,
+        font,
+        20.0,
+    );
     let end_turn = world.spawn_bundle(ButtonBundle {
         style: absolute(Vec2::new(1060.0, 300.0), Vec2::new(180.0, 64.0)),
         background_color: BackgroundColor(Vec4::new(0.35, 0.3, 0.15, 1.0)),
         ..Default::default()
     });
-    world.add_component(end_turn, Text::screen("Turu bitir", font, 22.0, Vec2::ZERO).with_anchor(TextAnchor::Center));
+    world.add_component(
+        end_turn,
+        Text::screen("Turu bitir", font, 22.0, Vec2::ZERO).with_anchor(TextAnchor::Center),
+    );
     world.add_child(table, end_turn);
 
     let mut game = Game {
@@ -247,7 +298,13 @@ fn self_test() -> bool {
     }
     let leaving = run.world.query::<&Leaving>().iter().count();
     let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
-    let winner = if game.foe.hp <= 0 { "sen" } else if game.me.hp <= 0 { "rakip" } else { "kimse" };
+    let winner = if game.foe.hp <= 0 {
+        "sen"
+    } else if game.me.hp <= 0 {
+        "rakip"
+    } else {
+        "kimse"
+    };
     let ok = game.phase == Phase::Over && conserved && leaving == 0;
     println!(
         "duello --test: {} tur, kazanan {winner} (can {} / {}); kartlar korundu {conserved}; sönmeyi bekleyen kart {leaving} → {}",
@@ -278,20 +335,38 @@ fn main() {
 fn absolute(at: Vec2, size: Vec2) -> Style {
     Style {
         position_type: PositionType::Absolute,
-        inset: UiRect { left: Val::Px(at.x), top: Val::Px(at.y), right: Val::Auto, bottom: Val::Auto },
+        inset: UiRect {
+            left: Val::Px(at.x),
+            top: Val::Px(at.y),
+            right: Val::Auto,
+            bottom: Val::Auto,
+        },
         width: Val::Px(size.x),
         height: Val::Px(size.y),
         ..Default::default()
     }
 }
 
-fn panel(world: &mut World, parent: Entity, at: Vec2, size: Vec2, colour: Vec4, font: FontId, px: f32) -> Entity {
+fn panel(
+    world: &mut World,
+    parent: Entity,
+    at: Vec2,
+    size: Vec2,
+    colour: Vec4,
+    font: FontId,
+    px: f32,
+) -> Entity {
     let e = world.spawn_bundle(NodeBundle {
         style: absolute(at, size),
         background_color: BackgroundColor(colour),
         ..Default::default()
     });
-    world.add_component(e, Text::screen("", font, px, Vec2::ZERO).with_anchor(TextAnchor::Center).with_align(TextAlign::Center));
+    world.add_component(
+        e,
+        Text::screen("", font, px, Vec2::ZERO)
+            .with_anchor(TextAnchor::Center)
+            .with_align(TextAlign::Center),
+    );
     world.add_child(parent, e);
     e
 }
@@ -307,8 +382,14 @@ fn new_duel(world: &mut World, game: &mut Game) {
             world.despawn_recursive(e);
         }
     }
-    game.me = Fighter { hp: START_HP, block: 0 };
-    game.foe = Fighter { hp: START_HP, block: 0 };
+    game.me = Fighter {
+        hp: START_HP,
+        block: 0,
+    };
+    game.foe = Fighter {
+        hp: START_HP,
+        block: 0,
+    };
     game.discard.clear();
     game.deck = (0..20).map(|i| POOL[i % POOL.len()]).collect();
     shuffle(&mut game.deck, &mut game.rng);
@@ -361,14 +442,28 @@ fn spawn_card(world: &mut World, game: &Game, kind: Kind) -> Entity {
     });
     world.add_component(
         card,
-        Text::screen(format!("{}\n\n{}\n\n◆ {}", kind.name(), kind.text(), kind.cost()), game.font, 18.0, Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),
+        Text::screen(
+            format!("{}\n\n{}\n\n◆ {}", kind.name(), kind.text(), kind.cost()),
+            game.font,
+            18.0,
+            Vec2::ZERO,
+        )
+        .with_anchor(TextAnchor::Center)
+        .with_align(TextAlign::Center),
     );
     world.add_component(card, Drag::default());
     world.add_component(card, UiTransform::default());
     let target = if kind.hostile() { "rakibe" } else { "kendine" };
-    world.add_component(card, Tooltip::new(format!("{} — {}, {} mana.\nOynamak için {} sürükle.", kind.name(), kind.text(), kind.cost(), target)));
+    world.add_component(
+        card,
+        Tooltip::new(format!(
+            "{} — {}, {} mana.\nOynamak için {} sürükle.",
+            kind.name(),
+            kind.text(),
+            kind.cost(),
+            target
+        )),
+    );
     if let Some(table) = world.live(game.table) {
         world.add_child(table, card);
     }
@@ -392,7 +487,11 @@ fn relayout(world: &mut World, game: &Game, fresh: usize) {
             };
             (at, ts.get(id).map_or(Vec2::ZERO, |t| t.translation))
         };
-        let delay = if i + fresh >= n { (i + fresh - n) as f32 * 0.08 } else { 0.0 };
+        let delay = if i + fresh >= n {
+            (i + fresh - n) as f32 * 0.08
+        } else {
+            0.0
+        };
         if let Some(mut s) = world.query_mut::<&mut Style>().get_mut(id) {
             *s = absolute(to, CARD);
         }
@@ -400,7 +499,12 @@ fn relayout(world: &mut World, game: &Game, fresh: usize) {
             t.translation = from + shift - to;
         }
         if let Some(e) = world.live(id) {
-            world.add_component(e, UiTween::translation(Vec2::ZERO, 0.35).with_ease(Ease::OutCubic).with_delay(delay));
+            world.add_component(
+                e,
+                UiTween::translation(Vec2::ZERO, 0.35)
+                    .with_ease(Ease::OutCubic)
+                    .with_delay(delay),
+            );
         }
     }
 }
@@ -410,7 +514,9 @@ fn say(world: &mut World, game: &Game, s: &str) {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
 
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         new_duel(world, &mut game);
@@ -419,7 +525,12 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     // Sönen kartlar bitince siliniyor.
     let gone: Vec<Entity> = {
         let tweens = world.query::<&UiTween>();
-        world.query::<(Entity, &Leaving)>().iter().filter(|(entity, _)| tweens.get(*entity).is_none_or(|t| t.is_finished())).map(|(entity, _)| entity).collect()
+        world
+            .query::<(Entity, &Leaving)>()
+            .iter()
+            .filter(|(entity, _)| tweens.get(*entity).is_none_or(|t| t.is_finished()))
+            .map(|(entity, _)| entity)
+            .collect()
     };
     for id in gone {
         if let Some(e) = world.live(id) {
@@ -441,7 +552,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     }
     if game.phase != Phase::Over && (game.me.hp <= 0 || game.foe.hp <= 0) {
         game.phase = Phase::Over;
-        let s = if game.foe.hp <= 0 { "Kazandın! (R: yeni düello)" } else { "Kaybettin. (R: yeni düello)" };
+        let s = if game.foe.hp <= 0 {
+            "Kazandın! (R: yeni düello)"
+        } else {
+            "Kaybettin. (R: yeni düello)"
+        };
         say(world, &game, s);
     }
     hud(world, &game);
@@ -453,12 +568,19 @@ fn player_turn(world: &mut World, game: &mut Game, input: &Input) {
         game.auto = Some(f);
         // Ekran görüntüsü için: bir saldırı kartını rakibe oyna.
         if f == 90 {
-            if let Some(i) = game.hand.iter().position(|(k, _)| k.hostile() && k.cost() <= game.mana) {
+            if let Some(i) = game
+                .hand
+                .iter()
+                .position(|(k, _)| k.hostile() && k.cost() <= game.mana)
+            {
                 play(world, game, i, true);
             }
         }
     }
-    let clicked = world.query::<&Clicked>().get(game.end_turn).is_some_and(|c| c.0);
+    let clicked = world
+        .query::<&Clicked>()
+        .get(game.end_turn)
+        .is_some_and(|c| c.0);
     if clicked || input.is_key_just_pressed(KeyCode::Enter as u32) {
         end_turn(world, game);
         return;
@@ -466,7 +588,9 @@ fn player_turn(world: &mut World, game: &mut Game, input: &Input) {
     // Sürüklenen kart imleci izliyor; bırakılınca ya oynanıyor ya yerine dönüyor.
     let mut dropped: Option<(usize, Option<Entity>)> = None;
     for (i, &(_, id)) in game.hand.iter().enumerate() {
-        let Some(d) = world.query::<&Drag>().get(id).copied() else { continue };
+        let Some(d) = world.query::<&Drag>().get(id).copied() else {
+            continue;
+        };
         if d.is_dragging() {
             let follow = d.delta() / ui_scale(world);
             if let Some(mut t) = world.query_mut::<&mut UiTransform>().get_mut(id) {
@@ -501,7 +625,10 @@ fn player_turn(world: &mut World, game: &mut Game, input: &Input) {
             }
             // Yerine dön.
             if let Some(e) = world.live(id) {
-                world.add_component(e, UiTween::translation(Vec2::ZERO, 0.3).with_ease(Ease::OutBack));
+                world.add_component(
+                    e,
+                    UiTween::translation(Vec2::ZERO, 0.3).with_ease(Ease::OutBack),
+                );
             }
         }
     }
@@ -535,23 +662,38 @@ fn fly_away(world: &mut World, card: Entity, target: Entity) {
     let (from, to) = {
         let nodes = world.query::<&gizmo::ui::Node>();
         let k = ui_scale(world);
-        let c = nodes.get(card).map(|n| n.position + n.size * 0.5).unwrap_or_default();
-        let t = nodes.get(target).map(|n| n.position + n.size * 0.5).unwrap_or_default();
+        let c = nodes
+            .get(card)
+            .map(|n| n.position + n.size * 0.5)
+            .unwrap_or_default();
+        let t = nodes
+            .get(target)
+            .map(|n| n.position + n.size * 0.5)
+            .unwrap_or_default();
         (c / k, t / k)
     };
-    let shift = world.query::<&UiTransform>().get(card).map_or(Vec2::ZERO, |t| t.translation);
+    let shift = world
+        .query::<&UiTransform>()
+        .get(card)
+        .map_or(Vec2::ZERO, |t| t.translation);
     if let Some(e) = world.live(card) {
         world.add_component(e, Leaving);
         world.add_component(e, ZIndex(20));
         world.add_component(
             e,
-            UiTween::translation(shift + to - from, 0.35).and_opacity(0.0).with_ease(Ease::InQuad),
+            UiTween::translation(shift + to - from, 0.35)
+                .and_opacity(0.0)
+                .with_ease(Ease::InQuad),
         );
     }
 }
 
 fn apply(world: &mut World, game: &mut Game, kind: Kind, mine: bool) {
-    let (user, other) = if mine { (&mut game.me, &mut game.foe) } else { (&mut game.foe, &mut game.me) };
+    let (user, other) = if mine {
+        (&mut game.me, &mut game.foe)
+    } else {
+        (&mut game.foe, &mut game.me)
+    };
     match kind {
         Kind::Strike => other.hit(6),
         Kind::Heavy => other.hit(12),
@@ -564,15 +706,28 @@ fn apply(world: &mut World, game: &mut Game, kind: Kind, mine: bool) {
         // Vurulan sarsılsın.
         let hit = if mine { game.foe_box } else { game.me_box };
         if let Some(e) = world.live(hit) {
-            world.add_component(e, UiTransform { translation: Vec2::new(14.0, 0.0), ..Default::default() });
-            world.add_component(e, UiTween::translation(Vec2::ZERO, 0.4).with_ease(Ease::OutElastic));
+            world.add_component(
+                e,
+                UiTransform {
+                    translation: Vec2::new(14.0, 0.0),
+                    ..Default::default()
+                },
+            );
+            world.add_component(
+                e,
+                UiTween::translation(Vec2::ZERO, 0.4).with_ease(Ease::OutElastic),
+            );
         }
     }
     if kind == Kind::Draw && mine {
         draw(world, game, 2);
     }
     let who = if mine { "Sen" } else { "Rakip" };
-    say(world, game, &format!("{who}: {} ({}).", kind.name(), kind.text()));
+    say(
+        world,
+        game,
+        &format!("{who}: {} ({}).", kind.name(), kind.text()),
+    );
 }
 
 /// Rakip, manası yettikçe bir kart oynuyor — canı azsa iyileşmeyi, yoksa gücünün yettiği en
@@ -584,7 +739,9 @@ fn enemy_move(world: &mut World, game: &mut Game) {
     } else if budget >= 1 && game.rng.range(0u32..4) == 0 {
         Some(Kind::Shield)
     } else {
-        [Kind::Fireball, Kind::Heavy, Kind::Strike].into_iter().find(|k| k.cost() <= budget)
+        [Kind::Fireball, Kind::Heavy, Kind::Strike]
+            .into_iter()
+            .find(|k| k.cost() <= budget)
     };
     let Some(kind) = choice.filter(|_| game.foe.hp > 0) else {
         start_turn(world, game);
@@ -597,13 +754,22 @@ fn enemy_move(world: &mut World, game: &mut Game) {
     if let Some(mut s) = world.query_mut::<&mut Style>().get_mut(card) {
         *s = absolute(at, CARD);
     }
-    let to = if kind.hostile() { Vec2::new(580.0, 380.0) } else { at };
+    let to = if kind.hostile() {
+        Vec2::new(580.0, 380.0)
+    } else {
+        at
+    };
     if let Some(e) = world.live(card) {
         world.remove_component::<Drag>(e);
         world.remove_component::<Tooltip>(e);
         world.add_component(e, Leaving);
         world.add_component(e, ZIndex(20));
-        world.add_component(e, UiTween::translation(to - at, 0.45).and_opacity(0.0).with_ease(Ease::InOutQuad));
+        world.add_component(
+            e,
+            UiTween::translation(to - at, 0.45)
+                .and_opacity(0.0)
+                .with_ease(Ease::InOutQuad),
+        );
     }
     apply(world, game, kind, false);
     game.phase = Phase::Enemy { wait: 0.7 };
@@ -612,9 +778,19 @@ fn enemy_move(world: &mut World, game: &mut Game) {
 fn hud(world: &mut World, game: &Game) {
     let foe = format!("Rakip\n♥ {}   ⛨ {}", game.foe.hp.max(0), game.foe.block);
     set_text(world, game.foe_box, &foe);
-    let me = format!("Sen\n♥ {}   ⛨ {}\nMana {}/{}", game.me.hp.max(0), game.me.block, game.mana, game.turn.min(10));
+    let me = format!(
+        "Sen\n♥ {}   ⛨ {}\nMana {}/{}",
+        game.me.hp.max(0),
+        game.me.block,
+        game.mana,
+        game.turn.min(10)
+    );
     set_text(world, game.me_box, &me);
-    let deck = format!("Deste\n{}\n\nAtılan\n{}", game.deck.len(), game.discard.len());
+    let deck = format!(
+        "Deste\n{}\n\nAtılan\n{}",
+        game.deck.len(),
+        game.discard.len()
+    );
     set_text(world, game.deck_box, &deck);
     // Oynanabilen kartlar tam renkli, manası yetmeyenler soluk.
     for &(kind, id) in &game.hand {
@@ -637,7 +813,6 @@ fn set_text(world: &mut World, id: Entity, s: &str) {
     }
 }
 
-
 /// Simgeler için bir yedek yüz: ⛨ DejaVu'da yok. Bulunamazsa o karakter boş çiziliyor.
 const SYMBOL_FONTS: &[&str] = &[
     "/usr/share/fonts/noto/NotoSansSymbols-Regular.ttf",
@@ -647,7 +822,10 @@ const SYMBOL_FONTS: &[&str] = &[
 
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {
     // Kartların sembolleri (♥ ⚔ …) ana yüzde yoksa bu yüzden çizilsin.
-    if let Some(symbols) = SYMBOL_FONTS.iter().find_map(|p| renderer.load_font_file(p).ok()) {
+    if let Some(symbols) = SYMBOL_FONTS
+        .iter()
+        .find_map(|p| renderer.load_font_file(p).ok())
+    {
         renderer.add_font_fallback(symbols);
     }
     // A font the machine has (`GIZMO_FONT`, or the platform's usual faces); without one, the

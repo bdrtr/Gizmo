@@ -171,9 +171,13 @@ fn main() {
                 let a = i as f32 / 24.0 * TAU;
                 let r = 3.4 + (i % 3) as f32 * 1.1;
                 let entity = scene.world.spawn_bundle((
-                    Transform::new(Vec3::new(a.cos() * r, ((i % 5) as f32 - 2.0) * 0.9, a.sin() * r))
-                        .with_scale(Vec3::splat(0.5))
-                        .with_rotation(Quat::from_rotation_y(a) * Quat::from_rotation_x(0.4)),
+                    Transform::new(Vec3::new(
+                        a.cos() * r,
+                        ((i % 5) as f32 - 2.0) * 0.9,
+                        a.sin() * r,
+                    ))
+                    .with_scale(Vec3::splat(0.5))
+                    .with_rotation(Quat::from_rotation_y(a) * Quat::from_rotation_x(0.4)),
                     GlobalTransform::default(),
                     cube.clone(),
                     Material::new(white.clone()).with_pbr(
@@ -222,9 +226,16 @@ fn main() {
             // `GIZMO_BLUR_SHUTTER=0.5`: kameraya deklanşörü açık bir `PostProcess`. Bileşenin
             // varsayılanı bileşensiz davranış, yani değişen tek şey bulanıklık. Kurulumda bir kez:
             // demonun tek kamerası bir satır yukarıda doğuyor ve bileşeni kimse çıkarmıyor.
-            if let Some(shutter) = std::env::var("GIZMO_BLUR_SHUTTER").ok().and_then(|v| v.parse::<f32>().ok()) {
-                let cams: Vec<Entity> =
-                    scene.world.query::<(Entity, &Camera)>().iter().map(|(entity, _)| entity).collect();
+            if let Some(shutter) = std::env::var("GIZMO_BLUR_SHUTTER")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+            {
+                let cams: Vec<Entity> = scene
+                    .world
+                    .query::<(Entity, &Camera)>()
+                    .iter()
+                    .map(|(entity, _)| entity)
+                    .collect();
                 for camera in cams {
                     let mut grade = PostProcess::default();
                     grade.motion_blur = shutter;
@@ -243,7 +254,11 @@ fn main() {
             // the simple scene's own (the fly camera), and this pose sticks.
             if let Some(m) = world.get_resource::<Motion>().map(|m| *m) {
                 if !m.spin_object {
-                    let pos = Vec3::new(m.angle.cos() * ORBIT_RADIUS, 1.2, m.angle.sin() * ORBIT_RADIUS);
+                    let pos = Vec3::new(
+                        m.angle.cos() * ORBIT_RADIUS,
+                        1.2,
+                        m.angle.sin() * ORBIT_RADIUS,
+                    );
                     let aim = Camera::looking_at(pos, Vec3::ZERO);
                     {
                         let mut q = world.query_mut::<(&mut Transform, &Camera)>();

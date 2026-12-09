@@ -118,7 +118,10 @@ fn a_children_cycle_under_a_body_does_not_hang_the_step() {
         compound_len(&world, body.id())
     });
 
-    assert_eq!(compound, None, "no child contributed a shape, so no compound was built");
+    assert_eq!(
+        compound, None,
+        "no child contributed a shape, so no compound was built"
+    );
 }
 
 /// A DIAMOND terminates on its own, so this is not about hanging: it is about counting.

@@ -44,7 +44,10 @@ use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::text::FontId;
 use gizmo::renderer::tween::{Ease, Tween};
 use gizmo::simple::{HeadlessFrames, SimpleAppExt, SimpleSceneState};
-use gizmo::ui::{BackgroundColor, ButtonBundle, Clicked, FlexDirection, Interaction, NodeBundle, PositionType, Style, UiPlugin, UiRect, Val};
+use gizmo::ui::{
+    BackgroundColor, ButtonBundle, Clicked, FlexDirection, Interaction, NodeBundle, PositionType,
+    Style, UiPlugin, UiRect, Val,
+};
 
 // =============================================================================================
 // Kurallar
@@ -132,14 +135,33 @@ struct Pos {
     halfmove: u16,
 }
 
-const KNIGHT: [(i32, i32); 8] = [(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)];
-const KING: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+const KNIGHT: [(i32, i32); 8] = [
+    (1, 2),
+    (2, 1),
+    (2, -1),
+    (1, -2),
+    (-1, -2),
+    (-2, -1),
+    (-2, 1),
+    (-1, 2),
+];
+const KING: [(i32, i32); 8] = [
+    (1, 0),
+    (1, 1),
+    (0, 1),
+    (-1, 1),
+    (-1, 0),
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+];
 const ROOK_DIRS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 const BISHOP_DIRS: [(i32, i32); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
 
 impl Pos {
     fn start() -> Pos {
-        Pos::fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").expect("başlangıç konumu")
+        Pos::fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+            .expect("başlangıç konumu")
     }
 
     /// Forsyth–Edwards gösterimi: testlerin bilinen konumları bununla kuruluyor.
@@ -154,7 +176,11 @@ impl Pos {
                     file += d as i32;
                     continue;
                 }
-                let side = if c.is_ascii_uppercase() { Side::White } else { Side::Black };
+                let side = if c.is_ascii_uppercase() {
+                    Side::White
+                } else {
+                    Side::Black
+                };
                 let kind = match c.to_ascii_lowercase() {
                     'p' => Kind::Pawn,
                     'n' => Kind::Knight,
@@ -168,7 +194,11 @@ impl Pos {
                 file += 1;
             }
         }
-        let turn = if parts.next()? == "w" { Side::White } else { Side::Black };
+        let turn = if parts.next()? == "w" {
+            Side::White
+        } else {
+            Side::Black
+        };
         let castle = parts.next()?.chars().fold(0, |c, ch| {
             c | match ch {
                 'K' => WK,
@@ -182,34 +212,60 @@ impl Pos {
             "-" => None,
             s => {
                 let b = s.as_bytes();
-                sq(i32::from(b[0]) - i32::from(b'a'), i32::from(b[1]) - i32::from(b'1'))
+                sq(
+                    i32::from(b[0]) - i32::from(b'a'),
+                    i32::from(b[1]) - i32::from(b'1'),
+                )
             }
         };
         let halfmove = parts.next().and_then(|h| h.parse().ok()).unwrap_or(0);
-        Some(Pos { board, turn, castle, ep, halfmove })
+        Some(Pos {
+            board,
+            turn,
+            castle,
+            ep,
+            halfmove,
+        })
     }
 
     fn king(&self, side: Side) -> Option<Sq> {
-        (0..64).find(|&s| self.board[s as usize] == Some(Piece { side, kind: Kind::King }))
+        (0..64).find(|&s| {
+            self.board[s as usize]
+                == Some(Piece {
+                    side,
+                    kind: Kind::King,
+                })
+        })
     }
 
     /// `s` karesine `by` tarafından saldırılıyor mu.
     fn attacked(&self, s: Sq, by: Side) -> bool {
         let (f, r) = (file_of(s), rank_of(s));
         let at = |f: i32, r: i32| sq(f, r).and_then(|t| self.board[t as usize]);
-        let is = |p: Option<Piece>, kinds: &[Kind]| p.is_some_and(|p| p.side == by && kinds.contains(&p.kind));
+        let is = |p: Option<Piece>, kinds: &[Kind]| {
+            p.is_some_and(|p| p.side == by && kinds.contains(&p.kind))
+        };
         // Piyonlar: saldıran piyon, bu karenin saldıranın tarafından bakınca bir geri çaprazında.
         let back = if by == Side::White { -1 } else { 1 };
         if is(at(f - 1, r + back), &[Kind::Pawn]) || is(at(f + 1, r + back), &[Kind::Pawn]) {
             return true;
         }
-        if KNIGHT.iter().any(|(df, dr)| is(at(f + df, r + dr), &[Kind::Knight])) {
+        if KNIGHT
+            .iter()
+            .any(|(df, dr)| is(at(f + df, r + dr), &[Kind::Knight]))
+        {
             return true;
         }
-        if KING.iter().any(|(df, dr)| is(at(f + df, r + dr), &[Kind::King])) {
+        if KING
+            .iter()
+            .any(|(df, dr)| is(at(f + df, r + dr), &[Kind::King]))
+        {
             return true;
         }
-        for (dirs, kinds) in [(ROOK_DIRS, [Kind::Rook, Kind::Queen]), (BISHOP_DIRS, [Kind::Bishop, Kind::Queen])] {
+        for (dirs, kinds) in [
+            (ROOK_DIRS, [Kind::Rook, Kind::Queen]),
+            (BISHOP_DIRS, [Kind::Bishop, Kind::Queen]),
+        ] {
             for (df, dr) in dirs {
                 let (mut x, mut y) = (f + df, r + dr);
                 while let Some(t) = sq(x, y) {
@@ -228,36 +284,64 @@ impl Pos {
     }
 
     fn in_check(&self, side: Side) -> bool {
-        self.king(side).is_some_and(|k| self.attacked(k, side.other()))
+        self.king(side)
+            .is_some_and(|k| self.attacked(k, side.other()))
     }
 
     /// Kurallara uyan, ama şahı açıkta bırakıp bırakmadığına bakılmamış hamleler.
     fn pseudo_moves(&self, out: &mut Vec<Move>) {
         let me = self.turn;
         for from in 0..64u8 {
-            let Some(p) = self.board[from as usize] else { continue };
+            let Some(p) = self.board[from as usize] else {
+                continue;
+            };
             if p.side != me {
                 continue;
             }
             let (f, r) = (file_of(from), rank_of(from));
-            let push = |to: Sq, out: &mut Vec<Move>| out.push(Move { from, to, promo: None });
+            let push = |to: Sq, out: &mut Vec<Move>| {
+                out.push(Move {
+                    from,
+                    to,
+                    promo: None,
+                })
+            };
             match p.kind {
                 Kind::Pawn => {
-                    let (dir, start, last) = if me == Side::White { (1, 1, 7) } else { (-1, 6, 0) };
+                    let (dir, start, last) = if me == Side::White {
+                        (1, 1, 7)
+                    } else {
+                        (-1, 6, 0)
+                    };
                     let promote = |to: Sq, out: &mut Vec<Move>| {
                         if rank_of(to) == last {
                             for k in [Kind::Queen, Kind::Rook, Kind::Bishop, Kind::Knight] {
-                                out.push(Move { from, to, promo: Some(k) });
+                                out.push(Move {
+                                    from,
+                                    to,
+                                    promo: Some(k),
+                                });
                             }
                         } else {
-                            out.push(Move { from, to, promo: None });
+                            out.push(Move {
+                                from,
+                                to,
+                                promo: None,
+                            });
                         }
                     };
-                    if let Some(one) = sq(f, r + dir).filter(|t| self.board[*t as usize].is_none()) {
+                    if let Some(one) = sq(f, r + dir).filter(|t| self.board[*t as usize].is_none())
+                    {
                         promote(one, out);
                         if r == start {
-                            if let Some(two) = sq(f, r + 2 * dir).filter(|t| self.board[*t as usize].is_none()) {
-                                out.push(Move { from, to: two, promo: None });
+                            if let Some(two) =
+                                sq(f, r + 2 * dir).filter(|t| self.board[*t as usize].is_none())
+                            {
+                                out.push(Move {
+                                    from,
+                                    to: two,
+                                    promo: None,
+                                });
                             }
                         }
                     }
@@ -284,7 +368,16 @@ impl Pos {
                     let dirs: &[(i32, i32)] = match p.kind {
                         Kind::Bishop => &BISHOP_DIRS,
                         Kind::Rook => &ROOK_DIRS,
-                        _ => &[(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)],
+                        _ => &[
+                            (1, 0),
+                            (-1, 0),
+                            (0, 1),
+                            (0, -1),
+                            (1, 1),
+                            (1, -1),
+                            (-1, 1),
+                            (-1, -1),
+                        ],
                     };
                     for (df, dr) in dirs {
                         let (mut x, mut y) = (f + df, r + dr);
@@ -306,17 +399,49 @@ impl Pos {
             }
         }
         // Rok: hakkı var, aradaki kareler boş, şah çekilmemiş, geçtiği kareler saldırı altında değil.
-        let (rank, kside, qside) = if me == Side::White { (0, WK, WQ) } else { (7, BK, BQ) };
+        let (rank, kside, qside) = if me == Side::White {
+            (0, WK, WQ)
+        } else {
+            (7, BK, BQ)
+        };
         let king_at = sq(4, rank).expect("e sütunu");
-        if self.board[king_at as usize] == Some(Piece { side: me, kind: Kind::King }) && !self.attacked(king_at, me.other()) {
-            let empty = |files: &[i32]| files.iter().all(|&f| self.board[sq(f, rank).expect("kare") as usize].is_none());
-            let safe = |files: &[i32]| files.iter().all(|&f| !self.attacked(sq(f, rank).expect("kare"), me.other()));
-            let rook = |f: i32| self.board[sq(f, rank).expect("kare") as usize] == Some(Piece { side: me, kind: Kind::Rook });
+        if self.board[king_at as usize]
+            == Some(Piece {
+                side: me,
+                kind: Kind::King,
+            })
+            && !self.attacked(king_at, me.other())
+        {
+            let empty = |files: &[i32]| {
+                files
+                    .iter()
+                    .all(|&f| self.board[sq(f, rank).expect("kare") as usize].is_none())
+            };
+            let safe = |files: &[i32]| {
+                files
+                    .iter()
+                    .all(|&f| !self.attacked(sq(f, rank).expect("kare"), me.other()))
+            };
+            let rook = |f: i32| {
+                self.board[sq(f, rank).expect("kare") as usize]
+                    == Some(Piece {
+                        side: me,
+                        kind: Kind::Rook,
+                    })
+            };
             if self.castle & kside != 0 && rook(7) && empty(&[5, 6]) && safe(&[5, 6]) {
-                out.push(Move { from: king_at, to: sq(6, rank).expect("g"), promo: None });
+                out.push(Move {
+                    from: king_at,
+                    to: sq(6, rank).expect("g"),
+                    promo: None,
+                });
             }
             if self.castle & qside != 0 && rook(0) && empty(&[1, 2, 3]) && safe(&[2, 3]) {
-                out.push(Move { from: king_at, to: sq(2, rank).expect("c"), promo: None });
+                out.push(Move {
+                    from: king_at,
+                    to: sq(2, rank).expect("c"),
+                    promo: None,
+                });
             }
         }
     }
@@ -324,7 +449,9 @@ impl Pos {
     /// Hamlenin ardından gelen konum. Hamlenin kurala uygun olduğunu varsayar.
     fn play(&self, m: Move) -> Pos {
         let mut n = *self;
-        let piece = n.board[m.from as usize].take().expect("kaynak karede bir taş");
+        let piece = n.board[m.from as usize]
+            .take()
+            .expect("kaynak karede bir taş");
         let captured = n.board[m.to as usize];
         let mut capture = captured.is_some();
         if piece.kind == Kind::Pawn && Some(m.to) == self.ep {
@@ -333,7 +460,10 @@ impl Pos {
             n.board[behind as usize] = None;
             capture = true;
         }
-        n.board[m.to as usize] = Some(Piece { side: piece.side, kind: m.promo.unwrap_or(piece.kind) });
+        n.board[m.to as usize] = Some(Piece {
+            side: piece.side,
+            kind: m.promo.unwrap_or(piece.kind),
+        });
         if piece.kind == Kind::King && (file_of(m.to) - file_of(m.from)).abs() == 2 {
             let rank = rank_of(m.from);
             let (rook_from, rook_to) = if file_of(m.to) == 6 { (7, 5) } else { (0, 3) };
@@ -354,7 +484,11 @@ impl Pos {
         }
         n.ep = (piece.kind == Kind::Pawn && (rank_of(m.to) - rank_of(m.from)).abs() == 2)
             .then(|| sq(file_of(m.from), (rank_of(m.from) + rank_of(m.to)) / 2).expect("ara kare"));
-        n.halfmove = if piece.kind == Kind::Pawn || capture { 0 } else { self.halfmove + 1 };
+        n.halfmove = if piece.kind == Kind::Pawn || capture {
+            0
+        } else {
+            self.halfmove + 1
+        };
         n.turn = self.turn.other();
         n
     }
@@ -368,7 +502,13 @@ impl Pos {
 
     /// Kimse mat edemez: yalnız şahlar, ya da bir şaha karşı şah ve tek bir hafif taş.
     fn insufficient(&self) -> bool {
-        let rest: Vec<Kind> = self.board.iter().flatten().map(|p| p.kind).filter(|k| *k != Kind::King).collect();
+        let rest: Vec<Kind> = self
+            .board
+            .iter()
+            .flatten()
+            .map(|p| p.kind)
+            .filter(|k| *k != Kind::King)
+            .collect();
         rest.is_empty() || (rest.len() == 1 && matches!(rest[0], Kind::Knight | Kind::Bishop))
     }
 
@@ -407,13 +547,32 @@ fn centrality(s: Sq) -> i32 {
 fn evaluate(pos: &Pos) -> i32 {
     let mut score = 0;
     for s in 0..64u8 {
-        let Some(p) = pos.board[s as usize] else { continue };
-        let advance = if p.side == Side::White { rank_of(s) } else { 7 - rank_of(s) };
+        let Some(p) = pos.board[s as usize] else {
+            continue;
+        };
+        let advance = if p.side == Side::White {
+            rank_of(s)
+        } else {
+            7 - rank_of(s)
+        };
         let place = match p.kind {
-            Kind::Pawn => advance * 6 + if (2..=5).contains(&file_of(s)) { centrality(s) * 6 } else { 0 },
+            Kind::Pawn => {
+                advance * 6
+                    + if (2..=5).contains(&file_of(s)) {
+                        centrality(s) * 6
+                    } else {
+                        0
+                    }
+            }
             Kind::Knight => centrality(s) * 10 - 10,
             Kind::Bishop => centrality(s) * 5,
-            Kind::Rook => if advance == 6 { 20 } else { 0 },
+            Kind::Rook => {
+                if advance == 6 {
+                    20
+                } else {
+                    0
+                }
+            }
             Kind::Queen => centrality(s) * 2,
             Kind::King => -centrality(s) * 8 - if advance > 1 { 20 } else { 0 },
         };
@@ -426,10 +585,17 @@ fn evaluate(pos: &Pos) -> i32 {
 /// Alışlar önce, en değerli kurban en ucuz saldırganla (MVV-LVA); terfiler de önde.
 fn order(pos: &Pos, moves: &mut [Move]) {
     let gain = |m: &Move| -> i32 {
-        let victim = pos.board[m.to as usize].map_or(if pos.ep == Some(m.to) { 100 } else { 0 }, |p| p.kind.value());
+        let victim = pos.board[m.to as usize]
+            .map_or(if pos.ep == Some(m.to) { 100 } else { 0 }, |p| {
+                p.kind.value()
+            });
         let attacker = pos.board[m.from as usize].map_or(0, |p| p.kind.value());
         let promo = m.promo.map_or(0, Kind::value);
-        if victim > 0 || promo > 0 { victim * 10 - attacker / 10 + promo } else { 0 }
+        if victim > 0 || promo > 0 {
+            victim * 10 - attacker / 10 + promo
+        } else {
+            0
+        }
     };
     moves.sort_by_key(|m| std::cmp::Reverse(gain(m)));
 }
@@ -451,7 +617,9 @@ impl Search {
         let mut moves: Vec<Move> = pos
             .legal_moves()
             .into_iter()
-            .filter(|m| pos.board[m.to as usize].is_some() || m.promo.is_some() || pos.ep == Some(m.to))
+            .filter(|m| {
+                pos.board[m.to as usize].is_some() || m.promo.is_some() || pos.ep == Some(m.to)
+            })
             .collect();
         order(pos, &mut moves);
         for m in moves {
@@ -471,7 +639,11 @@ impl Search {
         let mut moves = pos.legal_moves();
         if moves.is_empty() {
             // Mat (daha yakın olanı daha kötü) ya da pat.
-            return if pos.in_check(pos.turn) { -MATE + ply } else { 0 };
+            return if pos.in_check(pos.turn) {
+                -MATE + ply
+            } else {
+                0
+            };
         }
         if depth == 0 {
             return self.quiesce(pos, alpha, beta);
@@ -522,7 +694,11 @@ enum Outcome {
 
 fn outcome(pos: &Pos, history: &[([Option<Piece>; 64], Side, u8, Option<Sq>)]) -> Outcome {
     if pos.legal_moves().is_empty() {
-        return if pos.in_check(pos.turn) { Outcome::Mate(pos.turn.other()) } else { Outcome::Stalemate };
+        return if pos.in_check(pos.turn) {
+            Outcome::Mate(pos.turn.other())
+        } else {
+            Outcome::Stalemate
+        };
     }
     if pos.halfmove >= 100 {
         return Outcome::FiftyMoves;
@@ -595,7 +771,12 @@ fn spawn_buttons(world: &mut World, font: FontId) -> [Entity; 3] {
     let column = world.spawn_bundle(NodeBundle {
         style: Style {
             position_type: PositionType::Absolute,
-            inset: UiRect { left: Val::Auto, right: Val::Px(16.0), top: Val::Px(16.0), bottom: Val::Auto },
+            inset: UiRect {
+                left: Val::Auto,
+                right: Val::Px(16.0),
+                top: Val::Px(16.0),
+                bottom: Val::Auto,
+            },
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(10.0),
             width: Val::Px(220.0),
@@ -604,14 +785,25 @@ fn spawn_buttons(world: &mut World, font: FontId) -> [Entity; 3] {
         background_color: BackgroundColor(Vec4::ZERO),
         ..Default::default()
     });
-    [(Action::Undo, "Geri al"), (Action::NewGame, "Yeni oyun"), (Action::Engine, "Motor: siyah")].map(|(action, label)| {
+    [
+        (Action::Undo, "Geri al"),
+        (Action::NewGame, "Yeni oyun"),
+        (Action::Engine, "Motor: siyah"),
+    ]
+    .map(|(action, label)| {
         let button = world.spawn_bundle(ButtonBundle {
-            style: Style { height: Val::Px(60.0), ..Default::default() },
+            style: Style {
+                height: Val::Px(60.0),
+                ..Default::default()
+            },
             background_color: BackgroundColor(button_fill(Interaction::None)),
             ..Default::default()
         });
         world.add_component(button, ButtonAction(action));
-        world.add_component(button, Text::screen(label, font, 26.0, Vec2::ZERO).with_anchor(TextAnchor::Center));
+        world.add_component(
+            button,
+            Text::screen(label, font, 26.0, Vec2::ZERO).with_anchor(TextAnchor::Center),
+        );
         world.add_child(column, button);
         button
     })
@@ -647,23 +839,51 @@ fn piece_colour(side: Side) -> Vec4 {
 
 /// Bir taşın parçaları: (primitif, yer, ölçek). Hepsi ebeveynin uzayında, tabanı y = 0.
 fn piece_parts(kind: Kind) -> Vec<(&'static str, Vec3, Vec3)> {
-    let base = ("cylinder", Vec3::new(0.0, 0.06, 0.0), Vec3::new(0.32, 0.06, 0.32));
+    let base = (
+        "cylinder",
+        Vec3::new(0.0, 0.06, 0.0),
+        Vec3::new(0.32, 0.06, 0.32),
+    );
     match kind {
         Kind::Pawn => vec![
             base,
-            ("cylinder", Vec3::new(0.0, 0.22, 0.0), Vec3::new(0.14, 0.12, 0.14)),
+            (
+                "cylinder",
+                Vec3::new(0.0, 0.22, 0.0),
+                Vec3::new(0.14, 0.12, 0.14),
+            ),
             ("sphere", Vec3::new(0.0, 0.44, 0.0), Vec3::splat(0.15)),
         ],
         Kind::Rook => vec![
             base,
-            ("cylinder", Vec3::new(0.0, 0.34, 0.0), Vec3::new(0.22, 0.24, 0.22)),
-            ("standard_cube", Vec3::new(0.0, 0.64, 0.0), Vec3::new(0.13, 0.035, 0.13)),
+            (
+                "cylinder",
+                Vec3::new(0.0, 0.34, 0.0),
+                Vec3::new(0.22, 0.24, 0.22),
+            ),
+            (
+                "standard_cube",
+                Vec3::new(0.0, 0.64, 0.0),
+                Vec3::new(0.13, 0.035, 0.13),
+            ),
         ],
         Kind::Knight => vec![
             base,
-            ("cylinder", Vec3::new(0.0, 0.26, 0.0), Vec3::new(0.18, 0.16, 0.18)),
-            ("standard_cube", Vec3::new(0.0, 0.56, 0.06), Vec3::new(0.05, 0.1, 0.1)),
-            ("standard_cube", Vec3::new(0.0, 0.66, -0.14), Vec3::new(0.045, 0.04, 0.08)),
+            (
+                "cylinder",
+                Vec3::new(0.0, 0.26, 0.0),
+                Vec3::new(0.18, 0.16, 0.18),
+            ),
+            (
+                "standard_cube",
+                Vec3::new(0.0, 0.56, 0.06),
+                Vec3::new(0.05, 0.1, 0.1),
+            ),
+            (
+                "standard_cube",
+                Vec3::new(0.0, 0.66, -0.14),
+                Vec3::new(0.045, 0.04, 0.08),
+            ),
         ],
         Kind::Bishop => vec![
             base,
@@ -673,16 +893,40 @@ fn piece_parts(kind: Kind) -> Vec<(&'static str, Vec3, Vec3)> {
         ],
         Kind::Queen => vec![
             base,
-            ("cylinder", Vec3::new(0.0, 0.42, 0.0), Vec3::new(0.18, 0.32, 0.18)),
-            ("cylinder", Vec3::new(0.0, 0.8, 0.0), Vec3::new(0.24, 0.05, 0.24)),
+            (
+                "cylinder",
+                Vec3::new(0.0, 0.42, 0.0),
+                Vec3::new(0.18, 0.32, 0.18),
+            ),
+            (
+                "cylinder",
+                Vec3::new(0.0, 0.8, 0.0),
+                Vec3::new(0.24, 0.05, 0.24),
+            ),
             ("sphere", Vec3::new(0.0, 0.92, 0.0), Vec3::splat(0.09)),
         ],
         Kind::King => vec![
             base,
-            ("cylinder", Vec3::new(0.0, 0.46, 0.0), Vec3::new(0.2, 0.36, 0.2)),
-            ("cylinder", Vec3::new(0.0, 0.86, 0.0), Vec3::new(0.24, 0.05, 0.24)),
-            ("standard_cube", Vec3::new(0.0, 1.04, 0.0), Vec3::new(0.0175, 0.065, 0.0175)),
-            ("standard_cube", Vec3::new(0.0, 1.06, 0.0), Vec3::new(0.05, 0.0175, 0.0175)),
+            (
+                "cylinder",
+                Vec3::new(0.0, 0.46, 0.0),
+                Vec3::new(0.2, 0.36, 0.2),
+            ),
+            (
+                "cylinder",
+                Vec3::new(0.0, 0.86, 0.0),
+                Vec3::new(0.24, 0.05, 0.24),
+            ),
+            (
+                "standard_cube",
+                Vec3::new(0.0, 1.04, 0.0),
+                Vec3::new(0.0175, 0.065, 0.0175),
+            ),
+            (
+                "standard_cube",
+                Vec3::new(0.0, 1.06, 0.0),
+                Vec3::new(0.05, 0.0175, 0.0175),
+            ),
         ],
     }
 }
@@ -712,7 +956,8 @@ fn spawn_piece(world: &mut World, piece: Piece, at: Sq) -> Entity {
 /// Tahtayı ve taşları kurar. Pencere de GPU da gerekmez: `--test` aynısını kullanır.
 fn setup(world: &mut World, font: FontId) -> Game {
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.9)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.9)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.97, 0.92), 1.8, LightRole::Sun),
     ));
@@ -726,7 +971,11 @@ fn setup(world: &mut World, font: FontId) -> Game {
     ));
     for s in 0..64u8 {
         let light = (file_of(s) + rank_of(s)) % 2 == 1;
-        let colour = if light { Vec4::new(0.52, 0.40, 0.26, 1.0) } else { Vec4::new(0.24, 0.14, 0.08, 1.0) };
+        let colour = if light {
+            Vec4::new(0.52, 0.40, 0.26, 1.0)
+        } else {
+            Vec4::new(0.24, 0.14, 0.08, 1.0)
+        };
         world.spawn_bundle((
             Transform::new(square_pos(s) - Vec3::Y * 0.03).with_scale(Vec3::new(0.5, 0.03, 0.5)),
             GlobalTransform::default(),
@@ -735,13 +984,26 @@ fn setup(world: &mut World, font: FontId) -> Game {
             MeshRenderer::new(),
         ));
     }
-    let hud = world.spawn_bundle((Text::pinned("", font, 24.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        24.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
     let buttons = spawn_buttons(world, font);
-    let banner = world.spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.12), Vec2::ZERO)
-        .with_anchor(TextAnchor::Center)
-        .with_align(TextAlign::Center),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.12), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
 
-    let depth = std::env::var("SATRANC_DERINLIK").ok().and_then(|d| d.parse().ok()).unwrap_or(3u32).clamp(1, 6);
+    let depth = std::env::var("SATRANC_DERINLIK")
+        .ok()
+        .and_then(|d| d.parse().ok())
+        .unwrap_or(3u32)
+        .clamp(1, 6);
     let both = std::env::var_os("SATRANC_OTO").is_some();
     let mut game = Game {
         pos: Pos::start(),
@@ -800,14 +1062,22 @@ fn make_move(world: &mut World, game: &mut Game, m: Move) {
     let before = game.pos;
     let piece = before.board[m.from as usize].expect("oynayan taş");
     // Alınan taş: hedefte, ya da geçerken almada hedefin gerisinde.
-    let taken_at = if piece.kind == Kind::Pawn && Some(m.to) == before.ep && before.board[m.to as usize].is_none() {
+    let taken_at = if piece.kind == Kind::Pawn
+        && Some(m.to) == before.ep
+        && before.board[m.to as usize].is_none()
+    {
         sq(file_of(m.to), rank_of(m.from))
     } else {
         before.board[m.to as usize].map(|_| m.to)
     };
     if let Some(t) = taken_at {
         if let Some(e) = game.pieces[t as usize].take() {
-            world.add_component(e, Tween::to_scale(Vec3::ZERO, 0.25).with_ease(Ease::InQuad).with_delay(0.18));
+            world.add_component(
+                e,
+                Tween::to_scale(Vec3::ZERO, 0.25)
+                    .with_ease(Ease::InQuad)
+                    .with_delay(0.18),
+            );
             world.add_component(e, Dying);
         }
     }
@@ -816,7 +1086,14 @@ fn make_move(world: &mut World, game: &mut Game, m: Move) {
         if let Some(promo) = m.promo {
             // Terfi: piyon gider, yerine yeni taş kareye süzülür.
             world.despawn_recursive(e);
-            let fresh = spawn_piece(world, Piece { side: piece.side, kind: promo }, m.from);
+            let fresh = spawn_piece(
+                world,
+                Piece {
+                    side: piece.side,
+                    kind: promo,
+                },
+                m.from,
+            );
             slide(world, fresh, m.to);
             game.pieces[m.to as usize] = Some(fresh);
         } else {
@@ -844,11 +1121,19 @@ fn make_move(world: &mut World, game: &mut Game, m: Move) {
     let check = game.pos.in_check(game.pos.turn);
     game.note = format!(
         "{} {}{}{}",
-        if piece.side == Side::White { "Beyaz" } else { "Siyah" },
+        if piece.side == Side::White {
+            "Beyaz"
+        } else {
+            "Siyah"
+        },
         name(m.from),
         if taken_at.is_some() { "x" } else { "-" },
         name(m.to)
-    ) + if check && game.outcome == Outcome::Playing { " — şah!" } else { "" };
+    ) + if check && game.outcome == Outcome::Playing {
+        " — şah!"
+    } else {
+        ""
+    };
     game.think_in = 0.35;
     refresh_highlights(world, game);
 }
@@ -856,7 +1141,10 @@ fn make_move(world: &mut World, game: &mut Game, m: Move) {
 /// Taşı kareye kaldırıp indirir.
 fn slide(world: &mut World, e: Entity, to: Sq) {
     if let Some(e) = world.live(e) {
-        world.add_component(e, Tween::to_position(square_pos(to), 0.3).with_ease(Ease::InOutQuad));
+        world.add_component(
+            e,
+            Tween::to_position(square_pos(to), 0.3).with_ease(Ease::InOutQuad),
+        );
     }
 }
 
@@ -865,7 +1153,8 @@ fn refresh_highlights(world: &mut World, game: &Game) {
     world.despawn_all_with::<Highlight>();
     let mark = |world: &mut World, s: Sq, colour: Vec4, size: f32| {
         world.spawn_bundle((
-            Transform::new(square_pos(s) + Vec3::Y * 0.005).with_scale(Vec3::new(size, 0.006, size)),
+            Transform::new(square_pos(s) + Vec3::Y * 0.005)
+                .with_scale(Vec3::new(size, 0.006, size)),
             GlobalTransform::default(),
             MeshSource("standard_cube".into()),
             MaterialDesc::new().with_unlit(colour),
@@ -902,10 +1191,16 @@ fn cursor_square(world: &World) -> Option<Sq> {
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
     fit_camera(world);
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     if !animating(world) {
         // Alınmış taşlar küçülüp bitti: parçalarıyla birlikte gitsin.
-        let dying: Vec<Entity> = world.query::<(Entity, &Dying)>().iter().map(|(e, _)| e).collect();
+        let dying: Vec<Entity> = world
+            .query::<(Entity, &Dying)>()
+            .iter()
+            .map(|(e, _)| e)
+            .collect();
         for e in dying {
             world.despawn_recursive(e);
         }
@@ -913,7 +1208,8 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     // Düğmeler: basılınca renk, tıklanınca iş.
     let mut pressed = Vec::new();
     {
-        let mut buttons = world.query_mut::<(&ButtonAction, &Interaction, &Clicked, &mut BackgroundColor)>();
+        let mut buttons =
+            world.query_mut::<(&ButtonAction, &Interaction, &Clicked, &mut BackgroundColor)>();
         for (action, interaction, clicked, mut fill) in buttons.iter_mut() {
             fill.0 = button_fill(*interaction);
             if clicked.0 {
@@ -927,10 +1223,16 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     if input.is_key_just_pressed(KeyCode::KeyM as u32) || pressed.contains(&Action::Engine) {
         let both = !game.engine[0];
         game.engine = [both, true];
-        let label = if both { "Motor: iki taraf" } else { "Motor: siyah" };
+        let label = if both {
+            "Motor: iki taraf"
+        } else {
+            "Motor: siyah"
+        };
         gizmo::simple::set_text(world, game.buttons[2], label);
     }
-    if (input.is_key_just_pressed(KeyCode::KeyU as u32) || pressed.contains(&Action::Undo)) && game.history.len() >= 3 {
+    if (input.is_key_just_pressed(KeyCode::KeyU as u32) || pressed.contains(&Action::Undo))
+        && game.history.len() >= 3
+    {
         // Son hamle çifti geri: oyuncunun hamlesi ve motorun cevabı.
         game.history.truncate(game.history.len() - 2);
         game.pos = *game.history.last().expect("başlangıç konumu kalır");
@@ -950,7 +1252,10 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             if game.think_in <= 0.0 {
                 if let Some((m, score, nodes)) = Search::best(&game.pos, game.depth) {
                     make_move(world, &mut game, m);
-                    game.note += &format!("   (motor: {nodes} konum, değer {:+.2})", f64::from(score) / 100.0);
+                    game.note += &format!(
+                        "   (motor: {nodes} konum, değer {:+.2})",
+                        f64::from(score) / 100.0
+                    );
                 }
             }
         } else if input.is_mouse_button_just_pressed(0) && !gizmo::ui::pointer_over_ui(world) {
@@ -971,7 +1276,9 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
                         Kind::Queen
                     };
                     let legal = game.pos.legal_moves();
-                    let chosen = legal.iter().find(|m| m.from == from && m.to == s && m.promo.is_none_or(|k| k == wanted));
+                    let chosen = legal.iter().find(|m| {
+                        m.from == from && m.to == s && m.promo.is_none_or(|k| k == wanted)
+                    });
                     match chosen {
                         Some(m) => make_move(world, &mut game, *m),
                         None => {
@@ -988,8 +1295,18 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
 }
 
 fn draw_hud(world: &mut World, game: &Game) {
-    let turn = if game.pos.turn == Side::White { "Beyaz" } else { "Siyah" };
-    let who = |s: Side| if game.engine[side_index(s)] { "motor" } else { "sen" };
+    let turn = if game.pos.turn == Side::White {
+        "Beyaz"
+    } else {
+        "Siyah"
+    };
+    let who = |s: Side| {
+        if game.engine[side_index(s)] {
+            "motor"
+        } else {
+            "sen"
+        }
+    };
     let hud = format!(
         "Hamle {}   Sıra: {turn}   (beyaz: {}, siyah: {}, derinlik {})\n{}\nTaşa, sonra kareye dokun ya da tıkla · düğmeler sağ üstte (U, Y, M)",
         game.plies / 2 + 1,
@@ -1000,7 +1317,14 @@ fn draw_hud(world: &mut World, game: &Game) {
     );
     let banner = match game.outcome {
         Outcome::Playing => String::new(),
-        Outcome::Mate(winner) => format!("Mat — {} kazandı", if winner == Side::White { "beyaz" } else { "siyah" }),
+        Outcome::Mate(winner) => format!(
+            "Mat — {} kazandı",
+            if winner == Side::White {
+                "beyaz"
+            } else {
+                "siyah"
+            }
+        ),
         Outcome::Stalemate => "Pat — berabere".into(),
         Outcome::FiftyMoves => "Elli hamle kuralı — berabere".into(),
         Outcome::Repetition => "Üç kez tekrar — berabere".into(),
@@ -1035,10 +1359,19 @@ const BOARD_AIM: Vec3 = Vec3::new(0.0, 0.0, 0.6);
 
 /// Kamerayı tahta hem enine hem boyuna sığacak uzaklığa koyar.
 fn fit_camera(world: &mut World) {
-    let Some(aspect) = world.get_resource::<gizmo::core::window::WindowInfo>().map(|w| w.aspect_ratio()) else { return };
+    let Some(aspect) = world
+        .get_resource::<gizmo::core::window::WindowInfo>()
+        .map(|w| w.aspect_ratio())
+    else {
+        return;
+    };
     let dir = (BOARD_AIM - CAMERA_FROM).normalize();
     let base = (BOARD_AIM - CAMERA_FROM).length();
-    let cameras: Vec<(Entity, f32)> = world.query::<(Entity, &Camera)>().iter().map(|(e, c)| (e, c.fov)).collect();
+    let cameras: Vec<(Entity, f32)> = world
+        .query::<(Entity, &Camera)>()
+        .iter()
+        .map(|(e, c)| (e, c.fov))
+        .collect();
     for (e, fov) in cameras {
         // Tahta çerçevesiyle 9 m: yarısı ve biraz pay enine sığmalı.
         let half_h = (fov * 0.5).tan() * aspect.max(0.1);
@@ -1059,28 +1392,55 @@ pub fn self_test() -> bool {
     let mut ok = true;
     // Satranç programlamasının bilinen sayıları (chessprogramming.org, "Perft Results").
     let cases = [
-        ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "başlangıç", vec![20u64, 400, 8_902, 197_281]),
-        ("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", "Kiwipete", vec![48, 2_039, 97_862]),
-        ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", "konum 3", vec![14, 191, 2_812, 43_238]),
-        ("r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1", "konum 4", vec![6, 264, 9_467]),
+        (
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "başlangıç",
+            vec![20u64, 400, 8_902, 197_281],
+        ),
+        (
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "Kiwipete",
+            vec![48, 2_039, 97_862],
+        ),
+        (
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            "konum 3",
+            vec![14, 191, 2_812, 43_238],
+        ),
+        (
+            "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+            "konum 4",
+            vec![6, 264, 9_467],
+        ),
     ];
     for (fen, label, expected) in cases {
         let pos = Pos::fen(fen).expect("FEN");
         for (d, want) in expected.iter().enumerate() {
             let got = perft(&pos, d as u32 + 1);
             if got != *want {
-                println!("satranc --test: perft {label} derinlik {}: {got}, beklenen {want} → BAŞARISIZ", d + 1);
+                println!(
+                    "satranc --test: perft {label} derinlik {}: {got}, beklenen {want} → BAŞARISIZ",
+                    d + 1
+                );
                 ok = false;
             }
         }
     }
-    println!("satranc --test: perft (dört konum, 13 derinlik) → {}", if ok { "tamam" } else { "BAŞARISIZ" });
+    println!(
+        "satranc --test: perft (dört konum, 13 derinlik) → {}",
+        if ok { "tamam" } else { "BAŞARISIZ" }
+    );
 
     // Bir hamlede mat: kale arka sıraya.
     let mate_in_one = Pos::fen("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1").expect("FEN");
     let found = Search::best(&mate_in_one, 3).map(|(m, s, _)| (name(m.from), name(m.to), s));
-    let mates = found.as_ref().is_some_and(|(f, t, s)| f == "d1" && t == "d8" && *s >= MATE - 10);
-    println!("satranc --test: bir hamlede mat → {found:?} {}", if mates { "tamam" } else { "BAŞARISIZ" });
+    let mates = found
+        .as_ref()
+        .is_some_and(|(f, t, s)| f == "d1" && t == "d8" && *s >= MATE - 10);
+    println!(
+        "satranc --test: bir hamlede mat → {found:?} {}",
+        if mates { "tamam" } else { "BAŞARISIZ" }
+    );
     ok &= mates;
 
     // Motor kendine karşı: sahne tahtayla aynı mı kalıyor.
@@ -1090,7 +1450,10 @@ pub fn self_test() -> bool {
     game.depth = 2;
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world);
-    let done = |w: &World| w.get_resource::<Game>().is_none_or(|g| g.outcome != Outcome::Playing || g.plies >= 160);
+    let done = |w: &World| {
+        w.get_resource::<Game>()
+            .is_none_or(|g| g.outcome != Outcome::Playing || g.plies >= 160)
+    };
     while run.elapsed < 600.0 && !(done(&run.world) && !animating(&run.world)) {
         run.frame(1.0 / 30.0, update);
     }
@@ -1103,7 +1466,9 @@ pub fn self_test() -> bool {
         if let Some(e) = game.pieces[s as usize] {
             alive += 1;
             let at = run.world.query::<&Transform>().get(e).map(|t| t.position);
-            if at.is_some_and(|p| (p - square_pos(s)).length() < 0.01) && game.pos.board[s as usize].is_some() {
+            if at.is_some_and(|p| (p - square_pos(s)).length() < 0.01)
+                && game.pos.board[s as usize].is_some()
+            {
                 placed += 1;
             }
         }

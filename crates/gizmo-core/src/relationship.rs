@@ -110,7 +110,12 @@ macro_rules! relationship {
 }
 
 /// Runs `f` on `entity`'s list, giving it one if it has none and `create` allows it.
-fn with_list<R: Relationship>(world: &mut World, entity: Entity, create: bool, f: impl FnOnce(&mut Vec<Entity>)) {
+fn with_list<R: Relationship>(
+    world: &mut World,
+    entity: Entity,
+    create: bool,
+    f: impl FnOnce(&mut Vec<Entity>),
+) {
     if !world.is_alive(entity) {
         return;
     }
@@ -184,17 +189,27 @@ impl World {
         });
         // A cloned target comes with its original's list, and nobody points at the clone.
         self.register_on_add::<R::Target>(|world, entity| {
-            let Some(list) = world.query::<&R::Target>().get(entity).map(|t| t.sources().to_vec()) else {
+            let Some(list) = world
+                .query::<&R::Target>()
+                .get(entity)
+                .map(|t| t.sources().to_vec())
+            else {
                 return;
             };
             let real: Vec<Entity> = {
                 let links = world.query::<&R>();
-                list.into_iter().filter(|&s| links.get(s).map(R::target) == Some(entity)).collect()
+                list.into_iter()
+                    .filter(|&s| links.get(s).map(R::target) == Some(entity))
+                    .collect()
             };
             with_list::<R>(world, entity, false, |own| *own = real);
         });
         self.register_despawn_hook(move |world, entity| {
-            let Some(list) = world.query::<&R::Target>().get(entity).map(|t| t.sources().to_vec()) else {
+            let Some(list) = world
+                .query::<&R::Target>()
+                .get(entity)
+                .map(|t| t.sources().to_vec())
+            else {
                 return;
             };
             for source in list.into_iter().filter(|&s| s != entity) {
@@ -221,7 +236,11 @@ mod tests {
     }
 
     fn fans(world: &World, entity: Entity) -> Vec<Entity> {
-        world.query::<&LikedBy>().get(entity).map(|l| l.sources().to_vec()).unwrap_or_default()
+        world
+            .query::<&LikedBy>()
+            .get(entity)
+            .map(|l| l.sources().to_vec())
+            .unwrap_or_default()
     }
 
     /// The whole life of a link: made, moved, removed, in every order the index could get wrong.
@@ -244,7 +263,10 @@ mod tests {
         assert!(fans(&world, a).is_empty());
 
         world.despawn(fan);
-        assert!(fans(&world, b).is_empty(), "a despawned source leaves the list");
+        assert!(
+            fans(&world, b).is_empty(),
+            "a despawned source leaves the list"
+        );
     }
 
     /// **Every way of writing a component reaches the index.** These three wrote columns directly and fired
@@ -254,16 +276,23 @@ mod tests {
         let mut world = world();
         let target = world.spawn();
 
-        let batch: Vec<Entity> = world.spawn_batch((0..4).map(|_| (Likes(target),))).collect();
+        let batch: Vec<Entity> = world
+            .spawn_batch((0..4).map(|_| (Likes(target),)))
+            .collect();
         assert_eq!(fans(&world, target), batch);
 
         let bundled = world.spawn();
         world.add_bundle(bundled, (Likes(target),));
         assert!(fans(&world, target).contains(&bundled));
 
-        let clones = world.clone_entity(bundled.id(), 3).expect("the source is alive");
+        let clones = world
+            .clone_entity(bundled.id(), 3)
+            .expect("the source is alive");
         let now = fans(&world, target);
-        assert!(clones.iter().all(|c| now.contains(c)), "{clones:?} in {now:?}");
+        assert!(
+            clones.iter().all(|c| now.contains(c)),
+            "{clones:?} in {now:?}"
+        );
         assert_eq!(now.len(), 4 + 1 + 3);
     }
 
@@ -276,16 +305,28 @@ mod tests {
         let fan = world.spawn_bundle((Likes(target),));
         world.despawn(target);
         assert!(world.is_alive(fan));
-        assert!(world.query::<&Likes>().get(fan).is_none(), "the link went with its target");
+        assert!(
+            world.query::<&Likes>().get(fan).is_none(),
+            "the link went with its target"
+        );
 
-        let reborn = (0..64).map(|_| world.spawn()).find(|e| e.id() == target.id()).expect("the id came back");
-        assert!(fans(&world, reborn).is_empty(), "a new entity on the id inherits nothing");
+        let reborn = (0..64)
+            .map(|_| world.spawn())
+            .find(|e| e.id() == target.id())
+            .expect("the id came back");
+        assert!(
+            fans(&world, reborn).is_empty(),
+            "a new entity on the id inherits nothing"
+        );
 
         crate::relationship!(struct Owns -> OwnedBy;);
         let mut world = World::new();
         world.register_relationship_with::<Owns>(OnTargetDespawn::Despawn);
         let owner = world.spawn();
-        let (x, y) = (world.spawn_bundle((Owns(owner),)), world.spawn_bundle((Owns(owner),)));
+        let (x, y) = (
+            world.spawn_bundle((Owns(owner),)),
+            world.spawn_bundle((Owns(owner),)),
+        );
         let stranger = world.spawn();
         world.despawn(owner);
         assert!(!world.is_alive(x) && !world.is_alive(y));

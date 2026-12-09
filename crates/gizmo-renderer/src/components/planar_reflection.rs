@@ -32,7 +32,11 @@ pub struct PlanarReflection {
 
 impl Default for PlanarReflection {
     fn default() -> Self {
-        Self { local_normal: Vec3::Y, local_offset: 0.0, reflectance: 1.0 }
+        Self {
+            local_normal: Vec3::Y,
+            local_offset: 0.0,
+            reflectance: 1.0,
+        }
     }
 }
 
@@ -47,7 +51,10 @@ impl PlanarReflection {
     /// +Y, reflecting 2 % head-on and everything at a grazing angle, as water does.
     #[must_use]
     pub fn water() -> Self {
-        Self { reflectance: 0.02, ..Self::default() }
+        Self {
+            reflectance: 0.02,
+            ..Self::default()
+        }
     }
 
     /// Faces `normal` in local space, `offset` along it from the local origin.
@@ -70,7 +77,11 @@ impl PlanarReflection {
     #[must_use]
     pub fn world_plane(&self, model: &Mat4) -> Option<Vec4> {
         let local = self.local_normal.try_normalize()?;
-        let normal = model.inverse().transpose().transform_vector3(local).try_normalize()?;
+        let normal = model
+            .inverse()
+            .transpose()
+            .transform_vector3(local)
+            .try_normalize()?;
         let point = model.transform_point3(local * self.local_offset);
         let plane = normal.extend(-normal.dot(point));
         plane.is_finite().then_some(plane)

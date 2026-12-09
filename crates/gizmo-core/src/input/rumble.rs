@@ -176,7 +176,10 @@ mod tests {
         input.rumble(5.0, -2.0, -1.0);
         let r = input.take_rumble_requests().remove(0);
         assert_eq!((r.weak, r.strong), (1.0, 0.0));
-        assert_eq!(r.duration_secs, 0.0, "a negative duration is not a rumble backwards");
+        assert_eq!(
+            r.duration_secs, 0.0,
+            "a negative duration is not a rumble backwards"
+        );
     }
 
     #[test]

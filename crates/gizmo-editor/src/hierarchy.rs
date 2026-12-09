@@ -1,9 +1,11 @@
 //! The scene hierarchy panel — shows the entity tree in the left panel.
 
-use gizmo_core::Entity;
 use crate::editor_state::EditorState;
-use crate::theme::palette::{ACCENT, ACCENT_LIGHT, BORDER_HOT, SURFACE, TEXT_BODY, TEXT_BRIGHT, TEXT_DIM, TEXT_MUTED};
+use crate::theme::palette::{
+    ACCENT, ACCENT_LIGHT, BORDER_HOT, SURFACE, TEXT_BODY, TEXT_BRIGHT, TEXT_DIM, TEXT_MUTED,
+};
 use egui;
+use gizmo_core::Entity;
 use gizmo_core::{
     component::{Children, Parent},
     EntityName, World,
@@ -37,8 +39,11 @@ pub fn ui_hierarchy(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
         );
         count_slot = Some(rect);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.toggle_value(&mut state.hide_editor_entities, egui::RichText::new("krom").size(9.0))
-                .on_hover_text("Editörün kendi nesnelerini gizle");
+            ui.toggle_value(
+                &mut state.hide_editor_entities,
+                egui::RichText::new("krom").size(9.0),
+            )
+            .on_hover_text("Editörün kendi nesnelerini gizle");
         });
     });
     ui.separator();
@@ -63,8 +68,10 @@ pub fn ui_hierarchy(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
     // Asset Drop Yakalama
     if let Some(dragged_path) = state.dragged_asset.clone() {
         let latest_pos = ui.input(|i| i.pointer.latest_pos());
-        let in_hierarchy = latest_pos.map(|p| bg_response.rect.contains(p)).unwrap_or(false);
-        
+        let in_hierarchy = latest_pos
+            .map(|p| bg_response.rect.contains(p))
+            .unwrap_or(false);
+
         if in_hierarchy {
             ui.painter().rect_stroke(
                 bg_response.rect,
@@ -148,51 +155,53 @@ pub fn ui_hierarchy(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
     });
 
     // Entity listesini oluştur
-    let listed = egui::ScrollArea::vertical().show(ui, |ui| {
-        let names = world.query::<&EntityName>();
-        let editor_only_markers = world.query::<&gizmo_core::component::EditorOnly>();
-        let parents = world.query::<&Parent>();
-        let children_comp = world.query::<&Children>();
-        let is_hidden_comp = world.query::<&gizmo_core::component::IsHidden>();
-        let is_deleted_comp = world.query::<&gizmo_core::component::IsDeleted>();
+    let listed = egui::ScrollArea::vertical()
+        .show(ui, |ui| {
+            let names = world.query::<&EntityName>();
+            let editor_only_markers = world.query::<&gizmo_core::component::EditorOnly>();
+            let parents = world.query::<&Parent>();
+            let children_comp = world.query::<&Children>();
+            let is_hidden_comp = world.query::<&gizmo_core::component::IsHidden>();
+            let is_deleted_comp = world.query::<&gizmo_core::component::IsDeleted>();
 
-        let filter_lower = state.hierarchy_filter.to_lowercase(); // Bir kez hesaplanır
+            let filter_lower = state.hierarchy_filter.to_lowercase(); // Bir kez hesaplanır
 
-        // Rows the list actually draws. The header's number is this, painted after the fact.
-        let mut listed = 0_usize;
-        // Shared by every root's descent, so an entity reachable from two roots is drawn once
-        // and a `Children` cycle cannot exhaust the stack. See `draw_entity_node`.
-        let mut visited: std::collections::HashSet<u32> = std::collections::HashSet::new();
+            // Rows the list actually draws. The header's number is this, painted after the fact.
+            let mut listed = 0_usize;
+            // Shared by every root's descent, so an entity reachable from two roots is drawn once
+            // and a `Children` cycle cannot exhaust the stack. See `draw_entity_node`.
+            let mut visited: std::collections::HashSet<u32> = std::collections::HashSet::new();
 
-        // ROOT entity'leri filtrele (Iter alive bazından cachelenir) O(N) tek geçiş
-        let root_entities: Vec<gizmo_core::entity::Entity> = world
-            .iter_alive_entities()
-            .into_iter()
-            .filter(|e| parents.get(*e).is_none() && is_deleted_comp.get(*e).is_none())
-            .collect();
+            // ROOT entity'leri filtrele (Iter alive bazından cachelenir) O(N) tek geçiş
+            let root_entities: Vec<gizmo_core::entity::Entity> = world
+                .iter_alive_entities()
+                .into_iter()
+                .filter(|e| parents.get(*e).is_none() && is_deleted_comp.get(*e).is_none())
+                .collect();
 
-        // Root entity'leri çiz.
-        //
-        // The editor-chrome skip that used to sit here is gone, not moved: `draw_entity_node`
-        // applies the identical rule to every node it is handed, root or child, so this copy could
-        // only ever agree with it or drift from it. The two spellings even looked different — this
-        // one passed `None` for an unnamed entity where the other passes `"Entity_<id>"` — and
-        // `is_editor_only` reduces both to the marker alone, so they were the same test written
-        // twice. Deleting it changed no test, which is what made it safe to delete.
-        let view = HierarchyView {
-            world,
-            names: &names,
-            children_comp: &children_comp,
-            is_hidden_comp: &is_hidden_comp,
-            is_deleted_comp: &is_deleted_comp,
-            editor_only_markers: &editor_only_markers,
-            filter_lower: &filter_lower,
-        };
-        for entity in root_entities {
-            draw_entity_node(ui, &view, entity, state, &mut listed, &mut visited);
-        }
-        listed
-    }).inner;
+            // Root entity'leri çiz.
+            //
+            // The editor-chrome skip that used to sit here is gone, not moved: `draw_entity_node`
+            // applies the identical rule to every node it is handed, root or child, so this copy could
+            // only ever agree with it or drift from it. The two spellings even looked different — this
+            // one passed `None` for an unnamed entity where the other passes `"Entity_<id>"` — and
+            // `is_editor_only` reduces both to the marker alone, so they were the same test written
+            // twice. Deleting it changed no test, which is what made it safe to delete.
+            let view = HierarchyView {
+                world,
+                names: &names,
+                children_comp: &children_comp,
+                is_hidden_comp: &is_hidden_comp,
+                is_deleted_comp: &is_deleted_comp,
+                editor_only_markers: &editor_only_markers,
+                filter_lower: &filter_lower,
+            };
+            for entity in root_entities {
+                draw_entity_node(ui, &view, entity, state, &mut listed, &mut visited);
+            }
+            listed
+        })
+        .inner;
 
     // The header's number, painted now that the list has been drawn and has counted itself.
     if let Some(rect) = count_slot {
@@ -267,7 +276,15 @@ fn draw_entity_node(
     // drawn once rather than duplicated in the list.
     visited: &mut std::collections::HashSet<u32>,
 ) {
-    let HierarchyView { names, children_comp, is_hidden_comp, is_deleted_comp, editor_only_markers, filter_lower, .. } = *view;
+    let HierarchyView {
+        names,
+        children_comp,
+        is_hidden_comp,
+        is_deleted_comp,
+        editor_only_markers,
+        filter_lower,
+        ..
+    } = *view;
     // Already drawn on this pass — through another root, another parent, or the way back
     // round a cycle. Returning here is what bounds the recursion: `insert` answers false for an
     // id already in the set, and every descent below runs *after* this line.
@@ -312,7 +329,13 @@ fn draw_entity_node(
 
     let is_hidden = is_hidden_comp.get(entity).is_some();
 
-    let row = Row { entity, entity_name: &entity_name, is_selected, has_children, is_hidden };
+    let row = Row {
+        entity,
+        entity_name: &entity_name,
+        is_selected,
+        has_children,
+        is_hidden,
+    };
 
     if has_children {
         // Katlanabilir ağaç düğümü — Toggle ve Label ayrı click alanı
@@ -331,7 +354,11 @@ fn draw_entity_node(
                 ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::click());
             {
                 let c = tri_rect.center();
-                let col = if tri_resp.hovered() { TEXT_BRIGHT } else { TEXT_MUTED };
+                let col = if tri_resp.hovered() {
+                    TEXT_BRIGHT
+                } else {
+                    TEXT_MUTED
+                };
                 let pts = if is_open {
                     // ▼
                     vec![
@@ -347,7 +374,8 @@ fn draw_entity_node(
                         egui::pos2(c.x + 2.5, c.y),
                     ]
                 };
-                ui.painter().add(egui::Shape::convex_polygon(pts, col, egui::Stroke::NONE));
+                ui.painter()
+                    .add(egui::Shape::convex_polygon(pts, col, egui::Stroke::NONE));
             }
             if tri_resp.clicked() {
                 collapsing_state.toggle(ui);
@@ -360,7 +388,9 @@ fn draw_entity_node(
 
         // Açıksa çocukları girintili çiz
         if is_open {
-            ui.indent(id, |ui| draw_children(ui, view, entity, state, listed, visited));
+            ui.indent(id, |ui| {
+                draw_children(ui, view, entity, state, listed, visited)
+            });
         }
     } else {
         // Alt elemanı olmayan düz düğüm
@@ -389,7 +419,11 @@ fn draw_children(
 /// One row: painted (`paint_row`), then the click that selects, the drag that reparents, and the
 /// context menu.
 fn draw_row(ui: &mut egui::Ui, view: &HierarchyView, row: &Row, state: &mut EditorState) {
-    let Row { entity, entity_name, .. } = *row;
+    let Row {
+        entity,
+        entity_name,
+        ..
+    } = *row;
     let (rect, response) = paint_row(ui, view, row, state);
 
     // Tıklama — seçim
@@ -434,9 +468,24 @@ fn draw_row(ui: &mut egui::Ui, view: &HierarchyView, row: &Row, state: &mut Edit
 
 /// Paints one row — the selection fill, the type square, the visibility dot (which toggles on a
 /// press), the component badges, the name — and returns its rect and response.
-fn paint_row(ui: &mut egui::Ui, view: &HierarchyView, row: &Row, state: &mut EditorState) -> (egui::Rect, egui::Response) {
-    let Row { entity, entity_name, is_selected, has_children, is_hidden } = *row;
-    let HierarchyView { world, is_deleted_comp, .. } = *view;
+fn paint_row(
+    ui: &mut egui::Ui,
+    view: &HierarchyView,
+    row: &Row,
+    state: &mut EditorState,
+) -> (egui::Rect, egui::Response) {
+    let Row {
+        entity,
+        entity_name,
+        is_selected,
+        has_children,
+        is_hidden,
+    } = *row;
+    let HierarchyView {
+        world,
+        is_deleted_comp,
+        ..
+    } = *view;
     // The prototype's row: an indent, a type square, the name, then the component badges
     // and a visibility dot pinned to the right edge.
     let _row_id = egui::Id::new("hierarchy_row").with(entity.id());
@@ -476,7 +525,11 @@ fn paint_row(ui: &mut egui::Ui, view: &HierarchyView, row: &Row, state: &mut Edi
         egui::StrokeKind::Inside,
     );
     if has_children {
-        painter.rect_filled(sq.shrink(2.0), 0.0, if is_selected { TEXT_BRIGHT } else { BORDER_HOT });
+        painter.rect_filled(
+            sq.shrink(2.0),
+            0.0,
+            if is_selected { TEXT_BRIGHT } else { BORDER_HOT },
+        );
     }
 
     let font = egui::FontId::proportional(11.0);
@@ -490,7 +543,13 @@ fn paint_row(ui: &mut egui::Ui, view: &HierarchyView, row: &Row, state: &mut Edi
     // The visibility dot, clickable. It was buried in the context menu; the prototype puts it
     // on the row because it is the one per-entity action you take constantly.
     let dot_c = egui::pos2(right - 8.0, rect.center().y);
-    let dot_color = if is_selected { TEXT_BRIGHT } else if is_hidden { TEXT_DIM } else { TEXT_MUTED };
+    let dot_color = if is_selected {
+        TEXT_BRIGHT
+    } else if is_hidden {
+        TEXT_DIM
+    } else {
+        TEXT_MUTED
+    };
     if is_hidden {
         painter.circle_stroke(dot_c, 3.5, egui::Stroke::new(1.0_f32, dot_color));
     } else {
@@ -502,12 +561,24 @@ fn paint_row(ui: &mut egui::Ui, view: &HierarchyView, row: &Row, state: &mut Edi
     }
 
     // Component badges, derived from what the entity actually has rather than from its name.
-    let badge_color = if is_selected { TEXT_BRIGHT } else { ACCENT_LIGHT };
+    let badge_color = if is_selected {
+        TEXT_BRIGHT
+    } else {
+        ACCENT_LIGHT
+    };
     let mut badge_x = right - 20.0;
     for tag in entity_badges(world, entity).into_iter().rev() {
-        let bg = painter.layout_no_wrap(tag.to_string(), egui::FontId::proportional(9.0), badge_color);
+        let bg = painter.layout_no_wrap(
+            tag.to_string(),
+            egui::FontId::proportional(9.0),
+            badge_color,
+        );
         badge_x -= bg.size().x + 6.0;
-        painter.galley(egui::pos2(badge_x, rect.center().y - bg.size().y * 0.5), bg, badge_color);
+        painter.galley(
+            egui::pos2(badge_x, rect.center().y - bg.size().y * 0.5),
+            bg,
+            badge_color,
+        );
     }
 
     // The name goes in LAST, clipped to whatever the badges left. Drawing it first is what put
@@ -516,7 +587,11 @@ fn paint_row(ui: &mut egui::Ui, view: &HierarchyView, row: &Row, state: &mut Edi
     let name_max = (badge_x - 6.0 - name_pos.x).max(24.0);
     let mut job = egui::text::LayoutJob::single_section(
         entity_name.clone(),
-        egui::TextFormat { font_id: font, color: name_color, ..Default::default() },
+        egui::TextFormat {
+            font_id: font,
+            color: name_color,
+            ..Default::default()
+        },
     );
     job.wrap = egui::text::TextWrapping {
         max_width: name_max,
@@ -546,7 +621,12 @@ fn paint_row(ui: &mut egui::Ui, view: &HierarchyView, row: &Row, state: &mut Edi
 
 /// The row's context menu: visibility, duplicate and delete, children and groups, unparent, prefab.
 fn row_context_menu(ui: &mut egui::Ui, row: &Row, state: &mut EditorState) {
-    let Row { entity, entity_name, is_hidden, .. } = *row;
+    let Row {
+        entity,
+        entity_name,
+        is_hidden,
+        ..
+    } = *row;
     // === GÖRÜNÜRLÜK ===
     let hide_text = if is_hidden {
         "👁 Görünür Yap (Göster)"
@@ -606,16 +686,15 @@ fn row_context_menu(ui: &mut egui::Ui, row: &Row, state: &mut EditorState) {
     }
 
     // Seçili birden fazla obje varsa gruplama butonu
-    if state.selection.entities.len() > 1
-        && ui.button("📂 Seçilileri Grupla").clicked() {
-            // Boş bir parent entity oluştur, sonra seçili objeleri ona bağla. The second
-            // half is `pending_group_members`: without it this button spawned a stray
-            // empty entity and left the selection untouched, which is what it did for as
-            // long as it existed.
-            state.pending_group_members = state.selection.entities.iter().copied().collect();
-            state.spawn_request = Some(crate::editor_state::SpawnKind::Group);
-            ui.close();
-        }
+    if state.selection.entities.len() > 1 && ui.button("📂 Seçilileri Grupla").clicked() {
+        // Boş bir parent entity oluştur, sonra seçili objeleri ona bağla. The second
+        // half is `pending_group_members`: without it this button spawned a stray
+        // empty entity and left the selection untouched, which is what it did for as
+        // long as it existed.
+        state.pending_group_members = state.selection.entities.iter().copied().collect();
+        state.spawn_request = Some(crate::editor_state::SpawnKind::Group);
+        ui.close();
+    }
 
     ui.separator();
 
@@ -633,7 +712,6 @@ fn row_context_menu(ui: &mut egui::Ui, row: &Row, state: &mut EditorState) {
     }
 }
 
-
 /// The short component tags shown at the right edge of a hierarchy row.
 ///
 /// Derived from the components an entity actually carries. The prototype shows tags like `lit` and
@@ -643,20 +721,44 @@ fn row_context_menu(ui: &mut egui::Ui, row: &Row, state: &mut EditorState) {
 /// being scannable, which is the only thing this column is for.
 fn entity_badges(world: &World, id: Entity) -> Vec<&'static str> {
     let mut tags = Vec::new();
-    if world.query::<&gizmo_renderer::components::Camera>().get(id).is_some() {
+    if world
+        .query::<&gizmo_renderer::components::Camera>()
+        .get(id)
+        .is_some()
+    {
         tags.push("cam");
     }
-    if world.query::<&gizmo_renderer::components::DirectionalLight>().get(id).is_some()
-        || world.query::<&gizmo_renderer::components::PointLight>().get(id).is_some()
-        || world.query::<&gizmo_renderer::components::SpotLight>().get(id).is_some()
-        || world.query::<&gizmo_renderer::components::RectLight>().get(id).is_some()
+    if world
+        .query::<&gizmo_renderer::components::DirectionalLight>()
+        .get(id)
+        .is_some()
+        || world
+            .query::<&gizmo_renderer::components::PointLight>()
+            .get(id)
+            .is_some()
+        || world
+            .query::<&gizmo_renderer::components::SpotLight>()
+            .get(id)
+            .is_some()
+        || world
+            .query::<&gizmo_renderer::components::RectLight>()
+            .get(id)
+            .is_some()
     {
         tags.push("lit");
     }
-    if world.query::<&gizmo_physics_rigid::components::RigidBody>().get(id).is_some() {
+    if world
+        .query::<&gizmo_physics_rigid::components::RigidBody>()
+        .get(id)
+        .is_some()
+    {
         tags.push("rb");
     }
-    if world.query::<&gizmo_physics_core::Collider>().get(id).is_some() {
+    if world
+        .query::<&gizmo_physics_core::Collider>()
+        .get(id)
+        .is_some()
+    {
         tags.push("col");
     }
     tags.truncate(2);
@@ -689,7 +791,10 @@ mod hierarchy_count_tests {
             }
         }
         let mut texts = Vec::new();
-        output.shapes.iter().for_each(|s| collect(&s.shape, &mut texts));
+        output
+            .shapes
+            .iter()
+            .for_each(|s| collect(&s.shape, &mut texts));
         output.drop_without_applying_deltas();
 
         // The header count is the only bare integer the panel paints; entity names are words and

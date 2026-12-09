@@ -166,10 +166,16 @@ mod tests {
     #[test]
     fn baked_lit_is_not_deferred_pbr() {
         let r = route(MaterialType::BakedLit);
-        assert_eq!(r.instance_flag, 1.0, "BakedLit fell through a wildcard to 0.0 in one path");
+        assert_eq!(
+            r.instance_flag, 1.0,
+            "BakedLit fell through a wildcard to 0.0 in one path"
+        );
         assert!(r.baked_lit);
         assert!(r.skips_deferred);
-        assert!(!r.unlit_material, "baked-lit casts shadows; unlit does not — not the same flag");
+        assert!(
+            !r.unlit_material,
+            "baked-lit casts shadows; unlit does not — not the same flag"
+        );
     }
 
     /// `Grid` was known to studio and invisible to the engine path; it is forward in both now, so
@@ -178,7 +184,10 @@ mod tests {
     fn grid_is_named_rather_than_defaulted() {
         let r = route(MaterialType::Grid);
         assert!(r.is_grid);
-        assert!(r.skips_deferred, "a grid is drawn by grid.wgsl, not through the G-buffer");
+        assert!(
+            r.skips_deferred,
+            "a grid is drawn by grid.wgsl, not through the G-buffer"
+        );
         assert_eq!(r.instance_flag, 1.0, "the shared 'not deferred PBR' flag");
     }
 
@@ -238,12 +247,25 @@ mod tests {
         let id = crate::custom_material::SurfaceId(2);
         let r = route(MaterialType::CustomSurface(id));
         assert_eq!(r.surface, Some(id));
-        assert_eq!(r.custom, None, "a surface is not a pipeline of the game's own");
-        assert!(!r.skips_deferred, "a surface fills the G-buffer as the engine's material does");
+        assert_eq!(
+            r.custom, None,
+            "a surface is not a pipeline of the game's own"
+        );
+        assert!(
+            !r.skips_deferred,
+            "a surface fills the G-buffer as the engine's material does"
+        );
         assert_eq!(r.instance_flag, 0.0, "the G-buffer discards anything else");
-        assert_eq!(Routing { surface: None, ..r }, route(MaterialType::Pbr), "otherwise exactly Pbr's answer");
+        assert_eq!(
+            Routing { surface: None, ..r },
+            route(MaterialType::Pbr),
+            "otherwise exactly Pbr's answer"
+        );
         assert_eq!(route(MaterialType::Pbr).surface, None);
-        assert_eq!(route(MaterialType::Custom(crate::custom_material::MaterialId(2))).surface, None);
+        assert_eq!(
+            route(MaterialType::Custom(crate::custom_material::MaterialId(2))).surface,
+            None
+        );
     }
 
     /// Every built-in still answers `None`, so `custom` cannot be read as "has a routing".
@@ -259,7 +281,11 @@ mod tests {
             MaterialType::Water,
             MaterialType::Grid,
         ] {
-            assert_eq!(route(t).custom, None, "{t:?} claimed to be a custom material");
+            assert_eq!(
+                route(t).custom,
+                None,
+                "{t:?} claimed to be a custom material"
+            );
         }
     }
 
@@ -279,7 +305,11 @@ mod tests {
              that does not would record the flat plane"
         );
         assert_eq!(r.instance_flag, 1.0, "the shared 'not deferred PBR' flag");
-        assert_ne!(route(MaterialType::Pbr), r, "Water answered exactly what Pbr answered");
+        assert_ne!(
+            route(MaterialType::Pbr),
+            r,
+            "Water answered exactly what Pbr answered"
+        );
         assert!(!r.unlit_material && !r.baked_lit && !r.is_skybox && !r.is_grid && !r.is_backdrop);
         assert_eq!(r.custom, None);
     }
@@ -322,7 +352,13 @@ mod tests {
 /// [`MaterialParams`](crate::gpu_types::MaterialParams) carries has to be on
 /// [`Material::alpha_cutoff`](crate::components::Material::alpha_cutoff) too, or this cannot see it.
 #[must_use]
-pub fn needs_details(alpha_cutoff: f32, faded: bool, reflectance: f32, specular_tint: [f32; 3], shading_mode: u32) -> bool {
+pub fn needs_details(
+    alpha_cutoff: f32,
+    faded: bool,
+    reflectance: f32,
+    specular_tint: [f32; 3],
+    shading_mode: u32,
+) -> bool {
     alpha_cutoff > 0.0
         || faded
         || reflectance != crate::components::DIELECTRIC_REFLECTANCE
@@ -344,6 +380,9 @@ mod details_tests {
         assert!(needs_details(0.0, true, D, W, 0), "a LOD crossfade");
         assert!(needs_details(0.0, false, 0.16, W, 0), "its own reflectance");
         assert!(needs_details(0.0, false, D, W, 1), "a debug view");
-        assert!(needs_details(0.0, false, D, [1.0, 0.5, 0.5], 0), "a specular tint");
+        assert!(
+            needs_details(0.0, false, D, [1.0, 0.5, 0.5], 0),
+            "a specular tint"
+        );
     }
 }

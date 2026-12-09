@@ -8,8 +8,8 @@
 //!
 //! Driven through the real ECS path (`physics_step_system`), like `analytical.rs`.
 
-use gizmo_core::Entity;
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 use gizmo_math::{Quat, Vec3};
 use gizmo_physics_core::components::{CombineMode, PhysicsMaterial};
 use gizmo_physics_core::{Collider, Transform};
@@ -95,10 +95,7 @@ fn a_box_dropped_into_a_valley_rests_on_its_floor_not_on_a_lid() {
         y < 4.0 - 0.5,
         "it stopped at {y}, which is the rim's height — the valley was treated as filled in"
     );
-    assert!(
-        y > -1.0,
-        "and it did not fall through the surface: {y}"
-    );
+    assert!(y > -1.0, "and it did not fall through the surface: {y}");
 }
 
 /// The other half of the same property: on flat terrain a box rests exactly on the surface, so
@@ -186,14 +183,26 @@ fn a_ccd_ball_falling_onto_terrain_lands_on_it() {
         step(&w, 1);
         lowest = lowest.min(y_of(&w, e));
     }
-    assert!(lowest > 0.2, "the ball went {:.3} m deep into the ground (its centre reached {lowest:.3})", 0.3 - lowest);
+    assert!(
+        lowest > 0.2,
+        "the ball went {:.3} m deep into the ground (its centre reached {lowest:.3})",
+        0.3 - lowest
+    );
     let y = y_of(&w, e);
-    assert!((y - 0.3).abs() < 0.03, "the ball is not resting on the ground: centre at {y:.3}");
+    assert!(
+        (y - 0.3).abs() < 0.03,
+        "the ball is not resting on the ground: centre at {y:.3}"
+    );
 }
 
 /// Friction 0.1 on both sides of a pair.
 fn slippery() -> PhysicsMaterial {
-    PhysicsMaterial { static_friction: 0.1, dynamic_friction: 0.1, friction_combine: CombineMode::Min, ..grippy() }
+    PhysicsMaterial {
+        static_friction: 0.1,
+        dynamic_friction: 0.1,
+        friction_combine: CombineMode::Min,
+        ..grippy()
+    }
 }
 
 /// A flat, slippery static field of 11×11 samples, 1 m cells, at `at` (it spans ±5 m around it).
@@ -219,8 +228,16 @@ fn a_box_sliding_across_the_seam_of_two_fields_is_neither_stopped_nor_thrown() {
     flat_field_at(&mut world, Vec3::new(0.0, 0.0, 5.0));
     // A car-sized box, settled on the near field, then sent sliding across the seam at z = 0 on
     // slippery ground (it would slide 8 m), so that only the seam could stop it.
-    let b = drop_box(&mut world, Vec3::new(0.9, 0.3, 2.0), Vec3::new(0.0, 0.31, -3.0));
-    world.query_mut::<&mut Collider>().get_mut(b).unwrap().material = slippery();
+    let b = drop_box(
+        &mut world,
+        Vec3::new(0.9, 0.3, 2.0),
+        Vec3::new(0.0, 0.31, -3.0),
+    );
+    world
+        .query_mut::<&mut Collider>()
+        .get_mut(b)
+        .unwrap()
+        .material = slippery();
     step(&world, 240);
     {
         let mut q = world.query_mut::<(&mut RigidBody, &mut Velocity)>();
@@ -236,9 +253,19 @@ fn a_box_sliding_across_the_seam_of_two_fields_is_neither_stopped_nor_thrown() {
         lowest = lowest.min(y_of(&world, b));
         farthest = farthest.max(world.query::<&Transform>().get(b).unwrap().position.z);
     }
-    assert!(farthest > 2.5, "stopped at the seam: its centre got to z = {farthest}, its nose to {}", farthest + 2.0);
-    assert!(fastest_up < 1.0, "thrown at the seam: |vy| reached {fastest_up} m/s");
-    assert!(lowest > 0.1, "sank into the ground: its centre went down to {lowest} m");
+    assert!(
+        farthest > 2.5,
+        "stopped at the seam: its centre got to z = {farthest}, its nose to {}",
+        farthest + 2.0
+    );
+    assert!(
+        fastest_up < 1.0,
+        "thrown at the seam: |vy| reached {fastest_up} m/s"
+    );
+    assert!(
+        lowest > 0.1,
+        "sank into the ground: its centre went down to {lowest} m"
+    );
 }
 
 /// **A body sunk into the ground comes up out of it.** A tilted box placed 0.3 m into a flat
@@ -248,11 +275,22 @@ fn a_box_sliding_across_the_seam_of_two_fields_is_neither_stopped_nor_thrown() {
 fn a_tilted_box_sunk_into_the_ground_comes_up_out_of_it() {
     let mut world = scene();
     flat_field_at(&mut world, Vec3::ZERO);
-    let b = drop_box(&mut world, Vec3::new(0.9, 0.3, 2.0), Vec3::new(0.0, 0.5, 0.0));
-    world.query_mut::<&mut Transform>().get_mut(b).unwrap().rotation = Quat::from_rotation_x(0.35);
+    let b = drop_box(
+        &mut world,
+        Vec3::new(0.9, 0.3, 2.0),
+        Vec3::new(0.0, 0.5, 0.0),
+    );
+    world
+        .query_mut::<&mut Transform>()
+        .get_mut(b)
+        .unwrap()
+        .rotation = Quat::from_rotation_x(0.35);
     step(&world, 480);
     let y = y_of(&world, b);
-    assert!(y > 0.25 && y < 1.0, "it should rest on the ground, centre ~0.3 m up: {y}");
+    assert!(
+        y > 0.25 && y < 1.0,
+        "it should rest on the ground, centre ~0.3 m up: {y}"
+    );
 }
 
 /// **A fast body crossing the seam of two fields is not stopped by the one it is not over.** A CCD
@@ -289,5 +327,8 @@ fn a_ccd_ball_rolling_across_the_seam_of_two_fields_is_not_stopped() {
         highest = highest.max(p.y);
     }
     assert!(farthest > 3.0, "stopped at the seam: got to z = {farthest}");
-    assert!(highest < 0.5, "thrown up at the seam: centre rose to {highest}");
+    assert!(
+        highest < 0.5,
+        "thrown up at the seam: centre rose to {highest}"
+    );
 }

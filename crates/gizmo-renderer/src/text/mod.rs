@@ -42,13 +42,13 @@ use std::collections::HashMap;
 
 use ab_glyph::{Font as _, ScaleFont as _};
 
+#[cfg(feature = "bundled-font")]
+pub mod bundled;
 /// The GPU half: pipelines, the instance buffer and the draw.
 pub mod render;
 mod shape;
 #[doc(hidden)]
 pub mod synthetic;
-#[cfg(feature = "bundled-font")]
-pub mod bundled;
 
 pub use render::{text_caret_at, text_range_rects, GradientAxis, TextRenderer};
 
@@ -93,7 +93,10 @@ impl std::fmt::Display for FontError {
         match self {
             Self::Invalid => write!(f, "not a readable font"),
             Self::Io(e) => write!(f, "could not read the font file: {e}"),
-            Self::NotFound => write!(f, "no system font found (set GIZMO_FONT to a .ttf/.otf file)"),
+            Self::NotFound => write!(
+                f,
+                "no system font found (set GIZMO_FONT to a .ttf/.otf file)"
+            ),
         }
     }
 }
@@ -196,11 +199,21 @@ impl TextLayout {
             return;
         }
         for g in &mut self.glyphs {
-            let line_width = self.line_widths.get(g.line as usize).copied().unwrap_or(self.width);
+            let line_width = self
+                .line_widths
+                .get(g.line as usize)
+                .copied()
+                .unwrap_or(self.width);
             g.x += (self.width - line_width) * factor;
         }
         for b in &mut self.boxes {
-            let d = (self.width - self.line_widths.get(b.line as usize).copied().unwrap_or(self.width)) * factor;
+            let d = (self.width
+                - self
+                    .line_widths
+                    .get(b.line as usize)
+                    .copied()
+                    .unwrap_or(self.width))
+                * factor;
             b.x0 += d;
             b.x1 += d;
         }
@@ -211,13 +224,22 @@ impl TextLayout {
     pub fn align_start(&mut self) {
         for g in &mut self.glyphs {
             if self.line_rtl.get(g.line as usize).copied().unwrap_or(false) {
-                let line_width = self.line_widths.get(g.line as usize).copied().unwrap_or(self.width);
+                let line_width = self
+                    .line_widths
+                    .get(g.line as usize)
+                    .copied()
+                    .unwrap_or(self.width);
                 g.x += self.width - line_width;
             }
         }
         for b in &mut self.boxes {
             if self.line_rtl.get(b.line as usize).copied().unwrap_or(false) {
-                let d = self.width - self.line_widths.get(b.line as usize).copied().unwrap_or(self.width);
+                let d = self.width
+                    - self
+                        .line_widths
+                        .get(b.line as usize)
+                        .copied()
+                        .unwrap_or(self.width);
                 b.x0 += d;
                 b.x1 += d;
             }
@@ -253,7 +275,16 @@ pub struct FontLibrary {
 
 /// Face, size, wrap width and the runs of another style, as bits: what a layout depends on, next to its
 /// text.
-type LayoutKey = (u32, u32, Option<u32>, Vec<(u32, u32, u32, u32, u32)>, u8, u32, Option<u32>, Option<u32>);
+type LayoutKey = (
+    u32,
+    u32,
+    Option<u32>,
+    Vec<(u32, u32, u32, u32, u32)>,
+    u8,
+    u32,
+    Option<u32>,
+    Option<u32>,
+);
 
 /// A stretch of a text in another face or size, from byte `start` of it to the next run. Whatever comes
 /// before the first run is in the text's own.
@@ -275,7 +306,12 @@ impl StyleRun {
     /// A run of `font` at `px` from byte `start`.
     #[must_use]
     pub fn new(start: u32, font: FontId, px: f32) -> Self {
-        Self { start, font, px, boxed: None }
+        Self {
+            start,
+            font,
+            px,
+            boxed: None,
+        }
     }
 
     /// In a box in the line: `margin` outside it and `inset` (padding and border) inside it, on each side.
@@ -288,7 +324,13 @@ impl StyleRun {
     /// What a laid-out text depends on of this run, as bits.
     pub(crate) fn key(&self) -> (u32, u32, u32, u32, u32) {
         let (m, i) = self.boxed.unwrap_or((-1.0, -1.0));
-        (self.start, self.font.0, self.px.to_bits(), m.to_bits(), i.to_bits())
+        (
+            self.start,
+            self.font.0,
+            self.px.to_bits(),
+            m.to_bits(),
+            i.to_bits(),
+        )
     }
 }
 
@@ -333,7 +375,17 @@ struct Styles<'a> {
 
 impl<'a> Styles<'a> {
     fn single(faces: Faces<'a>, px: f32) -> Self {
-        Self { faces: vec![faces], px: vec![px], boxed: vec![None], starts: vec![0], vertical: false, upright: false, spacing: 0.0, line_height: None, max_lines: None }
+        Self {
+            faces: vec![faces],
+            px: vec![px],
+            boxed: vec![None],
+            starts: vec![0],
+            vertical: false,
+            upright: false,
+            spacing: 0.0,
+            line_height: None,
+            max_lines: None,
+        }
     }
 
     /// Adds `runs`, kept to byte offsets that are in `text`, on a character and in order. One that names
@@ -341,11 +393,20 @@ impl<'a> Styles<'a> {
     fn with_runs(mut self, library: &'a FontLibrary, text: &str, runs: &[StyleRun]) -> Self {
         for run in runs {
             let start = run.start as usize;
-            if start > text.len() || !text.is_char_boundary(start) || start < *self.starts.last().unwrap_or(&0) {
+            if start > text.len()
+                || !text.is_char_boundary(start)
+                || start < *self.starts.last().unwrap_or(&0)
+            {
                 continue;
             }
-            let font = if library.face(run.font).is_some() { run.font } else { self.faces[0].primary.0 };
-            let Some(faces) = Faces::new(library, font) else { continue };
+            let font = if library.face(run.font).is_some() {
+                run.font
+            } else {
+                self.faces[0].primary.0
+            };
+            let Some(faces) = Faces::new(library, font) else {
+                continue;
+            };
             if start == *self.starts.last().unwrap_or(&0) {
                 let last = self.faces.len() - 1;
                 self.faces[last] = faces;
@@ -372,12 +433,19 @@ impl<'a> Styles<'a> {
     }
 
     /// Cuts `range`, in a line starting at `line_start`, wherever the style changes.
-    fn pieces(&self, line_start: usize, range: std::ops::Range<usize>) -> Vec<(usize, std::ops::Range<usize>)> {
+    fn pieces(
+        &self,
+        line_start: usize,
+        range: std::ops::Range<usize>,
+    ) -> Vec<(usize, std::ops::Range<usize>)> {
         let mut out = Vec::new();
         let mut at = range.start;
         while at < range.end {
             let style = self.at(line_start + at);
-            let end = self.starts.get(style + 1).map_or(range.end, |&next| (next - line_start).min(range.end));
+            let end = self
+                .starts
+                .get(style + 1)
+                .map_or(range.end, |&next| (next - line_start).min(range.end));
             out.push((style, at..end));
             at = end;
         }
@@ -390,7 +458,11 @@ impl<'a> Styles<'a> {
         let mut metrics: Option<LineMetrics> = None;
         for style in self.at(range.start)..=last {
             let scaled = self.faces[style].primary.1.as_scaled(self.px[style]);
-            let here = LineMetrics { ascent: scaled.ascent(), descent: scaled.descent(), line_gap: scaled.line_gap() };
+            let here = LineMetrics {
+                ascent: scaled.ascent(),
+                descent: scaled.descent(),
+                line_gap: scaled.line_gap(),
+            };
             metrics = Some(match metrics {
                 None => here,
                 Some(m) => LineMetrics {
@@ -400,7 +472,11 @@ impl<'a> Styles<'a> {
                 },
             });
         }
-        metrics.unwrap_or(LineMetrics { ascent: 0.0, descent: 0.0, line_gap: 0.0 })
+        metrics.unwrap_or(LineMetrics {
+            ascent: 0.0,
+            descent: 0.0,
+            line_gap: 0.0,
+        })
     }
 }
 
@@ -410,7 +486,9 @@ const RECENT_LAYOUTS: usize = 256;
 
 impl std::fmt::Debug for FontLibrary {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("FontLibrary").field("fonts", &self.fonts.len()).finish()
+        f.debug_struct("FontLibrary")
+            .field("fonts", &self.fonts.len())
+            .finish()
     }
 }
 
@@ -460,7 +538,9 @@ impl FontLibrary {
         self.names.push(None);
         // `len` is bounded by how many fonts a process loads; the cast is unreachable in practice
         // and saturating is the honest answer rather than a panic in a renderer.
-        Ok(FontId(u32::try_from(self.fonts.len() - 1).unwrap_or(u32::MAX - 1)))
+        Ok(FontId(
+            u32::try_from(self.fonts.len() - 1).unwrap_or(u32::MAX - 1),
+        ))
     }
 
     /// Loads a face from bytes under `name` — a path, real or not, as a texture embedded in a game is
@@ -493,7 +573,9 @@ impl FontLibrary {
     /// find it. What makes `Renderer::default_font` portable: saved as `"default"`, not as the path
     /// of whichever system face this machine had.
     pub fn rename(&mut self, font: FontId, name: &str) {
-        let Some(slot) = self.names.get_mut(font.0 as usize) else { return };
+        let Some(slot) = self.names.get_mut(font.0 as usize) else {
+            return;
+        };
         if let Some(old) = slot.replace(name.to_string()) {
             if old != name {
                 self.aliases.insert(old, font);
@@ -537,7 +619,10 @@ impl FontLibrary {
     pub fn add_fallback(&mut self, font: FontId) {
         if self.face(font).is_some() && !self.fallbacks.contains(&font) {
             self.fallbacks.push(font);
-            self.recent.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+            self.recent
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear();
         }
     }
 
@@ -576,7 +661,13 @@ impl FontLibrary {
     /// it is not allowed even for one long word. `None`, or a width that is not finite and positive,
     /// wraps nothing.
     #[must_use]
-    pub fn layout_wrapped(&self, font: FontId, px: f32, text: &str, max_width: Option<f32>) -> Option<TextLayout> {
+    pub fn layout_wrapped(
+        &self,
+        font: FontId,
+        px: f32,
+        text: &str,
+        max_width: Option<f32>,
+    ) -> Option<TextLayout> {
         self.layout_styled(font, px, text, max_width, &[])
     }
 
@@ -598,23 +689,54 @@ impl FontLibrary {
     /// [`letter_spacing`](crate::components::Text::letter_spacing) and
     /// [`line_height`](crate::components::Text::line_height), lines broken past `wrap`.
     #[must_use]
-    pub fn layout_text(&self, text: &crate::components::Text, wrap: Option<f32>) -> Option<TextLayout> {
+    pub fn layout_text(
+        &self,
+        text: &crate::components::Text,
+        wrap: Option<f32>,
+    ) -> Option<TextLayout> {
         let runs = text.style_runs();
         let orientation = u8::from(text.vertical) + u8::from(text.vertical && text.upright);
-        self.laid_out(text.font, text.size_px, &text.content, wrap, &runs, orientation, Spacing { letter: text.letter_spacing, line: text.line_height, lines: text.max_lines })
+        self.laid_out(
+            text.font,
+            text.size_px,
+            &text.content,
+            wrap,
+            &runs,
+            orientation,
+            Spacing {
+                letter: text.letter_spacing,
+                line: text.line_height,
+                lines: text.max_lines,
+            },
+        )
     }
 
     /// Where a caret at each of `offsets` (bytes into `text.content`) stands once `text` is laid out in lines as
     /// [`layout_text`](Self::layout_text) lays it out, before alignment: what a text field draws its caret and
     /// its selection by. `None` for a font that is not loaded.
     #[must_use]
-    pub fn caret_stops(&self, text: &crate::components::Text, wrap: Option<f32>, offsets: &[usize]) -> Option<Vec<CaretStop>> {
+    pub fn caret_stops(
+        &self,
+        text: &crate::components::Text,
+        wrap: Option<f32>,
+        offsets: &[usize],
+    ) -> Option<Vec<CaretStop>> {
         let faces = Faces::new(self, text.font)?;
-        let mut styles = Styles::single(faces, text.size_px).with_runs(self, &text.content, &text.style_runs());
-        styles.spacing = if text.letter_spacing.is_finite() { text.letter_spacing } else { 0.0 };
+        let mut styles =
+            Styles::single(faces, text.size_px).with_runs(self, &text.content, &text.style_runs());
+        styles.spacing = if text.letter_spacing.is_finite() {
+            text.letter_spacing
+        } else {
+            0.0
+        };
         styles.line_height = text.line_height.filter(|l| l.is_finite() && *l >= 0.0);
         styles.max_lines = text.max_lines.filter(|n| *n > 0);
-        Some(caret_stops(&styles, &text.content, wrap.filter(|w| w.is_finite() && *w > 0.0), offsets))
+        Some(caret_stops(
+            &styles,
+            &text.content,
+            wrap.filter(|w| w.is_finite() && *w > 0.0),
+            offsets,
+        ))
     }
 
     /// Text in columns, as Chinese, Japanese and Korean can be set: each line top to bottom, breaking past
@@ -664,8 +786,20 @@ impl FontLibrary {
         let max_width = max_width.filter(|w| w.is_finite() && *w > 0.0);
         let bits = runs.iter().map(StyleRun::key).collect();
         let line = spacing.line.filter(|l| l.is_finite() && *l >= 0.0);
-        let key = (font.0, px.to_bits(), max_width.map(f32::to_bits), bits, orientation, spacing.letter.to_bits(), line.map(f32::to_bits), spacing.lines);
-        let mut recent = self.recent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let key = (
+            font.0,
+            px.to_bits(),
+            max_width.map(f32::to_bits),
+            bits,
+            orientation,
+            spacing.letter.to_bits(),
+            line.map(f32::to_bits),
+            spacing.lines,
+        );
+        let mut recent = self
+            .recent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let same_style = recent.entry(key).or_default();
         if let Some(found) = same_style.get(text) {
             return Some(found.clone());
@@ -673,7 +807,11 @@ impl FontLibrary {
         let mut styles = Styles::single(faces, px).with_runs(self, text, runs);
         styles.vertical = orientation != 0;
         styles.upright = orientation == 2;
-        styles.spacing = if spacing.letter.is_finite() { spacing.letter } else { 0.0 };
+        styles.spacing = if spacing.letter.is_finite() {
+            spacing.letter
+        } else {
+            0.0
+        };
         styles.line_height = line;
         styles.max_lines = spacing.lines.filter(|n| *n > 0);
         let laid_out = layout(&styles, text, max_width);
@@ -709,7 +847,11 @@ impl<'a> Faces<'a> {
             .filter(|&&f| f != font)
             .filter_map(|&f| library.face(f).map(|face| (f, face)))
             .collect();
-        Some(Self { library, primary, chain })
+        Some(Self {
+            library,
+            primary,
+            chain,
+        })
     }
 
     /// The face that draws `c` and its glyph there: the text's own when it has one (glyph 0 is
@@ -740,7 +882,9 @@ impl<'a> Faces<'a> {
 
     /// Whether `font` has a glyph of its own for `c`.
     fn covers(&self, font: FontId, c: char) -> bool {
-        self.library.face(font).is_some_and(|face| face.glyph_id(c).0 != 0)
+        self.library
+            .face(font)
+            .is_some_and(|face| face.glyph_id(c).0 != 0)
     }
 }
 
@@ -766,9 +910,16 @@ fn break_opportunities(paragraph: &str) -> Vec<usize> {
 
 /// Breaks one `\n`-free paragraph into lines no wider than `max` — see
 /// [`FontLibrary::layout_wrapped`] for the rule.
-fn wrap_paragraph(styles: &Styles<'_>, paragraph: &str, paragraph_start: usize, max: f32, out: &mut Vec<String>) {
+fn wrap_paragraph(
+    styles: &Styles<'_>,
+    paragraph: &str,
+    paragraph_start: usize,
+    max: f32,
+    out: &mut Vec<String>,
+) {
     // The spaces a line breaks at hang off its end: they take no room and are not drawn.
-    let fits = |s: &str, at: usize| measure(styles, s.trim_end_matches(' '), paragraph_start + at) <= max;
+    let fits =
+        |s: &str, at: usize| measure(styles, s.trim_end_matches(' '), paragraph_start + at) <= max;
     let breaks = break_opportunities(paragraph);
     let mut start = 0;
     let mut next = 0; // the first opportunity past `start`
@@ -819,7 +970,10 @@ fn wrap_paragraph(styles: &Styles<'_>, paragraph: &str, paragraph_start: usize, 
 /// Places `text`, breaking on `\n` and, given a width, wherever a line would exceed it. The library-free
 /// half, so it can be tested against a face directly.
 fn layout(styles: &Styles<'_>, text: &str, max_width: Option<f32>) -> TextLayout {
-    let mut out = TextLayout { lines: 1, ..Default::default() };
+    let mut out = TextLayout {
+        lines: 1,
+        ..Default::default()
+    };
     let mut widest: f32 = 0.0;
     let lines = split_lines(styles, text, max_width);
     lay_lines(styles, text, &lines, &mut out, &mut widest);
@@ -827,7 +981,11 @@ fn layout(styles: &Styles<'_>, text: &str, max_width: Option<f32>) -> TextLayout
 }
 
 /// A line of [`split_lines`]: its text, its paragraph's direction and where it starts in the text.
-type Line<'t> = (std::borrow::Cow<'t, str>, Option<unicode_bidi::Level>, usize);
+type Line<'t> = (
+    std::borrow::Cow<'t, str>,
+    Option<unicode_bidi::Level>,
+    usize,
+);
 
 /// `text` cut into the lines [`layout`] places: at each `\n` and, given a width, wherever a line would
 /// exceed it; at most `max_lines`.
@@ -847,7 +1005,9 @@ fn split_lines<'t>(styles: &Styles<'_>, text: &'t str, max_width: Option<f32>) -
                 // it broke at between them.
                 let mut cursor = 0;
                 for line in cut {
-                    let at = paragraph[cursor..].find(line.as_str()).map_or(cursor, |i| cursor + i);
+                    let at = paragraph[cursor..]
+                        .find(line.as_str())
+                        .map_or(cursor, |i| cursor + i);
                     cursor = at + line.len();
                     lines.push((std::borrow::Cow::Owned(line), level, paragraph_start + at));
                 }
@@ -863,7 +1023,11 @@ fn split_lines<'t>(styles: &Styles<'_>, text: &'t str, max_width: Option<f32>) -
                 // One line (`text-overflow: ellipsis`): as much of the paragraph as fits, inside a word. More
                 // (`-webkit-line-clamp`): the line as it wrapped, then the "…", shortened only if it must be.
                 let end = text[*start..].find('\n').map_or(text.len(), |i| *start + i);
-                let rest = if n == 1 { &text[*start..end] } else { &text[*start..*start + line.len()] };
+                let rest = if n == 1 {
+                    &text[*start..end]
+                } else {
+                    &text[*start..*start + line.len()]
+                };
                 let mut cut = 0;
                 for (i, c) in rest.char_indices() {
                     let next = i + c.len_utf8();
@@ -882,14 +1046,21 @@ fn split_lines<'t>(styles: &Styles<'_>, text: &'t str, max_width: Option<f32>) -
 
 /// The line height [`layout`] gives the line starting at `at`: the text's own, or its faces'.
 fn line_height_at(styles: &Styles<'_>, at: std::ops::Range<usize>) -> f32 {
-    styles.line_height.unwrap_or(styles.metrics(at).line_height())
+    styles
+        .line_height
+        .unwrap_or(styles.metrics(at).line_height())
 }
 
 /// Where a caret at each of `offsets` (bytes into `text`) stands in `text` laid out as [`layout`] lays it out
 /// in lines: its line, `x` from the line's start, and the top and height of the line's glyph box (its faces'
 /// ascent to descent, inside a taller set line height as CSS's half-leading puts it) — how tall a browser
 /// draws a caret and a selection. An offset inside the spaces a wrapped line broke at stands at that line's end.
-fn caret_stops(styles: &Styles<'_>, text: &str, max_width: Option<f32>, offsets: &[usize]) -> Vec<CaretStop> {
+fn caret_stops(
+    styles: &Styles<'_>,
+    text: &str,
+    max_width: Option<f32>,
+    offsets: &[usize],
+) -> Vec<CaretStop> {
     let lines = split_lines(styles, text, max_width);
     let mut tops = Vec::with_capacity(lines.len());
     let mut top = 0.0;
@@ -897,7 +1068,11 @@ fn caret_stops(styles: &Styles<'_>, text: &str, max_width: Option<f32>, offsets:
         let m = styles.metrics(*at..at + line.len());
         let h = line_height_at(styles, *at..at + line.len());
         let glyphs = m.ascent - m.descent;
-        let lead = if styles.line_height.is_some() { (h - glyphs) / 2.0 } else { 0.0 };
+        let lead = if styles.line_height.is_some() {
+            (h - glyphs) / 2.0
+        } else {
+            0.0
+        };
         tops.push((top + lead, glyphs));
         top += h;
     }
@@ -913,7 +1088,16 @@ fn caret_stops(styles: &Styles<'_>, text: &str, max_width: Option<f32>, offsets:
                 k -= 1;
             }
             let (line_top, height) = tops[i];
-            CaretStop { line: i as u32, x: if k == 0 { 0.0 } else { measure(styles, &line[..k], *at) }, top: line_top, height }
+            CaretStop {
+                line: i as u32,
+                x: if k == 0 {
+                    0.0
+                } else {
+                    measure(styles, &line[..k], *at)
+                },
+                top: line_top,
+                height,
+            }
         })
         .collect()
 }
@@ -933,14 +1117,23 @@ pub struct CaretStop {
 }
 
 /// Places `lines` of `text` into `out` ([`layout`]'s second half).
-fn lay_lines(styles: &Styles<'_>, text: &str, lines: &[Line<'_>], out: &mut TextLayout, widest: &mut f32) {
+fn lay_lines(
+    styles: &Styles<'_>,
+    text: &str,
+    lines: &[Line<'_>],
+    out: &mut TextLayout,
+    widest: &mut f32,
+) {
     let mut top = 0.0;
     // Columns are laid out from the right, so the box's width comes first.
     // A set line height is the line's; the glyphs keep their ascent and descent, centred in it (CSS's
     // half-leading).
     let line_height = |m: LineMetrics| styles.line_height.unwrap_or(m.line_height());
     let columns: f32 = if styles.vertical {
-        lines.iter().map(|(line, _, at)| line_height(styles.metrics(*at..at + line.len()))).sum()
+        lines
+            .iter()
+            .map(|(line, _, at)| line_height(styles.metrics(*at..at + line.len())))
+            .sum()
     } else {
         0.0
     };
@@ -948,7 +1141,11 @@ fn lay_lines(styles: &Styles<'_>, text: &str, lines: &[Line<'_>], out: &mut Text
         // Line height is the faces' the text asked for, whatever a fallback glyph would want.
         let metrics = styles.metrics(*line_start..line_start + line.len());
         let height = line_height(metrics);
-        let lead = if styles.line_height.is_some() { (height - (metrics.ascent - metrics.descent)) / 2.0 } else { 0.0 };
+        let lead = if styles.line_height.is_some() {
+            (height - (metrics.ascent - metrics.descent)) / 2.0
+        } else {
+            0.0
+        };
         let (pen_x, pen_y) = if styles.vertical {
             (columns - top - height / 2.0, 0.0)
         } else {
@@ -960,7 +1157,10 @@ fn lay_lines(styles: &Styles<'_>, text: &str, lines: &[Line<'_>], out: &mut Text
             // A glyph with no outline — a space, or a codepoint this face does not cover — still
             // advanced the pen and rasterises to nothing. Keeping it out of `glyphs` is what lets
             // every consumer treat the list as "things to draw".
-            let drawn = styles.faces[0].library.face(g.font).is_some_and(|face| face.outline(ab_glyph::GlyphId(g.glyph)).is_some());
+            let drawn = styles.faces[0]
+                .library
+                .face(g.font)
+                .is_some_and(|face| face.outline(ab_glyph::GlyphId(g.glyph)).is_some());
             if drawn {
                 out.glyphs.push(PositionedGlyph {
                     font: g.font,
@@ -976,15 +1176,30 @@ fn lay_lines(styles: &Styles<'_>, text: &str, lines: &[Line<'_>], out: &mut Text
         }
         for &(style, x0, x1) in &shaped.boxes {
             let m = styles.metrics(styles.span_of(style, text.len()));
-            out.boxes.push(LaidBox { start: styles.starts[style] as u32, line: line_index as u32, x0: pen_x + x0, x1: pen_x + x1, top: pen_y - m.ascent, bottom: pen_y - m.descent });
+            out.boxes.push(LaidBox {
+                start: styles.starts[style] as u32,
+                line: line_index as u32,
+                x0: pen_x + x0,
+                x1: pen_x + x1,
+                top: pen_y - m.ascent,
+                bottom: pen_y - m.descent,
+            });
         }
         *widest = widest.max(shaped.width);
         // `align` moves a line by what it lacks of the box's width, and a column lacks nothing.
-        out.line_widths.push(if styles.vertical { columns } else { shaped.width });
+        out.line_widths.push(if styles.vertical {
+            columns
+        } else {
+            shaped.width
+        });
         out.line_rtl.push(shaped.rtl);
         out.lines = u32::try_from(line_index + 1).unwrap_or(u32::MAX);
     }
-    (out.width, out.height) = if styles.vertical { (columns, *widest) } else { (*widest, top) };
+    (out.width, out.height) = if styles.vertical {
+        (columns, *widest)
+    } else {
+        (*widest, top)
+    };
 }
 
 /// Where one rasterised glyph sits in the atlas, and how to place it against a pen position.
@@ -1061,7 +1276,12 @@ struct ShelfPacker {
 
 impl ShelfPacker {
     fn new(size: u32) -> Self {
-        Self { size, cursor_x: GLYPH_PADDING, shelf_y: GLYPH_PADDING, shelf_h: 0 }
+        Self {
+            size,
+            cursor_x: GLYPH_PADDING,
+            shelf_y: GLYPH_PADDING,
+            shelf_h: 0,
+        }
     }
 
     /// Reserves a `w`×`h` box, starting a new shelf when the current one runs out of width.
@@ -1134,7 +1354,11 @@ impl GlyphAtlas {
         let size = size.max(64);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Glyph Atlas"),
-            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1186,8 +1410,14 @@ impl GlyphAtlas {
             label: Some("Glyph Atlas Bind Group"),
             layout: &layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
             ],
         });
         let mut packer = ShelfPacker::new(size);
@@ -1218,8 +1448,14 @@ impl GlyphAtlas {
     /// Reserves and uploads the fully-opaque patch. `SOLID` is larger than the one texel a solid quad needs:
     /// the UV addresses the middle of it, so a linear sampler at any scale stays inside the patch instead of
     /// blending in whatever glyph was packed beside it.
-    fn pack_solid(packer: &mut ShelfPacker, queue: &wgpu::Queue, texture: &wgpu::Texture) -> (u32, u32) {
-        let (sx, sy) = packer.reserve(SOLID, SOLID).expect("an atlas is at least 64 px and the solid patch is 4");
+    fn pack_solid(
+        packer: &mut ShelfPacker,
+        queue: &wgpu::Queue,
+        texture: &wgpu::Texture,
+    ) -> (u32, u32) {
+        let (sx, sy) = packer
+            .reserve(SOLID, SOLID)
+            .expect("an atlas is at least 64 px and the solid patch is 4");
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture,
@@ -1228,8 +1464,16 @@ impl GlyphAtlas {
                 aspect: wgpu::TextureAspect::All,
             },
             &[0xFF; (SOLID * SOLID) as usize],
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SOLID), rows_per_image: Some(SOLID) },
-            wgpu::Extent3d { width: SOLID, height: SOLID, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(SOLID),
+                rows_per_image: Some(SOLID),
+            },
+            wgpu::Extent3d {
+                width: SOLID,
+                height: SOLID,
+                depth_or_array_layers: 1,
+            },
         );
         (sx, sy)
     }
@@ -1251,8 +1495,16 @@ impl GlyphAtlas {
                 aspect: wgpu::TextureAspect::All,
             },
             &vec![0u8; (n * n) as usize],
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n), rows_per_image: Some(n) },
-            wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(n),
+                rows_per_image: Some(n),
+            },
+            wgpu::Extent3d {
+                width: n,
+                height: n,
+                depth_or_array_layers: 1,
+            },
         );
         self.packer = ShelfPacker::new(n);
         let at = Self::pack_solid(&mut self.packer, queue, &self.texture);
@@ -1343,14 +1595,22 @@ impl GlyphAtlas {
         glyph: u16,
         px: f32,
     ) -> Option<GlyphEntry> {
-        let key = GlyphKey { font: font.0, glyph, px: raster_px(px) };
+        let key = GlyphKey {
+            font: font.0,
+            glyph,
+            px: raster_px(px),
+        };
         // (a size rasterised a step up is drawn scaled down to the size asked for; below 32 px the two are one)
         let k = px.round().max(1.0) / key.px as f32;
         let drawn = |e: GlyphEntry| {
             if k == 1.0 {
                 e
             } else {
-                GlyphEntry { size: [e.size[0] * k, e.size[1] * k], offset: [e.offset[0] * k, e.offset[1] * k], ..e }
+                GlyphEntry {
+                    size: [e.size[0] * k, e.size[1] * k],
+                    offset: [e.offset[0] * k, e.offset[1] * k],
+                    ..e
+                }
             }
         };
         if let Some(entry) = self.entries.get(&key) {
@@ -1380,7 +1640,11 @@ impl GlyphAtlas {
                     "[Text] glyph atlas is full; it starts over at the next frame"
                 );
             } else {
-                tracing::debug!(restarts = self.restarts, packed = self.entries.len(), "[Text] glyph atlas is full again");
+                tracing::debug!(
+                    restarts = self.restarts,
+                    packed = self.entries.len(),
+                    "[Text] glyph atlas is full again"
+                );
             }
             return None;
         };
@@ -1406,12 +1670,21 @@ impl GlyphAtlas {
                 bytes_per_row: Some(w),
                 rows_per_image: Some(h),
             },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
 
         let s = self.packer.size as f32;
         let entry = GlyphEntry {
-            uv: [x as f32 / s, y as f32 / s, (x + w) as f32 / s, (y + h) as f32 / s],
+            uv: [
+                x as f32 / s,
+                y as f32 / s,
+                (x + w) as f32 / s,
+                (y + h) as f32 / s,
+            ],
             size: [w as f32, h as f32],
             // `px_bounds` is in ab_glyph's coordinates: y grows DOWN and the origin is the
             // baseline, which is already the convention `PositionedGlyph` uses. So this is the
@@ -1422,7 +1695,6 @@ impl GlyphAtlas {
         self.entries.insert(key, entry);
         Some(drawn(entry))
     }
-
 }
 
 #[cfg(test)]
@@ -1430,14 +1702,25 @@ mod tests {
     /// The bundled Noto Sans, then the Arabic and Devanagari test faces.
     fn shaping_faces() -> (FontLibrary, FontId, FontId, FontId) {
         let mut lib = FontLibrary::new();
-        let latin = lib.load(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf").to_vec()).expect("Noto Sans");
-        let arabic = lib.load(include_bytes!("fixtures/noto-sans-arabic-subset.ttf").to_vec()).expect("Arabic");
-        let deva = lib.load(include_bytes!("fixtures/noto-sans-devanagari-subset.ttf").to_vec()).expect("Devanagari");
+        let latin = lib
+            .load(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf").to_vec())
+            .expect("Noto Sans");
+        let arabic = lib
+            .load(include_bytes!("fixtures/noto-sans-arabic-subset.ttf").to_vec())
+            .expect("Arabic");
+        let deva = lib
+            .load(include_bytes!("fixtures/noto-sans-devanagari-subset.ttf").to_vec())
+            .expect("Devanagari");
         (lib, latin, arabic, deva)
     }
 
     fn glyph_ids(lib: &FontLibrary, font: FontId, text: &str) -> Vec<u16> {
-        lib.layout(font, 32.0, text).expect("laid out").glyphs.iter().map(|g| g.glyph).collect()
+        lib.layout(font, 32.0, text)
+            .expect("laid out")
+            .glyphs
+            .iter()
+            .map(|g| g.glyph)
+            .collect()
     }
 
     /// **Arabic letters join, and the first one read is the rightmost.** س has one form alone and
@@ -1449,9 +1732,17 @@ mod tests {
         let spaced = glyph_ids(&lib, arabic, "س ل ا م");
         let joined = glyph_ids(&lib, arabic, "سلام");
         assert_eq!(spaced.len(), 4);
-        assert_eq!(*spaced.last().expect("four"), alone, "read first, so drawn last from the left");
+        assert_eq!(
+            *spaced.last().expect("four"),
+            alone,
+            "read first, so drawn last from the left"
+        );
         assert_eq!(joined.len(), 4);
-        assert_ne!(*joined.last().expect("four"), alone, "the word's first letter takes its initial form");
+        assert_ne!(
+            *joined.last().expect("four"),
+            alone,
+            "the word's first letter takes its initial form"
+        );
     }
 
     /// **Devanagari reorders and forms conjuncts.** The vowel ि is typed after क and drawn before it,
@@ -1473,11 +1764,22 @@ mod tests {
         let (lib, latin, _, _) = shaping_faces();
         let faces = Faces::new(&lib, latin).expect("a face");
         let cut = |text: &str| -> Vec<String> {
-            shape::itemize_for_test(&faces, text).into_iter().map(|r| text[r].to_string()).collect()
+            shape::itemize_for_test(&faces, text)
+                .into_iter()
+                .map(|r| text[r].to_string())
+                .collect()
         };
         assert_eq!(cut("abc, где"), ["abc, ", "где"]);
-        assert_eq!(cut("12 abc"), ["12 abc"], "digits take the script that follows them");
-        assert_eq!(cut("12 "), ["12 "], "a run with no script at all is still one run");
+        assert_eq!(
+            cut("12 abc"),
+            ["12 abc"],
+            "digits take the script that follows them"
+        );
+        assert_eq!(
+            cut("12 "),
+            ["12 "],
+            "a run with no script at all is still one run"
+        );
     }
 
     /// **The paragraph's first strong letter sets the direction.** Latin first: Latin on the left,
@@ -1488,20 +1790,47 @@ mod tests {
         lib.add_fallback(arabic);
         let mean_x = |text: &str, font: FontId| {
             let l = lib.layout(latin, 32.0, text).expect("laid out");
-            let xs: Vec<f32> = l.glyphs.iter().filter(|g| g.font == font).map(|g| g.x).collect();
+            let xs: Vec<f32> = l
+                .glyphs
+                .iter()
+                .filter(|g| g.font == font)
+                .map(|g| g.x)
+                .collect();
             assert!(!xs.is_empty(), "{text}: no glyph from that face");
             xs.iter().sum::<f32>() / xs.len() as f32
         };
-        assert!(mean_x("abc سلام", latin) < mean_x("abc سلام", arabic), "left-to-right paragraph");
-        assert!(mean_x("سلام abc", latin) < mean_x("سلام abc", arabic), "right-to-left paragraph");
+        assert!(
+            mean_x("abc سلام", latin) < mean_x("abc سلام", arabic),
+            "left-to-right paragraph"
+        );
+        assert!(
+            mean_x("سلام abc", latin) < mean_x("سلام abc", arabic),
+            "right-to-left paragraph"
+        );
         // The Latin word is read first in the first string and second in the other, and in both it
         // ends up on the left. Reading order tells them apart only with three pieces.
         let first = lib.layout(latin, 32.0, "سلام abc سلام").expect("laid out");
-        let arabic_xs: Vec<f32> = first.glyphs.iter().filter(|g| g.font == arabic).map(|g| g.x).collect();
-        let latin_xs: Vec<f32> = first.glyphs.iter().filter(|g| g.font == latin).map(|g| g.x).collect();
+        let arabic_xs: Vec<f32> = first
+            .glyphs
+            .iter()
+            .filter(|g| g.font == arabic)
+            .map(|g| g.x)
+            .collect();
+        let latin_xs: Vec<f32> = first
+            .glyphs
+            .iter()
+            .filter(|g| g.font == latin)
+            .map(|g| g.x)
+            .collect();
         let (lo, hi) = (latin_xs[0], latin_xs[latin_xs.len() - 1]);
-        assert!(arabic_xs.iter().any(|x| *x < lo) && arabic_xs.iter().any(|x| *x > hi), "abc stays between the two words");
-        assert!(latin_xs.windows(2).all(|w| w[0] < w[1]), "abc still reads left to right inside");
+        assert!(
+            arabic_xs.iter().any(|x| *x < lo) && arabic_xs.iter().any(|x| *x > hi),
+            "abc stays between the two words"
+        );
+        assert!(
+            latin_xs.windows(2).all(|w| w[0] < w[1]),
+            "abc still reads left to right inside"
+        );
     }
 
     /// **Inside a right-to-left run the pieces are reversed too.** The Arabic face has no space, so
@@ -1513,7 +1842,11 @@ mod tests {
         lib.add_fallback(arabic);
         let second_word = glyph_ids(&lib, arabic, "مرحبا");
         let both = glyph_ids(&lib, latin, "سلام مرحبا");
-        assert_eq!(both[..second_word.len()], second_word[..], "the word read second comes first from the left");
+        assert_eq!(
+            both[..second_word.len()],
+            second_word[..],
+            "the word read second comes first from the left"
+        );
     }
 
     /// **A mark goes where the face's `GPOS` says.** Above a capital that is higher than the mark was
@@ -1522,8 +1855,17 @@ mod tests {
     fn a_mark_is_lifted_over_a_tall_letter() {
         let (lib, latin, _, _) = shaping_faces();
         let l = lib.layout(latin, 32.0, "Q\u{301}").expect("laid out");
-        assert_eq!(l.glyphs.len(), 2, "no precomposed Q with an acute, so a letter and a mark");
-        assert!(l.glyphs[1].y < l.glyphs[0].y - 1.0, "mark at {}, letter at {}", l.glyphs[1].y, l.glyphs[0].y);
+        assert_eq!(
+            l.glyphs.len(),
+            2,
+            "no precomposed Q with an acute, so a letter and a mark"
+        );
+        assert!(
+            l.glyphs[1].y < l.glyphs[0].y - 1.0,
+            "mark at {}, letter at {}",
+            l.glyphs[1].y,
+            l.glyphs[0].y
+        );
     }
 
     /// **A wrapped line keeps its paragraph's direction**, even when it starts with a Latin word and
@@ -1534,11 +1876,27 @@ mod tests {
         lib.add_fallback(arabic);
         let wide = |s: &str| lib.layout(latin, 32.0, s).expect("laid out").width;
         let width = wide("abc سلام").max(wide("سلام سلام")) + 2.0;
-        let l = lib.layout_wrapped(latin, 32.0, "سلام سلام abc سلام", Some(width)).expect("laid out");
+        let l = lib
+            .layout_wrapped(latin, 32.0, "سلام سلام abc سلام", Some(width))
+            .expect("laid out");
         assert_eq!(l.lines, 2);
-        let on_second = |font: FontId| l.glyphs.iter().filter(|g| g.line == 1 && g.font == font).map(|g| g.x).sum::<f32>();
-        let count = |font: FontId| l.glyphs.iter().filter(|g| g.line == 1 && g.font == font).count() as f32;
-        assert!(on_second(latin) / count(latin) > on_second(arabic) / count(arabic), "read first, so on the right");
+        let on_second = |font: FontId| {
+            l.glyphs
+                .iter()
+                .filter(|g| g.line == 1 && g.font == font)
+                .map(|g| g.x)
+                .sum::<f32>()
+        };
+        let count = |font: FontId| {
+            l.glyphs
+                .iter()
+                .filter(|g| g.line == 1 && g.font == font)
+                .count() as f32
+        };
+        assert!(
+            on_second(latin) / count(latin) > on_second(arabic) / count(arabic),
+            "read first, so on the right"
+        );
     }
 
     /// **Kerning comes from `GPOS`.** Noto Sans has no `kern` table, so the engine drew it unkerned
@@ -1547,14 +1905,23 @@ mod tests {
     fn a_face_with_only_gpos_kerning_is_kerned() {
         let (lib, latin, _, _) = shaping_faces();
         let width = |s: &str| lib.layout(latin, 32.0, s).expect("laid out").width;
-        assert!(width("AV") < width("A") + width("V") - 0.5, "AV {} against {} + {}", width("AV"), width("A"), width("V"));
+        assert!(
+            width("AV") < width("A") + width("V") - 0.5,
+            "AV {} against {} + {}",
+            width("AV"),
+            width("A"),
+            width("V")
+        );
     }
 
     /// **A base letter and its combining mark compose**, rather than the mark landing after the letter.
     #[test]
     fn a_combining_mark_composes_with_its_letter() {
         let (lib, latin, _, _) = shaping_faces();
-        assert_eq!(glyph_ids(&lib, latin, "e\u{301}"), glyph_ids(&lib, latin, "é"));
+        assert_eq!(
+            glyph_ids(&lib, latin, "e\u{301}"),
+            glyph_ids(&lib, latin, "é")
+        );
     }
 
     /// **Latin text has no ligatures**: Noto Sans's `fi` hides the dot that tells i from dotless i.
@@ -1576,9 +1943,17 @@ mod tests {
         lib.add_fallback(arabic);
         let l = lib.layout(latin, 40.0, "Aس").expect("laid out");
         let em = |g: &PositionedGlyph| g.px / em_height(lib.face(g.font).expect("a face"));
-        assert_eq!(l.glyphs[0].px, 40.0, "the text's own face keeps the size asked for");
+        assert_eq!(
+            l.glyphs[0].px, 40.0,
+            "the text's own face keeps the size asked for"
+        );
         assert_eq!(l.glyphs[1].font, arabic);
-        assert!((em(&l.glyphs[0]) - em(&l.glyphs[1])).abs() < 0.01, "{} against {}", em(&l.glyphs[0]), em(&l.glyphs[1]));
+        assert!(
+            (em(&l.glyphs[0]) - em(&l.glyphs[1])).abs() < 0.01,
+            "{} against {}",
+            em(&l.glyphs[0]),
+            em(&l.glyphs[1])
+        );
         // The Arabic face on its own at that size gives the advance the fallback was given.
         let alone = lib.layout(arabic, l.glyphs[1].px, "س").expect("laid out");
         assert!((l.width - l.glyphs[1].x - alone.width).abs() < 0.01);
@@ -1590,17 +1965,34 @@ mod tests {
     fn a_glyph_knows_where_in_the_text_it_came_from() {
         let (mut lib, latin, arabic, _) = shaping_faces();
         let clusters = |l: &TextLayout| l.glyphs.iter().map(|g| g.cluster).collect::<Vec<_>>();
-        assert_eq!(clusters(&lib.layout(latin, 32.0, "ab\ncd").expect("laid out")), [0, 1, 3, 4]);
-        assert_eq!(clusters(&lib.layout(latin, 32.0, "şğa").expect("laid out")), [0, 2, 4], "bytes, not characters");
+        assert_eq!(
+            clusters(&lib.layout(latin, 32.0, "ab\ncd").expect("laid out")),
+            [0, 1, 3, 4]
+        );
+        assert_eq!(
+            clusters(&lib.layout(latin, 32.0, "şğa").expect("laid out")),
+            [0, 2, 4],
+            "bytes, not characters"
+        );
 
         let word = lib.layout(latin, 32.0, "kelime").expect("laid out").width;
-        let wrapped = lib.layout_wrapped(latin, 32.0, "iki kelime", Some(word + 2.0)).expect("laid out");
+        let wrapped = lib
+            .layout_wrapped(latin, 32.0, "iki kelime", Some(word + 2.0))
+            .expect("laid out");
         assert_eq!(wrapped.lines, 2);
-        assert_eq!(clusters(&wrapped), [0, 1, 2, 4, 5, 6, 7, 8, 9], "the second line starts after the space");
+        assert_eq!(
+            clusters(&wrapped),
+            [0, 1, 2, 4, 5, 6, 7, 8, 9],
+            "the second line starts after the space"
+        );
 
         lib.add_fallback(arabic);
         let rtl = lib.layout(arabic, 32.0, "س ل").expect("laid out");
-        assert_eq!(clusters(&rtl), [3, 0], "the letter read second is drawn first from the left");
+        assert_eq!(
+            clusters(&rtl),
+            [3, 0],
+            "the letter read second is drawn first from the left"
+        );
     }
 
     /// **A right-to-left paragraph starts on the right.** Each line of it is flush with the right edge
@@ -1609,20 +2001,41 @@ mod tests {
     fn align_start_puts_each_line_on_the_side_it_starts_on() {
         let (mut lib, latin, arabic, _) = shaping_faces();
         lib.add_fallback(arabic);
-        let mut l = lib.layout(latin, 32.0, "سلام\niki kelime uzun").expect("laid out");
+        let mut l = lib
+            .layout(latin, 32.0, "سلام\niki kelime uzun")
+            .expect("laid out");
         assert_eq!(l.line_rtl, [true, false]);
         let before: Vec<f32> = l.glyphs.iter().map(|g| g.x).collect();
         l.align_start();
-        let moved = l.glyphs.iter().zip(&before).filter(|(g, _)| g.line == 0).map(|(g, b)| g.x - b).next().expect("a glyph");
-        assert!((moved - (l.width - l.line_widths[0])).abs() < 1e-3, "the Arabic line moved {moved}");
-        assert!(l.glyphs.iter().zip(&before).filter(|(g, _)| g.line == 1).all(|(g, b)| g.x == *b), "the Latin line stayed");
+        let moved = l
+            .glyphs
+            .iter()
+            .zip(&before)
+            .filter(|(g, _)| g.line == 0)
+            .map(|(g, b)| g.x - b)
+            .next()
+            .expect("a glyph");
+        assert!(
+            (moved - (l.width - l.line_widths[0])).abs() < 1e-3,
+            "the Arabic line moved {moved}"
+        );
+        assert!(
+            l.glyphs
+                .iter()
+                .zip(&before)
+                .filter(|(g, _)| g.line == 1)
+                .all(|(g, b)| g.x == *b),
+            "the Latin line stayed"
+        );
     }
 
     /// **Only Latin gives up `liga`.** Thai writes ฤๅ as one glyph, through that same feature.
     #[test]
     fn other_scripts_keep_their_ligatures() {
         let mut lib = FontLibrary::new();
-        let thai = lib.load(include_bytes!("fixtures/noto-sans-thai-subset.ttf").to_vec()).expect("Thai");
+        let thai = lib
+            .load(include_bytes!("fixtures/noto-sans-thai-subset.ttf").to_vec())
+            .expect("Thai");
         assert_eq!(glyph_ids(&lib, thai, "ฤๅ").len(), 1);
     }
 
@@ -1633,10 +2046,17 @@ mod tests {
         let (mut lib, latin, arabic, _) = shaping_faces();
         let before = lib.layout(latin, 32.0, "سلام").expect("laid out");
         assert!(before.glyphs.iter().all(|g| g.font == latin));
-        assert_eq!(lib.layout(latin, 32.0, "سلام").expect("laid out"), before, "remembered, and the same");
+        assert_eq!(
+            lib.layout(latin, 32.0, "سلام").expect("laid out"),
+            before,
+            "remembered, and the same"
+        );
         lib.add_fallback(arabic);
         let after = lib.layout(latin, 32.0, "سلام").expect("laid out");
-        assert!(after.glyphs.iter().all(|g| g.font == arabic), "still the layout from before the fallback");
+        assert!(
+            after.glyphs.iter().all(|g| g.font == arabic),
+            "still the layout from before the fallback"
+        );
     }
 
     /// Each style remembers its own layouts: another size or width is another answer.
@@ -1647,7 +2067,9 @@ mod tests {
         let large = lib.layout(latin, 32.0, "iki kelime").expect("laid out");
         assert!(large.width > small.width * 1.5);
         let word = lib.layout(latin, 32.0, "kelime").expect("laid out").width;
-        let wrapped = lib.layout_wrapped(latin, 32.0, "iki kelime", Some(word + 2.0)).expect("laid out");
+        let wrapped = lib
+            .layout_wrapped(latin, 32.0, "iki kelime", Some(word + 2.0))
+            .expect("laid out");
         assert_eq!((large.lines, wrapped.lines), (1, 2));
     }
 
@@ -1662,7 +2084,6 @@ mod tests {
         assert!(recent.values().all(|m| m.len() <= RECENT_LAYOUTS));
     }
 
-
     /// A character the text's face lacks is drawn from the first fallback that has it, at the
     /// pen position the text's own advance gives; the text's own characters stay its own; with no
     /// chain nothing changes; unknown and repeated ids do not join the chain.
@@ -1672,10 +2093,19 @@ mod tests {
         let mut lib = FontLibrary::new();
         let a = lib.load(synthetic_face()).unwrap();
         let b = lib.load(synthetic_face_drawing('B')).unwrap();
-        let fonts = |l: &TextLayout| l.glyphs.iter().map(|g| (g.font, g.glyph)).collect::<Vec<_>>();
+        let fonts = |l: &TextLayout| {
+            l.glyphs
+                .iter()
+                .map(|g| (g.font, g.glyph))
+                .collect::<Vec<_>>()
+        };
 
         let before = lib.layout(a, 100.0, "AB").unwrap();
-        assert_eq!(fonts(&before), vec![(a, 1)], "without a chain the B is the face's missing glyph");
+        assert_eq!(
+            fonts(&before),
+            vec![(a, 1)],
+            "without a chain the B is the face's missing glyph"
+        );
 
         lib.add_fallback(FontId(99));
         lib.add_fallback(b);
@@ -1684,7 +2114,11 @@ mod tests {
         let after = lib.layout(a, 100.0, "AB").unwrap();
         assert_eq!(fonts(&after), vec![(a, 1), (b, 1)]);
         let step = f32::from(ADVANCE) / f32::from(EM) * 100.0;
-        assert!((after.glyphs[1].x - step).abs() < 1e-3, "{}", after.glyphs[1].x);
+        assert!(
+            (after.glyphs[1].x - step).abs() < 1e-3,
+            "{}",
+            after.glyphs[1].x
+        );
         assert_eq!(after.width, before.width, "the same advances either way");
         // The fallback's own face, used directly, does not fall back to itself — and the chain
         // holds nothing else, so its missing `A` stays missing.
@@ -1702,19 +2136,38 @@ mod tests {
     #[test]
     fn a_boxed_part_takes_room_and_is_cut_at_a_line_break() {
         let mut lib = FontLibrary::new();
-        let font = lib.load(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf").to_vec()).expect("Noto Sans");
+        let font = lib
+            .load(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf").to_vec())
+            .expect("Noto Sans");
         let text = "Press Ctrl now";
         let at = text.find("Ctrl").unwrap() as u32;
         let end = at + 4;
         let plain = lib.layout_styled(font, 20.0, text, None, &[]).unwrap();
-        let runs = [StyleRun::new(at, font, 20.0).boxed(2.0, 7.0), StyleRun::new(end, font, 20.0)];
+        let runs = [
+            StyleRun::new(at, font, 20.0).boxed(2.0, 7.0),
+            StyleRun::new(end, font, 20.0),
+        ];
         let boxed = lib.layout_styled(font, 20.0, text, None, &runs).unwrap();
-        assert!((boxed.width - plain.width - 18.0).abs() < 0.01, "{} → {}", plain.width, boxed.width);
+        assert!(
+            (boxed.width - plain.width - 18.0).abs() < 0.01,
+            "{} → {}",
+            plain.width,
+            boxed.width
+        );
         assert_eq!(boxed.boxes.len(), 1);
         let b = boxed.boxes[0];
-        let pre = lib.layout_styled(font, 20.0, "Press ", None, &[]).unwrap().width;
-        let ctrl = lib.layout_styled(font, 20.0, "Ctrl", None, &[]).unwrap().width;
-        assert!((b.x0 - (pre + 2.0)).abs() < 0.01 && (b.x1 - b.x0 - (ctrl + 14.0)).abs() < 0.01, "{b:?}");
+        let pre = lib
+            .layout_styled(font, 20.0, "Press ", None, &[])
+            .unwrap()
+            .width;
+        let ctrl = lib
+            .layout_styled(font, 20.0, "Ctrl", None, &[])
+            .unwrap()
+            .width;
+        assert!(
+            (b.x0 - (pre + 2.0)).abs() < 0.01 && (b.x1 - b.x0 - (ctrl + 14.0)).abs() < 0.01,
+            "{b:?}"
+        );
         // (down from the text's top, as the glyphs: the face's ascent above the baseline, its descent below)
         let base = boxed.glyphs[0].y;
         assert!(b.top < base && b.bottom > base && b.start == at, "{b:?}");
@@ -1724,21 +2177,49 @@ mod tests {
 
         // a part that wraps: two pieces, the room only at its outer ends
         let long = "aa bbbb cccc dd";
-        let (s, e) = (long.find("bbbb").unwrap() as u32, long.find(" dd").unwrap() as u32);
-        let runs = [StyleRun::new(s, font, 20.0).boxed(0.0, 10.0), StyleRun::new(e, font, 20.0)];
-        let w = lib.layout_styled(font, 20.0, "aa bbbb", None, &[]).unwrap().width + 12.0;
+        let (s, e) = (
+            long.find("bbbb").unwrap() as u32,
+            long.find(" dd").unwrap() as u32,
+        );
+        let runs = [
+            StyleRun::new(s, font, 20.0).boxed(0.0, 10.0),
+            StyleRun::new(e, font, 20.0),
+        ];
+        let w = lib
+            .layout_styled(font, 20.0, "aa bbbb", None, &[])
+            .unwrap()
+            .width
+            + 12.0;
         let wrapped = lib.layout_styled(font, 20.0, long, Some(w), &runs).unwrap();
-        assert!(wrapped.lines >= 2 && wrapped.boxes.len() == 2, "{:?}", wrapped.boxes);
+        assert!(
+            wrapped.lines >= 2 && wrapped.boxes.len() == 2,
+            "{:?}",
+            wrapped.boxes
+        );
         let (b0, b1) = (wrapped.boxes[0], wrapped.boxes[1]);
-        let bbbb = lib.layout_styled(font, 20.0, "bbbb", None, &[]).unwrap().width;
-        let cccc = lib.layout_styled(font, 20.0, "cccc", None, &[]).unwrap().width;
-        assert!((b0.x1 - b0.x0 - (10.0 + bbbb)).abs() < 1.0, "first piece: inset on the left only: {b0:?}");
-        assert!((b1.x0).abs() < 0.01 && (b1.x1 - (cccc + 10.0)).abs() < 0.01, "second piece starts the line, inset on the right: {b1:?}");
+        let bbbb = lib
+            .layout_styled(font, 20.0, "bbbb", None, &[])
+            .unwrap()
+            .width;
+        let cccc = lib
+            .layout_styled(font, 20.0, "cccc", None, &[])
+            .unwrap()
+            .width;
+        assert!(
+            (b0.x1 - b0.x0 - (10.0 + bbbb)).abs() < 1.0,
+            "first piece: inset on the left only: {b0:?}"
+        );
+        assert!(
+            (b1.x0).abs() < 0.01 && (b1.x1 - (cccc + 10.0)).abs() < 0.01,
+            "second piece starts the line, inset on the right: {b1:?}"
+        );
     }
 
     fn library() -> (FontLibrary, FontId) {
         let mut lib = FontLibrary::new();
-        let id = lib.load(synthetic_face()).expect("the synthetic face must parse");
+        let id = lib
+            .load(synthetic_face())
+            .expect("the synthetic face must parse");
         (lib, id)
     }
 
@@ -1754,27 +2235,48 @@ mod tests {
         let (lib, id) = library();
         let adv = ADVANCE as f32;
         let glyphs = (ASCENT - DESCENT) as f32;
-        let stops = |t: &crate::components::Text, wrap: Option<f32>, at: &[usize]| lib.caret_stops(t, wrap, at).unwrap();
+        let stops = |t: &crate::components::Text, wrap: Option<f32>, at: &[usize]| {
+            lib.caret_stops(t, wrap, at).unwrap()
+        };
         let t = crate::components::Text::screen("AA A ", id, PX, gizmo_math::Vec2::ZERO);
         let s = stops(&t, None, &[0, 2, 3, 5]);
         let xs: Vec<f32> = s.iter().map(|c| c.x).collect();
         for (got, want) in xs.iter().zip([0.0, 2.0 * adv, 3.0 * adv, 5.0 * adv]) {
             assert!((got - want).abs() < 0.5, "{xs:?}");
         }
-        assert!(s.iter().all(|c| c.line == 0 && c.top.abs() < 0.5 && (c.height - glyphs).abs() < 0.5), "{s:?}");
+        assert!(
+            s.iter()
+                .all(|c| c.line == 0 && c.top.abs() < 0.5 && (c.height - glyphs).abs() < 0.5),
+            "{s:?}"
+        );
         let t = crate::components::Text::screen("AA\nA", id, PX, gizmo_math::Vec2::ZERO);
         let s = stops(&t, None, &[2, 3, 4]);
         assert_eq!((s[0].line, s[1].line, s[2].line), (0, 1, 1));
-        assert!(s[1].x.abs() < 0.5 && (s[2].x - adv).abs() < 0.5 && s[1].top > glyphs, "{s:?}");
+        assert!(
+            s[1].x.abs() < 0.5 && (s[2].x - adv).abs() < 0.5 && s[1].top > glyphs,
+            "{s:?}"
+        );
         // ("AA AA" in three advances: the second "AA" wraps)
         let t = crate::components::Text::screen("AA AA", id, PX, gizmo_math::Vec2::ZERO);
         let s = stops(&t, Some(3.5 * adv), &[2, 3, 4]);
         assert_eq!((s[0].line, s[1].line, s[2].line), (0, 1, 1), "{s:?}");
         assert!(s[1].x.abs() < 0.5 && (s[2].x - adv).abs() < 0.5, "{s:?}");
-        let t = crate::components::Text::screen("A", id, PX, gizmo_math::Vec2::ZERO).with_line_height(2.0 * glyphs);
+        let t = crate::components::Text::screen("A", id, PX, gizmo_math::Vec2::ZERO)
+            .with_line_height(2.0 * glyphs);
         let s = stops(&t, None, &[0]);
-        assert!((s[0].top - glyphs / 2.0).abs() < 0.5 && (s[0].height - glyphs).abs() < 0.5, "half-leading: {s:?}");
-        assert!(stops(&crate::components::Text::screen("", id, PX, gizmo_math::Vec2::ZERO), None, &[0])[0].x == 0.0, "an empty field");
+        assert!(
+            (s[0].top - glyphs / 2.0).abs() < 0.5 && (s[0].height - glyphs).abs() < 0.5,
+            "half-leading: {s:?}"
+        );
+        assert!(
+            stops(
+                &crate::components::Text::screen("", id, PX, gizmo_math::Vec2::ZERO),
+                None,
+                &[0]
+            )[0]
+            .x == 0.0,
+            "an empty field"
+        );
     }
 
     #[test]
@@ -1782,9 +2284,20 @@ mod tests {
         let (lib, id) = library();
         let m = lib.metrics(id, PX).expect("metrics for a known id");
         // At a scale of exactly one em, a font unit is a pixel.
-        assert!((m.ascent - ASCENT as f32).abs() < 0.5, "ascent {} vs {ASCENT}", m.ascent);
-        assert!((m.descent - DESCENT as f32).abs() < 0.5, "descent {} vs {DESCENT}", m.descent);
-        assert!(m.line_height() > m.ascent, "line height must clear the ascent");
+        assert!(
+            (m.ascent - ASCENT as f32).abs() < 0.5,
+            "ascent {} vs {ASCENT}",
+            m.ascent
+        );
+        assert!(
+            (m.descent - DESCENT as f32).abs() < 0.5,
+            "descent {} vs {DESCENT}",
+            m.descent
+        );
+        assert!(
+            m.line_height() > m.ascent,
+            "line height must clear the ascent"
+        );
     }
 
     #[test]
@@ -1801,7 +2314,11 @@ mod tests {
         let two = lib.layout(id, PX, "AA").expect("layout");
         assert_eq!(one.glyphs.len(), 1);
         assert_eq!(two.glyphs.len(), 2);
-        assert!((two.glyphs[1].x - ADVANCE as f32).abs() < 0.5, "second glyph at {}", two.glyphs[1].x);
+        assert!(
+            (two.glyphs[1].x - ADVANCE as f32).abs() < 0.5,
+            "second glyph at {}",
+            two.glyphs[1].x
+        );
         assert!(
             (two.width - one.width - ADVANCE as f32).abs() < 0.5,
             "two glyphs are one advance wider than one: {} vs {}",
@@ -1819,7 +2336,11 @@ mod tests {
         let (lib, id) = library();
         let joined = lib.layout(id, PX, "AA").expect("layout");
         let spaced = lib.layout(id, PX, "A A").expect("layout");
-        assert_eq!(spaced.glyphs.len(), 2, "the space must not be in the draw list");
+        assert_eq!(
+            spaced.glyphs.len(),
+            2,
+            "the space must not be in the draw list"
+        );
         assert!(
             spaced.glyphs[1].x > joined.glyphs[1].x + 1.0,
             "the space did not advance the pen: {} vs {}",
@@ -1850,308 +2371,495 @@ mod tests {
     /// Words wrap at spaces; the box is as wide as the widest line and never wider than the width.
     /// Every advance is 600 px at this size, so each expectation is arithmetic.
     /// **A run has its own size.** Its glyphs are that size, its advances move the pen by that size, the line
-/// is as tall as the run and everything on the line sits on one baseline.
-#[test]
-fn a_run_in_another_size_scales_its_glyphs_and_makes_its_line_taller() {
-    let (lib, id) = library();
-    let plain = lib.layout(id, 20.0, "AAAA").unwrap();
-    let big = lib.layout(id, 40.0, "AA").unwrap();
-    let mixed = lib.layout_styled(id, 20.0, "AAAA", None, &[StyleRun::new(2, id, 40.0)]).unwrap();
+    /// is as tall as the run and everything on the line sits on one baseline.
+    #[test]
+    fn a_run_in_another_size_scales_its_glyphs_and_makes_its_line_taller() {
+        let (lib, id) = library();
+        let plain = lib.layout(id, 20.0, "AAAA").unwrap();
+        let big = lib.layout(id, 40.0, "AA").unwrap();
+        let mixed = lib
+            .layout_styled(id, 20.0, "AAAA", None, &[StyleRun::new(2, id, 40.0)])
+            .unwrap();
 
-    assert_eq!(mixed.glyphs.iter().map(|g| g.px).collect::<Vec<_>>(), [20.0, 20.0, 40.0, 40.0]);
-    let half = lib.layout(id, 20.0, "AA").unwrap().width;
-    assert_eq!(mixed.width, half + big.width, "each part advances at its own size");
-    assert_eq!(mixed.glyphs[2].x, half, "and the large part starts where the small one ended");
-    assert_eq!(mixed.height, big.height, "the line is as tall as what is tallest on it");
-    assert!(mixed.height > plain.height);
-    assert!(
-        mixed.glyphs.iter().all(|g| g.y == mixed.glyphs[0].y),
-        "one baseline: {:?}",
-        mixed.glyphs.iter().map(|g| g.y).collect::<Vec<_>>()
-    );
-    assert_eq!(mixed.glyphs[2].y, big.glyphs[0].y, "at the large part's ascent");
-}
-
-/// **CSS's `letter-spacing` and `line-height`.** Spacing is added after every character, the last one
-/// too (a browser's inline box keeps it), so "AAA" with 5 px is 15 px wider and its glyphs step 5 px
-/// further each; a wrap measures with it. A set line height is the line's, the glyphs centred in it:
-/// half of what it adds to the face's ascent and descent above the baseline.
-#[test]
-fn letter_spacing_widens_after_each_character_and_line_height_centres_the_line() {
-    use crate::components::Text;
-    let (lib, id) = library();
-    let plain = lib.layout_text(&Text::screen("AAA", id, 20.0, gizmo_math::Vec2::ZERO), None).unwrap();
-    let spaced = lib.layout_text(&Text::screen("AAA", id, 20.0, gizmo_math::Vec2::ZERO).with_letter_spacing(5.0), None).unwrap();
-    assert_eq!(spaced.width, plain.width + 15.0, "after each of three characters");
-    for (i, (a, b)) in plain.glyphs.iter().zip(&spaced.glyphs).enumerate() {
-        assert_eq!(b.x, a.x + 5.0 * i as f32, "glyph {i}");
+        assert_eq!(
+            mixed.glyphs.iter().map(|g| g.px).collect::<Vec<_>>(),
+            [20.0, 20.0, 40.0, 40.0]
+        );
+        let half = lib.layout(id, 20.0, "AA").unwrap().width;
+        assert_eq!(
+            mixed.width,
+            half + big.width,
+            "each part advances at its own size"
+        );
+        assert_eq!(
+            mixed.glyphs[2].x, half,
+            "and the large part starts where the small one ended"
+        );
+        assert_eq!(
+            mixed.height, big.height,
+            "the line is as tall as what is tallest on it"
+        );
+        assert!(mixed.height > plain.height);
+        assert!(
+            mixed.glyphs.iter().all(|g| g.y == mixed.glyphs[0].y),
+            "one baseline: {:?}",
+            mixed.glyphs.iter().map(|g| g.y).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            mixed.glyphs[2].y, big.glyphs[0].y,
+            "at the large part's ascent"
+        );
     }
-    // "AA AA" wraps between the words once the spacing makes the line too wide.
-    let one = lib.layout_text(&Text::screen("AA AA", id, 20.0, gizmo_math::Vec2::ZERO), Some(plain.width * 2.0)).unwrap();
-    let two = lib.layout_text(&Text::screen("AA AA", id, 20.0, gizmo_math::Vec2::ZERO).with_letter_spacing(10.0), Some(plain.width * 2.0)).unwrap();
-    assert_eq!((one.lines, two.lines), (1, 2), "the wrap measures with the spacing");
-    // Line height: two lines 30 px apart, the baseline half the leading lower.
-    let m = lib.metrics(id, 20.0).unwrap();
-    let tall = lib.layout_text(&Text::screen("A\nA", id, 20.0, gizmo_math::Vec2::ZERO).with_line_height(30.0), None).unwrap();
-    assert_eq!(tall.height, 60.0);
-    let lead = (30.0 - (m.ascent - m.descent)) / 2.0;
-    assert!((tall.glyphs[0].y - (lead + m.ascent)).abs() < 1e-4, "{} vs {}", tall.glyphs[0].y, lead + m.ascent);
-    assert!((tall.glyphs[1].y - tall.glyphs[0].y - 30.0).abs() < 1e-4);
-}
 
-/// **`max_lines` is CSS's line clamp.** "AA AA AA" wrapped two words a line and clamped to one line is the first
-/// line filled with as much of the rest as fits before "…" (`text-overflow: ellipsis`, cut inside a word, as
-/// Chrome cuts "Türkç…"); clamped to more lines the last stays as it wrapped (`-webkit-line-clamp`); a text that
-/// fits keeps all of itself and no ellipsis.
-#[test]
-fn max_lines_clamps_with_an_ellipsis_filling_the_last_line() {
-    use crate::components::Text;
-    let (lib, id) = library();
-    let adv = lib.layout(id, 20.0, "A").unwrap().width;
-    let t = Text::screen("AA AA AA", id, 20.0, gizmo_math::Vec2::ZERO).with_max_width(adv * 5.5);
-    let free = lib.layout_text(&t, t.max_width).unwrap();
-    assert_eq!(free.lines, 2);
-    let mut one = t.clone();
-    one.max_lines = Some(1);
-    let l = lib.layout_text(&one, one.max_width).unwrap();
-    assert_eq!(l.lines, 1, "one line");
-    assert!(l.width <= adv * 5.5 + 1e-3, "inside the width: {} vs {}", l.width, adv * 5.5);
-    // "AA AA" is 5 advances; with "…" (one more: the synthetic face's fallback advance) it would be 6 > 5.5, so
-    // "AA A…" (5): the cut is inside the second word.
-    assert_eq!(l.glyphs.iter().filter(|g| g.cluster < 5).count(), 3, "AA A, then the ellipsis");
-    let mut two = t.clone();
-    two.max_lines = Some(2);
-    assert_eq!(lib.layout_text(&two, two.max_width).unwrap(), free, "it fits: nothing cut");
-    // More than one line (`-webkit-line-clamp`, as Chrome draws it): the last line stays as it wrapped, then
-    // "…" — "AAAA…", not "AAAA A…" though that would fit too. (The synthetic face draws no "…": the A's count.)
-    let t = Text::screen("AAAAAA AAAA AAAA", id, 20.0, gizmo_math::Vec2::ZERO).with_max_width(adv * 7.5);
-    assert_eq!(lib.layout_text(&t, t.max_width).unwrap().lines, 3);
-    let mut clamp = t.clone();
-    clamp.max_lines = Some(2);
-    let l = lib.layout_text(&clamp, clamp.max_width).unwrap();
-    assert_eq!(l.lines, 2);
-    assert_eq!(l.glyphs.iter().filter(|g| g.line == 1).count(), 4, "the wrapped line, then the ellipsis");
-}
-
-/// Each line is as tall as its own tallest thing, and a line below a tall one starts below it.
-#[test]
-fn each_line_takes_the_height_of_what_is_on_it() {
-    let (lib, id) = library();
-    let small = lib.layout(id, 20.0, "A").unwrap();
-    let large = lib.layout(id, 40.0, "A").unwrap();
-    let l = lib.layout_styled(id, 20.0, "A\nAA\nA", None, &[StyleRun::new(2, id, 40.0), StyleRun::new(5, id, 20.0)]).unwrap();
-    assert_eq!(l.lines, 3);
-    assert_eq!(l.height, small.height * 2.0 + large.height);
-    let ys: Vec<f32> = l.glyphs.iter().map(|g| g.y).collect();
-    assert_eq!(ys[0], small.glyphs[0].y);
-    assert_eq!(ys[1], small.height + large.glyphs[0].y, "below the first line, at its own ascent");
-    assert_eq!(ys[3], small.height + large.height + small.glyphs[0].y);
-}
-
-/// Wrapping measures a run at its own size: what fits at 20 px does not at 40.
-#[test]
-fn wrapping_measures_a_run_at_its_size() {
-    let (lib, id) = library();
-    let word = lib.layout(id, 20.0, "AAAA").unwrap().width;
-    let max = Some(word * 2.5);
-    assert_eq!(lib.layout_wrapped(id, 20.0, "AAAA AAAA", max).unwrap().lines, 1);
-    let styled = lib.layout_styled(id, 20.0, "AAAA AAAA", max, &[StyleRun::new(5, id, 40.0)]).unwrap();
-    assert_eq!(styled.lines, 2, "the second word is twice as wide");
-
-    // In a later paragraph too: the offset a candidate is measured at counts from the whole text.
-    let later = lib.layout_styled(id, 20.0, "AA\nAAAA AAAA", max, &[StyleRun::new(8, id, 40.0)]).unwrap();
-    assert_eq!(later.lines, 3, "the large word goes to a line of its own");
-}
-
-/// **A run has its own face,** and its own face's fallbacks work from it: the em of a fallback is matched
-/// to the run's face, not the text's.
-#[test]
-fn a_run_in_another_face_draws_from_it() {
-    let mut lib = FontLibrary::new();
-    let latin = lib.load(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf").to_vec()).unwrap();
-    let thai = lib.load(include_bytes!("fixtures/noto-sans-thai-subset.ttf").to_vec()).unwrap();
-    let l = lib.layout_styled(latin, 24.0, "aฤ", None, &[StyleRun::new(1, thai, 24.0)]).unwrap();
-    assert_eq!(l.glyphs.iter().map(|g| g.font).collect::<Vec<_>>(), [latin, thai]);
-}
-
-/// A run that cannot apply does nothing rather than panic: past the end, inside a character, out of order,
-/// or naming a face that was never loaded.
-#[test]
-fn a_bad_run_is_ignored() {
-    let (lib, id) = library();
-    let plain = lib.layout(id, 20.0, "AöB").unwrap();
-    for bad in [
-        StyleRun::new(99, id, 40.0),
-        StyleRun::new(2, id, 40.0), // inside `ö`
-    ] {
-        assert_eq!(lib.layout_styled(id, 20.0, "AöB", None, &[bad]).unwrap(), plain, "{bad:?}");
-    }
-    let out_of_order = [StyleRun::new(3, id, 40.0), StyleRun::new(1, id, 80.0)];
-    let once = lib.layout_styled(id, 20.0, "AöB", None, &out_of_order[..1]).unwrap();
-    assert_eq!(lib.layout_styled(id, 20.0, "AöB", None, &out_of_order).unwrap(), once);
-    let unknown = lib.layout_styled(id, 20.0, "AöB", None, &[StyleRun::new(0, FontId(99), 20.0)]).unwrap();
-    assert_eq!(unknown, plain);
-}
-
-/// The remembered layout is per set of runs: the same string in another size must not come back as the
-/// old one.
-#[test]
-fn a_remembered_layout_knows_its_runs() {
-    let (lib, id) = library();
-    let plain = lib.layout(id, 20.0, "ABAB").unwrap();
-    let styled = lib.layout_styled(id, 20.0, "ABAB", None, &[StyleRun::new(2, id, 40.0)]).unwrap();
-    assert_ne!(plain, styled);
-    assert_eq!(lib.layout(id, 20.0, "ABAB").unwrap(), plain);
-}
-
-/// **Columns read top to bottom, the first on the right.** Each glyph starts below the last, a column's
-/// glyphs share an `x`, and the box is as wide as the columns and as tall as the longest.
-#[test]
-fn vertical_text_runs_down_in_columns_from_the_right() {
-    let (lib, id) = library();
-    let line_height = lib.layout(id, 20.0, "A").unwrap().height;
-    let l = lib.layout_vertical(id, 20.0, "AAA\nA", None, &[]).unwrap();
-    assert_eq!(l.lines, 2);
-    assert!((l.width - 2.0 * line_height).abs() < 1e-3, "{} against {line_height}", l.width);
-    let (first, second): (Vec<&PositionedGlyph>, Vec<&PositionedGlyph>) = l.glyphs.iter().partition(|g| g.line == 0);
-    assert_eq!((first.len(), second.len()), (3, 1));
-    assert!(first.windows(2).all(|p| p[1].y > p[0].y), "down the column: {first:?}");
-    assert!(first.iter().all(|g| g.x == first[0].x), "one column");
-    assert!(second[0].x < first[0].x, "the second column is to the left of the first");
-    assert!(l.height > 0.0 && first[2].y < l.height, "the box holds the longest column");
-
-    // Nothing moves a column along the box: there is no line shorter than it.
-    let mut aligned = l.clone();
-    aligned.align(1.0);
-    assert_eq!(aligned, l);
-}
-
-/// **Latin lies on its side in a column, unless asked to stand.** Lying down it advances by its width, on a
-/// baseline left of the column's middle; standing, by the height a vertical run gives it, on the middle.
-#[test]
-fn latin_lies_on_its_side_in_a_column() {
-    let (lib, id) = library();
-    let across = lib.layout(id, 20.0, "AA").unwrap();
-    let lying = lib.layout_vertical(id, 20.0, "AA", None, &[]).unwrap();
-    let standing = lib.layout_vertical_upright(id, 20.0, "AA", None, &[]).unwrap();
-    assert!(lying.glyphs.iter().all(|g| g.sideways));
-    assert!(standing.glyphs.iter().all(|g| !g.sideways));
-    assert!(across.glyphs.iter().all(|g| !g.sideways), "only a column turns anything");
-    let lying_step = lying.glyphs[1].y - lying.glyphs[0].y;
-    let across_step = across.glyphs[1].x - across.glyphs[0].x;
-    assert!((lying_step - across_step).abs() < 1e-3, "it advances by its width: {lying_step} and {across_step}");
-    assert!((lying.height - across.width).abs() < 1e-3);
-    assert!(lying.glyphs[0].x < lying.width / 2.0, "the baseline is left of the middle, for its ascender to reach right");
-    assert_ne!(lying, standing, "and a remembered layout knows which it is");
-}
-
-/// What stands and what lies down, by the characters a column mixes.
-#[test]
-fn han_kana_and_hangul_stand_and_latin_lies_down() {
-    use shape::stands_upright_in_a_column as stands;
-    for c in ['中', 'あ', 'ア', '한', '。', '「', 'Ａ', '１', '😀'] {
-        assert!(stands(c), "{c}");
-    }
-    for c in ['A', 'z', '1', 'ş', 'я', 'ا', ' '] {
-        assert!(!stands(c), "{c}");
-    }
-}
-
-/// `max_height` breaks a column the way a width breaks a line, and a remembered layout knows which it is.
-#[test]
-fn a_column_breaks_at_its_height() {
-    let (lib, id) = library();
-    let long = lib.layout_vertical(id, 20.0, "AAAA", None, &[]).unwrap();
-    let broken = lib.layout_vertical(id, 20.0, "AAAA", Some(long.height * 0.6), &[]).unwrap();
-    assert_eq!(broken.lines, 2);
-    assert!(broken.height <= long.height * 0.6 + 1e-3);
-    assert_ne!(lib.layout(id, 20.0, "AAAA").unwrap(), long);
-}
-
-/// Where a line may break, for each of the things a space does not mark. Spaces and hyphens in Latin;
-/// between ideographs, but a closing mark stays with what it closes; and between Thai words, which
-/// nothing separates.
-#[test]
-fn lines_may_break_where_each_script_allows() {
-    assert_eq!(break_opportunities("foo bar-baz"), [4, 8, 11]);
-
-    let cjk = "你好世界。再见";
-    let breaks = break_opportunities(cjk);
-    assert!(breaks.contains(&3) && breaks.contains(&6), "between ideographs: {breaks:?}");
-    assert!(!breaks.contains(&12), "a line must not start with the full stop: {breaks:?}");
-    assert_eq!(breaks.last(), Some(&cjk.len()));
-
-    // `สวัสดี` then `ครับ`, three bytes a letter, with no mark between them but the words themselves.
-    let thai = "สวัสดีครับ";
-    let breaks = break_opportunities(thai);
-    assert!(breaks.contains(&18), "between the two words: {breaks:?}");
-    // The model may also break a word at a syllable, as Thai allows, but never inside one: `สวั` is one.
-    assert!(!breaks.contains(&3) && !breaks.contains(&6), "inside a syllable: {breaks:?}");
-}
-
-/// Wrapping uses those: at every width, no line of Chinese starts with a closing mark, none of Thai
-/// starts inside a word while the word still fits, and the text survives whole.
-#[test]
-fn a_width_wraps_chinese_and_thai_where_they_may_break() {
-    let mut lib = FontLibrary::new();
-    let latin = lib.load(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf").to_vec()).unwrap();
-    let styles = Styles::single(Faces::new(&lib, latin).unwrap(), 24.0);
-    let cjk = "你好世界。再见你好世界。再见";
-    let whole = measure(&styles, cjk, 0);
-    for step in 1..40 {
-        let max = whole * step as f32 / 40.0;
-        let mut lines = Vec::new();
-        wrap_paragraph(&styles, cjk, 0, max, &mut lines);
-        assert_eq!(lines.concat(), cjk, "at {max}");
-        // A width narrower than one stretch cuts between characters, which is the rule's last resort.
-        if max >= measure(&styles, "界。", 0) {
-            assert!(lines.iter().all(|l| !l.starts_with('。')), "at {max}: {lines:?}");
+    /// **CSS's `letter-spacing` and `line-height`.** Spacing is added after every character, the last one
+    /// too (a browser's inline box keeps it), so "AAA" with 5 px is 15 px wider and its glyphs step 5 px
+    /// further each; a wrap measures with it. A set line height is the line's, the glyphs centred in it:
+    /// half of what it adds to the face's ascent and descent above the baseline.
+    #[test]
+    fn letter_spacing_widens_after_each_character_and_line_height_centres_the_line() {
+        use crate::components::Text;
+        let (lib, id) = library();
+        let plain = lib
+            .layout_text(&Text::screen("AAA", id, 20.0, gizmo_math::Vec2::ZERO), None)
+            .unwrap();
+        let spaced = lib
+            .layout_text(
+                &Text::screen("AAA", id, 20.0, gizmo_math::Vec2::ZERO).with_letter_spacing(5.0),
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            spaced.width,
+            plain.width + 15.0,
+            "after each of three characters"
+        );
+        for (i, (a, b)) in plain.glyphs.iter().zip(&spaced.glyphs).enumerate() {
+            assert_eq!(b.x, a.x + 5.0 * i as f32, "glyph {i}");
         }
-        assert!(lines.iter().all(|l| measure(&styles, l, 0) <= max || l.chars().count() == 1), "at {max}: {lines:?}");
+        // "AA AA" wraps between the words once the spacing makes the line too wide.
+        let one = lib
+            .layout_text(
+                &Text::screen("AA AA", id, 20.0, gizmo_math::Vec2::ZERO),
+                Some(plain.width * 2.0),
+            )
+            .unwrap();
+        let two = lib
+            .layout_text(
+                &Text::screen("AA AA", id, 20.0, gizmo_math::Vec2::ZERO).with_letter_spacing(10.0),
+                Some(plain.width * 2.0),
+            )
+            .unwrap();
+        assert_eq!(
+            (one.lines, two.lines),
+            (1, 2),
+            "the wrap measures with the spacing"
+        );
+        // Line height: two lines 30 px apart, the baseline half the leading lower.
+        let m = lib.metrics(id, 20.0).unwrap();
+        let tall = lib
+            .layout_text(
+                &Text::screen("A\nA", id, 20.0, gizmo_math::Vec2::ZERO).with_line_height(30.0),
+                None,
+            )
+            .unwrap();
+        assert_eq!(tall.height, 60.0);
+        let lead = (30.0 - (m.ascent - m.descent)) / 2.0;
+        assert!(
+            (tall.glyphs[0].y - (lead + m.ascent)).abs() < 1e-4,
+            "{} vs {}",
+            tall.glyphs[0].y,
+            lead + m.ascent
+        );
+        assert!((tall.glyphs[1].y - tall.glyphs[0].y - 30.0).abs() < 1e-4);
     }
 
-    let thai = "สวัสดีครับ";
-    let first = "สวัสดี";
-    let max = measure(&styles, first, 0) + 1.0;
-    let mut lines = Vec::new();
-    wrap_paragraph(&styles, thai, 0, max, &mut lines);
-    assert_eq!(lines, [first, "ครับ"]);
-}
+    /// **`max_lines` is CSS's line clamp.** "AA AA AA" wrapped two words a line and clamped to one line is the first
+    /// line filled with as much of the rest as fits before "…" (`text-overflow: ellipsis`, cut inside a word, as
+    /// Chrome cuts "Türkç…"); clamped to more lines the last stays as it wrapped (`-webkit-line-clamp`); a text that
+    /// fits keeps all of itself and no ellipsis.
+    #[test]
+    fn max_lines_clamps_with_an_ellipsis_filling_the_last_line() {
+        use crate::components::Text;
+        let (lib, id) = library();
+        let adv = lib.layout(id, 20.0, "A").unwrap().width;
+        let t =
+            Text::screen("AA AA AA", id, 20.0, gizmo_math::Vec2::ZERO).with_max_width(adv * 5.5);
+        let free = lib.layout_text(&t, t.max_width).unwrap();
+        assert_eq!(free.lines, 2);
+        let mut one = t.clone();
+        one.max_lines = Some(1);
+        let l = lib.layout_text(&one, one.max_width).unwrap();
+        assert_eq!(l.lines, 1, "one line");
+        assert!(
+            l.width <= adv * 5.5 + 1e-3,
+            "inside the width: {} vs {}",
+            l.width,
+            adv * 5.5
+        );
+        // "AA AA" is 5 advances; with "…" (one more: the synthetic face's fallback advance) it would be 6 > 5.5, so
+        // "AA A…" (5): the cut is inside the second word.
+        assert_eq!(
+            l.glyphs.iter().filter(|g| g.cluster < 5).count(),
+            3,
+            "AA A, then the ellipsis"
+        );
+        let mut two = t.clone();
+        two.max_lines = Some(2);
+        assert_eq!(
+            lib.layout_text(&two, two.max_width).unwrap(),
+            free,
+            "it fits: nothing cut"
+        );
+        // More than one line (`-webkit-line-clamp`, as Chrome draws it): the last line stays as it wrapped, then
+        // "…" — "AAAA…", not "AAAA A…" though that would fit too. (The synthetic face draws no "…": the A's count.)
+        let t = Text::screen("AAAAAA AAAA AAAA", id, 20.0, gizmo_math::Vec2::ZERO)
+            .with_max_width(adv * 7.5);
+        assert_eq!(lib.layout_text(&t, t.max_width).unwrap().lines, 3);
+        let mut clamp = t.clone();
+        clamp.max_lines = Some(2);
+        let l = lib.layout_text(&clamp, clamp.max_width).unwrap();
+        assert_eq!(l.lines, 2);
+        assert_eq!(
+            l.glyphs.iter().filter(|g| g.line == 1).count(),
+            4,
+            "the wrapped line, then the ellipsis"
+        );
+    }
 
-/// A paragraph of ideographs has a break after every character. Halving finds the line, so wrapping it
-/// measures a handful of candidates per line rather than every one.
-#[test]
-fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
-    let mut lib = FontLibrary::new();
-    let latin = lib.load(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf").to_vec()).unwrap();
-    let styles = Styles::single(Faces::new(&lib, latin).unwrap(), 16.0);
-    let text = "界".repeat(400);
-    let one = measure(&styles, "界", 0);
-    let mut lines = Vec::new();
-    wrap_paragraph(&styles, &text, 0, one * 20.5, &mut lines);
-    assert_eq!(lines.len(), 20);
-    assert!(lines.iter().all(|l| l.chars().count() == 20), "a line was not filled: {lines:?}");
-}
+    /// Each line is as tall as its own tallest thing, and a line below a tall one starts below it.
+    #[test]
+    fn each_line_takes_the_height_of_what_is_on_it() {
+        let (lib, id) = library();
+        let small = lib.layout(id, 20.0, "A").unwrap();
+        let large = lib.layout(id, 40.0, "A").unwrap();
+        let l = lib
+            .layout_styled(
+                id,
+                20.0,
+                "A\nAA\nA",
+                None,
+                &[StyleRun::new(2, id, 40.0), StyleRun::new(5, id, 20.0)],
+            )
+            .unwrap();
+        assert_eq!(l.lines, 3);
+        assert_eq!(l.height, small.height * 2.0 + large.height);
+        let ys: Vec<f32> = l.glyphs.iter().map(|g| g.y).collect();
+        assert_eq!(ys[0], small.glyphs[0].y);
+        assert_eq!(
+            ys[1],
+            small.height + large.glyphs[0].y,
+            "below the first line, at its own ascent"
+        );
+        assert_eq!(ys[3], small.height + large.height + small.glyphs[0].y);
+    }
 
-#[test]
+    /// Wrapping measures a run at its own size: what fits at 20 px does not at 40.
+    #[test]
+    fn wrapping_measures_a_run_at_its_size() {
+        let (lib, id) = library();
+        let word = lib.layout(id, 20.0, "AAAA").unwrap().width;
+        let max = Some(word * 2.5);
+        assert_eq!(
+            lib.layout_wrapped(id, 20.0, "AAAA AAAA", max)
+                .unwrap()
+                .lines,
+            1
+        );
+        let styled = lib
+            .layout_styled(id, 20.0, "AAAA AAAA", max, &[StyleRun::new(5, id, 40.0)])
+            .unwrap();
+        assert_eq!(styled.lines, 2, "the second word is twice as wide");
+
+        // In a later paragraph too: the offset a candidate is measured at counts from the whole text.
+        let later = lib
+            .layout_styled(
+                id,
+                20.0,
+                "AA\nAAAA AAAA",
+                max,
+                &[StyleRun::new(8, id, 40.0)],
+            )
+            .unwrap();
+        assert_eq!(later.lines, 3, "the large word goes to a line of its own");
+    }
+
+    /// **A run has its own face,** and its own face's fallbacks work from it: the em of a fallback is matched
+    /// to the run's face, not the text's.
+    #[test]
+    fn a_run_in_another_face_draws_from_it() {
+        let mut lib = FontLibrary::new();
+        let latin = lib
+            .load(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf").to_vec())
+            .unwrap();
+        let thai = lib
+            .load(include_bytes!("fixtures/noto-sans-thai-subset.ttf").to_vec())
+            .unwrap();
+        let l = lib
+            .layout_styled(latin, 24.0, "aฤ", None, &[StyleRun::new(1, thai, 24.0)])
+            .unwrap();
+        assert_eq!(
+            l.glyphs.iter().map(|g| g.font).collect::<Vec<_>>(),
+            [latin, thai]
+        );
+    }
+
+    /// A run that cannot apply does nothing rather than panic: past the end, inside a character, out of order,
+    /// or naming a face that was never loaded.
+    #[test]
+    fn a_bad_run_is_ignored() {
+        let (lib, id) = library();
+        let plain = lib.layout(id, 20.0, "AöB").unwrap();
+        for bad in [
+            StyleRun::new(99, id, 40.0),
+            StyleRun::new(2, id, 40.0), // inside `ö`
+        ] {
+            assert_eq!(
+                lib.layout_styled(id, 20.0, "AöB", None, &[bad]).unwrap(),
+                plain,
+                "{bad:?}"
+            );
+        }
+        let out_of_order = [StyleRun::new(3, id, 40.0), StyleRun::new(1, id, 80.0)];
+        let once = lib
+            .layout_styled(id, 20.0, "AöB", None, &out_of_order[..1])
+            .unwrap();
+        assert_eq!(
+            lib.layout_styled(id, 20.0, "AöB", None, &out_of_order)
+                .unwrap(),
+            once
+        );
+        let unknown = lib
+            .layout_styled(id, 20.0, "AöB", None, &[StyleRun::new(0, FontId(99), 20.0)])
+            .unwrap();
+        assert_eq!(unknown, plain);
+    }
+
+    /// The remembered layout is per set of runs: the same string in another size must not come back as the
+    /// old one.
+    #[test]
+    fn a_remembered_layout_knows_its_runs() {
+        let (lib, id) = library();
+        let plain = lib.layout(id, 20.0, "ABAB").unwrap();
+        let styled = lib
+            .layout_styled(id, 20.0, "ABAB", None, &[StyleRun::new(2, id, 40.0)])
+            .unwrap();
+        assert_ne!(plain, styled);
+        assert_eq!(lib.layout(id, 20.0, "ABAB").unwrap(), plain);
+    }
+
+    /// **Columns read top to bottom, the first on the right.** Each glyph starts below the last, a column's
+    /// glyphs share an `x`, and the box is as wide as the columns and as tall as the longest.
+    #[test]
+    fn vertical_text_runs_down_in_columns_from_the_right() {
+        let (lib, id) = library();
+        let line_height = lib.layout(id, 20.0, "A").unwrap().height;
+        let l = lib.layout_vertical(id, 20.0, "AAA\nA", None, &[]).unwrap();
+        assert_eq!(l.lines, 2);
+        assert!(
+            (l.width - 2.0 * line_height).abs() < 1e-3,
+            "{} against {line_height}",
+            l.width
+        );
+        let (first, second): (Vec<&PositionedGlyph>, Vec<&PositionedGlyph>) =
+            l.glyphs.iter().partition(|g| g.line == 0);
+        assert_eq!((first.len(), second.len()), (3, 1));
+        assert!(
+            first.windows(2).all(|p| p[1].y > p[0].y),
+            "down the column: {first:?}"
+        );
+        assert!(first.iter().all(|g| g.x == first[0].x), "one column");
+        assert!(
+            second[0].x < first[0].x,
+            "the second column is to the left of the first"
+        );
+        assert!(
+            l.height > 0.0 && first[2].y < l.height,
+            "the box holds the longest column"
+        );
+
+        // Nothing moves a column along the box: there is no line shorter than it.
+        let mut aligned = l.clone();
+        aligned.align(1.0);
+        assert_eq!(aligned, l);
+    }
+
+    /// **Latin lies on its side in a column, unless asked to stand.** Lying down it advances by its width, on a
+    /// baseline left of the column's middle; standing, by the height a vertical run gives it, on the middle.
+    #[test]
+    fn latin_lies_on_its_side_in_a_column() {
+        let (lib, id) = library();
+        let across = lib.layout(id, 20.0, "AA").unwrap();
+        let lying = lib.layout_vertical(id, 20.0, "AA", None, &[]).unwrap();
+        let standing = lib
+            .layout_vertical_upright(id, 20.0, "AA", None, &[])
+            .unwrap();
+        assert!(lying.glyphs.iter().all(|g| g.sideways));
+        assert!(standing.glyphs.iter().all(|g| !g.sideways));
+        assert!(
+            across.glyphs.iter().all(|g| !g.sideways),
+            "only a column turns anything"
+        );
+        let lying_step = lying.glyphs[1].y - lying.glyphs[0].y;
+        let across_step = across.glyphs[1].x - across.glyphs[0].x;
+        assert!(
+            (lying_step - across_step).abs() < 1e-3,
+            "it advances by its width: {lying_step} and {across_step}"
+        );
+        assert!((lying.height - across.width).abs() < 1e-3);
+        assert!(
+            lying.glyphs[0].x < lying.width / 2.0,
+            "the baseline is left of the middle, for its ascender to reach right"
+        );
+        assert_ne!(lying, standing, "and a remembered layout knows which it is");
+    }
+
+    /// What stands and what lies down, by the characters a column mixes.
+    #[test]
+    fn han_kana_and_hangul_stand_and_latin_lies_down() {
+        use shape::stands_upright_in_a_column as stands;
+        for c in ['中', 'あ', 'ア', '한', '。', '「', 'Ａ', '１', '😀'] {
+            assert!(stands(c), "{c}");
+        }
+        for c in ['A', 'z', '1', 'ş', 'я', 'ا', ' '] {
+            assert!(!stands(c), "{c}");
+        }
+    }
+
+    /// `max_height` breaks a column the way a width breaks a line, and a remembered layout knows which it is.
+    #[test]
+    fn a_column_breaks_at_its_height() {
+        let (lib, id) = library();
+        let long = lib.layout_vertical(id, 20.0, "AAAA", None, &[]).unwrap();
+        let broken = lib
+            .layout_vertical(id, 20.0, "AAAA", Some(long.height * 0.6), &[])
+            .unwrap();
+        assert_eq!(broken.lines, 2);
+        assert!(broken.height <= long.height * 0.6 + 1e-3);
+        assert_ne!(lib.layout(id, 20.0, "AAAA").unwrap(), long);
+    }
+
+    /// Where a line may break, for each of the things a space does not mark. Spaces and hyphens in Latin;
+    /// between ideographs, but a closing mark stays with what it closes; and between Thai words, which
+    /// nothing separates.
+    #[test]
+    fn lines_may_break_where_each_script_allows() {
+        assert_eq!(break_opportunities("foo bar-baz"), [4, 8, 11]);
+
+        let cjk = "你好世界。再见";
+        let breaks = break_opportunities(cjk);
+        assert!(
+            breaks.contains(&3) && breaks.contains(&6),
+            "between ideographs: {breaks:?}"
+        );
+        assert!(
+            !breaks.contains(&12),
+            "a line must not start with the full stop: {breaks:?}"
+        );
+        assert_eq!(breaks.last(), Some(&cjk.len()));
+
+        // `สวัสดี` then `ครับ`, three bytes a letter, with no mark between them but the words themselves.
+        let thai = "สวัสดีครับ";
+        let breaks = break_opportunities(thai);
+        assert!(breaks.contains(&18), "between the two words: {breaks:?}");
+        // The model may also break a word at a syllable, as Thai allows, but never inside one: `สวั` is one.
+        assert!(
+            !breaks.contains(&3) && !breaks.contains(&6),
+            "inside a syllable: {breaks:?}"
+        );
+    }
+
+    /// Wrapping uses those: at every width, no line of Chinese starts with a closing mark, none of Thai
+    /// starts inside a word while the word still fits, and the text survives whole.
+    #[test]
+    fn a_width_wraps_chinese_and_thai_where_they_may_break() {
+        let mut lib = FontLibrary::new();
+        let latin = lib
+            .load(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf").to_vec())
+            .unwrap();
+        let styles = Styles::single(Faces::new(&lib, latin).unwrap(), 24.0);
+        let cjk = "你好世界。再见你好世界。再见";
+        let whole = measure(&styles, cjk, 0);
+        for step in 1..40 {
+            let max = whole * step as f32 / 40.0;
+            let mut lines = Vec::new();
+            wrap_paragraph(&styles, cjk, 0, max, &mut lines);
+            assert_eq!(lines.concat(), cjk, "at {max}");
+            // A width narrower than one stretch cuts between characters, which is the rule's last resort.
+            if max >= measure(&styles, "界。", 0) {
+                assert!(
+                    lines.iter().all(|l| !l.starts_with('。')),
+                    "at {max}: {lines:?}"
+                );
+            }
+            assert!(
+                lines
+                    .iter()
+                    .all(|l| measure(&styles, l, 0) <= max || l.chars().count() == 1),
+                "at {max}: {lines:?}"
+            );
+        }
+
+        let thai = "สวัสดีครับ";
+        let first = "สวัสดี";
+        let max = measure(&styles, first, 0) + 1.0;
+        let mut lines = Vec::new();
+        wrap_paragraph(&styles, thai, 0, max, &mut lines);
+        assert_eq!(lines, [first, "ครับ"]);
+    }
+
+    /// A paragraph of ideographs has a break after every character. Halving finds the line, so wrapping it
+    /// measures a handful of candidates per line rather than every one.
+    #[test]
+    fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
+        let mut lib = FontLibrary::new();
+        let latin = lib
+            .load(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf").to_vec())
+            .unwrap();
+        let styles = Styles::single(Faces::new(&lib, latin).unwrap(), 16.0);
+        let text = "界".repeat(400);
+        let one = measure(&styles, "界", 0);
+        let mut lines = Vec::new();
+        wrap_paragraph(&styles, &text, 0, one * 20.5, &mut lines);
+        assert_eq!(lines.len(), 20);
+        assert!(
+            lines.iter().all(|l| l.chars().count() == 20),
+            "a line was not filled: {lines:?}"
+        );
+    }
+
+    #[test]
     fn a_width_wraps_at_spaces_and_drops_the_space_it_breaks_at() {
         let (lib, id) = library();
         let adv = ADVANCE as f32;
         // "AA AA AA" in 2.2 advances: each "AA" fits, "AA AA" (5) does not.
-        let w = lib.layout_wrapped(id, PX, "AA AA AA", Some(2.2 * adv)).expect("layout");
+        let w = lib
+            .layout_wrapped(id, PX, "AA AA AA", Some(2.2 * adv))
+            .expect("layout");
         assert_eq!(w.lines, 3);
         assert!((w.width - 2.0 * adv).abs() < 0.5, "width {}", w.width);
         assert_eq!(w.glyphs.len(), 6);
-        assert!(w.glyphs.iter().all(|g| g.x < 2.0 * adv), "a broken-at space shifted a line start");
+        assert!(
+            w.glyphs.iter().all(|g| g.x < 2.0 * adv),
+            "a broken-at space shifted a line start"
+        );
         // Wide enough for two words on a line: "AA AA" / "AA".
-        let two = lib.layout_wrapped(id, PX, "AA AA AA", Some(5.5 * adv)).expect("layout");
+        let two = lib
+            .layout_wrapped(id, PX, "AA AA AA", Some(5.5 * adv))
+            .expect("layout");
         assert_eq!(two.lines, 2);
         // No width, or a nonsense one, wraps nothing — the old behaviour.
         for none in [None, Some(0.0), Some(f32::NAN), Some(-5.0)] {
-            assert_eq!(lib.layout_wrapped(id, PX, "AA AA AA", none).expect("layout").lines, 1);
+            assert_eq!(
+                lib.layout_wrapped(id, PX, "AA AA AA", none)
+                    .expect("layout")
+                    .lines,
+                1
+            );
         }
         // `\n` still breaks, and wrapping happens within each paragraph.
-        let paras = lib.layout_wrapped(id, PX, "AA AA\nAA", Some(2.2 * adv)).expect("layout");
+        let paras = lib
+            .layout_wrapped(id, PX, "AA AA\nAA", Some(2.2 * adv))
+            .expect("layout");
         assert_eq!(paras.lines, 3);
     }
 
@@ -2161,11 +2869,19 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
     fn a_word_wider_than_the_width_is_cut_between_characters() {
         let (lib, id) = library();
         let adv = ADVANCE as f32;
-        let cut = lib.layout_wrapped(id, PX, "AAAAA", Some(2.5 * adv)).expect("layout");
+        let cut = lib
+            .layout_wrapped(id, PX, "AAAAA", Some(2.5 * adv))
+            .expect("layout");
         assert_eq!(cut.lines, 3, "AA / AA / A");
         assert!(cut.width <= 2.5 * adv);
-        let tiny = lib.layout_wrapped(id, PX, "AAA", Some(1.0)).expect("layout");
-        assert_eq!((tiny.lines, tiny.glyphs.len()), (3, 3), "one character per line, none lost");
+        let tiny = lib
+            .layout_wrapped(id, PX, "AAA", Some(1.0))
+            .expect("layout");
+        assert_eq!(
+            (tiny.lines, tiny.glyphs.len()),
+            (3, 3),
+            "one character per line, none lost"
+        );
     }
 
     /// Centred and right-aligned lines sit in the widest line's box; left is what layout gives.
@@ -2175,12 +2891,19 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
         let adv = ADVANCE as f32;
         let base = lib.layout(id, PX, "AAA\nA").expect("layout");
         assert_eq!(base.line_widths.len(), 2);
-        assert!((base.line_widths[0] - 3.0 * adv).abs() < 0.5 && (base.line_widths[1] - adv).abs() < 0.5);
+        assert!(
+            (base.line_widths[0] - 3.0 * adv).abs() < 0.5
+                && (base.line_widths[1] - adv).abs() < 0.5
+        );
         let short_line_x = |l: &TextLayout| l.glyphs.iter().find(|g| g.line == 1).unwrap().x;
 
         let mut centre = base.clone();
         centre.align(0.5);
-        assert!((short_line_x(&centre) - adv).abs() < 0.5, "centred: one advance in, got {}", short_line_x(&centre));
+        assert!(
+            (short_line_x(&centre) - adv).abs() < 0.5,
+            "centred: one advance in, got {}",
+            short_line_x(&centre)
+        );
         let mut right = base.clone();
         right.align(1.0);
         assert!((short_line_x(&right) - 2.0 * adv).abs() < 0.5);
@@ -2225,39 +2948,73 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
         for i in 0..40u32 {
             let w = 3 + i % 11;
             let h = 2 + (i * 7) % 9;
-            let Some((x, y)) = atlas.reserve(w, h) else { break };
-            assert!(x + w <= atlas.size && y + h <= atlas.size, "ran off the atlas");
+            let Some((x, y)) = atlas.reserve(w, h) else {
+                break;
+            };
+            assert!(
+                x + w <= atlas.size && y + h <= atlas.size,
+                "ran off the atlas"
+            );
             for &(px, py, pw, ph) in &placed {
                 let disjoint = x + w <= px || px + pw <= x || y + h <= py || py + ph <= y;
                 assert!(disjoint, "({x},{y},{w},{h}) overlaps ({px},{py},{pw},{ph})");
             }
             placed.push((x, y, w, h));
         }
-        assert!(placed.len() > 10, "only {} rectangles fitted in 64²", placed.len());
+        assert!(
+            placed.len() > 10,
+            "only {} rectangles fitted in 64²",
+            placed.len()
+        );
     }
 
     /// Below 32 px a glyph is rasterised at its size; from 32 up at a step of a sixteenth of its power of
     /// two, never smaller than asked — a title shrinking from 225 px to 133 passes 5 raster sizes, not 15.
     #[test]
     fn large_glyphs_are_rasterised_at_a_few_sizes() {
-        assert_eq!((1..32).map(|p| raster_px(p as f32)).collect::<Vec<_>>(), (1..32).collect::<Vec<u32>>());
+        assert_eq!(
+            (1..32).map(|p| raster_px(p as f32)).collect::<Vec<_>>(),
+            (1..32).collect::<Vec<u32>>()
+        );
         assert_eq!(raster_px(15.6), 16);
-        assert_eq!([raster_px(32.0), raster_px(33.0), raster_px(63.0), raster_px(64.0), raster_px(65.0)], [32, 34, 64, 64, 68]);
+        assert_eq!(
+            [
+                raster_px(32.0),
+                raster_px(33.0),
+                raster_px(63.0),
+                raster_px(64.0),
+                raster_px(65.0)
+            ],
+            [32, 34, 64, 64, 68]
+        );
         for p in 32..2000u32 {
             let r = raster_px(p as f32);
-            assert!(r >= p && (r - p) as f32 <= p as f32 / 16.0, "{p} px rasterised at {r}");
+            assert!(
+                r >= p && (r - p) as f32 <= p as f32 / 16.0,
+                "{p} px rasterised at {r}"
+            );
         }
-        let sizes: std::collections::BTreeSet<u32> = (133..=225).map(|p| raster_px(p as f32)).collect();
+        let sizes: std::collections::BTreeSet<u32> =
+            (133..=225).map(|p| raster_px(p as f32)).collect();
         assert_eq!(sizes.len(), 13, "93 sizes, a raster every 8 px: {sizes:?}");
-        let animated: std::collections::BTreeSet<u32> = (133..=151).chain([180, 225]).map(|p| raster_px(p as f32)).collect();
+        let animated: std::collections::BTreeSet<u32> = (133..=151)
+            .chain([180, 225])
+            .map(|p| raster_px(p as f32))
+            .collect();
         assert_eq!(animated.len(), 5, "{animated:?}");
     }
 
     #[test]
     fn a_glyph_larger_than_the_atlas_is_refused_rather_than_wrapped() {
         let mut atlas = ShelfPacker::new(64);
-        assert!(atlas.reserve(80, 8).is_none(), "a too-wide glyph must not be placed");
-        assert!(atlas.reserve(8, 80).is_none(), "a too-tall glyph must not be placed");
+        assert!(
+            atlas.reserve(80, 8).is_none(),
+            "a too-wide glyph must not be placed"
+        );
+        assert!(
+            atlas.reserve(8, 80).is_none(),
+            "a too-tall glyph must not be placed"
+        );
         // …and refusing it must not have disturbed the cursor, so ordinary glyphs still fit.
         assert!(atlas.reserve(8, 8).is_some());
     }
@@ -2329,7 +3086,9 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
         assert_eq!(again, entry, "the second lookup rasterised a second copy");
         assert_eq!(atlas.len(), 1, "the cache did not hold");
         // …and a different size is a different glyph, because the raster is size-specific.
-        atlas.glyph(&queue, &lib, id, glyph, SIZE * 2.0).expect("a second size");
+        atlas
+            .glyph(&queue, &lib, id, glyph, SIZE * 2.0)
+            .expect("a second size");
         assert_eq!(atlas.len(), 2, "two sizes must be two entries");
 
         let pixels = read_atlas(&device, &queue, &atlas);
@@ -2365,7 +3124,10 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
                 }
             }
         }
-        assert_eq!(outside_max, 0, "something was written outside every packed glyph");
+        assert_eq!(
+            outside_max, 0,
+            "something was written outside every packed glyph"
+        );
     }
 
     /// A glyph rasterised a step up is drawn at the size asked for: its box and offset scaled down, its
@@ -2386,8 +3148,14 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
         assert_eq!(asked.uv, step.uv);
         let k = 39.0 / 40.0;
         for i in 0..2 {
-            assert!((asked.size[i] - step.size[i] * k).abs() < 1e-4, "{asked:?} vs {step:?}");
-            assert!((asked.offset[i] - step.offset[i] * k).abs() < 1e-4, "{asked:?} vs {step:?}");
+            assert!(
+                (asked.size[i] - step.size[i] * k).abs() < 1e-4,
+                "{asked:?} vs {step:?}"
+            );
+            assert!(
+                (asked.offset[i] - step.offset[i] * k).abs() < 1e-4,
+                "{asked:?} vs {step:?}"
+            );
         }
     }
 
@@ -2412,7 +3180,10 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
         }
         assert!(atlas.is_full());
         let packed = atlas.len();
-        assert!(atlas.glyph(&queue, &lib, id, glyph, 10.0).is_some(), "what is packed still draws this frame");
+        assert!(
+            atlas.glyph(&queue, &lib, id, glyph, 10.0).is_some(),
+            "what is packed still draws this frame"
+        );
 
         atlas.start_over(&queue);
         assert!(!atlas.is_full());
@@ -2421,14 +3192,32 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
         assert_eq!(atlas.solid_uv(), solid);
         let pixels = read_atlas(&device, &queue, &atlas);
         let n = atlas.size() as usize;
-        assert_eq!(pixels[(n / 2) * n + n / 2], 0, "the old glyphs were not cleared");
-        let (sx, sy) = ((solid[0] * n as f32) as usize, (solid[1] * n as f32) as usize);
-        assert_eq!(pixels[sy * n + sx], 255, "the solid patch was not packed again");
+        assert_eq!(
+            pixels[(n / 2) * n + n / 2],
+            0,
+            "the old glyphs were not cleared"
+        );
+        let (sx, sy) = (
+            (solid[0] * n as f32) as usize,
+            (solid[1] * n as f32) as usize,
+        );
+        assert_eq!(
+            pixels[sy * n + sx],
+            255,
+            "the solid patch was not packed again"
+        );
 
-        assert!(atlas.glyph(&queue, &lib, id, glyph, px).is_some(), "the glyph that did not fit now does");
+        assert!(
+            atlas.glyph(&queue, &lib, id, glyph, px).is_some(),
+            "the glyph that did not fit now does"
+        );
         assert_eq!(atlas.len(), 1);
         atlas.start_over(&queue);
-        assert_eq!((atlas.len(), atlas.restarts()), (1, 1), "an atlas that is not full is left alone");
+        assert_eq!(
+            (atlas.len(), atlas.restarts()),
+            (1, 1),
+            "an atlas that is not full is left alone"
+        );
         let _ = packed;
     }
 
@@ -2444,7 +3233,8 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        let mut enc =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         enc.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: atlas.texture(),
@@ -2460,7 +3250,11 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
                     rows_per_image: Some(n),
                 },
             },
-            wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: n,
+                height: n,
+                depth_or_array_layers: 1,
+            },
         );
         queue.submit(std::iter::once(enc.finish()));
         let slice = staging.slice(..);
@@ -2468,7 +3262,10 @@ fn a_long_paragraph_of_ideographs_wraps_every_line_full() {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().expect("readback channel").expect("readback");
         let padded = slice
             .get_mapped_range()

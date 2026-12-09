@@ -42,8 +42,7 @@ fn main() {
                 &scene.renderer.queue,
                 &scene.renderer.scene.texture_bind_group_layout,
             );
-            let material =
-                Material::new(white).with_pbr(Vec4::new(1.0, 1.0, 1.0, 1.0), 0.5, 0.0);
+            let material = Material::new(white).with_pbr(Vec4::new(1.0, 1.0, 1.0, 1.0), 0.5, 0.0);
 
             scene.world.spawn_bundle((
                 Transform::new(Vec3::ZERO).with_scale(Vec3::splat(0.5)),

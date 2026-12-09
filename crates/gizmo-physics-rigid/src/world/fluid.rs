@@ -114,7 +114,8 @@ impl FluidZone {
 
         let mut force = Vec3::ZERO;
         let mut torque = Vec3::ZERO;
-        let (mut drag_force, mut drag_torque, mut drag_rate, mut drag_rate_turn) = (Vec3::ZERO, Vec3::ZERO, 0.0, 0.0);
+        let (mut drag_force, mut drag_torque, mut drag_rate, mut drag_rate_turn) =
+            (Vec3::ZERO, Vec3::ZERO, 0.0, 0.0);
         let mut any = false;
         for i in 0..CELLS {
             for j in 0..CELLS {
@@ -153,7 +154,14 @@ impl FluidZone {
                 }
             }
         }
-        any.then_some(FluidPush { force, torque, drag_force, drag_torque, drag_rate, drag_rate_turn })
+        any.then_some(FluidPush {
+            force,
+            torque,
+            drag_force,
+            drag_torque,
+            drag_rate,
+            drag_rate_turn,
+        })
     }
 
     /// How fast the drag grows with speed at `v`, linearised: `linear + quadratic·|v|`, N·s/m.

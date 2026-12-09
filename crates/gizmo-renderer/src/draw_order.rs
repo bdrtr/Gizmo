@@ -68,7 +68,12 @@ mod tests {
 
     fn at(x: f32, y: f32, z: f32) -> InstanceRaw {
         InstanceRaw::new(
-            [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, y, z, 1.0]],
+            [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [x, y, z, 1.0],
+            ],
             [1.0; 4],
             0.5,
             0.0,
@@ -104,7 +109,15 @@ mod tests {
         let mut far_first = vec![at(0.0, 0.0, -5.0), at(0.0, 0.0, 0.0), at(0.0, 0.0, 5.0)];
         sort_back_to_front(&mut near_first, cam);
         sort_back_to_front(&mut far_first, cam);
-        assert_eq!(zs(&near_first), vec![-5.0, 0.0, 5.0], "farthest painted first");
-        assert_eq!(zs(&near_first), zs(&far_first), "the arrival order must not survive");
+        assert_eq!(
+            zs(&near_first),
+            vec![-5.0, 0.0, 5.0],
+            "farthest painted first"
+        );
+        assert_eq!(
+            zs(&near_first),
+            zs(&far_first),
+            "the arrival order must not survive"
+        );
     }
 }

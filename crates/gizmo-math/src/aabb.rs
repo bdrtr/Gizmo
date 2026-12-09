@@ -380,7 +380,6 @@ impl std::fmt::Display for Aabb {
 mod tests {
     use super::*;
 
-
     // ── `distance_to_point` / `distance_sq_to_point` ─────────────────────────────────────────
     //
     // Public, one line each, and untested until 2026-08-18 — which is how a `sqrt` on the wrong
@@ -409,7 +408,10 @@ mod tests {
     fn a_point_past_a_corner_is_at_the_diagonal_distance() {
         let b = Aabb::new(Vec3::new(-1.0, -1.0, -1.0), Vec3::new(1.0, 1.0, 1.0));
         let d = b.distance_to_point(Vec3::new(4.0, 5.0, 1.0)); // 3 out in x, 4 in y, inside in z
-        assert!((d - 5.0).abs() < 1e-6, "expected the 3-4-5 diagonal, got {d}");
+        assert!(
+            (d - 5.0).abs() < 1e-6,
+            "expected the 3-4-5 diagonal, got {d}"
+        );
     }
 
     /// The squared form must be the square of the other, and neither may be the other's value —

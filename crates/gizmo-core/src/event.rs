@@ -430,8 +430,16 @@ mod tests {
                 .chain(),
         );
         schedule.run(&mut world, 0.016);
-        assert_eq!(*seen.lock().unwrap(), [40, 100], "clamped in place, order kept");
-        assert_eq!(schedule.legacy_batches.len(), 2, "a writer and a reader of one type never share a batch");
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [40, 100],
+            "clamped in place, order kept"
+        );
+        assert_eq!(
+            schedule.legacy_batches.len(),
+            2,
+            "a writer and a reader of one type never share a batch"
+        );
     }
 
     #[test]
@@ -558,18 +566,38 @@ mod tests {
         let mut world = World::new();
         assert!(world.init_events::<Hit>(), "a new event type");
         let victim = world.spawn();
-        world.get_resource_mut::<Events<Hit>>().unwrap().send(Hit(victim));
+        world
+            .get_resource_mut::<Events<Hit>>()
+            .unwrap()
+            .send(Hit(victim));
         world.get_resource_mut::<Events<Hit>>().unwrap().update();
-        world.get_resource_mut::<Events<Hit>>().unwrap().send(Hit(victim));
+        world
+            .get_resource_mut::<Events<Hit>>()
+            .unwrap()
+            .send(Hit(victim));
         assert_eq!(world.get_resource::<Events<Hit>>().unwrap().len(), 1);
 
         world.clear_entities();
         let stranger = world.spawn();
-        assert_eq!(stranger, victim, "sanity: the handle is handed back bit for bit");
-        assert!(world.get_resource::<Events<Hit>>().unwrap().is_empty(), "the readable hit survived the clear");
+        assert_eq!(
+            stranger, victim,
+            "sanity: the handle is handed back bit for bit"
+        );
+        assert!(
+            world.get_resource::<Events<Hit>>().unwrap().is_empty(),
+            "the readable hit survived the clear"
+        );
         world.get_resource_mut::<Events<Hit>>().unwrap().update();
-        let delivered: Vec<_> = world.get_resource::<Events<Hit>>().unwrap().iter().map(|h| h.0).collect();
-        assert!(delivered.is_empty(), "the pending hit about the old entity reached the new one: {delivered:?}");
+        let delivered: Vec<_> = world
+            .get_resource::<Events<Hit>>()
+            .unwrap()
+            .iter()
+            .map(|h| h.0)
+            .collect();
+        assert!(
+            delivered.is_empty(),
+            "the pending hit about the old entity reached the new one: {delivered:?}"
+        );
     }
 
     /// Registering a type again keeps its queue and the events in it, and says it was known.
@@ -578,10 +606,20 @@ mod tests {
         let mut world = World::new();
         assert!(world.init_events::<Hit>());
         let e = world.spawn();
-        world.get_resource_mut::<Events<Hit>>().unwrap().send(Hit(e));
-        assert!(!world.init_events::<Hit>(), "the second registration of one type");
+        world
+            .get_resource_mut::<Events<Hit>>()
+            .unwrap()
+            .send(Hit(e));
+        assert!(
+            !world.init_events::<Hit>(),
+            "the second registration of one type"
+        );
         world.get_resource_mut::<Events<Hit>>().unwrap().update();
-        assert_eq!(world.get_resource::<Events<Hit>>().unwrap().len(), 1, "the second registration replaced the queue");
+        assert_eq!(
+            world.get_resource::<Events<Hit>>().unwrap().len(),
+            1,
+            "the second registration replaced the queue"
+        );
         assert_eq!(world.event_queues.len(), 1);
     }
 
@@ -595,11 +633,29 @@ mod tests {
         world.init_events::<Other>();
         world.init_events::<Hit>();
         let e = world.spawn();
-        world.get_resource_mut::<Events<Hit>>().unwrap().send(Hit(e));
-        world.get_resource_mut::<Events<Other>>().unwrap().send(Other(3));
+        world
+            .get_resource_mut::<Events<Hit>>()
+            .unwrap()
+            .send(Hit(e));
+        world
+            .get_resource_mut::<Events<Other>>()
+            .unwrap()
+            .send(Other(3));
         world.update_events();
-        assert_eq!(world.get_resource::<Events<Hit>>().unwrap().len(), 1, "a twice-registered queue rotated twice");
-        assert_eq!(world.get_resource::<Events<Other>>().unwrap().iter().next().map(|o| o.0), Some(3));
+        assert_eq!(
+            world.get_resource::<Events<Hit>>().unwrap().len(),
+            1,
+            "a twice-registered queue rotated twice"
+        );
+        assert_eq!(
+            world
+                .get_resource::<Events<Other>>()
+                .unwrap()
+                .iter()
+                .next()
+                .map(|o| o.0),
+            Some(3)
+        );
         world.update_events();
         assert!(world.get_resource::<Events<Hit>>().unwrap().is_empty());
         assert!(world.get_resource::<Events<Other>>().unwrap().is_empty());

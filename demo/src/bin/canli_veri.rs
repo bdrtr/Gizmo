@@ -47,7 +47,11 @@ fn yukle(paths: &[PathBuf]) -> Result<Kup, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let kup: Kup = ron::from_str(&text).map_err(|e| format!("{}:{}", path.display(), e))?;
     if !(0.1..=10.0).contains(&kup.boy) {
-        return Err(format!("{}: boy 0.1–10 m olmalı, {} değil", path.display(), kup.boy));
+        return Err(format!(
+            "{}: boy 0.1–10 m olmalı, {} değil",
+            path.display(),
+            kup.boy
+        ));
     }
     Ok(kup)
 }
@@ -63,9 +67,16 @@ fn setup(world: &mut World, font: FontId, path: &Path) -> Result<(), String> {
     let data = HotData::load([path], yukle)?;
     let kup = data.get().clone();
     world.insert_resource(data);
-    world.spawn_bundle(CameraBundle { position: Vec3::new(0.0, 2.0, 6.0), pitch: -0.3, yaw: -std::f32::consts::FRAC_PI_2, primary: true, ..Default::default() });
+    world.spawn_bundle(CameraBundle {
+        position: Vec3::new(0.0, 2.0, 6.0),
+        pitch: -0.3,
+        yaw: -std::f32::consts::FRAC_PI_2,
+        primary: true,
+        ..Default::default()
+    });
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_x(-0.9) * Quat::from_rotation_y(0.5)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_x(-0.9) * Quat::from_rotation_y(0.5)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun),
     ));
@@ -76,8 +87,18 @@ fn setup(world: &mut World, font: FontId, path: &Path) -> Result<(), String> {
         MaterialDesc::new().with_pbr(Vec4::new(kup.renk.0, kup.renk.1, kup.renk.2, 1.0), 0.5, 0.0),
         MeshRenderer::new(),
     ));
-    let hata = world.spawn_bundle((Text::pinned("", font, 20.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-    world.insert_resource(Sahne { kup: kup_e, hata, aci: 0.0 });
+    let hata = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        20.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    world.insert_resource(Sahne {
+        kup: kup_e,
+        hata,
+        aci: 0.0,
+    });
     Ok(())
 }
 
@@ -87,17 +108,30 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &In
         let renk = world.get_resource::<HotData<Kup>>().map(|d| d.get().renk);
         let kup = world.get_resource::<Sahne>().map(|s| s.kup);
         if let (Some(r), Some(kup)) = (renk, kup.and_then(|k| world.live(k))) {
-            world.add_component(kup, MaterialDesc::new().with_pbr(Vec4::new(r.0, r.1, r.2, 1.0), 0.5, 0.0));
+            world.add_component(
+                kup,
+                MaterialDesc::new().with_pbr(Vec4::new(r.0, r.1, r.2, 1.0), 0.5, 0.0),
+            );
         }
     }
-    let Some((boy, donus, hata)) = world.get_resource::<HotData<Kup>>().map(|d| (d.get().boy, d.get().donus, d.error().map(str::to_owned))) else { return };
-    let Some(mut sahne) = world.get_resource::<Sahne>().map(|s| *s) else { return };
+    let Some((boy, donus, hata)) = world
+        .get_resource::<HotData<Kup>>()
+        .map(|d| (d.get().boy, d.get().donus, d.error().map(str::to_owned)))
+    else {
+        return;
+    };
+    let Some(mut sahne) = world.get_resource::<Sahne>().map(|s| *s) else {
+        return;
+    };
     sahne.aci += donus.to_radians() * dt;
     if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(sahne.kup) {
         t.scale = Vec3::splat(boy / 2.0);
         t.rotation = Quat::from_rotation_y(sahne.aci);
     }
-    let mesaj = hata.map_or_else(|| "Dosyayı değiştirip kaydet: küp hemen değişir.".to_string(), |h| format!("Dosya reddedildi, eski değerler duruyor:\n{h}"));
+    let mesaj = hata.map_or_else(
+        || "Dosyayı değiştirip kaydet: küp hemen değişir.".to_string(),
+        |h| format!("Dosya reddedildi, eski değerler duruyor:\n{h}"),
+    );
     if let Some(mut text) = world.query_mut::<&mut Text>().get_mut(sahne.hata) {
         if text.content != mesaj {
             text.content = mesaj;
@@ -114,8 +148,14 @@ fn self_test() -> bool {
     let yaz = |text: &str, tick: u64| {
         std::fs::write(&path, text).expect("geçici dosya yazılır");
         // Kaba saat çözünürlüklü dosya sistemlerinde de değişiklik görünsün diye zamanı ileri al.
-        let file = std::fs::File::options().write(true).open(&path).expect("açılır");
-        file.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(2_000_000 + tick)).expect("zaman yazılır");
+        let file = std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .expect("açılır");
+        file.set_modified(
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(2_000_000 + tick),
+        )
+        .expect("zaman yazılır");
     };
     yaz("(renk: (0.8, 0.3, 0.2), boy: 1.0, donus: 45)", 0);
     let mut world = World::new();
@@ -130,13 +170,31 @@ fn self_test() -> bool {
         }
     };
     let boy = |run: &HeadlessFrames| {
-        let kup = run.world.get_resource::<Sahne>().map(|s| s.kup).expect("sahne");
-        run.world.query::<&Transform>().get(kup).map_or(0.0, |t| t.scale.x * 2.0)
+        let kup = run
+            .world
+            .get_resource::<Sahne>()
+            .map(|s| s.kup)
+            .expect("sahne");
+        run.world
+            .query::<&Transform>()
+            .get(kup)
+            .map_or(0.0, |t| t.scale.x * 2.0)
     };
-    let hata = |run: &HeadlessFrames| run.world.get_resource::<HotData<Kup>>().and_then(|d| d.error().map(str::to_owned));
+    let hata = |run: &HeadlessFrames| {
+        run.world
+            .get_resource::<HotData<Kup>>()
+            .and_then(|d| d.error().map(str::to_owned))
+    };
     let renk = |run: &HeadlessFrames| {
-        let kup = run.world.get_resource::<Sahne>().map(|s| s.kup).expect("sahne");
-        run.world.query::<&MaterialDesc>().get(kup).map_or(Vec4::ZERO, |m| m.albedo)
+        let kup = run
+            .world
+            .get_resource::<Sahne>()
+            .map(|s| s.kup)
+            .expect("sahne");
+        run.world
+            .query::<&MaterialDesc>()
+            .get(kup)
+            .map_or(Vec4::ZERO, |m| m.albedo)
     };
 
     kosu(&mut run, 1.0);
@@ -192,6 +250,8 @@ fn main() {
 
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {
     renderer.load_system_font().unwrap_or_else(|_| {
-        renderer.load_font(gizmo::renderer::text::synthetic::synthetic_face()).expect("sentetik yüz her zaman ayrıştırılır")
+        renderer
+            .load_font(gizmo::renderer::text::synthetic::synthetic_face())
+            .expect("sentetik yüz her zaman ayrıştırılır")
     })
 }

@@ -88,7 +88,7 @@ struct Game {
     // varlık blueprint'leri + materyaller (bir kez kurulur)
     cube: Mesh,
     ball_mesh: Mesh,
-    ball_mat: Material,        // gülle materyali — bir kez, her atışta değil
+    ball_mat: Material,           // gülle materyali — bir kez, her atışta değil
     confetti_mats: Vec<Material>, // konfeti palet materyalleri — bir kez
     stone: Prefab,
     gold: Prefab,
@@ -125,11 +125,11 @@ fn aim_dir(yaw: f32, pitch: f32) -> Vec3 {
 
 // ------------------------------------------------------- yapı spawn'lama
 fn block(g: &Game, world: &mut World, pos: Vec3, half: Vec3, color: Vec4, mass: f32) {
-    let e = g
-        .stone
-        .clone()
-        .with_pbr(color, 0.75, 0.05)
-        .spawn_with_mass(world, Transform::new(pos).with_scale(half), mass);
+    let e = g.stone.clone().with_pbr(color, 0.75, 0.05).spawn_with_mass(
+        world,
+        Transform::new(pos).with_scale(half),
+        mass,
+    );
     world.add_component(e, LevelItem);
 }
 
@@ -139,7 +139,8 @@ fn target(g: &Game, world: &mut World, pos: Vec3) {
         .spawn(world, Transform::new(pos).with_scale(Vec3::splat(H)));
     world.add_component(e, Target { start: pos });
     world.add_component(e, LevelItem);
-    world.add_component(e, PointLight::new(Vec3::new(1.0, 0.72, 0.2), 6.0, 8.0)); // parıltı
+    world.add_component(e, PointLight::new(Vec3::new(1.0, 0.72, 0.2), 6.0, 8.0));
+    // parıltı
 }
 
 // --------------------------------------------------------------- bölümler
@@ -166,7 +167,14 @@ fn load_level(g: &mut Game, world: &mut World, idx: usize) {
                 for col in 0..6 {
                     for dz in [-0.5_f32, 0.5] {
                         let color = if (row + col) % 2 == 0 { a } else { b };
-                        block(g, world, Vec3::new(-2.5 + col as f32, H + row as f32, STRUCT_Z + dz), hh, color, BLOCK_MASS);
+                        block(
+                            g,
+                            world,
+                            Vec3::new(-2.5 + col as f32, H + row as f32, STRUCT_Z + dz),
+                            hh,
+                            color,
+                            BLOCK_MASS,
+                        );
                     }
                 }
             }
@@ -181,7 +189,14 @@ fn load_level(g: &mut Game, world: &mut World, idx: usize) {
                     for dx in [-0.5_f32, 0.5] {
                         for dz in [-0.5_f32, 0.5] {
                             let color = if row % 2 == 0 { c } else { a };
-                            block(g, world, Vec3::new(base_x + dx, H + row as f32, STRUCT_Z + dz), hh, color, BLOCK_MASS);
+                            block(
+                                g,
+                                world,
+                                Vec3::new(base_x + dx, H + row as f32, STRUCT_Z + dz),
+                                hh,
+                                color,
+                                BLOCK_MASS,
+                            );
                         }
                     }
                 }
@@ -195,8 +210,20 @@ fn load_level(g: &mut Game, world: &mut World, idx: usize) {
             for row in 0..8 {
                 for ix in -1..=1 {
                     for iz in -1..=1 {
-                        let color = if (row + (ix + 1) as usize + (iz + 1) as usize).is_multiple_of(2) { c } else { a };
-                        block(g, world, Vec3::new(-4.0 + ix as f32, H + row as f32, STRUCT_Z + iz as f32), hh, color, BLOCK_MASS);
+                        let color =
+                            if (row + (ix + 1) as usize + (iz + 1) as usize).is_multiple_of(2) {
+                                c
+                            } else {
+                                a
+                            };
+                        block(
+                            g,
+                            world,
+                            Vec3::new(-4.0 + ix as f32, H + row as f32, STRUCT_Z + iz as f32),
+                            hh,
+                            color,
+                            BLOCK_MASS,
+                        );
                     }
                 }
             }
@@ -206,8 +233,19 @@ fn load_level(g: &mut Game, world: &mut World, idx: usize) {
             for row in 0..3 {
                 for ix in -1..=1 {
                     for dz in [-0.5_f32, 0.5] {
-                        let color = if (row + (ix + 1) as usize).is_multiple_of(2) { b } else { a };
-                        block(g, world, Vec3::new(4.0 + ix as f32, H + row as f32, STRUCT_Z + dz), hh, color, BLOCK_MASS);
+                        let color = if (row + (ix + 1) as usize).is_multiple_of(2) {
+                            b
+                        } else {
+                            a
+                        };
+                        block(
+                            g,
+                            world,
+                            Vec3::new(4.0 + ix as f32, H + row as f32, STRUCT_Z + dz),
+                            hh,
+                            color,
+                            BLOCK_MASS,
+                        );
                     }
                 }
             }
@@ -260,8 +298,16 @@ fn fire(g: &mut Game, world: &mut World, power: f32) {
 fn confetti(g: &mut Game, world: &mut World, at: Vec3) {
     let n = g.confetti_mats.len();
     for i in 0..7 {
-        let vel = Vec3::new(g.rand_range(-4.0, 4.0), g.rand_range(4.0, 9.0), g.rand_range(-4.0, 4.0));
-        let spin = Vec3::new(g.rand_range(-8.0, 8.0), g.rand_range(-8.0, 8.0), g.rand_range(-8.0, 8.0));
+        let vel = Vec3::new(
+            g.rand_range(-4.0, 4.0),
+            g.rand_range(4.0, 9.0),
+            g.rand_range(-4.0, 4.0),
+        );
+        let spin = Vec3::new(
+            g.rand_range(-8.0, 8.0),
+            g.rand_range(-8.0, 8.0),
+            g.rand_range(-8.0, 8.0),
+        );
         let mat = g.confetti_mats[i % n].clone(); // önceden-kurulu palet materyali
         let e = world.spawn_bundle((
             Transform::new(at).with_scale(Vec3::splat(0.14)),
@@ -283,8 +329,16 @@ fn confetti(g: &mut Game, world: &mut World, at: Vec3) {
 // --------------------------------------------------------------- setup
 fn setup(world: &mut World, renderer: &mut Renderer) -> Game {
     let mut assets = AssetManager::new();
-    let white = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
-    let checker = assets.create_checkerboard_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+    let white = assets.create_white_texture(
+        &renderer.device,
+        &renderer.queue,
+        &renderer.scene.texture_bind_group_layout,
+    );
+    let checker = assets.create_checkerboard_texture(
+        &renderer.device,
+        &renderer.queue,
+        &renderer.scene.texture_bind_group_layout,
+    );
 
     let cube = AssetManager::create_cube(&renderer.device);
     let ball_mesh = AssetManager::create_sphere(&renderer.device, BALL_R, 28, 28);
@@ -292,18 +346,33 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> Game {
 
     // Blueprint'ler: collider Transform.scale'den otomatik (kutu); gülle/konfeti runtime spawn.
     let stone = Prefab::new(cube.clone(), base_mat.clone())
-        .with_body(RigidBodyBundle::dynamic(BLOCK_MASS).with_friction(0.85).with_restitution(0.0).with_damping(0.06, 0.12))
+        .with_body(
+            RigidBodyBundle::dynamic(BLOCK_MASS)
+                .with_friction(0.85)
+                .with_restitution(0.0)
+                .with_damping(0.06, 0.12),
+        )
         .auto_box_collider();
     let gold = Prefab::new(cube.clone(), base_mat.clone())
         .with_pbr(Vec4::new(1.0, 0.78, 0.16, 1.0), 0.22, 1.0)
-        .with_body(RigidBodyBundle::dynamic(1.4).with_friction(0.85).with_restitution(0.0).with_damping(0.06, 0.12))
+        .with_body(
+            RigidBodyBundle::dynamic(1.4)
+                .with_friction(0.85)
+                .with_restitution(0.0)
+                .with_damping(0.06, 0.12),
+        )
         .auto_box_collider();
-    let platform = Prefab::new(cube.clone(), Material::new(checker).with_pbr(Vec4::new(0.34, 0.36, 0.40, 1.0), 0.9, 0.05))
-        .with_body(RigidBodyBundle::static_body())
-        .auto_box_collider();
+    let platform = Prefab::new(
+        cube.clone(),
+        Material::new(checker).with_pbr(Vec4::new(0.34, 0.36, 0.40, 1.0), 0.9, 0.05),
+    )
+    .with_body(RigidBodyBundle::static_body())
+    .auto_box_collider();
 
     // Runtime materyaller BİR KEZ (her atış/parçacıkta yeniden üretme).
-    let ball_mat = base_mat.clone().with_pbr(Vec4::new(0.18, 0.19, 0.22, 1.0), 0.3, 1.0);
+    let ball_mat = base_mat
+        .clone()
+        .with_pbr(Vec4::new(0.18, 0.19, 0.22, 1.0), 0.3, 1.0);
     let confetti_mats: Vec<Material> = [
         Vec4::new(1.0, 0.85, 0.2, 1.0),
         Vec4::new(1.0, 0.35, 0.25, 1.0),
@@ -328,7 +397,8 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> Game {
         cube.clone(),
         Material::new(white).with_pbr(Vec4::new(0.26, 0.30, 0.30, 1.0), 1.0, 0.0),
         MeshRenderer::new(),
-        RigidBodyBundle::static_body().with_collider(Collider::box_collider(Vec3::new(600.0, 1.0, 600.0))),
+        RigidBodyBundle::static_body()
+            .with_collider(Collider::box_collider(Vec3::new(600.0, 1.0, 600.0))),
     ));
     // Güneş + dolgu
     world.spawn_bundle((
@@ -384,10 +454,18 @@ fn update(world: &mut World, g: &mut Game, dt: f32, input: &Input) {
         g.pitch -= md.1 * 0.0042;
     }
     let s = 1.3 * dt;
-    if k(KeyCode::KeyA) || k(KeyCode::ArrowLeft) { g.yaw -= s; }
-    if k(KeyCode::KeyD) || k(KeyCode::ArrowRight) { g.yaw += s; }
-    if k(KeyCode::KeyW) || k(KeyCode::ArrowUp) { g.pitch += s; }
-    if k(KeyCode::KeyS) || k(KeyCode::ArrowDown) { g.pitch -= s; }
+    if k(KeyCode::KeyA) || k(KeyCode::ArrowLeft) {
+        g.yaw -= s;
+    }
+    if k(KeyCode::KeyD) || k(KeyCode::ArrowRight) {
+        g.yaw += s;
+    }
+    if k(KeyCode::KeyW) || k(KeyCode::ArrowUp) {
+        g.pitch += s;
+    }
+    if k(KeyCode::KeyS) || k(KeyCode::ArrowDown) {
+        g.pitch -= s;
+    }
     g.yaw = g.yaw.clamp(YAW_MIN, YAW_MAX);
     g.pitch = g.pitch.clamp(PITCH_MIN, PITCH_MAX);
 
@@ -421,13 +499,18 @@ fn update(world: &mut World, g: &mut Game, dt: f32, input: &Input) {
     // --- bölüm tekrar / sonraki ---
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         let lvl = if g.phase == Phase::Won { 0 } else { g.level };
-        if g.phase == Phase::Won { g.score = 0; }
+        if g.phase == Phase::Won {
+            g.score = 0;
+        }
         load_level(g, world, lvl);
     } else if input.is_key_just_pressed(KeyCode::KeyN as u32) {
         match g.phase {
             Phase::Cleared if g.level + 1 < 3 => load_level(g, world, g.level + 1),
             Phase::Cleared => g.phase = Phase::Won,
-            Phase::Won => { g.score = 0; load_level(g, world, 0); }
+            Phase::Won => {
+                g.score = 0;
+                load_level(g, world, 0);
+            }
             _ => {}
         }
     }
@@ -503,12 +586,21 @@ fn ui(_world: &mut World, g: &mut Game, ctx: &egui::Context) {
 
     if g.charging && g.charge > 0.0 {
         egui::Window::new("guc")
-            .title_bar(false).resizable(false)
+            .title_bar(false)
+            .resizable(false)
             .anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -40.0))
             .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_black_alpha(210)))
             .show(ctx, |ui| {
-                ui.label(RichText::new("GÜÇ").strong().color(Color32::from_rgb(255, 200, 80)));
-                ui.add(egui::ProgressBar::new(g.charge).desired_width(260.0).text(format!("{:.0}%", g.charge * 100.0)));
+                ui.label(
+                    RichText::new("GÜÇ")
+                        .strong()
+                        .color(Color32::from_rgb(255, 200, 80)),
+                );
+                ui.add(
+                    egui::ProgressBar::new(g.charge)
+                        .desired_width(260.0)
+                        .text(format!("{:.0}%", g.charge * 100.0)),
+                );
             });
     }
 
@@ -522,19 +614,33 @@ fn ui(_world: &mut World, g: &mut Game, ctx: &egui::Context) {
         });
 
     let banner = match g.phase {
-        Phase::Cleared => Some(("BÖLÜM TEMİZLENDİ!  ▶  N = sonraki bölüm", Color32::from_rgb(120, 255, 140))),
-        Phase::Failed => Some(("GÜLLELER BİTTİ!  ↺  R = tekrar dene", Color32::from_rgb(255, 120, 110))),
-        Phase::Won => Some(("🏆 TÜM BÖLÜMLER BİTTİ — USTA OLDUN!  R = baştan", Color32::from_rgb(255, 220, 90))),
+        Phase::Cleared => Some((
+            "BÖLÜM TEMİZLENDİ!  ▶  N = sonraki bölüm",
+            Color32::from_rgb(120, 255, 140),
+        )),
+        Phase::Failed => Some((
+            "GÜLLELER BİTTİ!  ↺  R = tekrar dene",
+            Color32::from_rgb(255, 120, 110),
+        )),
+        Phase::Won => Some((
+            "🏆 TÜM BÖLÜMLER BİTTİ — USTA OLDUN!  R = baştan",
+            Color32::from_rgb(255, 220, 90),
+        )),
         Phase::Aiming => None,
     };
     if let Some((text, col)) = banner {
         egui::Window::new("banner")
-            .title_bar(false).resizable(false)
+            .title_bar(false)
+            .resizable(false)
             .anchor(Align2::CENTER_TOP, egui::vec2(0.0, 60.0))
             .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_black_alpha(225)))
             .show(ctx, |ui| {
                 ui.label(RichText::new(text).size(26.0).strong().color(col));
-                ui.label(RichText::new(format!("Toplam skor: {}", g.score)).size(18.0).color(Color32::WHITE));
+                ui.label(
+                    RichText::new(format!("Toplam skor: {}", g.score))
+                        .size(18.0)
+                        .color(Color32::WHITE),
+                );
             });
     }
 }

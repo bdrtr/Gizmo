@@ -1,13 +1,13 @@
 //! The top toolbar panel (save/load, play/pause, gizmo mode).
 
 use crate::editor_state::{BuildTarget, EditorMode, EditorState, GizmoMode};
-use egui;
 use crate::theme::palette::{ACCENT, ACCENT_LIGHT, ACCENT_PALE, BORDER, TEXT_BRIGHT, TEXT_DIM};
+use egui;
 
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 /// Draws the toolbar panel.
 pub fn draw_toolbar(ui: &mut egui::Ui, state: &mut EditorState) {
@@ -40,18 +40,26 @@ fn draw_menu_bar(ui: &mut egui::Ui, state: &mut EditorState) {
                         ui.close();
                     }
                     ui.separator();
-                    if ui.add_enabled(!is_dialog_open, egui::Button::new("Kaydet…")).clicked() {
+                    if ui
+                        .add_enabled(!is_dialog_open, egui::Button::new("Kaydet…"))
+                        .clicked()
+                    {
                         spawn_scene_dialog(state, true);
                         ui.close();
                     }
-                    if ui.add_enabled(!is_dialog_open, egui::Button::new("Yükle…")).clicked() {
+                    if ui
+                        .add_enabled(!is_dialog_open, egui::Button::new("Yükle…"))
+                        .clicked()
+                    {
                         spawn_scene_dialog(state, false);
                         ui.close();
                     }
                     ui.separator();
                     ui.horizontal(|ui| {
                         ui.label("Sahne:");
-                        ui.add(egui::TextEdit::singleline(&mut state.scene_path).desired_width(180.0));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.scene_path).desired_width(180.0),
+                        );
                     });
                 });
 
@@ -157,7 +165,10 @@ fn draw_tool_row(ui: &mut egui::Ui, state: &mut EditorState) {
                 ] {
                     let on = state.gizmo_mode == mode;
                     if ui
-                        .add(egui::Button::selectable(on, egui::RichText::new(glyph).size(11.0)))
+                        .add(egui::Button::selectable(
+                            on,
+                            egui::RichText::new(glyph).size(11.0),
+                        ))
                         .on_hover_text(tip)
                         .clicked()
                     {
@@ -170,23 +181,37 @@ fn draw_tool_row(ui: &mut egui::Ui, state: &mut EditorState) {
                 // `Space | Global` — a chip, not a button: the label says which setting it is and
                 // the value says where it stands, which is how every one of these reads in the
                 // prototype.
-                let space_value = if state.gizmo_local_space { "Local" } else { "Global" };
+                let space_value = if state.gizmo_local_space {
+                    "Local"
+                } else {
+                    "Global"
+                };
                 if chip(ui, "Space", space_value, false).clicked() {
                     state.gizmo_local_space = !state.gizmo_local_space;
                 }
 
                 let snap_on = state.prefs.snap_enabled;
-                if chip(ui, "Grid snap", &format!("{:.2}", state.prefs.snap_translate), snap_on)
-                    .on_hover_text("Grid'e yapışma (Ctrl basılıyken tersine döner)")
-                    .clicked()
+                if chip(
+                    ui,
+                    "Grid snap",
+                    &format!("{:.2}", state.prefs.snap_translate),
+                    snap_on,
+                )
+                .on_hover_text("Grid'e yapışma (Ctrl basılıyken tersine döner)")
+                .clicked()
                 {
                     state.prefs.snap_enabled = !snap_on;
                     state.prefs.mark_dirty();
                 }
 
-                if chip(ui, "Angle", &format!("{:.0}°", state.prefs.snap_rotate_deg), snap_on)
-                    .on_hover_text("Döndürme adımı")
-                    .clicked()
+                if chip(
+                    ui,
+                    "Angle",
+                    &format!("{:.0}°", state.prefs.snap_rotate_deg),
+                    snap_on,
+                )
+                .on_hover_text("Döndürme adımı")
+                .clicked()
                 {
                     state.prefs.snap_enabled = !snap_on;
                     state.prefs.mark_dirty();
@@ -222,7 +247,11 @@ fn draw_tool_row(ui: &mut egui::Ui, state: &mut EditorState) {
                         {
                             state.toggle_play();
                         }
-                        let pause_text = if state.mode == EditorMode::Play { "⏸" } else { "▶" };
+                        let pause_text = if state.mode == EditorMode::Play {
+                            "⏸"
+                        } else {
+                            "▶"
+                        };
                         if ui
                             .button(egui::RichText::new(pause_text).color(ACCENT_LIGHT))
                             .clicked()
@@ -231,13 +260,20 @@ fn draw_tool_row(ui: &mut egui::Ui, state: &mut EditorState) {
                         }
                     }
 
-                    if state.build.is_building.load(std::sync::atomic::Ordering::Acquire) {
+                    if state
+                        .build
+                        .is_building
+                        .load(std::sync::atomic::Ordering::Acquire)
+                    {
                         let elapsed = state
                             .build
                             .start_time
                             .map(|st| format!(" ({}s)", st.elapsed().as_secs()))
                             .unwrap_or_default();
-                        ui.label(egui::RichText::new(format!("Derleniyor…{elapsed}")).color(ACCENT_LIGHT));
+                        ui.label(
+                            egui::RichText::new(format!("Derleniyor…{elapsed}"))
+                                .color(ACCENT_LIGHT),
+                        );
                         ui.add(egui::Spinner::new().size(12.0));
                     }
                 });
@@ -272,7 +308,10 @@ fn chip(ui: &mut egui::Ui, label: &str, value: &str, engaged: bool) -> egui::Res
         },
     );
     let button = egui::Button::new(text)
-        .stroke(egui::Stroke::new(1.0_f32, if engaged { ACCENT } else { BORDER }))
+        .stroke(egui::Stroke::new(
+            1.0_f32,
+            if engaged { ACCENT } else { BORDER },
+        ))
         .corner_radius(0);
     ui.add(button)
 }
@@ -286,20 +325,39 @@ fn draw_build_menu(ui: &mut egui::Ui, state: &mut EditorState) {
             BuildTarget::Windows => "Windows",
             BuildTarget::MacOs => "macOS",
         };
-        ui.label(egui::RichText::new(format!("Hedef: {target_label}")).color(TEXT_DIM).size(11.0));
-        ui.selectable_value(&mut state.build.target, BuildTarget::Native, "Native (Mevcut OS)");
+        ui.label(
+            egui::RichText::new(format!("Hedef: {target_label}"))
+                .color(TEXT_DIM)
+                .size(11.0),
+        );
+        ui.selectable_value(
+            &mut state.build.target,
+            BuildTarget::Native,
+            "Native (Mevcut OS)",
+        );
         ui.selectable_value(&mut state.build.target, BuildTarget::Linux, "Linux (ELF)");
-        ui.selectable_value(&mut state.build.target, BuildTarget::Windows, "Windows (.exe)");
+        ui.selectable_value(
+            &mut state.build.target,
+            BuildTarget::Windows,
+            "Windows (.exe)",
+        );
         ui.selectable_value(&mut state.build.target, BuildTarget::MacOs, "macOS");
         ui.separator();
 
-        let building = state.build.is_building.load(std::sync::atomic::Ordering::Acquire);
+        let building = state
+            .build
+            .is_building
+            .load(std::sync::atomic::Ordering::Acquire);
         // Not under ▶: the export packages the edited scene, and the current world is the game's
         // (the studio refuses it too, `handle_build_requests`).
         let in_play = state.is_in_play_session();
         if ui
             .add_enabled(!building && !in_play, egui::Button::new("Build Et"))
-            .on_disabled_hover_text(if in_play { "Play sırasında build alınmaz — önce ⏹" } else { "Bir build sürüyor" })
+            .on_disabled_hover_text(if in_play {
+                "Play sırasında build alınmaz — önce ⏹"
+            } else {
+                "Bir build sürüyor"
+            })
             .clicked()
         {
             state.build.request = true;
@@ -342,7 +400,11 @@ fn spawn_scene_dialog(state: &mut EditorState, saving: bool) {
             let dialog = rfd::FileDialog::new()
                 .add_filter("Gizmo Scene", &["scene"])
                 .set_directory(&initial_dir);
-            let res = if saving { dialog.save_file() } else { dialog.pick_file() };
+            let res = if saving {
+                dialog.save_file()
+            } else {
+                dialog.pick_file()
+            };
             let _ = tx.send((
                 saving,
                 res.map(|p: std::path::PathBuf| {

@@ -44,8 +44,8 @@ fn input_packet_bytes_are_unchanged() {
             0, 0, 0, 0, // variant 0 (Input), u32 LE
             8, 7, 6, 5, 4, 3, 2, 1, // tick: u64 LE
             239, 190, 173, 222, // buttons: u32 LE (0xDEADBEEF)
-            253,  // joystick_x: i8, -3
-            127,  // joystick_y: i8
+            253, // joystick_x: i8, -3
+            127, // joystick_y: i8
         ]
     );
 }

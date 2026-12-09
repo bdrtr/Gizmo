@@ -153,12 +153,9 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> PlatformerState {
 
     // --- KAMERA ---
     world.spawn_bundle((
-        Transform::new(Vec3::new(0.0, 5.0, -10.0)).with_rotation(Camera::rotation_from(0.0, -PI / 8.0)),
-        Camera::new(
-            std::f32::consts::FRAC_PI_3,
-            0.1,
-            1500.0,
-            true),
+        Transform::new(Vec3::new(0.0, 5.0, -10.0))
+            .with_rotation(Camera::rotation_from(0.0, -PI / 8.0)),
+        Camera::new(std::f32::consts::FRAC_PI_3, 0.1, 1500.0, true),
     ));
 
     // --- GÜNEŞ ---

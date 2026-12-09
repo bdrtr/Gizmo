@@ -9,8 +9,8 @@
 //! Driven through the real ECS path (`physics_step_system`), like `cylinder_collider.rs`, because
 //! the question is what the solver ends up doing rather than what one function returns.
 
-use gizmo_core::Entity;
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 use gizmo_math::{Quat, Vec3};
 use gizmo_physics_core::components::{CombineMode, PhysicsMaterial};
 use gizmo_physics_core::{Collider, Transform};
@@ -159,7 +159,11 @@ fn a_cone_laid_on_its_side_rests_on_its_radius() {
         "a cone on its side must not rest above its base radius ({radius}), got {}",
         t.position.y
     );
-    assert!(t.position.y > 0.0, "and it must not sink through the floor: {}", t.position.y);
+    assert!(
+        t.position.y > 0.0,
+        "and it must not sink through the floor: {}",
+        t.position.y
+    );
 }
 
 /// Volume, AABB and inertia are each their own arm rather than a fallback, and each differs from
@@ -197,8 +201,14 @@ fn the_derived_quantities_are_a_cone_s_and_not_a_cylinder_s() {
     let side = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
     let lying = cone.compute_aabb(Vec3::ZERO, side);
     let lying_cyl = cylinder.compute_aabb(Vec3::ZERO, side);
-    assert!((lying.min - lying_cyl.min).length() < 1e-3, "{lying:?} vs {lying_cyl:?}");
-    assert!((lying.max - lying_cyl.max).length() < 1e-3, "{lying:?} vs {lying_cyl:?}");
+    assert!(
+        (lying.min - lying_cyl.min).length() < 1e-3,
+        "{lying:?} vs {lying_cyl:?}"
+    );
+    assert!(
+        (lying.max - lying_cyl.max).length() < 1e-3,
+        "{lying:?} vs {lying_cyl:?}"
+    );
 
     // TILTED is where the shapes separate. At 45° the apex leans out along +X while the base disc
     // leans the other way, so the cone's box is bounded by the apex on one side and the disc on

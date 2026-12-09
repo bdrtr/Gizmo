@@ -144,7 +144,16 @@ fn advect_pass(
         bind_group_layouts: &[Some(&layout)],
         immediate_size: 0,
     });
-    (compute_pipeline(device, "Smoke Advect Pipeline", &pipeline_layout, &shader, "main"), groups)
+    (
+        compute_pipeline(
+            device,
+            "Smoke Advect Pipeline",
+            &pipeline_layout,
+            &shader,
+            "main",
+        ),
+        groups,
+    )
 }
 
 /// The raymarch pass's pipeline and the groups it binds over the scene's global group.
@@ -170,14 +179,24 @@ fn raymarch_pass(
     use wgpu::BufferBindingType::{Storage, Uniform};
     let stage = wgpu::ShaderStages::FRAGMENT;
     let layout_of = |label: &str, entry: wgpu::BindGroupLayoutEntry| {
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &[entry] })
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some(label),
+            entries: &[entry],
+        })
     };
     let depth_layout = layout_of(
         "smoke_depth_layout",
-        fragment_texture(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth),
+        fragment_texture(
+            0,
+            wgpu::TextureViewDimension::D2,
+            wgpu::TextureSampleType::Depth,
+        ),
     );
     let params_layout = layout_of("smoke_params_layout", buffer_entry(0, stage, Uniform));
-    let density_layout = layout_of("smoke_density_layout", buffer_entry(0, stage, Storage { read_only: true }));
+    let density_layout = layout_of(
+        "smoke_density_layout",
+        buffer_entry(0, stage, Storage { read_only: true }),
+    );
     let group = |label: &str, layout: &wgpu::BindGroupLayout, buffer: &wgpu::Buffer| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
@@ -236,7 +255,12 @@ fn raymarch_pass(
         multiview_mask: None,
         cache: None,
     });
-    RaymarchPass { pipeline, depth_layout, params_bind_group, density_bg }
+    RaymarchPass {
+        pipeline,
+        depth_layout,
+        params_bind_group,
+        density_bg,
+    }
 }
 
 impl SmokeVolume {
@@ -287,9 +311,20 @@ impl SmokeVolume {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
-        let (compute_pipeline, compute_bg) = advect_pass(device, &params_buffer, &density, &obstacle);
-        let RaymarchPass { pipeline: raymarch_pipeline, depth_layout, params_bind_group, density_bg } =
-            raymarch_pass(device, scene_global_layout, output_format, &params_buffer, &density);
+        let (compute_pipeline, compute_bg) =
+            advect_pass(device, &params_buffer, &density, &obstacle);
+        let RaymarchPass {
+            pipeline: raymarch_pipeline,
+            depth_layout,
+            params_bind_group,
+            density_bg,
+        } = raymarch_pass(
+            device,
+            scene_global_layout,
+            output_format,
+            &params_buffer,
+            &density,
+        );
 
         Self {
             grid_n,
@@ -422,8 +457,9 @@ impl SmokeVolume {
     /// the buffer index now holding the freshest density.
     #[tracing::instrument(skip_all, level = "trace")]
     pub fn step(&self, device: &wgpu::Device, queue: &wgpu::Queue, time: f32, dt: f32) -> usize {
-        let mut enc =
-            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Smoke Step") });
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Smoke Step"),
+        });
         let new_cur = self.advect(&mut enc, queue, time, dt);
         queue.submit(Some(enc.finish()));
         new_cur
@@ -436,7 +472,13 @@ impl SmokeVolume {
     /// Once a frame, however many views draw the volume: the step used to be inside the draw, so
     /// every view — a split-screen half, a camera drawing into a texture, a mirror's capture —
     /// stepped it again, the smoke ran faster with every view, and each view drew a different step.
-    pub fn advect(&self, encoder: &mut wgpu::CommandEncoder, queue: &wgpu::Queue, time: f32, dt: f32) -> usize {
+    pub fn advect(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
+        time: f32,
+        dt: f32,
+    ) -> usize {
         // Advection çok büyük dt'de instabil olmasın; sabit küçük adım.
         let sim_dt = dt.clamp(1.0 / 240.0, 1.0 / 30.0);
         tracing::trace!(grid_n = self.grid_n, dt = sim_dt, "[Smoke] advect step");
@@ -457,15 +499,35 @@ impl SmokeVolume {
             "smoke bounds changed after set_obstacle_boxes — call refresh_obstacles(queue)"
         );
         let p = SmokeParams {
-            bounds_min: [self.bounds_min[0], self.bounds_min[1], self.bounds_min[2], time],
-            bounds_max: [self.bounds_max[0], self.bounds_max[1], self.bounds_max[2], self.absorption],
+            bounds_min: [
+                self.bounds_min[0],
+                self.bounds_min[1],
+                self.bounds_min[2],
+                time,
+            ],
+            bounds_max: [
+                self.bounds_max[0],
+                self.bounds_max[1],
+                self.bounds_max[2],
+                self.absorption,
+            ],
             // p0.y carries fill_radius (advect only; raymarch ignores it).
             p0: [self.density_scale, self.fill_radius, self.steps as f32, dt],
             color: [self.color[0], self.color[1], self.color[2], self.ambient],
             grid: [self.grid_n as f32, 0.0, self.source_radius, self.inject],
-            source: [self.source[0], self.source[1], self.source[2], self.dissipation],
+            source: [
+                self.source[0],
+                self.source[1],
+                self.source[2],
+                self.dissipation,
+            ],
             // sim.w carries fill_strength (radial outward push, 0 = pure plume).
-            sim: [self.buoyancy, self.curl_strength, self.curl_scale, self.fill_strength],
+            sim: [
+                self.buoyancy,
+                self.curl_strength,
+                self.curl_scale,
+                self.fill_strength,
+            ],
             inv_view_proj,
         };
         queue.write_buffer(&self.params_buffer, 0, bytemuck::cast_slice(&[p]));
@@ -512,7 +574,10 @@ impl SmokeVolume {
                 view: hdr_view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -536,7 +601,11 @@ mod tests {
         crate::test_gpu::headless_device().await
     }
 
-    async fn read_f32(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer) -> Vec<f32> {
+    async fn read_f32(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        buffer: &wgpu::Buffer,
+    ) -> Vec<f32> {
         let size = buffer.size();
         let staging = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("smoke_readback"),
@@ -544,15 +613,20 @@ mod tests {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        let mut enc =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         enc.copy_buffer_to_buffer(buffer, 0, &staging, 0, size);
         queue.submit(Some(enc.finish()));
         let slice = staging.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |v| tx.send(v).unwrap());
-        let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().unwrap().unwrap();
-        let data = slice.get_mapped_range()
+        let data = slice
+            .get_mapped_range()
             // wgpu 30 made this fallible; the range is the whole buffer we just mapped, so a
             // failure here is a programming error rather than a runtime condition.
             .expect("a just-mapped buffer's full range is always valid");
@@ -594,7 +668,9 @@ mod tests {
         use gizmo_math::{Mat4, Vec3};
         use wgpu::util::DeviceExt;
         pollster::block_on(async {
-            let Some((device, queue)) = setup_headless_gpu().await else { return };
+            let Some((device, queue)) = setup_headless_gpu().await else {
+                return;
+            };
             let layout = scene_layout(&device);
             fn f16_to_f32(hbits: u16) -> f32 {
                 let sign = (hbits >> 15) & 1;
@@ -607,7 +683,11 @@ mod tests {
                 } else {
                     (1.0 + mant as f32 / 1024.0) * 2f32.powi(exp as i32 - 15)
                 };
-                if sign == 1 { -v } else { v }
+                if sign == 1 {
+                    -v
+                } else {
+                    v
+                }
             }
             let (w, h) = (320u32, 240u32);
             let mut s = SmokeVolume::new(&device, &layout, wgpu::TextureFormat::Rgba16Float);
@@ -650,22 +730,40 @@ mod tests {
             let scene_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("test_scene_bg"),
                 layout: &layout,
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: uni_buf.as_entire_binding() }],
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uni_buf.as_entire_binding(),
+                }],
             });
 
             let hdr = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("test_hdr"), size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+                label: Some("test_hdr"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba16Float,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
             let hdr_view = hdr.create_view(&Default::default());
             let depth = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("test_depth"), size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+                label: Some("test_depth"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Depth32Float,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
             let depth_view = depth.create_view(&Default::default());
@@ -675,43 +773,87 @@ mod tests {
             enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("clear"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &hdr_view, depth_slice: None, resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    view: &hdr_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &depth_view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
             });
             queue.submit(Some(enc.finish()));
 
             // One step of the volume, then the raymarch of it onto the HDR — the frame's order.
             s.step(&device, &queue, 3.0, 1.0 / 60.0);
             let mut enc2 = device.create_command_encoder(&Default::default());
-            s.raymarch(&mut enc2, &device, &queue, &scene_bg, &hdr_view, &depth_view, 3.0, 1.0 / 60.0, inv_vp);
+            s.raymarch(
+                &mut enc2,
+                &device,
+                &queue,
+                &scene_bg,
+                &hdr_view,
+                &depth_view,
+                3.0,
+                1.0 / 60.0,
+                inv_vp,
+            );
             queue.submit(Some(enc2.finish()));
 
             // Read back HDR (Rgba16Float, 8 bytes/px; 320*8=2560, 256-aligned).
             let bpr = w * 8;
             let staging = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("hdr_readback"), size: (bpr * h) as u64,
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+                label: Some("hdr_readback"),
+                size: (bpr * h) as u64,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
             });
             let mut enc3 = device.create_command_encoder(&Default::default());
             enc3.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo { texture: &hdr, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                wgpu::TexelCopyBufferInfo { buffer: &staging, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(h) } },
-                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &hdr,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &staging,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(bpr),
+                        rows_per_image: Some(h),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
             );
             queue.submit(Some(enc3.finish()));
             let slice = staging.slice(..);
             let (tx, rx) = std::sync::mpsc::channel();
-            slice.map_async(wgpu::MapMode::Read, move |v| { let _ = tx.send(v); });
-            let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+            slice.map_async(wgpu::MapMode::Read, move |v| {
+                let _ = tx.send(v);
+            });
+            let _ = device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            });
             let _ = rx.recv();
-            let data = slice.get_mapped_range()
+            let data = slice
+                .get_mapped_range()
                 // wgpu 30 made this fallible; the range is the whole buffer we just mapped, so a
                 // failure here is a programming error rather than a runtime condition.
                 .expect("a just-mapped buffer's full range is always valid");
@@ -722,7 +864,10 @@ mod tests {
                 for x in 0..w {
                     let i = ((y * w + x) * 4) as usize;
                     let b = f16_to_f32(px[i]) + f16_to_f32(px[i + 1]) + f16_to_f32(px[i + 2]);
-                    if b > 0.05 { lit += 1; rows_with_smoke.insert(y); }
+                    if b > 0.05 {
+                        lit += 1;
+                        rows_with_smoke.insert(y);
+                    }
                 }
             }
             let total_px = w * h;
@@ -787,8 +932,8 @@ mod tests {
             let mut left = 0.0f64; // source side, x < -0.2
             let mut wall = 0.0f64; // inside the wall, x ∈ [-0.1, 0.1]
             let mut right = 0.0f64; // far side, x > 0.2
-            // `right` starts at the wall's FAR FACE (w1), not a gap past it — the cells
-            // immediately beyond are where any leak/tunnel would first show.
+                                    // `right` starts at the wall's FAR FACE (w1), not a gap past it — the cells
+                                    // immediately beyond are where any leak/tunnel would first show.
             let (li, w0, w1) = (xi(-0.2), xi(-0.1), xi(0.1));
             for k in 0..n {
                 for j in 0..n {
@@ -805,8 +950,14 @@ mod tests {
                 }
             }
 
-            assert!(left > 5.0, "smoke should accumulate on the source side (left={left})");
-            assert!(wall < 1e-3, "obstacle cells must hold no smoke (wall={wall})");
+            assert!(
+                left > 5.0,
+                "smoke should accumulate on the source side (left={left})"
+            );
+            assert!(
+                wall < 1e-3,
+                "obstacle cells must hold no smoke (wall={wall})"
+            );
             assert!(
                 right < left * 0.02,
                 "smoke must not cross the wall: right={right} vs left={left}"
@@ -913,8 +1064,14 @@ mod tests {
                     }
                 }
             }
-            assert!(below_s > 5.0, "smoke should pool under the ceiling (below={below_s})");
-            assert!(ceil_s < 1e-3, "ceiling cells must hold no smoke (ceil={ceil_s})");
+            assert!(
+                below_s > 5.0,
+                "smoke should pool under the ceiling (below={below_s})"
+            );
+            assert!(
+                ceil_s < 1e-3,
+                "ceiling cells must hold no smoke (ceil={ceil_s})"
+            );
             assert!(
                 above_s < below_s * 0.05,
                 "smoke must not penetrate above the ceiling (above={above_s}, below={below_s})"
@@ -1049,10 +1206,10 @@ mod tests {
             let xi = |x: f32| (((x + 1.0) / 2.0) * n as f32) as usize;
             let zk = |z: f32| (((z + 1.0) / 2.0) * n as f32) as usize;
             let far = xi(0.15); // past the wall's far face (x > 0.1)
-            // At the wall's IMMEDIATE far face, smoke exits only through the doorway lane — the
-            // z-lanes behind the SOLID panels can only fill later by wrapping around from the far
-            // side, so right at the face they are far emptier. (Measuring the whole far side would
-            // include that legitimate wrap-around, which is NOT tunneling.)
+                                // At the wall's IMMEDIATE far face, smoke exits only through the doorway lane — the
+                                // z-lanes behind the SOLID panels can only fill later by wrapping around from the far
+                                // side, so right at the face they are far emptier. (Measuring the whole far side would
+                                // include that legitimate wrap-around, which is NOT tunneling.)
             let face_hi = xi(0.28);
             let (gap0, gap1) = (zk(-0.2), zk(0.2)); // doorway lane in z
             let mut face_gap = 0.0f64; // at the far face, behind the doorway → should FILL
@@ -1138,7 +1295,10 @@ mod tests {
             let layout = scene_layout(&device);
             let a = total_after_3s(&device, &queue, &layout, 1.0 / 60.0, 180).await; // 3s @ 60fps
             let b = total_after_3s(&device, &queue, &layout, 1.0 / 240.0, 720).await; // 3s @ 240fps
-            assert!(a > 100.0 && b > 100.0, "both runs should hold smoke (60fps={a}, 240fps={b})");
+            assert!(
+                a > 100.0 && b > 100.0,
+                "both runs should hold smoke (60fps={a}, 240fps={b})"
+            );
             let ratio = a.min(b) / a.max(b);
             assert!(
                 ratio > 0.7,

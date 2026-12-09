@@ -289,7 +289,11 @@ impl<'a> Commands<'a> {
         self.world.add_component(id, trans);
         self.world.add_component(
             id,
-            DirectionalLight::new(Vec3::new(color.0.x, color.0.y, color.0.z), intensity, crate::renderer::components::LightRole::Sun),
+            DirectionalLight::new(
+                Vec3::new(color.0.x, color.0.y, color.0.z),
+                intensity,
+                crate::renderer::components::LightRole::Sun,
+            ),
         );
         EntityBuilder {
             commands: self,
@@ -504,7 +508,6 @@ impl<'a> Commands<'a> {
             entity: id,
         }
     }
-
 }
 
 // ─── EntityBuilder — Zincir API ───────────────────────────────────────────────
@@ -556,7 +559,10 @@ pub(super) fn spawn_mesh_entity(
     trans.update_local_matrix();
 
     world.add_component(id, trans);
-    world.add_component(id, gizmo_physics_core::components::GlobalTransform::default());
+    world.add_component(
+        id,
+        gizmo_physics_core::components::GlobalTransform::default(),
+    );
     let source = mesh.source.clone();
     world.add_component(id, mesh);
     world.add_component(id, mat);
@@ -614,7 +620,11 @@ impl WorldExt for World {
         None
     }
 
-    fn move_entity_named<F: FnMut(&mut gizmo_physics_core::Transform)>(&mut self, name: &str, mut f: F) {
+    fn move_entity_named<F: FnMut(&mut gizmo_physics_core::Transform)>(
+        &mut self,
+        name: &str,
+        mut f: F,
+    ) {
         let target: Option<Entity> = {
             {
                 let mut names = self.query::<(Entity, &EntityName)>();
@@ -630,7 +640,8 @@ impl WorldExt for World {
         };
         if let Some(target_id) = target {
             {
-                let mut transforms = self.query_mut::<(Entity, &mut gizmo_physics_core::Transform)>();
+                let mut transforms =
+                    self.query_mut::<(Entity, &mut gizmo_physics_core::Transform)>();
                 for (tid, mut trans) in transforms.iter_mut() {
                     if tid == target_id {
                         f(&mut trans);

@@ -134,27 +134,31 @@ pub use scale::{window_px_per_layout_px, UiScale};
 /// Moving and fading boxes: [`UiTransform`], [`UiTween`].
 pub mod animate;
 pub use animate::{ui_tween_system, UiTransform, UiTween};
-/// The scheduled systems that run layout and interaction each frame.
-pub mod system;
+/// Bundles that spawn a complete widget in one call.
+pub mod bundles;
 /// Pointer hit-testing and the hover/press state a widget reads.
 pub mod interaction;
+/// The scheduled systems that run layout and interaction each frame.
+pub mod system;
 /// [`text_input::TextInput`] — a field the player types into.
 pub mod text_input;
 /// On-screen controls for touchscreens — [`VirtualStick`], [`VirtualButton`].
 pub mod touch_controls;
-/// Bundles that spawn a complete widget in one call.
-pub mod bundles;
 
+pub use bundles::*;
+pub use components::*;
 use gizmo_core::system::{IntoSystemConfig, Schedule};
 use gizmo_core::world::World;
-pub use components::*;
-pub use bundles::*;
-pub use layout::*;
 pub use interaction::{
-    layer_with, pointer_over_ui, ui_cursor_system, ui_double_click_system, ui_drag_system, ui_drop_system, ui_dropdown_system, ui_tooltip_system, ui_layer, ui_scroll_system, ui_slider_system, ui_toggle_system,
-    UiNavigation,
+    layer_with, pointer_over_ui, ui_cursor_system, ui_double_click_system, ui_drag_system,
+    ui_drop_system, ui_dropdown_system, ui_layer, ui_scroll_system, ui_slider_system,
+    ui_toggle_system, ui_tooltip_system, UiNavigation,
 };
-pub use text_input::{text_input_lines_system, text_input_pointer_system, text_input_scroll_system, text_input_system, CaretHit, EditKeys, FieldLayout, FieldMetrics, TextCaretClock, TextInput};
+pub use layout::*;
+pub use text_input::{
+    text_input_lines_system, text_input_pointer_system, text_input_scroll_system,
+    text_input_system, CaretHit, EditKeys, FieldLayout, FieldMetrics, TextCaretClock, TextInput,
+};
 pub use touch_controls::{touch_controls_system, VirtualButton, VirtualStick};
 
 /// Registers the UI components + [`UiContext`] resource and schedules the layout
@@ -209,9 +213,23 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
     // resize handler keeps this up to date; standalone users can set it directly.
     let _ = world.get_resource_mut_or_default::<gizmo_core::window::WindowInfo>();
 
-    schedule.add_di_system(interaction::ui_scroll_system.into_config().label("ui_scroll"));
-    schedule.add_di_system(system::ui_content_system.into_config().label("ui_content").before("ui_layout"));
-    schedule.add_di_system(animate::ui_tween_system.into_config().label("ui_tween").before("ui_layout"));
+    schedule.add_di_system(
+        interaction::ui_scroll_system
+            .into_config()
+            .label("ui_scroll"),
+    );
+    schedule.add_di_system(
+        system::ui_content_system
+            .into_config()
+            .label("ui_content")
+            .before("ui_layout"),
+    );
+    schedule.add_di_system(
+        animate::ui_tween_system
+            .into_config()
+            .label("ui_tween")
+            .before("ui_layout"),
+    );
     schedule.add_di_system(
         system::ui_layout_system
             .into_config()
@@ -224,7 +242,12 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
             .label("ui_interaction")
             .after("ui_layout"),
     );
-    schedule.add_di_system(interaction::ui_cursor_system.into_config().label("ui_cursor").after("ui_layout"));
+    schedule.add_di_system(
+        interaction::ui_cursor_system
+            .into_config()
+            .label("ui_cursor")
+            .after("ui_layout"),
+    );
     schedule.add_di_system(
         touch_controls::touch_controls_system
             .into_config()
@@ -325,13 +348,15 @@ impl gizmo_app::Plugin for UiPlugin {
 /// third-party layout engine part of the public API; the POD [`Style`] type
 /// replaced them and the globs are gone.
 pub mod prelude {
-    pub use crate::{
-        components::{
-            AlignContent, AlignItems, AlignSelf, BackgroundColor, Display, FlexDirection,
-            Clicked, ClipContent, DoubleClicked, Drag, Dropdown, FlexWrap, Interaction, JustifyContent, ProgressBar, Scroll, Slider, Toggle, ZIndex, Node, PositionType, Style, UiRect, UiRoot, Val,
-        },
-        bundles::{NodeBundle, ButtonBundle},
-    };
     #[cfg(feature = "app")]
     pub use crate::UiPlugin;
+    pub use crate::{
+        bundles::{ButtonBundle, NodeBundle},
+        components::{
+            AlignContent, AlignItems, AlignSelf, BackgroundColor, Clicked, ClipContent, Display,
+            DoubleClicked, Drag, Dropdown, FlexDirection, FlexWrap, Interaction, JustifyContent,
+            Node, PositionType, ProgressBar, Scroll, Slider, Style, Toggle, UiRect, UiRoot, Val,
+            ZIndex,
+        },
+    };
 }

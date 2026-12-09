@@ -10,11 +10,23 @@ use gizmo_physics_rigid::{PhysicsWorld, RigidBody, Velocity};
 fn drop_rest_lift(persisting: bool) -> Vec<CollisionEventType> {
     let mut w = PhysicsWorld::new();
     w.persisting_contact_events = persisting;
-    w.add_body(BodyHandle::from_id(1), RigidBody::new_static(), Transform::new(Vec3::new(0.0, -0.5, 0.0)), Velocity::default(), Collider::box_collider(Vec3::new(5.0, 0.5, 5.0)));
+    w.add_body(
+        BodyHandle::from_id(1),
+        RigidBody::new_static(),
+        Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+        Velocity::default(),
+        Collider::box_collider(Vec3::new(5.0, 0.5, 5.0)),
+    );
     let mut rb = RigidBody::new(1.0, true);
     let col = Collider::box_collider(Vec3::splat(0.25));
     rb.update_inertia_from_collider(&col);
-    w.add_body(BodyHandle::from_id(2), rb, Transform::new(Vec3::new(0.0, 0.26, 0.0)), Velocity::default(), col);
+    w.add_body(
+        BodyHandle::from_id(2),
+        rb,
+        Transform::new(Vec3::new(0.0, 0.26, 0.0)),
+        Velocity::default(),
+        col,
+    );
     let mut events = Vec::new();
     for frame in 0..60 {
         if frame == 30 {
@@ -30,7 +42,11 @@ fn drop_rest_lift(persisting: bool) -> Vec<CollisionEventType> {
 #[test]
 fn a_resting_contact_reports_its_start_and_its_end_and_nothing_between() {
     let events = drop_rest_lift(false);
-    assert_eq!(events, [CollisionEventType::Started, CollisionEventType::Ended], "{events:?}");
+    assert_eq!(
+        events,
+        [CollisionEventType::Started, CollisionEventType::Ended],
+        "{events:?}"
+    );
 }
 
 /// With `persisting_contact_events` on, the same contact reports `Persisting` on every substep it
@@ -41,7 +57,18 @@ fn asked_for_a_contact_going_on_reports_it_every_substep() {
     assert_eq!(events.first(), Some(&CollisionEventType::Started));
     assert_eq!(events.last(), Some(&CollisionEventType::Ended));
     // Until the box sleeps, a quarter of a second in: a dormant pair is not tested, and says nothing.
-    let going_on = events.iter().filter(|e| **e == CollisionEventType::Persisting).count();
-    assert!(going_on >= 40, "a contact of about a quarter of a second awake at 240 Hz: {going_on} Persisting events");
-    assert!(events[1..events.len() - 1].iter().all(|e| *e == CollisionEventType::Persisting), "{events:?}");
+    let going_on = events
+        .iter()
+        .filter(|e| **e == CollisionEventType::Persisting)
+        .count();
+    assert!(
+        going_on >= 40,
+        "a contact of about a quarter of a second awake at 240 Hz: {going_on} Persisting events"
+    );
+    assert!(
+        events[1..events.len() - 1]
+            .iter()
+            .all(|e| *e == CollisionEventType::Persisting),
+        "{events:?}"
+    );
 }

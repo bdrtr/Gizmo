@@ -134,14 +134,23 @@ pub mod gpu_box_field {
             .map(|i| {
                 let (ix, iy, iz) = (i % side, (i / side) % side, i / (side * side));
                 GpuBox {
-                    position: [ix as f32 * spacing - offset, 30.0 + iy as f32 * spacing, iz as f32 * spacing - offset],
+                    position: [
+                        ix as f32 * spacing - offset,
+                        30.0 + iy as f32 * spacing,
+                        iz as f32 * spacing - offset,
+                    ],
                     mass: 1.0,
                     velocity: [0.0; 3],
                     state: 0,
                     rotation: [0.0, 0.0, 0.0, 1.0],
                     angular_velocity: [0.0; 3],
                     sleep_counter: 0,
-                    color: [ix as f32 / side as f32, iy as f32 / side as f32, iz as f32 / side as f32, 1.0],
+                    color: [
+                        ix as f32 / side as f32,
+                        iy as f32 / side as f32,
+                        iz as f32 / side as f32,
+                        1.0,
+                    ],
                     half_extents: [1.0; 3],
                     _pad: 0,
                 }
@@ -149,9 +158,24 @@ pub mod gpu_box_field {
             .collect();
         let added = physics.add_boxes(queue, &cubes).len() as u32;
 
-        let ground = GpuCollider { shape_type: 1, _pad1: [0; 3], data1: [0.0, 1.0, 0.0, 0.0], data2: [0.0; 4] };
-        let platform = GpuCollider { shape_type: 0, _pad1: [0; 3], data1: [-40.0, 0.0, -40.0, 0.0], data2: [40.0, 20.0, 40.0, 0.0] };
-        let wall = GpuCollider { shape_type: 0, _pad1: [0; 3], data1: [45.0, 0.0, -40.0, 0.0], data2: [55.0, 40.0, 40.0, 0.0] };
+        let ground = GpuCollider {
+            shape_type: 1,
+            _pad1: [0; 3],
+            data1: [0.0, 1.0, 0.0, 0.0],
+            data2: [0.0; 4],
+        };
+        let platform = GpuCollider {
+            shape_type: 0,
+            _pad1: [0; 3],
+            data1: [-40.0, 0.0, -40.0, 0.0],
+            data2: [40.0, 20.0, 40.0, 0.0],
+        };
+        let wall = GpuCollider {
+            shape_type: 0,
+            _pad1: [0; 3],
+            data1: [45.0, 0.0, -40.0, 0.0],
+            data2: [55.0, 40.0, 40.0, 0.0],
+        };
         for collider in [ground, platform, wall] {
             physics.add_collider(queue, &collider, None);
         }
@@ -186,6 +210,9 @@ mod tests {
         unsafe { std::env::set_var("GIZMO_ASSETS", &tmp) };
         let found = assets::find("suzanne.obj");
         unsafe { std::env::remove_var("GIZMO_ASSETS") };
-        assert!(found.is_some(), "must fall through to the repo's assets/ dir");
+        assert!(
+            found.is_some(),
+            "must fall through to the repo's assets/ dir"
+        );
     }
 }

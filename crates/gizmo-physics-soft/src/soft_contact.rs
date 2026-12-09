@@ -21,22 +21,41 @@ pub fn surface_faces(body: &SoftBodyMesh) -> Vec<[u32; 3]> {
     let mut faces: HashMap<[u32; 3], (u32, [u32; 3])> = HashMap::new();
     for e in &body.elements {
         let t = e.node_indices;
-        for (face, opposite) in [([t[0], t[1], t[2]], t[3]), ([t[0], t[1], t[3]], t[2]), ([t[0], t[2], t[3]], t[1]), ([t[1], t[2], t[3]], t[0])] {
+        for (face, opposite) in [
+            ([t[0], t[1], t[2]], t[3]),
+            ([t[0], t[1], t[3]], t[2]),
+            ([t[0], t[2], t[3]], t[1]),
+            ([t[1], t[2], t[3]], t[0]),
+        ] {
             let p = |i: u32| body.nodes[i as usize].position;
             let (a, b, c) = (p(face[0]), p(face[1]), p(face[2]));
-            let outward = if (b - a).cross(c - a).dot(p(opposite) - a) > 0.0 { [face[0], face[2], face[1]] } else { face };
+            let outward = if (b - a).cross(c - a).dot(p(opposite) - a) > 0.0 {
+                [face[0], face[2], face[1]]
+            } else {
+                face
+            };
             let mut key = face;
             key.sort_unstable();
-            faces.entry(key).and_modify(|f| f.0 += 1).or_insert((1, outward));
+            faces
+                .entry(key)
+                .and_modify(|f| f.0 += 1)
+                .or_insert((1, outward));
         }
     }
-    let mut out: Vec<[u32; 3]> = faces.into_values().filter(|(n, _)| *n == 1).map(|(_, f)| f).collect();
+    let mut out: Vec<[u32; 3]> = faces
+        .into_values()
+        .filter(|(n, _)| *n == 1)
+        .map(|(_, f)| f)
+        .collect();
     out.sort_unstable(); // HashMap order is not replay-stable; the contacts below must be.
     out
 }
 
 fn bounds(body: &SoftBodyMesh) -> (Vec3, Vec3) {
-    body.nodes.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), n| (lo.min(n.position), hi.max(n.position)))
+    body.nodes.iter().fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(lo, hi), n| (lo.min(n.position), hi.max(n.position)),
+    )
 }
 
 /// Closest point to `p` on triangle `abc`, and its barycentric weights `(wa, wb, wc)`.
@@ -120,7 +139,14 @@ fn push_out(a: &mut SoftBodyMesh, a_faces: &[[u32; 3]], b: &mut SoftBodyMesh) ->
             let p = e.node_indices.map(|i| a.nodes[i as usize].position);
             let m = Mat3::from_cols(p[1] - p[0], p[2] - p[0], p[3] - p[0]);
             let det = m.determinant();
-            (det.abs() > 1e-12).then(|| (p[0], m.inverse(), p[0].min(p[1]).min(p[2]).min(p[3]), p[0].max(p[1]).max(p[2]).max(p[3])))
+            (det.abs() > 1e-12).then(|| {
+                (
+                    p[0],
+                    m.inverse(),
+                    p[0].min(p[1]).min(p[2]).min(p[3]),
+                    p[0].max(p[1]).max(p[2]).max(p[3]),
+                )
+            })
         })
         .collect();
     let mut pushed = 0;
@@ -154,21 +180,29 @@ fn push_out(a: &mut SoftBodyMesh, a_faces: &[[u32; 3]], b: &mut SoftBodyMesh) ->
         let vb = b.nodes[j].velocity;
         let mut candidates: Vec<(f32, [u32; 3], Vec3, [f32; 3], f32)> = Vec::new();
         for f in a_faces {
-            let (fa, fb, fc) = (a.nodes[f[0] as usize].position, a.nodes[f[1] as usize].position, a.nodes[f[2] as usize].position);
+            let (fa, fb, fc) = (
+                a.nodes[f[0] as usize].position,
+                a.nodes[f[1] as usize].position,
+                a.nodes[f[2] as usize].position,
+            );
             let normal = (fb - fa).cross(fc - fa).normalize_or_zero();
             let depth = -(p - fa).dot(normal);
             if normal == Vec3::ZERO || depth < -1e-5 {
                 continue; // degenerate, or the node is in front of this face
             }
             let on_plane = p + normal * depth;
-            let Some(w) = barycentric(on_plane, fa, fb, fc) else { continue };
+            let Some(w) = barycentric(on_plane, fa, fb, fc) else {
+                continue;
+            };
             if w.iter().any(|&x| x < -1e-3) {
                 continue;
             }
             let w = w.map(|x| x.max(0.0));
             let sum = w[0] + w[1] + w[2];
             let w = w.map(|x| x / sum);
-            let face_v = a.nodes[f[0] as usize].velocity * w[0] + a.nodes[f[1] as usize].velocity * w[1] + a.nodes[f[2] as usize].velocity * w[2];
+            let face_v = a.nodes[f[0] as usize].velocity * w[0]
+                + a.nodes[f[1] as usize].velocity * w[1]
+                + a.nodes[f[2] as usize].velocity * w[2];
             candidates.push((depth.max(0.0), *f, on_plane, w, (vb - face_v).dot(normal)));
         }
         let shallowest = candidates.iter().map(|c| c.0).fold(f32::MAX, f32::min);
@@ -179,7 +213,11 @@ fn push_out(a: &mut SoftBodyMesh, a_faces: &[[u32; 3]], b: &mut SoftBodyMesh) ->
             .map(|c| (c.0, c.1, c.2, c.3));
         if best.is_none() {
             for f in a_faces {
-                let (fa, fb, fc) = (a.nodes[f[0] as usize].position, a.nodes[f[1] as usize].position, a.nodes[f[2] as usize].position);
+                let (fa, fb, fc) = (
+                    a.nodes[f[0] as usize].position,
+                    a.nodes[f[1] as usize].position,
+                    a.nodes[f[2] as usize].position,
+                );
                 let (q, w) = closest_on_triangle(p, fa, fb, fc);
                 let d = (q - p).length();
                 if best.is_none_or(|(bd, ..)| d < bd) {
@@ -187,17 +225,33 @@ fn push_out(a: &mut SoftBodyMesh, a_faces: &[[u32; 3]], b: &mut SoftBodyMesh) ->
                 }
             }
         }
-        let Some((_, face, q, bary)) = best else { continue };
+        let Some((_, face, q, bary)) = best else {
+            continue;
+        };
         let corners = face.map(|i| i as usize);
-        let wf: [f32; 3] = [inverse_mass(a, corners[0]), inverse_mass(a, corners[1]), inverse_mass(a, corners[2])];
-        let total = wn + bary[0] * bary[0] * wf[0] + bary[1] * bary[1] * wf[1] + bary[2] * bary[2] * wf[2];
+        let wf: [f32; 3] = [
+            inverse_mass(a, corners[0]),
+            inverse_mass(a, corners[1]),
+            inverse_mass(a, corners[2]),
+        ];
+        let total =
+            wn + bary[0] * bary[0] * wf[0] + bary[1] * bary[1] * wf[1] + bary[2] * bary[2] * wf[2];
         if total.is_nan() || total <= 0.0 {
             continue;
         }
         pushed += 1;
         if std::env::var_os("SC_TRACE").is_some() && pushed <= 3 {
-            let (fa, fb, fc) = (a.nodes[face[0] as usize].position, a.nodes[face[1] as usize].position, a.nodes[face[2] as usize].position);
-            eprintln!("  node {j} p {p:.3} -> q {q:.3} depth {:.4} n {:.2} v {:.3}", (q - p).length(), (fb - fa).cross(fc - fa).normalize_or_zero(), b.nodes[j].velocity);
+            let (fa, fb, fc) = (
+                a.nodes[face[0] as usize].position,
+                a.nodes[face[1] as usize].position,
+                a.nodes[face[2] as usize].position,
+            );
+            eprintln!(
+                "  node {j} p {p:.3} -> q {q:.3} depth {:.4} n {:.2} v {:.3}",
+                (q - p).length(),
+                (fb - fa).cross(fc - fa).normalize_or_zero(),
+                b.nodes[j].velocity
+            );
         }
         // Position: the node and the triangle move toward meeting at the surface, each by its
         // share — but by at most `MAX_PUSH` a call. A soft body is integrated explicitly, and a
@@ -212,12 +266,18 @@ fn push_out(a: &mut SoftBodyMesh, a_faces: &[[u32; 3]], b: &mut SoftBodyMesh) ->
             a.nodes[corners[k]].position -= d * (bary[k] * wf[k] / total);
         }
         // Velocity: the part of the node's velocity into the surface, relative to the surface.
-        let (fa, fb, fc) = (a.nodes[corners[0]].position, a.nodes[corners[1]].position, a.nodes[corners[2]].position);
+        let (fa, fb, fc) = (
+            a.nodes[corners[0]].position,
+            a.nodes[corners[1]].position,
+            a.nodes[corners[2]].position,
+        );
         let normal = (fb - fa).cross(fc - fa).normalize_or_zero();
         if normal == Vec3::ZERO {
             continue;
         }
-        let surface_v = a.nodes[corners[0]].velocity * bary[0] + a.nodes[corners[1]].velocity * bary[1] + a.nodes[corners[2]].velocity * bary[2];
+        let surface_v = a.nodes[corners[0]].velocity * bary[0]
+            + a.nodes[corners[1]].velocity * bary[1]
+            + a.nodes[corners[2]].velocity * bary[2];
         let vn = (b.nodes[j].velocity - surface_v).dot(normal);
         if vn < 0.0 {
             let lambda = -vn / total; // the impulse, N·s
@@ -228,7 +288,9 @@ fn push_out(a: &mut SoftBodyMesh, a_faces: &[[u32; 3]], b: &mut SoftBodyMesh) ->
             // Friction, Coulomb: the sliding is slowed by at most `FRICTION` times the push.
             // Without it a block resting on another slid off it: measured, a 1 m jelly drifted
             // 0.8 m sideways in five seconds on the small tilts the contact itself makes, then fell.
-            let surface_v = a.nodes[corners[0]].velocity * bary[0] + a.nodes[corners[1]].velocity * bary[1] + a.nodes[corners[2]].velocity * bary[2];
+            let surface_v = a.nodes[corners[0]].velocity * bary[0]
+                + a.nodes[corners[1]].velocity * bary[1]
+                + a.nodes[corners[2]].velocity * bary[2];
             let rel = b.nodes[j].velocity - surface_v;
             let slip = rel - normal * rel.dot(normal);
             let speed = slip.length();
@@ -270,7 +332,10 @@ pub fn resolve_soft_contacts(bodies: &mut [&mut SoftBodyMesh]) -> usize {
 ///
 /// # Panics
 /// If `faces` is shorter than `bodies`.
-pub fn resolve_soft_contacts_with(bodies: &mut [&mut SoftBodyMesh], faces: &[Vec<[u32; 3]>]) -> usize {
+pub fn resolve_soft_contacts_with(
+    bodies: &mut [&mut SoftBodyMesh],
+    faces: &[Vec<[u32; 3]>],
+) -> usize {
     if bodies.len() < 2 {
         return 0;
     }

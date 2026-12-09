@@ -93,7 +93,9 @@ fn print_report(report: PlayReport<'_>) {
             "error" | "warn" => eprintln!("[Lua] {message}"),
             _ => println!("[Lua] {message}"),
         },
-        PlayReport::Unanswered { call } => eprintln!("⚠ [Lua] `{call}` yok sayıldı: bu çalışma zamanında karşılığı yok."),
+        PlayReport::Unanswered { call } => {
+            eprintln!("⚠ [Lua] `{call}` yok sayıldı: bu çalışma zamanında karşılığı yok.")
+        }
     }
 }
 
@@ -119,10 +121,15 @@ fn setup(world: &mut World, _renderer: &mut Renderer) -> RuntimeState {
         assets.scan_assets_directory(Path::new(root));
     }
     if !assets.path_to_uuid.is_empty() {
-        tracing::debug!(registered = assets.path_to_uuid.len(), "varlık kimlikleri kaydedildi");
+        tracing::debug!(
+            registered = assets.path_to_uuid.len(),
+            "varlık kimlikleri kaydedildi"
+        );
     }
     world.insert_resource(assets);
-    world.insert_resource(gizmo::core::asset::Assets::<gizmo::renderer::components::Mesh>::default());
+    world.insert_resource(gizmo::core::asset::Assets::<
+        gizmo::renderer::components::Mesh,
+    >::default());
 
     match gizmo::scripting::ScriptEngine::new() {
         Ok(engine) => world.insert_resource(engine),

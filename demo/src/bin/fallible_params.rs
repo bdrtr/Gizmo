@@ -83,46 +83,44 @@ const BIRTH: f32 = 2.0;
 fn main() {
     let suicidal = std::env::var("GIZMO_FALLIBLE_PANIC").is_ok();
 
-    let mut app = App::<SimpleSceneState>::new("Gizmo Engine - Fallible Params", 1280, 720)
-        .with_simple_scene(|scene, state| {
-            let white = scene.asset_manager.create_white_texture(
-                &scene.renderer.device,
-                &scene.renderer.queue,
-                &scene.renderer.scene.texture_bind_group_layout,
-            );
-            let device = &scene.renderer.device;
-            scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO),
-                GlobalTransform::default(),
-                AssetManager::create_sphere(device, 1.0, 20, 32),
-                Material::new(white.clone()).with_pbr(Vec4::new(0.3, 0.6, 0.9, 1.0), 0.5, 0.0),
-                MeshRenderer::new(),
-                Spin::new(Vec3::Y, 0.8),
+    let mut app =
+        App::<SimpleSceneState>::new("Gizmo Engine - Fallible Params", 1280, 720)
+            .with_simple_scene(|scene, state| {
+                let white = scene.asset_manager.create_white_texture(
+                    &scene.renderer.device,
+                    &scene.renderer.queue,
+                    &scene.renderer.scene.texture_bind_group_layout,
+                );
+                let device = &scene.renderer.device;
+                scene.world.spawn_bundle((
+                    Transform::new(Vec3::ZERO),
+                    GlobalTransform::default(),
+                    AssetManager::create_sphere(device, 1.0, 20, 32),
+                    Material::new(white.clone()).with_pbr(Vec4::new(0.3, 0.6, 0.9, 1.0), 0.5, 0.0),
+                    MeshRenderer::new(),
+                    Spin::new(Vec3::Y, 0.8),
+                ));
+                scene.world.spawn_bundle((
+                    Transform::new(Vec3::new(0.0, -1.6, 0.0)),
+                    GlobalTransform::default(),
+                    AssetManager::create_plane(device, 14.0),
+                    Material::new(white).with_pbr(Vec4::new(0.12, 0.13, 0.15, 1.0), 1.0, 0.0),
+                    MeshRenderer::new(),
+                ));
+                scene.world.spawn_bundle(DirectionalLightBundle {
+                    rotation: Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.7),
+                    intensity: 2.4,
+                    ..Default::default()
+                });
+                scene.world.insert_resource(Ledger::default());
+                scene.spawn_camera(state, Vec3::new(0.0, 2.0, 6.0), Vec3::ZERO);
+            })
+            .add_plugin(SpinPlugin)
+            .add_update_system(tick.in_phase(Phase::Update).label("tick"))
+            // Korumalı sistem: kaynak yokken parametre ÇEKİMİ de atlanıyor, o yüzden paniklemiyor.
+            .add_update_system(guarded.in_phase(Phase::Update).after("tick").run_if(
+                |world: &gizmo::core::World| world.get_resource::<LateArrival>().is_some(),
             ));
-            scene.world.spawn_bundle((
-                Transform::new(Vec3::new(0.0, -1.6, 0.0)),
-                GlobalTransform::default(),
-                AssetManager::create_plane(device, 14.0),
-                Material::new(white).with_pbr(Vec4::new(0.12, 0.13, 0.15, 1.0), 1.0, 0.0),
-                MeshRenderer::new(),
-            ));
-            scene.world.spawn_bundle(DirectionalLightBundle {
-                rotation: Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.7),
-                intensity: 2.4,
-                ..Default::default()
-            });
-            scene.world.insert_resource(Ledger::default());
-            scene.spawn_camera(state, Vec3::new(0.0, 2.0, 6.0), Vec3::ZERO);
-        })
-        .add_plugin(SpinPlugin)
-        .add_update_system(tick.in_phase(Phase::Update).label("tick"))
-        // Korumalı sistem: kaynak yokken parametre ÇEKİMİ de atlanıyor, o yüzden paniklemiyor.
-        .add_update_system(
-            guarded
-                .in_phase(Phase::Update)
-                .after("tick")
-                .run_if(|world: &gizmo::core::World| world.get_resource::<LateArrival>().is_some()),
-        );
 
     // Korumasız sistem yalnız açıkça istenirse kaydediliyor: kaydedilirse ilk karede öldürüyor.
     if suicidal {

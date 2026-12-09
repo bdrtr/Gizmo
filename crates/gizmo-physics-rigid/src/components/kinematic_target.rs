@@ -1,9 +1,9 @@
 //! [`KinematicTarget`] — where a kinematic body should be at the end of the next step.
 
-use gizmo_math::{Quat, Vec3};
-use serde::{Deserialize, Serialize};
 #[cfg(feature = "reflect")]
 use bevy_reflect::Reflect;
+use gizmo_math::{Quat, Vec3};
+use serde::{Deserialize, Serialize};
 
 /// The pose a [`BodyType::Kinematic`](crate::components::BodyType::Kinematic) body is driven to,
 /// one physics step at a time.
@@ -39,7 +39,13 @@ impl KinematicTarget {
     /// target in `dt`, read by the solver about the body's centre of mass, which sits at
     /// `com_offset` (world space, from `position`).
     #[must_use]
-    pub fn velocity_from(&self, position: Vec3, rotation: Quat, com_offset: Vec3, dt: f32) -> (Vec3, Vec3) {
+    pub fn velocity_from(
+        &self,
+        position: Vec3,
+        rotation: Quat,
+        com_offset: Vec3,
+        dt: f32,
+    ) -> (Vec3, Vec3) {
         if dt <= 0.0 {
             return (Vec3::ZERO, Vec3::ZERO);
         }
@@ -48,7 +54,11 @@ impl KinematicTarget {
             delta = -delta;
         }
         let (axis, angle) = delta.to_axis_angle();
-        let angular = if angle.is_finite() && angle > 1e-7 { axis * (angle / dt) } else { Vec3::ZERO };
+        let angular = if angle.is_finite() && angle > 1e-7 {
+            axis * (angle / dt)
+        } else {
+            Vec3::ZERO
+        };
         // The pose turns about `position`; the solver reads `linear` as the centre of mass's
         // velocity, which a turn about another point moves by `ω × offset`.
         let linear = (self.position - position) / dt + angular.cross(com_offset);
@@ -77,6 +87,9 @@ mod tests {
         let t = KinematicTarget::new(Vec3::ZERO, Quat::from_rotation_z(0.1));
         let (lin, _) = t.velocity_from(Vec3::ZERO, Quat::IDENTITY, Vec3::new(1.0, 0.0, 0.0), 1.0);
         assert!((lin - Vec3::new(0.0, 0.1, 0.0)).length() < 1e-4, "{lin:?}");
-        assert_eq!(t.velocity_from(Vec3::ZERO, Quat::IDENTITY, Vec3::ZERO, 0.0), (Vec3::ZERO, Vec3::ZERO));
+        assert_eq!(
+            t.velocity_from(Vec3::ZERO, Quat::IDENTITY, Vec3::ZERO, 0.0),
+            (Vec3::ZERO, Vec3::ZERO)
+        );
     }
 }

@@ -196,7 +196,12 @@ fn sheet_frame(index: u32, columns: u32, rows: u32) -> Option<[f32; 4]> {
     let i = index % count;
     let (col, row) = (i % columns, i / columns);
     let (w, h) = (1.0 / columns as f32, 1.0 / rows as f32);
-    Some([col as f32 * w, row as f32 * h, (col + 1) as f32 * w, (row + 1) as f32 * h])
+    Some([
+        col as f32 * w,
+        row as f32 * h,
+        (col + 1) as f32 * w,
+        (row + 1) as f32 * h,
+    ])
 }
 
 /// Plays a run of frames from a sprite sheet on the entity's [`Sprite`] — a walk cycle, a coin
@@ -236,7 +241,16 @@ impl SpriteAnimation {
     /// A looping, playing animation over cells `first..=last` of a `columns × rows` sheet.
     #[must_use]
     pub fn new(columns: u32, rows: u32, first: u32, last: u32, fps: f32) -> Self {
-        Self { columns, rows, first, last, fps, looping: true, playing: true, elapsed: 0.0 }
+        Self {
+            columns,
+            rows,
+            first,
+            last,
+            fps,
+            looping: true,
+            playing: true,
+            elapsed: 0.0,
+        }
     }
 
     /// Plays once and stops on the last frame — see [`finished`](Self::finished).
@@ -262,7 +276,11 @@ impl SpriteAnimation {
     #[must_use]
     pub fn frame(&self) -> u32 {
         let step = self.step();
-        if self.first <= self.last { self.first + step } else { self.first - step }
+        if self.first <= self.last {
+            self.first + step
+        } else {
+            self.first - step
+        }
     }
 
     /// Which frame of the run (0-based) is showing.
@@ -272,7 +290,11 @@ impl SpriteAnimation {
         }
         let n = (self.elapsed * self.fps).floor().max(0.0) as u32;
         let len = self.len();
-        if self.looping { n % len } else { n.min(len - 1) }
+        if self.looping {
+            n % len
+        } else {
+            n.min(len - 1)
+        }
     }
 
     /// Whether a one-shot animation has reached its last frame. Always `false` while looping.
@@ -303,7 +325,10 @@ impl SpriteAnimation {
     /// Moves the animation `dt` seconds on, if it is playing. Negative and non-finite `dt` are
     /// ignored.
     pub fn advance(&mut self, dt: f32) {
-        if !self.playing || !(dt.is_finite() && dt > 0.0) || !(self.fps.is_finite() && self.fps > 0.0) {
+        if !self.playing
+            || !(dt.is_finite() && dt > 0.0)
+            || !(self.fps.is_finite() && self.fps > 0.0)
+        {
             return;
         }
         self.elapsed += dt;
@@ -327,12 +352,12 @@ pub fn sprite_animation_system(world: &mut gizmo_core::World, dt: f32) {
     // a joint `(SpriteAnimation, Sprite)` query.
     let frames: Vec<(Entity, [f32; 4])> = world
         .query_mut::<(Entity, &mut SpriteAnimation)>()
-            .iter_mut()
-            .filter_map(|(entity, mut anim)| {
-                anim.advance(dt);
-                sheet_frame(anim.frame(), anim.columns, anim.rows).map(|rect| (entity, rect))
-            })
-            .collect();
+        .iter_mut()
+        .filter_map(|(entity, mut anim)| {
+            anim.advance(dt);
+            sheet_frame(anim.frame(), anim.columns, anim.rows).map(|rect| (entity, rect))
+        })
+        .collect();
     let mut sprites = world.query_mut::<&mut Sprite>();
     for (id, rect) in frames {
         if let Some(mut sprite) = sprites.get_mut(id) {
@@ -385,7 +410,11 @@ mod tests {
         // 4 × 2: frame 5 is column 1 of row 1.
         assert_eq!(sheet_frame(5, 4, 2), Some([0.25, 0.5, 0.5, 1.0]));
         assert_eq!(sheet_frame(0, 4, 2), Some([0.0, 0.0, 0.25, 0.5]));
-        assert_eq!(sheet_frame(8, 4, 2), sheet_frame(0, 4, 2), "past the last cell wraps");
+        assert_eq!(
+            sheet_frame(8, 4, 2),
+            sheet_frame(0, 4, 2),
+            "past the last cell wraps"
+        );
     }
 
     #[test]
@@ -393,7 +422,11 @@ mod tests {
         let s = Sprite::world(SpriteImageId(0), Vec2::ONE).with_uv_rect([0.1, 0.2, 0.3, 0.4]);
         assert_eq!(s.clone().with_frame(3, 0, 4).uv_rect, [0.1, 0.2, 0.3, 0.4]);
         assert_eq!(s.with_frame(3, 4, 0).uv_rect, [0.1, 0.2, 0.3, 0.4]);
-        assert_eq!(sheet_frame(0, u32::MAX, u32::MAX), None, "an overflowing grid is not a grid");
+        assert_eq!(
+            sheet_frame(0, u32::MAX, u32::MAX),
+            None,
+            "an overflowing grid is not a grid"
+        );
     }
 
     #[test]
@@ -479,11 +512,17 @@ mod tests {
         world.add_component(animated, Sprite::world(SpriteImageId(0), Vec2::ONE));
         world.add_component(animated, SpriteAnimation::new(4, 2, 0, 7, 10.0));
         let still = world.spawn();
-        world.add_component(still, Sprite::world(SpriteImageId(0), Vec2::ONE).with_uv_rect([0.1, 0.2, 0.3, 0.4]));
+        world.add_component(
+            still,
+            Sprite::world(SpriteImageId(0), Vec2::ONE).with_uv_rect([0.1, 0.2, 0.3, 0.4]),
+        );
 
         sprite_animation_system(&mut world, 0.55); // step 5 → column 1 of row 1
         let sprites = world.query::<&Sprite>();
-        assert_eq!(sprites.get(animated).unwrap().uv_rect, [0.25, 0.5, 0.5, 1.0]);
+        assert_eq!(
+            sprites.get(animated).unwrap().uv_rect,
+            [0.25, 0.5, 0.5, 1.0]
+        );
         assert_eq!(sprites.get(still).unwrap().uv_rect, [0.1, 0.2, 0.3, 0.4]);
     }
 }

@@ -10,8 +10,8 @@
 //!
 //! Bir invariant kırılırsa proptest minimal karşı-örneğe shrink eder.
 
-use gizmo_physics_core::BodyHandle;
 use gizmo_math::Vec3;
+use gizmo_physics_core::BodyHandle;
 use gizmo_physics_core::{Collider, Transform};
 use gizmo_physics_rigid::{PhysicsWorld, RigidBody, Velocity};
 use proptest::prelude::*;

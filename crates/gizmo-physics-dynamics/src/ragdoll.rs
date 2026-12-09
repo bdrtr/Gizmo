@@ -523,7 +523,8 @@ pub fn spawn_ragdoll(world: &mut World, bones: Vec<RagdollBoneDef>) -> RagdollIn
                 // `local_pos == local_anchor_parent - local_anchor_child`. Anything else is a
                 // skeleton born apart, which the solver snaps shut on its first step — the stock
                 // humanoid itself was, by up to 18 cm, until 2026-11-04.
-                let gap = (bone.local_pos - (bone.local_anchor_parent - bone.local_anchor_child)).length();
+                let gap = (bone.local_pos - (bone.local_anchor_parent - bone.local_anchor_child))
+                    .length();
                 if gap > 1e-3 {
                     tracing::warn!(
                         bone = ?bone.bone_type,
@@ -681,7 +682,8 @@ fn build_bone_joint(bone: &RagdollBoneDef, parent: BodyHandle, child: BodyHandle
         JointType::Distance => {
             // Rope/distance bone: `limits` = (min, max) separation; default to a rope
             // whose max is the initial anchor gap so it hangs taut at the rest pose.
-            let rest = (bone.local_pos + bone.local_anchor_child - bone.local_anchor_parent).length();
+            let rest =
+                (bone.local_pos + bone.local_anchor_child - bone.local_anchor_parent).length();
             let (min, max) = bone.limits.unwrap_or((0.0, rest));
             Joint::distance(
                 parent,
@@ -761,11 +763,23 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert!(!ball_sockets.is_empty(), "humanoid should have ball-socket joints");
+        assert!(
+            !ball_sockets.is_empty(),
+            "humanoid should have ball-socket joints"
+        );
         for d in &ball_sockets {
-            assert!(d.use_cone_limit, "ragdoll ball-socket must have a swing cone limit");
-            assert!(d.use_twist_limit, "ragdoll ball-socket must have a twist limit (no free spin)");
-            assert!(d.compliance > 0.0, "ragdoll ball-socket limits should be soft");
+            assert!(
+                d.use_cone_limit,
+                "ragdoll ball-socket must have a swing cone limit"
+            );
+            assert!(
+                d.use_twist_limit,
+                "ragdoll ball-socket must have a twist limit (no free spin)"
+            );
+            assert!(
+                d.compliance > 0.0,
+                "ragdoll ball-socket limits should be soft"
+            );
         }
     }
 
@@ -828,11 +842,17 @@ mod tests {
         builder.create_humanoid();
         let defs = builder.build();
 
-        let pelvis = defs.iter().find(|d| d.bone_type == RagdollBoneType::Pelvis).unwrap();
+        let pelvis = defs
+            .iter()
+            .find(|d| d.bone_type == RagdollBoneType::Pelvis)
+            .unwrap();
         assert!(pelvis.parent_type.is_none(), "pelvis is the root");
         assert_eq!(pelvis.local_pos, root, "root bone gets the world offset");
 
-        let torso = defs.iter().find(|d| d.bone_type == RagdollBoneType::Torso).unwrap();
+        let torso = defs
+            .iter()
+            .find(|d| d.bone_type == RagdollBoneType::Torso)
+            .unwrap();
         assert_eq!(
             torso.local_pos,
             Vec3::new(0.0, 0.4, 0.0),
@@ -863,7 +883,10 @@ mod tests {
             limits: None,
         });
         let instance = builder.spawn(&mut world);
-        assert!(instance.entity_of(RagdollBoneType::Pelvis).is_some(), "spawned bone resolves");
+        assert!(
+            instance.entity_of(RagdollBoneType::Pelvis).is_some(),
+            "spawned bone resolves"
+        );
         assert!(
             instance.entity_of(RagdollBoneType::Head).is_none(),
             "an unspawned bone type must resolve to None"
@@ -896,7 +919,9 @@ mod tests {
 
         // Default: rope from 0 to the anchor gap = |(0,0.5,0)+(0,-0.1,0)-(0,0.1,0)| = 0.3.
         let joint = build_bone_joint(&mk(None), BodyHandle::from_id(0), BodyHandle::from_id(1));
-        let JointData::Distance(d) = joint.data else { panic!("expected a distance joint") };
+        let JointData::Distance(d) = joint.data else {
+            panic!("expected a distance joint")
+        };
         assert_eq!(d.min_length, 0.0, "default distance bone is a rope (min 0)");
         assert!(
             (d.max_length - 0.3).abs() < 1e-6,
@@ -905,10 +930,24 @@ mod tests {
         );
 
         // Explicit limits pass through (clamped to be sane by Joint::distance).
-        let joint = build_bone_joint(&mk(Some((0.2, 1.5))), BodyHandle::from_id(0), BodyHandle::from_id(1));
-        let JointData::Distance(d) = joint.data else { panic!("expected a distance joint") };
-        assert!((d.min_length - 0.2).abs() < 1e-6, "explicit min honoured, got {}", d.min_length);
-        assert!((d.max_length - 1.5).abs() < 1e-6, "explicit max honoured, got {}", d.max_length);
+        let joint = build_bone_joint(
+            &mk(Some((0.2, 1.5))),
+            BodyHandle::from_id(0),
+            BodyHandle::from_id(1),
+        );
+        let JointData::Distance(d) = joint.data else {
+            panic!("expected a distance joint")
+        };
+        assert!(
+            (d.min_length - 0.2).abs() < 1e-6,
+            "explicit min honoured, got {}",
+            d.min_length
+        );
+        assert!(
+            (d.max_length - 1.5).abs() < 1e-6,
+            "explicit max honoured, got {}",
+            d.max_length
+        );
     }
 
     /// A `Hinge` bone joint maps `limits` → `use_limits` + `lower/upper_limit`, and
@@ -934,16 +973,39 @@ mod tests {
             limits,
         };
 
-        let joint = build_bone_joint(&mk(Some((-0.5, 2.0))), BodyHandle::from_id(0), BodyHandle::from_id(1));
-        let JointData::Hinge(d) = joint.data else { panic!("expected a hinge joint") };
+        let joint = build_bone_joint(
+            &mk(Some((-0.5, 2.0))),
+            BodyHandle::from_id(0),
+            BodyHandle::from_id(1),
+        );
+        let JointData::Hinge(d) = joint.data else {
+            panic!("expected a hinge joint")
+        };
         assert!(d.use_limits, "authored limits must enable the hinge limit");
-        assert!((d.lower_limit - -0.5).abs() < 1e-6, "lower limit mapped, got {}", d.lower_limit);
-        assert!((d.upper_limit - 2.0).abs() < 1e-6, "upper limit mapped, got {}", d.upper_limit);
-        assert!((d.axis - Vec3::new(1.0, 0.0, 0.0)).length() < 1e-6, "axis normalised, got {:?}", d.axis);
+        assert!(
+            (d.lower_limit - -0.5).abs() < 1e-6,
+            "lower limit mapped, got {}",
+            d.lower_limit
+        );
+        assert!(
+            (d.upper_limit - 2.0).abs() < 1e-6,
+            "upper limit mapped, got {}",
+            d.upper_limit
+        );
+        assert!(
+            (d.axis - Vec3::new(1.0, 0.0, 0.0)).length() < 1e-6,
+            "axis normalised, got {:?}",
+            d.axis
+        );
 
         let joint = build_bone_joint(&mk(None), BodyHandle::from_id(0), BodyHandle::from_id(1));
-        let JointData::Hinge(d) = joint.data else { panic!("expected a hinge joint") };
-        assert!(!d.use_limits, "no authored limits → free hinge (use_limits false)");
+        let JointData::Hinge(d) = joint.data else {
+            panic!("expected a hinge joint")
+        };
+        assert!(
+            !d.use_limits,
+            "no authored limits → free hinge (use_limits false)"
+        );
     }
 
     /// A `Fixed` bone joint carries the parent/child anchors straight through and is
@@ -969,10 +1031,22 @@ mod tests {
             limits: None,
         };
         let joint = build_bone_joint(&bone, BodyHandle::from_id(3), BodyHandle::from_id(4));
-        assert!(matches!(joint.data, JointData::Fixed), "joint type must be Fixed");
-        assert_eq!(joint.local_anchor_a, bone.local_anchor_parent, "parent anchor carried through");
-        assert_eq!(joint.local_anchor_b, bone.local_anchor_child, "child anchor carried through");
-        assert!(!joint.collision_enabled, "ragdoll joints disable adjacent-body collision");
+        assert!(
+            matches!(joint.data, JointData::Fixed),
+            "joint type must be Fixed"
+        );
+        assert_eq!(
+            joint.local_anchor_a, bone.local_anchor_parent,
+            "parent anchor carried through"
+        );
+        assert_eq!(
+            joint.local_anchor_b, bone.local_anchor_child,
+            "child anchor carried through"
+        );
+        assert!(
+            !joint.collision_enabled,
+            "ragdoll joints disable adjacent-body collision"
+        );
     }
 
     /// A freshly spawned ragdoll falls under gravity without producing NaN/Inf.
@@ -996,7 +1070,10 @@ mod tests {
         // Every bone must remain finite.
         for (_, entity) in &instance.bones {
             let p = world.query::<&Transform>().get(*entity).unwrap().position;
-            assert!(p.is_finite(), "ragdoll bone position went non-finite: {p:?}");
+            assert!(
+                p.is_finite(),
+                "ragdoll bone position went non-finite: {p:?}"
+            );
         }
 
         let end_y = world.query::<&Transform>().get(pelvis).unwrap().position.y;

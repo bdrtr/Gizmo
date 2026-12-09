@@ -41,7 +41,11 @@ pub struct UnwrapSettings {
 
 impl Default for UnwrapSettings {
     fn default() -> Self {
-        Self { resolution: 128, padding: 2, max_angle: 1.15 }
+        Self {
+            resolution: 128,
+            padding: 2,
+            max_angle: 1.15,
+        }
     }
 }
 
@@ -111,15 +115,23 @@ impl std::error::Error for UnwrapError {}
 /// Writes a second UV set into `vertices`, a flat counter-clockwise triangle list: charts that do not
 /// overlap, packed into `[0, 1]²` for a lightmap of `settings.resolution`. See the [module](self).
 /// Degenerate triangles are given a point inside the first chart.
-pub fn unwrap(vertices: &mut [Vertex], settings: &UnwrapSettings) -> Result<Unwrapped, UnwrapError> {
+pub fn unwrap(
+    vertices: &mut [Vertex],
+    settings: &UnwrapSettings,
+) -> Result<Unwrapped, UnwrapError> {
     let res = settings.resolution;
     if res == 0 || 2 * settings.padding + 1 > res {
         return Err(UnwrapError::BadSettings);
     }
     let tris = vertices.len() / 3;
     let pos = |i: usize| Vec3::from(vertices[i].position);
-    let normals: Vec<Option<Vec3>> =
-        (0..tris).map(|t| (pos(3 * t + 1) - pos(3 * t)).cross(pos(3 * t + 2) - pos(3 * t)).try_normalize()).collect();
+    let normals: Vec<Option<Vec3>> = (0..tris)
+        .map(|t| {
+            (pos(3 * t + 1) - pos(3 * t))
+                .cross(pos(3 * t + 2) - pos(3 * t))
+                .try_normalize()
+        })
+        .collect();
     if normals.iter().all(Option::is_none) {
         return Err(UnwrapError::NoTriangles);
     }
@@ -133,14 +145,18 @@ pub fn unwrap(vertices: &mut [Vertex], settings: &UnwrapSettings) -> Result<Unwr
             *corner_id.entry(key).or_insert(next)
         })
         .collect();
-    let mut edges: std::collections::HashMap<(u32, u32), Vec<u32>> = std::collections::HashMap::new();
+    let mut edges: std::collections::HashMap<(u32, u32), Vec<u32>> =
+        std::collections::HashMap::new();
     for t in 0..tris {
         if normals[t].is_none() {
             continue;
         }
         for k in 0..3 {
             let (a, b) = (ids[3 * t + k], ids[3 * t + (k + 1) % 3]);
-            edges.entry((a.min(b), a.max(b))).or_default().push(t as u32);
+            edges
+                .entry((a.min(b), a.max(b)))
+                .or_default()
+                .push(t as u32);
         }
     }
 
@@ -151,7 +167,16 @@ pub fn unwrap(vertices: &mut [Vertex], settings: &UnwrapSettings) -> Result<Unwr
         if chart_of[seed] != u32::MAX || normals[seed].is_none() {
             continue;
         }
-        let members = grow(seed, settings.max_angle.cos(), &normals, &ids, &edges, &mut chart_of, u32::MAX, charts.len() as u32);
+        let members = grow(
+            seed,
+            settings.max_angle.cos(),
+            &normals,
+            &ids,
+            &edges,
+            &mut chart_of,
+            u32::MAX,
+            charts.len() as u32,
+        );
         let mut pending = vec![(members, settings.max_angle)];
         while let Some((members, angle)) = pending.pop() {
             let chart = flatten(&members, vertices);
@@ -172,7 +197,16 @@ pub fn unwrap(vertices: &mut [Vertex], settings: &UnwrapSettings) -> Result<Unwr
             let mut subs = Vec::new();
             for &t in &members {
                 if chart_of[t as usize] == mark {
-                    subs.push(grow(t as usize, half.cos(), &normals, &ids, &edges, &mut chart_of, mark, u32::MAX - 2));
+                    subs.push(grow(
+                        t as usize,
+                        half.cos(),
+                        &normals,
+                        &ids,
+                        &edges,
+                        &mut chart_of,
+                        mark,
+                        u32::MAX - 2,
+                    ));
                 }
             }
             if subs.len() == 1 {
@@ -186,9 +220,13 @@ pub fn unwrap(vertices: &mut [Vertex], settings: &UnwrapSettings) -> Result<Unwr
     }
 
     let Some(scale) = fit(&charts, settings) else {
-        return Err(UnwrapError::DoesNotFit { charts: charts.len() });
+        return Err(UnwrapError::DoesNotFit {
+            charts: charts.len(),
+        });
     };
-    let placed = pack(&charts, scale, settings).ok_or(UnwrapError::DoesNotFit { charts: charts.len() })?;
+    let placed = pack(&charts, scale, settings).ok_or(UnwrapError::DoesNotFit {
+        charts: charts.len(),
+    })?;
 
     let r = res as f32;
     let mut first_point = None;
@@ -210,7 +248,10 @@ pub fn unwrap(vertices: &mut [Vertex], settings: &UnwrapSettings) -> Result<Unwr
             }
         }
     }
-    Ok(Unwrapped { charts: charts.len(), texels_per_unit: scale })
+    Ok(Unwrapped {
+        charts: charts.len(),
+        texels_per_unit: scale,
+    })
 }
 
 /// One chart: its triangles and their corners flattened (turned to the smallest rectangle), with
@@ -232,7 +273,10 @@ impl Chart {
         }
         const CELLS: f32 = 48.0;
         let step = long / CELLS;
-        let (nx, ny) = ((self.size.x / step).ceil().max(1.0) as usize, (self.size.y / step).ceil().max(1.0) as usize);
+        let (nx, ny) = (
+            (self.size.x / step).ceil().max(1.0) as usize,
+            (self.size.y / step).ceil().max(1.0) as usize,
+        );
         let mut hits = vec![0u8; nx * ny];
         for tri in self.points.as_chunks::<3>().0 {
             let (a, b, c) = (tri[0], tri[1], tri[2]);
@@ -242,8 +286,14 @@ impl Chart {
             }
             let lo = a.min(b).min(c) - self.min;
             let hi = a.max(b).max(c) - self.min;
-            let (x0, x1) = ((lo.x / step).floor().max(0.0) as usize, ((hi.x / step).ceil() as usize).min(nx));
-            let (y0, y1) = ((lo.y / step).floor().max(0.0) as usize, ((hi.y / step).ceil() as usize).min(ny));
+            let (x0, x1) = (
+                (lo.x / step).floor().max(0.0) as usize,
+                ((hi.x / step).ceil() as usize).min(nx),
+            );
+            let (y0, y1) = (
+                (lo.y / step).floor().max(0.0) as usize,
+                ((hi.y / step).ceil() as usize).min(ny),
+            );
             for y in y0..y1 {
                 for x in x0..x1 {
                     let p = self.min + Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * step;
@@ -276,7 +326,9 @@ fn grow(
     free: u32,
     taken: u32,
 ) -> Vec<u32> {
-    let Some(axis) = normals[seed] else { return Vec::new() };
+    let Some(axis) = normals[seed] else {
+        return Vec::new();
+    };
     let mut members = vec![seed as u32];
     chart_of[seed] = taken;
     let mut at = 0;
@@ -302,10 +354,15 @@ fn grow(
 fn flatten(members: &[u32], vertices: &[Vertex]) -> Chart {
     let pos = |i: usize| Vec3::from(vertices[i].position);
     let t0 = members[0] as usize;
-    let axis = (pos(3 * t0 + 1) - pos(3 * t0)).cross(pos(3 * t0 + 2) - pos(3 * t0)).normalize();
+    let axis = (pos(3 * t0 + 1) - pos(3 * t0))
+        .cross(pos(3 * t0 + 2) - pos(3 * t0))
+        .normalize();
     let (u, v) = axis.any_orthonormal_pair();
-    let mut points: Vec<Vec2> =
-        members.iter().flat_map(|&t| (0..3).map(move |c| 3 * t as usize + c)).map(|i| Vec2::new(pos(i).dot(u), pos(i).dot(v))).collect();
+    let mut points: Vec<Vec2> = members
+        .iter()
+        .flat_map(|&t| (0..3).map(move |c| 3 * t as usize + c))
+        .map(|i| Vec2::new(pos(i).dot(u), pos(i).dot(v)))
+        .collect();
     let turn = smallest_rectangle(&points);
     for p in &mut points {
         *p = turn.rotate(*p);
@@ -322,9 +379,19 @@ fn flatten(members: &[u32], vertices: &[Vertex]) -> Chart {
         let min = points.iter().fold(Vec2::splat(f32::MAX), |m, p| m.min(*p));
         let max = points.iter().fold(Vec2::splat(f32::MIN), |m, p| m.max(*p));
         size = max - min;
-        return Chart { members: members.to_vec(), points, min, size };
+        return Chart {
+            members: members.to_vec(),
+            points,
+            min,
+            size,
+        };
     }
-    Chart { members: members.to_vec(), points, min, size }
+    Chart {
+        members: members.to_vec(),
+        points,
+        min,
+        size,
+    }
 }
 
 /// The rotation (as a unit complex number) that puts `points` in the smallest-area rectangle with
@@ -333,7 +400,9 @@ fn smallest_rectangle(points: &[Vec2]) -> Vec2 {
     let hull = convex_hull(points);
     let mut best = (f32::MAX, Vec2::X);
     for i in 0..hull.len() {
-        let Some(edge) = (hull[(i + 1) % hull.len()] - hull[i]).try_normalize() else { continue };
+        let Some(edge) = (hull[(i + 1) % hull.len()] - hull[i]).try_normalize() else {
+            continue;
+        };
         // Turn the edge onto +X: multiply by its conjugate.
         let turn = Vec2::new(edge.x, -edge.y);
         let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
@@ -361,9 +430,16 @@ fn convex_hull(points: &[Vec2]) -> Vec<Vec2> {
     let mut hull: Vec<Vec2> = Vec::with_capacity(p.len() * 2);
     for pass in 0..2 {
         let start = hull.len();
-        let iter: Box<dyn Iterator<Item = &Vec2>> = if pass == 0 { Box::new(p.iter()) } else { Box::new(p.iter().rev()) };
+        let iter: Box<dyn Iterator<Item = &Vec2>> = if pass == 0 {
+            Box::new(p.iter())
+        } else {
+            Box::new(p.iter().rev())
+        };
         for &q in iter {
-            while hull.len() >= start + 2 && (hull[hull.len() - 1] - hull[hull.len() - 2]).perp_dot(q - hull[hull.len() - 2]) <= 0.0 {
+            while hull.len() >= start + 2
+                && (hull[hull.len() - 1] - hull[hull.len() - 2]).perp_dot(q - hull[hull.len() - 2])
+                    <= 0.0
+            {
                 hull.pop();
             }
             hull.push(q);
@@ -375,7 +451,10 @@ fn convex_hull(points: &[Vec2]) -> Vec<Vec2> {
 
 /// The largest scale (texels per unit) at which [`pack`] places every chart.
 fn fit(charts: &[Chart], settings: &UnwrapSettings) -> Option<f32> {
-    let longest = charts.iter().map(|c| c.size.max_element()).fold(0.0f32, f32::max);
+    let longest = charts
+        .iter()
+        .map(|c| c.size.max_element())
+        .fold(0.0f32, f32::max);
     if longest <= 0.0 {
         return None;
     }
@@ -433,7 +512,12 @@ mod tests {
 
     /// Every triangle's second-UV-set corners, at `res` texels.
     fn uv_tris(vertices: &[Vertex], res: u32) -> Vec<[Vec2; 3]> {
-        vertices.as_chunks::<3>().0.iter().map(|t| [0, 1, 2].map(|c| Vec2::from(t[c].lightmap_uv) * res as f32)).collect()
+        vertices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| [0, 1, 2].map(|c| Vec2::from(t[c].lightmap_uv) * res as f32))
+            .collect()
     }
 
     /// Texel centres strictly inside more than one triangle.
@@ -469,23 +553,49 @@ mod tests {
         let tris = uv_tris(&v, 64);
         for t in &tris {
             for p in t {
-                assert!(p.x >= 2.0 - 1e-3 && p.y >= 2.0 - 1e-3 && p.x <= 62.0 + 1e-3 && p.y <= 62.0 + 1e-3, "{p} outside the padding");
+                assert!(
+                    p.x >= 2.0 - 1e-3
+                        && p.y >= 2.0 - 1e-3
+                        && p.x <= 62.0 + 1e-3
+                        && p.y <= 62.0 + 1e-3,
+                    "{p} outside the padding"
+                );
             }
         }
         assert_eq!(overlapping_texels(&tris, 64), 0);
-        let areas: Vec<f32> = tris.chunks(2).map(|f| f.iter().map(|[a, b, c]| (*b - *a).perp_dot(*c - *a).abs() * 0.5).sum()).collect();
+        let areas: Vec<f32> = tris
+            .chunks(2)
+            .map(|f| {
+                f.iter()
+                    .map(|[a, b, c]| (*b - *a).perp_dot(*c - *a).abs() * 0.5)
+                    .sum()
+            })
+            .collect();
         for a in &areas {
-            assert!((a - areas[0]).abs() < 1e-2 * areas[0], "faces of different sizes: {areas:?}");
+            assert!(
+                (a - areas[0]).abs() < 1e-2 * areas[0],
+                "faces of different sizes: {areas:?}"
+            );
         }
         // A face 2 units across at this density fills most of a third of the map.
-        assert!(done.texels_per_unit * 2.0 > 15.0, "{}", done.texels_per_unit);
+        assert!(
+            done.texels_per_unit * 2.0 > 15.0,
+            "{}",
+            done.texels_per_unit
+        );
     }
 
     /// Charts are `padding` texels apart: no texel within it of one chart is in another's rectangle.
     #[test]
     fn charts_are_kept_apart_by_the_padding() {
         let mut v = crate::asset::AssetManager::cylinder_data(0.5, 2.0, 12);
-        unwrap(&mut v, &UnwrapSettings::default().with_resolution(128).with_padding(3)).unwrap();
+        unwrap(
+            &mut v,
+            &UnwrapSettings::default()
+                .with_resolution(128)
+                .with_padding(3),
+        )
+        .unwrap();
         // Group corners by chart: triangles connected in UV space share corners exactly.
         let tris = uv_tris(&v, 128);
         let boxes = chart_boxes(&tris);
@@ -493,7 +603,10 @@ mod tests {
             for b in &boxes[i + 1..] {
                 let gap_x = (b.0.x - a.1.x).max(a.0.x - b.1.x);
                 let gap_y = (b.0.y - a.1.y).max(a.0.y - b.1.y);
-                assert!(gap_x.max(gap_y) >= 3.0 - 1e-3, "charts {a:?} and {b:?} are closer than the padding");
+                assert!(
+                    gap_x.max(gap_y) >= 3.0 - 1e-3,
+                    "charts {a:?} and {b:?} are closer than the padding"
+                );
             }
         }
     }
@@ -511,15 +624,21 @@ mod tests {
         }
         for i in 0..n {
             for j in i + 1..n {
-                if tris[i].iter().any(|p| tris[j].iter().any(|q| p.distance(*q) < 1e-4)) {
+                if tris[i]
+                    .iter()
+                    .any(|p| tris[j].iter().any(|q| p.distance(*q) < 1e-4))
+                {
                     let (a, b) = (find(&mut group, i), find(&mut group, j));
                     group[a] = b;
                 }
             }
         }
-        let mut boxes: std::collections::BTreeMap<usize, (Vec2, Vec2)> = std::collections::BTreeMap::new();
+        let mut boxes: std::collections::BTreeMap<usize, (Vec2, Vec2)> =
+            std::collections::BTreeMap::new();
         for (i, t) in tris.iter().enumerate() {
-            let e = boxes.entry(find(&mut group, i)).or_insert((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)));
+            let e = boxes
+                .entry(find(&mut group, i))
+                .or_insert((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)));
             for p in t {
                 e.0 = e.0.min(*p);
                 e.1 = e.1.max(*p);
@@ -533,7 +652,11 @@ mod tests {
     fn a_sphere_unwraps_without_overlap() {
         let mut v = crate::asset::AssetManager::sphere_data(1.0, 12, 16);
         let done = unwrap(&mut v, &UnwrapSettings::default().with_resolution(128)).unwrap();
-        assert!(done.charts > 1 && done.charts < v.len() / 3, "{} charts", done.charts);
+        assert!(
+            done.charts > 1 && done.charts < v.len() / 3,
+            "{} charts",
+            done.charts
+        );
         assert_eq!(overlapping_texels(&uv_tris(&v, 128), 128), 0);
     }
 
@@ -547,7 +670,10 @@ mod tests {
         for i in 0..steps {
             let at = |k: usize, r: f32| {
                 let a = k as f32 / 30.0 * std::f32::consts::TAU;
-                Vertex { position: [a.cos() * r, k as f32 * 0.01, a.sin() * r], ..Default::default() }
+                Vertex {
+                    position: [a.cos() * r, k as f32 * 0.01, a.sin() * r],
+                    ..Default::default()
+                }
             };
             let (a, b, c, d) = (at(i, 1.0), at(i, 2.0), at(i + 1, 2.0), at(i + 1, 1.0));
             v.extend_from_slice(&[a, c, b, a, d, c]);
@@ -561,10 +687,23 @@ mod tests {
     #[test]
     fn too_many_charts_is_an_error() {
         let mut v = crate::asset::AssetManager::sphere_data(1.0, 24, 32);
-        let err = unwrap(&mut v, &UnwrapSettings::default().with_resolution(8).with_padding(2).with_max_angle(0.05)).unwrap_err();
+        let err = unwrap(
+            &mut v,
+            &UnwrapSettings::default()
+                .with_resolution(8)
+                .with_padding(2)
+                .with_max_angle(0.05),
+        )
+        .unwrap_err();
         assert!(matches!(err, UnwrapError::DoesNotFit { .. }), "{err:?}");
-        assert_eq!(unwrap(&mut [], &UnwrapSettings::default()).unwrap_err(), UnwrapError::NoTriangles);
-        assert_eq!(unwrap(&mut cube(), &UnwrapSettings::default().with_resolution(4)).unwrap_err(), UnwrapError::BadSettings);
+        assert_eq!(
+            unwrap(&mut [], &UnwrapSettings::default()).unwrap_err(),
+            UnwrapError::NoTriangles
+        );
+        assert_eq!(
+            unwrap(&mut cube(), &UnwrapSettings::default().with_resolution(4)).unwrap_err(),
+            UnwrapError::BadSettings
+        );
     }
 
     /// An unwrapped sphere bakes as a receiver: alone under a uniform sky every texel on it sees a
@@ -578,7 +717,8 @@ mod tests {
         let mut bake = LightmapBake::new()
             .with_sky(crate::frame_uniforms::Sky::uniform([1.0, 1.0, 1.0]))
             .with_settings(BakeSettings::default().with_samples(16).with_padding(2));
-        let id = bake.add_mesh(BakeMesh::new(v.clone(), gizmo_math::Mat4::IDENTITY).receiving(64, 64));
+        let id =
+            bake.add_mesh(BakeMesh::new(v.clone(), gizmo_math::Mat4::IDENTITY).receiving(64, 64));
         let map = bake.run().unwrap().get(id).unwrap().clone();
         // Every texel a triangle's corner rounds to is lit.
         for [a, b, c] in uv_tris(&v, 64) {

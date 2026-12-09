@@ -124,7 +124,9 @@ fn main() {
             // Tek kaynak, bu demoda nesne başına seçim kullanılmıyor. Renk, açık malzemede görünmez kalan çizgiyi
             // okunur yapıyor; `GIZMO_WIRE_LIT=1` eski hâli (aydınlatılmış renk) gösterir.
             let on = world.get_resource::<Wire>().map(|w| w.0).unwrap_or(false);
-            let color = std::env::var("GIZMO_WIRE_LIT").is_err().then_some([0.05, 1.0, 0.3]);
+            let color = std::env::var("GIZMO_WIRE_LIT")
+                .is_err()
+                .then_some([0.05, 1.0, 0.3]);
             world.insert_resource(WireframeConfig { global: on, color });
         })
         .set_ui(|world, _state, ctx| {

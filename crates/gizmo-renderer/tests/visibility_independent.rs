@@ -125,7 +125,10 @@ impl Scene {
                     let pos = c + Vec3::new(rng.f(-20.0, 20.0), hy, rng.f(-20.0, 20.0));
                     (
                         Aabb::new(Vec3::new(-hx, -hy, -hz), Vec3::new(hx, hy, hz)),
-                        Mat4::from_rotation_translation(Quat::from_rotation_y(rng.f(0.0, std::f32::consts::TAU)), pos),
+                        Mat4::from_rotation_translation(
+                            Quat::from_rotation_y(rng.f(0.0, std::f32::consts::TAU)),
+                            pos,
+                        ),
                     )
                 }
                 // 4/20 — street props, small and scattered on the grid lines.
@@ -162,7 +165,12 @@ impl Scene {
                         Aabb::new(Vec3::new(-1.0, -1.0, -1.0), Vec3::new(1.0, 1.0, 1.0)),
                         Mat4::from_scale_rotation_translation(
                             Vec3::new(hx, hy, hz),
-                            Quat::from_euler(gizmo_math::EulerRot::YXZ, rng.f(0.0, std::f32::consts::TAU), rng.f(-0.3, 0.3), 0.0),
+                            Quat::from_euler(
+                                gizmo_math::EulerRot::YXZ,
+                                rng.f(0.0, std::f32::consts::TAU),
+                                rng.f(-0.3, 0.3),
+                                0.0,
+                            ),
                             pos,
                         ),
                     )
@@ -190,16 +198,34 @@ impl Scene {
                 5 => (MaterialType::Pbr, false, 0.5),
                 _ => (MaterialType::Pbr, false, 1.0),
             };
-            items.push(Item { local, model, material, transparent, alpha });
+            items.push(Item {
+                local,
+                model,
+                material,
+                transparent,
+                alpha,
+            });
         }
 
-        let cam_pos = Vec3::new(rng.f(-half * 0.5, half * 0.5), rng.f(2.0, 25.0), rng.f(-half * 0.5, half * 0.5));
+        let cam_pos = Vec3::new(
+            rng.f(-half * 0.5, half * 0.5),
+            rng.f(2.0, 25.0),
+            rng.f(-half * 0.5, half * 0.5),
+        );
         let yaw = rng.f(0.0, std::f32::consts::TAU);
         let cam_forward = Vec3::new(yaw.cos(), rng.f(-0.25, 0.05), yaw.sin()).normalize();
         let (camera, cascades) = frusta_for(cam_pos, cam_forward);
 
-        let world = items.iter().map(|it| it.local.transform(&it.model)).collect();
-        Self { items, world, camera, cascades }
+        let world = items
+            .iter()
+            .map(|it| it.local.transform(&it.model))
+            .collect();
+        Self {
+            items,
+            world,
+            camera,
+            cascades,
+        }
     }
 
     fn all_frusta(&self) -> Vec<Frustum> {
@@ -284,7 +310,10 @@ fn time<F: FnMut() -> u64>(iters: usize, mut body: F) -> Timing {
         samples.push(dt.as_secs_f64() * 1e6);
     }
     samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    Timing { median_us: samples[samples.len() / 2], min_us: samples[0] }
+    Timing {
+        median_us: samples[samples.len() / 2],
+        min_us: samples[0],
+    }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -303,7 +332,8 @@ fn linear_select(
     out.clear();
     for (i, w) in scene.world.iter().enumerate() {
         let it = &scene.items[i];
-        match classify_visibility_world(camera, cascades, *w, it.material, it.transparent, it.alpha) {
+        match classify_visibility_world(camera, cascades, *w, it.material, it.transparent, it.alpha)
+        {
             Visibility::Culled => {}
             v => out.push((i as u32, v)),
         }
@@ -388,7 +418,15 @@ fn measure_one(n: usize, seed: u64) -> SizeRow {
         let mut a = Vec::new();
         let mut b = Vec::new();
         linear_select(&scene, &scene.camera, &scene.cascades, &mut a);
-        indexed_select(&scene, &tree, &scene.camera, &frusta, &scene.cascades, &mut cand, &mut b);
+        indexed_select(
+            &scene,
+            &tree,
+            &scene.camera,
+            &frusta,
+            &scene.cascades,
+            &mut cand,
+            &mut b,
+        );
         b.sort_unstable_by_key(|&(k, _)| k);
         assert_eq!(a, b, "n={n} seed={seed}: the timed paths disagree");
     }
@@ -399,7 +437,15 @@ fn measure_one(n: usize, seed: u64) -> SizeRow {
     })
     .min_us;
     let idx_cam = time(iters, || {
-        indexed_select(&scene, &tree, &scene.camera, &cam_only, &no_cascades, &mut cand, &mut out);
+        indexed_select(
+            &scene,
+            &tree,
+            &scene.camera,
+            &cam_only,
+            &no_cascades,
+            &mut cand,
+            &mut out,
+        );
         out.len() as u64
     })
     .min_us;
@@ -409,7 +455,15 @@ fn measure_one(n: usize, seed: u64) -> SizeRow {
     })
     .min_us;
     let idx_all = time(iters, || {
-        indexed_select(&scene, &tree, &scene.camera, &frusta, &scene.cascades, &mut cand, &mut out);
+        indexed_select(
+            &scene,
+            &tree,
+            &scene.camera,
+            &frusta,
+            &scene.cascades,
+            &mut cand,
+            &mut out,
+        );
         out.len() as u64
     })
     .min_us;
@@ -420,7 +474,9 @@ fn measure_one(n: usize, seed: u64) -> SizeRow {
     let lin_boxes_only = time(iters, || {
         let mut hits = 0u64;
         for w in &scene.world {
-            if scene.camera.intersects_aabb(*w) || scene.cascades.iter().any(|f| f.intersects_aabb(*w)) {
+            if scene.camera.intersects_aabb(*w)
+                || scene.cascades.iter().any(|f| f.intersects_aabb(*w))
+            {
                 hits += 1;
             }
         }
@@ -432,7 +488,12 @@ fn measure_one(n: usize, seed: u64) -> SizeRow {
     let movers = (n as f32 * 0.035) as usize;
     let shifted: Vec<Aabb> = scene.world[..movers]
         .iter()
-        .map(|a| Aabb::new(a.min + Vec3A::new(3.0, 0.0, 0.0), a.max + Vec3A::new(3.0, 0.0, 0.0)))
+        .map(|a| {
+            Aabb::new(
+                a.min + Vec3A::new(3.0, 0.0, 0.0),
+                a.max + Vec3A::new(3.0, 0.0, 0.0),
+            )
+        })
         .collect();
     let refresh = {
         let mut t = tree.clone();
@@ -447,7 +508,18 @@ fn measure_one(n: usize, seed: u64) -> SizeRow {
         .min_us
     };
 
-    SizeRow { vis_cam, cand_cam, vis_all, cand_all, lin_cam, idx_cam, lin_all, idx_all, refresh, lin_boxes_only }
+    SizeRow {
+        vis_cam,
+        cand_cam,
+        vis_all,
+        cand_all,
+        lin_cam,
+        idx_cam,
+        lin_all,
+        idx_all,
+        refresh,
+        lin_boxes_only,
+    }
 }
 
 #[ignore = "measurement, not a gate — run with --release --ignored --nocapture"]
@@ -455,7 +527,9 @@ fn measure_one(n: usize, seed: u64) -> SizeRow {
 fn measure_cull_cost_at_scale() {
     println!();
     println!("== 1. SELECTION COST: linear scan vs spatial index ==");
-    println!("   scene: clustered city, constant density, 400 m camera + {CASCADE_COUNT} CSM cascades.");
+    println!(
+        "   scene: clustered city, constant density, 400 m camera + {CASCADE_COUNT} CSM cascades."
+    );
     println!("   Each row is the MEDIAN OF 3 independently generated scenes (different camera");
     println!("   placement and layout), because one random camera per size is not a measurement.");
     println!("   'index+upd' adds the per-frame refresh of a 3.5 % mover fraction: a query win");
@@ -463,17 +537,33 @@ fn measure_cull_cost_at_scale() {
     println!();
     println!(
         "{:>7} | {:>6} {:>6} {:>8} {:>8} | {:>8} {:>8} {:>6} | {:>9} {:>8} {:>7} {:>9} {:>6}",
-        "meshes", "visC", "candC", "visC+S", "candC+S", "lin C", "idx C", "×", "lin C+S", "idx C+S", "×", "index+upd", "×",
+        "meshes",
+        "visC",
+        "candC",
+        "visC+S",
+        "candC+S",
+        "lin C",
+        "idx C",
+        "×",
+        "lin C+S",
+        "idx C+S",
+        "×",
+        "index+upd",
+        "×",
     );
 
-    let sizes = [200usize, 1_000, 2_000, 4_000, 8_000, 12_000, 16_000, 24_000, 32_000, 65_536];
+    let sizes = [
+        200usize, 1_000, 2_000, 4_000, 8_000, 12_000, 16_000, 24_000, 32_000, 65_536,
+    ];
     let mut sel_cross_cam: Option<usize> = None;
     let mut sel_cross_all: Option<usize> = None;
     let mut frame_cross_all: Option<usize> = None;
     let mut bandwidth = Vec::new();
 
     for &n in &sizes {
-        let mut rows: Vec<SizeRow> = (0..3).map(|s| measure_one(n, 0x51A7_1A11 ^ (n as u64) << 8 ^ s)).collect();
+        let mut rows: Vec<SizeRow> = (0..3)
+            .map(|s| measure_one(n, 0x51A7_1A11 ^ (n as u64) << 8 ^ s))
+            .collect();
         let med = |f: &dyn Fn(&SizeRow) -> f64, rows: &mut Vec<SizeRow>| -> f64 {
             let mut v: Vec<f64> = rows.iter().map(f).collect();
             v.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -527,7 +617,10 @@ fn measure_cull_cost_at_scale() {
     println!();
     println!("   (a) Is it the component rows? Same scan over a packed Vec<Aabb> (32 B/mesh)");
     println!("       instead of Aabb + material/alpha rows (~144 B/mesh):");
-    println!("{:>9} | {:>14} | {:>14} | {:>10}", "meshes", "ns/mesh, rows", "ns/mesh, boxes", "row tax");
+    println!(
+        "{:>9} | {:>14} | {:>14} | {:>10}",
+        "meshes", "ns/mesh, rows", "ns/mesh, boxes", "row tax"
+    );
     for (n, full, boxes) in bandwidth {
         println!(
             "{:>9} | {:>13.1} | {:>14.1} | {:>9.2}×",
@@ -569,7 +662,15 @@ fn measure_cull_cost_at_scale() {
             });
             per_mesh.push(t.min_us * 1000.0 / n as f64);
             let ti = time(120, || {
-                indexed_select(&scene, &tree, &scene.camera, &frusta, &scene.cascades, &mut cand, &mut out);
+                indexed_select(
+                    &scene,
+                    &tree,
+                    &scene.camera,
+                    &frusta,
+                    &scene.cascades,
+                    &mut cand,
+                    &mut out,
+                );
                 out.len() as u64
             });
             idx_us.push(ti.min_us);
@@ -678,7 +779,11 @@ fn measure_index_maintenance_cost() {
             time(if n > 16_000 { 40 } else { 120 }, || {
                 phase = !phase;
                 for i in 0..n {
-                    let b = if i < movers && phase { shifted[i] } else { base[i] };
+                    let b = if i < movers && phase {
+                        shifted[i]
+                    } else {
+                        base[i]
+                    };
                     t.insert(i as u32, b);
                 }
                 t.len() as u64
@@ -725,12 +830,48 @@ fn measure_index_maintenance_cost() {
             );
         };
         show("build from empty", t_build, n, "mesh", "[scene load only]");
-        show("WORST: every key re-binned", t_all_moved, n, "mesh", "[teleport / full rebuild of poses]");
-        show("EXPECTED: movers only", t_movers_only, movers, "mover", "[change detection working]");
-        show("visit all, movers moved", t_visit_all, n, "mesh", "[change detection broken]");
-        show("visit all, none moved", t_early_out, n, "mesh", "[pure fat-box early-out]");
-        show("retain over every key", t_retain, n, "mesh", "[despawn reconciliation]");
-        show("(ref) Aabb::transform", t_transform, n, "mesh", "[both paths pay this]");
+        show(
+            "WORST: every key re-binned",
+            t_all_moved,
+            n,
+            "mesh",
+            "[teleport / full rebuild of poses]",
+        );
+        show(
+            "EXPECTED: movers only",
+            t_movers_only,
+            movers,
+            "mover",
+            "[change detection working]",
+        );
+        show(
+            "visit all, movers moved",
+            t_visit_all,
+            n,
+            "mesh",
+            "[change detection broken]",
+        );
+        show(
+            "visit all, none moved",
+            t_early_out,
+            n,
+            "mesh",
+            "[pure fat-box early-out]",
+        );
+        show(
+            "retain over every key",
+            t_retain,
+            n,
+            "mesh",
+            "[despawn reconciliation]",
+        );
+        show(
+            "(ref) Aabb::transform",
+            t_transform,
+            n,
+            "mesh",
+            "[both paths pay this]",
+        );
         println!();
     }
 }
@@ -774,7 +915,9 @@ fn indexed_cull_selects_exactly_the_linear_set() {
 
             // (i) camera + every cascade, as the renderer would run it.
             linear_select(&scene, &camera, &cascades, &mut lin);
-            indexed_select(&scene, &tree, &camera, &frusta, &cascades, &mut cand, &mut idx);
+            indexed_select(
+                &scene, &tree, &camera, &frusta, &cascades, &mut cand, &mut idx,
+            );
             normalise(&mut lin);
             normalise(&mut idx);
             assert_eq!(lin, idx, "seed {seed}: camera+cascade draw sets differ");
@@ -783,16 +926,35 @@ fn indexed_cull_selects_exactly_the_linear_set() {
             // argument, so assert it rather than infer it from the equality above.
             let cand_set: std::collections::HashSet<u32> = cand.iter().copied().collect();
             for &(k, _) in &lin {
-                assert!(cand_set.contains(&k), "seed {seed}: key {k} is drawn but was never a candidate");
+                assert!(
+                    cand_set.contains(&k),
+                    "seed {seed}: key {k} is drawn but was never a candidate"
+                );
             }
 
             // (ii) the split matters: camera-visible and shadow-only must match class by class,
             // not merely as a union.
-            let cam_lin: Vec<u32> = lin.iter().filter(|(_, v)| *v == Visibility::Camera).map(|(k, _)| *k).collect();
-            let cam_idx: Vec<u32> = idx.iter().filter(|(_, v)| *v == Visibility::Camera).map(|(k, _)| *k).collect();
+            let cam_lin: Vec<u32> = lin
+                .iter()
+                .filter(|(_, v)| *v == Visibility::Camera)
+                .map(|(k, _)| *k)
+                .collect();
+            let cam_idx: Vec<u32> = idx
+                .iter()
+                .filter(|(_, v)| *v == Visibility::Camera)
+                .map(|(k, _)| *k)
+                .collect();
             assert_eq!(cam_lin, cam_idx, "seed {seed}: camera-visible sets differ");
-            let so_lin: Vec<u32> = lin.iter().filter(|(_, v)| *v == Visibility::ShadowOnly).map(|(k, _)| *k).collect();
-            let so_idx: Vec<u32> = idx.iter().filter(|(_, v)| *v == Visibility::ShadowOnly).map(|(k, _)| *k).collect();
+            let so_lin: Vec<u32> = lin
+                .iter()
+                .filter(|(_, v)| *v == Visibility::ShadowOnly)
+                .map(|(k, _)| *k)
+                .collect();
+            let so_idx: Vec<u32> = idx
+                .iter()
+                .filter(|(_, v)| *v == Visibility::ShadowOnly)
+                .map(|(k, _)| *k)
+                .collect();
             assert_eq!(so_lin, so_idx, "seed {seed}: shadow-only sets differ");
             if !so_lin.is_empty() {
                 nonempty_shadow_only += 1;
@@ -876,32 +1038,55 @@ fn objects_straddling_node_and_frustum_boundaries_are_selected_identically() {
     // Exactly on the fat-box face: the default margin is 1 m, so a box abutting at ±3 m from a
     // lattice centre touches the neighbour's *stored* box precisely.
     push(Vec3::new(3.0, -2.0, -23.0), Vec3::new(7.0, 2.0, -19.0));
-    push(Vec3::new(2.999_9, -2.0, -23.0), Vec3::new(6.999_9, 2.0, -19.0));
+    push(
+        Vec3::new(2.999_9, -2.0, -23.0),
+        Vec3::new(6.999_9, 2.0, -19.0),
+    );
 
     // (b) Boxes pinned to the frustum planes. Camera at z=0 looking down −Z, near 0.1, far 400.
     push(Vec3::new(-1.0, 2.0, -0.1), Vec3::new(1.0, 4.0, 0.5)); // straddling the near plane
     push(Vec3::new(-1.0, 2.0, -400.0), Vec3::new(1.0, 4.0, -399.0)); // straddling far
     push(Vec3::new(-1.0, 2.0, -401.0), Vec3::new(1.0, 4.0, -400.5)); // just beyond far
-    push(Vec3::new(-5000.0, -5000.0, -5000.0), Vec3::new(5000.0, 5000.0, 5000.0)); // encloses the frustum
+    push(
+        Vec3::new(-5000.0, -5000.0, -5000.0),
+        Vec3::new(5000.0, 5000.0, 5000.0),
+    ); // encloses the frustum
     push(Vec3::new(0.0, 3.0, -50.0), Vec3::new(0.0, 3.0, -50.0)); // zero-volume point, on screen
     push(Vec3::new(-300.0, 0.0, -300.0), Vec3::new(300.0, 0.0, 300.0)); // zero-thickness ground
-    // The side planes, found by walking outwards until the exact test flips.
+                                                                        // The side planes, found by walking outwards until the exact test flips.
     for k in 0..40 {
         let z = -20.0 - k as f32 * 8.0;
         let x = -z * (std::f32::consts::FRAC_PI_6).tan() * (16.0 / 9.0); // ~ on the left plane
-        push(Vec3::new(x - 1.0, 2.0, z - 1.0), Vec3::new(x + 1.0, 4.0, z + 1.0));
-        push(Vec3::new(-x - 1.0, 2.0, z - 1.0), Vec3::new(-x + 1.0, 4.0, z + 1.0));
+        push(
+            Vec3::new(x - 1.0, 2.0, z - 1.0),
+            Vec3::new(x + 1.0, 4.0, z + 1.0),
+        );
+        push(
+            Vec3::new(-x - 1.0, 2.0, z - 1.0),
+            Vec3::new(-x + 1.0, 4.0, z + 1.0),
+        );
     }
 
-    let world: Vec<Aabb> = items.iter().map(|it| it.local.transform(&it.model)).collect();
-    let scene = Scene { items, world, camera, cascades };
+    let world: Vec<Aabb> = items
+        .iter()
+        .map(|it| it.local.transform(&it.model))
+        .collect();
+    let scene = Scene {
+        items,
+        world,
+        camera,
+        cascades,
+    };
 
     // Run it at three margins, including 0.0 (every stored box is exact, so "touching" cases
     // become "coincident" cases) and a large one (fat boxes overlap heavily).
     for &margin in &[0.0f32, 1.0, 25.0] {
         let mut tree = RenderAabbTree::with_fat_margin(margin);
         for (i, w) in scene.world.iter().enumerate() {
-            assert!(tree.insert(i as u32, *w), "margin {margin}: key {i} was rejected");
+            assert!(
+                tree.insert(i as u32, *w),
+                "margin {margin}: key {i} was rejected"
+            );
         }
         #[cfg(debug_assertions)]
         tree.validate();
@@ -911,11 +1096,22 @@ fn objects_straddling_node_and_frustum_boundaries_are_selected_identically() {
         let mut lin = Vec::new();
         let mut idx = Vec::new();
         linear_select(&scene, &scene.camera, &scene.cascades, &mut lin);
-        indexed_select(&scene, &tree, &scene.camera, &frusta, &scene.cascades, &mut cand, &mut idx);
+        indexed_select(
+            &scene,
+            &tree,
+            &scene.camera,
+            &frusta,
+            &scene.cascades,
+            &mut cand,
+            &mut idx,
+        );
         normalise(&mut lin);
         normalise(&mut idx);
         assert_eq!(lin, idx, "margin {margin}: boundary scene draw sets differ");
-        assert!(!lin.is_empty(), "margin {margin}: the boundary scene selected nothing at all");
+        assert!(
+            !lin.is_empty(),
+            "margin {margin}: the boundary scene selected nothing at all"
+        );
     }
 }
 
@@ -952,8 +1148,24 @@ fn the_differential_catches_a_leaf_box_that_is_too_small() {
     let mut from_good = Vec::new();
     let mut from_bad = Vec::new();
     linear_select(&scene, &scene.camera, &scene.cascades, &mut reference);
-    indexed_select(&scene, &good, &scene.camera, &frusta, &scene.cascades, &mut cand, &mut from_good);
-    indexed_select(&scene, &bad, &scene.camera, &frusta, &scene.cascades, &mut cand, &mut from_bad);
+    indexed_select(
+        &scene,
+        &good,
+        &scene.camera,
+        &frusta,
+        &scene.cascades,
+        &mut cand,
+        &mut from_good,
+    );
+    indexed_select(
+        &scene,
+        &bad,
+        &scene.camera,
+        &frusta,
+        &scene.cascades,
+        &mut cand,
+        &mut from_bad,
+    );
     normalise(&mut reference);
     normalise(&mut from_good);
     normalise(&mut from_bad);
@@ -965,7 +1177,10 @@ fn the_differential_catches_a_leaf_box_that_is_too_small() {
          sensitive enough to be evidence of anything"
     );
     let lost = reference.len() - from_bad.len();
-    assert!(lost > 0, "the fault should have DROPPED objects, not added them");
+    assert!(
+        lost > 0,
+        "the fault should have DROPPED objects, not added them"
+    );
 }
 
 #[test]
@@ -977,7 +1192,10 @@ fn a_stale_index_can_lose_geometry() {
     let cam_pos = Vec3::new(0.0, 3.0, 0.0);
     let (camera, _cascades) = frusta_for(cam_pos, Vec3::NEG_Z);
 
-    let far_away = Aabb::new(Vec3::new(2000.0, 0.0, 2000.0), Vec3::new(2004.0, 4.0, 2004.0));
+    let far_away = Aabb::new(
+        Vec3::new(2000.0, 0.0, 2000.0),
+        Vec3::new(2004.0, 4.0, 2004.0),
+    );
     let in_view = Aabb::new(Vec3::new(-2.0, 1.0, -30.0), Vec3::new(2.0, 5.0, -26.0));
 
     let mut tree = RenderAabbTree::new();
@@ -989,20 +1207,35 @@ fn a_stale_index_can_lose_geometry() {
     // The stale index does not.
     let mut cand = Vec::new();
     tree.query_frustum(&camera, &mut cand);
-    assert!(cand.is_empty(), "premise: the stale box really is outside the frustum");
+    assert!(
+        cand.is_empty(),
+        "premise: the stale box really is outside the frustum"
+    );
 
     // One `insert` fixes it, and that is the entire contract.
-    assert!(tree.insert(0, in_view), "the box moved further than the margin, so it must re-bin");
+    assert!(
+        tree.insert(0, in_view),
+        "the box moved further than the margin, so it must re-bin"
+    );
     cand.clear();
     tree.query_frustum(&camera, &mut cand);
     assert_eq!(cand, vec![0], "a refreshed index finds it again");
 
     // A sub-margin move is the case where staleness is provably safe: the stored fat box still
     // contains the new tight box, so `Outside(fat) => Outside(tight)` still holds.
-    let nudged = Aabb::new(in_view.min + Vec3A::splat(0.25), in_view.max + Vec3A::splat(0.25));
-    assert!(!tree.insert(0, nudged), "a 0.25 m move inside a 1 m margin must early-out");
+    let nudged = Aabb::new(
+        in_view.min + Vec3A::splat(0.25),
+        in_view.max + Vec3A::splat(0.25),
+    );
+    assert!(
+        !tree.insert(0, nudged),
+        "a 0.25 m move inside a 1 m margin must early-out"
+    );
     let stored = tree.leaf_aabb(0).unwrap();
-    assert!(stored.contains_aabb(nudged), "the early-out is only sound if the fat box still covers it");
+    assert!(
+        stored.contains_aabb(nudged),
+        "the early-out is only sound if the fat box still covers it"
+    );
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -1023,7 +1256,12 @@ struct Counters {
 ///
 /// `the_counting_mirror_of_test_aabb_masked_is_faithful` asserts it returns exactly what the
 /// real one returns, so the counts below describe the real function's work.
-fn counted_test_aabb_masked(f: &Frustum, aabb: Aabb, plane_mask: u8, c: &mut Counters) -> (Intersection, u8) {
+fn counted_test_aabb_masked(
+    f: &Frustum,
+    aabb: Aabb,
+    plane_mask: u8,
+    c: &mut Counters,
+) -> (Intersection, u8) {
     if aabb.is_empty() {
         return (Intersection::Outside, 0);
     }
@@ -1047,19 +1285,30 @@ fn counted_test_aabb_masked(f: &Frustum, aabb: Aabb, plane_mask: u8, c: &mut Cou
             out_mask |= bit;
         }
     }
-    let r = if all_inside { Intersection::Inside } else { Intersection::Partial };
+    let r = if all_inside {
+        Intersection::Inside
+    } else {
+        Intersection::Partial
+    };
     (r, out_mask)
 }
 
 #[test]
 fn the_counting_mirror_of_test_aabb_masked_is_faithful() {
     let mut rng = Rng::new(0x7E57_0001);
-    let (camera, cascades) = frusta_for(Vec3::new(5.0, 4.0, -3.0), Vec3::new(0.2, -0.15, -1.0).normalize());
+    let (camera, cascades) = frusta_for(
+        Vec3::new(5.0, 4.0, -3.0),
+        Vec3::new(0.2, -0.15, -1.0).normalize(),
+    );
     let mut frusta = vec![camera];
     frusta.extend(cascades);
 
     for _ in 0..20_000 {
-        let c = Vec3::new(rng.f(-600.0, 600.0), rng.f(-50.0, 200.0), rng.f(-600.0, 600.0));
+        let c = Vec3::new(
+            rng.f(-600.0, 600.0),
+            rng.f(-50.0, 200.0),
+            rng.f(-600.0, 600.0),
+        );
         let h = Vec3::new(rng.f(0.0, 60.0), rng.f(0.0, 60.0), rng.f(0.0, 60.0));
         let a = Aabb::new(c - h, c + h);
         let mask = (rng.next_u64() & 0x3F) as u8;
@@ -1100,7 +1349,10 @@ const M_NIL: u32 = u32::MAX;
 
 impl MirrorBvh {
     fn build(mut leaves: Vec<(u32, Aabb)>) -> Self {
-        let mut me = Self { nodes: Vec::with_capacity(2 * leaves.len()), root: M_NIL };
+        let mut me = Self {
+            nodes: Vec::with_capacity(2 * leaves.len()),
+            root: M_NIL,
+        };
         if leaves.is_empty() {
             return me;
         }
@@ -1110,7 +1362,12 @@ impl MirrorBvh {
 
     fn split(&mut self, items: &mut [(u32, Aabb)]) -> u32 {
         if items.len() == 1 {
-            self.nodes.push(MNode { aabb: items[0].1, left: M_NIL, right: M_NIL, key: items[0].0 });
+            self.nodes.push(MNode {
+                aabb: items[0].1,
+                left: M_NIL,
+                right: M_NIL,
+                key: items[0].0,
+            });
             return self.nodes.len() as u32 - 1;
         }
         let mut bounds = items[0].1;
@@ -1135,8 +1392,15 @@ impl MirrorBvh {
         let (l, r) = items.split_at_mut(mid);
         let li = self.split(l);
         let ri = self.split(r);
-        let aabb = self.nodes[li as usize].aabb.merge(self.nodes[ri as usize].aabb);
-        self.nodes.push(MNode { aabb, left: li, right: ri, key: u32::MAX });
+        let aabb = self.nodes[li as usize]
+            .aabb
+            .merge(self.nodes[ri as usize].aabb);
+        self.nodes.push(MNode {
+            aabb,
+            left: li,
+            right: ri,
+            key: u32::MAX,
+        });
         self.nodes.len() as u32 - 1
     }
 
@@ -1196,7 +1460,11 @@ impl MirrorBvh {
                         out.push(n.key);
                         c.leaves_emitted += 1;
                     } else {
-                        let next = if use_mask { reduced } else { Frustum::FULL_MASK };
+                        let next = if use_mask {
+                            reduced
+                        } else {
+                            Frustum::FULL_MASK
+                        };
                         stack.push((n.left, Some(next)));
                         stack.push((n.right, Some(next)));
                     }
@@ -1230,7 +1498,9 @@ fn measure_plane_tests_with_and_without_the_mask() {
         let mut lin_kept = 0usize;
         for w in &scene.world {
             for f in &frusta {
-                if counted_test_aabb_masked(f, *w, Frustum::FULL_MASK, &mut lin).0 != Intersection::Outside {
+                if counted_test_aabb_masked(f, *w, Frustum::FULL_MASK, &mut lin).0
+                    != Intersection::Outside
+                {
                     lin_kept += 1;
                     break;
                 }
@@ -1272,13 +1542,27 @@ fn measure_plane_tests_with_and_without_the_mask() {
         {
             let mut real = Vec::new();
             tree.query_frusta(&frusta, &mut real);
-            assert_eq!(real, a, "mirror BVH and RenderAabbTree disagree on the candidate set");
+            assert_eq!(
+                real, a,
+                "mirror BVH and RenderAabbTree disagree on the candidate set"
+            );
         }
 
         println!();
-        println!("-- {n} renderables, {} frusta (camera + {CASCADE_COUNT} cascades)", frusta.len());
-        println!("   real tree height {}, mirror BVH height {}", tree.height(), mirror.height());
-        println!("   candidates {} ({:.1} %), linear survivors {lin_kept}", a.len(), 100.0 * a.len() as f32 / n as f32);
+        println!(
+            "-- {n} renderables, {} frusta (camera + {CASCADE_COUNT} cascades)",
+            frusta.len()
+        );
+        println!(
+            "   real tree height {}, mirror BVH height {}",
+            tree.height(),
+            mirror.height()
+        );
+        println!(
+            "   candidates {} ({:.1} %), linear survivors {lin_kept}",
+            a.len(),
+            100.0 * a.len() as f32 / n as f32
+        );
         println!(
             "   linear scan        : {:>10} plane tests, {:>10} dot products, {:>8} boxes visited",
             lin.plane_tests,
@@ -1323,7 +1607,12 @@ fn measure_indexed_frame_decomposition() {
         let movers = (n as f32 * 0.035) as usize;
         let shifted: Vec<Aabb> = scene.world[..movers]
             .iter()
-            .map(|a| Aabb::new(a.min + Vec3A::new(3.0, 0.0, 0.0), a.max + Vec3A::new(3.0, 0.0, 0.0)))
+            .map(|a| {
+                Aabb::new(
+                    a.min + Vec3A::new(3.0, 0.0, 0.0),
+                    a.max + Vec3A::new(3.0, 0.0, 0.0),
+                )
+            })
             .collect();
 
         let mut raw = Vec::with_capacity(n);
@@ -1383,13 +1672,37 @@ fn measure_indexed_frame_decomposition() {
         let sortdedup = t_walk_dedup.min_us - t_walk.min_us;
         let total = t_refresh.min_us + t_walk_dedup.min_us + t_exact.min_us;
         println!();
-        println!("-- {n} renderables, {raw_hits} raw hits over 5 frusta → {n_cand} unique candidates");
-        println!("   re-bin {movers} movers (3.5 %)     {:>8.1} µs   {:>5.1} %", t_refresh.min_us, 100.0 * t_refresh.min_us / total);
-        println!("   walk 5 frusta                  {:>8.1} µs   {:>5.1} %", t_walk.min_us, 100.0 * t_walk.min_us / total);
-        println!("   sort + dedup the union         {:>8.1} µs   {:>5.1} %", sortdedup, 100.0 * sortdedup / total);
-        println!("   exact test on {n_cand} candidates {:>8.1} µs   {:>5.1} %", t_exact.min_us, 100.0 * t_exact.min_us / total);
-        println!("   ------------------------------ {:>8.1} µs   whole indexed frame", total);
-        println!("   the linear path it replaces    {:>8.1} µs", t_linear.min_us);
+        println!(
+            "-- {n} renderables, {raw_hits} raw hits over 5 frusta → {n_cand} unique candidates"
+        );
+        println!(
+            "   re-bin {movers} movers (3.5 %)     {:>8.1} µs   {:>5.1} %",
+            t_refresh.min_us,
+            100.0 * t_refresh.min_us / total
+        );
+        println!(
+            "   walk 5 frusta                  {:>8.1} µs   {:>5.1} %",
+            t_walk.min_us,
+            100.0 * t_walk.min_us / total
+        );
+        println!(
+            "   sort + dedup the union         {:>8.1} µs   {:>5.1} %",
+            sortdedup,
+            100.0 * sortdedup / total
+        );
+        println!(
+            "   exact test on {n_cand} candidates {:>8.1} µs   {:>5.1} %",
+            t_exact.min_us,
+            100.0 * t_exact.min_us / total
+        );
+        println!(
+            "   ------------------------------ {:>8.1} µs   whole indexed frame",
+            total
+        );
+        println!(
+            "   the linear path it replaces    {:>8.1} µs",
+            t_linear.min_us
+        );
     }
 }
 
@@ -1411,5 +1724,8 @@ fn measure_who_actually_calls_test_aabb_masked() {
     println!("   `RenderAabbTree` callers outside its own tests: benches/visibility_bench.rs and");
     println!("   this file. `collect_draw_items` and gizmo-studio still scan linearly, so in a");
     println!("   real engine frame the masked test executes {} times.", 0);
-    println!("   (This walk executed it many times and returned {} candidates.)", out.len());
+    println!(
+        "   (This walk executed it many times and returned {} candidates.)",
+        out.len()
+    );
 }

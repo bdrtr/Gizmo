@@ -87,7 +87,7 @@ impl Default for FogState {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(3), // Gündüz — shader'ın "diğer" dalı
-            preset_b: 2,       // Gece Neon
+            preset_b: 2, // Gece Neon
             blend: 0.0,
         }
     }
@@ -180,23 +180,23 @@ fn main() {
                 .show(ctx, |ui| {
                     // Bu demonun arka planı açık: çerçevesiz bir panel okunmuyor.
                     gizmo::egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_min_width(460.0);
-                    ui.heading("Mesafe sisi");
-                    ui.label(format!(
-                        "1. ayar: {} — renk ({:.2}, {:.2}, {:.2}) yoğunluk {:.3} düşüş {:.2}",
-                        a.0, a.1[0], a.1[1], a.1[2], a.2, a.3
-                    ));
-                    ui.label(format!(
-                        "2. ayar: {} — renk ({:.2}, {:.2}, {:.2}) yoğunluk {:.3} düşüş {:.2}",
-                        b.0, b.1[0], b.1[1], b.1[2], b.2, b.3
-                    ));
-                    ui.label(format!("karışım: {:.2}", fog.blend));
-                    ui.separator();
-                    ui.label("bu sayılar deferred_lighting.wgsl'de GÖMÜLÜ.");
-                    ui.label("Rust'tan yazılabilen tek şey hangi ayar ve karışım oranı.");
-                    ui.label("renk, yoğunluk ve düşüş kipi ayarlanamıyor.");
-                    ui.separator();
-                    ui.label("1/2/3/4 — 1. ayar · 5/6/7/8 — 2. ayar · -/= — karışım");
+                        ui.set_min_width(460.0);
+                        ui.heading("Mesafe sisi");
+                        ui.label(format!(
+                            "1. ayar: {} — renk ({:.2}, {:.2}, {:.2}) yoğunluk {:.3} düşüş {:.2}",
+                            a.0, a.1[0], a.1[1], a.1[2], a.2, a.3
+                        ));
+                        ui.label(format!(
+                            "2. ayar: {} — renk ({:.2}, {:.2}, {:.2}) yoğunluk {:.3} düşüş {:.2}",
+                            b.0, b.1[0], b.1[1], b.1[2], b.2, b.3
+                        ));
+                        ui.label(format!("karışım: {:.2}", fog.blend));
+                        ui.separator();
+                        ui.label("bu sayılar deferred_lighting.wgsl'de GÖMÜLÜ.");
+                        ui.label("Rust'tan yazılabilen tek şey hangi ayar ve karışım oranı.");
+                        ui.label("renk, yoğunluk ve düşüş kipi ayarlanamıyor.");
+                        ui.separator();
+                        ui.label("1/2/3/4 — 1. ayar · 5/6/7/8 — 2. ayar · -/= — karışım");
                     });
                 });
         })
@@ -248,12 +248,7 @@ fn tint_sky(mut skies: Query<&mut Material, With<SkyDome>>, fog: Res<FogState>) 
     let b = PRESETS[fog.preset_b.min(3) as usize].1;
     let t = fog.blend;
     let mix = |x: f32, y: f32| x + (y - x) * t;
-    let color = Vec4::new(
-        mix(a[0], b[0]),
-        mix(a[1], b[1]),
-        mix(a[2], b[2]),
-        1.0,
-    );
+    let color = Vec4::new(mix(a[0], b[0]), mix(a[1], b[1]), mix(a[2], b[2]), 1.0);
     for mut material in skies.iter_mut() {
         material.albedo = color;
     }
@@ -270,8 +265,11 @@ fn build_pyramid(
         let half = (4 - level) as f32 * 0.5;
         let y = base.y + level as f32 * 1.0;
         world.spawn_bundle((
-            Transform::new(Vec3::new(base.x, y, base.z))
-                .with_scale(Vec3::new(half.max(0.5), 0.5, half.max(0.5))),
+            Transform::new(Vec3::new(base.x, y, base.z)).with_scale(Vec3::new(
+                half.max(0.5),
+                0.5,
+                half.max(0.5),
+            )),
             GlobalTransform::default(),
             cube.clone(),
             Material::new(texture.clone()).with_pbr(Vec4::new(0.75, 0.72, 0.68, 1.0), 0.7, 0.0),

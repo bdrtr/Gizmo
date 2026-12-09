@@ -48,7 +48,10 @@ impl std::fmt::Display for CaptureError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnsupportedFormat(fmt) => {
-                write!(f, "capture: unsupported surface format {fmt:?} (need 8-bit BGRA/RGBA)")
+                write!(
+                    f,
+                    "capture: unsupported surface format {fmt:?} (need 8-bit BGRA/RGBA)"
+                )
             }
             Self::NotCopyable => write!(
                 f,
@@ -102,7 +105,11 @@ pub fn texture_to_png(
 /// A texture's pixels read back to the CPU as tightly packed RGBA8, rows from the top, with its
 /// width and height — what [`texture_to_png`] writes, for a caller that wants to look at the frame
 /// rather than keep it.
-pub fn texture_pixels(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Result<(u32, u32, Vec<u8>), CaptureError> {
+pub fn texture_pixels(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+) -> Result<(u32, u32, Vec<u8>), CaptureError> {
     let format = texture.format();
     let swap_rb = channel_order(format).ok_or(CaptureError::UnsupportedFormat(format))?;
     if !texture.usage().contains(wgpu::TextureUsages::COPY_SRC) {
@@ -123,8 +130,9 @@ pub fn texture_pixels(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu
         mapped_at_creation: false,
     });
 
-    let mut encoder =
-        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("capture") });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("capture"),
+    });
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
             texture,
@@ -140,7 +148,11 @@ pub fn texture_pixels(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu
                 rows_per_image: Some(height),
             },
         },
-        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
     );
     queue.submit(std::iter::once(encoder.finish()));
 
@@ -150,7 +162,10 @@ pub fn texture_pixels(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu
         let _ = tx.send(r);
     });
     // The copy has to finish before the mapping callback can fire.
-    let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+    let _ = device.poll(wgpu::PollType::Wait {
+        submission_index: None,
+        timeout: None,
+    });
     match rx.recv() {
         Ok(Ok(())) => {}
         _ => return Err(CaptureError::MapFailed),
@@ -217,8 +232,17 @@ impl CaptureRequest {
             .and_then(|v| v.parse().ok())
             .unwrap_or(90);
         let exit_after = std::env::var("GIZMO_SCREENSHOT_EXIT").is_ok_and(|v| v == "1");
-        let count = std::env::var("GIZMO_SCREENSHOT_COUNT").ok().and_then(|v| v.parse().ok()).unwrap_or(1u64).max(1);
-        Some(Self { path: path.into(), frame, exit_after, count })
+        let count = std::env::var("GIZMO_SCREENSHOT_COUNT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1u64)
+            .max(1);
+        Some(Self {
+            path: path.into(),
+            frame,
+            exit_after,
+            count,
+        })
     }
 
     /// The file for presented frame `frame`, or `None` if this request does not write that one.
@@ -228,7 +252,11 @@ impl CaptureRequest {
         if self.count == 1 {
             return Some(self.path.clone());
         }
-        let stem = self.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let stem = self
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let name = match self.path.extension() {
             Some(ext) => format!("{stem}_{k}.{}", ext.to_string_lossy()),
             None => format!("{stem}_{k}"),
@@ -251,11 +279,21 @@ mod tests {
     /// not written.
     #[test]
     fn a_run_of_frames_is_numbered_and_bounded() {
-        let one = CaptureRequest { path: "/tmp/f.png".into(), frame: 90, exit_after: true, count: 1 };
+        let one = CaptureRequest {
+            path: "/tmp/f.png".into(),
+            frame: 90,
+            exit_after: true,
+            count: 1,
+        };
         assert_eq!(one.path_for(90), Some("/tmp/f.png".into()));
         assert_eq!(one.path_for(91), None);
         assert!(one.is_last(90));
-        let run = CaptureRequest { path: "/tmp/f.png".into(), frame: 200, exit_after: true, count: 3 };
+        let run = CaptureRequest {
+            path: "/tmp/f.png".into(),
+            frame: 200,
+            exit_after: true,
+            count: 3,
+        };
         assert_eq!(run.path_for(199), None);
         assert_eq!(run.path_for(200), Some("/tmp/f_0.png".into()));
         assert_eq!(run.path_for(202), Some("/tmp/f_2.png".into()));
@@ -272,7 +310,11 @@ mod tests {
         assert_eq!(channel_order(Bgra8Unorm), Some(true));
         assert_eq!(channel_order(Rgba8UnormSrgb), Some(false));
         assert_eq!(channel_order(Rgba8Unorm), Some(false));
-        assert_eq!(channel_order(Rgba16Float), None, "HDR formats need tone mapping, not a memcpy");
+        assert_eq!(
+            channel_order(Rgba16Float),
+            None,
+            "HDR formats need tone mapping, not a memcpy"
+        );
         assert_eq!(channel_order(Depth32Float), None);
     }
 

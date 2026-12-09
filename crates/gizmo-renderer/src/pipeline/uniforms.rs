@@ -23,7 +23,13 @@ pub(super) fn build_shadow_resources(
     device: &wgpu::Device,
     res: u32,
     rain: bool,
-) -> (wgpu::Texture, wgpu::TextureView, [wgpu::TextureView; 4], Option<wgpu::TextureView>, wgpu::Sampler) {
+) -> (
+    wgpu::Texture,
+    wgpu::TextureView,
+    [wgpu::TextureView; 4],
+    Option<wgpu::TextureView>,
+    wgpu::Sampler,
+) {
     // A layer a cascade drawn (`CASCADES_DRAWN`: one on the forward-only path), and the rain map's on the
     // desktop while there is one (`csm::shadow_array_layers`).
     let layers = crate::csm::shadow_array_layers(rain) as u32;
@@ -96,5 +102,11 @@ pub(super) fn build_shadow_resources(
         ..Default::default()
     });
 
-    (shadow_depth_texture, shadow_texture_view, shadow_cascade_layer_views, rain_layer_view, shadow_sampler)
+    (
+        shadow_depth_texture,
+        shadow_texture_view,
+        shadow_cascade_layer_views,
+        rain_layer_view,
+        shadow_sampler,
+    )
 }

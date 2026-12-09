@@ -46,7 +46,14 @@ const KINDS: u8 = 6;
 const ROUND: f32 = 90.0;
 
 /// Altı taş: biçim ve renk birlikte değişiyor, renk körü bir oyuncu da biçimden ayırsın.
-const SHAPES: [&str; KINDS as usize] = ["standard_cube", "sphere", "cone", "cylinder", "standard_cube", "sphere"];
+const SHAPES: [&str; KINDS as usize] = [
+    "standard_cube",
+    "sphere",
+    "cone",
+    "cylinder",
+    "standard_cube",
+    "sphere",
+];
 const COLOURS: [Vec4; KINDS as usize] = [
     Vec4::new(0.9, 0.2, 0.25, 1.0),
     Vec4::new(0.2, 0.75, 0.3, 1.0),
@@ -60,7 +67,11 @@ const COLOURS: [Vec4; KINDS as usize] = [
 enum Phase {
     Idle,
     /// İki taş yer değiştiriyor; `back` geri dönüşse.
-    Swapping { a: (usize, usize), b: (usize, usize), back: bool },
+    Swapping {
+        a: (usize, usize),
+        b: (usize, usize),
+        back: bool,
+    },
     Clearing,
     Falling,
     Over,
@@ -87,20 +98,29 @@ struct Game {
 }
 
 fn cell_pos(x: usize, y: usize) -> Vec3 {
-    Vec3::new(x as f32 - (N as f32 - 1.0) / 2.0, y as f32 - (N as f32 - 1.0) / 2.0, 0.0)
+    Vec3::new(
+        x as f32 - (N as f32 - 1.0) / 2.0,
+        y as f32 - (N as f32 - 1.0) / 2.0,
+        0.0,
+    )
 }
 
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 /// `sound` kapalıyken ses aygıtı açılmaz.
 fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_x(-0.6) * Quat::from_rotation_y(0.4)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_x(-0.6) * Quat::from_rotation_y(0.4)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun),
     ));
     // Tahtanın zemini.
     world.spawn_bundle((
-        Transform::new(Vec3::new(0.0, 0.0, -0.8)).with_scale(Vec3::new(N as f32 / 2.0 + 0.2, N as f32 / 2.0 + 0.2, 0.1)),
+        Transform::new(Vec3::new(0.0, 0.0, -0.8)).with_scale(Vec3::new(
+            N as f32 / 2.0 + 0.2,
+            N as f32 / 2.0 + 0.2,
+            0.1,
+        )),
         GlobalTransform::default(),
         MeshSource("standard_cube".into()),
         MaterialDesc::new().with_pbr(Vec4::new(0.08, 0.09, 0.12, 1.0), 0.9, 0.0),
@@ -108,19 +128,41 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     ));
     world.insert_resource(ScreenFade::default());
 
-    let hud = world
-        .spawn_bundle((Text::pinned("", font, 24.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),))
-        ;
-    let banner = world
-        .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.45), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        24.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.45), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
 
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("tak", Blip::new(Wave::Triangle, 520.0, 0.06).with_volume(0.3).wav());
-        audio.load_sound_bytes("pat", Blip::new(Wave::Sine, 880.0, 0.12).with_slide(1400.0).with_volume(0.3).wav());
-        audio.load_sound_bytes("yok", Blip::new(Wave::Square, 200.0, 0.1).with_slide(150.0).with_volume(0.15).wav());
+        audio.load_sound_bytes(
+            "tak",
+            Blip::new(Wave::Triangle, 520.0, 0.06)
+                .with_volume(0.3)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "pat",
+            Blip::new(Wave::Sine, 880.0, 0.12)
+                .with_slide(1400.0)
+                .with_volume(0.3)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "yok",
+            Blip::new(Wave::Square, 200.0, 0.1)
+                .with_slide(150.0)
+                .with_volume(0.15)
+                .wav(),
+        );
         world.insert_resource(audio);
     }
 
@@ -152,7 +194,10 @@ fn self_test() -> bool {
     game.auto = true;
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world);
-    let over = |w: &World| w.get_resource::<Game>().is_some_and(|g| g.phase == Phase::Over);
+    let over = |w: &World| {
+        w.get_resource::<Game>()
+            .is_some_and(|g| g.phase == Phase::Over)
+    };
     while run.elapsed < ROUND + 30.0 && !(over(&run.world) && !animating(&run.world)) {
         run.frame(1.0 / 60.0, update);
     }
@@ -191,7 +236,10 @@ fn main() {
             {
                 let mut q = scene.world.query_mut::<&mut Camera>();
                 for mut cam in q.iter_mut() {
-                    cam.projection = ProjectionMode::OrthographicFit { width: 10.0, height: 10.0 };
+                    cam.projection = ProjectionMode::OrthographicFit {
+                        width: 10.0,
+                        height: 10.0,
+                    };
                 }
             }
             let game = setup(scene.world, font, true);
@@ -213,8 +261,12 @@ fn fill_board(world: &mut World, game: &mut Game) {
         for y in 0..N {
             let kind = loop {
                 let k = game.rng.range(0..KINDS as u32) as u8;
-                let row = x >= 2 && kind_at(game, x - 1, y) == Some(k) && kind_at(game, x - 2, y) == Some(k);
-                let col = y >= 2 && kind_at(game, x, y - 1) == Some(k) && kind_at(game, x, y - 2) == Some(k);
+                let row = x >= 2
+                    && kind_at(game, x - 1, y) == Some(k)
+                    && kind_at(game, x - 2, y) == Some(k);
+                let col = y >= 2
+                    && kind_at(game, x, y - 1) == Some(k)
+                    && kind_at(game, x, y - 2) == Some(k);
                 if !row && !col {
                     break k;
                 }
@@ -231,20 +283,24 @@ fn kind_at(game: &Game, x: usize, y: usize) -> Option<u8> {
 
 fn spawn_gem(world: &mut World, kind: u8, at: Vec3) -> Entity {
     let colour = COLOURS[kind as usize];
-    world
-        .spawn_bundle((
-            Transform::new(at).with_scale(Vec3::splat(0.36)).with_rotation(Quat::from_rotation_x(0.5) * Quat::from_rotation_y(0.6)),
-            GlobalTransform::default(),
-            MeshSource(SHAPES[kind as usize].into()),
-            MaterialDesc::new().with_pbr(colour, 0.35, 0.1).with_emissive(colour.truncate() * 0.15),
-            MeshRenderer::new(),
-            Gem,
-        ))
-        
+    world.spawn_bundle((
+        Transform::new(at)
+            .with_scale(Vec3::splat(0.36))
+            .with_rotation(Quat::from_rotation_x(0.5) * Quat::from_rotation_y(0.6)),
+        GlobalTransform::default(),
+        MeshSource(SHAPES[kind as usize].into()),
+        MaterialDesc::new()
+            .with_pbr(colour, 0.35, 0.1)
+            .with_emissive(colour.truncate() * 0.15),
+        MeshRenderer::new(),
+        Gem,
+    ))
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         restart(world, &mut game);
     }
@@ -276,7 +332,11 @@ fn animating(world: &World) -> bool {
 fn step(world: &mut World, game: &mut Game, input: &Input) {
     match game.phase {
         Phase::Idle => {
-            if let Some((a, b)) = if game.auto { auto_move(game) } else { read_swap(world, game, input) } {
+            if let Some((a, b)) = if game.auto {
+                auto_move(game)
+            } else {
+                read_swap(world, game, input)
+            } {
                 start_swap(world, game, a, b, false);
             }
         }
@@ -311,7 +371,11 @@ fn step(world: &mut World, game: &mut Game, input: &Input) {
 
 /// Fareyle (ya da parmakla) bir değiştirme: bir taşa basıp komşusuna sürüklemek, ya da seçili bir
 /// taştan sonra komşusuna tıklamak.
-fn read_swap(world: &mut World, game: &mut Game, input: &Input) -> Option<((usize, usize), (usize, usize))> {
+fn read_swap(
+    world: &mut World,
+    game: &mut Game,
+    input: &Input,
+) -> Option<((usize, usize), (usize, usize))> {
     let cell = cursor_cell(world);
     if input.is_mouse_button_just_pressed(0) {
         if let (Some(sel), Some(c)) = (game.selected, cell) {
@@ -359,14 +423,25 @@ fn set_selected(world: &mut World, game: &mut Game, cell: Option<(usize, usize)>
     game.selected = cell;
 }
 
-fn start_swap(world: &mut World, game: &mut Game, a: (usize, usize), b: (usize, usize), back: bool) {
+fn start_swap(
+    world: &mut World,
+    game: &mut Game,
+    a: (usize, usize),
+    b: (usize, usize),
+    back: bool,
+) {
     let (ga, gb) = (game.cells[a.0][a.1], game.cells[b.0][b.1]);
     game.cells[a.0][a.1] = gb;
     game.cells[b.0][b.1] = ga;
     for (cell, gem) in [(b, ga), (a, gb)] {
         if let Some((_, id)) = gem {
             if let Some(e) = world.live(id) {
-                world.add_component(e, Tween::to_position(cell_pos(cell.0, cell.1), 0.16).with_ease(Ease::InOutQuad).and_scale(Vec3::splat(0.36)));
+                world.add_component(
+                    e,
+                    Tween::to_position(cell_pos(cell.0, cell.1), 0.16)
+                        .with_ease(Ease::InOutQuad)
+                        .and_scale(Vec3::splat(0.36)),
+                );
             }
         }
     }
@@ -383,7 +458,9 @@ fn matches(game: &Game) -> Vec<(usize, usize)> {
         let kind = |c: (usize, usize)| kind_at(game, c.0, c.1);
         let mut start = 0;
         for end in 1..=line.len() {
-            let same = end < line.len() && kind(line[end]).is_some() && kind(line[end]) == kind(line[start]);
+            let same = end < line.len()
+                && kind(line[end]).is_some()
+                && kind(line[end]) == kind(line[start]);
             if !same {
                 if end - start >= 3 {
                     hit.extend_from_slice(&line[start..end]);
@@ -450,14 +527,19 @@ fn move_to(world: &mut World, id: Entity, to: Vec3, rows: usize, column: usize) 
     if let Some(e) = world.live(id) {
         world.add_component(
             e,
-            Tween::to_position(to, 0.1 + rows as f32 * 0.05).with_ease(Ease::OutBounce).with_delay(column as f32 * 0.03),
+            Tween::to_position(to, 0.1 + rows as f32 * 0.05)
+                .with_ease(Ease::OutBounce)
+                .with_delay(column as f32 * 0.03),
         );
     }
 }
 
 /// Eşleşme kuran ilk hamle — oto mod ve "hamle kaldı mı" sorusu için.
 fn auto_move(game: &Game) -> Option<((usize, usize), (usize, usize))> {
-    let mut g = Game { cells: game.cells, ..placeholder() };
+    let mut g = Game {
+        cells: game.cells,
+        ..placeholder()
+    };
     for x in 0..N {
         for y in 0..N {
             for (dx, dy) in [(1, 0), (0, 1)] {
@@ -519,7 +601,12 @@ fn sparkle(world: &mut World, at: Vec3, colour: Vec4) {
     burst.size_end = 0.0;
     burst.color_start = colour;
     burst.color_end = colour.truncate().extend(0.0);
-    world.spawn_bundle((Transform::new(at + Vec3::Z * 0.5), GlobalTransform::default(), burst, Dying));
+    world.spawn_bundle((
+        Transform::new(at + Vec3::Z * 0.5),
+        GlobalTransform::default(),
+        burst,
+        Dying,
+    ));
 }
 
 fn play(world: &mut World, name: &str) {
@@ -531,7 +618,11 @@ fn play(world: &mut World, name: &str) {
 fn draw_hud(world: &mut World, game: &Game) {
     let mut texts = world.query_mut::<&mut Text>();
     if let Some(mut t) = texts.get_mut(game.hud) {
-        let combo = if game.combo > 1 { format!("   ×{}", game.combo) } else { String::new() };
+        let combo = if game.combo > 1 {
+            format!("   ×{}", game.combo)
+        } else {
+            String::new()
+        };
         t.content = format!(
             "Skor {}{}   Süre {:.0}   En iyi {}",
             game.score,
@@ -541,7 +632,11 @@ fn draw_hud(world: &mut World, game: &Game) {
         );
     }
     if let Some(mut t) = texts.get_mut(game.banner) {
-        t.content = if game.phase == Phase::Over { format!("Süre doldu — {} puan\nR: yeniden", game.score) } else { String::new() };
+        t.content = if game.phase == Phase::Over {
+            format!("Süre doldu — {} puan\nR: yeniden", game.score)
+        } else {
+            String::new()
+        };
     }
 }
 

@@ -1,6 +1,6 @@
-use crate::component_key::ComponentKey;
 use super::sealed;
 use crate::archetype::Archetype;
+use crate::component_key::ComponentKey;
 use crate::world::World;
 
 // =========================================================================
@@ -61,7 +61,11 @@ pub trait FetchComponent: sealed::SealedFetch {
     ///
     /// # Safety
     /// The archetype must be valid and the returned fetch pointer must stay valid for the whole lifetime of the archetype.
-    unsafe fn fetch_raw<'w>(world: &'w World, arch: &Archetype, system_tick: u32) -> Option<Self::Fetch<'w>>;
+    unsafe fn fetch_raw<'w>(
+        world: &'w World,
+        arch: &Archetype,
+        system_tick: u32,
+    ) -> Option<Self::Fetch<'w>>;
 
     /// Fetches the data from the raw pointer.
     ///
@@ -95,12 +99,19 @@ pub trait FetchComponent: sealed::SealedFetch {
 impl<T: crate::component::Component> sealed::SealedFetch for &T {}
 impl<T: crate::component::Component> FetchComponent for &T {
     type Component = T;
-    type Fetch<'w> = (*const u8, Option<*const crate::archetype::sparse_set::ComponentSparseSet>);
+    type Fetch<'w> = (
+        *const u8,
+        Option<*const crate::archetype::sparse_set::ComponentSparseSet>,
+    );
     type Item<'w> = &'w T;
     type Slice<'w> = &'w [T];
     const IS_MUT: bool = false;
 
-    unsafe fn fetch_raw<'w>(world: &'w World, arch: &Archetype, _system_tick: u32) -> Option<Self::Fetch<'w>> {
+    unsafe fn fetch_raw<'w>(
+        world: &'w World,
+        arch: &Archetype,
+        _system_tick: u32,
+    ) -> Option<Self::Fetch<'w>> {
         if T::storage_type() == crate::component::StorageType::SparseSet {
             let set = world.sparse_sets.get(&ComponentKey::of::<T>())?;
             Some((std::ptr::null(), Some(set as *const _)))
@@ -217,13 +228,27 @@ impl<'a, T> Mut<'a, T> {
 impl<T: crate::component::Component> sealed::SealedFetch for &mut T {}
 impl<T: crate::component::Component> FetchComponent for &mut T {
     type Component = T;
-    type Fetch<'w> = (*mut u8, *mut crate::archetype::ComponentTicks, u32, Option<*mut crate::archetype::sparse_set::ComponentSparseSet>);
+    type Fetch<'w> = (
+        *mut u8,
+        *mut crate::archetype::ComponentTicks,
+        u32,
+        Option<*mut crate::archetype::sparse_set::ComponentSparseSet>,
+    );
     type Item<'w> = Mut<'w, T>;
     type Slice<'w> = &'w mut [T];
     const IS_MUT: bool = true;
 
-    unsafe fn fetch_raw<'w>(world: &'w World, arch: &Archetype, system_tick: u32) -> Option<Self::Fetch<'w>> {
-        const { assert!(T::MUTABLE, "this component is immutable: insert a new value instead of writing through `&mut`") };
+    unsafe fn fetch_raw<'w>(
+        world: &'w World,
+        arch: &Archetype,
+        system_tick: u32,
+    ) -> Option<Self::Fetch<'w>> {
+        const {
+            assert!(
+                T::MUTABLE,
+                "this component is immutable: insert a new value instead of writing through `&mut`"
+            )
+        };
         if T::storage_type() == crate::component::StorageType::SparseSet {
             // SHARED lookup — NOT `&World -> &mut World`. Casting `&World` to
             // `*mut World` to call `HashMap::get_mut` was aliasing UB (retag from
@@ -234,7 +259,12 @@ impl<T: crate::component::Component> FetchComponent for &mut T {
             // `&mut ComponentSparseSet` is ever formed (that would race under
             // `par_for_each_mut`).
             let set = world.sparse_sets.get(&ComponentKey::of::<T>())?;
-            Some((std::ptr::null_mut(), std::ptr::null_mut(), system_tick, Some(set as *const _ as *mut _)))
+            Some((
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                system_tick,
+                Some(set as *const _ as *mut _),
+            ))
         } else {
             let col = arch.get_column_mut(ComponentKey::of::<T>())?;
             Some((col.data_ptr_mut(), col.ticks_ptr_mut(), system_tick, None))

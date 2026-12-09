@@ -1,5 +1,5 @@
-use gizmo::prelude::*;
 use super::DemoState;
+use gizmo::prelude::*;
 
 pub(super) fn render(
     world: &mut World,

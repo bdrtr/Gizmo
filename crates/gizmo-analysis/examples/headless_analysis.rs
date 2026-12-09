@@ -58,10 +58,22 @@ fn main() {
             let batch = 3 + (frame % 5) as usize;
             for i in 0..batch {
                 let e = world.spawn();
-                world.add_component(e, Position { _x: i as f32, _y: 0.0, _z: frame as f32 });
+                world.add_component(
+                    e,
+                    Position {
+                        _x: i as f32,
+                        _y: 0.0,
+                        _z: frame as f32,
+                    },
+                );
                 // Değişken archetype'lar → ilginç bir tablo.
                 if i % 2 == 0 {
-                    world.add_component(e, Velocity { _v: [1.0, 0.0, 0.0] });
+                    world.add_component(
+                        e,
+                        Velocity {
+                            _v: [1.0, 0.0, 0.0],
+                        },
+                    );
                 }
                 if i % 3 == 0 {
                     world.add_component(e, Health { _hp: 100.0 });

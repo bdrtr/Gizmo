@@ -70,7 +70,10 @@ const HATCH_DECLS: &[(&str, &str)] = &[
     ("add_update_hook", "pub fn add_update_hook"),
     ("VolumetricParams", "pub struct VolumetricParams"),
     ("Phase::User", "User(u16)"),
-    ("MaterialType::Custom", "Custom(crate::custom_material::MaterialId)"),
+    (
+        "MaterialType::Custom",
+        "Custom(crate::custom_material::MaterialId)",
+    ),
     ("system_param", "macro_rules! system_param"),
     (
         "impl<P: SystemParam> SystemParam for Option<P>",
@@ -88,8 +91,14 @@ const HATCH_DECLS: &[(&str, &str)] = &[
 const HATCH_FILES: &[(&str, &str)] = &[
     ("MaterialBuilder", "crates/gizmo-renderer/src/asset/mod.rs"),
     ("SceneView", "crates/gizmo-renderer/src/pipeline/mod.rs"),
-    ("add_update_hook", "crates/gizmo-app/src/windowed/builder.rs"),
-    ("VolumetricParams", "crates/gizmo-renderer/src/volumetric.rs"),
+    (
+        "add_update_hook",
+        "crates/gizmo-app/src/windowed/builder.rs",
+    ),
+    (
+        "VolumetricParams",
+        "crates/gizmo-renderer/src/volumetric.rs",
+    ),
     ("Phase::User", "crates/gizmo-core/src/system/mod.rs"),
     (
         "MaterialType::Custom",
@@ -101,7 +110,10 @@ const HATCH_FILES: &[(&str, &str)] = &[
         "crates/gizmo-core/src/system/params.rs",
     ),
     ("IgnoreDefaultFilters", "crates/gizmo-core/src/query/mod.rs"),
-    ("register_on_replace", "crates/gizmo-core/src/world/registration.rs"),
+    (
+        "register_on_replace",
+        "crates/gizmo-core/src/world/registration.rs",
+    ),
 ];
 
 /// APIs the plan **proposes** rather than records: named as future work, absent by design.
@@ -116,9 +128,37 @@ const PROPOSED: &[&str] = &[];
 /// Each one is here because the scan flagged it and it turned out to be a word in code font rather
 /// than something the tree should contain.
 const NOT_IDENTIFIERS: &[&str] = &[
-    "Custom", "params", "steps", "enabled", "views", "label", "normal", "sampler", "base",
-    "emissive", "occlusion", "shader", "true", "false", "None", "Some", "Ok", "Err", "self", "dt",
-    "world", "state", "input", "f32", "bool", "u16", "usize", "wgpu", "src", "tests", "crates",
+    "Custom",
+    "params",
+    "steps",
+    "enabled",
+    "views",
+    "label",
+    "normal",
+    "sampler",
+    "base",
+    "emissive",
+    "occlusion",
+    "shader",
+    "true",
+    "false",
+    "None",
+    "Some",
+    "Ok",
+    "Err",
+    "self",
+    "dt",
+    "world",
+    "state",
+    "input",
+    "f32",
+    "bool",
+    "u16",
+    "usize",
+    "wgpu",
+    "src",
+    "tests",
+    "crates",
 ];
 
 fn repo_root() -> PathBuf {
@@ -241,7 +281,9 @@ fn doc_block_above<'a>(text: &'a str, decl: &str) -> Option<String> {
     let lines: Vec<&'a str> = text.lines().collect();
     // Trimmed: a method inside an `impl` block is indented, and the first version of this
     // compared against the raw line and reported `add_update_hook` as missing.
-    let at = lines.iter().position(|l| l.trim_start().starts_with(decl))?;
+    let at = lines
+        .iter()
+        .position(|l| l.trim_start().starts_with(decl))?;
     let mut block = Vec::new();
     for l in lines[..at].iter().rev() {
         let t = l.trim_start();

@@ -114,7 +114,11 @@ fn main() {
                         ui.heading("Düzlemsel yansıma");
                         ui.label(format!(
                             "nesne: {}",
-                            if behind { "kameranın ARKASINDA" } else { "görüş alanında" }
+                            if behind {
+                                "kameranın ARKASINDA"
+                            } else {
+                                "görüş alanında"
+                            }
                         ));
                         ui.separator();
                         ui.label("düzlemsel ayna YOK: yansıma düzlemi bileşeni yok,");

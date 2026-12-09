@@ -179,14 +179,19 @@ const WIRE: bincode::config::Configuration<bincode::config::LittleEndian, bincod
     bincode::config::legacy();
 
 fn encode<T: Serialize>(message: &T) -> Result<Vec<u8>, super::error::NetError> {
-    bincode::serde::encode_to_vec(message, WIRE).map_err(|e| super::error::NetError::Codec(Box::new(e)))
+    bincode::serde::encode_to_vec(message, WIRE)
+        .map_err(|e| super::error::NetError::Codec(Box::new(e)))
 }
 
 fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
     match bincode::serde::decode_from_slice::<T, _>(bytes, WIRE) {
         Ok((message, used)) if used == bytes.len() => Some(message),
         Ok((_, used)) => {
-            tracing::warn!(used, len = bytes.len(), "message with trailing bytes dropped");
+            tracing::warn!(
+                used,
+                len = bytes.len(),
+                "message with trailing bytes dropped"
+            );
             None
         }
         Err(e) => {
@@ -220,7 +225,6 @@ impl ServerMessage {
         decode(bytes)
     }
 }
-
 
 /// Network channels the server sends on.
 #[non_exhaustive]
@@ -346,17 +350,29 @@ mod tests {
 
     #[test]
     fn client_input_roundtrip() {
-        let input = PlayerInput { tick: 42, move_x: 1.0, move_z: -0.5, jump: true, dt: 0.016 };
+        let input = PlayerInput {
+            tick: 42,
+            move_x: 1.0,
+            move_z: -0.5,
+            jump: true,
+            dt: 0.016,
+        };
         let bytes = enc(&ClientMessage::Input(input));
-        let ClientMessage::Input(back) = dec(&bytes) else { panic!("an Input came back as another message") };
+        let ClientMessage::Input(back) = dec(&bytes) else {
+            panic!("an Input came back as another message")
+        };
         assert_eq!(back, input);
     }
 
     #[test]
     fn input_ack_roundtrip() {
-        let bytes = enc(&ServerMessage::InputAck { last_processed_input: 7 });
+        let bytes = enc(&ServerMessage::InputAck {
+            last_processed_input: 7,
+        });
         match dec::<ServerMessage>(&bytes) {
-            ServerMessage::InputAck { last_processed_input } => assert_eq!(last_processed_input, 7),
+            ServerMessage::InputAck {
+                last_processed_input,
+            } => assert_eq!(last_processed_input, 7),
             other => panic!("beklenmeyen varyant: {other:?}"),
         }
     }
@@ -364,10 +380,22 @@ mod tests {
     #[test]
     fn world_state_roundtrip() {
         let mut players = HashMap::new();
-        players.insert(1u64, TransformData { position: [1.0, 2.0, 3.0], rotation: [0.0, 0.0, 0.0, 1.0] });
-        let bytes = enc(&ServerMessage::WorldStateUpdate { server_tick: 100, players });
+        players.insert(
+            1u64,
+            TransformData {
+                position: [1.0, 2.0, 3.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+            },
+        );
+        let bytes = enc(&ServerMessage::WorldStateUpdate {
+            server_tick: 100,
+            players,
+        });
         match dec::<ServerMessage>(&bytes) {
-            ServerMessage::WorldStateUpdate { server_tick, players } => {
+            ServerMessage::WorldStateUpdate {
+                server_tick,
+                players,
+            } => {
                 assert_eq!(server_tick, 100);
                 assert_eq!(players[&1].position, [1.0, 2.0, 3.0]);
             }
@@ -388,8 +416,7 @@ mod tests {
     #[test]
     fn player_disconnected_roundtrip_preserves_full_64bit_id() {
         let big = 0x1234_5678_9ABC_DEF0u64;
-        let bytes =
-            enc(&ServerMessage::PlayerDisconnected { client_id: big });
+        let bytes = enc(&ServerMessage::PlayerDisconnected { client_id: big });
         match dec::<ServerMessage>(&bytes) {
             ServerMessage::PlayerDisconnected { client_id } => assert_eq!(client_id, big),
             other => panic!("beklenmeyen varyant: {other:?}"),
@@ -409,8 +436,14 @@ mod tests {
             }
         }
         let antipode = 1u32 << 31;
-        assert!(!tick_is_newer(0, antipode), "zıt kutupta yön belirsiz → false");
-        assert!(!tick_is_newer(antipode, 0), "zıt kutupta yön belirsiz → false");
+        assert!(
+            !tick_is_newer(0, antipode),
+            "zıt kutupta yön belirsiz → false"
+        );
+        assert!(
+            !tick_is_newer(antipode, 0),
+            "zıt kutupta yön belirsiz → false"
+        );
     }
 
     // Birden çok oyuncu ve dönüş verisi HashMap tur-gidişinde eksiksiz korunmalı
@@ -418,12 +451,29 @@ mod tests {
     #[test]
     fn world_state_roundtrip_preserves_all_players_and_rotation() {
         let mut players = HashMap::new();
-        players.insert(1u64, TransformData { position: [1.0, 2.0, 3.0], rotation: [0.1, 0.2, 0.3, 0.9] });
-        players.insert(9u64, TransformData { position: [-4.0, 5.5, 6.0], rotation: [0.0, 0.0, 1.0, 0.0] });
-        let bytes =
-            enc(&ServerMessage::WorldStateUpdate { server_tick: 42, players });
+        players.insert(
+            1u64,
+            TransformData {
+                position: [1.0, 2.0, 3.0],
+                rotation: [0.1, 0.2, 0.3, 0.9],
+            },
+        );
+        players.insert(
+            9u64,
+            TransformData {
+                position: [-4.0, 5.5, 6.0],
+                rotation: [0.0, 0.0, 1.0, 0.0],
+            },
+        );
+        let bytes = enc(&ServerMessage::WorldStateUpdate {
+            server_tick: 42,
+            players,
+        });
         match dec::<ServerMessage>(&bytes) {
-            ServerMessage::WorldStateUpdate { server_tick, players } => {
+            ServerMessage::WorldStateUpdate {
+                server_tick,
+                players,
+            } => {
                 assert_eq!(server_tick, 42);
                 assert_eq!(players.len(), 2);
                 assert_eq!(players[&9].position, [-4.0, 5.5, 6.0]);

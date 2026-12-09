@@ -4,46 +4,46 @@
 
 use criterion::{criterion_group, criterion_main};
 
+mod change_detection;
+mod clone;
+mod commands;
 mod common;
-mod storage_churn;
-mod spawn;
+mod empty_archetypes;
+mod iter_frag_empty;
 mod iteration_frag;
-mod iteration_wide;
-mod iteration_table;
-mod iteration_sparse;
 mod iteration_par;
+mod iteration_sparse;
+mod iteration_table;
+mod iteration_wide;
 mod observer;
-mod system_param;
+mod resources;
 mod run_condition;
 mod schedule_scaling;
-mod commands;
+mod spawn;
+mod storage_churn;
+mod system_param;
 mod world_lifecycle;
 mod world_query;
-mod change_detection;
-mod empty_archetypes;
-mod clone;
-mod iter_frag_empty;
-mod resources;
 
-use storage_churn::*;
-use spawn::*;
+use change_detection::*;
+use clone::*;
+use commands::*;
+use empty_archetypes::*;
+use iter_frag_empty::*;
 use iteration_frag::*;
-use iteration_wide::*;
-use iteration_table::*;
-use iteration_sparse::*;
 use iteration_par::*;
+use iteration_sparse::*;
+use iteration_table::*;
+use iteration_wide::*;
 use observer::*;
-use system_param::*;
+use resources::*;
 use run_condition::*;
 use schedule_scaling::*;
-use commands::*;
+use spawn::*;
+use storage_churn::*;
+use system_param::*;
 use world_lifecycle::*;
 use world_query::*;
-use change_detection::*;
-use empty_archetypes::*;
-use clone::*;
-use iter_frag_empty::*;
-use resources::*;
 
 pub use common::Mat4;
 
@@ -106,22 +106,17 @@ criterion_group!(
     query_get,
     query_get_components_mut_2,
     query_get_components_mut_5,
-
     query_get_components_mut_10,
     all_added_detection,
     all_changed_detection,
     few_changed_detection,
     none_changed_detection,
-
     multiple_archetype_none_changed_detection,
-
     empty_archetypes,
     single_clone,
     hierarchy_tall,
     hierarchy_wide,
-
     hierarchy_many,
-
     iter_frag_empty,
     get_resource,
     get_resource_mut,

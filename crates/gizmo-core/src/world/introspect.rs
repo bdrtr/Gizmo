@@ -8,8 +8,8 @@
 //! fields (archetype_index, component_infos, sparse_sets, resources); it changes none of them,
 //! it only reads.
 
-use crate::component_key::ComponentKey;
 use super::World;
+use crate::component_key::ComponentKey;
 
 /// Summary of a single component type inside an archetype.
 #[derive(Debug, Clone)]
@@ -283,7 +283,6 @@ mod tests {
         assert!(compacted.sparse_component_bytes < sparse_only.sparse_component_bytes);
     }
 
-
     #[derive(Clone)]
     struct Position {
         _x: f32,
@@ -302,10 +301,24 @@ mod tests {
         let mut world = World::new();
 
         let a = world.spawn();
-        world.add_component(a, Position { _x: 0.0, _y: 0.0, _z: 0.0 });
+        world.add_component(
+            a,
+            Position {
+                _x: 0.0,
+                _y: 0.0,
+                _z: 0.0,
+            },
+        );
 
         let b = world.spawn();
-        world.add_component(b, Position { _x: 1.0, _y: 0.0, _z: 0.0 });
+        world.add_component(
+            b,
+            Position {
+                _x: 1.0,
+                _y: 0.0,
+                _z: 0.0,
+            },
+        );
         world.add_component(b, Velocity { _v: [0.0; 3] });
 
         let stats = world.world_stats();
@@ -319,9 +332,9 @@ mod tests {
 
         // En az bir archetype Position içermeli ve adı çözülmüş olmalı.
         let has_position = summaries.iter().any(|s| {
-            s.components
-                .iter()
-                .any(|c| c.short_name() == "Position" && c.item_size == std::mem::size_of::<Position>())
+            s.components.iter().any(|c| {
+                c.short_name() == "Position" && c.item_size == std::mem::size_of::<Position>()
+            })
         });
         assert!(has_position, "Position component adı/boyutu çözülemedi");
 
@@ -333,7 +346,10 @@ mod tests {
     #[test]
     fn short_type_name_strips_path_keeps_generics_tail() {
         use super::short_type_name;
-        assert_eq!(short_type_name("gizmo_physics_core::Transform"), "Transform");
+        assert_eq!(
+            short_type_name("gizmo_physics_core::Transform"),
+            "Transform"
+        );
         assert_eq!(short_type_name("Foo"), "Foo");
     }
 }

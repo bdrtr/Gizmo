@@ -14,8 +14,8 @@
 //!   Tier 3 — kısıt/eklem: sarkaç periyodu (2π√(L/g)), hinge uzunluk-koruması
 //!   Tier 4 — invaryant: sürtünmesiz zincirde momentum korunumu
 
-use gizmo_core::Entity;
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 use gizmo_math::{Quat, Vec3};
 use gizmo_physics_core::components::{CombineMode, PhysicsMaterial};
 use gizmo_physics_core::{BodyHandle, Collider, Transform};
@@ -62,10 +62,18 @@ fn pos(world: &World, id: Entity) -> Vec3 {
     world.query::<&Transform>().get(id).unwrap().position
 }
 fn vel(world: &World, id: Entity) -> Vec3 {
-    world.query::<&Velocity>().get(id).map(|v| v.linear).unwrap_or(Vec3::ZERO)
+    world
+        .query::<&Velocity>()
+        .get(id)
+        .map(|v| v.linear)
+        .unwrap_or(Vec3::ZERO)
 }
 fn angvel(world: &World, id: Entity) -> Vec3 {
-    world.query::<&Velocity>().get(id).map(|v| v.angular).unwrap_or(Vec3::ZERO)
+    world
+        .query::<&Velocity>()
+        .get(id)
+        .map(|v| v.angular)
+        .unwrap_or(Vec3::ZERO)
 }
 
 /// restitution=e, sürtünmesiz (temas testleri için); combine=Max.
@@ -159,7 +167,10 @@ fn t0_default_damping_decays_velocity() {
     );
     step(&w, 240);
     let vx = vel(&w, id).x;
-    assert!(vx < 5.0 && vx > 4.0, "vx={vx}: hafif sönüm beklenir (0<Δ<%20)");
+    assert!(
+        vx < 5.0 && vx > 4.0,
+        "vx={vx}: hafif sönüm beklenir (0<Δ<%20)"
+    );
 }
 
 #[test]
@@ -169,7 +180,13 @@ fn t0_free_spin_conserves_angular_velocity() {
     rb.angular_damping = 0.0;
     rb.calculate_sphere_inertia(0.5); // izotropik → tumbling yok
     let v = Velocity::new(Vec3::ZERO).with_angular(Vec3::new(0.0, 0.0, 2.0));
-    let id = spawn(&mut w, Transform::new(Vec3::ZERO), rb, v, Collider::sphere(0.5));
+    let id = spawn(
+        &mut w,
+        Transform::new(Vec3::ZERO),
+        rb,
+        v,
+        Collider::sphere(0.5),
+    );
     step(&w, 240);
     let wz = angvel(&w, id).z;
     assert!((wz - 2.0).abs() < 0.02, "ωz={wz}: tork yok → korunmalı");
@@ -233,14 +250,33 @@ fn t1_an_offset_box_stands_while_its_centre_is_over_the_one_below() {
             };
             step(&w, 960);
             let (u, l) = (pos(&w, upper), pos(&w, lower));
-            let label = format!("offset {offset} ({})", if upper_first { "upper first" } else { "lower first" });
+            let label = format!(
+                "offset {offset} ({})",
+                if upper_first {
+                    "upper first"
+                } else {
+                    "lower first"
+                }
+            );
             if stands {
-                assert!((u.y - 0.72).abs() < 0.02, "{label}: the upper box left its place — at {u:?}");
-                assert!((u.x - offset).abs() < 0.02, "{label}: the upper box slid to {u:?}");
+                assert!(
+                    (u.y - 0.72).abs() < 0.02,
+                    "{label}: the upper box left its place — at {u:?}"
+                );
+                assert!(
+                    (u.x - offset).abs() < 0.02,
+                    "{label}: the upper box slid to {u:?}"
+                );
             } else {
-                assert!(u.y < 0.3, "{label}: the upper box is past the edge and did not fall — at {u:?}");
+                assert!(
+                    u.y < 0.3,
+                    "{label}: the upper box is past the edge and did not fall — at {u:?}"
+                );
             }
-            assert!(l.x.abs() < 0.05 && (l.y - 0.24).abs() < 0.02, "{label}: the lower box moved to {l:?}");
+            assert!(
+                l.x.abs() < 0.05 && (l.y - 0.24).abs() < 0.02,
+                "{label}: the lower box moved to {l:?}"
+            );
         }
     }
 }
@@ -282,7 +318,10 @@ fn t1_restitution_controls_bounce_height() {
         high > low + 1.0,
         "e=0.9 apex={high:.2} > e=0.2 apex={low:.2} + 1.0 olmalı — restitution solver'a ulaşıyor mu?"
     );
-    assert!(high > 2.0, "e=0.9 apex={high:.2}: anlamlı elastik sekiş beklenir");
+    assert!(
+        high > 2.0,
+        "e=0.9 apex={high:.2}: anlamlı elastik sekiş beklenir"
+    );
 }
 
 #[test]
@@ -304,7 +343,10 @@ fn t1_friction_stops_a_sliding_box() {
     let dx = pos(&w, id).x - x0;
     // Sürtünme kutuyu durdurmalı; yoksa 5 m/s ile sonsuza kayardı.
     assert!(vx.abs() < 0.5, "vx={vx}: sürtünme durdurmalı");
-    assert!(dx < 4.0 && dx > 0.0, "dx={dx}: sürtünmeyle sınırlı mesafe (~v²/2μg)");
+    assert!(
+        dx < 4.0 && dx > 0.0,
+        "dx={dx}: sürtünmeyle sınırlı mesafe (~v²/2μg)"
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -348,7 +390,10 @@ fn t2_inelastic_bodies_move_together() {
     let va = vel(&w, a).x;
     let vb = vel(&w, b).x;
     // e=0 → beraber hareket (~2.0 her ikisi), momentum korunur.
-    assert!((va - vb).abs() < 0.7, "va={va} vb={vb}: e=0'da beraber gitmeli");
+    assert!(
+        (va - vb).abs() < 0.7,
+        "va={va} vb={vb}: e=0'da beraber gitmeli"
+    );
     assert!((va + vb - 4.0).abs() < 0.6, "Σp={} ≈ 4.0", va + vb);
 }
 
@@ -373,7 +418,10 @@ fn build_pendulum(l: f32, angle_deg: f32) -> (World, Entity, Vec3) {
     let mut rb = RigidBody::new(1.0, true);
     rb.calculate_sphere_inertia(0.3);
     let ball = w.spawn();
-    w.add_component(ball, Transform::new(center).with_rotation(Quat::from_rotation_z(-a0)));
+    w.add_component(
+        ball,
+        Transform::new(center).with_rotation(Quat::from_rotation_z(-a0)),
+    );
     w.add_component(ball, rb);
     w.add_component(ball, Velocity::default());
     w.add_component(ball, Collider::sphere(0.3));
@@ -394,7 +442,7 @@ fn build_pendulum(l: f32, angle_deg: f32) -> (World, Entity, Vec3) {
 fn t3_pendulum_period_matches_small_angle_formula() {
     const L: f32 = 2.0;
     let (w, ball, pivot) = build_pendulum(L, 8.0); // küçük açı
-    // x-offset işaret değişimlerinden yarım-periyot ölç.
+                                                   // x-offset işaret değişimlerinden yarım-periyot ölç.
     let mut prev = pos(&w, ball).x - pivot.x;
     let mut crossings: Vec<f32> = Vec::new();
     for i in 0..2400 {
@@ -405,7 +453,11 @@ fn t3_pendulum_period_matches_small_angle_formula() {
         }
         prev = x;
     }
-    assert!(crossings.len() >= 4, "birkaç salınım beklenir, crossings={}", crossings.len());
+    assert!(
+        crossings.len() >= 4,
+        "birkaç salınım beklenir, crossings={}",
+        crossings.len()
+    );
     let mut half = 0.0;
     for k in 1..crossings.len() {
         half += crossings[k] - crossings[k - 1];
@@ -429,7 +481,10 @@ fn t3_hinge_holds_length() {
         let d = (pos(&w, ball) - pivot).length();
         max_dev = max_dev.max((d - L).abs());
     }
-    assert!(max_dev < 0.1, "hinge uzunluğu L={L}'den max {max_dev:.3} saptı (kısıt sürükleniyor)");
+    assert!(
+        max_dev < 0.1,
+        "hinge uzunluğu L={L}'den max {max_dev:.3} saptı (kısıt sürükleniyor)"
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

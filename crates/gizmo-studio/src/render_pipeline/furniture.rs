@@ -14,7 +14,12 @@ use gizmo::prelude::*;
 
 /// Everything this module draws, into `lines`: the selection boxes always, the navigation grid's obstacle
 /// cells while the editor is open, the icons only while editing.
-pub(super) fn furniture_lines(world: &World, state: &StudioState, editor_state: &EditorState, lines: &mut gizmo::renderer::Gizmos) {
+pub(super) fn furniture_lines(
+    world: &World,
+    state: &StudioState,
+    editor_state: &EditorState,
+    lines: &mut gizmo::renderer::Gizmos,
+) {
     selection_boxes(world, editor_state, lines);
     if editor_state.open {
         nav_grid_obstacles(world, lines);
@@ -96,8 +101,6 @@ fn selection_boxes(world: &World, editor_state: &EditorState, lines: &mut gizmo:
             }
         }
 
-
-
         if !has_mesh {
             continue;
         }
@@ -118,9 +121,13 @@ fn selection_boxes(world: &World, editor_state: &EditorState, lines: &mut gizmo:
 
         // Köşeleri world-space'e dönüştür (rotasyon korunur!)
         let world_corners: [gizmo::math::Vec3; 8] = std::array::from_fn(|j| {
-            let v = ref_gt * gizmo::math::Vec4::new(
-                local_corners[j].x, local_corners[j].y, local_corners[j].z, 1.0,
-            );
+            let v = ref_gt
+                * gizmo::math::Vec4::new(
+                    local_corners[j].x,
+                    local_corners[j].y,
+                    local_corners[j].z,
+                    1.0,
+                );
             gizmo::math::Vec3::new(v.x, v.y, v.z)
         });
 
@@ -132,11 +139,19 @@ fn selection_boxes(world: &World, editor_state: &EditorState, lines: &mut gizmo:
 
 /// A wire camera — body, lens and up arrow — at every camera but the editor's own; yellow when
 /// selected.
-fn camera_icons(world: &World, state: &StudioState, editor_state: &EditorState, lines: &mut gizmo::renderer::Gizmos) {
+fn camera_icons(
+    world: &World,
+    state: &StudioState,
+    editor_state: &EditorState,
+    lines: &mut gizmo::renderer::Gizmos,
+) {
     let cameras = world.query::<&gizmo::renderer::components::Camera>();
     let global_transforms = world.query::<&gizmo::physics::components::GlobalTransform>();
 
-    for (entity_id, _) in world.query::<(Entity, &gizmo::renderer::components::Camera)>().iter() {
+    for (entity_id, _) in world
+        .query::<(Entity, &gizmo::renderer::components::Camera)>()
+        .iter()
+    {
         // Editor kamerasını göstermeye gerek yok
         if entity_id == state.editor_camera {
             continue;
@@ -149,8 +164,16 @@ fn camera_icons(world: &World, state: &StudioState, editor_state: &EditorState, 
             let up = rot * gizmo::math::Vec3::new(0.0, 1.0, 0.0);
             let right = rot * gizmo::math::Vec3::new(1.0, 0.0, 0.0);
 
-            let is_selected = editor_state.selection.entities.iter().any(|e| *e == entity_id);
-            let color = if is_selected { [1.0, 1.0, 0.0, 1.0] } else { [0.8, 0.8, 0.8, 1.0] }; // Seçiliyse sarı, değilse gri
+            let is_selected = editor_state
+                .selection
+                .entities
+                .iter()
+                .any(|e| *e == entity_id);
+            let color = if is_selected {
+                [1.0, 1.0, 0.0, 1.0]
+            } else {
+                [0.8, 0.8, 0.8, 1.0]
+            }; // Seçiliyse sarı, değilse gri
 
             // Kamera Gövdesi (Küçük bir kutu)
             let body_size = 0.2;
@@ -213,7 +236,11 @@ fn camera_icons(world: &World, state: &StudioState, editor_state: &EditorState, 
             let up_tip = up_base + up * 0.3;
             lines.draw_line(up_base - right * 0.05, up_tip, [0.0, 1.0, 0.0, 1.0]);
             lines.draw_line(up_base + right * 0.05, up_tip, [0.0, 1.0, 0.0, 1.0]);
-            lines.draw_line(up_base - right * 0.05, up_base + right * 0.05, [0.0, 1.0, 0.0, 1.0]);
+            lines.draw_line(
+                up_base - right * 0.05,
+                up_base + right * 0.05,
+                [0.0, 1.0, 0.0, 1.0],
+            );
         }
     }
 }
@@ -226,15 +253,28 @@ fn light_icons(world: &World, editor_state: &EditorState, lines: &mut gizmo::ren
     let point_lights = world.query::<&gizmo::renderer::components::PointLight>();
 
     // Directional Light Gizmos
-    for (entity_id, _) in world.query::<(Entity, &gizmo::renderer::components::DirectionalLight)>().iter() {
-        if let (Some(light), Some(gt)) = (dir_lights.get(entity_id), global_transforms.get(entity_id)) {
+    for (entity_id, _) in world
+        .query::<(Entity, &gizmo::renderer::components::DirectionalLight)>()
+        .iter()
+    {
+        if let (Some(light), Some(gt)) =
+            (dir_lights.get(entity_id), global_transforms.get(entity_id))
+        {
             let (pos, rot, _scale) = gizmo::renderer::decompose_mat4(gt.matrix);
             let forward = rot * gizmo::math::Vec3::new(0.0, 0.0, -1.0);
             let right = rot * gizmo::math::Vec3::new(1.0, 0.0, 0.0);
             let up = rot * gizmo::math::Vec3::new(0.0, 1.0, 0.0);
 
-            let is_selected = editor_state.selection.entities.iter().any(|e| *e == entity_id);
-            let color = if is_selected { [1.0, 1.0, 0.0, 1.0] } else { [light.color.x, light.color.y, light.color.z, 1.0] };
+            let is_selected = editor_state
+                .selection
+                .entities
+                .iter()
+                .any(|e| *e == entity_id);
+            let color = if is_selected {
+                [1.0, 1.0, 0.0, 1.0]
+            } else {
+                [light.color.x, light.color.y, light.color.z, 1.0]
+            };
 
             // Güneş ikonu (Merkezden çıkan ışınlar)
             let radius = 0.4;
@@ -250,12 +290,26 @@ fn light_icons(world: &World, editor_state: &EditorState, lines: &mut gizmo::ren
     }
 
     // Point Light Gizmos
-    for (entity_id, _) in world.query::<(Entity, &gizmo::renderer::components::PointLight)>().iter() {
-        if let (Some(light), Some(gt)) = (point_lights.get(entity_id), global_transforms.get(entity_id)) {
+    for (entity_id, _) in world
+        .query::<(Entity, &gizmo::renderer::components::PointLight)>()
+        .iter()
+    {
+        if let (Some(light), Some(gt)) = (
+            point_lights.get(entity_id),
+            global_transforms.get(entity_id),
+        ) {
             let (pos, _rot, _scale) = gizmo::renderer::decompose_mat4(gt.matrix);
 
-            let is_selected = editor_state.selection.entities.iter().any(|e| *e == entity_id);
-            let color = if is_selected { [1.0, 1.0, 0.0, 1.0] } else { [light.color.x, light.color.y, light.color.z, 1.0] };
+            let is_selected = editor_state
+                .selection
+                .entities
+                .iter()
+                .any(|e| *e == entity_id);
+            let color = if is_selected {
+                [1.0, 1.0, 0.0, 1.0]
+            } else {
+                [light.color.x, light.color.y, light.color.z, 1.0]
+            };
 
             // Ampul ikonu (küçük küre / çapraz çizgiler)
             let r = 0.2;
@@ -276,8 +330,17 @@ fn light_icons(world: &World, editor_state: &EditorState, lines: &mut gizmo::ren
                 let mut prev_point = pos + gizmo::math::Vec3::new(light.radius, 0.0, 0.0);
                 for i in 1..=steps {
                     let angle = (i as f32) * std::f32::consts::TAU / (steps as f32);
-                    let current_point = pos + gizmo::math::Vec3::new(angle.cos() * light.radius, 0.0, angle.sin() * light.radius);
-                    lines.draw_line(prev_point, current_point, [color[0]*0.5, color[1]*0.5, color[2]*0.5, 0.5]);
+                    let current_point = pos
+                        + gizmo::math::Vec3::new(
+                            angle.cos() * light.radius,
+                            0.0,
+                            angle.sin() * light.radius,
+                        );
+                    lines.draw_line(
+                        prev_point,
+                        current_point,
+                        [color[0] * 0.5, color[1] * 0.5, color[2] * 0.5, 0.5],
+                    );
                     prev_point = current_point;
                 }
             }

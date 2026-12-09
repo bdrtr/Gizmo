@@ -79,7 +79,12 @@ impl MotionHistory {
             e.seen = frame;
             e.prev
         } else {
-            *e = Entry { seen: frame, generation, prev: current, cur: current };
+            *e = Entry {
+                seen: frame,
+                generation,
+                prev: current,
+                cur: current,
+            };
             current
         }
     }
@@ -143,13 +148,23 @@ impl MotionGpu {
         let identity = gizmo_math::Mat4::IDENTITY.to_cols_array_2d();
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("motion_view_projs"),
-            contents: bytemuck::bytes_of(&MotionUniform { view_proj: identity, prev_view_proj: identity, objects: [0.0; 4] }),
+            contents: bytemuck::bytes_of(&MotionUniform {
+                view_proj: identity,
+                prev_view_proj: identity,
+                objects: [0.0; 4],
+            }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let capacity = capacity.max(1);
         let previous = Self::previous_buffer(device, capacity);
         let bind_group = Self::bind(device, &layout, &uniform, &previous);
-        Self { layout, bind_group, uniform, previous, capacity }
+        Self {
+            layout,
+            bind_group,
+            uniform,
+            previous,
+            capacity,
+        }
     }
 
     fn previous_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
@@ -161,13 +176,24 @@ impl MotionGpu {
         })
     }
 
-    fn bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, previous: &wgpu::Buffer) -> wgpu::BindGroup {
+    fn bind(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        uniform: &wgpu::Buffer,
+        previous: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("motion_group"),
             layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: previous.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: previous.as_entire_binding(),
+                },
             ],
         })
     }
@@ -177,14 +203,33 @@ impl MotionGpu {
     /// `objects`: whether this frame's previous models are uploaded ([`upload_previous`](Self::upload_previous)).
     /// A frame that reads no velocity does not keep them; the shader then takes each instance's
     /// current model as its previous one, and the velocity is the camera's motion alone.
-    pub fn set_view_projs(&self, queue: &wgpu::Queue, view_proj: Cols, prev_view_proj: Cols, objects: bool) {
+    pub fn set_view_projs(
+        &self,
+        queue: &wgpu::Queue,
+        view_proj: Cols,
+        prev_view_proj: Cols,
+        objects: bool,
+    ) {
         let objects = [f32::from(u8::from(objects)), 0.0, 0.0, 0.0];
-        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&MotionUniform { view_proj, prev_view_proj, objects }));
+        queue.write_buffer(
+            &self.uniform,
+            0,
+            bytemuck::bytes_of(&MotionUniform {
+                view_proj,
+                prev_view_proj,
+                objects,
+            }),
+        );
     }
 
     /// Uploads the previous model of every instance, in instance-buffer order. Grows the buffer
     /// when it must.
-    pub fn upload_previous(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, previous_models: &[Cols]) {
+    pub fn upload_previous(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        previous_models: &[Cols],
+    ) {
         if previous_models.len() > self.capacity {
             self.capacity = previous_models.len().next_power_of_two();
             self.previous = Self::previous_buffer(device, self.capacity);
@@ -213,9 +258,17 @@ mod tests {
         h.previous(7, 0, at(0.0));
         h.begin_frame();
         // Entity 7 was despawned; a new one (generation 1) takes the id and is drawn at x = 5.
-        assert_eq!(h.previous(7, 1, at(5.0)), at(5.0), "a streak from the dead entity's place");
+        assert_eq!(
+            h.previous(7, 1, at(5.0)),
+            at(5.0),
+            "a streak from the dead entity's place"
+        );
         h.begin_frame();
-        assert_eq!(h.previous(7, 1, at(6.0)), at(5.0), "from then on it has a history of its own");
+        assert_eq!(
+            h.previous(7, 1, at(6.0)),
+            at(5.0),
+            "from then on it has a history of its own"
+        );
     }
 
     #[test]
@@ -225,12 +278,20 @@ mod tests {
         assert_eq!(h.previous(7, 0, at(0.0)), at(0.0), "first sight: no motion");
         h.begin_frame();
         assert_eq!(h.previous(7, 0, at(1.0)), at(0.0), "last frame's matrix");
-        assert_eq!(h.previous(7, 0, at(1.0)), at(0.0), "a second view this frame gets the same answer");
+        assert_eq!(
+            h.previous(7, 0, at(1.0)),
+            at(0.0),
+            "a second view this frame gets the same answer"
+        );
         h.begin_frame();
         assert_eq!(h.previous(7, 0, at(2.0)), at(1.0));
         h.begin_frame(); // not drawn this frame
         h.begin_frame();
-        assert_eq!(h.previous(7, 0, at(9.0)), at(9.0), "after a gap: no streak from x = 2");
+        assert_eq!(
+            h.previous(7, 0, at(9.0)),
+            at(9.0),
+            "after a gap: no streak from x = 2"
+        );
     }
 
     /// A slot per id: a large id grows the table without disturbing the others, an id never drawn
@@ -241,13 +302,29 @@ mod tests {
         let mut h = MotionHistory::default();
         h.begin_frame();
         h.previous(3, 0, at(1.0));
-        assert_eq!(h.previous(50_000, 0, at(5.0)), at(5.0), "first sight of a large id");
+        assert_eq!(
+            h.previous(50_000, 0, at(5.0)),
+            at(5.0),
+            "first sight of a large id"
+        );
         h.begin_frame();
-        assert_eq!(h.previous(3, 0, at(2.0)), at(1.0), "growing the table kept id 3's history");
-        assert_eq!(h.previous(40_000, 0, at(4.0)), at(4.0), "a slot that exists but was never drawn");
+        assert_eq!(
+            h.previous(3, 0, at(2.0)),
+            at(1.0),
+            "growing the table kept id 3's history"
+        );
+        assert_eq!(
+            h.previous(40_000, 0, at(4.0)),
+            at(4.0),
+            "a slot that exists but was never drawn"
+        );
         assert_eq!(h.previous(50_000, 0, at(6.0)), at(5.0));
         h.begin_frame();
         h.begin_frame();
-        assert_eq!(h.previous(3, 0, at(8.0)), at(8.0), "a stale slot is a newcomer");
+        assert_eq!(
+            h.previous(3, 0, at(8.0)),
+            at(8.0),
+            "a stale slot is a newcomer"
+        );
     }
 }

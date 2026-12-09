@@ -53,10 +53,19 @@ const LAYOUTS: [&str; 4] = ["yan yana", "üst üste", "resim içinde resim", "te
 /// `(sahnenin kamerası, tepeden bakan)` için `(viewport, order)` — düzene göre.
 fn layout(index: u32) -> [(Option<Viewport>, i32); 2] {
     match index % 4 {
-        0 => [(Some(Viewport::left_half()), 0), (Some(Viewport::right_half()), 0)],
-        1 => [(Some(Viewport::top_half()), 0), (Some(Viewport::bottom_half()), 0)],
+        0 => [
+            (Some(Viewport::left_half()), 0),
+            (Some(Viewport::right_half()), 0),
+        ],
+        1 => [
+            (Some(Viewport::top_half()), 0),
+            (Some(Viewport::bottom_half()), 0),
+        ],
         // Tam ekran ve sağ üstte küçük bir harita; harita `order` 1 ile üstte.
-        2 => [(Some(Viewport::FULL), 0), (Some(Viewport::new(0.72, 0.04, 0.25, 0.3)), 1)],
+        2 => [
+            (Some(Viewport::FULL), 0),
+            (Some(Viewport::new(0.72, 0.04, 0.25, 0.3)), 1),
+        ],
         // Hiçbir kamerada viewport yok: tek kamera, eski yol.
         _ => [(None, 0), (None, 0)],
     }
@@ -135,7 +144,10 @@ fn main() {
                 .anchor(gizmo::egui::Align2::LEFT_BOTTOM, [12.0, -12.0])
                 .show(ctx, |ui| {
                     gizmo::egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.label(format!("düzen: {} — B ile değiştir", LAYOUTS[(index % 4) as usize]));
+                        ui.label(format!(
+                            "düzen: {} — B ile değiştir",
+                            LAYOUTS[(index % 4) as usize]
+                        ));
                     });
                 });
         })
@@ -155,11 +167,18 @@ fn apply_layout(world: &mut gizmo::core::World) {
     let index = world.get_resource::<Layout>().map(|l| l.0).unwrap_or(0);
     let [scene_cam, top_cam] = layout(index);
     let top = world
-        .query::<(Entity, &TopDown, &Camera)>().iter().next().map(|(entity, ..)| entity);
+        .query::<(Entity, &TopDown, &Camera)>()
+        .iter()
+        .next()
+        .map(|(entity, ..)| entity);
     {
         let mut q = world.query_mut::<(Entity, &mut Camera)>();
         for (entity, mut camera) in q.iter_mut() {
-            let (viewport, order) = if Some(entity) == top { top_cam } else { scene_cam };
+            let (viewport, order) = if Some(entity) == top {
+                top_cam
+            } else {
+                scene_cam
+            };
             camera.viewport = viewport;
             camera.order = order;
         }

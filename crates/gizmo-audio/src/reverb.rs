@@ -35,32 +35,56 @@ impl Reverb {
     /// A small room: short, a little dull.
     #[must_use]
     pub fn room() -> Self {
-        Self { room: 0.5, damping: 0.5, wet: 0.25, dry: 1.0 }
+        Self {
+            room: 0.5,
+            damping: 0.5,
+            wet: 0.25,
+            dry: 1.0,
+        }
     }
 
     /// A hall: long and bright.
     #[must_use]
     pub fn hall() -> Self {
-        Self { room: 0.85, damping: 0.25, wet: 0.35, dry: 1.0 }
+        Self {
+            room: 0.85,
+            damping: 0.25,
+            wet: 0.35,
+            dry: 1.0,
+        }
     }
 
     /// A cave: long, dark and loud.
     #[must_use]
     pub fn cave() -> Self {
-        Self { room: 0.92, damping: 0.6, wet: 0.5, dry: 1.0 }
+        Self {
+            room: 0.92,
+            damping: 0.6,
+            wet: 0.5,
+            dry: 1.0,
+        }
     }
 
     /// Any shape, clamped into range.
     #[must_use]
     pub fn new(room: f32, damping: f32, wet: f32) -> Self {
         let c = |v: f32| if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) };
-        Self { room: c(room), damping: c(damping), wet: c(wet), dry: 1.0 }
+        Self {
+            room: c(room),
+            damping: c(damping),
+            wet: c(wet),
+            dry: 1.0,
+        }
     }
 
     /// This shape keeping `dry` of the sound itself, clamped into range: `0` for a return bus.
     #[must_use]
     pub fn with_dry(mut self, dry: f32) -> Self {
-        self.dry = if dry.is_nan() { 0.0 } else { dry.clamp(0.0, 1.0) };
+        self.dry = if dry.is_nan() {
+            0.0
+        } else {
+            dry.clamp(0.0, 1.0)
+        };
         self
     }
 }
@@ -81,7 +105,12 @@ impl ReverbControl {
 
     /// Sets the shape, or `None` for off. Heard on the next buffer.
     pub(crate) fn set(&self, reverb: Option<Reverb>) {
-        let r = reverb.unwrap_or(Reverb { room: 0.0, damping: 0.0, wet: 0.0, dry: 1.0 });
+        let r = reverb.unwrap_or(Reverb {
+            room: 0.0,
+            damping: 0.0,
+            wet: 0.0,
+            dry: 1.0,
+        });
         self.room.store(r.room.to_bits(), Ordering::Relaxed);
         self.damping.store(r.damping.to_bits(), Ordering::Relaxed);
         self.wet.store(r.wet.to_bits(), Ordering::Relaxed);
@@ -90,7 +119,12 @@ impl ReverbControl {
 
     pub(crate) fn get(&self) -> Reverb {
         let f = |a: &AtomicU32| f32::from_bits(a.load(Ordering::Relaxed));
-        Reverb { room: f(&self.room), damping: f(&self.damping), wet: f(&self.wet), dry: f(&self.dry) }
+        Reverb {
+            room: f(&self.room),
+            damping: f(&self.damping),
+            wet: f(&self.wet),
+            dry: f(&self.dry),
+        }
     }
 }
 
@@ -148,14 +182,31 @@ impl Channel {
     fn new(rate: u32, spread: usize) -> Self {
         let scale = |n: usize| (((n + spread) as u64 * u64::from(rate)) / 44_100).max(1) as usize;
         Self {
-            combs: COMBS.iter().map(|&n| Comb { buf: vec![0.0; scale(n)], at: 0, store: 0.0 }).collect(),
-            allpasses: ALLPASSES.iter().map(|&n| AllPass { buf: vec![0.0; scale(n)], at: 0 }).collect(),
+            combs: COMBS
+                .iter()
+                .map(|&n| Comb {
+                    buf: vec![0.0; scale(n)],
+                    at: 0,
+                    store: 0.0,
+                })
+                .collect(),
+            allpasses: ALLPASSES
+                .iter()
+                .map(|&n| AllPass {
+                    buf: vec![0.0; scale(n)],
+                    at: 0,
+                })
+                .collect(),
         }
     }
 
     fn process(&mut self, input: f32, feedback: f32, damp: f32) -> f32 {
         let x = input * INPUT_GAIN;
-        let mut out: f32 = self.combs.iter_mut().map(|c| c.process(x, feedback, damp)).sum();
+        let mut out: f32 = self
+            .combs
+            .iter_mut()
+            .map(|c| c.process(x, feedback, damp))
+            .sum();
         for a in &mut self.allpasses {
             out = a.process(out);
         }
@@ -181,7 +232,17 @@ pub(crate) struct ReverbStage<I> {
 
 impl<I: Source> ReverbStage<I> {
     pub(crate) fn new(input: I, control: Arc<ReverbControl>, send: Arc<AtomicBool>) -> Self {
-        Self { input, control, send, channels: Vec::new(), tuned_for: None, cursor: 0, tail: None, frame_peak: 0.0, quiet_frames: 0 }
+        Self {
+            input,
+            control,
+            send,
+            channels: Vec::new(),
+            tuned_for: None,
+            cursor: 0,
+            tail: None,
+            frame_peak: 0.0,
+            quiet_frames: 0,
+        }
     }
 
     fn reset(&mut self) {
@@ -193,7 +254,9 @@ impl<I: Source> ReverbStage<I> {
     fn ensure_tuned(&mut self) {
         let (rate, count) = (self.input.sample_rate().get(), self.input.channels().get());
         if self.tuned_for != Some((rate, count)) {
-            self.channels = (0..count).map(|c| Channel::new(rate, usize::from(c) * STEREO_SPREAD)).collect();
+            self.channels = (0..count)
+                .map(|c| Channel::new(rate, usize::from(c) * STEREO_SPREAD))
+                .collect();
             self.tuned_for = Some((rate, count));
             self.cursor = 0;
         }
@@ -204,8 +267,21 @@ impl<I: Source> Iterator for ReverbStage<I> {
     type Item = Sample;
 
     fn next(&mut self) -> Option<Sample> {
-        let r = if self.send.load(Ordering::Relaxed) { self.control.get() } else { Reverb { room: 0.0, damping: 0.0, wet: 0.0, dry: 1.0 } };
-        let input = if self.tail.is_some() { None } else { self.input.next() };
+        let r = if self.send.load(Ordering::Relaxed) {
+            self.control.get()
+        } else {
+            Reverb {
+                room: 0.0,
+                damping: 0.0,
+                wet: 0.0,
+                dry: 1.0,
+            }
+        };
+        let input = if self.tail.is_some() {
+            None
+        } else {
+            self.input.next()
+        };
         let dry = match input {
             Some(s) => s,
             None => {
@@ -217,7 +293,9 @@ impl<I: Source> Iterator for ReverbStage<I> {
                 *played += 1;
                 let rate = self.tuned_for.map_or(44_100, |t| t.0) as f32;
                 let count = self.channels.len();
-                if *played as f32 > MAX_TAIL_SECONDS * rate * count as f32 || self.quiet_frames > (rate as usize / 20) {
+                if *played as f32 > MAX_TAIL_SECONDS * rate * count as f32
+                    || self.quiet_frames > (rate as usize / 20)
+                {
                     return None;
                 }
                 0.0
@@ -256,7 +334,11 @@ impl<I: Source> Iterator for ReverbStage<I> {
 impl<I: Source> Source for ReverbStage<I> {
     fn current_span_len(&self) -> Option<usize> {
         // The tail runs past the input's spans: say "unknown" rather than promise a length.
-        if self.tail.is_some() { None } else { self.input.current_span_len() }
+        if self.tail.is_some() {
+            None
+        } else {
+            self.input.current_span_len()
+        }
     }
 
     fn channels(&self) -> ChannelCount {
@@ -318,7 +400,15 @@ mod tests {
     fn stage(samples: Vec<f32>, channels: u16, reverb: Option<Reverb>) -> ReverbStage<Signal> {
         let control = ReverbControl::new();
         control.set(reverb);
-        ReverbStage::new(Signal { samples: samples.into_iter(), rate: RATE, channels }, control, Arc::new(AtomicBool::new(true)))
+        ReverbStage::new(
+            Signal {
+                samples: samples.into_iter(),
+                rate: RATE,
+                channels,
+            },
+            control,
+            Arc::new(AtomicBool::new(true)),
+        )
     }
 
     fn energy(s: &[f32]) -> f32 {
@@ -340,8 +430,16 @@ mod tests {
         let mut input = vec![0.0; 100];
         input[0] = 1.0;
         let out: Vec<f32> = stage(input, 1, Some(Reverb::cave())).collect();
-        assert!(out.len() > RATE as usize / 2, "the tail was cut with the input: {} samples", out.len());
-        assert!(out.len() <= (RATE as f32 * (MAX_TAIL_SECONDS + 0.1)) as usize, "the tail did not end: {}", out.len());
+        assert!(
+            out.len() > RATE as usize / 2,
+            "the tail was cut with the input: {} samples",
+            out.len()
+        );
+        assert!(
+            out.len() <= (RATE as f32 * (MAX_TAIL_SECONDS + 0.1)) as usize,
+            "the tail did not end: {}",
+            out.len()
+        );
         let early = energy(&out[2000..12_000]);
         let late = energy(&out[22_000..32_000]);
         assert!(early > 1e-6, "no reverberation after the click: {early}");
@@ -355,7 +453,12 @@ mod tests {
         input[0] = 1.0;
         let small: Vec<f32> = stage(input.clone(), 1, Some(Reverb::new(0.3, 0.5, 0.5))).collect();
         let big: Vec<f32> = stage(input, 1, Some(Reverb::new(0.95, 0.5, 0.5))).collect();
-        assert!(big.len() > small.len(), "room {} vs {}", small.len(), big.len());
+        assert!(
+            big.len() > small.len(),
+            "room {} vs {}",
+            small.len(),
+            big.len()
+        );
     }
 
     /// Channels reverberate apart: a silent channel beside a loud one stays silent.
@@ -366,7 +469,10 @@ mod tests {
             input[i] = ((i as f32) * 0.1).sin();
         }
         let out: Vec<f32> = stage(input, 2, Some(Reverb::hall())).collect();
-        assert!(out.iter().skip(1).step_by(2).all(|s| *s == 0.0), "the right channel picked up the left's reverb");
+        assert!(
+            out.iter().skip(1).step_by(2).all(|s| *s == 0.0),
+            "the right channel picked up the left's reverb"
+        );
     }
 
     /// Turning it off mid-sound drops the wet at once — the next sample is the dry one.
@@ -375,7 +481,15 @@ mod tests {
         let input: Vec<f32> = (0..4000).map(|i| (i as f32 * 0.05).sin()).collect();
         let control = ReverbControl::new();
         control.set(Some(Reverb::cave()));
-        let mut s = ReverbStage::new(Signal { samples: input.clone().into_iter(), rate: RATE, channels: 1 }, Arc::clone(&control), Arc::new(AtomicBool::new(true)));
+        let mut s = ReverbStage::new(
+            Signal {
+                samples: input.clone().into_iter(),
+                rate: RATE,
+                channels: 1,
+            },
+            Arc::clone(&control),
+            Arc::new(AtomicBool::new(true)),
+        );
         for _ in 0..2000 {
             s.next();
         }
@@ -391,7 +505,15 @@ mod tests {
         let control = ReverbControl::new();
         control.set(Some(Reverb::cave()));
         let send = Arc::new(AtomicBool::new(false));
-        let mut s = ReverbStage::new(Signal { samples: input.clone().into_iter(), rate: RATE, channels: 1 }, control, Arc::clone(&send));
+        let mut s = ReverbStage::new(
+            Signal {
+                samples: input.clone().into_iter(),
+                rate: RATE,
+                channels: 1,
+            },
+            control,
+            Arc::clone(&send),
+        );
         let dry: Vec<f32> = (0..2000).map(|_| s.next().unwrap()).collect();
         assert_eq!(dry, input[..2000], "off the send, the cave is not heard");
         send.store(true, Ordering::Relaxed);

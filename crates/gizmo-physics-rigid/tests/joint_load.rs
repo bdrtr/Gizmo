@@ -24,9 +24,18 @@ fn hanging(break_force: f32, steps: usize) -> World {
     world.add_component(weight, RigidBody::new(10.0, true));
     world.add_component(weight, Velocity::default());
     world.add_component(weight, Collider::sphere(0.2));
-    let mut joint = Joint::ball_socket(BodyHandle::from_id(anchor.id()), BodyHandle::from_id(weight.id()), Vec3::new(0.0, -2.0, 0.0), Vec3::ZERO);
+    let mut joint = Joint::ball_socket(
+        BodyHandle::from_id(anchor.id()),
+        BodyHandle::from_id(weight.id()),
+        Vec3::new(0.0, -2.0, 0.0),
+        Vec3::ZERO,
+    );
     joint.break_force = break_force;
-    world.get_resource_mut::<PhysicsWorld>().unwrap().joints.push(joint);
+    world
+        .get_resource_mut::<PhysicsWorld>()
+        .unwrap()
+        .joints
+        .push(joint);
     for _ in 0..steps {
         gizmo_physics_rigid::system::physics_step_system(&world, 1.0 / 120.0);
         world.apply_commands();
@@ -40,10 +49,23 @@ fn a_hanging_weight_loads_its_joint_with_its_weight_even_asleep() {
     let physics = world.get_resource::<PhysicsWorld>().unwrap();
     let rope = &physics.joints[0];
     let force = rope.last_force();
-    eprintln!("force {force} load {} broken {}", rope.load(), rope.is_broken);
-    assert!(!rope.is_broken, "98 N on a 200 N joint — it used to read 196 N and break at 100");
-    assert!((force - 98.1).abs() < 0.05 * 98.1, "10 kg hangs with ~98 N: {force}");
-    assert!((rope.load() - force / 200.0).abs() < 1e-6, "load is force over the threshold");
+    eprintln!(
+        "force {force} load {} broken {}",
+        rope.load(),
+        rope.is_broken
+    );
+    assert!(
+        !rope.is_broken,
+        "98 N on a 200 N joint — it used to read 196 N and break at 100"
+    );
+    assert!(
+        (force - 98.1).abs() < 0.05 * 98.1,
+        "10 kg hangs with ~98 N: {force}"
+    );
+    assert!(
+        (rope.load() - force / 200.0).abs() < 1e-6,
+        "load is force over the threshold"
+    );
     assert!(!rope.is_broken);
 }
 
@@ -52,9 +74,18 @@ fn a_joint_too_weak_for_the_weight_breaks_at_a_load_above_one() {
     let world = hanging(50.0, 240);
     let physics = world.get_resource::<PhysicsWorld>().unwrap();
     let rope = &physics.joints[0];
-    eprintln!("broken {} force {} load {}", rope.is_broken, rope.last_force(), rope.load());
+    eprintln!(
+        "broken {} force {} load {}",
+        rope.is_broken,
+        rope.last_force(),
+        rope.load()
+    );
     assert!(rope.is_broken, "98 N on a 50 N joint");
-    assert!(rope.load() > 1.0, "the step that broke it is the last one it reports: {}", rope.load());
+    assert!(
+        rope.load() > 1.0,
+        "the step that broke it is the last one it reports: {}",
+        rope.load()
+    );
 }
 
 /// **A determinate truss carries what statics says.** A wall bracket of two 5 kg bars pinned to
@@ -81,20 +112,27 @@ fn a_two_bar_bracket_carries_the_member_forces_statics_gives() {
         w.add_component(e, Transform::new(at));
         w.add_component(e, RigidBody::new_static());
         w.add_component(e, Velocity::default());
-        w.add_component(e, Collider::sphere(0.05).with_layer(CollisionLayer::new(2).with_mask(0)));
+        w.add_component(
+            e,
+            Collider::sphere(0.05).with_layer(CollisionLayer::new(2).with_mask(0)),
+        );
         e.id()
     };
     let bar = |w: &mut World, a: Vec3, b: Vec3| {
         let d = b - a;
         let half = d.length() * 0.5;
-        let col = Collider::box_collider(Vec3::new(half, 0.05, 0.05)).with_layer(CollisionLayer::new(1).with_mask(0));
+        let col = Collider::box_collider(Vec3::new(half, 0.05, 0.05))
+            .with_layer(CollisionLayer::new(1).with_mask(0));
         let mut rb = RigidBody::new(5.0, true);
         rb.update_inertia_from_collider(&col);
         rb.lock_translation_z = true;
         rb.lock_rotation_x = true;
         rb.lock_rotation_y = true;
         let e = w.spawn();
-        w.add_component(e, Transform::new(a + d * 0.5).with_rotation(Quat::from_rotation_z(d.y.atan2(d.x))));
+        w.add_component(
+            e,
+            Transform::new(a + d * 0.5).with_rotation(Quat::from_rotation_z(d.y.atan2(d.x))),
+        );
         w.add_component(e, rb);
         w.add_component(e, Velocity::default());
         w.add_component(e, col);
@@ -103,20 +141,37 @@ fn a_two_bar_bracket_carries_the_member_forces_statics_gives() {
     let top = wall(&mut world, Vec3::ZERO);
     let bottom = wall(&mut world, Vec3::new(0.0, -2.0, 0.0));
     let (upper, hu) = bar(&mut world, Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0));
-    let (lower, hl) = bar(&mut world, Vec3::new(0.0, -2.0, 0.0), Vec3::new(2.0, 0.0, 0.0));
+    let (lower, hl) = bar(
+        &mut world,
+        Vec3::new(0.0, -2.0, 0.0),
+        Vec3::new(2.0, 0.0, 0.0),
+    );
     let weight = world.spawn();
     world.add_component(weight, Transform::new(Vec3::new(2.0, -1.0, 0.0)));
     let mut rb = RigidBody::new(50.0, true);
     rb.lock_translation_z = true;
     world.add_component(weight, rb);
     world.add_component(weight, Velocity::default());
-    world.add_component(weight, Collider::sphere(0.2).with_layer(CollisionLayer::new(3).with_mask(0)));
+    world.add_component(
+        weight,
+        Collider::sphere(0.2).with_layer(CollisionLayer::new(3).with_mask(0)),
+    );
     let h = BodyHandle::from_id;
     world.get_resource_mut::<PhysicsWorld>().unwrap().joints = vec![
         Joint::ball_socket(h(top), h(upper), Vec3::ZERO, Vec3::new(-hu, 0.0, 0.0)),
         Joint::ball_socket(h(bottom), h(lower), Vec3::ZERO, Vec3::new(-hl, 0.0, 0.0)),
-        Joint::ball_socket(h(upper), h(lower), Vec3::new(hu, 0.0, 0.0), Vec3::new(hl, 0.0, 0.0)),
-        Joint::ball_socket(h(upper), h(weight.id()), Vec3::new(hu, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0)),
+        Joint::ball_socket(
+            h(upper),
+            h(lower),
+            Vec3::new(hu, 0.0, 0.0),
+            Vec3::new(hl, 0.0, 0.0),
+        ),
+        Joint::ball_socket(
+            h(upper),
+            h(weight.id()),
+            Vec3::new(hu, 0.0, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+        ),
     ];
     let mut sum = [0.0f32; 4];
     let n = 60;
@@ -124,7 +179,10 @@ fn a_two_bar_bracket_carries_the_member_forces_statics_gives() {
         gizmo_physics_rigid::system::physics_step_system(&world, 1.0 / 120.0);
         world.apply_commands();
         if i >= 600 - n {
-            for (s, j) in sum.iter_mut().zip(&world.get_resource::<PhysicsWorld>().unwrap().joints) {
+            for (s, j) in sum
+                .iter_mut()
+                .zip(&world.get_resource::<PhysicsWorld>().unwrap().joints)
+            {
                 *s += j.last_force() / n as f32;
             }
         }
@@ -132,6 +190,9 @@ fn a_two_bar_bracket_carries_the_member_forces_statics_gives() {
     let p = 50.0 * 9.81 + 5.0 * 9.81;
     let expected = [p, p * 2f32.sqrt(), p * 2f32.sqrt(), 50.0 * 9.81];
     for (k, (got, want)) in sum.iter().zip(expected).enumerate() {
-        assert!((got - want).abs() < 0.08 * want, "joint {k}: {got:.0} N against statics' {want:.0} N (all: {sum:?})");
+        assert!(
+            (got - want).abs() < 0.08 * want,
+            "joint {k}: {got:.0} N against statics' {want:.0} N (all: {sum:?})"
+        );
     }
 }

@@ -142,25 +142,40 @@ pub(crate) struct Shadows {
 
 impl Shadows {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("Text Shadow Composite"), source: wgpu::ShaderSource::Wgsl(COMPOSITE.into()) });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Text Shadow Composite"),
+            source: wgpu::ShaderSource::Wgsl(COMPOSITE.into()),
+        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Text Shadow Composite"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: wgpu::BufferSize::new(16) },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(16),
+                    },
                     count: None,
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("Text Shadow Composite"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Text Shadow Composite"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
         Self {
             shader,
             layout,
@@ -175,10 +190,18 @@ impl Shadows {
         }
     }
 
-    fn target(device: &wgpu::Device, size: [u32; 2], label: &str) -> (wgpu::Texture, wgpu::TextureView) {
+    fn target(
+        device: &wgpu::Device,
+        size: [u32; 2],
+        label: &str,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
         let t = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
-            size: wgpu::Extent3d { width: size[0].max(1), height: size[1].max(1), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: size[0].max(1),
+                height: size[1].max(1),
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -227,25 +250,55 @@ impl Shadows {
             at: [u32; 2],
         }
         let cut = |b: [f32; 4]| -> [u32; 4] {
-            [b[0].floor().clamp(0.0, w) as u32, b[1].floor().clamp(0.0, h) as u32, b[2].ceil().clamp(0.0, w) as u32, b[3].ceil().clamp(0.0, h) as u32]
+            [
+                b[0].floor().clamp(0.0, w) as u32,
+                b[1].floor().clamp(0.0, h) as u32,
+                b[2].ceil().clamp(0.0, w) as u32,
+                b[3].ceil().clamp(0.0, h) as u32,
+            ]
         };
         let mut batches: Vec<Batch> = Vec::new();
         for (layer, run) in runs {
             let sigma = run.blur * 0.5;
             let reach = (sigma * 3.0).ceil() + 1.0;
-            let grow = |r: f32| [run.bbox[0] - r, run.bbox[1] - r, run.bbox[2] + r, run.bbox[3] + r];
+            let grow = |r: f32| {
+                [
+                    run.bbox[0] - r,
+                    run.bbox[1] - r,
+                    run.bbox[2] + r,
+                    run.bbox[3] + r,
+                ]
+            };
             let inner = cut(grow(reach));
             if inner[2] <= inner[0] || inner[3] <= inner[1] {
                 continue;
             }
-            batches.push(Batch { layer: *layer, run, sigma, inner, outer: cut(grow(2.0 * reach)), pad: reach as u32, at: [0, 0] });
+            batches.push(Batch {
+                layer: *layer,
+                run,
+                sigma,
+                inner,
+                outer: cut(grow(2.0 * reach)),
+                pad: reach as u32,
+                at: [0, 0],
+            });
         }
         if batches.is_empty() {
             return;
         }
         // Packed in rows, in order, as wide as the output (or the widest room).
-        let room = |b: &Batch| [b.outer[2] - b.outer[0] + 2 * b.pad, b.outer[3] - b.outer[1] + 2 * b.pad];
-        let width = batches.iter().map(|b| room(b)[0]).max().unwrap_or(1).max(size[0].min(1024));
+        let room = |b: &Batch| {
+            [
+                b.outer[2] - b.outer[0] + 2 * b.pad,
+                b.outer[3] - b.outer[1] + 2 * b.pad,
+            ]
+        };
+        let width = batches
+            .iter()
+            .map(|b| room(b)[0])
+            .max()
+            .unwrap_or(1)
+            .max(size[0].min(1024));
         let (mut x, mut y, mut row) = (0u32, 0u32, 0u32);
         for b in &mut batches {
             let [rw, rh] = room(b);
@@ -257,28 +310,63 @@ impl Shadows {
             row = row.max(rh);
         }
         let needed = [width, y + row];
-        let fits = self.targets.as_ref().is_some_and(|t| t[0].0.width() >= needed[0] && t[0].0.height() >= needed[1]);
+        let fits = self
+            .targets
+            .as_ref()
+            .is_some_and(|t| t[0].0.width() >= needed[0] && t[0].0.height() >= needed[1]);
         if !fits {
             // (grown a little past the need, so a frame with one more batch does not make it again)
-            let have = self.targets.as_ref().map_or([0, 0], |t| [t[0].0.width(), t[0].0.height()]);
+            let have = self
+                .targets
+                .as_ref()
+                .map_or([0, 0], |t| [t[0].0.width(), t[0].0.height()]);
             let grown = [needed[0].max(have[0]), needed[1].div_ceil(64) * 64];
             let grown = [grown[0], grown[1].max(have[1])];
-            self.targets = Some([Self::target(device, grown, "Text Shadow Atlas"), Self::target(device, grown, "Text Shadow Spare")]);
+            self.targets = Some([
+                Self::target(device, grown, "Text Shadow Atlas"),
+                Self::target(device, grown, "Text Shadow Spare"),
+            ]);
         }
         let targets = self.targets.as_ref().expect("made above");
         let (aw, ah) = (targets[0].0.width() as f32, targets[0].0.height() as f32);
         while self.slots.len() < batches.len() {
-            let make = |label: &str, size: u64| device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-            self.slots.push(Slot { canvas: make("Text Shadow Canvas", 32), batch: make("Text Shadow Batch", 16) });
+            let make = |label: &str, size: u64| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            };
+            self.slots.push(Slot {
+                canvas: make("Text Shadow Canvas", 32),
+                batch: make("Text Shadow Batch", 16),
+            });
         }
         // Each batch's place: an output pixel `p` is `p - shift` in the atlas.
         let mut canvases = Vec::with_capacity(batches.len());
         for (i, b) in batches.iter().enumerate() {
-            let shift = [b.outer[0] as i32 - b.at[0] as i32, b.outer[1] as i32 - b.at[1] as i32];
+            let shift = [
+                b.outer[0] as i32 - b.at[0] as i32,
+                b.outer[1] as i32 - b.at[1] as i32,
+            ];
             let (sx, sy) = (shift[0] as f32, shift[1] as f32);
-            let canvas: [f32; 8] = [w / aw, h / ah, (w - 2.0 * sx) / aw - 1.0, 1.0 - (h - 2.0 * sy) / ah, sx, sy, 0.0, 0.0];
+            let canvas: [f32; 8] = [
+                w / aw,
+                h / ah,
+                (w - 2.0 * sx) / aw - 1.0,
+                1.0 - (h - 2.0 * sy) / ah,
+                sx,
+                sy,
+                0.0,
+                0.0,
+            ];
             queue.write_buffer(&self.slots[i].canvas, 0, bytemuck::cast_slice(&canvas));
-            let here = if b.sigma > 0.25 && b.sigma <= IN_PLACE_SIGMA { b.sigma } else { 0.0 };
+            let here = if b.sigma > 0.25 && b.sigma <= IN_PLACE_SIGMA {
+                b.sigma
+            } else {
+                0.0
+            };
             let mut batch = [0u8; 16];
             batch[0..4].copy_from_slice(&shift[0].to_le_bytes());
             batch[4..8].copy_from_slice(&shift[1].to_le_bytes());
@@ -294,7 +382,10 @@ impl Shadows {
                     view: atlas,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -303,7 +394,12 @@ impl Shadows {
             });
             for (b, canvas) in batches.iter().zip(&canvases) {
                 // (only its place: a glyph cut by the output's edge is cut here too)
-                pass.set_scissor_rect(b.at[0], b.at[1], b.outer[2] - b.outer[0], b.outer[3] - b.outer[1]);
+                pass.set_scissor_rect(
+                    b.at[0],
+                    b.at[1],
+                    b.outer[2] - b.outer[0],
+                    b.outer[3] - b.outer[1],
+                );
                 text.render_shadow_glyphs(&mut pass, device, globals, canvas, b.run.range.clone());
             }
         }
@@ -318,31 +414,78 @@ impl Shadows {
                 // filter fills between them).
                 let stride = (b.sigma / 16.0).ceil().max(1.0);
                 let s = b.sigma / stride;
-                blur.pass(device, queue, encoder, atlas, spare, [stride / aw, 0.0], s, Some(scissor));
-                blur.pass_onto(device, queue, encoder, spare, atlas, [0.0, stride / ah], s, Some(scissor));
+                blur.pass(
+                    device,
+                    queue,
+                    encoder,
+                    atlas,
+                    spare,
+                    [stride / aw, 0.0],
+                    s,
+                    Some(scissor),
+                );
+                blur.pass_onto(
+                    device,
+                    queue,
+                    encoder,
+                    spare,
+                    atlas,
+                    [0.0, stride / ah],
+                    s,
+                    Some(scissor),
+                );
             }
         }
         for (i, b) in batches.iter().enumerate() {
-            self.groups.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Text Shadow Composite"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(atlas) },
-                    wgpu::BindGroupEntry { binding: 1, resource: self.slots[i].batch.as_entire_binding() },
+            self.groups
+                .push(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("Text Shadow Composite"),
+                    layout: &self.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(atlas),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: self.slots[i].batch.as_entire_binding(),
+                        },
+                    ],
+                }));
+            self.prepared.push(Prepared {
+                layer: b.layer,
+                scissor: [
+                    b.inner[0],
+                    b.inner[1],
+                    b.inner[2] - b.inner[0],
+                    b.inner[3] - b.inner[1],
                 ],
-            }));
-            self.prepared.push(Prepared { layer: b.layer, scissor: [b.inner[0], b.inner[1], b.inner[2] - b.inner[0], b.inner[3] - b.inner[1]], slot: i });
+                slot: i,
+            });
         }
         self.composite.entry(format).or_insert_with(|| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Text Shadow Composite"),
                 layout: Some(&self.pipeline_layout),
-                vertex: wgpu::VertexState { module: &self.shader, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
+                vertex: wgpu::VertexState {
+                    module: &self.shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
                 fragment: Some(wgpu::FragmentState {
                     module: &self.shader,
-                    entry_point: Some(if format.is_srgb() { "fs_srgb" } else { "fs_encoded" }),
+                    entry_point: Some(if format.is_srgb() {
+                        "fs_srgb"
+                    } else {
+                        "fs_encoded"
+                    }),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
                 }),
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: None,
@@ -357,7 +500,9 @@ impl Shadows {
     /// Lays `layer`'s batches, made by [`prepare`](Self::prepare), onto the overlay `pass` — under the layer's
     /// glyphs. The pass's scissor is the whole output again afterwards.
     pub(crate) fn composite(&self, pass: &mut wgpu::RenderPass<'_>, layer: i32) {
-        let Some(pipeline) = self.format.and_then(|f| self.composite.get(&f)) else { return };
+        let Some(pipeline) = self.format.and_then(|f| self.composite.get(&f)) else {
+            return;
+        };
         let mut any = false;
         for p in self.prepared.iter().filter(|p| p.layer == layer) {
             let [x, y, w, h] = p.scissor;

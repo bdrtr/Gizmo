@@ -81,7 +81,11 @@ impl Equalizer {
     /// Adds a bell — see [`EqBand::Peak`].
     #[must_use]
     pub fn peak(self, freq_hz: f32, gain_db: f32, q: f32) -> Self {
-        self.with(EqBand::Peak { freq_hz, gain_db, q })
+        self.with(EqBand::Peak {
+            freq_hz,
+            gain_db,
+            q,
+        })
     }
 
     /// Adds a high shelf — see [`EqBand::HighShelf`].
@@ -128,11 +132,16 @@ impl EqualizerControl {
     pub(crate) fn set(&self, eq: Option<&Equalizer>) {
         let bands = eq.map_or(&[][..], Equalizer::bands);
         self.sequence.fetch_add(1, Ordering::AcqRel);
-        self.count.store(bands.len().min(MAX_EQ_BANDS) as u32, Ordering::Relaxed);
+        self.count
+            .store(bands.len().min(MAX_EQ_BANDS) as u32, Ordering::Relaxed);
         for (slot, band) in self.bands.iter().zip(bands) {
             let (kind, freq, gain, q) = match *band {
                 EqBand::LowShelf { freq_hz, gain_db } => (1, freq_hz, gain_db, 0.0),
-                EqBand::Peak { freq_hz, gain_db, q } => (2, freq_hz, gain_db, q),
+                EqBand::Peak {
+                    freq_hz,
+                    gain_db,
+                    q,
+                } => (2, freq_hz, gain_db, q),
                 EqBand::HighShelf { freq_hz, gain_db } => (3, freq_hz, gain_db, 0.0),
             };
             slot[0].store(kind, Ordering::Relaxed);
@@ -164,7 +173,11 @@ impl EqualizerControl {
                 let q = f32::from_bits(slot[3].load(Ordering::Relaxed));
                 match slot[0].load(Ordering::Relaxed) {
                     1 => Some(EqBand::LowShelf { freq_hz, gain_db }),
-                    2 => Some(EqBand::Peak { freq_hz, gain_db, q }),
+                    2 => Some(EqBand::Peak {
+                        freq_hz,
+                        gain_db,
+                        q,
+                    }),
                     3 => Some(EqBand::HighShelf { freq_hz, gain_db }),
                     _ => None,
                 }
@@ -188,12 +201,15 @@ impl Biquad {
     /// The cookbook's coefficients for `band` at `rate` Hz, or `None` for a band that changes
     /// nothing (a gain of 0 dB).
     fn for_band(band: &EqBand, rate: f64) -> Option<Self> {
-        let clamp_freq = |f: f32| f64::from(if f.is_nan() { 1_000.0 } else { f }).clamp(10.0, rate * 0.49);
+        let clamp_freq =
+            |f: f32| f64::from(if f.is_nan() { 1_000.0 } else { f }).clamp(10.0, rate * 0.49);
         let clamp_gain = |g: f32| f64::from(if g.is_nan() { 0.0 } else { g }).clamp(-24.0, 24.0);
         let (freq, gain) = match *band {
-            EqBand::LowShelf { freq_hz, gain_db } | EqBand::HighShelf { freq_hz, gain_db } | EqBand::Peak { freq_hz, gain_db, .. } => {
-                (clamp_freq(freq_hz), clamp_gain(gain_db))
-            }
+            EqBand::LowShelf { freq_hz, gain_db }
+            | EqBand::HighShelf { freq_hz, gain_db }
+            | EqBand::Peak {
+                freq_hz, gain_db, ..
+            } => (clamp_freq(freq_hz), clamp_gain(gain_db)),
         };
         if gain == 0.0 {
             return None;
@@ -205,7 +221,14 @@ impl Biquad {
             EqBand::Peak { q, .. } => {
                 let q = f64::from(if q.is_nan() { 1.0 } else { q }).clamp(0.1, 10.0);
                 let alpha = sin / (2.0 * q);
-                (1.0 + alpha * a, -2.0 * cos, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * cos, 1.0 - alpha / a)
+                (
+                    1.0 + alpha * a,
+                    -2.0 * cos,
+                    1.0 - alpha * a,
+                    1.0 + alpha / a,
+                    -2.0 * cos,
+                    1.0 - alpha / a,
+                )
             }
             EqBand::LowShelf { .. } => {
                 // Shelf slope S = 1: the steepest that stays monotonic.
@@ -231,7 +254,13 @@ impl Biquad {
                 )
             }
         };
-        Some(Self { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 })
+        Some(Self {
+            b0: b0 / a0,
+            b1: b1 / a0,
+            b2: b2 / a0,
+            a1: a1 / a0,
+            a2: a2 / a0,
+        })
     }
 }
 
@@ -255,7 +284,15 @@ pub(crate) struct EqualizerStage<S> {
 impl<S: Source> EqualizerStage<S> {
     pub(crate) fn new(inner: S, control: Arc<EqualizerControl>) -> Self {
         let channels = usize::from(inner.channels().get());
-        Self { inner, control, channels, filters: Vec::new(), built_for: None, history: Vec::new(), channel: 0 }
+        Self {
+            inner,
+            control,
+            channels,
+            filters: Vec::new(),
+            built_for: None,
+            history: Vec::new(),
+            channel: 0,
+        }
     }
 
     /// Takes a new band set if one has been written, at a frame boundary.
@@ -265,8 +302,13 @@ impl<S: Source> EqualizerStage<S> {
         if self.built_for == Some((sequence, rate)) {
             return;
         }
-        let Some((sequence, bands)) = self.control.read() else { return };
-        let filters: Vec<Biquad> = bands.iter().filter_map(|b| Biquad::for_band(b, f64::from(rate))).collect();
+        let Some((sequence, bands)) = self.control.read() else {
+            return;
+        };
+        let filters: Vec<Biquad> = bands
+            .iter()
+            .filter_map(|b| Biquad::for_band(b, f64::from(rate)))
+            .collect();
         // A new band set starts from silence: the old history belongs to other filters.
         self.history = vec![[[0.0; 4]; MAX_CHANNELS]; filters.len()];
         self.filters = filters;
@@ -325,14 +367,23 @@ mod tests {
     /// One second of a stereo sine at `hz`, left at `amp` and right silent.
     fn tone(hz: f32, amp: f32) -> Vec<f32> {
         (0..RATE as usize)
-            .flat_map(|i| [amp * (std::f32::consts::TAU * hz * i as f32 / RATE as f32).sin(), 0.0])
+            .flat_map(|i| {
+                [
+                    amp * (std::f32::consts::TAU * hz * i as f32 / RATE as f32).sin(),
+                    0.0,
+                ]
+            })
             .collect()
     }
 
     fn run(input: &[f32], eq: Option<&Equalizer>) -> Vec<f32> {
         let control = EqualizerControl::new();
         control.set(eq);
-        let src = SamplesBuffer::new(NonZero::new(2).unwrap(), NonZero::new(RATE).unwrap(), input.to_vec());
+        let src = SamplesBuffer::new(
+            NonZero::new(2).unwrap(),
+            NonZero::new(RATE).unwrap(),
+            input.to_vec(),
+        );
         EqualizerStage::new(src, control).collect()
     }
 
@@ -341,7 +392,15 @@ mod tests {
     fn gain_db(eq: &Equalizer, hz: f32) -> f32 {
         let input = tone(hz, 0.25);
         let out = run(&input, Some(eq));
-        let rms = |s: &[f32]| (s[s.len() / 2..].iter().step_by(2).map(|v| v * v).sum::<f32>() / (s.len() / 4) as f32).sqrt();
+        let rms = |s: &[f32]| {
+            (s[s.len() / 2..]
+                .iter()
+                .step_by(2)
+                .map(|v| v * v)
+                .sum::<f32>()
+                / (s.len() / 4) as f32)
+                .sqrt()
+        };
         20.0 * (rms(&out) / rms(&input)).log10()
     }
 
@@ -349,8 +408,14 @@ mod tests {
     fn off_and_flat_are_bit_exact() {
         let input = tone(440.0, 0.5);
         assert_eq!(run(&input, None), input, "off must change nothing");
-        let flat = Equalizer::new().low_shelf(100.0, 0.0).peak(1_000.0, 0.0, 1.0);
-        assert_eq!(run(&input, Some(&flat)), input, "bands of 0 dB must change nothing");
+        let flat = Equalizer::new()
+            .low_shelf(100.0, 0.0)
+            .peak(1_000.0, 0.0, 1.0);
+        assert_eq!(
+            run(&input, Some(&flat)),
+            input,
+            "bands of 0 dB must change nothing"
+        );
     }
 
     #[test]
@@ -358,15 +423,24 @@ mod tests {
         let eq = Equalizer::new().low_shelf(200.0, 12.0);
         let bass = gain_db(&eq, 40.0);
         let treble = gain_db(&eq, 5_000.0);
-        assert!((bass - 12.0).abs() < 0.5, "40 Hz under a +12 dB shelf at 200 Hz came through at {bass} dB");
-        assert!(treble.abs() < 0.3, "5 kHz moved {treble} dB under a bass shelf");
+        assert!(
+            (bass - 12.0).abs() < 0.5,
+            "40 Hz under a +12 dB shelf at 200 Hz came through at {bass} dB"
+        );
+        assert!(
+            treble.abs() < 0.3,
+            "5 kHz moved {treble} dB under a bass shelf"
+        );
     }
 
     #[test]
     fn a_bell_moves_its_centre_and_leaves_the_far_ends() {
         let eq = Equalizer::new().peak(1_000.0, 6.0, 1.0);
         let centre = gain_db(&eq, 1_000.0);
-        assert!((centre - 6.0).abs() < 0.2, "the bell's centre came through at {centre} dB");
+        assert!(
+            (centre - 6.0).abs() < 0.2,
+            "the bell's centre came through at {centre} dB"
+        );
         for far in [60.0, 15_000.0] {
             let g = gain_db(&eq, far);
             assert!(g.abs() < 0.5, "{far} Hz moved {g} dB under a bell at 1 kHz");
@@ -378,23 +452,36 @@ mod tests {
         let eq = Equalizer::new().high_shelf(3_000.0, -12.0);
         let treble = gain_db(&eq, 15_000.0);
         let bass = gain_db(&eq, 100.0);
-        assert!((treble + 12.0).abs() < 0.6, "15 kHz under a −12 dB shelf at 3 kHz came through at {treble} dB");
-        assert!(bass.abs() < 0.3, "100 Hz moved {bass} dB under a treble shelf");
+        assert!(
+            (treble + 12.0).abs() < 0.6,
+            "15 kHz under a −12 dB shelf at 3 kHz came through at {treble} dB"
+        );
+        assert!(
+            bass.abs() < 0.3,
+            "100 Hz moved {bass} dB under a treble shelf"
+        );
     }
 
     #[test]
     fn bands_add_up_and_a_silent_channel_stays_silent() {
-        let eq = Equalizer::new().low_shelf(200.0, 6.0).high_shelf(3_000.0, 6.0);
+        let eq = Equalizer::new()
+            .low_shelf(200.0, 6.0)
+            .high_shelf(3_000.0, 6.0);
         // Each shelf alone moves 40 Hz and 15 kHz by its own 6 dB; together, each end by 6 dB.
         assert!((gain_db(&eq, 40.0) - 6.0).abs() < 0.5);
         assert!((gain_db(&eq, 15_000.0) - 6.0).abs() < 0.6);
         let out = run(&tone(440.0, 0.5), Some(&eq));
-        assert!(out.iter().skip(1).step_by(2).all(|&s| s == 0.0), "the silent right channel picked up the left's filter history");
+        assert!(
+            out.iter().skip(1).step_by(2).all(|&s| s == 0.0),
+            "the silent right channel picked up the left's filter history"
+        );
     }
 
     #[test]
     fn a_fifth_band_is_left_out() {
-        let eq = (0..6).fold(Equalizer::new(), |eq, i| eq.peak(100.0 * (i + 1) as f32, 3.0, 1.0));
+        let eq = (0..6).fold(Equalizer::new(), |eq, i| {
+            eq.peak(100.0 * (i + 1) as f32, 3.0, 1.0)
+        });
         assert_eq!(eq.bands().len(), MAX_EQ_BANDS);
     }
 

@@ -48,11 +48,7 @@ fn main() {
             );
             world.add_component(
                 cam_entity,
-                Camera::new(
-                    std::f32::consts::FRAC_PI_3,
-                    0.1,
-                    500.0,
-                    true),
+                Camera::new(std::f32::consts::FRAC_PI_3, 0.1, 500.0, true),
             );
             game.cam_id = cam_entity;
 
@@ -180,7 +176,9 @@ fn main() {
 /// hazırlığı (`prepare_frame`) onlara `GpuPhysicsLink` veriyor — ve GPU'da henüz eklem yokken. Her
 /// senkron noktasında çağrılıyor; oyun dünyasını okuyor, renderer'a yazıyor.
 fn load_cloth_joints(game: &World, renderer: &mut Renderer) {
-    let Some(physics) = renderer.gpu_physics.as_mut() else { return };
+    let Some(physics) = renderer.gpu_physics.as_mut() else {
+        return;
+    };
     if physics.joint_count != 0 {
         return;
     }
@@ -188,7 +186,10 @@ fn load_cloth_joints(game: &World, renderer: &mut Renderer) {
     let grid_z = 40;
     let mut node_gpu_ids = vec![0; grid_x * grid_z];
     let mut found = false;
-    for (link, trans) in game.query::<(&gizmo::physics::GpuPhysicsLink, &Transform)>().iter() {
+    for (link, trans) in game
+        .query::<(&gizmo::physics::GpuPhysicsLink, &Transform)>()
+        .iter()
+    {
         if (trans.position.y - 40.0).abs() < 1.0 {
             let x = ((trans.position.x + (grid_x as f32 / 2.0)) / 1.0).round() as i32;
             let z = ((trans.position.z + (grid_z as f32 / 2.0)) / 1.0).round() as i32;

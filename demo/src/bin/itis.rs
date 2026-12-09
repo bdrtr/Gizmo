@@ -28,7 +28,9 @@
 //!   bağlıydı ama bunu söylemiyordu. **Düzeltildi.**
 
 use gizmo::core::input::{Input, MoveKeys};
-use gizmo::net::rollback::{Handshake, LoopbackTransport, PlayerInput, RollbackSession, Transport, UdpTransport};
+use gizmo::net::rollback::{
+    Handshake, LoopbackTransport, PlayerInput, RollbackSession, Transport, UdpTransport,
+};
 use gizmo::physics::world::PhysicsWorld;
 use gizmo::physics::{BodyHandle, Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
@@ -71,7 +73,13 @@ fn build_world() -> PhysicsWorld {
         let col = Collider::sphere(PUCK_R);
         let mut rb = RigidBody::new(PUCK_MASS, true);
         rb.update_inertia_from_collider(&col);
-        w.add_body(BodyHandle::from_id(1 + i as u32), rb, Transform::new(*at), Velocity::default(), col);
+        w.add_body(
+            BodyHandle::from_id(1 + i as u32),
+            rb,
+            Transform::new(*at),
+            Velocity::default(),
+            col,
+        );
     }
     w
 }
@@ -130,7 +138,15 @@ fn reset_pucks(w: &mut PhysicsWorld) {
 type Session<T> = RollbackSession<T, Match>;
 
 fn session<T: Transport>(transport: T, local: u32) -> Session<T> {
-    RollbackSession::with_state(build_world(), Match::default(), transport, local, 1 - local, MAX_ROLLBACK, DT)
+    RollbackSession::with_state(
+        build_world(),
+        Match::default(),
+        transport,
+        local,
+        1 - local,
+        MAX_ROLLBACK,
+        DT,
+    )
 }
 
 fn quantise(x: f32) -> i8 {
@@ -188,9 +204,21 @@ fn self_test() -> bool {
             let idle = t >= TICKS;
             list.push(PlayerInput {
                 tick: t,
-                buttons: if !idle && r % 97 == 0 { BUTTON_RESTART } else { 0 },
-                joystick_x: if idle { 0 } else { (((r >> 8) % 255) as i32 - 127) as i8 },
-                joystick_y: if idle || p == 1 { 0 } else { (((r >> 16) % 255) as i32 - 127) as i8 },
+                buttons: if !idle && r % 97 == 0 {
+                    BUTTON_RESTART
+                } else {
+                    0
+                },
+                joystick_x: if idle {
+                    0
+                } else {
+                    (((r >> 8) % 255) as i32 - 127) as i8
+                },
+                joystick_y: if idle || p == 1 {
+                    0
+                } else {
+                    (((r >> 16) % 255) as i32 - 127) as i8
+                },
             });
         }
     }
@@ -224,7 +252,15 @@ fn self_test() -> bool {
     let (ta, tb) = LoopbackTransport::pair(4, 9);
     let (mut a, mut b) = (session(ta, 0), session(tb, 1));
     play_out(&mut a, &mut b, &inputs, end, None);
-    let sahte = verdict("sahte ağ", a.tick, b.tick, a.state_hash(), b.state_hash(), a.state, b.state);
+    let sahte = verdict(
+        "sahte ağ",
+        a.tick,
+        b.tick,
+        a.state_hash(),
+        b.state_hash(),
+        a.state,
+        b.state,
+    );
 
     let udp = (|| -> std::io::Result<bool> {
         let mut ua = UdpTransport::bind(0)?;
@@ -233,8 +269,22 @@ fn self_test() -> bool {
         ua.set_remote(std::net::SocketAddr::from(([127, 0, 0, 1], pb)));
         ub.set_remote(std::net::SocketAddr::from(([127, 0, 0, 1], pa)));
         let (mut a, mut b) = (session(ua, 0), session(ub, 1));
-        play_out(&mut a, &mut b, &inputs, end, Some(std::time::Duration::from_micros(200)));
-        Ok(verdict("UDP", a.tick, b.tick, a.state_hash(), b.state_hash(), a.state, b.state))
+        play_out(
+            &mut a,
+            &mut b,
+            &inputs,
+            end,
+            Some(std::time::Duration::from_micros(200)),
+        );
+        Ok(verdict(
+            "UDP",
+            a.tick,
+            b.tick,
+            a.state_hash(),
+            b.state_hash(),
+            a.state,
+            b.state,
+        ))
     })();
     let udp = udp.unwrap_or_else(|e| {
         println!("itis --test (UDP): soket açılamadı: {e}");
@@ -244,8 +294,14 @@ fn self_test() -> bool {
 }
 
 enum Net {
-    Local { a: Box<Session<LoopbackTransport>>, b: Box<Session<LoopbackTransport>> },
-    Udp { s: Box<Session<UdpTransport>>, player: u32 },
+    Local {
+        a: Box<Session<LoopbackTransport>>,
+        b: Box<Session<LoopbackTransport>>,
+    },
+    Udp {
+        s: Box<Session<UdpTransport>>,
+        player: u32,
+    },
 }
 
 struct Game {
@@ -258,18 +314,36 @@ struct Game {
 
 fn parse_net() -> Result<Net, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let get = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let get = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
     let Some(port) = get("--port") else {
         let (ta, tb) = LoopbackTransport::pair(4, 0);
-        return Ok(Net::Local { a: Box::new(session(ta, 0)), b: Box::new(session(tb, 1)) });
+        return Ok(Net::Local {
+            a: Box::new(session(ta, 0)),
+            b: Box::new(session(tb, 1)),
+        });
     };
-    let port: u16 = port.parse().map_err(|_| format!("--port bir sayı olmalı: {port}"))?;
+    let port: u16 = port
+        .parse()
+        .map_err(|_| format!("--port bir sayı olmalı: {port}"))?;
     let peer = get("--peer").ok_or("--port ile --peer <ip:port> de gerekli")?;
-    let peer = peer.parse().map_err(|_| format!("--peer bir adres olmalı: {peer}"))?;
-    let player: u32 = get("--player").unwrap_or_else(|| "0".into()).parse().map_err(|_| "--player 0 ya da 1")?;
+    let peer = peer
+        .parse()
+        .map_err(|_| format!("--peer bir adres olmalı: {peer}"))?;
+    let player: u32 = get("--player")
+        .unwrap_or_else(|| "0".into())
+        .parse()
+        .map_err(|_| "--player 0 ya da 1")?;
     let mut t = UdpTransport::bind(port).map_err(|e| format!("{port} bağlanamadı: {e}"))?;
     t.set_remote(peer);
-    Ok(Net::Udp { s: Box::new(session(t, player & 1)), player: player & 1 })
+    Ok(Net::Udp {
+        s: Box::new(session(t, player & 1)),
+        player: player & 1,
+    })
 }
 
 fn main() {
@@ -288,7 +362,8 @@ fn main() {
         .with_simple_scene(move |scene, _state| {
             let font = load_font(scene.renderer);
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.95, 0.9), 1.7, LightRole::Sun),
             ));
@@ -308,25 +383,38 @@ fn main() {
             ));
             let colours = ["#2E86C1", "#C0392B"];
             let pucks = [0, 1].map(|p| {
-                scene
-                    .world
-                    .spawn_bundle((
-                        Transform::new(START[p]).with_scale(Vec3::splat(PUCK_R)),
-                        GlobalTransform::default(),
-                        MeshSource("sphere".into()),
-                        MaterialDesc::new().with_pbr(Color::srgb_hex(colours[p]).to_vec4(), 0.35, 0.1),
-                        MeshRenderer::new(),
-                    ))
+                scene.world.spawn_bundle((
+                    Transform::new(START[p]).with_scale(Vec3::splat(PUCK_R)),
+                    GlobalTransform::default(),
+                    MeshSource("sphere".into()),
+                    MaterialDesc::new().with_pbr(Color::srgb_hex(colours[p]).to_vec4(), 0.35, 0.1),
+                    MeshRenderer::new(),
+                ))
             });
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-            let banner = scene
-                .world
-                .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-                    .with_anchor(TextAnchor::Center)
-                    .with_align(TextAlign::Center),))
-                ;
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
+            let banner = scene.world.spawn_bundle((Text::pinned_at(
+                "",
+                font,
+                44.0,
+                Vec2::new(0.5, 0.3),
+                Vec2::ZERO,
+            )
+            .with_anchor(TextAnchor::Center)
+            .with_align(TextAlign::Center),));
             let net = net.take().expect("kurulum bir kez çalışır");
-            scene.world.insert_resource(Game { net, acc: 0.0, pucks, hud, banner });
+            scene.world.insert_resource(Game {
+                net,
+                acc: 0.0,
+                pucks,
+                hud,
+                banner,
+            });
         })
         .replace_update(update)
         .run()
@@ -336,11 +424,18 @@ fn main() {
 fn player_input(input: &Input, keys: MoveKeys) -> PlayerInput {
     let (x, y) = input.move_axis_with(keys);
     let restart = input.is_key_pressed(KeyCode::Space as u32);
-    PlayerInput { tick: 0, buttons: if restart { BUTTON_RESTART } else { 0 }, joystick_x: quantise(x), joystick_y: quantise(y) }
+    PlayerInput {
+        tick: 0,
+        buttons: if restart { BUTTON_RESTART } else { 0 },
+        joystick_x: quantise(x),
+        joystick_y: quantise(y),
+    }
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     game.acc = (game.acc + dt.min(0.1)).min(DT * 8.0);
     while game.acc >= DT {
         game.acc -= DT;
@@ -368,10 +463,23 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     }
     // Görüntü: oturumun (bu tarafın) fizik dünyasından.
     let (w, m, ahead, mode) = match &game.net {
-        Net::Local { a, .. } => (&a.world, a.state, a.frames_ahead(), "yerel (4 tick gecikmeli sahte ağ)".to_string()),
-        Net::Udp { s, player } => (&s.world, s.state, s.frames_ahead(), format!("ağ, {}. oyuncu", player + 1)),
+        Net::Local { a, .. } => (
+            &a.world,
+            a.state,
+            a.frames_ahead(),
+            "yerel (4 tick gecikmeli sahte ağ)".to_string(),
+        ),
+        Net::Udp { s, player } => (
+            &s.world,
+            s.state,
+            s.frames_ahead(),
+            format!("ağ, {}. oyuncu", player + 1),
+        ),
     };
-    let poses: Vec<(Vec3, Quat)> = PUCK.iter().map(|&i| (w.transforms[i].position, w.transforms[i].rotation)).collect();
+    let poses: Vec<(Vec3, Quat)> = PUCK
+        .iter()
+        .map(|&i| (w.transforms[i].position, w.transforms[i].rotation))
+        .collect();
     for (p, &id) in game.pucks.iter().enumerate() {
         if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(id) {
             t.position = poses[p].0;
@@ -381,7 +489,10 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     set_text(
         world,
         game.hud,
-        &format!("mavi {}  —  kırmızı {}\n{mode}, {ahead} tick önde\nmavi: WASD   kırmızı: oklar", m.score[0], m.score[1]),
+        &format!(
+            "mavi {}  —  kırmızı {}\n{mode}, {ahead} tick önde\nmavi: WASD   kırmızı: oklar",
+            m.score[0], m.score[1]
+        ),
     );
     let handshake = match &game.net {
         Net::Local { a, .. } => a.handshake(),
@@ -389,7 +500,9 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     };
     let banner = match (handshake, m.winner) {
         (Handshake::Waiting, _) => "Karşı taraf bekleniyor…",
-        (Handshake::Refused(_), _) => "Karşı taraf başka bir sürüm ya da başka bir dünya\nAyrıntı günlükte",
+        (Handshake::Refused(_), _) => {
+            "Karşı taraf başka bir sürüm ya da başka bir dünya\nAyrıntı günlükte"
+        }
         (_, Some(0)) => "Mavi kazandı!\nBoşluk: yeni maç",
         (_, Some(_)) => "Kırmızı kazandı!\nBoşluk: yeni maç",
         (_, None) => "",

@@ -66,7 +66,10 @@ pub(crate) fn regions(size: [u32; 2], levels: u32, sigma: f32, bounds: [f32; 4])
         let (x1, y1) = ((last[2] * k).min(lw), (last[3] * k).min(lh));
         [x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)]
     };
-    (1..=levels).map(scissor).chain(std::iter::once(scissor(levels))).collect()
+    (1..=levels)
+        .map(scissor)
+        .chain(std::iter::once(scissor(levels)))
+        .collect()
 }
 
 type Target = (wgpu::Texture, wgpu::TextureView);
@@ -85,7 +88,12 @@ pub(crate) struct Backdrop {
 
 impl Backdrop {
     pub(crate) fn new() -> Self {
-        Self { key: None, copy: None, halves: Vec::new(), spare: None }
+        Self {
+            key: None,
+            copy: None,
+            halves: Vec::new(),
+            spare: None,
+        }
     }
 
     /// The blurred frame [`record`](Self::record) last made.
@@ -97,9 +105,22 @@ impl Backdrop {
     /// sampled, from a copy when it can only be copied — made only where boxes over `bounds` read it
     /// ([`regions`]). False when it can be neither.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn record(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, blur: &mut crate::ui_blur::Blur, output: &wgpu::Texture, sigma: f32, bounds: [f32; 4]) -> bool {
-        let sampled = output.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING);
-        if !(sampled || output.usage().contains(wgpu::TextureUsages::COPY_SRC)) || output.dimension() != wgpu::TextureDimension::D2 {
+    pub(crate) fn record(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        blur: &mut crate::ui_blur::Blur,
+        output: &wgpu::Texture,
+        sigma: f32,
+        bounds: [f32; 4],
+    ) -> bool {
+        let sampled = output
+            .usage()
+            .contains(wgpu::TextureUsages::TEXTURE_BINDING);
+        if !(sampled || output.usage().contains(wgpu::TextureUsages::COPY_SRC))
+            || output.dimension() != wgpu::TextureDimension::D2
+        {
             return false;
         }
         let size = [output.width(), output.height()];
@@ -109,10 +130,18 @@ impl Backdrop {
             self.copy = None;
         }
         if self.key != Some(key) || (!sampled && self.copy.is_none()) {
-            let make = |w: u32, h: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages, label: &str| {
+            let make = |w: u32,
+                        h: u32,
+                        format: wgpu::TextureFormat,
+                        usage: wgpu::TextureUsages,
+                        label: &str| {
                 let t = device.create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
-                    size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
+                    size: wgpu::Extent3d {
+                        width: w.max(1),
+                        height: h.max(1),
+                        depth_or_array_layers: 1,
+                    },
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
@@ -123,27 +152,56 @@ impl Backdrop {
                 let v = t.create_view(&wgpu::TextureViewDescriptor::default());
                 (t, v)
             };
-            self.copy = (!sampled).then(|| make(size[0], size[1], output.format(), wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING, "Backdrop Copy"));
-            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            self.copy = (!sampled).then(|| {
+                make(
+                    size[0],
+                    size[1],
+                    output.format(),
+                    wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                    "Backdrop Copy",
+                )
+            });
+            let usage =
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let (mut w, mut h) = (size[0], size[1]);
             self.halves = (0..levels)
                 .map(|_| {
                     (w, h) = (w.div_ceil(2), h.div_ceil(2));
-                    make(w, h, wgpu::TextureFormat::Rgba16Float, usage, "Backdrop Half")
+                    make(
+                        w,
+                        h,
+                        wgpu::TextureFormat::Rgba16Float,
+                        usage,
+                        "Backdrop Half",
+                    )
                 })
                 .collect();
-            self.spare = Some(make(w, h, wgpu::TextureFormat::Rgba16Float, usage, "Backdrop Blur"));
+            self.spare = Some(make(
+                w,
+                h,
+                wgpu::TextureFormat::Rgba16Float,
+                usage,
+                "Backdrop Blur",
+            ));
             self.key = Some(key);
         }
-        let (Some(spare), Some(last)) = (self.spare.as_ref(), self.halves.last()) else { return false };
+        let (Some(spare), Some(last)) = (self.spare.as_ref(), self.halves.last()) else {
+            return false;
+        };
         let read = if sampled {
             output.create_view(&wgpu::TextureViewDescriptor::default())
         } else {
-            let Some(copy) = self.copy.as_ref() else { return false };
+            let Some(copy) = self.copy.as_ref() else {
+                return false;
+            };
             encoder.copy_texture_to_texture(
                 output.as_image_copy(),
                 copy.0.as_image_copy(),
-                wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
             );
             copy.1.clone()
         };
@@ -155,13 +213,40 @@ impl Backdrop {
         }
         let mut src = &read;
         for (half, scissor) in self.halves.iter().zip(&scissors) {
-            blur.pass(device, queue, encoder, src, &half.1, [0.0, 0.0], 0.0, Some(*scissor));
+            blur.pass(
+                device,
+                queue,
+                encoder,
+                src,
+                &half.1,
+                [0.0, 0.0],
+                0.0,
+                Some(*scissor),
+            );
             src = &half.1;
         }
         let (w, h) = (last.0.width() as f32, last.0.height() as f32);
         let region = scissors.last().copied();
-        blur.pass(device, queue, encoder, &last.1, &spare.1, [1.0 / w, 0.0], s, region);
-        blur.pass(device, queue, encoder, &spare.1, &last.1, [0.0, 1.0 / h], s, region);
+        blur.pass(
+            device,
+            queue,
+            encoder,
+            &last.1,
+            &spare.1,
+            [1.0 / w, 0.0],
+            s,
+            region,
+        );
+        blur.pass(
+            device,
+            queue,
+            encoder,
+            &spare.1,
+            &last.1,
+            [0.0, 1.0 / h],
+            s,
+            region,
+        );
         true
     }
 }
@@ -178,22 +263,47 @@ mod tests {
         let levels = halvings(10.0, hd);
         let s = 10.0 / (1u32 << levels) as f32;
         let r = regions(hd, levels, s, [0.0, 0.0, 1.0, 1.0]);
-        assert_eq!(r, vec![[0, 0, 1154, 540], [0, 0, 577, 270], [0, 0, 577, 270]], "the whole frame");
+        assert_eq!(
+            r,
+            vec![[0, 0, 1154, 540], [0, 0, 577, 270], [0, 0, 577, 270]],
+            "the whole frame"
+        );
         // A bar along the top, a fifth of the width in from each side.
         let r = regions(hd, levels, s, [0.2, 0.0, 0.8, 0.1]);
         let reach = 2 * ((3.0 * s).ceil() as u32 + 1) + 1;
         let last = r[levels as usize];
-        assert_eq!(r[levels as usize - 1], last, "the blur passes write where the last half was made");
-        assert!(last[0] + reach <= (0.2 * 577.0) as u32 && last[0] + last[2] >= (0.8 * 577.0f32).ceil() as u32 + reach, "{last:?}");
-        assert!(last[1] == 0 && last[3] >= (0.1 * 270.0f32).ceil() as u32 + reach, "{last:?}");
-        assert_eq!(r[0], [last[0] * 2, 0, last[2] * 2, last[3] * 2], "the first half: the same region, doubled");
-        assert!((last[2] * last[3]) * 3 < 577 * 270, "a bar's blur is a fraction of the frame's: {last:?}");
+        assert_eq!(
+            r[levels as usize - 1],
+            last,
+            "the blur passes write where the last half was made"
+        );
+        assert!(
+            last[0] + reach <= (0.2 * 577.0) as u32
+                && last[0] + last[2] >= (0.8 * 577.0f32).ceil() as u32 + reach,
+            "{last:?}"
+        );
+        assert!(
+            last[1] == 0 && last[3] >= (0.1 * 270.0f32).ceil() as u32 + reach,
+            "{last:?}"
+        );
+        assert_eq!(
+            r[0],
+            [last[0] * 2, 0, last[2] * 2, last[3] * 2],
+            "the first half: the same region, doubled"
+        );
+        assert!(
+            (last[2] * last[3]) * 3 < 577 * 270,
+            "a bar's blur is a fraction of the frame's: {last:?}"
+        );
         // Never past a target, at the odd sizes halving leaves.
         for bounds in [[0.9, 0.9, 1.0, 1.0], [0.0, 0.5, 0.01, 1.0]] {
             let r = regions([1001, 333], 3, 2.5, bounds);
             let dims = [(501, 167), (251, 84), (126, 42), (126, 42)];
             for (s, (w, h)) in r.iter().zip(dims) {
-                assert!(s[0] + s[2] <= w && s[1] + s[3] <= h && s[2] > 0 && s[3] > 0, "{s:?} in {w} × {h}");
+                assert!(
+                    s[0] + s[2] <= w && s[1] + s[3] <= h && s[2] > 0 && s[3] > 0,
+                    "{s:?} in {w} × {h}"
+                );
             }
         }
     }
@@ -205,9 +315,17 @@ mod tests {
         let hd = [2307, 1080];
         assert_eq!(halvings(2.0, hd), 1);
         assert_eq!(halvings(5.0, hd), 1);
-        assert_eq!(halvings(10.0, hd), 2, "a frosted panel's 10 px: a quarter, 2.5 texels");
+        assert_eq!(
+            halvings(10.0, hd),
+            2,
+            "a frosted panel's 10 px: a quarter, 2.5 texels"
+        );
         assert_eq!(halvings(40.0, hd), 4);
-        assert_eq!(halvings(40.0, [128, 64]), 2, "a small frame stops at 16 px on its short side");
+        assert_eq!(
+            halvings(40.0, [128, 64]),
+            2,
+            "a small frame stops at 16 px on its short side"
+        );
         for sigma in [1.0, 10.0, 30.0] {
             let n = halvings(sigma, hd);
             assert!(sigma / (1u32 << n) as f32 <= MAX_SIGMA_TEXELS);

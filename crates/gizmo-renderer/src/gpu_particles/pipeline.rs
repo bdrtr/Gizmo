@@ -33,10 +33,14 @@ pub fn create_particle_pipelines(
     use crate::descriptors::{buffer_entry, compute_pipeline, whole_buffer_entries};
     use wgpu::BufferBindingType::{Storage, Uniform};
     let compute = wgpu::ShaderStages::COMPUTE;
-    let compute_bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("particle_compute_layout"),
-        entries: &[buffer_entry(0, compute, Uniform), buffer_entry(1, compute, Storage { read_only: false })],
-    });
+    let compute_bind_group_layout =
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("particle_compute_layout"),
+            entries: &[
+                buffer_entry(0, compute, Uniform),
+                buffer_entry(1, compute, Storage { read_only: false }),
+            ],
+        });
     let compute_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("particle_compute_bind_group"),
         layout: &compute_bind_group_layout,
@@ -51,7 +55,13 @@ pub fn create_particle_pipelines(
         bind_group_layouts: &[Some(&compute_bind_group_layout)],
         immediate_size: 0,
     });
-    let compute_pipeline = compute_pipeline(device, "Particle Compute Pipeline", &compute_pipeline_layout, &compute_shader, "main");
+    let compute_pipeline = compute_pipeline(
+        device,
+        "Particle Compute Pipeline",
+        &compute_pipeline_layout,
+        &compute_shader,
+        "main",
+    );
 
     let (depth_bind_group_layout, flipbook_bind_group_layout) = billboard_layouts(device);
     // Composed so particle_render.wgsl can `#import gizmo::common::{SceneUniforms}`.
@@ -70,8 +80,19 @@ pub fn create_particle_pipelines(
         ],
         immediate_size: 0,
     });
-    let billboard = |label: &str, fragment_entry: &str, targets: &[Option<wgpu::ColorTargetState>], depth_stencil| {
-        billboard_pipeline(device, label, &render_pipeline_layout, &render_shader, fragment_entry, targets, depth_stencil)
+    let billboard = |label: &str,
+                     fragment_entry: &str,
+                     targets: &[Option<wgpu::ColorTargetState>],
+                     depth_stencil| {
+        billboard_pipeline(
+            device,
+            label,
+            &render_pipeline_layout,
+            &render_shader,
+            fragment_entry,
+            targets,
+            depth_stencil,
+        )
     };
     let render_pipeline = billboard(
         "Particle Render Pipeline",
@@ -118,9 +139,20 @@ pub fn create_particle_pipelines(
 /// (x = tiles per side, y = on 1 / off 0), which the vertex stage reads too: whether the particles
 /// are lit, and how they scatter.
 fn billboard_layouts(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::BindGroupLayout) {
-    use crate::descriptors::{buffer_entry, fragment_sampler, fragment_texture, sampler_entry, texture_entry};
-    use wgpu::{BufferBindingType, SamplerBindingType, ShaderStages, TextureSampleType, TextureViewDimension};
-    let lights = |binding| buffer_entry(binding, ShaderStages::VERTEX, BufferBindingType::Storage { read_only: true });
+    use crate::descriptors::{
+        buffer_entry, fragment_sampler, fragment_texture, sampler_entry, texture_entry,
+    };
+    use wgpu::{
+        BufferBindingType, SamplerBindingType, ShaderStages, TextureSampleType,
+        TextureViewDimension,
+    };
+    let lights = |binding| {
+        buffer_entry(
+            binding,
+            ShaderStages::VERTEX,
+            BufferBindingType::Storage { read_only: true },
+        )
+    };
     let filtered = TextureSampleType::Float { filterable: true };
     let depth = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("particle_depth_layout"),
@@ -128,7 +160,12 @@ fn billboard_layouts(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::Bin
             fragment_texture(0, TextureViewDimension::D2, TextureSampleType::Depth),
             lights(1),
             lights(2),
-            texture_entry(3, ShaderStages::VERTEX, TextureViewDimension::D2Array, filtered),
+            texture_entry(
+                3,
+                ShaderStages::VERTEX,
+                TextureViewDimension::D2Array,
+                filtered,
+            ),
             sampler_entry(4, ShaderStages::VERTEX, SamplerBindingType::Filtering),
         ],
     });

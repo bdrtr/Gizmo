@@ -41,7 +41,6 @@ use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
 
-
 fn main() {
     App::<SimpleSceneState>::new("Gizmo Engine - Text", 1280, 720)
         .with_simple_scene(|scene, state| {

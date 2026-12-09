@@ -33,7 +33,8 @@ impl crate::asset::AssetManager {
             });
         }
         let heights: Vec<f32> = img.pixels().map(|p| p[0] as f32 / 255.0).collect();
-        let final_vertices = Self::terrain_triangles(&heights, img_width, img_height, width, depth, max_height);
+        let final_vertices =
+            Self::terrain_triangles(&heights, img_width, img_height, width, depth, max_height);
 
         let mesh = Mesh::new_indexed(
             device,
@@ -54,7 +55,14 @@ impl crate::asset::AssetManager {
     /// surface collided with are the same two triangles. (They were the opposite diagonals until
     /// 2026-11-04: on any cell that is not flat a body rested above or inside the ground it was drawn
     /// on.) The texture coordinate repeats ten times across, for a plain textured material.
-    pub fn terrain_triangles(heights: &[f32], cols: u32, rows: u32, width: f32, depth: f32, max_height: f32) -> Vec<Vertex> {
+    pub fn terrain_triangles(
+        heights: &[f32],
+        cols: u32,
+        rows: u32,
+        width: f32,
+        depth: f32,
+        max_height: f32,
+    ) -> Vec<Vertex> {
         let Some(field) = unit_field(heights, cols, rows, width, depth, max_height) else {
             return Vec::new();
         };
@@ -62,9 +70,18 @@ impl crate::asset::AssetManager {
         let mut out = Vec::with_capacity(((cols - 1) * (rows - 1) * 6) as usize);
         for p in field.triangles() {
             let n = (p[1] - p[0]).cross(p[2] - p[0]);
-            let normal = if n.length_squared() > 1e-12 { n.normalize() } else { Vec3::Y };
+            let normal = if n.length_squared() > 1e-12 {
+                n.normalize()
+            } else {
+                Vec3::Y
+            };
             for corner in p {
-                out.push(Vertex { position: corner.to_array(), normal: normal.to_array(), tex_coords: uv(corner), ..Default::default() });
+                out.push(Vertex {
+                    position: corner.to_array(),
+                    normal: normal.to_array(),
+                    tex_coords: uv(corner),
+                    ..Default::default()
+                });
             }
         }
         out
@@ -75,17 +92,40 @@ impl crate::asset::AssetManager {
     /// same cell, the same diagonal, the same plane, so what is laid on it (a road, a marker) sits on
     /// the ground as drawn. Clamped to the terrain's edge outside it; 0 for heights that do not fit
     /// `cols × rows`.
-    pub fn terrain_height_at(heights: &[f32], cols: u32, rows: u32, width: f32, depth: f32, max_height: f32, x: f32, z: f32) -> f32 {
-        unit_field(heights, cols, rows, width, depth, max_height).map_or(0.0, |field| field.height_at(x, z))
+    pub fn terrain_height_at(
+        heights: &[f32],
+        cols: u32,
+        rows: u32,
+        width: f32,
+        depth: f32,
+        max_height: f32,
+        x: f32,
+        z: f32,
+    ) -> f32 {
+        unit_field(heights, cols, rows, width, depth, max_height)
+            .map_or(0.0, |field| field.height_at(x, z))
     }
 }
 
 /// The height field of a heightmap's `0..=1` samples stretched to `width × depth × max_height`, or
 /// `None` for samples that do not make one.
-fn unit_field(heights: &[f32], cols: u32, rows: u32, width: f32, depth: f32, max_height: f32) -> Option<gizmo_terrain::HeightField> {
+fn unit_field(
+    heights: &[f32],
+    cols: u32,
+    rows: u32,
+    width: f32,
+    depth: f32,
+    max_height: f32,
+) -> Option<gizmo_terrain::HeightField> {
     if cols < 2 || rows < 2 {
         return None;
     }
-    let grid = gizmo_terrain::TerrainGrid::new(cols, rows, gizmo_math::Vec2::new(width / (cols - 1) as f32, depth / (rows - 1) as f32)).ok()?;
-    gizmo_terrain::HeightField::from_samples(grid, heights.iter().map(|h| h * max_height).collect()).ok()
+    let grid = gizmo_terrain::TerrainGrid::new(
+        cols,
+        rows,
+        gizmo_math::Vec2::new(width / (cols - 1) as f32, depth / (rows - 1) as f32),
+    )
+    .ok()?;
+    gizmo_terrain::HeightField::from_samples(grid, heights.iter().map(|h| h * max_height).collect())
+        .ok()
 }

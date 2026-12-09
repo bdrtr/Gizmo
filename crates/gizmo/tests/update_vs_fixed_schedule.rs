@@ -249,8 +249,10 @@ fn the_headless_runtime_accepts_a_plugin_in_a_windowed_build() {
     // world it registered into is the headless app's own.
     let mut app = app;
     let e = app.world.spawn();
-    app.world
-        .add_component(e, gizmo::systems::lifetime::DespawnAfter { remaining: 0.05 });
+    app.world.add_component(
+        e,
+        gizmo::systems::lifetime::DespawnAfter { remaining: 0.05 },
+    );
 
     // Two fixed steps at 1/60 s spend the 0.05 s lifetime and the entity is gone.
     for _ in 0..4 {

@@ -36,11 +36,21 @@ impl GroundPaint {
     /// [`TerrainError::Layers`] for no layer or more than [`MAX_GROUND_LAYERS`].
     pub fn new(grid: TerrainGrid, layers: u32) -> Result<Self, TerrainError> {
         if layers == 0 || layers > MAX_GROUND_LAYERS {
-            return Err(TerrainError::Layers { requested: layers, max: MAX_GROUND_LAYERS });
+            return Err(TerrainError::Layers {
+                requested: layers,
+                max: MAX_GROUND_LAYERS,
+            });
         }
         let mut weights = vec![0.0; grid.sample_count() * layers as usize];
-        weights.iter_mut().step_by(layers as usize).for_each(|w| *w = 1.0);
-        Ok(Self { grid, layers, weights })
+        weights
+            .iter_mut()
+            .step_by(layers as usize)
+            .for_each(|w| *w = 1.0);
+        Ok(Self {
+            grid,
+            layers,
+            weights,
+        })
     }
 
     /// The grid the weights are on.
@@ -76,7 +86,9 @@ impl GroundPaint {
     pub fn weight_at(&self, x: f32, z: f32, layer: u32) -> f32 {
         self.check(layer);
         let (cols, n) = (self.grid.cols() as usize, self.layers as usize);
-        self.grid.interpolate(x, z, |c, r| self.weights[(r as usize * cols + c as usize) * n + layer as usize])
+        self.grid.interpolate(x, z, |c, r| {
+            self.weights[(r as usize * cols + c as usize) * n + layer as usize]
+        })
     }
 
     /// Sets sample `(col, row)`'s weights to `weights` (one per layer; missing ones are 0), scaled
@@ -92,7 +104,13 @@ impl GroundPaint {
         let i = self.grid.index(col, row) * n;
         let sample = &mut self.weights[i..i + n];
         for (k, w) in sample.iter_mut().enumerate() {
-            *w = if sum > 0.0 { clean(weights.get(k).copied().unwrap_or(0.0)) / sum } else if k == 0 { 1.0 } else { 0.0 };
+            *w = if sum > 0.0 {
+                clean(weights.get(k).copied().unwrap_or(0.0)) / sum
+            } else if k == 0 {
+                1.0
+            } else {
+                0.0
+            };
         }
     }
 
@@ -139,7 +157,11 @@ impl GroundPaint {
         self.check(layer);
         for (c, r) in self.grid.all().samples() {
             let a = amount(self.grid.sample_xz(c, r));
-            let a = if a.is_finite() { a.clamp(0.0, 1.0) } else { 0.0 };
+            let a = if a.is_finite() {
+                a.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             if a > 0.0 {
                 self.paint_sample(c, r, layer, a);
             }
@@ -156,7 +178,11 @@ impl GroundPaint {
     }
 
     fn check(&self, layer: u32) {
-        assert!(layer < self.layers, "ground layer {layer} of a paint with {} layers", self.layers);
+        assert!(
+            layer < self.layers,
+            "ground layer {layer} of a paint with {} layers",
+            self.layers
+        );
     }
 }
 
@@ -190,13 +216,23 @@ impl Brush {
     /// A brush `radius` metres around `centre`, half hard, at full strength.
     #[must_use]
     pub fn circle(centre: Vec2, radius: f32) -> Self {
-        Self { shape: BrushShape::Circle(centre), radius, hardness: 0.5, strength: 1.0 }
+        Self {
+            shape: BrushShape::Circle(centre),
+            radius,
+            hardness: 0.5,
+            strength: 1.0,
+        }
     }
 
     /// A brush `radius` metres either side of the line through `points`, half hard, at full strength.
     #[must_use]
     pub fn path(points: impl Into<Vec<Vec2>>, radius: f32) -> Self {
-        Self { shape: BrushShape::Path(points.into()), radius, hardness: 0.5, strength: 1.0 }
+        Self {
+            shape: BrushShape::Path(points.into()),
+            radius,
+            hardness: 0.5,
+            strength: 1.0,
+        }
     }
 
     /// With this hardness.
@@ -221,7 +257,10 @@ impl Brush {
             BrushShape::Path(points) => match points.as_slice() {
                 [] => f32::INFINITY,
                 [only] => p.distance(*only),
-                _ => points.windows(2).map(|s| distance_to_segment(p, s[0], s[1])).fold(f32::INFINITY, f32::min),
+                _ => points
+                    .windows(2)
+                    .map(|s| distance_to_segment(p, s[0], s[1]))
+                    .fold(f32::INFINITY, f32::min),
             },
         }
     }
@@ -253,7 +292,11 @@ impl Brush {
             BrushShape::Circle(c) => std::slice::from_ref(c),
             BrushShape::Path(p) => p,
         };
-        let (lo, hi) = points.iter().fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let (lo, hi) = points
+            .iter()
+            .fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(lo, hi), p| {
+                (lo.min(*p), hi.max(*p))
+            });
         (lo.x <= hi.x).then(|| (lo - Vec2::splat(self.radius), hi + Vec2::splat(self.radius)))
     }
 }
@@ -261,7 +304,11 @@ impl Brush {
 fn distance_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let ab = b - a;
     let len2 = ab.length_squared();
-    let t = if len2 > 0.0 { ((p - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let t = if len2 > 0.0 {
+        ((p - a).dot(ab) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     p.distance(a + ab * t)
 }
 
@@ -278,7 +325,10 @@ mod tests {
             let w = paint.weights(c, r);
             let sum: f32 = w.iter().sum();
             assert!((sum - 1.0).abs() < 1e-5, "({c}, {r}) sums to {sum}: {w:?}");
-            assert!(w.iter().all(|&x| (0.0..=1.0).contains(&x)), "({c}, {r}) has a weight off 0..1: {w:?}");
+            assert!(
+                w.iter().all(|&x| (0.0..=1.0).contains(&x)),
+                "({c}, {r}) has a weight off 0..1: {w:?}"
+            );
         }
     }
 
@@ -289,14 +339,33 @@ mod tests {
         let mut p = paint();
         sums_to_one(&p);
         p.brush(1, &Brush::circle(Vec2::new(3.0, -2.0), 6.0));
-        p.brush(2, &Brush::circle(Vec2::new(5.0, 0.0), 4.0).strength(0.6).hardness(0.0));
-        p.brush(4, &Brush::path(vec![Vec2::new(-20.0, -3.0), Vec2::new(0.0, 1.0), Vec2::new(18.0, 15.0)], 2.5));
+        p.brush(
+            2,
+            &Brush::circle(Vec2::new(5.0, 0.0), 4.0)
+                .strength(0.6)
+                .hardness(0.0),
+        );
+        p.brush(
+            4,
+            &Brush::path(
+                vec![
+                    Vec2::new(-20.0, -3.0),
+                    Vec2::new(0.0, 1.0),
+                    Vec2::new(18.0, 15.0),
+                ],
+                2.5,
+            ),
+        );
         p.paint_with(3, |q| (q.y - 10.0) / 5.0);
         p.set_weights(7, 7, &[3.0, 0.0, 1.0]);
         sums_to_one(&p);
         assert_eq!(p.weights(7, 7), &[0.75, 0.0, 0.25, 0.0, 0.0]);
         p.set_weights(8, 8, &[0.0, -1.0, f32::NAN]);
-        assert_eq!(p.weights(8, 8), &[1.0, 0.0, 0.0, 0.0, 0.0], "nothing usable is layer 0");
+        assert_eq!(
+            p.weights(8, 8),
+            &[1.0, 0.0, 0.0, 0.0, 0.0],
+            "nothing usable is layer 0"
+        );
     }
 
     /// **A brush outside its radius changes nothing**, to the bit; inside, the reported region holds
@@ -320,7 +389,11 @@ mod tests {
         }
         let (c, r) = (15, 27); // (-5, 7): inside the hard core
         assert_eq!(p.weights(c, r)[1], 1.0);
-        assert_eq!(p.brush(1, &Brush::circle(Vec2::new(90.0, 0.0), 3.0)), None, "off the field");
+        assert_eq!(
+            p.brush(1, &Brush::circle(Vec2::new(90.0, 0.0), 3.0)),
+            None,
+            "off the field"
+        );
     }
 
     /// The brush's amount falls monotonically from the core to nothing at its radius.
@@ -335,14 +408,30 @@ mod tests {
             last = a;
         }
         assert_eq!(brush.amount(Vec2::new(4.0, 0.0)), 0.0);
-        assert_eq!(Brush::circle(Vec2::ZERO, 0.0).amount(Vec2::ZERO), 0.0, "a brush of no size paints nothing");
+        assert_eq!(
+            Brush::circle(Vec2::ZERO, 0.0).amount(Vec2::ZERO),
+            0.0,
+            "a brush of no size paints nothing"
+        );
     }
 
     /// A path paints once along its length: its joint is no stronger than its middle.
     #[test]
     fn a_path_is_painted_once_along_its_length() {
         let mut p = GroundPaint::new(TerrainGrid::spanning(40.0, 40.0, 1.0).unwrap(), 2).unwrap();
-        p.brush(1, &Brush::path(vec![Vec2::new(-10.0, 0.0), Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0)], 3.0).strength(0.5).hardness(1.0));
+        p.brush(
+            1,
+            &Brush::path(
+                vec![
+                    Vec2::new(-10.0, 0.0),
+                    Vec2::new(0.0, 0.0),
+                    Vec2::new(10.0, 0.0),
+                ],
+                3.0,
+            )
+            .strength(0.5)
+            .hardness(1.0),
+        );
         assert_eq!(p.weights(20, 20)[1], 0.5, "the joint");
         assert_eq!(p.weights(15, 20)[1], 0.5, "the middle of a segment");
         assert_eq!(p.weights(34, 20)[1], 0.0, "past its end");
@@ -361,8 +450,20 @@ mod tests {
     #[test]
     fn a_paint_has_one_to_five_layers() {
         let grid = TerrainGrid::new(2, 2, Vec2::ONE).unwrap();
-        assert_eq!(GroundPaint::new(grid, 0), Err(TerrainError::Layers { requested: 0, max: 5 }));
-        assert_eq!(GroundPaint::new(grid, 6), Err(TerrainError::Layers { requested: 6, max: 5 }));
+        assert_eq!(
+            GroundPaint::new(grid, 0),
+            Err(TerrainError::Layers {
+                requested: 0,
+                max: 5
+            })
+        );
+        assert_eq!(
+            GroundPaint::new(grid, 6),
+            Err(TerrainError::Layers {
+                requested: 6,
+                max: 5
+            })
+        );
         let mut p = GroundPaint::new(grid, 3).unwrap();
         p.fill(2);
         assert_eq!(p.weights(1, 0), &[0.0, 0.0, 1.0]);

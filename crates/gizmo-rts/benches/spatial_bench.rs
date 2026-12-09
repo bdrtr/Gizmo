@@ -8,7 +8,14 @@ use gizmo_rts::PointGrid;
 
 fn one_step(c: &mut Criterion) {
     // Two armies of 300 interleaved on a 3 m lattice, 90 × 60 m.
-    let units: Vec<(u32, Vec3)> = (0..600u32).map(|i| (i, Vec3::new((i % 30) as f32 * 3.0, 0.0, (i / 30) as f32 * 3.0))).collect();
+    let units: Vec<(u32, Vec3)> = (0..600u32)
+        .map(|i| {
+            (
+                i,
+                Vec3::new((i % 30) as f32 * 3.0, 0.0, (i / 30) as f32 * 3.0),
+            )
+        })
+        .collect();
     let mut grid = PointGrid::new(10.0);
     c.bench_function("600 units: rebuild + nearest enemy within 10 m each", |b| {
         b.iter(|| {

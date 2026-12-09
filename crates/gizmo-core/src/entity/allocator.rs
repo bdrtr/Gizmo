@@ -264,7 +264,8 @@ impl Entities {
     pub fn birth(&self, entity: Entity) -> Option<u64> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let id = entity.id() as usize;
-        (id < state.generations.len() && state.generations[id] == entity.generation()).then(|| state.births[id])
+        (id < state.generations.len() && state.generations[id] == entity.generation())
+            .then(|| state.births[id])
     }
 }
 
@@ -283,13 +284,21 @@ mod tests {
         let c = entities.reserve_entity();
         let d = entities.reserve_entity();
         assert_eq!(c.id(), a.id(), "the freed id comes back");
-        assert!(c > d, "an Entity orders by its generation first: {c:?} after {d:?}");
-        let births: Vec<_> = [b, c, d].iter().map(|&e| entities.birth(e).expect("alive")).collect();
+        assert!(
+            c > d,
+            "an Entity orders by its generation first: {c:?} after {d:?}"
+        );
+        let births: Vec<_> = [b, c, d]
+            .iter()
+            .map(|&e| entities.birth(e).expect("alive"))
+            .collect();
         assert_eq!(births, [1, 2, 3]);
         assert_eq!(entities.birth(a), None, "retired");
         // A mirror's exact reservation is born in turn too.
         let mirrored = Entity::new(9, 4);
-        entities.reserve_exact(mirrored).expect("past the high-water mark");
+        entities
+            .reserve_exact(mirrored)
+            .expect("past the high-water mark");
         assert_eq!(entities.birth(mirrored), Some(4));
         entities.clear();
         assert_eq!(entities.birth(entities.reserve_entity()), Some(0));
@@ -310,7 +319,10 @@ mod tests {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             entities.reserve_entity();
         }));
-        assert!(result.is_err(), "ID tükendiğinde sarma yerine panik bekleniyordu");
+        assert!(
+            result.is_err(),
+            "ID tükendiğinde sarma yerine panik bekleniyordu"
+        );
     }
 
     #[test]

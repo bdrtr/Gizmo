@@ -311,20 +311,14 @@ fn update(world: &mut World, state: &mut WaterState, dt: f32, input: &gizmo::cor
         let pos = Vec3::new(2.5, 1.4, 12.0);
         let yaw = -std::f32::consts::FRAC_PI_2 - 0.16;
         let pitch = -0.30;
-        (
-            pos,
-            Camera::rotation_from(yaw, pitch),
-        )
+        (pos, Camera::rotation_from(yaw, pitch))
     } else {
         let h = world
             .query::<&Transform>()
             .get(state.swimmer)
             .map(|t| t.position + Vec3::new(0.0, 0.7, 0.0))
             .unwrap_or(Vec3::new(0.0, 0.7, 8.0));
-        (
-            h,
-            Camera::rotation_from(state.cam_yaw, state.cam_pitch),
-        )
+        (h, Camera::rotation_from(state.cam_yaw, state.cam_pitch))
     };
 
     // HUD: kamera derinliği + su-altı durumu (render'daki su-altı tespitiyle aynı mantık).
@@ -337,10 +331,7 @@ fn update(world: &mut World, state: &mut WaterState, dt: f32, input: &gizmo::cor
         audio.update();
     }
     {
-        let mut q = world.query_mut::<(
-        &mut Transform,
-        &Camera,
-    )>();
+        let mut q = world.query_mut::<(&mut Transform, &Camera)>();
         for (mut t, _c) in q.iter_mut() {
             t.position = head;
             t.rotation = cam_rot;

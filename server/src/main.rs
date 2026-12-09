@@ -1,7 +1,9 @@
 use gizmo_core::system::Schedule;
 use gizmo_core::time::Time;
 use gizmo_core::world::World;
-use gizmo_net::client_server::protocol::{tick_is_newer, ClientMessage, PlayerInput, ServerChannel, ServerMessage, TransformData};
+use gizmo_net::client_server::protocol::{
+    tick_is_newer, ClientMessage, PlayerInput, ServerChannel, ServerMessage, TransformData,
+};
 use gizmo_net::client_server::server::NetworkServer;
 use std::collections::HashMap;
 
@@ -46,8 +48,12 @@ fn step(p: &mut Player, input: &PlayerInput) {
 /// position and velocity in one message — and keys `WorldStateUpdate` by client id, which is the
 /// shape `demo/src/bin/kovala.rs` plays on.
 pub fn server_network_system(world: &World, dt: f32) {
-    let Some(mut server) = world.get_resource_mut::<NetworkServer>() else { return };
-    let Some(mut st) = world.get_resource_mut::<ServerNetState>() else { return };
+    let Some(mut server) = world.get_resource_mut::<NetworkServer>() else {
+        return;
+    };
+    let Some(mut st) = world.get_resource_mut::<ServerNetState>() else {
+        return;
+    };
     server.update(dt as f64);
 
     let mut announcements = Vec::new();
@@ -70,7 +76,9 @@ pub fn server_network_system(world: &World, dt: f32) {
 
     for client_id in server.clients() {
         for message in server.receive(client_id) {
-            if let (ClientMessage::Input(input), Some(player)) = (message, st.players.get_mut(&client_id)) {
+            if let (ClientMessage::Input(input), Some(player)) =
+                (message, st.players.get_mut(&client_id))
+            {
                 step(player, &input);
                 // Wraparound-safe (mirrors ClientPredictor::reconcile): a plain `>` would freeze
                 // the ACK for ever once the client's tick wraps u32::MAX -> 0.
@@ -85,15 +93,37 @@ pub fn server_network_system(world: &World, dt: f32) {
         let _ = server.broadcast(ServerChannel::Reliable, message);
     }
     for (&client_id, p) in &st.players {
-        let _ = server.send(client_id, ServerChannel::Unreliable, &ServerMessage::PlayerState {
-            last_processed_input: p.last_processed_input,
-            position: p.position,
-            velocity: p.velocity,
-        });
+        let _ = server.send(
+            client_id,
+            ServerChannel::Unreliable,
+            &ServerMessage::PlayerState {
+                last_processed_input: p.last_processed_input,
+                position: p.position,
+                velocity: p.velocity,
+            },
+        );
     }
     st.tick = st.tick.wrapping_add(1);
-    let players = st.players.iter().map(|(&id, p)| (id, TransformData { position: p.position, rotation: [0.0, 0.0, 0.0, 1.0] })).collect();
-    let _ = server.broadcast(ServerChannel::Unreliable, &ServerMessage::WorldStateUpdate { server_tick: st.tick, players });
+    let players = st
+        .players
+        .iter()
+        .map(|(&id, p)| {
+            (
+                id,
+                TransformData {
+                    position: p.position,
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                },
+            )
+        })
+        .collect();
+    let _ = server.broadcast(
+        ServerChannel::Unreliable,
+        &ServerMessage::WorldStateUpdate {
+            server_tick: st.tick,
+            players,
+        },
+    );
     server.send_packets();
 }
 
@@ -104,8 +134,8 @@ fn main() {
     let mut schedule = Schedule::new();
 
     // 1. Ağ Sistemini Başlat
-    let network_server =
-        NetworkServer::new("0.0.0.0:4000").expect("Ağ sunucusu 0.0.0.0:4000 üzerinde başlatılamadı");
+    let network_server = NetworkServer::new("0.0.0.0:4000")
+        .expect("Ağ sunucusu 0.0.0.0:4000 üzerinde başlatılamadı");
     world.insert_resource(network_server);
     world.insert_resource(ServerNetState::default());
 
@@ -130,8 +160,7 @@ fn main() {
         // The tick is this loop's frame, and ending it is this loop's job: `Schedule::run` no
         // longer does it, because a schedule run is not a frame (a windowed frame runs two
         // schedules, one of them several times).
-        if let Some(mut profiler) =
-            world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+        if let Some(mut profiler) = world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
         {
             profiler.end_frame();
         }

@@ -46,10 +46,19 @@ impl std::fmt::Display for TerrainError {
             Self::TooFewSamples { cols, rows } => {
                 write!(f, "a terrain needs at least 2×2 samples to have a cell; this one has {cols}×{rows}")
             }
-            Self::CellSize { cell } => write!(f, "a terrain's cells must be a positive, finite size; asked for {cell}"),
-            Self::SampleCount { expected, got } => write!(f, "the terrain needs {expected} samples and was given {got}"),
+            Self::CellSize { cell } => write!(
+                f,
+                "a terrain's cells must be a positive, finite size; asked for {cell}"
+            ),
+            Self::SampleCount { expected, got } => write!(
+                f,
+                "the terrain needs {expected} samples and was given {got}"
+            ),
             Self::NotFinite { index } => write!(f, "terrain sample {index} is not a finite height"),
-            Self::Layers { requested, max } => write!(f, "ground paint has 1 to {max} layers; asked for {requested}"),
+            Self::Layers { requested, max } => write!(
+                f,
+                "ground paint has 1 to {max} layers; asked for {requested}"
+            ),
         }
     }
 }

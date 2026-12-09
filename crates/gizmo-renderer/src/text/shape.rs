@@ -18,7 +18,10 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ab_glyph::{Font as _, ScaleFont as _};
-use harfrust::{script, Direction, Feature, FontRef, Script, ShapeOptions, ShapePlan, ShaperData, Tag, UnicodeBuffer};
+use harfrust::{
+    script, Direction, Feature, FontRef, Script, ShapeOptions, ShapePlan, ShaperData, Tag,
+    UnicodeBuffer,
+};
 use unicode_bidi::{BidiInfo, Level};
 
 use super::{Faces, FontId, Styles};
@@ -36,7 +39,10 @@ pub(super) struct Shaping {
 impl Clone for Shaping {
     /// The same faces; the compiled plans are the copy's own to make again.
     fn clone(&self) -> Self {
-        Self { data: self.data.clone(), plans: Mutex::default() }
+        Self {
+            data: self.data.clone(),
+            plans: Mutex::default(),
+        }
     }
 }
 
@@ -46,7 +52,9 @@ type PlanKey = (u32, Option<Script>, u8);
 impl Shaping {
     /// Registers a face, or says it cannot be shaped.
     pub(super) fn add_face(&mut self, bytes: &[u8]) -> bool {
-        let Ok(font) = FontRef::from_index(bytes, 0) else { return false };
+        let Ok(font) = FontRef::from_index(bytes, 0) else {
+            return false;
+        };
         self.data.push(Arc::new(ShaperData::new(&font)));
         true
     }
@@ -80,12 +88,20 @@ pub(super) struct ShapedLine {
 /// A paragraph's base direction, for lines cut from it: a right-to-left paragraph stays one on a
 /// wrapped line that happens to start with a Latin word.
 pub(super) fn paragraph_level(paragraph: &str) -> Option<Level> {
-    BidiInfo::new(paragraph, None).paragraphs.first().map(|p| p.level)
+    BidiInfo::new(paragraph, None)
+        .paragraphs
+        .first()
+        .map(|p| p.level)
 }
 
 /// Shapes `line`, which holds no `\n` and starts at byte `line_start` of the text `styles` counts in.
 /// With `level` as `None` the line finds its own direction.
-pub(super) fn shape_line(styles: &Styles<'_>, line: &str, line_start: usize, level: Option<Level>) -> ShapedLine {
+pub(super) fn shape_line(
+    styles: &Styles<'_>,
+    line: &str,
+    line_start: usize,
+    level: Option<Level>,
+) -> ShapedLine {
     let mut out = ShapedLine::default();
     if styles.vertical {
         // Top to bottom has no levels to order: a column is read as it is stored.
@@ -99,7 +115,12 @@ pub(super) fn shape_line(styles: &Styles<'_>, line: &str, line_start: usize, lev
         return out;
     }
     let bidi = BidiInfo::new(line, level);
-    out.rtl = bidi.paragraphs.first().map(|p| p.level).or(level).is_some_and(|l| l.is_rtl());
+    out.rtl = bidi
+        .paragraphs
+        .first()
+        .map(|p| p.level)
+        .or(level)
+        .is_some_and(|l| l.is_rtl());
     for paragraph in &bidi.paragraphs {
         let (levels, runs) = bidi.visual_runs(paragraph, paragraph.range.clone());
         for run in runs {
@@ -118,10 +139,21 @@ pub(super) fn shape_line(styles: &Styles<'_>, line: &str, line_start: usize, lev
                 // line cuts the run, the box is cut with no room (`box-decoration-break: slice`).
                 let boxed = styles.boxed[item.style];
                 let span = styles.span_of(item.style, usize::MAX);
-                let (at_start, at_end) = (line_start + item.range.start == span.start, line_start + item.range.end == span.end);
-                let (left_edge, right_edge) = if rtl { (at_end, at_start) } else { (at_start, at_end) };
-                let opens = boxed.is_some() && items.get(i.wrapping_sub(1)).is_none_or(|p| p.style != item.style);
-                let closes = boxed.is_some() && items.get(i + 1).is_none_or(|n| n.style != item.style);
+                let (at_start, at_end) = (
+                    line_start + item.range.start == span.start,
+                    line_start + item.range.end == span.end,
+                );
+                let (left_edge, right_edge) = if rtl {
+                    (at_end, at_start)
+                } else {
+                    (at_start, at_end)
+                };
+                let opens = boxed.is_some()
+                    && items
+                        .get(i.wrapping_sub(1))
+                        .is_none_or(|p| p.style != item.style);
+                let closes =
+                    boxed.is_some() && items.get(i + 1).is_none_or(|n| n.style != item.style);
                 if let (true, Some((margin, inset))) = (opens, boxed) {
                     let x0 = out.width + if left_edge { margin } else { 0.0 };
                     out.width = x0 + if left_edge { inset } else { 0.0 };
@@ -173,7 +205,13 @@ fn itemize(faces: &Faces<'_>, style: usize, text: &str, run: Range<usize>) -> Ve
                 continue;
             }
         }
-        items.push(Item { range: start..end, style, font: faces.pick(c).0, script, sideways: false });
+        items.push(Item {
+            range: start..end,
+            style,
+            font: faces.pick(c).0,
+            script,
+            sideways: false,
+        });
     }
     items
 }
@@ -181,7 +219,10 @@ fn itemize(faces: &Faces<'_>, style: usize, text: &str, run: Range<usize>) -> Ve
 /// The runs [`itemize`] cuts all of `text` into.
 #[cfg(test)]
 pub(super) fn itemize_for_test(faces: &Faces<'_>, text: &str) -> Vec<Range<usize>> {
-    itemize(faces, 0, text, 0..text.len()).into_iter().map(|item| item.range).collect()
+    itemize(faces, 0, text, 0..text.len())
+        .into_iter()
+        .map(|item| item.range)
+        .collect()
 }
 
 /// The script of `c`, or `None` for the Common and Inherited characters that take their
@@ -238,10 +279,15 @@ pub(super) fn stands_upright_in_a_column(c: char) -> bool {
 fn shape_item(styles: &Styles<'_>, text: &str, item: &Item, rtl: bool, out: &mut ShapedLine) {
     let (faces, px) = (&styles.faces[item.style], styles.px[item.style]);
     let library = faces.library;
-    let (Some(face), Some(data)) = (library.face(item.font), library.shaping.data.get(item.font.0 as usize)) else {
+    let (Some(face), Some(data)) = (
+        library.face(item.font),
+        library.shaping.data.get(item.font.0 as usize),
+    ) else {
         return;
     };
-    let Ok(font) = FontRef::from_index(face.as_slice(), 0) else { return };
+    let Ok(font) = FontRef::from_index(face.as_slice(), 0) else {
+        return;
+    };
     let shaper = data.shaper(&font).build();
     let in_column = styles.vertical && !item.sideways;
     let (direction, key) = match (in_column, rtl) {
@@ -249,13 +295,32 @@ fn shape_item(styles: &Styles<'_>, text: &str, item: &Item, rtl: bool, out: &mut
         (false, true) => (Direction::RightToLeft, 1),
         (false, false) => (Direction::LeftToRight, 0),
     };
-    let no_ligatures = [Feature::new(Tag::new(b"liga"), 0, ..), Feature::new(Tag::new(b"clig"), 0, ..)];
-    let features: &[Feature] = if item.script == Some(script::LATIN) { &no_ligatures } else { &[] };
+    let no_ligatures = [
+        Feature::new(Tag::new(b"liga"), 0, ..),
+        Feature::new(Tag::new(b"clig"), 0, ..),
+    ];
+    let features: &[Feature] = if item.script == Some(script::LATIN) {
+        &no_ligatures
+    } else {
+        &[]
+    };
     let plan = {
-        let mut plans = library.shaping.plans.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut plans = library
+            .shaping
+            .plans
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         plans
             .entry((item.font.0, item.script, key))
-            .or_insert_with(|| Arc::new(ShapePlan::new(&shaper, direction, item.script, None, features)))
+            .or_insert_with(|| {
+                Arc::new(ShapePlan::new(
+                    &shaper,
+                    direction,
+                    item.script,
+                    None,
+                    features,
+                ))
+            })
             .clone()
     };
 
@@ -265,7 +330,10 @@ fn shape_item(styles: &Styles<'_>, text: &str, item: &Item, rtl: bool, out: &mut
     if let Some(script) = item.script {
         buffer.set_script(script);
     }
-    let shaped = shaper.shape(buffer, ShapeOptions::new().plan(Some(&plan)).features(features));
+    let shaped = shaper.shape(
+        buffer,
+        ShapeOptions::new().plan(Some(&plan)).features(features),
+    );
 
     // ab_glyph's scale, not px / units-per-em: `px` here means the face's ascent-to-descent height,
     // and the rasteriser draws every glyph at that scale.
@@ -279,11 +347,20 @@ fn shape_item(styles: &Styles<'_>, text: &str, item: &Item, rtl: bool, out: &mut
     for (n, (info, position)) in infos.iter().zip(shaped.glyph_positions()).enumerate() {
         // In a column the pen runs down `y` and `width` is how far it went; a shaper's `y` grows up.
         let (x, y) = if item.sideways {
-            (turned_baseline + position.y_offset as f32 * scale, out.width + position.x_offset as f32 * scale)
+            (
+                turned_baseline + position.y_offset as f32 * scale,
+                out.width + position.x_offset as f32 * scale,
+            )
         } else if styles.vertical {
-            (position.x_offset as f32 * scale, out.width - position.y_offset as f32 * scale)
+            (
+                position.x_offset as f32 * scale,
+                out.width - position.y_offset as f32 * scale,
+            )
         } else {
-            (out.width + position.x_offset as f32 * scale, -(position.y_offset as f32) * scale)
+            (
+                out.width + position.x_offset as f32 * scale,
+                -(position.y_offset as f32) * scale,
+            )
         };
         out.glyphs.push(ShapedGlyph {
             font: item.font,
@@ -300,7 +377,11 @@ fn shape_item(styles: &Styles<'_>, text: &str, item: &Item, rtl: bool, out: &mut
             position.x_advance as f32 * scale
         };
         // Letter spacing after each character: after the last glyph of each cluster.
-        if styles.spacing != 0.0 && infos.get(n + 1).is_none_or(|next| next.cluster != info.cluster) {
+        if styles.spacing != 0.0
+            && infos
+                .get(n + 1)
+                .is_none_or(|next| next.cluster != info.cluster)
+        {
             out.width += styles.spacing;
         }
     }

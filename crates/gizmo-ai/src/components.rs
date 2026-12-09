@@ -290,9 +290,14 @@ impl NavAgent {
     /// before for the same target: the agent searching again on its schedule for a place it could
     /// not reach — news once, not on every retry.
     pub(crate) fn set_route_failed(&mut self, failed: bool) -> bool {
-        let repeat = failed && self.route_failed && self.failed_target == self.recalc.last_target_pos;
+        let repeat =
+            failed && self.route_failed && self.failed_target == self.recalc.last_target_pos;
         self.route_failed = failed;
-        self.failed_target = if failed { self.recalc.last_target_pos } else { None };
+        self.failed_target = if failed {
+            self.recalc.last_target_pos
+        } else {
+            None
+        };
         repeat
     }
 
@@ -561,11 +566,20 @@ mod tests {
         let mut agent = NavAgent::default();
         agent.recalc.last_target_pos = Some(Vec3::new(1.0, 0.0, 0.0));
         assert!(!agent.set_route_failed(true), "the first failure is news");
-        assert!(agent.set_route_failed(true), "the same target again is a retry");
+        assert!(
+            agent.set_route_failed(true),
+            "the same target again is a retry"
+        );
         agent.recalc.last_target_pos = Some(Vec3::new(5.0, 0.0, 0.0));
-        assert!(!agent.set_route_failed(true), "a new target that fails is news");
+        assert!(
+            !agent.set_route_failed(true),
+            "a new target that fails is news"
+        );
         agent.set_route_failed(false);
-        assert!(!agent.set_route_failed(true), "a failure after a found route is news");
+        assert!(
+            !agent.set_route_failed(true),
+            "a failure after a found route is news"
+        );
         assert!(agent.route_failed());
     }
 
@@ -609,7 +623,11 @@ mod scene_serde_tests {
     fn a_saved_agent_keeps_its_tuning_and_forgets_where_it_was() {
         let mut agent = NavAgent::new(3.5, 12.0, 0.75);
         agent.set_target(Vec3::new(4.0, 0.0, -9.0));
-        agent.set_path(vec![Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0), Vec3::new(2.0, 0.0, 0.0)]);
+        agent.set_path(vec![
+            Vec3::ZERO,
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(2.0, 0.0, 0.0),
+        ]);
         agent.advance();
         agent.state = NavAgentState::Moving;
         agent.stuck_timer = 1.9;
@@ -623,7 +641,11 @@ mod scene_serde_tests {
         assert_eq!(loaded.arrival_radius, 0.75);
         assert_eq!(loaded.target, Some(Vec3::new(4.0, 0.0, -9.0)));
 
-        assert_eq!(loaded.path_len(), 0, "the route is a moment, not a property");
+        assert_eq!(
+            loaded.path_len(),
+            0,
+            "the route is a moment, not a property"
+        );
         assert_eq!(loaded.path_index(), 0);
         assert_eq!(loaded.state, NavAgentState::Idle);
         assert_eq!(loaded.stuck_timer, 0.0);
@@ -638,7 +660,10 @@ mod scene_serde_tests {
         let loaded: NavAgent = serde_json::from_str(&json).unwrap();
         assert_eq!(loaded.recalc.interval, NavAgent::default().recalc.interval);
         assert!(loaded.recalc.interval > 0.0, "0.0 is 'replan every update'");
-        assert_eq!(loaded.recalc.timer, 0.0, "and the first update plans at once");
+        assert_eq!(
+            loaded.recalc.timer, 0.0,
+            "and the first update plans at once"
+        );
     }
 
     /// A scene written before any of this loads: every skipped field has a default, so the file

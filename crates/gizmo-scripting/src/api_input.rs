@@ -9,33 +9,32 @@ use mlua::prelude::*;
 /// Registers the input API functions with Lua.
 pub fn register_input_api(lua: &Lua) -> Result<(), LuaError> {
     crate::api_table::register_protected(lua, "input", |input_table| {
+        // Placeholder fonksiyonlar - her frame update_input_api ile güncellenir
+        input_table.raw_set("_keys", lua.create_table()?)?;
+        input_table.raw_set("_just_keys", lua.create_table()?)?;
+        input_table.raw_set("_mouse_x", 0.0f32)?;
+        input_table.raw_set("_mouse_y", 0.0f32)?;
+        input_table.raw_set("_mouse_dx", 0.0f32)?;
+        input_table.raw_set("_mouse_dy", 0.0f32)?;
+        input_table.raw_set("_mouse_left", false)?;
+        input_table.raw_set("_mouse_right", false)?;
+        input_table.raw_set("_mouse_middle", false)?;
 
-    // Placeholder fonksiyonlar - her frame update_input_api ile güncellenir
-    input_table.raw_set("_keys", lua.create_table()?)?;
-    input_table.raw_set("_just_keys", lua.create_table()?)?;
-    input_table.raw_set("_mouse_x", 0.0f32)?;
-    input_table.raw_set("_mouse_y", 0.0f32)?;
-    input_table.raw_set("_mouse_dx", 0.0f32)?;
-    input_table.raw_set("_mouse_dy", 0.0f32)?;
-    input_table.raw_set("_mouse_left", false)?;
-    input_table.raw_set("_mouse_right", false)?;
-    input_table.raw_set("_mouse_middle", false)?;
+        // The name → key-code table comes from `gizmo_core::input::NAMED_KEYS`, not from a copy
+        // written here. The copy this replaces held USB HID usage codes (`w = 17`, `space = 44`)
+        // while the engine stores winit `KeyCode` discriminants, so EVERY entry was wrong — and
+        // `down`/`right` held each other's codes, which meant a script reading the arrow keys moved
+        // the player right when they pressed down. `gizmo-app` carries the test that proves the
+        // table, because it is the crate that can see the enum.
+        let key_map = lua.create_table()?;
+        for (name, code) in gizmo_core::input::NAMED_KEYS {
+            key_map.set(*name, *code)?;
+        }
+        input_table.raw_set("_key_map", key_map)?;
 
-    // The name → key-code table comes from `gizmo_core::input::NAMED_KEYS`, not from a copy
-    // written here. The copy this replaces held USB HID usage codes (`w = 17`, `space = 44`)
-    // while the engine stores winit `KeyCode` discriminants, so EVERY entry was wrong — and
-    // `down`/`right` held each other's codes, which meant a script reading the arrow keys moved
-    // the player right when they pressed down. `gizmo-app` carries the test that proves the
-    // table, because it is the crate that can see the enum.
-    let key_map = lua.create_table()?;
-    for (name, code) in gizmo_core::input::NAMED_KEYS {
-        key_map.set(*name, *code)?;
-    }
-    input_table.raw_set("_key_map", key_map)?;
-
-    // Lua helper fonksiyonlarını tanımla
-    lua.load(
-        r#"
+        // Lua helper fonksiyonlarını tanımla
+        lua.load(
+            r#"
         function input.is_pressed(key_name)
             local code = input._key_map[string.lower(key_name)]
             if code and input._keys[code] then
@@ -215,7 +214,8 @@ mod tests {
         let table = |names: &[&str]| {
             let t = lua.create_table().unwrap();
             for n in names {
-                t.raw_set(code_from_name(n).expect("known key"), true).unwrap();
+                t.raw_set(code_from_name(n).expect("known key"), true)
+                    .unwrap();
             }
             t
         };
@@ -400,10 +400,19 @@ mod tests {
         let lua = Lua::new();
         register_input_api(&lua).unwrap();
         let t = crate::api_table::raw(&lua, "input").unwrap();
-        for (k, v) in [("_mouse_x", 120.0f32), ("_mouse_y", 45.0), ("_mouse_dx", -3.0), ("_mouse_dy", 7.0)] {
+        for (k, v) in [
+            ("_mouse_x", 120.0f32),
+            ("_mouse_y", 45.0),
+            ("_mouse_dx", -3.0),
+            ("_mouse_dy", 7.0),
+        ] {
             t.raw_set(k, v).unwrap();
         }
-        for (k, v) in [("_mouse_left", true), ("_mouse_right", false), ("_mouse_middle", true)] {
+        for (k, v) in [
+            ("_mouse_left", true),
+            ("_mouse_right", false),
+            ("_mouse_middle", true),
+        ] {
             t.raw_set(k, v).unwrap();
         }
         lua.load(

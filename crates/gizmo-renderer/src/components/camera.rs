@@ -146,11 +146,21 @@ pub struct Viewport {
 
 impl Viewport {
     /// The whole target.
-    pub const FULL: Self = Self { x: 0.0, y: 0.0, width: 1.0, height: 1.0 };
+    pub const FULL: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        width: 1.0,
+        height: 1.0,
+    };
 
     /// A rectangle from its top-left corner and size, all fractions of the target.
     pub const fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
-        Self { x, y, width, height }
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     /// The left half — player one of a side-by-side split.
@@ -215,12 +225,7 @@ impl Camera {
     /// Corrected rather than rejected because these come from scene files and editor fields as
     /// often as from code, and a camera that renders nothing is a harder thing to diagnose than
     /// one that renders slightly wrong.
-    pub fn new(
-        mut fov: f32,
-        mut near: f32,
-        mut far: f32,
-        primary: bool,
-    ) -> Self {
+    pub fn new(mut fov: f32, mut near: f32, mut far: f32, primary: bool) -> Self {
         fov = fov.max(0.001);
         near = near.max(0.001);
         far = far.max(near + 0.1);
@@ -306,7 +311,11 @@ impl Camera {
     #[must_use]
     pub fn view(position: Vec3, rotation: Quat) -> gizmo_math::Mat4 {
         let rotation = rotation.normalize();
-        gizmo_math::Mat4::look_at_rh(position, position + Self::front(rotation), rotation * Vec3::Y)
+        gizmo_math::Mat4::look_at_rh(
+            position,
+            position + Self::front(rotation),
+            rotation * Vec3::Y,
+        )
     }
 
     /// The direction a camera turned by `rotation` looks: `rotation · −Z`.
@@ -328,7 +337,10 @@ impl Camera {
     /// [`right_from`](Self::right_from)`(yaw)`; pitch is kept just short of vertical.
     #[must_use]
     pub fn rotation_from(yaw: f32, pitch: f32) -> Quat {
-        let pitch = pitch.clamp(-std::f32::consts::FRAC_PI_2 + 0.001, std::f32::consts::FRAC_PI_2 - 0.001);
+        let pitch = pitch.clamp(
+            -std::f32::consts::FRAC_PI_2 + 0.001,
+            std::f32::consts::FRAC_PI_2 - 0.001,
+        );
         Quat::from_rotation_y(-yaw - std::f32::consts::FRAC_PI_2) * Quat::from_rotation_x(pitch)
     }
 
@@ -336,7 +348,8 @@ impl Camera {
     /// the two are the same point. Straight up or down keeps the yaw of `−Z`.
     #[must_use]
     pub fn looking_at(position: Vec3, target: Vec3) -> Option<Quat> {
-        let (yaw, pitch) = Self::yaw_pitch_from_forward(target - position, -std::f32::consts::FRAC_PI_2)?;
+        let (yaw, pitch) =
+            Self::yaw_pitch_from_forward(target - position, -std::f32::consts::FRAC_PI_2)?;
         Some(Self::rotation_from(yaw, pitch))
     }
 
@@ -427,7 +440,8 @@ impl Camera {
         let (w, h) = (viewport.0.max(1.0), viewport.1.max(1.0));
         // Pixel → NDC: x∈[-1,1] rightward, y∈[-1,1] UPward (flip the top-left screen y).
         let ndc = gizmo_math::Vec2::new((screen.0 / w) * 2.0 - 1.0, 1.0 - (screen.1 / h) * 2.0);
-        let view_proj_inv = (self.get_projection(w / h) * Self::view(world_pos, rotation)).inverse();
+        let view_proj_inv =
+            (self.get_projection(w / h) * Self::view(world_pos, rotation)).inverse();
         gizmo_math::Ray::from_ndc(ndc, view_proj_inv)
     }
 
@@ -438,7 +452,13 @@ impl Camera {
     /// `None` when the point is behind the camera (or on its plane), where no pixel shows it. A
     /// point in front but outside the view gets a pixel outside `0..viewport`, which is what an
     /// off-screen marker wants; test the bounds for "is it on screen".
-    pub fn world_to_screen(&self, point: Vec3, viewport: (f32, f32), world_pos: Vec3, rotation: Quat) -> Option<(f32, f32)> {
+    pub fn world_to_screen(
+        &self,
+        point: Vec3,
+        viewport: (f32, f32),
+        world_pos: Vec3,
+        rotation: Quat,
+    ) -> Option<(f32, f32)> {
         let (w, h) = (viewport.0.max(1.0), viewport.1.max(1.0));
         let clip = self.get_projection(w / h) * Self::view(world_pos, rotation) * point.extend(1.0);
         if clip.w <= 1e-6 {
@@ -485,7 +505,10 @@ pub struct CameraTargetDesc {
 /// target's size, and a description with no target (a scene just opened) gets a new texture of it.
 pub fn sync_camera_targets(world: &mut gizmo_core::World, renderer: &crate::Renderer) {
     use gizmo_core::Entity;
-    let (missing, stale): (Vec<(Entity, CameraTargetDesc)>, Vec<(Entity, CameraTargetDesc)>) = {
+    let (missing, stale): (
+        Vec<(Entity, CameraTargetDesc)>,
+        Vec<(Entity, CameraTargetDesc)>,
+    ) = {
         let targets = world.query::<&CameraTarget>();
         let descs = world.query::<&CameraTargetDesc>();
         let missing = world
@@ -524,7 +547,11 @@ impl CameraTarget {
     pub fn new(gpu: &crate::GpuContext, width: u32, height: u32) -> Self {
         let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("camera_target"),
-            size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -535,7 +562,10 @@ impl CameraTarget {
             view_formats: gpu.output_view_formats(),
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        Self { texture: std::sync::Arc::new(texture), view: std::sync::Arc::new(view) }
+        Self {
+            texture: std::sync::Arc::new(texture),
+            view: std::sync::Arc::new(view),
+        }
     }
 
     /// The texture the camera draws into.
@@ -570,7 +600,9 @@ impl CameraTarget {
 /// facade: an inspector panel editing "the scene's" camera has to mean the same camera the frame
 /// renders from, or the panel is editing something the player will never look through.
 pub fn active_camera(world: &gizmo_core::World) -> Option<gizmo_core::Entity> {
-    let cameras = world.query_filtered::<(gizmo_core::Entity, &Camera), gizmo_core::query::Without<CameraTarget>>();
+    let cameras = world
+        .query_filtered::<(gizmo_core::Entity, &Camera), gizmo_core::query::Without<CameraTarget>>(
+        );
     cameras
         .iter()
         .find(|(_, c)| c.primary)
@@ -589,9 +621,16 @@ mod tests {
         let pos = Vec3::new(0.0, 0.0, 10.0);
         // Centre pixel of a 200x100 viewport → NDC (0,0) → ray along the camera front.
         let ray = cam.screen_to_ray((100.0, 50.0), (200.0, 100.0), pos, Quat::IDENTITY);
-        assert!((ray.direction.z - (-1.0)).abs() < 1e-4, "centre ray looks -Z, got {:?}", ray.direction);
+        assert!(
+            (ray.direction.z - (-1.0)).abs() < 1e-4,
+            "centre ray looks -Z, got {:?}",
+            ray.direction
+        );
         assert!(ray.direction.x.abs() < 1e-4 && ray.direction.y.abs() < 1e-4);
-        assert!((ray.direction.length() - 1.0).abs() < 1e-5, "direction normalized");
+        assert!(
+            (ray.direction.length() - 1.0).abs() < 1e-5,
+            "direction normalized"
+        );
     }
 
     #[test]
@@ -600,9 +639,17 @@ mod tests {
         let pos = Vec3::new(0.0, 0.0, 10.0);
         // Right of centre → ray tilts +X; below centre (larger screen-y) → ray tilts -Y.
         let right = cam.screen_to_ray((150.0, 50.0), (200.0, 100.0), pos, Quat::IDENTITY);
-        assert!(right.direction.x > 0.05, "right pixel tilts +X, got {:?}", right.direction);
+        assert!(
+            right.direction.x > 0.05,
+            "right pixel tilts +X, got {:?}",
+            right.direction
+        );
         let down = cam.screen_to_ray((100.0, 90.0), (200.0, 100.0), pos, Quat::IDENTITY);
-        assert!(down.direction.y < -0.05, "lower pixel tilts -Y, got {:?}", down.direction);
+        assert!(
+            down.direction.y < -0.05,
+            "lower pixel tilts -Y, got {:?}",
+            down.direction
+        );
     }
 
     #[test]
@@ -611,7 +658,11 @@ mod tests {
         let cam = Camera::new(-1.0, -1.0, -5.0, true);
         assert!(cam.fov >= 0.001);
         assert!(cam.near >= 0.001);
-        assert!(cam.far >= cam.near + 0.1, "far must sit past near, got {}", cam.far);
+        assert!(
+            cam.far >= cam.near + 0.1,
+            "far must sit past near, got {}",
+            cam.far
+        );
     }
 
     /// The rotation a yaw/pitch controller writes aims where `forward_from` says, keeps its right
@@ -619,20 +670,44 @@ mod tests {
     /// rotation gives is the view the old yaw/pitch fields gave.
     #[test]
     fn rotation_from_aims_like_the_angles_and_reads_back() {
-        for (yaw, pitch) in [(0.0, 0.0), (-std::f32::consts::FRAC_PI_2, 0.0), (0.7, 0.3), (2.9, -1.2), (-2.0, 1.4)] {
+        for (yaw, pitch) in [
+            (0.0, 0.0),
+            (-std::f32::consts::FRAC_PI_2, 0.0),
+            (0.7, 0.3),
+            (2.9, -1.2),
+            (-2.0, 1.4),
+        ] {
             let r = Camera::rotation_from(yaw, pitch);
             let f = Camera::forward_from(yaw, pitch);
-            assert!((Camera::front(r) - f).length() < 1e-5, "front at {yaw},{pitch}: {:?} vs {f:?}", Camera::front(r));
-            assert!((Camera::right(r) - Camera::right_from(yaw)).length() < 1e-5, "right at {yaw},{pitch}");
+            assert!(
+                (Camera::front(r) - f).length() < 1e-5,
+                "front at {yaw},{pitch}: {:?} vs {f:?}",
+                Camera::front(r)
+            );
+            assert!(
+                (Camera::right(r) - Camera::right_from(yaw)).length() < 1e-5,
+                "right at {yaw},{pitch}"
+            );
             let (y2, p2) = Camera::yaw_pitch_of(r);
-            assert!((Camera::forward_from(y2, p2) - f).length() < 1e-4, "round trip at {yaw},{pitch}: {y2},{p2}");
+            assert!(
+                (Camera::forward_from(y2, p2) - f).length() < 1e-4,
+                "round trip at {yaw},{pitch}: {y2},{p2}"
+            );
             // The old `get_view`: look_at along forward_from with up = right × front.
-            let old = gizmo_math::Mat4::look_at_rh(Vec3::ONE, Vec3::ONE + f, Camera::right_from(yaw).cross(f));
+            let old = gizmo_math::Mat4::look_at_rh(
+                Vec3::ONE,
+                Vec3::ONE + f,
+                Camera::right_from(yaw).cross(f),
+            );
             let new = Camera::view(Vec3::ONE, r);
             assert!(old.abs_diff_eq(new, 1e-5), "view at {yaw},{pitch}");
         }
         assert!(Camera::rotation_from(0.0, 0.0).y.is_finite());
-        assert!(Camera::rotation_from(-std::f32::consts::FRAC_PI_2, 0.0).angle_between(Quat::IDENTITY) < 1e-3, "yaw −90° is unrotated");
+        assert!(
+            Camera::rotation_from(-std::f32::consts::FRAC_PI_2, 0.0).angle_between(Quat::IDENTITY)
+                < 1e-3,
+            "yaw −90° is unrotated"
+        );
     }
 
     /// `looking_at` aims at the target, straight down keeps a usable rotation, and no direction is
@@ -640,9 +715,16 @@ mod tests {
     #[test]
     fn looking_at_aims_at_the_target() {
         let at = Vec3::new(1.0, 2.0, 3.0);
-        for target in [Vec3::ZERO, Vec3::new(5.0, 2.0, 3.0), Vec3::new(1.0, -10.0, 3.0)] {
+        for target in [
+            Vec3::ZERO,
+            Vec3::new(5.0, 2.0, 3.0),
+            Vec3::new(1.0, -10.0, 3.0),
+        ] {
             let r = Camera::looking_at(at, target).unwrap();
-            assert!((Camera::front(r) - (target - at).normalize()).length() < 1e-2, "{target:?}");
+            assert!(
+                (Camera::front(r) - (target - at).normalize()).length() < 1e-2,
+                "{target:?}"
+            );
             assert!(Camera::right(r).y.abs() < 1e-5, "no roll");
         }
         assert!(Camera::looking_at(at, at).is_none());
@@ -656,7 +738,11 @@ mod tests {
         assert!((f.length() - 1.0).abs() < 1e-5, "forward not unit: {f:?}");
         assert!((r.length() - 1.0).abs() < 1e-5, "right not unit: {r:?}");
         assert!(r.y.abs() < 1e-6, "right must stay horizontal: {r:?}");
-        assert!(f.dot(r).abs() < 1e-5, "right ⟂ forward expected, dot={}", f.dot(r));
+        assert!(
+            f.dot(r).abs() < 1e-5,
+            "right ⟂ forward expected, dot={}",
+            f.dot(r)
+        );
     }
 
     #[test]
@@ -678,7 +764,10 @@ mod tests {
         match cam.projection {
             ProjectionMode::Orthographic { height } => {
                 let expected = 2.0 * 10.0 * (cam.fov * 0.5).tan();
-                assert!((height - expected).abs() < 1e-3, "height {height} vs {expected}");
+                assert!(
+                    (height - expected).abs() < 1e-3,
+                    "height {height} vs {expected}"
+                );
             }
             _ => panic!("expected orthographic after first toggle"),
         }
@@ -693,7 +782,11 @@ mod tests {
     #[test]
     fn projections_are_finite_in_both_modes() {
         let mut cam = Camera::new(std::f32::consts::FRAC_PI_2, 0.1, 100.0, true);
-        assert!(cam.get_projection(1.777).to_cols_array().iter().all(|v| v.is_finite()));
+        assert!(cam
+            .get_projection(1.777)
+            .to_cols_array()
+            .iter()
+            .all(|v| v.is_finite()));
 
         cam.toggle_projection(10.0); // the distance the ortho height is derived from
         let ortho = cam.get_projection(1.777);
@@ -708,23 +801,41 @@ mod tests {
     /// window — the tall one is the case plain `Orthographic { height }` cuts the sides off.
     #[test]
     fn orthographic_fit_shows_the_whole_box_in_any_window_shape() {
-        let mode = ProjectionMode::OrthographicFit { width: 30.0, height: 16.0 };
+        let mode = ProjectionMode::OrthographicFit {
+            width: 30.0,
+            height: 16.0,
+        };
         for aspect in [16.0 / 9.0, 1.0, 948.0 / 1028.0, 0.3] {
             let e = mode.view_extent(aspect).unwrap();
-            assert!(e.x >= 30.0 - 1e-3 && e.y >= 16.0 - 1e-3, "aspect {aspect}: {e:?}");
-            assert!((e.x / e.y - aspect).abs() < 1e-4, "keeps the window's shape");
+            assert!(
+                e.x >= 30.0 - 1e-3 && e.y >= 16.0 - 1e-3,
+                "aspect {aspect}: {e:?}"
+            );
+            assert!(
+                (e.x / e.y - aspect).abs() < 1e-4,
+                "keeps the window's shape"
+            );
             // Tight on one axis: it does not show more than it has to.
-            assert!((e.x - 30.0).abs() < 1e-3 || (e.y - 16.0).abs() < 1e-3, "{e:?}");
+            assert!(
+                (e.x - 30.0).abs() < 1e-3 || (e.y - 16.0).abs() < 1e-3,
+                "{e:?}"
+            );
         }
         // The projection agrees with the extent: the box corner lands on the NDC edge or inside.
         let mut cam = Camera::new(1.0, 0.1, 100.0, true);
         cam.projection = mode;
         let tall = 948.0 / 1028.0;
         let p = cam.get_projection(tall) * gizmo_math::Vec4::new(15.0, 8.0, -1.0, 1.0);
-        assert!((p.x - 1.0).abs() < 1e-4, "the box's side is the window's side, got {}", p.x);
+        assert!(
+            (p.x - 1.0).abs() < 1e-4,
+            "the box's side is the window's side, got {}",
+            p.x
+        );
         assert!(p.y.abs() < 1.0);
         // Plain Orthographic in the same window loses it — the measured kule_yikici failure.
-        let plain = ProjectionMode::Orthographic { height: 16.0 }.view_extent(tall).unwrap();
+        let plain = ProjectionMode::Orthographic { height: 16.0 }
+            .view_extent(tall)
+            .unwrap();
         assert!(plain.x < 30.0);
         assert_eq!(ProjectionMode::Perspective.view_extent(1.0), None);
         assert!(mode.is_orthographic() && !ProjectionMode::Perspective.is_orthographic());
@@ -734,7 +845,10 @@ mod tests {
     #[test]
     fn orthographic_fit_toggles_and_serializes() {
         let mut cam = Camera::new(1.0, 0.1, 100.0, true);
-        cam.projection = ProjectionMode::OrthographicFit { width: 4.0, height: 3.0 };
+        cam.projection = ProjectionMode::OrthographicFit {
+            width: 4.0,
+            height: 3.0,
+        };
         let text = ron::to_string(&cam).unwrap();
         assert_eq!(ron::from_str::<Camera>(&text).unwrap(), cam);
         cam.toggle_projection(5.0);

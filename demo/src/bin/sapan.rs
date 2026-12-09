@@ -89,7 +89,10 @@ impl Plugin for Sapan {
             .insert_resource(Score::default())
             .insert_resource(Auto(self.auto))
             .add_systems(Startup, setup_level)
-            .add_systems(Update, (aim, fire.run_if(playing), score_and_waves, hud).chain());
+            .add_systems(
+                Update,
+                (aim, fire.run_if(playing), score_and_waves, hud).chain(),
+            );
     }
 }
 
@@ -117,7 +120,8 @@ fn setup_level(mut commands: Commands) {
         MeshRenderer::new(),
     ));
     commands.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.95, 0.88), 1.7, LightRole::Sun),
     ));
@@ -166,10 +170,19 @@ fn spawn_wave(world: &mut World, wave: u32) {
 }
 
 /// Nişan: elle A/D ile çevrilir; otomatik pilot en yakın ayaktaki sandığı seçer.
-fn aim(input: Res<Input>, auto: Res<Auto>, mut launcher: ResMut<Launcher>, targets: Query<(&Transform, &Target)>, time: Res<Time>) {
+fn aim(
+    input: Res<Input>,
+    auto: Res<Auto>,
+    mut launcher: ResMut<Launcher>,
+    targets: Query<(&Transform, &Target)>,
+    time: Res<Time>,
+) {
     let dt = time.dt();
     if auto.0 {
-        let standing = targets.iter().filter(|(t, target)| t.position.distance(target.home) < KNOCKED).map(|(t, _)| t.position);
+        let standing = targets
+            .iter()
+            .filter(|(t, target)| t.position.distance(target.home) < KNOCKED)
+            .map(|(t, _)| t.position);
         launcher.aim_at = standing.min_by(|a, b| a.length().total_cmp(&b.length()));
         if let Some(at) = launcher.aim_at {
             launcher.yaw = at.x.atan2(-at.z);
@@ -182,16 +195,31 @@ fn aim(input: Res<Input>, auto: Res<Auto>, mut launcher: ResMut<Launcher>, targe
 }
 
 /// Atış: bekleme süresi dolunca (otomatik pilot kendi, oyuncu SPACE ile) nişanın yönüne bir top.
-fn fire(mut commands: Commands, input: Res<Input>, auto: Res<Auto>, time: Res<Time>, mut launcher: ResMut<Launcher>, mut score: ResMut<Score>) {
+fn fire(
+    mut commands: Commands,
+    input: Res<Input>,
+    auto: Res<Auto>,
+    time: Res<Time>,
+    mut launcher: ResMut<Launcher>,
+    mut score: ResMut<Score>,
+) {
     launcher.cooldown -= time.dt();
-    let wants = if auto.0 { launcher.aim_at.is_some() } else { input.is_key_pressed(KeyCode::Space as u32) };
+    let wants = if auto.0 {
+        launcher.aim_at.is_some()
+    } else {
+        input.is_key_pressed(KeyCode::Space as u32)
+    };
     if launcher.cooldown > 0.0 || !wants {
         return;
     }
     launcher.cooldown = COOLDOWN;
     let from = Vec3::new(0.0, 1.0, 0.0);
     // Hedef: otomatik pilotunki, ya da nişan yönünde 8 m ötede bir sandık yüksekliği.
-    let to = launcher.aim_at.unwrap_or(Vec3::new(launcher.yaw.sin() * 8.0, 1.5, -launcher.yaw.cos() * 8.0));
+    let to = launcher.aim_at.unwrap_or(Vec3::new(
+        launcher.yaw.sin() * 8.0,
+        1.5,
+        -launcher.yaw.cos() * 8.0,
+    ));
     let flat = Vec3::new(to.x - from.x, 0.0, to.z - from.z);
     let time_of_flight = (flat.length() / FLIGHT_SPEED).max(0.05);
     let rise = (to.y - from.y + 0.5 * GRAVITY * time_of_flight * time_of_flight) / time_of_flight;
@@ -226,11 +254,17 @@ fn score_and_waves(world: &mut World) {
     for e in &knocked {
         world.despawn(*e);
     }
-    let Some(mut score) = world.remove_resource::<Score>() else { return };
+    let Some(mut score) = world.remove_resource::<Score>() else {
+        return;
+    };
     score.knocked += knocked.len() as u32;
     if standing == 0 && !score.won {
         // Kaideler de gider: sonraki dalga başka yerde.
-        let pedestals: Vec<Entity> = world.query::<(Entity, &Pedestal)>().iter().map(|(e, _)| e).collect();
+        let pedestals: Vec<Entity> = world
+            .query::<(Entity, &Pedestal)>()
+            .iter()
+            .map(|(e, _)| e)
+            .collect();
         for e in pedestals {
             world.despawn(e);
         }
@@ -248,7 +282,10 @@ fn hud(score: Res<Score>, mut texts: Query<&mut Text, With<Hud>>) {
     let line = if score.won {
         format!("Bitti! {} atışta {} sandık", score.shots, score.knocked)
     } else {
-        format!("dalga {}/{}   devrilen {}   atış {}\nA D: nişan   SPACE: at", score.wave, WAVES, score.knocked, score.shots)
+        format!(
+            "dalga {}/{}   devrilen {}   atış {}\nA D: nişan   SPACE: at",
+            score.wave, WAVES, score.knocked, score.shots
+        )
     };
     for mut t in texts.iter_mut() {
         if t.content != line {
@@ -264,11 +301,19 @@ fn main() {
     App::<SimpleSceneState>::new("Gizmo Engine - Sapan", 1280, 720)
         .with_simple_scene(|scene, _state| {
             let font = scene.renderer.load_system_font().unwrap_or_else(|_| {
-                scene.renderer.load_font(gizmo::renderer::text::synthetic::synthetic_face()).expect("sentetik yüz")
+                scene
+                    .renderer
+                    .load_font(gizmo::renderer::text::synthetic::synthetic_face())
+                    .expect("sentetik yüz")
             });
-            scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)), Hud));
+            scene.world.spawn_bundle((
+                Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),
+                Hud,
+            ));
         })
-        .add_plugin(Sapan { auto: std::env::var_os("SAPAN_OTO").is_some() })
+        .add_plugin(Sapan {
+            auto: std::env::var_os("SAPAN_OTO").is_some(),
+        })
         .add_plugin(PhysicsPlugin::default())
         .add_plugin(LifetimePlugin)
         .run()

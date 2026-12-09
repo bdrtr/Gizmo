@@ -203,7 +203,6 @@ fn aabb_contains(outer: &Aabb, inner: &Aabb) -> bool {
 
 const NULL: usize = usize::MAX;
 
-
 // god-file Tier 3 round-2 bölmesi: BVH ağacı ve spatial-hash ayrı alt-modüllerde
 mod aabb_tree;
 mod spatial_hash;
@@ -266,23 +265,47 @@ mod tests {
             seed as f32 / u32::MAX as f32
         };
         let boxes: Vec<(BodyHandle, Aabb)> = (1..=3000)
-            .map(|i| (make_entity(i), make_aabb(next() * 10.0, next() * 10.0, next() * 10.0, 0.15 + next() * 0.15)))
+            .map(|i| {
+                (
+                    make_entity(i),
+                    make_aabb(
+                        next() * 10.0,
+                        next() * 10.0,
+                        next() * 10.0,
+                        0.15 + next() * 0.15,
+                    ),
+                )
+            })
             .collect();
         for &(e, aabb) in &boxes {
             tree.insert(e, aabb);
         }
-        let mut found: Vec<(u32, u32)> = tree.query_pairs().iter().map(|(a, b)| (a.id(), b.id())).collect();
+        let mut found: Vec<(u32, u32)> = tree
+            .query_pairs()
+            .iter()
+            .map(|(a, b)| (a.id(), b.id()))
+            .collect();
         found.sort_unstable();
         let mut expected = Vec::new();
         for (i, (ea, a)) in boxes.iter().enumerate() {
             for (eb, b) in &boxes[i + 1..] {
-                if a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y && a.min.z <= b.max.z && b.min.z <= a.max.z {
+                if a.min.x <= b.max.x
+                    && b.min.x <= a.max.x
+                    && a.min.y <= b.max.y
+                    && b.min.y <= a.max.y
+                    && a.min.z <= b.max.z
+                    && b.min.z <= a.max.z
+                {
                     expected.push((ea.id().min(eb.id()), ea.id().max(eb.id())));
                 }
             }
         }
         expected.sort_unstable();
-        assert!(expected.len() > 1000, "the boxes must overlap a good deal: {}", expected.len());
+        assert!(
+            expected.len() > 1000,
+            "the boxes must overlap a good deal: {}",
+            expected.len()
+        );
         assert_eq!(found, expected);
     }
 
@@ -416,12 +439,18 @@ mod tests {
             v
         };
         let expected = sorted(
-            one.query_pairs().into_iter().filter(|(a, b)| !(statics.contains(&a.id()) && statics.contains(&b.id()))).collect(),
+            one.query_pairs()
+                .into_iter()
+                .filter(|(a, b)| !(statics.contains(&a.id()) && statics.contains(&b.id())))
+                .collect(),
         );
         assert!(!expected.is_empty(), "premise: the movers overlap statics");
         assert_eq!(sorted(two.query_pairs()), expected);
         assert_eq!(two.entity_count(), 400);
-        assert_eq!(two.query_aabb(make_aabb(0.0, 0.0, 0.0, 0.5)).len(), one.query_aabb(&make_aabb(0.0, 0.0, 0.0, 0.5)).len());
+        assert_eq!(
+            two.query_aabb(make_aabb(0.0, 0.0, 0.0, 0.5)).len(),
+            one.query_aabb(&make_aabb(0.0, 0.0, 0.0, 0.5)).len()
+        );
     }
 
     /// **A body is in one tree at a time.** Made static, it leaves the moving tree; made to move
@@ -506,18 +535,18 @@ mod tests {
         // could be turned strict without it noticing; each was tried. The six touching boxes
         // below are one per comparison, and each was verified to fail on its own.
         let cases = [
-            boxed([1.0, 0.0, 0.0], [2.0, 1.0, 1.0]),    // touches target.max.x
-            boxed([-1.0, 0.0, 0.0], [0.0, 1.0, 1.0]),   // touches target.min.x
-            boxed([0.0, 1.0, 0.0], [1.0, 2.0, 1.0]),    // touches target.max.y
-            boxed([0.0, -1.0, 0.0], [1.0, 0.0, 1.0]),   // touches target.min.y
-            boxed([0.0, 0.0, 1.0], [1.0, 1.0, 2.0]),    // touches target.max.z
-            boxed([0.0, 0.0, -1.0], [1.0, 1.0, 0.0]),   // touches target.min.z
-            boxed([0.5, 0.5, 0.5], [2.0, 2.0, 2.0]),    // overlapping
-            boxed([2.0, 0.0, 0.0], [3.0, 1.0, 1.0]),    // clear miss on X
-            boxed([0.2, 0.2, 0.2], [0.8, 0.8, 0.8]),    // fully contained
+            boxed([1.0, 0.0, 0.0], [2.0, 1.0, 1.0]), // touches target.max.x
+            boxed([-1.0, 0.0, 0.0], [0.0, 1.0, 1.0]), // touches target.min.x
+            boxed([0.0, 1.0, 0.0], [1.0, 2.0, 1.0]), // touches target.max.y
+            boxed([0.0, -1.0, 0.0], [1.0, 0.0, 1.0]), // touches target.min.y
+            boxed([0.0, 0.0, 1.0], [1.0, 1.0, 2.0]), // touches target.max.z
+            boxed([0.0, 0.0, -1.0], [1.0, 1.0, 0.0]), // touches target.min.z
+            boxed([0.5, 0.5, 0.5], [2.0, 2.0, 2.0]), // overlapping
+            boxed([2.0, 0.0, 0.0], [3.0, 1.0, 1.0]), // clear miss on X
+            boxed([0.2, 0.2, 0.2], [0.8, 0.8, 0.8]), // fully contained
             boxed([-5.0, -5.0, -5.0], [5.0, 5.0, 5.0]), // fully containing
-            boxed([0.0, 0.0, 5.0], [1.0, 1.0, 6.0]),    // overlaps X and Y, misses Z
-            Aabb::empty(),                              // the ±infinity sentinel
+            boxed([0.0, 0.0, 5.0], [1.0, 1.0, 6.0]), // overlaps X and Y, misses Z
+            Aabb::empty(),                           // the ±infinity sentinel
         ];
 
         for chunk in cases.chunks(4) {

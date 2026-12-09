@@ -47,7 +47,8 @@ impl World {
             let mut visited = std::collections::HashSet::new();
 
             for row in 0..arch_len {
-                let parent_entity_id = self.archetype_index.archetypes[arch_idx].entities()[row].id();
+                let parent_entity_id =
+                    self.archetype_index.archetypes[arch_idx].entities()[row].id();
 
                 if visited.contains(&parent_entity_id) {
                     continue;
@@ -59,12 +60,20 @@ impl World {
                     // expression, so the fetch cannot outlive it; the sort holds no other view of
                     // `Children` while it reads one.
                     let fetch = unsafe {
-                        <&crate::component::Children as crate::query::FetchComponent>::fetch_raw(self, &self.archetype_index.archetypes[arch_idx], self.tick)
+                        <&crate::component::Children as crate::query::FetchComponent>::fetch_raw(
+                            self,
+                            &self.archetype_index.archetypes[arch_idx],
+                            self.tick,
+                        )
                     };
                     // SAFETY: `row` is the parent's live row in the archetype `f` was built
                     // from, which is what `get_item` requires.
                     fetch.map(|f| unsafe {
-                        <&crate::component::Children as crate::query::FetchComponent>::get_item(f, row, parent_entity_id)
+                        <&crate::component::Children as crate::query::FetchComponent>::get_item(
+                            f,
+                            row,
+                            parent_entity_id,
+                        )
                     })
                 };
 

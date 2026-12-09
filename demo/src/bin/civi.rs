@@ -20,7 +20,9 @@ use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 
 const PHYSICS_HZ: u32 = 240;
 const BALLS: usize = 24;
@@ -67,16 +69,26 @@ fn inner_wall() -> f32 {
 }
 
 fn build_board(world: &mut World) {
-    let frame = gizmo::physics::grid_collider(COLS, ROWS, Vec2::splat(CELL), DEPTH, solid).expect("çerçevenin katı hücreleri var");
-    world.spawn_bundle((Transform::new(grid_origin()), GlobalTransform::default(), frame));
+    let frame = gizmo::physics::grid_collider(COLS, ROWS, Vec2::splat(CELL), DEPTH, solid)
+        .expect("çerçevenin katı hücreleri var");
+    world.spawn_bundle((
+        Transform::new(grid_origin()),
+        GlobalTransform::default(),
+        frame,
+    ));
     // Görünüş: her katı hücre bir küp.
     let wood = Vec4::new(0.55, 0.38, 0.22, 1.0);
     for y in 0..ROWS {
         for x in 0..COLS {
             if solid(x, y) {
-                let centre = grid_origin() + Vec3::new((x as f32 + 0.5) * CELL, -(y as f32 + 0.5) * CELL, 0.0);
+                let centre = grid_origin()
+                    + Vec3::new((x as f32 + 0.5) * CELL, -(y as f32 + 0.5) * CELL, 0.0);
                 world.spawn_bundle((
-                    Transform::new(centre).with_scale(Vec3::new(CELL / 2.0, CELL / 2.0, DEPTH / 2.0)),
+                    Transform::new(centre).with_scale(Vec3::new(
+                        CELL / 2.0,
+                        CELL / 2.0,
+                        DEPTH / 2.0,
+                    )),
                     GlobalTransform::default(),
                     MeshSource("standard_cube".into()),
                     MaterialDesc::new().with_pbr(wood, 0.7, 0.0),
@@ -100,7 +112,11 @@ fn build_board(world: &mut World) {
                 continue;
             }
             world.spawn_bundle((
-                Transform::new(Vec3::new(x, y, 0.0)).with_scale(Vec3::new(PEG_R, PEG_R, DEPTH / 2.0)),
+                Transform::new(Vec3::new(x, y, 0.0)).with_scale(Vec3::new(
+                    PEG_R,
+                    PEG_R,
+                    DEPTH / 2.0,
+                )),
                 GlobalTransform::default(),
                 MeshSource("standard_cube".into()),
                 MaterialDesc::new().with_pbr(brass, 0.3, 0.8),
@@ -117,14 +133,22 @@ fn build_board(world: &mut World) {
         world.spawn_bundle((
             Transform::new(Vec3::new(wall, floor_top() + y, 0.0)),
             GlobalTransform::default(),
-            Collider::polygon_2d(&[Vec2::new(0.0, -0.4), Vec2::new(tip, 0.0), Vec2::new(0.0, 0.4)], DEPTH),
+            Collider::polygon_2d(
+                &[
+                    Vec2::new(0.0, -0.4),
+                    Vec2::new(tip, 0.0),
+                    Vec2::new(0.0, 0.4),
+                ],
+                DEPTH,
+            ),
         ));
     }
 }
 
 fn setup(world: &mut World, font: FontId) -> Game {
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.3) * Quat::from_rotation_x(-0.6)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.3) * Quat::from_rotation_x(-0.6)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 3.0, LightRole::Sun),
     ));
@@ -136,12 +160,26 @@ fn setup(world: &mut World, font: FontId) -> Game {
         ..Default::default()
     });
     build_board(world);
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-    Game { physics: FixedPhysics::new(PHYSICS_HZ), released: 0, next_release: 0.0, clock: 0.0, hud }
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    Game {
+        physics: FixedPhysics::new(PHYSICS_HZ),
+        released: 0,
+        next_release: 0.0,
+        clock: 0.0,
+        hud,
+    }
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     game.clock += dt;
     if game.released < BALLS && game.clock >= game.next_release {
         // Ortanın çevresinde, topdan topa değişen bir yerden.
@@ -150,7 +188,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &In
             Transform::new(Vec3::new(x, floor_top() + 10.6, 0.0)).with_scale(Vec3::splat(BALL_R)),
             GlobalTransform::default(),
             MeshSource("sphere".into()),
-            MaterialDesc::new().with_pbr(Vec4::new(0.2, 0.5 + 0.02 * game.released as f32, 0.9, 1.0), 0.25, 0.2),
+            MaterialDesc::new().with_pbr(
+                Vec4::new(0.2, 0.5 + 0.02 * game.released as f32, 0.9, 1.0),
+                0.25,
+                0.2,
+            ),
             MeshRenderer::new(),
             RigidBody::new(0.1, true).planar_xy(),
             Velocity::default(),
@@ -164,7 +206,10 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, _input: &In
     sync_transforms(world);
     let counts = bin_counts(world);
     if let Some(mut text) = world.query_mut::<&mut Text>().get_mut(game.hud) {
-        text.content = format!("Top: {} / {}   Hazneler: {:?}", game.released, BALLS, counts);
+        text.content = format!(
+            "Top: {} / {}   Hazneler: {:?}",
+            game.released, BALLS, counts
+        );
     }
     world.insert_resource(game);
 }
@@ -213,13 +258,21 @@ fn self_test() -> bool {
             }
         }
         let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
-        if game.released == BALLS && still == BALLS && bin_counts(&run.world).iter().sum::<usize>() == BALLS {
+        if game.released == BALLS
+            && still == BALLS
+            && bin_counts(&run.world).iter().sum::<usize>() == BALLS
+        {
             settled = true;
             break;
         }
     }
     let counts = bin_counts(&run.world);
-    let lost = run.world.query::<(&Transform, &Ball)>().iter().filter(|(t, _)| t.position.y < floor_top() - 0.5 || t.position.x.abs() > inner_wall()).count();
+    let lost = run
+        .world
+        .query::<(&Transform, &Ball)>()
+        .iter()
+        .filter(|(t, _)| t.position.y < floor_top() - 0.5 || t.position.x.abs() > inner_wall())
+        .count();
     let ok = settled && lost == 0 && off_plane < 1e-3 && off_axis < 1e-3;
     println!(
         "civi --test: {BALLS} top, hazneler {counts:?}, kaybolan {lost}, düzlemden en çok z {off_plane:.2e}, düzlem dışı dönüş {off_axis:.2e}, {:.0} s → {}",

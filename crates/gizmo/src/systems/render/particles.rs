@@ -39,9 +39,9 @@
 //! here writes simulation state either way, so this was never a contract violation — only an
 //! avoidable inconsistency.
 
-use gizmo_core::Entity;
 use crate::renderer::components::ParticleEmitter;
 use crate::renderer::gpu_particles::GpuParticle;
+use gizmo_core::Entity;
 use gizmo_core::World;
 use gizmo_math::Vec3;
 use gizmo_physics_core::components::Transform;
@@ -74,7 +74,10 @@ impl ParticleSpawns {
     fn new(particles: Vec<GpuParticle>) -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        Self { batch: NEXT.fetch_add(1, Ordering::Relaxed), particles }
+        Self {
+            batch: NEXT.fetch_add(1, Ordering::Relaxed),
+            particles,
+        }
     }
 
     /// This frame's new particles, in emitter order.
@@ -102,14 +105,21 @@ pub fn step_particle_emitters(world: &mut World, dt: f32) {
         world
             .query::<(Entity, &ParticleEmitter)>()
             .iter()
-            .map(|(entity, _)| (entity, transforms.get(entity).map(|t| (t.position, t.rotation))))
+            .map(|(entity, _)| {
+                (
+                    entity,
+                    transforms.get(entity).map(|t| (t.position, t.rotation)),
+                )
+            })
             .collect()
     };
     let mut spawned = Vec::new();
     if !placed.is_empty() {
         // Seeded from the frame so successive frames differ, and mixed with the entity below so
         // two emitters in the same frame do not emit in lockstep.
-        let frame = world.get_resource::<gizmo_core::time::Time>().map_or(0, |t| t.frame());
+        let frame = world
+            .get_resource::<gizmo_core::time::Time>()
+            .map_or(0, |t| t.frame());
         let mut emitters = world.query_mut::<&mut ParticleEmitter>();
         for (id, place) in placed {
             let Some(mut emitter) = emitters.get_mut(id) else {
@@ -166,7 +176,9 @@ pub(crate) fn add_fracture_dust(world: &mut World) {
     if dust.is_empty() {
         return;
     }
-    let spawns = world.get_resource_mut::<ParticleSpawns>().map(|mut s| s.particles.extend_from_slice(&dust));
+    let spawns = world
+        .get_resource_mut::<ParticleSpawns>()
+        .map(|mut s| s.particles.extend_from_slice(&dust));
     if spawns.is_none() {
         world.insert_resource(ParticleSpawns::new(dust));
     }
@@ -240,22 +252,39 @@ mod tests {
         world.insert_resource(PhysicsWorld::new());
         step_particle_emitters(&mut world, 1.0 / 60.0);
         add_fracture_dust(&mut world);
-        let quiet = world.get_resource::<ParticleSpawns>().map(|s| (s.batch(), s.particles().len()));
-        assert_eq!(quiet.map(|q| q.1), Some(7), "a frame with no fracture added dust");
+        let quiet = world
+            .get_resource::<ParticleSpawns>()
+            .map(|s| (s.batch(), s.particles().len()));
+        assert_eq!(
+            quiet.map(|q| q.1),
+            Some(7),
+            "a frame with no fracture added dust"
+        );
 
-        world.get_resource_mut::<PhysicsWorld>().unwrap().fracture_events.push(gizmo_physics_core::FractureEvent {
-            entity: gizmo_physics_core::BodyHandle::INVALID,
-            impact_point: Vec3::new(1.0, 2.0, 3.0),
-            impact_force: 1500.0,
-        });
+        world
+            .get_resource_mut::<PhysicsWorld>()
+            .unwrap()
+            .fracture_events
+            .push(gizmo_physics_core::FractureEvent {
+                entity: gizmo_physics_core::BodyHandle::INVALID,
+                impact_point: Vec3::new(1.0, 2.0, 3.0),
+                impact_force: 1500.0,
+            });
         step_particle_emitters(&mut world, 1.0 / 60.0);
         let batch = world.get_resource::<ParticleSpawns>().map(|s| s.batch());
         add_fracture_dust(&mut world);
         let spawns = world.get_resource::<ParticleSpawns>().unwrap();
-        assert_eq!(Some(spawns.batch()), batch, "the dust started a batch of its own");
+        assert_eq!(
+            Some(spawns.batch()),
+            batch,
+            "the dust started a batch of its own"
+        );
         // The one-shot is spent; 1500 × 0.1 = 150 particles of dust, all at the impact point.
         assert_eq!(spawns.particles().len(), 150);
-        assert!(spawns.particles().iter().all(|p| p.position == [1.0, 2.0, 3.0]));
+        assert!(spawns
+            .particles()
+            .iter()
+            .all(|p| p.position == [1.0, 2.0, 3.0]));
     }
 
     /// A one-shot emitter puts its whole burst out on its first frame and nothing after; a rate
@@ -272,8 +301,18 @@ mod tests {
         assert!(out.is_empty(), "a one-shot emitter emitted again");
 
         let mut stream = ParticleEmitter::with_rate(60.0).with_burst(10);
-        emit(&mut stream, Vec3::new(1.0, 2.0, 3.0), 1.0 / 60.0, &mut rng, &mut out);
-        assert_eq!(out.len(), 11, "ten from the burst and one from a frame at 60 a second");
+        emit(
+            &mut stream,
+            Vec3::new(1.0, 2.0, 3.0),
+            1.0 / 60.0,
+            &mut rng,
+            &mut out,
+        );
+        assert_eq!(
+            out.len(),
+            11,
+            "ten from the burst and one from a frame at 60 a second"
+        );
         assert!(out.iter().all(|p| p.position == [1.0, 2.0, 3.0]));
         out.clear();
         stream.burst(5000);

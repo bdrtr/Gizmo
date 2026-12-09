@@ -156,7 +156,13 @@ fn build_index(items: &[Item]) -> RenderAabbTree {
 /// Assert both draw sets match, and additionally that they match *per cascade* — a union over
 /// cascades could mask a per-cascade error, and a mesh reaching the wrong cascade's shadow map
 /// is a real artifact.
-fn assert_sets_match(items: &[Item], tree: &RenderAabbTree, cam: &Frustum, cascades: &[Frustum], ctx: &str) {
+fn assert_sets_match(
+    items: &[Item],
+    tree: &RenderAabbTree,
+    cam: &Frustum,
+    cascades: &[Frustum],
+    ctx: &str,
+) {
     let (lin_cam, lin_shadow) = linear_draw_sets(items, cam, cascades);
     let (idx_cam, idx_shadow) = indexed_draw_sets(items, tree, cam, cascades);
     assert_eq!(lin_cam, idx_cam, "{ctx}: camera-visible set differs");
@@ -199,7 +205,11 @@ fn random_items(rng: &mut Lcg, n: usize) -> Vec<Item> {
                 model: Mat4::from_scale_rotation_translation(
                     Vec3::splat(rng.f(0.5, 2.5)),
                     Quat::from_rotation_y(rng.f(0.0, std::f32::consts::TAU)),
-                    Vec3::new(rng.f(-400.0, 400.0), rng.f(-20.0, 60.0), rng.f(-400.0, 400.0)),
+                    Vec3::new(
+                        rng.f(-400.0, 400.0),
+                        rng.f(-20.0, 60.0),
+                        rng.f(-400.0, 400.0),
+                    ),
                 ),
                 material: match rng.below(8) {
                     0 => MaterialType::Unlit,
@@ -211,7 +221,11 @@ fn random_items(rng: &mut Lcg, n: usize) -> Vec<Item> {
                     _ => MaterialType::Pbr,
                 },
                 transparent: rng.below(6) == 0,
-                alpha: if rng.below(5) == 0 { rng.f(0.1, 0.98) } else { 1.0 },
+                alpha: if rng.below(5) == 0 {
+                    rng.f(0.1, 0.98)
+                } else {
+                    1.0
+                },
             }
         })
         .collect()
@@ -226,12 +240,26 @@ fn the_indexed_draw_set_equals_the_linear_draw_set() {
         let tree = build_index(&items);
 
         for shot in 0..6 {
-            let eye = Vec3::new(rng.f(-450.0, 450.0), rng.f(-30.0, 70.0), rng.f(-450.0, 450.0));
+            let eye = Vec3::new(
+                rng.f(-450.0, 450.0),
+                rng.f(-30.0, 70.0),
+                rng.f(-450.0, 450.0),
+            );
             let dir = Vec3::new(rng.f(-1.0, 1.0), rng.f(-0.6, 0.6), rng.f(-1.0, 1.0));
-            let dir = if dir.length_squared() < 1e-4 { Vec3::NEG_Z } else { dir.normalize() };
+            let dir = if dir.length_squared() < 1e-4 {
+                Vec3::NEG_Z
+            } else {
+                dir.normalize()
+            };
             let cam = frustum_at(eye, eye + dir, rng.f(50.0, 600.0));
             let cascades = real_cascades(eye, dir);
-            assert_sets_match(&items, &tree, &cam, &cascades, &format!("seed {seed} shot {shot}"));
+            assert_sets_match(
+                &items,
+                &tree,
+                &cam,
+                &cascades,
+                &format!("seed {seed} shot {shot}"),
+            );
         }
     }
 }
@@ -260,13 +288,37 @@ fn degenerate_placements_agree() {
     let unit = |h: f32| Aabb::new(Vec3::splat(-h), Vec3::splat(h));
     let mut items = vec![
         // Larger than the frustum, swallowing the camera.
-        Item { local: unit(5000.0), model: Mat4::IDENTITY, material: MaterialType::Pbr, transparent: false, alpha: 1.0 },
+        Item {
+            local: unit(5000.0),
+            model: Mat4::IDENTITY,
+            material: MaterialType::Pbr,
+            transparent: false,
+            alpha: 1.0,
+        },
         // A point.
-        Item { local: Aabb::new(Vec3::ZERO, Vec3::ZERO), model: Mat4::from_translation(Vec3::new(0.0, 0.0, -10.0)), material: MaterialType::Pbr, transparent: false, alpha: 1.0 },
+        Item {
+            local: Aabb::new(Vec3::ZERO, Vec3::ZERO),
+            model: Mat4::from_translation(Vec3::new(0.0, 0.0, -10.0)),
+            material: MaterialType::Pbr,
+            transparent: false,
+            alpha: 1.0,
+        },
         // A zero-thickness ground quad.
-        Item { local: Aabb::new(Vec3::new(-200.0, 0.0, -200.0), Vec3::new(200.0, 0.0, 200.0)), model: Mat4::IDENTITY, material: MaterialType::BakedLit, transparent: false, alpha: 1.0 },
+        Item {
+            local: Aabb::new(Vec3::new(-200.0, 0.0, -200.0), Vec3::new(200.0, 0.0, 200.0)),
+            model: Mat4::IDENTITY,
+            material: MaterialType::BakedLit,
+            transparent: false,
+            alpha: 1.0,
+        },
         // Far behind the camera.
-        Item { local: unit(2.0), model: Mat4::from_translation(Vec3::new(0.0, 0.0, 900.0)), material: MaterialType::Pbr, transparent: false, alpha: 1.0 },
+        Item {
+            local: unit(2.0),
+            model: Mat4::from_translation(Vec3::new(0.0, 0.0, 900.0)),
+            material: MaterialType::Pbr,
+            transparent: false,
+            alpha: 1.0,
+        },
     ];
 
     // A box whose face lands exactly on the far plane, and one exactly on the near plane.
@@ -327,7 +379,13 @@ fn an_entity_that_moved_since_the_index_was_built() {
     for it in items.iter_mut().take(30) {
         it.model = nudge * it.model;
     }
-    assert_sets_match(&items, &tree, &cam, &cascades, "sub-margin drift, index not refreshed");
+    assert_sets_match(
+        &items,
+        &tree,
+        &cam,
+        &cascades,
+        "sub-margin drift, index not refreshed",
+    );
 
     // (2) A large move. Refresh exactly the movers, as maintenance would, then compare.
     let jump = Mat4::from_translation(Vec3::new(-150.0, 0.0, -180.0));
@@ -337,7 +395,13 @@ fn an_entity_that_moved_since_the_index_was_built() {
     for (i, it) in items.iter().enumerate().take(30) {
         tree.insert(i as u32, it.world());
     }
-    assert_sets_match(&items, &tree, &cam, &cascades, "large move, index refreshed");
+    assert_sets_match(
+        &items,
+        &tree,
+        &cam,
+        &cascades,
+        "large move, index refreshed",
+    );
 
     // (3) And the contract, stated as a test: skip the refresh and the index CAN lose
     // geometry. This is not a bug in the tree — it is why maintenance is not optional.
@@ -376,7 +440,13 @@ fn an_entity_that_moved_since_the_index_was_built() {
 
     // …and one `insert` puts it back.
     tree.insert(hidden as u32, items[hidden].world());
-    assert_sets_match(&items, &tree, &cam, &cascades, "after the refresh that was missing");
+    assert_sets_match(
+        &items,
+        &tree,
+        &cam,
+        &cascades,
+        "after the refresh that was missing",
+    );
 }
 
 /// **A renderable the index never received must still be drawn.**
@@ -497,11 +567,26 @@ fn a_reused_key_gets_the_new_box_not_the_dead_ones() {
 fn a_camera_locked_backdrop_is_never_indexed_and_never_skipped() {
     let authored = Mat4::from_translation(Vec3::new(0.0, 0.0, -10.0));
     let items = vec![
-        Item { local: Aabb::new(Vec3::splat(-2.0), Vec3::splat(2.0)), model: authored, material: MaterialType::Backdrop, transparent: false, alpha: 1.0 },
-        Item { local: Aabb::new(Vec3::splat(-1.0), Vec3::splat(1.0)), model: Mat4::from_translation(Vec3::new(0.0, 0.0, -20.0)), material: MaterialType::Pbr, transparent: false, alpha: 1.0 },
+        Item {
+            local: Aabb::new(Vec3::splat(-2.0), Vec3::splat(2.0)),
+            model: authored,
+            material: MaterialType::Backdrop,
+            transparent: false,
+            alpha: 1.0,
+        },
+        Item {
+            local: Aabb::new(Vec3::splat(-1.0), Vec3::splat(1.0)),
+            model: Mat4::from_translation(Vec3::new(0.0, 0.0, -20.0)),
+            material: MaterialType::Pbr,
+            transparent: false,
+            alpha: 1.0,
+        },
     ];
     let tree = build_index(&items);
-    assert!(!tree.contains(0), "a camera-locked backdrop must not be in the index");
+    assert!(
+        !tree.contains(0),
+        "a camera-locked backdrop must not be in the index"
+    );
     assert!(tree.contains(1));
 
     // A camera 900 m from where the backdrop's authored matrix says it is — exactly the case
@@ -526,7 +611,11 @@ fn all_visible_and_none_visible_both_agree() {
     let items: Vec<Item> = (0..300)
         .map(|_| Item {
             local: Aabb::new(Vec3::splat(-1.0), Vec3::splat(1.0)),
-            model: Mat4::from_translation(Vec3::new(rng.f(-20.0, 20.0), rng.f(-10.0, 10.0), rng.f(-60.0, -40.0))),
+            model: Mat4::from_translation(Vec3::new(
+                rng.f(-20.0, 20.0),
+                rng.f(-10.0, 10.0),
+                rng.f(-60.0, -40.0),
+            )),
             material: MaterialType::Pbr,
             transparent: false,
             alpha: 1.0,
@@ -538,13 +627,20 @@ fn all_visible_and_none_visible_both_agree() {
     let cam_all = frustum_at(eye, Vec3::new(0.0, 0.0, -50.0), 2000.0);
     let cascades = real_cascades(eye, Vec3::NEG_Z);
     let (lin, _) = linear_draw_sets(&items, &cam_all, &cascades);
-    assert_eq!(lin.len(), 300, "premise: this camera sees the whole cluster");
+    assert_eq!(
+        lin.len(),
+        300,
+        "premise: this camera sees the whole cluster"
+    );
     assert_sets_match(&items, &tree, &cam_all, &cascades, "everything visible");
 
     let far_eye = Vec3::new(50_000.0, 0.0, 0.0);
     let cam_none = frustum_at(far_eye, far_eye + Vec3::X, 100.0);
     let far_cascades = real_cascades(far_eye, Vec3::X);
     let (lin_none, sh_none) = linear_draw_sets(&items, &cam_none, &far_cascades);
-    assert!(lin_none.is_empty() && sh_none.is_empty(), "premise: nothing is visible");
+    assert!(
+        lin_none.is_empty() && sh_none.is_empty(),
+        "premise: nothing is visible"
+    );
     assert_sets_match(&items, &tree, &cam_none, &far_cascades, "nothing visible");
 }

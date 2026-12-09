@@ -8,8 +8,8 @@
 //! Driven through the real ECS path (`physics_step_system`), like `analytical.rs`, because the
 //! question is what the solver ends up doing, not what one function returns.
 
-use gizmo_core::Entity;
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 use gizmo_math::{Quat, Vec3};
 use gizmo_physics_core::components::{CombineMode, PhysicsMaterial};
 use gizmo_physics_core::{Collider, Transform};

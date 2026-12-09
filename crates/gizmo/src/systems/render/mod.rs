@@ -1,4 +1,3 @@
-use gizmo_core::Entity;
 #[cfg(feature = "physics")]
 use super::physics::*;
 use crate::core::World;
@@ -8,6 +7,7 @@ use crate::renderer::{
     Renderer,
 };
 use bytemuck;
+use gizmo_core::Entity;
 use wgpu;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -22,7 +22,6 @@ pub struct WireframeConfig {
     pub color: Option<[f32; 3]>,
 }
 
-
 /// Draw the fluid's screen-space surface onto the lit HDR image — the particles the frame's step
 /// simulated ([`GpuFluidSystem::active_particles`](crate::renderer::gpu_fluid::GpuFluidSystem::active_particles),
 /// written by [`draw_ahead_of_views`]), nothing when it simulated none.
@@ -32,7 +31,10 @@ pub struct WireframeConfig {
 /// because the editor drew no fluid at all until 2026-08-19, and a second implementation is how that
 /// comes back.
 #[cfg(feature = "render")]
-pub fn record_fluid_surface(encoder: &mut wgpu::CommandEncoder, renderer: &crate::renderer::Renderer) {
+pub fn record_fluid_surface(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &crate::renderer::Renderer,
+) {
     let Some(fluid) = &renderer.gpu_fluid else {
         return;
     };
@@ -66,21 +68,32 @@ pub fn record_fluid_surface(encoder: &mut wgpu::CommandEncoder, renderer: &crate
 /// for a month. Later the copy drew the whole ring every frame, alive or not, where the game draws
 /// nothing while nothing is alive.
 #[cfg(feature = "render")]
-pub fn record_gpu_particles(encoder: &mut wgpu::CommandEncoder, renderer: &crate::renderer::Renderer) {
+pub fn record_gpu_particles(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &crate::renderer::Renderer,
+) {
     let Some(particles) = &renderer.gpu_particles else {
         return;
     };
     if particles.active_particles == 0 {
         return;
     }
-    let depth_bg = particles.create_depth_bind_group(&renderer.device, &renderer.depth_texture_view, renderer.scene.view_cluster_buffers(), &renderer.scene.cookies);
+    let depth_bg = particles.create_depth_bind_group(
+        &renderer.device,
+        &renderer.depth_texture_view,
+        renderer.scene.view_cluster_buffers(),
+        &renderer.scene.cookies,
+    );
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("Particle Soft Pass"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: &renderer.post.hdr_texture_view,
             depth_slice: None,
             resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
         })],
         depth_stencil_attachment: None,
         timestamp_writes: None,
@@ -220,19 +233,29 @@ fn jitter_projection(mut proj: crate::math::Mat4, jx: f32, jy: f32) -> crate::ma
 fn record_render_stats(renderer: &mut Renderer, items: &[batching::DrawItem], elapsed: f32) {
     use crate::renderer::components::RenderStats;
     let mut stats = RenderStats::default();
-    for item in items.iter().filter(|i| i.visible_in_camera && i.camera_count > 0) {
+    for item in items
+        .iter()
+        .filter(|i| i.visible_in_camera && i.camera_count > 0)
+    {
         stats.draw_calls += 1;
         stats.instances += item.camera_count;
         // Each instance's own range: a batch's instances may be different meshes sharing buffers.
-        let range = item.first_instance as usize..(item.first_instance + item.camera_count) as usize;
-        stats.triangles += item.ranges.get(range).map_or(0, |r| r.iter().map(|r| r.count / 3).sum());
+        let range =
+            item.first_instance as usize..(item.first_instance + item.camera_count) as usize;
+        stats.triangles += item
+            .ranges
+            .get(range)
+            .map_or(0, |r| r.iter().map(|r| r.count / 3).sum());
     }
     let previous = renderer
         .render_stats
         .map(|r| (r.gpu_allocated_bytes, r.gpu_sampled_at))
         .unwrap_or((None, f32::NEG_INFINITY));
     if elapsed - previous.1 >= 1.0 {
-        stats.gpu_allocated_bytes = renderer.device.generate_allocator_report().map(|r| r.total_allocated_bytes);
+        stats.gpu_allocated_bytes = renderer
+            .device
+            .generate_allocator_report()
+            .map(|r| r.total_allocated_bytes);
         stats.gpu_sampled_at = elapsed;
     } else {
         stats.gpu_allocated_bytes = previous.0;
@@ -306,7 +329,12 @@ pub fn draw_frame(
     let mut laps = Laps::start();
     // The GPU's times of frames it has finished, into the draw's laps (`gizmo_renderer::gpu_timer`).
     {
-        let Renderer { gpu_timer, device, draw_laps, .. } = &mut *renderer;
+        let Renderer {
+            gpu_timer,
+            device,
+            draw_laps,
+            ..
+        } = &mut *renderer;
         if let Some(timer) = gpu_timer.as_mut() {
             timer.collect(device, draw_laps);
         }
@@ -321,13 +349,19 @@ pub fn draw_frame(
         return;
     }
     let camera = crate::renderer::components::active_camera(world);
-    draw_ahead_of_views(world, renderer, SimulationDetail::NearestOf(&[camera_world_position(world, camera)]));
+    draw_ahead_of_views(
+        world,
+        renderer,
+        SimulationDetail::NearestOf(&[camera_world_position(world, camera)]),
+    );
     laps.draw_lap(renderer, "render.ahead");
     // The texture cameras were drawn first, each with its mirrors; the frame's own mirrors last, so
     // they are what the frame's view samples.
     capture_planar_reflections(world, renderer, camera, renderer_aspect(renderer));
     laps.draw_lap(renderer, "render.mirrors");
-    draw_camera_view(world, encoder, view, renderer, camera, true, None, true, None);
+    draw_camera_view(
+        world, encoder, view, renderer, camera, true, None, true, None,
+    );
     laps.draw_lap(renderer, "render.camera");
     end_gpu_frame(renderer, encoder);
 }
@@ -406,7 +440,9 @@ fn renderer_aspect(renderer: &Renderer) -> f32 {
 fn any_camera_has_a_viewport(world: &World) -> bool {
     use crate::core::query::Without;
     use crate::renderer::components::CameraTarget;
-    world.query_filtered::<(Entity, &Camera), Without<CameraTarget>>().iter()
+    world
+        .query_filtered::<(Entity, &Camera), Without<CameraTarget>>()
+        .iter()
         .any(|(_, c)| c.viewport.is_some())
 }
 
@@ -434,7 +470,14 @@ fn draw_camera_targets(world: &World, renderer: &mut Renderer) {
         .collect();
     targets.sort_by_key(|&(order, id, _)| (order, id));
     for (_, camera, target) in targets {
-        draw_camera_into(world, renderer, camera, target.view(), target.size(), ViewOptions::default());
+        draw_camera_into(
+            world,
+            renderer,
+            camera,
+            target.view(),
+            target.size(),
+            ViewOptions::default(),
+        );
     }
 }
 
@@ -463,10 +506,17 @@ pub fn draw_camera_into(
     options: ViewOptions,
 ) {
     // Its mirrors, captured for it, just before it.
-    capture_planar_reflections(world, renderer, Some(camera), width as f32 / height.max(1) as f32);
-    let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("camera_target"),
-    });
+    capture_planar_reflections(
+        world,
+        renderer,
+        Some(camera),
+        width as f32 / height.max(1) as f32,
+    );
+    let mut encoder = renderer
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("camera_target"),
+        });
     renderer.with_view_targets((width, height), |renderer| {
         renderer.with_view_history(Some(camera), |renderer| {
             // For this view's own draw only: its mirrors, captured above, are the game's.
@@ -575,9 +625,14 @@ impl ViewOptions {
 /// simulations are stepped at, which the nearest camera that draws sets.
 fn target_camera_positions(world: &World) -> Vec<Vec3> {
     use crate::renderer::components::CameraTarget;
-    let ids: Vec<Entity> =
-        world.query::<(Entity, &CameraTarget)>().iter().map(|(entity, _)| entity).collect();
-    ids.into_iter().map(|id| camera_world_position(world, Some(id))).collect()
+    let ids: Vec<Entity> = world
+        .query::<(Entity, &CameraTarget)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
+    ids.into_iter()
+        .map(|id| camera_world_position(world, Some(id)))
+        .collect()
 }
 
 /// **Split screen:** every camera with a [`viewport`](crate::renderer::components::Camera::viewport)
@@ -632,24 +687,46 @@ pub fn draw_viewports(
     // skipped: one small viewport anywhere and the main view went black.
     if !views.is_empty() {
         let main = crate::renderer::components::active_camera(world);
-        let full = main.and_then(|id| world.query::<&Camera>().get(id).filter(|c| c.viewport.is_none()).map(|c| (c.order, id)));
+        let full = main.and_then(|id| {
+            world
+                .query::<&Camera>()
+                .get(id)
+                .filter(|c| c.viewport.is_none())
+                .map(|c| (c.order, id))
+        });
         if let Some((order, id)) = full {
-            views.push((order, id, crate::renderer::components::Viewport::new(0.0, 0.0, 1.0, 1.0)));
+            views.push((
+                order,
+                id,
+                crate::renderer::components::Viewport::new(0.0, 0.0, 1.0, 1.0),
+            ));
         }
     }
     // A scene drawn below the frame's size (`Renderer::set_render_scale`) is a view of its own: drawn
     // into targets of that size and stretched over the whole frame, below the overlay.
     if views.is_empty() && renderer.scene_scale() < 1.0 {
         let main = crate::renderer::components::active_camera(world);
-        if let Some((order, id)) = main.and_then(|id| world.query::<&Camera>().get(id).map(|c| (c.order, id))) {
-            views.push((order, id, crate::renderer::components::Viewport::new(0.0, 0.0, 1.0, 1.0)));
+        if let Some((order, id)) =
+            main.and_then(|id| world.query::<&Camera>().get(id).map(|c| (c.order, id)))
+        {
+            views.push((
+                order,
+                id,
+                crate::renderer::components::Viewport::new(0.0, 0.0, 1.0, 1.0),
+            ));
         }
     }
     if views.is_empty() {
         let camera = crate::renderer::components::active_camera(world);
-        draw_ahead_of_views(world, renderer, SimulationDetail::NearestOf(&[camera_world_position(world, camera)]));
+        draw_ahead_of_views(
+            world,
+            renderer,
+            SimulationDetail::NearestOf(&[camera_world_position(world, camera)]),
+        );
         capture_planar_reflections(world, renderer, camera, renderer_aspect(renderer));
-        draw_camera_view(world, encoder, view, renderer, camera, true, None, true, None);
+        draw_camera_view(
+            world, encoder, view, renderer, camera, true, None, true, None,
+        );
         return;
     }
     views.sort_by_key(|&(order, id, _)| (order, id));
@@ -657,7 +734,10 @@ pub fn draw_viewports(
 
     // The probes, the GPU simulations stepped for every view and the texture cameras, each
     // submitted before the split's own views.
-    let positions: Vec<Vec3> = views.iter().map(|&(_, id, _)| camera_world_position(world, Some(id))).collect();
+    let positions: Vec<Vec3> = views
+        .iter()
+        .map(|&(_, id, _)| camera_world_position(world, Some(id)))
+        .collect();
     draw_ahead_of_views(world, renderer, SimulationDetail::NearestOf(&positions));
 
     // One view over the whole target — the frame drawn below its size (`Renderer::set_render_scale`) — needs
@@ -667,16 +747,38 @@ pub fn draw_viewports(
     // 618, 2026-11-30: `view.submit`).
     if let [(_, camera, viewport)] = views[..] {
         let region = viewport.to_pixels(size.width, size.height);
-        if region[0] <= 0.0 && region[1] <= 0.0 && region[2] >= size.width as f32 && region[3] >= size.height as f32 {
-            let simple = world.query::<&Camera>().get(camera).is_some_and(|c| c.detail == crate::renderer::components::CameraDetail::Simple);
+        if region[0] <= 0.0
+            && region[1] <= 0.0
+            && region[2] >= size.width as f32
+            && region[3] >= size.height as f32
+        {
+            let simple = world
+                .query::<&Camera>()
+                .get(camera)
+                .is_some_and(|c| c.detail == crate::renderer::components::CameraDetail::Simple);
             if !simple {
-                capture_planar_reflections(world, renderer, Some(camera), region[2] / region[3].max(1.0));
+                capture_planar_reflections(
+                    world,
+                    renderer,
+                    Some(camera),
+                    region[2] / region[3].max(1.0),
+                );
             }
             let shown = renderer.scene_size(rectangle_size(region));
             let own_size = shown != (renderer.size.width, renderer.size.height);
             renderer.with_view_targets(shown, |renderer| {
                 renderer.with_view_history(own_size.then_some(camera), |renderer| {
-                    draw_camera_view(world, encoder, view, renderer, Some(camera), true, Some(region), false, None);
+                    draw_camera_view(
+                        world,
+                        encoder,
+                        view,
+                        renderer,
+                        Some(camera),
+                        true,
+                        Some(region),
+                        false,
+                        None,
+                    );
                 });
             });
             renderer.record_overlay(encoder, view);
@@ -685,9 +787,11 @@ pub fn draw_viewports(
     }
 
     let new_encoder = |renderer: &Renderer| {
-        renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("split_screen_view"),
-        })
+        renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("split_screen_view"),
+            })
     };
     let mut frame = new_encoder(renderer);
     // The views write only their own rectangles; whatever none of them covers is black, not last
@@ -718,7 +822,12 @@ pub fn draw_viewports(
             .get(camera)
             .is_some_and(|c| c.detail == crate::renderer::components::CameraDetail::Simple);
         if !simple {
-            capture_planar_reflections(world, renderer, Some(camera), region[2] / region[3].max(1.0));
+            capture_planar_reflections(
+                world,
+                renderer,
+                Some(camera),
+                region[2] / region[3].max(1.0),
+            );
         }
         // Drawn at its rectangle's size — times the render scale — into targets of that size
         // (`Renderer::with_view_targets`), and stretched over the rectangle. The first view is the
@@ -728,7 +837,17 @@ pub fn draw_viewports(
         let own_size = shown != (renderer.size.width, renderer.size.height);
         renderer.with_view_targets(shown, |renderer| {
             renderer.with_view_history((index > 0 || own_size).then_some(camera), |renderer| {
-                draw_camera_view(world, &mut frame, view, renderer, Some(camera), true, Some(region), false, None);
+                draw_camera_view(
+                    world,
+                    &mut frame,
+                    view,
+                    renderer,
+                    Some(camera),
+                    true,
+                    Some(region),
+                    false,
+                    None,
+                );
             });
         });
         let mut laps = Laps::start();
@@ -766,8 +885,11 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
     // here, and its dirty flag is left for that cube.
     let forward_only = cfg!(gizmo_forward_only);
     use crate::renderer::reflection::{ReflectionProbeGpu, FACES, MAX_PROBES};
-    let mut probes: Vec<(Entity, ReflectionProbe)> =
-        world.query::<(Entity, &ReflectionProbe)>().iter().map(|(entity, p)| (entity, *p)).collect();
+    let mut probes: Vec<(Entity, ReflectionProbe)> = world
+        .query::<(Entity, &ReflectionProbe)>()
+        .iter()
+        .map(|(entity, p)| (entity, *p))
+        .collect();
     probes.sort_by_key(|&(id, _)| id);
     // An environment map takes the last slot.
     let environment = renderer.environment_map.is_some() && !forward_only;
@@ -778,9 +900,14 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
         }
         if renderer.reflection_probe.take().is_some() {
             if let Some(def) = renderer.deferred.as_mut() {
-                def.irradiance.set_reflection(&renderer.device, &renderer.queue, None);
+                def.irradiance
+                    .set_reflection(&renderer.device, &renderer.queue, None);
             }
-            if forward_only && renderer.scene.set_forward_reflections(&renderer.device, &renderer.queue, None) {
+            if forward_only
+                && renderer
+                    .scene
+                    .set_forward_reflections(&renderer.device, &renderer.queue, None)
+            {
                 crate::renderer::pipeline::rebuild_forward_pipelines(renderer);
             }
         }
@@ -790,14 +917,22 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
     let size = probes
         .iter()
         .map(|(_, p)| p.resolution.clamp(8, 1024).next_power_of_two())
-        .chain(renderer.environment_map.as_ref().map(|m| m.resolution.clamp(8, 1024).next_power_of_two()))
+        .chain(
+            renderer
+                .environment_map
+                .as_ref()
+                .map(|m| m.resolution.clamp(8, 1024).next_power_of_two()),
+        )
         .max()
         .unwrap_or(128);
     let slots = owners.len() + usize::from(environment);
     // Not an entity's: an environment map is in the owner list as this.
     const ENVIRONMENT_OWNER: u32 = u32::MAX;
-    let owner_ids: Vec<u32> =
-        owners.iter().map(|e| e.id()).chain(environment.then_some(ENVIRONMENT_OWNER)).collect();
+    let owner_ids: Vec<u32> = owners
+        .iter()
+        .map(|e| e.id())
+        .chain(environment.then_some(ENVIRONMENT_OWNER))
+        .collect();
     // A different set of probes, or a different size, is a new array — and every slot in it is
     // captured afresh.
     let rebuild = renderer
@@ -812,20 +947,34 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
     // A slot is captured when it holds nothing yet, another probe, or an older request of this one.
     let asked = |slot: usize| Some((probes[slot].0, probes[slot].1.capture_request()));
     let pending: Vec<usize> = {
-        let held = renderer.reflection_probe.as_ref().map_or(&[][..], |g| g.captured.as_slice());
-        (0..probes.len()).filter(|&slot| rebuild || held.get(slot).copied().flatten() != asked(slot)).collect()
+        let held = renderer
+            .reflection_probe
+            .as_ref()
+            .map_or(&[][..], |g| g.captured.as_slice());
+        (0..probes.len())
+            .filter(|&slot| rebuild || held.get(slot).copied().flatten() != asked(slot))
+            .collect()
     };
-    let positions: Vec<Vec3> = owners.iter().map(|&id| camera_world_position(world, Some(id))).collect();
+    let positions: Vec<Vec3> = owners
+        .iter()
+        .map(|&id| camera_world_position(world, Some(id)))
+        .collect();
 
     // The image goes in ahead of any probe, whose capture will show it behind the scene.
     let environment_changed = environment && (rebuild || renderer.environment_map_dirty);
     if environment_changed {
-        if let (Some(gpu), Some(map)) = (renderer.reflection_probe.as_ref(), renderer.environment_map.as_ref()) {
+        if let (Some(gpu), Some(map)) = (
+            renderer.reflection_probe.as_ref(),
+            renderer.environment_map.as_ref(),
+        ) {
             let slot = (slots - 1) as u32;
             gpu.write_environment(&renderer.queue, slot, map, 1.0);
-            let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("environment_map_prefilter"),
-            });
+            let mut encoder =
+                renderer
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("environment_map_prefilter"),
+                    });
             gpu.record_prefilter(&renderer.device, &mut encoder, slot);
             renderer.queue.submit(std::iter::once(encoder.finish()));
         }
@@ -834,9 +983,21 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
         renderer.environment_map_dirty = false;
     }
 
-    let taa = if pending.is_empty() { None } else { renderer.taa.take() };
-    let ssgi = if pending.is_empty() { None } else { renderer.ssgi.take() };
-    let history = if pending.is_empty() { None } else { renderer.previous_view_proj.take() };
+    let taa = if pending.is_empty() {
+        None
+    } else {
+        renderer.taa.take()
+    };
+    let ssgi = if pending.is_empty() {
+        None
+    } else {
+        renderer.ssgi.take()
+    };
+    let history = if pending.is_empty() {
+        None
+    } else {
+        renderer.previous_view_proj.take()
+    };
     for &slot in &pending {
         let probe = probes[slot].1;
         if let Some(gpu) = renderer.reflection_probe.as_mut() {
@@ -845,9 +1006,12 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
         }
         for face in 0..FACES {
             let (forward, up) = crate::renderer::reflection::face_basis(face);
-            let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("reflection_probe_face"),
-            });
+            let mut encoder =
+                renderer
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("reflection_probe_face"),
+                    });
             let fixed = FixedView {
                 position: positions[slot],
                 forward,
@@ -861,16 +1025,35 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
             // The HDR target stands in for the output view: a capture stops before the post
             // chain, so nothing is ever written through it.
             let hdr = renderer.post.hdr_texture_view.clone();
-            draw_camera_view(world, &mut encoder, &hdr, renderer, None, false, None, false, Some(fixed));
+            draw_camera_view(
+                world,
+                &mut encoder,
+                &hdr,
+                renderer,
+                None,
+                false,
+                None,
+                false,
+                Some(fixed),
+            );
             if let Some(gpu) = renderer.reflection_probe.as_ref() {
-                gpu.record_face(&renderer.device, &mut encoder, &renderer.post.hdr_texture_view, slot as u32, face);
+                gpu.record_face(
+                    &renderer.device,
+                    &mut encoder,
+                    &renderer.post.hdr_texture_view,
+                    slot as u32,
+                    face,
+                );
             }
             renderer.queue.submit(std::iter::once(encoder.finish()));
         }
         if let Some(gpu) = renderer.reflection_probe.as_ref() {
-            let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("reflection_probe_prefilter"),
-            });
+            let mut encoder =
+                renderer
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("reflection_probe_prefilter"),
+                    });
             gpu.record_prefilter(&renderer.device, &mut encoder, slot as u32);
             renderer.queue.submit(std::iter::once(encoder.finish()));
         }
@@ -886,25 +1069,35 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
     // where each slot was captured, not where the entity is now (see `captured_at`).
     let mut probes_toggled = false;
     if let Some(gpu) = renderer.reflection_probe.as_mut() {
-        let sources: Vec<_> = probes
-            .iter()
-            .zip(&gpu.captured_at)
-            .map(|((_, p), at)| {
-                crate::renderer::irradiance::ReflectionSource::new(p.intensity, *at)
-                    .with_box(p.influence.map(|h| h.to_array()), p.blend_distance)
-            })
-            .chain(renderer.environment_map.as_ref().map(|m| {
-                crate::renderer::irradiance::ReflectionSource::new(m.intensity, [0.0; 3])
-            }))
-            .collect();
+        let sources: Vec<_> =
+            probes
+                .iter()
+                .zip(&gpu.captured_at)
+                .map(|((_, p), at)| {
+                    crate::renderer::irradiance::ReflectionSource::new(p.intensity, *at)
+                        .with_box(p.influence.map(|h| h.to_array()), p.blend_distance)
+                })
+                .chain(renderer.environment_map.as_ref().map(|m| {
+                    crate::renderer::irradiance::ReflectionSource::new(m.intensity, [0.0; 3])
+                }))
+                .collect();
         if environment_changed || !pending.is_empty() || sources != gpu.uploaded {
             gpu.uploaded = sources.clone();
-            let mut set = crate::renderer::irradiance::ReflectionSet::new(&gpu.cube_view, gpu.mip_count, sources);
+            let mut set = crate::renderer::irradiance::ReflectionSet::new(
+                &gpu.cube_view,
+                gpu.mip_count,
+                sources,
+            );
             set.environment = environment.then_some(slots - 1);
             if let Some(def) = renderer.deferred.as_mut() {
-                def.irradiance.set_reflection(&renderer.device, &renderer.queue, Some(set));
+                def.irradiance
+                    .set_reflection(&renderer.device, &renderer.queue, Some(set));
             } else if forward_only {
-                probes_toggled = renderer.scene.set_forward_reflections(&renderer.device, &renderer.queue, Some(set));
+                probes_toggled = renderer.scene.set_forward_reflections(
+                    &renderer.device,
+                    &renderer.queue,
+                    Some(set),
+                );
             }
         }
     }
@@ -916,7 +1109,12 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
     if pending.is_empty() {
         return;
     }
-    tracing::debug!(captured = pending.len(), probes = owners.len(), size, "[Render] reflection probes captured");
+    tracing::debug!(
+        captured = pending.len(),
+        probes = owners.len(),
+        size,
+        "[Render] reflection probes captured"
+    );
 }
 
 /// Bakes the scene's [`IrradianceVolume`] when it asks for it: on the first frame it exists, after it
@@ -938,18 +1136,23 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
     use crate::renderer::reflection::FACES;
     use std::hash::{Hash, Hasher};
     let volume = world.query::<&IrradianceVolume>().iter().next().copied();
-    let Some(def) = renderer.deferred.as_mut() else { return };
+    let Some(def) = renderer.deferred.as_mut() else {
+        return;
+    };
     let Some(volume) = volume else {
         // Its volume gone, a bake goes with it.
         if def.irradiance.baked_from.take().is_some() {
             let empty = crate::renderer::gi::ProbeGrid::new(Vec3::ZERO, Vec3::ZERO, [0, 0, 0]);
-            def.irradiance.upload(&renderer.device, &renderer.queue, &empty);
+            def.irradiance
+                .upload(&renderer.device, &renderer.queue, &empty);
         }
         return;
     };
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for v in [volume.min, volume.max, volume.ambient] {
-        v.to_array().iter().for_each(|f| f.to_bits().hash(&mut hasher));
+        v.to_array()
+            .iter()
+            .for_each(|f| f.to_bits().hash(&mut hasher));
     }
     volume.resolution.hash(&mut hasher);
     volume.capture_request().hash(&mut hasher);
@@ -959,16 +1162,20 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
     }
 
     let grid = crate::renderer::gi::ProbeGrid::new(volume.min, volume.max, volume.resolution);
-    def.irradiance.begin_bake(&renderer.device, &renderer.queue, &grid, volume.ambient);
+    def.irradiance
+        .begin_bake(&renderer.device, &renderer.queue, &grid, volume.ambient);
     let taa = renderer.taa.take();
     let ssgi = renderer.ssgi.take();
     let history = renderer.previous_view_proj.take();
     for (index, probe) in grid.probes.iter().enumerate() {
         for face in 0..FACES {
             let (forward, up) = crate::renderer::reflection::face_basis(face);
-            let mut encoder = renderer
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("irradiance_volume_face") });
+            let mut encoder =
+                renderer
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("irradiance_volume_face"),
+                    });
             let fixed = FixedView {
                 position: probe.position,
                 forward,
@@ -981,9 +1188,24 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
             };
             // The HDR target stands in for the output view: a capture stops before the post chain.
             let hdr = renderer.post.hdr_texture_view.clone();
-            draw_camera_view(world, &mut encoder, &hdr, renderer, None, false, None, false, Some(fixed));
+            draw_camera_view(
+                world,
+                &mut encoder,
+                &hdr,
+                renderer,
+                None,
+                false,
+                None,
+                false,
+                Some(fixed),
+            );
             if let Some(def) = renderer.deferred.as_ref() {
-                def.irradiance.record_bake_face(&renderer.device, &mut encoder, &renderer.post.hdr_texture_view, face);
+                def.irradiance.record_bake_face(
+                    &renderer.device,
+                    &mut encoder,
+                    &renderer.post.hdr_texture_view,
+                    face,
+                );
                 if face + 1 == FACES {
                     def.irradiance.record_bake_probe(&mut encoder, index);
                 }
@@ -993,7 +1215,9 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
     }
     let mut encoder = renderer
         .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("irradiance_volume_finish") });
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("irradiance_volume_finish"),
+        });
     if let Some(def) = renderer.deferred.as_mut() {
         def.irradiance.record_bake_finish(&mut encoder);
         def.irradiance.baked_from = Some(fingerprint);
@@ -1003,7 +1227,10 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
     renderer.ssgi = ssgi;
     renderer.previous_view_proj = history;
     renderer.skip_sky = false;
-    tracing::debug!(probes = grid.probes.len(), "[Render] irradiance volume baked");
+    tracing::debug!(
+        probes = grid.probes.len(),
+        "[Render] irradiance volume baked"
+    );
 }
 
 /// Draws the scene again for each [`PlanarReflection`] `camera` can see from the front, into that
@@ -1024,13 +1251,22 @@ fn capture_planar_reflections(
     use crate::renderer::components::PlanarReflection;
     use crate::renderer::planar::{oblique_projection, reflect_direction, reflect_point};
     renderer.planar.begin_view();
-    let mirrors: Vec<(Entity, PlanarReflection)> =
-        world.query::<(Entity, &PlanarReflection)>().iter().map(|(entity, r)| (entity, *r)).collect();
+    let mirrors: Vec<(Entity, PlanarReflection)> = world
+        .query::<(Entity, &PlanarReflection)>()
+        .iter()
+        .map(|(entity, r)| (entity, *r))
+        .collect();
     let owners: Vec<Entity> = mirrors.iter().map(|m| m.0).collect();
-    renderer.planar.retain(&owners.iter().map(|e| e.id()).collect::<Vec<_>>());
-    let Some(camera) = camera.filter(|_| !mirrors.is_empty()) else { return };
+    renderer
+        .planar
+        .retain(&owners.iter().map(|e| e.id()).collect::<Vec<_>>());
+    let Some(camera) = camera.filter(|_| !mirrors.is_empty()) else {
+        return;
+    };
     // The camera as this frame draws it — shaken, if it shakes — so the mirror shakes with the view.
-    let Some((cam, eye, turn)) = drawn_camera(world, camera) else { return };
+    let Some((cam, eye, turn)) = drawn_camera(world, camera) else {
+        return;
+    };
     let projection = cam.get_projection(aspect);
     let forward = Camera::front(turn);
     let up = Camera::right(turn).cross(forward);
@@ -1041,10 +1277,7 @@ fn capture_planar_reflections(
         let transforms = world.query::<&gizmo_physics_core::components::GlobalTransform>();
         let meshes = world.query::<&crate::renderer::components::Mesh>();
         let renderers = world.query::<&MeshRenderer>();
-        let hidden = collect_hidden(
-            world,
-            &world.query::<&crate::core::component::Children>(),
-        );
+        let hidden = collect_hidden(world, &world.query::<&crate::core::component::Children>());
         mirrors
             .iter()
             .filter_map(|(id, reflection)| {
@@ -1074,7 +1307,11 @@ fn capture_planar_reflections(
         if !renderer.planar.prepare(owner.id(), size) {
             let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("planar_reflection"),
-                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -1090,21 +1327,32 @@ fn capture_planar_reflections(
                 ..Default::default()
             });
             let bind_group = {
-                let mut assets = renderer.asset_manager.write().unwrap_or_else(|e| e.into_inner());
-                crate::renderer::asset::AssetManager::material().base_colour(&view).sampler(&sampler).label("planar_reflection").build(
-                    &mut assets,
-                    &renderer.device,
-                    &renderer.queue,
-                    &renderer.scene.texture_bind_group_layout,
-                )
+                let mut assets = renderer
+                    .asset_manager
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner());
+                crate::renderer::asset::AssetManager::material()
+                    .base_colour(&view)
+                    .sampler(&sampler)
+                    .label("planar_reflection")
+                    .build(
+                        &mut assets,
+                        &renderer.device,
+                        &renderer.queue,
+                        &renderer.scene.texture_bind_group_layout,
+                    )
             };
             renderer.planar.insert(owner.id(), texture, bind_group);
         }
 
         let normal = plane.truncate();
-        let (position, look, look_up) =
-            (reflect_point(eye, plane), reflect_direction(forward, normal), reflect_direction(up, normal));
-        let oblique = oblique_projection(projection, Mat4::look_to_rh(position, look, look_up), plane);
+        let (position, look, look_up) = (
+            reflect_point(eye, plane),
+            reflect_direction(forward, normal),
+            reflect_direction(up, normal),
+        );
+        let oblique =
+            oblique_projection(projection, Mat4::look_to_rh(position, look, look_up), plane);
         let fixed = FixedView {
             position,
             forward: look,
@@ -1117,10 +1365,22 @@ fn capture_planar_reflections(
         };
         let mut encoder = renderer
             .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("planar_reflection") });
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("planar_reflection"),
+            });
         // The HDR target stands in for the output view: a capture stops before the post chain.
         let hdr = renderer.post.hdr_texture_view.clone();
-        draw_camera_view(world, &mut encoder, &hdr, renderer, Some(camera), true, None, false, Some(fixed));
+        draw_camera_view(
+            world,
+            &mut encoder,
+            &hdr,
+            renderer,
+            Some(camera),
+            true,
+            None,
+            false,
+            Some(fixed),
+        );
         let Renderer { planar, post, .. } = renderer;
         planar.record_copy(&mut encoder, &post.hdr_texture, owner.id());
         renderer.queue.submit(std::iter::once(encoder.finish()));
@@ -1190,7 +1450,10 @@ fn placed_at(world: &World, id: Entity) -> (Vec3, gizmo_math::Quat) {
 pub fn advance_frame_clocks(world: &mut World) {
     // Labels first: a typewriter types what its `LocalizedText` resolves to this frame.
     resolve_localized_texts(world);
-    let tween_dt = world.get_resource::<gizmo_core::time::Time>().map(|t| t.dt()).unwrap_or(0.0);
+    let tween_dt = world
+        .get_resource::<gizmo_core::time::Time>()
+        .map(|t| t.dt())
+        .unwrap_or(0.0);
     crate::renderer::components::color_tween_system(world, tween_dt);
     // The animation clock — tweens, then keyed transforms (a door, a platform, a cutscene camera)
     // and keyed fields (a lamp that pulses, a sprite that fades) — AFTER the colour tweens: a keyed
@@ -1204,7 +1467,10 @@ pub fn advance_frame_clocks(world: &mut World) {
     typewriter_system(world, tween_dt);
     // The trauma wearing off is game state (`CameraShake::trauma`); the shaken view is the draw's.
     advance_camera_shakes(world, tween_dt);
-    let real_dt = world.get_resource::<gizmo_core::time::Time>().map(|t| t.raw_dt()).unwrap_or(0.0);
+    let real_dt = world
+        .get_resource::<gizmo_core::time::Time>()
+        .map(|t| t.raw_dt())
+        .unwrap_or(0.0);
     crate::renderer::screen_fade::screen_fade_system(world, real_dt);
 }
 
@@ -1336,8 +1602,18 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // these ran only on a clock that ran, and scrubbing a paused game changed nothing on screen. At
     // dt 0 a player's time does not move; only its pose is evaluated.
     // Each skeleton as often as the last frames drew it big (`gizmo_renderer::animation_lod`).
-    crate::renderer::animation_update_system_seen(world, animation_dt, &renderer.queue, &renderer.skeletons_seen);
-    crate::renderer::animation_state_machine_update_system_seen(world, animation_dt, &renderer.queue, &renderer.skeletons_seen);
+    crate::renderer::animation_update_system_seen(
+        world,
+        animation_dt,
+        &renderer.queue,
+        &renderer.skeletons_seen,
+    );
+    crate::renderer::animation_state_machine_update_system_seen(
+        world,
+        animation_dt,
+        &renderer.queue,
+        &renderer.skeletons_seen,
+    );
     apply_root_motion(world);
     if animation_dt > 0.0 {
         // Sprite-sheet animation rides the same clock: `set_time_scale` and pause apply to it.
@@ -1384,7 +1660,9 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // the draw uploads. Only with a GPU particle system to receive it — without one an emitter
     // keeps its burst, as it always has.
     if renderer.gpu_particles.is_some() {
-        let dt = world.get_resource::<gizmo_core::time::Time>().map_or(0.016, |t| t.dt());
+        let dt = world
+            .get_resource::<gizmo_core::time::Time>()
+            .map_or(0.016, |t| t.dt());
         step_particle_emitters(world, dt);
         #[cfg(feature = "physics")]
         particles::add_fracture_dust(world);
@@ -1411,13 +1689,16 @@ struct Laps {
 
 impl Laps {
     fn start() -> Self {
-        Self { last: gizmo_core::time::Instant::now() }
+        Self {
+            last: gizmo_core::time::Instant::now(),
+        }
     }
 
     /// The preparation's half: straight into the world's profiler (the game world, at the sync point).
     fn lap(&mut self, world: &World, name: &'static str) {
         let now = gizmo_core::time::Instant::now();
-        if let Some(mut profiler) = world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
+        if let Some(mut profiler) = world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+        {
             profiler.record_scope(name, now - self.last);
         }
         self.last = now;
@@ -1441,7 +1722,9 @@ impl Laps {
 /// world. [`prepare_frame`] calls this, and so does [`HeadlessFrames`](crate::simple::HeadlessFrames):
 /// a frame played without drawing still ends its lines, where they used to pile up for the whole run.
 pub(crate) fn end_debug_line_frame(world: &mut World) {
-    let lines = world.get_resource_mut::<crate::renderer::Gizmos>().map(|mut g| g.take_frame());
+    let lines = world
+        .get_resource_mut::<crate::renderer::Gizmos>()
+        .map(|mut g| g.take_frame());
     match lines {
         Some(frame) => world.insert_resource(frame),
         None => {
@@ -1456,9 +1739,11 @@ pub(crate) fn end_debug_line_frame(world: &mut World) {
 /// they drew every particle, the fluid and the GPU bodies one step behind it
 /// (`a_texture_camera_where_the_frames_camera_stands_draws_the_frames_picture`).
 fn step_gpu_simulations_ahead(world: &World, renderer: &mut Renderer, detail: SimulationDetail) {
-    let mut step = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("gpu_simulations"),
-    });
+    let mut step = renderer
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("gpu_simulations"),
+        });
     step_gpu_simulations(world, &mut step, renderer, detail);
     renderer.queue.submit(std::iter::once(step.finish()));
 }
@@ -1482,7 +1767,8 @@ fn detail_from(position: Vec3, particles: Option<(Vec3, Vec3)>, fluid: (Vec3, Ve
         }
     };
     // How far `position` stands from the box `lo`–`hi`: 0 inside it.
-    let to_box = |(lo, hi): (Vec3, Vec3)| (lo - position).max(position - hi).max(Vec3::ZERO).length();
+    let to_box =
+        |(lo, hi): (Vec3, Vec3)| (lo - position).max(position - hi).max(Vec3::ZERO).length();
     (
         by_distance(particles.map_or(0.0, to_box), [50.0, 100.0, 200.0]),
         by_distance(to_box(fluid), [40.0, 80.0, 150.0]),
@@ -1524,17 +1810,25 @@ fn step_gpu_simulations(
     // Every view is simulated for: the nearest camera sets the level of detail. One camera — the
     // ordinary frame — gives exactly what that camera alone always gave.
     let particles_at = renderer.gpu_particles.as_ref().and_then(|p| p.region());
-    let tank = renderer.gpu_fluid.as_ref().map_or((Vec3::ZERO, Vec3::ZERO), |f| {
-        let s = f.settings();
-        (Vec3::from_array(s.bounds_min), Vec3::from_array(s.bounds_max))
-    });
+    let tank = renderer
+        .gpu_fluid
+        .as_ref()
+        .map_or((Vec3::ZERO, Vec3::ZERO), |f| {
+            let s = f.settings();
+            (
+                Vec3::from_array(s.bounds_min),
+                Vec3::from_array(s.bounds_max),
+            )
+        });
     let (particle_share, fluid_share) = match detail {
         SimulationDetail::Full => (1.0, 1.0),
         SimulationDetail::NearestOf([]) => detail_from(Vec3::ZERO, particles_at, tank),
         SimulationDetail::NearestOf(cameras) => cameras
             .iter()
             .map(|&p| detail_from(p, particles_at, tank))
-            .fold((0.0f32, 0.0f32), |(p0, f0), (p1, f1)| (p0.max(p1), f0.max(f1))),
+            .fold((0.0f32, 0.0f32), |(p0, f0), (p1, f1)| {
+                (p0.max(p1), f0.max(f1))
+            }),
     };
     // No fluid unless the scene has one, whoever asks for how much: its settings hold no particles
     // then, and a zero count makes both the step and `render_ssfr` return at once — the default
@@ -1543,7 +1837,9 @@ fn step_gpu_simulations(
     // On the game's clock, as the GPU bodies are: no step under ⏸, slower under a time scale.
     if let Some(fluid) = renderer.gpu_fluid.as_mut() {
         fluid.active_particles = (fluid.settings().particles as f32 * fluid_share) as u32;
-        let elapsed = world.get_resource::<gizmo_core::time::Time>().map(|t| t.dt());
+        let elapsed = world
+            .get_resource::<gizmo_core::time::Time>()
+            .map(|t| t.dt());
         fluid.advance(encoder, &renderer.queue, elapsed, fluid.active_particles);
     }
 
@@ -1553,11 +1849,11 @@ fn step_gpu_simulations(
             .map(|t| (t.dt(), t.elapsed() as f32))
             .unwrap_or((0.016, 0.0));
         particles.update_params(&renderer.queue, dt, time); // time → curl-noise evrimi
-        // Fill it from the scene: what `prepare_frame` stepped out of the emitters this frame.
-        // Without this the engine steps and draws a particle set that nothing ever puts anything
-        // into: the emitter-to-GPU bridge existed only inside `gizmo-studio`, so a
-        // `ParticleEmitter` on an entity emitted nothing for anyone using this pass. See
-        // `particles.rs`.
+                                                            // Fill it from the scene: what `prepare_frame` stepped out of the emitters this frame.
+                                                            // Without this the engine steps and draws a particle set that nothing ever puts anything
+                                                            // into: the emitter-to-GPU bridge existed only inside `gizmo-studio`, so a
+                                                            // `ParticleEmitter` on an entity emitted nothing for anyone using this pass. See
+                                                            // `particles.rs`.
         if let Some(spawns) = world.get_resource::<ParticleSpawns>() {
             // Once per batch: the draw reads this, it does not clear it (see `ParticleSpawns`).
             particles.spawn_batch(&renderer.queue, spawns.batch(), spawns.particles());
@@ -1565,7 +1861,11 @@ fn step_gpu_simulations(
         // The span of the ring that can hold a live particle, and of it the newest the level of detail
         // asks for: nothing while none is alive (`GpuParticleSystem::is_idle`). The whole ring was
         // stepped and drawn for a single live particle until 2026-11-23.
-        let (first, live) = if particles.is_idle() { (0, 0) } else { particles.live_span() };
+        let (first, live) = if particles.is_idle() {
+            (0, 0)
+        } else {
+            particles.live_span()
+        };
         let share = ((live as f32 * particle_share).ceil() as u32).min(live);
         particles.set_span(&renderer.queue, first + (live - share), share);
         particles.compute_pass(encoder, particles.active_particles);
@@ -1578,7 +1878,14 @@ fn step_gpu_simulations(
 /// (a character controller) leaves `apply` off and reads the delta.
 pub fn apply_root_motion(world: &mut World) {
     use crate::renderer::components::RootMotion;
-    for (_, mut transform, motion) in world.query_mut::<(Entity, &mut gizmo_physics_core::components::Transform, &RootMotion)>().iter_mut() {
+    for (_, mut transform, motion) in world
+        .query_mut::<(
+            Entity,
+            &mut gizmo_physics_core::components::Transform,
+            &RootMotion,
+        )>()
+        .iter_mut()
+    {
         if motion.apply && motion.delta != Vec3::ZERO {
             let step = transform.rotation * (motion.delta * transform.scale);
             transform.position += step;
@@ -1610,7 +1917,10 @@ struct FixedView {
 
 /// The size, in whole pixels, of a view's rectangle `[x, y, w, h]` — what it is drawn at.
 fn rectangle_size(region: [f32; 4]) -> (u32, u32) {
-    (region[2].round().max(1.0) as u32, region[3].round().max(1.0) as u32)
+    (
+        region[2].round().max(1.0) as u32,
+        region[3].round().max(1.0) as u32,
+    )
 }
 
 /// The shape a view is drawn at: a capture's own, else its rectangle's (a split-screen view, a
@@ -1656,12 +1966,12 @@ impl<'a> RenderContextExt for crate::renderer::RenderContext<'a> {
 }
 
 mod batching;
-pub use batching::{clear_render_cache, draws_blended, DrawItem, RenderCache};
 use batching::BakedRoute;
+pub use batching::{clear_render_cache, draws_blended, DrawItem, RenderCache};
 mod kept;
 
-pub mod visibility_index;
 mod passes;
+pub mod visibility_index;
 
 mod render_world;
 pub use render_world::{render_extractor, RenderWorld};
@@ -1670,9 +1980,9 @@ mod decals;
 pub use decals::{collect_decals, prepare_forward_decals};
 
 mod particles;
-pub use particles::{emit, step_particle_emitters, ParticleSpawns};
 #[cfg(feature = "physics")]
 pub use particles::fracture_dust;
+pub use particles::{emit, step_particle_emitters, ParticleSpawns};
 
 mod sprite;
 pub use sprite::record_sprites;
@@ -1693,7 +2003,9 @@ pub use water::WaterVolumes;
 mod text;
 #[cfg(feature = "ui")]
 pub use text::text_content_measure;
-pub use text::{record_text, resolve_localized_texts, typewriter_system, LocalizedLabel, Typewriter};
+pub use text::{
+    record_text, resolve_localized_texts, typewriter_system, LocalizedLabel, Typewriter,
+};
 
 mod hidden;
 pub use hidden::collect_hidden;
@@ -1703,8 +2015,8 @@ use view::draw_camera_view;
 
 mod shared;
 pub use shared::{
-    active_camera_grade, collect_scene_lights, collect_scene_setup, SceneLights,
-    SceneSetup, SceneSetupInputs,
+    active_camera_grade, collect_scene_lights, collect_scene_setup, SceneLights, SceneSetup,
+    SceneSetupInputs,
 };
 
 #[cfg(test)]

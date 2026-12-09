@@ -129,7 +129,9 @@ fn main() {
                 // ölçek anahtarlarını bozmamak için küp elle kuruluyor.
                 Mesh::from_vertices(device, &cube_vertices(0.5), "animated_transform::sat"),
                 // Saydam: alfa izi (`Material.albedo.w`) ancak saydam bir malzemede görünür.
-                Material::new(white.clone()).with_pbr(Vec4::new(0.95, 0.55, 0.20, 1.0), 0.4, 0.0).with_transparent(true),
+                Material::new(white.clone())
+                    .with_pbr(Vec4::new(0.95, 0.55, 0.20, 1.0), 0.4, 0.0)
+                    .with_transparent(true),
                 MeshRenderer::new(),
                 EntityName(SATELLITE.to_string()),
             ));
@@ -143,7 +145,9 @@ fn main() {
                 radius: 4.0,
                 ..Default::default()
             });
-            scene.world.add_component(lamp, EntityName(LAMP.to_string()));
+            scene
+                .world
+                .add_component(lamp, EntityName(LAMP.to_string()));
             scene.world.add_child(planet, lamp);
 
             let clip = Arc::new(build_clip());
@@ -282,11 +286,21 @@ fn build_clip() -> AnimationClip {
         )
         .expect("uydu dönüş izi geçerli"),
         // Lamba nabız gibi atıyor: bir bileşen alanı, adıyla.
-        Track::property(LAMP, "PointLight.intensity", vec![0.0, 1.0, 2.0, 3.0, 4.0], Keyframes::Scalar(PULSE.to_vec()))
-            .expect("lamba izi geçerli"),
+        Track::property(
+            LAMP,
+            "PointLight.intensity",
+            vec![0.0, 1.0, 2.0, 3.0, 4.0],
+            Keyframes::Scalar(PULSE.to_vec()),
+        )
+        .expect("lamba izi geçerli"),
         // Uydu saydamlaşıp geri geliyor: albedonun yalnız alfa şeridi.
-        Track::property(SATELLITE, "Material.albedo.w", vec![0.0, 2.0, 4.0], Keyframes::Scalar(vec![1.0, 0.25, 1.0]))
-            .expect("uydu alfa izi geçerli"),
+        Track::property(
+            SATELLITE,
+            "Material.albedo.w",
+            vec![0.0, 2.0, 4.0],
+            Keyframes::Scalar(vec![1.0, 0.25, 1.0]),
+        )
+        .expect("uydu alfa izi geçerli"),
     ];
     clip
 }
@@ -298,8 +312,16 @@ fn build_clip() -> AnimationClip {
 fn self_test() -> bool {
     let mut world = World::new();
     gizmo::animation::register(&mut world);
-    let planet = world.spawn_bundle((Transform::new(Vec3::new(1.0, 0.0, 1.0)), GlobalTransform::default(), EntityName(PLANET.to_string())));
-    let lamp = world.spawn_bundle(PointLightBundle { position: Vec3::new(0.0, 0.9, 0.0), intensity: PULSE[0], ..Default::default() });
+    let planet = world.spawn_bundle((
+        Transform::new(Vec3::new(1.0, 0.0, 1.0)),
+        GlobalTransform::default(),
+        EntityName(PLANET.to_string()),
+    ));
+    let lamp = world.spawn_bundle(PointLightBundle {
+        position: Vec3::new(0.0, 0.9, 0.0),
+        intensity: PULSE[0],
+        ..Default::default()
+    });
     world.add_component(lamp, EntityName(LAMP.to_string()));
     world.add_child(planet, lamp);
     let clip = Arc::new(build_clip());
@@ -315,12 +337,23 @@ fn self_test() -> bool {
             continue;
         }
         let t = frame as f32 * 0.05;
-        let want = match clip.tracks.iter().find(|tr| tr.property.is_some()).map(|tr| tr.sample(t)) {
+        let want = match clip
+            .tracks
+            .iter()
+            .find(|tr| tr.property.is_some())
+            .map(|tr| tr.sample(t))
+        {
             Some(gizmo::animation::clip::InterpolatedValue::Scalar(v)) => v,
             _ => f32::NAN,
         };
-        let got = run.world.get::<PointLight>(lamp).map_or(f32::NAN, |l| l.intensity);
-        let at = run.world.get::<Transform>(planet).map_or(Vec3::NAN, |p| p.position);
+        let got = run
+            .world
+            .get::<PointLight>(lamp)
+            .map_or(f32::NAN, |l| l.intensity);
+        let at = run
+            .world
+            .get::<Transform>(planet)
+            .map_or(Vec3::NAN, |p| p.position);
         let want_at = match clip.tracks[0].sample(t) {
             gizmo::animation::clip::InterpolatedValue::Translation(v) => v,
             _ => Vec3::NAN,
@@ -386,12 +419,60 @@ fn controls(
 fn cube_vertices(size: f32) -> Vec<Vertex> {
     let h = size / 2.0;
     let faces: [([Vec3; 4], Vec3); 6] = [
-        ([Vec3::new(-h, h, h), Vec3::new(h, h, h), Vec3::new(h, h, -h), Vec3::new(-h, h, -h)], Vec3::Y),
-        ([Vec3::new(-h, -h, -h), Vec3::new(h, -h, -h), Vec3::new(h, -h, h), Vec3::new(-h, -h, h)], Vec3::NEG_Y),
-        ([Vec3::new(h, -h, h), Vec3::new(h, -h, -h), Vec3::new(h, h, -h), Vec3::new(h, h, h)], Vec3::X),
-        ([Vec3::new(-h, -h, -h), Vec3::new(-h, -h, h), Vec3::new(-h, h, h), Vec3::new(-h, h, -h)], Vec3::NEG_X),
-        ([Vec3::new(-h, -h, h), Vec3::new(h, -h, h), Vec3::new(h, h, h), Vec3::new(-h, h, h)], Vec3::Z),
-        ([Vec3::new(h, -h, -h), Vec3::new(-h, -h, -h), Vec3::new(-h, h, -h), Vec3::new(h, h, -h)], Vec3::NEG_Z),
+        (
+            [
+                Vec3::new(-h, h, h),
+                Vec3::new(h, h, h),
+                Vec3::new(h, h, -h),
+                Vec3::new(-h, h, -h),
+            ],
+            Vec3::Y,
+        ),
+        (
+            [
+                Vec3::new(-h, -h, -h),
+                Vec3::new(h, -h, -h),
+                Vec3::new(h, -h, h),
+                Vec3::new(-h, -h, h),
+            ],
+            Vec3::NEG_Y,
+        ),
+        (
+            [
+                Vec3::new(h, -h, h),
+                Vec3::new(h, -h, -h),
+                Vec3::new(h, h, -h),
+                Vec3::new(h, h, h),
+            ],
+            Vec3::X,
+        ),
+        (
+            [
+                Vec3::new(-h, -h, -h),
+                Vec3::new(-h, -h, h),
+                Vec3::new(-h, h, h),
+                Vec3::new(-h, h, -h),
+            ],
+            Vec3::NEG_X,
+        ),
+        (
+            [
+                Vec3::new(-h, -h, h),
+                Vec3::new(h, -h, h),
+                Vec3::new(h, h, h),
+                Vec3::new(-h, h, h),
+            ],
+            Vec3::Z,
+        ),
+        (
+            [
+                Vec3::new(h, -h, -h),
+                Vec3::new(-h, -h, -h),
+                Vec3::new(-h, h, -h),
+                Vec3::new(h, h, -h),
+            ],
+            Vec3::NEG_Z,
+        ),
     ];
     let uv = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
 

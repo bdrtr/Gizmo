@@ -31,12 +31,22 @@ gizmo_core::impl_component!(Selectable);
 impl Selectable {
     /// A unit of `kind`, box-selectable, with a click radius and a centre height in metres.
     pub fn unit(kind: u32, radius: f32, height: f32) -> Self {
-        Self { kind, radius, height, box_select: true }
+        Self {
+            kind,
+            radius,
+            height,
+            box_select: true,
+        }
     }
 
     /// Something a click selects but a box does not (a building, someone else's unit).
     pub fn click_only(kind: u32, radius: f32, height: f32) -> Self {
-        Self { kind, radius, height, box_select: false }
+        Self {
+            kind,
+            radius,
+            height,
+            box_select: false,
+        }
     }
 }
 
@@ -177,14 +187,26 @@ mod tests {
     }
 
     fn candidate(entity: Entity, x: f32, y: f32, kind: u32, box_select: bool) -> Candidate {
-        Candidate { entity, screen: Vec2::new(x, y), radius_px: 10.0, kind, box_select }
+        Candidate {
+            entity,
+            screen: Vec2::new(x, y),
+            radius_px: 10.0,
+            kind,
+            box_select,
+        }
     }
 
     #[test]
     fn a_click_takes_the_nearest_within_reach() {
         let e = entities(2);
-        let cands = [candidate(e[0], 100.0, 100.0, 1, true), candidate(e[1], 108.0, 100.0, 1, true)];
-        assert_eq!(pick(&cands, Vec2::new(106.0, 100.0)).map(|c| c.entity), Some(e[1]));
+        let cands = [
+            candidate(e[0], 100.0, 100.0, 1, true),
+            candidate(e[1], 108.0, 100.0, 1, true),
+        ];
+        assert_eq!(
+            pick(&cands, Vec2::new(106.0, 100.0)).map(|c| c.entity),
+            Some(e[1])
+        );
         assert_eq!(pick(&cands, Vec2::new(150.0, 100.0)), None);
     }
 
@@ -202,8 +224,15 @@ mod tests {
     #[test]
     fn a_double_click_takes_the_same_kind_on_screen() {
         let e = entities(3);
-        let cands = [candidate(e[0], 10.0, 10.0, 7, true), candidate(e[1], 20.0, 20.0, 8, true), candidate(e[2], 2000.0, 10.0, 7, true)];
-        assert_eq!(same_kind(&cands, 7, (Vec2::ZERO, Vec2::new(1280.0, 720.0))), vec![e[0]]);
+        let cands = [
+            candidate(e[0], 10.0, 10.0, 7, true),
+            candidate(e[1], 20.0, 20.0, 8, true),
+            candidate(e[2], 2000.0, 10.0, 7, true),
+        ];
+        assert_eq!(
+            same_kind(&cands, 7, (Vec2::ZERO, Vec2::new(1280.0, 720.0))),
+            vec![e[0]]
+        );
     }
 
     #[test]
@@ -212,10 +241,17 @@ mod tests {
         let mut s = Selection::default();
         assert!(s.apply(&[e[0], e[1]], SelectMode::Replace));
         assert!(s.apply(&[e[1], e[2]], SelectMode::Add));
-        assert_eq!(s.entities(), &[e[0], e[1], e[2]], "no duplicates, join order kept");
+        assert_eq!(
+            s.entities(),
+            &[e[0], e[1], e[2]],
+            "no duplicates, join order kept"
+        );
         assert!(s.apply(&[e[1]], SelectMode::Toggle));
         assert_eq!(s.entities(), &[e[0], e[2]]);
-        assert!(!s.apply(&[e[0], e[2]], SelectMode::Add), "nothing new: unchanged");
+        assert!(
+            !s.apply(&[e[0], e[2]], SelectMode::Add),
+            "nothing new: unchanged"
+        );
         assert_eq!(s.retain(|x| x != e[0]), 1);
         assert_eq!(s.entities(), &[e[2]]);
     }

@@ -122,15 +122,32 @@ impl SightGrid {
         if !(cell.is_finite() && cell > 0.0) || cells == 0 || !origin.is_finite() {
             return None;
         }
-        let player = PlayerSight { stamps: vec![0; cells], now: 1, visible: 0, revision: 0 };
-        Some(Self { origin, cell, width, depth, players: vec![player; players] })
+        let player = PlayerSight {
+            stamps: vec![0; cells],
+            now: 1,
+            visible: 0,
+            revision: 0,
+        };
+        Some(Self {
+            origin,
+            cell,
+            width,
+            depth,
+            players: vec![player; players],
+        })
     }
 
     /// As [`new`](Self::new), centred on the world origin — as `PlacementGrid::centred` is, so the
     /// two grids share their cells when they share their size.
     #[must_use]
     pub fn centred(cell: f32, width: u32, depth: u32, players: usize) -> Option<Self> {
-        Self::new(Vec2::new(-(width as f32) * cell / 2.0, -(depth as f32) * cell / 2.0), cell, width, depth, players)
+        Self::new(
+            Vec2::new(-(width as f32) * cell / 2.0, -(depth as f32) * cell / 2.0),
+            cell,
+            width,
+            depth,
+            players,
+        )
     }
 
     /// World `(x, z)` of cell `(0, 0)`'s corner.
@@ -174,24 +191,38 @@ impl SightGrid {
     /// so the same `f32` input gives the same integer everywhere.
     /// Clamped to `±FAR`; a coordinate that is not a number is far off the grid.
     fn fixed(&self, world: f32, origin: f32) -> i64 {
-        let q = ((f64::from(world) - f64::from(origin)) / f64::from(self.cell) * SUB as f64).round();
-        if q.is_nan() { -FAR } else { (q as i64).clamp(-FAR, FAR) }
+        let q =
+            ((f64::from(world) - f64::from(origin)) / f64::from(self.cell) * SUB as f64).round();
+        if q.is_nan() {
+            -FAR
+        } else {
+            (q as i64).clamp(-FAR, FAR)
+        }
     }
 
     /// The cell a world point falls in. May lie outside the grid.
     #[must_use]
     pub fn cell_at(&self, at: Vec2) -> (i32, i32) {
-        let clamp = |q: i64| q.div_euclid(SUB).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        (clamp(self.fixed(at.x, self.origin.x)), clamp(self.fixed(at.y, self.origin.y)))
+        let clamp = |q: i64| {
+            q.div_euclid(SUB)
+                .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+        };
+        (
+            clamp(self.fixed(at.x, self.origin.x)),
+            clamp(self.fixed(at.y, self.origin.y)),
+        )
     }
 
     fn index(&self, (x, z): (i32, i32)) -> Option<usize> {
-        (x >= 0 && z >= 0 && (x as u32) < self.width && (z as u32) < self.depth).then(|| z as usize * self.width as usize + x as usize)
+        (x >= 0 && z >= 0 && (x as u32) < self.width && (z as u32) < self.depth)
+            .then(|| z as usize * self.width as usize + x as usize)
     }
 
     fn player(&self, player: usize) -> &PlayerSight {
         let count = self.players.len();
-        self.players.get(player).unwrap_or_else(|| panic!("sight: player {player} of {count}"))
+        self.players
+            .get(player)
+            .unwrap_or_else(|| panic!("sight: player {player} of {count}"))
     }
 
     /// One sight update for `player`: the cells within any source's radius become visible, the
@@ -200,7 +231,11 @@ impl SightGrid {
     ///
     /// # Panics
     /// If `player` is not below [`players`](Self::players).
-    pub fn update(&mut self, player: usize, sources: impl IntoIterator<Item = SightSource>) -> bool {
+    pub fn update(
+        &mut self,
+        player: usize,
+        sources: impl IntoIterator<Item = SightSource>,
+    ) -> bool {
         let count = self.players.len();
         let (width, depth) = (i64::from(self.width), i64::from(self.depth));
         // A radius past the grid's width plus its depth covers all of it from anywhere in it.
@@ -209,11 +244,19 @@ impl SightGrid {
             .into_iter()
             .filter(|s| s.at.is_finite() && s.radius.is_finite())
             .map(|s| {
-                let r = (f64::from(s.radius.max(0.0)) / f64::from(self.cell) * SUB as f64).round() as i64;
-                (self.fixed(s.at.x, self.origin.x), self.fixed(s.at.y, self.origin.y), r.min(reach))
+                let r = (f64::from(s.radius.max(0.0)) / f64::from(self.cell) * SUB as f64).round()
+                    as i64;
+                (
+                    self.fixed(s.at.x, self.origin.x),
+                    self.fixed(s.at.y, self.origin.y),
+                    r.min(reach),
+                )
             })
             .collect();
-        let sight = self.players.get_mut(player).unwrap_or_else(|| panic!("sight: player {player} of {count}"));
+        let sight = self
+            .players
+            .get_mut(player)
+            .unwrap_or_else(|| panic!("sight: player {player} of {count}"));
         if sight.now == u32::MAX {
             // Four billion updates: renumber, keeping what is visible visible and the rest explored.
             let last = sight.now;
@@ -261,7 +304,10 @@ impl SightGrid {
                 }
                 // At most `r`, which is at most the grid's width plus its depth.
                 let span = (left as u128).isqrt() as i64;
-                let (first, last) = (ceil(qx - span - SUB / 2).max(0), floor(qx + span - SUB / 2).min(width - 1));
+                let (first, last) = (
+                    ceil(qx - span - SUB / 2).max(0),
+                    floor(qx + span - SUB / 2).min(width - 1),
+                );
                 for col in first..=last {
                     mark(stamps, (row * width + col) as usize);
                 }
@@ -316,7 +362,10 @@ impl SightGrid {
     pub fn state_over(&self, player: usize, min: Vec2, max: Vec2) -> SightState {
         let (lo, hi) = (self.cell_at(min.min(max)), self.cell_at(min.max(max)));
         let (x0, z0) = (lo.0.max(0), lo.1.max(0));
-        let (x1, z1) = (hi.0.min(self.width as i32 - 1), hi.1.min(self.depth as i32 - 1));
+        let (x1, z1) = (
+            hi.0.min(self.width as i32 - 1),
+            hi.1.min(self.depth as i32 - 1),
+        );
         let mut best = SightState::Unexplored;
         for z in z0..=z1 {
             for x in x0..=x1 {
@@ -406,13 +455,32 @@ mod tests {
         // At cell (10, 10)'s centre, seeing 6 m: three cells either way along an axis, and the
         // diagonal (2, 2) at 5.66 m, but not (3, 2) at 7.2 m.
         assert!(s.update(0, [SightSource::new(centre(10, 10), 6.0)]));
-        for (dx, dz, seen) in [(0, 0, true), (3, 0, true), (0, -3, true), (4, 0, false), (2, 2, true), (3, 2, false), (-2, -2, true)] {
-            assert_eq!(s.cell_state(0, (10 + dx, 10 + dz)) == SightState::Visible, seen, "({dx}, {dz})");
+        for (dx, dz, seen) in [
+            (0, 0, true),
+            (3, 0, true),
+            (0, -3, true),
+            (4, 0, false),
+            (2, 2, true),
+            (3, 2, false),
+            (-2, -2, true),
+        ] {
+            assert_eq!(
+                s.cell_state(0, (10 + dx, 10 + dz)) == SightState::Visible,
+                seen,
+                "({dx}, {dz})"
+            );
         }
         // A disc of radius 3 cells counted by centres: 29 cells.
         assert_eq!(s.visible_cells(0), 29);
-        assert_eq!(s.states(0).filter(|&c| c == SightState::Visible).count(), 29);
-        assert_eq!(s.state(1, centre(10, 10)), SightState::Unexplored, "player 1 saw nothing");
+        assert_eq!(
+            s.states(0).filter(|&c| c == SightState::Visible).count(),
+            29
+        );
+        assert_eq!(
+            s.state(1, centre(10, 10)),
+            SightState::Unexplored,
+            "player 1 saw nothing"
+        );
     }
 
     #[test]
@@ -435,7 +503,10 @@ mod tests {
     #[test]
     fn an_update_says_whether_anything_changed() {
         let mut s = grid();
-        let eyes = [SightSource::new(centre(8, 8), 5.0), SightSource::new(centre(9, 8), 5.0)];
+        let eyes = [
+            SightSource::new(centre(8, 8), 5.0),
+            SightSource::new(centre(9, 8), 5.0),
+        ];
         assert!(s.update(0, eyes));
         let rev = s.revision(0);
         assert!(!s.update(0, eyes), "the same eyes again");
@@ -454,25 +525,58 @@ mod tests {
         // 3 m off the grid's left edge, seeing 6 m: only the columns within reach.
         s.update(1, [SightSource::new(Vec2::new(-3.0, 31.0), 6.0)]);
         assert_eq!(s.cell_state(1, (0, 15)), SightState::Visible);
-        assert_eq!(s.cell_state(1, (1, 15)), SightState::Visible, "6 m from 3 m off: the second column's centre is 6 m away");
+        assert_eq!(
+            s.cell_state(1, (1, 15)),
+            SightState::Visible,
+            "6 m from 3 m off: the second column's centre is 6 m away"
+        );
         assert_eq!(s.cell_state(1, (2, 15)), SightState::Unexplored);
-        assert_eq!(s.state(1, Vec2::new(-1.0, 31.0)), SightState::Unexplored, "off the grid is unexplored");
+        assert_eq!(
+            s.state(1, Vec2::new(-1.0, 31.0)),
+            SightState::Unexplored,
+            "off the grid is unexplored"
+        );
         // Far off, at the end of `f32`, not finite.
-        let far = [(1e9, 0.0), (-f32::MAX, f32::MAX), (f32::NAN, 0.0)].map(|(x, z)| SightSource::new(Vec2::new(x, z), 10.0));
+        let far = [(1e9, 0.0), (-f32::MAX, f32::MAX), (f32::NAN, 0.0)]
+            .map(|(x, z)| SightSource::new(Vec2::new(x, z), 10.0));
         assert!(s.update(1, far), "what was visible is no longer");
         assert_eq!(s.visible_cells(1), 0);
-        assert_eq!(s.state(1, Vec2::new(f32::NAN, 1.0)), SightState::Unexplored, "nowhere is off the grid");
+        assert_eq!(
+            s.state(1, Vec2::new(f32::NAN, 1.0)),
+            SightState::Unexplored,
+            "nowhere is off the grid"
+        );
         s.update(1, [SightSource::new(centre(0, 0), f32::MAX)]);
-        assert_eq!(s.visible_cells(1), 32 * 32, "a radius past the map sees all of it");
+        assert_eq!(
+            s.visible_cells(1),
+            32 * 32,
+            "a radius past the map sees all of it"
+        );
         s.update(1, [SightSource::new(centre(0, 0), f32::INFINITY)]);
-        assert_eq!(s.visible_cells(1), 0, "an infinite radius is not finite: it sees nothing");
+        assert_eq!(
+            s.visible_cells(1),
+            0,
+            "an infinite radius is not finite: it sees nothing"
+        );
     }
 
     #[test]
     fn texels_follow_the_states_in_the_fog_of_wars_order() {
         let mut s = SightGrid::new(Vec2::new(-10.0, 4.0), 2.0, 8, 5, 1).unwrap();
-        s.update(0, [SightSource::new(Vec2::new(-10.0 + 2.0 * 6.5, 4.0 + 2.0 * 1.5), 0.5)]);
-        s.update(0, [SightSource::new(Vec2::new(-10.0 + 2.0 * 2.5, 4.0 + 2.0 * 3.5), 0.5)]);
+        s.update(
+            0,
+            [SightSource::new(
+                Vec2::new(-10.0 + 2.0 * 6.5, 4.0 + 2.0 * 1.5),
+                0.5,
+            )],
+        );
+        s.update(
+            0,
+            [SightSource::new(
+                Vec2::new(-10.0 + 2.0 * 2.5, 4.0 + 2.0 * 3.5),
+                0.5,
+            )],
+        );
         let mut texels = Vec::new();
         assert!(s.write_texels(0, [0, 110, 255], &mut texels));
         assert_eq!(texels.len(), 40);
@@ -483,8 +587,14 @@ mod tests {
         for (t, state) in texels.iter().zip(s.states(0)) {
             assert_eq!(*t, [0, 110, 255][state as usize]);
         }
-        assert!(!s.write_texels(0, [0, 110, 255], &mut texels), "nothing changed");
-        assert!(s.write_texels(0, [0, 90, 255], &mut texels), "another shade is a change");
+        assert!(
+            !s.write_texels(0, [0, 110, 255], &mut texels),
+            "nothing changed"
+        );
+        assert!(
+            s.write_texels(0, [0, 90, 255], &mut texels),
+            "another shade is a change"
+        );
     }
 
     #[test]
@@ -492,17 +602,38 @@ mod tests {
         let mut s = grid();
         s.update(0, [SightSource::new(centre(10, 10), 1.0)]);
         let (min, max) = (Vec2::new(19.0, 19.0), Vec2::new(26.0, 26.0));
-        assert_eq!(s.state_over(0, min, max), SightState::Visible, "cell (10, 10) is under its corner");
+        assert_eq!(
+            s.state_over(0, min, max),
+            SightState::Visible,
+            "cell (10, 10) is under its corner"
+        );
         s.update(0, []);
         assert_eq!(s.state_over(0, min, max), SightState::Explored);
-        assert_eq!(s.state_over(0, Vec2::new(40.0, 40.0), Vec2::new(30.0, 30.0)), SightState::Unexplored, "corners either way");
-        assert_eq!(s.state_over(0, Vec2::new(-50.0, -50.0), Vec2::new(-40.0, -40.0)), SightState::Unexplored, "off the grid");
+        assert_eq!(
+            s.state_over(0, Vec2::new(40.0, 40.0), Vec2::new(30.0, 30.0)),
+            SightState::Unexplored,
+            "corners either way"
+        );
+        assert_eq!(
+            s.state_over(0, Vec2::new(-50.0, -50.0), Vec2::new(-40.0, -40.0)),
+            SightState::Unexplored,
+            "off the grid"
+        );
     }
 
     #[test]
     fn the_same_eyes_give_the_same_cells_in_any_order_and_every_time() {
-        let eyes: Vec<SightSource> =
-            (0..200).map(|i| SightSource::new(Vec2::new((i * 37 % 61) as f32 * 0.97 + 0.13, (i * 53 % 59) as f32 * 1.03), 3.0 + (i % 7) as f32 * 1.3)).collect();
+        let eyes: Vec<SightSource> = (0..200)
+            .map(|i| {
+                SightSource::new(
+                    Vec2::new(
+                        (i * 37 % 61) as f32 * 0.97 + 0.13,
+                        (i * 53 % 59) as f32 * 1.03,
+                    ),
+                    3.0 + (i % 7) as f32 * 1.3,
+                )
+            })
+            .collect();
         let run = |eyes: &[SightSource]| {
             let mut s = grid();
             s.update(0, eyes.iter().copied());
@@ -516,8 +647,12 @@ mod tests {
         assert_eq!(forward, run(&eyes));
         // And against the definition, cell by cell: within a radius of the second set, visible;
         // otherwise explored if within one of the first.
-        let near = |c: Vec2, set: &[SightSource]| set.iter().any(|e| (c - e.at).length() <= e.radius - 0.01);
-        let far = |c: Vec2, set: &[SightSource]| set.iter().all(|e| (c - e.at).length() > e.radius + 0.01);
+        let near = |c: Vec2, set: &[SightSource]| {
+            set.iter().any(|e| (c - e.at).length() <= e.radius - 0.01)
+        };
+        let far = |c: Vec2, set: &[SightSource]| {
+            set.iter().all(|e| (c - e.at).length() > e.radius + 0.01)
+        };
         for (i, state) in forward.iter().enumerate() {
             let c = centre(i as i32 % 32, i as i32 / 32);
             if near(c, &eyes[..120]) {
@@ -543,7 +678,10 @@ mod tests {
             }
         }
         assert_eq!(s.states(0).collect::<Vec<_>>(), before);
-        assert!(!s.update(0, [SightSource::new(centre(20, 4), 2.0)]), "the same eyes after the wrap change nothing");
+        assert!(
+            !s.update(0, [SightSource::new(centre(20, 4), 2.0)]),
+            "the same eyes after the wrap change nothing"
+        );
         assert_eq!(s.states(0).collect::<Vec<_>>(), before);
     }
 
@@ -554,6 +692,9 @@ mod tests {
         assert!(SightGrid::new(Vec2::ZERO, 2.0, 0, 4, 1).is_none());
         assert!(SightGrid::new(Vec2::new(f32::INFINITY, 0.0), 2.0, 4, 4, 1).is_none());
         let s = SightGrid::centred(2.0, 10, 6, 3).unwrap();
-        assert_eq!((s.origin(), s.size(), s.players()), (Vec2::new(-10.0, -6.0), Vec2::new(20.0, 12.0), 3));
+        assert_eq!(
+            (s.origin(), s.size(), s.players()),
+            (Vec2::new(-10.0, -6.0), Vec2::new(20.0, 12.0), 3)
+        );
     }
 }

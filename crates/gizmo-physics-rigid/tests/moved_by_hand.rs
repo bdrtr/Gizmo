@@ -34,7 +34,10 @@ fn asleep_on_the_ground() -> (World, Entity) {
         physics_step_system(&world, DT);
         world.apply_commands();
     }
-    assert!(world.query::<&RigidBody>().get(body).unwrap().is_sleeping, "the box fell asleep");
+    assert!(
+        world.query::<&RigidBody>().get(body).unwrap().is_sleeping,
+        "the box fell asleep"
+    );
     (world, body)
 }
 
@@ -47,7 +50,12 @@ fn height(world: &World, body: Entity) -> f32 {
 #[test]
 fn a_sleeping_body_put_up_in_the_air_wakes_and_falls() {
     let (mut world, body) = asleep_on_the_ground();
-    world.query_mut::<&mut Transform>().get_mut(body).unwrap().position.y = 0.55;
+    world
+        .query_mut::<&mut Transform>()
+        .get_mut(body)
+        .unwrap()
+        .position
+        .y = 0.55;
     for _ in 0..30 {
         physics_step_system(&world, DT);
         world.apply_commands();
@@ -59,10 +67,17 @@ fn a_sleeping_body_put_up_in_the_air_wakes_and_falls() {
 #[test]
 fn a_sleeping_body_set_moving_wakes() {
     let (mut world, body) = asleep_on_the_ground();
-    world.query_mut::<&mut Velocity>().get_mut(body).unwrap().linear = Vec3::new(0.0, 6.0, 0.0);
+    world
+        .query_mut::<&mut Velocity>()
+        .get_mut(body)
+        .unwrap()
+        .linear = Vec3::new(0.0, 6.0, 0.0);
     physics_step_system(&world, DT);
     world.apply_commands();
-    assert!(height(&world, body) > 0.55, "the box was set moving and did not move");
+    assert!(
+        height(&world, body) > 0.55,
+        "the box was set moving and did not move"
+    );
 }
 
 /// A body spawned asleep in the air sleeps there: it is new to the world, put there whole, not moved.
@@ -81,5 +96,8 @@ fn a_body_spawned_asleep_stays_asleep() {
         physics_step_system(&world, DT);
         world.apply_commands();
     }
-    assert!((height(&world, hung) - 5.0).abs() < 1e-5, "it was spawned asleep at 5 m and moved");
+    assert!(
+        (height(&world, hung) - 5.0).abs() < 1e-5,
+        "it was spawned asleep at 5 m and moved"
+    );
 }

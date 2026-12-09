@@ -79,15 +79,25 @@ mod tests {
         input.on_touch(7, Started, 300.0, 200.0);
         assert!(input.is_mouse_button_just_pressed(mouse::LEFT));
         assert_eq!(input.mouse_position(), (300.0, 200.0));
-        assert_eq!(input.mouse_delta(), (0.0, 0.0), "landing is not a 290-pixel flick");
+        assert_eq!(
+            input.mouse_delta(),
+            (0.0, 0.0),
+            "landing is not a 290-pixel flick"
+        );
         let t = input.primary_touch().expect("the finger drives the mouse");
         assert!(t.just_started && t.id == 7);
         next(&mut input);
-        assert!(input.is_mouse_button_pressed(mouse::LEFT) && !input.is_mouse_button_just_pressed(mouse::LEFT));
+        assert!(
+            input.is_mouse_button_pressed(mouse::LEFT)
+                && !input.is_mouse_button_just_pressed(mouse::LEFT)
+        );
         assert!(!input.touches()[0].just_started);
         input.on_touch(7, Ended, 300.0, 200.0);
         assert!(input.is_mouse_button_just_released(mouse::LEFT));
-        assert!(input.touches()[0].just_ended, "readable on the frame it lifts");
+        assert!(
+            input.touches()[0].just_ended,
+            "readable on the frame it lifts"
+        );
         next(&mut input);
         assert!(input.touches().is_empty() && input.primary_touch().is_none());
         assert!(!input.is_mouse_button_pressed(mouse::LEFT));
@@ -115,9 +125,16 @@ mod tests {
         assert_eq!(input.mouse_position(), (130.0, 90.0));
         assert_eq!(input.mouse_delta(), (30.0, -10.0));
         let t = input.touch(3).unwrap();
-        assert_eq!((t.delta, t.start, t.position), ((30.0, -10.0), (100.0, 100.0), (130.0, 90.0)));
+        assert_eq!(
+            (t.delta, t.start, t.position),
+            ((30.0, -10.0), (100.0, 100.0), (130.0, 90.0))
+        );
         next(&mut input);
-        assert_eq!(input.touch(3).unwrap().delta, (0.0, 0.0), "a delta is this frame's");
+        assert_eq!(
+            input.touch(3).unwrap().delta,
+            (0.0, 0.0),
+            "a delta is this frame's"
+        );
     }
 
     /// A second finger is a touch, not the mouse; when the first lifts, the second does not take
@@ -130,7 +147,11 @@ mod tests {
         assert_eq!(input.mouse_position(), (10.0, 10.0));
         assert_eq!(input.touches().len(), 2);
         input.on_touch(2, Moved, 520.0, 500.0);
-        assert_eq!(input.mouse_position(), (10.0, 10.0), "the second finger moved the cursor");
+        assert_eq!(
+            input.mouse_position(),
+            (10.0, 10.0),
+            "the second finger moved the cursor"
+        );
         input.on_touch(1, Ended, 10.0, 10.0);
         next(&mut input);
         assert!(input.primary_touch().is_none());
@@ -193,7 +214,11 @@ mod gesture_tests {
         input.begin_frame();
         input.on_touch(1, Moved, 125.0, 100.0);
         input.on_touch(2, Moved, 200.0, 100.0);
-        assert!((input.pinch().unwrap() - 0.5).abs() < 1e-5, "{:?}", input.pinch());
+        assert!(
+            (input.pinch().unwrap() - 0.5).abs() < 1e-5,
+            "{:?}",
+            input.pinch()
+        );
         input.on_touch(2, Ended, 200.0, 100.0);
         assert_eq!(input.pinch(), None, "one finger left");
     }

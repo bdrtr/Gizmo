@@ -121,7 +121,10 @@ pub fn avoid(
                 u = (combined * inv_step - w_len) * unit_w;
             }
             let share = if other.reciprocal { 0.5 } else { 1.0 };
-            Line { point: velocity + share * u, direction }
+            Line {
+                point: velocity + share * u,
+                direction,
+            }
         })
         .collect();
 
@@ -135,9 +138,15 @@ pub fn avoid(
     let head_on = neighbours.iter().any(|other| {
         let to = other.position - position;
         let closing = velocity - other.velocity;
-        closing.length_squared() > 1.0e-4 && closing.dot(to) > 0.0 && det(to.normalize_or_zero(), closing.normalize_or_zero()).abs() < HEAD_ON
+        closing.length_squared() > 1.0e-4
+            && closing.dot(to) > 0.0
+            && det(to.normalize_or_zero(), closing.normalize_or_zero()).abs() < HEAD_ON
     });
-    let preferred = if head_on { Vec2::from_angle(-KEEP_RIGHT).rotate(preferred) } else { preferred };
+    let preferred = if head_on {
+        Vec2::from_angle(-KEEP_RIGHT).rotate(preferred)
+    } else {
+        preferred
+    };
     let mut result = Vec2::ZERO;
     let failed = linear_program2(&lines, max_speed, preferred, false, &mut result);
     if failed < lines.len() {
@@ -148,7 +157,14 @@ pub fn avoid(
 
 /// The best velocity on line `line_no` allowed by every line before it, within `radius`; `false` if
 /// there is none.
-fn linear_program1(lines: &[Line], line_no: usize, radius: f32, opt: Vec2, direction_opt: bool, result: &mut Vec2) -> bool {
+fn linear_program1(
+    lines: &[Line],
+    line_no: usize,
+    radius: f32,
+    opt: Vec2,
+    direction_opt: bool,
+    result: &mut Vec2,
+) -> bool {
     let line = lines[line_no];
     let dot = line.point.dot(line.direction);
     let discriminant = dot * dot + radius * radius - line.point.length_squared();
@@ -177,7 +193,11 @@ fn linear_program1(lines: &[Line], line_no: usize, radius: f32, opt: Vec2, direc
         }
     }
     *result = if direction_opt {
-        if opt.dot(line.direction) > 0.0 { line.point + t_right * line.direction } else { line.point + t_left * line.direction }
+        if opt.dot(line.direction) > 0.0 {
+            line.point + t_right * line.direction
+        } else {
+            line.point + t_left * line.direction
+        }
     } else {
         let t = line.direction.dot(opt - line.point);
         line.point + t.clamp(t_left, t_right) * line.direction
@@ -187,7 +207,13 @@ fn linear_program1(lines: &[Line], line_no: usize, radius: f32, opt: Vec2, direc
 
 /// The velocity nearest `opt` (or, `direction_opt`, furthest along it) inside `radius` that every
 /// line allows; returns the index of the first line it could not satisfy, or `lines.len()`.
-fn linear_program2(lines: &[Line], radius: f32, opt: Vec2, direction_opt: bool, result: &mut Vec2) -> usize {
+fn linear_program2(
+    lines: &[Line],
+    radius: f32,
+    opt: Vec2,
+    direction_opt: bool,
+    result: &mut Vec2,
+) -> usize {
     *result = if direction_opt {
         opt * radius
     } else if opt.length_squared() > radius * radius {
@@ -222,9 +248,14 @@ fn linear_program3(lines: &[Line], begin: usize, radius: f32, result: &mut Vec2)
                     }
                     0.5 * (lines[i].point + lines[j].point)
                 } else {
-                    lines[i].point + (det(lines[j].direction, lines[i].point - lines[j].point) / determinant) * lines[i].direction
+                    lines[i].point
+                        + (det(lines[j].direction, lines[i].point - lines[j].point) / determinant)
+                            * lines[i].direction
                 };
-                projected.push(Line { point, direction: (lines[j].direction - lines[i].direction).normalize_or_zero() });
+                projected.push(Line {
+                    point,
+                    direction: (lines[j].direction - lines[i].direction).normalize_or_zero(),
+                });
             }
             let previous = *result;
             let along = Vec2::new(-lines[i].direction.y, lines[i].direction.x);
@@ -242,7 +273,12 @@ mod tests {
 
     /// Steps `agents` (position, preferred velocity toward its goal) for `seconds`, each choosing its
     /// velocity by [`avoid`] among the others; returns the closest any two came, and where each ended.
-    fn simulate(starts: &[(Vec2, Vec2)], radius: f32, speed: f32, seconds: f32) -> (f32, Vec<Vec2>) {
+    fn simulate(
+        starts: &[(Vec2, Vec2)],
+        radius: f32,
+        speed: f32,
+        seconds: f32,
+    ) -> (f32, Vec<Vec2>) {
         let dt = 1.0 / 60.0;
         let mut pos: Vec<Vec2> = starts.iter().map(|s| s.0).collect();
         let goals: Vec<Vec2> = starts.iter().map(|s| s.1).collect();
@@ -252,12 +288,31 @@ mod tests {
             let next: Vec<Vec2> = (0..pos.len())
                 .map(|i| {
                     let to_goal = goals[i] - pos[i];
-                    let preferred = if to_goal.length() > speed * dt { to_goal.normalize() * speed } else { to_goal / dt };
+                    let preferred = if to_goal.length() > speed * dt {
+                        to_goal.normalize() * speed
+                    } else {
+                        to_goal / dt
+                    };
                     let neighbours: Vec<Neighbour> = (0..pos.len())
                         .filter(|&j| j != i)
-                        .map(|j| Neighbour { position: pos[j], velocity: vel[j], radius, reciprocal: true, before: j < i })
+                        .map(|j| Neighbour {
+                            position: pos[j],
+                            velocity: vel[j],
+                            radius,
+                            reciprocal: true,
+                            before: j < i,
+                        })
                         .collect();
-                    avoid(pos[i], vel[i], radius, preferred, speed, &neighbours, 2.0, dt)
+                    avoid(
+                        pos[i],
+                        vel[i],
+                        radius,
+                        preferred,
+                        speed,
+                        &neighbours,
+                        2.0,
+                        dt,
+                    )
                 })
                 .collect();
             vel = next;
@@ -277,9 +332,24 @@ mod tests {
     /// avoidance they would meet head-on at the middle.
     #[test]
     fn two_agents_head_on_pass_each_other() {
-        let (closest, end) = simulate(&[(Vec2::new(-5.0, 0.0), Vec2::new(5.0, 0.0)), (Vec2::new(5.0, 0.0), Vec2::new(-5.0, 0.0))], 0.4, 1.5, 12.0);
-        assert!(closest >= 0.8 - 0.02, "they came {closest} m apart, under their two radii");
-        assert!(end[0].distance(Vec2::new(5.0, 0.0)) < 0.2 && end[1].distance(Vec2::new(-5.0, 0.0)) < 0.2, "both arrived: {end:?}");
+        let (closest, end) = simulate(
+            &[
+                (Vec2::new(-5.0, 0.0), Vec2::new(5.0, 0.0)),
+                (Vec2::new(5.0, 0.0), Vec2::new(-5.0, 0.0)),
+            ],
+            0.4,
+            1.5,
+            12.0,
+        );
+        assert!(
+            closest >= 0.8 - 0.02,
+            "they came {closest} m apart, under their two radii"
+        );
+        assert!(
+            end[0].distance(Vec2::new(5.0, 0.0)) < 0.2
+                && end[1].distance(Vec2::new(-5.0, 0.0)) < 0.2,
+            "both arrived: {end:?}"
+        );
     }
 
     /// Eight agents on a circle, each walking to the point across: the classic crossing, where every
@@ -296,14 +366,27 @@ mod tests {
         let (closest, end) = simulate(&starts, 0.4, 1.5, 25.0);
         assert!(closest >= 0.8 - 0.05, "two of them came {closest} m apart");
         for ((_, goal), at) in starts.iter().zip(&end) {
-            assert!(at.distance(*goal) < 0.3, "an agent ended {} m from its goal", at.distance(*goal));
+            assert!(
+                at.distance(*goal) < 0.3,
+                "an agent ended {} m from its goal",
+                at.distance(*goal)
+            );
         }
     }
 
     /// With nobody around, the preferred velocity is the answer, cut to the top speed.
     #[test]
     fn alone_an_agent_goes_where_it_wants_no_faster_than_it_can() {
-        let v = avoid(Vec2::ZERO, Vec2::ZERO, 0.4, Vec2::new(3.0, 4.0), 2.0, &[], 2.0, 1.0 / 60.0);
+        let v = avoid(
+            Vec2::ZERO,
+            Vec2::ZERO,
+            0.4,
+            Vec2::new(3.0, 4.0),
+            2.0,
+            &[],
+            2.0,
+            1.0 / 60.0,
+        );
         assert!((v - Vec2::new(1.2, 1.6)).length() < 1e-5, "{v:?}");
     }
 
@@ -317,12 +400,21 @@ mod tests {
         let its = Vec2::new(-1.5, 0.0);
         let mut closest = f32::INFINITY;
         for _ in 0..(8.0 / dt) as usize {
-            let n = Neighbour { position: it, velocity: its, radius: r, reciprocal: false, before: false };
+            let n = Neighbour {
+                position: it,
+                velocity: its,
+                radius: r,
+                reciprocal: false,
+                before: false,
+            };
             mine = avoid(me, mine, r, Vec2::ZERO, speed, &[n], 2.0, dt);
             me += mine * dt;
             it += its * dt;
             closest = closest.min(me.distance(it));
         }
-        assert!(closest >= 0.8 - 0.02, "it came within {closest} m of an agent standing in its way");
+        assert!(
+            closest >= 0.8 - 0.02,
+            "it came within {closest} m of an agent standing in its way"
+        );
     }
 }

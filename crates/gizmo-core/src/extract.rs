@@ -134,10 +134,11 @@ impl<T: Component> Step for ComponentStep<T> {
                 render.remove_component::<T>(entity);
             }
         }
-        let changed: Vec<(Entity, T)> = Query::<(Entity, &T), Changed<T>>::new_since(main, self.last)
-            .iter()
-            .map(|(entity, value)| (entity, value.clone()))
-            .collect();
+        let changed: Vec<(Entity, T)> =
+            Query::<(Entity, &T), Changed<T>>::new_since(main, self.last)
+                .iter()
+                .map(|(entity, value)| (entity, value.clone()))
+                .collect();
         for (entity, value) in changed {
             render.spawn_at(entity);
             render.add_component(entity, value);
@@ -252,7 +253,10 @@ pub struct Extractor {
 
 impl std::fmt::Debug for Extractor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Extractor").field("steps", &self.steps.len()).field("epoch", &self.epoch).finish()
+        f.debug_struct("Extractor")
+            .field("steps", &self.steps.len())
+            .field("epoch", &self.epoch)
+            .finish()
     }
 }
 
@@ -280,7 +284,10 @@ impl Extractor {
     /// resource the game only reads is cloned once; one it touches every frame is cloned every
     /// frame.
     pub fn resource<T: Clone + Send + Sync + 'static>(&mut self) -> &mut Self {
-        self.steps.push(Box::new(ResourceStep::<T> { last: 0, _marker: std::marker::PhantomData }));
+        self.steps.push(Box::new(ResourceStep::<T> {
+            last: 0,
+            _marker: std::marker::PhantomData,
+        }));
         self
     }
 
@@ -292,7 +299,10 @@ impl Extractor {
     /// whole. The copy's map mirrors the original's: an entry the reading side stores in it itself
     /// is removed the next time the original loses one.
     pub fn assets<T: Clone + Send + Sync + 'static>(&mut self) -> &mut Self {
-        self.steps.push(Box::new(AssetsStep::<T> { seen: None, _marker: std::marker::PhantomData }));
+        self.steps.push(Box::new(AssetsStep::<T> {
+            seen: None,
+            _marker: std::marker::PhantomData,
+        }));
         self
     }
 
@@ -375,7 +385,10 @@ mod tests {
 
     fn pair() -> (World, World, Extractor) {
         let mut extractor = Extractor::new();
-        extractor.component::<Pos>().component::<Tag>().resource::<Fog>();
+        extractor
+            .component::<Pos>()
+            .component::<Tag>()
+            .resource::<Fog>();
         (World::new(), World::new(), extractor)
     }
 
@@ -393,7 +406,10 @@ mod tests {
 
         assert_eq!(pos(&render, a), Some(1.0));
         assert!(render.get::<Tag>(b).is_some());
-        assert!(render.get::<Secret>(a).is_none(), "a type nobody asked for was copied");
+        assert!(
+            render.get::<Secret>(a).is_none(),
+            "a type nobody asked for was copied"
+        );
         // The id the copy has not been told about stays free for the original's next spawn.
         let c = game.spawn_bundle((Pos(3.0),));
         ex.run(&mut game, &mut render);
@@ -415,7 +431,11 @@ mod tests {
             p.0 = 20.0;
         }
         ex.run(&mut game, &mut render);
-        assert_eq!(pos(&render, a), Some(-1.0), "an unchanged component was copied again");
+        assert_eq!(
+            pos(&render, a),
+            Some(-1.0),
+            "an unchanged component was copied again"
+        );
         assert_eq!(pos(&render, b), Some(20.0));
     }
 
@@ -442,18 +462,28 @@ mod tests {
         // then keep one short of the tick.
         let mut since = 0;
         let mut look = |render: &World| {
-            let seen: Vec<Entity> = render.query_since::<Entity, Changed<Pos>>(since).iter().collect();
+            let seen: Vec<Entity> = render
+                .query_since::<Entity, Changed<Pos>>(since)
+                .iter()
+                .collect();
             since = render.tick.wrapping_sub(1);
             seen
         };
         assert_eq!(look(&render).len(), 2, "the first look sees everything");
         ex.run(&mut game, &mut render);
-        assert!(look(&render).is_empty(), "a run that copied nothing still showed changes");
+        assert!(
+            look(&render).is_empty(),
+            "a run that copied nothing still showed changes"
+        );
         if let Some(mut p) = game.query_mut::<&mut Pos>().get_mut(b) {
             p.0 = 20.0;
         }
         ex.run(&mut game, &mut render);
-        assert_eq!(look(&render), vec![b], "only the component this run copied is news");
+        assert_eq!(
+            look(&render),
+            vec![b],
+            "only the component this run copied is news"
+        );
         let _ = a;
     }
 
@@ -526,7 +556,10 @@ mod tests {
         game.spawn_bundle((Pos(1.0),));
         game.spawn_bundle((Pos(2.0),));
         ex.run(&mut game, &mut render);
-        assert_eq!(render.get_resource::<(usize, usize)>().map(|r| *r), Some((2, 2)));
+        assert_eq!(
+            render.get_resource::<(usize, usize)>().map(|r| *r),
+            Some((2, 2))
+        );
     }
 
     #[test]
@@ -574,7 +607,11 @@ mod tests {
             assert_eq!(game.get_resource_mut::<Counted>().unwrap().0, 1);
             ex.run(&mut game, &mut render);
         }
-        assert_eq!(clones(), after_first, "an untouched resource was cloned again");
+        assert_eq!(
+            clones(),
+            after_first,
+            "an untouched resource was cloned again"
+        );
 
         game.get_resource_mut::<Counted>().unwrap().0 = 2;
         ex.run(&mut game, &mut render);
@@ -591,7 +628,9 @@ mod tests {
     struct Shape(&'static str);
 
     fn shapes(world: &World) -> Vec<(usize, &'static str)> {
-        let assets = world.get_resource::<Assets<Shape>>().expect("the copy has the map");
+        let assets = world
+            .get_resource::<Assets<Shape>>()
+            .expect("the copy has the map");
         let mut all: Vec<_> = assets.iter().map(|(id, s)| (id.0, s.0)).collect();
         all.sort();
         all
@@ -611,21 +650,38 @@ mod tests {
         let holder = game.spawn_bundle((cube.clone(),));
         ex.run(&mut game, &mut render);
 
-        let copied = render.get::<Handle<Shape>>(holder).expect("the handle came across").clone();
-        assert_eq!(render.get_resource::<Assets<Shape>>().unwrap().get(&copied), Some(&Shape("cube")));
+        let copied = render
+            .get::<Handle<Shape>>(holder)
+            .expect("the handle came across")
+            .clone();
+        assert_eq!(
+            render.get_resource::<Assets<Shape>>().unwrap().get(&copied),
+            Some(&Shape("cube"))
+        );
         assert_eq!(shapes(&render), shapes(&game));
 
         // Only the entry taken mutably is cloned again; the rest of the copy is the same values.
-        game.get_resource_mut::<Assets<Shape>>().unwrap().get_mut(&ball).unwrap().0 = "sphere";
+        game.get_resource_mut::<Assets<Shape>>()
+            .unwrap()
+            .get_mut(&ball)
+            .unwrap()
+            .0 = "sphere";
         ex.run(&mut game, &mut render);
-        assert_eq!(render.get_resource::<Assets<Shape>>().unwrap().get(&ball), Some(&Shape("sphere")));
+        assert_eq!(
+            render.get_resource::<Assets<Shape>>().unwrap().get(&ball),
+            Some(&Shape("sphere"))
+        );
 
         // A removal and a collection both reach the copy.
-        game.get_resource_mut::<Assets<Shape>>().unwrap().remove(&ball);
+        game.get_resource_mut::<Assets<Shape>>()
+            .unwrap()
+            .remove(&ball);
         game.despawn(holder);
         drop((cube, copied));
         ex.run(&mut game, &mut render); // the copy's handle goes with its entity...
-        game.get_resource_mut::<Assets<Shape>>().unwrap().process_drops(); // ...so the asset is collected
+        game.get_resource_mut::<Assets<Shape>>()
+            .unwrap()
+            .process_drops(); // ...so the asset is collected
         ex.run(&mut game, &mut render);
         assert_eq!(shapes(&game), vec![]);
         assert_eq!(shapes(&render), vec![]);
@@ -661,7 +717,10 @@ mod tests {
         ex.assets::<Shape>();
         let (mut game, mut render) = (World::new(), World::new());
         game.insert_resource(Assets::<Shape>::new());
-        let _a = game.get_resource_mut::<Assets<Shape>>().unwrap().add(Shape("a"));
+        let _a = game
+            .get_resource_mut::<Assets<Shape>>()
+            .unwrap()
+            .add(Shape("a"));
         ex.run(&mut game, &mut render);
 
         // The reading side lost its map's contents; a cleared original resets the extractor.
@@ -696,11 +755,17 @@ mod tests {
 
         ex.run(&mut game, &mut render);
         // The map is written every frame by a collection pass, which changes no entry.
-        game.get_resource_mut::<Assets<Mesh>>().unwrap().process_drops();
+        game.get_resource_mut::<Assets<Mesh>>()
+            .unwrap()
+            .process_drops();
         ex.run(&mut game, &mut render);
         assert_eq!(clones(), 10, "an unchanged entry was cloned again");
 
-        game.get_resource_mut::<Assets<Mesh>>().unwrap().get_mut(&handles[3]).unwrap().0 = 30;
+        game.get_resource_mut::<Assets<Mesh>>()
+            .unwrap()
+            .get_mut(&handles[3])
+            .unwrap()
+            .0 = 30;
         ex.run(&mut game, &mut render);
         assert_eq!(clones(), 11);
         let copy = render.get_resource::<Assets<Mesh>>().unwrap();
@@ -711,7 +776,10 @@ mod tests {
     #[test]
     fn an_extractor_says_what_it_copies() {
         let mut ex = Extractor::new();
-        ex.component::<Pos>().resource::<Fog>().assets::<Shape>().step(|_, _| {});
+        ex.component::<Pos>()
+            .resource::<Fog>()
+            .assets::<Shape>()
+            .step(|_, _| {});
         let names: Vec<Copied> = ex.copies();
         assert_eq!(names.len(), 3, "a step of your own is not a copied type");
         assert!(matches!(names[0], Copied::Component(n) if n.ends_with("::Pos")));

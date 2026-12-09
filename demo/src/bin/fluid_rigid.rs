@@ -59,11 +59,7 @@ fn main() {
             );
             world.add_component(
                 cam,
-                Camera::new(
-                    std::f32::consts::FRAC_PI_3,
-                    0.1,
-                    500.0,
-                    true),
+                Camera::new(std::f32::consts::FRAC_PI_3, 0.1, 500.0, true),
             );
             state.cam_id = cam;
 
@@ -100,7 +96,8 @@ fn main() {
             );
 
             if let Ok(clones) = world.clone_entity(template.id(), 100_000 - 1) {
-                let mut handles = world.query_mut::<&mut gizmo::renderer::components::FluidHandle>();
+                let mut handles =
+                    world.query_mut::<&mut gizmo::renderer::components::FluidHandle>();
                 for (i, clone_ent) in clones.into_iter().enumerate() {
                     if let Some(mut h) = handles.get_mut(clone_ent) {
                         h.gpu_index = (i + 1) as u32;
@@ -121,7 +118,10 @@ fn main() {
             world.add_component(ground, Transform::new(Vec3::new(0.0, 0.0, 0.0)));
             world.add_component(ground, Collider::box_collider(Vec3::new(2.5, 0.1, 2.5))); // Su tankının altı
             world.add_component(ground, RigidBody::new(0.0, false));
-            world.add_component(ground, gizmo::renderer::components::FluidInteractor::cuboid(Vec3::new(2.5, 0.1, 2.5)));
+            world.add_component(
+                ground,
+                gizmo::renderer::components::FluidInteractor::cuboid(Vec3::new(2.5, 0.1, 2.5)),
+            );
 
             // Havada dönen/sallanan birkaç küp ekleyelim
             for i in 0..5 {
@@ -132,7 +132,10 @@ fn main() {
                 );
                 world.add_component(box_ent, Collider::box_collider(Vec3::new(0.3, 0.3, 0.3)));
                 world.add_component(box_ent, RigidBody::new(1.0, true));
-                world.add_component(box_ent, gizmo::renderer::components::FluidInteractor::cuboid(Vec3::new(0.3, 0.3, 0.3)));
+                world.add_component(
+                    box_ent,
+                    gizmo::renderer::components::FluidInteractor::cuboid(Vec3::new(0.3, 0.3, 0.3)),
+                );
             }
 
             state

@@ -36,7 +36,13 @@ fn hanging_body(com: Vec3) -> PhysicsWorld {
     rb.update_inertia_from_collider(&col);
     rb.center_of_mass = com;
     rb.wake_up();
-    w.add_body(body, rb, Transform::new(Vec3::ZERO), Velocity::default(), col);
+    w.add_body(
+        body,
+        rb,
+        Transform::new(Vec3::ZERO),
+        Velocity::default(),
+        col,
+    );
 
     // Anchor the rope well off the body's origin so the lever arm actually matters.
     w.joints.push(Joint::rope(
@@ -92,7 +98,10 @@ fn a_centred_body_is_unaffected() {
     let (p2, a2) = simulate(hanging_body(Vec3::ZERO), 60);
     assert_eq!(p1, p2, "the same world must simulate identically");
     assert_eq!(a1, a2);
-    assert!(p1.y < 0.5, "the body should have swung/fallen from the origin, got {p1:?}");
+    assert!(
+        p1.y < 0.5,
+        "the body should have swung/fallen from the origin, got {p1:?}"
+    );
 }
 
 /// A compound collider gets a shifted COM automatically, which is what makes this a real

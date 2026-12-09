@@ -178,7 +178,7 @@ fn main() {
                 intensity: 25.0,                 // yüksek yerel şiddet
                 radius: 1.0,                     // 1 m yarıçap → yerelleşmiş ampul gibi davranır
                 color: Vec3::new(1.0, 0.9, 0.7), // sıcak klasik ampul ışığı
-                casts_shadows: false,             // panelden açılır (`DemoState::point_shadows`)
+                casts_shadows: false,            // panelden açılır (`DemoState::point_shadows`)
             });
 
             // Sol tarafta yansıtıcı, anizotropik bakır Torus (yüksek-parlak lake clear-coat)
@@ -605,11 +605,7 @@ fn main() {
                         // total frame time calculations based on active rendering passes
                         let gbuffer_ms = 1.45;
                         let shadow_ms = 0.82;
-                        let point_shadow_ms = if demo_state.point_shadows {
-                            1.12
-                        } else {
-                            0.0
-                        };
+                        let point_shadow_ms = if demo_state.point_shadows { 1.12 } else { 0.0 };
                         let deferred_ms = 2.25;
                         let ssr_ms = if demo_state.ssr_enabled { 1.85 } else { 0.0 };
                         let ssgi_ms = if demo_state.ssgi_enabled { 2.95 } else { 0.0 };

@@ -1,7 +1,7 @@
 use gizmo_core::{
-    component::{Component, Bundle, StorageType},
-    world::World,
+    component::{Bundle, Component, StorageType},
     entity::Entity,
+    world::World,
 };
 
 #[derive(Clone, Copy)]
@@ -44,19 +44,25 @@ impl Component for A {}
 #[derive(Clone, Copy)]
 pub struct B(pub f32);
 impl Component for B {
-    fn storage_type() -> StorageType { StorageType::SparseSet }
+    fn storage_type() -> StorageType {
+        StorageType::SparseSet
+    }
 }
 
 #[derive(Clone, Copy)]
 pub struct SparsePos(pub Vec3);
 impl Component for SparsePos {
-    fn storage_type() -> StorageType { StorageType::SparseSet }
+    fn storage_type() -> StorageType {
+        StorageType::SparseSet
+    }
 }
 
 #[derive(Clone, Copy)]
 pub struct SparseVel(pub Vec3);
 impl Component for SparseVel {
-    fn storage_type() -> StorageType { StorageType::SparseSet }
+    fn storage_type() -> StorageType {
+        StorageType::SparseSet
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -70,13 +76,17 @@ impl<const N: usize> Component for Vel<N> {}
 #[derive(Clone, Copy)]
 pub struct SparsePosWide<const N: usize>(pub Vec3);
 impl<const N: usize> Component for SparsePosWide<N> {
-    fn storage_type() -> StorageType { StorageType::SparseSet }
+    fn storage_type() -> StorageType {
+        StorageType::SparseSet
+    }
 }
 
 #[derive(Clone, Copy)]
 pub struct SparseVelWide<const N: usize>(pub Vec3);
 impl<const N: usize> Component for SparseVelWide<N> {
-    fn storage_type() -> StorageType { StorageType::SparseSet }
+    fn storage_type() -> StorageType {
+        StorageType::SparseSet
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -102,31 +112,41 @@ impl Component for TestE {}
 #[derive(Clone, Copy, Default)]
 pub struct Table(pub f32);
 impl Component for Table {
-    fn storage_type() -> StorageType { StorageType::Table }
+    fn storage_type() -> StorageType {
+        StorageType::Table
+    }
 }
 
 #[derive(Clone, Copy, Default)]
 pub struct Sparse(pub f32);
 impl Component for Sparse {
-    fn storage_type() -> StorageType { StorageType::SparseSet }
+    fn storage_type() -> StorageType {
+        StorageType::SparseSet
+    }
 }
 
 #[derive(Clone, Copy, Default)]
 pub struct WideTable<const X: usize>(pub f32);
 impl<const X: usize> Component for WideTable<X> {
-    fn storage_type() -> StorageType { StorageType::Table }
+    fn storage_type() -> StorageType {
+        StorageType::Table
+    }
 }
 
 #[derive(Clone, Copy, Default)]
 pub struct WideSparse<const X: usize>(pub f32);
 impl<const X: usize> Component for WideSparse<X> {
-    fn storage_type() -> StorageType { StorageType::SparseSet }
+    fn storage_type() -> StorageType {
+        StorageType::SparseSet
+    }
 }
 
 #[derive(Clone, Copy, Default)]
 pub struct ArchetypeData<const X: u16>(pub f32);
 impl<const X: u16> Component for ArchetypeData<X> {
-    fn storage_type() -> gizmo_core::component::StorageType { gizmo_core::component::StorageType::Table }
+    fn storage_type() -> gizmo_core::component::StorageType {
+        gizmo_core::component::StorageType::Table
+    }
 }
 
 pub const RANGE: core::ops::Range<u32> = 5..6;
@@ -139,9 +159,7 @@ pub fn setup<T: Component + Default + Clone>(entity_count: u32) -> (World, Vec<E
     core::hint::black_box((world, entities))
 }
 
-pub fn setup_wide<T: Bundle + Default + Clone>(
-    entity_count: u32,
-) -> (World, Vec<Entity>) {
+pub fn setup_wide<T: Bundle + Default + Clone>(entity_count: u32) -> (World, Vec<Entity>) {
     let mut world = World::new();
     let entities: Vec<Entity> = world
         .spawn_batch(std::iter::repeat_n(T::default(), entity_count as usize))

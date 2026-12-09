@@ -163,7 +163,10 @@ fn main() {
         // kancasının ardından.
         .add_update_hook(|world, _state, _dt, _input| apply_look(world))
         .set_ui(|world, _state, ctx| {
-            let look = world.get_resource::<Look>().map(|l| *l).unwrap_or(Look::Neutral);
+            let look = world
+                .get_resource::<Look>()
+                .map(|l| *l)
+                .unwrap_or(Look::Neutral);
             gizmo::egui::Area::new("grade".into())
                 .anchor(gizmo::egui::Align2::LEFT_TOP, [12.0, 12.0])
                 .show(ctx, |ui| {
@@ -220,13 +223,12 @@ fn apply_look(world: &mut gizmo::core::World) {
         return;
     };
     let camera = {
- let q = world
-        .query::<(Entity, &Camera, &Transform)>();
-            q.iter()
-                .find(|(_, c, _)| c.primary)
-                .map(|(entity, ..)| entity)
-        }
-        .and_then(|id| world.live(id));
+        let q = world.query::<(Entity, &Camera, &Transform)>();
+        q.iter()
+            .find(|(_, c, _)| c.primary)
+            .map(|(entity, ..)| entity)
+    }
+    .and_then(|id| world.live(id));
     let Some(camera) = camera else { return };
 
     if look == Look::NoComponent {

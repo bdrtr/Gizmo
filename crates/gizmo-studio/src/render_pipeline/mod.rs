@@ -56,9 +56,13 @@ pub fn execute_render_pipeline(
 /// while the Scene panel had a renderer of its own; the game path draws the game's lines into every
 /// view, the Game panel's included, so the editor's have a resource of their own.
 fn prepare_editor_lines(world: &mut World, state: &StudioState) {
-    let mut lines = gizmo::renderer::Gizmos { depth_test: false, ..Default::default() };
-    let show_colliders =
-        world.get_resource::<gizmo::editor::EditorState>().is_some_and(|ed| ed.show_colliders);
+    let mut lines = gizmo::renderer::Gizmos {
+        depth_test: false,
+        ..Default::default()
+    };
+    let show_colliders = world
+        .get_resource::<gizmo::editor::EditorState>()
+        .is_some_and(|ed| ed.show_colliders);
     if !viewpoint::is_playing(world) {
         // At the Game panel's shape: the frustum outlines what that panel shows.
         let aspect = world
@@ -129,7 +133,11 @@ fn draw_studio_frame(
     if let Some(physics) = &renderer.gpu_physics {
         physics.set_debug_flags(&renderer.queue, u32::from(editor.show_colliders));
     }
-    gizmo::systems::render::draw_ahead_of_views(world, renderer, gizmo::systems::render::SimulationDetail::Full);
+    gizmo::systems::render::draw_ahead_of_views(
+        world,
+        renderer,
+        gizmo::systems::render::SimulationDetail::Full,
+    );
 
     // **The Game panel is the game's own picture**: the game camera through the game path's whole
     // pipeline, in play mode and out of it, HUD included. Only for a panel someone can see: in the
@@ -150,10 +158,18 @@ fn draw_studio_frame(
     let options = if playing {
         ViewOptions::default()
     } else {
-        let options = ViewOptions::default().with_furniture().with_shading(editor.shading);
-        if editor.show_grid { options } else { options.without_grid() }
+        let options = ViewOptions::default()
+            .with_furniture()
+            .with_shading(editor.shading);
+        if editor.show_grid {
+            options
+        } else {
+            options.without_grid()
+        }
     };
-    let target = world.get_resource::<gizmo::renderer::components::EditorRenderTarget>().map(|t| t.0.clone());
+    let target = world
+        .get_resource::<gizmo::renderer::components::EditorRenderTarget>()
+        .map(|t| t.0.clone());
     match target {
         Some(target) => {
             // The window's own surface only frames the panels: cleared, so a frame never presents
@@ -174,7 +190,14 @@ fn draw_studio_frame(
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            gizmo::systems::render::draw_camera_into(world, renderer, camera, &target.view, (target.width, target.height), options);
+            gizmo::systems::render::draw_camera_into(
+                world,
+                renderer,
+                camera,
+                &target.view,
+                (target.width, target.height),
+                options,
+            );
         }
         None => {
             let size = (renderer.size.width, renderer.size.height);
@@ -186,10 +209,17 @@ fn draw_studio_frame(
 /// Draws the game camera into the Game panel's texture through the game path
 /// (`draw_camera_into`). Nothing when there is no panel texture or no game camera to draw from.
 fn draw_game_view(world: &World, renderer: &mut gizmo::renderer::Renderer, game_camera: Entity) {
-    let Some(target) = world.get_resource::<gizmo::renderer::components::GameRenderTarget>().map(|t| t.0.clone()) else {
+    let Some(target) = world
+        .get_resource::<gizmo::renderer::components::GameRenderTarget>()
+        .map(|t| t.0.clone())
+    else {
         return;
     };
-    if world.query::<&gizmo::renderer::components::Camera>().get(game_camera).is_none() {
+    if world
+        .query::<&gizmo::renderer::components::Camera>()
+        .get(game_camera)
+        .is_none()
+    {
         return;
     }
     gizmo::systems::render::draw_camera_into(

@@ -304,7 +304,11 @@ fn golden_hinge_pendulum_swing() {
     // BETTER after the change, and had it come back near 0.85 the model behind it would have
     // been wrong.
     let arm = (w.transforms[1].position - Vec3::new(0.0, 5.0, 0.0)).length();
-    lock("pendulum arm error x1000", (arm - 2.0) * 1000.0, 0.073_909_76);
+    lock(
+        "pendulum arm error x1000",
+        (arm - 2.0) * 1000.0,
+        0.073_909_76,
+    );
 
     // …and independently of every golden value above: whatever those numbers become after a
     // deliberate re-blessing, a hinge that lets the bob drift off its arm is broken, not

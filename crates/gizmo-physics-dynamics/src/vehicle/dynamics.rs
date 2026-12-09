@@ -286,7 +286,16 @@ pub fn update_vehicle_with_query(
         + vehicle_transform
             .rotation
             .mul_vec3(vehicle_rb.center_of_mass);
-    let ge_factor = apply_aerodynamics(vehicle, vehicle_rb, vehicle_transform, v_com, up, com, &mut kick, dt);
+    let ge_factor = apply_aerodynamics(
+        vehicle,
+        vehicle_rb,
+        vehicle_transform,
+        v_com,
+        up,
+        com,
+        &mut kick,
+        dt,
+    );
 
     // --------------------------------------------------------
     // 3. ACKERMANN DİREKSİYON
@@ -303,7 +312,15 @@ pub fn update_vehicle_with_query(
     // --------------------------------------------------------
     // 4. TEKERLEK DÖNGÜSÜ — 1. geçiş: Raycast + Süspansiyon setup — `place_wheels`
     // --------------------------------------------------------
-    place_wheels(vehicle, vehicle_entity, vehicle_transform, ground, &drive, steer_angle, turn_radius);
+    place_wheels(
+        vehicle,
+        vehicle_entity,
+        vehicle_transform,
+        ground,
+        &drive,
+        steer_angle,
+        turn_radius,
+    );
 
     // --------------------------------------------------------
     // 5. Anti-roll bar farkları — `anti_roll_diffs`
@@ -332,7 +349,12 @@ pub fn update_vehicle_with_query(
         flywheel_inertia: vehicle.flywheel_inertia,
         // How many contacts share stopping the body (the tyre-force limit); the rays above have
         // set `is_grounded`.
-        grounded_share: vehicle.wheels.iter().filter(|w| w.is_grounded).count().max(1) as f32,
+        grounded_share: vehicle
+            .wheels
+            .iter()
+            .filter(|w| w.is_grounded)
+            .count()
+            .max(1) as f32,
         weather_grip,
         dt,
     };
@@ -460,16 +482,22 @@ fn apply_aerodynamics(
     });
     let ge_factor = if n_grounded > 0.0 {
         let avg_frac = sum_frac / n_grounded; // 0 (rest) .. 1 (tam sıkışma)
-        // clearance: rest → ge_height (etki yok), tam sıkışma → 0 (max etki)
+                                              // clearance: rest → ge_height (etki yok), tam sıkışma → 0 (max etki)
         let clearance = a.ground_effect_height * (1.0 - avg_frac);
-        ground_effect_factor(clearance, a.ground_effect_height, a.ground_effect_multiplier)
+        ground_effect_factor(
+            clearance,
+            a.ground_effect_height,
+            a.ground_effect_multiplier,
+        )
     } else {
         1.0
     };
 
     let drag_dir = if spd > 0.1 { -v_com / spd } else { Vec3::ZERO };
     let drag_coefficient = match a.drag_coefficient_off_throttle {
-        Some(closed) => closed + (a.drag_coefficient - closed) * vehicle.throttle_input.abs().min(1.0),
+        Some(closed) => {
+            closed + (a.drag_coefficient - closed) * vehicle.throttle_input.abs().min(1.0)
+        }
         None => a.drag_coefficient,
     };
     let drag_force = drag_dir * (drag_coefficient * a.frontal_area * q);
@@ -502,7 +530,13 @@ fn place_wheels(
     steer_angle: f32,
     turn_radius: f32,
 ) {
-    let Drive { drivetrain, driven_count_f, drive_torque_total, engine_brake_at_wheels, .. } = *drive;
+    let Drive {
+        drivetrain,
+        driven_count_f,
+        drive_torque_total,
+        engine_brake_at_wheels,
+        ..
+    } = *drive;
     for wheel in &mut vehicle.wheels {
         let attach_world = vehicle_transform.position
             + vehicle_transform
@@ -587,7 +621,11 @@ fn place_wheels(
             vehicle.tuning.brake_bias_rear
         };
         wheel.brake_torque = vehicle.brake_input * vehicle.tuning.max_brake_torque * bias
-            + if drivetrain.drives(&wheel.axle_type) { engine_brake_at_wheels / driven_count_f } else { 0.0 };
+            + if drivetrain.drives(&wheel.axle_type) {
+                engine_brake_at_wheels / driven_count_f
+            } else {
+                0.0
+            };
     }
 }
 
@@ -642,7 +680,12 @@ fn step_wheel(wheel: &mut Wheel, step: &WheelStep, vehicle_rb: &RigidBody, kick:
         dt,
         ..
     } = *step;
-    let Drive { drivetrain, total_ratio, driven_count_f, .. } = *drive;
+    let Drive {
+        drivetrain,
+        total_ratio,
+        driven_count_f,
+        ..
+    } = *drive;
     let attach_world = vehicle_transform.position
         + vehicle_transform
             .rotation
@@ -677,7 +720,16 @@ fn step_wheel(wheel: &mut Wheel, step: &WheelStep, vehicle_rb: &RigidBody, kick:
 
     if wheel.is_grounded {
         if let Some(hit_point) = wheel.ground_hit.as_ref().map(|hit| hit.point) {
-            step_grounded_wheel(wheel, step, vehicle_rb, kick, attach_world, ray_dir, hit_point, effective_inertia);
+            step_grounded_wheel(
+                wheel,
+                step,
+                vehicle_rb,
+                kick,
+                attach_world,
+                ray_dir,
+                hit_point,
+                effective_inertia,
+            );
         }
     } else {
         step_airborne_wheel(wheel, brake_input, effective_inertia, dt);
@@ -760,7 +812,9 @@ fn step_grounded_wheel(
     lock_braked_wheel(wheel, brake_input, effective_inertia, dt);
 
     let (long_force, final_lat) = settled_tyre_forces(wheel, &tyre, solved_force, solved_spin);
-    let tire_force = contact_force(wheel, &tyre, step, vehicle_rb, hit_point, long_force, final_lat);
+    let tire_force = contact_force(
+        wheel, &tyre, step, vehicle_rb, hit_point, long_force, final_lat,
+    );
     apply_force_at_point(
         vehicle_rb,
         kick,
@@ -775,7 +829,13 @@ fn step_grounded_wheel(
 /// The suspension's push (6.1) at a compressing speed of `susp_vel`: the spring, the damper —
 /// compression and rebound apart — the bump stop and the anti-roll bar, never pulling.
 fn suspension_force(wheel: &Wheel, step: &WheelStep, susp_vel: f32) -> f32 {
-    let WheelStep { vehicle_entity, front_diff, rear_diff, tuning, .. } = *step;
+    let WheelStep {
+        vehicle_entity,
+        front_diff,
+        rear_diff,
+        tuning,
+        ..
+    } = *step;
     let compression = wheel.suspension_rest_length - wheel.suspension_length;
 
     let spring_force = wheel.suspension_stiffness * compression;
@@ -785,7 +845,9 @@ fn suspension_force(wheel: &Wheel, step: &WheelStep, susp_vel: f32) -> f32 {
         wheel.suspension_damping // baskı katsayısı
     } else {
         // rebound — ayrı verildiyse o, yoksa eski kural: 2.5× baskı
-        wheel.suspension_rebound_damping.unwrap_or(wheel.suspension_damping * 2.5)
+        wheel
+            .suspension_rebound_damping
+            .unwrap_or(wheel.suspension_damping * 2.5)
     };
     let mut damper_force = damper_coeff * susp_vel;
     // Rebound damper'ı (2.5×) statik yay yükünü İPTAL etmesin. Açık (explicit)
@@ -860,7 +922,13 @@ struct Tyre {
 
 impl Tyre {
     fn at(wheel: &Wheel, step: &WheelStep, point_vel: Vec3) -> Self {
-        let WheelStep { up, forward, right, weather_grip, .. } = *step;
+        let WheelStep {
+            up,
+            forward,
+            right,
+            weather_grip,
+            ..
+        } = *step;
         let steering_rot = Quat::from_axis_angle(up, wheel.steering_angle);
         let wheel_forward = steering_rot.mul_vec3(forward).normalize();
         let wheel_right = steering_rot.mul_vec3(right).normalize();
@@ -875,13 +943,17 @@ impl Tyre {
         let slip_angle = -(v_lat / ref_vel).atan();
 
         // The traction weight counts while the wheel is driven forward (`traction_circle_weight`).
-        let fx_weight = if wheel.drive_torque > 1.0 { wheel.traction_circle_weight } else { 1.0 };
+        let fx_weight = if wheel.drive_torque > 1.0 {
+            wheel.traction_circle_weight
+        } else {
+            1.0
+        };
 
         // Yüzey materyali (buz/kum/asfalt) + hava durumu (yağmur/kar) grip çarpanı.
         // Sürtünme çemberi Pacejka içinde uygulandı; tüm vektörü ölçeklemek yönü korur,
         // etkin μ'yü orantılı ölçekler (buzda düşük tutuş → redline patinaj vb.).
-        let grip = (wheel.surface_friction / PhysicsMaterial::ASPHALT.dynamic_friction)
-            * weather_grip;
+        let grip =
+            (wheel.surface_friction / PhysicsMaterial::ASPHALT.dynamic_friction) * weather_grip;
 
         Tyre {
             forward: wheel_forward,
@@ -944,7 +1016,8 @@ fn solve_spin(wheel: &mut Wheel, tyre: &Tyre, effective_inertia: f32, dt: f32) -
 
     let external = wheel.drive_torque + effective_brake;
 
-    let k = wheel.pacejka_long.b * wheel.pacejka_long.c * wheel.pacejka_long.d * tyre.normal_load / tyre.ref_vel;
+    let k = wheel.pacejka_long.b * wheel.pacejka_long.c * wheel.pacejka_long.d * tyre.normal_load
+        / tyre.ref_vel;
     let radius = wheel.radius;
     let solved_force = (final_long + k * dt * radius * external / effective_inertia)
         / (1.0 + k * dt * radius * radius / effective_inertia);
@@ -994,7 +1067,12 @@ fn traction_control(wheel: &mut Wheel, vehicle_entity: BodyHandle, tyre: &Tyre) 
 /// The lateral force is taken at that slip, and it caps the solved force: a first-order step that
 /// ran past the curve's peak (a big torque on a light wheel), or a spin the clamps changed after
 /// the solve, leaves the tyre with what the curve gives there and no more.
-fn settled_tyre_forces(wheel: &Wheel, tyre: &Tyre, solved_force: f32, solved_spin: f32) -> (f32, f32) {
+fn settled_tyre_forces(
+    wheel: &Wheel,
+    tyre: &Tyre,
+    solved_force: f32,
+    solved_spin: f32,
+) -> (f32, f32) {
     let slip_ratio = tyre.slip_ratio(wheel);
     let (at_slip, final_lat) = tyre.forces_at(wheel, slip_ratio);
     let at_slip = at_slip * tyre.grip;
@@ -1026,7 +1104,13 @@ fn contact_force(
     long_force: f32,
     final_lat: f32,
 ) -> Vec3 {
-    let WheelStep { vehicle_transform, com, grounded_share, dt, .. } = *step;
+    let WheelStep {
+        vehicle_transform,
+        com,
+        grounded_share,
+        dt,
+        ..
+    } = *step;
     let r_contact = hit_point - com;
     let inv_inertia = vehicle_rb.inv_world_inertia_tensor(vehicle_transform.rotation);
     let inv_mass_along = |dir: Vec3| {
@@ -1053,9 +1137,14 @@ fn contact_force(
     let rolling = if v_long == 0.0 {
         0.0
     } else {
-        at_most(tyre.forward, -v_long.signum() * wheel.rolling_resistance * tyre.normal_load, v_long)
+        at_most(
+            tyre.forward,
+            -v_long.signum() * wheel.rolling_resistance * tyre.normal_load,
+            v_long,
+        )
     };
-    tyre.forward * (long_force + rolling) + tyre.right * at_most(tyre.right, final_lat * tyre.grip, tyre.v_lat)
+    tyre.forward * (long_force + rolling)
+        + tyre.right * at_most(tyre.right, final_lat * tyre.grip, tyre.v_lat)
 }
 
 /// A wheel in the air, for one step: the engine and the brake turn it, and no spring holds it.
@@ -1204,11 +1293,20 @@ mod tests {
     fn traction_weight_costs_lateral_grip_only_at_the_limit() {
         let p = PacejkaParams::default();
         let fz = 4000.0;
-        let (gentle_x, gentle_y) = pacejka_combined_weighted(&p, &p, 0.01, 0.01, fz, DEFAULT_SLIDING_GRIP_FLOOR, 1.5);
-        assert_eq!((gentle_x, gentle_y), pacejka_combined_with_floor(&p, &p, 0.01, 0.01, fz, DEFAULT_SLIDING_GRIP_FLOOR));
-        let (_, plain) = pacejka_combined_with_floor(&p, &p, 0.1, 0.05, fz, DEFAULT_SLIDING_GRIP_FLOOR);
-        let (_, weighted) = pacejka_combined_weighted(&p, &p, 0.1, 0.05, fz, DEFAULT_SLIDING_GRIP_FLOOR, 1.5);
-        assert!(weighted.abs() < plain.abs() * 0.95, "at the limit: {weighted} against {plain}");
+        let (gentle_x, gentle_y) =
+            pacejka_combined_weighted(&p, &p, 0.01, 0.01, fz, DEFAULT_SLIDING_GRIP_FLOOR, 1.5);
+        assert_eq!(
+            (gentle_x, gentle_y),
+            pacejka_combined_with_floor(&p, &p, 0.01, 0.01, fz, DEFAULT_SLIDING_GRIP_FLOOR)
+        );
+        let (_, plain) =
+            pacejka_combined_with_floor(&p, &p, 0.1, 0.05, fz, DEFAULT_SLIDING_GRIP_FLOOR);
+        let (_, weighted) =
+            pacejka_combined_weighted(&p, &p, 0.1, 0.05, fz, DEFAULT_SLIDING_GRIP_FLOOR, 1.5);
+        assert!(
+            weighted.abs() < plain.abs() * 0.95,
+            "at the limit: {weighted} against {plain}"
+        );
     }
 
     /// **The powertrain's knobs, each off by default** (`nfsu2-gizmo` MOTOR-NOTLARI #21, #23): a
@@ -1219,14 +1317,26 @@ mod tests {
         vc.tuning.torque_curve = vec![(0.0, 300.0), (9000.0, 300.0)];
         vc.throttle_input = 1.0;
         vc.engine_rpm = 4000.0;
-        assert_eq!(vc.engine_torque(), 300.0, "defaults: the curve times the throttle");
+        assert_eq!(
+            vc.engine_torque(),
+            300.0,
+            "defaults: the curve times the throttle"
+        );
         vc.extra_crank_torque = 50.0;
-        assert_eq!(vc.engine_torque(), 350.0, "extra torque is added, not scaled by the throttle");
+        assert_eq!(
+            vc.engine_torque(),
+            350.0,
+            "extra torque is added, not scaled by the throttle"
+        );
         vc.tuning.shift_time = 0.5;
         vc.tuning.shift_torque_share = 0.7;
         vc.shift_to(3);
         assert_eq!((vc.current_gear, vc.shift_remaining), (3, 0.5));
-        assert!((vc.engine_torque() - 245.0).abs() < 1e-3, "70 % during the shift: {}", vc.engine_torque());
+        assert!(
+            (vc.engine_torque() - 245.0).abs() < 1e-3,
+            "70 % during the shift: {}",
+            vc.engine_torque()
+        );
         vc.shift_remaining = 0.0;
         vc.tuning.fuel_cut_rpm = Some(3975.0);
         assert_eq!(vc.engine_torque(), 0.0, "fuel cut above 3975 rpm");
@@ -1236,7 +1346,11 @@ mod tests {
         auto.tuning.shift_time = 0.4;
         auto.engine_rpm = auto.tuning.upshift_rpm + 1.0;
         auto.auto_shift_tick(0.016);
-        assert_eq!((auto.current_gear, auto.shift_remaining), (3, 0.4), "the automatic box arms the shift too");
+        assert_eq!(
+            (auto.current_gear, auto.shift_remaining),
+            (3, 0.4),
+            "the automatic box arms the shift too"
+        );
     }
 
     /// **A shift opens the clutch and then closes it; a limiter holds its cut; the engine brakes
@@ -1255,22 +1369,45 @@ mod tests {
         vc.tuning.shift_torque_share = 0.7;
         vc.tuning.shift_cut_share = 1.0 / 3.0;
         vc.shift_to(3);
-        assert_eq!(vc.engine_torque(), 0.0, "the clutch opening carries nothing");
+        assert_eq!(
+            vc.engine_torque(),
+            0.0,
+            "the clutch opening carries nothing"
+        );
         vc.shift_remaining = 0.2;
-        assert!((vc.engine_torque() - 210.0).abs() < 1e-3, "closing, 70 %: {}", vc.engine_torque());
+        assert!(
+            (vc.engine_torque() - 210.0).abs() < 1e-3,
+            "closing, 70 %: {}",
+            vc.engine_torque()
+        );
         vc.throttle_input = 0.0;
-        assert_eq!(vc.engine_brake_torque(), 0.0, "no engine braking with the clutch open");
+        assert_eq!(
+            vc.engine_brake_torque(),
+            0.0,
+            "no engine braking with the clutch open"
+        );
         vc.shift_remaining = 0.0;
-        assert_eq!(vc.engine_brake_torque(), 100.0, "closed throttle, the curve");
+        assert_eq!(
+            vc.engine_brake_torque(),
+            100.0,
+            "closed throttle, the curve"
+        );
         // Out of neutral is a pull-away, not a shift.
         let mut launch = vc.clone();
         launch.current_gear = 1;
         launch.shift_to(2);
-        assert_eq!(launch.shift_remaining, 0.0, "a pull-away takes no shift time");
+        assert_eq!(
+            launch.shift_remaining, 0.0,
+            "a pull-away takes no shift time"
+        );
         // Below idle the clutch slips: no braking.
         let mut idle = vc.clone();
         idle.engine_rpm = idle.tuning.idle_rpm;
-        assert_eq!(idle.engine_brake_torque(), 0.0, "an idling engine does not brake");
+        assert_eq!(
+            idle.engine_brake_torque(),
+            0.0,
+            "an idling engine does not brake"
+        );
         // The limiter cuts at 6000, comes back below 5900, and brakes twice as hard while cut.
         vc.tuning.fuel_cut_rpm = Some(6000.0);
         vc.tuning.fuel_resume_rpm = Some(5900.0);
@@ -1279,7 +1416,11 @@ mod tests {
         vc.engine_rpm = 6000.0;
         vc.fuel_cut = vc.fuel_is_cut();
         assert!(vc.fuel_cut && vc.engine_torque() == 0.0, "cut at the limit");
-        assert_eq!(vc.engine_brake_torque(), 200.0, "with the fuel cut, twice the curve whatever the throttle");
+        assert_eq!(
+            vc.engine_brake_torque(),
+            200.0,
+            "with the fuel cut, twice the curve whatever the throttle"
+        );
         vc.engine_rpm = 5950.0;
         vc.fuel_cut = vc.fuel_is_cut();
         assert!(vc.fuel_cut, "still cut above the resume rpm");
@@ -1294,7 +1435,10 @@ mod tests {
         assert_eq!(vc.engine_brake_torque(), 50.0);
         vc.throttle_input = 0.125;
         let net = vc.engine_torque() - vc.engine_brake_torque();
-        assert!((net + 42.5).abs() < 1e-3, "net on the overrun, scaled: {net}");
+        assert!(
+            (net + 42.5).abs() < 1e-3,
+            "net on the overrun, scaled: {net}"
+        );
     }
 
     /// **Engine braking slows a coasting car and never drives a stopped one backwards**, and drag
@@ -1310,15 +1454,25 @@ mod tests {
             v.linear.length() - v2.linear.length()
         };
         let plain = coast(&|_| {});
-        let braked = coast(&|vc| vc.tuning.engine_brake_curve = vec![(800.0, 20.0), (7000.0, 80.0)]);
+        let braked =
+            coast(&|vc| vc.tuning.engine_brake_curve = vec![(800.0, 20.0), (7000.0, 80.0)]);
         let draggy = coast(&|vc| vc.tuning.aero.drag_coefficient_off_throttle = Some(1.5));
-        assert!(braked > plain + 0.5, "engine braking: lost {braked} m/s against {plain}");
-        assert!(draggy > plain + 0.05, "off-throttle drag: lost {draggy} m/s against {plain}");
+        assert!(
+            braked > plain + 0.5,
+            "engine braking: lost {braked} m/s against {plain}"
+        );
+        assert!(
+            draggy > plain + 0.05,
+            "off-throttle drag: lost {draggy} m/s against {plain}"
+        );
 
         let (rb, t, v, mut vc) = settled;
         vc.tuning.engine_brake_curve = vec![(800.0, 200.0), (7000.0, 200.0)];
         let (_, parked, still, _) = sim_vehicle(0.0, 0.0, 180, Some((rb, t, v, vc)));
-        assert!(still.linear.length() < 1e-3 && (parked.position - t.position).length() < 5e-3, "engine braking moved a stopped car");
+        assert!(
+            still.linear.length() < 1e-3 && (parked.position - t.position).length() < 5e-3,
+            "engine braking moved a stopped car"
+        );
     }
 
     /// **A parked car stays parked.** Dropped onto flat ground with no input, it settles and stops:
@@ -1337,9 +1491,18 @@ mod tests {
             let (_, before, _, _) = settled.clone();
             let (_, after, vel, vc) = sim_vehicle(0.0, 0.0, 180, Some(settled));
             let crept = (after.position - before.position).length();
-            assert!(crept < 5e-3, "lift {lift}: a parked car crept {crept} m in 3 s");
-            assert!(vel.linear.length() < 1e-3 && vel.angular.length() < 1e-3, "lift {lift}: still moving: {vel:?}");
-            assert!(vc.wheels.iter().all(|w| w.angular_velocity.abs() < 1e-3), "lift {lift}: wheels turning while parked");
+            assert!(
+                crept < 5e-3,
+                "lift {lift}: a parked car crept {crept} m in 3 s"
+            );
+            assert!(
+                vel.linear.length() < 1e-3 && vel.angular.length() < 1e-3,
+                "lift {lift}: still moving: {vel:?}"
+            );
+            assert!(
+                vc.wheels.iter().all(|w| w.angular_velocity.abs() < 1e-3),
+                "lift {lift}: wheels turning while parked"
+            );
         }
     }
 
@@ -1353,16 +1516,43 @@ mod tests {
         let settled = sim_vehicle(0.0, 0.0, 120, None);
         let rolling = sim_vehicle(1.0, 0.0, 120, Some(settled));
         let (_, t, v, vc) = sim_vehicle(0.3, 0.5, 60, Some(rolling));
-        assert!(t.position.x > 0.5, "steered right, the car went to x {}", t.position.x);
-        assert!(v.angular.y < 0.0, "steered right, the yaw rate is {}", v.angular.y);
-        let steered: Vec<&Wheel> = vc.wheels.iter().filter(|w| w.steering_angle != 0.0).collect();
+        assert!(
+            t.position.x > 0.5,
+            "steered right, the car went to x {}",
+            t.position.x
+        );
+        assert!(
+            v.angular.y < 0.0,
+            "steered right, the yaw rate is {}",
+            v.angular.y
+        );
+        let steered: Vec<&Wheel> = vc
+            .wheels
+            .iter()
+            .filter(|w| w.steering_angle != 0.0)
+            .collect();
         assert_eq!(steered.len(), 2);
         for w in &steered {
-            assert!(w.attachment_local_pos.z < 0.0, "a steered wheel at z {} is behind the centre", w.attachment_local_pos.z);
+            assert!(
+                w.attachment_local_pos.z < 0.0,
+                "a steered wheel at z {} is behind the centre",
+                w.attachment_local_pos.z
+            );
         }
-        let angle = |left: bool| steered.iter().find(|w| w.is_left == left).map(|w| w.steering_angle.abs());
-        let (inner, outer) = (angle(false).expect("a right front wheel"), angle(true).expect("a left front wheel"));
-        assert!(inner > outer, "turning right, the right wheel is the inner one: {inner} against {outer}");
+        let angle = |left: bool| {
+            steered
+                .iter()
+                .find(|w| w.is_left == left)
+                .map(|w| w.steering_angle.abs())
+        };
+        let (inner, outer) = (
+            angle(false).expect("a right front wheel"),
+            angle(true).expect("a left front wheel"),
+        );
+        assert!(
+            inner > outer,
+            "turning right, the right wheel is the inner one: {inner} against {outer}"
+        );
     }
 
     /// **Left and right turns are mirror images.** A symmetric car at speed, steered half left and
@@ -1380,8 +1570,14 @@ mod tests {
         let (lx, rx) = (left_t.position.x, right_t.position.x);
         let (ly, ry) = (left_v.angular.y, right_v.angular.y);
         assert!(lx.abs() > 1.0, "the car did not turn: x {lx}");
-        assert!((lx + rx).abs() < 1e-3 * lx.abs(), "offsets {lx} and {rx} are not mirrored");
-        assert!((ly + ry).abs() < 1e-3 * ly.abs(), "yaw rates {ly} and {ry} are not mirrored");
+        assert!(
+            (lx + rx).abs() < 1e-3 * lx.abs(),
+            "offsets {lx} and {rx} are not mirrored"
+        );
+        assert!(
+            (ly + ry).abs() < 1e-3 * ly.abs(),
+            "yaw rates {ly} and {ry} are not mirrored"
+        );
     }
 
     /// **A heavy car driven by one axle pulls away, however gently.** The step-end rule that stops a
@@ -1410,10 +1606,19 @@ mod tests {
         // `gear_ratios[2]` is first gear (0 is reverse, 1 neutral).
         let at_wheels = 200.0 / (t.gear_ratios[2] * t.final_drive_ratio);
         t.torque_curve = vec![(0.0, at_wheels), (20000.0, at_wheels)];
-        let seed = (rb, Transform::new(Vec3::new(0.0, 1.0, 0.0)), Velocity::default(), vc);
+        let seed = (
+            rb,
+            Transform::new(Vec3::new(0.0, 1.0, 0.0)),
+            Velocity::default(),
+            vc,
+        );
         let settled = sim_vehicle(0.0, 0.0, 120, Some(seed));
         let (_, _, vel, vc) = sim_vehicle(1.0, 0.0, 600, Some(settled));
-        let front_still = vc.wheels.iter().filter(|w| w.axle_type == Axle::Front && w.angular_velocity == 0.0).count();
+        let front_still = vc
+            .wheels
+            .iter()
+            .filter(|w| w.axle_type == Axle::Front && w.angular_velocity == 0.0)
+            .count();
         assert!(
             vel.linear.length() > 0.25,
             "10 s at full throttle and the car moves at {:.2} m/s; undriven wheels at ω = 0: {front_still}",
@@ -1430,19 +1635,31 @@ mod tests {
         // 1. Settle from a drop, no throttle (~2s).
         let (rb, t, vel, vc) = sim_vehicle(0.0, 0.0, 120, None);
         let grounded = vc.wheels.iter().filter(|w| w.is_grounded).count();
-        assert_eq!(grounded, 4, "all 4 wheels must ground after settling, got {grounded}");
+        assert_eq!(
+            grounded, 4,
+            "all 4 wheels must ground after settling, got {grounded}"
+        );
         assert!(
             t.position.y > 0.0 && t.position.y < 0.7,
             "chassis rests at a sane height, got {}",
             t.position.y
         );
-        assert!(vel.linear.length() < 1.0, "settled car should be ~stationary");
+        assert!(
+            vel.linear.length() < 1.0,
+            "settled car should be ~stationary"
+        );
 
         // 2. Full throttle straight (~3s) → must build real speed.
         let (rb, t, vel, vc) = sim_vehicle(1.0, 0.0, 180, Some((rb, t, vel, vc)));
         let cruise = vel.linear.length();
-        assert!(cruise > 3.0, "throttle must accelerate the car, got {cruise} m/s");
-        assert!(vc.engine_rpm >= vc.tuning.idle_rpm, "engine rpm must be sane");
+        assert!(
+            cruise > 3.0,
+            "throttle must accelerate the car, got {cruise} m/s"
+        );
+        assert!(
+            vc.engine_rpm >= vc.tuning.idle_rpm,
+            "engine rpm must be sane"
+        );
         assert!(
             vc.wheels.iter().filter(|w| w.is_grounded).count() == 4,
             "must stay grounded while driving"
@@ -1613,11 +1830,20 @@ mod tests {
         // Infinite radius (dead straight) → passthrough for both wheels.
         let left = ackermann_steering_angle(steer, f32::MAX, wheelbase, track, true);
         let right = ackermann_steering_angle(steer, f32::MAX, wheelbase, track, false);
-        assert_eq!(left, steer, "near-straight left wheel keeps the nominal angle");
-        assert_eq!(right, steer, "near-straight right wheel keeps the nominal angle");
+        assert_eq!(
+            left, steer,
+            "near-straight left wheel keeps the nominal angle"
+        );
+        assert_eq!(
+            right, steer,
+            "near-straight right wheel keeps the nominal angle"
+        );
 
         // Just over the threshold is still passthrough...
-        assert_eq!(ackermann_steering_angle(steer, 2.0e4, wheelbase, track, true), steer);
+        assert_eq!(
+            ackermann_steering_angle(steer, 2.0e4, wheelbase, track, true),
+            steer
+        );
         // ...whereas an actual (tight) turn engages the geometry and diverges from nominal.
         let tight = ackermann_steering_angle(steer, 6.0, wheelbase, track, true);
         assert!(
@@ -1661,10 +1887,20 @@ mod tests {
     fn lift_pressure_is_quadratic_by_default_and_follows_the_exponent_otherwise() {
         let v = 30.0_f32;
         let q = 0.5 * 1.225 * v * v;
-        assert_eq!(lift_pressure(2.0, v, q).to_bits(), q.to_bits(), "the default must be the old q, bit for bit");
-        assert!((lift_pressure(1.0, v, q) - 0.5 * 1.225 * v).abs() < 1e-4, "n = 1 is linear in speed");
+        assert_eq!(
+            lift_pressure(2.0, v, q).to_bits(),
+            q.to_bits(),
+            "the default must be the old q, bit for bit"
+        );
+        assert!(
+            (lift_pressure(1.0, v, q) - 0.5 * 1.225 * v).abs() < 1e-4,
+            "n = 1 is linear in speed"
+        );
         let ratio = lift_pressure(1.0, 2.0 * v, q) / lift_pressure(1.0, v, q);
-        assert!((ratio - 2.0).abs() < 1e-5, "doubling speed doubles linear downforce, got ×{ratio}");
+        assert!(
+            (ratio - 2.0).abs() < 1e-5,
+            "doubling speed doubles linear downforce, got ×{ratio}"
+        );
     }
 
     /// The default floor reproduces `pacejka_combined` bit for bit; a higher floor keeps more of
@@ -1676,14 +1912,23 @@ mod tests {
         for (sr, sa) in [(0.0, 0.0), (0.15, 0.1), (5.0, 0.12), (0.3, 0.8)] {
             let a = pacejka_combined(&p, &p, sr, sa, fz);
             let b = pacejka_combined_with_floor(&p, &p, sr, sa, fz, DEFAULT_SLIDING_GRIP_FLOOR);
-            assert_eq!((a.0.to_bits(), a.1.to_bits()), (b.0.to_bits(), b.1.to_bits()));
+            assert_eq!(
+                (a.0.to_bits(), a.1.to_bits()),
+                (b.0.to_bits(), b.1.to_bits())
+            );
         }
         // Wheel spinning (slip ratio 5) while cornering: lateral grip is what the floor keeps.
         let (_, low) = pacejka_combined_with_floor(&p, &p, 5.0, 0.12, fz, 0.35);
         let (_, high) = pacejka_combined_with_floor(&p, &p, 5.0, 0.12, fz, 0.8);
-        assert!(high.abs() > low.abs() * 1.5, "floor 0.8 kept {high:.0} N vs {low:.0} N at 0.35");
+        assert!(
+            high.abs() > low.abs() * 1.5,
+            "floor 0.8 kept {high:.0} N vs {low:.0} N at 0.35"
+        );
         let (fx, fy) = pacejka_combined_with_floor(&p, &p, 5.0, 0.12, fz, 1.0);
-        assert!((fx * fx + fy * fy).sqrt() <= fz * p.d * 1.2 + 1e-2, "past the friction circle");
+        assert!(
+            (fx * fx + fy * fy).sqrt() <= fz * p.d * 1.2 + 1e-2,
+            "past the friction circle"
+        );
     }
 
     /// Brake torque per wheel is `brake_input · max_brake_torque · bias` with each axle's own
@@ -1697,9 +1942,19 @@ mod tests {
         vc.tuning.brake_bias_rear = 0.3;
         vc.brake_input = 1.0;
         let cols = probe_ground();
-        update_vehicle(BodyHandle::from_id(2), &mut vc, &mut rb, &t0, &mut vel, &cols, 1.0, 1.0 / 120.0);
+        update_vehicle(
+            BodyHandle::from_id(2),
+            &mut vc,
+            &mut rb,
+            &t0,
+            &mut vel,
+            &cols,
+            1.0,
+            1.0 / 120.0,
+        );
         for w in &vc.wheels {
-            let want = vc.tuning.max_brake_torque * if w.axle_type == Axle::Front { 0.7 } else { 0.3 };
+            let want =
+                vc.tuning.max_brake_torque * if w.axle_type == Axle::Front { 0.7 } else { 0.3 };
             assert_eq!(w.brake_torque, want, "{:?} wheel", w.axle_type);
         }
     }
@@ -1716,14 +1971,27 @@ mod tests {
             }
             let cols = probe_ground();
             for _ in 0..240 {
-                update_vehicle(BodyHandle::from_id(2), &mut vc, &mut rb, &t, &mut vel, &cols, 1.0, 1.0 / 120.0);
+                update_vehicle(
+                    BodyHandle::from_id(2),
+                    &mut vc,
+                    &mut rb,
+                    &t,
+                    &mut vel,
+                    &cols,
+                    1.0,
+                    1.0 / 120.0,
+                );
                 vel.linear.y -= 9.81 / 120.0;
                 t.position += vel.linear / 120.0;
             }
             t.position.y.to_bits()
         };
         assert_eq!(run(None), run(Some(2.5)), "None must be exactly 2.5 × bump");
-        assert_ne!(run(None), run(Some(1.0)), "a separate rebound rate changed nothing");
+        assert_ne!(
+            run(None),
+            run(Some(1.0)),
+            "a separate rebound rate changed nothing"
+        );
     }
 
     /// A per-axle anti-roll rate overrides the shared one on that axle only; `None` keeps it.
@@ -1740,7 +2008,16 @@ mod tests {
             for step in 0..600 {
                 vc.throttle_input = 1.0;
                 vc.steering_input = if step > 240 { 1.0 } else { 0.0 };
-                update_vehicle(BodyHandle::from_id(2), &mut vc, &mut rb, &t, &mut vel, &cols, 1.0, 1.0 / 120.0);
+                update_vehicle(
+                    BodyHandle::from_id(2),
+                    &mut vc,
+                    &mut rb,
+                    &t,
+                    &mut vel,
+                    &cols,
+                    1.0,
+                    1.0 / 120.0,
+                );
                 vel.linear.y -= 9.81 / 120.0;
                 t.position += vel.linear / 120.0;
                 let w = vel.angular / 120.0;
@@ -1751,8 +2028,16 @@ mod tests {
             t.position.to_array().map(f32::to_bits)
         };
         let shared = roll_after_turn(None, None);
-        assert_eq!(shared, roll_after_turn(Some(20000.0), Some(20000.0)), "explicit = shared must be identical");
-        assert_ne!(shared, roll_after_turn(Some(0.0), None), "a front-only override changed nothing");
+        assert_eq!(
+            shared,
+            roll_after_turn(Some(20000.0), Some(20000.0)),
+            "explicit = shared must be identical"
+        );
+        assert_ne!(
+            shared,
+            roll_after_turn(Some(0.0), None),
+            "a front-only override changed nothing"
+        );
     }
 
     /// `four_wheeled` builds a car that drives the way the controller's conventions say: the
@@ -1770,7 +2055,16 @@ mod tests {
             for step in 0..720 {
                 vc.throttle_input = 1.0;
                 vc.steering_input = if step > 360 { steer } else { 0.0 };
-                update_vehicle(BodyHandle::from_id(2), &mut vc, &mut rb, &t, &mut vel, &cols, 1.0, 1.0 / 120.0);
+                update_vehicle(
+                    BodyHandle::from_id(2),
+                    &mut vc,
+                    &mut rb,
+                    &t,
+                    &mut vel,
+                    &cols,
+                    1.0,
+                    1.0 / 120.0,
+                );
                 vel.linear.y -= 9.81 / 120.0;
                 t.position += vel.linear / 120.0;
                 let w = vel.angular / 120.0;
@@ -1785,9 +2079,18 @@ mod tests {
         let left = run(-1.0);
         // Not exactly straight: the corners update the chassis one after another (the wheel
         // vector's documented order dependence) — measured 0.55 m of drift over 51 m.
-        assert!(straight.z < -10.0 && straight.x.abs() < 1.5, "straight ahead is −Z: {straight:?}");
-        assert!(right.x > straight.x + 2.0, "positive steering turns right (+X): {right:?} vs {straight:?}");
-        assert!(left.x < straight.x - 2.0, "negative steering turns left (−X): {left:?} vs {straight:?}");
+        assert!(
+            straight.z < -10.0 && straight.x.abs() < 1.5,
+            "straight ahead is −Z: {straight:?}"
+        );
+        assert!(
+            right.x > straight.x + 2.0,
+            "positive steering turns right (+X): {right:?} vs {straight:?}"
+        );
+        assert!(
+            left.x < straight.x - 2.0,
+            "negative steering turns left (−X): {left:?} vs {straight:?}"
+        );
     }
 
     /// **A car pulls away at the grip its driven wheels have.** Two things held a 900 kg car back
@@ -1813,7 +2116,16 @@ mod tests {
         let dt = 1.0 / 120.0;
         for _ in 0..(120 * 3) {
             vc.throttle_input = 1.0;
-            update_vehicle(BodyHandle::from_id(2), &mut vc, &mut rb, &t, &mut vel, &ground, 1.0, dt);
+            update_vehicle(
+                BodyHandle::from_id(2),
+                &mut vc,
+                &mut rb,
+                &t,
+                &mut vel,
+                &ground,
+                1.0,
+                dt,
+            );
             vel.linear.y -= 9.81 * dt;
             t.position += vel.linear * dt;
             let w = vel.angular * dt;
@@ -1822,8 +2134,14 @@ mod tests {
             }
         }
         let kmh = Vec3::new(vel.linear.x, 0.0, vel.linear.z).length() * 3.6;
-        assert!(kmh > 37.0, "3 s of full throttle reached only {kmh:.1} km/h");
-        assert!(kmh < 60.0, "faster than its tyres can push it: {kmh:.1} km/h");
+        assert!(
+            kmh > 37.0,
+            "3 s of full throttle reached only {kmh:.1} km/h"
+        );
+        assert!(
+            kmh < 60.0,
+            "faster than its tyres can push it: {kmh:.1} km/h"
+        );
     }
 
     /// **One axis drives, brakes and reverses.** Held back from rest, `drive(-1)` backs the car up;
@@ -1843,7 +2161,16 @@ mod tests {
         let mut run = |vc: &mut VehicleController, axis: f32, seconds: f32| {
             for _ in 0..(seconds * 120.0) as usize {
                 vc.drive(axis);
-                update_vehicle(BodyHandle::from_id(2), vc, &mut rb, &t, &mut vel, &ground, 1.0, dt);
+                update_vehicle(
+                    BodyHandle::from_id(2),
+                    vc,
+                    &mut rb,
+                    &t,
+                    &mut vel,
+                    &ground,
+                    1.0,
+                    dt,
+                );
                 vel.linear.y -= 9.81 * dt;
                 t.position += vel.linear * dt;
                 let w = vel.angular * dt;
@@ -1856,11 +2183,17 @@ mod tests {
         let (_, settled) = run(&mut vc, 0.0, 0.5);
         assert!(settled.abs() < 1.0);
         let (z, kmh) = run(&mut vc, -1.0, 3.0);
-        assert!(z > 3.0 && kmh < -5.0, "held back from rest it reverses (+Z): z {z}, {kmh} km/h");
+        assert!(
+            z > 3.0 && kmh < -5.0,
+            "held back from rest it reverses (+Z): z {z}, {kmh} km/h"
+        );
         assert!(vc.current_gear == 0);
         // Ahead while rolling back: brakes, then drives off forwards (−Z).
         let (_, kmh) = run(&mut vc, 1.0, 4.0);
-        assert!(kmh > 10.0, "pushed ahead it stops the reverse and drives: {kmh} km/h");
+        assert!(
+            kmh > 10.0,
+            "pushed ahead it stops the reverse and drives: {kmh} km/h"
+        );
         assert!(vc.current_gear >= 2);
         // Back while rolling ahead: the brake, not reverse.
         vc.drive(-1.0);
@@ -1895,7 +2228,12 @@ mod tests {
                 ..Default::default()
             });
         }
-        (rb, Transform::new(Vec3::new(0.0, 0.8, 0.0)), Velocity::default(), vc)
+        (
+            rb,
+            Transform::new(Vec3::new(0.0, 0.8, 0.0)),
+            Velocity::default(),
+            vc,
+        )
     }
 
     #[test]
@@ -1992,8 +2330,14 @@ mod tests {
         let t = Transform::new(Vec3::new(0.0, 1.0, 0.0));
         let mut vel = Velocity::default();
         let mut vc = VehicleController::new();
-        vc.add_wheel(Wheel { attachment_local_pos: Vec3::new(0.0, 0.2, 0.0), ..Default::default() });
-        let cols = [(ground_id, ground_t, ground), (veh_id, t, Collider::box_collider(Vec3::new(0.7, 0.35, 1.4)))];
+        vc.add_wheel(Wheel {
+            attachment_local_pos: Vec3::new(0.0, 0.2, 0.0),
+            ..Default::default()
+        });
+        let cols = [
+            (ground_id, ground_t, ground),
+            (veh_id, t, Collider::box_collider(Vec3::new(0.7, 0.35, 1.4))),
+        ];
 
         // Parked and asleep, exactly as `update_sleep_state` leaves a car that has stood still.
         rb.is_sleeping = true;
@@ -2003,12 +2347,33 @@ mod tests {
         vc.throttle_input = 0.0;
         vc.brake_input = 0.0;
         vc.steering_input = 0.0;
-        update_vehicle(veh_id, &mut vc, &mut rb, &t, &mut vel, &cols, 1.0, 1.0 / 60.0);
-        assert!(rb.is_sleeping, "a parked car with no input must not be woken by its own controller");
+        update_vehicle(
+            veh_id,
+            &mut vc,
+            &mut rb,
+            &t,
+            &mut vel,
+            &cols,
+            1.0,
+            1.0 / 60.0,
+        );
+        assert!(
+            rb.is_sleeping,
+            "a parked car with no input must not be woken by its own controller"
+        );
 
         // Throttle wakes it, and clears the counter so it does not doze straight off again.
         vc.throttle_input = 1.0;
-        update_vehicle(veh_id, &mut vc, &mut rb, &t, &mut vel, &cols, 1.0, 1.0 / 60.0);
+        update_vehicle(
+            veh_id,
+            &mut vc,
+            &mut rb,
+            &t,
+            &mut vel,
+            &cols,
+            1.0,
+            1.0 / 60.0,
+        );
         assert!(!rb.is_sleeping, "throttle must wake the chassis");
         assert_eq!(rb.sleep_counter, 0);
 
@@ -2018,8 +2383,20 @@ mod tests {
             vc.throttle_input = throttle;
             vc.brake_input = brake;
             vc.steering_input = steer;
-            update_vehicle(veh_id, &mut vc, &mut rb, &t, &mut vel, &cols, 1.0, 1.0 / 60.0);
-            assert!(!rb.is_sleeping, "brake {brake} / steering {steer} must wake the chassis");
+            update_vehicle(
+                veh_id,
+                &mut vc,
+                &mut rb,
+                &t,
+                &mut vel,
+                &cols,
+                1.0,
+                1.0 / 60.0,
+            );
+            assert!(
+                !rb.is_sleeping,
+                "brake {brake} / steering {steer} must wake the chassis"
+            );
         }
     }
 
@@ -2072,7 +2449,16 @@ mod tests {
         rb.sleep_counter = 60;
         // Ten seconds of standing still, with no driver anywhere near it.
         for _ in 0..600 {
-            update_vehicle(veh_id, &mut vc, &mut rb, &t, &mut vel, &cols, 1.0, 1.0 / 60.0);
+            update_vehicle(
+                veh_id,
+                &mut vc,
+                &mut rb,
+                &t,
+                &mut vel,
+                &cols,
+                1.0,
+                1.0 / 60.0,
+            );
         }
         assert!(rb.is_sleeping, "nothing woke it");
         assert!(
@@ -2084,9 +2470,22 @@ mod tests {
 
         // And the first frame after waking starts from rest rather than from a stored-up shove.
         vc.throttle_input = 1.0;
-        update_vehicle(veh_id, &mut vc, &mut rb, &t, &mut vel, &cols, 1.0, 1.0 / 60.0);
+        update_vehicle(
+            veh_id,
+            &mut vc,
+            &mut rb,
+            &t,
+            &mut vel,
+            &cols,
+            1.0,
+            1.0 / 60.0,
+        );
         assert!(!rb.is_sleeping);
-        assert!(vel.linear.y.abs() < 1.0, "woke with {:.2} m/s upward — that is the flip", vel.linear.y);
+        assert!(
+            vel.linear.y.abs() < 1.0,
+            "woke with {:.2} m/s upward — that is the flip",
+            vel.linear.y
+        );
     }
 
     fn sim_forward_speed(
@@ -2140,7 +2539,16 @@ mod tests {
                 (ground_id, ground_t, ground.clone()),
                 (veh_id, t, veh_col.clone()),
             ];
-            update_vehicle(veh_id, &mut vc, &mut rb, &t, &mut vel, &colliders, weather_grip, dt);
+            update_vehicle(
+                veh_id,
+                &mut vc,
+                &mut rb,
+                &t,
+                &mut vel,
+                &colliders,
+                weather_grip,
+                dt,
+            );
             t.position += vel.linear * dt;
             if vel.angular.length() > 1e-6 {
                 t.rotation = (Quat::from_scaled_axis(vel.angular * dt) * t.rotation).normalize();
@@ -2160,10 +2568,24 @@ mod tests {
     /// entirely.
     #[test]
     fn surface_material_scales_tire_grip() {
-        let (asphalt, _) =
-            sim_forward_speed(1.0, false, PhysicsMaterial::ASPHALT, 1.0, Drivetrain::Rwd, false, 300);
-        let (ice, _) =
-            sim_forward_speed(1.0, false, PhysicsMaterial::ICE, 1.0, Drivetrain::Rwd, false, 300);
+        let (asphalt, _) = sim_forward_speed(
+            1.0,
+            false,
+            PhysicsMaterial::ASPHALT,
+            1.0,
+            Drivetrain::Rwd,
+            false,
+            300,
+        );
+        let (ice, _) = sim_forward_speed(
+            1.0,
+            false,
+            PhysicsMaterial::ICE,
+            1.0,
+            Drivetrain::Rwd,
+            false,
+            300,
+        );
         assert!(asphalt > 3.0, "asfaltta hızlanmalı, bulundu {asphalt}");
         // grip_mult = 0.03/0.65 ≈ 0.046 → fiziksel oran ~20×; eşiği gerçek orana yaklaştır.
         assert!(
@@ -2176,11 +2598,28 @@ mod tests {
     /// produce less speed than sunny (1.0).
     #[test]
     fn weather_grip_reduces_traction() {
-        let (sunny, _) =
-            sim_forward_speed(1.0, false, PhysicsMaterial::ASPHALT, 1.0, Drivetrain::Rwd, false, 300);
-        let (snow, _) =
-            sim_forward_speed(1.0, false, PhysicsMaterial::ASPHALT, 0.3, Drivetrain::Rwd, false, 300);
-        assert!(sunny > 3.0, "sunny'de gerçekten hızlanmalı, bulundu {sunny}");
+        let (sunny, _) = sim_forward_speed(
+            1.0,
+            false,
+            PhysicsMaterial::ASPHALT,
+            1.0,
+            Drivetrain::Rwd,
+            false,
+            300,
+        );
+        let (snow, _) = sim_forward_speed(
+            1.0,
+            false,
+            PhysicsMaterial::ASPHALT,
+            0.3,
+            Drivetrain::Rwd,
+            false,
+            300,
+        );
+        assert!(
+            sunny > 3.0,
+            "sunny'de gerçekten hızlanmalı, bulundu {sunny}"
+        );
         // weather_grip 0.3 → kuvvet 0.3× ölçekleniyor; büyüklüğü de pinle (yalnız < değil).
         assert!(
             snow < sunny * 0.7,
@@ -2192,8 +2631,15 @@ mod tests {
     /// old hardcoded RWD an all-front layout never moved at all and the RPM stuck at idle.
     #[test]
     fn fwd_layout_accelerates() {
-        let (fwd, vc) =
-            sim_forward_speed(1.0, false, PhysicsMaterial::ASPHALT, 1.0, Drivetrain::Fwd, true, 300);
+        let (fwd, vc) = sim_forward_speed(
+            1.0,
+            false,
+            PhysicsMaterial::ASPHALT,
+            1.0,
+            Drivetrain::Fwd,
+            true,
+            300,
+        );
         assert!(fwd > 3.0, "FWD araç hızlanmalı, bulundu {fwd}");
         assert!(
             vc.engine_rpm > vc.tuning.idle_rpm,
@@ -2206,8 +2652,15 @@ mod tests {
     /// speed). The reverse path was previously untested.
     #[test]
     fn reverse_produces_backward_motion() {
-        let (fwd, vc) =
-            sim_forward_speed(1.0, true, PhysicsMaterial::ASPHALT, 1.0, Drivetrain::Rwd, false, 300);
+        let (fwd, vc) = sim_forward_speed(
+            1.0,
+            true,
+            PhysicsMaterial::ASPHALT,
+            1.0,
+            Drivetrain::Rwd,
+            false,
+            300,
+        );
         assert!(vc.reverse_input, "reverse bayrağı set olmalı");
         assert!(
             fwd < -0.5,
@@ -2230,8 +2683,10 @@ mod tests {
         // 0.5-0.4≈0.1 tabana kırpılır (float: 0.5-40*0.01 tam 0.1 değil → yaklaşık karşılaştır).
         assert!((weather_grip_factor(Weather::Rain, 60.0) - 0.1).abs() < 1e-4);
         assert_eq!(weather_grip_factor(Weather::Rain, 200.0), 0.1); // sert clamp → tam taban
-        // Yağmurda hızla monoton azalmalı.
-        assert!(weather_grip_factor(Weather::Rain, 40.0) < weather_grip_factor(Weather::Rain, 25.0));
+                                                                    // Yağmurda hızla monoton azalmalı.
+        assert!(
+            weather_grip_factor(Weather::Rain, 40.0) < weather_grip_factor(Weather::Rain, 25.0)
+        );
     }
 
     /// Track E: the Drivetrain::drives mapping table (torque distribution and RPM derivation
@@ -2272,9 +2727,15 @@ mod tests {
         let veh_col = Collider::box_collider(Vec3::new(0.6, 0.35, 1.4));
 
         // Buz üzerinde grounded → surface_friction = ICE.
-        let colliders = [(ground_id, ground_t, ice.clone()), (veh_id, t, veh_col.clone())];
+        let colliders = [
+            (ground_id, ground_t, ice.clone()),
+            (veh_id, t, veh_col.clone()),
+        ];
         update_vehicle(veh_id, &mut vc, &mut rb, &t, &mut vel, &colliders, 1.0, dt);
-        assert!(vc.wheels.iter().any(|w| w.is_grounded), "araç buzda grounded olmalı");
+        assert!(
+            vc.wheels.iter().any(|w| w.is_grounded),
+            "araç buzda grounded olmalı"
+        );
         for w in vc.wheels.iter().filter(|w| w.is_grounded) {
             assert!(
                 (w.surface_friction - PhysicsMaterial::ICE.dynamic_friction).abs() < 1e-4,
@@ -2285,7 +2746,10 @@ mod tests {
 
         // Aracı yukarı taşı → havada; surface_friction ASPHALT'a resetlenmeli.
         t.position.y = 100.0;
-        let colliders2 = [(ground_id, ground_t, ice.clone()), (veh_id, t, veh_col.clone())];
+        let colliders2 = [
+            (ground_id, ground_t, ice.clone()),
+            (veh_id, t, veh_col.clone()),
+        ];
         update_vehicle(veh_id, &mut vc, &mut rb, &t, &mut vel, &colliders2, 1.0, dt);
         for w in &vc.wheels {
             assert!(!w.is_grounded, "araç havada olmalı");
@@ -2302,14 +2766,16 @@ mod tests {
     /// araca gore). Isaret ters cevrilse (downforce yuku azaltsa) bu test duser.
     #[test]
     fn ground_effect_downforce_adds_normal_load_at_speed() {
-        let sum_load = |vc: &VehicleController| -> f32 {
-            vc.wheels.iter().map(|w| w.suspension_force).sum()
-        };
+        let sum_load =
+            |vc: &VehicleController| -> f32 { vc.wheels.iter().map(|w| w.suspension_force).sum() };
         // 1) Dinlen (3s), grounded taban yuk = agirlik.
         let (rb, t, vel, vc) = sim_vehicle(0.0, 0.0, 180, None);
         assert_eq!(vc.wheels.iter().filter(|w| w.is_grounded).count(), 4);
         let rest_load = sum_load(&vc);
-        assert!(rest_load > 5000.0, "dinlenen araç ağırlığını taşımalı, bulundu {rest_load}");
+        assert!(
+            rest_load > 5000.0,
+            "dinlenen araç ağırlığını taşımalı, bulundu {rest_load}"
+        );
 
         // 2) Yuksek ileri hiz (-Z) enjekte et, birkac adim kos → aero downforce suspansiyonu
         //    daha cok sikistirir, ge_factor rampalanir, normal yuk artar.

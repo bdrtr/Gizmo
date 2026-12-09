@@ -5,7 +5,6 @@
 use super::super::*;
 
 impl JointSolver {
-
     pub(crate) fn solve_slider_joint(
         &self,
         joint: &mut Joint,
@@ -59,21 +58,65 @@ impl JointSolver {
 
         let r_a = Self::lever_arm(rigid_bodies, transforms, idx_a, anchor_a);
         let r_b = Self::lever_arm(rigid_bodies, transforms, idx_b, anchor_b);
-        let frame = SliderFrame { axis_w, off_axis, along, r_a, r_b };
+        let frame = SliderFrame {
+            axis_w,
+            off_axis,
+            along,
+            r_a,
+            r_b,
+        };
         let scratch = &mut joint.scratch;
 
         // 1. Off-axis constraint: project onto two perpendicular directions
         // Gated: `perpendiculars` itself normalises a cross product, so calling it with a
         // zero axis is where the next NaN would be minted.
         if has_axis {
-            self.slider_off_axis(rigid_bodies, transforms, velocities, idx_a, idx_b, &frame, scratch, dt);
+            self.slider_off_axis(
+                rigid_bodies,
+                transforms,
+                velocities,
+                idx_a,
+                idx_b,
+                &frame,
+                scratch,
+                dt,
+            );
         }
-        self.slider_rotation_lock(rigid_bodies, transforms, velocities, idx_a, idx_b, data, scratch, dt);
+        self.slider_rotation_lock(
+            rigid_bodies,
+            transforms,
+            velocities,
+            idx_a,
+            idx_b,
+            data,
+            scratch,
+            dt,
+        );
         if data.use_limits && has_axis {
-            self.slider_limits(rigid_bodies, transforms, velocities, idx_a, idx_b, data, &frame, scratch, dt);
+            self.slider_limits(
+                rigid_bodies,
+                transforms,
+                velocities,
+                idx_a,
+                idx_b,
+                data,
+                &frame,
+                scratch,
+                dt,
+            );
         }
         if data.use_motor && has_axis {
-            self.slider_motor(rigid_bodies, transforms, velocities, idx_a, idx_b, data, &frame, scratch, dt);
+            self.slider_motor(
+                rigid_bodies,
+                transforms,
+                velocities,
+                idx_a,
+                idx_b,
+                data,
+                &frame,
+                scratch,
+                dt,
+            );
         }
     }
 
@@ -90,7 +133,13 @@ impl JointSolver {
         scratch: &mut JointScratch,
         dt: f32,
     ) {
-        let SliderFrame { axis_w, off_axis, r_a, r_b, .. } = *frame;
+        let SliderFrame {
+            axis_w,
+            off_axis,
+            r_a,
+            r_b,
+            ..
+        } = *frame;
         let (perp1, perp2) = Self::perpendiculars(axis_w);
 
         let err1 = off_axis.dot(perp1);
@@ -108,7 +157,8 @@ impl JointSolver {
                 dt,
                 f32::NEG_INFINITY,
                 f32::INFINITY,
-                scratch, row::LIN,
+                scratch,
+                row::LIN,
             );
         }
 
@@ -127,7 +177,8 @@ impl JointSolver {
                 dt,
                 f32::NEG_INFINITY,
                 f32::INFINITY,
-                scratch, row::LIN + 1,
+                scratch,
+                row::LIN + 1,
             );
         }
     }
@@ -160,18 +211,19 @@ impl JointSolver {
             let err_mag = err_world.length();
             if err_mag > 1e-6 {
                 self.apply_angular_constraint(
-                        rigid_bodies,
-                        transforms,
-                        velocities,
-                        idx_a,
-                        idx_b,
-                        err_world / err_mag,
-                        -err_mag,
-                        dt,
-                        f32::NEG_INFINITY,
-                        f32::INFINITY,
-                        scratch, row::ANG,
-                    );
+                    rigid_bodies,
+                    transforms,
+                    velocities,
+                    idx_a,
+                    idx_b,
+                    err_world / err_mag,
+                    -err_mag,
+                    dt,
+                    f32::NEG_INFINITY,
+                    f32::INFINITY,
+                    scratch,
+                    row::ANG,
+                );
             }
         } else {
             data.initial_relative_rotation = Some(relative_rot);
@@ -192,7 +244,13 @@ impl JointSolver {
         scratch: &mut JointScratch,
         dt: f32,
     ) {
-        let SliderFrame { axis_w, along, r_a, r_b, .. } = *frame;
+        let SliderFrame {
+            axis_w,
+            along,
+            r_a,
+            r_b,
+            ..
+        } = *frame;
         // 3. Along-axis limits.
         // Impulse-clamp yönü `apply_linear_constraint` konvansiyonuyla uyumlu olmalı
         // (bkz. çalışan hinge limiti): alt-limit ihlali (err > 0) cismi +eksene İTER →
@@ -202,37 +260,39 @@ impl JointSolver {
         if along < data.lower_limit {
             let err = data.lower_limit - along; // positive
             self.apply_linear_constraint(
-                    rigid_bodies,
-                    transforms,
-                    velocities,
-                    idx_a,
-                    idx_b,
-                    axis_w,
-                    r_a,
-                    r_b,
-                    err,
-                    dt,
-                    0.0,
-                    f32::INFINITY,
-                    scratch, row::LIMIT,
-                );
+                rigid_bodies,
+                transforms,
+                velocities,
+                idx_a,
+                idx_b,
+                axis_w,
+                r_a,
+                r_b,
+                err,
+                dt,
+                0.0,
+                f32::INFINITY,
+                scratch,
+                row::LIMIT,
+            );
         } else if along > data.upper_limit {
             let err = data.upper_limit - along; // negative
             self.apply_linear_constraint(
-                    rigid_bodies,
-                    transforms,
-                    velocities,
-                    idx_a,
-                    idx_b,
-                    axis_w,
-                    r_a,
-                    r_b,
-                    err,
-                    dt,
-                    f32::NEG_INFINITY,
-                    0.0,
-                    scratch, row::LIMIT,
-                );
+                rigid_bodies,
+                transforms,
+                velocities,
+                idx_a,
+                idx_b,
+                axis_w,
+                r_a,
+                r_b,
+                err,
+                dt,
+                f32::NEG_INFINITY,
+                0.0,
+                scratch,
+                row::LIMIT,
+            );
         }
     }
 
@@ -251,7 +311,9 @@ impl JointSolver {
         scratch: &mut JointScratch,
         dt: f32,
     ) {
-        let SliderFrame { axis_w, r_a, r_b, .. } = *frame;
+        let SliderFrame {
+            axis_w, r_a, r_b, ..
+        } = *frame;
         // 4. Motor — velocity along axis
         // Bütçe geçişin TOPLAMINA uygulanır — bkz. hinge motoru.
         let max_impulse = data.motor_max_force * dt;
@@ -300,7 +362,7 @@ impl JointSolver {
                 vb.linear += impulse * inv_m_b;
                 vb.angular += inv_i_b.mul_vec3(r_b.cross(impulse));
             }
-    }
+        }
     }
 
     /// Suspension spring on a Slider: a soft PD force along the free axis pulling the
@@ -340,7 +402,8 @@ impl JointSolver {
         let v_b = velocities[idx_b].linear + velocities[idx_b].angular.cross(r_b);
         let rel_vel = (v_b - v_a).dot(axis_w);
 
-        let k_inv = Self::linear_row_k_inv(rigid_bodies, transforms, (idx_a, idx_b), (r_a, r_b), axis_w);
+        let k_inv =
+            Self::linear_row_k_inv(rigid_bodies, transforms, (idx_a, idx_b), (r_a, r_b), axis_w);
         let impulse_mag = Self::implicit_spring_impulse(
             data.spring_stiffness,
             data.spring_damping,

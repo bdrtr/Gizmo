@@ -49,7 +49,7 @@ pub struct ComponentSparseSet {
     /// which empties it outright — is the only thing that gives the memory back. An id past
     /// the end of this vector is simply absent, so every read must bounds-check before
     /// indexing.
-    pub sparse: Vec<u32>,   // Entity ID -> dense row index (Yoksa u32::MAX)
+    pub sparse: Vec<u32>, // Entity ID -> dense row index (Yoksa u32::MAX)
 }
 
 // SAFETY: `BlobVec`/`Archetype` üzerindeki aynı impl'lerle aynı gerekçe. İçsel-
@@ -311,7 +311,11 @@ impl ComponentSparseSet {
     /// the regression test that needs it.
     #[cfg(debug_assertions)]
     pub(crate) fn debug_assert_consistent(&self) {
-        debug_assert_eq!(self.dense.len(), self.ticks.len(), "sparse set: dense/ticks desync");
+        debug_assert_eq!(
+            self.dense.len(),
+            self.ticks.len(),
+            "sparse set: dense/ticks desync"
+        );
         debug_assert_eq!(
             self.dense.len(),
             self.entities.len(),

@@ -1,6 +1,6 @@
 use super::*;
-use gizmo_physics_core::BodyHandle;
 use gizmo_math::Vec3;
+use gizmo_physics_core::BodyHandle;
 
 #[test]
 fn test_physics_world_creation() {
@@ -129,7 +129,13 @@ fn test_high_stack_stability() {
     for i in 0..600 {
         let _ = world.step(1.0 / 60.0);
         if i % 60 == 0 {
-            println!("Frame {}: Y={}, X={}, Z={}", i, world.transforms[10].position.y, world.transforms[10].position.x, world.transforms[10].position.z);
+            println!(
+                "Frame {}: Y={}, X={}, Z={}",
+                i,
+                world.transforms[10].position.y,
+                world.transforms[10].position.x,
+                world.transforms[10].position.z
+            );
         }
     }
 
@@ -165,18 +171,33 @@ fn test_high_stack_stability() {
 /// below: this one is inelastic (restitution 0 on both), so it must come to rest at the wall's face.
 fn ccd_bullet_world(restitution: Option<f32>) -> PhysicsWorld {
     let material = |c: Collider| match restitution {
-        Some(e) => c.with_material(gizmo_physics_core::PhysicsMaterial { restitution: e, ..Default::default() }),
+        Some(e) => c.with_material(gizmo_physics_core::PhysicsMaterial {
+            restitution: e,
+            ..Default::default()
+        }),
         None => c,
     };
     let mut world = PhysicsWorld::new();
     world.integrator.gravity = Vec3::ZERO;
     let mut wall_rb = RigidBody::new_static();
     wall_rb.wake_up();
-    world.add_body(BodyHandle::from_id(0), wall_rb, Transform::new(Vec3::ZERO), Velocity::default(), material(Collider::box_collider(Vec3::new(0.1, 5.0, 5.0))));
+    world.add_body(
+        BodyHandle::from_id(0),
+        wall_rb,
+        Transform::new(Vec3::ZERO),
+        Velocity::default(),
+        material(Collider::box_collider(Vec3::new(0.1, 5.0, 5.0))),
+    );
     let mut bullet_rb = RigidBody::new(1.0, false);
     bullet_rb.ccd_enabled = true;
     bullet_rb.wake_up();
-    world.add_body(BodyHandle::from_id(1), bullet_rb, Transform::new(Vec3::new(-5.0, 0.0, 0.0)), Velocity::new(Vec3::new(1200.0, 0.0, 0.0)), material(Collider::sphere(0.2)));
+    world.add_body(
+        BodyHandle::from_id(1),
+        bullet_rb,
+        Transform::new(Vec3::new(-5.0, 0.0, 0.0)),
+        Velocity::new(Vec3::new(1200.0, 0.0, 0.0)),
+        material(Collider::sphere(0.2)),
+    );
     world
 }
 
@@ -195,15 +216,24 @@ fn ccd_bullet_bounces_off_a_wall() {
     // did.
     let _ = world.step(1.0 / 60.0);
     let (x, v) = (world.transforms[1].position.x, world.velocities[1].linear.x);
-    assert!((-1200.0 * 0.4..-1200.0 * 0.2).contains(&v), "bounced at {v} m/s, expected about −360");
-    assert!((-5.6..-4.2).contains(&x), "after the bounce frame at x = {x}: it did not turn at the wall");
+    assert!(
+        (-1200.0 * 0.4..-1200.0 * 0.2).contains(&v),
+        "bounced at {v} m/s, expected about −360"
+    );
+    assert!(
+        (-5.6..-4.2).contains(&x),
+        "after the bounce frame at x = {x}: it did not turn at the wall"
+    );
     let mut max_x = x;
     for _ in 0..30 {
         let _ = world.step(1.0 / 60.0);
         max_x = max_x.max(world.transforms[1].position.x);
     }
     assert!(max_x < 0.0, "TUNNELING! peak x = {max_x}");
-    assert!(world.velocities[1].linear.x < -300.0, "it keeps flying back");
+    assert!(
+        world.velocities[1].linear.x < -300.0,
+        "it keeps flying back"
+    );
 }
 
 #[test]
@@ -372,13 +402,19 @@ fn test_coulomb_friction_and_sleeping() {
     );
 
     // İkisi de durup UYKU MODUNA geçmeli.
-    assert!(world.rigid_bodies[1].is_sleeping, "Düşük sürtünmeli kutu uyumadı!");
-    assert!(world.rigid_bodies[2].is_sleeping, "Yüksek sürtünmeli kutu uyumadı!");
+    assert!(
+        world.rigid_bodies[1].is_sleeping,
+        "Düşük sürtünmeli kutu uyumadı!"
+    );
+    assert!(
+        world.rigid_bodies[2].is_sleeping,
+        "Yüksek sürtünmeli kutu uyumadı!"
+    );
 }
 
 #[test]
 fn test_car_simulation() {
-    use crate::joints::data::{Joint, JointData, HingeJointData};
+    use crate::joints::data::{HingeJointData, Joint, JointData};
 
     let mut world = PhysicsWorld::new();
     // Yerçekimi açık (Sürtünme ve ağırlık için gerekli)
@@ -458,7 +494,7 @@ fn test_car_simulation() {
             entity_b: wheel_entity,
             local_anchor_a: *offset, // Şasinin lokal uzayında bağlantı noktası
             local_anchor_b: Vec3::ZERO, // Tekerleğin tam ortası
-            break_force: f32::MAX, // Asla kopmasın
+            break_force: f32::MAX,   // Asla kopmasın
             break_torque: f32::MAX,
             is_broken: false,
             scratch: Default::default(),
@@ -553,8 +589,14 @@ fn friction_decelerates_diagonal_slide_symmetrically() {
         v_mid.z
     );
     // Sürtünme belirgin yavaşlatıp neredeyse durdurmalı.
-    assert!(speed_end < speed_mid, "yavaşlamadı: {speed_mid} -> {speed_end}");
-    assert!(speed_end < 0.5, "durmaya yakın olmalı, kalan hız: {speed_end}");
+    assert!(
+        speed_end < speed_mid,
+        "yavaşlamadı: {speed_mid} -> {speed_end}"
+    );
+    assert!(
+        speed_end < 0.5,
+        "durmaya yakın olmalı, kalan hız: {speed_end}"
+    );
 }
 
 /// A moving kinematic platform must wake the SLEEPING dynamic body resting on it and drag it
@@ -678,19 +720,43 @@ fn raycast_excluding_skips_self_and_finds_ground_behind() {
 /// at 480 Hz until a call ran nine.
 #[test]
 fn a_step_of_whole_substeps_runs_exactly_that_many_at_every_rate() {
-    for (hz, k) in [(60, 1), (120, 2), (240, 4), (300, 3), (300, 5), (480, 8), (600, 10), (1000, 7)] {
-        let mut world = PhysicsWorld::new().with_substep_rate(hz).expect("a rate the world accepts");
+    for (hz, k) in [
+        (60, 1),
+        (120, 2),
+        (240, 4),
+        (300, 3),
+        (300, 5),
+        (480, 8),
+        (600, 10),
+        (1000, 7),
+    ] {
+        let mut world = PhysicsWorld::new()
+            .with_substep_rate(hz)
+            .expect("a rate the world accepts");
         let mut rb = RigidBody::new(1.0, true);
         rb.linear_damping = 0.0;
-        world.add_body(BodyHandle::from_id(1), rb, Transform::new(Vec3::new(0.0, 1000.0, 0.0)), Velocity::default(), Collider::sphere(0.5));
+        world.add_body(
+            BodyHandle::from_id(1),
+            rb,
+            Transform::new(Vec3::new(0.0, 1000.0, 0.0)),
+            Velocity::default(),
+            Collider::sphere(0.5),
+        );
         let dt = k as f32 * world.substep_dt();
         let mut before = 0.0f32;
         for call in 0..600 {
             world.step(dt).unwrap();
-            assert_eq!(world.accumulator, 0.0, "{hz} Hz, {k} substeps a call: call {call} left {} s", world.accumulator);
+            assert_eq!(
+                world.accumulator, 0.0,
+                "{hz} Hz, {k} substeps a call: call {call} left {} s",
+                world.accumulator
+            );
             let v = world.velocities[0].linear.y;
             let gained = (before - v) / (9.81 * world.substep_dt());
-            assert!((gained - k as f32).abs() < 0.01, "{hz} Hz: call {call} ran {gained:.3} substeps, not {k}");
+            assert!(
+                (gained - k as f32).abs() < 0.01,
+                "{hz} Hz: call {call} ran {gained:.3} substeps, not {k}"
+            );
             before = v;
         }
     }
@@ -700,12 +766,24 @@ fn a_step_of_whole_substeps_runs_exactly_that_many_at_every_rate() {
 fn resting_pile() -> PhysicsWorld {
     use gizmo_physics_core::{Collider, Transform};
     let mut w = PhysicsWorld::new();
-    w.add_body(BodyHandle::from_id(0), RigidBody::new_static(), Transform::new(Vec3::new(0.0, -1.0, 0.0)), Velocity::default(), Collider::box_collider(Vec3::new(20.0, 1.0, 20.0)));
+    w.add_body(
+        BodyHandle::from_id(0),
+        RigidBody::new_static(),
+        Transform::new(Vec3::new(0.0, -1.0, 0.0)),
+        Velocity::default(),
+        Collider::box_collider(Vec3::new(20.0, 1.0, 20.0)),
+    );
     for i in 1..=3u32 {
         let col = Collider::box_collider(Vec3::splat(0.5));
         let mut rb = RigidBody::new(1.0, true);
         rb.update_inertia_from_collider(&col);
-        w.add_body(BodyHandle::from_id(i), rb, Transform::new(Vec3::new(0.1 * i as f32, i as f32 - 0.5, 0.0)), Velocity::default(), col);
+        w.add_body(
+            BodyHandle::from_id(i),
+            rb,
+            Transform::new(Vec3::new(0.1 * i as f32, i as f32 - 0.5, 0.0)),
+            Velocity::default(),
+            col,
+        );
     }
     w
 }
@@ -719,22 +797,41 @@ fn the_contacts_a_solve_leaves_are_in_the_state_hash() {
     for _ in 0..10 {
         settled.step(1.0 / 60.0).unwrap();
     }
-    assert!(settled.rigid_bodies.iter().all(|b| !b.is_dynamic() || !b.is_sleeping), "premise: the pile slept, and a sleeping body is not solved");
+    assert!(
+        settled
+            .rigid_bodies
+            .iter()
+            .all(|b| !b.is_dynamic() || !b.is_sleeping),
+        "premise: the pile slept, and a sleeping body is not solved"
+    );
     let mut fresh = resting_pile();
     fresh.transforms.clone_from(&settled.transforms);
     fresh.velocities.clone_from(&settled.velocities);
     fresh.rigid_bodies.clone_from(&settled.rigid_bodies);
     fresh.accumulator = settled.accumulator;
-    assert!(settled.contact_cache.keys().count() > 0 && fresh.contact_cache.keys().count() == 0, "premise: no contacts");
-    assert_ne!(settled.state_hash(), fresh.state_hash(), "two worlds whose contacts differ hashed alike");
+    assert!(
+        settled.contact_cache.keys().count() > 0 && fresh.contact_cache.keys().count() == 0,
+        "premise: no contacts"
+    );
+    assert_ne!(
+        settled.state_hash(),
+        fresh.state_hash(),
+        "two worlds whose contacts differ hashed alike"
+    );
 
     // Why it matters: the two step apart.
     let (mut a, mut b) = (settled, fresh);
     a.step(1.0 / 60.0).unwrap();
     b.step(1.0 / 60.0).unwrap();
     assert_ne!(
-        a.transforms.iter().map(|t| t.position.to_array()).collect::<Vec<_>>(),
-        b.transforms.iter().map(|t| t.position.to_array()).collect::<Vec<_>>(),
+        a.transforms
+            .iter()
+            .map(|t| t.position.to_array())
+            .collect::<Vec<_>>(),
+        b.transforms
+            .iter()
+            .map(|t| t.position.to_array())
+            .collect::<Vec<_>>(),
         "premise: the contacts did not change the next step"
     );
 
@@ -746,10 +843,34 @@ fn the_contacts_a_solve_leaves_are_in_the_state_hash() {
     let base = w.state_hash();
     let pair = *w.contact_cache.keys().next().unwrap();
     let entry = w.contact_cache.remove(&pair).unwrap();
-    w.contact_cache.insert((BodyHandle::from_id(98), BodyHandle::from_id(99)), CachedPair { is_trigger: false, manifold: None, seen: false, touched: false });
+    w.contact_cache.insert(
+        (BodyHandle::from_id(98), BodyHandle::from_id(99)),
+        CachedPair {
+            is_trigger: false,
+            manifold: None,
+            seen: false,
+            touched: false,
+        },
+    );
     w.contact_cache.insert(pair, entry);
-    w.contact_cache.remove(&(BodyHandle::from_id(98), BodyHandle::from_id(99)));
-    assert_eq!(w.state_hash(), base, "the slot a pair is in counted as state");
-    w.contact_cache.get_mut(&pair).unwrap().manifold.as_mut().unwrap().contacts[0].normal_impulse += 0.5;
-    assert_ne!(w.state_hash(), base, "a warm-start impulse is in no state hash");
+    w.contact_cache
+        .remove(&(BodyHandle::from_id(98), BodyHandle::from_id(99)));
+    assert_eq!(
+        w.state_hash(),
+        base,
+        "the slot a pair is in counted as state"
+    );
+    w.contact_cache
+        .get_mut(&pair)
+        .unwrap()
+        .manifold
+        .as_mut()
+        .unwrap()
+        .contacts[0]
+        .normal_impulse += 0.5;
+    assert_ne!(
+        w.state_hash(),
+        base,
+        "a warm-start impulse is in no state hash"
+    );
 }

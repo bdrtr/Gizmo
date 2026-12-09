@@ -26,8 +26,6 @@
 //! soft body via the `gpu_compute` module.
 
 // Sequential fallback for rayon on wasm (no OS threads); native uses rayon.
-#[cfg(target_arch = "wasm32")]
-mod parallel_compat;
 pub mod cloth;
 /// Two-way soft↔rigid coupling: the data types that carry a rigid body's mass properties
 /// *into* the soft-body collision response and the reaction impulse back *out* of it.
@@ -51,6 +49,8 @@ pub mod error;
 /// is what the [`system`] drivers use.
 #[cfg(feature = "gpu_physics")]
 pub mod gpu_compute;
+#[cfg(target_arch = "wasm32")]
+mod parallel_compat;
 /// Ropes and chains. A [`rope::Rope`] is a flat chain of particles in which every
 /// consecutive pair forms one link; all links share a single rest length, and the strand's
 /// only collision geometry is an implicit plane at `y = 0`. Particles store no velocity —

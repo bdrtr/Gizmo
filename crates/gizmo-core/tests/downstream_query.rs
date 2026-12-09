@@ -32,7 +32,11 @@ unsafe impl<T: Component> WorldQuery for Has<T> {
     type Item<'w> = bool;
     type Slice<'w> = ();
 
-    unsafe fn fetch_raw<'w>(world: &'w World, arch: &Archetype, _tick: u32) -> Option<Self::Fetch<'w>> {
+    unsafe fn fetch_raw<'w>(
+        world: &'w World,
+        arch: &Archetype,
+        _tick: u32,
+    ) -> Option<Self::Fetch<'w>> {
         let key = ComponentKey::of::<T>();
         Some(match T::storage_type() {
             StorageType::Table => HasFetch::Archetype(arch.has_component(key)),
@@ -56,7 +60,12 @@ unsafe impl<T: Component> WorldQuery for Has<T> {
         }
     }
 
-    unsafe fn filter_row<'w>(_fetch: Self::Fetch<'w>, _row: usize, _entity_id: u32, _tick: u32) -> bool {
+    unsafe fn filter_row<'w>(
+        _fetch: Self::Fetch<'w>,
+        _row: usize,
+        _entity_id: u32,
+        _tick: u32,
+    ) -> bool {
         true
     }
 
@@ -87,9 +96,19 @@ fn a_query_term_written_downstream_answers_for_both_storages() {
     world.add_component(stunned, Stunned);
 
     let q = world.query::<(Entity, &Health, Has<Shield>, Has<Stunned>)>();
-    let mut rows: Vec<_> = q.iter().map(|(e, h, shield, stun)| (e, h.0, shield, stun)).collect();
+    let mut rows: Vec<_> = q
+        .iter()
+        .map(|(e, h, shield, stun)| (e, h.0, shield, stun))
+        .collect();
     rows.sort_by_key(|r| r.1);
-    assert_eq!(rows, vec![(bare, 1, false, false), (guarded, 2, true, true), (stunned, 3, false, true)]);
+    assert_eq!(
+        rows,
+        vec![
+            (bare, 1, false, false),
+            (guarded, 2, true, true),
+            (stunned, 3, false, true)
+        ]
+    );
 }
 
 #[derive(Clone, Default)]

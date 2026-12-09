@@ -28,8 +28,8 @@
 //!   adımda.
 
 use gizmo::core::input::Input;
-use gizmo::physics::BoatController;
 use gizmo::physics::world::{FluidZone, PhysicsWorld, ZoneShape};
+use gizmo::physics::BoatController;
 use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
@@ -37,7 +37,14 @@ use gizmo::simple::{set_text, sync_transforms, FixedPhysics, SimpleAppExt, Simpl
 
 const LAKE: f32 = 120.0;
 /// Kapıların ortası; her kapı iki şamandıra, aralarında `GATE_WIDTH`.
-const GATES: [(f32, f32); 6] = [(0.0, -30.0), (28.0, -50.0), (45.0, -15.0), (20.0, 20.0), (-25.0, 10.0), (-30.0, -30.0)];
+const GATES: [(f32, f32); 6] = [
+    (0.0, -30.0),
+    (28.0, -50.0),
+    (45.0, -15.0),
+    (20.0, 20.0),
+    (-25.0, 10.0),
+    (-30.0, -30.0),
+];
 const GATE_WIDTH: f32 = 8.0;
 const HULL: Vec3 = Vec3::new(0.8, 0.3, 2.2);
 const HULL_DENSITY: f32 = 350.0;
@@ -50,7 +57,10 @@ fn hull_mass() -> f32 {
 fn spawn_lake(world: &mut World) {
     let mut physics = PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0));
     physics.fluid_zones.push(FluidZone {
-        shape: ZoneShape::Box { min: Vec3::new(-LAKE, -30.0, -LAKE), max: Vec3::new(LAKE, 0.0, LAKE) },
+        shape: ZoneShape::Box {
+            min: Vec3::new(-LAKE, -30.0, -LAKE),
+            max: Vec3::new(LAKE, 0.0, LAKE),
+        },
         density: 1000.0,
         linear_drag: 150.0,
         quadratic_drag: 150.0,
@@ -63,15 +73,23 @@ fn spawn_boat(world: &mut World, visual: bool) -> Entity {
     let collider = Collider::box_collider(HULL);
     let mut body = RigidBody::new(hull_mass(), true);
     body.update_inertia_from_collider(&collider);
-    let id = world
-        .spawn_bundle((Transform::new(Vec3::new(0.0, 0.1, 0.0)), body, Velocity::default(), collider, BoatController::new(THRUST, HULL.z)))
-        ;
+    let id = world.spawn_bundle((
+        Transform::new(Vec3::new(0.0, 0.1, 0.0)),
+        body,
+        Velocity::default(),
+        collider,
+        BoatController::new(THRUST, HULL.z),
+    ));
     if visual {
         if let Some(e) = world.live(id) {
             world.add_component(e, GlobalTransform::default());
             for (offset, half, colour) in [
                 (Vec3::ZERO, HULL, Color::srgb_hex("#ECF0F1").to_vec4()),
-                (Vec3::new(0.0, 0.3, 0.4), Vec3::new(0.6, 0.25, 0.7), Color::srgb_hex("#C0392B").to_vec4()),
+                (
+                    Vec3::new(0.0, 0.3, 0.4),
+                    Vec3::new(0.6, 0.25, 0.7),
+                    Color::srgb_hex("#C0392B").to_vec4(),
+                ),
             ] {
                 let part = world.spawn_bundle((
                     Transform::new(offset).with_scale(half),
@@ -103,7 +121,14 @@ fn spawn_buoys(world: &mut World, visual: bool) -> Vec<Entity> {
                 if let Some(e) = world.live(id) {
                     world.add_component(e, GlobalTransform::default());
                     world.add_component(e, MeshSource("sphere".into()));
-                    world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex("#BDC3C7").to_vec4(), 0.4, 0.0));
+                    world.add_component(
+                        e,
+                        MaterialDesc::new().with_pbr(
+                            Color::srgb_hex("#BDC3C7").to_vec4(),
+                            0.4,
+                            0.0,
+                        ),
+                    );
                     world.add_component(e, MeshRenderer::new());
                     if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(id) {
                         t.scale = Vec3::splat(0.45);
@@ -119,7 +144,11 @@ fn spawn_buoys(world: &mut World, visual: bool) -> Vec<Entity> {
 /// Kapıdan geçiş yönüne dik — iki şamandırayı ayıran doğrultu.
 fn gate_across(k: usize) -> Vec3 {
     let here = Vec2::from(GATES[k]);
-    let prev = if k == 0 { Vec2::ZERO } else { Vec2::from(GATES[k - 1]) };
+    let prev = if k == 0 {
+        Vec2::ZERO
+    } else {
+        Vec2::from(GATES[k - 1])
+    };
     let along = (here - prev).normalize_or_zero();
     Vec3::new(-along.y, 0.0, along.x)
 }
@@ -141,7 +170,9 @@ fn steer(world: &mut World, boat: Entity, throttle: f32, rudder: f32) {
 
 /// Otomatik pilot: sıradaki kapının ortasına dön, gaz.
 fn autopilot(world: &World, boat: Entity, target: Vec3) -> (f32, f32) {
-    let Some(t) = world.query::<&Transform>().get(boat).copied() else { return (0.0, 0.0) };
+    let Some(t) = world.query::<&Transform>().get(boat).copied() else {
+        return (0.0, 0.0);
+    };
     let forward = t.rotation * Vec3::NEG_Z;
     let f = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
     let to = Vec3::new(target.x - t.position.x, 0.0, target.z - t.position.z).normalize_or_zero();
@@ -157,15 +188,22 @@ fn through_gate(p: Vec3, k: usize) -> bool {
 
 /// Yandan bir rüzgâr darbesi: kayığın üst kısmına, bordasına dik bir itme.
 fn gust(world: &mut World, boat: Entity, strength: f32) {
-    let Some(t) = world.query::<&Transform>().get(boat).copied() else { return };
+    let Some(t) = world.query::<&Transform>().get(boat).copied() else {
+        return;
+    };
     let side = t.rotation * Vec3::X;
     let impulse = side * strength;
     let point = t.position + t.rotation * Vec3::new(0.0, 0.6, 0.0);
     let com = t.position;
-    let Some((inv_mass, inv_inertia)) = world.query_mut::<&mut RigidBody>().get_mut(boat).map(|mut rb| {
-        rb.wake_up();
-        (rb.inv_mass(), rb.inv_world_inertia_tensor(t.rotation))
-    }) else {
+    let Some((inv_mass, inv_inertia)) =
+        world
+            .query_mut::<&mut RigidBody>()
+            .get_mut(boat)
+            .map(|mut rb| {
+                rb.wake_up();
+                (rb.inv_mass(), rb.inv_world_inertia_tensor(t.rotation))
+            })
+    else {
         return;
     };
     if let Some(mut v) = world.query_mut::<&mut Velocity>().get_mut(boat) {
@@ -175,7 +213,9 @@ fn gust(world: &mut World, boat: Entity, strength: f32) {
 }
 
 fn tilt_degrees(world: &World, id: Entity) -> f32 {
-    world.query::<&Transform>().get(id).map_or(0.0, |t| (t.rotation * Vec3::Y).angle_between(Vec3::Y).to_degrees())
+    world.query::<&Transform>().get(id).map_or(0.0, |t| {
+        (t.rotation * Vec3::Y).angle_between(Vec3::Y).to_degrees()
+    })
 }
 
 /// `--test`: üç dakika otomatik pilot, dört saniyede bir rüzgâr.
@@ -189,14 +229,22 @@ fn self_test() -> bool {
     let (mut next, mut worst_tilt, mut draft_sum, mut draft_n) = (0usize, 0.0f32, 0.0f32, 0u32);
     let mut buoy_low = f32::MAX;
     for frame in 0..60 * 180 {
-        let (throttle, rudder) = if frame < 120 { (0.0, 0.0) } else { autopilot(&world, boat, gate_centre(next)) };
+        let (throttle, rudder) = if frame < 120 {
+            (0.0, 0.0)
+        } else {
+            autopilot(&world, boat, gate_centre(next))
+        };
         steer(&mut world, boat, throttle, rudder);
         if frame > 120 && frame % 240 == 0 {
             gust(&mut world, boat, 700.0);
         }
         physics.advance(&mut world, dt);
         world.apply_commands();
-        let p = world.query::<&Transform>().get(boat).map(|t| t.position).unwrap_or(Vec3::ZERO);
+        let p = world
+            .query::<&Transform>()
+            .get(boat)
+            .map(|t| t.position)
+            .unwrap_or(Vec3::ZERO);
         if !p.is_finite() {
             break;
         }
@@ -207,7 +255,12 @@ fn self_test() -> bool {
         }
         if frame > 600 {
             for &b in &buoys {
-                buoy_low = buoy_low.min(world.query::<&Transform>().get(b).map_or(0.0, |t| t.position.y));
+                buoy_low = buoy_low.min(
+                    world
+                        .query::<&Transform>()
+                        .get(b)
+                        .map_or(0.0, |t| t.position.y),
+                );
             }
         }
         if through_gate(p, next) {
@@ -218,7 +271,10 @@ fn self_test() -> bool {
         }
     }
     let draft = draft_sum / draft_n.max(1) as f32 / (2.0 * HULL.y);
-    let ok = next == GATES.len() && worst_tilt < 45.0 && (draft - HULL_DENSITY / 1000.0).abs() < 0.05 && buoy_low > -0.6;
+    let ok = next == GATES.len()
+        && worst_tilt < 45.0
+        && (draft - HULL_DENSITY / 1000.0).abs() < 0.05
+        && buoy_low > -0.6;
     println!(
         "kayik --test: {} / {} kapı; en çok {:.0}° yattı; gövdenin %{:.0}'i suyun altında (Arşimet %{:.0}); şamandıralar en derin {:.2} m → {}",
         next,
@@ -261,23 +317,35 @@ fn main() {
                 MeshRenderer::new(),
             ));
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.95, 0.85), 2.2, LightRole::Sun),
             ));
             let boat = spawn_boat(scene.world, true);
             let buoys = spawn_buoys(scene.world, true);
-            let camera = scene
-                .world
-                .spawn_bundle(CameraBundle { position: Vec3::new(0.0, 8.0, 14.0), pitch: -0.4, primary: true, ..Default::default() })
-                ;
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-            let banner = scene
-                .world
-                .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-                    .with_anchor(TextAnchor::Center)
-                    .with_align(TextAlign::Center),))
-                ;
+            let camera = scene.world.spawn_bundle(CameraBundle {
+                position: Vec3::new(0.0, 8.0, 14.0),
+                pitch: -0.4,
+                primary: true,
+                ..Default::default()
+            });
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
+            let banner = scene.world.spawn_bundle((Text::pinned_at(
+                "",
+                font,
+                44.0,
+                Vec2::new(0.5, 0.3),
+                Vec2::ZERO,
+            )
+            .with_anchor(TextAnchor::Center)
+            .with_align(TextAlign::Center),));
             scene.world.insert_resource(Game {
                 physics: FixedPhysics::new(60),
                 boat,
@@ -297,7 +365,9 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.05);
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         if let Some(e) = world.live(game.boat) {
@@ -312,8 +382,16 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     }
     let (mx, my) = input.move_axis();
     let auto = std::env::var_os("KAYIK_OTO").is_some();
-    let (throttle, rudder) = if auto { autopilot(world, game.boat, gate_centre(game.next)) } else { (my, mx) };
-    let throttle = if game.finished.is_some() { 0.0 } else { throttle };
+    let (throttle, rudder) = if auto {
+        autopilot(world, game.boat, gate_centre(game.next))
+    } else {
+        (my, mx)
+    };
+    let throttle = if game.finished.is_some() {
+        0.0
+    } else {
+        throttle
+    };
     steer(world, game.boat, throttle, rudder);
     game.gust_in -= dt;
     let mut gusted = false;
@@ -327,7 +405,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     if game.finished.is_none() {
         game.clock += dt;
     }
-    let t = world.query::<&Transform>().get(game.boat).copied().unwrap_or_default();
+    let t = world
+        .query::<&Transform>()
+        .get(game.boat)
+        .copied()
+        .unwrap_or_default();
     if game.finished.is_none() && through_gate(t.position, game.next) {
         game.next += 1;
         if game.next == GATES.len() {
@@ -345,13 +427,17 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     }
     if let Some(mut c) = world.query_mut::<&mut Transform>().get_mut(game.camera) {
         let back = t.rotation * Vec3::Z;
-        let want = t.position + Vec3::new(back.x, 0.0, back.z).normalize_or_zero() * 10.0 + Vec3::Y * 4.5;
+        let want =
+            t.position + Vec3::new(back.x, 0.0, back.z).normalize_or_zero() * 10.0 + Vec3::Y * 4.5;
         c.position = c.position.lerp(want, (dt * 2.5).min(1.0));
         if let Some(aim) = Camera::looking_at(c.position, t.position) {
             c.rotation = aim;
         }
     }
-    let speed = world.query::<&Velocity>().get(game.boat).map_or(0.0, |v| Vec2::new(v.linear.x, v.linear.z).length());
+    let speed = world
+        .query::<&Velocity>()
+        .get(game.boat)
+        .map_or(0.0, |v| Vec2::new(v.linear.x, v.linear.z).length());
     let target = gate_centre(game.next);
     let dist = Vec2::new(t.position.x - target.x, t.position.z - target.z).length();
     set_text(
@@ -368,7 +454,10 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             if gusted { "   — rüzgâr!" } else { "" }
         ),
     );
-    let banner = game.finished.map(|s| format!("Bitti: {s:.1} s\nR ile yeniden")).unwrap_or_default();
+    let banner = game
+        .finished
+        .map(|s| format!("Bitti: {s:.1} s\nR ile yeniden"))
+        .unwrap_or_default();
     set_text(world, game.banner, &banner);
     world.insert_resource(game);
 }

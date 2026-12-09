@@ -1,8 +1,5 @@
 use criterion::Criterion;
-use gizmo_core::{
-    component::Component,
-    world::World,
-};
+use gizmo_core::{component::Component, world::World};
 
 pub fn world_despawn(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("despawn_world");
@@ -137,9 +134,12 @@ pub fn world_spawn_batch(criterion: &mut Criterion) {
                 World::new,
                 |world| {
                     for _ in 0..(10_000 / batch_count) {
-                        let _ = world.spawn_batch(
-                            std::iter::repeat_n((LocalA(crate::Mat4::ZERO), LocalB([0.0; 4])), batch_count as usize),
-                        ).count();
+                        let _ = world
+                            .spawn_batch(std::iter::repeat_n(
+                                (LocalA(crate::Mat4::ZERO), LocalB([0.0; 4])),
+                                batch_count as usize,
+                            ))
+                            .count();
                     }
                 },
                 criterion::BatchSize::SmallInput,

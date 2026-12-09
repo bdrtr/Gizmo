@@ -68,7 +68,8 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> Showcase {
         DirectionalLight::new(Vec3::new(1.0, 0.97, 0.9), 3.2, LightRole::Sun),
     ));
     world.spawn_bundle((
-        Transform::new(Vec3::new(0.0, 3.0, 15.0)).with_rotation(Camera::rotation_from(-FRAC_PI_2, -0.12)),
+        Transform::new(Vec3::new(0.0, 3.0, 15.0))
+            .with_rotation(Camera::rotation_from(-FRAC_PI_2, -0.12)),
         Camera::new(FRAC_PI_3, 0.1, 500.0, true),
     ));
     world.spawn_bundle((
@@ -89,15 +90,13 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> Showcase {
     // Top 60° geri çekili başlar → ip gerilip sallanır.
     let a = 60.0_f32.to_radians();
     let ball_pos = rope_pivot + rope_len * Vec3::new(-a.sin(), -a.cos(), 0.0);
-    let rope_ball = world
-        .spawn_bundle((
-            Transform::new(ball_pos),
-            sphere.clone(),
-            Material::new(tex.clone()).with_pbr(Vec4::new(0.85, 0.2, 0.2, 1.0), 0.4, 0.3),
-            MeshRenderer::new(),
-            RigidBodyBundle::dynamic(1.0).with_collider(Collider::sphere(0.4)),
-        ))
-        ;
+    let rope_ball = world.spawn_bundle((
+        Transform::new(ball_pos),
+        sphere.clone(),
+        Material::new(tex.clone()).with_pbr(Vec4::new(0.85, 0.2, 0.2, 1.0), 0.4, 0.3),
+        MeshRenderer::new(),
+        RigidBodyBundle::dynamic(1.0).with_collider(Collider::sphere(0.4)),
+    ));
     phys.joints.push(Joint::rope(
         BodyHandle::from_id(post1),
         BodyHandle::from_id(rope_ball.id()),
@@ -105,14 +104,12 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> Showcase {
         Vec3::ZERO,
         rope_len,
     ));
-    let rope_vis = world
-        .spawn_bundle((
-            Transform::new(rope_pivot),
-            cube.clone(),
-            Material::new(tex.clone()).with_pbr(Vec4::new(0.05, 0.05, 0.06, 1.0), 0.7, 0.2),
-            MeshRenderer::new(),
-        ))
-        ;
+    let rope_vis = world.spawn_bundle((
+        Transform::new(rope_pivot),
+        cube.clone(),
+        Material::new(tex.clone()).with_pbr(Vec4::new(0.05, 0.05, 0.06, 1.0), 0.7, 0.2),
+        MeshRenderer::new(),
+    ));
 
     // ── 2) TORSİYONEL YAY paçavra (x=-2) ───────────────────────────────────
     let pivot2 = Vec3::new(-2.0, 4.5, 0.0);

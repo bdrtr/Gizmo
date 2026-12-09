@@ -1,4 +1,3 @@
-
 use crate::editor_state::EditorState;
 use egui;
 use gizmo_core::World;
@@ -23,7 +22,11 @@ fn dof_blur_row(ui: &mut egui::Ui, blur: &mut DofBlur) {
     ui.label("Bulanıklık Biçimi");
     let gaussian = matches!(blur, DofBlur::Gaussian);
     egui::ComboBox::from_id_salt("dof_blur_kind")
-        .selected_text(if gaussian { "Gauss (yumuşak)" } else { "Bokeh (diyafram)" })
+        .selected_text(if gaussian {
+            "Gauss (yumuşak)"
+        } else {
+            "Bokeh (diyafram)"
+        })
         .show_ui(ui, |ui| {
             if ui.selectable_label(!gaussian, "Bokeh (diyafram)").clicked() && gaussian {
                 *blur = DofBlur::round();
@@ -41,7 +44,13 @@ fn dof_blur_row(ui: &mut egui::Ui, blur: &mut DofBlur) {
         }
         ui.add_space(6.0);
         if *blades >= 3 {
-            slider_row(ui, None, "Kanat Dönüşü (radyan)", rotation, 0.0..=std::f32::consts::TAU);
+            slider_row(
+                ui,
+                None,
+                "Kanat Dönüşü (radyan)",
+                rotation,
+                0.0..=std::f32::consts::TAU,
+            );
         }
     }
 }
@@ -136,7 +145,12 @@ pub fn draw_environment_settings(ui: &mut egui::Ui, world: &World, state: &mut E
     }
 
     let state = std::cell::RefCell::new(state);
-    let look = super::key::RowKey { world, state: &state, entity: cam_id, component: "PostProcess" };
+    let look = super::key::RowKey {
+        world,
+        state: &state,
+        entity: cam_id,
+        component: "PostProcess",
+    };
     egui::ScrollArea::vertical().show(ui, |ui| {
         // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
         // The same pattern every other inspector section uses.
@@ -243,7 +257,9 @@ mod tests {
         world.add_component(camera, PostProcess::new().with_dof_blur(blur));
         let mut state = EditorState::default();
         let ctx = egui::Context::default();
-        let output = ctx.run_ui(egui::RawInput::default(), |ui| draw_environment_settings(ui, &world, &mut state));
+        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            draw_environment_settings(ui, &world, &mut state)
+        });
         let shown = texts(&output.shapes);
         output.drop_without_applying_deltas();
         shown
@@ -255,14 +271,32 @@ mod tests {
     #[test]
     fn the_panel_sets_the_lens_and_the_blurs_shape() {
         let hexagon = panel(DofBlur::blades(6, 0.5));
-        for label in ["Diyafram f/ (0 = odak aralığı)", "En Uzak Mesafe (0 = sınırsız)", "Bulanıklık Biçimi", "Bokeh (diyafram)", "Diyafram Kanatları (0 = yuvarlak)", "Kanat Dönüşü (radyan)"] {
-            assert!(hexagon.iter().any(|t| t == label), "{label} is not on the panel: {hexagon:?}");
+        for label in [
+            "Diyafram f/ (0 = odak aralığı)",
+            "En Uzak Mesafe (0 = sınırsız)",
+            "Bulanıklık Biçimi",
+            "Bokeh (diyafram)",
+            "Diyafram Kanatları (0 = yuvarlak)",
+            "Kanat Dönüşü (radyan)",
+        ] {
+            assert!(
+                hexagon.iter().any(|t| t == label),
+                "{label} is not on the panel: {hexagon:?}"
+            );
         }
         let round = panel(DofBlur::round());
-        assert!(round.iter().any(|t| t == "Diyafram Kanatları (0 = yuvarlak)"));
-        assert!(!round.iter().any(|t| t == "Kanat Dönüşü (radyan)"), "a round iris shows a turn");
+        assert!(round
+            .iter()
+            .any(|t| t == "Diyafram Kanatları (0 = yuvarlak)"));
+        assert!(
+            !round.iter().any(|t| t == "Kanat Dönüşü (radyan)"),
+            "a round iris shows a turn"
+        );
         let gaussian = panel(DofBlur::Gaussian);
         assert!(gaussian.iter().any(|t| t == "Gauss (yumuşak)"));
-        assert!(!gaussian.iter().any(|t| t.starts_with("Diyafram Kanat")), "a gaussian shows blades");
+        assert!(
+            !gaussian.iter().any(|t| t.starts_with("Diyafram Kanat")),
+            "a gaussian shows blades"
+        );
     }
 }

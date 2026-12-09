@@ -228,8 +228,7 @@ mod fighter_tests {
     /// [`FighterInputBuffer::update`] produces for a key that went down this frame — a press edge
     /// is also a hold.
     fn frame(just_pressed: &[&str], held: &[&str]) -> FrameActions {
-        let mut pressed: HashSet<String> =
-            just_pressed.iter().map(|s| s.to_string()).collect();
+        let mut pressed: HashSet<String> = just_pressed.iter().map(|s| s.to_string()).collect();
         pressed.extend(held.iter().map(|s| s.to_string()));
         FrameActions {
             pressed,
@@ -250,7 +249,10 @@ mod fighter_tests {
         buffer.frames.push_front(frame(&["LightPunch"], &[]));
 
         let combo = ["Down", "Right", "LightPunch"];
-        assert!(buffer.check_combo_strict(&combo, 5), "Kombo basariyla algilanmali");
+        assert!(
+            buffer.check_combo_strict(&combo, 5),
+            "Kombo basariyla algilanmali"
+        );
 
         let wrong_combo = ["LightPunch", "Right", "Down"];
         assert!(
@@ -319,12 +321,17 @@ mod fighter_tests {
         buffer.frames.push_front(frame(&["LightPunch"], &[]));
 
         let combo = ["Down", "LightPunch"];
-        
+
         // max_gap = 5 ise başarısız olmalı (10 kare boşluk var)
-        assert!(!buffer.check_combo_strict(&combo, 5), "Cok yavas basildi, algilanmamali");
-        
+        assert!(
+            !buffer.check_combo_strict(&combo, 5),
+            "Cok yavas basildi, algilanmamali"
+        );
+
         // max_gap = 15 ise başarılı olmalı
-        assert!(buffer.check_combo_strict(&combo, 15), "Max gap genis oldugu icin algilanmali");
+        assert!(
+            buffer.check_combo_strict(&combo, 15),
+            "Max gap genis oldugu icin algilanmali"
+        );
     }
 }
-

@@ -97,10 +97,25 @@ impl RainParams {
     fn new(rain: &Rainfall, camera_velocity: Vec3) -> Self {
         let [wx, wy, wz] = rain.wind;
         Self {
-            box_size: [rain.box_size[0].max(1.0), rain.box_size[1].max(1.0), rain.box_size[2].max(1.0), rain.drops as f32],
+            box_size: [
+                rain.box_size[0].max(1.0),
+                rain.box_size[1].max(1.0),
+                rain.box_size[2].max(1.0),
+                rain.drops as f32,
+            ],
             fall: [wx, wy - rain.speed.max(0.0), wz, rain.shutter.max(0.0)],
-            look: [rain.drop_width.max(0.0), rain.brightness.max(0.0), rain.splash_cells as f32, rain.splash_size.max(0.0)],
-            map: [crate::rain_map::RAIN_MAP_DEPTH, rain.splash_cell.max(0.01), rain.splash_life.max(0.01), rain.ambient.max(0.0)],
+            look: [
+                rain.drop_width.max(0.0),
+                rain.brightness.max(0.0),
+                rain.splash_cells as f32,
+                rain.splash_size.max(0.0),
+            ],
+            map: [
+                crate::rain_map::RAIN_MAP_DEPTH,
+                rain.splash_cell.max(0.01),
+                rain.splash_life.max(0.01),
+                rain.ambient.max(0.0),
+            ],
             camera_velocity: camera_velocity.extend(0.0).to_array(),
         }
     }
@@ -129,13 +144,22 @@ impl CameraTracks {
             if self.0.len() >= 8 {
                 self.0.remove(0);
             }
-            self.0.push(CameraTrack { view, camera, clock, velocity: Vec3::ZERO });
+            self.0.push(CameraTrack {
+                view,
+                camera,
+                clock,
+                velocity: Vec3::ZERO,
+            });
             return Vec3::ZERO;
         };
         if clock != track.clock {
             let dt = clock - track.clock;
             let velocity = (camera - track.camera) / dt;
-            track.velocity = if dt > 0.0 && dt <= 0.25 && velocity.length() < CAMERA_CUT_SPEED { velocity } else { Vec3::ZERO };
+            track.velocity = if dt > 0.0 && dt <= 0.25 && velocity.length() < CAMERA_CUT_SPEED {
+                velocity
+            } else {
+                Vec3::ZERO
+            };
             track.camera = camera;
             track.clock = clock;
         }
@@ -157,8 +181,18 @@ pub struct RainState {
 
 impl RainState {
     /// Builds the pipelines over the scene's global layout, for an HDR target of `format`.
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, global_layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat) -> Self {
-        let shader = crate::pipeline::load_shader_composed(device, "demo/assets/shaders/rain.wgsl", include_str!("shaders/rain.wgsl"), "Rain Shader");
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        global_layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        let shader = crate::pipeline::load_shader_composed(
+            device,
+            "demo/assets/shaders/rain.wgsl",
+            include_str!("shaders/rain.wgsl"),
+            "Rain Shader",
+        );
         let depth = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -177,7 +211,11 @@ impl RainState {
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
@@ -205,21 +243,42 @@ impl RainState {
         });
         // Added to the frame: rain is light, scattered towards the camera.
         let add = wgpu::BlendState {
-            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
-            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
         };
         let pipeline = |entry: &str| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState { module: &shader, entry_point: Some(entry), compilation_options: Default::default(), buffers: &[] },
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some("fs_rain"),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format, blend: Some(add), write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(add),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
                 }),
-                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
@@ -236,7 +295,11 @@ impl RainState {
         // A depth of 1 everywhere: nothing below, so nothing covers a drop and nothing splashes.
         let no_map_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("rain_no_map"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -245,13 +308,18 @@ impl RainState {
             view_formats: &[],
         });
         let no_map = no_map_texture.create_view(&Default::default());
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rain_no_map_clear") });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("rain_no_map_clear"),
+        });
         drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("rain_no_map_clear"),
             color_attachments: &[],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &no_map,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
                 stencil_ops: None,
             }),
             timestamp_writes: None,
@@ -259,7 +327,14 @@ impl RainState {
             multiview_mask: None,
         }));
         queue.submit(Some(encoder.finish()));
-        Self { drop_pipeline, splash_pipeline, layout, params, no_map, tracks: CameraTracks::default() }
+        Self {
+            drop_pipeline,
+            splash_pipeline,
+            layout,
+            params,
+            no_map,
+            tracks: CameraTracks::default(),
+        }
     }
 
     /// Records this frame's rain into `hdr`, behind what `depth` holds: `rain`'s drops, then its splashes
@@ -279,16 +354,35 @@ impl RainState {
         rain: &Rainfall,
         camera_velocity: Vec3,
     ) {
-        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&RainParams::new(rain, camera_velocity)));
+        queue.write_buffer(
+            &self.params,
+            0,
+            bytemuck::bytes_of(&RainParams::new(rain, camera_velocity)),
+        );
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rain"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(depth) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(rain_map.unwrap_or(&self.no_map)) },
-                wgpu::BindGroupEntry { binding: 2, resource: self.params.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&cookies.view) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&cookies.sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(rain_map.unwrap_or(&self.no_map)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: self.params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&cookies.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&cookies.sampler),
+                },
             ],
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -297,7 +391,10 @@ impl RainState {
                 view: hdr,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -326,10 +423,17 @@ impl crate::Renderer {
         let Some(rain) = self.rainfall else { return };
         if self.rain.is_none() {
             let format = self.post.hdr_texture.format();
-            self.rain = Some(RainState::new(&self.device, &self.queue, &self.scene.global_bind_group_layout, format));
+            self.rain = Some(RainState::new(
+                &self.device,
+                &self.queue,
+                &self.scene.global_bind_group_layout,
+                format,
+            ));
         }
         let view = self.scene.active_view;
-        let Some(state) = self.rain.as_mut() else { return };
+        let Some(state) = self.rain.as_mut() else {
+            return;
+        };
         let camera_velocity = state.tracks.velocity(view, camera, clock);
         state.record(
             &self.device,
@@ -360,17 +464,41 @@ mod tests {
         // Its first frame: nothing to measure from.
         assert_eq!(tracks.velocity(None, Vec3::ZERO, 1.0), Vec3::ZERO);
         // 3 m along x in a tenth of a second: 30 m/s — and the same for a second pass of the frame.
-        assert!(near(tracks.velocity(None, Vec3::new(3.0, 0.0, 0.0), 1.1), Vec3::new(30.0, 0.0, 0.0)));
-        assert!(near(tracks.velocity(None, Vec3::new(3.0, 0.0, 0.0), 1.1), Vec3::new(30.0, 0.0, 0.0)));
+        assert!(near(
+            tracks.velocity(None, Vec3::new(3.0, 0.0, 0.0), 1.1),
+            Vec3::new(30.0, 0.0, 0.0)
+        ));
+        assert!(near(
+            tracks.velocity(None, Vec3::new(3.0, 0.0, 0.0), 1.1),
+            Vec3::new(30.0, 0.0, 0.0)
+        ));
         // A second view, standing still far away, is its own camera, and the first keeps its speed.
-        assert_eq!(tracks.velocity(Some(0), Vec3::new(500.0, 0.0, 0.0), 1.1), Vec3::ZERO);
-        assert_eq!(tracks.velocity(Some(0), Vec3::new(500.0, 0.0, 0.0), 1.2), Vec3::ZERO);
-        assert!(near(tracks.velocity(None, Vec3::new(6.0, 0.0, 0.0), 1.2), Vec3::new(30.0, 0.0, 0.0)));
+        assert_eq!(
+            tracks.velocity(Some(0), Vec3::new(500.0, 0.0, 0.0), 1.1),
+            Vec3::ZERO
+        );
+        assert_eq!(
+            tracks.velocity(Some(0), Vec3::new(500.0, 0.0, 0.0), 1.2),
+            Vec3::ZERO
+        );
+        assert!(near(
+            tracks.velocity(None, Vec3::new(6.0, 0.0, 0.0), 1.2),
+            Vec3::new(30.0, 0.0, 0.0)
+        ));
         // A cut: 100 m in a sixtieth of a second is not a camera moving.
-        assert_eq!(tracks.velocity(None, Vec3::new(106.0, 0.0, 0.0), 1.2 + 1.0 / 60.0), Vec3::ZERO);
+        assert_eq!(
+            tracks.velocity(None, Vec3::new(106.0, 0.0, 0.0), 1.2 + 1.0 / 60.0),
+            Vec3::ZERO
+        );
         // And moving on from there, it is measured from where it cut to.
-        assert!(near(tracks.velocity(None, Vec3::new(106.0, 0.0, 1.0), 1.3 + 1.0 / 60.0), Vec3::new(0.0, 0.0, 10.0)));
+        assert!(near(
+            tracks.velocity(None, Vec3::new(106.0, 0.0, 1.0), 1.3 + 1.0 / 60.0),
+            Vec3::new(0.0, 0.0, 10.0)
+        ));
         // A pause of a second: nothing, rather than a second's motion as a frame's.
-        assert_eq!(tracks.velocity(None, Vec3::new(106.0, 0.0, 2.0), 2.3 + 1.0 / 60.0), Vec3::ZERO);
+        assert_eq!(
+            tracks.velocity(None, Vec3::new(106.0, 0.0, 2.0), 2.3 + 1.0 / 60.0),
+            Vec3::ZERO
+        );
     }
 }

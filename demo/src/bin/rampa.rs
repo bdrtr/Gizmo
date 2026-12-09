@@ -22,10 +22,18 @@ use gizmo::physics::{Collider, CollisionEventType, RigidBody, TriggerEvent, Velo
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 
 /// Yolun parçaları, baştan sona: (boy, eğim). Eğim yukarı doğru artı.
-const SEGMENTS: [(f32, f32); 5] = [(40.0, 0.0), (16.0, 0.15), (16.0, 0.0), (16.0, -0.15), (60.0, 0.0)];
+const SEGMENTS: [(f32, f32); 5] = [
+    (40.0, 0.0),
+    (16.0, 0.15),
+    (16.0, 0.0),
+    (16.0, -0.15),
+    (60.0, 0.0),
+];
 /// Kontrol noktası olan parçalar, sırayla: düz başlangıç, tepe, bitiş.
 const CHECKPOINTS: [usize; 3] = [0, 2, 4];
 const ROAD_HALF_WIDTH: f32 = 5.0;
@@ -67,10 +75,17 @@ fn build_road(world: &mut World) -> Vec<Entity> {
     let mut gates = Vec::new();
     for (i, &(len, angle)) in SEGMENTS.iter().enumerate() {
         let centre = segment_start(i) + direction(angle) * (len / 2.0);
-        let group = world.spawn_bundle((Transform::new(centre).with_rotation(Quat::from_rotation_x(angle)), GlobalTransform::default()));
+        let group = world.spawn_bundle((
+            Transform::new(centre).with_rotation(Quat::from_rotation_x(angle)),
+            GlobalTransform::default(),
+        ));
         // Zemin biraz uzun: parçalar birbirinin içine girer, eklem yerinde basamak kalmaz.
         let half = Vec3::new(ROAD_HALF_WIDTH, 0.25, len / 2.0 + 0.4);
-        let colour = if i % 2 == 0 { Vec4::new(0.32, 0.33, 0.36, 1.0) } else { Vec4::new(0.45, 0.4, 0.3, 1.0) };
+        let colour = if i % 2 == 0 {
+            Vec4::new(0.32, 0.33, 0.36, 1.0)
+        } else {
+            Vec4::new(0.45, 0.4, 0.3, 1.0)
+        };
         let floor = world.spawn_bundle((
             Transform::new(Vec3::new(0.0, -0.25, 0.0)).with_scale(half),
             GlobalTransform::default(),
@@ -103,7 +118,14 @@ fn spawn_car(world: &mut World, at: Vec3, visual: bool) -> Entity {
         wheel.suspension_max_travel = 0.35;
     }
     car.max_steering_angle = 0.5;
-    let id = world.spawn_bundle((Transform::new(at), GlobalTransform::default(), body, Velocity::default(), collider, car));
+    let id = world.spawn_bundle((
+        Transform::new(at),
+        GlobalTransform::default(),
+        body,
+        Velocity::default(),
+        collider,
+        car,
+    ));
     if visual {
         let part = world.spawn_bundle((
             Transform::new(Vec3::ZERO).with_scale(Vec3::new(0.9, 0.35, 2.0)),
@@ -119,8 +141,15 @@ fn spawn_car(world: &mut World, at: Vec3, visual: bool) -> Entity {
 
 /// Otomatik pilot: yolun ortasına, ileriye doğru; hız sınırının altında gaz.
 fn autopilot(world: &World, car: Entity) -> (f32, f32) {
-    let t = world.query::<&Transform>().get(car).copied().unwrap_or_default();
-    let speed = world.query::<&VehicleController>().get(car).map_or(0.0, |c| c.current_speed_kmh);
+    let t = world
+        .query::<&Transform>()
+        .get(car)
+        .copied()
+        .unwrap_or_default();
+    let speed = world
+        .query::<&VehicleController>()
+        .get(car)
+        .map_or(0.0, |c| c.current_speed_kmh);
     let forward = t.rotation * Vec3::NEG_Z;
     let f = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
     let to = Vec3::new(-t.position.x, 0.0, -12.0).normalize_or_zero();
@@ -133,7 +162,8 @@ fn autopilot(world: &World, car: Entity) -> (f32, f32) {
 fn setup(world: &mut World, font: FontId, visual: bool) -> Game {
     world.init_events::<TriggerEvent>();
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.0)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.0)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 3.0, LightRole::Sun),
     ));
@@ -146,7 +176,13 @@ fn setup(world: &mut World, font: FontId, visual: bool) -> Game {
     });
     let gates = build_road(world);
     let car = spawn_car(world, Vec3::new(0.0, 1.2, -5.0), visual);
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
     Game {
         physics: FixedPhysics::new(120),
         car,
@@ -162,12 +198,25 @@ fn setup(world: &mut World, font: FontId, visual: bool) -> Game {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.05);
     let (mx, my) = input.move_axis();
-    let (throttle, steer) = if game.autopilot { autopilot(world, game.car) } else { (my, mx) };
-    if let Some(mut c) = world.query_mut::<&mut VehicleController>().get_mut(game.car) {
-        c.drive(if game.finished.is_some() { 0.0 } else { throttle });
+    let (throttle, steer) = if game.autopilot {
+        autopilot(world, game.car)
+    } else {
+        (my, mx)
+    };
+    if let Some(mut c) = world
+        .query_mut::<&mut VehicleController>()
+        .get_mut(game.car)
+    {
+        c.drive(if game.finished.is_some() {
+            0.0
+        } else {
+            throttle
+        });
         c.steering_input = steer;
     }
     game.physics.advance(world, dt);
@@ -176,11 +225,21 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         game.clock += dt;
     }
 
-    let car_at = world.query::<&Transform>().get(game.car).map(|t| t.position).unwrap_or(Vec3::ZERO);
+    let car_at = world
+        .query::<&Transform>()
+        .get(game.car)
+        .map(|t| t.position)
+        .unwrap_or(Vec3::ZERO);
     if let Some(mut events) = world.get_resource_mut::<gizmo::core::event::Events<TriggerEvent>>() {
         for e in events.drain() {
-            let entered = e.event_type == CollisionEventType::Started && e.other_entity.id() == game.car.id();
-            if entered && game.gates.get(game.next).is_some_and(|g| g.id() == e.trigger_entity.id()) {
+            let entered =
+                e.event_type == CollisionEventType::Started && e.other_entity.id() == game.car.id();
+            if entered
+                && game
+                    .gates
+                    .get(game.next)
+                    .is_some_and(|g| g.id() == e.trigger_entity.id())
+            {
                 if CHECKPOINTS[game.next] == 2 {
                     game.height_at_top = Some(car_at.y);
                 }
@@ -203,7 +262,12 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     if let Some(mut text) = world.query_mut::<&mut Text>().get_mut(game.hud) {
         text.content = match game.finished {
             Some(t) => format!("Bitti: {t:.1} s"),
-            None => format!("Kontrol noktası {} / {}   {:.1} s", game.next, game.gates.len(), game.clock),
+            None => format!(
+                "Kontrol noktası {} / {}   {:.1} s",
+                game.next,
+                game.gates.len(),
+                game.clock
+            ),
         };
     }
     world.insert_resource(game);
@@ -221,7 +285,11 @@ fn self_test() -> bool {
     while run.elapsed < 60.0 {
         run.frame(dt, update);
         let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
-        let y = run.world.query::<&Transform>().get(game.car).map_or(f32::MIN, |t| t.position.y);
+        let y = run
+            .world
+            .query::<&Transform>()
+            .get(game.car)
+            .map_or(f32::MIN, |t| t.position.y);
         lowest = lowest.min(y);
         if game.finished.is_some() {
             break;

@@ -142,29 +142,48 @@ pub enum BtNode {
 impl BtNode {
     /// A [`BtNode::Sequence`] over `children`, with memory.
     pub fn sequence(children: impl IntoIterator<Item = BtNode>) -> Self {
-        Self::Sequence { children: children.into_iter().collect(), current: 0, reactive: false }
+        Self::Sequence {
+            children: children.into_iter().collect(),
+            current: 0,
+            reactive: false,
+        }
     }
 
     /// A [`BtNode::Selector`] over `children`, highest priority first, with memory.
     pub fn selector(children: impl IntoIterator<Item = BtNode>) -> Self {
-        Self::Selector { children: children.into_iter().collect(), current: 0, reactive: false }
+        Self::Selector {
+            children: children.into_iter().collect(),
+            current: 0,
+            reactive: false,
+        }
     }
 
     /// A reactive [`BtNode::Sequence`] over `children`: the steps before the running one are
     /// checked again every tick.
     pub fn reactive_sequence(children: impl IntoIterator<Item = BtNode>) -> Self {
-        Self::Sequence { children: children.into_iter().collect(), current: 0, reactive: true }
+        Self::Sequence {
+            children: children.into_iter().collect(),
+            current: 0,
+            reactive: true,
+        }
     }
 
     /// A reactive [`BtNode::Selector`] over `children`, highest priority first: asked again every
     /// tick, a higher child that succeeds or runs aborts a lower running one.
     pub fn reactive_selector(children: impl IntoIterator<Item = BtNode>) -> Self {
-        Self::Selector { children: children.into_iter().collect(), current: 0, reactive: true }
+        Self::Selector {
+            children: children.into_iter().collect(),
+            current: 0,
+            reactive: true,
+        }
     }
 
     /// Whether this is a reactive composite; `false` for every other node.
     pub fn is_reactive(&self) -> bool {
-        matches!(self, Self::Sequence { reactive: true, .. } | Self::Selector { reactive: true, .. })
+        matches!(
+            self,
+            Self::Sequence { reactive: true, .. } | Self::Selector { reactive: true, .. }
+        )
     }
 
     /// A [`BtNode::Inverter`] over `child`.
@@ -179,12 +198,20 @@ impl BtNode {
 
     /// A [`BtNode::Repeat`] of `child`, `times` successes long.
     pub fn repeat(child: BtNode, times: u32) -> Self {
-        Self::Repeat { child: Box::new(child), times: Some(times), done: 0 }
+        Self::Repeat {
+            child: Box::new(child),
+            times: Some(times),
+            done: 0,
+        }
     }
 
     /// A [`BtNode::Repeat`] of `child` that never completes.
     pub fn repeat_forever(child: BtNode) -> Self {
-        Self::Repeat { child: Box::new(child), times: None, done: 0 }
+        Self::Repeat {
+            child: Box::new(child),
+            times: None,
+            done: 0,
+        }
     }
 
     /// A [`BtNode::Wait`] of `secs` seconds.
@@ -203,9 +230,19 @@ impl BtNode {
     }
 
     /// Ticks this node once for `entity`, its leaves looked up in `library`.
-    pub fn tick(&mut self, entity: Entity, world: &mut World, dt: f32, library: &BtLibrary) -> BtStatus {
+    pub fn tick(
+        &mut self,
+        entity: Entity,
+        world: &mut World,
+        dt: f32,
+        library: &BtLibrary,
+    ) -> BtStatus {
         match self {
-            Self::Sequence { children, current, reactive: true } => {
+            Self::Sequence {
+                children,
+                current,
+                reactive: true,
+            } => {
                 for i in 0..children.len() {
                     match children[i].tick(entity, world, dt, library) {
                         BtStatus::Success => {}
@@ -221,7 +258,11 @@ impl BtNode {
                 *current = 0;
                 BtStatus::Success
             }
-            Self::Selector { children, current, reactive: true } => {
+            Self::Selector {
+                children,
+                current,
+                reactive: true,
+            } => {
                 for i in 0..children.len() {
                     match children[i].tick(entity, world, dt, library) {
                         BtStatus::Failure => {}
@@ -235,7 +276,9 @@ impl BtNode {
                 *current = 0;
                 BtStatus::Failure
             }
-            Self::Sequence { children, current, .. } => {
+            Self::Sequence {
+                children, current, ..
+            } => {
                 while *current < children.len() {
                     match children[*current].tick(entity, world, dt, library) {
                         BtStatus::Success => *current += 1,
@@ -249,7 +292,9 @@ impl BtNode {
                 *current = 0;
                 BtStatus::Success
             }
-            Self::Selector { children, current, .. } => {
+            Self::Selector {
+                children, current, ..
+            } => {
                 while *current < children.len() {
                     match children[*current].tick(entity, world, dt, library) {
                         BtStatus::Success => {
@@ -326,7 +371,12 @@ impl BtNode {
     /// child it meant.
     pub fn reset(&mut self) {
         match self {
-            Self::Sequence { children, current, .. } | Self::Selector { children, current, .. } => {
+            Self::Sequence {
+                children, current, ..
+            }
+            | Self::Selector {
+                children, current, ..
+            } => {
                 *current = 0;
                 children.iter_mut().for_each(BtNode::reset);
             }
@@ -349,7 +399,9 @@ impl BtNode {
                     child.walk(visit);
                 }
             }
-            Self::Inverter(child) | Self::Succeeder(child) | Self::Repeat { child, .. } => child.walk(visit),
+            Self::Inverter(child) | Self::Succeeder(child) | Self::Repeat { child, .. } => {
+                child.walk(visit)
+            }
             Self::Wait { .. } | Self::Action(_) | Self::Condition(_) => {}
         }
     }
@@ -425,7 +477,9 @@ impl BtLibrary {
         name: impl Into<String>,
         action: impl Fn(Entity, &mut World, f32) -> BtStatus + Send + Sync + 'static,
     ) -> &mut Self {
-        self.inner_mut().actions.insert(name.into(), Arc::new(action));
+        self.inner_mut()
+            .actions
+            .insert(name.into(), Arc::new(action));
         self
     }
 
@@ -435,7 +489,9 @@ impl BtLibrary {
         name: impl Into<String>,
         condition: impl Fn(Entity, &World) -> bool + Send + Sync + 'static,
     ) -> &mut Self {
-        self.inner_mut().conditions.insert(name.into(), Arc::new(condition));
+        self.inner_mut()
+            .conditions
+            .insert(name.into(), Arc::new(condition));
         self
     }
 
@@ -487,7 +543,12 @@ impl BtLibrary {
 
     fn report_missing(&self, kind: &str, name: &str) {
         let key = format!("{kind} {name}");
-        let first = self.inner.reported.lock().map(|mut seen| seen.insert(key)).unwrap_or(false);
+        let first = self
+            .inner
+            .reported
+            .lock()
+            .map(|mut seen| seen.insert(key))
+            .unwrap_or(false);
         if first {
             tracing::warn!(
                 kind,
@@ -526,7 +587,10 @@ impl BehaviorTree {
     /// Ticks the root once for `entity`, its leaves looked up in the world's [`BtLibrary`] (an
     /// empty one when it has none). An empty tree fails.
     pub fn tick(&mut self, entity: Entity, world: &mut World, dt: f32) -> BtStatus {
-        let library = world.get_resource::<BtLibrary>().map(|l| l.clone()).unwrap_or_default();
+        let library = world
+            .get_resource::<BtLibrary>()
+            .map(|l| l.clone())
+            .unwrap_or_default();
         match &mut self.root {
             Some(root) => root.tick(entity, world, dt, &library),
             None => BtStatus::Failure,
@@ -574,12 +638,18 @@ pub fn behavior_tree_system(world: &mut World, dt: f32) {
     if entities.is_empty() {
         return;
     }
-    let library = world.get_resource::<BtLibrary>().map(|l| l.clone()).unwrap_or_default();
+    let library = world
+        .get_resource::<BtLibrary>()
+        .map(|l| l.clone())
+        .unwrap_or_default();
 
     let tree_count = entities.len();
     let (mut success, mut failure, mut running, mut empty) = (0u32, 0u32, 0u32, 0u32);
     for entity in entities {
-        let root = world.query_mut::<&mut BehaviorTree>().get_mut(entity).and_then(|mut tree| tree.root.take());
+        let root = world
+            .query_mut::<&mut BehaviorTree>()
+            .get_mut(entity)
+            .and_then(|mut tree| tree.root.take());
         let Some(mut root) = root else {
             empty += 1;
             continue;
@@ -595,7 +665,14 @@ pub fn behavior_tree_system(world: &mut World, dt: f32) {
             tree.root = Some(root);
         }
     }
-    tracing::debug!(tree_count, success, failure, running, empty, "[AI] behaviour trees ticked");
+    tracing::debug!(
+        tree_count,
+        success,
+        failure,
+        running,
+        empty,
+        "[AI] behaviour trees ticked"
+    );
 }
 
 #[cfg(test)]
@@ -625,7 +702,11 @@ mod tests {
 
     /// A library whose `danger` condition and `gather` action read and count through a shared
     /// cell, so a test can switch the danger on and see who ran.
-    fn hornet(danger: Arc<std::sync::atomic::AtomicBool>, gathered: Arc<AtomicUsize>, fled: Arc<AtomicUsize>) -> BtLibrary {
+    fn hornet(
+        danger: Arc<std::sync::atomic::AtomicBool>,
+        gathered: Arc<AtomicUsize>,
+        fled: Arc<AtomicUsize>,
+    ) -> BtLibrary {
         BtLibrary::new()
             .with_condition("danger", move |_, _| danger.load(Ordering::SeqCst))
             .with_action("gather", move |_, _, _| {
@@ -649,27 +730,56 @@ mod tests {
                 BtNode::sequence([BtNode::condition("danger"), a("flee")]),
                 BtNode::sequence([BtNode::wait(1.0), a("gather")]),
             ];
-            if reactive { BtNode::reactive_selector(children) } else { BtNode::selector(children) }
+            if reactive {
+                BtNode::reactive_selector(children)
+            } else {
+                BtNode::selector(children)
+            }
         };
         for reactive in [true, false] {
-            let (danger, gathered, fled) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+            let (danger, gathered, fled) = (
+                Arc::new(AtomicBool::new(false)),
+                Arc::new(AtomicUsize::new(0)),
+                Arc::new(AtomicUsize::new(0)),
+            );
             let lib = hornet(danger.clone(), gathered.clone(), fled.clone());
             let mut node = tree(reactive);
             let mut world = World::new();
             for _ in 0..3 {
                 node.tick(e0(), &mut world, 0.5, &lib);
             }
-            assert_eq!(gathered.load(Ordering::SeqCst), 2, "waited a second, then gathering");
+            assert_eq!(
+                gathered.load(Ordering::SeqCst),
+                2,
+                "waited a second, then gathering"
+            );
             danger.store(true, Ordering::SeqCst);
             node.tick(e0(), &mut world, 0.5, &lib);
             if !reactive {
-                assert_eq!((fled.load(Ordering::SeqCst), gathered.load(Ordering::SeqCst)), (0, 3), "memory: the gathering goes on");
+                assert_eq!(
+                    (fled.load(Ordering::SeqCst), gathered.load(Ordering::SeqCst)),
+                    (0, 3),
+                    "memory: the gathering goes on"
+                );
                 continue;
             }
-            assert_eq!((fled.load(Ordering::SeqCst), gathered.load(Ordering::SeqCst)), (1, 2), "reactive: fleeing, gathering stopped");
-            let BtNode::Selector { children, current, .. } = &node else { unreachable!() };
+            assert_eq!(
+                (fled.load(Ordering::SeqCst), gathered.load(Ordering::SeqCst)),
+                (1, 2),
+                "reactive: fleeing, gathering stopped"
+            );
+            let BtNode::Selector {
+                children, current, ..
+            } = &node
+            else {
+                unreachable!()
+            };
             assert_eq!(*current, 0, "the flight is the running child");
-            assert_eq!(children[1], BtNode::sequence([BtNode::wait(1.0), a("gather")]), "the aborted branch is fresh: its wait starts over");
+            assert_eq!(
+                children[1],
+                BtNode::sequence([BtNode::wait(1.0), a("gather")]),
+                "the aborted branch is fresh: its wait starts over"
+            );
         }
     }
 
@@ -679,20 +789,38 @@ mod tests {
     fn a_reactive_sequence_checks_its_conditions_every_tick() {
         use std::sync::atomic::AtomicBool;
         for reactive in [true, false] {
-            let (danger, gathered, fled) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+            let (danger, gathered, fled) = (
+                Arc::new(AtomicBool::new(true)),
+                Arc::new(AtomicUsize::new(0)),
+                Arc::new(AtomicUsize::new(0)),
+            );
             let lib = hornet(danger.clone(), gathered, fled.clone());
             let children = [BtNode::condition("danger"), a("flee")];
-            let mut node = if reactive { BtNode::reactive_sequence(children) } else { BtNode::sequence(children) };
+            let mut node = if reactive {
+                BtNode::reactive_sequence(children)
+            } else {
+                BtNode::sequence(children)
+            };
             let mut world = World::new();
             assert_eq!(node.tick(e0(), &mut world, 0.1, &lib), BtStatus::Running);
             danger.store(false, Ordering::SeqCst);
             let status = node.tick(e0(), &mut world, 0.1, &lib);
             if reactive {
-                assert_eq!((status, fled.load(Ordering::SeqCst)), (BtStatus::Failure, 1), "the condition failed: no second flight");
-                let BtNode::Sequence { current, .. } = &node else { unreachable!() };
+                assert_eq!(
+                    (status, fled.load(Ordering::SeqCst)),
+                    (BtStatus::Failure, 1),
+                    "the condition failed: no second flight"
+                );
+                let BtNode::Sequence { current, .. } = &node else {
+                    unreachable!()
+                };
                 assert_eq!(*current, 0);
             } else {
-                assert_eq!((status, fled.load(Ordering::SeqCst)), (BtStatus::Running, 2), "memory: the step runs on");
+                assert_eq!(
+                    (status, fled.load(Ordering::SeqCst)),
+                    (BtStatus::Running, 2),
+                    "memory: the step runs on"
+                );
             }
         }
     }
@@ -701,7 +829,9 @@ mod tests {
     /// one round-trips.
     #[test]
     fn the_reactive_flag_defaults_to_memory_and_round_trips() {
-        let old: BtNode = serde_json::from_str(r#"{"Selector":{"children":[{"Action":"a"}],"current":0}}"#).expect("an old tree");
+        let old: BtNode =
+            serde_json::from_str(r#"{"Selector":{"children":[{"Action":"a"}],"current":0}}"#)
+                .expect("an old tree");
         assert_eq!(old, BtNode::selector([a("a")]));
         let new = BtNode::reactive_sequence([a("a")]);
         let back: BtNode = serde_json::from_str(&serde_json::to_string(&new).unwrap()).unwrap();
@@ -711,16 +841,36 @@ mod tests {
 
     #[test]
     fn sequence_succeeds_only_when_all_children_succeed() {
-        assert_eq!(tick(&mut BtNode::sequence([a("succeed"), a("succeed")])), BtStatus::Success);
-        assert_eq!(tick(&mut BtNode::sequence([a("succeed"), a("fail")])), BtStatus::Failure);
-        assert_eq!(tick(&mut BtNode::sequence([])), BtStatus::Success, "an empty sequence succeeds");
+        assert_eq!(
+            tick(&mut BtNode::sequence([a("succeed"), a("succeed")])),
+            BtStatus::Success
+        );
+        assert_eq!(
+            tick(&mut BtNode::sequence([a("succeed"), a("fail")])),
+            BtStatus::Failure
+        );
+        assert_eq!(
+            tick(&mut BtNode::sequence([])),
+            BtStatus::Success,
+            "an empty sequence succeeds"
+        );
     }
 
     #[test]
     fn selector_succeeds_on_first_success_else_fails() {
-        assert_eq!(tick(&mut BtNode::selector([a("fail"), a("succeed")])), BtStatus::Success);
-        assert_eq!(tick(&mut BtNode::selector([a("fail"), a("fail")])), BtStatus::Failure);
-        assert_eq!(tick(&mut BtNode::selector([])), BtStatus::Failure, "an empty selector fails");
+        assert_eq!(
+            tick(&mut BtNode::selector([a("fail"), a("succeed")])),
+            BtStatus::Success
+        );
+        assert_eq!(
+            tick(&mut BtNode::selector([a("fail"), a("fail")])),
+            BtStatus::Failure
+        );
+        assert_eq!(
+            tick(&mut BtNode::selector([])),
+            BtStatus::Failure,
+            "an empty selector fails"
+        );
     }
 
     #[test]
@@ -738,8 +888,16 @@ mod tests {
         let lib = BtLibrary::new();
         let mut w = World::new();
         assert_eq!(wait.tick(e0(), &mut w, 0.3, &lib), BtStatus::Running);
-        assert_eq!(wait.tick(e0(), &mut w, 0.3, &lib), BtStatus::Success, "0.6 s of 0.5");
-        assert_eq!(wait.tick(e0(), &mut w, 0.3, &lib), BtStatus::Running, "and a fresh wait after");
+        assert_eq!(
+            wait.tick(e0(), &mut w, 0.3, &lib),
+            BtStatus::Success,
+            "0.6 s of 0.5"
+        );
+        assert_eq!(
+            wait.tick(e0(), &mut w, 0.3, &lib),
+            BtStatus::Running,
+            "and a fresh wait after"
+        );
     }
 
     #[test]
@@ -747,7 +905,11 @@ mod tests {
         let mut rep = BtNode::repeat(a("succeed"), 3);
         assert_eq!(tick(&mut rep), BtStatus::Running);
         assert_eq!(tick(&mut rep), BtStatus::Running);
-        assert_eq!(tick(&mut rep), BtStatus::Success, "the third success completes it");
+        assert_eq!(
+            tick(&mut rep),
+            BtStatus::Success,
+            "the third success completes it"
+        );
         assert_eq!(tick(&mut rep), BtStatus::Running, "and it counts again");
         assert_eq!(tick(&mut BtNode::repeat(a("fail"), 3)), BtStatus::Failure);
         let mut forever = BtNode::repeat_forever(a("succeed"));
@@ -766,9 +928,18 @@ mod tests {
             BtNode::condition("sees_player"),
             a("chase"),
         ]));
-        assert_eq!(tree.unresolved(&lib), vec!["action chase".to_string(), "condition sees_player".to_string()]);
+        assert_eq!(
+            tree.unresolved(&lib),
+            vec![
+                "action chase".to_string(),
+                "condition sees_player".to_string()
+            ]
+        );
         let mut root = tree.root.clone().unwrap();
-        assert_eq!(root.tick(e0(), &mut World::new(), 0.0, &lib), BtStatus::Failure);
+        assert_eq!(
+            root.tick(e0(), &mut World::new(), 0.0, &lib),
+            BtStatus::Failure
+        );
     }
 
     #[test]
@@ -776,7 +947,8 @@ mod tests {
         #[derive(Clone)]
         struct Alert;
         impl gizmo_core::component::Component for Alert {}
-        let lib = BtLibrary::new().with_condition("alert", |e, w| w.query::<&Alert>().get(e).is_some());
+        let lib =
+            BtLibrary::new().with_condition("alert", |e, w| w.query::<&Alert>().get(e).is_some());
         let mut w = World::new();
         let calm = w.spawn();
         let alert = w.spawn();
@@ -797,13 +969,21 @@ mod tests {
                 BtStatus::Success
             })
             .with_action("second", move |_, _, _| {
-                if s.fetch_add(1, Ordering::SeqCst) == 0 { BtStatus::Running } else { BtStatus::Success }
+                if s.fetch_add(1, Ordering::SeqCst) == 0 {
+                    BtStatus::Running
+                } else {
+                    BtStatus::Success
+                }
             });
         let mut seq = BtNode::sequence([a("first"), a("second")]);
         let mut w = World::new();
         assert_eq!(seq.tick(e0(), &mut w, 0.0, &lib), BtStatus::Running);
         assert_eq!(seq.tick(e0(), &mut w, 0.0, &lib), BtStatus::Success);
-        assert_eq!(first.load(Ordering::SeqCst), 1, "the memory sequence re-ticked a finished child");
+        assert_eq!(
+            first.load(Ordering::SeqCst),
+            1,
+            "the memory sequence re-ticked a finished child"
+        );
     }
 
     /// The reason the tree is data: written out mid-run and read back, it goes on from where it
@@ -816,7 +996,11 @@ mod tests {
             f.fetch_add(1, Ordering::SeqCst);
             BtStatus::Success
         });
-        let mut tree = BehaviorTree::new(BtNode::sequence([a("succeed"), BtNode::wait(1.0), a("fire")]));
+        let mut tree = BehaviorTree::new(BtNode::sequence([
+            a("succeed"),
+            BtNode::wait(1.0),
+            a("fire"),
+        ]));
         let mut w = World::new();
         w.insert_resource(lib);
         assert_eq!(tree.tick(e0(), &mut w, 0.6), BtStatus::Running);
@@ -824,7 +1008,11 @@ mod tests {
         let text = serde_json::to_string(&tree).expect("a tree is data");
         let mut back: BehaviorTree = serde_json::from_str(&text).expect("and reads back");
         assert_eq!(back, tree, "with its running state");
-        assert_eq!(back.tick(e0(), &mut w, 0.5), BtStatus::Success, "0.6 + 0.5 s of a 1 s wait");
+        assert_eq!(
+            back.tick(e0(), &mut w, 0.5),
+            BtStatus::Success,
+            "0.6 + 0.5 s of a 1 s wait"
+        );
         assert_eq!(fired.load(Ordering::SeqCst), 1);
     }
 
@@ -886,16 +1074,32 @@ mod tests {
         let mut world = World::new();
         let observed = Arc::new(AtomicUsize::new(usize::MAX));
         let seen = observed.clone();
-        world.insert_resource(BtLibrary::new().with_action("look", move |entity, w: &mut World, _| {
-            let root_is_none = w.query::<&BehaviorTree>().get(entity).is_some_and(|t| t.root.is_none());
-            seen.store(usize::from(root_is_none), Ordering::SeqCst);
-            BtStatus::Success
-        }));
+        world.insert_resource(BtLibrary::new().with_action(
+            "look",
+            move |entity, w: &mut World, _| {
+                let root_is_none = w
+                    .query::<&BehaviorTree>()
+                    .get(entity)
+                    .is_some_and(|t| t.root.is_none());
+                seen.store(usize::from(root_is_none), Ordering::SeqCst);
+                BtStatus::Success
+            },
+        ));
         let e = world.spawn();
         world.add_component(e, BehaviorTree::new(a("look")));
         behavior_tree_system(&mut world, 1.0 / 60.0);
-        assert_eq!(observed.load(Ordering::SeqCst), 1, "the root is out for the duration of the tick");
-        assert!(world.query::<&BehaviorTree>().get(e).is_some_and(|t| t.root.is_some()), "and back after");
+        assert_eq!(
+            observed.load(Ordering::SeqCst),
+            1,
+            "the root is out for the duration of the tick"
+        );
+        assert!(
+            world
+                .query::<&BehaviorTree>()
+                .get(e)
+                .is_some_and(|t| t.root.is_some()),
+            "and back after"
+        );
     }
 
     /// A leaf that removes its own `BehaviorTree` loses it: putting it back would resurrect a
@@ -903,10 +1107,12 @@ mod tests {
     #[test]
     fn a_leaf_that_removes_its_own_tree_loses_it_rather_than_having_it_restored() {
         let mut world = World::new();
-        world.insert_resource(BtLibrary::new().with_action("quit", |entity, w: &mut World, _| {
-            w.remove_component::<BehaviorTree>(entity);
-            BtStatus::Success
-        }));
+        world.insert_resource(
+            BtLibrary::new().with_action("quit", |entity, w: &mut World, _| {
+                w.remove_component::<BehaviorTree>(entity);
+                BtStatus::Success
+            }),
+        );
         let e = world.spawn();
         world.add_component(e, BehaviorTree::new(a("quit")));
         behavior_tree_system(&mut world, 1.0 / 60.0);
@@ -919,7 +1125,10 @@ mod tests {
         let e = world.spawn();
         world.add_component(e, BehaviorTree::default());
         behavior_tree_system(&mut world, 1.0 / 60.0);
-        assert!(world.query::<&BehaviorTree>().get(e).is_some_and(|t| t.root.is_none()));
+        assert!(world
+            .query::<&BehaviorTree>()
+            .get(e)
+            .is_some_and(|t| t.root.is_none()));
     }
 
     /// A library is shared by cheap clones; adding to one copy does not change another, and a

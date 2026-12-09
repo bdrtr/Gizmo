@@ -216,7 +216,10 @@ fn a_virtual_pad_arrives_as_the_buttons_and_axes_this_engine_names() {
     // must hold is that the LAST thing that happened to it was a release.
     let start_down = log.iter().rposition(|l| l == "+Start");
     let start_up = log.iter().rposition(|l| l == "-Start");
-    assert!(start_down.is_some(), "Start was never pressed, log: {log:?}");
+    assert!(
+        start_down.is_some(),
+        "Start was never pressed, log: {log:?}"
+    );
     assert!(
         focus_round_trip_done,
         "the focus round-trip never ran, so it proved nothing; log: {log:?}"
@@ -264,7 +267,11 @@ fn spawn_virtual_pad() -> Option<Child> {
     // user who may write `/dev/uinput` (a udev ACL) but is not in the `input` group sees the
     // pad appear and its name, and none of its events — the run then failed on "face button"
     // with nothing pressed in the log, which reads as a mapping bug and is a permission.
-    let node = first.trim().trim_start_matches("device:").trim().to_string();
+    let node = first
+        .trim()
+        .trim_start_matches("device:")
+        .trim()
+        .to_string();
     if let Err(e) = std::fs::File::open(&node) {
         println!(
             "[skip] the virtual pad's event node {node} cannot be read ({e}); the engine would see              the pad connect and never see it move. Join the `input` group (or add a udev ACL for              event nodes) and log in again."

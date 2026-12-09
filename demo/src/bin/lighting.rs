@@ -127,9 +127,9 @@ fn main() {
             // ── Işıklar, her biri kendi parlayan işaretçisiyle (işaretçi = ÇOCUK) ───
             let bulb = AssetManager::create_sphere(&scene.renderer.device, 0.1, 12, 18);
             let lamp = |scene: &mut gizmo::simple::SceneBuilder,
-                            position: Vec3,
-                            color: Vec3,
-                            emissive: Vec3| {
+                        position: Vec3,
+                        color: Vec3,
+                        emissive: Vec3| {
                 let light = scene.world.spawn_bundle(PointLightBundle {
                     position,
                     color,

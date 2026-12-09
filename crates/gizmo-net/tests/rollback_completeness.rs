@@ -116,7 +116,9 @@ fn step(world: &mut World, pw: &mut PhysicsWorld) {
 /// `step`, with the physics world living in the ECS as a resource — which is where the manager
 /// looks for it.
 fn step_in_world(world: &mut World) {
-    let mut pw = world.remove_resource::<PhysicsWorld>().expect("physics world");
+    let mut pw = world
+        .remove_resource::<PhysicsWorld>()
+        .expect("physics world");
     step(world, &mut pw);
     world.insert_resource(pw);
 }
@@ -156,7 +158,10 @@ fn a_rollback_reproduces_the_run_it_rolled_back_into() {
 
     // Rewind, exactly the way the app does.
     manager.rollback_target_tick = Some(u64::from(ROLLBACK_AT - REWIND));
-    assert!(manager.begin_frame(&mut world), "the rollback should have fired");
+    assert!(
+        manager.begin_frame(&mut world),
+        "the rollback should have fired"
+    );
 
     // How many steps the world has already taken — asked of the manager rather than recomputed.
     //
@@ -284,7 +289,10 @@ fn a_joint_that_broke_inside_the_window_is_whole_again_after_the_rollback() {
     );
 
     manager.rollback_target_tick = Some(u64::from(ROLLBACK_AT - REWIND));
-    assert!(manager.begin_frame(&mut world), "the rollback should have fired");
+    assert!(
+        manager.begin_frame(&mut world),
+        "the rollback should have fired"
+    );
     assert!(
         !world.get_resource::<PhysicsWorld>().unwrap().joints[0].is_broken,
         "the joint is still broken after rolling back to before it broke"
@@ -297,5 +305,8 @@ fn a_joint_that_broke_inside_the_window_is_whole_again_after_the_rollback() {
     }
 
     let after = world.get_resource::<PhysicsWorld>().unwrap().state_hash();
-    assert_eq!(after, expected, "the resimulation diverged from the straight run");
+    assert_eq!(
+        after, expected,
+        "the resimulation diverged from the straight run"
+    );
 }

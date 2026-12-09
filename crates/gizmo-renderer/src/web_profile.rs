@@ -80,7 +80,6 @@ pub struct WebProfile {
     /// Deferred rendering aktif mi? (false = forward only)
     pub deferred_enabled: bool,
 
-
     /// Shadow quality
     pub shadow_quality: ShadowQuality,
 

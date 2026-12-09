@@ -7,9 +7,9 @@
 
 use super::decode_obj_vertices_for_async;
 use super::error::AssetError;
-use gizmo_animation::skeletal::{AnimationClip, Keyframe, SkeletonHierarchy, SkeletonJoint, Track};
 use crate::components::{Material, Mesh};
 use crate::renderer::Vertex;
+use gizmo_animation::skeletal::{AnimationClip, Keyframe, SkeletonHierarchy, SkeletonJoint, Track};
 use gizmo_math::{Quat, Vec3};
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
@@ -17,8 +17,8 @@ use wgpu::util::DeviceExt;
 mod animation;
 pub mod gltf_compat;
 mod images;
-pub mod meshopt;
 mod material;
+pub mod meshopt;
 pub use material::{gltf_image_key, split_gltf_image_key};
 mod mesh;
 pub(crate) use mesh::gltf_primitive_vertices;
@@ -110,8 +110,15 @@ impl super::AssetManager {
             return Ok(scene.clone());
         }
         let white = self.create_white_texture(device, queue, texture_bind_group_layout);
-        let scene = Arc::new(self.load_gltf_scene(device, queue, texture_bind_group_layout, white, path_or_uuid)?);
-        self.gltf_scenes.insert(path_or_uuid.to_string(), scene.clone());
+        let scene = Arc::new(self.load_gltf_scene(
+            device,
+            queue,
+            texture_bind_group_layout,
+            white,
+            path_or_uuid,
+        )?);
+        self.gltf_scenes
+            .insert(path_or_uuid.to_string(), scene.clone());
         Ok(scene)
     }
 
@@ -175,12 +182,21 @@ impl super::AssetManager {
         // as sRGB while data maps (normal/MR/AO) stay linear, then upload.
         self.ensure_material_defaults(device, queue);
         let srgb_flags = classify_gltf_image_srgb(&document, images.len());
-        let gpu_images = upload_gltf_images(device, queue, file_path, &images, &srgb_flags, &mut self.gltf_images);
+        let gpu_images = upload_gltf_images(
+            device,
+            queue,
+            file_path,
+            &images,
+            &srgb_flags,
+            &mut self.gltf_images,
+        );
         // Each image by its name (`gltf_image_key`), in the colour space it was uploaded in: what a
         // glTF material's description names, so it resolves to these same textures.
         for (index, (image, srgb)) in gpu_images.iter().zip(&srgb_flags).enumerate() {
-            self.view_cache
-                .insert((gltf_image_key(file_path, index), *srgb), Arc::new(image.view.clone()));
+            self.view_cache.insert(
+                (gltf_image_key(file_path, index), *srgb),
+                Arc::new(image.view.clone()),
+            );
         }
 
         // ── 2. Materials ──────────────────────────────────────────────────

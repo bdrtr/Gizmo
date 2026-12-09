@@ -79,7 +79,11 @@ struct Sim {
 
 impl Sim {
     fn new(start: &Start) -> Self {
-        Self { step: 0, at: start.places.clone(), goal: vec![Goal::Stay; start.places.len()] }
+        Self {
+            step: 0,
+            at: start.places.clone(),
+            goal: vec![Goal::Stay; start.places.len()],
+        }
     }
 
     fn apply(&mut self, order: &Order) {
@@ -138,7 +142,10 @@ struct Autopilot(u64);
 
 impl Autopilot {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         self.0 >> 33
     }
 
@@ -153,7 +160,10 @@ impl Autopilot {
             vec![Order::Follow { token, target }]
         } else {
             let span = 2 * HALF_CM as u64 - 400;
-            let to = ((self.next() % span) as i32 - HALF_CM + 200, (self.next() % span) as i32 - HALF_CM + 200);
+            let to = (
+                (self.next() % span) as i32 - HALF_CM + 200,
+                (self.next() % span) as i32 - HALF_CM + 200,
+            );
             vec![Order::Go { token, to }]
         }
     }
@@ -164,13 +174,23 @@ fn start() -> Start {
         let (side, k) = (i / SIDE, (i % SIDE) as i32);
         (if side == 0 { -2400 } else { 2400 }, -1500 + k * 600)
     });
-    Start { places: places.collect() }
+    Start {
+        places: places.collect(),
+    }
 }
 
 enum Mode {
-    Recording { recorder: Recorder<Start, Order>, pilot: Autopilot },
+    Recording {
+        recorder: Recorder<Start, Order>,
+        pilot: Autopilot,
+    },
     /// `stopped` once it went another way: what would follow is not the recorded match.
-    Watching { playback: Playback<Start, Order>, speed: u64, frames: u64, stopped: bool },
+    Watching {
+        playback: Playback<Start, Order>,
+        speed: u64,
+        frames: u64,
+        stopped: bool,
+    },
 }
 
 struct Game {
@@ -189,13 +209,26 @@ struct Game {
 impl Game {
     fn record() -> (Sim, Mode) {
         let start = start();
-        (Sim::new(&start), Mode::Recording { recorder: Recorder::new(start, CHECK_EVERY), pilot: Autopilot(7) })
+        (
+            Sim::new(&start),
+            Mode::Recording {
+                recorder: Recorder::new(start, CHECK_EVERY),
+                pilot: Autopilot(7),
+            },
+        )
     }
 
     fn watch(&mut self, speed: u64) {
-        let Some(replay) = self.recorded.clone() else { return };
+        let Some(replay) = self.recorded.clone() else {
+            return;
+        };
         self.sim = Sim::new(&replay.header);
-        self.mode = Mode::Watching { playback: Playback::new(replay), speed, frames: 0, stopped: false };
+        self.mode = Mode::Watching {
+            playback: Playback::new(replay),
+            speed,
+            frames: 0,
+            stopped: false,
+        };
         self.banked = 0;
         self.verdict.clear();
     }
@@ -224,17 +257,25 @@ fn frame(game: &mut Game, dt: f32) {
                 }
                 game.sim.step();
                 let sim = &game.sim;
-                recorder.stepped(sim.step, || sim.hash()).expect("steps in order");
+                recorder
+                    .stepped(sim.step, || sim.hash())
+                    .expect("steps in order");
                 if sim.step >= STEPS {
                     let (sim, mode) = Game::record();
-                    let Mode::Recording { recorder: done, .. } = std::mem::replace(&mut game.mode, mode) else { unreachable!() };
+                    let Mode::Recording { recorder: done, .. } =
+                        std::mem::replace(&mut game.mode, mode)
+                    else {
+                        unreachable!()
+                    };
                     game.recorded = Some(done.finish());
                     game.sim = sim;
                     game.watch(1);
                     return;
                 }
             }
-            Mode::Watching { playback, stopped, .. } => {
+            Mode::Watching {
+                playback, stopped, ..
+            } => {
                 if playback.finished(game.sim.step) {
                     game.banked = 0;
                     return;
@@ -245,7 +286,10 @@ fn frame(game: &mut Game, dt: f32) {
                 game.sim.step();
                 let sim = &game.sim;
                 match playback.check(sim.step, || sim.hash()) {
-                    Ok(()) if playback.finished(sim.step) => game.verdict = format!("the same run: {} checkpoints matched", playback.checked()),
+                    Ok(()) if playback.finished(sim.step) => {
+                        game.verdict =
+                            format!("the same run: {} checkpoints matched", playback.checked())
+                    }
                     Ok(()) => {}
                     Err(wrong) => {
                         game.verdict = wrong.to_string();
@@ -271,16 +315,44 @@ fn spawn_block(world: &mut World, at: Vec3, scale: Vec3, colour: Vec4, mesh: &st
 
 fn setup(world: &mut World, font: Option<gizmo::renderer::text::FontId>) -> Game {
     let half = HALF_CM as f32 / 100.0;
-    spawn_block(world, Vec3::new(0.0, -0.5, 0.0), Vec3::new(half, 0.5, half), Color::srgb_hex("#6E8B4A").to_vec4(), "standard_cube");
+    spawn_block(
+        world,
+        Vec3::new(0.0, -0.5, 0.0),
+        Vec3::new(half, 0.5, half),
+        Color::srgb_hex("#6E8B4A").to_vec4(),
+        "standard_cube",
+    );
     let tokens = (0..2 * SIDE)
         .map(|i| {
             let colour = if i < SIDE { "#4A90E2" } else { "#D0402B" };
-            spawn_block(world, Vec3::ZERO, Vec3::new(0.8, 1.0, 0.8), Color::srgb_hex(colour).to_vec4(), "cylinder")
+            spawn_block(
+                world,
+                Vec3::ZERO,
+                Vec3::new(0.8, 1.0, 0.8),
+                Color::srgb_hex(colour).to_vec4(),
+                "cylinder",
+            )
         })
         .collect();
-    let hud = font.map(|font| world.spawn_bundle((Text::pinned("", font, 20.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),)));
+    let hud = font.map(|font| {
+        world.spawn_bundle((Text::pinned(
+            "",
+            font,
+            20.0,
+            TextAnchor::TopLeft,
+            Vec2::new(16.0, 16.0),
+        ),))
+    });
     let (sim, mode) = Game::record();
-    Game { sim, mode, recorded: None, banked: 0, verdict: String::new(), tokens, hud }
+    Game {
+        sim,
+        mode,
+        recorded: None,
+        banked: 0,
+        verdict: String::new(),
+        tokens,
+        hud,
+    }
 }
 
 fn place(world: &mut World, game: &Game) {
@@ -293,8 +365,14 @@ fn place(world: &mut World, game: &Game) {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
-    for (key, speed) in [(KeyCode::Digit1, 1), (KeyCode::Digit2, 2), (KeyCode::Digit4, 4)] {
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
+    for (key, speed) in [
+        (KeyCode::Digit1, 1),
+        (KeyCode::Digit2, 2),
+        (KeyCode::Digit4, 4),
+    ] {
         if input.is_key_just_pressed(key as u32) {
             game.watch(speed);
         }
@@ -308,15 +386,24 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     if let Some(hud) = game.hud {
         let seconds = game.sim.step as f32 / HZ as f32;
         let text = match &game.mode {
-            Mode::Recording { recorder, .. } => format!("recording: {seconds:.0} s of 60, {} orders", recorder.replay().commands.len()),
-            Mode::Watching { playback, speed, .. } => format!(
+            Mode::Recording { recorder, .. } => format!(
+                "recording: {seconds:.0} s of 60, {} orders",
+                recorder.replay().commands.len()
+            ),
+            Mode::Watching {
+                playback, speed, ..
+            } => format!(
                 "watching x{speed}: {:.0}% ({seconds:.0} s), {} checkpoints matched\n{}",
                 playback.progress(game.sim.step) * 100.0,
                 playback.checked(),
                 game.verdict
             ),
         };
-        set_text(world, hud, &format!("{text}\n1 / 2 / 4: watch again at that speed   Space: record a new minute"));
+        set_text(
+            world,
+            hud,
+            &format!("{text}\n1 / 2 / 4: watch again at that speed   Space: record a new minute"),
+        );
     }
     world.insert_resource(game);
 }
@@ -332,15 +419,30 @@ fn watched(replay: &Replay<Start, Order>, speed: u64) -> (u64, usize, String, u6
     let mut run = HeadlessFrames::new(world);
     loop {
         run.frame(1.0 / 60.0, |world, _state, dt, _input| {
-            let Some(mut game) = world.remove_resource::<Game>() else { return };
+            let Some(mut game) = world.remove_resource::<Game>() else {
+                return;
+            };
             frame(&mut game, dt);
             place(world, &game);
             world.insert_resource(game);
         });
         let game = run.world.get_resource::<Game>().expect("the game");
-        let Mode::Watching { playback, frames, stopped, .. } = &game.mode else { unreachable!() };
+        let Mode::Watching {
+            playback,
+            frames,
+            stopped,
+            ..
+        } = &game.mode
+        else {
+            unreachable!()
+        };
         if playback.finished(game.sim.step) || *stopped || *frames > 2 * STEPS * 3 {
-            return (*frames, playback.checked(), game.verdict.clone(), game.sim.hash());
+            return (
+                *frames,
+                playback.checked(),
+                game.verdict.clone(),
+                game.sim.hash(),
+            );
         }
     }
 }
@@ -351,9 +453,15 @@ fn self_test() -> bool {
     let game = setup(&mut world, None);
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world);
-    while run.world.get_resource::<Game>().is_some_and(|g| g.recorded.is_none()) {
+    while run
+        .world
+        .get_resource::<Game>()
+        .is_some_and(|g| g.recorded.is_none())
+    {
         run.frame(1.0 / 60.0, |world, _state, dt, _input| {
-            let Some(mut game) = world.remove_resource::<Game>() else { return };
+            let Some(mut game) = world.remove_resource::<Game>() else {
+                return;
+            };
             frame(&mut game, dt);
             world.insert_resource(game);
         });
@@ -361,7 +469,11 @@ fn self_test() -> bool {
             break;
         }
     }
-    let Some(replay) = run.world.get_resource::<Game>().and_then(|g| g.recorded.clone()) else {
+    let Some(replay) = run
+        .world
+        .get_resource::<Game>()
+        .and_then(|g| g.recorded.clone())
+    else {
         eprintln!("tekrar: no recording after 70 s");
         return false;
     };
@@ -380,8 +492,16 @@ fn self_test() -> bool {
         sim.step();
     }
     let end = sim.hash();
-    if replay.last_step != STEPS || replay.checkpoints.len() as u64 != STEPS / CHECK_EVERY || replay.commands.is_empty() {
-        fail(format!("a minute's recording has {} steps, {} checkpoints, {} orders", replay.last_step, replay.checkpoints.len(), replay.commands.len()));
+    if replay.last_step != STEPS
+        || replay.checkpoints.len() as u64 != STEPS / CHECK_EVERY
+        || replay.commands.is_empty()
+    {
+        fail(format!(
+            "a minute's recording has {} steps, {} checkpoints, {} orders",
+            replay.last_step,
+            replay.checkpoints.len(),
+            replay.commands.len()
+        ));
     }
     // Kept as text and read back.
     let text = match replay.to_ron() {
@@ -393,7 +513,10 @@ fn self_test() -> bool {
     };
     let back = Replay::<Start, Order>::from_ron(&text);
     if back.as_ref().ok() != Some(&replay) {
-        fail(format!("the replay read back from text is not the same: {:?}", back.err()));
+        fail(format!(
+            "the replay read back from text is not the same: {:?}",
+            back.err()
+        ));
     }
     for speed in [1, 2, 4] {
         let (frames, checked, verdict, hash) = watched(&replay, speed);
@@ -405,7 +528,11 @@ fn self_test() -> bool {
     }
     // One order changed by a centimetre: caught at the first checkpoint after it.
     let mut changed = replay.clone();
-    let i = changed.commands.iter().position(|c| c.step > 400 && matches!(c.command, Order::Go { .. })).expect("an order to go somewhere");
+    let i = changed
+        .commands
+        .iter()
+        .position(|c| c.step > 400 && matches!(c.command, Order::Go { .. }))
+        .expect("an order to go somewhere");
     let at = changed.commands[i].step;
     if let Order::Go { to, .. } = &mut changed.commands[i].command {
         to.0 += 1;
@@ -413,8 +540,12 @@ fn self_test() -> bool {
     let (_, checked, verdict, _) = watched(&changed, 4);
     let first = at.div_ceil(CHECK_EVERY) * CHECK_EVERY;
     println!("tekrar: an order changed at step {at}: {verdict}");
-    if !verdict.contains(&format!("from step {first} on")) || checked as u64 != first / CHECK_EVERY - 1 {
-        fail(format!("an order changed at step {at} was not caught at step {first}: {verdict}"));
+    if !verdict.contains(&format!("from step {first} on"))
+        || checked as u64 != first / CHECK_EVERY - 1
+    {
+        fail(format!(
+            "an order changed at step {at} was not caught at step {first}: {verdict}"
+        ));
     }
     // One order lost: caught too.
     let mut lost = replay.clone();
@@ -422,9 +553,17 @@ fn self_test() -> bool {
     let (_, _, verdict, _) = watched(&lost, 2);
     println!("tekrar: an order lost at step {}: {verdict}", gone.step);
     if !verdict.contains("plays differently") {
-        fail(format!("an order lost at step {} was not caught: {verdict}", gone.step));
+        fail(format!(
+            "an order lost at step {} was not caught: {verdict}",
+            gone.step
+        ));
     }
-    println!("tekrar: a minute is {} orders, {} checkpoints, {} bytes of text", replay.commands.len(), replay.checkpoints.len(), text.len());
+    println!(
+        "tekrar: a minute is {} orders, {} checkpoints, {} bytes of text",
+        replay.commands.len(),
+        replay.checkpoints.len(),
+        text.len()
+    );
     ok
 }
 
@@ -436,7 +575,8 @@ fn main() {
         .with_simple_scene(|scene, _state| {
             let font = scene.renderer.default_font();
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.8)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.8)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.95, 0.85), 2.4, LightRole::Sun),
             ));

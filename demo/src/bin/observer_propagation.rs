@@ -169,7 +169,9 @@ fn main() {
                     Link(depth),
                 ));
                 if let Some(parent) = chain.last().copied() {
-                    scene.world.add_component(entity, gizmo::core::component::Parent(parent));
+                    scene
+                        .world
+                        .add_component(entity, gizmo::core::component::Parent(parent));
                 }
                 chain.push(entity);
             }
@@ -244,7 +246,11 @@ fn main() {
                     gizmo::egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.set_min_width(470.0);
                         ui.heading("Olayın yukarı kabarması");
-                        ui.label(format!("{} halkalık zincir · yaprak = {}", r.depth, r.depth - 1));
+                        ui.label(format!(
+                            "{} halkalık zincir · yaprak = {}",
+                            r.depth,
+                            r.depth - 1
+                        ));
                         ui.separator();
                         ui.monospace(format!("kabaran olay  : {:?}", r.visited));
                         ui.monospace(format!("kabarmayan    : {:?}", r.visited_no_prop));
@@ -261,18 +267,16 @@ fn main() {
                             format!("veto KAPALI: sonrasında {} halka daha", r.after_veto),
                         );
                         if r.veto_done {
-                            let after = r
-                                .visited_vetoed
-                                .iter()
-                                .filter(|d| **d < r.veto_at)
-                                .count();
+                            let after = r.visited_vetoed.iter().filter(|d| **d < r.veto_at).count();
                             ui.colored_label(
                                 gizmo::egui::Color32::from_rgb(140, 200, 140),
                                 format!("veto AÇIK  : sonrasında {} halka daha", after),
                             );
                         }
                         ui.separator();
-                        ui.label("yol: Parent zinciri (varsayılan) — propagate_to ile seçilebiliyor.");
+                        ui.label(
+                            "yol: Parent zinciri (varsayılan) — propagate_to ile seçilebiliyor.",
+                        );
                         ui.label("kesme kanalı dinleyicinin dönüşü değil, elindeki dünya.");
                         ui.separator();
                         ui.label("boşluk — kabaran · N — kabarmayan · V — veto · X — zinciri kes");
@@ -381,8 +385,10 @@ fn drive(world: &mut World, input: &Input) {
         // Halkayı dizin sırasına göre değil, taşıdığı `Link` derinliğine göre bul — zincir
         // yeniden düzenlense de doğru halkayı keser.
         let middle_id = {
- let q = world.query::<(Entity, &Link)>();
-            q.iter().find(|(_, link)| link.0 == DEPTH / 2).map(|(entity, _)| entity)
+            let q = world.query::<(Entity, &Link)>();
+            q.iter()
+                .find(|(_, link)| link.0 == DEPTH / 2)
+                .map(|(entity, _)| entity)
         };
         let Some(middle) = middle_id.and_then(|id| world.live(id)) else {
             return;
@@ -419,7 +425,9 @@ fn tint_visited(world: &mut World, visited: &[usize]) {
         }
     }
     for (id, depth) in targets {
-        let Some(entity) = world.entity(id) else { continue };
+        let Some(entity) = world.entity(id) else {
+            continue;
+        };
         let hit = visited.contains(&depth);
         let colour = if hit {
             Vec4::new(0.95, 0.75, 0.25, 1.0)
@@ -427,7 +435,10 @@ fn tint_visited(world: &mut World, visited: &[usize]) {
             Vec4::new(0.30 + depth as f32 * 0.14, 0.55, 0.85, 1.0)
         };
         let existing = world
-            .query::<(Entity, &Material)>().iter().find(|(e, _)| (*e).id() == id).map(|(_, m)| m.clone());
+            .query::<(Entity, &Material)>()
+            .iter()
+            .find(|(e, _)| (*e).id() == id)
+            .map(|(_, m)| m.clone());
         if let Some(material) = existing {
             world.add_component(entity, material.with_pbr(colour, 0.5, 0.0));
         }

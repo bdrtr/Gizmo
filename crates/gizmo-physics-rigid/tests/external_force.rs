@@ -42,8 +42,20 @@ fn speed_after_one_second(fps: f32, push: Push) -> f32 {
     let mut stepped = 0.0f32;
     while stepped < 1.0 - 1e-4 {
         match push {
-            Push::Assign => world.query_mut::<&mut RigidBody>().get_mut(body).unwrap().force_accumulator = Vec3::new(10.0, 0.0, 0.0),
-            Push::Add => world.query_mut::<&mut RigidBody>().get_mut(body).unwrap().force_accumulator += Vec3::new(10.0, 0.0, 0.0),
+            Push::Assign => {
+                world
+                    .query_mut::<&mut RigidBody>()
+                    .get_mut(body)
+                    .unwrap()
+                    .force_accumulator = Vec3::new(10.0, 0.0, 0.0)
+            }
+            Push::Add => {
+                world
+                    .query_mut::<&mut RigidBody>()
+                    .get_mut(body)
+                    .unwrap()
+                    .force_accumulator += Vec3::new(10.0, 0.0, 0.0)
+            }
             Push::Component => {}
         }
         accumulator += frame;
@@ -60,20 +72,30 @@ fn speed_after_one_second(fps: f32, push: Push) -> f32 {
 fn an_external_force_is_the_same_push_at_every_frame_rate() {
     if std::env::var_os("PUSH_TABLE").is_some() {
         for push in [Push::Assign, Push::Add, Push::Component] {
-            let row: Vec<String> = [30.0, 60.0, 144.0].iter().map(|&f| format!("{:.1}", speed_after_one_second(f, push))).collect();
+            let row: Vec<String> = [30.0, 60.0, 144.0]
+                .iter()
+                .map(|&f| format!("{:.1}", speed_after_one_second(f, push)))
+                .collect();
             eprintln!("{push:?}: 30/60/144 fps -> {}", row.join(" / "));
         }
     }
     for fps in [30.0, 60.0, 144.0] {
         let v = speed_after_one_second(fps, Push::Component);
-        assert!((v - 10.0).abs() < 0.2, "{fps} fps: 10 N on 1 kg for 1 s gave {v:.2} m/s, not 10");
+        assert!(
+            (v - 10.0).abs() < 0.2,
+            "{fps} fps: 10 N on 1 kg for 1 s gave {v:.2} m/s, not 10"
+        );
     }
 }
 
 /// `at_point` is the force plus the torque of its lever arm.
 #[test]
 fn a_force_off_centre_turns_the_body() {
-    let push = ExternalForce::at_point(Vec3::new(0.0, 0.0, -10.0), Vec3::new(1.0, 0.0, 0.0), Vec3::ZERO);
+    let push = ExternalForce::at_point(
+        Vec3::new(0.0, 0.0, -10.0),
+        Vec3::new(1.0, 0.0, 0.0),
+        Vec3::ZERO,
+    );
     assert_eq!(push.force, Vec3::new(0.0, 0.0, -10.0));
     assert_eq!(push.torque, Vec3::new(0.0, 10.0, 0.0));
 }
@@ -97,15 +119,28 @@ fn an_environment_force_adds_to_the_games_force() {
             world.add_component(e, ExternalForce::new(Vec3::new(f, 0.0, 0.0)));
         }
         if let Some(f) = engine {
-            world.add_component(e, EnvironmentForce { force: Vec3::new(f, 0.0, 0.0), torque: Vec3::ZERO });
+            world.add_component(
+                e,
+                EnvironmentForce {
+                    force: Vec3::new(f, 0.0, 0.0),
+                    torque: Vec3::ZERO,
+                },
+            );
         }
         for _ in 0..60 {
             gizmo_physics_rigid::system::physics_step_system(&world, STEP);
         }
         world.query::<&Velocity>().get(body).unwrap().linear.x
     };
-    for (game, engine, want) in [(Some(10.0), Some(5.0), 15.0), (Some(10.0), None, 10.0), (None, Some(5.0), 5.0)] {
+    for (game, engine, want) in [
+        (Some(10.0), Some(5.0), 15.0),
+        (Some(10.0), None, 10.0),
+        (None, Some(5.0), 5.0),
+    ] {
         let v = run(game, engine);
-        assert!((v - want).abs() < 0.2, "game {game:?} N + engine {engine:?} N on 1 kg for 1 s gave {v:.2} m/s, not {want}");
+        assert!(
+            (v - want).abs() < 0.2,
+            "game {game:?} N + engine {engine:?} N on 1 kg for 1 s gave {v:.2} m/s, not {want}"
+        );
     }
 }

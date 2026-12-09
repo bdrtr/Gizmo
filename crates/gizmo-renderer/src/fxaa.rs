@@ -122,41 +122,40 @@ impl FxaaState {
         });
 
         // Bind group layout
-        let bind_group_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("FXAA Bind Group Layout"),
-                entries: &[
-                    // @binding(0) — input texture
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            multisampled: false,
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        },
-                        count: None,
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("FXAA Bind Group Layout"),
+            entries: &[
+                // @binding(0) — input texture
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        multisampled: false,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
                     },
-                    // @binding(1) — sampler
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
+                    count: None,
+                },
+                // @binding(1) — sampler
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                // @binding(2) — params uniform
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
                     },
-                    // @binding(2) — params uniform
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                ],
-            });
+                    count: None,
+                },
+            ],
+        });
 
         // Bind group
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -212,7 +211,6 @@ impl FxaaState {
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,
-
         });
 
         Self {
@@ -229,7 +227,14 @@ impl FxaaState {
     }
 
     /// Recreates the textures when the window size changes.
-    pub fn resize(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, surface_format: wgpu::TextureFormat, width: u32, height: u32) {
+    pub fn resize(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        surface_format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+    ) {
         let (tex, view) = create_fxaa_texture(device, surface_format, width, height);
         self.input_texture = tex;
         self.input_texture_view = view;
@@ -261,7 +266,11 @@ impl FxaaState {
     /// Sets the edge-search preset and uploads it.
     pub fn set_quality(&mut self, queue: &wgpu::Queue, quality: FxaaQuality) {
         self.quality = quality;
-        queue.write_buffer(&self.params_buffer, 12, bytemuck::cast_slice(&[quality.index()]));
+        queue.write_buffer(
+            &self.params_buffer,
+            12,
+            bytemuck::cast_slice(&[quality.index()]),
+        );
     }
 
     /// Turns FXAA on or off.
@@ -342,7 +351,6 @@ fn create_fxaa_texture(
     (tex, view)
 }
 
-
 crate::view_targets::screen_targets! {
     FxaaState => FxaaTargets {
         key bind_group_layout: wgpu::BindGroupLayout;
@@ -378,7 +386,12 @@ mod tests {
     }
 
     /// Runs FXAA (optionally at `quality`) over `input` and returns the output's bytes.
-    async fn run(device: &wgpu::Device, queue: &wgpu::Queue, input: &[u8], quality: Option<FxaaQuality>) -> Vec<u8> {
+    async fn run(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        input: &[u8],
+        quality: Option<FxaaQuality>,
+    ) -> Vec<u8> {
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let mut fxaa = FxaaState::new(device, format, W, H);
         if let Some(q) = quality {
@@ -392,12 +405,24 @@ mod tests {
                 aspect: wgpu::TextureAspect::All,
             },
             input,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * 4), rows_per_image: Some(H) },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(W * 4),
+                rows_per_image: Some(H),
+            },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         let out = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("fxaa_test_out"),
-            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -415,17 +440,33 @@ mod tests {
         let mut encoder = device.create_command_encoder(&Default::default());
         run_fxaa_pass(&fxaa, &mut encoder, &view, None);
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &out, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo {
+                texture: &out,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             wgpu::TexelCopyBufferInfo {
                 buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * 4), rows_per_image: Some(H) },
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(W * 4),
+                    rows_per_image: Some(H),
+                },
             },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         queue.submit(Some(encoder.finish()));
         let slice = staging.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
-        let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         slice.get_mapped_range().expect("mapped").to_vec()
     }
 
@@ -445,14 +486,25 @@ mod tests {
                 return;
             };
             let input = stripes();
-            let changed = |out: &[u8]| out.iter().zip(&input).filter(|(a, b)| a.abs_diff(**b) > 1).count();
+            let changed = |out: &[u8]| {
+                out.iter()
+                    .zip(&input)
+                    .filter(|(a, b)| a.abs_diff(**b) > 1)
+                    .count()
+            };
             let default = run(&device, &queue, &input, None).await;
             let low = changed(&run(&device, &queue, &input, Some(FxaaQuality::Low)).await);
             let high_out = run(&device, &queue, &input, Some(FxaaQuality::High)).await;
             let ultra = changed(&run(&device, &queue, &input, Some(FxaaQuality::Ultra)).await);
             let high = changed(&high_out);
-            assert_eq!(high_out, default, "High is not what FXAA did without a preset");
-            assert!(low < high && high < ultra, "changed bytes should rise with the preset: Low {low}, High {high}, Ultra {ultra}");
+            assert_eq!(
+                high_out, default,
+                "High is not what FXAA did without a preset"
+            );
+            assert!(
+                low < high && high < ultra,
+                "changed bytes should rise with the preset: Low {low}, High {high}, Ultra {ultra}"
+            );
         });
     }
 }

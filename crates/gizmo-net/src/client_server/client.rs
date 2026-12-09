@@ -1,5 +1,7 @@
 use super::error::NetError;
-use super::protocol::{connection_config, ClientChannel, ClientMessage, ServerChannel, ServerMessage, PROTOCOL_ID};
+use super::protocol::{
+    connection_config, ClientChannel, ClientMessage, ServerChannel, ServerMessage, PROTOCOL_ID,
+};
 use renet::RenetClient;
 use renet_netcode::{ClientAuthentication, NetcodeClientTransport};
 use std::net::UdpSocket;

@@ -49,8 +49,8 @@
 //!   * **P** — ızgarayı gizle/göster · **G** — motor malzemesi ↔ gizmo çizgileri
 //!   * **Sağ-tık + fare / WASDQE** — kamera
 
-use gizmo::core::input::Input;
 use gizmo::core::commands::Commands;
+use gizmo::core::input::Input;
 use gizmo::core::query::{Query, With};
 use gizmo::core::system::{IntoSystemConfig, Phase, Res, ResMut};
 use gizmo::prelude::*;
@@ -117,8 +117,7 @@ fn main() {
                     Transform::new(Vec3::new(0.0, y, 0.0)),
                     GlobalTransform::default(),
                     cube.clone(),
-                    Material::new(white.clone())
-                        .with_pbr(Vec4::new(1.0, 1.0, 1.0, 0.5), 0.4, 0.0),
+                    Material::new(white.clone()).with_pbr(Vec4::new(1.0, 1.0, 1.0, 0.5), 0.4, 0.0),
                     MeshRenderer::new(),
                 ));
             }
@@ -131,8 +130,7 @@ fn main() {
 
             scene.world.insert_resource(GridState::default());
             scene.world.insert_resource(Gizmos::default());
-            scene
-                .spawn_camera(state, Vec3::new(-12.5, 5.0, 10.0), Vec3::new(0.0, 0.0, 0.0));
+            scene.spawn_camera(state, Vec3::new(-12.5, 5.0, 10.0), Vec3::new(0.0, 0.0, 0.0));
         })
         .add_update_system(toggle_grid.in_phase(Phase::Update).label("toggle_grid"))
         .add_update_system(draw_line_grid.in_phase(Phase::Update).after("toggle_grid"))
@@ -194,7 +192,9 @@ fn toggle_grid(
         // The query hands the entity itself, generation and all: it is used as it is.
         let e = entity;
         if draw_plane {
-            commands.entity(e).remove::<gizmo::core::component::IsHidden>();
+            commands
+                .entity(e)
+                .remove::<gizmo::core::component::IsHidden>();
         } else {
             commands.entity(e).insert(gizmo::core::component::IsHidden);
         }

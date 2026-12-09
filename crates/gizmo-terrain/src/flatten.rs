@@ -54,7 +54,12 @@ impl Flatten {
     /// no falloff band.
     #[must_use]
     pub fn footprint(centre: Vec2, size: Vec2) -> Self {
-        Self { centre, size, level: Level::Mean, falloff: 0.0 }
+        Self {
+            centre,
+            size,
+            level: Level::Mean,
+            falloff: 0.0,
+        }
     }
 
     /// Levelled to `level` instead.
@@ -107,7 +112,9 @@ impl HeightField {
     /// `None`, and nothing changed, when the footprint is off the field.
     pub fn flatten(&mut self, flatten: &Flatten) -> Option<Flattened> {
         let half = flatten.size.abs() * 0.5;
-        let footprint = self.grid.samples_around(flatten.centre - half, flatten.centre + half)?;
+        let footprint = self
+            .grid
+            .samples_around(flatten.centre - half, flatten.centre + half)?;
         let cols = self.grid.cols() as usize;
         let index = |c: u32, r: u32| r as usize * cols + c as usize;
 
@@ -116,7 +123,10 @@ impl HeightField {
             // A level that is not a number would make every sample of the footprint one.
             Level::Height(_) | Level::Mean => {
                 // In f64 and in a fixed order: the same footprint gives the same level, bit for bit.
-                let sum: f64 = footprint.samples().map(|(c, r)| f64::from(self.heights[index(c, r)])).sum();
+                let sum: f64 = footprint
+                    .samples()
+                    .map(|(c, r)| f64::from(self.heights[index(c, r)]))
+                    .sum();
                 (sum / footprint.sample_count() as f64) as f32
             }
         };
@@ -134,10 +144,14 @@ impl HeightField {
         let falloff = flatten.falloff;
         if falloff > 0.0 && falloff.is_finite() {
             let (lo, hi) = (
-                self.grid.sample_xz(footprint.first_col, footprint.first_row),
+                self.grid
+                    .sample_xz(footprint.first_col, footprint.first_row),
                 self.grid.sample_xz(footprint.last_col, footprint.last_row),
             );
-            if let Some(band) = self.grid.samples_in(lo - Vec2::splat(falloff), hi + Vec2::splat(falloff)) {
+            if let Some(band) = self
+                .grid
+                .samples_in(lo - Vec2::splat(falloff), hi + Vec2::splat(falloff))
+            {
                 for (c, r) in band.samples() {
                     let i = index(c, r);
                     if footprint.contains(c, r) || self.pinned[i] {
@@ -153,7 +167,12 @@ impl HeightField {
                 changed = changed.union(&band);
             }
         }
-        Some(Flattened { level, footprint, changed, moved_pinned })
+        Some(Flattened {
+            level,
+            footprint,
+            changed,
+            moved_pinned,
+        })
     }
 }
 
@@ -171,7 +190,10 @@ mod tests {
     /// Rolling ground, 64 m at 1 m: nothing on it is level by accident.
     fn hills() -> HeightField {
         let grid = TerrainGrid::spanning(64.0, 64.0, 1.0).unwrap();
-        HeightField::from_fn(grid, |p| 3.0 * (p.x * 0.11).sin() + 2.0 * (p.y * 0.07 + 0.4).cos() + 0.05 * p.x).unwrap()
+        HeightField::from_fn(grid, |p| {
+            3.0 * (p.x * 0.11).sin() + 2.0 * (p.y * 0.07 + 0.4).cos() + 0.05 * p.x
+        })
+        .unwrap()
     }
 
     /// **The footprint is level exactly**: at every point of it, not only on the samples, by the
@@ -188,9 +210,18 @@ mod tests {
                 let z = job.centre.y - job.size.y / 2.0 + job.size.y * j as f32 / 30.0;
                 assert_eq!(field.height_at(x, z), done.level, "not level at ({x}, {z})");
                 use gizmo_physics_core::raycast::{Ray, Raycast};
-                let (d, _) = Raycast::ray_shape(&Ray::new(gizmo_math::Vec3::new(x, 50.0, z), -gizmo_math::Vec3::Y), &collider.shape, &Default::default())
-                    .expect("the ray meets the ground");
-                assert!((50.0 - d - done.level).abs() < 1e-3, "the collider is at {} where the ground is at {}", 50.0 - d, done.level);
+                let (d, _) = Raycast::ray_shape(
+                    &Ray::new(gizmo_math::Vec3::new(x, 50.0, z), -gizmo_math::Vec3::Y),
+                    &collider.shape,
+                    &Default::default(),
+                )
+                .expect("the ray meets the ground");
+                assert!(
+                    (50.0 - d - done.level).abs() < 1e-3,
+                    "the collider is at {} where the ground is at {}",
+                    50.0 - d,
+                    done.level
+                );
             }
         }
         assert!(done.footprint.samples().all(|(c, r)| field.is_pinned(c, r)));
@@ -201,10 +232,25 @@ mod tests {
     fn the_mean_level_is_the_mean_of_the_samples_levelled_and_a_height_is_that_height() {
         let before = hills();
         let mut field = before.clone();
-        let done = field.flatten(&Flatten::footprint(Vec2::new(0.0, 0.0), Vec2::new(4.0, 4.0))).unwrap();
-        let mean = done.footprint.samples().map(|(c, r)| f64::from(before.height(c, r))).sum::<f64>() / done.footprint.sample_count() as f64;
+        let done = field
+            .flatten(&Flatten::footprint(
+                Vec2::new(0.0, 0.0),
+                Vec2::new(4.0, 4.0),
+            ))
+            .unwrap();
+        let mean = done
+            .footprint
+            .samples()
+            .map(|(c, r)| f64::from(before.height(c, r)))
+            .sum::<f64>()
+            / done.footprint.sample_count() as f64;
         assert_eq!(done.level, mean as f32);
-        let done = field.flatten(&Flatten::footprint(Vec2::new(20.0, 20.0), Vec2::new(4.0, 4.0)).to(Level::Height(7.25))).unwrap();
+        let done = field
+            .flatten(
+                &Flatten::footprint(Vec2::new(20.0, 20.0), Vec2::new(4.0, 4.0))
+                    .to(Level::Height(7.25)),
+            )
+            .unwrap();
         assert_eq!(done.level, 7.25);
         assert_eq!(field.height_at(20.0, 20.0), 7.25);
     }
@@ -218,22 +264,36 @@ mod tests {
         let job = Flatten::footprint(Vec2::new(-12.0, 9.0), Vec2::new(6.0, 10.0)).falloff(4.5);
         let done = field.flatten(&job).unwrap();
         let (lo, hi) = (
-            field.grid().sample_xz(done.footprint.first_col, done.footprint.first_row),
-            field.grid().sample_xz(done.footprint.last_col, done.footprint.last_row),
+            field
+                .grid()
+                .sample_xz(done.footprint.first_col, done.footprint.first_row),
+            field
+                .grid()
+                .sample_xz(done.footprint.last_col, done.footprint.last_row),
         );
         let mut moved = 0;
         for (c, r) in field.grid().all().samples() {
             let p = field.grid().sample_xz(c, r);
             let d = (p - p.clamp(lo, hi)).length();
             if d >= job.falloff {
-                assert_eq!(field.height(c, r).to_bits(), before.height(c, r).to_bits(), "({c}, {r}) is {d} m out and moved");
+                assert_eq!(
+                    field.height(c, r).to_bits(),
+                    before.height(c, r).to_bits(),
+                    "({c}, {r}) is {d} m out and moved"
+                );
             }
             if field.height(c, r) != before.height(c, r) {
                 moved += 1;
-                assert!(done.changed.contains(c, r), "({c}, {r}) changed outside the region reported");
+                assert!(
+                    done.changed.contains(c, r),
+                    "({c}, {r}) changed outside the region reported"
+                );
             }
         }
-        assert!(moved > done.footprint.sample_count(), "the band moved nothing");
+        assert!(
+            moved > done.footprint.sample_count(),
+            "the band moved nothing"
+        );
     }
 
     /// **The falloff is monotonic**: going out from the footprint, sample by sample, the ground
@@ -245,26 +305,52 @@ mod tests {
         let grid = TerrainGrid::spanning(80.0, 80.0, 0.5).unwrap(); // 161 × 161, the middle is (80, 80)
         let before = HeightField::from_fn(grid, |p| 0.3 * p.x - 0.1 * p.y).unwrap();
         let mut field = before.clone();
-        let done = field.flatten(&Flatten::footprint(Vec2::ZERO, Vec2::new(10.0, 10.0)).falloff(12.0)).unwrap();
-        assert_eq!((done.footprint.first_col, done.footprint.last_col), (70, 90));
-        for (dc, dr) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (2, 1)] {
+        let done = field
+            .flatten(&Flatten::footprint(Vec2::ZERO, Vec2::new(10.0, 10.0)).falloff(12.0))
+            .unwrap();
+        assert_eq!(
+            (done.footprint.first_col, done.footprint.last_col),
+            (70, 90)
+        );
+        for (dc, dr) in [
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (-1, 1),
+            (1, -1),
+            (2, 1),
+        ] {
             let (mut share, mut from_level) = (0.0f32, 0.0f32);
             for step in 0..40 {
-                let (c, r) = ((80 + dc * (10 + step)) as u32, (80 + dr * (10 + step)) as u32);
+                let (c, r) = (
+                    (80 + dc * (10 + step)) as u32,
+                    (80 + dr * (10 + step)) as u32,
+                );
                 if c > 160 || r > 160 {
                     break;
                 }
                 let (h, old) = (field.height(c, r), before.height(c, r));
                 let to_level = (h - done.level).abs();
-                assert!(to_level >= from_level, "({dc}, {dr}) step {step}: back towards the level");
+                assert!(
+                    to_level >= from_level,
+                    "({dc}, {dr}) step {step}: back towards the level"
+                );
                 if (old - done.level).abs() > 1e-3 {
                     let s = (h - done.level) / (old - done.level);
-                    assert!((-1e-6..=1.0 + 1e-6).contains(&s) && s >= share - 1e-6, "({dc}, {dr}) step {step}: {s} after {share}");
+                    assert!(
+                        (-1e-6..=1.0 + 1e-6).contains(&s) && s >= share - 1e-6,
+                        "({dc}, {dr}) step {step}: {s} after {share}"
+                    );
                     share = s;
                 }
                 from_level = to_level;
             }
-            assert!((share - 1.0).abs() < 1e-6, "({dc}, {dr}): the band's edge is not the old ground");
+            assert!(
+                (share - 1.0).abs() < 1e-6,
+                "({dc}, {dr}): the band's edge is not the old ground"
+            );
         }
     }
 
@@ -272,15 +358,28 @@ mod tests {
     #[test]
     fn a_neighbours_band_does_not_tilt_a_footprint() {
         let mut field = hills();
-        let first = field.flatten(&Flatten::footprint(Vec2::new(0.0, 0.0), Vec2::new(6.0, 6.0)).falloff(6.0)).unwrap();
-        let second = field.flatten(&Flatten::footprint(Vec2::new(9.0, 0.0), Vec2::new(6.0, 6.0)).falloff(6.0)).unwrap();
+        let first = field
+            .flatten(&Flatten::footprint(Vec2::new(0.0, 0.0), Vec2::new(6.0, 6.0)).falloff(6.0))
+            .unwrap();
+        let second = field
+            .flatten(&Flatten::footprint(Vec2::new(9.0, 0.0), Vec2::new(6.0, 6.0)).falloff(6.0))
+            .unwrap();
         assert_ne!(first.level, second.level);
         assert_eq!(second.moved_pinned, 0);
         for (c, r) in first.footprint.samples() {
-            assert_eq!(field.height(c, r), first.level, "the first footprint's ({c}, {r}) moved");
+            assert_eq!(
+                field.height(c, r),
+                first.level,
+                "the first footprint's ({c}, {r}) moved"
+            );
         }
         // One placed over the first's edge moves it, and says so.
-        let third = field.flatten(&Flatten::footprint(Vec2::new(-4.0, 0.0), Vec2::new(4.0, 4.0)).to(Level::Height(first.level + 1.0))).unwrap();
+        let third = field
+            .flatten(
+                &Flatten::footprint(Vec2::new(-4.0, 0.0), Vec2::new(4.0, 4.0))
+                    .to(Level::Height(first.level + 1.0)),
+            )
+            .unwrap();
         assert!(third.moved_pinned > 0);
         field.unpin(first.footprint);
         assert!(!field.is_pinned(first.footprint.last_col, first.footprint.last_row));
@@ -290,13 +389,26 @@ mod tests {
     fn a_footprint_off_the_field_changes_nothing() {
         let before = hills();
         let mut field = before.clone();
-        assert_eq!(field.flatten(&Flatten::footprint(Vec2::new(500.0, 0.0), Vec2::new(4.0, 4.0)).falloff(3.0)), None);
+        assert_eq!(
+            field.flatten(
+                &Flatten::footprint(Vec2::new(500.0, 0.0), Vec2::new(4.0, 4.0)).falloff(3.0)
+            ),
+            None
+        );
         assert_eq!(field, before);
     }
 
     #[test]
     fn smoothstep_is_flat_at_both_ends_and_rises_between() {
-        assert_eq!((smoothstep(0.0), smoothstep(1.0), smoothstep(-1.0), smoothstep(2.0)), (0.0, 1.0, 0.0, 1.0));
+        assert_eq!(
+            (
+                smoothstep(0.0),
+                smoothstep(1.0),
+                smoothstep(-1.0),
+                smoothstep(2.0)
+            ),
+            (0.0, 1.0, 0.0, 1.0)
+        );
         let mut last = 0.0;
         for i in 1..=100 {
             let s = smoothstep(i as f32 / 100.0);

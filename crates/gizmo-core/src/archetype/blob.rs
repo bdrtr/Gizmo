@@ -445,9 +445,8 @@ impl BlobVec {
             return;
         }
 
-        let new_layout =
-            checked_array_layout(item_size, new_capacity, self.item_layout.align())
-                .expect("BlobVec::grow: Layout overflow (allocation too large)");
+        let new_layout = checked_array_layout(item_size, new_capacity, self.item_layout.align())
+            .expect("BlobVec::grow: Layout overflow (allocation too large)");
 
         let new_data = if self.capacity == 0 {
             // İlk tahsis
@@ -612,9 +611,8 @@ impl Drop for BlobVec {
         self.clear();
         let item_size = self.item_layout.size();
         if item_size > 0 && self.capacity > 0 {
-            let layout =
-                checked_array_layout(item_size, self.capacity, self.item_layout.align())
-                    .expect("BlobVec::drop: Layout error");
+            let layout = checked_array_layout(item_size, self.capacity, self.item_layout.align())
+                .expect("BlobVec::drop: Layout error");
             // SAFETY: `clear()` above dropped every live element, and the guard on this branch
             // says the allocation exists (non-ZST, capacity > 0). `layout` is recomputed from the
             // same fields that allocated it, and the vec is being dropped, so the pointer is
@@ -680,7 +678,10 @@ mod tests {
             }
             used.clear();
             used.shrink_to_fit();
-            assert_eq!(used.capacity, 0, "the allocation must actually have gone back");
+            assert_eq!(
+                used.capacity, 0,
+                "the allocation must actually have gone back"
+            );
             assert_eq!(
                 used.as_ptr() as usize % align,
                 0,
@@ -730,7 +731,10 @@ mod tests {
                 }),
             );
             for armed in [false, true, false] {
-                let mut b = Bomb { armed, counter: &DROPS };
+                let mut b = Bomb {
+                    armed,
+                    counter: &DROPS,
+                };
                 // SAFETY: `b` is a live `Bomb` of this vec's layout; `push` takes ownership by
                 // memcpy, which is why it is forgotten rather than dropped.
                 unsafe { v.push(&mut b as *mut Bomb as *const u8) };
@@ -771,7 +775,10 @@ mod tests {
             // The armed value is at index 0, so it is NOT the last row — the branch that swaps,
             // which is the one whose ordering was wrong.
             for armed in [true, false, false] {
-                let mut b = Bomb { armed, counter: &DROPS };
+                let mut b = Bomb {
+                    armed,
+                    counter: &DROPS,
+                };
                 // SAFETY: as above.
                 unsafe { v.push(&mut b as *mut Bomb as *const u8) };
                 std::mem::forget(b);
@@ -834,17 +841,20 @@ mod tests {
     #[test]
     fn blobvec_drop_called() {
         static DROP_COUNT: AtomicU32 = AtomicU32::new(0);
-        
+
         struct Dropper;
         impl Drop for Dropper {
-            fn drop(&mut self) { DROP_COUNT.fetch_add(1, Ordering::SeqCst); }
+            fn drop(&mut self) {
+                DROP_COUNT.fetch_add(1, Ordering::SeqCst);
+            }
         }
 
         // SAFETY: test-local — the values were built here with the layout this storage was created
         // with, the rows used are the ones just pushed, and the test owns the storage outright.
-        let mut vec = BlobVec::new(Layout::new::<Dropper>(), Some(|ptr| unsafe {
-            std::ptr::drop_in_place(ptr as *mut Dropper)
-        }));
+        let mut vec = BlobVec::new(
+            Layout::new::<Dropper>(),
+            Some(|ptr| unsafe { std::ptr::drop_in_place(ptr as *mut Dropper) }),
+        );
 
         // SAFETY: test-local — the values were built here with the layout this storage was created
         // with, the rows used are the ones just pushed, and the test owns the storage outright.
@@ -867,14 +877,17 @@ mod tests {
         static DROP_COUNT: AtomicU32 = AtomicU32::new(0);
         struct Dropper;
         impl Drop for Dropper {
-            fn drop(&mut self) { DROP_COUNT.fetch_add(1, Ordering::SeqCst); }
+            fn drop(&mut self) {
+                DROP_COUNT.fetch_add(1, Ordering::SeqCst);
+            }
         }
 
         // SAFETY: test-local — the values were built here with the layout this storage was created
         // with, the rows used are the ones just pushed, and the test owns the storage outright.
-        let mut vec = BlobVec::new(Layout::new::<Dropper>(), Some(|ptr| unsafe {
-            std::ptr::drop_in_place(ptr as *mut Dropper)
-        }));
+        let mut vec = BlobVec::new(
+            Layout::new::<Dropper>(),
+            Some(|ptr| unsafe { std::ptr::drop_in_place(ptr as *mut Dropper) }),
+        );
 
         // SAFETY: test-local — the values were built here with the layout this storage was created
         // with, the rows used are the ones just pushed, and the test owns the storage outright.
@@ -890,7 +903,9 @@ mod tests {
         assert_eq!(DROP_COUNT.load(Ordering::SeqCst), 0);
         // SAFETY: test-local — the values were built here with the layout this storage was created
         // with, the rows used are the ones just pushed, and the test owns the storage outright.
-        unsafe { vec.swap_remove_and_drop(0); }
+        unsafe {
+            vec.swap_remove_and_drop(0);
+        }
         assert_eq!(DROP_COUNT.load(Ordering::SeqCst), 1);
         drop(vec);
         assert_eq!(DROP_COUNT.load(Ordering::SeqCst), 2);

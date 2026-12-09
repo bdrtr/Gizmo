@@ -141,7 +141,10 @@ fn hot_reload(world: &mut World, editor_state: &mut EditorState, state: &mut Stu
                     // nothing, and from 2026-11-09 until this line this logged a rebuild that never
                     // happened. The update asks; the render hook, which holds the renderer, does.
                     request_shader_rebuild(world);
-                    editor_state.log_info(&format!("🔥 Shader hot-reload: {} yeniden derleniyor", path_str));
+                    editor_state.log_info(&format!(
+                        "🔥 Shader hot-reload: {} yeniden derleniyor",
+                        path_str
+                    ));
                 }
             }
         }
@@ -154,7 +157,10 @@ fn step_hooked_game(world: &mut World, state: &mut StudioState, dt: f32, input: 
     let Some(game) = state.game.clone() else {
         return false;
     };
-    if world.get_resource::<crate::pie::GameSetupPending>().is_none() {
+    if world
+        .get_resource::<crate::pie::GameSetupPending>()
+        .is_none()
+    {
         (game.update)(world, dt, input);
         // The Game view shows the game's own camera, whichever it is this frame.
         if let Some(camera) = crate::pie::game_camera(world, state.editor_camera) {
@@ -190,7 +196,10 @@ struct GameWindow {
 impl GameWindow {
     fn enter(world: &mut World) -> Self {
         let window = world.get_resource::<WindowInfo>().map(|w| *w);
-        if let Some((w, h)) = world.get_resource::<gizmo::renderer::components::GameRenderTarget>().map(|t| (t.0.width, t.0.height)) {
+        if let Some((w, h)) = world
+            .get_resource::<gizmo::renderer::components::GameRenderTarget>()
+            .map(|t| (t.0.width, t.0.height))
+        {
             world.insert_resource(WindowInfo::new(w as f32, h as f32));
         }
         Self { window }
@@ -304,7 +313,10 @@ mod tests {
         input.on_mouse_button_pressed(0);
         let over = game_view_input(&input, Some((30.0, 20.0)));
         assert_eq!(over.mouse_position(), (30.0, 20.0));
-        assert!(over.is_mouse_button_pressed(0), "the buttons are the window's");
+        assert!(
+            over.is_mouse_button_pressed(0),
+            "the buttons are the window's"
+        );
         let elsewhere = game_view_input(&input, None);
         let (x, y) = elsewhere.mouse_position();
         assert!(x < -1.0e5 && y < -1.0e5, "far off any UI: {x}, {y}");
@@ -317,16 +329,28 @@ mod tests {
         let instance = gizmo::wgpu::Instance::new(gizmo::wgpu::InstanceDescriptor {
             backends: gizmo::wgpu::Backends::NOOP,
             backend_options: gizmo::wgpu::BackendOptions {
-                noop: gizmo::wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: gizmo::wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..gizmo::wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&gizmo::wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        let (device, _queue) = pollster::block_on(adapter.request_device(&gizmo::wgpu::DeviceDescriptor::default())).expect("a noop device");
+        let adapter = pollster::block_on(
+            instance.request_adapter(&gizmo::wgpu::RequestAdapterOptions::default()),
+        )
+        .expect("the noop adapter");
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&gizmo::wgpu::DeviceDescriptor::default()))
+                .expect("a noop device");
         let texture = device.create_texture(&gizmo::wgpu::TextureDescriptor {
             label: None,
-            size: gizmo::wgpu::Extent3d { width: 640, height: 360, depth_or_array_layers: 1 },
+            size: gizmo::wgpu::Extent3d {
+                width: 640,
+                height: 360,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: gizmo::wgpu::TextureDimension::D2,
@@ -337,11 +361,25 @@ mod tests {
         let view = std::sync::Arc::new(texture.create_view(&Default::default()));
         let mut world = World::new();
         world.insert_resource(WindowInfo::new(1920.0, 1080.0));
-        world.insert_resource(gizmo::renderer::components::GameRenderTarget(gizmo::renderer::components::RenderTarget { view, width: 640, height: 360 }));
+        world.insert_resource(gizmo::renderer::components::GameRenderTarget(
+            gizmo::renderer::components::RenderTarget {
+                view,
+                width: 640,
+                height: 360,
+            },
+        ));
         let window = GameWindow::enter(&mut world);
-        assert_eq!(world.get_resource::<WindowInfo>().map(|w| w.size()), Some((640.0, 360.0)), "the panel's target");
+        assert_eq!(
+            world.get_resource::<WindowInfo>().map(|w| w.size()),
+            Some((640.0, 360.0)),
+            "the panel's target"
+        );
         window.leave(&mut world);
-        assert_eq!(world.get_resource::<WindowInfo>().map(|w| w.size()), Some((1920.0, 1080.0)), "and the window's own back");
+        assert_eq!(
+            world.get_resource::<WindowInfo>().map(|w| w.size()),
+            Some((1920.0, 1080.0)),
+            "and the window's own back"
+        );
     }
 
     /// **The play frame is the engine's, and this file must not grow another one.**
@@ -369,7 +407,8 @@ mod tests {
                 let mut end = line.len();
                 let mut i = 0;
                 while i + 1 < bytes.len() {
-                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':') {
+                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':')
+                    {
                         end = i;
                         break;
                     }
@@ -457,7 +496,10 @@ mod tests {
         let camera = world.spawn();
         let at = gizmo::math::Vec3::new(0.0, 8.0, 18.0);
         world.add_component(camera, Transform::new(at));
-        world.add_component(camera, gizmo::renderer::components::Camera::new(1.0, 0.1, 100.0, true));
+        world.add_component(
+            camera,
+            gizmo::renderer::components::Camera::new(1.0, 0.1, 100.0, true),
+        );
         let mut fighters = Vec::new();
         for (id, x) in [(1u8, -2.0f32), (2, 2.0)] {
             let f = world.spawn();
@@ -470,13 +512,33 @@ mod tests {
         let mut state = studio_state();
         state.editor_camera = camera;
         for _ in 0..30 {
-            handle_simulation(&mut world, &mut ed, &mut state, 1.0 / 60.0, &Input::default());
+            handle_simulation(
+                &mut world,
+                &mut ed,
+                &mut state,
+                1.0 / 60.0,
+                &Input::default(),
+            );
         }
-        assert_eq!(hud_bars(&world), 2, "two fighters make a fight, and its HUD");
-        assert_eq!(world.query::<&Transform>().get(camera).unwrap().position, at, "the editor's camera was moved");
+        assert_eq!(
+            hud_bars(&world),
+            2,
+            "two fighters make a fight, and its HUD"
+        );
+        assert_eq!(
+            world.query::<&Transform>().get(camera).unwrap().position,
+            at,
+            "the editor's camera was moved"
+        );
 
         world.despawn(fighters[1]);
-        handle_simulation(&mut world, &mut ed, &mut state, 1.0 / 60.0, &Input::default());
+        handle_simulation(
+            &mut world,
+            &mut ed,
+            &mut state,
+            1.0 / 60.0,
+            &Input::default(),
+        );
         assert_eq!(hud_bars(&world), 0, "the HUD outlived its second fighter");
     }
 
@@ -504,7 +566,11 @@ mod tests {
         let mut ed = EditorState::default();
         let mut st = studio_state();
         let input = Input::new();
-        let clock = |world: &World| world.get_resource::<gizmo::systems::fight_hud::FightRound>().map(|r| r.seconds_left);
+        let clock = |world: &World| {
+            world
+                .get_resource::<gizmo::systems::fight_hud::FightRound>()
+                .map(|r| r.seconds_left)
+        };
 
         ed.toggle_play();
         handle_simulation(&mut world, &mut ed, &mut st, 1.0 / 60.0, &input);
@@ -514,8 +580,16 @@ mod tests {
 
         ed.toggle_pause();
         handle_simulation(&mut world, &mut ed, &mut st, 1.0 / 60.0, &input);
-        assert_eq!(hud_bars(&world), 2, "the HUD survives ⏸ — the round is paused, not over");
-        assert_eq!(clock(&world), Some(running), "and its clock does not tick while paused");
+        assert_eq!(
+            hud_bars(&world),
+            2,
+            "the HUD survives ⏸ — the round is paused, not over"
+        );
+        assert_eq!(
+            clock(&world),
+            Some(running),
+            "and its clock does not tick while paused"
+        );
     }
 
     /// **⏸ holds the engine's clock, and only the pause is the editor's.**
@@ -536,21 +610,36 @@ mod tests {
         let mut ed = EditorState::default();
         let mut st = studio_state();
         let input = Input::new();
-        let tick = |world: &mut World| world.get_resource_mut::<Time>().expect("clock").update(1.0 / 60.0);
+        let tick = |world: &mut World| {
+            world
+                .get_resource_mut::<Time>()
+                .expect("clock")
+                .update(1.0 / 60.0)
+        };
         let dt = |world: &World| world.get_resource::<Time>().expect("clock").dt();
 
         tick(&mut world);
         handle_simulation(&mut world, &mut ed, &mut st, 1.0 / 60.0, &input);
-        assert!((dt(&world) - 1.0 / 120.0).abs() < 1e-6, "editing: the clock runs, at the game's scale");
+        assert!(
+            (dt(&world) - 1.0 / 120.0).abs() < 1e-6,
+            "editing: the clock runs, at the game's scale"
+        );
 
         ed.toggle_play();
         tick(&mut world);
         handle_simulation(&mut world, &mut ed, &mut st, 1.0 / 60.0, &input);
-        assert!((dt(&world) - 1.0 / 120.0).abs() < 1e-6, "playing: the clock runs");
+        assert!(
+            (dt(&world) - 1.0 / 120.0).abs() < 1e-6,
+            "playing: the clock runs"
+        );
 
         ed.toggle_pause();
         handle_simulation(&mut world, &mut ed, &mut st, 1.0 / 60.0, &input);
-        assert_eq!(dt(&world), 0.0, "the frame ⏸ is pressed in still advances what reads the clock after it");
+        assert_eq!(
+            dt(&world),
+            0.0,
+            "the frame ⏸ is pressed in still advances what reads the clock after it"
+        );
         tick(&mut world);
         handle_simulation(&mut world, &mut ed, &mut st, 1.0 / 60.0, &input);
         assert_eq!(dt(&world), 0.0, "⏸ does not hold the clock");
@@ -558,7 +647,10 @@ mod tests {
         ed.toggle_pause();
         handle_simulation(&mut world, &mut ed, &mut st, 1.0 / 60.0, &input);
         tick(&mut world);
-        assert!((dt(&world) - 1.0 / 120.0).abs() < 1e-6, "▶ again: the game's own scale is back");
+        assert!(
+            (dt(&world) - 1.0 / 120.0).abs() < 1e-6,
+            "▶ again: the game's own scale is back"
+        );
     }
 
     /// A shader change asks for a rebuild; the render hook — which holds the renderer the update
@@ -570,7 +662,10 @@ mod tests {
         super::request_shader_rebuild(&mut world);
         super::request_shader_rebuild(&mut world);
         assert!(super::take_shader_rebuild(&mut world));
-        assert!(!super::take_shader_rebuild(&mut world), "one rebuild for the changes since the last draw");
+        assert!(
+            !super::take_shader_rebuild(&mut world),
+            "one rebuild for the changes since the last draw"
+        );
     }
 
     /// **The editor steps physics only when it owns the frame.**

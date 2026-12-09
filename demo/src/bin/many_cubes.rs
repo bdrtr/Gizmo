@@ -199,39 +199,41 @@ fn main() {
                 .show(ctx, |ui| {
                     // Küpler parlak: çerçevesiz bir panel okunmuyor.
                     gizmo::egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_min_width(430.0);
-                    ui.heading("Varlık başına çizim maliyeti");
-                    ui.label(format!(
-                        "küp {} · kip {} · parti {}",
-                        bench.cubes, bench.mode, bench.batches
-                    ));
-                    ui.separator();
-                    match stats {
-                        Some(s) => {
-                            ui.label(format!(
-                                "kare: ort {:.2} ms · p50 {:.2} · p95 {:.2} · p99 {:.2}",
-                                s.mean, s.p50, s.p95, s.p99
-                            ));
-                            ui.label(format!(
-                                "min {:.2} · maks {:.2} · örnek {}",
-                                s.min, s.max, s.count
-                            ));
-                            ui.label(format!("~{:.0} FPS", 1000.0 / s.mean.max(0.001)));
+                        ui.set_min_width(430.0);
+                        ui.heading("Varlık başına çizim maliyeti");
+                        ui.label(format!(
+                            "küp {} · kip {} · parti {}",
+                            bench.cubes, bench.mode, bench.batches
+                        ));
+                        ui.separator();
+                        match stats {
+                            Some(s) => {
+                                ui.label(format!(
+                                    "kare: ort {:.2} ms · p50 {:.2} · p95 {:.2} · p99 {:.2}",
+                                    s.mean, s.p50, s.p95, s.p99
+                                ));
+                                ui.label(format!(
+                                    "min {:.2} · maks {:.2} · örnek {}",
+                                    s.min, s.max, s.count
+                                ));
+                                ui.label(format!("~{:.0} FPS", 1000.0 / s.mean.max(0.001)));
+                            }
+                            None => {
+                                ui.label("ölçüm birikiyor…");
+                            }
                         }
-                        None => {
-                            ui.label("ölçüm birikiyor…");
-                        }
-                    }
-                    ui.separator();
-                    ui.label("renk/pürüz/metaliklik BatchKey'de değil — partiyi bölmez");
-                    ui.label("bölen şey: mesh, doku, yönlendirme bayrakları, gölge, görünürlük");
-                    match drawn {
-                        Some(r) => ui.label(format!(
-                            "motor (RenderStats): {} çizim çağrısı · {} örnek · {} üçgen",
-                            r.draw_calls, r.instances, r.triangles
-                        )),
-                        None => ui.label("RenderStats henüz yayınlanmadı"),
-                    };
+                        ui.separator();
+                        ui.label("renk/pürüz/metaliklik BatchKey'de değil — partiyi bölmez");
+                        ui.label(
+                            "bölen şey: mesh, doku, yönlendirme bayrakları, gölge, görünürlük",
+                        );
+                        match drawn {
+                            Some(r) => ui.label(format!(
+                                "motor (RenderStats): {} çizim çağrısı · {} örnek · {} üçgen",
+                                r.draw_calls, r.instances, r.triangles
+                            )),
+                            None => ui.label("RenderStats henüz yayınlanmadı"),
+                        };
                     });
                 });
         })

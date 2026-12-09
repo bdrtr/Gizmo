@@ -14,14 +14,13 @@
 /// A moment of the monotonic clock, on every target: `std`'s on the desktop and a phone, the
 /// browser's (`web_time`) on wasm, where `std::time::Instant::now` panics. What engine code that
 /// times its own work (the frame profiler's scopes) reads the clock with.
-#[cfg(target_arch = "wasm32")]
-pub use web_time::Instant;
+#[cfg(not(target_arch = "wasm32"))]
+pub use std::time::Instant;
 /// A moment of the monotonic clock, on every target: `std`'s on the desktop and a phone, the
 /// browser's (`web_time`) on wasm, where `std::time::Instant::now` panics. What engine code that
 /// times its own work (the frame profiler's scopes) reads the clock with.
-#[cfg(not(target_arch = "wasm32"))]
-pub use std::time::Instant;
-
+#[cfg(target_arch = "wasm32")]
+pub use web_time::Instant;
 
 /// Wall-clock time: seconds since the Unix epoch, fractional — for what happens while a game is
 /// closed (crops that grew, energy that refilled), a daily reward, a timestamp in a save.
@@ -406,7 +405,11 @@ impl PhysicsTime {
     /// Puts back time owed — a saved simulation's [`accumulator`](Self::accumulator), on reopening
     /// it. Held to `0..` the eight steps a clock ever carries.
     pub fn set_accumulator(&mut self, seconds: f32) {
-        self.accumulator = if seconds.is_finite() { seconds.clamp(0.0, self.max_accumulator) } else { 0.0 };
+        self.accumulator = if seconds.is_finite() {
+            seconds.clamp(0.0, self.max_accumulator)
+        } else {
+            0.0
+        };
     }
 
     // ──── Setter'lar ────
@@ -446,16 +449,26 @@ mod tests {
         time.update(0.02);
         assert!((time.dt() - 0.01).abs() < 1e-6);
         time.set_paused(true);
-        assert_eq!(time.dt(), 0.0, "the frame the pause is pressed in still advanced");
+        assert_eq!(
+            time.dt(),
+            0.0,
+            "the frame the pause is pressed in still advanced"
+        );
         let elapsed = time.elapsed();
         time.update(0.02);
         assert_eq!(time.dt(), 0.0);
         assert_eq!(time.elapsed(), elapsed, "elapsed time moved while paused");
-        assert!((time.raw_dt() - 0.02).abs() < 1e-6, "the wall clock stops with it");
+        assert!(
+            (time.raw_dt() - 0.02).abs() < 1e-6,
+            "the wall clock stops with it"
+        );
         assert_eq!(time.time_scale(), 0.5);
         time.set_paused(false);
         time.update(0.02);
-        assert!((time.dt() - 0.01).abs() < 1e-6, "the game's own scale did not come back");
+        assert!(
+            (time.dt() - 0.01).abs() < 1e-6,
+            "the game's own scale did not come back"
+        );
     }
 
     #[test]
@@ -603,8 +616,14 @@ mod tests {
         assert_eq!(steps_in(&mut pt, 0.125), 0, "less than a step stays owed");
         assert_eq!(steps_in(&mut pt, 0.125), 1);
         pt.set_fixed_dt(0.0);
-        assert!(pt.fixed_dt() > 0.0, "a zero step is raised to one that drains");
-        assert!(steps_in(&mut pt, 1.0) <= 8, "and a long frame still owes at most the eight the cap allows");
+        assert!(
+            pt.fixed_dt() > 0.0,
+            "a zero step is raised to one that drains"
+        );
+        assert!(
+            steps_in(&mut pt, 1.0) <= 8,
+            "and a long frame still owes at most the eight the cap allows"
+        );
     }
 
     #[test]
@@ -665,7 +684,10 @@ mod tests {
             with_leftover.consume_step();
             leftover_steps += 1;
         }
-        assert_eq!(leftover_steps, 3, "with a leftover banked, three — and never four");
+        assert_eq!(
+            leftover_steps, 3,
+            "with a leftover banked, three — and never four"
+        );
 
         // Raise the rate and the cap starts governing again: at 240 Hz the same stalled frame
         // wants twelve steps and the accumulator only holds eight.

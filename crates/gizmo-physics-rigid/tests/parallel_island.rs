@@ -32,11 +32,18 @@ fn pile(side: u32, parallel_island_blocks: usize) -> PhysicsWorld {
                 let mut rb = RigidBody::new(1.0, true);
                 rb.calculate_box_inertia(1.0, 1.0, 1.0);
                 let half = (side as f32 - 1.0) / 2.0;
-                let p = Vec3::new((x as f32 - half) * 1.3, 1.0 + y as f32 * 1.3, (z as f32 - half) * 1.3);
+                let p = Vec3::new(
+                    (x as f32 - half) * 1.3,
+                    1.0 + y as f32 * 1.3,
+                    (z as f32 - half) * 1.3,
+                );
                 world.add_body(
                     BodyHandle::from_id(id),
                     rb,
-                    Transform::new(p).with_rotation(Quat::from_axis_angle(axis, id as f32 * 0.37 % std::f32::consts::TAU)),
+                    Transform::new(p).with_rotation(Quat::from_axis_angle(
+                        axis,
+                        id as f32 * 0.37 % std::f32::consts::TAU,
+                    )),
                     Velocity::default(),
                     Collider::box_collider(Vec3::splat(0.5)),
                 );
@@ -48,7 +55,10 @@ fn pile(side: u32, parallel_island_blocks: usize) -> PhysicsWorld {
 }
 
 fn hash_after(threads: usize, parallel_island_blocks: usize, frames: u32) -> u64 {
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().expect("pool");
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .expect("pool");
     pool.install(|| {
         let mut world = pile(4, parallel_island_blocks);
         for _ in 0..frames {
@@ -65,7 +75,10 @@ fn a_coloured_island_steps_to_the_same_bits_on_one_thread_and_on_four() {
     assert_eq!(one, four, "the coloured sweep depends on the thread count");
     // And it was the coloured sweep that ran: the serial one visits the blocks in another order.
     let serial = hash_after(4, 0, 90);
-    assert_ne!(one, serial, "the pile never took the coloured path — the test proves nothing");
+    assert_ne!(
+        one, serial,
+        "the pile never took the coloured path — the test proves nothing"
+    );
 }
 
 #[test]
@@ -79,9 +92,19 @@ fn a_pile_solved_by_colour_settles_and_sleeps() {
             break;
         }
     }
-    let lowest = (1..world.entities.len()).map(|i| world.transforms[i].position.y).fold(f32::INFINITY, f32::min);
-    let fastest = (1..world.entities.len()).map(|i| world.velocities[i].linear.length()).fold(0.0, f32::max);
+    let lowest = (1..world.entities.len())
+        .map(|i| world.transforms[i].position.y)
+        .fold(f32::INFINITY, f32::min);
+    let fastest = (1..world.entities.len())
+        .map(|i| world.velocities[i].linear.length())
+        .fold(0.0, f32::max);
     // A box resting on the ground has its centre at 0.5; a few millimetres into it is the soft contact's.
-    assert!(lowest > 0.48, "a box sank into the ground: centre at {lowest}");
-    assert!(asleep_at.is_some(), "the pile never slept in 15 s; fastest body still at {fastest} m/s");
+    assert!(
+        lowest > 0.48,
+        "a box sank into the ground: centre at {lowest}"
+    );
+    assert!(
+        asleep_at.is_some(),
+        "the pile never slept in 15 s; fastest body still at {fastest} m/s"
+    );
 }

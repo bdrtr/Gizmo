@@ -1,9 +1,8 @@
-use crate::component_key::ComponentKey;
 use super::World;
 use crate::archetype::{ComponentInfo, EntityLocation};
 use crate::component::Component;
+use crate::component_key::ComponentKey;
 use crate::entity::Entity;
-
 
 /// Drops the live value at `row` in each of `types`' columns, leaving every slot uninitialised
 /// for the bundle write that follows.
@@ -78,7 +77,9 @@ impl World {
     /// `SparseSet` component, or with a hook or an observer on any of its components, is routed through
     /// [`crate::component::Bundle::apply`] and fires them per component.
     pub fn add_bundle<B: crate::component::Bundle>(&mut self, entity: Entity, bundle: B) {
-        if !self.is_alive(entity) { return; }
+        if !self.is_alive(entity) {
+            return;
+        }
         let eid = entity.id();
         let infos = B::get_infos();
 
@@ -89,16 +90,17 @@ impl World {
         // places each component in its correct storage. All-table bundles keep the
         // single-migration fast path.
         // A component with hooks takes that route too, or they would not hear about it.
-        if infos
-            .iter()
-            .any(|i| i.storage_type == crate::component::StorageType::SparseSet || self.has_hooks(i.key))
-        {
+        if infos.iter().any(|i| {
+            i.storage_type == crate::component::StorageType::SparseSet || self.has_hooks(i.key)
+        }) {
             bundle.apply(self, entity);
             return;
         }
 
         for info in &infos {
-            self.component_infos.entry(info.key).or_insert_with(|| *info);
+            self.component_infos
+                .entry(info.key)
+                .or_insert_with(|| *info);
         }
 
         // An id RESERVED from the allocator but never flushed (`Commands::spawn` hands one
@@ -142,7 +144,11 @@ impl World {
 
     /// The archetype `add_bundle` lands in — the entity's own types and the bundle's, created if no
     /// archetype has that set yet — and the bundle's types.
-    fn bundle_target(&mut self, old_arch_id: usize, infos: &[ComponentInfo]) -> (usize, Vec<ComponentKey>) {
+    fn bundle_target(
+        &mut self,
+        old_arch_id: usize,
+        infos: &[ComponentInfo],
+    ) -> (usize, Vec<ComponentKey>) {
         let mut new_types = self.archetype_index.archetypes[old_arch_id].sorted_component_types();
         for info in infos {
             if let Err(pos) = new_types.binary_search(&info.key) {
@@ -325,9 +331,7 @@ impl World {
             //
             // SAFETY: `base_len == entities.len()` and every column is `base_len` or
             // `base_len + 1` long, which is `forget_rows_above`'s precondition.
-            unsafe {
-                self.archetype_index.archetypes[target_arch_id].forget_rows_above(base_len)
-            };
+            unsafe { self.archetype_index.archetypes[target_arch_id].forget_rows_above(base_len) };
             tracing::warn!(
                 entity = eid,
                 "add_bundle: a component `Drop` or `Bundle` impl panicked during a \
@@ -367,7 +371,11 @@ impl World {
         // is what makes the distinction unrecoverable.
         let live_after_move: Vec<ComponentKey> = {
             let old_arch = &self.archetype_index.archetypes[old_arch_id];
-            bundle_types.iter().copied().filter(|t| old_arch.has_component(*t)).collect()
+            bundle_types
+                .iter()
+                .copied()
+                .filter(|t| old_arch.has_component(*t))
+                .collect()
         };
 
         // THE ROW IS STAGED, NOT COMMITTED, AND THAT IS THE WHOLE FIX.
@@ -396,7 +404,12 @@ impl World {
         // path is safe, and it is the only sound thing to do with memory that is part live and
         // part uninitialised with no way to tell which.
         let base_len = self.archetype_index.archetypes[target_arch_id].len();
-        let crate::archetype::Moved { moved, new_row, swapped: moved_eid, .. } = {
+        let crate::archetype::Moved {
+            moved,
+            new_row,
+            swapped: moved_eid,
+            ..
+        } = {
             // İki archetype'ı FARKLI indekslerden disjoint ödünç al. Aynı Vec'ten
             // iki `&mut ...[i] as *mut` almak, ikinci retag ile ilk pointer'ın
             // provenance'ını geçersiz kılıp onu kullanınca UB üretiyordu (Miri
@@ -460,11 +473,16 @@ impl World {
 
         match outcome {
             Ok(()) => {
-                self.set_location(eid as usize, EntityLocation {
-                    archetype_id: target_arch_id as u32,
-                    row: new_row,
-                });
-                self.archetype_index.entity_archetype.insert(eid, target_arch_id);
+                self.set_location(
+                    eid as usize,
+                    EntityLocation {
+                        archetype_id: target_arch_id as u32,
+                        row: new_row,
+                    },
+                );
+                self.archetype_index
+                    .entity_archetype
+                    .insert(eid, target_arch_id);
             }
             Err(payload) => {
                 // SAFETY: `base_len` is the target's entity count from before the stage, and the
@@ -504,7 +522,9 @@ impl World {
     /// to care while `On<Remove, T>` was undeliverable; giving it a dispatch path made the
     /// asymmetry a broken promise.
     pub fn remove_bundle<B: crate::component::Bundle>(&mut self, entity: Entity) {
-        if !self.is_alive(entity) { return; }
+        if !self.is_alive(entity) {
+            return;
+        }
         let eid = entity.id();
         let infos = B::get_infos();
 
@@ -568,7 +588,9 @@ impl World {
             id
         };
 
-        if old_arch_id == target_arch_id { return; }
+        if old_arch_id == target_arch_id {
+            return;
+        }
 
         tracing::trace!(
             entity = eid,
@@ -581,7 +603,15 @@ impl World {
         // THE DEFERRED FORM, as `remove_component`: the bundle's destructors are user code and
         // this function's own bookkeeping has to be final before they run. This is the caller
         // that can detach MORE THAN ONE column, so more than one destructor waits on it.
-        let (crate::archetype::Moved { moved, new_row, swapped: moved_eid, .. }, detached) = {
+        let (
+            crate::archetype::Moved {
+                moved,
+                new_row,
+                swapped: moved_eid,
+                ..
+            },
+            detached,
+        ) = {
             // İki archetype'ı FARKLI indekslerden disjoint ödünç al. Aynı Vec'ten
             // iki `&mut ...[i] as *mut` almak, ikinci retag ile ilk pointer'ın
             // provenance'ını geçersiz kılıp onu kullanınca UB üretiyordu (Miri
@@ -605,11 +635,16 @@ impl World {
             self.set_location_row(moved as usize, old_loc.row);
         }
 
-        self.set_location(eid as usize, EntityLocation {
-            archetype_id: target_arch_id as u32,
-            row: new_row,
-        });
-        self.archetype_index.entity_archetype.insert(eid, target_arch_id);
+        self.set_location(
+            eid as usize,
+            EntityLocation {
+                archetype_id: target_arch_id as u32,
+                row: new_row,
+            },
+        );
+        self.archetype_index
+            .entity_archetype
+            .insert(eid, target_arch_id);
 
         // ONLY NOW the destructors — see `remove_component` for what running them inside the
         // migration left behind. A panic out of one of them still skips the `on_remove` hooks
@@ -662,7 +697,10 @@ impl World {
         if !self.is_alive(entity) {
             return;
         }
-        let info = *self.component_infos.entry(ComponentKey::of::<T>()).or_insert_with(ComponentInfo::of::<T>);
+        let info = *self
+            .component_infos
+            .entry(ComponentKey::of::<T>())
+            .or_insert_with(ComponentInfo::of::<T>);
         // OWNERSHIP IS RELINQUISHED BEFORE THE CALL, not after it. `insert_raw` may run a `Drop`
         // of the value this one replaces, and a panic out of it unwinds straight out of this
         // function — a `mem::forget` on the line after the call would never run, leaving this
@@ -743,14 +781,20 @@ impl World {
 
             self.run_hooks(key, |h, w| {
                 if !existed {
-                    for hook in &mut h.on_add { hook(w, entity); }
+                    for hook in &mut h.on_add {
+                        hook(w, entity);
+                    }
                 }
-                for hook in &mut h.on_set { hook(w, entity); }
+                for hook in &mut h.on_set {
+                    hook(w, entity);
+                }
                 // `existed` is the whole distinction, and the sparse path is the only one
                 // that has to compute it — the Table paths get it from which branch they
                 // are in. Same partition either way: add XOR replace, never both.
                 if existed {
-                    for hook in &mut h.on_replace { hook(w, entity); }
+                    for hook in &mut h.on_replace {
+                        hook(w, entity);
+                    }
                 }
             });
             return;
@@ -762,8 +806,17 @@ impl World {
         // map and an edge look-up), a tenth of a phone's main thread with a few hundred moving units.
         let old_loc = self.location_at(eid as usize);
         let here = old_loc.is_valid()
-            && self.archetype_index.archetypes.get(old_loc.archetype_id as usize).is_some_and(|arch| arch.has_component(key));
-        let target = if here { Some(old_loc.archetype_id as usize) } else { self.archetype_index.get_add_component_target(eid, key, &self.component_infos) };
+            && self
+                .archetype_index
+                .archetypes
+                .get(old_loc.archetype_id as usize)
+                .is_some_and(|arch| arch.has_component(key));
+        let target = if here {
+            Some(old_loc.archetype_id as usize)
+        } else {
+            self.archetype_index
+                .get_add_component_target(eid, key, &self.component_infos)
+        };
         let Some(target_arch_id) = target else {
             // Reserved but never flushed: no row to put it in. The value is ours, so it is dropped
             // — what `add_component` did when this was a typed local going out of scope.
@@ -823,7 +876,12 @@ impl World {
         // pointer'ın provenance'ını geçersiz kılıp onu kullanınca UB üretiyordu
         // (Miri Stacked Borrows ihlali). `get_disjoint_mut` iki ayrı indekse
         // aliasing'siz `&mut` verir — unsafe'e gerek yok.
-        let crate::archetype::Moved { moved, new_row, swapped: moved_eid, .. } = {
+        let crate::archetype::Moved {
+            moved,
+            new_row,
+            swapped: moved_eid,
+            ..
+        } = {
             let [old_arch, target_arch] = self
                 .archetype_index
                 .archetypes
@@ -847,13 +905,17 @@ impl World {
         {
             let arch = &self.archetype_index.archetypes[target_arch_id];
             // SAFETY: yeni satır bu archetype'a az önce ayrıldı; sütuna tekil erişim.
-            let col = unsafe { arch.get_column_mut(key) }
-                .expect("Mandatory component column missing");
+            let col =
+                unsafe { arch.get_column_mut(key) }.expect("Mandatory component column missing");
             // SAFETY: `new_row` was just allocated in this archetype, so the slot is uninitialised —
             // a copy (not a swap) is the right one here, because there is no old value to drop. The
             // column's items are `info.layout.size()` bytes, and `src` is one of them.
             unsafe {
-                std::ptr::copy_nonoverlapping(src, col.get_mut_ptr(new_row as usize), info.layout.size());
+                std::ptr::copy_nonoverlapping(
+                    src,
+                    col.get_mut_ptr(new_row as usize),
+                    info.layout.size(),
+                );
                 col.ticks_ptr_mut()
                     .add(new_row as usize)
                     .write(crate::archetype::ComponentTicks::new(self.tick));
@@ -861,10 +923,13 @@ impl World {
         }
 
         // 4. Location güncellemeleri
-        self.set_location(eid as usize, EntityLocation {
-            archetype_id: target_arch_id as u32,
-            row: new_row,
-        });
+        self.set_location(
+            eid as usize,
+            EntityLocation {
+                archetype_id: target_arch_id as u32,
+                row: new_row,
+            },
+        );
         self.archetype_index
             .entity_archetype
             .insert(eid, target_arch_id);
@@ -901,7 +966,11 @@ impl World {
     }
 
     /// Getting a raw Component Pointer (for Reflection/Editor)
-    pub fn get_component_ptr(&self, entity: Entity, key: impl Into<ComponentKey>) -> Option<*const u8> {
+    pub fn get_component_ptr(
+        &self,
+        entity: Entity,
+        key: impl Into<ComponentKey>,
+    ) -> Option<*const u8> {
         let type_id = key.into();
         // A dead entity's id is reused with a new generation; without this a stale handle read the new
         // entity's component (`tests/raw_access.rs`).
@@ -935,7 +1004,11 @@ impl World {
     /// 2026-11-08 it stamped nothing, and `Changed<Children>` missed a second child pushed into an
     /// existing list (`tests/raw_access.rs`). To look without writing, use
     /// [`get_component_ptr`](Self::get_component_ptr).
-    pub fn get_component_mut_ptr(&mut self, entity: Entity, key: impl Into<ComponentKey>) -> Option<*mut u8> {
+    pub fn get_component_mut_ptr(
+        &mut self,
+        entity: Entity,
+        key: impl Into<ComponentKey>,
+    ) -> Option<*mut u8> {
         let type_id = key.into();
         if !self.is_alive(entity) {
             return None;
@@ -979,15 +1052,19 @@ impl World {
         };
 
         if info.storage_type == crate::component::StorageType::SparseSet {
-            let removed = self.sparse_sets.get_mut(&type_id).is_some_and(|set| set.remove(eid));
+            let removed = self
+                .sparse_sets
+                .get_mut(&type_id)
+                .is_some_and(|set| set.remove(eid));
             if removed {
                 self.run_hooks(type_id, |h, w| {
-                    for hook in &mut h.on_remove { hook(w, entity); }
+                    for hook in &mut h.on_remove {
+                        hook(w, entity);
+                    }
                 });
             }
             return removed;
         }
-
 
         // `entity_location`, not `entity_locations[eid]`. An id RESERVED from the allocator but
         // never flushed — `Commands::spawn` hands one out before its queued `flush_spawn` runs —
@@ -1024,7 +1101,15 @@ impl World {
         // THE DEFERRED FORM, because `T`'s destructor is user code and this function has
         // bookkeeping of its own that has to be final before it runs. See the disposal below.
         let old_arch_id = old_loc.archetype_id as usize;
-        let (crate::archetype::Moved { moved, new_row, swapped: moved_eid, .. }, detached) = {
+        let (
+            crate::archetype::Moved {
+                moved,
+                new_row,
+                swapped: moved_eid,
+                ..
+            },
+            detached,
+        ) = {
             let [old_arch, target_arch] = self
                 .archetype_index
                 .archetypes
@@ -1045,10 +1130,13 @@ impl World {
         }
 
         // 3. Location güncelle
-        self.set_location(eid as usize, EntityLocation {
-            archetype_id: target_arch_id as u32,
-            row: new_row,
-        });
+        self.set_location(
+            eid as usize,
+            EntityLocation {
+                archetype_id: target_arch_id as u32,
+                row: new_row,
+            },
+        );
         self.archetype_index
             .entity_archetype
             .insert(eid, target_arch_id);
@@ -1119,16 +1207,21 @@ impl World {
         let type_id = ComponentKey::of::<T>();
 
         // 1. Gruplama: source_arch_id -> Vec<Entity>
-        let mut groups: std::collections::HashMap<u32, Vec<Entity>> = std::collections::HashMap::new();
+        let mut groups: std::collections::HashMap<u32, Vec<Entity>> =
+            std::collections::HashMap::new();
         // Ids already placed in a group — see the note at the `insert` below.
         let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
 
         for &e in entities {
-            if !self.is_alive(e) { continue; }
+            if !self.is_alive(e) {
+                continue;
+            }
             // Bounds-checked: `is_alive` is true for an id reserved but never flushed, which
             // owns no row and may have no slot at all. See `remove_component`.
             let loc = self.entity_location(e.id());
-            if !loc.is_valid() { continue; }
+            if !loc.is_valid() {
+                continue;
+            }
             // A DUPLICATE IN THE CALLER'S SLICE IS NOT HARMLESS. The migration loop below reads
             // each member's location fresh, and the first pass writes that location to the
             // TARGET archetype — so a second pass hands a target row to `move_entity_to` on the
@@ -1139,7 +1232,9 @@ impl World {
             // it lands on a different entity's data, silently. Nothing here forbids duplicates
             // and nothing about a slice collected from two overlapping sources suggests they
             // are forbidden, so they are collapsed rather than rejected. Fixed 2026-08-31.
-            if !seen.insert(e.id()) { continue; }
+            if !seen.insert(e.id()) {
+                continue;
+            }
             groups.entry(loc.archetype_id).or_default().push(e);
         }
 
@@ -1184,7 +1279,9 @@ impl World {
             }
 
             let target_arch_id = match self.archetype_index.get_add_component_target(
-                group_entities[0].id(), type_id, &self.component_infos
+                group_entities[0].id(),
+                type_id,
+                &self.component_infos,
             ) {
                 Some(id) => id,
                 None => continue,
@@ -1249,7 +1346,12 @@ impl World {
                 let old_row = old_loc.row as usize;
 
                 // Disjoint ödünç (source != target, yukarıda 422'de guard'landı).
-                let crate::archetype::Moved { moved, new_row, swapped: moved_eid, .. } = {
+                let crate::archetype::Moved {
+                    moved,
+                    new_row,
+                    swapped: moved_eid,
+                    ..
+                } = {
                     let [old_arch, target_arch] = self
                         .archetype_index
                         .archetypes
@@ -1257,13 +1359,13 @@ impl World {
                         .expect("source and target archetype indices are distinct and in bounds");
                     // SAFETY: move_entity_to raw sütun kopyaları yapar; ödünçler disjoint.
                     unsafe { old_arch.move_entity_to(old_row, target_arch) }
-        };
-        // `move_entity_to` takes a ROW and moves whoever is in it. This says the
-        // row was still the one this entity owns — see `Moved`.
-        debug_assert_eq!(
-            moved, eid,
-            "migration moved entity {moved} while the caller meant {eid}: a stale row"
-        );
+                };
+                // `move_entity_to` takes a ROW and moves whoever is in it. This says the
+                // row was still the one this entity owns — see `Moved`.
+                debug_assert_eq!(
+                    moved, eid,
+                    "migration moved entity {moved} while the caller meant {eid}: a stale row"
+                );
 
                 if let Some(moved) = moved_eid {
                     self.set_location_row(moved as usize, old_row as u32);
@@ -1278,21 +1380,32 @@ impl World {
                     // column's layout matches what is written.
                     unsafe {
                         std::ptr::write(col.get_ptr(new_row as usize) as *mut T, value);
-                        col.ticks_ptr_mut().add(new_row as usize).write(crate::archetype::ComponentTicks::new(self.tick));
+                        col.ticks_ptr_mut()
+                            .add(new_row as usize)
+                            .write(crate::archetype::ComponentTicks::new(self.tick));
                     }
                 }
 
-                self.set_location(eid as usize, EntityLocation {
-                    archetype_id: target_arch_id as u32,
-                    row: new_row,
-                });
-                self.archetype_index.entity_archetype.insert(eid, target_arch_id);
+                self.set_location(
+                    eid as usize,
+                    EntityLocation {
+                        archetype_id: target_arch_id as u32,
+                        row: new_row,
+                    },
+                );
+                self.archetype_index
+                    .entity_archetype
+                    .insert(eid, target_arch_id);
             }
 
             self.run_hooks(type_id, |h, w| {
                 for e in &group_entities {
-                    for hook in &mut h.on_add { hook(w, *e); }
-                    for hook in &mut h.on_set { hook(w, *e); }
+                    for hook in &mut h.on_add {
+                        hook(w, *e);
+                    }
+                    for hook in &mut h.on_set {
+                        hook(w, *e);
+                    }
                 }
             });
             tracing::debug!(
@@ -1319,16 +1432,21 @@ impl World {
         }
 
         let type_id = ComponentKey::of::<T>();
-        let mut groups: std::collections::HashMap<u32, Vec<Entity>> = std::collections::HashMap::new();
+        let mut groups: std::collections::HashMap<u32, Vec<Entity>> =
+            std::collections::HashMap::new();
         // Ids already placed in a group — see the note at the `insert` below.
         let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
 
         for &e in entities {
-            if !self.is_alive(e) { continue; }
+            if !self.is_alive(e) {
+                continue;
+            }
             // Bounds-checked: `is_alive` is true for an id reserved but never flushed, which
             // owns no row and may have no slot at all. See `remove_component`.
             let loc = self.entity_location(e.id());
-            if !loc.is_valid() { continue; }
+            if !loc.is_valid() {
+                continue;
+            }
             // A DUPLICATE IN THE CALLER'S SLICE IS NOT HARMLESS. The migration loop below reads
             // each member's location fresh, and the first pass writes that location to the
             // TARGET archetype — so a second pass hands a target row to `move_entity_to` on the
@@ -1339,7 +1457,9 @@ impl World {
             // it lands on a different entity's data, silently. Nothing here forbids duplicates
             // and nothing about a slice collected from two overlapping sources suggests they
             // are forbidden, so they are collapsed rather than rejected. Fixed 2026-08-31.
-            if !seen.insert(e.id()) { continue; }
+            if !seen.insert(e.id()) {
+                continue;
+            }
             groups.entry(loc.archetype_id).or_default().push(e);
         }
 
@@ -1364,7 +1484,9 @@ impl World {
             }
 
             let target_arch_id = match self.archetype_index.get_remove_component_target(
-                group_entities[0].id(), type_id, &self.component_infos
+                group_entities[0].id(),
+                type_id,
+                &self.component_infos,
             ) {
                 Some(id) => id,
                 None => continue,
@@ -1383,7 +1505,15 @@ impl World {
                 // not less: the fixup below is what makes the NEXT iteration's `old_loc` read
                 // correct, so a destructor running before it would strand the rest of the group
                 // as well as the entity that was swap-moved.
-                let (crate::archetype::Moved { moved, new_row, swapped: moved_eid, .. }, detached) = {
+                let (
+                    crate::archetype::Moved {
+                        moved,
+                        new_row,
+                        swapped: moved_eid,
+                        ..
+                    },
+                    detached,
+                ) = {
                     let [old_arch, target_arch] = self
                         .archetype_index
                         .archetypes
@@ -1391,23 +1521,28 @@ impl World {
                         .expect("source and target archetype indices are distinct and in bounds");
                     // SAFETY: move_entity_to_deferred raw sütun kopyaları yapar; ödünçler disjoint.
                     unsafe { old_arch.move_entity_to_deferred(old_loc.row as usize, target_arch) }
-        };
-        // `move_entity_to_deferred` takes a ROW and moves whoever is in it. This says the
-        // row was still the one this entity owns — see `Moved`.
-        debug_assert_eq!(
-            moved, eid,
-            "migration moved entity {moved} while the caller meant {eid}: a stale row"
-        );
+                };
+                // `move_entity_to_deferred` takes a ROW and moves whoever is in it. This says the
+                // row was still the one this entity owns — see `Moved`.
+                debug_assert_eq!(
+                    moved, eid,
+                    "migration moved entity {moved} while the caller meant {eid}: a stale row"
+                );
 
                 if let Some(moved) = moved_eid {
                     self.set_location_row(moved as usize, old_loc.row);
                 }
 
-                self.set_location(eid as usize, EntityLocation {
-                    archetype_id: target_arch_id as u32,
-                    row: new_row,
-                });
-                self.archetype_index.entity_archetype.insert(eid, target_arch_id);
+                self.set_location(
+                    eid as usize,
+                    EntityLocation {
+                        archetype_id: target_arch_id as u32,
+                        row: new_row,
+                    },
+                );
+                self.archetype_index
+                    .entity_archetype
+                    .insert(eid, target_arch_id);
 
                 // ONLY NOW `T`'s destructor. A panic here abandons the rest of the group — every
                 // entity before this one is fully migrated AND correctly bookkept, this one is
@@ -1426,7 +1561,9 @@ impl World {
 
             self.run_hooks(type_id, |h, w| {
                 for e in &group_entities {
-                    for hook in &mut h.on_remove { hook(w, *e); }
+                    for hook in &mut h.on_remove {
+                        hook(w, *e);
+                    }
                 }
             });
             tracing::debug!(
@@ -1505,7 +1642,10 @@ mod tests {
                 .expect("Entities resource");
             entities.reserve_entity()
         };
-        assert!(world.is_alive(reserved), "a reserved entity is considered alive");
+        assert!(
+            world.is_alive(reserved),
+            "a reserved entity is considered alive"
+        );
 
         world.add_bundle(reserved, (Pos(1), Vel(2))); // panicked here (entity_locations OOB)
 
@@ -1617,14 +1757,29 @@ mod tests {
         world.insert_batch(&[a1, a2, b1, b2], Tag(7));
 
         // The survivors got the component…
-        assert_eq!(world.query_entity::<&Tag>(a1).map(|t| t.0), Some(7), "a1 lost its insert");
-        assert_eq!(world.query_entity::<&Tag>(b1).map(|t| t.0), Some(7), "b1 lost its insert");
+        assert_eq!(
+            world.query_entity::<&Tag>(a1).map(|t| t.0),
+            Some(7),
+            "a1 lost its insert"
+        );
+        assert_eq!(
+            world.query_entity::<&Tag>(b1).map(|t| t.0),
+            Some(7),
+            "b1 lost its insert"
+        );
         // …and kept what they already had, so no row was moved out from under them.
         assert_eq!(world.query_entity::<&Pos>(a1).map(|p| p.0), Some(1));
         assert_eq!(world.query_entity::<&Vel>(b1).map(|v| v.0), Some(1));
         // The despawned ones are gone rather than half-written.
-        assert!(!world.is_alive(a2) && !world.is_alive(b2), "the victims should be despawned");
-        assert_eq!(world.query::<&Tag>().iter().count(), 2, "exactly the survivors carry Tag");
+        assert!(
+            !world.is_alive(a2) && !world.is_alive(b2),
+            "the victims should be despawned"
+        );
+        assert_eq!(
+            world.query::<&Tag>().iter().count(),
+            2,
+            "exactly the survivors carry Tag"
+        );
     }
 
     /// The same hazard on `insert_batch`'s SAME-ARCHETYPE branch, plus the symptom that never
@@ -1683,7 +1838,10 @@ mod tests {
 
         world.insert_batch(&[a1, a2, b1, b2], Mark(9));
 
-        assert!(!world.is_alive(a1) && !world.is_alive(b2), "the victims should be despawned");
+        assert!(
+            !world.is_alive(a1) && !world.is_alive(b2),
+            "the victims should be despawned"
+        );
         assert_eq!(
             world.query_entity::<&Mark>(a2).map(|m| m.0),
             Some(9),
@@ -1744,7 +1902,10 @@ mod tests {
 
         world.remove_batch::<Doomed>(&[a1, a2, b1, b2]);
 
-        assert!(!world.is_alive(a2) && !world.is_alive(b2), "the victims should be despawned");
+        assert!(
+            !world.is_alive(a2) && !world.is_alive(b2),
+            "the victims should be despawned"
+        );
         assert!(
             world.query_entity::<&Doomed>(a1).is_none(),
             "a1 kept the component remove_batch was asked to take"
@@ -1814,7 +1975,11 @@ mod tests {
         // there to drop, and dropping it is the unsoundness.
         let e = world.spawn();
         world.add_bundle(e, (Loud("first".into()),));
-        assert_eq!(DROPS.load(Ordering::SeqCst), 0, "a first attach has nothing to drop");
+        assert_eq!(
+            DROPS.load(Ordering::SeqCst),
+            0,
+            "a first attach has nothing to drop"
+        );
         assert_eq!(read(&world, e).as_deref(), Some("first"));
 
         // ── 2. REPLACING IN PLACE. Same archetype, same row: the override path, where the slot
@@ -1825,7 +1990,11 @@ mod tests {
             1,
             "add_bundle overwrote a live component without dropping it"
         );
-        assert_eq!(read(&world, e).as_deref(), Some("second"), "the fix must not lose the write");
+        assert_eq!(
+            read(&world, e).as_deref(),
+            Some("second"),
+            "the fix must not lose the write"
+        );
 
         // ── 3. REPLACING ACROSS A MIGRATION. The bundle re-asserts `Loud` *and* adds `Tag`, so
         // the entity changes archetype: `Loud` arrives at the new row alive (copied by the
@@ -1840,7 +2009,11 @@ mod tests {
         assert_eq!(read(&world, e).as_deref(), Some("third"));
 
         world.despawn(e);
-        assert_eq!(DROPS.load(Ordering::SeqCst), 3, "the last value must be dropped by despawn");
+        assert_eq!(
+            DROPS.load(Ordering::SeqCst),
+            3,
+            "the last value must be dropped by despawn"
+        );
     }
 
     // The `BundleExt::with` composition path, which has its own copy of `write_to_archetype`
@@ -1876,7 +2049,10 @@ mod tests {
         world.add_bundle(e, (Loud("inner".into()),).with(Loud("outer".into())));
 
         assert_eq!(
-            world.query_entity::<&Loud>(e).map(|l| l.0.clone()).as_deref(),
+            world
+                .query_entity::<&Loud>(e)
+                .map(|l| l.0.clone())
+                .as_deref(),
             Some("outer"),
             "`with` documents the appended component as the one that survives"
         );
@@ -1888,7 +2064,11 @@ mod tests {
         );
 
         world.despawn(e);
-        assert_eq!(DROPS.load(Ordering::SeqCst), 1, "the surviving value is dropped by despawn");
+        assert_eq!(
+            DROPS.load(Ordering::SeqCst),
+            1,
+            "the surviving value is dropped by despawn"
+        );
     }
 
     // ── A component whose `Drop` panics, in the three places that overwrite a LIVE slot. ──
@@ -1968,7 +2148,10 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.add_bundle(e, (Payload("new".into()), Fuse("quiet")));
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         assert_eq!(
             PAYLOAD_DROPS.load(SeqCst),
@@ -1977,7 +2160,10 @@ mod tests {
              value was released by the unwind because the write never happened."
         );
         assert_eq!(
-            world.query_entity::<&Payload>(e).map(|p| p.0.clone()).as_deref(),
+            world
+                .query_entity::<&Payload>(e)
+                .map(|p| p.0.clone())
+                .as_deref(),
             Some("new"),
             "the bundle was applied before any destructor ran, so the row holds the new value"
         );
@@ -2050,7 +2236,10 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.add_bundle(e, HalfWritten(Payload("new".into()), Tail("unused".into())));
         }));
-        assert!(unwound.is_err(), "the bundle was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the bundle was supposed to panic; the fixture is wrong if not"
+        );
 
         assert_eq!(
             PAYLOAD_DROPS.load(SeqCst),
@@ -2060,12 +2249,18 @@ mod tests {
              defect"
         );
         assert_eq!(
-            world.query_entity::<&Payload>(e).map(|p| p.0.clone()).as_deref(),
+            world
+                .query_entity::<&Payload>(e)
+                .map(|p| p.0.clone())
+                .as_deref(),
             Some("new"),
             "the write reached `Payload` before giving up"
         );
         assert_eq!(
-            world.query_entity::<&Tail>(e).map(|t| t.0.clone()).as_deref(),
+            world
+                .query_entity::<&Tail>(e)
+                .map(|t| t.0.clone())
+                .as_deref(),
             Some("tail"),
             "the write never reached `Tail`, so it must still hold its original value — not a \
              hole left by a drop that happened up front"
@@ -2129,7 +2324,10 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.add_component(e, Loud("new".into()));
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         assert_eq!(
             DROPS.load(SeqCst),
@@ -2138,7 +2336,10 @@ mod tests {
              unwind because the write never happened."
         );
         assert_eq!(
-            world.query_entity::<&Loud>(e).map(|l| l.0.clone()).as_deref(),
+            world
+                .query_entity::<&Loud>(e)
+                .map(|l| l.0.clone())
+                .as_deref(),
             Some("new"),
             "the slot is refilled before the old value's `Drop` gets control"
         );
@@ -2152,7 +2353,11 @@ mod tests {
         );
 
         drop(world);
-        assert_eq!(DROPS.load(SeqCst), 2, "teardown drops the live value exactly once");
+        assert_eq!(
+            DROPS.load(SeqCst),
+            2,
+            "teardown drops the live value exactly once"
+        );
     }
 
     /// `(added, changed)` of `T`'s row for `entity`, read straight out of the column.
@@ -2212,10 +2417,17 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.insert_batch(&[a, b, c], Batched("new".into()));
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         let read = |w: &World, e: Entity| w.query_entity::<&Batched>(e).map(|v| v.0.clone());
-        assert_eq!(read(&world, a).as_deref(), Some("new"), "written before the panic");
+        assert_eq!(
+            read(&world, a).as_deref(),
+            Some("new"),
+            "written before the panic"
+        );
         assert_eq!(
             read(&world, b).as_deref(),
             Some("new"),
@@ -2228,7 +2440,11 @@ mod tests {
             "the victim's row is stamped changed (not added — it was an overwrite) before its old \
              value's `Drop` can unwind past the stamp"
         );
-        assert_eq!(tick_of::<Batched>(&world, c), (3, 3), "never reached, so never restamped");
+        assert_eq!(
+            tick_of::<Batched>(&world, c),
+            (3, 3),
+            "never reached, so never restamped"
+        );
 
         // "a"'s old value and "BOOM" itself. "c" was never touched, and the template value and
         // the clone destined for "c" are released by the unwind.
@@ -2284,7 +2500,10 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.add_component(e, SparseLoud("new".into()));
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         // The set's four arrays must still describe each other. `dense` grew by one for the
         // incoming value and the swap-remove put it back; a panic between the two would have
@@ -2294,7 +2513,10 @@ mod tests {
         assert_eq!(set.dense.len(), set.entities.len());
         for (id, &row) in set.sparse.iter().enumerate() {
             if row != u32::MAX {
-                assert!((row as usize) < set.dense.len(), "sparse[{id}] names row {row}");
+                assert!(
+                    (row as usize) < set.dense.len(),
+                    "sparse[{id}] names row {row}"
+                );
                 assert_eq!(set.entities[row as usize], id as u32);
             }
         }
@@ -2307,14 +2529,21 @@ mod tests {
              if the caller relinquishes ownership after the call instead of before it."
         );
         assert_eq!(
-            world.query_entity::<&SparseLoud>(e).map(|l| l.0.clone()).as_deref(),
+            world
+                .query_entity::<&SparseLoud>(e)
+                .map(|l| l.0.clone())
+                .as_deref(),
             Some("new"),
             "the incoming value is in the set before the old one's destructor runs"
         );
 
         let before = DROPS.load(SeqCst);
         drop(world);
-        assert_eq!(DROPS.load(SeqCst), before + 2, "teardown drops \"new\" and \"keep\"");
+        assert_eq!(
+            DROPS.load(SeqCst),
+            before + 2,
+            "teardown drops \"new\" and \"keep\""
+        );
     }
 
     // ── The world-level half of the same family: `entities` is the visibility switch. ──
@@ -2333,7 +2562,9 @@ mod tests {
         for (idx, arch) in world.archetype_index.archetypes.iter().enumerate() {
             let n = arch.entities().len();
             for t in arch.component_types() {
-                let col = arch.get_column(t).expect("column for a type the archetype has");
+                let col = arch
+                    .get_column(t)
+                    .expect("column for a type the archetype has");
                 assert_eq!(
                     col.len(),
                     n,
@@ -2381,14 +2612,20 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.despawn(victim);
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         assert_columns_match_entities(&world, "after a panicking despawn");
         // The survivor's recorded row has to be the one it actually occupies. Left where it was
         // — after the removal — the unwind stranded it naming a row the archetype no longer has,
         // which `query_entity` and `get_component_ptr` index with no bound check at all.
         let loc = world.entity_location(survivor.id());
-        assert_eq!(loc.row, 0, "the survivor's location must name the row it was moved into");
+        assert_eq!(
+            loc.row, 0,
+            "the survivor's location must name the row it was moved into"
+        );
         assert_eq!(
             world.query_entity::<&Fuse>(survivor).map(|f| f.0),
             Some("quiet"),
@@ -2440,7 +2677,10 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.remove_component::<SparseFuse>(victim);
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         // THE ASSERTION. Before the reorder, `dense` had shortened itself and the other three
         // had not: `sparse[victim]` still named a row now holding `tail`'s value, and
@@ -2453,12 +2693,21 @@ mod tests {
             if row == u32::MAX {
                 continue;
             }
-            assert!((row as usize) < set.dense.len(), "sparse[{id}] names row {row}");
-            assert_eq!(set.entities[row as usize], id as u32, "sparse[{id}] names a stranger");
+            assert!(
+                (row as usize) < set.dense.len(),
+                "sparse[{id}] names row {row}"
+            );
+            assert_eq!(
+                set.entities[row as usize], id as u32,
+                "sparse[{id}] names a stranger"
+            );
         }
         // The removal completed as far as anything can see.
         assert!(world.query_entity::<&SparseFuse>(victim).is_none());
-        assert_eq!(world.query_entity::<&SparseFuse>(tail).map(|f| f.0), Some("tail"));
+        assert_eq!(
+            world.query_entity::<&SparseFuse>(tail).map(|f| f.0),
+            Some("tail")
+        );
     }
 
     /// `World::clear_entities` over a world that has already survived one caught panic.
@@ -2506,13 +2755,24 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.despawn(victim);
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
         // The victim's own value is gone either way — its destructor ran, panic and all.
-        assert_eq!(LIVE.load(SeqCst), 2, "two values are still live at this point");
+        assert_eq!(
+            LIVE.load(SeqCst),
+            2,
+            "two values are still live at this point"
+        );
 
         world.clear_entities();
         // Every remaining value dropped exactly once. A negative wrap here is the double free.
-        assert_eq!(LIVE.load(SeqCst), 0, "clear_entities dropped a value twice, or missed one");
+        assert_eq!(
+            LIVE.load(SeqCst),
+            0,
+            "clear_entities dropped a value twice, or missed one"
+        );
         assert_columns_match_entities(&world, "after clear_entities");
     }
 
@@ -2571,7 +2831,10 @@ mod tests {
                 HalfWritten(Head(1), Tail(1)),
             ]);
         }));
-        assert!(unwound.is_err(), "the bundle was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the bundle was supposed to panic; the fixture is wrong if not"
+        );
 
         // THE ASSERTION. The row the panic interrupted was never pushed into `entities`, so the
         // archetype counts only the rows that are complete. Pushing the id first — which is what
@@ -2646,7 +2909,10 @@ mod tests {
             }
         }
         fn fuse(tag: &'static str) -> Fuse {
-            Fuse { tag, owned: tag.to_string() }
+            Fuse {
+                tag,
+                owned: tag.to_string(),
+            }
         }
 
         let mut world = World::new();
@@ -2664,7 +2930,10 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.remove_component::<Fuse>(victim);
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         // THE ASSERTION. Before the fix the victim's location still named the source archetype
         // and row 0 — the row the survivor now occupies, so reading the victim gave the survivor
@@ -2673,13 +2942,20 @@ mod tests {
         assert_columns_match_entities(&world, "after a panicking remove_component");
 
         let victim_loc = world.entity_location(victim.id());
-        assert!(victim_loc.is_valid(), "the migration completed; the victim owns a target row");
+        assert!(
+            victim_loc.is_valid(),
+            "the migration completed; the victim owns a target row"
+        );
         assert_ne!(
             victim_loc.archetype_id, source_arch,
             "the victim's location must name the archetype it migrated INTO"
         );
         assert_eq!(
-            world.archetype_index.entity_archetype.get(&victim.id()).copied(),
+            world
+                .archetype_index
+                .entity_archetype
+                .get(&victim.id())
+                .copied(),
             Some(victim_loc.archetype_id as usize),
             "the archetype map and the location table must agree about where the victim went"
         );
@@ -2690,9 +2966,14 @@ mod tests {
 
         let survivor_loc = world.entity_location(survivor.id());
         assert_eq!(survivor_loc.archetype_id, source_arch);
-        assert_eq!(survivor_loc.row, 0, "the survivor was swap-moved into the vacated row");
         assert_eq!(
-            world.query_entity::<&Fuse>(survivor).map(|f| f.owned.clone()),
+            survivor_loc.row, 0,
+            "the survivor was swap-moved into the vacated row"
+        );
+        assert_eq!(
+            world
+                .query_entity::<&Fuse>(survivor)
+                .map(|f| f.owned.clone()),
             Some("quiet".to_string()),
             "reading the survivor must give the survivor"
         );
@@ -2730,9 +3011,21 @@ mod tests {
         let mut world = World::new();
         let victim = world.spawn();
         let survivor = world.spawn();
-        world.add_component(victim, Fuse { tag: "BOOM", owned: "BOOM".to_string() });
+        world.add_component(
+            victim,
+            Fuse {
+                tag: "BOOM",
+                owned: "BOOM".to_string(),
+            },
+        );
         world.add_component(victim, Tag(1));
-        world.add_component(survivor, Fuse { tag: "quiet", owned: "quiet".to_string() });
+        world.add_component(
+            survivor,
+            Fuse {
+                tag: "quiet",
+                owned: "quiet".to_string(),
+            },
+        );
         world.add_component(survivor, Tag(2));
         let source_arch = world.entity_location(victim.id()).archetype_id;
         assert_eq!(world.entity_location(victim.id()).row, 0);
@@ -2741,15 +3034,23 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.remove_bundle::<(Fuse, Tag)>(victim);
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         assert_locations_agree(&world, "after a panicking remove_bundle");
         assert_columns_match_entities(&world, "after a panicking remove_bundle");
         assert!(world.query_entity::<&Fuse>(victim).is_none());
-        assert_eq!(world.entity_location(survivor.id()).archetype_id, source_arch);
+        assert_eq!(
+            world.entity_location(survivor.id()).archetype_id,
+            source_arch
+        );
         assert_eq!(world.entity_location(survivor.id()).row, 0);
         assert_eq!(
-            world.query_entity::<&Fuse>(survivor).map(|f| f.owned.clone()),
+            world
+                .query_entity::<&Fuse>(survivor)
+                .map(|f| f.owned.clone()),
             Some("quiet".to_string())
         );
         assert_eq!(world.query_entity::<&Tag>(survivor).map(|t| t.0), Some(2));
@@ -2784,7 +3085,13 @@ mod tests {
         let mut ids = Vec::new();
         for tag in ["BOOM", "middle", "last"] {
             let e = world.spawn();
-            world.add_component(e, Fuse { tag, owned: tag.to_string() });
+            world.add_component(
+                e,
+                Fuse {
+                    tag,
+                    owned: tag.to_string(),
+                },
+            );
             ids.push(e);
         }
         let source_arch = world.entity_location(ids[0].id()).archetype_id;
@@ -2793,7 +3100,10 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             world.remove_batch::<Fuse>(&ids);
         }));
-        assert!(unwound.is_err(), "the drop was supposed to panic; the fixture is wrong if not");
+        assert!(
+            unwound.is_err(),
+            "the drop was supposed to panic; the fixture is wrong if not"
+        );
 
         assert_locations_agree(&world, "after a panicking remove_batch");
         assert_columns_match_entities(&world, "after a panicking remove_batch");
@@ -2834,7 +3144,11 @@ mod tests {
         let stranger = world.spawn();
         world.add_component(stranger, Pos(99));
         assert_eq!(stranger.id(), e.id(), "the id is recycled");
-        assert_eq!(world.get::<Pos>(e), None, "the old handle does not read the stranger's value");
+        assert_eq!(
+            world.get::<Pos>(e),
+            None,
+            "the old handle does not read the stranger's value"
+        );
         assert_eq!(world.get::<Pos>(stranger), Some(&Pos(99)));
     }
 

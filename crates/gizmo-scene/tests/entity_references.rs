@@ -26,16 +26,26 @@ impl Component for Squad {}
 
 fn registry() -> SceneRegistry {
     let mut reg = default_scene_registry();
-    reg.register_serializable::<Squad>("Squad").expect("registered");
+    reg.register_serializable::<Squad>("Squad")
+        .expect("registered");
     reg
 }
 
 fn named(world: &World, name: &str) -> Entity {
-    world.query::<(Entity, &EntityName)>().iter().find(|(_, n)| n.0 == name).map(|(e, _)| e).unwrap_or_else(|| panic!("{name}"))
+    world
+        .query::<(Entity, &EntityName)>()
+        .iter()
+        .find(|(_, n)| n.0 == name)
+        .map(|(e, _)| e)
+        .unwrap_or_else(|| panic!("{name}"))
 }
 
 fn squad(world: &World, owner: Entity) -> Squad {
-    world.query::<&Squad>().get(owner).cloned().expect("the squad survived")
+    world
+        .query::<&Squad>()
+        .get(owner)
+        .cloned()
+        .expect("the squad survived")
 }
 
 /// A guard, a thief, two members, and an outsider the scene will not hold. The ids are shifted by
@@ -46,10 +56,23 @@ fn source() -> (World, Vec<Entity>, Entity) {
         world.spawn();
     }
     let names = ["guard", "thief", "a", "b"];
-    let ents: Vec<Entity> = names.iter().map(|n| world.spawn_bundle((EntityName::new(n),))).collect();
+    let ents: Vec<Entity> = names
+        .iter()
+        .map(|n| world.spawn_bundle((EntityName::new(n),)))
+        .collect();
     // The editor's own furniture: never saved, as a scene file is written.
-    let outsider = world.spawn_bundle((EntityName::new("outsider"), gizmo_core::component::EditorOnly));
-    world.add_component(ents[0], Squad { leader: ents[0], target: Some(ents[1]), members: vec![ents[2], ents[3], outsider] });
+    let outsider = world.spawn_bundle((
+        EntityName::new("outsider"),
+        gizmo_core::component::EditorOnly,
+    ));
+    world.add_component(
+        ents[0],
+        Squad {
+            leader: ents[0],
+            target: Some(ents[1]),
+            members: vec![ents[2], ents[3], outsider],
+        },
+    );
     (world, ents, outsider)
 }
 
@@ -70,7 +93,11 @@ fn references_survive_a_scene_file() {
     let s = squad(&loaded, guard);
     assert_eq!(
         s,
-        Squad { leader: guard, target: Some(named(&loaded, "thief")), members: vec![named(&loaded, "a"), named(&loaded, "b"), Entity::INVALID] },
+        Squad {
+            leader: guard,
+            target: Some(named(&loaded, "thief")),
+            members: vec![named(&loaded, "a"), named(&loaded, "b"), Entity::INVALID]
+        },
         "each reference names its own entity in the loaded world; the outsider was not saved"
     );
     assert_ne!(guard, ents[0], "the ids did change, which is the point");
@@ -86,7 +113,10 @@ fn references_survive_into_play() {
     let s = squad(&play, ids[&ents[0].id()]);
     assert_eq!(s.leader, ids[&ents[0].id()]);
     assert_eq!(s.target, Some(ids[&ents[1].id()]));
-    assert_eq!(s.members, vec![ids[&ents[2].id()], ids[&ents[3].id()], Entity::INVALID]);
+    assert_eq!(
+        s.members,
+        vec![ids[&ents[2].id()], ids[&ents[3].id()], Entity::INVALID]
+    );
 }
 
 /// A handle to a dead entity is not revived as whatever took its slot: a stale generation is
@@ -99,13 +129,28 @@ fn a_stale_reference_is_not_revived_by_its_slot() {
     let heir = world.spawn_bundle((EntityName::new("heir"),));
     assert_eq!(heir.id(), gone.id(), "the slot was reused");
     let keeper = world.spawn_bundle((EntityName::new("keeper"),));
-    world.add_component(keeper, Squad { leader: keeper, target: Some(gone), members: vec![heir] });
+    world.add_component(
+        keeper,
+        Squad {
+            leader: keeper,
+            target: Some(gone),
+            members: vec![heir],
+        },
+    );
     let reg = registry();
     let mut play = World::new();
     let ids = SceneData::of_entities(&world, vec![heir, keeper], &reg).instantiate(&mut play, &reg);
     let s = squad(&play, ids[&keeper.id()]);
-    assert_eq!(s.target, Some(Entity::INVALID), "the dead target stays dead");
-    assert_eq!(s.members, vec![ids[&heir.id()]], "while the heir itself is referenced as itself");
+    assert_eq!(
+        s.target,
+        Some(Entity::INVALID),
+        "the dead target stays dead"
+    );
+    assert_eq!(
+        s.members,
+        vec![ids[&heir.id()]],
+        "while the heir itself is referenced as itself"
+    );
 }
 
 /// A snapshot restore puts an entity Play despawned back on whatever now holds its id (the
@@ -123,11 +168,22 @@ fn references_survive_a_snapshot_restore() {
     let squatter = world.spawn_bundle((EntityName::new("squatter"),));
     snap.restore(&mut world, &reg, &protected);
     let thief = named(&world, "thief");
-    assert_eq!(thief, squatter, "the snapshot put the thief back on the entity holding its id");
+    assert_eq!(
+        thief, squatter,
+        "the snapshot put the thief back on the entity holding its id"
+    );
     assert!(!world.is_alive(ents[1]), "and its old handle is dead");
     let s = squad(&world, ents[0]);
-    assert_eq!(s.target, Some(thief), "the guard targets the restored thief, not its dead handle");
-    assert_eq!(s.members, vec![ents[2], ents[3], outsider], "the uncaptured outsider is still there and still named");
+    assert_eq!(
+        s.target,
+        Some(thief),
+        "the guard targets the restored thief, not its dead handle"
+    );
+    assert_eq!(
+        s.members,
+        vec![ents[2], ents[3], outsider],
+        "the uncaptured outsider is still there and still named"
+    );
 }
 
 /// A copy within the same world (`SceneData::duplicate`, the editor's `Ctrl+D`): a reference inside
@@ -141,15 +197,37 @@ fn a_copy_in_the_same_world_keeps_aiming_outside_and_points_inside_at_itself() {
     let turret = world.spawn_bundle((EntityName::new("turret"),));
     let barrel = world.spawn_bundle((EntityName::new("barrel"),));
     gizmo_core::hierarchy::HierarchyExt::add_child(&mut world, turret, barrel);
-    world.add_component(turret, Squad { leader: barrel, target: Some(player), members: vec![turret] });
+    world.add_component(
+        turret,
+        Squad {
+            leader: barrel,
+            target: Some(player),
+            members: vec![turret],
+        },
+    );
     let reg = registry();
     let copy = SceneData::duplicate(&mut world, turret, &reg).expect("copied");
     assert_ne!(copy, turret);
-    let copied_barrel = world.query::<&gizmo_core::component::Children>().get(copy).and_then(|c| c.0.first().copied()).expect("the barrel came along");
+    let copied_barrel = world
+        .query::<&gizmo_core::component::Children>()
+        .get(copy)
+        .and_then(|c| c.0.first().copied())
+        .expect("the barrel came along");
     assert_ne!(copied_barrel, barrel);
     let s = squad(&world, copy);
     assert_eq!(s.target, Some(player), "the copy aims at the same player");
-    assert_eq!(s.leader, copied_barrel, "and its own barrel, not the original's");
+    assert_eq!(
+        s.leader, copied_barrel,
+        "and its own barrel, not the original's"
+    );
     assert_eq!(s.members, vec![copy], "and names itself");
-    assert_eq!(squad(&world, turret), Squad { leader: barrel, target: Some(player), members: vec![turret] }, "the original is untouched");
+    assert_eq!(
+        squad(&world, turret),
+        Squad {
+            leader: barrel,
+            target: Some(player),
+            members: vec![turret]
+        },
+        "the original is untouched"
+    );
 }

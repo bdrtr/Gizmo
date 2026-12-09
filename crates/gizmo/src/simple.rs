@@ -1,17 +1,17 @@
-use gizmo_core::Entity;
 use crate::app::App;
+use crate::bundles::{CameraBundle, RigidBodyBundle};
 use crate::core::input::Input;
 use crate::core::world::World;
 use crate::core::Bundle;
-use crate::bundles::{RigidBodyBundle, CameraBundle};
+use crate::math::{Vec3, Vec4};
 use crate::physics::components::{Collider, Transform};
 use crate::physics::world::PhysicsWorld;
 use crate::renderer::asset::AssetManager;
 use crate::renderer::components::{Camera, Material, MeshRenderer};
 use crate::renderer::Renderer;
-use std::f32::consts::PI;
-use crate::math::{Vec3, Vec4};
 use crate::systems;
+use gizmo_core::Entity;
+use std::f32::consts::PI;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 /// The state a `SimpleApp` scene carries between frames: where the fly camera is and how fast
@@ -31,7 +31,12 @@ impl Default for SimpleSceneState {
     /// Where [`with_simple_scene`](SimpleAppExt::with_simple_scene) starts the fly camera:
     /// 2 m up, 5 m back, looking down −Z, at 15 m/s.
     fn default() -> Self {
-        Self { camera_speed: 15.0, camera_pitch: 0.0, camera_yaw: 0.0, camera_pos: Vec3::new(0.0, 2.0, 5.0) }
+        Self {
+            camera_speed: 15.0,
+            camera_pitch: 0.0,
+            camera_yaw: 0.0,
+            camera_pos: Vec3::new(0.0, 2.0, 5.0),
+        }
     }
 }
 
@@ -147,8 +152,7 @@ impl Default for LightingSettings {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[derive(Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 #[non_exhaustive]
 /// What the demo camera is doing.
 pub enum CameraState {
@@ -161,9 +165,7 @@ pub enum CameraState {
     Manual,
 }
 
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[derive(Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 #[non_exhaustive]
 /// Whether the scene is being played or edited.
 pub enum EditorState {
@@ -175,8 +177,6 @@ pub enum EditorState {
     /// Play mode, held still — the world keeps its state and nothing advances.
     Paused,
 }
-
-
 
 /// The handle a `with_simple_scene` setup closure builds its scene through.
 ///
@@ -217,11 +217,16 @@ impl<'a> SceneBuilder<'a> {
             ent,
             Transform::new(position).with_scale(Vec3::splat(half_extents)),
         );
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(Collider::box_collider(Vec3::splat(half_extents))));
+        self.world.add_bundle(
+            ent,
+            RigidBodyBundle::dynamic(10.0)
+                .with_collider(Collider::box_collider(Vec3::splat(half_extents))),
+        );
     }
 
     /// Spawns a coloured sphere with a matching sphere collider.
@@ -239,15 +244,23 @@ impl<'a> SceneBuilder<'a> {
             ent,
             Transform::new(position), // Mesh is created with exactly the given radius
         );
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(Collider::sphere(radius)));
+        self.world.add_bundle(
+            ent,
+            RigidBodyBundle::dynamic(10.0).with_collider(Collider::sphere(radius)),
+        );
     }
 
     /// Spawns a cube with the default checker texture, and returns its entity.
-    pub fn spawn_textured_cube(&mut self, position: Vec3, size: f32) -> crate::core::entity::Entity {
+    pub fn spawn_textured_cube(
+        &mut self,
+        position: Vec3,
+        size: f32,
+    ) -> crate::core::entity::Entity {
         let mesh = AssetManager::create_cube(&self.renderer.device);
         let tex = self.asset_manager.create_uv_debug_texture(
             &self.renderer.device,
@@ -258,17 +271,29 @@ impl<'a> SceneBuilder<'a> {
 
         let half_extents = size / 2.0;
         let ent = self.world.spawn();
-        self.world.add_component(ent, Transform::new(position).with_scale(Vec3::splat(half_extents)));
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world.add_component(
+            ent,
+            Transform::new(position).with_scale(Vec3::splat(half_extents)),
+        );
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(Collider::box_collider(Vec3::splat(half_extents))));
+        self.world.add_bundle(
+            ent,
+            RigidBodyBundle::dynamic(10.0)
+                .with_collider(Collider::box_collider(Vec3::splat(half_extents))),
+        );
         ent
     }
 
     /// Spawns a textured sphere, and returns its entity.
-    pub fn spawn_textured_sphere(&mut self, position: Vec3, radius: f32) -> crate::core::entity::Entity {
+    pub fn spawn_textured_sphere(
+        &mut self,
+        position: Vec3,
+        radius: f32,
+    ) -> crate::core::entity::Entity {
         let mesh = AssetManager::create_sphere(&self.renderer.device, radius, 32, 32);
         let tex = self.asset_manager.create_uv_debug_texture(
             &self.renderer.device,
@@ -279,106 +304,195 @@ impl<'a> SceneBuilder<'a> {
 
         let ent = self.world.spawn();
         self.world.add_component(ent, Transform::new(position));
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(Collider::sphere(radius)));
+        self.world.add_bundle(
+            ent,
+            RigidBodyBundle::dynamic(10.0).with_collider(Collider::sphere(radius)),
+        );
         ent
     }
 
     /// Spawns a textured cylinder, and returns its entity.
-    pub fn spawn_textured_cylinder(&mut self, position: Vec3, radius: f32, height: f32) -> crate::core::entity::Entity {
+    pub fn spawn_textured_cylinder(
+        &mut self,
+        position: Vec3,
+        radius: f32,
+        height: f32,
+    ) -> crate::core::entity::Entity {
         let mesh = AssetManager::create_cylinder(&self.renderer.device, radius, height, 32);
-        let tex = self.asset_manager.create_uv_debug_texture(&self.renderer.device, &self.renderer.queue, &self.renderer.scene.texture_bind_group_layout);
+        let tex = self.asset_manager.create_uv_debug_texture(
+            &self.renderer.device,
+            &self.renderer.queue,
+            &self.renderer.scene.texture_bind_group_layout,
+        );
         let mat = Material::new(tex).with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.6, 0.0);
         let ent = self.world.spawn();
         self.world.add_component(ent, Transform::new(position));
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
         // `Collider::cylinder` landed 2026-08-17 and this call site was not updated with it — a
         // cylinder mesh wearing a sphere rolls in every direction and rests a radius too high.
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(Collider::cylinder(radius, height / 2.0)));
+        self.world.add_bundle(
+            ent,
+            RigidBodyBundle::dynamic(10.0).with_collider(Collider::cylinder(radius, height / 2.0)),
+        );
         ent
     }
 
     /// Spawns a textured cone, and returns its entity.
-    pub fn spawn_textured_cone(&mut self, position: Vec3, radius: f32, height: f32) -> crate::core::entity::Entity {
+    pub fn spawn_textured_cone(
+        &mut self,
+        position: Vec3,
+        radius: f32,
+        height: f32,
+    ) -> crate::core::entity::Entity {
         let mesh = AssetManager::create_cone(&self.renderer.device, radius, height, 32);
-        let tex = self.asset_manager.create_uv_debug_texture(&self.renderer.device, &self.renderer.queue, &self.renderer.scene.texture_bind_group_layout);
+        let tex = self.asset_manager.create_uv_debug_texture(
+            &self.renderer.device,
+            &self.renderer.queue,
+            &self.renderer.scene.texture_bind_group_layout,
+        );
         let mat = Material::new(tex).with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.6, 0.0);
         let ent = self.world.spawn();
         self.world.add_component(ent, Transform::new(position));
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
         // The real cone, not a sphere. `create_cone`'s mesh has its base at `-height/2` and its
         // apex at `+height/2`, which is exactly `ConeShape`'s convention, so the collider is the
         // silhouette rather than something near it.
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(Collider::cone(radius, height / 2.0)));
+        self.world.add_bundle(
+            ent,
+            RigidBodyBundle::dynamic(10.0).with_collider(Collider::cone(radius, height / 2.0)),
+        );
         ent
     }
 
     /// Spawns a textured torus, and returns its entity.
-    pub fn spawn_textured_torus(&mut self, position: Vec3, radius: f32, tube_radius: f32) -> crate::core::entity::Entity {
+    pub fn spawn_textured_torus(
+        &mut self,
+        position: Vec3,
+        radius: f32,
+        tube_radius: f32,
+    ) -> crate::core::entity::Entity {
         let mesh = AssetManager::create_torus(&self.renderer.device, radius, tube_radius, 32, 16);
-        let tex = self.asset_manager.create_uv_debug_texture(&self.renderer.device, &self.renderer.queue, &self.renderer.scene.texture_bind_group_layout);
+        let tex = self.asset_manager.create_uv_debug_texture(
+            &self.renderer.device,
+            &self.renderer.queue,
+            &self.renderer.scene.texture_bind_group_layout,
+        );
         let mat = Material::new(tex).with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.6, 0.0);
         let ent = self.world.spawn();
         self.world.add_component(ent, Transform::new(position));
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(Collider::sphere(radius + tube_radius))); // approximation
+        self.world.add_bundle(
+            ent,
+            RigidBodyBundle::dynamic(10.0).with_collider(Collider::sphere(radius + tube_radius)),
+        ); // approximation
         ent
     }
 
     /// Spawns a textured capsule, and returns its entity.
-    pub fn spawn_textured_capsule(&mut self, position: Vec3, radius: f32, depth: f32) -> crate::core::entity::Entity {
+    pub fn spawn_textured_capsule(
+        &mut self,
+        position: Vec3,
+        radius: f32,
+        depth: f32,
+    ) -> crate::core::entity::Entity {
         let mesh = AssetManager::create_capsule(&self.renderer.device, radius, depth, 16, 32);
-        let tex = self.asset_manager.create_uv_debug_texture(&self.renderer.device, &self.renderer.queue, &self.renderer.scene.texture_bind_group_layout);
+        let tex = self.asset_manager.create_uv_debug_texture(
+            &self.renderer.device,
+            &self.renderer.queue,
+            &self.renderer.scene.texture_bind_group_layout,
+        );
         let mat = Material::new(tex).with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.6, 0.0);
         let ent = self.world.spawn();
         self.world.add_component(ent, Transform::new(position));
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(Collider::sphere(radius)));
+        self.world.add_bundle(
+            ent,
+            RigidBodyBundle::dynamic(10.0).with_collider(Collider::sphere(radius)),
+        );
         ent
     }
 
     /// Spawns a textured tetrahedron, and returns its entity.
-    pub fn spawn_textured_tetrahedron(&mut self, position: Vec3, size: f32) -> crate::core::entity::Entity {
+    pub fn spawn_textured_tetrahedron(
+        &mut self,
+        position: Vec3,
+        size: f32,
+    ) -> crate::core::entity::Entity {
         let mesh = AssetManager::create_tetrahedron(&self.renderer.device, size);
-        let tex = self.asset_manager.create_uv_debug_texture(&self.renderer.device, &self.renderer.queue, &self.renderer.scene.texture_bind_group_layout);
+        let tex = self.asset_manager.create_uv_debug_texture(
+            &self.renderer.device,
+            &self.renderer.queue,
+            &self.renderer.scene.texture_bind_group_layout,
+        );
         let mat = Material::new(tex).with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.6, 0.0);
         let ent = self.world.spawn();
         self.world.add_component(ent, Transform::new(position));
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(Collider::sphere(size)));
+        self.world.add_bundle(
+            ent,
+            RigidBodyBundle::dynamic(10.0).with_collider(Collider::sphere(size)),
+        );
         ent
     }
 
     /// Spawns a textured truncated cone, and returns its entity.
-    pub fn spawn_textured_conical_frustum(&mut self, position: Vec3, radius_bottom: f32, radius_top: f32, height: f32) -> crate::core::entity::Entity {
-        let mesh = AssetManager::create_conical_frustum(&self.renderer.device, radius_bottom, radius_top, height, 32);
-        let tex = self.asset_manager.create_uv_debug_texture(&self.renderer.device, &self.renderer.queue, &self.renderer.scene.texture_bind_group_layout);
+    pub fn spawn_textured_conical_frustum(
+        &mut self,
+        position: Vec3,
+        radius_bottom: f32,
+        radius_top: f32,
+        height: f32,
+    ) -> crate::core::entity::Entity {
+        let mesh = AssetManager::create_conical_frustum(
+            &self.renderer.device,
+            radius_bottom,
+            radius_top,
+            height,
+            32,
+        );
+        let tex = self.asset_manager.create_uv_debug_texture(
+            &self.renderer.device,
+            &self.renderer.queue,
+            &self.renderer.scene.texture_bind_group_layout,
+        );
         let mat = Material::new(tex).with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.6, 0.0);
         let ent = self.world.spawn();
         self.world.add_component(ent, Transform::new(position));
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(Collider::sphere(radius_bottom.max(radius_top))));
+        self.world.add_bundle(
+            ent,
+            RigidBodyBundle::dynamic(10.0)
+                .with_collider(Collider::sphere(radius_bottom.max(radius_top))),
+        );
         ent
     }
 
@@ -386,18 +500,29 @@ impl<'a> SceneBuilder<'a> {
     ///
     /// The geometry is a [`MeshData`](crate::renderer::components::MeshData), which a scene saves, and
     /// the body collides as the solid's own convex hull.
-    pub fn spawn_textured_convex_extrusion(&mut self, position: Vec3, points: &[[f32; 2]], depth: f32) -> crate::core::entity::Entity {
+    pub fn spawn_textured_convex_extrusion(
+        &mut self,
+        position: Vec3,
+        points: &[[f32; 2]],
+        depth: f32,
+    ) -> crate::core::entity::Entity {
         let mesh = crate::renderer::components::MeshData::convex_extrusion(points, depth);
         let collider = convex_extrusion_collider(points, depth);
-        let tex = self.asset_manager.create_uv_debug_texture(&self.renderer.device, &self.renderer.queue, &self.renderer.scene.texture_bind_group_layout);
+        let tex = self.asset_manager.create_uv_debug_texture(
+            &self.renderer.device,
+            &self.renderer.queue,
+            &self.renderer.scene.texture_bind_group_layout,
+        );
         let mat = Material::new(tex).with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.6, 0.0);
         let ent = self.world.spawn();
         self.world.add_component(ent, Transform::new(position));
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(collider));
+        self.world
+            .add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(collider));
         ent
     }
 
@@ -406,18 +531,34 @@ impl<'a> SceneBuilder<'a> {
     /// The geometry is a [`MeshData`](crate::renderer::components::MeshData), which a scene saves, and
     /// the body collides as its slices: one convex hull each, so the hole stays a hole. The two
     /// outlines pair point for point and must have as many points each.
-    pub fn spawn_textured_ring_extrusion(&mut self, position: Vec3, inner_points: &[[f32; 2]], outer_points: &[[f32; 2]], depth: f32) -> crate::core::entity::Entity {
-        let mesh = crate::renderer::components::MeshData::ring_extrusion(inner_points, outer_points, depth);
+    pub fn spawn_textured_ring_extrusion(
+        &mut self,
+        position: Vec3,
+        inner_points: &[[f32; 2]],
+        outer_points: &[[f32; 2]],
+        depth: f32,
+    ) -> crate::core::entity::Entity {
+        let mesh = crate::renderer::components::MeshData::ring_extrusion(
+            inner_points,
+            outer_points,
+            depth,
+        );
         let collider = ring_extrusion_collider(inner_points, outer_points, depth);
-        let tex = self.asset_manager.create_uv_debug_texture(&self.renderer.device, &self.renderer.queue, &self.renderer.scene.texture_bind_group_layout);
+        let tex = self.asset_manager.create_uv_debug_texture(
+            &self.renderer.device,
+            &self.renderer.queue,
+            &self.renderer.scene.texture_bind_group_layout,
+        );
         let mat = Material::new(tex).with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.6, 0.0);
         let ent = self.world.spawn();
         self.world.add_component(ent, Transform::new(position));
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
-        self.world.add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(collider));
+        self.world
+            .add_bundle(ent, RigidBodyBundle::dynamic(10.0).with_collider(collider));
         ent
     }
 
@@ -432,15 +573,18 @@ impl<'a> SceneBuilder<'a> {
         let mat = Material::new(tex).with_pbr(Vec4::new(0.2, 0.2, 0.2, 1.0), 0.9, 0.0);
 
         let ent = self.world.spawn();
-        self.world.add_component(
-            ent,
-            Transform::new(Vec3::new(0.0, 0.0, 0.0)),
-        );
-        self.world.add_component(ent, crate::physics::components::GlobalTransform::default());
+        self.world
+            .add_component(ent, Transform::new(Vec3::new(0.0, 0.0, 0.0)));
+        self.world
+            .add_component(ent, crate::physics::components::GlobalTransform::default());
         self.world.add_component(ent, mesh);
         self.world.add_component(ent, mat);
         self.world.add_component(ent, MeshRenderer::new());
-        self.world.add_bundle(ent, RigidBodyBundle::static_body().with_collider(Collider::plane(Vec3::new(0.0, 1.0, 0.0), 0.0)));
+        self.world.add_bundle(
+            ent,
+            RigidBodyBundle::static_body()
+                .with_collider(Collider::plane(Vec3::new(0.0, 1.0, 0.0), 0.0)),
+        );
     }
 
     /// Spawns a point light at `position`, with the demo defaults.
@@ -455,7 +599,7 @@ impl<'a> SceneBuilder<'a> {
 
         bundle.apply(self.world, light_ent);
     }
-    
+
     /// Spawns the scene's camera at `pos` looking at `look_at`, and records it in `state`.
     pub fn spawn_camera(&mut self, state: &mut SimpleSceneState, pos: Vec3, look_at: Vec3) {
         let look_dir = (look_at - pos).normalize_or_zero();
@@ -544,7 +688,10 @@ pub fn simple_scene_update(
 
     // A `PhysicsPlugin` steps physics on the fixed schedule: stepping it here as well ran it twice a
     // frame (see `PhysicsSteppedBySchedule`).
-    if world.get_resource::<crate::plugins::PhysicsSteppedBySchedule>().is_none() {
+    if world
+        .get_resource::<crate::plugins::PhysicsSteppedBySchedule>()
+        .is_none()
+    {
         SceneStepper::advance(world, dt);
     }
 
@@ -575,7 +722,9 @@ impl SceneStepper {
 
     /// Spends `dt` of frame time (at most 0.1 s of it) in the driver's whole steps.
     fn advance(world: &mut crate::core::World, dt: f32) {
-        let rate = world.get_resource::<PhysicsWorld>().map(|p| p.substep_rate());
+        let rate = world
+            .get_resource::<PhysicsWorld>()
+            .map(|p| p.substep_rate());
         let mut stepper = match world.remove_resource::<SceneStepper>() {
             Some(stepper) if stepper.rate == rate => stepper,
             _ => {
@@ -654,7 +803,11 @@ pub fn sync_transforms(world: &mut crate::core::World) {
 
 /// Runs `f`, adding its time to the world's [`FrameProfiler`](crate::core::profiler::FrameProfiler)
 /// as `name` when the world has one; costs one clock read otherwise.
-fn timed(world: &mut crate::core::World, name: &'static str, f: impl FnOnce(&mut crate::core::World)) {
+fn timed(
+    world: &mut crate::core::World,
+    name: &'static str,
+    f: impl FnOnce(&mut crate::core::World),
+) {
     let start = gizmo_core::time::Instant::now();
     f(world);
     if let Some(mut profiler) = world.get_resource_mut::<crate::core::profiler::FrameProfiler>() {
@@ -745,7 +898,11 @@ impl FixedPhysics {
     /// integer, or one already stored as seconds. Non-positive or non-finite values become 1/60.
     #[must_use]
     pub fn with_step(step: f32) -> Self {
-        let step = if step.is_finite() && step > 0.0 { step } else { 1.0 / 60.0 };
+        let step = if step.is_finite() && step > 0.0 {
+            step
+        } else {
+            1.0 / 60.0
+        };
         Self {
             step,
             max_steps: Self::DEFAULT_MAX_STEPS,
@@ -790,7 +947,11 @@ impl FixedPhysics {
     /// before each step, from where the last step left it.
     pub fn advance(&mut self, world: &mut crate::core::World, dt: f32) -> u32 {
         use crate::physics::components::KinematicTarget;
-        if world.get_resource::<crate::plugins::PhysicsSteppedBySchedule>().is_some() && !self.warned_double {
+        if world
+            .get_resource::<crate::plugins::PhysicsSteppedBySchedule>()
+            .is_some()
+            && !self.warned_double
+        {
             self.warned_double = true;
             tracing::warn!(
                 "[Physics] FixedPhysics::advance on a world a PhysicsPlugin already steps: the rigid step runs twice a frame. Use one of the two."
@@ -803,34 +964,48 @@ impl FixedPhysics {
         // Each driven body's pose now and where the caller wants it after the last step.
         let driven: Vec<(Entity, Transform, KinematicTarget)> = if steps > 1 {
             let transforms = world.query::<&Transform>();
-            world.query::<(Entity, &KinematicTarget)>().iter().filter_map(|(entity, t)| transforms.get(entity).map(|from| (entity, *from, *t))).collect()
+            world
+                .query::<(Entity, &KinematicTarget)>()
+                .iter()
+                .filter_map(|(entity, t)| transforms.get(entity).map(|from| (entity, *from, *t)))
+                .collect()
         } else {
             Vec::new()
         };
         // Each kinematic body moved outside the step since the last one: where that step left it, and
         // where it was moved to.
         let moved: Vec<(Entity, Transform, Transform)> = if steps > 1 {
-            world.get_resource::<crate::physics::world::PhysicsWorld>().map_or_else(Vec::new, |physics| {
-                let targeted = world.query::<&KinematicTarget>();
-                world
-                    .query::<(Entity, &crate::physics::RigidBody, &Transform)>()
-                    .iter()
-                    .filter(|(entity, body, _)| body.is_kinematic() && targeted.get(*entity).is_none())
-                    .filter_map(|(entity, _, now)| {
-                        let last = physics.last_pose(entity.id(), entity.generation())?;
-                        (last.position != now.position || last.rotation != now.rotation).then_some((entity, last, *now))
-                    })
-                    .collect()
-            })
+            world
+                .get_resource::<crate::physics::world::PhysicsWorld>()
+                .map_or_else(Vec::new, |physics| {
+                    let targeted = world.query::<&KinematicTarget>();
+                    world
+                        .query::<(Entity, &crate::physics::RigidBody, &Transform)>()
+                        .iter()
+                        .filter(|(entity, body, _)| {
+                            body.is_kinematic() && targeted.get(*entity).is_none()
+                        })
+                        .filter_map(|(entity, _, now)| {
+                            let last = physics.last_pose(entity.id(), entity.generation())?;
+                            (last.position != now.position || last.rotation != now.rotation)
+                                .then_some((entity, last, *now))
+                        })
+                        .collect()
+                })
         } else {
             Vec::new()
         };
         // Bodies drawn between the steps (`systems::interpolation`): the poses either side of each.
-        if world.get_resource::<crate::systems::interpolation::InterpolationHistory>().is_none() {
+        if world
+            .get_resource::<crate::systems::interpolation::InterpolationHistory>()
+            .is_none()
+        {
             world.insert_resource(crate::systems::interpolation::InterpolationHistory::default());
         }
         for step in 0..steps {
-            if let Some(mut history) = world.get_resource_mut::<crate::systems::interpolation::InterpolationHistory>() {
+            if let Some(mut history) =
+                world.get_resource_mut::<crate::systems::interpolation::InterpolationHistory>()
+            {
                 history.begin_step(world);
             }
             if !moved.is_empty() {
@@ -856,7 +1031,10 @@ impl FixedPhysics {
                         *t = if step + 1 == steps {
                             *goal
                         } else {
-                            KinematicTarget::new(from.position.lerp(goal.position, f), from.rotation.slerp(goal.rotation, f))
+                            KinematicTarget::new(
+                                from.position.lerp(goal.position, f),
+                                from.rotation.slerp(goal.rotation, f),
+                            )
                         };
                     }
                 }
@@ -877,15 +1055,21 @@ impl FixedPhysics {
                     gizmo_physics_dynamics::hit_detection_system(world, self.step);
                 });
             }
-            timed(world, "physics.step", |world| systems::cpu_physics_step_system(world, self.step));
+            timed(world, "physics.step", |world| {
+                systems::cpu_physics_step_system(world, self.step)
+            });
             timed(world, "physics.history", |world| {
-                if let Some(mut history) = world.get_resource_mut::<crate::systems::interpolation::InterpolationHistory>() {
+                if let Some(mut history) =
+                    world.get_resource_mut::<crate::systems::interpolation::InterpolationHistory>()
+                {
                     history.end_step(world);
                 }
             });
         }
         let alpha = self.accumulator / self.step;
-        if let Some(mut history) = world.get_resource_mut::<crate::systems::interpolation::InterpolationHistory>() {
+        if let Some(mut history) =
+            world.get_resource_mut::<crate::systems::interpolation::InterpolationHistory>()
+        {
             history.set_alpha(alpha);
         }
         steps
@@ -992,7 +1176,11 @@ pub struct HeadlessFrames {
 
 impl crate::app::AppLike for HeadlessFrames {
     fn parts_mut(&mut self) -> crate::app::plugin::AppParts<'_> {
-        crate::app::plugin::AppParts { world: &mut self.world, schedule: &mut self.schedule, update_schedule: &mut self.update_schedule }
+        crate::app::plugin::AppParts {
+            world: &mut self.world,
+            schedule: &mut self.schedule,
+            update_schedule: &mut self.update_schedule,
+        }
     }
 }
 
@@ -1026,12 +1214,22 @@ impl HeadlessFrames {
 
     /// Plays one frame of `dt` seconds: the plugins' fixed steps and per-frame systems, then
     /// `update`, then the deferred commands.
-    pub fn frame(&mut self, dt: f32, update: impl FnOnce(&mut World, &mut SimpleSceneState, f32, &Input)) {
+    pub fn frame(
+        &mut self,
+        dt: f32,
+        update: impl FnOnce(&mut World, &mut SimpleSceneState, f32, &Input),
+    ) {
         // What the windowed loop does before its schedules: the input as a resource for systems
         // that read it (`UiPlugin`'s do, and stop the frame without it), and the clock.
         self.world.insert_resource(self.input.clone());
         let sim_dt = crate::app::frame::advance_time(&mut self.world, dt);
-        crate::app::frame::run_fixed_and_update(&mut self.world, &mut self.schedule, &mut self.update_schedule, sim_dt, dt);
+        crate::app::frame::run_fixed_and_update(
+            &mut self.world,
+            &mut self.schedule,
+            &mut self.update_schedule,
+            sim_dt,
+            dt,
+        );
         update(&mut self.world, &mut self.state, dt, &self.input);
         self.world.apply_commands();
         // What the draw path advances once a frame and game logic waits on: tweens, typewriters,
@@ -1095,7 +1293,10 @@ impl std::fmt::Display for GpuFramesError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             GpuFramesError::NoAdapter => write!(f, "no GPU adapter"),
-            GpuFramesError::SoftwareAdapter => write!(f, "only a software GPU adapter, which measures nothing a player sees"),
+            GpuFramesError::SoftwareAdapter => write!(
+                f,
+                "only a software GPU adapter, which measures nothing a player sees"
+            ),
         }
     }
 }
@@ -1150,7 +1351,11 @@ pub struct GpuFrames {
 
 impl crate::app::AppLike for GpuFrames {
     fn parts_mut(&mut self) -> crate::app::plugin::AppParts<'_> {
-        crate::app::plugin::AppParts { world: &mut self.world, schedule: &mut self.schedule, update_schedule: &mut self.update_schedule }
+        crate::app::plugin::AppParts {
+            world: &mut self.world,
+            schedule: &mut self.schedule,
+            update_schedule: &mut self.update_schedule,
+        }
     }
 }
 
@@ -1159,7 +1364,11 @@ impl GpuFrames {
     /// builds on it, as the windowed app builds it: the world holds the window's size, the GPU's
     /// creation side (`GpuContext`) and a cvar registry before `setup` runs, and the simple
     /// scene's defaults after.
-    pub fn new(width: u32, height: u32, setup: impl FnOnce(&mut SceneBuilder, &mut SimpleSceneState)) -> Result<Self, GpuFramesError> {
+    pub fn new(
+        width: u32,
+        height: u32,
+        setup: impl FnOnce(&mut SceneBuilder, &mut SimpleSceneState),
+    ) -> Result<Self, GpuFramesError> {
         if !pollster::block_on(Renderer::headless_adapter_available()) {
             return Err(GpuFramesError::NoAdapter);
         }
@@ -1169,7 +1378,10 @@ impl GpuFrames {
         let mut renderer = pollster::block_on(Renderer::new_headless(width, height, None));
         let mut world = World::new();
         world.insert_resource(gizmo_core::cvar::CVarRegistry::new());
-        world.insert_resource(gizmo_core::window::WindowInfo { width: width as f32, height: height as f32 });
+        world.insert_resource(gizmo_core::window::WindowInfo {
+            width: width as f32,
+            height: height as f32,
+        });
         world.insert_resource(renderer.gpu_context());
         // The simple scene's defaults, as `with_simple_scene` sets them before the game's setup.
         renderer.gpu_physics = None;
@@ -1178,13 +1390,21 @@ impl GpuFrames {
         let mut state = SimpleSceneState::default();
         let mut asset_manager = AssetManager::new();
         {
-            let mut builder = SceneBuilder { world: &mut world, renderer: &mut renderer, asset_manager: &mut asset_manager };
+            let mut builder = SceneBuilder {
+                world: &mut world,
+                renderer: &mut renderer,
+                asset_manager: &mut asset_manager,
+            };
             setup(&mut builder, &mut state);
         }
         insert_scene_defaults(&mut world, asset_manager);
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("gpu-frames-target"),
-            size: wgpu::Extent3d { width: renderer.config.width, height: renderer.config.height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: renderer.config.width,
+                height: renderer.config.height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1220,16 +1440,30 @@ impl GpuFrames {
     /// systems, `update`, the deferred commands and the assets that finished loading; then the
     /// render stage's sync point and its draw, submitted and waited for. Returns how long each
     /// part took.
-    pub fn frame(&mut self, dt: f32, update: impl FnOnce(&mut World, &mut SimpleSceneState, f32, &Input)) -> GpuFrameTimes {
+    pub fn frame(
+        &mut self,
+        dt: f32,
+        update: impl FnOnce(&mut World, &mut SimpleSceneState, f32, &Input),
+    ) -> GpuFrameTimes {
         use gizmo_app::RenderStage;
         let began = std::time::Instant::now();
         self.world.insert_resource(self.input.clone());
         let sim_dt = crate::app::frame::advance_time(&mut self.world, dt);
-        crate::app::frame::run_fixed_and_update(&mut self.world, &mut self.schedule, &mut self.update_schedule, sim_dt, dt);
+        crate::app::frame::run_fixed_and_update(
+            &mut self.world,
+            &mut self.schedule,
+            &mut self.update_schedule,
+            sim_dt,
+            dt,
+        );
         update(&mut self.world, &mut self.state, dt, &self.input);
         self.world.apply_commands();
         // The assets that finished loading, as the windowed loop's `run_asset_loading`.
-        if let Some(gpu) = self.world.get_resource::<gizmo_renderer::GpuContext>().map(|g| g.clone()) {
+        if let Some(gpu) = self
+            .world
+            .get_resource::<gizmo_renderer::GpuContext>()
+            .map(|g| g.clone())
+        {
             if let Some(mut assets) = self.world.remove_resource::<AssetManager>() {
                 gpu.run_asset_loading(&mut self.world, &mut assets);
                 self.world.insert_resource(assets);
@@ -1238,17 +1472,37 @@ impl GpuFrames {
         let synced = std::time::Instant::now();
         self.stage.prepare(&mut self.world, &mut self.renderer);
         let prepared = std::time::Instant::now();
-        let mut encoder = self.renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("gpu-frames") });
-        self.stage.draw(&mut encoder, &self.view, &mut self.renderer);
-        self.renderer.queue.submit(std::iter::once(encoder.finish()));
+        let mut encoder =
+            self.renderer
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("gpu-frames"),
+                });
+        self.stage
+            .draw(&mut encoder, &self.view, &mut self.renderer);
+        self.renderer
+            .queue
+            .submit(std::iter::once(encoder.finish()));
         let recorded = std::time::Instant::now();
-        let _ = self.renderer.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = self.renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         let done = std::time::Instant::now();
         if let Some(request) = &self.screenshot {
             if let Some(path) = request.path_for(self.frames) {
-                match gizmo_renderer::capture::texture_to_png(&self.renderer.device, &self.renderer.queue, &self.target, &path) {
-                    Ok(()) => tracing::info!(path = %path.display(), frame = self.frames, "[GpuFrames] frame written"),
-                    Err(error) => tracing::error!(path = %path.display(), ?error, "[GpuFrames] the frame could not be written"),
+                match gizmo_renderer::capture::texture_to_png(
+                    &self.renderer.device,
+                    &self.renderer.queue,
+                    &self.target,
+                    &path,
+                ) {
+                    Ok(()) => {
+                        tracing::info!(path = %path.display(), frame = self.frames, "[GpuFrames] frame written")
+                    }
+                    Err(error) => {
+                        tracing::error!(path = %path.display(), ?error, "[GpuFrames] the frame could not be written")
+                    }
                 }
                 if request.exit_after && request.is_last(self.frames) {
                     self.world.insert_resource(gizmo_core::window::AppExit);
@@ -1256,12 +1510,20 @@ impl GpuFrames {
             }
         }
         self.input.begin_frame();
-        if let Some(mut profiler) = self.world.get_resource_mut::<gizmo_core::profiler::FrameProfiler>() {
+        if let Some(mut profiler) = self
+            .world
+            .get_resource_mut::<gizmo_core::profiler::FrameProfiler>()
+        {
             profiler.end_frame();
         }
         self.frames += 1;
         self.elapsed += dt;
-        GpuFrameTimes { game: synced - began, prepare: prepared - synced, record: recorded - prepared, gpu: done - recorded }
+        GpuFrameTimes {
+            game: synced - began,
+            prepare: prepared - synced,
+            record: recorded - prepared,
+            gpu: done - recorded,
+        }
     }
 
     /// The last frame drawn, read back: `width × height` pixels of 4 bytes, row after row from
@@ -1270,18 +1532,40 @@ impl GpuFrames {
     pub fn capture(&self) -> Vec<u8> {
         let (w, h) = (self.target.width(), self.target.height());
         // A copy's rows are padded to 256 bytes.
-        let padded = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let staging = self.renderer.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("gpu-frames-readback"),
             size: u64::from(padded * h),
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let mut encoder = self.renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("gpu-frames-capture") });
+        let mut encoder =
+            self.renderer
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("gpu-frames-capture"),
+                });
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &self.target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &staging, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) } },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         self.renderer.queue.submit(Some(encoder.finish()));
         let slice = staging.slice(..);
@@ -1289,12 +1573,19 @@ impl GpuFrames {
         slice.map_async(wgpu::MapMode::Read, move |v| {
             let _ = tx.send(v);
         });
-        let _ = self.renderer.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = self.renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         if !matches!(rx.recv(), Ok(Ok(()))) {
             return Vec::new();
         }
-        let data = slice.get_mapped_range().expect("a just-mapped buffer's full range is always valid");
-        data.chunks(padded as usize).flat_map(|row| row[..(w * 4) as usize].iter().copied()).collect()
+        let data = slice
+            .get_mapped_range()
+            .expect("a just-mapped buffer's full range is always valid");
+        data.chunks(padded as usize)
+            .flat_map(|row| row[..(w * 4) as usize].iter().copied())
+            .collect()
     }
 }
 
@@ -1373,8 +1664,10 @@ impl SimpleAppExt for App<SimpleSceneState> {
 /// [`MeshData::convex_extrusion`](crate::renderer::components::MeshData::convex_extrusion) draws.
 fn convex_extrusion_collider(points: &[[f32; 2]], depth: f32) -> Collider {
     let h = depth / 2.0;
-    let corners: Vec<Vec3> =
-        points.iter().flat_map(|p| [Vec3::new(p[0], -h, p[1]), Vec3::new(p[0], h, p[1])]).collect();
+    let corners: Vec<Vec3> = points
+        .iter()
+        .flat_map(|p| [Vec3::new(p[0], -h, p[1]), Vec3::new(p[0], h, p[1])])
+        .collect();
     Collider::convex_hull(&corners)
 }
 
@@ -1418,7 +1711,10 @@ mod gpu_frames_tests {
             last = run.frame(1.0 / 60.0, |_, _, _, _| {});
         }
         assert_eq!(run.frames, 3);
-        assert!(last.total() > std::time::Duration::ZERO && last.gpu > std::time::Duration::ZERO, "{last:?}");
+        assert!(
+            last.total() > std::time::Duration::ZERO && last.gpu > std::time::Duration::ZERO,
+            "{last:?}"
+        );
         let pixels = run.capture();
         assert_eq!(pixels.len(), 160 * 90 * 4);
         let at = |x: usize, y: usize| {
@@ -1426,7 +1722,10 @@ mod gpu_frames_tests {
             [pixels[i], pixels[i + 1], pixels[i + 2]]
         };
         let (middle, corner) = (at(80, 45), at(2, 2));
-        assert!(middle[0] > middle[1].saturating_add(40) && middle[0] > middle[2].saturating_add(40), "the cube is red: {middle:?}");
+        assert!(
+            middle[0] > middle[1].saturating_add(40) && middle[0] > middle[2].saturating_add(40),
+            "the cube is red: {middle:?}"
+        );
         assert_ne!(middle, corner, "the cube is not the background");
     }
 }
@@ -1457,8 +1756,14 @@ mod extrusion_collider_tests {
         let collider = convex_extrusion_collider(&square(), 0.2);
         assert!(matches!(collider.shape, ColliderShape::ConvexHull(_)));
         let aabb = collider.compute_aabb(Vec3::ZERO, Quat::IDENTITY);
-        assert!((Vec3::from(aabb.min) - Vec3::new(-0.5, -0.1, -0.5)).length() < 1e-5, "{aabb:?}");
-        assert!((Vec3::from(aabb.max) - Vec3::new(0.5, 0.1, 0.5)).length() < 1e-5, "{aabb:?}");
+        assert!(
+            (Vec3::from(aabb.min) - Vec3::new(-0.5, -0.1, -0.5)).length() < 1e-5,
+            "{aabb:?}"
+        );
+        assert!(
+            (Vec3::from(aabb.max) - Vec3::new(0.5, 0.1, 0.5)).length() < 1e-5,
+            "{aabb:?}"
+        );
     }
 
     /// **A ring collides as its slices, so its hole is a hole**: one hull per slice, together
@@ -1467,13 +1772,24 @@ mod extrusion_collider_tests {
     fn a_ring_extrusion_collides_as_its_slices() {
         let (inner, outer) = (circle(0.25, 16), circle(0.5, 16));
         let collider = ring_extrusion_collider(&inner, &outer, 0.2);
-        let ColliderShape::Compound(parts) = &collider.shape else { panic!("a ring is not one hull") };
+        let ColliderShape::Compound(parts) = &collider.shape else {
+            panic!("a ring is not one hull")
+        };
         assert_eq!(parts.len(), 16);
         let aabb = collider.compute_aabb(Vec3::ZERO, Quat::IDENTITY);
-        assert!((aabb.max.x - 0.5).abs() < 1e-5 && (aabb.min.x + 0.5).abs() < 1e-5, "{aabb:?}");
+        assert!(
+            (aabb.max.x - 0.5).abs() < 1e-5 && (aabb.min.x + 0.5).abs() < 1e-5,
+            "{aabb:?}"
+        );
         for (_, part) in parts {
-            let ColliderShape::ConvexHull(hull) = &**part else { panic!("a slice is not a hull") };
-            let nearest = hull.vertices.iter().map(|v| Vec3::new(v.x, 0.0, v.z).length()).fold(f32::MAX, f32::min);
+            let ColliderShape::ConvexHull(hull) = &**part else {
+                panic!("a slice is not a hull")
+            };
+            let nearest = hull
+                .vertices
+                .iter()
+                .map(|v| Vec3::new(v.x, 0.0, v.z).length())
+                .fold(f32::MAX, f32::min);
             assert!(nearest > 0.24, "a slice reaches into the hole: {nearest}");
         }
         // Outlines that do not pair: the outer outline's hull, not a panic.
@@ -1514,7 +1830,10 @@ mod fly_camera_tests {
         diagonal.fly_step(&input, 1.0);
 
         let (a, b) = (straight.camera_pos.length(), diagonal.camera_pos.length());
-        assert!((a - 10.0).abs() < 1e-4, "one key should travel speed × dt, got {a}");
+        assert!(
+            (a - 10.0).abs() < 1e-4,
+            "one key should travel speed × dt, got {a}"
+        );
         assert!(
             (b - a).abs() < 1e-4,
             "the diagonal travelled {b} against {a} — the 41 % bug"
@@ -1610,8 +1929,7 @@ mod fly_camera_tests {
         simple_scene_update(&mut world, &mut state, 1.0 / 60.0, &Input::new());
 
         let read = |entity: crate::core::Entity| {
-            let q = world
-                .query::<(Entity, &Transform, &Camera)>();
+            let q = world.query::<(Entity, &Transform, &Camera)>();
             q.iter()
                 .find(|(id, ..)| (*id).id() == entity.id())
                 .map(|(_, t, _)| (t.position, Camera::yaw_pitch_of(t.rotation).1))
@@ -1653,7 +1971,10 @@ mod fly_camera_tests {
 
         let mut ignored = state();
         ignored.fly_step(&input, 1.0);
-        assert_eq!(ignored.camera_yaw, 0.0, "a drag with no button must not turn the camera");
+        assert_eq!(
+            ignored.camera_yaw, 0.0,
+            "a drag with no button must not turn the camera"
+        );
 
         input.on_mouse_button_pressed(1);
         let mut looked = state();
@@ -1670,7 +1991,11 @@ mod fly_camera_tests {
         input.on_mouse_delta(0.0, -10_000.0);
         let mut s = state();
         s.fly_step(&input, 1.0);
-        assert!(s.camera_pitch < PI / 2.0, "pitch reached {}", s.camera_pitch);
+        assert!(
+            s.camera_pitch < PI / 2.0,
+            "pitch reached {}",
+            s.camera_pitch
+        );
         assert!(s.camera_pitch > PI / 2.0 - 0.2);
     }
 }
@@ -1705,10 +2030,10 @@ mod tests {
     fn test_camera_state_transitions() {
         let mut state = CameraState::default();
         assert_eq!(state, CameraState::Manual);
-        
+
         state = CameraState::Orbiting;
         assert_eq!(state, CameraState::Orbiting);
-        
+
         state = CameraState::Stationary;
         assert_eq!(state, CameraState::Stationary);
     }
@@ -1717,10 +2042,10 @@ mod tests {
     fn test_editor_state_transitions() {
         let mut state = EditorState::default();
         assert_eq!(state, EditorState::PlayMode);
-        
+
         state = EditorState::EditMode;
         assert_eq!(state, EditorState::EditMode);
-        
+
         state = EditorState::Paused;
         assert_eq!(state, EditorState::Paused);
     }
@@ -1771,23 +2096,32 @@ mod fixed_physics_tests {
     fn kinematic_target_at(hz: u32) {
         use crate::physics::components::{KinematicTarget, RigidBody, Velocity};
         let mut world = crate::core::World::new();
-        world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)).with_substep_rate(hz).expect("in range"));
+        world.insert_resource(
+            PhysicsWorld::new()
+                .with_gravity(Vec3::new(0.0, -9.81, 0.0))
+                .with_substep_rate(hz)
+                .expect("in range"),
+        );
         let mut plank = RigidBody::new_kinematic();
         plank.ccd_enabled = false;
-        let board = world
-            .spawn_bundle((
-                Transform::new(Vec3::ZERO),
-                plank,
-                Velocity::default(),
-                Collider::box_collider(Vec3::new(4.0, 0.1, 1.0)),
-                KinematicTarget::new(Vec3::ZERO, Quat::IDENTITY),
-            ))
-            ;
+        let board = world.spawn_bundle((
+            Transform::new(Vec3::ZERO),
+            plank,
+            Velocity::default(),
+            Collider::box_collider(Vec3::new(4.0, 0.1, 1.0)),
+            KinematicTarget::new(Vec3::ZERO, Quat::IDENTITY),
+        ));
         let mut body = RigidBody::new(0.2, true);
         let col = Collider::sphere(0.3);
         body.update_inertia_from_collider(&col);
-        let ball = world.spawn_bundle((Transform::new(Vec3::new(-3.0, 0.4, 0.0)), body, Velocity::default(), col));
-        let mut physics = FixedPhysics::for_world(&world.get_resource::<PhysicsWorld>().unwrap(), 1);
+        let ball = world.spawn_bundle((
+            Transform::new(Vec3::new(-3.0, 0.4, 0.0)),
+            body,
+            Velocity::default(),
+            col,
+        ));
+        let mut physics =
+            FixedPhysics::for_world(&world.get_resource::<PhysicsWorld>().unwrap(), 1);
         let frame = 1.0 / 60.0;
         // Settle, then tilt the right edge down at 0.6 rad/s: the ball's side rises.
         for _ in 0..60 {
@@ -1800,15 +2134,27 @@ mod fixed_physics_tests {
                 *t = KinematicTarget::new(Vec3::ZERO, Quat::from_rotation_z(-tilt));
             }
             physics.advance(&mut world, frame);
-            fastest_up = fastest_up.max(world.query::<&Velocity>().get(ball).map_or(0.0, |v| v.linear.y));
+            fastest_up = fastest_up.max(
+                world
+                    .query::<&Velocity>()
+                    .get(ball)
+                    .map_or(0.0, |v| v.linear.y),
+            );
         }
         let surface = 0.6 * 3.0;
         assert!(
             fastest_up < surface * 1.25,
             "{hz} Hz: a ball on a surface rising at {surface} m/s was thrown up at {fastest_up:.2} m/s"
         );
-        let at = world.query::<&Transform>().get(board).map(|t| t.rotation).unwrap();
-        assert!(at.angle_between(Quat::from_rotation_z(-tilt)) < 1e-5, "{hz} Hz: the board did not end on its target");
+        let at = world
+            .query::<&Transform>()
+            .get(board)
+            .map(|t| t.rotation)
+            .unwrap();
+        assert!(
+            at.angle_between(Quat::from_rotation_z(-tilt)) < 1e-5,
+            "{hz} Hz: the board did not end on its target"
+        );
     }
 
     /// A stall runs the ceiling and then forgets the rest instead of owing it.
@@ -1837,10 +2183,20 @@ mod fixed_physics_tests {
     /// A free-falling body in a world at `hz`, with no damping, so each substep adds exactly `g·dt`.
     fn falling_body(hz: u32) -> (crate::core::World, Entity) {
         let mut world = crate::core::World::new();
-        world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)).with_substep_rate(hz).expect("in range"));
+        world.insert_resource(
+            PhysicsWorld::new()
+                .with_gravity(Vec3::new(0.0, -9.81, 0.0))
+                .with_substep_rate(hz)
+                .expect("in range"),
+        );
         let mut body = crate::physics::RigidBody::new(1.0, true);
         body.linear_damping = 0.0;
-        let id = world.spawn_bundle((Transform::new(Vec3::new(0.0, 1000.0, 0.0)), body, crate::physics::Velocity::default(), Collider::sphere(0.5)));
+        let id = world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, 1000.0, 0.0)),
+            body,
+            crate::physics::Velocity::default(),
+            Collider::sphere(0.5),
+        ));
         (world, id)
     }
 
@@ -1853,16 +2209,33 @@ mod fixed_physics_tests {
             for k in [1, 2, 4] {
                 let (mut world, id) = falling_body(hz);
                 let substep = world.get_resource::<PhysicsWorld>().unwrap().substep_dt();
-                let mut physics = FixedPhysics::for_world(&world.get_resource::<PhysicsWorld>().unwrap(), k);
+                let mut physics =
+                    FixedPhysics::for_world(&world.get_resource::<PhysicsWorld>().unwrap(), k);
                 assert_eq!(physics.step(), k as f32 * substep);
                 let errors = crate::systems::physics::errors_during(|| {
                     let mut before = 0.0f32;
                     for step in 0..240 {
-                        assert_eq!(physics.advance(&mut world, physics.step()), 1, "{hz} Hz, k = {k}: step {step}");
-                        assert_eq!(world.get_resource::<PhysicsWorld>().unwrap().accumulator, 0.0, "{hz} Hz, k = {k}: step {step} left time in the world");
-                        let v = world.query::<&crate::physics::Velocity>().get(id).unwrap().linear.y;
+                        assert_eq!(
+                            physics.advance(&mut world, physics.step()),
+                            1,
+                            "{hz} Hz, k = {k}: step {step}"
+                        );
+                        assert_eq!(
+                            world.get_resource::<PhysicsWorld>().unwrap().accumulator,
+                            0.0,
+                            "{hz} Hz, k = {k}: step {step} left time in the world"
+                        );
+                        let v = world
+                            .query::<&crate::physics::Velocity>()
+                            .get(id)
+                            .unwrap()
+                            .linear
+                            .y;
                         let ran = (before - v) / (9.81 * substep);
-                        assert!((ran - k as f32).abs() < 0.01, "{hz} Hz: step {step} ran {ran:.3} substeps, not {k}");
+                        assert!(
+                            (ran - k as f32).abs() < 0.01,
+                            "{hz} Hz: step {step} ran {ran:.3} substeps, not {k}"
+                        );
                         before = v;
                     }
                 });
@@ -1888,10 +2261,20 @@ mod fixed_physics_tests {
         assert!(errors(120).is_empty());
         let at_100 = errors(100);
         assert_eq!(at_100.len(), 1, "{at_100:?}");
-        assert!(at_100[0].contains("FixedPhysics") && at_100[0].contains("240 Hz") && at_100[0].contains("not a whole number"), "{}", at_100[0]);
+        assert!(
+            at_100[0].contains("FixedPhysics")
+                && at_100[0].contains("240 Hz")
+                && at_100[0].contains("not a whole number"),
+            "{}",
+            at_100[0]
+        );
         let at_480 = errors(480);
         assert_eq!(at_480.len(), 1, "{at_480:?}");
-        assert!(at_480[0].contains("shorter than one substep"), "{}", at_480[0]);
+        assert!(
+            at_480[0].contains("shorter than one substep"),
+            "{}",
+            at_480[0]
+        );
     }
 
     /// **The simple scene steps physics in whole substeps, at any world rate**: a 60 fps frame is
@@ -1906,9 +2289,22 @@ mod fixed_physics_tests {
             let mut before = 0.0f32;
             for frame in 0..120 {
                 simple_scene_update(&mut world, &mut state, 1.0 / 60.0, &input);
-                assert_eq!(world.get_resource::<PhysicsWorld>().unwrap().accumulator, 0.0, "{hz} Hz: frame {frame}");
-                let v = world.query::<&crate::physics::Velocity>().get(id).unwrap().linear.y;
-                assert!(((before - v) - 9.81 / 60.0).abs() < 1e-3, "{hz} Hz: frame {frame} gained {} m/s", before - v);
+                assert_eq!(
+                    world.get_resource::<PhysicsWorld>().unwrap().accumulator,
+                    0.0,
+                    "{hz} Hz: frame {frame}"
+                );
+                let v = world
+                    .query::<&crate::physics::Velocity>()
+                    .get(id)
+                    .unwrap()
+                    .linear
+                    .y;
+                assert!(
+                    ((before - v) - 9.81 / 60.0).abs() < 1e-3,
+                    "{hz} Hz: frame {frame} gained {} m/s",
+                    before - v
+                );
                 before = v;
             }
         }
@@ -1921,10 +2317,24 @@ mod fixed_physics_tests {
     #[test]
     fn the_simple_scene_does_not_override_the_renderer_every_frame() {
         let src = include_str!("simple.rs");
-        let stage = src.split(".set_render_stage(").nth(1).and_then(|r| r.split('\n').next()).expect("the simple scene sets a render stage");
-        assert_eq!(stage.trim(), "systems::render::RenderWorld::new())", "the simple scene's stage is no longer a bare copy of the world");
-        assert!(!src.contains(concat!("renderer.gpu_particles", " = None")), "particles are switched off for every simple scene again");
-        assert!(!src.contains(concat!("renderer.gpu_fluid", " = None")), "the fluid is taken away from every simple scene again, and a FluidSimulation with it");
+        let stage = src
+            .split(".set_render_stage(")
+            .nth(1)
+            .and_then(|r| r.split('\n').next())
+            .expect("the simple scene sets a render stage");
+        assert_eq!(
+            stage.trim(),
+            "systems::render::RenderWorld::new())",
+            "the simple scene's stage is no longer a bare copy of the world"
+        );
+        assert!(
+            !src.contains(concat!("renderer.gpu_particles", " = None")),
+            "particles are switched off for every simple scene again"
+        );
+        assert!(
+            !src.contains(concat!("renderer.gpu_fluid", " = None")),
+            "the fluid is taken away from every simple scene again, and a FluidSimulation with it"
+        );
     }
 
     /// A `PhysicsWorld` the game's setup inserted survives; a world without one gets Earth's.
@@ -1933,12 +2343,20 @@ mod fixed_physics_tests {
         let mut w = crate::core::World::new();
         w.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -1.62, 0.0)));
         super::insert_scene_defaults(&mut w, AssetManager::new());
-        let g = w.get_resource::<PhysicsWorld>().map(|p| p.integrator.gravity);
-        assert_eq!(g, Some(Vec3::new(0.0, -1.62, 0.0)), "the setup's Moon gravity was replaced");
+        let g = w
+            .get_resource::<PhysicsWorld>()
+            .map(|p| p.integrator.gravity);
+        assert_eq!(
+            g,
+            Some(Vec3::new(0.0, -1.62, 0.0)),
+            "the setup's Moon gravity was replaced"
+        );
 
         let mut empty = crate::core::World::new();
         super::insert_scene_defaults(&mut empty, AssetManager::new());
-        let g = empty.get_resource::<PhysicsWorld>().map(|p| p.integrator.gravity);
+        let g = empty
+            .get_resource::<PhysicsWorld>()
+            .map(|p| p.integrator.gravity);
         assert_eq!(g, Some(Vec3::new(0.0, -9.81, 0.0)));
         assert!(empty.get_resource::<AssetManager>().is_some());
     }
@@ -1953,9 +2371,21 @@ mod fixed_physics_tests {
             .load(crate::renderer::text::synthetic::synthetic_face())
             .expect("the synthetic face parses");
         let e = w.spawn();
-        w.add_component(e, Text::pinned("a", font, 12.0, TextAnchor::TopLeft, crate::math::Vec2::ZERO));
+        w.add_component(
+            e,
+            Text::pinned(
+                "a",
+                font,
+                12.0,
+                TextAnchor::TopLeft,
+                crate::math::Vec2::ZERO,
+            ),
+        );
         assert!(super::set_text(&mut w, e, "b"));
-        assert!(!super::set_text(&mut w, e, "b"), "the same content is not a change");
+        assert!(
+            !super::set_text(&mut w, e, "b"),
+            "the same content is not a change"
+        );
         assert_eq!(w.query::<&Text>().get(e).unwrap().content, "b");
         let bare = w.spawn();
         assert!(!super::set_text(&mut w, bare, "x"));
@@ -1966,15 +2396,25 @@ mod fixed_physics_tests {
     fn a_simple_scene_has_gizmos_and_keeps_the_setups() {
         let mut w = crate::core::World::new();
         super::insert_scene_defaults(&mut w, AssetManager::new());
-        let mut g = w.get_resource_mut::<crate::renderer::Gizmos>().expect("no Gizmos: draw_line goes nowhere");
+        let mut g = w
+            .get_resource_mut::<crate::renderer::Gizmos>()
+            .expect("no Gizmos: draw_line goes nowhere");
         g.draw_line(Vec3::ZERO, Vec3::X, [1.0; 4]);
         assert_eq!(g.lines.len(), 2);
         drop(g);
 
         let mut own = crate::core::World::new();
-        own.insert_resource(crate::renderer::Gizmos { depth_test: true, ..Default::default() });
+        own.insert_resource(crate::renderer::Gizmos {
+            depth_test: true,
+            ..Default::default()
+        });
         super::insert_scene_defaults(&mut own, AssetManager::new());
-        assert!(own.get_resource::<crate::renderer::Gizmos>().unwrap().depth_test, "the setup's Gizmos was replaced");
+        assert!(
+            own.get_resource::<crate::renderer::Gizmos>()
+                .unwrap()
+                .depth_test,
+            "the setup's Gizmos was replaced"
+        );
     }
 
     /// `advance` actually moves the world: a falling body falls exactly `steps` steps' worth, and
@@ -1986,7 +2426,10 @@ mod fixed_physics_tests {
             // 256 Hz, so a 128 Hz step is two whole substeps: on the default 240 Hz it was 1.875,
             // and the steps ran one or two substeps (`FixedPhysics::advance` now says so).
             w.insert_resource(
-                PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)).with_substep_rate(256).expect("in range"),
+                PhysicsWorld::new()
+                    .with_gravity(Vec3::new(0.0, -9.81, 0.0))
+                    .with_substep_rate(256)
+                    .expect("in range"),
             );
             let e = w.spawn_bundle((
                 Transform::new(Vec3::new(0.0, 10.0, 0.0)),
@@ -1996,7 +2439,9 @@ mod fixed_physics_tests {
             ));
             (w, e)
         }
-        let y = |w: &crate::core::World, id: Entity| w.query::<&Transform>().get(id).unwrap().position.y;
+        let y = |w: &crate::core::World, id: Entity| {
+            w.query::<&Transform>().get(id).unwrap().position.y
+        };
 
         // Powers of two, so the frame times are exact in f32 and both splits owe the same steps.
         let (mut a, ida) = world_with_ball();
@@ -2009,7 +2454,11 @@ mod fixed_physics_tests {
 
         assert_eq!((steps_a, steps_b), (128, 128));
         assert!(y(&a, ida) < 9.0, "the ball fell: {}", y(&a, ida));
-        assert_eq!(y(&a, ida).to_bits(), y(&b, idb).to_bits(), "same steps, same world");
+        assert_eq!(
+            y(&a, ida).to_bits(),
+            y(&b, idb).to_bits(),
+            "same steps, same world"
+        );
     }
 
     /// A car driven by `FixedPhysics` moves under its throttle: the vehicle controller runs in
@@ -2050,9 +2499,13 @@ mod fixed_physics_tests {
             });
         }
         car.throttle_input = 1.0;
-        let id = w
-            .spawn_bundle((Transform::new(Vec3::new(0.0, 0.6, 0.0)), body, Velocity::default(), collider, car))
-            ;
+        let id = w.spawn_bundle((
+            Transform::new(Vec3::new(0.0, 0.6, 0.0)),
+            body,
+            Velocity::default(),
+            collider,
+            car,
+        ));
         let mut physics = FixedPhysics::new(120);
         for _ in 0..150 {
             physics.advance(&mut w, 1.0 / 60.0);
@@ -2080,7 +2533,10 @@ mod headless_frames_tests {
                 .push(move |w: &mut World| w.despawn(doomed));
         });
         assert_eq!(seen, Some((0.25, (0.0, 0.0))));
-        assert!(!run.world.is_alive(doomed), "the despawn the hook queued was left in the queue");
+        assert!(
+            !run.world.is_alive(doomed),
+            "the despawn the hook queued was left in the queue"
+        );
         run.frame(0.5, |_, _, _, _| {});
         assert_eq!((run.frames, run.elapsed), (2, 0.75));
     }
@@ -2088,15 +2544,28 @@ mod headless_frames_tests {
     #[test]
     fn a_headless_world_gets_the_simple_scenes_defaults_but_keeps_its_own_physics() {
         let run = HeadlessFrames::new(World::new());
-        let gravity = run.world.get_resource::<PhysicsWorld>().map(|p| p.integrator.gravity);
+        let gravity = run
+            .world
+            .get_resource::<PhysicsWorld>()
+            .map(|p| p.integrator.gravity);
         assert_eq!(gravity, Some(Vec3::new(0.0, -9.81, 0.0)));
-        assert!(run.world.get_resource::<crate::renderer::Gizmos>().is_some());
+        assert!(run
+            .world
+            .get_resource::<crate::renderer::Gizmos>()
+            .is_some());
 
         let mut world = World::new();
         world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -1.0, 0.0)));
         let run = HeadlessFrames::new(world);
-        let gravity = run.world.get_resource::<PhysicsWorld>().map(|p| p.integrator.gravity);
-        assert_eq!(gravity, Some(Vec3::new(0.0, -1.0, 0.0)), "the game's own physics world was replaced");
+        let gravity = run
+            .world
+            .get_resource::<PhysicsWorld>()
+            .map(|p| p.integrator.gravity);
+        assert_eq!(
+            gravity,
+            Some(Vec3::new(0.0, -1.0, 0.0)),
+            "the game's own physics world was replaced"
+        );
     }
 
     #[test]
@@ -2109,7 +2578,10 @@ mod headless_frames_tests {
         for _ in 0..10 {
             run.frame(1.0 / 60.0, |_, _, _, _| {});
         }
-        assert!(!run.world.is_alive(spark), "a DespawnAfter outlived its time under the plugin");
+        assert!(
+            !run.world.is_alive(spark),
+            "a DespawnAfter outlived its time under the plugin"
+        );
     }
 
     /// **A `PhysicsPlugin` on a simple scene steps physics once, not twice.** `simple_scene_update`
@@ -2140,10 +2612,10 @@ mod headless_frames_tests {
                 fn read(pings: EventReader<Ping>, mut read: ResMut<Read>) {
                     read.0.extend(pings.iter().map(|p| p.0));
                 }
-                app.add_event::<Ping>().add_event::<Ping>().insert_resource(Read::default()).add_systems(
-                    crate::core::system::Update,
-                    (send, read).chain(),
-                );
+                app.add_event::<Ping>()
+                    .add_event::<Ping>()
+                    .insert_resource(Read::default())
+                    .add_systems(crate::core::system::Update, (send, read).chain());
             }
         }
         let mut run = HeadlessFrames::new(World::new()).add_plugin(Game);
@@ -2175,11 +2647,22 @@ mod headless_frames_tests {
                     run.frame(1.0 / 60.0, |_, _, _, _| {});
                 }
             }
-            100.0 - run.world.get::<Transform>(ball).map_or(100.0, |t| t.position.y)
+            100.0
+                - run
+                    .world
+                    .get::<Transform>(ball)
+                    .map_or(100.0, |t| t.position.y)
         };
         let (hook, plugin, both) = (fallen(false, true), fallen(true, false), fallen(true, true));
-        for (name, d) in [("the hook alone", hook), ("the plugin alone", plugin), ("both", both)] {
-            assert!((d - 4.9).abs() < 0.4, "{name}: the ball fell {d:.2} m in a second, not 4.9");
+        for (name, d) in [
+            ("the hook alone", hook),
+            ("the plugin alone", plugin),
+            ("both", both),
+        ] {
+            assert!(
+                (d - 4.9).abs() < 0.4,
+                "{name}: the ball fell {d:.2} m in a second, not 4.9"
+            );
         }
     }
 
@@ -2187,10 +2670,19 @@ mod headless_frames_tests {
     fn systems_that_read_input_and_time_find_them() {
         let mut run = HeadlessFrames::new(World::new());
         run.frame(0.25, |world, _, _, _| {
-            assert!(world.get_resource::<Input>().is_some(), "no Input resource for systems");
+            assert!(
+                world.get_resource::<Input>().is_some(),
+                "no Input resource for systems"
+            );
         });
-        let time = run.world.get_resource::<crate::core::time::Time>().map(|t| t.elapsed());
-        assert!(time.is_some_and(|t| t > 0.0), "the clock did not move: {time:?}");
+        let time = run
+            .world
+            .get_resource::<crate::core::time::Time>()
+            .map(|t| t.elapsed());
+        assert!(
+            time.is_some_and(|t| t > 0.0),
+            "the clock did not move: {time:?}"
+        );
     }
 
     #[test]
@@ -2204,7 +2696,12 @@ mod headless_frames_tests {
         for _ in 0..30 {
             run.frame(1.0 / 60.0, |_, _, _, _| {});
         }
-        assert!(run.world.get_resource::<ScreenFade>().is_some_and(|f| f.is_opaque()), "a 0.2 s fade had not gone dark in 0.5 s");
+        assert!(
+            run.world
+                .get_resource::<ScreenFade>()
+                .is_some_and(|f| f.is_opaque()),
+            "a 0.2 s fade had not gone dark in 0.5 s"
+        );
     }
 
     #[test]
@@ -2214,7 +2711,9 @@ mod headless_frames_tests {
         run.input.on_key_pressed(w);
         let mut seen = Vec::new();
         for _ in 0..3 {
-            run.frame(1.0 / 60.0, |_, _, _, input| seen.push((input.is_key_just_pressed(w), input.is_key_pressed(w))));
+            run.frame(1.0 / 60.0, |_, _, _, input| {
+                seen.push((input.is_key_just_pressed(w), input.is_key_pressed(w)))
+            });
         }
         assert_eq!(seen, [(true, true), (false, true), (false, true)]);
     }
@@ -2223,15 +2722,22 @@ mod headless_frames_tests {
     fn the_headless_font_is_a_real_font() {
         let font = HeadlessFrames::font();
         let mut world = World::new();
-        let id = world
-            .spawn_bundle((crate::renderer::components::Text::pinned("puan 3", font, 22.0, crate::renderer::components::TextAnchor::TopLeft, crate::math::Vec2::ZERO),))
-            ;
+        let id = world.spawn_bundle((crate::renderer::components::Text::pinned(
+            "puan 3",
+            font,
+            22.0,
+            crate::renderer::components::TextAnchor::TopLeft,
+            crate::math::Vec2::ZERO,
+        ),));
         assert!(set_text(&mut world, id, "puan 4"));
     }
 
     #[test]
     fn the_default_scene_state_is_where_with_simple_scene_starts() {
         let s = SimpleSceneState::default();
-        assert_eq!((s.camera_speed, s.camera_pos), (15.0, Vec3::new(0.0, 2.0, 5.0)));
+        assert_eq!(
+            (s.camera_speed, s.camera_pos),
+            (15.0, Vec3::new(0.0, 2.0, 5.0))
+        );
     }
 }

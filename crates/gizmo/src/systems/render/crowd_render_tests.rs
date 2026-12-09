@@ -12,7 +12,9 @@ use crate::renderer::asset::AssetManager;
 use crate::renderer::components::{AnimationPlayer, Material, Mesh, MeshRenderer, RenderStats};
 use crate::renderer::crowd::{bake, crowd_skeleton, upload, Crowd, BAKE_FPS};
 use crate::renderer::gpu_types::Vertex;
-use crate::renderer::{AnimationClip, InterpolationMode, Keyframe, Renderer, SkeletonHierarchy, SkeletonJoint, Track};
+use crate::renderer::{
+    AnimationClip, InterpolationMode, Keyframe, Renderer, SkeletonHierarchy, SkeletonJoint, Track,
+};
 
 const SIZE: u32 = 128;
 
@@ -29,7 +31,10 @@ fn arm() -> Arc<SkeletonHierarchy> {
         bind_scale: Vec3::ONE,
     };
     Arc::new(SkeletonHierarchy {
-        joints: vec![joint("shoulder", 0, None, Vec3::ZERO, Vec3::ZERO), joint("forearm", 1, Some(0), Vec3::Y, Vec3::Y)],
+        joints: vec![
+            joint("shoulder", 0, None, Vec3::ZERO, Vec3::ZERO),
+            joint("forearm", 1, Some(0), Vec3::Y, Vec3::Y),
+        ],
         root_transform: Mat4::IDENTITY,
     })
 }
@@ -44,7 +49,10 @@ fn bend() -> AnimationClip {
             target_node: 1,
             target_node_name: Some("forearm".into()),
             interpolation: InterpolationMode::Linear,
-            keyframes: vec![Keyframe::new(0.0, Quat::IDENTITY), Keyframe::new(1.0, Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))],
+            keyframes: vec![
+                Keyframe::new(0.0, Quat::IDENTITY),
+                Keyframe::new(1.0, Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+            ],
         }],
         scales: Vec::new(),
     }
@@ -55,7 +63,16 @@ fn bend() -> AnimationClip {
 fn arm_box() -> Vec<Vertex> {
     let corners = |y0: f32, y1: f32| {
         let (x, z) = (0.25, 0.25);
-        [[-x, y0, -z], [x, y0, -z], [x, y1, -z], [-x, y1, -z], [-x, y0, z], [x, y0, z], [x, y1, z], [-x, y1, z]]
+        [
+            [-x, y0, -z],
+            [x, y0, -z],
+            [x, y1, -z],
+            [-x, y1, -z],
+            [-x, y0, z],
+            [x, y0, z],
+            [x, y1, z],
+            [-x, y1, z],
+        ]
     };
     // Each face as two triangles, counter-clockwise from outside.
     const FACES: [([usize; 4], [f32; 3]); 6] = [
@@ -71,7 +88,13 @@ fn arm_box() -> Vec<Vertex> {
         let c = corners(y0, y1);
         for (quad, normal) in FACES {
             for i in [0, 1, 2, 0, 2, 3] {
-                out.push(Vertex { position: c[quad[i]], normal, joint_indices: [joint, 0, 0, 0], joint_weights: [1.0, 0.0, 0.0, 0.0], ..Default::default() });
+                out.push(Vertex {
+                    position: c[quad[i]],
+                    normal,
+                    joint_indices: [joint, 0, 0, 0],
+                    joint_weights: [1.0, 0.0, 0.0, 0.0],
+                    ..Default::default()
+                });
             }
         }
     }
@@ -86,33 +109,63 @@ fn scene(renderer: &Renderer, crowd: bool, count: usize) -> World {
     time.update(1.0 / 60.0);
     world.insert_resource(time);
     let mut assets = AssetManager::new();
-    let tex = assets.create_white_texture(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout);
+    let tex = assets.create_white_texture(
+        &renderer.device,
+        &renderer.queue,
+        &renderer.scene.texture_bind_group_layout,
+    );
     let vertices = arm_box();
-    let mesh = Mesh::new(&renderer.device, Arc::new(renderer.create_mesh(&vertices)), &vertices, Vec3::ZERO, "crowd_test_arm".into());
+    let mesh = Mesh::new(
+        &renderer.device,
+        Arc::new(renderer.create_mesh(&vertices)),
+        &vertices,
+        Vec3::ZERO,
+        "crowd_test_arm".into(),
+    );
     let clips: Arc<[AnimationClip]> = Arc::from(vec![bend()]);
     let bake = Arc::new(upload(renderer, &bake(&arm(), &clips, BAKE_FPS)));
     // Stopped half way through the clip: both ways show the same pose, frame after frame.
-    let player = || AnimationPlayer { animations: clips.clone(), current_time: 0.5, speed: 0.0, loop_anim: true, ..Default::default() };
+    let player = || AnimationPlayer {
+        animations: clips.clone(),
+        current_time: 0.5,
+        speed: 0.0,
+        loop_anim: true,
+        ..Default::default()
+    };
     for i in 0..count {
         let at = Vec3::new(i as f32 * 1.5 - (count as f32 - 1.0) * 0.75, -1.0, -6.0);
         let body = world.spawn();
         world.add_component(body, Transform::new(at));
         world.add_component(body, GlobalTransform::default());
         world.add_component(body, mesh.clone());
-        world.add_component(body, Material::new(tex.clone()).with_pbr(Vec4::new(0.8, 0.5, 0.3, 1.0), 0.6, 0.0));
+        world.add_component(
+            body,
+            Material::new(tex.clone()).with_pbr(Vec4::new(0.8, 0.5, 0.3, 1.0), 0.6, 0.0),
+        );
         world.add_component(body, MeshRenderer::new());
         world.add_component(body, player());
         if crowd {
             // The root and its mesh are one entity here: its skeleton never posed, its mesh drawn
             // from the bake.
             world.add_component(body, crowd_skeleton(&bake, arm()));
-            world.add_component(body, Crowd { bake: bake.clone(), members: vec![body] });
+            world.add_component(
+                body,
+                Crowd {
+                    bake: bake.clone(),
+                    members: vec![body],
+                },
+            );
         } else {
             world.add_component(body, renderer.create_skeleton(arm()));
         }
     }
     world.spawn_bundle(DirectionalLightBundle::default());
-    world.spawn_bundle(CameraBundle { position: Vec3::ZERO, yaw: -std::f32::consts::FRAC_PI_2, primary: true, ..Default::default() });
+    world.spawn_bundle(CameraBundle {
+        position: Vec3::ZERO,
+        yaw: -std::f32::consts::FRAC_PI_2,
+        primary: true,
+        ..Default::default()
+    });
     world
 }
 
@@ -120,7 +173,11 @@ fn scene(renderer: &Renderer, crowd: bool, count: usize) -> World {
 fn draw(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
     let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("crowd_test_target"),
-        size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: SIZE,
+            height: SIZE,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -129,7 +186,9 @@ fn draw(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
         view_formats: renderer.output_view_formats(),
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+    let mut encoder = renderer
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
     default_render_pass(world, &mut encoder, &view, renderer);
     let staging = renderer.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("crowd_test_readback"),
@@ -138,9 +197,25 @@ fn draw(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
         mapped_at_creation: false,
     });
     encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo { texture: &target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-        wgpu::TexelCopyBufferInfo { buffer: &staging, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIZE * 4), rows_per_image: Some(SIZE) } },
-        wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+        wgpu::TexelCopyTextureInfo {
+            texture: &target,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &staging,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(SIZE * 4),
+                rows_per_image: Some(SIZE),
+            },
+        },
+        wgpu::Extent3d {
+            width: SIZE,
+            height: SIZE,
+            depth_or_array_layers: 1,
+        },
     );
     renderer.queue.submit(Some(encoder.finish()));
     let slice = staging.slice(..);
@@ -148,9 +223,14 @@ fn draw(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
     slice.map_async(wgpu::MapMode::Read, move |v| {
         let _ = tx.send(v);
     });
-    let _ = renderer.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+    let _ = renderer.device.poll(wgpu::PollType::Wait {
+        submission_index: None,
+        timeout: None,
+    });
     rx.recv().expect("mapped").expect("mapped");
-    let data = slice.get_mapped_range().expect("a just-mapped buffer's full range is always valid");
+    let data = slice
+        .get_mapped_range()
+        .expect("a just-mapped buffer's full range is always valid");
     data.to_vec()
 }
 
@@ -161,7 +241,9 @@ fn draw(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
 #[test]
 fn a_crowd_model_draws_as_it_would_live_in_one_draw() {
     let _gpu = crate::test_gpu::gpu_lock();
-    if !pollster::block_on(Renderer::headless_adapter_available()) || pollster::block_on(Renderer::headless_adapter_is_software()) {
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
         eprintln!("skipping: no usable GPU adapter");
         return;
     }
@@ -179,21 +261,39 @@ fn a_crowd_model_draws_as_it_would_live_in_one_draw() {
     };
     let live = picture(false, 0.5);
     let crowd = picture(true, 0.5);
-    let worst = live.iter().zip(&crowd).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
-    assert!(worst <= 3, "the crowd's picture differs from the live one by up to {worst} of 255");
+    let worst = live
+        .iter()
+        .zip(&crowd)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0);
+    assert!(
+        worst <= 3,
+        "the crowd's picture differs from the live one by up to {worst} of 255"
+    );
 
     // The bind pose, for contrast: the same box with its player at the clip's start.
     let straight = picture(true, 0.0);
-    let changed = straight.iter().zip(&crowd).filter(|(a, b)| a.abs_diff(**b) > 20).count();
+    let changed = straight
+        .iter()
+        .zip(&crowd)
+        .filter(|(a, b)| a.abs_diff(**b) > 20)
+        .count();
     assert!(changed > 50, "half way through the clip looks like its start: {changed} pixels differ — the test would pass with nothing bent");
 
     let mut renderer = pollster::block_on(crate::test_gpu::headless_renderer(SIZE, SIZE));
     let mut calls = |crowd: bool| {
         let mut world = scene(&renderer, crowd, 3);
         draw(&mut renderer, &mut world);
-        let stats = *world.get_resource::<RenderStats>().expect("the game path publishes RenderStats");
+        let stats = *world
+            .get_resource::<RenderStats>()
+            .expect("the game path publishes RenderStats");
         (stats.draw_calls, stats.instances)
     };
-    assert_eq!(calls(true), (1, 3), "three crowd instances of one model: one draw");
+    assert_eq!(
+        calls(true),
+        (1, 3),
+        "three crowd instances of one model: one draw"
+    );
     assert_eq!(calls(false), (3, 3), "three posed live: a draw each");
 }

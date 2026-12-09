@@ -77,11 +77,11 @@ pub mod systems;
 pub mod vehicle;
 
 // Re-export common traits and structs
-pub use character::*;
 #[cfg(feature = "ecs")]
 pub use afloat::*;
 #[cfg(feature = "ecs")]
 pub use boat::*;
+pub use character::*;
 #[cfg(feature = "ecs")]
 pub use oxygen::*;
 #[cfg(feature = "ecs")]

@@ -361,7 +361,12 @@ impl Collider {
     /// ```
     pub fn compound(parts: impl IntoIterator<Item = (Transform, Collider)>) -> Self {
         Self {
-            shape: ColliderShape::Compound(parts.into_iter().map(|(t, c)| (t, Box::new(c.shape))).collect()),
+            shape: ColliderShape::Compound(
+                parts
+                    .into_iter()
+                    .map(|(t, c)| (t, Box::new(c.shape)))
+                    .collect(),
+            ),
             ..Default::default()
         }
     }
@@ -770,17 +775,27 @@ impl Collider {
             ColliderShape::Plane(_) => f32::MAX, // Safe value instead of INFINITY for inertia calculations
             ColliderShape::ConvexHull(h) => {
                 // Tetrahedra from an interior point (the vertices' mean) to each outward face.
-                let Some(&first) = h.vertices.first() else { return 0.0 };
-                let inside = h.vertices.iter().fold(Vec3::ZERO, |sum, &v| sum + (v - first)) / h.vertices.len() as f32 + first;
+                let Some(&first) = h.vertices.first() else {
+                    return 0.0;
+                };
+                let inside = h
+                    .vertices
+                    .iter()
+                    .fold(Vec3::ZERO, |sum, &v| sum + (v - first))
+                    / h.vertices.len() as f32
+                    + first;
                 let six = h.faces.iter().fold(0.0f32, |sum, &[a, b, c]| {
-                    let corner = |i: u32| h.vertices.get(i as usize).copied().unwrap_or(inside) - inside;
+                    let corner =
+                        |i: u32| h.vertices.get(i as usize).copied().unwrap_or(inside) - inside;
                     sum + corner(a).dot(corner(b).cross(corner(c)))
                 });
                 six.abs() / 6.0
             }
-            ColliderShape::Compound(parts) => parts.iter().map(|(_, part)| Collider::from_shape((**part).clone()).volume()).sum(),
-            ColliderShape::TriMesh(_)
-            | ColliderShape::Heightfield(_) => {
+            ColliderShape::Compound(parts) => parts
+                .iter()
+                .map(|(_, part)| Collider::from_shape((**part).clone()).volume())
+                .sum(),
+            ColliderShape::TriMesh(_) | ColliderShape::Heightfield(_) => {
                 let aabb = self.compute_aabb(Vec3::ZERO, Quat::IDENTITY);
                 let e = aabb.max - aabb.min;
                 e.x * e.y * e.z * 0.5 // Approximate volume from AABB
@@ -902,7 +917,11 @@ pub enum ColliderShape {
 /// here can hold, and this is the nearest box-shaped reading of it.
 #[must_use]
 pub fn scale_along(scale: Vec3, rotation: Quat) -> Vec3 {
-    Vec3::new((scale * (rotation * Vec3::X)).length(), (scale * (rotation * Vec3::Y)).length(), (scale * (rotation * Vec3::Z)).length())
+    Vec3::new(
+        (scale * (rotation * Vec3::X)).length(),
+        (scale * (rotation * Vec3::Y)).length(),
+        (scale * (rotation * Vec3::Z)).length(),
+    )
 }
 
 impl ColliderShape {
@@ -930,7 +949,11 @@ impl ColliderShape {
                 // The inscribed sphere of a cone of base radius r and height h: r·h / (r + √(r² + h²)).
                 let (r, h) = (c.radius, 2.0 * c.half_height);
                 let slant = (r * r + h * h).sqrt();
-                if r + slant > 0.0 { r * h / (r + slant) } else { 0.0 }
+                if r + slant > 0.0 {
+                    r * h / (r + slant)
+                } else {
+                    0.0
+                }
             }
             ColliderShape::ConvexHull(hull) => {
                 let n = hull.vertices.len();
@@ -949,12 +972,25 @@ impl ColliderShape {
                     })
                     .fold(f32::INFINITY, f32::min);
                 // No face with an area: a flat hull.
-                if thinnest.is_finite() { thinnest } else { 0.0 }
+                if thinnest.is_finite() {
+                    thinnest
+                } else {
+                    0.0
+                }
             }
-            ColliderShape::Plane(_) | ColliderShape::TriMesh(_) | ColliderShape::Heightfield(_) => 0.0,
+            ColliderShape::Plane(_) | ColliderShape::TriMesh(_) | ColliderShape::Heightfield(_) => {
+                0.0
+            }
             ColliderShape::Compound(parts) => {
-                let thinnest = parts.iter().map(|(_, s)| s.half_thickness()).fold(f32::INFINITY, f32::min);
-                if thinnest.is_finite() { thinnest } else { 0.0 }
+                let thinnest = parts
+                    .iter()
+                    .map(|(_, s)| s.half_thickness())
+                    .fold(f32::INFINITY, f32::min);
+                if thinnest.is_finite() {
+                    thinnest
+                } else {
+                    0.0
+                }
             }
         }
     }
@@ -977,19 +1013,32 @@ impl ColliderShape {
         }
         let round = |radius: f32, half_height: f32| (radius * s.x.max(s.z), half_height * s.y);
         match self {
-            ColliderShape::Sphere(sphere) => ColliderShape::Sphere(SphereShape { radius: sphere.radius * s.max_element() }),
-            ColliderShape::Box(b) => ColliderShape::Box(BoxShape { half_extents: b.half_extents * s }),
+            ColliderShape::Sphere(sphere) => ColliderShape::Sphere(SphereShape {
+                radius: sphere.radius * s.max_element(),
+            }),
+            ColliderShape::Box(b) => ColliderShape::Box(BoxShape {
+                half_extents: b.half_extents * s,
+            }),
             ColliderShape::Capsule(c) => {
                 let (radius, half_height) = round(c.radius, c.half_height);
-                ColliderShape::Capsule(CapsuleShape { radius, half_height })
+                ColliderShape::Capsule(CapsuleShape {
+                    radius,
+                    half_height,
+                })
             }
             ColliderShape::Cylinder(c) => {
                 let (radius, half_height) = round(c.radius, c.half_height);
-                ColliderShape::Cylinder(CylinderShape { radius, half_height })
+                ColliderShape::Cylinder(CylinderShape {
+                    radius,
+                    half_height,
+                })
             }
             ColliderShape::Cone(c) => {
                 let (radius, half_height) = round(c.radius, c.half_height);
-                ColliderShape::Cone(ConeShape { radius, half_height })
+                ColliderShape::Cone(ConeShape {
+                    radius,
+                    half_height,
+                })
             }
             ColliderShape::Plane(plane) => {
                 // The plane through the scaled image of its closest point to the origin, with the
@@ -997,7 +1046,10 @@ impl ColliderShape {
                 let safe = s.max(Vec3::splat(1e-6));
                 let normal = (plane.normal / safe).normalize_or(plane.normal);
                 let point = plane.normal * plane.distance * s;
-                ColliderShape::Plane(PlaneShape { normal, distance: normal.dot(point) })
+                ColliderShape::Plane(PlaneShape {
+                    normal,
+                    distance: normal.dot(point),
+                })
             }
             ColliderShape::TriMesh(mesh) => {
                 let vertices = mesh.vertices.iter().map(|v| *v * s).collect();
@@ -1008,7 +1060,13 @@ impl ColliderShape {
                 Collider::convex_hull(&vertices).shape
             }
             ColliderShape::Heightfield(field) => {
-                Collider::heightfield(field.heights.to_vec(), field.rows, field.cols, field.scale * s).shape
+                Collider::heightfield(
+                    field.heights.to_vec(),
+                    field.rows,
+                    field.cols,
+                    field.scale * s,
+                )
+                .shape
             }
             ColliderShape::Compound(parts) => ColliderShape::Compound(
                 parts
@@ -1203,7 +1261,9 @@ impl TriMeshShape {
     /// What edge `edge` (opposite corner `edge`) of triangle `tri` is — one of the `EDGE_*`
     /// values.
     pub fn edge_kind(&self, tri: usize, edge: usize) -> u8 {
-        self.ridges.get(tri).map_or(Self::EDGE_FLAT, |f| (f >> (2 * edge)) & 3)
+        self.ridges
+            .get(tri)
+            .map_or(Self::EDGE_FLAT, |f| (f >> (2 * edge)) & 3)
     }
 }
 
@@ -1213,31 +1273,51 @@ fn mesh_ridges(vertices: &[Vec3], indices: &[u32]) -> Vec<u8> {
     let corner = |t: usize, k: usize| vertices.get(indices[t * 3 + k] as usize).copied();
     let key = |v: Vec3| [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()];
     // Each edge, by its two corners' positions in a fixed order, to the triangles that have it.
-    let mut edges: std::collections::HashMap<([u32; 3], [u32; 3]), Vec<(usize, usize)>> = std::collections::HashMap::new();
+    let mut edges: std::collections::HashMap<([u32; 3], [u32; 3]), Vec<(usize, usize)>> =
+        std::collections::HashMap::new();
     for t in 0..tris {
-        let (Some(a), Some(b), Some(c)) = (corner(t, 0), corner(t, 1), corner(t, 2)) else { continue };
+        let (Some(a), Some(b), Some(c)) = (corner(t, 0), corner(t, 1), corner(t, 2)) else {
+            continue;
+        };
         for (edge, (p, q)) in [(b, c), (c, a), (a, b)].into_iter().enumerate() {
             let (kp, kq) = (key(p), key(q));
-            edges.entry(if kp <= kq { (kp, kq) } else { (kq, kp) }).or_default().push((t, edge));
+            edges
+                .entry(if kp <= kq { (kp, kq) } else { (kq, kp) })
+                .or_default()
+                .push((t, edge));
         }
     }
     let cos_fold = 5f32.to_radians().cos();
     let mut out = vec![0u8; tris];
     for owners in edges.values() {
-        let &[(t, e), (u, f)] = owners.as_slice() else { continue };
+        let &[(t, e), (u, f)] = owners.as_slice() else {
+            continue;
+        };
         for ((me, my_edge), (other, other_edge)) in [((t, e), (u, f)), ((u, f), (t, e))] {
-            let (Some(a), Some(b), Some(c)) = (corner(me, 0), corner(me, 1), corner(me, 2)) else { continue };
-            let Some(n) = (b - a).cross(c - a).try_normalize() else { continue };
-            let Some(across) = corner(other, other_edge) else { continue };
+            let (Some(a), Some(b), Some(c)) = (corner(me, 0), corner(me, 1), corner(me, 2)) else {
+                continue;
+            };
+            let Some(n) = (b - a).cross(c - a).try_normalize() else {
+                continue;
+            };
+            let Some(across) = corner(other, other_edge) else {
+                continue;
+            };
             let start = [a, b, c][(my_edge + 1) % 3];
             let end = [a, b, c][(my_edge + 2) % 3];
-            let Some(m) = (end - start).cross(across - start).try_normalize() else { continue };
+            let Some(m) = (end - start).cross(across - start).try_normalize() else {
+                continue;
+            };
             let m = if m.dot(n) < 0.0 { -m } else { m };
             if n.dot(m) >= cos_fold {
                 continue;
             }
             let side = n.dot(across - start);
-            let kind = if side < 0.0 { TriMeshShape::EDGE_RIDGE_FRONT } else { TriMeshShape::EDGE_RIDGE_BACK };
+            let kind = if side < 0.0 {
+                TriMeshShape::EDGE_RIDGE_FRONT
+            } else {
+                TriMeshShape::EDGE_RIDGE_BACK
+            };
             out[me] |= kind << (2 * my_edge);
         }
     }
@@ -1545,19 +1625,34 @@ mod tests {
         let half = Vec3::new(2.0, 0.05, 1.0);
         assert_eq!(Collider::box_collider(half).shape.half_thickness(), 0.05);
         let corners: Vec<Vec3> = (0..8)
-            .map(|k| Vec3::new(if k & 1 == 0 { -half.x } else { half.x }, if k & 2 == 0 { -half.y } else { half.y }, if k & 4 == 0 { -half.z } else { half.z }))
+            .map(|k| {
+                Vec3::new(
+                    if k & 1 == 0 { -half.x } else { half.x },
+                    if k & 2 == 0 { -half.y } else { half.y },
+                    if k & 4 == 0 { -half.z } else { half.z },
+                )
+            })
             .collect();
         let hull = Collider::convex_hull(&corners).shape.half_thickness();
         assert!(hull <= 0.05 + 1e-6 && hull > 0.049, "a box's hull: {hull}");
         let cone = Collider::cone(0.5, 1.0).shape.half_thickness();
         assert!(cone > 0.0 && cone <= 0.5 && cone <= 1.0, "a cone: {cone}");
         // Inscribed in a cone of base radius 0.5 and height 2: 0.5·2 / (0.5 + √4.25).
-        assert!((cone - 1.0 / (0.5 + 4.25f32.sqrt())).abs() < 1e-5, "a cone: {cone}");
+        assert!(
+            (cone - 1.0 / (0.5 + 4.25f32.sqrt())).abs() < 1e-5,
+            "a cone: {cone}"
+        );
         assert_eq!(Collider::capsule(0.2, 3.0).shape.half_thickness(), 0.2);
         assert_eq!(Collider::cylinder(0.4, 0.1).shape.half_thickness(), 0.1);
         let wall = Collider::compound(vec![
-            (crate::components::Transform::new(Vec3::ZERO), Collider::box_collider(Vec3::new(1.0, 1.0, 1.0))),
-            (crate::components::Transform::new(Vec3::X * 3.0), Collider::box_collider(Vec3::new(1.0, 0.02, 1.0))),
+            (
+                crate::components::Transform::new(Vec3::ZERO),
+                Collider::box_collider(Vec3::new(1.0, 1.0, 1.0)),
+            ),
+            (
+                crate::components::Transform::new(Vec3::X * 3.0),
+                Collider::box_collider(Vec3::new(1.0, 0.02, 1.0)),
+            ),
         ]);
         assert_eq!(wall.shape.half_thickness(), 0.02);
     }
@@ -1568,32 +1663,81 @@ mod tests {
     #[test]
     fn a_scaled_shape_is_the_shape_its_scale_makes() {
         let aabb = |shape: ColliderShape| {
-            let c = Collider { shape, ..Collider::sphere(1.0) };
+            let c = Collider {
+                shape,
+                ..Collider::sphere(1.0)
+            };
             let b = c.compute_aabb(Vec3::ZERO, Quat::IDENTITY);
             (Vec3::from(b.min), Vec3::from(b.max))
         };
         let s = Vec3::new(2.0, 3.0, 0.5);
         let close = |a: Vec3, b: Vec3| (a - b).length() < 1e-4;
-        let (_, max) = aabb(Collider::box_collider(Vec3::new(1.0, 1.0, 2.0)).shape.scaled(s));
+        let (_, max) = aabb(
+            Collider::box_collider(Vec3::new(1.0, 1.0, 2.0))
+                .shape
+                .scaled(s),
+        );
         assert!(close(max, Vec3::new(2.0, 3.0, 1.0)), "box: {max:?}");
-        let (_, max) = aabb(Collider::convex_hull(&[Vec3::new(-1.0, -1.0, -1.0), Vec3::new(1.0, -1.0, -1.0), Vec3::new(0.0, 1.0, -1.0), Vec3::new(0.0, 0.0, 1.0)]).shape.scaled(s));
+        let (_, max) = aabb(
+            Collider::convex_hull(&[
+                Vec3::new(-1.0, -1.0, -1.0),
+                Vec3::new(1.0, -1.0, -1.0),
+                Vec3::new(0.0, 1.0, -1.0),
+                Vec3::new(0.0, 0.0, 1.0),
+            ])
+            .shape
+            .scaled(s),
+        );
         assert!(close(max, Vec3::new(2.0, 3.0, 0.5)), "hull: {max:?}");
-        let ColliderShape::Sphere(sp) = Collider::sphere(1.0).shape.scaled(s) else { panic!() };
+        let ColliderShape::Sphere(sp) = Collider::sphere(1.0).shape.scaled(s) else {
+            panic!()
+        };
         assert_eq!(sp.radius, 3.0, "a sphere by its largest");
-        let ColliderShape::Capsule(c) = Collider::capsule(1.0, 2.0).shape.scaled(s) else { panic!() };
-        assert_eq!((c.radius, c.half_height), (2.0, 6.0), "a capsule: radius across, height along");
-        let ColliderShape::Plane(pl) = Collider::plane(Vec3::Y, 1.0).shape.scaled(s) else { panic!() };
-        assert!(close(pl.normal, Vec3::Y) && (pl.distance - 3.0).abs() < 1e-5, "a floor plane at y = 1 goes to y = 3: {pl:?}");
+        let ColliderShape::Capsule(c) = Collider::capsule(1.0, 2.0).shape.scaled(s) else {
+            panic!()
+        };
+        assert_eq!(
+            (c.radius, c.half_height),
+            (2.0, 6.0),
+            "a capsule: radius across, height along"
+        );
+        let ColliderShape::Plane(pl) = Collider::plane(Vec3::Y, 1.0).shape.scaled(s) else {
+            panic!()
+        };
+        assert!(
+            close(pl.normal, Vec3::Y) && (pl.distance - 3.0).abs() < 1e-5,
+            "a floor plane at y = 1 goes to y = 3: {pl:?}"
+        );
         // A box turned a quarter about Y in a compound: its X is the outer Z, so it takes 0.5 there.
-        let turned = Transform::new(Vec3::new(1.0, 0.0, 0.0)).with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
-        let compound = ColliderShape::Compound(vec![(turned, Box::new(Collider::box_collider(Vec3::new(1.0, 1.0, 1.0)).shape))]);
-        let ColliderShape::Compound(parts) = compound.scaled(s) else { panic!() };
-        assert!(close(parts[0].0.position, Vec3::new(2.0, 0.0, 0.0)), "placed: {:?}", parts[0].0.position);
-        let ColliderShape::Box(b) = &*parts[0].1 else { panic!() };
-        assert!(close(b.half_extents, Vec3::new(0.5, 3.0, 2.0)), "turned with it: {:?}", b.half_extents);
+        let turned = Transform::new(Vec3::new(1.0, 0.0, 0.0))
+            .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
+        let compound = ColliderShape::Compound(vec![(
+            turned,
+            Box::new(Collider::box_collider(Vec3::new(1.0, 1.0, 1.0)).shape),
+        )]);
+        let ColliderShape::Compound(parts) = compound.scaled(s) else {
+            panic!()
+        };
+        assert!(
+            close(parts[0].0.position, Vec3::new(2.0, 0.0, 0.0)),
+            "placed: {:?}",
+            parts[0].0.position
+        );
+        let ColliderShape::Box(b) = &*parts[0].1 else {
+            panic!()
+        };
+        assert!(
+            close(b.half_extents, Vec3::new(0.5, 3.0, 2.0)),
+            "turned with it: {:?}",
+            b.half_extents
+        );
         let plain = Collider::box_collider(Vec3::ONE).shape;
         assert_eq!(plain.scaled(Vec3::ONE), plain);
-        assert_eq!(plain.scaled(Vec3::new(-1.0, 1.0, -1.0)), plain, "a mirror is the same shape");
+        assert_eq!(
+            plain.scaled(Vec3::new(-1.0, 1.0, -1.0)),
+            plain,
+            "a mirror is the same shape"
+        );
     }
 
     /// The cylinder's bound is the shape's, not the capsule's with a smaller radius. An upright
@@ -1604,9 +1748,17 @@ mod tests {
     fn an_upright_cylinders_bound_does_not_include_a_cap() {
         let c = Collider::cylinder(0.35, 0.125);
         let aabb = c.compute_aabb(Vec3::ZERO, Quat::IDENTITY);
-        assert!((aabb.max.y - 0.125).abs() < 1e-6, "top at half_height, got {}", aabb.max.y);
+        assert!(
+            (aabb.max.y - 0.125).abs() < 1e-6,
+            "top at half_height, got {}",
+            aabb.max.y
+        );
         assert!((aabb.min.y + 0.125).abs() < 1e-6, "bottom at -half_height");
-        assert!((aabb.max.x - 0.35).abs() < 1e-6, "radius across, got {}", aabb.max.x);
+        assert!(
+            (aabb.max.x - 0.35).abs() < 1e-6,
+            "radius across, got {}",
+            aabb.max.x
+        );
     }
 
     /// Laid on its side the roles swap exactly — that is the wheel orientation, so it is the one
@@ -1619,9 +1771,21 @@ mod tests {
         // 1e-3, not 1e-6: with the axis on a world axis the radial term is a square root at
         // zero, so the quaternion's rounding shows up amplified — always outwards. See the
         // note on `compute_aabb`.
-        assert!((aabb.max.x - 0.125).abs() < 1e-3, "half_height along X, got {}", aabb.max.x);
-        assert!((aabb.max.y - 0.35).abs() < 1e-3, "radius along Y, got {}", aabb.max.y);
-        assert!((aabb.max.z - 0.35).abs() < 1e-3, "radius along Z, got {}", aabb.max.z);
+        assert!(
+            (aabb.max.x - 0.125).abs() < 1e-3,
+            "half_height along X, got {}",
+            aabb.max.x
+        );
+        assert!(
+            (aabb.max.y - 0.35).abs() < 1e-3,
+            "radius along Y, got {}",
+            aabb.max.y
+        );
+        assert!(
+            (aabb.max.z - 0.35).abs() < 1e-3,
+            "radius along Z, got {}",
+            aabb.max.z
+        );
         assert!(aabb.max.x >= 0.125, "and it errs outwards, never inwards");
     }
 
@@ -1645,7 +1809,12 @@ mod tests {
         {
             let aabb = collider.compute_aabb(position, rotation);
             for dir in [
-                Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z,
+                Vec3::X,
+                -Vec3::X,
+                Vec3::Y,
+                -Vec3::Y,
+                Vec3::Z,
+                -Vec3::Z,
                 Vec3::new(1.0, 1.0, 1.0).normalize(),
                 Vec3::new(-1.0, 0.4, 0.7).normalize(),
                 Vec3::new(0.2, -1.0, 0.3).normalize(),
@@ -1749,7 +1918,6 @@ mod tests {
         assert!((c.extents_y() - 1.5).abs() < 1e-6);
     }
 
-
     const EPS: f32 = 1e-4;
 
     #[test]
@@ -1772,8 +1940,16 @@ mod tests {
         let a = c.compute_aabb(Vec3::ZERO, rot);
         let he = Vec3::from(a.half_extents());
         // 45° about Z: the X/Y half-extents grow to √2; Z is unaffected.
-        assert!((he.x - std::f32::consts::SQRT_2).abs() < 1e-3, "x he {}", he.x);
-        assert!((he.y - std::f32::consts::SQRT_2).abs() < 1e-3, "y he {}", he.y);
+        assert!(
+            (he.x - std::f32::consts::SQRT_2).abs() < 1e-3,
+            "x he {}",
+            he.x
+        );
+        assert!(
+            (he.y - std::f32::consts::SQRT_2).abs() < 1e-3,
+            "y he {}",
+            he.y
+        );
         assert!((he.z - 1.0).abs() < 1e-3, "z he {}", he.z);
         // Still centred on the origin (symmetric corners).
         assert!(Vec3::from(a.center()).length() < EPS);
@@ -1795,10 +1971,16 @@ mod tests {
         assert!((up - Vec3::new(0.5, 2.5, 0.5)).length() < 1e-3, "{up:?}");
         // Rotated 90° about Z → the capsule axis now lies along X.
         let side = Vec3::from(
-            c.compute_aabb(Vec3::ZERO, Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
-                .half_extents(),
+            c.compute_aabb(
+                Vec3::ZERO,
+                Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+            )
+            .half_extents(),
         );
-        assert!((side - Vec3::new(2.5, 0.5, 0.5)).length() < 1e-3, "{side:?}");
+        assert!(
+            (side - Vec3::new(2.5, 0.5, 0.5)).length() < 1e-3,
+            "{side:?}"
+        );
     }
 
     #[test]
@@ -1818,7 +2000,10 @@ mod tests {
         assert!((Vec3::from(a.half_extents()) - Vec3::splat(1.0)).length() < 1e-3);
 
         // A 90° parent rotation about Z carries the offset from +X to +Y.
-        let ar = c.compute_aabb(Vec3::ZERO, Quat::from_rotation_z(std::f32::consts::FRAC_PI_2));
+        let ar = c.compute_aabb(
+            Vec3::ZERO,
+            Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+        );
         assert!(
             (Vec3::from(ar.center()) - Vec3::new(0.0, 5.0, 0.0)).length() < 1e-3,
             "offset must rotate with the compound, got {:?}",
@@ -1846,17 +2031,31 @@ mod tests {
     fn a_hulls_and_a_compounds_volume_is_their_own() {
         let corners: Vec<Vec3> = [-1.0f32, 1.0]
             .iter()
-            .flat_map(|&x| [-1.0f32, 1.0].iter().flat_map(move |&y| [-1.0f32, 1.0].iter().map(move |&z| Vec3::new(x, y, z))))
+            .flat_map(|&x| {
+                [-1.0f32, 1.0]
+                    .iter()
+                    .flat_map(move |&y| [-1.0f32, 1.0].iter().map(move |&z| Vec3::new(x, y, z)))
+            })
             .collect();
         let cube = Collider::convex_hull(&corners).volume();
         assert!((cube - 8.0).abs() < 1e-4, "a cube's hull: {cube}");
         let tetra = Collider::convex_hull(&[Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z]).volume();
-        assert!((tetra - 1.0 / 6.0).abs() < 1e-5, "a corner tetrahedron's hull: {tetra}");
-        let flat = Collider::convex_hull(&[Vec3::ZERO, Vec3::X, Vec3::Z, Vec3::new(1.0, 0.0, 1.0)]).volume();
+        assert!(
+            (tetra - 1.0 / 6.0).abs() < 1e-5,
+            "a corner tetrahedron's hull: {tetra}"
+        );
+        let flat = Collider::convex_hull(&[Vec3::ZERO, Vec3::X, Vec3::Z, Vec3::new(1.0, 0.0, 1.0)])
+            .volume();
         assert_eq!(flat, 0.0, "a flat hull has none");
         let two = Collider::compound(vec![
-            (Transform::new(Vec3::new(-3.0, 0.0, 0.0)), Collider::box_collider(Vec3::ONE)),
-            (Transform::new(Vec3::new(3.0, 0.0, 0.0)), Collider::box_collider(Vec3::ONE)),
+            (
+                Transform::new(Vec3::new(-3.0, 0.0, 0.0)),
+                Collider::box_collider(Vec3::ONE),
+            ),
+            (
+                Transform::new(Vec3::new(3.0, 0.0, 0.0)),
+                Collider::box_collider(Vec3::ONE),
+            ),
         ])
         .volume();
         assert!((two - 16.0).abs() < 1e-4, "two 8 m³ boxes, apart: {two}");
@@ -1875,7 +2074,9 @@ mod tests {
     fn collider_material_shortcuts_clamp() {
         // with_restitution clamps to [0,1]; with_friction clamps to >= 0 and mirrors
         // static == dynamic.
-        let c = Collider::sphere(1.0).with_restitution(1.5).with_friction(-2.0);
+        let c = Collider::sphere(1.0)
+            .with_restitution(1.5)
+            .with_friction(-2.0);
         assert_eq!(c.material.restitution, 1.0);
         assert_eq!(c.material.static_friction, 0.0);
         assert_eq!(c.material.dynamic_friction, 0.0);
@@ -1902,13 +2103,18 @@ mod tests {
             i.extend([b, b + 1, b + 2, b, b + 2, b + 3]);
         }
         let c = Collider::trimesh(v.clone(), i.clone());
-        let ColliderShape::TriMesh(tm) = &c.shape else { panic!("not a trimesh") };
+        let ColliderShape::TriMesh(tm) = &c.shape else {
+            panic!("not a trimesh")
+        };
         assert!(!tm.bvh.nodes.is_empty(), "the tree was built");
         assert_eq!(tm.vertices.len(), v.len());
         assert_eq!(tm.indices.len(), i.len());
         // Every triangle the tree addresses resolves through the indices it kept.
         let mut tris = Vec::new();
-        tm.bvh.query_aabb(gizmo_math::Aabb::new(Vec3::splat(-100.0), Vec3::splat(100.0)), &mut tris);
+        tm.bvh.query_aabb(
+            gizmo_math::Aabb::new(Vec3::splat(-100.0), Vec3::splat(100.0)),
+            &mut tris,
+        );
         assert_eq!(tris.len(), 4, "all four triangles are reachable");
         for t in tris {
             for k in 0..3 {
@@ -1923,8 +2129,13 @@ mod tests {
     fn a_broken_trimesh_degrades_to_an_empty_tree() {
         let v = vec![Vec3::ZERO, Vec3::X, Vec3::Y];
         let c = Collider::trimesh(v, vec![0, 1, 9]); // 9 is past the end
-        let ColliderShape::TriMesh(tm) = &c.shape else { panic!("not a trimesh") };
-        assert!(tm.bvh.nodes.is_empty(), "a failed build leaves an empty tree, not a bad one");
+        let ColliderShape::TriMesh(tm) = &c.shape else {
+            panic!("not a trimesh")
+        };
+        assert!(
+            tm.bvh.nodes.is_empty(),
+            "a failed build leaves an empty tree, not a bad one"
+        );
     }
 
     #[test]
@@ -2068,8 +2279,12 @@ mod trimesh_aabb_tests {
     #[test]
     fn the_cost_no_longer_scales_with_the_mesh() {
         let build = |n: u32| {
-            let v: Vec<Vec3> = (0..n).map(|k| Vec3::new(k as f32, (k % 7) as f32, (k % 13) as f32)).collect();
-            let i: Vec<u32> = (0..n.saturating_sub(2)).flat_map(|k| [k, k + 1, k + 2]).collect();
+            let v: Vec<Vec3> = (0..n)
+                .map(|k| Vec3::new(k as f32, (k % 7) as f32, (k % 13) as f32))
+                .collect();
+            let i: Vec<u32> = (0..n.saturating_sub(2))
+                .flat_map(|k| [k, k + 1, k + 2])
+                .collect();
             Collider::trimesh(v, i)
         };
         let small = build(64);

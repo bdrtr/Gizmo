@@ -49,7 +49,10 @@ impl InputBuffer {
         // değiştirmeden en az 1 kapasiteye normalize ediyoruz (RollbackSession
         // içindeki .max(64) deseniyle tutarlı; başarı yolu etkilenmez).
         if capacity == 0 {
-            tracing::warn!(player_id, "InputBuffer kapasitesi 0 verildi, 1'e normalize edildi (çağıran hatası)");
+            tracing::warn!(
+                player_id,
+                "InputBuffer kapasitesi 0 verildi, 1'e normalize edildi (çağıran hatası)"
+            );
         }
         let capacity = capacity.max(1);
         Self {
@@ -64,7 +67,7 @@ impl InputBuffer {
     pub fn insert(&mut self, input: PlayerInput) {
         let index = (input.tick as usize) % self.capacity;
         self.buffer[index] = Some(input);
-        
+
         // Uzak oyuncudan veri geldikçe confirmed_tick güncellenir.
         if input.tick > self.last_confirmed_tick {
             self.last_confirmed_tick = input.tick;
@@ -75,7 +78,7 @@ impl InputBuffer {
     /// predicts by returning the most recent known input.
     pub fn get_or_predict(&self, tick: u64) -> PlayerInput {
         let index = (tick as usize) % self.capacity;
-        
+
         if let Some(input) = &self.buffer[index] {
             if input.tick == tick {
                 return *input; // Orijinal gerçek girdi var
@@ -87,7 +90,7 @@ impl InputBuffer {
         // en son doğrulanmış girdi kopyalanır.
         let mut predicted = PlayerInput::empty(tick);
         let last_idx = (self.last_confirmed_tick as usize) % self.capacity;
-        
+
         if let Some(last_input) = &self.buffer[last_idx] {
             if last_input.tick == self.last_confirmed_tick {
                 predicted.buttons = last_input.buttons;
@@ -95,7 +98,7 @@ impl InputBuffer {
                 predicted.joystick_y = last_input.joystick_y;
             }
         }
-        
+
         predicted
     }
 }
@@ -131,7 +134,10 @@ mod tests {
         b.insert(input(10, 0b101));
         let got = b.get_or_predict(10);
         assert_eq!(got.tick, 10);
-        assert_eq!(got.buttons, 0b101, "confirmed input must be returned verbatim");
+        assert_eq!(
+            got.buttons, 0b101,
+            "confirmed input must be returned verbatim"
+        );
     }
 
     #[test]
@@ -150,7 +156,10 @@ mod tests {
         // Tick 5 hasn't arrived → predict; GGPO repeats the last confirmed input.
         let p = b.get_or_predict(5);
         assert_eq!(p.tick, 5, "prediction carries the requested tick");
-        assert_eq!(p.buttons, 0b11, "prediction must repeat the last confirmed buttons");
+        assert_eq!(
+            p.buttons, 0b11,
+            "prediction must repeat the last confirmed buttons"
+        );
     }
 
     #[test]
@@ -171,7 +180,7 @@ mod tests {
         let mut b = InputBuffer::new(1, cap);
         b.insert(input(2, 0b1)); // occupies slot 2 (== slot for tick 10)
         b.insert(input(3, 0b10)); // slot 3; now the last confirmed input
-        // Tick 10 (== 2 + cap) shares slot 2 with the stale tick-2 input.
+                                  // Tick 10 (== 2 + cap) shares slot 2 with the stale tick-2 input.
         let got = b.get_or_predict(2 + cap as u64);
         assert_eq!(got.tick, 10);
         assert_eq!(
@@ -194,7 +203,12 @@ mod tests {
     #[test]
     fn prediction_carries_joystick_axes_not_just_buttons() {
         let mut b = InputBuffer::new(1, 64);
-        b.insert(PlayerInput { tick: 4, buttons: 0b1, joystick_x: -50, joystick_y: 77 });
+        b.insert(PlayerInput {
+            tick: 4,
+            buttons: 0b1,
+            joystick_x: -50,
+            joystick_y: 77,
+        });
         let p = b.get_or_predict(5); // tick 5 gelmedi → son doğrulanan tekrarlanır
         assert_eq!(p.tick, 5);
         assert_eq!(p.buttons, 0b1);
@@ -208,7 +222,11 @@ mod tests {
         let mut b = InputBuffer::new(1, 64);
         b.insert(input(5, 0b001));
         b.insert(input(5, 0b110));
-        assert_eq!(b.get_or_predict(5).buttons, 0b110, "aynı tick ikinci insert ezmeli");
+        assert_eq!(
+            b.get_or_predict(5).buttons,
+            0b110,
+            "aynı tick ikinci insert ezmeli"
+        );
     }
 
     // Wire tur-gidişi: i8 eksen işaretleri, u32 buton maskesi ve u64 tick tam korunmalı.

@@ -10,8 +10,8 @@
 
 use crate::core::World;
 use crate::renderer::components::{Camera, CameraShake};
-use gizmo_math::{Quat, Vec3};
 use gizmo_core::Entity;
+use gizmo_math::{Quat, Vec3};
 use gizmo_physics_core::components::Transform;
 
 /// Advances every [`CameraShake`] by `dt` — its noise and the trauma wearing off. Called once a
@@ -32,7 +32,8 @@ pub fn advance_camera_shakes(world: &mut World, dt: f32) {
 /// Reads the world and nothing else: every draw path asks this, so none of them writes the camera.
 #[must_use]
 pub fn shake_view(world: &World, id: Entity, position: Vec3, rotation: Quat) -> (Vec3, Quat) {
-    let Some((offset, yaw, pitch)) = world.query::<&CameraShake>().get(id).map(|s| s.sample()) else {
+    let Some((offset, yaw, pitch)) = world.query::<&CameraShake>().get(id).map(|s| s.sample())
+    else {
         return (position, rotation);
     };
     if offset == Vec3::ZERO && yaw == 0.0 && pitch == 0.0 {
@@ -43,7 +44,8 @@ pub fn shake_view(world: &World, id: Entity, position: Vec3, rotation: Quat) -> 
     let up = right.cross(Camera::front(rotation));
     // A yaw is about world +Y (positive turns +X toward +Z, `forward_from`'s sense), a pitch about
     // the camera's own right — what adding them to the old `Camera::yaw`/`pitch` fields did.
-    let turned = (Quat::from_rotation_y(-yaw) * rotation * Quat::from_rotation_x(pitch)).normalize();
+    let turned =
+        (Quat::from_rotation_y(-yaw) * rotation * Quat::from_rotation_x(pitch)).normalize();
     if world.query::<&Transform>().get(id).is_none() {
         return (position, turned);
     }
@@ -93,7 +95,11 @@ mod tests {
         for _ in 0..20 {
             advance_camera_shakes(&mut world, 0.05);
             let (p, _) = shake_view(&world, id, Vec3::ZERO, aim);
-            assert!(p.dot(front).abs() < 1e-5, "moved {} along the view", p.dot(front));
+            assert!(
+                p.dot(front).abs() < 1e-5,
+                "moved {} along the view",
+                p.dot(front)
+            );
         }
     }
 }

@@ -37,9 +37,11 @@ use gizmo::physics::world::PhysicsWorld;
 use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{PointLight, Text, TextAlign, TextAnchor};
-use gizmo::renderer::keyed_animation::{AnimationClip, Keyframes, KeyedAnimationPlayer, Track};
+use gizmo::renderer::keyed_animation::{AnimationClip, KeyedAnimationPlayer, Keyframes, Track};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 use std::sync::Arc;
 
 /// Başlangıç zemini x ∈ [-3, 6], çukur (6, 12), karşı zemin [12, 16], asansör x ∈ [14.5, 16] (çıkıntıya
@@ -88,7 +90,13 @@ struct Actor;
 gizmo::core::impl_component!(Actor);
 
 /// Bir kutu: görünüşü ve (`body` ise) çarpıştırıcısı. `centre`/`half` dünya biriminde.
-fn block(world: &mut World, centre: Vec3, half: Vec3, colour: &str, body: Option<RigidBody>) -> Entity {
+fn block(
+    world: &mut World,
+    centre: Vec3,
+    half: Vec3,
+    colour: &str,
+    body: Option<RigidBody>,
+) -> Entity {
     let e = world.spawn_bundle((
         Transform::new(centre).with_scale(half),
         GlobalTransform::default(),
@@ -110,7 +118,12 @@ fn block(world: &mut World, centre: Vec3, half: Vec3, colour: &str, body: Option
 fn shuttle(world: &mut World, entity: Entity, from: Vec3, to: Vec3, period: f32, name: &str) {
     let (dwell, travel) = (period * 0.2, period * 0.3);
     let times = vec![0.0, dwell, dwell + travel, 2.0 * dwell + travel, period];
-    let track = Track::new("", times, Keyframes::Translation(vec![from, from, to, to, from])).expect("geçerli track");
+    let track = Track::new(
+        "",
+        times,
+        Keyframes::Translation(vec![from, from, to, to, from]),
+    )
+    .expect("geçerli track");
     let mut clip = AnimationClip::default();
     clip.name = name.into();
     clip.tracks.push(track);
@@ -123,7 +136,8 @@ fn shuttle(world: &mut World, entity: Entity, from: Vec3, to: Vec3, period: f32,
 fn setup(world: &mut World, font: FontId) -> Game {
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.9)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.9)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.95, 0.88), 1.6, LightRole::Sun),
     ));
@@ -137,33 +151,107 @@ fn setup(world: &mut World, font: FontId) -> Game {
 
     let ground = "#4A4E55";
     // Zeminler (üst yüzeyleri y = 0) ve çıkıntı (üst yüzeyi y = 4).
-    block(world, Vec3::new(1.5, -0.5, 0.0), Vec3::new(4.5, 0.5, 1.5), ground, Some(RigidBody::new_static()));
-    block(world, Vec3::new(14.0, -0.5, 0.0), Vec3::new(2.0, 0.5, 1.5), ground, Some(RigidBody::new_static()));
-    block(world, Vec3::new(20.0, LEDGE_Y - 0.5, 0.0), Vec3::new(4.0, 0.5, 1.5), ground, Some(RigidBody::new_static()));
+    block(
+        world,
+        Vec3::new(1.5, -0.5, 0.0),
+        Vec3::new(4.5, 0.5, 1.5),
+        ground,
+        Some(RigidBody::new_static()),
+    );
+    block(
+        world,
+        Vec3::new(14.0, -0.5, 0.0),
+        Vec3::new(2.0, 0.5, 1.5),
+        ground,
+        Some(RigidBody::new_static()),
+    );
+    block(
+        world,
+        Vec3::new(20.0, LEDGE_Y - 0.5, 0.0),
+        Vec3::new(4.0, 0.5, 1.5),
+        ground,
+        Some(RigidBody::new_static()),
+    );
     // Çıkıntının altındaki duvar: yürüyerek değil, asansörle çıkılır.
-    block(world, Vec3::new(16.5, 1.5, 0.0), Vec3::new(0.5, 2.0, 1.5), "#5C5048", Some(RigidBody::new_static()));
+    block(
+        world,
+        Vec3::new(16.5, 1.5, 0.0),
+        Vec3::new(0.5, 2.0, 1.5),
+        "#5C5048",
+        Some(RigidBody::new_static()),
+    );
     // Çukurun dibi: oraya düşen baştan başlar (bkz. `update`).
-    block(world, Vec3::new(9.0, -6.0, 0.0), Vec3::new(3.0, 0.2, 1.5), "#8B1A1A", None);
+    block(
+        world,
+        Vec3::new(9.0, -6.0, 0.0),
+        Vec3::new(3.0, 0.2, 1.5),
+        "#8B1A1A",
+        None,
+    );
 
     // Çukurun üstündeki feribot ve asansör: kinematik gövdeler, keyed animasyonla.
     let ferry_y = -0.25;
-    let ferry = block(world, Vec3::new(FERRY.0, ferry_y, 0.0), Vec3::new(1.0, 0.25, 1.2), "#D4A017", Some(RigidBody::new_kinematic()));
+    let ferry = block(
+        world,
+        Vec3::new(FERRY.0, ferry_y, 0.0),
+        Vec3::new(1.0, 0.25, 1.2),
+        "#D4A017",
+        Some(RigidBody::new_kinematic()),
+    );
     world.add_component(ferry, gizmo::core::EntityName::new("feribot"));
-    shuttle(world, ferry, Vec3::new(FERRY.0, ferry_y, 0.0), Vec3::new(FERRY.1, ferry_y, 0.0), FERRY.2, "feribot");
+    shuttle(
+        world,
+        ferry,
+        Vec3::new(FERRY.0, ferry_y, 0.0),
+        Vec3::new(FERRY.1, ferry_y, 0.0),
+        FERRY.2,
+        "feribot",
+    );
     let lift_at = |top: f32| Vec3::new(LIFT_X, top - 0.25, 0.0);
-    let lift = block(world, lift_at(LIFT.0), Vec3::new(0.75, 0.25, 1.2), "#2E86C1", Some(RigidBody::new_kinematic()));
+    let lift = block(
+        world,
+        lift_at(LIFT.0),
+        Vec3::new(0.75, 0.25, 1.2),
+        "#2E86C1",
+        Some(RigidBody::new_kinematic()),
+    );
     world.add_component(lift, gizmo::core::EntityName::new("asansör"));
-    shuttle(world, lift, lift_at(LIFT.0), lift_at(LIFT.1), LIFT.2, "asansör");
+    shuttle(
+        world,
+        lift,
+        lift_at(LIFT.0),
+        lift_at(LIFT.1),
+        LIFT.2,
+        "asansör",
+    );
 
     // Bayrak ve yanıp sönen lamba (property track).
-    block(world, Vec3::new(GOAL_X, LEDGE_Y + 0.75, 0.0), Vec3::new(0.06, 0.75, 0.06), "#DDDDDD", None);
-    block(world, Vec3::new(GOAL_X + 0.35, LEDGE_Y + 1.25, 0.0), Vec3::new(0.3, 0.2, 0.03), "#3CB371", None);
+    block(
+        world,
+        Vec3::new(GOAL_X, LEDGE_Y + 0.75, 0.0),
+        Vec3::new(0.06, 0.75, 0.06),
+        "#DDDDDD",
+        None,
+    );
+    block(
+        world,
+        Vec3::new(GOAL_X + 0.35, LEDGE_Y + 1.25, 0.0),
+        Vec3::new(0.3, 0.2, 0.03),
+        "#3CB371",
+        None,
+    );
     let lamp = world.spawn_bundle((
         Transform::new(Vec3::new(GOAL_X, LEDGE_Y + 2.0, 1.0)),
         GlobalTransform::default(),
         PointLight::new(Vec3::new(1.0, 0.8, 0.4), 2.0, 6.0),
     ));
-    let pulse = Track::property("", "PointLight.intensity", vec![0.0, 0.5, 1.0], Keyframes::Scalar(vec![1.0, 8.0, 1.0])).expect("geçerli track");
+    let pulse = Track::property(
+        "",
+        "PointLight.intensity",
+        vec![0.0, 0.5, 1.0],
+        Keyframes::Scalar(vec![1.0, 8.0, 1.0]),
+    )
+    .expect("geçerli track");
     let mut clip = AnimationClip::default();
     clip.name = "lamba".into();
     clip.tracks.push(pulse);
@@ -171,9 +259,14 @@ fn setup(world: &mut World, font: FontId) -> Game {
     player.play(Arc::new(clip));
     world.add_component(lamp, player);
 
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)), gizmo::core::EntityName::new("hud")));
+    let hud = world.spawn_bundle((
+        Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),
+        gizmo::core::EntityName::new("hud"),
+    ));
     let banner = world.spawn_bundle((
-        Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO).with_anchor(TextAnchor::Center).with_align(TextAlign::Center),
+        Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
+            .with_anchor(TextAnchor::Center)
+            .with_align(TextAlign::Center),
         gizmo::core::EntityName::new("pankart"),
     ));
     let mut game = Game {
@@ -230,7 +323,9 @@ fn self_test() -> bool {
 /// game's state found again by the entities' names.
 fn reopen() -> Option<World> {
     let mut registry = gizmo::full_scene_registry();
-    registry.register_serializable::<Actor>("Actor").expect("'Actor' motorun bir adıyla çakışmamalı");
+    registry
+        .register_serializable::<Actor>("Actor")
+        .expect("'Actor' motorun bir adıyla çakışmamalı");
     let mut world = World::new();
     let game = setup(&mut world, HeadlessFrames::font());
     let path = std::env::temp_dir().join(format!("tirman-{}.scene", std::process::id()));
@@ -248,15 +343,39 @@ fn reopen() -> Option<World> {
     }
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
     let named = |world: &World, name: &str| {
-        world.query::<(Entity, &gizmo::core::EntityName)>().iter().find(|(_, n)| n.0 == name).map(|(e, _)| e)
+        world
+            .query::<(Entity, &gizmo::core::EntityName)>()
+            .iter()
+            .find(|(_, n)| n.0 == name)
+            .map(|(e, _)| e)
     };
-    let found = (named(&world, "oyuncu"), named(&world, "feribot"), named(&world, "asansör"), named(&world, "hud"), named(&world, "pankart"));
+    let found = (
+        named(&world, "oyuncu"),
+        named(&world, "feribot"),
+        named(&world, "asansör"),
+        named(&world, "hud"),
+        named(&world, "pankart"),
+    );
     let (Some(player), Some(ferry), Some(lift), Some(hud), Some(banner)) = found else {
         println!("tirman --test: açılan sahnede bir varlık eksik: {found:?}");
         return None;
     };
-    let camera = world.query::<(Entity, &gizmo::renderer::components::Camera)>().iter().next().map(|(e, _)| e)?;
-    world.insert_resource(Game { player, ferry, lift, camera, hud, banner, auto: true, physics: FixedPhysics::new(60), ..game });
+    let camera = world
+        .query::<(Entity, &gizmo::renderer::components::Camera)>()
+        .iter()
+        .next()
+        .map(|(e, _)| e)?;
+    world.insert_resource(Game {
+        player,
+        ferry,
+        lift,
+        camera,
+        hud,
+        banner,
+        auto: true,
+        physics: FixedPhysics::new(60),
+        ..game
+    });
     Some(world)
 }
 
@@ -288,7 +407,11 @@ fn play(world: World, how: &str) -> bool {
 }
 
 fn restart(world: &mut World, game: &mut Game) {
-    let actors: Vec<Entity> = world.query::<(Entity, &Actor)>().iter().map(|(entity, _)| entity).collect();
+    let actors: Vec<Entity> = world
+        .query::<(Entity, &Actor)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     for id in actors {
         if let Some(e) = world.live(id) {
             world.despawn(e);
@@ -300,7 +423,10 @@ fn restart(world: &mut World, game: &mut Game) {
         MeshSource("cylinder".into()),
         MaterialDesc::new().with_pbr(Color::srgb_hex("#E74C3C").to_vec4(), 0.5, 0.0),
         MeshRenderer::new(),
-        CharacterController { speed: 3.5, ..Default::default() },
+        CharacterController {
+            speed: 3.5,
+            ..Default::default()
+        },
         Velocity::default(),
         Collider::capsule(0.3, 0.2),
         Actor,
@@ -312,18 +438,30 @@ fn restart(world: &mut World, game: &mut Game) {
 }
 
 fn position(world: &World, e: Entity) -> Vec3 {
-    world.query::<&Transform>().get(e).map_or(Vec3::ZERO, |t| t.position)
+    world
+        .query::<&Transform>()
+        .get(e)
+        .map_or(Vec3::ZERO, |t| t.position)
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.05);
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         restart(world, &mut game);
     }
     if !game.won {
-        let walk = if game.auto { auto_walk(world, &mut game, dt) } else { input.move_axis().0 };
-        if let Some(mut c) = world.query_mut::<&mut CharacterController>().get_mut(game.player) {
+        let walk = if game.auto {
+            auto_walk(world, &mut game, dt)
+        } else {
+            input.move_axis().0
+        };
+        if let Some(mut c) = world
+            .query_mut::<&mut CharacterController>()
+            .get_mut(game.player)
+        {
             c.target_velocity = Vec3::new(walk * c.speed, 0.0, 0.0);
         }
         game.physics.advance(world, dt);
@@ -351,7 +489,10 @@ fn auto_walk(world: &World, game: &mut Game, dt: f32) -> f32 {
     let p = position(world, game.player);
     let ferry = position(world, game.ferry);
     let lift_top = position(world, game.lift).y + 0.25;
-    let grounded = world.query::<&CharacterController>().get(game.player).is_some_and(|c| c.is_grounded);
+    let grounded = world
+        .query::<&CharacterController>()
+        .get(game.player)
+        .is_some_and(|c| c.is_grounded);
     match game.plan {
         Plan::ToEdge => {
             if p.x >= 5.3 {
@@ -406,8 +547,23 @@ fn auto_walk(world: &World, game: &mut Game, dt: f32) -> f32 {
 
 fn hud(world: &mut World, game: &Game) {
     let p = position(world, game.player);
-    set_text(world, game.hud, &format!("düşüş: {}\nx {:.1}  y {:.1}\nA D: yürü   R: baştan", game.falls, p.x, p.y));
-    set_text(world, game.banner, if game.won { "Bayrak!\nR ile yeniden" } else { "" });
+    set_text(
+        world,
+        game.hud,
+        &format!(
+            "düşüş: {}\nx {:.1}  y {:.1}\nA D: yürü   R: baştan",
+            game.falls, p.x, p.y
+        ),
+    );
+    set_text(
+        world,
+        game.banner,
+        if game.won {
+            "Bayrak!\nR ile yeniden"
+        } else {
+            ""
+        },
+    );
 }
 
 fn set_text(world: &mut World, id: Entity, s: &str) {

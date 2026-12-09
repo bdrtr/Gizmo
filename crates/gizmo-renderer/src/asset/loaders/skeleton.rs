@@ -147,7 +147,6 @@ fn compute_armature_root_transform(
     root_transform
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,7 +187,8 @@ mod tests {
         let node_to_bone: std::collections::HashMap<usize, usize> =
             [(0usize, 0usize)].into_iter().collect();
 
-        let m = compute_armature_root_transform(&skin, &node_parents, &node_to_bone, &nodes_by_index);
+        let m =
+            compute_armature_root_transform(&skin, &node_parents, &node_to_bone, &nodes_by_index);
 
         // Terminating at all is the assertion. The value is the evidence that it gathered the
         // two real ancestors before the back-edge stopped it rather than bailing out at once:

@@ -92,7 +92,8 @@ pub mod outline {
         // Right cap, from −90° up to +90°, then the left one continuing the turn: one sweep, so
         // the winding cannot disagree between the halves.
         for i in 0..=segments {
-            let a = -std::f32::consts::FRAC_PI_2 + i as f32 / segments as f32 * std::f32::consts::PI;
+            let a =
+                -std::f32::consts::FRAC_PI_2 + i as f32 / segments as f32 * std::f32::consts::PI;
             points.push(Vec2::new(half + radius * a.cos(), radius * a.sin()));
         }
         for i in 0..=segments {
@@ -183,7 +184,11 @@ pub fn triangulate(outline: &[Vec2]) -> Option<Vec<[u32; 3]>> {
                 remaining[i],
                 remaining[(i + 1) % count],
             );
-            let (a, b, c) = (outline[ia as usize], outline[ib as usize], outline[ic as usize]);
+            let (a, b, c) = (
+                outline[ia as usize],
+                outline[ib as usize],
+                outline[ic as usize],
+            );
             // Convex corner? A reflex one cannot be an ear.
             if cross(b - a, c - b) <= 0.0 {
                 continue;
@@ -276,7 +281,11 @@ pub fn extrude_data(outline: &[Vec2], depth: f32) -> Option<Vec<Vertex>> {
         }
         // Back cap: reversed, so it is counter-clockwise seen from −Z.
         for p in [c, b, a] {
-            vertices.push(vertex(p.extend(-half), Vec3::NEG_Z, Vec2::new(1.0 - uv_of(p).x, uv_of(p).y)));
+            vertices.push(vertex(
+                p.extend(-half),
+                Vec3::NEG_Z,
+                Vec2::new(1.0 - uv_of(p).x, uv_of(p).y),
+            ));
         }
     }
 
@@ -342,7 +351,8 @@ pub fn sweep_data(profile: &[Vec2], radius: f32, segments: u32) -> Option<Vec<Ve
         profile.iter().rev().copied().collect()
     };
 
-    let ring_point = |p: Vec2, a: f32| Vec3::new((radius + p.x) * a.cos(), p.y, (radius + p.x) * a.sin());
+    let ring_point =
+        |p: Vec2, a: f32| Vec3::new((radius + p.x) * a.cos(), p.y, (radius + p.x) * a.sin());
     let mut vertices = Vec::with_capacity(segments as usize * n * 6);
     for s in 0..segments {
         let a0 = s as f32 / segments as f32 * std::f32::consts::TAU;
@@ -386,7 +396,12 @@ impl crate::asset::AssetManager {
     #[must_use]
     pub fn create_extrusion(device: &wgpu::Device, outline: &[Vec2], depth: f32) -> Option<Mesh> {
         let vertices = extrude_data(outline, depth)?;
-        Some(Mesh::new_indexed(device, &vertices, Vec3::ZERO, format!("extrusion_{}", outline.len())))
+        Some(Mesh::new_indexed(
+            device,
+            &vertices,
+            Vec3::ZERO,
+            format!("extrusion_{}", outline.len()),
+        ))
     }
 
     /// Sweeps a closed 2-D profile around the Y axis — see [`sweep_data`].
@@ -419,7 +434,11 @@ mod tests {
     /// came back", which a wrong triangulation also satisfies.
     fn assert_triangulation_covers(name: &str, outline: &[Vec2]) {
         let tris = triangulate(outline).unwrap_or_else(|| panic!("{name}: refused to triangulate"));
-        assert_eq!(tris.len(), outline.len() - 2, "{name}: wrong triangle count");
+        assert_eq!(
+            tris.len(),
+            outline.len() - 2,
+            "{name}: wrong triangle count"
+        );
         let total: f32 = tris
             .iter()
             .map(|[a, b, c]| {
@@ -443,7 +462,10 @@ mod tests {
                 outline[*b as usize],
                 outline[*c as usize],
             );
-            assert!(cross(b - a, c - a) > 0.0, "{name}: a triangle came back clockwise");
+            assert!(
+                cross(b - a, c - a) > 0.0,
+                "{name}: a triangle came back clockwise"
+            );
         }
     }
 
@@ -482,7 +504,10 @@ mod tests {
     fn winding_is_normalised_rather_than_demanded() {
         let ccw = outline::star(1.0, 0.4, 5);
         let cw: Vec<Vec2> = ccw.iter().rev().copied().collect();
-        assert!(signed_area2(&ccw) > 0.0 && signed_area2(&cw) < 0.0, "the fixture is wrong");
+        assert!(
+            signed_area2(&ccw) > 0.0 && signed_area2(&cw) < 0.0,
+            "the fixture is wrong"
+        );
         assert_triangulation_covers("star reversed", &cw);
     }
 
@@ -490,7 +515,10 @@ mod tests {
     #[test]
     fn degenerate_outlines_produce_nothing() {
         assert!(triangulate(&[]).is_none());
-        assert!(triangulate(&[Vec2::ZERO, Vec2::X]).is_none(), "two points are not a polygon");
+        assert!(
+            triangulate(&[Vec2::ZERO, Vec2::X]).is_none(),
+            "two points are not a polygon"
+        );
         // Three collinear points: a real outline in the sense of having three vertices, and no
         // area, so nothing can be built from it.
         assert!(
@@ -505,7 +533,10 @@ mod tests {
             Vec2::new(1.0, -1.0),
             Vec2::new(-1.0, 1.0),
         ];
-        assert!(triangulate(&bowtie).is_none(), "a self-intersecting outline was accepted");
+        assert!(
+            triangulate(&bowtie).is_none(),
+            "a self-intersecting outline was accepted"
+        );
     }
 
     /// An extrusion is two caps and a wall, and the counts say which is which.
@@ -516,10 +547,19 @@ mod tests {
         // 2 caps × (n−2) triangles × 3, plus n quads × 6.
         assert_eq!(v.len(), 2 * (6 - 2) * 3 + 6 * 6);
         // Both cap planes are present, at ±depth/2 and nowhere else.
-        let front = v.iter().filter(|x| (x.position[2] - 1.0).abs() < 1e-5).count();
-        let back = v.iter().filter(|x| (x.position[2] + 1.0).abs() < 1e-5).count();
+        let front = v
+            .iter()
+            .filter(|x| (x.position[2] - 1.0).abs() < 1e-5)
+            .count();
+        let back = v
+            .iter()
+            .filter(|x| (x.position[2] + 1.0).abs() < 1e-5)
+            .count();
         assert_eq!(front + back, v.len(), "a vertex landed off both cap planes");
-        assert_eq!(front, back, "the two caps and the wall are not symmetric in z");
+        assert_eq!(
+            front, back,
+            "the two caps and the wall are not symmetric in z"
+        );
     }
 
     /// Depth scales the solid along z and leaves the outline alone.
@@ -540,7 +580,10 @@ mod tests {
         };
         assert!((z_extent(&thin) - 0.5).abs() < 1e-5);
         assert!((z_extent(&thick) - 4.0).abs() < 1e-5);
-        assert!((x_extent(&thin) - x_extent(&thick)).abs() < 1e-5, "depth changed the outline");
+        assert!(
+            (x_extent(&thin) - x_extent(&thick)).abs() < 1e-5,
+            "depth changed the outline"
+        );
     }
 
     /// A sweep of a circular profile is a torus, and its bounds say so.
@@ -548,7 +591,11 @@ mod tests {
     fn a_swept_circle_is_a_torus() {
         let profile = outline::circle(0.25, 12);
         let v = sweep_data(&profile, 1.0, 24).expect("sweeps");
-        assert_eq!(v.len(), 24 * 12 * 6, "one quad per profile edge per segment");
+        assert_eq!(
+            v.len(),
+            24 * 12 * 6,
+            "one quad per profile edge per segment"
+        );
         let radial = |x: &Vertex| (x.position[0].powi(2) + x.position[2].powi(2)).sqrt();
         let hi = v.iter().map(radial).fold(f32::MIN, f32::max);
         let lo = v.iter().map(radial).fold(f32::MAX, f32::min);

@@ -24,10 +24,10 @@ struct DemoState {
     audio_manager: Option<gizmo::prelude::AudioManager>,
 }
 
-mod setup;
-mod update;
 mod render;
+mod setup;
 mod ui;
+mod update;
 
 fn main() {
     use tracing_subscriber::layer::SubscriberExt;

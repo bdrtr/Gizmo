@@ -1,5 +1,5 @@
-use gizmo::prelude::*;
 use super::DemoState;
+use gizmo::prelude::*;
 
 pub(super) fn ui_debug_panel(world: &mut World, state: &mut DemoState, ctx: &gizmo::egui::Context) {
     gizmo::egui::Window::new("🛠 Gizmo Debugger")

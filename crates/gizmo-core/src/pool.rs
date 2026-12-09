@@ -314,15 +314,21 @@ mod tests {
     fn a_parked_entity_that_dies_while_pooled_is_discarded_not_handed_out() {
         let (mut world, mut pools) = setup();
 
-        let a = pools.instantiate(&mut world, "bullets").expect("clone from prefab");
-        let b = pools.instantiate(&mut world, "bullets").expect("clone from prefab");
+        let a = pools
+            .instantiate(&mut world, "bullets")
+            .expect("clone from prefab");
+        let b = pools
+            .instantiate(&mut world, "bullets")
+            .expect("clone from prefab");
         pools.destroy(&mut world, "bullets", a);
         pools.destroy(&mut world, "bullets", b);
 
         // Something else destroys the first parked one behind the pool's back.
         world.despawn(a);
 
-        let handed_out = pools.instantiate(&mut world, "bullets").expect("one live entry left");
+        let handed_out = pools
+            .instantiate(&mut world, "bullets")
+            .expect("one live entry left");
         assert_ne!(handed_out, a, "the dead entry must not be handed out");
         assert_eq!(handed_out, b);
         assert!(world.is_alive(handed_out));
@@ -342,7 +348,9 @@ mod tests {
         crate::impl_component!(Newcomer);
 
         let (mut world, mut pools) = setup();
-        let parked = pools.instantiate(&mut world, "bullets").expect("clone from prefab");
+        let parked = pools
+            .instantiate(&mut world, "bullets")
+            .expect("clone from prefab");
         pools.destroy(&mut world, "bullets", parked);
 
         world.clear_entities();
@@ -390,7 +398,10 @@ mod tests {
         pools.register_pool(&world, "bullets", prefab);
 
         let made = pools.instantiate(&mut world, "bullets");
-        assert!(made.is_some(), "a pool registered after the clear is current, not stale");
+        assert!(
+            made.is_some(),
+            "a pool registered after the clear is current, not stale"
+        );
         assert!(world.is_alive(made.unwrap()));
     }
 
@@ -403,12 +414,18 @@ mod tests {
     fn destroy_parks_an_entity_at_most_once() {
         let (mut world, mut pools) = setup();
 
-        let e = pools.instantiate(&mut world, "bullets").expect("pool exists");
+        let e = pools
+            .instantiate(&mut world, "bullets")
+            .expect("pool exists");
         pools.destroy(&mut world, "bullets", e);
         pools.destroy(&mut world, "bullets", e); // ikinci kez emekliye ayırma
 
-        let a = pools.instantiate(&mut world, "bullets").expect("pool exists");
-        let b = pools.instantiate(&mut world, "bullets").expect("pool exists");
+        let a = pools
+            .instantiate(&mut world, "bullets")
+            .expect("pool exists");
+        let b = pools
+            .instantiate(&mut world, "bullets")
+            .expect("pool exists");
         assert_eq!(a, e, "the parked entity is reused first");
         assert_ne!(
             a, b,
@@ -423,16 +440,23 @@ mod tests {
     fn destroy_does_not_park_a_dead_entity() {
         let (mut world, mut pools) = setup();
 
-        let e = pools.instantiate(&mut world, "bullets").expect("pool exists");
+        let e = pools
+            .instantiate(&mut world, "bullets")
+            .expect("pool exists");
         world.despawn(e);
         pools.destroy(&mut world, "bullets", e);
 
-        let next = pools.instantiate(&mut world, "bullets").expect("pool exists");
+        let next = pools
+            .instantiate(&mut world, "bullets")
+            .expect("pool exists");
         assert!(
             world.is_alive(next),
             "instantiate handed out a despawned entity"
         );
-        assert_ne!(next, e, "the dead handle must not come back out of the pool");
+        assert_ne!(
+            next, e,
+            "the dead handle must not come back out of the pool"
+        );
     }
 
     /// NOT a regression test — it passes with or without the guards above. It fences the
@@ -441,7 +465,9 @@ mod tests {
     #[test]
     fn destroy_on_unknown_pool_despawns() {
         let (mut world, mut pools) = setup();
-        let e = pools.instantiate(&mut world, "bullets").expect("pool exists");
+        let e = pools
+            .instantiate(&mut world, "bullets")
+            .expect("pool exists");
 
         pools.destroy(&mut world, "no_such_pool", e);
 

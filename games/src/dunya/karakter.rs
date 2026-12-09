@@ -20,10 +20,11 @@
 use super::*;
 use gizmo::core::component::Parent;
 use gizmo::renderer::components::{
-    AnimationLayer, AnimationLayers, AnimationPlayer, AnimationState, AnimationStateMachine, AnimationTransition, BoneMask,
+    AnimationLayer, AnimationLayers, AnimationPlayer, AnimationState, AnimationStateMachine,
+    AnimationTransition, BoneMask,
 };
-use gizmo::renderer::BlendSpace;
 use gizmo::renderer::gltf_model::GltfModel;
+use gizmo::renderer::BlendSpace;
 
 pub(super) use super::modeller::KNIGHT;
 use super::modeller::VILLAGERS;
@@ -63,10 +64,23 @@ const MOVE: &str = "move";
 const UPPER: &str = "upper";
 
 /// İnsanlar: KayKit'in maceracıları.
-pub(super) const PERSON: Gait =
-    Gait { idle: &["Idle"], walk: "Walking_A", walk_pace: 1.5, run: "Running_A", run_pace: 4.6, air: "Jump_Idle" };
+pub(super) const PERSON: Gait = Gait {
+    idle: &["Idle"],
+    walk: "Walking_A",
+    walk_pace: 1.5,
+    run: "Running_A",
+    run_pace: 4.6,
+    air: "Jump_Idle",
+};
 /// Koyun: dörtnalı yok, kaçarken hızlı yürüyor.
-pub(super) const SHEEP: Gait = Gait { idle: &["Idle"], walk: "Walk", walk_pace: 1.1, run: "Walk", run_pace: 1.1, air: "Jump" };
+pub(super) const SHEEP: Gait = Gait {
+    idle: &["Idle"],
+    walk: "Walk",
+    walk_pace: 1.1,
+    run: "Walk",
+    run_pace: 1.1,
+    air: "Jump",
+};
 /// Geyik: dururken bazen otluyor, bazen başını kaldırıp bakıyor; kaçarken dörtnala.
 pub(super) const DEER: Gait = Gait {
     idle: &["Idle", "Eating", "Idle_2", "Idle_Headlow"],
@@ -93,7 +107,14 @@ gizmo::core::impl_component!(Figure);
 /// `body`'ye `model`'i giydirir: modelin kendi birimindeki boyu `model_height`, oyundaki boyu
 /// `height`; ayakları gövdenin `feet` metre altında, yüzü gövdenin önüne (`−Z`; glTF modelleri
 /// `+Z`'ye bakıyor).
-pub(super) fn dress(world: &mut World, body: Entity, model: (&str, f32), feet: f32, height: f32, gait: &'static Gait) -> Entity {
+pub(super) fn dress(
+    world: &mut World,
+    body: Entity,
+    model: (&str, f32),
+    feet: f32,
+    height: f32,
+    gait: &'static Gait,
+) -> Entity {
     let (path, model_height) = model;
     let figure = world.spawn_bundle((
         Transform::new(Vec3::new(0.0, -feet, 0.0))
@@ -102,8 +123,16 @@ pub(super) fn dress(world: &mut World, body: Entity, model: (&str, f32), feet: f
         GlobalTransform::default(),
         GltfModel::new(path),
         AnimationPlayer::default(),
-        AnimationLayers::new(vec![AnimationLayer::new(UPPER, BoneMask::below(&["spine"]))]),
-        Figure { action: None, gait, rests: (body.id() as usize) % gait.idle.len(), resting: false },
+        AnimationLayers::new(vec![AnimationLayer::new(
+            UPPER,
+            BoneMask::below(&["spine"]),
+        )]),
+        Figure {
+            action: None,
+            gait,
+            rests: (body.id() as usize) % gait.idle.len(),
+            resting: false,
+        },
     ));
     world.add_child(body, figure);
     figure
@@ -116,13 +145,19 @@ pub(super) fn villager_model(id: (i32, i32, u8)) -> (&'static str, f32) {
 
 /// `body`'nin bedenine bir kez `clip` oynat (toplamak, konuşmak, kurmak).
 pub(super) fn act(world: &mut World, body: Entity, clip: &'static str) {
-    let Some(figure) = figure_of(world, body) else { return };
+    let Some(figure) = figure_of(world, body) else {
+        return;
+    };
     // Klibin boyu; model daha kurulmadıysa (penceresiz sınamada hiç) bir saniye — oynanan iş
     // oyunun durumu, klip gelince oynuyor.
     let clips = world
         .get::<AnimationStateMachine>(figure)
         .map(|m| m.clips.clone())
-        .or_else(|| world.get::<AnimationPlayer>(figure).map(|p| p.animations.clone()));
+        .or_else(|| {
+            world
+                .get::<AnimationPlayer>(figure)
+                .map(|p| p.animations.clone())
+        });
     let length = match clips {
         Some(c) if c.is_empty() => 1.0,
         Some(c) => match c.iter().find(|a| a.name == clip) {
@@ -134,7 +169,10 @@ pub(super) fn act(world: &mut World, body: Entity, clip: &'static str) {
     if let Some(mut f) = world.query_mut::<&mut Figure>().get_mut(figure) {
         f.action = Some((clip, length));
     }
-    if let Some(mut m) = world.query_mut::<&mut AnimationStateMachine>().get_mut(figure) {
+    if let Some(mut m) = world
+        .query_mut::<&mut AnimationStateMachine>()
+        .get_mut(figure)
+    {
         // Aynı klip yeniden: baştan.
         if m.current_state == clip && m.active_blend.is_none() {
             m.current_time = 0.0;
@@ -148,28 +186,54 @@ pub(super) fn act(world: &mut World, body: Entity, clip: &'static str) {
 fn machine_for(gait: &Gait, player: &AnimationPlayer) -> AnimationStateMachine {
     let clips = player.animations.clone();
     let index = |name: &str| clips.iter().position(|c| c.name == name).unwrap_or(0);
-    let mut states: Vec<AnimationState> = clips.iter().enumerate().map(|(i, c)| AnimationState::clip(&c.name, i)).collect();
+    let mut states: Vec<AnimationState> = clips
+        .iter()
+        .enumerate()
+        .map(|(i, c)| AnimationState::clip(&c.name, i))
+        .collect();
     states.push(AnimationState::blended(
         MOVE,
-        BlendSpace::one_d("speed", &[(index(gait.walk), gait.walk_pace), (index(gait.run), gait.run_pace)]),
+        BlendSpace::one_d(
+            "speed",
+            &[
+                (index(gait.walk), gait.walk_pace),
+                (index(gait.run), gait.run_pace),
+            ],
+        ),
     ));
     let transitions = states
         .iter()
-        .map(|s| AnimationTransition { from: "*".into(), to: s.name.clone(), blend_duration: 0.25, trigger: Some(s.name.clone()), has_exit_time: false })
+        .map(|s| AnimationTransition {
+            from: "*".into(),
+            to: s.name.clone(),
+            blend_duration: 0.25,
+            trigger: Some(s.name.clone()),
+            has_exit_time: false,
+        })
         .collect();
     let first = gait.idle.first().copied().unwrap_or("Idle");
     AnimationStateMachine::new(first, clips, states, transitions)
 }
 
 fn figure_of(world: &World, body: Entity) -> Option<Entity> {
-    world.get::<gizmo::core::component::Children>(body)?.0.iter().copied().find(|c| world.get::<Figure>(*c).is_some())
+    world
+        .get::<gizmo::core::component::Children>(body)?
+        .0
+        .iter()
+        .copied()
+        .find(|c| world.get::<Figure>(*c).is_some())
 }
 
 /// Dururken sayılan hız, m/s.
 const STILL: f32 = 0.35;
 
 /// Hıza göre durum: makinenin durumu ve ağır basan klip. `rests`: kaçıncı duruş.
-pub(super) fn pick(gait: &Gait, speed: f32, grounded: bool, rests: usize) -> (&'static str, &'static str) {
+pub(super) fn pick(
+    gait: &Gait,
+    speed: f32,
+    grounded: bool,
+    rests: usize,
+) -> (&'static str, &'static str) {
     if !grounded {
         (gait.air, gait.air)
     } else if speed < STILL {
@@ -183,18 +247,32 @@ pub(super) fn pick(gait: &Gait, speed: f32, grounded: bool, rests: usize) -> (&'
 }
 
 fn motion(world: &World, body: Entity) -> (f32, bool) {
-    let speed = world.get::<Velocity>(body).map_or(0.0, |v| Vec2::new(v.linear.x, v.linear.z).length());
+    let speed = world
+        .get::<Velocity>(body)
+        .map_or(0.0, |v| Vec2::new(v.linear.x, v.linear.z).length());
     // Denetleyicisi olmayan bir gövde (arabadaki oyuncu) yerde sayılıyor.
-    let grounded = world.get::<CharacterController>(body).is_none_or(|k| k.is_grounded);
+    let grounded = world
+        .get::<CharacterController>(body)
+        .is_none_or(|k| k.is_grounded);
     (speed, grounded)
 }
 
 /// Her kare: her bedenin klibi, gövdesinin hızından.
 pub(super) fn animate(world: &mut World, dt: f32) {
-    let figures: Vec<(Entity, Entity)> = world.query::<(Entity, &Figure, &Parent)>().iter().map(|(e, _, p)| (e, p.0)).collect();
+    let figures: Vec<(Entity, Entity)> = world
+        .query::<(Entity, &Figure, &Parent)>()
+        .iter()
+        .map(|(e, _, p)| (e, p.0))
+        .collect();
     for (figure, body) in figures {
         let (speed, grounded) = motion(world, body);
-        let Some(mut f) = world.query_mut::<&mut Figure>().get_mut(figure).map(|f| f.clone()) else { continue };
+        let Some(mut f) = world
+            .query_mut::<&mut Figure>()
+            .get_mut(figure)
+            .map(|f| f.clone())
+        else {
+            continue;
+        };
         // Yeni bir duruş: sıradaki boşta klibi.
         let resting = grounded && speed < STILL;
         if resting && !f.resting {
@@ -206,7 +284,11 @@ pub(super) fn animate(world: &mut World, dt: f32) {
         let (state, upper) = match f.action {
             Some((clip, left)) if left > 0.0 => {
                 f.action = Some((clip, left - dt));
-                if walking { (pick(f.gait, speed, grounded, f.rests).0, Some(clip)) } else { (clip, None) }
+                if walking {
+                    (pick(f.gait, speed, grounded, f.rests).0, Some(clip))
+                } else {
+                    (clip, None)
+                }
             }
             _ => {
                 f.action = None;
@@ -228,20 +310,28 @@ pub(super) fn animate(world: &mut World, dt: f32) {
             *slot = f;
         }
         // Model kuruldu, klipleri geldi: oynatıcının yerine makine.
-        let built = world.get::<AnimationPlayer>(figure).filter(|p| !p.animations.is_empty()).map(|p| machine_for(gait, p));
+        let built = world
+            .get::<AnimationPlayer>(figure)
+            .filter(|p| !p.animations.is_empty())
+            .map(|p| machine_for(gait, p));
         if let Some(machine) = built {
             world.remove_component::<AnimationPlayer>(figure);
             world.add_component(figure, machine);
         }
         let mut machines = world.query_mut::<&mut AnimationStateMachine>();
         // Model daha kurulmadı (ilk kare, ya da penceresiz sınama).
-        let Some(mut m) = machines.get_mut(figure) else { continue };
+        let Some(mut m) = machines.get_mut(figure) else {
+            continue;
+        };
         m.set_parameter("speed", speed);
         // Karışık adım, ayaklar kaymasın diye gövdenin hızında.
         if let Some(moving) = m.states.iter_mut().find(|s| s.name == MOVE) {
             moving.speed = (speed / gait.pace(speed)).clamp(0.6, 3.5);
         }
-        let heading = m.active_blend.as_ref().map_or(m.current_state.as_str(), |b| b.to_state.as_str());
+        let heading = m
+            .active_blend
+            .as_ref()
+            .map_or(m.current_state.as_str(), |b| b.to_state.as_str());
         if heading != state {
             m.trigger(state);
         }
@@ -269,24 +359,43 @@ mod tests {
     fn player(names: &[&str]) -> AnimationPlayer {
         let clips: Vec<AnimationClip> = names
             .iter()
-            .map(|n| AnimationClip { name: (*n).into(), duration: 1.0, translations: vec![], rotations: vec![], scales: vec![] })
+            .map(|n| AnimationClip {
+                name: (*n).into(),
+                duration: 1.0,
+                translations: vec![],
+                rotations: vec![],
+                scales: vec![],
+            })
             .collect();
-        AnimationPlayer { animations: std::sync::Arc::from(clips), ..Default::default() }
+        AnimationPlayer {
+            animations: std::sync::Arc::from(clips),
+            ..Default::default()
+        }
     }
 
     /// Her klip kendi adında bir durum; `move` yürüyüşü yürüme hızına, koşuyu koşu hızına koyuyor;
     /// her duruma tetikleyiciyle geçiliyor; makine boşta başlıyor.
     #[test]
     fn the_machine_blends_walk_and_run_by_speed() {
-        let mut m = machine_for(&PERSON, &player(&["Idle", "Walking_A", "Running_A", "Jump_Idle"]));
+        let mut m = machine_for(
+            &PERSON,
+            &player(&["Idle", "Walking_A", "Running_A", "Jump_Idle"]),
+        );
         assert_eq!(m.current_state, "Idle");
-        assert!(["Idle", "Walking_A", "Running_A", "Jump_Idle", MOVE].iter().all(|s| m.find_state(s).is_some()));
-        assert!(m.find_transition("Idle", Some(MOVE), false).is_some_and(|t| t.to == MOVE));
+        assert!(["Idle", "Walking_A", "Running_A", "Jump_Idle", MOVE]
+            .iter()
+            .all(|s| m.find_state(s).is_some()));
+        assert!(m
+            .find_transition("Idle", Some(MOVE), false)
+            .is_some_and(|t| t.to == MOVE));
         let moving = m.find_state(MOVE).cloned().expect("move");
         let clip = |m: &AnimationStateMachine, speed: f32| {
             let mut m = m.clone();
             m.set_parameter("speed", speed);
-            m.state_clips(&moving, 0.0).iter().max_by(|a, b| a.2.total_cmp(&b.2)).map(|c| m.clips[c.0].name.clone())
+            m.state_clips(&moving, 0.0)
+                .iter()
+                .max_by(|a, b| a.2.total_cmp(&b.2))
+                .map(|c| m.clips[c.0].name.clone())
         };
         assert_eq!(clip(&m, 1.5).as_deref(), Some("Walking_A"));
         assert_eq!(clip(&m, 4.6).as_deref(), Some("Running_A"));

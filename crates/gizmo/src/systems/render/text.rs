@@ -35,11 +35,16 @@ use crate::renderer::Renderer;
 /// a test without a renderer installs one over a library of its own.
 #[cfg(feature = "ui")]
 #[must_use]
-pub fn text_content_measure(fonts: std::sync::Arc<crate::renderer::text::FontLibrary>) -> crate::ui::ContentMeasure {
+pub fn text_content_measure(
+    fonts: std::sync::Arc<crate::renderer::text::FontLibrary>,
+) -> crate::ui::ContentMeasure {
     crate::ui::ContentMeasure(std::sync::Arc::new(move |world: &World, e: Entity| {
         let texts = world.query::<&Text>();
         let t = texts.get(e)?;
-        if matches!(t.space, crate::renderer::components::TextSpace::World { .. }) {
+        if matches!(
+            t.space,
+            crate::renderer::components::TextSpace::World { .. }
+        ) {
             return None;
         }
         let laid = fonts.layout_text(t, t.max_width)?;
@@ -60,7 +65,10 @@ pub(crate) fn publish_text_measure(world: &mut World, renderer: &Renderer) {
         return;
     };
     let fonts = text.shared_library();
-    if world.get_resource::<MeasuredFonts>().is_some_and(|m| std::sync::Arc::ptr_eq(&m.0, &fonts)) {
+    if world
+        .get_resource::<MeasuredFonts>()
+        .is_some_and(|m| std::sync::Arc::ptr_eq(&m.0, &fonts))
+    {
         return;
     }
     world.insert_resource(text_content_measure(fonts.clone()));
@@ -84,31 +92,55 @@ pub(crate) struct FieldView {
 /// [`FieldView`] of field `e`: `bar` says whether its scrollbar shows (`None`: decide — it shows when the
 /// text, laid out full width, is taller than the content box).
 #[cfg(feature = "ui")]
-pub(crate) fn field_view(world: &World, fonts: &crate::renderer::text::FontLibrary, e: Entity, k: f32, bar: Option<bool>) -> Option<FieldView> {
+pub(crate) fn field_view(
+    world: &World,
+    fonts: &crate::renderer::text::FontLibrary,
+    e: Entity,
+    k: f32,
+    bar: Option<bool>,
+) -> Option<FieldView> {
     let texts = world.query::<&Text>();
     let t = texts.get(e)?;
     let fields = world.query::<&crate::ui::TextInput>();
     let f = fields.get(e)?;
     let nodes = world.query::<&crate::ui::Node>();
     let n = nodes.get(e)?;
-    let mut item = if k == 1.0 { t.clone() } else { scale_text(t, k) };
+    let mut item = if k == 1.0 {
+        t.clone()
+    } else {
+        scale_text(t, k)
+    };
     item.content = f.display().unwrap_or_default();
     let (position, size) = (n.content_position(), n.content_size());
     let anchor = position + size * item.anchor.factors();
-    let width = f.scrollbar.filter(|_| f.multiline).map_or(0.0, |b| b.width * k);
+    let width = f
+        .scrollbar
+        .filter(|_| f.multiline)
+        .map_or(0.0, |b| b.width * k);
     let bar = width > 0.0
-        && bar.unwrap_or_else(|| fonts.layout_text(&item, item.max_width).is_some_and(|l| l.height > size.y + 0.5));
+        && bar.unwrap_or_else(|| {
+            fonts
+                .layout_text(&item, item.max_width)
+                .is_some_and(|l| l.height > size.y + 0.5)
+        });
     if bar {
         item.max_width = item.max_width.map(|w| (w - width).max(1.0));
     }
     let view = if f.multiline {
         let lo = n.position + Vec2::new(n.border.x, n.border.y);
-        let hi = n.position + n.size - Vec2::new(n.border.z + if bar { width } else { 0.0 }, n.border.w);
+        let hi =
+            n.position + n.size - Vec2::new(n.border.z + if bar { width } else { 0.0 }, n.border.w);
         [lo, hi]
     } else {
         [position, position + size]
     };
-    Some(FieldView { item, anchor, view, content: size, bar })
+    Some(FieldView {
+        item,
+        anchor,
+        view,
+        content: size,
+        bar,
+    })
 }
 
 /// The UI scale a field's text is drawn at.
@@ -121,17 +153,27 @@ fn field_scale(world: &World, e: Entity) -> f32 {
 /// text size as [`field_view`] lays it out with `fonts`.
 #[cfg(feature = "ui")]
 #[must_use]
-pub fn text_field_metrics(fonts: std::sync::Arc<crate::renderer::text::FontLibrary>) -> crate::ui::FieldMetrics {
+pub fn text_field_metrics(
+    fonts: std::sync::Arc<crate::renderer::text::FontLibrary>,
+) -> crate::ui::FieldMetrics {
     crate::ui::FieldMetrics(std::sync::Arc::new(move |world: &World, e: Entity| {
         let v = field_view(world, &fonts, e, field_scale(world, e), None)?;
         let fields = world.query::<&crate::ui::TextInput>();
         let f = fields.get(e)?;
-        let screen = world.get_resource::<crate::core::window::WindowInfo>().map_or(Vec2::ONE, |w| Vec2::new(w.width, w.height));
+        let screen = world
+            .get_resource::<crate::core::window::WindowInfo>()
+            .map_or(Vec2::ONE, |w| Vec2::new(w.width, w.height));
         let c = f.display_byte(f.caret());
-        let caret = crate::renderer::text::text_range_rects(&fonts, &v.item, Some(v.anchor), screen, c, c).into_iter().next()?;
+        let caret =
+            crate::renderer::text::text_range_rects(&fonts, &v.item, Some(v.anchor), screen, c, c)
+                .into_iter()
+                .next()?;
         let laid = fonts.layout_text(&v.item, v.item.max_width)?;
         let size = Vec2::new(laid.width, laid.height);
-        Some(crate::ui::FieldLayout::new(caret, v.view, size, v.content, v.bar).at(v.anchor - v.item.anchor.factors() * size))
+        Some(
+            crate::ui::FieldLayout::new(caret, v.view, size, v.content, v.bar)
+                .at(v.anchor - v.item.anchor.factors() * size),
+        )
     }))
 }
 
@@ -139,15 +181,30 @@ pub fn text_field_metrics(fonts: std::sync::Arc<crate::renderer::text::FontLibra
 /// `fonts` where the draw places it ([`field_view`], scrolled) and the character boundary nearest the pointer.
 #[cfg(feature = "ui")]
 #[must_use]
-pub fn text_caret_hit(fonts: std::sync::Arc<crate::renderer::text::FontLibrary>) -> crate::ui::CaretHit {
-    crate::ui::CaretHit(std::sync::Arc::new(move |world: &World, e: Entity, (x, y): (f32, f32)| {
-        let fields = world.query::<&crate::ui::TextInput>();
-        let f = fields.get(e)?;
-        let v = field_view(world, &fonts, e, field_scale(world, e), Some(f.bar_shown()))?;
-        let screen = world.get_resource::<crate::core::window::WindowInfo>().map_or(Vec2::ONE, |w| Vec2::new(w.width, w.height));
-        let bounds: Vec<usize> = (0..=f.value.chars().count()).map(|i| f.display_byte(i)).collect();
-        crate::renderer::text::text_caret_at(&fonts, &v.item, Some(v.anchor - f.scroll()), screen, Vec2::new(x, y), &bounds)
-    }))
+pub fn text_caret_hit(
+    fonts: std::sync::Arc<crate::renderer::text::FontLibrary>,
+) -> crate::ui::CaretHit {
+    crate::ui::CaretHit(std::sync::Arc::new(
+        move |world: &World, e: Entity, (x, y): (f32, f32)| {
+            let fields = world.query::<&crate::ui::TextInput>();
+            let f = fields.get(e)?;
+            let v = field_view(world, &fonts, e, field_scale(world, e), Some(f.bar_shown()))?;
+            let screen = world
+                .get_resource::<crate::core::window::WindowInfo>()
+                .map_or(Vec2::ONE, |w| Vec2::new(w.width, w.height));
+            let bounds: Vec<usize> = (0..=f.value.chars().count())
+                .map(|i| f.display_byte(i))
+                .collect();
+            crate::renderer::text::text_caret_at(
+                &fonts,
+                &v.item,
+                Some(v.anchor - f.scroll()),
+                screen,
+                Vec2::new(x, y),
+                &bounds,
+            )
+        },
+    ))
 }
 
 /// One laid-out UI box: `(entity, top-left, size, background, corner radius)` — the radius only for a
@@ -183,17 +240,35 @@ fn ui_boxes(world: &World) -> Vec<UiBox> {
             continue;
         }
         let start = out.len();
-        out.push((id, node.position, node.size, backgrounds.get(id).map(|c| c.0), 0.0));
+        out.push((
+            id,
+            node.position,
+            node.size,
+            backgrounds.get(id).map(|c| c.0),
+            0.0,
+        ));
         if let Some(s) = sliders.get(id) {
             let w = node.size.x * s.value.clamp(0.0, 1.0);
-            out.push((id, node.position, Vec2::new(w, node.size.y), Some(s.fill), 0.0));
+            out.push((
+                id,
+                node.position,
+                Vec2::new(w, node.size.y),
+                Some(s.fill),
+                0.0,
+            ));
         }
         // A scrolling list's thumb, while something overflows: a classic bar's in its own colour and
         // corners, the overlay's white, brighter while it is held.
         if let Some(s) = scrolls.get(id) {
             if let Some((at, size)) = s.thumb(node) {
                 match s.bar.filter(|_| s.bar_shown()) {
-                    Some(b) => out.push((id, at, size, Some(b.thumb), (b.radius * size.x / b.width.max(f32::EPSILON)).min(size.x * 0.5))),
+                    Some(b) => out.push((
+                        id,
+                        at,
+                        size,
+                        Some(b.thumb),
+                        (b.radius * size.x / b.width.max(f32::EPSILON)).min(size.x * 0.5),
+                    )),
                     None => {
                         let alpha = if s.is_dragging_thumb() { 0.7 } else { 0.4 };
                         out.push((id, at, size, Some(Vec4::new(1.0, 1.0, 1.0, alpha)), 0.0));
@@ -203,25 +278,54 @@ fn ui_boxes(world: &World) -> Vec<UiBox> {
         }
         if let Some(b) = bars.get(id) {
             let w = node.size.x * b.value.clamp(0.0, 1.0);
-            out.push((id, node.position, Vec2::new(w, node.size.y), Some(b.fill), 0.0));
+            out.push((
+                id,
+                node.position,
+                Vec2::new(w, node.size.y),
+                Some(b.fill),
+                0.0,
+            ));
         }
         // A toggle's check box at the left edge: a frame, and a filled square inside while on.
         if let Some(t) = toggles.get(id) {
             let side = node.size.y * 0.5;
             let at = node.position + Vec2::new(node.size.y * 0.25, node.size.y * 0.25);
-            out.push((id, at, Vec2::splat(side), Some(Vec4::new(1.0, 1.0, 1.0, 0.35)), 0.0));
+            out.push((
+                id,
+                at,
+                Vec2::splat(side),
+                Some(Vec4::new(1.0, 1.0, 1.0, 0.35)),
+                0.0,
+            ));
             if t.on {
                 let inner = side * 0.6;
-                out.push((id, at + Vec2::splat((side - inner) * 0.5), Vec2::splat(inner), Some(Vec4::new(0.35, 0.75, 1.0, 1.0)), 0.0));
+                out.push((
+                    id,
+                    at + Vec2::splat((side - inner) * 0.5),
+                    Vec2::splat(inner),
+                    Some(Vec4::new(0.35, 0.75, 1.0, 1.0)),
+                    0.0,
+                ));
             }
         }
         // A stick's knob: at rest in the middle of its box; held, where the finger came down plus
         // the push (screen `y` is down, the stick's is up).
         if let Some(s) = sticks.get(id) {
             let side = node.size.x.min(node.size.y) * 0.35;
-            let rest = if s.is_held() { s.centre() } else { node.position + node.size * 0.5 };
-            let at = rest + Vec2::new(s.value().x, -s.value().y) * s.radius * display_density(world);
-            out.push((id, at - Vec2::splat(side * 0.5), Vec2::splat(side), Some(s.knob), 0.0));
+            let rest = if s.is_held() {
+                s.centre()
+            } else {
+                node.position + node.size * 0.5
+            };
+            let at =
+                rest + Vec2::new(s.value().x, -s.value().y) * s.radius * display_density(world);
+            out.push((
+                id,
+                at - Vec2::splat(side * 0.5),
+                Vec2::splat(side),
+                Some(s.knob),
+                0.0,
+            ));
         }
         // A fading box fades all of its parts.
         let alpha = lookups.opacity(id);
@@ -235,8 +339,6 @@ fn ui_boxes(world: &World) -> Vec<UiBox> {
     }
     out
 }
-
-
 
 /// A UI node's box beyond a flat fill: its border colour and width, corner radius, gradient and
 /// shadow (colour, offset, blur, spread).
@@ -278,7 +380,18 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     let nodes = world.query::<&crate::ui::Node>();
     let mut out: std::collections::HashMap<Entity, BoxStyle> = std::collections::HashMap::new();
     let fills = world.query::<&crate::ui::BackgroundColor>();
-    let new = |e: Entity| BoxStyle { border: None, border_width: nodes.get(e).map_or(Vec4::ZERO, |n| n.border), radius: Vec4::ZERO, gradient: None, shadow: None, outline: None, dashed: false, arc: 1.0, backdrop: 0.0, fill: fills.get(e).map(|c| c.0) };
+    let new = |e: Entity| BoxStyle {
+        border: None,
+        border_width: nodes.get(e).map_or(Vec4::ZERO, |n| n.border),
+        radius: Vec4::ZERO,
+        gradient: None,
+        shadow: None,
+        outline: None,
+        dashed: false,
+        arc: 1.0,
+        backdrop: 0.0,
+        fill: fills.get(e).map(|c| c.0),
+    };
     // (a UI pixel is this many window pixels, times what the node is scaled by: `UiTransform::scale`)
     let ui = ui_text_scale(world).unwrap_or(1.0);
     let scale = |e: Entity| ui * nodes.get(e).map_or(1.0, |n| n.scale);
@@ -305,7 +418,8 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     }
     for (e, s) in shadows.iter() {
         let k = scale(e);
-        out.entry(e).or_insert_with(|| new(e)).shadow = Some((s.color, s.offset * k, s.blur * k, s.spread * k));
+        out.entry(e).or_insert_with(|| new(e)).shadow =
+            Some((s.color, s.offset * k, s.blur * k, s.spread * k));
     }
     for (e, b) in styles.iter() {
         if *b == crate::ui::BorderStyle::Dashed {
@@ -318,7 +432,8 @@ fn ui_box_styles(world: &World) -> Option<std::collections::HashMap<Entity, BoxS
     for (e, o) in outlines.iter() {
         if o.width > 0.0 {
             let k = scale(e);
-            out.entry(e).or_insert_with(|| new(e)).outline = Some((o.color, o.width * k, o.offset * k));
+            out.entry(e).or_insert_with(|| new(e)).outline =
+                Some((o.color, o.width * k, o.offset * k));
         }
     }
     (!out.is_empty()).then_some(out)
@@ -343,7 +458,11 @@ fn tree_order(world: &World) -> Vec<Entity> {
     let parents = world.query::<&crate::core::component::Parent>();
     let children = world.query::<&crate::core::component::Children>();
     let parent_node = |id: Entity| {
-        parents.get(id).filter(|p| world.is_alive(p.0)).map(|p| p.0).filter(|p| nodes.get(*p).is_some())
+        parents
+            .get(id)
+            .filter(|p| world.is_alive(p.0))
+            .map(|p| p.0)
+            .filter(|p| nodes.get(*p).is_some())
     };
     // A node whose parent is not a node starts a tree of its own; the trees are painted in the
     // order their roots were spawned ([`UiRoots`]), any the game world's order does not hold yet
@@ -351,7 +470,12 @@ fn tree_order(world: &World) -> Vec<Entity> {
     let roots = match world.get_resource::<UiRoots>() {
         Some(ordered) => {
             let now: std::collections::BTreeSet<Entity> = ui_roots(world).into_iter().collect();
-            let mut roots: Vec<Entity> = ordered.0.iter().copied().filter(|e| now.contains(e)).collect();
+            let mut roots: Vec<Entity> = ordered
+                .0
+                .iter()
+                .copied()
+                .filter(|e| now.contains(e))
+                .collect();
             let known: std::collections::HashSet<Entity> = roots.iter().copied().collect();
             roots.extend(now.into_iter().filter(|e| !known.contains(e)));
             roots
@@ -369,7 +493,11 @@ fn tree_order(world: &World) -> Vec<Entity> {
         order.push(id);
         if let Some(c) = children.get(id) {
             stack.extend(
-                c.0.iter().rev().filter(|k| world.is_alive(**k)).copied().filter(|&k| parent_node(k) == Some(id)),
+                c.0.iter()
+                    .rev()
+                    .filter(|k| world.is_alive(**k))
+                    .copied()
+                    .filter(|&k| parent_node(k) == Some(id)),
             );
         }
     }
@@ -401,9 +529,17 @@ pub fn order_ui_roots(world: &mut World) {
 #[cfg(feature = "ui")]
 fn roots_by_birth(world: &World) -> Vec<Entity> {
     let entities = world.get_resource::<crate::core::entity::allocator::Entities>();
-    let state = entities.as_ref().map(|e| e.state.lock().unwrap_or_else(|p| p.into_inner()));
-    let birth = |e: Entity| state.as_ref().and_then(|s| s.births.get(e.id() as usize).copied()).unwrap_or(u64::MAX);
-    let mut roots: Vec<(u64, Entity)> = ui_roots(world).into_iter().map(|e| (birth(e), e)).collect();
+    let state = entities
+        .as_ref()
+        .map(|e| e.state.lock().unwrap_or_else(|p| p.into_inner()));
+    let birth = |e: Entity| {
+        state
+            .as_ref()
+            .and_then(|s| s.births.get(e.id() as usize).copied())
+            .unwrap_or(u64::MAX)
+    };
+    let mut roots: Vec<(u64, Entity)> =
+        ui_roots(world).into_iter().map(|e| (birth(e), e)).collect();
     roots.sort_unstable();
     roots.into_iter().map(|(_, e)| e).collect()
 }
@@ -413,8 +549,18 @@ fn roots_by_birth(world: &World) -> Vec<Entity> {
 fn ui_roots(world: &World) -> Vec<Entity> {
     let nodes = world.query::<&crate::ui::Node>();
     let parents = world.query::<&crate::core::component::Parent>();
-    let is_root = |id: Entity| parents.get(id).filter(|p| world.is_alive(p.0)).is_none_or(|p| nodes.get(p.0).is_none());
-    world.query::<(Entity, &crate::ui::Node)>().iter().map(|(entity, _)| entity).filter(|&id| is_root(id)).collect()
+    let is_root = |id: Entity| {
+        parents
+            .get(id)
+            .filter(|p| world.is_alive(p.0))
+            .is_none_or(|p| nodes.get(p.0).is_none())
+    };
+    world
+        .query::<(Entity, &crate::ui::Node)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .filter(|&id| is_root(id))
+        .collect()
 }
 
 /// The [`UiScale`](crate::ui::UiScale) factor for labels on UI boxes, or `None` when it is `1`
@@ -422,7 +568,9 @@ fn ui_roots(world: &World) -> Vec<Entity> {
 #[cfg(feature = "ui")]
 fn ui_text_scale(world: &World) -> Option<f32> {
     let density = display_density(world);
-    let k = world.get_resource::<crate::ui::UiScale>().map_or(density, |s| s.on_display(density));
+    let k = world
+        .get_resource::<crate::ui::UiScale>()
+        .map_or(density, |s| s.on_display(density));
     (k != 1.0).then_some(k)
 }
 
@@ -431,11 +579,11 @@ fn ui_text_scale(_world: &World) -> Option<f32> {
     None
 }
 
-
-
 /// Frame pixels per logical pixel (`DisplayScale`, 1 without one).
 fn display_density(world: &World) -> f32 {
-    world.get_resource::<crate::core::window::DisplayScale>().map_or(1.0, |d| d.get())
+    world
+        .get_resource::<crate::core::window::DisplayScale>()
+        .map_or(1.0, |d| d.get())
 }
 
 /// What a text's font is multiplied by: a label on a UI box grows with the layout, a HUD line with
@@ -486,17 +634,16 @@ fn ui_boxes(_world: &World) -> Vec<UiBox> {
 /// (`Node::content_position`, `content_size`), top-left and size. `None` for an entity with no node.
 #[cfg(feature = "ui")]
 fn ui_text_box(world: &World, id: Entity) -> Option<(Vec2, Vec2)> {
-    world.query::<&crate::ui::Node>().get(id).map(|n| (n.content_position(), n.content_size()))
+    world
+        .query::<&crate::ui::Node>()
+        .get(id)
+        .map(|n| (n.content_position(), n.content_size()))
 }
 
 #[cfg(not(feature = "ui"))]
 fn ui_text_box(_world: &World, _id: Entity) -> Option<(Vec2, Vec2)> {
     None
 }
-
-
-
-
 
 /// A `Text` shown a character at a time — dialogue, a tutorial line, a typed-out intro. Put it
 /// beside a `Text`: the label draws the first [`visible`](Self::visible) characters of what it
@@ -519,7 +666,14 @@ impl Typewriter {
     /// Typing `chars_per_second` characters a second, from the beginning.
     #[must_use]
     pub fn new(chars_per_second: f32) -> Self {
-        Self { chars_per_second, shown: 0.0, total: 0, seen: 0, finished: false, just_finished: false }
+        Self {
+            chars_per_second,
+            shown: 0.0,
+            total: 0,
+            seen: 0,
+            finished: false,
+            just_finished: false,
+        }
     }
 
     /// How many characters it shows now.
@@ -589,11 +743,12 @@ pub fn typewriter_system(world: &mut World, dt: f32) {
     let lines: Vec<(Entity, String)> = {
         let texts = world.query::<&Text>();
         let lookups = TextLookups::new(world);
-        world.query::<(Entity, &Typewriter)>().iter()
+        world
+            .query::<(Entity, &Typewriter)>()
+            .iter()
             .filter_map(|(entity, _)| {
                 let t = texts.get(entity)?;
-                let s = lookups.shown(entity)
-                    .unwrap_or_else(|| t.content.clone());
+                let s = lookups.shown(entity).unwrap_or_else(|| t.content.clone());
                 Some((entity, s))
             })
             .collect()
@@ -609,7 +764,6 @@ pub fn typewriter_system(world: &mut World, dt: f32) {
         }
     }
 }
-
 
 /// The string a [`LocalizedText`](crate::app::locale::LocalizedText) shows this frame, in the
 /// game's [`Locale`](crate::app::locale::Locale) — written by [`resolve_localized_texts`] in the
@@ -666,14 +820,13 @@ pub fn resolve_localized_texts(world: &mut World) {
     }
 }
 
-
-
-
 /// Every open dropdown's rows: `(entity, [(top-left, size, colour, label)])`.
 #[cfg(feature = "ui")]
 fn dropdown_lists(world: &World) -> Vec<(Entity, Vec<(Vec2, Vec2, Vec4, String)>)> {
     let nodes = world.query::<&crate::ui::Node>();
-    world.query::<(Entity, &crate::ui::Dropdown)>().iter()
+    world
+        .query::<(Entity, &crate::ui::Dropdown)>()
+        .iter()
         .filter(|(_, d)| d.is_open())
         .filter_map(|(entity, d)| {
             let node = nodes.get(entity).filter(|n| n.visible)?;
@@ -701,7 +854,9 @@ fn dropdown_lists(world: &World) -> Vec<(Entity, Vec<(Vec2, Vec2, Vec4, String)>
 /// Every tooltip that is up: its element, the pointer, what it says.
 #[cfg(feature = "ui")]
 fn tooltips(world: &World) -> Vec<(Entity, Vec2, String)> {
-    world.query::<(Entity, &crate::ui::Tooltip)>().iter()
+    world
+        .query::<(Entity, &crate::ui::Tooltip)>()
+        .iter()
         .filter_map(|(entity, t)| t.shown_at().map(|p| (entity, p, t.text.clone())))
         .collect()
 }
@@ -730,8 +885,6 @@ fn tooltip_box(pointer: Vec2, text: Vec2, pad: f32, screen: Vec2) -> (Vec2, Vec2
 fn dropdown_lists(_world: &World) -> Vec<(Entity, Vec<(Vec2, Vec2, Vec4, String)>)> {
     Vec::new()
 }
-
-
 
 /// Every lookup the text pass makes for each label, its queries built once for the pass.
 ///
@@ -791,10 +944,13 @@ impl<'w> TextLookups<'w> {
 
     #[cfg(feature = "ui")]
     fn parent(&self, id: Entity) -> Option<Entity> {
-        self.parents.get(id).filter(|p| self.world.is_alive(p.0)).map(|p| p.0)
+        self.parents
+            .get(id)
+            .filter(|p| self.world.is_alive(p.0))
+            .map(|p| p.0)
     }
 
-        fn hidden(&self, id: Entity) -> bool {
+    fn hidden(&self, id: Entity) -> bool {
         #[cfg(feature = "ui")]
         return self.ui.nodes.get(id).is_some_and(|n| !n.visible);
         #[cfg(not(feature = "ui"))]
@@ -804,7 +960,7 @@ impl<'w> TextLookups<'w> {
         }
     }
 
-        fn clip(&self, entity: Entity) -> Option<[Vec2; 2]> {
+    fn clip(&self, entity: Entity) -> Option<[Vec2; 2]> {
         self.clip_shape(entity).map(|(r, _)| r)
     }
 
@@ -837,15 +993,22 @@ impl<'w> TextLookups<'w> {
                 if ui.clips.get(id).is_some() || ui.scrolls.get(id).is_some() {
                     if let Some(n) = ui.nodes.get(id) {
                         let b = n.border;
-                        let r = [n.position + Vec2::new(b.x, b.y), n.position + n.size - Vec2::new(b.z, b.w)];
+                        let r = [
+                            n.position + Vec2::new(b.x, b.y),
+                            n.position + n.size - Vec2::new(b.z, b.w),
+                        ];
                         out = Some(match out {
                             Some([lo, hi]) => [lo.max(r[0]), hi.min(r[1])],
                             None => r,
                         });
                         if radii.is_none() {
-                            let outer = ui.radii.get(id).map_or(Vec4::ZERO, |r| r.to_vec4() * ui.scale * n.scale);
+                            let outer = ui
+                                .radii
+                                .get(id)
+                                .map_or(Vec4::ZERO, |r| r.to_vec4() * ui.scale * n.scale);
                             // (each corner less the wider of the two borders it joins)
-                            let inner = outer - Vec4::new(b.x.max(b.y), b.z.max(b.y), b.z.max(b.w), b.x.max(b.w));
+                            let inner = outer
+                                - Vec4::new(b.x.max(b.y), b.z.max(b.y), b.z.max(b.w), b.x.max(b.w));
                             radii = Some(inner.max(Vec4::ZERO));
                         }
                     }
@@ -898,7 +1061,11 @@ impl<'w> TextLookups<'w> {
 
     pub(super) fn layer(&self, entity: Entity) -> i32 {
         #[cfg(feature = "ui")]
-        return crate::ui::layer_with(entity, |id| self.ui.layers.get(id).map(|z| z.0), |id| self.parent(id));
+        return crate::ui::layer_with(
+            entity,
+            |id| self.ui.layers.get(id).map(|z| z.0),
+            |id| self.parent(id),
+        );
         #[cfg(not(feature = "ui"))]
         {
             let _ = entity;
@@ -912,7 +1079,9 @@ impl<'w> TextLookups<'w> {
     fn field_marks(&self, id: Entity, now: f64) -> Option<(Option<usize>, Option<(usize, usize)>)> {
         let f = self.ui.inputs.get(id).filter(|f| f.is_focused())?;
         let caret = f.caret_shown(now).then(|| f.display_byte(f.caret()));
-        let sel = f.selection().map(|r| (f.display_byte(r.start), f.display_byte(r.end)));
+        let sel = f
+            .selection()
+            .map(|r| (f.display_byte(r.start), f.display_byte(r.end)));
         Some((caret, sel))
     }
 
@@ -931,7 +1100,7 @@ impl<'w> TextLookups<'w> {
         self.labels.get(id).map(|l| l.0.clone())
     }
 
-        fn typed(&self, id: Entity, full: &str) -> Option<String> {
+    fn typed(&self, id: Entity, full: &str) -> Option<String> {
         let t = *self.typewriters.get(id)?;
         Some(full.chars().take(t.visible()).collect())
     }
@@ -974,11 +1143,7 @@ const SELECTION_COLOR: Vec4 = Vec4::new(0.000_304, 0.036_889, 0.356_400, 1.0);
 /// every glyph in the frame. It had been written and read by nothing since the crate existed.
 /// Overlapping boxes are painted by [`ZIndex`](crate::ui::ZIndex) layer, and within a layer in
 /// tree order — a parent under its children, an earlier sibling under a later one.
-pub fn record_text(
-    encoder: &mut wgpu::CommandEncoder,
-    renderer: &mut Renderer,
-    world: &World,
-) {
+pub fn record_text(encoder: &mut wgpu::CommandEncoder, renderer: &mut Renderer, world: &World) {
     let texts = world.query::<&Text>();
     let boxes = ui_boxes(world);
     let fade = world
@@ -986,7 +1151,11 @@ pub fn record_text(
         .and_then(|f| f.overlay());
     // (a node with only a gradient, a border or a shadow is something to draw too)
     let styles = ui_box_styles(world);
-    if texts.is_empty() && boxes.iter().all(|(_, _, _, bg, _)| bg.is_none()) && styles.is_none() && fade.is_none() {
+    if texts.is_empty()
+        && boxes.iter().all(|(_, _, _, bg, _)| bg.is_none())
+        && styles.is_none()
+        && fade.is_none()
+    {
         // Nothing to draw — but the overlay draws from what was last uploaded, so forget it, or
         // a HUD removed this frame would stay on screen.
         if let Some(text) = renderer.text.as_mut() {
@@ -999,7 +1168,15 @@ pub fn record_text(
 
     // Split the borrow by hand: queueing needs `&mut` on the text renderer and `&` on the queue,
     // and both live on `Renderer`.
-    let Renderer { text, queue, device, scene, post, depth_texture_view, .. } = renderer;
+    let Renderer {
+        text,
+        queue,
+        device,
+        scene,
+        post,
+        depth_texture_view,
+        ..
+    } = renderer;
     let Some(text) = text.as_mut() else {
         return;
     };
@@ -1012,7 +1189,11 @@ pub fn record_text(
     for (id, position, size, background, radius) in &boxes {
         // A node's own box with a border, rounded corners, a gradient or a shadow (the first box queued
         // for it: a slider's or a bar's fill after it stays a plain rect).
-        if let Some(st) = styles.as_ref().and_then(|s| s.get(id)).filter(|_| styled_done != Some(*id)) {
+        if let Some(st) = styles
+            .as_ref()
+            .and_then(|s| s.get(id))
+            .filter(|_| styled_done != Some(*id))
+        {
             styled_done = Some(*id);
             text.set_layer(lookups.layer(*id));
             // Cut to the node that clips it (a scrolled list, `ClipContent`), shadow and all — its corners
@@ -1026,7 +1207,16 @@ pub fn record_text(
                 c
             };
             if let Some(sh) = st.shadow {
-                text.queue_shadow(*position, *size, st.radius, fade(sh.0), sh.1, sh.2, sh.3, screen);
+                text.queue_shadow(
+                    *position,
+                    *size,
+                    st.radius,
+                    fade(sh.0),
+                    sh.1,
+                    sh.2,
+                    sh.3,
+                    screen,
+                );
             }
             let (from, to, horizontal) = match st.gradient {
                 Some((f, t, h)) => (fade(f), fade(t), h),
@@ -1037,22 +1227,65 @@ pub fn record_text(
             };
             // A frosted box fades as a whole (its colours unfaded, its opacity beside them).
             let (from, to, border, backdrop) = if st.backdrop > 0.0 {
-                let (f, t) = match st.gradient { Some((f, t, _)) => (f, t), None => { let c = st.fill.unwrap_or(Vec4::ZERO); (c, c) } };
-                (f, t, st.border.unwrap_or(Vec4::ZERO), Some((st.backdrop, alpha)))
+                let (f, t) = match st.gradient {
+                    Some((f, t, _)) => (f, t),
+                    None => {
+                        let c = st.fill.unwrap_or(Vec4::ZERO);
+                        (c, c)
+                    }
+                };
+                (
+                    f,
+                    t,
+                    st.border.unwrap_or(Vec4::ZERO),
+                    Some((st.backdrop, alpha)),
+                )
             } else {
                 (from, to, fade(st.border.unwrap_or(Vec4::ZERO)), None)
             };
             text.set_box_dashed(st.dashed);
             text.set_box_arc(st.arc);
-            text.queue_box_over(*position, *size, from, to, horizontal, border, if st.border.is_some() { st.border_width } else { Vec4::ZERO }, st.radius, backdrop, screen);
+            text.queue_box_over(
+                *position,
+                *size,
+                from,
+                to,
+                horizontal,
+                border,
+                if st.border.is_some() {
+                    st.border_width
+                } else {
+                    Vec4::ZERO
+                },
+                st.radius,
+                backdrop,
+                screen,
+            );
             text.set_box_dashed(false);
             text.set_box_arc(1.0);
             // The outline: a ring `offset` out from the box, its corners grown with it (square ones stay square).
             if let Some((c, w, off)) = st.outline {
                 let grow = off + w;
-                let r = Vec4::from_array(st.radius.to_array().map(|r| if r > 0.0 { (r + grow).max(0.0) } else { 0.0 }));
+                let r = Vec4::from_array(st.radius.to_array().map(|r| {
+                    if r > 0.0 {
+                        (r + grow).max(0.0)
+                    } else {
+                        0.0
+                    }
+                }));
                 let clear = Vec4::ZERO;
-                text.queue_box_over(*position - Vec2::splat(grow), *size + Vec2::splat(2.0 * grow), clear, clear, crate::renderer::text::GradientAxis::Vertical, fade(c), Vec4::splat(w), r, None, screen);
+                text.queue_box_over(
+                    *position - Vec2::splat(grow),
+                    *size + Vec2::splat(2.0 * grow),
+                    clear,
+                    clear,
+                    crate::renderer::text::GradientAxis::Vertical,
+                    fade(c),
+                    Vec4::splat(w),
+                    r,
+                    None,
+                    screen,
+                );
             }
             text.set_clip(None);
             text.set_round_clip(None);
@@ -1065,7 +1298,18 @@ pub fn record_text(
             if *radius > 0.0 {
                 text.set_clip(shape.map(|s| s.0));
                 let clear = Vec4::ZERO;
-                text.queue_box_over(*position, *size, *color, *color, crate::renderer::text::GradientAxis::Vertical, clear, Vec4::ZERO, Vec4::splat(*radius), None, screen);
+                text.queue_box_over(
+                    *position,
+                    *size,
+                    *color,
+                    *color,
+                    crate::renderer::text::GradientAxis::Vertical,
+                    clear,
+                    Vec4::ZERO,
+                    Vec4::splat(*radius),
+                    None,
+                    screen,
+                );
                 text.set_clip(None);
             } else {
                 text.queue_rect_clipped(*position, *size, *color, screen, shape.map(|s| s.0));
@@ -1075,7 +1319,9 @@ pub fn record_text(
     }
 
     #[cfg(feature = "ui")]
-    let caret_now = world.get_resource::<crate::ui::TextCaretClock>().map_or(0.0, |c| c.0);
+    let caret_now = world
+        .get_resource::<crate::ui::TextCaretClock>()
+        .map_or(0.0, |c| c.0);
     for (id, item) in world.query::<(Entity, &Text)>().iter() {
         // A label in a hidden panel (`Node::visible`) is not drawn — at its authored position it
         // would sit at the window's corner, which is where it was.
@@ -1107,14 +1353,20 @@ pub fn record_text(
             (Vec3::ZERO, anchor)
         };
         // A clipping UI box above it (or on it) cuts screen text to the box.
-        let clip = if item.space.needs_world_position() { None } else { lookups.clip(id) };
+        let clip = if item.space.needs_world_position() {
+            None
+        } else {
+            lookups.clip(id)
+        };
         text.set_layer(lookups.layer(id));
         // A text field draws its value where its `Text` holds the placeholder; otherwise a
         // `LocalizedText` draws the current language's string (the placeholder too).
         // A `Typewriter` then shows only as much of that as it has typed.
         let field;
         let shown = lookups.shown(id);
-        let shown = lookups.typed(id, shown.as_deref().unwrap_or(&item.content)).or(shown);
+        let shown = lookups
+            .typed(id, shown.as_deref().unwrap_or(&item.content))
+            .or(shown);
         let item = match shown {
             Some(shown) => {
                 field = {
@@ -1132,8 +1384,16 @@ pub fn record_text(
         let alpha = lookups.opacity(id);
         let k = text_scale(world, anchor.is_some(), item.space.needs_world_position());
         // A label on a scaled node (`UiTransform::scale`, its own or an ancestor's) is drawn at that scale.
-        let ns = if anchor.is_some() { lookups.node_scale(id) } else { 1.0 };
-        let k = if ns == 1.0 { k } else { Some(k.unwrap_or(1.0) * ns) };
+        let ns = if anchor.is_some() {
+            lookups.node_scale(id)
+        } else {
+            1.0
+        };
+        let k = if ns == 1.0 {
+            k
+        } else {
+            Some(k.unwrap_or(1.0) * ns)
+        };
         let item = match (k, alpha < 1.0) {
             (None, false) => item,
             (k, _) => {
@@ -1149,38 +1409,65 @@ pub fn record_text(
         #[cfg(feature = "ui")]
         let fielded;
         #[cfg(feature = "ui")]
-        let (item, anchor, clip, thumb) = match (lookups.ui.inputs.get(id), lookups.ui.nodes.get(id), anchor) {
-            (Some(f), Some(n), Some(at)) => {
-                let kk = k.unwrap_or(1.0);
-                let width = f.scrollbar.filter(|_| f.multiline).map_or(0.0, |b| b.width * kk);
-                let mut t = item.clone();
-                if f.bar_shown() {
-                    t.max_width = t.max_width.map(|w| (w - width).max(1.0));
+        let (item, anchor, clip, thumb) =
+            match (lookups.ui.inputs.get(id), lookups.ui.nodes.get(id), anchor) {
+                (Some(f), Some(n), Some(at)) => {
+                    let kk = k.unwrap_or(1.0);
+                    let width = f
+                        .scrollbar
+                        .filter(|_| f.multiline)
+                        .map_or(0.0, |b| b.width * kk);
+                    let mut t = item.clone();
+                    if f.bar_shown() {
+                        t.max_width = t.max_width.map(|w| (w - width).max(1.0));
+                    }
+                    let view = if f.multiline {
+                        [
+                            n.position + Vec2::new(n.border.x, n.border.y),
+                            n.position + n.size
+                                - Vec2::new(
+                                    n.border.z + if f.bar_shown() { width } else { 0.0 },
+                                    n.border.w,
+                                ),
+                        ]
+                    } else {
+                        [
+                            n.content_position(),
+                            n.content_position() + n.content_size(),
+                        ]
+                    };
+                    let clip = Some(match clip {
+                        Some([lo, hi]) => [lo.max(view[0]), hi.min(view[1])],
+                        None => view,
+                    });
+                    let thumb = f.scrollbar.filter(|_| f.bar_shown()).map(|b| {
+                        let top = n.position.y + n.border.y;
+                        let track = (n.size.y - n.border.y - n.border.w).max(1.0);
+                        let total = track + f.scroll_max().y;
+                        let len = (track * track / total).max(2.0 * b.width * kk).min(track);
+                        let at = if f.scroll_max().y > 0.0 {
+                            (track - len) * f.scroll().y / f.scroll_max().y
+                        } else {
+                            0.0
+                        };
+                        let x = n.position.x + n.size.x - n.border.z - width;
+                        (
+                            Vec2::new(x, top + at),
+                            Vec2::new(width, len),
+                            b.thumb * Vec4::new(1.0, 1.0, 1.0, alpha),
+                            b.radius * kk,
+                        )
+                    });
+                    fielded = t;
+                    (&fielded, Some(at - f.scroll()), clip, thumb)
                 }
-                let view = if f.multiline {
-                    [n.position + Vec2::new(n.border.x, n.border.y), n.position + n.size - Vec2::new(n.border.z + if f.bar_shown() { width } else { 0.0 }, n.border.w)]
-                } else {
-                    [n.content_position(), n.content_position() + n.content_size()]
-                };
-                let clip = Some(match clip {
-                    Some([lo, hi]) => [lo.max(view[0]), hi.min(view[1])],
-                    None => view,
-                });
-                let thumb = f.scrollbar.filter(|_| f.bar_shown()).map(|b| {
-                    let top = n.position.y + n.border.y;
-                    let track = (n.size.y - n.border.y - n.border.w).max(1.0);
-                    let total = track + f.scroll_max().y;
-                    let len = (track * track / total).max(2.0 * b.width * kk).min(track);
-                    let at = if f.scroll_max().y > 0.0 { (track - len) * f.scroll().y / f.scroll_max().y } else { 0.0 };
-                    let x = n.position.x + n.size.x - n.border.z - width;
-                    (Vec2::new(x, top + at), Vec2::new(width, len), b.thumb * Vec4::new(1.0, 1.0, 1.0, alpha), b.radius * kk)
-                });
-                fielded = t;
-                (&fielded, Some(at - f.scroll()), clip, thumb)
-            }
-            _ => (item, anchor, clip, None),
+                _ => (item, anchor, clip, None),
+            };
+        let round = if item.space.needs_world_position() {
+            None
+        } else {
+            lookups.clip_shape(id)
         };
-        let round = if item.space.needs_world_position() { None } else { lookups.clip_shape(id) };
         text.set_round_clip(round);
         // A focused field's selection is drawn white on Chrome's highlight: its colour moves into spans so the
         // selected part can be another.
@@ -1214,18 +1501,41 @@ pub fn record_text(
         if let Some((caret, sel)) = marks {
             if let Some((a, b)) = sel {
                 for [lo, hi] in text.text_range_rects(item, anchor, screen, a, b) {
-                    text.queue_rect_clipped(lo, hi - lo, SELECTION_COLOR * Vec4::new(1.0, 1.0, 1.0, alpha), screen, clip);
+                    text.queue_rect_clipped(
+                        lo,
+                        hi - lo,
+                        SELECTION_COLOR * Vec4::new(1.0, 1.0, 1.0, alpha),
+                        screen,
+                        clip,
+                    );
                 }
             }
-            if let Some([lo, hi]) = caret.and_then(|c| text.text_range_rects(item, anchor, screen, c, c).into_iter().next()) {
+            if let Some([lo, hi]) = caret.and_then(|c| {
+                text.text_range_rects(item, anchor, screen, c, c)
+                    .into_iter()
+                    .next()
+            }) {
                 let w = lookups.ui.scale.max(1.0);
-                let c = item.spans.first().map_or(item.color, |s| s.color * item.color);
+                let c = item
+                    .spans
+                    .first()
+                    .map_or(item.color, |s| s.color * item.color);
                 text.queue_rect_clipped(lo, Vec2::new(w, hi.y - lo.y), c, screen, clip);
             }
         }
         #[cfg(feature = "ui")]
         if let Some((at, size, color, radius)) = thumb {
-            text.queue_box(at, size, color, color, crate::renderer::text::GradientAxis::Vertical, Vec4::ZERO, Vec4::ZERO, Vec4::splat(radius.min(size.x / 2.0)), screen);
+            text.queue_box(
+                at,
+                size,
+                color,
+                color,
+                crate::renderer::text::GradientAxis::Vertical,
+                Vec4::ZERO,
+                Vec4::ZERO,
+                Vec4::splat(radius.min(size.x / 2.0)),
+                screen,
+            );
         }
         text.set_round_clip(None);
     }
@@ -1239,13 +1549,23 @@ pub fn record_text(
         let item = Text::screen(content, style.font, style.size_px * k, Vec2::ZERO)
             .with_color(Vec4::new(0.95, 0.95, 0.97, 1.0))
             .with_max_width(320.0 * k);
-        let Some(l) = text.library().layout_wrapped(item.font, item.size_px, &item.content, item.max_width) else {
+        let Some(l) =
+            text.library()
+                .layout_wrapped(item.font, item.size_px, &item.content, item.max_width)
+        else {
             continue;
         };
         let (at, size) = tooltip_box(pointer, Vec2::new(l.width, l.height), 6.0 * k, screen);
         text.set_layer(i32::MAX - 2);
         text.queue_rect_clipped(at, size, Vec4::new(0.04, 0.045, 0.06, 0.94), screen, None);
-        text.queue_clipped(queue, &item, Vec3::ZERO, Some(at + Vec2::splat(6.0 * k)), screen, None);
+        text.queue_clipped(
+            queue,
+            &item,
+            Vec3::ZERO,
+            Some(at + Vec2::splat(6.0 * k)),
+            screen,
+            None,
+        );
     }
     // Open dropdown lists, above every UI layer (under the screen fade): a row per option, the
     // hovered one lighter and the selected one marked, labelled in the button's own `Text` style.
@@ -1256,7 +1576,8 @@ pub fn record_text(
             text.queue_rect_clipped(*at, *size, *colour, screen, None);
         }
         for (at, size, _, label) in rows {
-            let mut item = ui_text_scale(world).map_or_else(|| style.clone(), |k| scale_text(style, k));
+            let mut item =
+                ui_text_scale(world).map_or_else(|| style.clone(), |k| scale_text(style, k));
             item.content = label;
             let anchor = at + size * item.anchor.factors();
             text.queue_clipped(queue, &item, Vec3::ZERO, Some(anchor), screen, None);
@@ -1309,7 +1630,12 @@ mod clip_tests {
     use crate::ui::{ClipContent, Node};
 
     fn node(x: f32, y: f32, w: f32, h: f32) -> Node {
-        Node { position: Vec2::new(x, y), size: Vec2::new(w, h), visible: true, ..Default::default() }
+        Node {
+            position: Vec2::new(x, y),
+            size: Vec2::new(w, h),
+            visible: true,
+            ..Default::default()
+        }
     }
 
     /// A press on a field finds the character boundary nearest it in the text as the draw places it: in the
@@ -1317,16 +1643,30 @@ mod clip_tests {
     #[test]
     fn a_press_on_a_field_finds_the_nearest_character() {
         let mut lib = crate::renderer::text::FontLibrary::new();
-        let font = lib.load(crate::renderer::text::synthetic::synthetic_face()).expect("the synthetic face parses");
+        let font = lib
+            .load(crate::renderer::text::synthetic::synthetic_face())
+            .expect("the synthetic face parses");
         let hit = text_caret_hit(std::sync::Arc::new(lib));
         let mut world = World::new();
         let mut f = crate::ui::TextInput::new(0);
         f.value = "AAAA".into();
-        let e = world.spawn_bundle((node(10.0, 40.0, 100.0, 30.0), Text::screen("", font, 20.0, Vec2::ZERO), f));
+        let e = world.spawn_bundle((
+            node(10.0, 40.0, 100.0, 30.0),
+            Text::screen("", font, 20.0, Vec2::ZERO),
+            f,
+        ));
         let at = |x: f32| (hit.0)(&world, e, (x, 50.0));
         assert_eq!(at(10.0 + 2.0 * 12.0 + 1.0), Some(2));
-        assert_eq!(at(10.0 + 2.0 * 12.0 + 7.0), Some(3), "past the middle of the third glyph: after it");
-        assert_eq!((at(0.0), at(120.0)), (Some(0), Some(4)), "before and after the text");
+        assert_eq!(
+            at(10.0 + 2.0 * 12.0 + 7.0),
+            Some(3),
+            "past the middle of the third glyph: after it"
+        );
+        assert_eq!(
+            (at(0.0), at(120.0)),
+            (Some(0), Some(4)),
+            "before and after the text"
+        );
     }
 
     /// A clipping panel cuts what is under it to its box; a nested one narrows it to the
@@ -1344,9 +1684,19 @@ mod clip_tests {
         world.add_child(plain, label);
         let loose = world.spawn_bundle((node(0.0, 0.0, 10.0, 10.0),));
 
-        assert_eq!(TextLookups::new(&world).clip(panel), Some([Vec2::ZERO, Vec2::splat(100.0)]));
-        assert_eq!(TextLookups::new(&world).clip(label), Some([Vec2::splat(50.0), Vec2::splat(100.0)]), "the intersection");
-        assert_eq!(TextLookups::new(&world).clip(plain), Some([Vec2::splat(50.0), Vec2::splat(100.0)]));
+        assert_eq!(
+            TextLookups::new(&world).clip(panel),
+            Some([Vec2::ZERO, Vec2::splat(100.0)])
+        );
+        assert_eq!(
+            TextLookups::new(&world).clip(label),
+            Some([Vec2::splat(50.0), Vec2::splat(100.0)]),
+            "the intersection"
+        );
+        assert_eq!(
+            TextLookups::new(&world).clip(plain),
+            Some([Vec2::splat(50.0), Vec2::splat(100.0)])
+        );
         assert_eq!(TextLookups::new(&world).clip(loose), None);
     }
 
@@ -1363,8 +1713,26 @@ mod clip_tests {
         ));
         let boxes = ui_boxes(&world);
         assert_eq!(boxes.len(), 2);
-        assert_eq!(boxes[0], (s, Vec2::new(10.0, 20.0), Vec2::new(200.0, 30.0), Some(Vec4::ONE), 0.0));
-        assert_eq!(boxes[1], (s, Vec2::new(10.0, 20.0), Vec2::new(50.0, 30.0), Some(fill), 0.0));
+        assert_eq!(
+            boxes[0],
+            (
+                s,
+                Vec2::new(10.0, 20.0),
+                Vec2::new(200.0, 30.0),
+                Some(Vec4::ONE),
+                0.0
+            )
+        );
+        assert_eq!(
+            boxes[1],
+            (
+                s,
+                Vec2::new(10.0, 20.0),
+                Vec2::new(50.0, 30.0),
+                Some(fill),
+                0.0
+            )
+        );
     }
 
     /// Within a layer, boxes come out in tree order whatever tables the nodes live in: a parent
@@ -1374,10 +1742,24 @@ mod clip_tests {
         use crate::core::hierarchy::HierarchyExt;
         let mut world = World::new();
         // The item's table is created first, so storage order would yield it before its slot.
-        let item = world.spawn_bundle((node(4.0, 4.0, 10.0, 10.0), crate::ui::BackgroundColor(Vec4::ONE), crate::ui::Clicked(false)));
-        let slot = world.spawn_bundle((node(0.0, 0.0, 18.0, 18.0), crate::ui::BackgroundColor(Vec4::ZERO)));
-        let second = world.spawn_bundle((node(20.0, 0.0, 18.0, 18.0), crate::ui::BackgroundColor(Vec4::ZERO)));
-        let other = world.spawn_bundle((node(40.0, 0.0, 18.0, 18.0), crate::ui::BackgroundColor(Vec4::ZERO), crate::ui::Clicked(false)));
+        let item = world.spawn_bundle((
+            node(4.0, 4.0, 10.0, 10.0),
+            crate::ui::BackgroundColor(Vec4::ONE),
+            crate::ui::Clicked(false),
+        ));
+        let slot = world.spawn_bundle((
+            node(0.0, 0.0, 18.0, 18.0),
+            crate::ui::BackgroundColor(Vec4::ZERO),
+        ));
+        let second = world.spawn_bundle((
+            node(20.0, 0.0, 18.0, 18.0),
+            crate::ui::BackgroundColor(Vec4::ZERO),
+        ));
+        let other = world.spawn_bundle((
+            node(40.0, 0.0, 18.0, 18.0),
+            crate::ui::BackgroundColor(Vec4::ZERO),
+            crate::ui::Clicked(false),
+        ));
         world.add_child(slot, second);
         world.add_child(slot, item);
         let ids: Vec<Entity> = ui_boxes(&world).iter().map(|b| b.0).collect();
@@ -1391,15 +1773,25 @@ mod clip_tests {
     #[test]
     fn a_screen_spawned_after_another_is_painted_in_its_spawn_order() {
         let mut world = World::new();
-        let box_at = |world: &mut World, x: f32| world.spawn_bundle((node(x, 0.0, 10.0, 10.0), crate::ui::BackgroundColor(Vec4::ONE)));
+        let box_at = |world: &mut World, x: f32| {
+            world.spawn_bundle((
+                node(x, 0.0, 10.0, 10.0),
+                crate::ui::BackgroundColor(Vec4::ONE),
+            ))
+        };
         let menu: Vec<Entity> = (0..3).map(|i| box_at(&mut world, i as f32)).collect();
         // (taken off last to first: its ids come back in the other order)
         for e in menu.into_iter().rev() {
             world.despawn(e);
         }
         // Three recycled ids, then two fresh ones.
-        let screen: Vec<Entity> = (0..5).map(|i| box_at(&mut world, 10.0 * i as f32)).collect();
-        assert!(screen[0] > screen[4], "the panel's recycled id orders after the fresh ones");
+        let screen: Vec<Entity> = (0..5)
+            .map(|i| box_at(&mut world, 10.0 * i as f32))
+            .collect();
+        assert!(
+            screen[0] > screen[4],
+            "the panel's recycled id orders after the fresh ones"
+        );
         let ids: Vec<Entity> = ui_boxes(&world).iter().map(|b| b.0).collect();
         assert_eq!(ids, screen);
     }
@@ -1409,7 +1801,12 @@ mod clip_tests {
     #[test]
     fn a_copy_paints_the_trees_in_the_game_worlds_spawn_order() {
         let mut world = World::new();
-        let box_at = |world: &mut World, x: f32| world.spawn_bundle((node(x, 0.0, 10.0, 10.0), crate::ui::BackgroundColor(Vec4::ONE)));
+        let box_at = |world: &mut World, x: f32| {
+            world.spawn_bundle((
+                node(x, 0.0, 10.0, 10.0),
+                crate::ui::BackgroundColor(Vec4::ONE),
+            ))
+        };
         let menu: Vec<Entity> = (0..3).map(|i| box_at(&mut world, i as f32)).collect();
         // (taken off last to first: its ids come back in the other order)
         for e in menu.into_iter().rev() {
@@ -1441,13 +1838,24 @@ mod clip_tests {
         let card = world.spawn_bundle((
             node(0.0, 0.0, 50.0, 50.0),
             crate::ui::BackgroundColor(Vec4::new(1.0, 0.0, 0.0, 1.0)),
-            crate::ui::UiTransform { translation: Vec2::ZERO, opacity: 0.5, ..Default::default() },
+            crate::ui::UiTransform {
+                translation: Vec2::ZERO,
+                opacity: 0.5,
+                ..Default::default()
+            },
         ));
         let face = world.spawn_bundle((
             node(5.0, 5.0, 40.0, 40.0),
             crate::ui::BackgroundColor(Vec4::new(0.0, 1.0, 0.0, 0.8)),
-            crate::ui::ProgressBar { value: 1.0, fill: Vec4::ONE },
-            crate::ui::UiTransform { translation: Vec2::ZERO, opacity: 0.5, ..Default::default() },
+            crate::ui::ProgressBar {
+                value: 1.0,
+                fill: Vec4::ONE,
+            },
+            crate::ui::UiTransform {
+                translation: Vec2::ZERO,
+                opacity: 0.5,
+                ..Default::default()
+            },
         ));
         world.add_child(card, face);
         assert_eq!(TextLookups::new(&world).opacity(face), 0.25);
@@ -1461,12 +1869,19 @@ mod clip_tests {
     fn a_tooltip_box_stays_in_the_window() {
         let screen = Vec2::new(800.0, 600.0);
         let text = Vec2::new(100.0, 20.0);
-        assert_eq!(tooltip_box(Vec2::new(100.0, 100.0), text, 5.0, screen), (Vec2::new(114.0, 120.0), Vec2::new(110.0, 30.0)));
+        assert_eq!(
+            tooltip_box(Vec2::new(100.0, 100.0), text, 5.0, screen),
+            (Vec2::new(114.0, 120.0), Vec2::new(110.0, 30.0))
+        );
         let (at, size) = tooltip_box(Vec2::new(780.0, 590.0), text, 5.0, screen);
         assert_eq!(at, Vec2::new(780.0 - 6.0 - 110.0, 590.0 - 6.0 - 30.0));
         assert!(at.x + size.x <= screen.x && at.y + size.y <= screen.y);
         let (at, _) = tooltip_box(Vec2::new(50.0, 5.0), Vec2::new(900.0, 700.0), 5.0, screen);
-        assert_eq!(at, Vec2::ZERO, "too big for the window: pinned to its corner");
+        assert_eq!(
+            at,
+            Vec2::ZERO,
+            "too big for the window: pinned to its corner"
+        );
     }
 
     /// A HUD line follows the display and a world label does not; a screen position stays where it
@@ -1475,18 +1890,31 @@ mod clip_tests {
     fn a_hud_line_scales_with_the_display_and_a_world_label_does_not() {
         use crate::core::window::DisplayScale;
         let mut world = World::new();
-        assert_eq!(text_scale(&world, false, false), None, "no resource: nothing changes");
+        assert_eq!(
+            text_scale(&world, false, false),
+            None,
+            "no resource: nothing changes"
+        );
         world.insert_resource(DisplayScale::from_window(800.0, 400.0, 1.0));
         assert_eq!(text_scale(&world, false, false), Some(2.0));
         assert_eq!(text_scale(&world, false, true), None);
         let font = crate::renderer::text::FontLibrary::default()
             .load(crate::renderer::text::synthetic::synthetic_face())
             .expect("the synthetic face parses");
-        let pinned = scale_text(&Text::pinned_at("x", font, 22.0, Vec2::ZERO, Vec2::splat(16.0)), 2.0);
+        let pinned = scale_text(
+            &Text::pinned_at("x", font, 22.0, Vec2::ZERO, Vec2::splat(16.0)),
+            2.0,
+        );
         assert_eq!(pinned.size_px, 44.0);
-        assert_eq!(pinned.space.screen_point(Vec2::new(800.0, 600.0)), Some(Vec2::splat(32.0)));
+        assert_eq!(
+            pinned.space.screen_point(Vec2::new(800.0, 600.0)),
+            Some(Vec2::splat(32.0))
+        );
         let placed = scale_text(&Text::screen("x", font, 22.0, Vec2::splat(16.0)), 2.0);
-        assert_eq!(placed.space.screen_point(Vec2::new(800.0, 600.0)), Some(Vec2::splat(16.0)));
+        assert_eq!(
+            placed.space.screen_point(Vec2::new(800.0, 600.0)),
+            Some(Vec2::splat(16.0))
+        );
     }
 
     /// A label on a UI box sizes its box: an icon and a number in a row are as wide as the number
@@ -1498,20 +1926,49 @@ mod clip_tests {
         use crate::renderer::components::Span;
         use crate::ui::{AlignItems, Node, Style, UiRect, Val};
         let mut lib = crate::renderer::text::FontLibrary::default();
-        let font = lib.load(crate::renderer::text::synthetic::synthetic_face()).expect("the synthetic face parses");
+        let font = lib
+            .load(crate::renderer::text::synthetic::synthetic_face())
+            .expect("the synthetic face parses");
         let fonts = std::sync::Arc::new(lib);
         let mut world = World::new();
-        world.insert_resource(crate::core::window::WindowInfo { width: 800.0, height: 600.0 });
+        world.insert_resource(crate::core::window::WindowInfo {
+            width: 800.0,
+            height: 600.0,
+        });
         world.insert_resource(crate::core::input::Input::new());
         let mut schedule = crate::core::system::Schedule::new();
         crate::ui::register(&mut world, &mut schedule);
         schedule.build();
         world.insert_resource(text_content_measure(fonts.clone()));
-        let row = world.spawn_bundle((Style { column_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(6.0)), align_items: Some(AlignItems::FlexStart), ..Default::default() }, Node::default()));
-        let icon = world.spawn_bundle((Style { width: Val::Px(20.0), height: Val::Px(20.0), ..Default::default() }, Node::default()));
-        let count = world.spawn_bundle((Style::default(), Node::default(), Text::screen("1250", font, 15.0, Vec2::ZERO)));
-        let para = "Bir köylü odun toplar, taş taşır ve evler kurar; uzun bir açıklama satırlara bölünür.";
-        let desc = world.spawn_bundle((Style::default(), Node::default(), Text::screen(para, font, 12.0, Vec2::ZERO).with_max_width(160.0)));
+        let row = world.spawn_bundle((
+            Style {
+                column_gap: Val::Px(4.0),
+                padding: UiRect::all(Val::Px(6.0)),
+                align_items: Some(AlignItems::FlexStart),
+                ..Default::default()
+            },
+            Node::default(),
+        ));
+        let icon = world.spawn_bundle((
+            Style {
+                width: Val::Px(20.0),
+                height: Val::Px(20.0),
+                ..Default::default()
+            },
+            Node::default(),
+        ));
+        let count = world.spawn_bundle((
+            Style::default(),
+            Node::default(),
+            Text::screen("1250", font, 15.0, Vec2::ZERO),
+        ));
+        let para =
+            "Bir köylü odun toplar, taş taşır ve evler kurar; uzun bir açıklama satırlara bölünür.";
+        let desc = world.spawn_bundle((
+            Style::default(),
+            Node::default(),
+            Text::screen(para, font, 12.0, Vec2::ZERO).with_max_width(160.0),
+        ));
         for c in [icon, count, desc] {
             world.add_child(row, c);
         }
@@ -1520,23 +1977,51 @@ mod clip_tests {
         // (layout rounds to whole pixels, as taffy does)
         let near = |a: Vec2, b: Vec2| assert!((a - b).abs().max_element() <= 1.0, "{a} is not {b}");
         let one = fonts.layout_styled(font, 15.0, "1250", None, &[]).unwrap();
-        assert!(one.width > 20.0, "four digits at 15 px are wider than 20 px: {}", one.width);
+        assert!(
+            one.width > 20.0,
+            "four digits at 15 px are wider than 20 px: {}",
+            one.width
+        );
         near(node(&world, count).size, Vec2::new(one.width, one.height));
-        let wrapped = fonts.layout_styled(font, 12.0, para, Some(160.0), &[]).unwrap();
+        let wrapped = fonts
+            .layout_styled(font, 12.0, para, Some(160.0), &[])
+            .unwrap();
         assert!(wrapped.lines > 1);
-        near(node(&world, desc).size, Vec2::new(wrapped.width, wrapped.height));
-        near(node(&world, row).size, Vec2::new(6.0 + 20.0 + 4.0 + one.width + 4.0 + wrapped.width + 6.0, 6.0 + wrapped.height + 6.0));
+        near(
+            node(&world, desc).size,
+            Vec2::new(wrapped.width, wrapped.height),
+        );
+        near(
+            node(&world, row).size,
+            Vec2::new(
+                6.0 + 20.0 + 4.0 + one.width + 4.0 + wrapped.width + 6.0,
+                6.0 + wrapped.height + 6.0,
+            ),
+        );
         // Changed and laid out in the same frame; a bolder span is measured in its own size.
-        world.query_mut::<&mut Text>().get_mut(count).unwrap().content = "125000".into();
+        world
+            .query_mut::<&mut Text>()
+            .get_mut(count)
+            .unwrap()
+            .content = "125000".into();
         schedule.run(&mut world, 0.016);
-        let six = fonts.layout_styled(font, 15.0, "125000", None, &[]).unwrap();
+        let six = fonts
+            .layout_styled(font, 15.0, "125000", None, &[])
+            .unwrap();
         near(node(&world, count).size, Vec2::new(six.width, six.height));
-        *world.query_mut::<&mut Text>().get_mut(count).unwrap() = Text::screen("", font, 15.0, Vec2::ZERO).rich([Span::new("Can "), Span::new("2400").size(22.0)]);
+        *world.query_mut::<&mut Text>().get_mut(count).unwrap() =
+            Text::screen("", font, 15.0, Vec2::ZERO)
+                .rich([Span::new("Can "), Span::new("2400").size(22.0)]);
         schedule.run(&mut world, 0.016);
         let rich = world.query::<&Text>().get(count).unwrap().clone();
-        let laid = fonts.layout_styled(font, 15.0, &rich.content, None, &rich.style_runs()).unwrap();
+        let laid = fonts
+            .layout_styled(font, 15.0, &rich.content, None, &rich.style_runs())
+            .unwrap();
         near(node(&world, count).size, Vec2::new(laid.width, laid.height));
-        assert!(laid.height > one.height, "the 22 px run makes the line taller");
+        assert!(
+            laid.height > one.height,
+            "the 22 px run makes the line taller"
+        );
     }
 
     /// A label on a UI box is drawn at the `UiScale` factor: its font and its wrap width, and
@@ -1559,7 +2044,8 @@ mod clip_tests {
         // UI at a third (2026-11-29, a browser game's).
         let mut sized = crate::renderer::components::TextSpan::new(0);
         sized.size_px = Some(12.5);
-        sized.boxed = Some(crate::renderer::components::InlineBox::new(Vec4::ONE).border(1.0, Vec4::ONE));
+        sized.boxed =
+            Some(crate::renderer::components::InlineBox::new(Vec4::ONE).border(1.0, Vec4::ONE));
         let mut t = t;
         t.spans = vec![sized];
         let k = scale_text(&t, 2.0);
@@ -1575,16 +2061,29 @@ mod clip_tests {
         let mut world = World::new();
         let label = world.spawn_bundle((LocalizedText::new("menu.score").with_arg("n", 3),));
         resolve_localized_texts(&mut world);
-        assert_eq!(TextLookups::new(&world).shown(label), None, "no locale: the Text as authored");
+        assert_eq!(
+            TextLookups::new(&world).shown(label),
+            None,
+            "no locale: the Text as authored"
+        );
         let mut locale = Locale::new("tr");
         locale.insert("tr", "menu.score", "Skor: {n}");
         locale.insert("en", "menu.score", "Score: {n}");
         world.insert_resource(locale);
         resolve_localized_texts(&mut world);
-        assert_eq!(TextLookups::new(&world).shown(label).as_deref(), Some("Skor: 3"));
-        world.get_resource_mut::<Locale>().unwrap().set_language("en");
+        assert_eq!(
+            TextLookups::new(&world).shown(label).as_deref(),
+            Some("Skor: 3")
+        );
+        world
+            .get_resource_mut::<Locale>()
+            .unwrap()
+            .set_language("en");
         resolve_localized_texts(&mut world);
-        assert_eq!(TextLookups::new(&world).shown(label).as_deref(), Some("Score: 3"));
+        assert_eq!(
+            TextLookups::new(&world).shown(label).as_deref(),
+            Some("Score: 3")
+        );
         let plain = world.spawn();
         assert_eq!(TextLookups::new(&world).shown(plain), None);
 
@@ -1601,13 +2100,22 @@ mod clip_tests {
         // the label goes with its `LocalizedText`, and with the locale.
         let lost = world.spawn_bundle((LocalizedText::new("menu.lost"),));
         resolve_localized_texts(&mut world);
-        assert!(world.get_resource::<Locale>().unwrap().missing().iter().any(|k| k == "menu.lost"));
+        assert!(world
+            .get_resource::<Locale>()
+            .unwrap()
+            .missing()
+            .iter()
+            .any(|k| k == "menu.lost"));
         world.remove_component::<LocalizedText>(lost);
         resolve_localized_texts(&mut world);
         assert_eq!(TextLookups::new(&world).shown(lost), None);
         world.remove_resource::<Locale>();
         resolve_localized_texts(&mut world);
-        assert_eq!(TextLookups::new(&world).shown(label), None, "the locale went: the Text as authored");
+        assert_eq!(
+            TextLookups::new(&world).shown(label),
+            None,
+            "the locale went: the Text as authored"
+        );
 
         let code: String = include_str!("text.rs")
             .split(concat!("mod ", "clip_tests"))
@@ -1620,7 +2128,8 @@ mod clip_tests {
             // `let shown =` is record_text's own line — the typewriter asks `shown(entity)`, so a
             // looser match would find that one and pass with the draw loop's removed. And `shown`
             // still answers from the label: the draw's lookup is the one this test measures above.
-            code.contains(concat!("letshown=lookups", ".shown(id);")) && code.contains(concat!("self.labels", ".get(id).map(|l|l.0.clone())")),
+            code.contains(concat!("letshown=lookups", ".shown(id);"))
+                && code.contains(concat!("self.labels", ".get(id).map(|l|l.0.clone())")),
             "record_text no longer draws localized labels"
         );
     }
@@ -1630,22 +2139,33 @@ mod clip_tests {
     #[test]
     fn a_progress_bar_and_a_toggle_draw_their_parts() {
         let mut world = World::new();
-        let bar = world.spawn_bundle((node(0.0, 0.0, 200.0, 20.0), crate::ui::ProgressBar::new(0.75)));
+        let bar = world.spawn_bundle((
+            node(0.0, 0.0, 200.0, 20.0),
+            crate::ui::ProgressBar::new(0.75),
+        ));
         let boxes = ui_boxes(&world);
         assert_eq!(boxes.len(), 2);
         assert_eq!((boxes[1].0, boxes[1].2), (bar, Vec2::new(150.0, 20.0)));
-        let off = world.spawn_bundle((node(0.0, 100.0, 200.0, 40.0), crate::ui::Toggle::new(false)));
+        let off =
+            world.spawn_bundle((node(0.0, 100.0, 200.0, 40.0), crate::ui::Toggle::new(false)));
         let on = world.spawn_bundle((node(0.0, 200.0, 200.0, 40.0), crate::ui::Toggle::new(true)));
         let boxes = ui_boxes(&world);
         let parts = |id: Entity| boxes.iter().filter(|b| b.0 == id).count();
-        assert_eq!((parts(off), parts(on)), (2, 3), "box + frame, and + mark when on");
+        assert_eq!(
+            (parts(off), parts(on)),
+            (2, 3),
+            "box + frame, and + mark when on"
+        );
     }
 
     /// A stick's knob sits in the middle of its box at rest — and is a box after the stick's own.
     #[test]
     fn a_virtual_stick_draws_its_knob_in_the_middle_at_rest() {
         let mut world = World::new();
-        let s = world.spawn_bundle((node(0.0, 0.0, 200.0, 100.0), crate::ui::VirtualStick::new(40.0)));
+        let s = world.spawn_bundle((
+            node(0.0, 0.0, 200.0, 100.0),
+            crate::ui::VirtualStick::new(40.0),
+        ));
         let boxes = ui_boxes(&world);
         assert_eq!(boxes.len(), 2);
         assert_eq!(boxes[1].0, s);
@@ -1661,13 +2181,17 @@ mod clip_tests {
         let font = crate::renderer::text::FontLibrary::default()
             .load(crate::renderer::text::synthetic::synthetic_face())
             .expect("the synthetic face parses");
-        let e = world
-            .spawn_bundle((Text::screen("Merhaba", font, 10.0, Vec2::ZERO), Typewriter::new(10.0)))
-            ;
+        let e = world.spawn_bundle((
+            Text::screen("Merhaba", font, 10.0, Vec2::ZERO),
+            Typewriter::new(10.0),
+        ));
         let tw = |w: &World| *w.query::<&Typewriter>().get(e).unwrap();
         typewriter_system(&mut world, 0.35);
         assert_eq!(tw(&world).visible(), 3);
-        assert_eq!(TextLookups::new(&world).typed(e, "Merhaba").as_deref(), Some("Mer"));
+        assert_eq!(
+            TextLookups::new(&world).typed(e, "Merhaba").as_deref(),
+            Some("Mer")
+        );
         typewriter_system(&mut world, 1.0);
         assert!(tw(&world).is_finished() && tw(&world).just_finished());
         typewriter_system(&mut world, 0.1);
@@ -1675,7 +2199,11 @@ mod clip_tests {
         world.query_mut::<&mut Text>().get_mut(e).unwrap().content = "Yeni bir satır".into();
         typewriter_system(&mut world, 0.2);
         assert_eq!(tw(&world).visible(), 2, "a new line types from the top");
-        world.query_mut::<&mut Typewriter>().get_mut(e).unwrap().skip();
+        world
+            .query_mut::<&mut Typewriter>()
+            .get_mut(e)
+            .unwrap()
+            .skip();
         typewriter_system(&mut world, 0.0);
         assert!(tw(&world).just_finished() && tw(&world).visible() == 14);
 
@@ -1686,16 +2214,23 @@ mod clip_tests {
             .chars()
             .filter(|c| !c.is_whitespace())
             .collect();
-        assert!(code.contains(concat!("lookups.typed(id,", "shown.as_deref()")), "record_text no longer cuts typed labels");
+        assert!(
+            code.contains(concat!("lookups.typed(id,", "shown.as_deref()")),
+            "record_text no longer cuts typed labels"
+        );
     }
 
     /// A scrolling list clips like a `ClipContent` panel: its rows scroll out of sight.
     #[test]
     fn a_scroll_node_clips_its_children() {
         let mut world = World::new();
-        let list = world.spawn_bundle((node(10.0, 10.0, 100.0, 50.0), crate::ui::Scroll::default()));
+        let list =
+            world.spawn_bundle((node(10.0, 10.0, 100.0, 50.0), crate::ui::Scroll::default()));
         let row = world.spawn_bundle((node(10.0, -20.0, 100.0, 40.0),));
         world.add_child(list, row);
-        assert_eq!(TextLookups::new(&world).clip(row), Some([Vec2::splat(10.0), Vec2::new(110.0, 60.0)]));
+        assert_eq!(
+            TextLookups::new(&world).clip(row),
+            Some([Vec2::splat(10.0), Vec2::new(110.0, 60.0)])
+        );
     }
 }

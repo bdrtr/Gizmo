@@ -7,10 +7,10 @@
 //! is only the serialized form of `Transform` — the cached matrix is derived data and is
 //! rebuilt on load rather than persisted.
 
-use gizmo_math::{Mat4, Quat, Vec3};
-use serde::{Deserialize, Serialize};
 #[cfg(feature = "reflect")]
 use bevy_reflect::Reflect;
+use gizmo_math::{Mat4, Quat, Vec3};
+use serde::{Deserialize, Serialize};
 
 /// Serialized form of [`Transform`]: the three authored fields, without the derived matrix.
 ///
@@ -326,9 +326,15 @@ mod tests {
                 .with_rotation(Quat::from_rotation_y(yaw) * Quat::from_rotation_x(0.3));
             let (f, r, u) = (t.forward(), t.right(), t.up());
             for v in [f, r, u] {
-                assert!((v.length() - 1.0).abs() < 1e-4, "axis not unit at yaw {yaw}");
+                assert!(
+                    (v.length() - 1.0).abs() < 1e-4,
+                    "axis not unit at yaw {yaw}"
+                );
             }
-            assert!(f.dot(r).abs() < 1e-4, "forward/right not square at yaw {yaw}");
+            assert!(
+                f.dot(r).abs() < 1e-4,
+                "forward/right not square at yaw {yaw}"
+            );
             assert!(f.dot(u).abs() < 1e-4, "forward/up not square at yaw {yaw}");
             assert!(r.dot(u).abs() < 1e-4, "right/up not square at yaw {yaw}");
             // Right-handed: right × up = −forward for a −Z-forward basis.
@@ -359,9 +365,21 @@ mod tests {
         }
 
         let before = t.rotation;
-        assert_eq!(t.looking_at(t.position, Vec3::Y), before, "target on the eye");
-        assert_eq!(t.looking_at(t.position + Vec3::Y * 4.0, Vec3::Y), before, "up parallel to view");
-        assert_eq!(t.looking_at(Vec3::ZERO, Vec3::ZERO), before, "degenerate up");
+        assert_eq!(
+            t.looking_at(t.position, Vec3::Y),
+            before,
+            "target on the eye"
+        );
+        assert_eq!(
+            t.looking_at(t.position + Vec3::Y * 4.0, Vec3::Y),
+            before,
+            "up parallel to view"
+        );
+        assert_eq!(
+            t.looking_at(Vec3::ZERO, Vec3::ZERO),
+            before,
+            "degenerate up"
+        );
     }
 
     use super::*;
@@ -379,9 +397,7 @@ mod tests {
             Vec3::new(1.0, 2.0, 3.0),
         );
         let p = Vec3::new(1.0, -0.5, 0.25);
-        assert!(
-            (t.local_matrix.transform_point3(p) - expected.transform_point3(p)).length() < EPS
-        );
+        assert!((t.local_matrix.transform_point3(p) - expected.transform_point3(p)).length() < EPS);
     }
 
     #[test]
@@ -423,9 +439,7 @@ mod tests {
         let child = Transform::new(Vec3::new(1.0, 0.0, 0.0));
         // Child origin = parent(10) ∘ child(1) = 11 along X.
         let world = child.world_matrix(Some(&parent));
-        assert!(
-            (world.transform_point3(Vec3::ZERO) - Vec3::new(11.0, 0.0, 0.0)).length() < EPS
-        );
+        assert!((world.transform_point3(Vec3::ZERO) - Vec3::new(11.0, 0.0, 0.0)).length() < EPS);
         // No parent → local only.
         let solo = child.world_matrix(None);
         assert!((solo.transform_point3(Vec3::ZERO) - Vec3::new(1.0, 0.0, 0.0)).length() < EPS);
@@ -447,8 +461,7 @@ mod tests {
         assert!((t.position - Vec3::new(3.0, 1.0, 0.0)).length() < EPS);
         // Matrix reflects the moved origin.
         assert!(
-            (t.local_matrix.transform_point3(Vec3::ZERO) - Vec3::new(3.0, 1.0, 0.0)).length()
-                < EPS
+            (t.local_matrix.transform_point3(Vec3::ZERO) - Vec3::new(3.0, 1.0, 0.0)).length() < EPS
         );
     }
 }

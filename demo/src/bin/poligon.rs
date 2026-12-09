@@ -66,7 +66,9 @@ use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{HeadlessFrames, sync_transforms, FixedPhysics, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 use gizmo::winit::keyboard::KeyCode;
 
 const AMMO: u32 = 40;
@@ -96,47 +98,69 @@ struct Game {
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 /// `sound` kapalıyken ses aygıtı açılmaz.
 fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
-
     // Zemin ve arka duvar.
-    spawn_static(world, Vec3::new(0.0, -0.5, -8.0), Vec3::new(12.0, 0.5, 14.0), Vec4::new(0.45, 0.45, 0.42, 1.0));
-    spawn_static(world, Vec3::new(0.0, 3.0, -21.0), Vec3::new(12.0, 3.0, 0.5), Vec4::new(0.55, 0.5, 0.45, 1.0));
+    spawn_static(
+        world,
+        Vec3::new(0.0, -0.5, -8.0),
+        Vec3::new(12.0, 0.5, 14.0),
+        Vec4::new(0.45, 0.45, 0.42, 1.0),
+    );
+    spawn_static(
+        world,
+        Vec3::new(0.0, 3.0, -21.0),
+        Vec3::new(12.0, 3.0, 0.5),
+        Vec4::new(0.55, 0.5, 0.45, 1.0),
+    );
     // Dört kaide, her birinde bir kutu yığını.
     for (i, x) in [-6.0f32, -2.0, 2.0, 6.0].into_iter().enumerate() {
         let z = -12.0 - i as f32 * 1.5;
         let top = 1.0;
-        spawn_static(world, Vec3::new(x, top * 0.5, z), Vec3::new(0.9, top * 0.5, 0.9), Vec4::new(0.3, 0.32, 0.36, 1.0));
+        spawn_static(
+            world,
+            Vec3::new(x, top * 0.5, z),
+            Vec3::new(0.9, top * 0.5, 0.9),
+            Vec4::new(0.3, 0.32, 0.36, 1.0),
+        );
         for level in 0..3 {
-            for (dx, dz) in [(-0.3, -0.3), (0.3, -0.3), (-0.3, 0.3), (0.3, 0.3)].into_iter().take(4 - level) {
-                spawn_crate(world, Vec3::new(x + dx, top + 0.25 + level as f32 * 0.5, z + dz), top);
+            for (dx, dz) in [(-0.3, -0.3), (0.3, -0.3), (-0.3, 0.3), (0.3, 0.3)]
+                .into_iter()
+                .take(4 - level)
+            {
+                spawn_crate(
+                    world,
+                    Vec3::new(x + dx, top + 0.25 + level as f32 * 0.5, z + dz),
+                    top,
+                );
             }
         }
     }
 
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.9)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.9)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.95, 0.88), 3.0, LightRole::Sun),
     ));
 
     // Oyuncu: bir kapsül karakter. Kamera başında.
-    let player = world
-        .spawn_bundle((
-            Transform::new(Vec3::new(0.0, 0.9, 0.0)),
-            GlobalTransform::default(),
-            CharacterController { speed: 5.0, jump_speed: 5.0, ..Default::default() },
-            Collider::capsule(0.3, 0.3),
-            Velocity::default(),
-        ))
-        ;
-    let camera = world
-        .spawn_bundle(CameraBundle {
-            position: Vec3::new(0.0, 0.9 + EYE, 0.0),
-            yaw: -std::f32::consts::FRAC_PI_2,
-            pitch: 0.0,
-            primary: true,
+    let player = world.spawn_bundle((
+        Transform::new(Vec3::new(0.0, 0.9, 0.0)),
+        GlobalTransform::default(),
+        CharacterController {
+            speed: 5.0,
+            jump_speed: 5.0,
             ..Default::default()
-        })
-        ;
+        },
+        Collider::capsule(0.3, 0.3),
+        Velocity::default(),
+    ));
+    let camera = world.spawn_bundle(CameraBundle {
+        position: Vec3::new(0.0, 0.9 + EYE, 0.0),
+        yaw: -std::f32::consts::FRAC_PI_2,
+        pitch: 0.0,
+        primary: true,
+        ..Default::default()
+    });
     // Sarsıntı yalnızca resimde: nişan ışını ve bakış açısı onu hiç görmüyor.
     let mut shake = CameraShake::default();
     shake.max_offset = 0.04;
@@ -146,19 +170,42 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
         world.add_component(e, shake);
     }
 
-    let _crosshair = world.spawn_bundle((Text::pinned("+", font, 28.0, TextAnchor::Center, Vec2::ZERO),));
-    let hud = world
-        .spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),))
-        ;
-    let banner = world
-        .spawn_bundle((Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.35), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
+    let _crosshair = world.spawn_bundle((Text::pinned(
+        "+",
+        font,
+        28.0,
+        TextAnchor::Center,
+        Vec2::ZERO,
+    ),));
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.35), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
 
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("ates", Blip::new(Wave::Noise, 3000.0, 0.12).with_slide(400.0).with_volume(0.35).wav());
-        audio.load_sound_bytes("isabet", Blip::new(Wave::Square, 700.0, 0.06).with_slide(1100.0).with_volume(0.2).wav());
+        audio.load_sound_bytes(
+            "ates",
+            Blip::new(Wave::Noise, 3000.0, 0.12)
+                .with_slide(400.0)
+                .with_volume(0.35)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "isabet",
+            Blip::new(Wave::Square, 700.0, 0.06)
+                .with_slide(1100.0)
+                .with_volume(0.2)
+                .wav(),
+        );
         // Kapalı bir poligon: atışlar duvarlardan geri geliyor.
         audio.set_reverb(Some(gizmo::audio::reverb::Reverb::hall()));
         // Seri atışta toplam 1'i geçmesin: kırpılmak yerine kısılsın.
@@ -178,14 +225,25 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
         hud,
         banner,
         looking: true,
-        auto_shots: if std::env::var_os("POLIGON_OTO").is_some() { 6 } else { 0 },
+        auto_shots: if std::env::var_os("POLIGON_OTO").is_some() {
+            6
+        } else {
+            0
+        },
     }
 }
 
 /// Kaidelerinden düşmüş kutular ve toplam kutu.
 fn crates_down(world: &World) -> (usize, usize) {
     let tfs = world.query::<&Transform>();
-    let down = world.query::<(Entity, &Crate)>().iter().filter(|(entity, c)| tfs.get(*entity).is_some_and(|t| t.position.y < c.pedestal_top - 0.1)).count();
+    let down = world
+        .query::<(Entity, &Crate)>()
+        .iter()
+        .filter(|(entity, c)| {
+            tfs.get(*entity)
+                .is_some_and(|t| t.position.y < c.pedestal_top - 0.1)
+        })
+        .count();
     (down, world.query::<(Entity, &Crate)>().iter().count())
 }
 
@@ -197,7 +255,11 @@ fn self_test() -> bool {
     let game = setup(&mut world, font, false);
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world);
-    let at = |w: &World| w.get_resource::<Game>().and_then(|g| w.query::<&Transform>().get(g.player).map(|t| t.position)).unwrap_or_default();
+    let at = |w: &World| {
+        w.get_resource::<Game>()
+            .and_then(|g| w.query::<&Transform>().get(g.player).map(|t| t.position))
+            .unwrap_or_default()
+    };
     while run.elapsed < 1.0 {
         run.frame(1.0 / 60.0, update);
     }
@@ -273,17 +335,27 @@ fn spawn_crate(world: &mut World, at: Vec3, pedestal_top: f32) {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
 
     if input.is_key_just_pressed(KeyCode::KeyV as u32) {
         if let Some(mut audio) = world.get_resource_mut::<AudioManager>() {
-            let next = if audio.reverb().is_some() { None } else { Some(gizmo::audio::reverb::Reverb::hall()) };
+            let next = if audio.reverb().is_some() {
+                None
+            } else {
+                Some(gizmo::audio::reverb::Reverb::hall())
+            };
             audio.set_reverb(next);
         }
     }
     if input.is_key_just_pressed(KeyCode::Escape as u32) {
         game.looking = !game.looking;
-        world.insert_resource(if game.looking { CursorOptions::mouse_look() } else { CursorOptions::free() });
+        world.insert_resource(if game.looking {
+            CursorOptions::mouse_look()
+        } else {
+            CursorOptions::free()
+        });
     }
 
     // Bakış: ham fare hareketi.
@@ -334,7 +406,10 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     sync_transforms(world);
 
     // Kamera oyuncunun başında.
-    let head = world.query::<&Transform>().get(game.player).map(|t| t.position + Vec3::Y * EYE);
+    let head = world
+        .query::<&Transform>()
+        .get(game.player)
+        .map(|t| t.position + Vec3::Y * EYE);
     if let Some(head) = head {
         if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(game.camera) {
             t.position = head;
@@ -350,14 +425,28 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
 
 /// Kameranın ortasından bir ışın; çarptığı dinamik cisme çarpma noktasında bir itki.
 fn shoot(world: &mut World, game: &Game, dir: Vec3) {
-    let Some(origin) = world.query::<&Transform>().get(game.camera).map(|t| t.position) else { return };
+    let Some(origin) = world
+        .query::<&Transform>()
+        .get(game.camera)
+        .map(|t| t.position)
+    else {
+        return;
+    };
     let hit = {
-        let Some(physics) = world.get_resource::<PhysicsWorld>() else { return };
+        let Some(physics) = world.get_resource::<PhysicsWorld>() else {
+            return;
+        };
         let ray = gizmo::physics::raycast::Ray::new(origin, dir);
-        physics.raycast_excluding(&ray, 100.0, gizmo::physics::BodyHandle::from_id(game.player.id()))
+        physics.raycast_excluding(
+            &ray,
+            100.0,
+            gizmo::physics::BodyHandle::from_id(game.player.id()),
+        )
     };
     let Some(hit) = hit else { return };
-    let Some(id) = world.entity(hit.entity.id()) else { return };
+    let Some(id) = world.entity(hit.entity.id()) else {
+        return;
+    };
     if world.query::<&Crate>().get(id).is_none() {
         return;
     }
@@ -384,8 +473,13 @@ fn draw_hud(world: &mut World, game: &Game) {
     let (down, total) = {
         let tfs = world.query::<&Transform>();
         let total = world.query::<(Entity, &Crate)>().iter().count();
-        let down = world.query::<(Entity, &Crate)>().iter()
-            .filter(|(entity, c)| tfs.get(*entity).is_some_and(|t| t.position.y < c.pedestal_top - 0.1))
+        let down = world
+            .query::<(Entity, &Crate)>()
+            .iter()
+            .filter(|(entity, c)| {
+                tfs.get(*entity)
+                    .is_some_and(|t| t.position.y < c.pedestal_top - 0.1)
+            })
             .count();
         (down, total)
     };
@@ -405,7 +499,6 @@ fn draw_hud(world: &mut World, game: &Game) {
         };
     }
 }
-
 
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {
     // A font the machine has (`GIZMO_FONT`, or the platform's usual faces); without one, the

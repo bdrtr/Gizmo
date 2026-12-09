@@ -36,8 +36,8 @@
 //! hears about it.
 
 use super::{
-    gamepad_axis_from_name, gamepad_button_from_name, ActionMap, AxisDirection, Input, InputBinding,
-    NAMED_GAMEPAD_AXES, NAMED_GAMEPAD_BUTTONS, NAMED_KEYS,
+    gamepad_axis_from_name, gamepad_button_from_name, ActionMap, AxisDirection, Input,
+    InputBinding, NAMED_GAMEPAD_AXES, NAMED_GAMEPAD_BUTTONS, NAMED_KEYS,
 };
 use std::collections::BTreeMap;
 
@@ -138,9 +138,9 @@ pub fn binding_from_name(text: &str) -> Result<InputBinding, String> {
             // The sign is searched for from the END, because an axis name contains no `+`/`-`
             // but a threshold can be written `-0.5`, and splitting at the first sign would cut
             // the name instead.
-            let split = rest
-                .rfind(['+', '-'])
-                .ok_or_else(|| format!("`{rest}` needs a direction and threshold, e.g. `{rest}+0.5`"))?;
+            let split = rest.rfind(['+', '-']).ok_or_else(|| {
+                format!("`{rest}` needs a direction and threshold, e.g. `{rest}+0.5`")
+            })?;
             let (name, tail) = rest.split_at(split);
             let direction = match &tail[..1] {
                 "+" => AxisDirection::Positive,
@@ -236,10 +236,7 @@ impl ActionMap {
     /// assert!(unknown.is_empty());
     /// assert_eq!(map.to_named(), config); // round trip
     /// ```
-    pub fn apply_named(
-        &mut self,
-        named: &BTreeMap<String, Vec<String>>,
-    ) -> Vec<UnknownBinding> {
+    pub fn apply_named(&mut self, named: &BTreeMap<String, Vec<String>>) -> Vec<UnknownBinding> {
         self.bindings.clear();
         let mut unknown = Vec::new();
         for (action, texts) in named {
@@ -287,10 +284,18 @@ impl InputBinding {
         /// What gets STORED as the binding's threshold, whatever the push measured.
         const AXIS_CAPTURE_THRESHOLD: f32 = 0.5;
 
-        if let Some(key) = input.pressed_keys().into_iter().find(|k| input.is_key_just_pressed(*k)) {
+        if let Some(key) = input
+            .pressed_keys()
+            .into_iter()
+            .find(|k| input.is_key_just_pressed(*k))
+        {
             return Some(Self::Key(key));
         }
-        for button in [super::mouse::LEFT, super::mouse::RIGHT, super::mouse::MIDDLE] {
+        for button in [
+            super::mouse::LEFT,
+            super::mouse::RIGHT,
+            super::mouse::MIDDLE,
+        ] {
             if input.is_mouse_button_just_pressed(button) {
                 return Some(Self::MouseButton(button));
             }
@@ -332,7 +337,9 @@ mod tests {
 
     #[test]
     fn every_kind_of_binding_round_trips() {
-        round_trip(InputBinding::Key(crate::input::code_from_name("w").unwrap()));
+        round_trip(InputBinding::Key(
+            crate::input::code_from_name("w").unwrap(),
+        ));
         round_trip(InputBinding::MouseButton(crate::input::mouse::RIGHT));
         round_trip(InputBinding::GamepadButton(GamepadButton::DPadLeft));
         round_trip(InputBinding::GamepadAxis {
@@ -399,14 +406,14 @@ mod tests {
     #[test]
     fn every_malformed_shape_is_a_message_and_not_a_panic() {
         for text in [
-            "w",                       // no prefix
-            "keyboard:w",              // unknown kind
-            "key:",                    // empty name
-            "mouse:side",              // not a mouse button this engine names
-            "pad:triangle",            // a PlayStation name; this engine is position-named
-            "axis:left_stick_x",       // no direction
-            "axis:left_stick_x+lots",  // threshold is not a number
-            "axis:nonsense+0.5",       // not an axis
+            "w",                      // no prefix
+            "keyboard:w",             // unknown kind
+            "key:",                   // empty name
+            "mouse:side",             // not a mouse button this engine names
+            "pad:triangle",           // a PlayStation name; this engine is position-named
+            "axis:left_stick_x",      // no direction
+            "axis:left_stick_x+lots", // threshold is not a number
+            "axis:nonsense+0.5",      // not an axis
         ] {
             let err = binding_from_name(text).expect_err("must not parse: {text}");
             assert!(!err.is_empty(), "`{text}` produced an empty message");
@@ -425,7 +432,10 @@ mod tests {
         map.apply_named(&config);
 
         let named = map.to_named();
-        assert!(!named.contains_key("old"), "a removed action stayed bound: {named:?}");
+        assert!(
+            !named.contains_key("old"),
+            "a removed action stayed bound: {named:?}"
+        );
         assert!(named.contains_key("new"));
     }
 
@@ -452,7 +462,11 @@ mod tests {
             "a pad binding must not cost the keyboard one"
         );
         map.add_binding("jump", InputBinding::GamepadButton(GamepadButton::South));
-        assert_eq!(map.to_named()["jump"].len(), 2, "a duplicate row helps nobody");
+        assert_eq!(
+            map.to_named()["jump"].len(),
+            2,
+            "a duplicate row helps nobody"
+        );
     }
 
     #[test]
@@ -460,7 +474,10 @@ mod tests {
         let mut map = ActionMap::new();
         map.bind_key("jump", crate::input::code_from_name("space").unwrap());
         assert!(map.remove_binding_named("jump", "key:space"));
-        assert!(!map.remove_binding_named("jump", "key:space"), "already gone");
+        assert!(
+            !map.remove_binding_named("jump", "key:space"),
+            "already gone"
+        );
         assert_eq!(
             map.to_named().get("jump"),
             Some(&Vec::<String>::new()),
@@ -536,7 +553,9 @@ mod tests {
         input.on_key_pressed(crate::input::code_from_name("j").unwrap());
         assert_eq!(
             InputBinding::captured_from(&input),
-            Some(InputBinding::Key(crate::input::code_from_name("j").unwrap()))
+            Some(InputBinding::Key(
+                crate::input::code_from_name("j").unwrap()
+            ))
         );
     }
 
@@ -561,7 +580,10 @@ mod tests {
         for (_, axis) in crate::input::NAMED_GAMEPAD_AXES {
             input.on_gamepad_axis(id, *axis, 1.0);
             let captured = InputBinding::captured_from(&input).expect("a full push captures");
-            assert!(binding_to_name(&captured).is_some(), "{captured:?} has no name");
+            assert!(
+                binding_to_name(&captured).is_some(),
+                "{captured:?} has no name"
+            );
             input.on_gamepad_axis(id, *axis, 0.0);
             input.begin_frame();
         }

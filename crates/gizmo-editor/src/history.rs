@@ -83,7 +83,10 @@ fn set_transform_clip(
     clip: Option<std::sync::Arc<gizmo_renderer::keyed_animation::AnimationClip>>,
 ) {
     if world.is_alive(entity) {
-        if let Some(mut p) = world.query_mut::<&mut gizmo_renderer::keyed_animation::KeyedAnimationPlayer>().get_mut(entity) {
+        if let Some(mut p) = world
+            .query_mut::<&mut gizmo_renderer::keyed_animation::KeyedAnimationPlayer>()
+            .get_mut(entity)
+        {
             p.clip = clip;
             p.target_entities.clear();
         }
@@ -196,7 +199,11 @@ impl History {
                     self.redo_stack
                         .push_back(EditorAction::EntitySpawned { entity_ids });
                 }
-                EditorAction::AnimationClipsChanged { entity, before, after } => {
+                EditorAction::AnimationClipsChanged {
+                    entity,
+                    before,
+                    after,
+                } => {
                     // Generation-safe like the arms above: a recycled slot holds a DIFFERENT
                     // entity, and writing a clip set onto it would replace whatever animation it
                     // actually has.
@@ -208,21 +215,37 @@ impl History {
                         }
                     }
                     self.redo_stack
-                        .push_back(EditorAction::AnimationClipsChanged { entity, before, after });
+                        .push_back(EditorAction::AnimationClipsChanged {
+                            entity,
+                            before,
+                            after,
+                        });
                 }
-                EditorAction::TransformClipChanged { entity, before, after } => {
+                EditorAction::TransformClipChanged {
+                    entity,
+                    before,
+                    after,
+                } => {
                     set_transform_clip(world, entity, before.clone());
-                    self.redo_stack.push_back(EditorAction::TransformClipChanged { entity, before, after });
+                    self.redo_stack
+                        .push_back(EditorAction::TransformClipChanged {
+                            entity,
+                            before,
+                            after,
+                        });
                 }
                 EditorAction::SurfaceGraphsChanged { changes } => {
                     for (entity, before, _) in &changes {
                         set_surface_graph(world, *entity, before.as_ref());
                     }
-                    self.redo_stack.push_back(EditorAction::SurfaceGraphsChanged { changes });
+                    self.redo_stack
+                        .push_back(EditorAction::SurfaceGraphsChanged { changes });
                 }
                 other => {
                     // Henüz implement edilmedi — stack'e geri koy
-                    tracing::error!("Uyarı: Bu action türü henüz geri alınamıyor (Undo desteklenmiyor).");
+                    tracing::error!(
+                        "Uyarı: Bu action türü henüz geri alınamıyor (Undo desteklenmiyor)."
+                    );
                     self.undo_stack.push_back(other);
                 }
             }
@@ -274,7 +297,11 @@ impl History {
                     self.undo_stack
                         .push_back(EditorAction::EntitySpawned { entity_ids });
                 }
-                EditorAction::AnimationClipsChanged { entity, before, after } => {
+                EditorAction::AnimationClipsChanged {
+                    entity,
+                    before,
+                    after,
+                } => {
                     if world.is_alive(entity) {
                         let mut players =
                             world.query_mut::<&mut gizmo_renderer::components::AnimationPlayer>();
@@ -283,17 +310,31 @@ impl History {
                         }
                     }
                     self.undo_stack
-                        .push_back(EditorAction::AnimationClipsChanged { entity, before, after });
+                        .push_back(EditorAction::AnimationClipsChanged {
+                            entity,
+                            before,
+                            after,
+                        });
                 }
-                EditorAction::TransformClipChanged { entity, before, after } => {
+                EditorAction::TransformClipChanged {
+                    entity,
+                    before,
+                    after,
+                } => {
                     set_transform_clip(world, entity, after.clone());
-                    self.undo_stack.push_back(EditorAction::TransformClipChanged { entity, before, after });
+                    self.undo_stack
+                        .push_back(EditorAction::TransformClipChanged {
+                            entity,
+                            before,
+                            after,
+                        });
                 }
                 EditorAction::SurfaceGraphsChanged { changes } => {
                     for (entity, _, after) in &changes {
                         set_surface_graph(world, *entity, after.as_ref());
                     }
-                    self.undo_stack.push_back(EditorAction::SurfaceGraphsChanged { changes });
+                    self.undo_stack
+                        .push_back(EditorAction::SurfaceGraphsChanged { changes });
                 }
                 other => {
                     tracing::error!(
@@ -308,7 +349,11 @@ impl History {
 
 /// Puts `graph` on `entity` as its `SurfaceGraph`, or takes the component off for `None`. A dead
 /// entity is skipped, generation-safely, as every arm above skips one.
-fn set_surface_graph(world: &mut World, entity: gizmo_core::entity::Entity, graph: Option<&gizmo_renderer::shader_graph::ShaderGraph>) {
+fn set_surface_graph(
+    world: &mut World,
+    entity: gizmo_core::entity::Entity,
+    graph: Option<&gizmo_renderer::shader_graph::ShaderGraph>,
+) {
     use gizmo_renderer::shader_graph::SurfaceGraph;
     if !world.is_alive(entity) {
         return;
@@ -374,7 +419,10 @@ mod tests {
         let after = clips(&[1.0, 2.0, 5.0], 5.0);
         world.add_component(
             e,
-            AnimationPlayer { animations: after.clone(), ..Default::default() },
+            AnimationPlayer {
+                animations: after.clone(),
+                ..Default::default()
+            },
         );
 
         let mut history = History::new(10);
@@ -407,7 +455,13 @@ mod tests {
     fn animation_undo_is_generation_safe_after_slot_recycle() {
         let mut world = World::new();
         let a = world.spawn();
-        world.add_component(a, AnimationPlayer { animations: clips(&[9.0], 9.0), ..Default::default() });
+        world.add_component(
+            a,
+            AnimationPlayer {
+                animations: clips(&[9.0], 9.0),
+                ..Default::default()
+            },
+        );
 
         let mut history = History::new(10);
         history.push(EditorAction::AnimationClipsChanged {
@@ -418,7 +472,13 @@ mod tests {
 
         world.despawn(a);
         let b = world.spawn();
-        world.add_component(b, AnimationPlayer { animations: clips(&[7.0], 7.0), ..Default::default() });
+        world.add_component(
+            b,
+            AnimationPlayer {
+                animations: clips(&[7.0], 7.0),
+                ..Default::default()
+            },
+        );
 
         history.undo(&mut world);
 
@@ -639,7 +699,9 @@ mod tests {
         world.add_component(e, Transform::new(Vec3::ZERO));
 
         let mut h = History::new(10);
-        h.push(EditorAction::EntitySpawned { entity_ids: vec![e] });
+        h.push(EditorAction::EntitySpawned {
+            entity_ids: vec![e],
+        });
 
         // Başlangıçta ne silinmiş ne gizli
         assert!(!is_soft_deleted(&world, e));
@@ -670,7 +732,9 @@ mod tests {
         world.add_component(e, gizmo_core::component::IsHidden);
 
         let mut h = History::new(10);
-        h.push(EditorAction::EntityDespawned { entity_ids: vec![e] });
+        h.push(EditorAction::EntityDespawned {
+            entity_ids: vec![e],
+        });
 
         // undo → despawn geri alınır (işaretçiler kalkar, obje geri gelir)
         h.undo(&mut world);

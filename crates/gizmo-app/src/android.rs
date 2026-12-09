@@ -42,7 +42,10 @@ pub fn app() -> Option<AndroidApp> {
 pub fn mount_pack(name: &str) -> Result<usize, String> {
     let app = app().ok_or("the activity was not handed over (set_app)")?;
     let file = std::ffi::CString::new(name).map_err(|_| format!("{name}: a NUL in the name"))?;
-    let mut asset = app.asset_manager().open(&file).ok_or_else(|| format!("{name}: not in the APK's assets"))?;
+    let mut asset = app
+        .asset_manager()
+        .open(&file)
+        .ok_or_else(|| format!("{name}: not in the APK's assets"))?;
     // (an asset stored uncompressed is mapped, not copied; a compressed one is inflated once)
     let bytes = asset.buffer().map_err(|e| format!("{name}: {e}"))?;
     gizmo_core::vfs::mount_pack(bytes).map_err(|e| format!("{name}: {e}"))
@@ -78,13 +81,23 @@ pub(crate) fn set_system_bars(visible: bool) {
 /// curved edges (`SystemBars.java` listens; the engine's `SafeArea` takes them in). Zero until
 /// Android has told it, and on a phone too old to say (API < 28 says the bars only).
 pub(crate) fn window_insets() -> [i32; 4] {
-    INSETS.each_ref().map(|i| i.load(std::sync::atomic::Ordering::Relaxed))
+    INSETS
+        .each_ref()
+        .map(|i| i.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-static INSETS: [std::sync::atomic::AtomicI32; 4] = [const { std::sync::atomic::AtomicI32::new(0) }; 4];
+static INSETS: [std::sync::atomic::AtomicI32; 4] =
+    [const { std::sync::atomic::AtomicI32::new(0) }; 4];
 
 /// `SystemBars.insets`, which the UI thread calls whenever the window's insets change.
-extern "system" fn on_insets(_env: jni::JNIEnv, _class: jni::objects::JClass, left: jni::sys::jint, top: jni::sys::jint, right: jni::sys::jint, bottom: jni::sys::jint) {
+extern "system" fn on_insets(
+    _env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    left: jni::sys::jint,
+    top: jni::sys::jint,
+    right: jni::sys::jint,
+    bottom: jni::sys::jint,
+) {
     for (slot, v) in INSETS.iter().zip([left, top, right, bottom]) {
         slot.store(v, std::sync::atomic::Ordering::Relaxed);
     }
@@ -110,8 +123,20 @@ fn run_system_bars(app: &AndroidApp, visible: bool) -> Result<(), String> {
             Some(class) => class,
             None => {
                 // SAFETY: the buffer is the static dex, alive for the process; Java only reads it.
-                let dex = unsafe { env.new_direct_byte_buffer(SYSTEM_BARS_DEX.as_ptr().cast_mut(), SYSTEM_BARS_DEX.len()) }?;
-                let parent = env.call_method(&activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+                let dex = unsafe {
+                    env.new_direct_byte_buffer(
+                        SYSTEM_BARS_DEX.as_ptr().cast_mut(),
+                        SYSTEM_BARS_DEX.len(),
+                    )
+                }?;
+                let parent = env
+                    .call_method(
+                        &activity,
+                        "getClassLoader",
+                        "()Ljava/lang/ClassLoader;",
+                        &[],
+                    )?
+                    .l()?;
                 let loader = env.new_object(
                     "dalvik/system/InMemoryDexClassLoader",
                     "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V",
@@ -119,11 +144,20 @@ fn run_system_bars(app: &AndroidApp, visible: bool) -> Result<(), String> {
                 )?;
                 let name = env.new_string("com.bdrtr.gizmo.SystemBars")?;
                 let class = env
-                    .call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&name)])?
+                    .call_method(
+                        &loader,
+                        "loadClass",
+                        "(Ljava/lang/String;)Ljava/lang/Class;",
+                        &[JValue::Object(&name)],
+                    )?
                     .l()?;
                 // (its one native method, before anything of it can run: a class loaded from memory has
                 // no library to find a `Java_…` symbol in)
-                let insets = jni::NativeMethod { name: "insets".into(), sig: "(IIII)V".into(), fn_ptr: on_insets as *mut std::ffi::c_void };
+                let insets = jni::NativeMethod {
+                    name: "insets".into(),
+                    sig: "(IIII)V".into(),
+                    fn_ptr: on_insets as *mut std::ffi::c_void,
+                };
                 let own = JClass::from(env.new_local_ref(&class)?);
                 env.register_native_methods(&own, &[insets])?;
                 let global = env.new_global_ref(class)?;
@@ -132,8 +166,17 @@ fn run_system_bars(app: &AndroidApp, visible: bool) -> Result<(), String> {
             }
         };
         let class = JClass::from(env.new_local_ref(class.as_obj())?);
-        let runnable = env.new_object(&class, "(Landroid/app/Activity;Z)V", &[JValue::Object(&activity), JValue::Bool(visible.into())])?;
-        env.call_method(&activity, "runOnUiThread", "(Ljava/lang/Runnable;)V", &[JValue::Object(&runnable)])?;
+        let runnable = env.new_object(
+            &class,
+            "(Landroid/app/Activity;Z)V",
+            &[JValue::Object(&activity), JValue::Bool(visible.into())],
+        )?;
+        env.call_method(
+            &activity,
+            "runOnUiThread",
+            "(Ljava/lang/Runnable;)V",
+            &[JValue::Object(&runnable)],
+        )?;
         Ok(())
     })();
     if let Err(e) = result {

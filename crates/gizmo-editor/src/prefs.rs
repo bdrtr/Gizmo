@@ -290,8 +290,8 @@ mod flush_reporting_tests {
     /// touching `XDG_CONFIG_HOME`. That matters: `EditorPrefs::load` reads it through
     /// `EditorState::new`, which other tests in this same binary call in parallel.
     fn unwritable(name: &str) -> std::path::PathBuf {
-        let blocker = std::env::temp_dir()
-            .join(format!("gizmo_prefs_block_{name}_{}", std::process::id()));
+        let blocker =
+            std::env::temp_dir().join(format!("gizmo_prefs_block_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&blocker);
         std::fs::write(&blocker, b"a file where a directory must be").expect("engel");
         blocker.join("editor_prefs.toml")
@@ -338,7 +338,10 @@ mod flush_reporting_tests {
         prefs.mark_dirty();
         assert!(prefs.flush_if_dirty_to(&bad).is_some());
         prefs.mark_dirty();
-        assert!(prefs.flush_if_dirty_to(&good).is_none(), "a good write must be silent");
+        assert!(
+            prefs.flush_if_dirty_to(&good).is_none(),
+            "a good write must be silent"
+        );
         assert!(good.is_file(), "the good write did not produce a file");
 
         prefs.mark_dirty();
@@ -376,7 +379,10 @@ mod flush_reporting_tests {
         prefs.camera_speed = 42.0;
         prefs.mark_dirty();
         assert!(prefs.flush_if_dirty_to(&bad).is_some());
-        assert_eq!(prefs.camera_speed, 42.0, "the failed write took the setting with it");
+        assert_eq!(
+            prefs.camera_speed, 42.0,
+            "the failed write took the setting with it"
+        );
 
         prefs.mark_dirty();
         assert!(prefs.flush_if_dirty_to(&good).is_none());

@@ -93,7 +93,11 @@ fn hold_machine_gpu_lock() {
 /// **Does not lock** — the caller must already hold [`gpu_lock`]. `std::sync::Mutex` is not
 /// reentrant, so locking here as well would deadlock every test that holds the guard.
 pub(crate) async fn headless_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    headless_adapter().await?.request_device(&wgpu::DeviceDescriptor::default()).await.ok()
+    headless_adapter()
+        .await?
+        .request_device(&wgpu::DeviceDescriptor::default())
+        .await
+        .ok()
 }
 
 /// [`headless_device`] with the features and limits the renderer asks of a native adapter
@@ -106,7 +110,14 @@ pub(crate) async fn headless_native_device() -> Option<(wgpu::Device, wgpu::Queu
     let adapter = headless_adapter().await?;
     let required_features = crate::renderer::native_device_features(&adapter);
     let required_limits = crate::renderer::native_device_limits(&adapter);
-    adapter.request_device(&wgpu::DeviceDescriptor { required_features, required_limits, ..Default::default() }).await.ok()
+    adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            required_features,
+            required_limits,
+            ..Default::default()
+        })
+        .await
+        .ok()
 }
 
 /// The adapter both of them open.

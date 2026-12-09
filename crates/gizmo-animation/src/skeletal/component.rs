@@ -284,7 +284,13 @@ impl Default for BoneAttachment {
     }
 }
 
-gizmo_core::impl_component!(AnimationPlayer, AnimationStateMachine, BoneAttachment, super::layers::AnimationLayers, super::root_motion::RootMotion);
+gizmo_core::impl_component!(
+    AnimationPlayer,
+    AnimationStateMachine,
+    BoneAttachment,
+    super::layers::AnimationLayers,
+    super::root_motion::RootMotion
+);
 
 #[cfg(test)]
 mod tests {
@@ -315,7 +321,11 @@ mod tests {
         let ok = p.play_animation_by_name("run", 0.3, false);
         assert!(ok, "known animation must report success");
         assert_eq!(p.active_animation, 1, "active switches to run");
-        assert_eq!(p.prev_animation, Some(0), "previous animation captured for cross-fade");
+        assert_eq!(
+            p.prev_animation,
+            Some(0),
+            "previous animation captured for cross-fade"
+        );
         assert_eq!(p.prev_time, 5.0, "previous playhead captured");
         assert_eq!(p.current_time, 0.0, "new animation restarts from 0");
         assert_eq!(p.blend_duration, 0.3);
@@ -331,7 +341,10 @@ mod tests {
         assert!(ok, "re-selecting the active clip still reports success");
         assert_eq!(p.active_animation, 0, "no switch");
         assert_eq!(p.prev_animation, None, "no cross-fade armed");
-        assert_eq!(p.current_time, 5.0, "playhead must NOT be reset when already playing it");
+        assert_eq!(
+            p.current_time, 5.0,
+            "playhead must NOT be reset when already playing it"
+        );
         assert_eq!(p.blend_duration, 0.0, "no blend armed for a no-op");
     }
 

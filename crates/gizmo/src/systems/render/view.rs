@@ -25,15 +25,42 @@ pub(super) fn draw_camera_view(
     // its view plans no shadow pass (`collect_scene_setup` then also tells the lighting there are no
     // shadows to read, rather than leave it the last view's maps).
     let simple = camera
-        .and_then(|c| world.query::<&Camera>().get(c).map(|cam| cam.detail == crate::renderer::components::CameraDetail::Simple))
+        .and_then(|c| {
+            world
+                .query::<&Camera>()
+                .get(c)
+                .map(|cam| cam.detail == crate::renderer::components::CameraDetail::Simple)
+        })
         .unwrap_or(false);
     if !simple {
-        return draw_camera_view_with(world, encoder, view, renderer, camera, simulations, region, overlay, capture, false);
+        return draw_camera_view_with(
+            world,
+            encoder,
+            view,
+            renderer,
+            camera,
+            simulations,
+            region,
+            overlay,
+            capture,
+            false,
+        );
     }
     let ssao = renderer.ssao.take();
     let volumetric = renderer.volumetric.take();
     let bloom = std::mem::replace(&mut renderer.bloom_intensity, 0.0);
-    draw_camera_view_with(world, encoder, view, renderer, camera, simulations, region, overlay, capture, true);
+    draw_camera_view_with(
+        world,
+        encoder,
+        view,
+        renderer,
+        camera,
+        simulations,
+        region,
+        overlay,
+        capture,
+        true,
+    );
     renderer.ssao = ssao;
     renderer.volumetric = volumetric;
     renderer.bloom_intensity = bloom;
@@ -69,7 +96,11 @@ fn draw_camera_view_with(
     // whole target otherwise. A mirror's capture used to be fitted (its shadow cascades) to the
     // whole target's shape while it projected with its view's — a wide view lost the shadows at the
     // sides of its reflection.
-    let aspect = view_aspect(capture.as_ref(), region, (renderer.size.width, renderer.size.height));
+    let aspect = view_aspect(
+        capture.as_ref(),
+        region,
+        (renderer.size.width, renderer.size.height),
+    );
     let ViewCamera {
         proj,
         view_mat,
@@ -101,10 +132,12 @@ fn draw_camera_view_with(
     let underwater = world
         .get_resource::<WaterVolumes>()
         .and_then(|w| w.water_at(cam_pos))
-        .map(|s| crate::renderer::UnderwaterFog { color: s.fog_color, density: s.fog_density });
+        .map(|s| crate::renderer::UnderwaterFog {
+            color: s.fog_color,
+            density: s.fog_density,
+        });
     #[cfg(not(feature = "physics"))]
     let underwater: Option<crate::renderer::UnderwaterFog> = None;
-
 
     // Save unjittered projection before applying TAA offset (needed for reprojection next frame).
     let unjittered_proj = proj;
@@ -121,7 +154,14 @@ fn draw_camera_view_with(
     let clear_color = if renderer.skip_sky {
         Some([0.0; 3])
     } else {
-        camera.and_then(|c| world.query::<&Camera>().get(c).and_then(|cam| cam.clear_color)).map(|c| c.to_array())
+        camera
+            .and_then(|c| {
+                world
+                    .query::<&Camera>()
+                    .get(c)
+                    .and_then(|cam| cam.clear_color)
+            })
+            .map(|c| c.to_array())
     };
     let post = post_uniforms(renderer, grade, cam_exposure, cam_fov);
     let camera = crate::renderer::CameraFrame {
@@ -153,7 +193,16 @@ fn draw_camera_view_with(
         .map(|t| t.elapsed() as f32)
         .unwrap_or(0.0);
 
-    let (setup, rain_map) = scene_setup(world, renderer, camera, aspect, cam_fov, clear_color, elapsed_time, simple);
+    let (setup, rain_map) = scene_setup(
+        world,
+        renderer,
+        camera,
+        aspect,
+        cam_fov,
+        clear_color,
+        elapsed_time,
+        simple,
+    );
     upload_scene(renderer, &setup, rain_map.is_some(), cam_pos, elapsed_time);
     upload_temporal_params(renderer, frame_jitter, cam_pos, unjittered_view_proj);
 
@@ -162,20 +211,36 @@ fn draw_camera_view_with(
     // An object off screen still casts into any shadow map the frame draws: the sun's cascades, and
     // every local light's layers.
     laps.draw_lap(renderer, "view.setup");
-    let (draw_items, uploaded_instances) =
-        {
-            // What casts into the rain map is gathered as a shadow map's casters are: off screen too.
-            let mut casters = setup.shadow_view_projs();
-            casters.extend(rain_map.map(|(m, _)| m));
-            // An off-screen caster goes into the sun's cascades only where its shadow can land in the view (the
-            // cascades come first in `casters`): the view as deep as they reach, seen down the sun.
-            let sun = setup.draws_cascades().then(|| {
-                let drawn = crate::renderer::csm::CASCADES_DRAWN;
-                let reach = setup.frame.shadows.cascade_splits[drawn - 1];
-                (drawn, sun_reach(unjittered_view_proj, cam_pos, cam_forward, reach, setup.frame.sun.direction))
-            });
-            batching::collect_draw_items(world, renderer, unjittered_view_proj, &casters, sun.as_ref().map(|(n, r)| (*n, r)), cam_pos, velocity_read)
-        };
+    let (draw_items, uploaded_instances) = {
+        // What casts into the rain map is gathered as a shadow map's casters are: off screen too.
+        let mut casters = setup.shadow_view_projs();
+        casters.extend(rain_map.map(|(m, _)| m));
+        // An off-screen caster goes into the sun's cascades only where its shadow can land in the view (the
+        // cascades come first in `casters`): the view as deep as they reach, seen down the sun.
+        let sun = setup.draws_cascades().then(|| {
+            let drawn = crate::renderer::csm::CASCADES_DRAWN;
+            let reach = setup.frame.shadows.cascade_splits[drawn - 1];
+            (
+                drawn,
+                sun_reach(
+                    unjittered_view_proj,
+                    cam_pos,
+                    cam_forward,
+                    reach,
+                    setup.frame.sun.direction,
+                ),
+            )
+        });
+        batching::collect_draw_items(
+            world,
+            renderer,
+            unjittered_view_proj,
+            &casters,
+            sun.as_ref().map(|(n, r)| (*n, r)),
+            cam_pos,
+            velocity_read,
+        )
+    };
     record_render_stats(renderer, &draw_items, elapsed_time);
     laps.draw_lap(renderer, "view.batch");
 
@@ -189,7 +254,16 @@ fn draw_camera_view_with(
 
     // The sun's cascades on every path; the local lights' layers where they were planned (not on the
     // forward-only path).
-    record_shadows(encoder, renderer, &draw_items, uploaded_instances, &setup, rain_map, cam_pos, elapsed_time);
+    record_shadows(
+        encoder,
+        renderer,
+        &draw_items,
+        uploaded_instances,
+        &setup,
+        rain_map,
+        cam_pos,
+        elapsed_time,
+    );
     laps.draw_lap(renderer, "view.shadows");
     renderer.gpu_mark(encoder, "gpu.shadows");
     passes::record_deferred_geometry(
@@ -216,13 +290,32 @@ fn draw_camera_view_with(
     {
         if renderer.environment_map_dirty {
             renderer.environment_map_dirty = false;
-            renderer.scene.set_environment_map(&renderer.device, &renderer.queue, encoder, renderer.environment_map.as_ref());
+            renderer.scene.set_environment_map(
+                &renderer.device,
+                &renderer.queue,
+                encoder,
+                renderer.environment_map.as_ref(),
+            );
         }
-        renderer.scene.update_environment(&renderer.device, &renderer.queue, encoder, &crate::renderer::SceneUniforms::new(&setup.frame));
+        renderer.scene.update_environment(
+            &renderer.device,
+            &renderer.queue,
+            encoder,
+            &crate::renderer::SceneUniforms::new(&setup.frame),
+        );
     }
     passes::record_forward_and_fluid(
-        encoder, renderer, world, &draw_items, uploaded_instances, simulations,
-        inv_view_proj, clear_color, velocity_read, baked, (cam_pos, elapsed_time),
+        encoder,
+        renderer,
+        world,
+        &draw_items,
+        uploaded_instances,
+        simulations,
+        inv_view_proj,
+        clear_color,
+        velocity_read,
+        baked,
+        (cam_pos, elapsed_time),
     );
     // The opaque forward draws (`gpu.forward`) and the screen-space reflections and GI over them
     // (`gpu.surface_effects`, the seen mask with them) are marked inside; this is the rest — glass, what
@@ -262,15 +355,28 @@ fn draw_camera_view_with(
 
 /// The ground the sun's shadows can reach in a view (`math::frustum::ShadowReach`): the view's frustum, cut
 /// `reach` deep along `forward` — as far as the cascades go — seen along the sun's `direction`.
-pub(super) fn sun_reach(view_proj: Mat4, cam_pos: Vec3, forward: Vec3, reach: f32, direction: Vec3) -> crate::math::frustum::ShadowReach {
+pub(super) fn sun_reach(
+    view_proj: Mat4,
+    cam_pos: Vec3,
+    forward: Vec3,
+    reach: f32,
+    direction: Vec3,
+) -> crate::math::frustum::ShadowReach {
     let inv = view_proj.inverse();
     let mut corners = [crate::math::Vec3A::ZERO; 8];
-    for (i, (x, y)) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].into_iter().enumerate() {
+    for (i, (x, y)) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+        .into_iter()
+        .enumerate()
+    {
         let near = inv.project_point3(Vec3::new(x, y, 0.0));
         let far = inv.project_point3(Vec3::new(x, y, 1.0));
         // Along the corner's edge to where it is `reach` deep, or the far plane if that is nearer.
         let along = (far - near).dot(forward);
-        let t = if along > 1e-6 { ((reach - (near - cam_pos).dot(forward)) / along).clamp(0.0, 1.0) } else { 1.0 };
+        let t = if along > 1e-6 {
+            ((reach - (near - cam_pos).dot(forward)) / along).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         corners[i] = near.into();
         corners[i + 4] = (near + (far - near) * t).into();
     }
@@ -291,7 +397,12 @@ struct ViewCamera {
 }
 
 /// The view's camera (see `ViewCamera`); from the origin, looking down −Z, with no camera.
-fn view_camera(world: &World, camera: Option<Entity>, capture: Option<FixedView>, aspect: f32) -> ViewCamera {
+fn view_camera(
+    world: &World,
+    camera: Option<Entity>,
+    capture: Option<FixedView>,
+    aspect: f32,
+) -> ViewCamera {
     let mut proj = Mat4::perspective_rh(std::f32::consts::FRAC_PI_4, aspect, 0.1, 2000.0);
     let mut view_mat = Mat4::from_translation(Vec3::ZERO);
     let mut cam_pos = Vec3::ZERO;
@@ -330,7 +441,10 @@ fn view_camera(world: &World, camera: Option<Entity>, capture: Option<FixedView>
         cam_far = fixed.far;
         (proj, cam_fov) = fixed.projection.unwrap_or_else(|| {
             let right_angle = std::f32::consts::FRAC_PI_2;
-            (Mat4::perspective_rh(right_angle, 1.0, cam_near, cam_far), right_angle)
+            (
+                Mat4::perspective_rh(right_angle, 1.0, cam_near, cam_far),
+                right_angle,
+            )
         });
         view_mat = Mat4::look_to_rh(fixed.position, fixed.forward, fixed.up);
         cam_pos = fixed.position;
@@ -420,7 +534,11 @@ fn post_uniforms(
             film_grain_intensity: renderer.film_grain_intensity,
             dof_focus_dist: renderer.dof_focus_dist,
             dof_focus_range: renderer.dof_focus_range,
-            dof_blur_size: if renderer.dof_enabled { renderer.dof_blur_size } else { 0.0 },
+            dof_blur_size: if renderer.dof_enabled {
+                renderer.dof_blur_size
+            } else {
+                0.0
+            },
             dof_shape: renderer.dof_blur.uniform(),
             ..Default::default()
         },
@@ -432,7 +550,11 @@ fn post_uniforms(
         tonemap_white_point: renderer.tonemap_white_point,
         deband_dither: if renderer.deband_dither { 1.0 } else { 0.0 },
         bloom_softness: renderer.bloom_softness.clamp(0.0, 1.0),
-        bloom_energy_conserving: if renderer.bloom_energy_conserving { 1.0 } else { 0.0 },
+        bloom_energy_conserving: if renderer.bloom_energy_conserving {
+            1.0
+        } else {
+            0.0
+        },
         color_lut: renderer.color_lut_params(),
         ..post
     };
@@ -469,7 +591,12 @@ fn motion_history(
     // instances' last models come with it.
     if let Some(def) = renderer.deferred.as_ref() {
         let now = unjittered_view_proj.to_cols_array_2d();
-        def.motion.set_view_projs(&renderer.queue, now, renderer.previous_view_proj.unwrap_or(now), velocity_read);
+        def.motion.set_view_projs(
+            &renderer.queue,
+            now,
+            renderer.previous_view_proj.unwrap_or(now),
+            velocity_read,
+        );
     }
     renderer.previous_view_proj = Some(unjittered_view_proj.to_cols_array_2d());
     (reproject, velocity_read)
@@ -485,7 +612,12 @@ fn baked_route(world: &World, renderer: &Renderer) -> BakedRoute {
     // (Radeon 780M, 2026-11-19) the G-buffer's route cost about twice the forward draw.
     if renderer.deferred.is_none() {
         BakedRoute::Forward
-    } else if world.query::<&crate::renderer::components::Decal>().iter().next().is_some() {
+    } else if world
+        .query::<&crate::renderer::components::Decal>()
+        .iter()
+        .next()
+        .is_some()
+    {
         BakedRoute::GBuffer
     } else if renderer.ssr.as_ref().is_some_and(|s| s.enabled) {
         BakedRoute::Reflective
@@ -516,10 +648,15 @@ fn scene_setup(
     // The rain map (`gizmo_renderer::rain_map`): the scene's depth from straight above, around this
     // camera, so that what is under cover stays dry. Drawn every frame the scene is wet — what covers
     // moves, and what streams in arrives — on the desktop, by a view that draws shadow maps.
-    let rain_map = (!cfg!(gizmo_forward_only) && !simple && renderer.wetness.is_some_and(|w| w.level > 0.0)).then(|| {
-        let res = renderer.shadow_settings.resolution.max(1);
-        (crate::renderer::rain_map::RainMap::view_proj(cam_pos, res), res)
-    });
+    let rain_map =
+        (!cfg!(gizmo_forward_only) && !simple && renderer.wetness.is_some_and(|w| w.level > 0.0))
+            .then(|| {
+                let res = renderer.shadow_settings.resolution.max(1);
+                (
+                    crate::renderer::rain_map::RainMap::view_proj(cam_pos, res),
+                    res,
+                )
+            });
     let setup = collect_scene_setup(
         world,
         &SceneSetupInputs {
@@ -532,7 +669,9 @@ fn scene_setup(
                 blend_t: renderer.environment_blend_t,
                 shading_mode: renderer.shading_mode,
                 clear_color,
-                wireframe_color: world.get_resource::<WireframeConfig>().and_then(|w| w.color),
+                wireframe_color: world
+                    .get_resource::<WireframeConfig>()
+                    .and_then(|w| w.color),
                 fog: renderer.fog,
                 sky: renderer.sky,
                 wetness: renderer.wetness,
@@ -556,15 +695,28 @@ fn scene_setup(
 /// The view's scene on the GPU: the shadow maps and layers sized, the forward-only pipelines
 /// rebuilt when what they read changed, the local layers' and cascades' matrices, the scene
 /// block, and the light clusters.
-fn upload_scene(renderer: &mut Renderer, setup: &SceneSetup, has_rain_map: bool, cam_pos: Vec3, elapsed_time: f32) {
+fn upload_scene(
+    renderer: &mut Renderer,
+    setup: &SceneSetup,
+    has_rain_map: bool,
+    cam_pos: Vec3,
+    elapsed_time: f32,
+) {
     let light_view_projs: [[[f32; 4]; 4]; 4] =
         setup.cascade_view_projs.map(|m| m.to_cols_array_2d());
 
     // The local lights' shadow layers: the array grown to hold them, each layer's matrix where its
     // pass reads it.
     let local_shadow_layers = setup.local_shadows.layers();
-    renderer.scene.ensure_sun_shadow_maps(&renderer.device, setup.draws_cascades(), renderer.shadow_settings.resolution, has_rain_map);
-    renderer.scene.ensure_local_shadow_layers(&renderer.device, local_shadow_layers.len());
+    renderer.scene.ensure_sun_shadow_maps(
+        &renderer.device,
+        setup.draws_cascades(),
+        renderer.shadow_settings.resolution,
+        has_rain_map,
+    );
+    renderer
+        .scene
+        .ensure_local_shadow_layers(&renderer.device, local_shadow_layers.len());
     // The forward-only path's lit pipelines read the sun's shadow only while there is one to read, and
     // the local lights' layers and cookies only while a frame draws a layer or lights a spot through a
     // cookie: either appearing or going builds them again (`SceneState::set_forward_sun_shadows`,
@@ -572,13 +724,24 @@ fn upload_scene(renderer: &mut Renderer, setup: &SceneSetup, has_rain_map: bool,
     // And the local lights' loop only while there are some, a sized source's or a rectangle's lighting
     // only while there is one of those (`SceneState::set_forward_lights`).
     if cfg!(gizmo_forward_only) {
-        let lights = &setup.frame.lights[..(setup.frame.num_lights as usize).min(setup.frame.lights.len())];
-        let cookie = lights.iter().any(|light| light.params[1] == 1.0 && light.params[3] > 0.0);
-        let sun = renderer.scene.set_forward_sun_shadows(setup.draws_cascades());
-        let local = renderer.scene.set_forward_local_light_maps(!local_shadow_layers.is_empty() || cookie);
-        let kinds = renderer.scene.set_forward_lights(crate::renderer::pipeline::LightShape::of(lights));
+        let lights =
+            &setup.frame.lights[..(setup.frame.num_lights as usize).min(setup.frame.lights.len())];
+        let cookie = lights
+            .iter()
+            .any(|light| light.params[1] == 1.0 && light.params[3] > 0.0);
+        let sun = renderer
+            .scene
+            .set_forward_sun_shadows(setup.draws_cascades());
+        let local = renderer
+            .scene
+            .set_forward_local_light_maps(!local_shadow_layers.is_empty() || cookie);
+        let kinds = renderer
+            .scene
+            .set_forward_lights(crate::renderer::pipeline::LightShape::of(lights));
         // And the rain's terms only while the scene is wet (`SceneState::set_forward_rain`).
-        let rain = renderer.scene.set_forward_rain(renderer.wetness.is_some() || renderer.rainfall.is_some());
+        let rain = renderer
+            .scene
+            .set_forward_rain(renderer.wetness.is_some() || renderer.rainfall.is_some());
         // Off the frame: a phone takes seconds over them (`rebuild_forward_pipelines`).
         if sun || local || kinds || rain {
             crate::renderer::pipeline::rebuild_forward_pipelines(renderer);
@@ -597,7 +760,6 @@ fn upload_scene(renderer: &mut Renderer, setup: &SceneSetup, has_rain_map: bool,
         );
     }
 
-
     let scene_uniform_data = crate::renderer::SceneUniforms::new(&setup.frame);
     // Through the selector, not straight at `global_uniform_buffer`: with `active_view` set, the
     // passes below bind that view's group, so the camera has to land in that view's buffer.
@@ -608,7 +770,9 @@ fn upload_scene(renderer: &mut Renderer, setup: &SceneSetup, has_rain_map: bool,
     );
     // The lighting shaders read their per-fragment light list from these buffers, so this upload is
     // not an optimisation — without it every cluster is empty and nothing is lit.
-    renderer.scene.upload_clusters(&renderer.queue, &setup.clusters);
+    renderer
+        .scene
+        .upload_clusters(&renderer.queue, &setup.clusters);
     for (i, light_view_proj) in light_view_projs.iter().enumerate() {
         renderer.queue.write_buffer(
             renderer.scene.view_shadow_cascade_buffer(i),
@@ -626,13 +790,23 @@ fn upload_scene(renderer: &mut Renderer, setup: &SceneSetup, has_rain_map: bool,
     if let Some(vol) = renderer.volumetric.as_mut() {
         vol.set_frame_scatters(setup.frame.sun.present, setup.frame.num_lights > 0);
         if vol.draws() {
-            vol.write_veil_pass(&renderer.queue, setup.frame.camera.view_proj, cam_pos, elapsed_time);
+            vol.write_veil_pass(
+                &renderer.queue,
+                setup.frame.camera.view_proj,
+                cam_pos,
+                elapsed_time,
+            );
         }
     }
 }
 
 /// TAA's and SSGI's per-view parameters: this frame's jitter, the blend, SSGI's history matrix.
-fn upload_temporal_params(renderer: &mut Renderer, frame_jitter: [f32; 2], cam_pos: Vec3, unjittered_view_proj: Mat4) {
+fn upload_temporal_params(
+    renderer: &mut Renderer,
+    frame_jitter: [f32; 2],
+    cam_pos: Vec3,
+    unjittered_view_proj: Mat4,
+) {
     // Upload TAA params: this frame's jitter, and whether there is history to keep. Where each
     // pixel's history is comes from the G-buffer's velocity target.
     if let Some(ref mut taa) = renderer.taa {
@@ -646,7 +820,11 @@ fn upload_temporal_params(renderer: &mut Renderer, frame_jitter: [f32; 2], cam_p
     // view-proj for reprojection + blend alpha). alpha=1.0 on the first frame / after a
     // reset so there is no stale history to reproject. Denoises the 1-spp raymarch grain.
     if let Some(ref mut ssgi) = renderer.ssgi {
-        let alpha = if ssgi.frame_index == 0 { 1.0f32 } else { 0.1f32 };
+        let alpha = if ssgi.frame_index == 0 {
+            1.0f32
+        } else {
+            0.1f32
+        };
         ssgi.update_params(&renderer.queue, alpha, cam_pos.to_array(), frame_jitter);
         ssgi.store_prev_vp(unjittered_view_proj.to_cols_array_2d());
     }
@@ -656,7 +834,12 @@ fn upload_temporal_params(renderer: &mut Renderer, frame_jitter: [f32; 2], cam_p
 fn resize_view_targets(renderer: &mut Renderer) {
     // Resize deferred G-buffers if window changed; resize SSAO + TAA to match
     if let Some(ref mut def) = renderer.deferred {
-        def.resize(&renderer.device, &renderer.depth_texture_view, renderer.size.width, renderer.size.height);
+        def.resize(
+            &renderer.device,
+            &renderer.depth_texture_view,
+            renderer.size.width,
+            renderer.size.height,
+        );
     }
     {
         let w = renderer.size.width;
@@ -719,8 +902,21 @@ fn record_shadows(
     renderer.gpu_mark(encoder, "gpu.shadow_maps");
     let (rain_passes, rain_instances) = match rain_map {
         Some((view_proj, _)) => {
-            renderer.scene.rain_map.write(&renderer.queue, view_proj, cam_pos, elapsed_time);
-            (1, passes::record_rain_map(encoder, renderer, draw_items, uploaded_instances, view_proj, cleared))
+            renderer
+                .scene
+                .rain_map
+                .write(&renderer.queue, view_proj, cam_pos, elapsed_time);
+            (
+                1,
+                passes::record_rain_map(
+                    encoder,
+                    renderer,
+                    draw_items,
+                    uploaded_instances,
+                    view_proj,
+                    cleared,
+                ),
+            )
         }
         None => (0, 0),
     };

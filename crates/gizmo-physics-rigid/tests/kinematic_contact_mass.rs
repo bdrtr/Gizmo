@@ -21,7 +21,11 @@ fn collide_with(contact_mass: Option<f32>, dynamic: bool) -> (f32, f32, f32) {
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::ZERO));
     let rail = world.spawn();
     world.add_component(rail, Transform::new(Vec3::new(0.0, 0.0, -6.0)));
-    let mut rb = if dynamic { RigidBody::new(1200.0, true) } else { RigidBody::new_kinematic() };
+    let mut rb = if dynamic {
+        RigidBody::new(1200.0, true)
+    } else {
+        RigidBody::new_kinematic()
+    };
     if dynamic {
         rb.calculate_box_inertia(1.8, 1.2, 4.2);
     }
@@ -42,7 +46,12 @@ fn collide_with(contact_mass: Option<f32>, dynamic: bool) -> (f32, f32, f32) {
     for _ in 0..120 {
         gizmo_physics_rigid::system::physics_step_system(&world, DT);
         world.apply_commands();
-        reported -= world.query::<&RigidBody>().get(rail).unwrap().contact_response.z;
+        reported -= world
+            .query::<&RigidBody>()
+            .get(rail)
+            .unwrap()
+            .contact_response
+            .z;
     }
     let along = |e| -world.query::<&Velocity>().get(e).unwrap().linear.z;
     (along(car), along(rail), reported)
@@ -60,12 +69,25 @@ fn a_kinematic_body_with_a_contact_mass_shares_the_momentum_of_a_collision() {
         "against a rail car {car} / {rail} m/s, against a dynamic car {ref_car} / {ref_other}"
     );
     let momentum = car + rail;
-    assert!((momentum - 15.0).abs() < 1.5, "momentum along the line {momentum} m/s·(1 200 kg), was 15: car {car}, rail {rail}");
+    assert!(
+        (momentum - 15.0).abs() < 1.5,
+        "momentum along the line {momentum} m/s·(1 200 kg), was 15: car {car}, rail {rail}"
+    );
     assert!((0.0..10.0).contains(&car), "the car went on at {car} m/s");
     assert!(rail > 5.0, "the rail car took {rail} m/s");
-    assert!((reported - rail).abs() < 1e-3, "reported {reported} m/s, took {rail}");
+    assert!(
+        (reported - rail).abs() < 1e-3,
+        "reported {reported} m/s, took {rail}"
+    );
 
     let (wall_car, wall, wall_reported) = collide(None);
-    assert_eq!((wall, wall_reported), (0.0, 0.0), "nothing taken or reported without a contact mass");
-    assert!(wall_car < 0.0, "without a contact mass the car bounces off: {wall_car}");
+    assert_eq!(
+        (wall, wall_reported),
+        (0.0, 0.0),
+        "nothing taken or reported without a contact mass"
+    );
+    assert!(
+        wall_car < 0.0,
+        "without a contact mass the car bounces off: {wall_car}"
+    );
 }

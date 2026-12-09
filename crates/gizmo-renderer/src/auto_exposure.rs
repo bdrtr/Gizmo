@@ -112,7 +112,8 @@ impl AutoExposureState {
         height: u32,
         composite_layout: &wgpu::BindGroupLayout,
     ) -> Self {
-        let reduce = LuminanceReduce::with_metering(device, hdr_view, width, height, Metering::LogAverage);
+        let reduce =
+            LuminanceReduce::with_metering(device, hdr_view, width, height, Metering::LogAverage);
         let settings = AutoExposureSettings::default();
         let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("auto_exposure_params"),
@@ -166,9 +167,18 @@ impl AutoExposureState {
             label: Some("auto_exposure_adapt"),
             layout: &adapt_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: params_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: reduce.result_buffer().as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: exposure_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: params_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: reduce.result_buffer().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: exposure_buffer.as_entire_binding(),
+                },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -187,7 +197,10 @@ impl AutoExposureState {
         let composite_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("auto_exposure_composite"),
             layout: composite_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: exposure_buffer.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: exposure_buffer.as_entire_binding(),
+            }],
         });
 
         Self {
@@ -219,7 +232,11 @@ impl AutoExposureState {
         if !self.enabled {
             return;
         }
-        queue.write_buffer(&self.params_buffer, 0, bytemuck::bytes_of(&params(&self.settings, dt, self.reset)));
+        queue.write_buffer(
+            &self.params_buffer,
+            0,
+            bytemuck::bytes_of(&params(&self.settings, dt, self.reset)),
+        );
         self.reset = false;
     }
 
@@ -266,7 +283,10 @@ impl AutoExposureState {
         slice.map_async(wgpu::MapMode::Read, move |v| {
             let _ = tx.send(v);
         });
-        let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().ok()?.ok()?;
         let data = slice.get_mapped_range().ok()?;
         let value = f32::from_le_bytes([data[0], data[1], data[2], data[3]]);
@@ -299,11 +319,20 @@ mod tests {
 
     /// An `Rgba16Float` frame of one grey at `luminance` — Rec. 709 weights sum to 1, so a grey
     /// `v` has luminance `v`.
-    fn grey_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: Option<&wgpu::Texture>, luminance: f32) -> wgpu::Texture {
+    fn grey_texture(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture: Option<&wgpu::Texture>,
+        luminance: f32,
+    ) -> wgpu::Texture {
         let texture = texture.cloned().unwrap_or_else(|| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("auto_exposure_test_hdr"),
-                size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: W,
+                    height: H,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -314,7 +343,9 @@ mod tests {
         });
         let h = half_bits(luminance);
         let texel = [h, h, h, half_bits(1.0)];
-        let data: Vec<u8> = (0..W * H).flat_map(|_| texel.iter().flat_map(|v| v.to_le_bytes())).collect();
+        let data: Vec<u8> = (0..W * H)
+            .flat_map(|_| texel.iter().flat_map(|v| v.to_le_bytes()))
+            .collect();
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &texture,
@@ -323,23 +354,51 @@ mod tests {
                 aspect: wgpu::TextureAspect::All,
             },
             &data,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * 8), rows_per_image: Some(H) },
-            wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(W * 8),
+                rows_per_image: Some(H),
+            },
+            wgpu::Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
         );
         texture
     }
 
     /// Half of a frame at `dark` (the top rows) and half at `light`.
-    fn split_texture(device: &wgpu::Device, queue: &wgpu::Queue, dark: f32, light: f32) -> wgpu::Texture {
+    fn split_texture(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        dark: f32,
+        light: f32,
+    ) -> wgpu::Texture {
         let texture = grey_texture(device, queue, None, light);
         let h = half_bits(dark);
         let texel = [h, h, h, half_bits(1.0)];
-        let data: Vec<u8> = (0..W * H / 2).flat_map(|_| texel.iter().flat_map(|v| v.to_le_bytes())).collect();
+        let data: Vec<u8> = (0..W * H / 2)
+            .flat_map(|_| texel.iter().flat_map(|v| v.to_le_bytes()))
+            .collect();
         queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             &data,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * 8), rows_per_image: Some(H / 2) },
-            wgpu::Extent3d { width: W, height: H / 2, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(W * 8),
+                rows_per_image: Some(H / 2),
+            },
+            wgpu::Extent3d {
+                width: W,
+                height: H / 2,
+                depth_or_array_layers: 1,
+            },
         );
         texture
     }
@@ -363,7 +422,10 @@ mod tests {
             ae.enabled = true;
             let e = step(&device, &queue, &mut ae, 0.1);
             let want = 0.18 / 0.1f32.sqrt();
-            assert!((e - want).abs() < 0.01, "metered by the log-average, {want}; got {e} (the mean's would be 0.327)");
+            assert!(
+                (e - want).abs() < 0.01,
+                "metered by the log-average, {want}; got {e} (the mean's would be 0.327)"
+            );
         });
     }
 
@@ -375,7 +437,12 @@ mod tests {
         ((exp.clamp(0, 31) as u32) << 10 | mantissa) as u16
     }
 
-    fn step(device: &wgpu::Device, queue: &wgpu::Queue, ae: &mut AutoExposureState, dt: f32) -> f32 {
+    fn step(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        ae: &mut AutoExposureState,
+        dt: f32,
+    ) -> f32 {
         ae.update(queue, dt);
         let mut encoder = device.create_command_encoder(&Default::default());
         ae.record(&mut encoder);
@@ -408,20 +475,29 @@ mod tests {
 
             // Snap: 0.18 / 0.72 = 0.25.
             let e0 = step(&device, &queue, &mut ae, 0.1);
-            assert!((e0 - 0.25).abs() < 1e-3, "first frame should snap to 0.25, got {e0}");
+            assert!(
+                (e0 - 0.25).abs() < 1e-3,
+                "first frame should snap to 0.25, got {e0}"
+            );
 
             // Darker scene, target 0.18 / 0.09 = 2.0 — three stops up, at adapt_to_dark = 1:
             // t = 1 − e^(−0.1) = 0.09516 → 2^(−2 + 3·0.09516) = 0.3049.
             grey_texture(&device, &queue, Some(&hdr), 0.09);
             let e1 = step(&device, &queue, &mut ae, 0.1);
-            assert!((e1 - 0.3049).abs() < 2e-3, "one dark step should reach 0.3049, got {e1}");
+            assert!(
+                (e1 - 0.3049).abs() < 2e-3,
+                "one dark step should reach 0.3049, got {e1}"
+            );
 
             // Brighter again, target 0.25 — down from 0.3049 at adapt_to_bright = 3:
             // t = 1 − e^(−0.3) = 0.2592 → 2^(log2 0.3049 + (−2 − log2 0.3049)·0.2592).
             grey_texture(&device, &queue, Some(&hdr), 0.72);
             let e2 = step(&device, &queue, &mut ae, 0.1);
             let want = 2f32.powf(e1.log2() + (-2.0 - e1.log2()) * (1.0 - (-0.3f32).exp()));
-            assert!((e2 - want).abs() < 2e-3, "one bright step should reach {want}, got {e2}");
+            assert!(
+                (e2 - want).abs() < 2e-3,
+                "one bright step should reach {want}, got {e2}"
+            );
 
             // Clamped: a near-black frame wants 0.18 / 0.001 = 180, the ceiling is 4.
             ae.settings.max_exposure = 4.0;
@@ -430,7 +506,10 @@ mod tests {
             for _ in 0..200 {
                 e = step(&device, &queue, &mut ae, 0.1);
             }
-            assert!((e - 4.0).abs() < 1e-2, "exposure should settle at the 4.0 ceiling, got {e}");
+            assert!(
+                (e - 4.0).abs() < 1e-2,
+                "exposure should settle at the 4.0 ceiling, got {e}"
+            );
         });
     }
 }

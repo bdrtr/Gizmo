@@ -41,7 +41,6 @@ pub fn ui_game_view(ui: &mut egui::Ui, state: &mut EditorState) {
             );
             ui.painter().add(mesh);
 
-
             if is_paused {
                 ui.painter().text(
                     rect.center(),
@@ -121,4 +120,3 @@ pub fn ui_game_view(ui: &mut egui::Ui, state: &mut EditorState) {
             });
     }
 }
-

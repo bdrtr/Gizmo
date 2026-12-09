@@ -1,11 +1,9 @@
-
 use crate::editor_state::EditorState;
 use egui;
+use gizmo_ai::components::NavAgent;
 use gizmo_core::{EntityName, World};
 use gizmo_physics_core::components::FluidSimulation;
 use gizmo_renderer::components::ParticleEmitter;
-use gizmo_ai::components::NavAgent;
-
 
 /// The inspector's animation-player rows: the clips on the entity and which one is playing.
 pub fn draw_animation_player_section(
@@ -15,7 +13,8 @@ pub fn draw_animation_player_section(
     _state: &mut EditorState,
 ) {
     // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
-    let mut anim_players = unsafe { world.query_unchecked::<&mut gizmo_renderer::components::AnimationPlayer>() };
+    let mut anim_players =
+        unsafe { world.query_unchecked::<&mut gizmo_renderer::components::AnimationPlayer>() };
     if let Some(mut player) = anim_players.get_mut(entity_id) {
         egui::CollapsingHeader::new(crate::theme::section_title("Animation Player"))
             .default_open(true)
@@ -25,19 +24,19 @@ pub fn draw_animation_player_section(
                     ui.add(egui::DragValue::new(&mut player.speed).speed(0.1));
                 });
                 ui.checkbox(&mut player.loop_anim, "Loop Animation");
-                
+
                 let num_anims = player.animations.len();
                 if num_anims > 0 {
                     ui.label(format!("Animations ({}):", num_anims));
-                    
+
                     let current_anim = player.active_animation;
                     let mut selected_anim = current_anim;
-                    
+
                     let mut anim_name = format!("Anim {}", current_anim);
                     if let Some(clip) = player.animations.get(current_anim) {
                         anim_name = clip.name.clone();
                     }
-                    
+
                     egui::ComboBox::from_id_salt(format!("anim_select_{}", entity_id.id()))
                         .selected_text(anim_name)
                         .show_ui(ui, |ui| {
@@ -50,7 +49,7 @@ pub fn draw_animation_player_section(
                                 ui.selectable_value(&mut selected_anim, i, name);
                             }
                         });
-                        
+
                     if selected_anim != current_anim {
                         // Yavaş geçiş (Cross-fade blending) başlat
                         player.prev_animation = Some(player.active_animation);
@@ -60,14 +59,14 @@ pub fn draw_animation_player_section(
                         player.blend_time = 0.0;
                         player.blend_duration = 0.25; // Çeyrek saniyede blend
                     }
-                    
+
                     // Timeline progress slider
                     if let Some(clip) = player.animations.get(player.active_animation) {
                         let duration = clip.duration;
                         ui.horizontal(|ui| {
                             let is_playing = player.speed != 0.0;
                             let play_icon = if is_playing { "⏸" } else { "▶" };
-                            
+
                             if ui.button(play_icon).clicked() {
                                 if is_playing {
                                     player.speed = 0.0;
@@ -79,12 +78,19 @@ pub fn draw_animation_player_section(
                                 player.speed = 0.0;
                                 player.current_time = 0.0;
                             }
-                            
-                            ui.add(egui::Slider::new(&mut player.current_time, 0.0..=duration).show_value(true).text("s"));
+
+                            ui.add(
+                                egui::Slider::new(&mut player.current_time, 0.0..=duration)
+                                    .show_value(true)
+                                    .text("s"),
+                            );
                         });
                     }
                 } else {
-                    ui.label(egui::RichText::new("⚠️ Modelde animasyon bulunamadı").color(egui::Color32::YELLOW));
+                    ui.label(
+                        egui::RichText::new("⚠️ Modelde animasyon bulunamadı")
+                            .color(egui::Color32::YELLOW),
+                    );
                 }
             });
     }
@@ -98,7 +104,6 @@ pub fn draw_animation_player_section(
             });
     }
 }
-
 
 /// The name row at the top of the inspector, and the rename it commits.
 pub fn draw_name_section(
@@ -119,7 +124,6 @@ pub fn draw_name_section(
         }
     }
 }
-
 
 /// The particle-emitter rows: rate, lifetime, velocity and the emitter's shape.
 pub fn draw_particle_emitter_section(
@@ -164,7 +168,6 @@ pub fn draw_particle_emitter_section(
     }
 }
 
-
 #[cfg(not(target_arch = "wasm32"))]
 /// The script rows: which file is attached, and the properties it declares.
 pub fn draw_script_section(
@@ -189,14 +192,13 @@ pub fn draw_script_section(
                     });
 
                     if ui.button("Düzenle").clicked() {
-                        let text = std::fs::read_to_string(&script.file_path).unwrap_or_else(|_| "".to_string());
+                        let text = std::fs::read_to_string(&script.file_path)
+                            .unwrap_or_else(|_| "".to_string());
                         pending_text = Some(text);
                         state.log_info("Düzenle butonuna basıldı! Dosya okunmaya çalışılıyor...");
                     }
 
-                    crate::inspector::script::draw_script_properties(
-                        ui, world, &mut script, state,
-                    );
+                    crate::inspector::script::draw_script_properties(ui, world, &mut script, state);
                 });
             ui.separator();
         }
@@ -222,8 +224,8 @@ pub fn draw_script_section(
     _world: &World,
     _entity_id: gizmo_core::entity::Entity,
     _state: &mut EditorState,
-) {}
-
+) {
+}
 
 /// The terrain rows, including the generate request the studio acts on.
 pub fn draw_terrain_section(
@@ -233,7 +235,8 @@ pub fn draw_terrain_section(
     state: &mut EditorState,
 ) {
     // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
-    let mut terrains = unsafe { world.query_unchecked::<&mut gizmo_renderer::components::Terrain>() };
+    let mut terrains =
+        unsafe { world.query_unchecked::<&mut gizmo_renderer::components::Terrain>() };
     {
         if let Some(mut terrain) = terrains.get_mut(entity_id) {
             let mut changed = false;
@@ -283,7 +286,6 @@ pub fn draw_terrain_section(
     }
 }
 
-
 /// The fluid rows: the scene's fluid, every dial the solver reads.
 pub fn draw_fluid_section(
     ui: &mut egui::Ui,
@@ -293,35 +295,72 @@ pub fn draw_fluid_section(
 ) {
     // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
     let mut fluids = unsafe { world.query_unchecked::<&mut FluidSimulation>() };
-    let Some(mut fluid) = fluids.get_mut(entity_id) else { return };
+    let Some(mut fluid) = fluids.get_mut(entity_id) else {
+        return;
+    };
     let fluid = &mut *fluid;
     egui::CollapsingHeader::new(crate::theme::section_title("Fluid (GPU)"))
         .default_open(true)
         .show(ui, |ui| {
-            let row = |ui: &mut egui::Ui, label: &str, value: &mut f32, speed: f64, range: std::ops::RangeInclusive<f32>| {
+            let row = |ui: &mut egui::Ui,
+                       label: &str,
+                       value: &mut f32,
+                       speed: f64,
+                       range: std::ops::RangeInclusive<f32>| {
                 ui.horizontal(|ui| {
                     ui.label(label);
                     ui.add(egui::DragValue::new(value).speed(speed).range(range));
                 });
             };
-            row(ui, "Rest density (kg/m³):", &mut fluid.target_density, 1.0, 100.0..=3000.0);
-            row(ui, "Relaxation ε (lower = stiffer):", &mut fluid.relaxation, 10.0, 1.0..=10_000.0);
+            row(
+                ui,
+                "Rest density (kg/m³):",
+                &mut fluid.target_density,
+                1.0,
+                100.0..=3000.0,
+            );
+            row(
+                ui,
+                "Relaxation ε (lower = stiffer):",
+                &mut fluid.relaxation,
+                10.0,
+                1.0..=10_000.0,
+            );
             row(ui, "Viscosity:", &mut fluid.viscosity, 0.001, 0.0..=1.0);
             row(ui, "XSPH:", &mut fluid.xsph, 0.005, 0.0..=1.0);
             row(ui, "Vorticity:", &mut fluid.vorticity, 0.01, 0.0..=5.0);
-            row(ui, "Surface tension:", &mut fluid.surface_tension, 0.01, 0.0..=5.0);
+            row(
+                ui,
+                "Surface tension:",
+                &mut fluid.surface_tension,
+                0.01,
+                0.0..=5.0,
+            );
             row(ui, "Cohesion:", &mut fluid.cohesion, 0.001, 0.0..=1.0);
             row(ui, "Gravity (m/s²):", &mut fluid.gravity, 0.1, -50.0..=50.0);
-            row(ui, "Particle radius (m):", &mut fluid.particle_radius, 0.005, 0.02..=1.0);
+            row(
+                ui,
+                "Particle radius (m):",
+                &mut fluid.particle_radius,
+                0.005,
+                0.02..=1.0,
+            );
             ui.horizontal(|ui| {
                 ui.label("Solver iterations:");
                 ui.add(egui::DragValue::new(&mut fluid.solver_iterations).range(1..=32));
             });
             ui.horizontal(|ui| {
                 ui.label("Particles:");
-                ui.add(egui::DragValue::new(&mut fluid.particles).speed(100.0).range(0..=1_000_000));
+                ui.add(
+                    egui::DragValue::new(&mut fluid.particles)
+                        .speed(100.0)
+                        .range(0..=1_000_000),
+                );
             });
-            for (label, v) in [("Box min:", &mut fluid.bounds_min), ("Box max:", &mut fluid.bounds_max)] {
+            for (label, v) in [
+                ("Box min:", &mut fluid.bounds_min),
+                ("Box max:", &mut fluid.bounds_max),
+            ] {
                 ui.horizontal(|ui| {
                     ui.label(label);
                     ui.add(egui::DragValue::new(&mut v.x).speed(0.1).prefix("X: "));
@@ -336,7 +375,6 @@ pub fn draw_fluid_section(
         });
     ui.separator();
 }
-
 
 /// The AI rows: the navigation agent and its current target.
 pub fn draw_ai_section(
@@ -438,7 +476,6 @@ pub fn draw_ai_section(
 
 // === YARDIMCI FONKSİYONLAR ===
 
-
 /// One section per component the world's `ComponentRegistry` can turn into JSON and back that
 /// no dedicated section above already draws — which is how a **game's own** components appear.
 ///
@@ -500,8 +537,12 @@ pub fn draw_reflection_section(
                                             let property = format!("{}.{k}", reg.name);
                                             if super::key::keyable(world, entity_id, &property) {
                                                 ui.horizontal(|ui| {
-                                                    super::key::diamond(ui, world, state, entity_id, &property);
-                                                    ui.vertical(|ui| changed |= draw_json_value(ui, k, v));
+                                                    super::key::diamond(
+                                                        ui, world, state, entity_id, &property,
+                                                    );
+                                                    ui.vertical(|ui| {
+                                                        changed |= draw_json_value(ui, k, v)
+                                                    });
                                                 });
                                             } else {
                                                 changed |= draw_json_value(ui, k, v);
@@ -522,7 +563,8 @@ pub fn draw_reflection_section(
                                 state.pending_json_updates.push((entity_id, set_json, val));
                             }
                             if remove {
-                                state.remove_component_request = Some((entity_id, reg.name.clone()));
+                                state.remove_component_request =
+                                    Some((entity_id, reg.name.clone()));
                             }
                         }
                     }
@@ -532,7 +574,6 @@ pub fn draw_reflection_section(
     }
 }
 
-
 /// The fighting-game hitbox rows — the volume that deals damage.
 pub fn draw_hitbox_section(
     ui: &mut egui::Ui,
@@ -541,7 +582,8 @@ pub fn draw_hitbox_section(
     _state: &mut EditorState,
 ) {
     // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
-    let mut hitboxes = unsafe { world.query_unchecked::<&mut gizmo_physics_core::components::Hitbox>() };
+    let mut hitboxes =
+        unsafe { world.query_unchecked::<&mut gizmo_physics_core::components::Hitbox>() };
     if let Some(mut hitbox) = hitboxes.get_mut(entity_id) {
         egui::CollapsingHeader::new(crate::theme::section_title("Hitbox"))
             .default_open(true)
@@ -566,28 +608,51 @@ pub fn draw_hitbox_section(
                         };
                     }
                 });
-                
+
                 ui.label("Offset:");
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut hitbox.offset.x).speed(0.1).prefix("X: "));
-                    ui.add(egui::DragValue::new(&mut hitbox.offset.y).speed(0.1).prefix("Y: "));
-                    ui.add(egui::DragValue::new(&mut hitbox.offset.z).speed(0.1).prefix("Z: "));
+                    ui.add(
+                        egui::DragValue::new(&mut hitbox.offset.x)
+                            .speed(0.1)
+                            .prefix("X: "),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut hitbox.offset.y)
+                            .speed(0.1)
+                            .prefix("Y: "),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut hitbox.offset.z)
+                            .speed(0.1)
+                            .prefix("Z: "),
+                    );
                 });
-                
+
                 ui.label("Half Extents (Boyut):");
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut hitbox.half_extents.x).speed(0.1).prefix("X: "));
-                    ui.add(egui::DragValue::new(&mut hitbox.half_extents.y).speed(0.1).prefix("Y: "));
-                    ui.add(egui::DragValue::new(&mut hitbox.half_extents.z).speed(0.1).prefix("Z: "));
+                    ui.add(
+                        egui::DragValue::new(&mut hitbox.half_extents.x)
+                            .speed(0.1)
+                            .prefix("X: "),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut hitbox.half_extents.y)
+                            .speed(0.1)
+                            .prefix("Y: "),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut hitbox.half_extents.z)
+                            .speed(0.1)
+                            .prefix("Z: "),
+                    );
                 });
-                
+
                 if ui.button("🗑 Bileşeni Sil").clicked() {
                     _state.remove_component_request = Some((entity_id, "Hitbox".to_string()));
                 }
             });
     }
 }
-
 
 /// The fighting-game hurtbox rows — the volume that takes it.
 pub fn draw_hurtbox_section(
@@ -597,7 +662,8 @@ pub fn draw_hurtbox_section(
     _state: &mut EditorState,
 ) {
     // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
-    let mut hurtboxes = unsafe { world.query_unchecked::<&mut gizmo_physics_core::components::Hurtbox>() };
+    let mut hurtboxes =
+        unsafe { world.query_unchecked::<&mut gizmo_physics_core::components::Hurtbox>() };
     if let Some(mut hurtbox) = hurtboxes.get_mut(entity_id) {
         egui::CollapsingHeader::new(crate::theme::section_title("Hurtbox"))
             .default_open(true)
@@ -606,28 +672,51 @@ pub fn draw_hurtbox_section(
                     ui.label("Damage Multiplier:");
                     ui.add(egui::DragValue::new(&mut hurtbox.damage_multiplier).speed(0.1));
                 });
-                
+
                 ui.label("Offset:");
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut hurtbox.offset.x).speed(0.1).prefix("X: "));
-                    ui.add(egui::DragValue::new(&mut hurtbox.offset.y).speed(0.1).prefix("Y: "));
-                    ui.add(egui::DragValue::new(&mut hurtbox.offset.z).speed(0.1).prefix("Z: "));
+                    ui.add(
+                        egui::DragValue::new(&mut hurtbox.offset.x)
+                            .speed(0.1)
+                            .prefix("X: "),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut hurtbox.offset.y)
+                            .speed(0.1)
+                            .prefix("Y: "),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut hurtbox.offset.z)
+                            .speed(0.1)
+                            .prefix("Z: "),
+                    );
                 });
-                
+
                 ui.label("Half Extents (Boyut):");
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut hurtbox.half_extents.x).speed(0.1).prefix("X: "));
-                    ui.add(egui::DragValue::new(&mut hurtbox.half_extents.y).speed(0.1).prefix("Y: "));
-                    ui.add(egui::DragValue::new(&mut hurtbox.half_extents.z).speed(0.1).prefix("Z: "));
+                    ui.add(
+                        egui::DragValue::new(&mut hurtbox.half_extents.x)
+                            .speed(0.1)
+                            .prefix("X: "),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut hurtbox.half_extents.y)
+                            .speed(0.1)
+                            .prefix("Y: "),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut hurtbox.half_extents.z)
+                            .speed(0.1)
+                            .prefix("Z: "),
+                    );
                 });
-                
+
                 if ui.button("🗑 Bileşeni Sil").clicked() {
                     _state.remove_component_request = Some((entity_id, "Hurtbox".to_string()));
                 }
             });
     }
 }
-
 
 /// The entity a bone attachment typed as id `id` points at: the live one on that id, generation and
 /// all. It was `Entity::new(id, 0)`, which is a dead entity's handle once the id has been reused, and
@@ -642,10 +731,14 @@ fn attachment_skeleton_label(world: &World, entity: gizmo_core::entity::Entity) 
     let names = world.query::<&gizmo_core::component::EntityName>();
     let mut at = entity;
     for _ in 0..256 {
-        let Some(parent) = parents.get(at).and_then(|p| world.live(p.0)) else { break };
+        let Some(parent) = parents.get(at).and_then(|p| world.live(p.0)) else {
+            break;
+        };
         at = parent;
         if skeletons.get(at).is_some() {
-            return names.get(at).map_or_else(|| format!("#{}", at.id()), |n| n.0.clone());
+            return names
+                .get(at)
+                .map_or_else(|| format!("#{}", at.id()), |n| n.0.clone());
         }
     }
     "(yok — varlığı modelin altına bağla)".to_string()
@@ -659,7 +752,8 @@ pub fn draw_bone_attachment_section(
     _state: &mut EditorState,
 ) {
     // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
-    let mut attachments = unsafe { world.query_unchecked::<&mut gizmo_renderer::components::BoneAttachment>() };
+    let mut attachments =
+        unsafe { world.query_unchecked::<&mut gizmo_renderer::components::BoneAttachment>() };
     if let Some(mut attachment) = attachments.get_mut(entity_id) {
         egui::CollapsingHeader::new(crate::theme::section_title("Bone Attachment"))
             .default_open(true)
@@ -674,14 +768,14 @@ pub fn draw_bone_attachment_section(
                     ui.label("Bone Index:");
                     ui.add(egui::DragValue::new(&mut attachment.bone_index));
                 });
-                
+
                 if ui.button("🗑 Bileşeni Sil").clicked() {
-                    _state.remove_component_request = Some((entity_id, "BoneAttachment".to_string()));
+                    _state.remove_component_request =
+                        Some((entity_id, "BoneAttachment".to_string()));
                 }
             });
     }
 }
-
 
 /// Draws an editable row for one `serde_json::Value`, recursing into objects and arrays.
 ///
@@ -778,8 +872,6 @@ pub fn draw_json_value(ui: &mut egui::Ui, name: &str, value: &mut serde_json::Va
     changed
 }
 
-
-
 /// The fighter-controller rows: health, stance, and — read-only, because the engine's fight clock
 /// owns them — the move in flight and the frame counters that freeze it.
 ///
@@ -795,7 +887,9 @@ pub fn draw_fighter_controller_section(
     _state: &mut EditorState,
 ) {
     // SAFETY: editor UI runs single-threaded in the egui draw; no concurrent World access.
-    let mut controllers = unsafe { world.query_unchecked::<&mut gizmo_physics_core::components::FighterController>() };
+    let mut controllers = unsafe {
+        world.query_unchecked::<&mut gizmo_physics_core::components::FighterController>()
+    };
     if let Some(mut fighter) = controllers.get_mut(entity_id) {
         egui::CollapsingHeader::new(crate::theme::section_title("Fighter Controller"))
             .default_open(true)
@@ -804,14 +898,14 @@ pub fn draw_fighter_controller_section(
                     ui.label("Player ID:");
                     ui.add(egui::DragValue::new(&mut fighter.player_id).speed(1.0));
                 });
-                
+
                 ui.horizontal(|ui| {
                     ui.label("Health:");
                     ui.add(egui::DragValue::new(&mut fighter.health).speed(1.0));
                     ui.label("/");
                     ui.add(egui::DragValue::new(&mut fighter.max_health).speed(1.0));
                 });
-                
+
                 ui.checkbox(&mut fighter.is_blocking, "Blocking");
                 ui.checkbox(&mut fighter.is_crouching, "Crouching");
 
@@ -835,7 +929,11 @@ pub fn draw_fighter_controller_section(
                         };
                         ui.label(format!(
                             "Hareket: {}  —  kare {}/{}  ({})",
-                            if m.name.is_empty() { "(isimsiz)" } else { &m.name },
+                            if m.name.is_empty() {
+                                "(isimsiz)"
+                            } else {
+                                &m.name
+                            },
                             frame,
                             total,
                             phase
@@ -853,10 +951,14 @@ pub fn draw_fighter_controller_section(
                     "Hitstop: {} · Hitstun: {}{}",
                     fighter.hitstop_frames,
                     fighter.hitstun_frames,
-                    if fighter.is_locked() { "  — KİLİTLİ" } else { "" }
+                    if fighter.is_locked() {
+                        "  — KİLİTLİ"
+                    } else {
+                        ""
+                    }
                 ));
                 ui.separator();
-                
+
                 ui.horizontal(|ui| {
                     ui.label("Walk Speed:");
                     ui.add(egui::DragValue::new(&mut fighter.walk_speed).speed(0.1));
@@ -865,9 +967,10 @@ pub fn draw_fighter_controller_section(
                     ui.label("Dash Speed:");
                     ui.add(egui::DragValue::new(&mut fighter.dash_speed).speed(0.1));
                 });
-                
+
                 if ui.button("🗑 Bileşeni Sil").clicked() {
-                    _state.remove_component_request = Some((entity_id, "FighterController".to_string()));
+                    _state.remove_component_request =
+                        Some((entity_id, "FighterController".to_string()));
                 }
             });
     }
@@ -939,7 +1042,6 @@ pub fn draw_mesh_renderer_section(
     ui.separator();
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -953,7 +1055,10 @@ mod tests {
         let sword = world.spawn();
         world.add_component(sword, gizmo_core::component::Parent(model));
         assert!(attachment_skeleton_label(&world, sword).contains("altına bağla"));
-        assert!(attachment_skeleton_label(&world, model).contains("altına bağla"), "no parent at all");
+        assert!(
+            attachment_skeleton_label(&world, model).contains("altına bağla"),
+            "no parent at all"
+        );
     }
     use gizmo_physics_core::components::fighter::{CombatMove, FighterController, FrameData};
 

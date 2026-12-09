@@ -234,7 +234,10 @@ fn redistribute(world: &mut World, input: &Input) {
         return;
     }
     let ids: Vec<u32> = world
-        .query::<(Entity, &Unit)>().iter().map(|(e, _)| e.id()).collect();
+        .query::<(Entity, &Unit)>()
+        .iter()
+        .map(|(e, _)| e.id())
+        .collect();
     for (i, id) in ids.iter().enumerate() {
         let target = ids[(i + 2) % ids.len()];
         if let Some(entity) = world.entity(*id) {

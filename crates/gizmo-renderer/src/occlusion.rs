@@ -55,11 +55,21 @@ impl OcclusionBuffer {
     /// window.
     #[must_use]
     pub fn new(view_proj: Mat4, aspect: f32) -> Self {
-        let aspect = if aspect.is_finite() && aspect > 0.0 { aspect.clamp(0.1, 10.0) } else { 1.0 };
+        let aspect = if aspect.is_finite() && aspect > 0.0 {
+            aspect.clamp(0.1, 10.0)
+        } else {
+            1.0
+        };
         let height = (BUFFER_PIXELS / aspect).sqrt().round().max(1.0);
         let width = (height * aspect).round().max(1.0);
         let (width, height) = (width as usize, height as usize);
-        Self { width, height, depth: vec![f32::INFINITY; width * height], view_proj, drawn: false }
+        Self {
+            width,
+            height,
+            depth: vec![f32::INFINITY; width * height],
+            view_proj,
+            drawn: false,
+        }
     }
 
     /// Whether any occluder wrote a pixel. Without one every test answers "visible".
@@ -71,7 +81,9 @@ impl OcclusionBuffer {
     /// Rasterises the box `local`, placed by `model`, as a solid opaque occluder.
     pub fn add_box(&mut self, model: &Mat4, local: Aabb) {
         let to_clip = self.view_proj * *model;
-        let corners = local.corners().map(|c| to_clip * Vec4::new(c.x, c.y, c.z, 1.0));
+        let corners = local
+            .corners()
+            .map(|c| to_clip * Vec4::new(c.x, c.y, c.z, 1.0));
         // A mirroring transform turns every face inside out.
         let mirrored = model.determinant() < 0.0;
         for face in FACES {
@@ -243,7 +255,10 @@ mod tests {
     }
 
     fn at(x: f32, y: f32, z: f32, half: f32) -> Aabb {
-        Aabb::new(Vec3::new(x, y, z) - Vec3::splat(half), Vec3::new(x, y, z) + Vec3::splat(half))
+        Aabb::new(
+            Vec3::new(x, y, z) - Vec3::splat(half),
+            Vec3::new(x, y, z) + Vec3::splat(half),
+        )
     }
 
     /// A wall 12 wide, 8 high and thin, at z = 0, between the camera at z = 10 and -z.
@@ -258,10 +273,16 @@ mod tests {
         let b = wall();
         assert!(!b.is_empty());
         assert!(b.is_occluded(at(0.0, 0.0, -5.0, 0.5)), "right behind it");
-        assert!(b.is_occluded(at(1.5, -1.0, -2.0, 0.5)), "behind it, off centre");
+        assert!(
+            b.is_occluded(at(1.5, -1.0, -2.0, 0.5)),
+            "behind it, off centre"
+        );
         assert!(!b.is_occluded(at(0.0, 0.0, 5.0, 0.5)), "in front of it");
         assert!(!b.is_occluded(at(30.0, 0.0, -30.0, 1.0)), "beside it");
-        assert!(!b.is_occluded(at(0.0, 0.0, 0.0, 0.2)), "through it: nearer than its face");
+        assert!(
+            !b.is_occluded(at(0.0, 0.0, 0.0, 0.2)),
+            "through it: nearer than its face"
+        );
     }
 
     #[test]
@@ -269,7 +290,10 @@ mod tests {
         let b = wall();
         // Behind the wall, but its top passes the wall's edge as seen from the camera.
         assert!(!b.is_occluded(at(0.0, 5.0, -5.0, 2.0)));
-        assert!(!b.is_occluded(at(0.0, 0.0, -5.0, 30.0)), "bigger than the wall");
+        assert!(
+            !b.is_occluded(at(0.0, 0.0, -5.0, 30.0)),
+            "bigger than the wall"
+        );
     }
 
     /// Two triangles would leave the diagonal uncovered: a thin object behind the middle of a wall
@@ -279,7 +303,10 @@ mod tests {
         let b = wall();
         for i in -5..=5 {
             let t = i as f32 * 0.4;
-            assert!(b.is_occluded(at(t, t * 4.0 / 6.0, -1.0, 0.05)), "a hole at step {i}");
+            assert!(
+                b.is_occluded(at(t, t * 4.0 / 6.0, -1.0, 0.05)),
+                "a hole at step {i}"
+            );
         }
     }
 
@@ -300,14 +327,28 @@ mod tests {
         ];
         b.add_face(&face);
         let row = (h as usize / 2) * b.width;
-        assert_eq!(b.depth[row + 10], f32::INFINITY, "half covered, and written");
-        assert_eq!(b.depth[row + 20], f32::INFINITY, "half covered, and written");
+        assert_eq!(
+            b.depth[row + 10],
+            f32::INFINITY,
+            "half covered, and written"
+        );
+        assert_eq!(
+            b.depth[row + 20],
+            f32::INFINITY,
+            "half covered, and written"
+        );
         let slope = 0.2 / 10.0;
         for cell in 11..20 {
             let centre = 0.4 + (cell as f32 + 0.5 - 10.5) * slope;
             let written = b.depth[row + cell];
-            assert!(written >= centre + slope * 0.5, "cell {cell} holds {written}, nearer than its far edge");
-            assert!(written <= centre + slope * 0.5 + 1e-3, "cell {cell} holds {written}, needlessly far");
+            assert!(
+                written >= centre + slope * 0.5,
+                "cell {cell} holds {written}, nearer than its far edge"
+            );
+            assert!(
+                written <= centre + slope * 0.5 + 1e-3,
+                "cell {cell} holds {written}, needlessly far"
+            );
         }
     }
 
@@ -315,10 +356,14 @@ mod tests {
     #[test]
     fn a_rotated_wall_hides_only_what_it_covers() {
         let mut b = OcclusionBuffer::new(view(), 16.0 / 9.0);
-        let model = Mat4::from_rotation_z(std::f32::consts::FRAC_PI_4) * Mat4::from_scale(Vec3::new(8.0, 0.5, 0.1));
+        let model = Mat4::from_rotation_z(std::f32::consts::FRAC_PI_4)
+            * Mat4::from_scale(Vec3::new(8.0, 0.5, 0.1));
         b.add_box(&model, unit());
         assert!(b.is_occluded(at(0.0, 0.0, -1.0, 0.1)), "on its long axis");
-        assert!(!b.is_occluded(at(4.0, -4.0, -1.0, 0.1)), "inside its AABB, off the wall");
+        assert!(
+            !b.is_occluded(at(4.0, -4.0, -1.0, 0.1)),
+            "inside its AABB, off the wall"
+        );
     }
 
     /// A mesh's back faces are culled, so a camera inside a box sees through it.
@@ -342,11 +387,18 @@ mod tests {
     fn a_wall_through_the_near_plane_still_hides() {
         let mut b = OcclusionBuffer::new(view(), 16.0 / 9.0);
         // Runs from far ahead along -z to behind the camera, off to the right, and faces left.
-        let model = Mat4::from_translation(Vec3::new(2.0, 0.0, 0.0)) * Mat4::from_scale(Vec3::new(0.1, 8.0, 40.0));
+        let model = Mat4::from_translation(Vec3::new(2.0, 0.0, 0.0))
+            * Mat4::from_scale(Vec3::new(0.1, 8.0, 40.0));
         b.add_box(&model, unit());
         assert!(!b.is_empty(), "nothing was drawn");
-        assert!(b.is_occluded(at(6.0, 0.0, -10.0, 0.5)), "behind it, to the right");
-        assert!(!b.is_occluded(at(-4.0, 0.0, -10.0, 0.5)), "on the camera's side");
+        assert!(
+            b.is_occluded(at(6.0, 0.0, -10.0, 0.5)),
+            "behind it, to the right"
+        );
+        assert!(
+            !b.is_occluded(at(-4.0, 0.0, -10.0, 0.5)),
+            "on the camera's side"
+        );
     }
 
     #[test]
@@ -403,8 +455,15 @@ mod tests {
             let walls: Vec<Mat4> = (0..4)
                 .map(|_| {
                     Mat4::from_translation(Vec3::new(next() * 10.0, next() * 4.0, next() * 6.0))
-                        * Mat4::from_quat(Quat::from_rotation_y(next() * 1.5) * Quat::from_rotation_x(next() * 0.5))
-                        * Mat4::from_scale(Vec3::new(2.0 + next().abs() * 6.0, 1.0 + next().abs() * 5.0, 0.2))
+                        * Mat4::from_quat(
+                            Quat::from_rotation_y(next() * 1.5)
+                                * Quat::from_rotation_x(next() * 0.5),
+                        )
+                        * Mat4::from_scale(Vec3::new(
+                            2.0 + next().abs() * 6.0,
+                            1.0 + next().abs() * 5.0,
+                            0.2,
+                        ))
                 })
                 .collect();
             for w in &walls {
@@ -429,7 +488,10 @@ mod tests {
                             on_screen += 1;
                             let to = p - eye;
                             let (dir, len) = (to.normalize(), to.length());
-                            if !walls.iter().any(|w| ray_hits(eye, dir, w).is_some_and(|t| t < len)) {
+                            if !walls
+                                .iter()
+                                .any(|w| ray_hits(eye, dir, w).is_some_and(|t| t < len))
+                            {
                                 hidden_by_rays = false;
                             }
                         }
@@ -441,11 +503,20 @@ mod tests {
                 truly_hidden += u32::from(hidden_by_rays);
                 if buffer.is_occluded(object) {
                     called_hidden += 1;
-                    assert!(hidden_by_rays, "called hidden, and a ray reaches it: {object:?} from {eye:?}");
+                    assert!(
+                        hidden_by_rays,
+                        "called hidden, and a ray reaches it: {object:?} from {eye:?}"
+                    );
                 }
             }
         }
-        assert!(truly_hidden > 40, "the scene never hid anything: {truly_hidden}");
-        assert!(called_hidden * 3 > truly_hidden, "too timid: {called_hidden} of {truly_hidden} found");
+        assert!(
+            truly_hidden > 40,
+            "the scene never hid anything: {truly_hidden}"
+        );
+        assert!(
+            called_hidden * 3 > truly_hidden,
+            "too timid: {called_hidden} of {truly_hidden} found"
+        );
     }
 }

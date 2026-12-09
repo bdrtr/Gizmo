@@ -155,7 +155,8 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> ClothDemo {
         DirectionalLight::new(Vec3::new(1.0, 0.97, 0.9), 3.2, LightRole::Sun),
     ));
     world.spawn_bundle((
-        Transform::new(Vec3::new(0.0, 3.2, 7.0)).with_rotation(Camera::rotation_from(-FRAC_PI_2, -0.28)),
+        Transform::new(Vec3::new(0.0, 3.2, 7.0))
+            .with_rotation(Camera::rotation_from(-FRAC_PI_2, -0.28)),
         Camera::new(FRAC_PI_3, 0.1, 500.0, true),
     ));
     world.spawn_bundle((
@@ -167,14 +168,12 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> ClothDemo {
 
     // Serilecek cisim (başlangıç: küre).
     let shape = 0usize;
-    let obj_entity = world
-        .spawn_bundle((
-            Transform::new(OBJ_C).with_scale(shape_scale(shape)),
-            obj_meshes[shape].clone(),
-            Material::new(tex.clone()).with_pbr(Vec4::new(0.35, 0.55, 0.9, 1.0), 0.3, 0.5),
-            MeshRenderer::new(),
-        ))
-        ;
+    let obj_entity = world.spawn_bundle((
+        Transform::new(OBJ_C).with_scale(shape_scale(shape)),
+        obj_meshes[shape].clone(),
+        Material::new(tex.clone()).with_pbr(Vec4::new(0.35, 0.55, 0.9, 1.0), 0.3, 0.5),
+        MeshRenderer::new(),
+    ));
 
     // Solver collider'ları: [0]=serilen cisim (C ile değişir), [1]=zemin. ECS gövdesi değil,
     // doğrudan `Cloth::step`'e verilen üçlüler.
@@ -193,14 +192,12 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> ClothDemo {
 
     let segments = 6;
     let (cloth, grid) = make_cloth(segments);
-    let cloth_entity = world
-        .spawn_bundle((
-            Transform::new(Vec3::ZERO),
-            cloth_mesh_data(&cloth, grid),
-            Material::new(tex.clone()).with_pbr(Vec4::new(1.0, 1.0, 1.0, 1.0), 0.7, 0.15),
-            MeshRenderer::new(),
-        ))
-        ;
+    let cloth_entity = world.spawn_bundle((
+        Transform::new(Vec3::ZERO),
+        cloth_mesh_data(&cloth, grid),
+        Material::new(tex.clone()).with_pbr(Vec4::new(1.0, 1.0, 1.0, 1.0), 0.7, 0.15),
+        MeshRenderer::new(),
+    ));
 
     eprintln!(
         "cisim: {}  ·  segment: {segments}  (↑↓ segment, C cisim, R yeniden)",
@@ -290,7 +287,10 @@ fn update(world: &mut World, state: &mut ClothDemo, dt: f32, input: &Input) {
         n += 1;
     }
     // Kumaşın bu kareki biçimi: yeni bir ayırma, yükleyici bu kare GPU'ya koyuyor.
-    world.add_component(state.cloth_entity, cloth_mesh_data(&state.cloth, state.grid));
+    world.add_component(
+        state.cloth_entity,
+        cloth_mesh_data(&state.cloth, state.grid),
+    );
 }
 
 fn main() {

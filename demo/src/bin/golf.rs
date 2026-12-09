@@ -46,7 +46,11 @@ const MAX_SPEED: f32 = 13.0;
 const CUP_R: f32 = 0.45;
 const DT: f32 = 1.0 / 60.0;
 /// Her delik: başlangıç ve çukur, sahanın düzleminde (x, z).
-const HOLES: [((f32, f32), (f32, f32)); 3] = [((-14.0, 12.0), (-4.0, 2.0)), ((-2.0, -2.0), (12.0, -12.0)), ((13.0, -9.0), (8.0, 13.0))];
+const HOLES: [((f32, f32), (f32, f32)); 3] = [
+    ((-14.0, 12.0), (-4.0, 2.0)),
+    ((-2.0, -2.0), (12.0, -12.0)),
+    ((13.0, -9.0), (8.0, 13.0)),
+];
 
 /// Saha: birkaç yumuşak tepe ve çukur, `0..=1`.
 fn heights() -> Vec<f32> {
@@ -64,10 +68,16 @@ fn heights() -> Vec<f32> {
             let (col, row) = (i % n, i / n);
             let x = -SIZE / 2.0 + col as f32 / (n - 1) as f32 * SIZE;
             let z = -SIZE / 2.0 + row as f32 / (n - 1) as f32 * SIZE;
-            0.5 + bumps.iter().map(|&(bx, bz, r, a)| a * (-((x - bx).powi(2) + (z - bz).powi(2)) / (r * r)).exp()).sum::<f32>() * 0.4
+            0.5 + bumps
+                .iter()
+                .map(|&(bx, bz, r, a)| a * (-((x - bx).powi(2) + (z - bz).powi(2)) / (r * r)).exp())
+                .sum::<f32>()
+                * 0.4
         })
         .collect();
-    let (lo, hi) = h.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    let (lo, hi) = h
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
     for v in &mut h {
         *v = (*v - lo) / (hi - lo).max(1e-6);
     }
@@ -76,7 +86,11 @@ fn heights() -> Vec<f32> {
 
 fn terrain_collider() -> Collider {
     gizmo::systems::terrain_collider(heights(), SAMPLES, SAMPLES, SIZE, SIZE, MAX_HEIGHT)
-        .with_material(PhysicsMaterial { rolling_friction: 0.4, restitution: 0.1, ..Default::default() })
+        .with_material(PhysicsMaterial {
+            rolling_friction: 0.4,
+            restitution: 0.1,
+            ..Default::default()
+        })
 }
 
 /// Sahanın `(x, z)`'deki yüksekliği — aşağı bir ışınla, çarpıştırıcının kendisinden; `ball` (varsa)
@@ -84,7 +98,9 @@ fn terrain_collider() -> Collider {
 fn ground_at(physics: &PhysicsWorld, x: f32, z: f32, ball: Option<Entity>) -> Option<f32> {
     let ray = gizmo::physics::Ray::new(Vec3::new(x, 50.0, z), Vec3::NEG_Y);
     match ball {
-        Some(b) => physics.raycast_excluding(&ray, 100.0, gizmo::physics::BodyHandle::from_id(b.id())),
+        Some(b) => {
+            physics.raycast_excluding(&ray, 100.0, gizmo::physics::BodyHandle::from_id(b.id()))
+        }
         None => physics.raycast(&ray, 100.0),
     }
     .map(|hit| 50.0 - hit.distance)
@@ -93,23 +109,40 @@ fn ground_at(physics: &PhysicsWorld, x: f32, z: f32, ball: Option<Entity>) -> Op
 fn spawn_course(world: &mut World) -> u32 {
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
     world
-        .spawn_bundle((Transform::new(Vec3::ZERO), RigidBody::new_static(), Velocity::default(), terrain_collider()))
+        .spawn_bundle((
+            Transform::new(Vec3::ZERO),
+            RigidBody::new_static(),
+            Velocity::default(),
+            terrain_collider(),
+        ))
         .id()
 }
 
 fn spawn_ball(world: &mut World, at: Vec3) -> Entity {
-    let col = Collider::sphere(BALL_R).with_material(PhysicsMaterial { rolling_friction: 0.4, restitution: 0.1, ..Default::default() });
+    let col = Collider::sphere(BALL_R).with_material(PhysicsMaterial {
+        rolling_friction: 0.4,
+        restitution: 0.1,
+        ..Default::default()
+    });
     let mut rb = RigidBody::new(BALL_MASS, true);
     rb.linear_damping = 0.35;
     rb.angular_damping = 0.6;
     rb.ccd_enabled = true;
     rb.update_inertia_from_collider(&col);
-    world.spawn_bundle((Transform::new(at).with_scale(Vec3::splat(BALL_R)), rb, Velocity::default(), col))
+    world.spawn_bundle((
+        Transform::new(at).with_scale(Vec3::splat(BALL_R)),
+        rb,
+        Velocity::default(),
+        col,
+    ))
 }
 
 fn start_position(world: &World, hole: usize) -> Vec3 {
     let (x, z) = HOLES[hole].0;
-    let y = world.get_resource::<PhysicsWorld>().and_then(|p| ground_at(&p, x, z, None)).unwrap_or(MAX_HEIGHT);
+    let y = world
+        .get_resource::<PhysicsWorld>()
+        .and_then(|p| ground_at(&p, x, z, None))
+        .unwrap_or(MAX_HEIGHT);
     Vec3::new(x, y + BALL_R + 0.05, z)
 }
 
@@ -131,8 +164,16 @@ fn hit(world: &mut World, ball: Entity, dir: Vec3, power: f32) {
 }
 
 fn ball_state(world: &World, ball: Entity) -> (Vec3, f32) {
-    let p = world.query::<&Transform>().get(ball).map(|t| t.position).unwrap_or(Vec3::ZERO);
-    let v = world.query::<&Velocity>().get(ball).map(|v| v.linear.length()).unwrap_or(0.0);
+    let p = world
+        .query::<&Transform>()
+        .get(ball)
+        .map(|t| t.position)
+        .unwrap_or(Vec3::ZERO);
+    let v = world
+        .query::<&Velocity>()
+        .get(ball)
+        .map(|v| v.linear.length())
+        .unwrap_or(0.0);
     (p, v)
 }
 
@@ -175,7 +216,14 @@ fn self_test() -> bool {
             let power = (power * boost).min(1.0);
             if std::env::var_os("GOLF_DEBUG").is_some() {
                 let c = cup(hole);
-                println!("  vuruş {}: top ({:.2}, {:.2}, {:.2}), çukura {:.2} m, güç {power:.2}", strokes + 1, pos.x, pos.y, pos.z, Vec2::new(c.x - pos.x, c.z - pos.z).length());
+                println!(
+                    "  vuruş {}: top ({:.2}, {:.2}, {:.2}), çukura {:.2} m, güç {power:.2}",
+                    strokes + 1,
+                    pos.x,
+                    pos.y,
+                    pos.z,
+                    Vec2::new(c.x - pos.x, c.z - pos.z).length()
+                );
             }
             hit(&mut world, ball, dir, power);
             strokes += 1;
@@ -184,7 +232,10 @@ fn self_test() -> bool {
                 gizmo::physics::physics_step_system(&world, DT);
                 world.apply_commands();
                 let (p, v) = ball_state(&world, ball);
-                if let Some(g) = world.get_resource::<PhysicsWorld>().and_then(|pw| ground_at(&pw, p.x, p.z, Some(ball))) {
+                if let Some(g) = world
+                    .get_resource::<PhysicsWorld>()
+                    .and_then(|pw| ground_at(&pw, p.x, p.z, Some(ball)))
+                {
                     deepest = deepest.min(p.y - BALL_R - g);
                 }
                 if in_cup(p, v, hole) {
@@ -220,14 +271,21 @@ fn self_test() -> bool {
             strokes,
             if sunk { "girdi" } else { "GİRMEDİ" },
             -deepest.min(0.0),
-            if through { " — ARAZİNİN İÇİNE DÜŞTÜ" } else { "" }
+            if through {
+                " — ARAZİNİN İÇİNE DÜŞTÜ"
+            } else {
+                ""
+            }
         );
         ok &= sunk && !through;
         if let Some(e) = world.live(ball) {
             world.despawn(e);
         }
     }
-    println!("golf --test: toplam {total} vuruş → {}", if ok { "tamam" } else { "BAŞARISIZ" });
+    println!(
+        "golf --test: toplam {total} vuruş → {}",
+        if ok { "tamam" } else { "BAŞARISIZ" }
+    );
     ok
 }
 
@@ -256,7 +314,14 @@ fn main() {
         .with_simple_scene(|scene, _state| {
             let font = load_font(scene.renderer);
             spawn_course(scene.world);
-            let grass = AssetManager::terrain_triangles(&heights(), SAMPLES, SAMPLES, SIZE, SIZE, MAX_HEIGHT);
+            let grass = AssetManager::terrain_triangles(
+                &heights(),
+                SAMPLES,
+                SAMPLES,
+                SIZE,
+                SIZE,
+                MAX_HEIGHT,
+            );
             // Saha mesh'i çarpıştırıcıyla aynı varlıkta değil; aynı yerde ve aynı örneklerden.
             scene.world.spawn_bundle((
                 Transform::new(Vec3::ZERO),
@@ -266,51 +331,54 @@ fn main() {
                 MeshRenderer::new(),
             ));
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.9)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.96, 0.88), 1.9, LightRole::Sun),
             ));
-            let camera = scene
-                .world
-                .spawn_bundle(CameraBundle { position: Vec3::new(0.0, 14.0, 20.0), pitch: -0.6, primary: true, ..Default::default() })
-                ;
-            let flag = scene
-                .world
-                .spawn_bundle((
-                    Transform::new(Vec3::ZERO).with_scale(Vec3::new(0.04, 1.0, 0.04)),
-                    GlobalTransform::default(),
-                    MeshSource("cylinder".into()),
-                    MaterialDesc::new().with_unlit(Color::srgb_hex("#E74C3C").to_vec4()),
-                    MeshRenderer::new(),
-                ))
-                ;
-            let cup_disc = scene
-                .world
-                .spawn_bundle((
-                    Transform::new(Vec3::ZERO).with_scale(Vec3::new(CUP_R, 0.02, CUP_R)),
-                    GlobalTransform::default(),
-                    MeshSource("cylinder".into()),
-                    MaterialDesc::new().with_unlit(Color::srgb_hex("#111111").to_vec4()),
-                    MeshRenderer::new(),
-                ))
-                ;
-            let aim = scene
-                .world
-                .spawn_bundle((
-                    Transform::new(Vec3::ZERO).with_scale(Vec3::new(0.05, 0.02, 0.6)),
-                    GlobalTransform::default(),
-                    MeshSource("standard_cube".into()),
-                    MaterialDesc::new().with_unlit(Vec4::new(1.0, 1.0, 1.0, 0.8)),
-                    MeshRenderer::new(),
-                ))
-                ;
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-            let banner = scene
-                .world
-                .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-                    .with_anchor(TextAnchor::Center)
-                    .with_align(TextAlign::Center),))
-                ;
+            let camera = scene.world.spawn_bundle(CameraBundle {
+                position: Vec3::new(0.0, 14.0, 20.0),
+                pitch: -0.6,
+                primary: true,
+                ..Default::default()
+            });
+            let flag = scene.world.spawn_bundle((
+                Transform::new(Vec3::ZERO).with_scale(Vec3::new(0.04, 1.0, 0.04)),
+                GlobalTransform::default(),
+                MeshSource("cylinder".into()),
+                MaterialDesc::new().with_unlit(Color::srgb_hex("#E74C3C").to_vec4()),
+                MeshRenderer::new(),
+            ));
+            let cup_disc = scene.world.spawn_bundle((
+                Transform::new(Vec3::ZERO).with_scale(Vec3::new(CUP_R, 0.02, CUP_R)),
+                GlobalTransform::default(),
+                MeshSource("cylinder".into()),
+                MaterialDesc::new().with_unlit(Color::srgb_hex("#111111").to_vec4()),
+                MeshRenderer::new(),
+            ));
+            let aim = scene.world.spawn_bundle((
+                Transform::new(Vec3::ZERO).with_scale(Vec3::new(0.05, 0.02, 0.6)),
+                GlobalTransform::default(),
+                MeshSource("standard_cube".into()),
+                MaterialDesc::new().with_unlit(Vec4::new(1.0, 1.0, 1.0, 0.8)),
+                MeshRenderer::new(),
+            ));
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
+            let banner = scene.world.spawn_bundle((Text::pinned_at(
+                "",
+                font,
+                44.0,
+                Vec2::new(0.5, 0.3),
+                Vec2::ZERO,
+            )
+            .with_anchor(TextAnchor::Center)
+            .with_align(TextAlign::Center),));
             let mut game = Game {
                 physics: FixedPhysics::new(60),
                 hole: 0,
@@ -342,7 +410,11 @@ struct Ball;
 gizmo::core::impl_component!(Ball);
 
 fn start_hole(world: &mut World, game: &mut Game, hole: usize) {
-    let balls: Vec<Entity> = world.query::<(Entity, &Ball)>().iter().map(|(entity, _)| entity).collect();
+    let balls: Vec<Entity> = world
+        .query::<(Entity, &Ball)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     for id in balls {
         if let Some(e) = world.live(id) {
             world.despawn(e);
@@ -354,14 +426,20 @@ fn start_hole(world: &mut World, game: &mut Game, hole: usize) {
     if let Some(e) = world.live(game.ball) {
         world.add_component(e, GlobalTransform::default());
         world.add_component(e, MeshSource("sphere".into()));
-        world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex("#F8F8F8").to_vec4(), 0.3, 0.0));
+        world.add_component(
+            e,
+            MaterialDesc::new().with_pbr(Color::srgb_hex("#F8F8F8").to_vec4(), 0.3, 0.0),
+        );
         world.add_component(e, MeshRenderer::new());
         world.add_component(e, Ball);
     }
     game.last_rest = at;
     game.power = None;
     let c = cup(hole);
-    let g = world.get_resource::<PhysicsWorld>().and_then(|p| ground_at(&p, c.x, c.z, None)).unwrap_or(0.0);
+    let g = world
+        .get_resource::<PhysicsWorld>()
+        .and_then(|p| ground_at(&p, c.x, c.z, None))
+        .unwrap_or(0.0);
     if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(game.cup_disc) {
         t.position = Vec3::new(c.x, g + 0.01, c.z);
     }
@@ -371,7 +449,9 @@ fn start_hole(world: &mut World, game: &mut Game, hole: usize) {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.05);
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         game.strokes = vec![0; HOLES.len()];
@@ -381,7 +461,9 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     let (pos, speed) = ball_state(world, game.ball);
     let resting = speed < 0.05 && game.still > 0.4;
     let target = gizmo::pointer::cursor_on_plane(world, pos, Vec3::Y);
-    let dir = target.map(|t| Vec3::new(t.x - pos.x, 0.0, t.z - pos.z).normalize_or_zero()).unwrap_or(Vec3::NEG_Z);
+    let dir = target
+        .map(|t| Vec3::new(t.x - pos.x, 0.0, t.z - pos.z).normalize_or_zero())
+        .unwrap_or(Vec3::NEG_Z);
     if !game.done && resting {
         if input.is_mouse_button_pressed(0) {
             let p = game.power.unwrap_or(0.0) + dt / 1.2;
@@ -437,7 +519,15 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             game.power.unwrap_or(0.0) * 100.0
         ),
     );
-    set_text(world, game.banner, if game.done { "Bitti!\nR ile yeniden" } else { "" });
+    set_text(
+        world,
+        game.banner,
+        if game.done {
+            "Bitti!\nR ile yeniden"
+        } else {
+            ""
+        },
+    );
     world.insert_resource(game);
 }
 

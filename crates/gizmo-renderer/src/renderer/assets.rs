@@ -80,9 +80,15 @@ impl Renderer {
             label: Some("Skeleton Bind Group"),
             layout: &self.scene.skeleton_bind_group_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                },
                 // No baked poses: it is posed live (`crate::crowd`).
-                wgpu::BindGroupEntry { binding: 1, resource: self.scene.no_baked_poses.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.scene.no_baked_poses.as_entire_binding(),
+                },
             ],
         });
 

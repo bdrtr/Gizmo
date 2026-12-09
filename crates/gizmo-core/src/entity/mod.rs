@@ -95,7 +95,9 @@ pub mod references {
 
     fn open(scope: Scope) -> Scoped {
         SCOPES.with(|s| s.borrow_mut().push(scope));
-        Scoped { _thread_bound: std::marker::PhantomData }
+        Scoped {
+            _thread_bound: std::marker::PhantomData,
+        }
     }
 
     /// Opens a scope with `saved` as the entities being written, until the guard is dropped: see
@@ -119,7 +121,9 @@ pub mod references {
 
     pub(super) fn on_load(e: Entity) -> Entity {
         SCOPES.with(|s| match s.borrow().last() {
-            Some(Scope::Loading(map)) if e != Entity::INVALID => map.get(&e.id()).copied().unwrap_or(Entity::INVALID),
+            Some(Scope::Loading(map)) if e != Entity::INVALID => {
+                map.get(&e.id()).copied().unwrap_or(Entity::INVALID)
+            }
             _ => e,
         })
     }
@@ -280,7 +284,10 @@ mod tests {
         let bits = (3u64 << 32) | 7;
         assert_eq!(ron::to_string(&e).unwrap(), format!("({bits})"));
         assert_eq!(serde_json::to_string(&e).unwrap(), bits.to_string());
-        assert_eq!(serde_json::from_str::<Entity>(&bits.to_string()).unwrap(), e);
+        assert_eq!(
+            serde_json::from_str::<Entity>(&bits.to_string()).unwrap(),
+            e
+        );
     }
 
     /// Saving: a handle to a saved entity is written, one to anything else — not saved, or a stale
@@ -296,23 +303,33 @@ mod tests {
             serde_json::to_string(&value).unwrap()
         };
         let invalid = Entity::INVALID;
-        assert_eq!(written, serde_json::to_string(&(kept, Some(invalid), vec![invalid, kept, invalid])).unwrap());
+        assert_eq!(
+            written,
+            serde_json::to_string(&(kept, Some(invalid), vec![invalid, kept, invalid])).unwrap()
+        );
         let became = Entity::new(0, 0);
         let map = HashMap::from([(4u32, became)]);
         let read: (Entity, Option<Entity>, Vec<Entity>) = {
             let _scope = references::loading(&map);
             serde_json::from_str(&written).unwrap()
         };
-        assert_eq!(read, (became, Some(invalid), vec![invalid, became, invalid]));
+        assert_eq!(
+            read,
+            (became, Some(invalid), vec![invalid, became, invalid])
+        );
         // Outside a scope, numbers go through.
-        let plain: (Entity, Option<Entity>, Vec<Entity>) = serde_json::from_str(&serde_json::to_string(&value).unwrap()).unwrap();
+        let plain: (Entity, Option<Entity>, Vec<Entity>) =
+            serde_json::from_str(&serde_json::to_string(&value).unwrap()).unwrap();
         assert_eq!(plain, value);
         // A panic inside a scope does not leave it open.
         let _ = std::panic::catch_unwind(|| {
             let _scope = references::loading(&map);
             panic!("inside")
         });
-        assert_eq!(serde_json::from_str::<Entity>(&serde_json::to_string(&outside).unwrap()).unwrap(), outside);
+        assert_eq!(
+            serde_json::from_str::<Entity>(&serde_json::to_string(&outside).unwrap()).unwrap(),
+            outside
+        );
     }
 }
 /// Entity id allocation: hands out [`Entity`] handles, recycles ids through a free list and

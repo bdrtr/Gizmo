@@ -64,7 +64,13 @@ struct FileClips(Arc<[AnimationClip]>);
 #[derive(Clone)]
 struct SyncedClips(Arc<[AnimationClip]>);
 
-gizmo_core::impl_component!(GltfModel, GltfModelResolved, GltfClipEdits, FileClips, SyncedClips);
+gizmo_core::impl_component!(
+    GltfModel,
+    GltfModelResolved,
+    GltfClipEdits,
+    FileClips,
+    SyncedClips
+);
 
 /// Marks `root` as a model just spawned from `path`, its skeletons and clips given: what the
 /// spawner calls once the root has everything. Records the file and the clip table its
@@ -72,7 +78,10 @@ gizmo_core::impl_component!(GltfModel, GltfModelResolved, GltfClipEdits, FileCli
 pub fn mark_spawned(world: &mut World, root: Entity, path: &str) {
     world.add_component(root, GltfModel::new(path));
     world.add_component(root, GltfModelResolved);
-    let clips = world.query::<&AnimationPlayer>().get(root).map(|p| p.animations.clone());
+    let clips = world
+        .query::<&AnimationPlayer>()
+        .get(root)
+        .map(|p| p.animations.clone());
     if let Some(clips) = clips {
         world.add_component(root, FileClips(clips));
     }
@@ -96,7 +105,10 @@ pub fn sync_clip_edits(world: &mut World) {
                 let file = file.get(e)?;
                 if Arc::ptr_eq(&player.animations, &file.0) {
                     edits.get(e).is_some().then_some((e, Change::Remove))
-                } else if synced.get(e).is_some_and(|s| Arc::ptr_eq(&s.0, &player.animations)) {
+                } else if synced
+                    .get(e)
+                    .is_some_and(|s| Arc::ptr_eq(&s.0, &player.animations))
+                {
                     None
                 } else {
                     Some((e, Change::Write(player.animations.clone())))
@@ -107,7 +119,12 @@ pub fn sync_clip_edits(world: &mut World) {
     for (entity, change) in changes {
         match change {
             Change::Write(clips) => {
-                world.add_component(entity, GltfClipEdits { clips: clips.to_vec() });
+                world.add_component(
+                    entity,
+                    GltfClipEdits {
+                        clips: clips.to_vec(),
+                    },
+                );
                 world.add_component(entity, SyncedClips(clips));
             }
             Change::Remove => {
@@ -138,8 +155,16 @@ pub fn resolve_gltf_models(world: &mut World, renderer: &crate::Renderer) {
     for (root, path) in pending {
         world.add_component(root, GltfModelResolved);
         let scene = {
-            let mut assets = renderer.asset_manager.write().unwrap_or_else(|p| p.into_inner());
-            assets.gltf_scene(&renderer.device, &renderer.queue, &renderer.scene.texture_bind_group_layout, &path)
+            let mut assets = renderer
+                .asset_manager
+                .write()
+                .unwrap_or_else(|p| p.into_inner());
+            assets.gltf_scene(
+                &renderer.device,
+                &renderer.queue,
+                &renderer.scene.texture_bind_group_layout,
+                &path,
+            )
         };
         let scene = match scene {
             Ok(scene) => scene,
@@ -150,8 +175,11 @@ pub fn resolve_gltf_models(world: &mut World, renderer: &crate::Renderer) {
         };
 
         if !scene.skeletons.is_empty() {
-            let skeletons: Vec<Skeleton> =
-                scene.skeletons.iter().map(|h| renderer.create_skeleton(Arc::new(h.clone()))).collect();
+            let skeletons: Vec<Skeleton> = scene
+                .skeletons
+                .iter()
+                .map(|h| renderer.create_skeleton(Arc::new(h.clone())))
+                .collect();
             // Which skin each of the model's meshes is bound to, by the mesh's cache key.
             let mut skin_of: HashMap<String, usize> = HashMap::new();
             let mut stack: Vec<&crate::asset::GltfNodeData> = scene.roots.iter().collect();
@@ -198,23 +226,37 @@ pub fn resolve_gltf_models(world: &mut World, renderer: &crate::Renderer) {
             let file: Arc<[AnimationClip]> = Arc::from(scene.animations.clone().into_boxed_slice());
             // The scene's edits, when it saved some, are what the player plays; the file's table is
             // still remembered, so an undo back to it is seen as one.
-            let edited: Option<Arc<[AnimationClip]>> =
-                world.query::<&GltfClipEdits>().get(root).map(|e| Arc::from(e.clips.clone().into_boxed_slice()));
+            let edited: Option<Arc<[AnimationClip]>> = world
+                .query::<&GltfClipEdits>()
+                .get(root)
+                .map(|e| Arc::from(e.clips.clone().into_boxed_slice()));
             let plays = edited.clone().unwrap_or_else(|| file.clone());
-            let saved = world.query_mut::<&mut AnimationPlayer>().get_mut(root).map(|mut p| {
-                if p.animations.is_empty() {
-                    p.animations = plays.clone();
-                }
-            });
+            let saved = world
+                .query_mut::<&mut AnimationPlayer>()
+                .get_mut(root)
+                .map(|mut p| {
+                    if p.animations.is_empty() {
+                        p.animations = plays.clone();
+                    }
+                });
             // A model driven by a state machine plays the same table through it — and gets no
             // player of its own, which would fight the machine for the skeleton.
-            let machine = world.query_mut::<&mut AnimationStateMachine>().get_mut(root).map(|mut m| {
-                if m.clips.is_empty() {
-                    m.clips = plays.clone();
-                }
-            });
+            let machine = world
+                .query_mut::<&mut AnimationStateMachine>()
+                .get_mut(root)
+                .map(|mut m| {
+                    if m.clips.is_empty() {
+                        m.clips = plays.clone();
+                    }
+                });
             if saved.is_none() && machine.is_none() {
-                world.add_component(root, AnimationPlayer { animations: plays.clone(), ..Default::default() });
+                world.add_component(
+                    root,
+                    AnimationPlayer {
+                        animations: plays.clone(),
+                        ..Default::default()
+                    },
+                );
             }
             world.add_component(root, FileClips(file));
             if edited.is_some() {
@@ -222,10 +264,19 @@ pub fn resolve_gltf_models(world: &mut World, renderer: &crate::Renderer) {
             }
         }
         // One of a crowd: drawn from its model's baked clips (`crate::crowd`).
-        if world.query::<&crate::crowd::CrowdAnimation>().get(root).is_some() && world.query::<&crate::crowd::Crowd>().get(root).is_none() {
+        if world
+            .query::<&crate::crowd::CrowdAnimation>()
+            .get(root)
+            .is_some()
+            && world.query::<&crate::crowd::Crowd>().get(root).is_none()
+        {
             crate::crowd::build(world, renderer, root, &path);
         }
-        tracing::debug!(path, entity = root.id(), "[GltfModel] skeletons and clips given back");
+        tracing::debug!(
+            path,
+            entity = root.id(),
+            "[GltfModel] skeletons and clips given back"
+        );
     }
 }
 
@@ -244,7 +295,10 @@ mod tests {
                 target_node: 2,
                 target_node_name: Some("Tip".to_string()),
                 interpolation: InterpolationMode::Linear,
-                keyframes: vec![Keyframe::new(0.0, Quat::IDENTITY), Keyframe::new(1.0, Quat::from_rotation_z(turn))],
+                keyframes: vec![
+                    Keyframe::new(0.0, Quat::IDENTITY),
+                    Keyframe::new(1.0, Quat::from_rotation_z(turn)),
+                ],
             }],
             scales: Vec::new(),
         }
@@ -259,31 +313,76 @@ mod tests {
         let mut world = World::new();
         let root = world.spawn();
         let file: Arc<[AnimationClip]> = Arc::from(vec![clip(1.0)].into_boxed_slice());
-        world.add_component(root, AnimationPlayer { animations: file.clone(), ..Default::default() });
+        world.add_component(
+            root,
+            AnimationPlayer {
+                animations: file.clone(),
+                ..Default::default()
+            },
+        );
         mark_spawned(&mut world, root, "models/arm.glb");
         sync_clip_edits(&mut world);
-        assert!(world.query::<&GltfClipEdits>().get(root).is_none(), "the file's own clips counted as an edit");
+        assert!(
+            world.query::<&GltfClipEdits>().get(root).is_none(),
+            "the file's own clips counted as an edit"
+        );
 
         let edited: Arc<[AnimationClip]> = Arc::from(vec![clip(-1.0)].into_boxed_slice());
-        world.query_mut::<&mut AnimationPlayer>().get_mut(root).unwrap().animations = edited.clone();
+        world
+            .query_mut::<&mut AnimationPlayer>()
+            .get_mut(root)
+            .unwrap()
+            .animations = edited.clone();
         sync_clip_edits(&mut world);
-        assert_eq!(world.query::<&GltfClipEdits>().get(root).map(|e| e.clips.clone()), Some(edited.to_vec()));
+        assert_eq!(
+            world
+                .query::<&GltfClipEdits>()
+                .get(root)
+                .map(|e| e.clips.clone()),
+            Some(edited.to_vec())
+        );
 
         // Unchanged: the component is the one already written (a copy would be a new allocation).
-        let before = world.query::<&GltfClipEdits>().get(root).unwrap().clips.as_ptr();
+        let before = world
+            .query::<&GltfClipEdits>()
+            .get(root)
+            .unwrap()
+            .clips
+            .as_ptr();
         sync_clip_edits(&mut world);
-        assert_eq!(world.query::<&GltfClipEdits>().get(root).unwrap().clips.as_ptr(), before, "an unchanged edit was copied again");
+        assert_eq!(
+            world
+                .query::<&GltfClipEdits>()
+                .get(root)
+                .unwrap()
+                .clips
+                .as_ptr(),
+            before,
+            "an unchanged edit was copied again"
+        );
 
-        world.query_mut::<&mut AnimationPlayer>().get_mut(root).unwrap().animations = file;
+        world
+            .query_mut::<&mut AnimationPlayer>()
+            .get_mut(root)
+            .unwrap()
+            .animations = file;
         sync_clip_edits(&mut world);
-        assert!(world.query::<&GltfClipEdits>().get(root).is_none(), "undone back to the file, the edit stayed");
+        assert!(
+            world.query::<&GltfClipEdits>().get(root).is_none(),
+            "undone back to the file, the edit stayed"
+        );
     }
 
     /// A clip survives the scene format — RON — exactly, tangents and all.
     #[test]
     fn edited_clips_round_trip_through_ron() {
         let mut c = clip(0.7);
-        c.rotations[0].keyframes[1] = Keyframe::with_tangents(1.0, Quat::from_rotation_z(0.7), Quat::IDENTITY, Quat::from_rotation_x(0.2));
+        c.rotations[0].keyframes[1] = Keyframe::with_tangents(
+            1.0,
+            Quat::from_rotation_z(0.7),
+            Quat::IDENTITY,
+            Quat::from_rotation_x(0.2),
+        );
         c.rotations[0].interpolation = InterpolationMode::CubicSpline;
         let edits = GltfClipEdits { clips: vec![c] };
         let back: GltfClipEdits = ron::from_str(&ron::to_string(&edits).unwrap()).unwrap();

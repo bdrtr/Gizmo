@@ -75,7 +75,9 @@ fn rng(s: &mut u64) -> u64 {
 /// Yemi olan, karıncanın en az uğradığı değil — basitçe: karıncanın sırasına göre dönen bir yığın.
 fn choose_pile(colony: &Colony, start: usize) -> Option<usize> {
     let n = colony.piles.len();
-    (0..n).map(|k| (start + k) % n).find(|&i| colony.piles[i].food > 0)
+    (0..n)
+        .map(|k| (start + k) % n)
+        .find(|&i| colony.piles[i].food > 0)
 }
 
 fn spawn_colony(world: &mut World, visual: bool) -> Colony {
@@ -83,7 +85,14 @@ fn spawn_colony(world: &mut World, visual: bool) -> Colony {
     grid.needs_rebuild = false;
     world.insert_resource(grid);
     let colony = Colony {
-        piles: PILES.iter().map(|&(x, z)| Pile { at: Vec3::new(x, 0.0, z), food: PILE_FOOD, marker: None }).collect(),
+        piles: PILES
+            .iter()
+            .map(|&(x, z)| Pile {
+                at: Vec3::new(x, 0.0, z),
+                food: PILE_FOOD,
+                marker: None,
+            })
+            .collect(),
         delivered: 0,
         worst_ai_ms: 0.0,
         recent_ai_ms: 0.0,
@@ -97,17 +106,28 @@ fn spawn_colony(world: &mut World, visual: bool) -> Colony {
         let pile = i % colony.piles.len();
         // An ant's body, and a second's look ahead: the default is a person's (0.4 m, 1.5 s), and a
         // column of ants each avoiding a person-sized neighbour jams.
-        let mut agent = NavAgent::new(4.0, 20.0, 0.5).with_separation(0.35, 0.6).with_avoidance(0.15, 1.0);
+        let mut agent = NavAgent::new(4.0, 20.0, 0.5)
+            .with_separation(0.35, 0.6)
+            .with_avoidance(0.15, 1.0);
         agent.set_target(colony.piles[pile].at);
         let e = world.spawn();
         world.add_component(e, Transform::new(at).with_scale(Vec3::splat(0.18)));
         world.add_component(e, Velocity::default());
         world.add_component(e, agent);
-        world.add_component(e, Ant { carrying: false, pile });
+        world.add_component(
+            e,
+            Ant {
+                carrying: false,
+                pile,
+            },
+        );
         if visual {
             world.add_component(e, GlobalTransform::default());
             world.add_component(e, MeshSource("standard_cube".into()));
-            world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex("#3B2A1A").to_vec4(), 0.8, 0.0));
+            world.add_component(
+                e,
+                MaterialDesc::new().with_pbr(Color::srgb_hex("#3B2A1A").to_vec4(), 0.8, 0.0),
+            );
             world.add_component(e, MeshRenderer::new());
         }
     }
@@ -122,7 +142,11 @@ fn step(world: &mut World, colony: &mut Colony, dt: f32, visual: bool) {
     let ms = t0.elapsed().as_secs_f32() * 1000.0;
     colony.worst_ai_ms = colony.worst_ai_ms.max(ms);
     colony.recent_ai_ms = colony.recent_ai_ms * 0.95 + ms * 0.05;
-    let moves: Vec<(Entity, Vec3)> = world.query::<(Entity, &Velocity)>().iter().map(|(entity, v)| (entity, v.linear)).collect();
+    let moves: Vec<(Entity, Vec3)> = world
+        .query::<(Entity, &Velocity)>()
+        .iter()
+        .map(|(entity, v)| (entity, v.linear))
+        .collect();
     // Duvarın içine yürümesin: bir sonraki hücre kapalıysa durur, yol bulucu çevirir.
     let steps: Vec<(Entity, Vec3)> = {
         let grid = world.get_resource::<NavGrid>();
@@ -131,7 +155,9 @@ fn step(world: &mut World, colony: &mut Colony, dt: f32, visual: bool) {
             .into_iter()
             .filter_map(|(id, v)| {
                 let next = ts.get(id)?.position + Vec3::new(v.x, 0.0, v.z) * dt;
-                grid.as_ref().is_none_or(|g| g.is_walkable(g.world_to_grid(next))).then_some((id, next))
+                grid.as_ref()
+                    .is_none_or(|g| g.is_walkable(g.world_to_grid(next)))
+                    .then_some((id, next))
             })
             .collect()
     };
@@ -143,8 +169,17 @@ fn step(world: &mut World, colony: &mut Colony, dt: f32, visual: bool) {
     let ants: Vec<(Entity, Ant, Vec3, bool)> = {
         let ts = world.query::<&Transform>();
         let ag = world.query::<&NavAgent>();
-        world.query::<(Entity, &Ant)>().iter()
-            .filter_map(|(entity, ant)| Some((entity, *ant, ts.get(entity)?.position, ag.get(entity).is_some_and(|n| n.route_failed()))))
+        world
+            .query::<(Entity, &Ant)>()
+            .iter()
+            .filter_map(|(entity, ant)| {
+                Some((
+                    entity,
+                    *ant,
+                    ts.get(entity)?.position,
+                    ag.get(entity).is_some_and(|n| n.route_failed()),
+                ))
+            })
             .collect()
     };
     for (id, mut ant, pos, failed) in ants {
@@ -182,7 +217,11 @@ fn step(world: &mut World, colony: &mut Colony, dt: f32, visual: bool) {
                 }
             }
         }
-        let wants = if ant.carrying { NEST } else { colony.piles[ant.pile].at };
+        let wants = if ant.carrying {
+            NEST
+        } else {
+            colony.piles[ant.pile].at
+        };
         if let Some(mut a) = world.query_mut::<&mut NavAgent>().get_mut(id) {
             if let Some(t) = new_target {
                 a.set_target(t);
@@ -208,17 +247,31 @@ fn set_wall(world: &mut World, cell: (i32, i32), on: bool, visual: bool) {
     }
     let existing: Option<Entity> = {
         let ts = world.query::<&Transform>();
-        world.query::<(Entity, &Wall)>().iter().map(|(entity, _)| entity).find(|id| ts.get(*id).is_some_and(|t| (t.position.x - at.x).abs() < 0.1 && (t.position.z - at.z).abs() < 0.1))
+        world
+            .query::<(Entity, &Wall)>()
+            .iter()
+            .map(|(entity, _)| entity)
+            .find(|id| {
+                ts.get(*id).is_some_and(|t| {
+                    (t.position.x - at.x).abs() < 0.1 && (t.position.z - at.z).abs() < 0.1
+                })
+            })
     };
     match (on, existing) {
         (true, None) => {
             let e = world.spawn();
-            world.add_component(e, Transform::new(at + Vec3::Y * 0.4).with_scale(Vec3::new(0.5, 0.4, 0.5)));
+            world.add_component(
+                e,
+                Transform::new(at + Vec3::Y * 0.4).with_scale(Vec3::new(0.5, 0.4, 0.5)),
+            );
             world.add_component(e, Wall);
             if visual {
                 world.add_component(e, GlobalTransform::default());
                 world.add_component(e, MeshSource("standard_cube".into()));
-                world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex("#7F8C8D").to_vec4(), 0.9, 0.0));
+                world.add_component(
+                    e,
+                    MaterialDesc::new().with_pbr(Color::srgb_hex("#7F8C8D").to_vec4(), 0.9, 0.0),
+                );
                 world.add_component(e, MeshRenderer::new());
             }
         }
@@ -232,7 +285,9 @@ fn set_wall(world: &mut World, cell: (i32, i32), on: bool, visual: bool) {
 }
 
 fn is_wall(world: &World, cell: (i32, i32)) -> bool {
-    world.get_resource::<NavGrid>().is_some_and(|g| !g.is_walkable(g.world_to_grid(Vec3::new(cell.0 as f32 + 0.5, 0.0, cell.1 as f32 + 0.5))))
+    world.get_resource::<NavGrid>().is_some_and(|g| {
+        !g.is_walkable(g.world_to_grid(Vec3::new(cell.0 as f32 + 0.5, 0.0, cell.1 as f32 + 0.5)))
+    })
 }
 
 /// `--test`: 40 saniye, 10. saniyede yuvanın batısına bir duvar, 25.'de kaldırılır.
@@ -270,8 +325,14 @@ fn self_test() -> bool {
             println!("  {:4.0} s: taşınan {:4}, taşıyan {carrying:3}, yolsuz {failed:3}, hedefsiz {idle:3}, yığınlar {left:?}", colony.clock, colony.delivered);
         }
     }
-    let positions_ok = world.query::<&Transform>().iter().all(|t| t.position.is_finite());
-    let ok = colony.delivered > 300 && colony.delivered > at_unwall && at_unwall > at_wall && positions_ok;
+    let positions_ok = world
+        .query::<&Transform>()
+        .iter()
+        .all(|t| t.position.is_finite());
+    let ok = colony.delivered > 300
+        && colony.delivered > at_unwall
+        && at_unwall > at_wall
+        && positions_ok;
     println!(
         "karinca --test: {} karınca, 40 s'de {} yem taşındı (duvardan önce {at_wall}, duvarken {}, sonra {}); en uzun yapay zekâ karesi {:.1} ms → {}",
         ANTS,
@@ -297,7 +358,8 @@ fn main() {
         .with_simple_scene(|scene, _state| {
             let font = load_font(scene.renderer);
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.1)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.1)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.95, 0.88), 1.8, LightRole::Sun),
             ));
@@ -309,7 +371,8 @@ fn main() {
                 ..Default::default()
             });
             scene.world.spawn_bundle((
-                Transform::new(Vec3::new(24.0, -0.05, 24.0)).with_scale(Vec3::new(24.0, 0.05, 24.0)),
+                Transform::new(Vec3::new(24.0, -0.05, 24.0))
+                    .with_scale(Vec3::new(24.0, 0.05, 24.0)),
                 GlobalTransform::default(),
                 MeshSource("standard_cube".into()),
                 MaterialDesc::new().with_pbr(Color::srgb_hex("#8B6B47").to_vec4(), 0.95, 0.0),
@@ -326,7 +389,13 @@ fn main() {
             for pile in &mut colony.piles {
                 pile.marker = Some(spawn_pile_marker(scene.world, pile.at));
             }
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
             scene.world.insert_resource(Game { colony, hud });
         })
         .replace_update(update)
@@ -335,19 +404,19 @@ fn main() {
 }
 
 fn spawn_pile_marker(world: &mut World, at: Vec3) -> Entity {
-    world
-        .spawn_bundle((
-            Transform::new(at + Vec3::Y * 0.3).with_scale(Vec3::splat(0.8)),
-            GlobalTransform::default(),
-            MeshSource("sphere".into()),
-            MaterialDesc::new().with_pbr(Color::srgb_hex("#7CB342").to_vec4(), 0.6, 0.0),
-            MeshRenderer::new(),
-        ))
-        
+    world.spawn_bundle((
+        Transform::new(at + Vec3::Y * 0.3).with_scale(Vec3::splat(0.8)),
+        GlobalTransform::default(),
+        MeshSource("sphere".into()),
+        MaterialDesc::new().with_pbr(Color::srgb_hex("#7CB342").to_vec4(), 0.6, 0.0),
+        MeshRenderer::new(),
+    ))
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let cell = gizmo::pointer::cursor_on_plane(world, Vec3::ZERO, Vec3::Y)
         .map(|p| (p.x.floor() as i32, p.z.floor() as i32))
         .filter(|&(x, z)| (0..W).contains(&x) && (0..W).contains(&z));
@@ -359,13 +428,24 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         if input.is_mouse_button_just_pressed(1) && !is_wall(world, c) {
             let at = Vec3::new(c.0 as f32 + 0.5, 0.0, c.1 as f32 + 0.5);
             let marker = spawn_pile_marker(world, at);
-            game.colony.piles.push(Pile { at, food: 200, marker: Some(marker) });
+            game.colony.piles.push(Pile {
+                at,
+                food: 200,
+                marker: Some(marker),
+            });
         }
     }
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
-        let gone: Vec<Entity> = world.query::<(Entity, &Ant)>().iter()
+        let gone: Vec<Entity> = world
+            .query::<(Entity, &Ant)>()
+            .iter()
             .map(|(entity, _)| entity)
-            .chain(world.query::<(Entity, &Wall)>().iter().map(|(entity, _)| entity))
+            .chain(
+                world
+                    .query::<(Entity, &Wall)>()
+                    .iter()
+                    .map(|(entity, _)| entity),
+            )
             .chain(game.colony.piles.iter().filter_map(|p| p.marker))
             .collect();
         for id in gone {

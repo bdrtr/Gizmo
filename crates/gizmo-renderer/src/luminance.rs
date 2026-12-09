@@ -136,9 +136,7 @@ impl LuminanceReduce {
     ) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("luminance_reduce"),
-            source: wgpu::ShaderSource::Wgsl(
-                include_str!("shaders/luminance_reduce.wgsl").into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/luminance_reduce.wgsl").into()),
         });
 
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -220,7 +218,13 @@ impl LuminanceReduce {
         });
 
         let bind_groups: [wgpu::BindGroup; 2] = std::array::from_fn(|stage| {
-            Self::mk_bind_group(device, &layout, &params_buffers[stage], hdr_view, &sums_buffer)
+            Self::mk_bind_group(
+                device,
+                &layout,
+                &params_buffers[stage],
+                hdr_view,
+                &sums_buffer,
+            )
         });
 
         Self {
@@ -311,7 +315,11 @@ impl LuminanceReduce {
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder) {
         for (stage, bind_group) in self.bind_groups.iter().enumerate() {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some(if stage == 0 { "luma_tiles" } else { "luma_final" }),
+                label: Some(if stage == 0 {
+                    "luma_tiles"
+                } else {
+                    "luma_final"
+                }),
                 timestamp_writes: None,
             });
             pass.set_pipeline(&self.pipeline);
@@ -532,7 +540,10 @@ mod tests {
             eprintln!("skipping: no GPU adapter");
             return;
         };
-        assert!((got - 0.1f32.sqrt()).abs() < 0.01, "half 0.1, half 1.0 reduced to {got}, not √0.1");
+        assert!(
+            (got - 0.1f32.sqrt()).abs() < 0.01,
+            "half 0.1, half 1.0 reduced to {got}, not √0.1"
+        );
     }
 
     /// **A few bright texels carry the mean, not the log-average.** A dark street (0.05) with 2 % of it
@@ -553,13 +564,27 @@ mod tests {
             eprintln!("skipping: no GPU adapter");
             return;
         };
-        let log = reduce_to(&px, 64, 64, Metering::LogAverage).expect("the adapter was there a moment ago");
+        let log = reduce_to(&px, 64, 64, Metering::LogAverage)
+            .expect("the adapter was there a moment ago");
         let want_mean = 0.05 * (1.0 - bright) + 50.0 * bright;
         let want_log = (0.05f32.ln() * (1.0 - bright) + 50.0f32.ln() * bright).exp();
-        assert!((mean - want_mean).abs() < 0.02 * want_mean, "the mean: {mean}, not {want_mean}");
-        assert!((log - want_log).abs() < 0.02 * want_log, "the log-average: {log}, not {want_log}");
-        assert!(mean > 15.0 * log, "the bright texels carry the mean ({mean}) and not the log-average ({log})");
-        let black = reduce_to(&vec![[0.0f32; 3]; 64 * 64], 64, 64, Metering::LogAverage).expect("adapter");
-        assert!((black - LOG_AVERAGE_FLOOR).abs() < 1e-4, "a black frame reduces to the floor: {black}");
+        assert!(
+            (mean - want_mean).abs() < 0.02 * want_mean,
+            "the mean: {mean}, not {want_mean}"
+        );
+        assert!(
+            (log - want_log).abs() < 0.02 * want_log,
+            "the log-average: {log}, not {want_log}"
+        );
+        assert!(
+            mean > 15.0 * log,
+            "the bright texels carry the mean ({mean}) and not the log-average ({log})"
+        );
+        let black =
+            reduce_to(&vec![[0.0f32; 3]; 64 * 64], 64, 64, Metering::LogAverage).expect("adapter");
+        assert!(
+            (black - LOG_AVERAGE_FLOOR).abs() < 1e-4,
+            "a black frame reduces to the floor: {black}"
+        );
     }
 }

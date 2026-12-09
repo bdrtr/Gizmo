@@ -44,25 +44,24 @@ pub fn handle_scene_operations(
 }
 
 /// The ➕ menu's component, added to `ent_id` (`EditorState::add_component_request`).
-fn add_requested_component(world: &mut World, editor_state: &mut EditorState, ent_id: Entity, comp_name: String) {
+fn add_requested_component(
+    world: &mut World,
+    editor_state: &mut EditorState,
+    ent_id: Entity,
+    comp_name: String,
+) {
     if let Some(ent) = world.live(ent_id) {
         match comp_name.as_str() {
             "Transform" => world.add_component(ent, Transform::new(Vec3::ZERO)),
             "Velocity" => world.add_component(ent, gizmo::physics::Velocity::new(Vec3::ZERO)),
-            "RigidBody" => {
-                world.add_component(ent, gizmo::physics::RigidBody::new(1.0, true))
-            }
+            "RigidBody" => world.add_component(ent, gizmo::physics::RigidBody::new(1.0, true)),
             "Collider" => world.add_component(
                 ent,
                 gizmo::physics::Collider::box_collider(gizmo::math::Vec3::new(1.0, 1.0, 1.0)),
             ),
             "Camera" => world.add_component(
                 ent,
-                gizmo::renderer::components::Camera::new(
-                    60.0_f32.to_radians(),
-                    0.1,
-                    1000.0,
-                    false),
+                gizmo::renderer::components::Camera::new(60.0_f32.to_radians(), 0.1, 1000.0, false),
             ),
             "PointLight" => world.add_component(
                 ent,
@@ -86,10 +85,9 @@ fn add_requested_component(world: &mut World, editor_state: &mut EditorState, en
             // The environment panel's "🎨 Bu kameraya look ekle" button raises this same
             // request, so an arm missing here would make that button log "Bilinmeyen
             // component" at the user — the exact failure this sweep keeps finding.
-            "PostProcess" => world.add_component(
-                ent,
-                gizmo::renderer::components::PostProcess::new(),
-            ),
+            "PostProcess" => {
+                world.add_component(ent, gizmo::renderer::components::PostProcess::new())
+            }
             // 25°/35° half-angles: a readable cone rather than a pinprick or a hemisphere.
             // The constructor clamps inner to outer, which is also what the inspector's two
             // sliders enforce — an inner cone wider than its outer one inverts the falloff.
@@ -106,7 +104,13 @@ fn add_requested_component(world: &mut World, editor_state: &mut EditorState, en
             // A 1 m × 0.5 m panel: a softbox, big enough that its reflection reads as a panel.
             "RectLight" => world.add_component(
                 ent,
-                gizmo::renderer::components::RectLight::new(Vec3::new(1.0, 1.0, 1.0), 5.0, 20.0, 1.0, 0.5),
+                gizmo::renderer::components::RectLight::new(
+                    Vec3::new(1.0, 1.0, 1.0),
+                    5.0,
+                    20.0,
+                    1.0,
+                    0.5,
+                ),
             ),
             "Material" => {
                 let white_tex = world
@@ -116,8 +120,9 @@ fn add_requested_component(world: &mut World, editor_state: &mut EditorState, en
                     world.add_component(ent, gizmo::prelude::Material::new(tex));
                 }
             }
-            "Script" => world
-                .add_component(ent, gizmo::scripting::Script::new("scripts/new_script.lua")),
+            "Script" => {
+                world.add_component(ent, gizmo::scripting::Script::new("scripts/new_script.lua"))
+            }
             "ParticleEmitter" => {
                 world.add_component(ent, gizmo::renderer::components::ParticleEmitter::new())
             }
@@ -170,7 +175,9 @@ fn add_requested_component(world: &mut World, editor_state: &mut EditorState, en
             }
             "Hitbox" => world.add_component(ent, gizmo::physics::components::Hitbox::default()),
             "Hurtbox" => world.add_component(ent, gizmo::physics::components::Hurtbox::default()),
-            "BoneAttachment" => world.add_component(ent, gizmo::renderer::components::BoneAttachment::default()),
+            "BoneAttachment" => {
+                world.add_component(ent, gizmo::renderer::components::BoneAttachment::default())
+            }
             // Not `default()`: that is always player 1, so adding two fighters gave two
             // player 1s — and the fight HUD needs a p1 AND a p2 before it draws anything
             // (`gizmo::systems::fight_hud`). Authoring a versus scene the
@@ -178,9 +185,9 @@ fn add_requested_component(world: &mut World, editor_state: &mut EditorState, en
             // lowest positive number no fighter in the scene is using.
             "FighterController" => world.add_component(
                 ent,
-                gizmo::physics::components::fighter::FighterController::new(
-                    next_free_player_slot(world),
-                ),
+                gizmo::physics::components::fighter::FighterController::new(next_free_player_slot(
+                    world,
+                )),
             ),
 
             // The inspector has drawn an "AI NavAgent" section since the component existed,
@@ -203,21 +210,42 @@ fn add_requested_component(world: &mut World, editor_state: &mut EditorState, en
 }
 
 /// The inspector's ✕ on a component (`EditorState::remove_component_request`).
-fn remove_requested_component(world: &mut World, editor_state: &mut EditorState, ent_id: Entity, comp_name: String) {
+fn remove_requested_component(
+    world: &mut World,
+    editor_state: &mut EditorState,
+    ent_id: Entity,
+    comp_name: String,
+) {
     if let Some(ent) = world.live(ent_id) {
         match comp_name.as_str() {
-            "Hitbox" => { world.remove_component::<gizmo::physics::components::Hitbox>(ent); }
-            "Hurtbox" => { world.remove_component::<gizmo::physics::components::Hurtbox>(ent); }
-            "BoneAttachment" => { world.remove_component::<gizmo::renderer::components::BoneAttachment>(ent); }
+            "Hitbox" => {
+                world.remove_component::<gizmo::physics::components::Hitbox>(ent);
+            }
+            "Hurtbox" => {
+                world.remove_component::<gizmo::physics::components::Hurtbox>(ent);
+            }
+            "BoneAttachment" => {
+                world.remove_component::<gizmo::renderer::components::BoneAttachment>(ent);
+            }
             // Four inspector sections draw a 🗑 button; this arm was the one missing, so that
             // button logged "Component turu silinemiyor" at the user and left the component
             // in place. `every_delete_button_in_the_inspector_removes_its_component` below
             // now pins all four together rather than each on its own.
-            "FighterController" => { world.remove_component::<gizmo::physics::components::fighter::FighterController>(ent); }
-            "NavAgent" => { world.remove_component::<gizmo::ai::components::NavAgent>(ent); }
-            "BehaviorTree" => { world.remove_component::<gizmo::ai::BehaviorTree>(ent); }
+            "FighterController" => {
+                world.remove_component::<gizmo::physics::components::fighter::FighterController>(
+                    ent,
+                );
+            }
+            "NavAgent" => {
+                world.remove_component::<gizmo::ai::components::NavAgent>(ent);
+            }
+            "BehaviorTree" => {
+                world.remove_component::<gizmo::ai::BehaviorTree>(ent);
+            }
             other => {
-                if !gizmo::editor::component_requests::remove_registered_component(world, ent, other) {
+                if !gizmo::editor::component_requests::remove_registered_component(
+                    world, ent, other,
+                ) {
                     editor_state.log_warning(&format!("Component turu silinemiyor: {}", comp_name));
                 }
             }
@@ -280,14 +308,15 @@ fn despawn_requested(world: &mut World, editor_state: &mut EditorState) {
             let names = world.query::<&gizmo::core::component::EntityName>();
             let markers = world.query::<&gizmo::core::component::EditorOnly>();
             let name = names.get(ent_id).map(|n| n.0.clone());
-            gizmo::core::component::is_editor_only(
-                markers.get(ent_id).is_some(),
-                name.as_deref(),
-            ) || name.as_deref() == Some("Directional Light")
+            gizmo::core::component::is_editor_only(markers.get(ent_id).is_some(), name.as_deref())
+                || name.as_deref() == Some("Directional Light")
         };
 
         if is_protected {
-            editor_state.log_warning(&format!("Entity {} korumalı bir objedir ve silinemez.", ent_id.id()));
+            editor_state.log_warning(&format!(
+                "Entity {} korumalı bir objedir ve silinemez.",
+                ent_id.id()
+            ));
             continue;
         }
 
@@ -324,7 +353,11 @@ fn despawn_requested(world: &mut World, editor_state: &mut EditorState) {
 }
 
 /// A new entity of `kind`, from the ➕ menu (`EditorState::spawn_request`).
-fn spawn_requested(world: &mut World, editor_state: &mut EditorState, kind: gizmo::editor::SpawnKind) {
+fn spawn_requested(
+    world: &mut World,
+    editor_state: &mut EditorState,
+    kind: gizmo::editor::SpawnKind,
+) {
     // What the `➕` menu offers and what this understood had drifted a long way apart. The menu
     // has nine entries; this match had two arms and a catch-all, so `Group`, `Plane`,
     // `Cylinder`, `Capsule`, `PointLight`, `Camera` and `ParticleEmitter` all fell through and
@@ -491,7 +524,8 @@ fn build_spawned(world: &mut World, e: Entity, kind: gizmo::editor::SpawnKind) -
                     0.1,
                     500.0,
                     // NOT primary: adding a camera to a scene must not hijack the view.
-                    false),
+                    false,
+                ),
             );
             Some(())
         }
@@ -507,7 +541,12 @@ fn build_spawned(world: &mut World, e: Entity, kind: gizmo::editor::SpawnKind) -
 
 /// The rest of a spawn that was built: its renderer and name, the selection and the undo history,
 /// and what the menu asked for with it: a parent, a child's component, the selection to group under it.
-fn finish_spawn(world: &mut World, editor_state: &mut EditorState, e: Entity, kind: gizmo::editor::SpawnKind) {
+fn finish_spawn(
+    world: &mut World,
+    editor_state: &mut EditorState,
+    e: Entity,
+    kind: gizmo::editor::SpawnKind,
+) {
     let name = kind.entity_name();
     if kind.draws() {
         world.add_component(e, gizmo::renderer::components::MeshRenderer::new());
@@ -546,7 +585,8 @@ fn finish_spawn(world: &mut World, editor_state: &mut EditorState, e: Entity, ki
     // The component a child is made for (the hierarchy's "Hitbox" and "Hurtbox" children), added
     // at once through the ➕ menu's own path, and the child named after it. It had arms of its
     // own for those two and deferred anything else to the next frame's request.
-    let pending_components: Vec<String> = std::mem::take(&mut editor_state.pending_child_components);
+    let pending_components: Vec<String> =
+        std::mem::take(&mut editor_state.pending_child_components);
     for comp_name in pending_components {
         world.add_component(e, gizmo::core::component::EntityName(comp_name.clone()));
         editor_state.log_info(&format!("{comp_name} bileşeni eklendi."));
@@ -571,9 +611,7 @@ fn finish_spawn(world: &mut World, editor_state: &mut EditorState, e: Entity, ki
         }
         // Each member stays where it stands: one nested under another parent has a `Transform`
         // local to that parent, and moved under the group as it was, it jumped.
-        if let (Some(child), Some(parent)) =
-            (world.live(member), world.live(e))
-        {
+        if let (Some(child), Some(parent)) = (world.live(member), world.live(e)) {
             if gizmo::systems::set_parent_keeping_world_pose(world, child, Some(parent)) {
                 grouped += 1;
             }
@@ -615,16 +653,18 @@ fn toggle_requested_visibility(world: &mut World, editor_state: &mut EditorState
 /// What stays here is what the editor adds: telling the user WHY a drag was refused. `add_child`
 /// returns silently, so the condition is tested here for the message and then the core call
 /// does the work.
-fn reparent_requested(world: &mut World, editor_state: &mut EditorState, child_id: Entity, new_parent_id: Entity) {
+fn reparent_requested(
+    world: &mut World,
+    editor_state: &mut EditorState,
+    child_id: Entity,
+    new_parent_id: Entity,
+) {
     let would_cycle = new_parent_id == child_id || world.is_ancestor(child_id, new_parent_id);
     if would_cycle {
         editor_state.log_info(&format!(
             "Reparent reddedildi: {child_id} → {new_parent_id} bir hiyerarşi döngüsü oluştururdu."
         ));
-    } else if let (Some(child), Some(parent)) = (
-        world.live(child_id),
-        world.live(new_parent_id),
-    ) {
+    } else if let (Some(child), Some(parent)) = (world.live(child_id), world.live(new_parent_id)) {
         // Where it is: its `Transform` rewritten local to the new parent. `add_child` alone left it
         // as it was, which is then read local to the parent, and the object jumped by the
         // parent's pose.
@@ -662,13 +702,17 @@ fn unparent_requested(world: &mut World, editor_state: &mut EditorState, child_i
     }
 }
 
-
 /// The lowest player slot (`1`, then `2`, …) no `FighterController` in the world is holding.
 ///
 /// Saturates at `u8::MAX` rather than wrapping back onto slot 0 — a scene with 255 fighters is
 /// nonsense, and handing out slot 0 twice would be worse than handing out 255 twice.
 fn next_free_player_slot(world: &World) -> u8 {
-    let taken: Vec<u8> = world.query::<(Entity, &gizmo::physics::components::fighter::FighterController)>().iter()
+    let taken: Vec<u8> = world
+        .query::<(
+            Entity,
+            &gizmo::physics::components::fighter::FighterController,
+        )>()
+        .iter()
         .map(|(_, f)| f.player_id)
         .collect();
     let mut slot: u8 = 1;
@@ -711,7 +755,6 @@ mod tests {
         }
     }
 
-
     /// Runs `f` on a worker thread and fails if it has not finished within `secs`.
     ///
     /// The pre-fix failure here is a walk that never ends, and a walk that never ends has no
@@ -725,7 +768,9 @@ mod tests {
         match rx.recv_timeout(std::time::Duration::from_secs(secs)) {
             Ok(value) => value,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                panic!("the delete cascade did not finish within {secs}s — a `Children` cycle looped")
+                panic!(
+                    "the delete cascade did not finish within {secs}s — a `Children` cycle looped"
+                )
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 panic!("the worker panicked before answering; its own message is above")
@@ -750,13 +795,19 @@ mod tests {
         handle_scene_operations(&mut world, &mut ed, &mut studio_state());
         assert_eq!(world.get::<Parent>(child).map(|p| p.0), Some(parent));
         let placed = gizmo::systems::world_position(&world, child).unwrap();
-        assert!(placed.abs_diff_eq(Vec3::new(3.0, 1.0, 0.0), 1e-4), "parented, it moved to {placed}");
+        assert!(
+            placed.abs_diff_eq(Vec3::new(3.0, 1.0, 0.0), 1e-4),
+            "parented, it moved to {placed}"
+        );
 
         ed.unparent_request = Some(child);
         handle_scene_operations(&mut world, &mut ed, &mut studio_state());
         assert!(world.get::<Parent>(child).is_none());
         let back = world.get::<Transform>(child).unwrap().position;
-        assert!(back.abs_diff_eq(Vec3::new(3.0, 1.0, 0.0), 1e-4), "back at the root, it is at {back}");
+        assert!(
+            back.abs_diff_eq(Vec3::new(3.0, 1.0, 0.0), 1e-4),
+            "back at the root, it is at {back}"
+        );
     }
 
     /// A Delete keypress on an entity inside a `Children` cycle must not take the editor down.
@@ -790,7 +841,10 @@ mod tests {
             // duplicate-freedom: `add_component` is idempotent, so a walk that visited an
             // entity twice produces the same count. The undo record can: the cascade pushes
             // one entry per VISIT, so a second visit shows up there and nowhere else.
-            let tagged = world.query::<&gizmo::core::component::IsDeleted>().iter().count();
+            let tagged = world
+                .query::<&gizmo::core::component::IsDeleted>()
+                .iter()
+                .count();
             let recorded = match ed.history.undo_stack().back() {
                 Some(gizmo::editor::history::EditorAction::EntityDespawned { entity_ids }) => {
                     entity_ids.len()
@@ -1055,14 +1109,31 @@ mod tests {
             .into_iter()
             .find(|e| world.query::<&Parent>().get(*e).map(|p| p.0) == Some(fighter))
             .expect("a child under the entity");
-        assert!(world.query::<&gizmo::physics::components::Hitbox>().get(child).is_some(), "the child has no Hitbox");
+        assert!(
+            world
+                .query::<&gizmo::physics::components::Hitbox>()
+                .get(child)
+                .is_some(),
+            "the child has no Hitbox"
+        );
         assert_eq!(name_of(&world, child).as_deref(), Some("Hitbox"));
-        assert_eq!(children_of(&world, fighter), vec![child.id()], "the entity must list its new child");
-        assert!(ed.pending_child_components.is_empty() && ed.add_component_request.is_none(), "nothing is left for a later frame");
+        assert_eq!(
+            children_of(&world, fighter),
+            vec![child.id()],
+            "the entity must list its new child"
+        );
+        assert!(
+            ed.pending_child_components.is_empty() && ed.add_component_request.is_none(),
+            "nothing is left for a later frame"
+        );
     }
 
     fn children_of(world: &World, parent: Entity) -> Vec<u32> {
-        world.query::<&Children>().get(parent).map(|c| c.0.iter().map(|e| e.id()).collect()).unwrap_or_default()
+        world
+            .query::<&Children>()
+            .get(parent)
+            .map(|c| c.0.iter().map(|e| e.id()).collect())
+            .unwrap_or_default()
     }
 
     /// A reparent must leave BOTH halves of the hierarchy agreeing: the child points up, the
@@ -1081,7 +1152,11 @@ mod tests {
             Some(parent),
             "the child must point at its new parent"
         );
-        assert_eq!(children_of(&world, parent), vec![child.id()], "…and be listed by it");
+        assert_eq!(
+            children_of(&world, parent),
+            vec![child.id()],
+            "…and be listed by it"
+        );
     }
 
     /// Moving a child from one parent to another must take it OUT of the first one's list.
@@ -1101,7 +1176,10 @@ mod tests {
             "the old parent still lists a child it no longer has"
         );
         assert_eq!(children_of(&world, second), vec![child.id()]);
-        assert_eq!(world.query::<&Parent>().get(child).map(|p| p.0), Some(second));
+        assert_eq!(
+            world.query::<&Parent>().get(child).map(|p| p.0),
+            Some(second)
+        );
     }
 
     /// Dropping a node onto itself is refused. A `Children` cycle is not a cosmetic problem: it
@@ -1115,7 +1193,10 @@ mod tests {
 
         handle_scene_operations(&mut world, &mut ed, &mut studio_state());
 
-        assert!(world.query::<&Parent>().get(e).is_none(), "self-parenting must be refused");
+        assert!(
+            world.query::<&Parent>().get(e).is_none(),
+            "self-parenting must be refused"
+        );
     }
 
     /// …and neither can it be dropped onto its own descendant, which is the same cycle one level
@@ -1153,7 +1234,10 @@ mod tests {
         ed.unparent_request = Some(child);
         handle_scene_operations(&mut world, &mut ed, &mut studio_state());
 
-        assert!(world.query::<&Parent>().get(child).is_none(), "the child is a root now");
+        assert!(
+            world.query::<&Parent>().get(child).is_none(),
+            "the child is a root now"
+        );
         assert!(
             children_of(&world, parent).is_empty(),
             "the old parent must not keep listing it"
@@ -1171,7 +1255,14 @@ mod tests {
     /// misses one.
     #[test]
     fn every_delete_button_in_the_inspector_removes_its_component() {
-        for name in ["Hitbox", "Hurtbox", "BoneAttachment", "FighterController", "NavAgent", "BehaviorTree"] {
+        for name in [
+            "Hitbox",
+            "Hurtbox",
+            "BoneAttachment",
+            "FighterController",
+            "NavAgent",
+            "BehaviorTree",
+        ] {
             let mut world = World::new();
             let ent = world.spawn();
             let mut ed = EditorState::default();
@@ -1211,7 +1302,10 @@ mod tests {
 
         ed.add_component_request = Some((ent, "Health".to_string()));
         handle_scene_operations(&mut world, &mut ed, &mut studio_state());
-        assert_eq!(world.query::<&Health>().get(ent).cloned(), Some(Health::default()));
+        assert_eq!(
+            world.query::<&Health>().get(ent).cloned(),
+            Some(Health::default())
+        );
 
         let set = world
             .get_resource::<gizmo::core::ComponentRegistry>()
@@ -1220,13 +1314,17 @@ mod tests {
             .unwrap()
             .set_json_fn
             .unwrap();
-        ed.pending_json_updates.push((ent, set, serde_json::json!({ "hp": 3.5, "lives": 9 })));
+        ed.pending_json_updates
+            .push((ent, set, serde_json::json!({ "hp": 3.5, "lives": 9 })));
         handle_scene_operations(&mut world, &mut ed, &mut studio_state());
         assert_eq!(world.query::<&Health>().get(ent).map(|h| h.lives), Some(9));
 
         ed.remove_component_request = Some((ent, "Health".to_string()));
         handle_scene_operations(&mut world, &mut ed, &mut studio_state());
-        assert!(world.query::<&Health>().get(ent).is_none(), "🗑 left the game component in place");
+        assert!(
+            world.query::<&Health>().get(ent).is_none(),
+            "🗑 left the game component in place"
+        );
     }
 
     /// **A sprite and a text can be added in the editor**, each something to see at once and to save:
@@ -1243,9 +1341,15 @@ mod tests {
             handle_scene_operations(&mut world, &mut ed, &mut studio_state());
         }
         let sprite = world.get::<Sprite>(ent).expect("➕ Sprite added nothing");
-        assert_eq!(sprite.image_name.as_ref().map(|n| n.path.as_str()), Some(gizmo::renderer::asset::AssetManager::WHITE_TEXTURE));
+        assert_eq!(
+            sprite.image_name.as_ref().map(|n| n.path.as_str()),
+            Some(gizmo::renderer::asset::AssetManager::WHITE_TEXTURE)
+        );
         let text = world.get::<Text>(ent).expect("➕ Text added nothing");
-        assert_eq!(text.font_name.as_deref(), Some(gizmo::renderer::Renderer::DEFAULT_FONT));
+        assert_eq!(
+            text.font_name.as_deref(),
+            Some(gizmo::renderer::Renderer::DEFAULT_FONT)
+        );
     }
 
     /// **Every light type the engine draws can be created in the editor.**
@@ -1276,7 +1380,10 @@ mod tests {
         assert!(world.query::<&PointLight>().get(ent).is_some());
         let suns = world.query::<&DirectionalLight>();
         let sun = suns.get(ent).expect("a sun can be added");
-        assert!(sun.intensity > 0.0, "a sun that lights nothing reads as broken, not as neutral");
+        assert!(
+            sun.intensity > 0.0,
+            "a sun that lights nothing reads as broken, not as neutral"
+        );
         let spots = world.query::<&SpotLight>();
         let spot = spots.get(ent).expect("a spot light can be added");
         assert!(
@@ -1294,8 +1401,14 @@ mod tests {
     /// request the UI raises is a string, and this asks the same question the same way.
     fn has_component(world: &World, id: Entity, name: &str) -> bool {
         match name {
-            "Hitbox" => world.query::<&gizmo::physics::components::Hitbox>().get(id).is_some(),
-            "Hurtbox" => world.query::<&gizmo::physics::components::Hurtbox>().get(id).is_some(),
+            "Hitbox" => world
+                .query::<&gizmo::physics::components::Hitbox>()
+                .get(id)
+                .is_some(),
+            "Hurtbox" => world
+                .query::<&gizmo::physics::components::Hurtbox>()
+                .get(id)
+                .is_some(),
             "BoneAttachment" => world
                 .query::<&gizmo::renderer::components::BoneAttachment>()
                 .get(id)
@@ -1304,7 +1417,10 @@ mod tests {
                 .query::<&gizmo::physics::components::fighter::FighterController>()
                 .get(id)
                 .is_some(),
-            "NavAgent" => world.query::<&gizmo::ai::components::NavAgent>().get(id).is_some(),
+            "NavAgent" => world
+                .query::<&gizmo::ai::components::NavAgent>()
+                .get(id)
+                .is_some(),
             "BehaviorTree" => world.query::<&gizmo::ai::BehaviorTree>().get(id).is_some(),
             other => panic!("test bilinmeyen bileşen adı kullandı: {other}"),
         }
@@ -1333,10 +1449,19 @@ mod tests {
             );
         }
 
-        assert_eq!(slots, vec![1, 2, 3], "each fighter takes the lowest free slot");
+        assert_eq!(
+            slots,
+            vec![1, 2, 3],
+            "each fighter takes the lowest free slot"
+        );
 
         // And a freed slot is reused rather than skipped: delete player 2, add another.
-        let p2 = world.query::<(Entity, &gizmo::physics::components::fighter::FighterController)>().iter()
+        let p2 = world
+            .query::<(
+                Entity,
+                &gizmo::physics::components::fighter::FighterController,
+            )>()
+            .iter()
             .find(|(_, f)| f.player_id == 2)
             .map(|(entity, _)| entity)
             .expect("player 2 is there");

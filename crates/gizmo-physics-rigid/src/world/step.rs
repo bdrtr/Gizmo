@@ -1,25 +1,20 @@
-use super::{PhysicsWorld, PhysicsStateSnapshot, MAX_FRAME_DT};
+use super::{PhysicsStateSnapshot, PhysicsWorld, MAX_FRAME_DT};
 use gizmo_physics_core::{CollisionEvent, TriggerEvent};
 
 // PhysicsMetrics per-phase timing. `std::time::Instant::now()` panics on wasm
 // (no clock backend); `web_time::Instant` bridges to the browser clock. Timing
 // never feeds the simulation result → determinism-neutral on both targets.
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 impl PhysicsWorld {
     /// Advances the world by `dt` seconds of frame time, in whole substeps of
     /// [`substep_dt`](Self::substep_dt): what is left over waits in the accumulator for the next
     /// call. A `dt` that is a whole number of substeps runs exactly that many.
     #[tracing::instrument(skip_all, name = "physics_frame")]
-    pub fn step(
-        &mut self,
-
-
-        dt: f32,
-    ) -> Result<(), gizmo_physics_core::GizmoError> {
+    pub fn step(&mut self, dt: f32) -> Result<(), gizmo_physics_core::GizmoError> {
         self.moved_asleep.clear();
         // A change of gravity wakes every sleeping dynamic body: one asleep on the floor under one
         // gravity is not at rest under another. Until 2026-11-23 a game that turned gravity over
@@ -41,7 +36,10 @@ impl PhysicsWorld {
                     self.body_revision += 1;
                     self.transforms = snapshot.transforms;
                     self.velocities = snapshot.velocities;
-                    tracing::info!(body_count = self.transforms.len(), "Physics rewound by 1 frame");
+                    tracing::info!(
+                        body_count = self.transforms.len(),
+                        "Physics rewound by 1 frame"
+                    );
                 } else {
                     // A body was spawned/despawned between snapshot and rewind, so the SoA
                     // arrays no longer line up — restoring would corrupt the index mapping.
@@ -247,12 +245,7 @@ impl PhysicsWorld {
     /// The inner physics step — always called with the world's [`substep_dt`](Self::substep_dt).
     /// A modular pipeline: each stage lives in its own function (pipeline.rs).
     #[tracing::instrument(skip_all, name = "physics_substep")]
-    fn step_internal(
-        &mut self,
-
-
-        dt: f32,
-    ) -> Result<(), gizmo_physics_core::GizmoError> {
+    fn step_internal(&mut self, dt: f32) -> Result<(), gizmo_physics_core::GizmoError> {
         // Energy Conservation Check: Record initial energy (Zero-cost in release mode)
         let _initial_energy = if cfg!(debug_assertions) {
             self.calculate_total_energy()

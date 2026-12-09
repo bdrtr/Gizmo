@@ -40,7 +40,9 @@ use gizmo::physics::{BodyHandle, Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{HeadlessFrames, sync_transforms, FixedPhysics, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 
 /// `#` duvar, `.` zemin, `S` başlangıç, `E` çıkış, `x` sandık, `1`…`2` plaka,
 /// `A`…`B` kapı (`A` plaka `1`'lere, `B` plaka `2`'lere bağlı).
@@ -127,10 +129,10 @@ fn plate_collider() -> Collider {
 
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 fn setup(world: &mut World, font: FontId) -> Game {
-
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.0)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.0)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.95, 0.88), 1.7, LightRole::Sun),
     ));
@@ -149,7 +151,11 @@ fn setup(world: &mut World, font: FontId) -> Game {
         Collider::box_collider(Vec3::new(w * 0.5, 0.5, h * 0.5)),
     ));
     world.spawn_bundle((
-        Transform::new(Vec3::new(w * 0.5, -0.05, h * 0.5)).with_scale(Vec3::new(w * 0.5, 0.05, h * 0.5)),
+        Transform::new(Vec3::new(w * 0.5, -0.05, h * 0.5)).with_scale(Vec3::new(
+            w * 0.5,
+            0.05,
+            h * 0.5,
+        )),
         GlobalTransform::default(),
         MeshSource("standard_cube".into()),
         MaterialDesc::new().with_pbr(Color::srgb_hex("#4A4E55").to_vec4(), 0.9, 0.0),
@@ -166,7 +172,11 @@ fn setup(world: &mut World, font: FontId) -> Game {
                         Transform::new(at + Vec3::Y * 0.6).with_scale(Vec3::new(0.5, 0.6, 0.5)),
                         GlobalTransform::default(),
                         MeshSource("standard_cube".into()),
-                        MaterialDesc::new().with_pbr(Color::srgb_hex("#7A7268").to_vec4(), 0.85, 0.0),
+                        MaterialDesc::new().with_pbr(
+                            Color::srgb_hex("#7A7268").to_vec4(),
+                            0.85,
+                            0.0,
+                        ),
                         MeshRenderer::new(),
                         RigidBody::new_static(),
                         Velocity::default(),
@@ -181,24 +191,25 @@ fn setup(world: &mut World, font: FontId) -> Game {
                     doors.push(spawn_door(world, at, group));
                 }
                 '1' | '2' => {
-                    let body = world
-                        .spawn_bundle((
-                            Transform::new(at + Vec3::Y * 0.3),
-                            RigidBody::new_static(),
-                            Velocity::default(),
-                            plate_collider(),
-                        ))
-                        ;
-                    let lamp = world
-                        .spawn_bundle((
-                            Transform::new(at + Vec3::Y * 0.02).with_scale(Vec3::new(0.4, 0.02, 0.4)),
-                            GlobalTransform::default(),
-                            MeshSource("standard_cube".into()),
-                            MaterialDesc::new().with_unlit(plate_colour(false)),
-                            MeshRenderer::new(),
-                        ))
-                        ;
-                    plates.push(Plate { group: c, at, body, lamp });
+                    let body = world.spawn_bundle((
+                        Transform::new(at + Vec3::Y * 0.3),
+                        RigidBody::new_static(),
+                        Velocity::default(),
+                        plate_collider(),
+                    ));
+                    let lamp = world.spawn_bundle((
+                        Transform::new(at + Vec3::Y * 0.02).with_scale(Vec3::new(0.4, 0.02, 0.4)),
+                        GlobalTransform::default(),
+                        MeshSource("standard_cube".into()),
+                        MaterialDesc::new().with_unlit(plate_colour(false)),
+                        MeshRenderer::new(),
+                    ));
+                    plates.push(Plate {
+                        group: c,
+                        at,
+                        body,
+                        lamp,
+                    });
                 }
                 _ => {}
             }
@@ -211,12 +222,19 @@ fn setup(world: &mut World, font: FontId) -> Game {
         MaterialDesc::new().with_unlit(Color::srgb_hex("#3CB371").to_vec4()),
         MeshRenderer::new(),
     ));
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-    let banner = world
-        .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
     let mut game = Game {
         physics: FixedPhysics::new(60),
         player: Entity::new(0, 0),
@@ -266,7 +284,11 @@ fn self_test() -> bool {
         run.frame(dt, update);
         let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
         for (k, g) in ['1', '2'].into_iter().enumerate() {
-            opened[k] |= game.doors.iter().filter(|d| d.group == g).all(|d| d.y < 0.0);
+            opened[k] |= game
+                .doors
+                .iter()
+                .filter(|d| d.group == g)
+                .all(|d| d.y < 0.0);
         }
         if game.won {
             break;
@@ -286,46 +308,58 @@ fn self_test() -> bool {
 
 fn spawn_door(world: &mut World, at: Vec3, group: char) -> Door {
     let position = at + Vec3::Y * DOOR_CLOSED_Y;
-    let id = world
-        .spawn_bundle((
-            Transform::new(position).with_scale(Vec3::new(0.5, 0.6, 0.45)),
-            GlobalTransform::default(),
-            MeshSource("standard_cube".into()),
-            MaterialDesc::new().with_pbr(Color::srgb_hex("#B5651D").to_vec4(), 0.6, 0.2),
-            MeshRenderer::new(),
-            RigidBody::new_kinematic(),
-            Velocity::default(),
-            Collider::box_collider(Vec3::new(0.5, 0.6, 0.45)),
-            KinematicTarget::new(position, Quat::IDENTITY),
-        ))
-        ;
-    Door { id, group, at, y: DOOR_CLOSED_Y }
+    let id = world.spawn_bundle((
+        Transform::new(position).with_scale(Vec3::new(0.5, 0.6, 0.45)),
+        GlobalTransform::default(),
+        MeshSource("standard_cube".into()),
+        MaterialDesc::new().with_pbr(Color::srgb_hex("#B5651D").to_vec4(), 0.6, 0.2),
+        MeshRenderer::new(),
+        RigidBody::new_kinematic(),
+        Velocity::default(),
+        Collider::box_collider(Vec3::new(0.5, 0.6, 0.45)),
+        KinematicTarget::new(position, Quat::IDENTITY),
+    ));
+    Door {
+        id,
+        group,
+        at,
+        y: DOOR_CLOSED_Y,
+    }
 }
 
 fn plate_colour(pressed: bool) -> Vec4 {
-    if pressed { Color::srgb_hex("#F1C40F").to_vec4() } else { Color::srgb_hex("#5D4E1F").to_vec4() }
+    if pressed {
+        Color::srgb_hex("#F1C40F").to_vec4()
+    } else {
+        Color::srgb_hex("#5D4E1F").to_vec4()
+    }
 }
 
 fn restart(world: &mut World, game: &mut Game) {
-    let actors: Vec<Entity> = world.query::<(Entity, &Actor)>().iter().map(|(entity, _)| entity).collect();
+    let actors: Vec<Entity> = world
+        .query::<(Entity, &Actor)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     for id in actors {
         if let Some(e) = world.live(id) {
             world.despawn(e);
         }
     }
-    game.player = world
-        .spawn_bundle((
-            Transform::new(game.start + Vec3::Y * 0.5).with_scale(Vec3::new(0.3, 0.5, 0.3)),
-            GlobalTransform::default(),
-            MeshSource("cylinder".into()),
-            MaterialDesc::new().with_pbr(Color::srgb_hex("#3498DB").to_vec4(), 0.5, 0.0),
-            MeshRenderer::new(),
-            CharacterController { speed: 3.0, ..Default::default() },
-            Velocity::default(),
-            Collider::capsule(0.3, 0.2),
-            Actor,
-        ))
-        ;
+    game.player = world.spawn_bundle((
+        Transform::new(game.start + Vec3::Y * 0.5).with_scale(Vec3::new(0.3, 0.5, 0.3)),
+        GlobalTransform::default(),
+        MeshSource("cylinder".into()),
+        MaterialDesc::new().with_pbr(Color::srgb_hex("#3498DB").to_vec4(), 0.5, 0.0),
+        MeshRenderer::new(),
+        CharacterController {
+            speed: 3.0,
+            ..Default::default()
+        },
+        Velocity::default(),
+        Collider::capsule(0.3, 0.2),
+        Actor,
+    ));
     for &at in &game.crate_starts {
         world.spawn_bundle((
             Transform::new(at + Vec3::Y * 0.4).with_scale(Vec3::splat(0.4)),
@@ -357,23 +391,34 @@ fn restart(world: &mut World, game: &mut Game) {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.05);
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         restart(world, &mut game);
     }
     if !game.won {
-        let wish = if game.auto { auto_walk(world, &mut game, dt) } else {
+        let wish = if game.auto {
+            auto_walk(world, &mut game, dt)
+        } else {
             let (mx, my) = input.move_axis();
             Vec3::new(mx, 0.0, -my)
         };
-        if let Some(mut c) = world.query_mut::<&mut CharacterController>().get_mut(game.player) {
+        if let Some(mut c) = world
+            .query_mut::<&mut CharacterController>()
+            .get_mut(game.player)
+        {
             c.target_velocity = wish * c.speed;
         }
         game.physics.advance(world, dt);
         sync_transforms(world);
         plates_and_doors(world, &mut game, dt);
-        let p = world.query::<&Transform>().get(game.player).map(|t| t.position).unwrap_or(game.start);
+        let p = world
+            .query::<&Transform>()
+            .get(game.player)
+            .map(|t| t.position)
+            .unwrap_or(game.start);
         if Vec2::new(p.x - game.exit.x, p.z - game.exit.z).length() < 0.5 {
             game.won = true;
         }
@@ -390,15 +435,26 @@ fn plates_and_doors(world: &mut World, game: &mut Game, dt: f32) {
         .get(game.player)
         .map(|c| c.triggers.clone())
         .unwrap_or_default();
-    let crates: Vec<Entity> = world.query::<(Entity, &Crate)>().iter().map(|(entity, _)| entity).collect();
+    let crates: Vec<Entity> = world
+        .query::<(Entity, &Crate)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     let mut pressed = Vec::with_capacity(game.plates.len());
     {
-        let Some(physics) = world.get_resource::<PhysicsWorld>() else { return };
+        let Some(physics) = world.get_resource::<PhysicsWorld>() else {
+            return;
+        };
         let shape = plate_collider().shape;
         for plate in &game.plates {
             let by_player = stood_on.contains(&BodyHandle::from_id(plate.body.id()));
             let by_crate = physics
-                .overlap_shape(&shape, plate.at + Vec3::Y * 0.3, Quat::IDENTITY, QueryFilter::default())
+                .overlap_shape(
+                    &shape,
+                    plate.at + Vec3::Y * 0.3,
+                    Quat::IDENTITY,
+                    QueryFilter::default(),
+                )
                 .iter()
                 .any(|h| crates.iter().any(|c| c.id() == h.id()));
             pressed.push(by_player || by_crate);
@@ -413,7 +469,12 @@ fn plates_and_doors(world: &mut World, game: &mut Game, dt: f32) {
         }
     }
     for door in &mut game.doors {
-        let open = game.plates.iter().zip(&pressed).filter(|(p, _)| p.group == door.group).all(|(_, &d)| d);
+        let open = game
+            .plates
+            .iter()
+            .zip(&pressed)
+            .filter(|(p, _)| p.group == door.group)
+            .all(|(_, &d)| d);
         let goal = if open { DOOR_OPEN_Y } else { DOOR_CLOSED_Y };
         let step = DOOR_SPEED * dt;
         door.y += (goal - door.y).clamp(-step, step);
@@ -426,10 +487,19 @@ fn plates_and_doors(world: &mut World, game: &mut Game, dt: f32) {
 /// `KAPI_OTO`: yoldaki bir sonraki noktaya yürür; varınca ya da yarım saniye ilerleyemeyince
 /// bir sonrakine geçer.
 fn auto_walk(world: &World, game: &mut Game, dt: f32) -> Vec3 {
-    let Some(&(x, z)) = AUTO_PATH.get(game.auto_step) else { return Vec3::ZERO };
-    let p = world.query::<&Transform>().get(game.player).map(|t| t.position).unwrap_or(game.start);
+    let Some(&(x, z)) = AUTO_PATH.get(game.auto_step) else {
+        return Vec3::ZERO;
+    };
+    let p = world
+        .query::<&Transform>()
+        .get(game.player)
+        .map(|t| t.position)
+        .unwrap_or(game.start);
     let to = Vec3::new(x - p.x, 0.0, z - p.z);
-    let moving = world.query::<&Velocity>().get(game.player).is_some_and(|v| Vec2::new(v.linear.x, v.linear.z).length() > 0.3);
+    let moving = world
+        .query::<&Velocity>()
+        .get(game.player)
+        .is_some_and(|v| Vec2::new(v.linear.x, v.linear.z).length() > 0.3);
     game.auto_stuck = if moving { 0.0 } else { game.auto_stuck + dt };
     if to.length() < 0.1 || game.auto_stuck > 0.5 {
         game.auto_step += 1;
@@ -439,10 +509,32 @@ fn auto_walk(world: &World, game: &mut Game, dt: f32) -> Vec3 {
 }
 
 fn hud(world: &mut World, game: &Game) {
-    let open = |g: char| game.doors.iter().filter(|d| d.group == g).all(|d| d.y < 0.0);
-    let line = |g: char, name: &str| format!("kapı {name}: {}", if open(g) { "açık" } else { "kapalı" });
-    set_text(world, game.hud, &format!("{}\n{}\nWASD: yürü, it   R: baştan", line('1', "1"), line('2', "2")));
-    set_text(world, game.banner, if game.won { "Çıktın!\nR ile yeniden" } else { "" });
+    let open = |g: char| {
+        game.doors
+            .iter()
+            .filter(|d| d.group == g)
+            .all(|d| d.y < 0.0)
+    };
+    let line =
+        |g: char, name: &str| format!("kapı {name}: {}", if open(g) { "açık" } else { "kapalı" });
+    set_text(
+        world,
+        game.hud,
+        &format!(
+            "{}\n{}\nWASD: yürü, it   R: baştan",
+            line('1', "1"),
+            line('2', "2")
+        ),
+    );
+    set_text(
+        world,
+        game.banner,
+        if game.won {
+            "Çıktın!\nR ile yeniden"
+        } else {
+            ""
+        },
+    );
 }
 
 fn set_text(world: &mut World, id: Entity, s: &str) {

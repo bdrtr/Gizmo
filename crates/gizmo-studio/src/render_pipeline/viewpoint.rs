@@ -39,7 +39,8 @@ pub(super) fn game_view_proj(world: &World, game_camera: Entity, aspect: f32) ->
     let cameras = world.query::<&Camera>();
     let transforms = world.query::<&Transform>();
     let (cam, trans) = (cameras.get(game_camera)?, transforms.get(game_camera)?);
-    let (at, turn) = gizmo::systems::render::shake_view(world, game_camera, trans.position, trans.rotation);
+    let (at, turn) =
+        gizmo::systems::render::shake_view(world, game_camera, trans.position, trans.rotation);
     Some(cam.get_projection(aspect) * Camera::view(at, turn))
 }
 
@@ -51,7 +52,10 @@ mod tests {
     fn camera_at(world: &mut World, pos: Vec3) -> Entity {
         let e = world.spawn();
         world.add_component(e, Transform::new(pos));
-        world.add_component(e, Camera::new(std::f32::consts::FRAC_PI_4, 0.1, 100.0, false));
+        world.add_component(
+            e,
+            Camera::new(std::f32::consts::FRAC_PI_4, 0.1, 100.0, false),
+        );
         e
     }
 
@@ -79,7 +83,11 @@ mod tests {
         let editor = camera_at(&mut world, Vec3::new(1.0, 0.0, 0.0));
         let game = camera_at(&mut world, Vec3::new(9.0, 0.0, 0.0));
         playing(&mut world, true);
-        assert_eq!(scene_camera(&world, editor, game), game, "play mode shows what the game camera sees");
+        assert_eq!(
+            scene_camera(&world, editor, game),
+            game,
+            "play mode shows what the game camera sees"
+        );
         assert!(is_playing(&world));
     }
 
@@ -90,7 +98,11 @@ mod tests {
         let editor = camera_at(&mut world, Vec3::new(1.0, 0.0, 0.0));
         playing(&mut world, true);
         // An id no entity has.
-        assert_eq!(scene_camera(&world, editor, Entity::new(4242, 0)), editor, "a missing game camera must not blank the viewport");
+        assert_eq!(
+            scene_camera(&world, editor, Entity::new(4242, 0)),
+            editor,
+            "a missing game camera must not blank the viewport"
+        );
     }
 
     /// The frustum outline is the game camera's, from where it stands, and there is none without one.
@@ -103,7 +115,10 @@ mod tests {
         // so test a point straight ahead of it instead — inside the frustum.
         let ahead = vp * Vec4::new(9.0, 0.0, -10.0, 1.0);
         let ndc = ahead.truncate() / ahead.w;
-        assert!(ahead.w > 0.0 && ndc.x.abs() <= 1.0 && ndc.y.abs() <= 1.0, "a point ahead of the game camera is outside its frustum: {ndc:?}");
+        assert!(
+            ahead.w > 0.0 && ndc.x.abs() <= 1.0 && ndc.y.abs() <= 1.0,
+            "a point ahead of the game camera is outside its frustum: {ndc:?}"
+        );
         assert!(game_view_proj(&world, Entity::new(4242, 0), 1.0).is_none());
     }
 }

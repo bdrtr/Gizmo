@@ -1,6 +1,6 @@
+use super::common::*;
 use criterion::Criterion;
 use gizmo_core::world::World;
-use super::common::*;
 
 const ENTITY_BUNCH: usize = 5000;
 
@@ -98,7 +98,8 @@ pub fn contrived(criterion: &mut Criterion) {
             core::mem::swap(&mut c_0.0, &mut c_1.0);
         });
     };
-    let s_1 = |mut q_0: gizmo_core::query::Query<(&mut TestA, &mut TestC)>, mut q_1: gizmo_core::query::Query<(&mut TestB, &mut TestD)>| {
+    let s_1 = |mut q_0: gizmo_core::query::Query<(&mut TestA, &mut TestC)>,
+               mut q_1: gizmo_core::query::Query<(&mut TestB, &mut TestD)>| {
         q_0.iter_mut().for_each(|(mut c_0, mut c_1)| {
             core::mem::swap(&mut c_0.0, &mut c_1.0);
         });
@@ -214,7 +215,6 @@ pub fn build_schedule(criterion: &mut Criterion) {
             bencher.iter(|| {
                 let mut schedule = gizmo_core::system::Schedule::new();
                 for _ in 0..graph_size {
-
                     schedule.add_di_system(|| {});
                 }
                 schedule.build();

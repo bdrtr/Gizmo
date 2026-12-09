@@ -6,7 +6,7 @@ use crate::pipeline::load_shader;
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 struct TaaParamsGpu {
     jitter: [f32; 2], // NDC-space subpixel offset of this frame's projection
-    alpha: f32,       // 1 = no history to keep (the first frame, after a reset); below, history is kept
+    alpha: f32, // 1 = no history to keep (the first frame, after a reset); below, history is kept
     _pad: f32,
 }
 
@@ -239,7 +239,11 @@ impl TaaState {
 
     /// Uploads this frame's jitter (NDC) and whether there is history to keep (`alpha` 1 = none).
     pub fn update_params(&self, queue: &wgpu::Queue, jitter: [f32; 2], alpha: f32) {
-        let data = TaaParamsGpu { jitter, alpha, _pad: 0.0 };
+        let data = TaaParamsGpu {
+            jitter,
+            alpha,
+            _pad: 0.0,
+        };
         queue.write_buffer(&self.params_buffer, 0, bytemuck::bytes_of(&data));
     }
 
@@ -497,7 +501,7 @@ fn mk_resolve_pipeline(
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-            cache: None,
+        cache: None,
     })
 }
 
@@ -544,7 +548,7 @@ fn mk_blit_pipeline(
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-            cache: None,
+        cache: None,
     })
 }
 
@@ -576,7 +580,10 @@ mod tests {
             assert!((-0.5..0.5).contains(&y), "y out of range at frame {f}: {y}");
             // 8-frame period.
             let [x8, y8] = TaaState::get_jitter(f + 8);
-            assert!((x - x8).abs() < 1e-6 && (y - y8).abs() < 1e-6, "not periodic at frame {f}");
+            assert!(
+                (x - x8).abs() < 1e-6 && (y - y8).abs() < 1e-6,
+                "not periodic at frame {f}"
+            );
         }
     }
 

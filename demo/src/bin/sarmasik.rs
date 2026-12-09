@@ -48,11 +48,20 @@ const FALL_Y: f32 = -3.0;
 
 fn spawn_rock(world: &mut World, (x0, x1, top): (f32, f32, f32), visual: bool) {
     let half = Vec3::new((x1 - x0) * 0.5, 2.5, 1.0);
-    let id = world
-        .spawn_bundle((Transform::new(Vec3::new((x0 + x1) * 0.5, top - half.y, 0.0)), RigidBody::new_static(), Velocity::default(), Collider::box_collider(half)))
-        ;
+    let id = world.spawn_bundle((
+        Transform::new(Vec3::new((x0 + x1) * 0.5, top - half.y, 0.0)),
+        RigidBody::new_static(),
+        Velocity::default(),
+        Collider::box_collider(half),
+    ));
     if visual {
-        add_visual(world, id, MeshSource("standard_cube".into()), half, "#7E5109");
+        add_visual(
+            world,
+            id,
+            MeshSource("standard_cube".into()),
+            half,
+            "#7E5109",
+        );
     }
 }
 
@@ -60,7 +69,10 @@ fn add_visual(world: &mut World, id: Entity, mesh: MeshSource, scale: Vec3, colo
     if let Some(e) = world.live(id) {
         world.add_component(e, GlobalTransform::default());
         world.add_component(e, mesh);
-        world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex(colour).to_vec4(), 0.7, 0.0));
+        world.add_component(
+            e,
+            MaterialDesc::new().with_pbr(Color::srgb_hex(colour).to_vec4(), 0.7, 0.0),
+        );
         world.add_component(e, MeshRenderer::new());
         if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(id) {
             t.scale = scale;
@@ -93,15 +105,36 @@ impl Course {
         spawn_rock(world, GOAL, visual);
         let anchors = (0..ANCHORS.len())
             .map(|k| {
-                let id = world.spawn_bundle((Transform::new(anchor_pos(k)), RigidBody::new_static(), Velocity::default(), Collider::sphere(0.08)));
+                let id = world.spawn_bundle((
+                    Transform::new(anchor_pos(k)),
+                    RigidBody::new_static(),
+                    Velocity::default(),
+                    Collider::sphere(0.08),
+                ));
                 if visual {
-                    add_visual(world, id, MeshSource("sphere".into()), Vec3::splat(0.08), "#27AE60");
+                    add_visual(
+                        world,
+                        id,
+                        MeshSource("sphere".into()),
+                        Vec3::splat(0.08),
+                        "#27AE60",
+                    );
                 }
                 id
             })
             .collect();
         let player = spawn_player(world, visual);
-        let mut course = Self { physics: FixedPhysics::new(120), player, anchors, holding: None, length: ROPE, grabs: 0, falls: 0, worst_stretch: 0.0, won: false };
+        let mut course = Self {
+            physics: FixedPhysics::new(120),
+            player,
+            anchors,
+            holding: None,
+            length: ROPE,
+            grabs: 0,
+            falls: 0,
+            worst_stretch: 0.0,
+            won: false,
+        };
         // Başta ilk ipte asılı.
         course.grab(world, 0);
         course.grabs = 0;
@@ -111,9 +144,17 @@ impl Course {
     fn grab(&mut self, world: &mut World, k: usize) {
         // Uzanarak tutulan ip o anki boyuyla takılır: daha kısa bir ip, eklemin farkı bir adımda
         // kapatmasıyla oyuncuyu ipin ucuna fırlatırdı (0.2 m'lik fark 3 m/s'lik bir sıçrama).
-        let length = anchor_pos(k).distance(position(world, self.player)).max(ROPE);
+        let length = anchor_pos(k)
+            .distance(position(world, self.player))
+            .max(ROPE);
         if let Some(mut pw) = world.get_resource_mut::<PhysicsWorld>() {
-            pw.joints.push(Joint::rope(BodyHandle::from_id(self.anchors[k].id()), BodyHandle::from_id(self.player.id()), Vec3::ZERO, Vec3::ZERO, length));
+            pw.joints.push(Joint::rope(
+                BodyHandle::from_id(self.anchors[k].id()),
+                BodyHandle::from_id(self.player.id()),
+                Vec3::ZERO,
+                Vec3::ZERO,
+                length,
+            ));
         }
         self.length = length;
         self.holding = Some(k);
@@ -166,7 +207,9 @@ impl Course {
         world.apply_commands();
         let (p, _) = state(world, self.player);
         if let Some(k) = self.holding {
-            self.worst_stretch = self.worst_stretch.max(anchor_pos(k).distance(p) - self.length);
+            self.worst_stretch = self
+                .worst_stretch
+                .max(anchor_pos(k).distance(p) - self.length);
         }
         if p.x > GOAL.0 + PLAYER_R && p.y > GOAL.2 && p.y < GOAL.2 + 0.5 && self.holding.is_none() {
             self.won = true;
@@ -194,19 +237,42 @@ fn spawn_player(world: &mut World, visual: bool) -> Entity {
     let mut rb = RigidBody::new(MASS, true);
     rb.update_inertia_from_collider(&col);
     rb.lock_translation_z = true;
-    let id = world.spawn_bundle((Transform::new(SPAWN), rb, Velocity::default(), col, ExternalForce::default()));
+    let id = world.spawn_bundle((
+        Transform::new(SPAWN),
+        rb,
+        Velocity::default(),
+        col,
+        ExternalForce::default(),
+    ));
     if visual {
-        add_visual(world, id, MeshSource("sphere".into()), Vec3::splat(PLAYER_R), "#E67E22");
+        add_visual(
+            world,
+            id,
+            MeshSource("sphere".into()),
+            Vec3::splat(PLAYER_R),
+            "#E67E22",
+        );
     }
     id
 }
 
 fn position(world: &World, id: Entity) -> Vec3 {
-    world.query::<&Transform>().get(id).map(|t| t.position).unwrap_or(Vec3::ZERO)
+    world
+        .query::<&Transform>()
+        .get(id)
+        .map(|t| t.position)
+        .unwrap_or(Vec3::ZERO)
 }
 
 fn state(world: &World, id: Entity) -> (Vec3, Vec3) {
-    (position(world, id), world.query::<&Velocity>().get(id).map(|v| v.linear).unwrap_or(Vec3::ZERO))
+    (
+        position(world, id),
+        world
+            .query::<&Velocity>()
+            .get(id)
+            .map(|v| v.linear)
+            .unwrap_or(Vec3::ZERO),
+    )
 }
 
 /// Şu an bırakılırsa top nereye düşer: sonraki ipin erişimine ya da hedef kayalığa varıyor mu.
@@ -313,24 +379,50 @@ fn main() {
             let font = scene.renderer.default_font();
             let course = Course::new(scene.world, true);
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.9)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.9)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.95, 0.85), 2.2, LightRole::Sun),
             ));
-            let camera = scene
-                .world
-                .spawn_bundle(CameraBundle { position: Vec3::new(0.0, 3.5, 13.0), yaw: -std::f32::consts::FRAC_PI_2, pitch: -0.08, primary: true, ..Default::default() })
-                ;
+            let camera = scene.world.spawn_bundle(CameraBundle {
+                position: Vec3::new(0.0, 3.5, 13.0),
+                yaw: -std::f32::consts::FRAC_PI_2,
+                pitch: -0.08,
+                primary: true,
+                ..Default::default()
+            });
             let rope_vis = scene.world.spawn_bundle((Transform::new(Vec3::ZERO),));
-            add_visual(scene.world, rope_vis, MeshSource("standard_cube".into()), Vec3::ZERO, "#A0522D");
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-            let banner = scene
-                .world
-                .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-                    .with_anchor(TextAnchor::Center)
-                    .with_align(TextAlign::Center),))
-                ;
-            scene.world.insert_resource(Game { course, auto: Autopilot::default(), rope_vis, hud, banner, camera });
+            add_visual(
+                scene.world,
+                rope_vis,
+                MeshSource("standard_cube".into()),
+                Vec3::ZERO,
+                "#A0522D",
+            );
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
+            let banner = scene.world.spawn_bundle((Text::pinned_at(
+                "",
+                font,
+                44.0,
+                Vec2::new(0.5, 0.3),
+                Vec2::ZERO,
+            )
+            .with_anchor(TextAnchor::Center)
+            .with_align(TextAlign::Center),));
+            scene.world.insert_resource(Game {
+                course,
+                auto: Autopilot::default(),
+                rope_vis,
+                hud,
+                banner,
+                camera,
+            });
         })
         .replace_update(update)
         .run()
@@ -338,7 +430,9 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.03);
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         game.course.restart(world, true);
@@ -351,7 +445,10 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         auto.press(world, course)
     } else {
         let push = input.move_axis().0 + input.move_axis_with(MoveKeys::ARROWS).0;
-        (push.clamp(-1.0, 1.0), input.is_key_just_pressed(KeyCode::Space as u32))
+        (
+            push.clamp(-1.0, 1.0),
+            input.is_key_just_pressed(KeyCode::Space as u32),
+        )
     };
     if !game.course.won {
         game.course.frame(world, dt, push, space, true);
@@ -381,9 +478,21 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
             "düşüş {}   tutunma {}\nA/D: sallan   Space: bırak / yakala   R: baştan{}",
             game.course.falls,
             game.course.grabs,
-            if game.course.holding.is_none() && game.course.in_reach(world).is_some() { "\n(uzanabileceğin bir ip var)" } else { "" }
+            if game.course.holding.is_none() && game.course.in_reach(world).is_some() {
+                "\n(uzanabileceğin bir ip var)"
+            } else {
+                ""
+            }
         ),
     );
-    set_text(world, game.banner, if game.course.won { "Karşıya geçtin!\nR ile yeniden" } else { "" });
+    set_text(
+        world,
+        game.banner,
+        if game.course.won {
+            "Karşıya geçtin!\nR ile yeniden"
+        } else {
+            ""
+        },
+    );
     world.insert_resource(game);
 }

@@ -83,33 +83,49 @@ pub fn wheel_pose(wheel: &super::Wheel, rest: (Quat, Vec3)) -> Mat4 {
     let down = wheel.direction_local.try_normalize().unwrap_or(Vec3::NEG_Y);
     let at = wheel.attachment_local_pos + down * wheel.suspension_length;
     // Rolling forwards (−Z) the top of the wheel moves forwards: a turn about −X.
-    let turn = Quat::from_rotation_y(wheel.steering_angle) * Quat::from_rotation_x(-wheel.rotation_angle) * rest.0;
+    let turn = Quat::from_rotation_y(wheel.steering_angle)
+        * Quat::from_rotation_x(-wheel.rotation_angle)
+        * rest.0;
     Mat4::from_scale_rotation_translation(rest.1, turn, at)
 }
 
 /// Places every [`WheelVisual`] — see the [module](self). A wheel with no vehicle above it, or
 /// whose vehicle has no such wheel, is left where it is.
 pub fn wheel_visual_system(world: &World, _dt: f32) {
-    let wheels: Vec<(Entity, WheelVisual)> = world.query::<(Entity, &WheelVisual)>().iter().map(|(e, w)| (e, *w)).collect();
+    let wheels: Vec<(Entity, WheelVisual)> = world
+        .query::<(Entity, &WheelVisual)>()
+        .iter()
+        .map(|(e, w)| (e, *w))
+        .collect();
     for (entity, visual) in wheels {
-        let Some((vehicle, chain)) = vehicle_above(world, entity) else { continue };
-        let Some(wheel) = world.get::<VehicleController>(vehicle).and_then(|v| v.wheels.get(visual.wheel).cloned()) else {
+        let Some((vehicle, chain)) = vehicle_above(world, entity) else {
+            continue;
+        };
+        let Some(wheel) = world
+            .get::<VehicleController>(vehicle)
+            .and_then(|v| v.wheels.get(visual.wheel).cloned())
+        else {
             continue;
         };
         let rest = match visual.rest {
             Some(rest) => rest,
             None => {
-                let Some(t) = world.get::<Transform>(entity).map(local) else { continue };
+                let Some(t) = world.get::<Transform>(entity).map(local) else {
+                    continue;
+                };
                 let (scale, rotation, _) = (chain * t).to_scale_rotation_translation();
                 // SAFETY: an exclusive system — the scheduler runs a `fn(&World, f32)` alone, and no
                 // other view of `WheelVisual` is alive here (the list above was collected).
-                if let Some(mut w) = unsafe { world.query_unchecked::<&mut WheelVisual>() }.get_mut(entity) {
+                if let Some(mut w) =
+                    unsafe { world.query_unchecked::<&mut WheelVisual>() }.get_mut(entity)
+                {
                     w.rest = Some((rotation, scale));
                 }
                 (rotation, scale)
             }
         };
-        let (scale, rotation, position) = (chain.inverse() * wheel_pose(&wheel, rest)).to_scale_rotation_translation();
+        let (scale, rotation, position) =
+            (chain.inverse() * wheel_pose(&wheel, rest)).to_scale_rotation_translation();
         // SAFETY: as above; no other view of `Transform` is alive (the reads above have ended).
         if let Some(mut t) = unsafe { world.query_unchecked::<&mut Transform>() }.get_mut(entity) {
             t.position = position;
@@ -140,14 +156,21 @@ mod tests {
     fn a_wheel_follows_its_strut_through_a_turned_scaled_model() {
         let mut world = World::new();
         let mut controller = car();
-        let vehicle = world.spawn_bundle((Transform::new(Vec3::new(5.0, 1.0, 0.0)), controller.clone()));
+        let vehicle =
+            world.spawn_bundle((Transform::new(Vec3::new(5.0, 1.0, 0.0)), controller.clone()));
         // The model: half a turn round, four times bigger, as a loaded glTF root would be.
         let model = world.spawn_bundle((
-            Transform::new(Vec3::new(0.0, -0.5, 0.0)).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)).with_scale(Vec3::splat(4.0)),
+            Transform::new(Vec3::new(0.0, -0.5, 0.0))
+                .with_rotation(Quat::from_rotation_y(std::f32::consts::PI))
+                .with_scale(Vec3::splat(4.0)),
             Parent(vehicle),
         ));
         // The front-left wheel node, at its place in the model, its axle along the model's X.
-        let wheel = world.spawn_bundle((Transform::new(Vec3::new(0.2, 0.0, 0.3)), Parent(model), WheelVisual::new(0)));
+        let wheel = world.spawn_bundle((
+            Transform::new(Vec3::new(0.2, 0.0, 0.3)),
+            Parent(model),
+            WheelVisual::new(0),
+        ));
         world.add_component(vehicle, Children(vec![model]));
         world.add_component(model, Children(vec![wheel]));
 
@@ -163,11 +186,24 @@ mod tests {
 
         wheel_visual_system(&world, 0.0);
         let m = world_pos(&world, wheel);
-        let want = Vec3::new(5.0, 1.0, 0.0) + controller.wheels[0].attachment_local_pos + Vec3::new(0.0, -0.4, 0.0);
-        assert!(m.w_axis.truncate().abs_diff_eq(want, 1e-4), "the wheel is at {:?}, its strut ends at {want:?}", m.w_axis);
+        let want = Vec3::new(5.0, 1.0, 0.0)
+            + controller.wheels[0].attachment_local_pos
+            + Vec3::new(0.0, -0.4, 0.0);
+        assert!(
+            m.w_axis.truncate().abs_diff_eq(want, 1e-4),
+            "the wheel is at {:?}, its strut ends at {want:?}",
+            m.w_axis
+        );
         let (scale, rotation, _) = m.to_scale_rotation_translation();
-        assert!(scale.abs_diff_eq(Vec3::splat(4.0), 1e-4), "the model's size is kept: {scale:?}");
-        assert!((rotation * Vec3::X).abs_diff_eq(Vec3::NEG_X, 1e-4), "the model's axle is kept: {:?}", rotation * Vec3::X);
+        assert!(
+            scale.abs_diff_eq(Vec3::splat(4.0), 1e-4),
+            "the model's size is kept: {scale:?}"
+        );
+        assert!(
+            (rotation * Vec3::X).abs_diff_eq(Vec3::NEG_X, 1e-4),
+            "the model's axle is kept: {:?}",
+            rotation * Vec3::X
+        );
 
         // Steered left and rolled forward a quarter turn.
         controller.wheels[0].steering_angle = 0.3;
@@ -178,15 +214,25 @@ mod tests {
         // The axle (the model's X, at rest the world's −X) turned 0.3 rad left about +Y.
         let axle = rotation * Vec3::X;
         let want = Vec3::new(-0.3f32.cos(), 0.0, 0.3f32.sin());
-        assert!(axle.abs_diff_eq(want, 1e-3), "steering left turns the axle to {want:?}, not {axle:?}");
+        assert!(
+            axle.abs_diff_eq(want, 1e-3),
+            "steering left turns the axle to {want:?}, not {axle:?}"
+        );
         // A point on top of the tyre moves forwards (−Z) as it rolls forwards.
         let steer = Quat::from_rotation_y(0.3);
-        let top = steer.inverse() * (rotation * (Quat::from_rotation_y(std::f32::consts::PI).inverse() * Vec3::Y));
-        assert!(top.z < -0.99, "rolled forward a quarter, the top of the wheel faces forward: {top:?}");
+        let top = steer.inverse()
+            * (rotation * (Quat::from_rotation_y(std::f32::consts::PI).inverse() * Vec3::Y));
+        assert!(
+            top.z < -0.99,
+            "rolled forward a quarter, the top of the wheel faces forward: {top:?}"
+        );
 
         // Under no vehicle: untouched.
         let stray = world.spawn_bundle((Transform::new(Vec3::splat(9.0)), WheelVisual::new(1)));
         wheel_visual_system(&world, 0.0);
-        assert_eq!(world.get::<Transform>(stray).unwrap().position, Vec3::splat(9.0));
+        assert_eq!(
+            world.get::<Transform>(stray).unwrap().position,
+            Vec3::splat(9.0)
+        );
     }
 }

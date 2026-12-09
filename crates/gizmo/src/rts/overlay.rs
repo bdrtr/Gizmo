@@ -8,8 +8,8 @@
 use std::collections::{HashMap, HashSet};
 
 use gizmo_core::component::{IsHidden, MeshSource};
-use gizmo_core::HierarchyExt;
 use gizmo_core::input::Input;
+use gizmo_core::HierarchyExt;
 use gizmo_core::{Entity, World};
 use gizmo_rts::{PlacementGrid, Placing, RtsController, Selectable, Selection};
 use gizmo_ui::{BackgroundColor, Display, NodeBundle, PositionType, Style, UiRect, Val, ZIndex};
@@ -112,14 +112,21 @@ pub(super) const BAR_LAYER: i32 = -1;
 /// update, before the frame is drawn. The game needs the `UiPlugin` for bars and the box.
 pub fn rts_overlays(world: &mut World) {
     super::rts_setup(world);
-    let mut entities = world.remove_resource::<OverlayEntities>().unwrap_or_default();
+    let mut entities = world
+        .remove_resource::<OverlayEntities>()
+        .unwrap_or_default();
     let style = *world.get_resource::<RtsStyle>().expect("rts_setup");
     // What is not drawn gets no ring and no bar: an enemy the fog of war hides (`IsHidden`) must not
     // be given away by its overlay.
-    let hidden = crate::systems::render::collect_hidden(world, &world.query::<&gizmo_core::component::Children>());
+    let hidden = crate::systems::render::collect_hidden(
+        world,
+        &world.query::<&gizmo_core::component::Children>(),
+    );
     let shown = |e: &Entity| !hidden.contains(e);
-    let selected: Vec<Entity> =
-        world.get_resource::<Selection>().map(|s| s.entities().iter().copied().filter(shown).collect()).unwrap_or_default();
+    let selected: Vec<Entity> = world
+        .get_resource::<Selection>()
+        .map(|s| s.entities().iter().copied().filter(shown).collect())
+        .unwrap_or_default();
 
     rings(world, &mut entities, &selected, &style);
     bars(world, &mut entities, &selected, &hidden, &style);
@@ -142,16 +149,27 @@ fn despawn(world: &mut World, e: Entity) {
 }
 
 fn rings(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], style: &RtsStyle) {
-    let stale: Vec<Entity> = entities.rings.keys().filter(|e| !selected.contains(e)).copied().collect();
+    let stale: Vec<Entity> = entities
+        .rings
+        .keys()
+        .filter(|e| !selected.contains(e))
+        .copied()
+        .collect();
     for unit in stale {
         if let Some(ring) = entities.rings.remove(&unit) {
             despawn(world, ring);
         }
     }
     for &unit in selected {
-        let Some((at, s)) = footing(world, unit) else { continue };
-        let colour = world.query::<&RingColour>().get(unit).map_or(style.ring, |c| c.0);
-        let transform = Transform::new(Vec3::new(at.x, at.y + 0.02, at.z)).with_scale(Vec3::new(s.radius, 1.0, s.radius));
+        let Some((at, s)) = footing(world, unit) else {
+            continue;
+        };
+        let colour = world
+            .query::<&RingColour>()
+            .get(unit)
+            .map_or(style.ring, |c| c.0);
+        let transform = Transform::new(Vec3::new(at.x, at.y + 0.02, at.z))
+            .with_scale(Vec3::new(s.radius, 1.0, s.radius));
         match entities.rings.get(&unit) {
             Some(&ring) => {
                 if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(ring) {
@@ -184,7 +202,13 @@ fn ring_mesh(radius: f32) -> String {
     format!("torus_1_{:.2}_40_4", tube)
 }
 
-fn bars(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], hidden: &HashSet<Entity>, style: &RtsStyle) {
+fn bars(
+    world: &mut World,
+    entities: &mut OverlayEntities,
+    selected: &[Entity],
+    hidden: &HashSet<Entity>,
+    style: &RtsStyle,
+) {
     let wanted: Vec<(Entity, f32)> = {
         let bars = world.query::<(Entity, &HealthBar)>();
         bars.iter()
@@ -197,7 +221,12 @@ fn bars(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], 
             .map(|(e, h)| (e, h.fraction.clamp(0.0, 1.0)))
             .collect()
     };
-    let stale: Vec<Entity> = entities.bars.keys().filter(|e| !wanted.iter().any(|(w, _)| w == *e)).copied().collect();
+    let stale: Vec<Entity> = entities
+        .bars
+        .keys()
+        .filter(|e| !wanted.iter().any(|(w, _)| w == *e))
+        .copied()
+        .collect();
     for unit in stale {
         if let Some((back, _)) = entities.bars.remove(&unit) {
             despawn(world, back);
@@ -206,7 +235,9 @@ fn bars(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], 
     // (the points below are window pixels; a node is placed in layout pixels)
     let k = gizmo_ui::window_px_per_layout_px(world);
     for (unit, fraction) in wanted {
-        let Some((at, s)) = footing(world, unit) else { continue };
+        let Some((at, s)) = footing(world, unit) else {
+            continue;
+        };
         let (back, fill) = *entities.bars.entry(unit).or_insert_with(|| {
             let back = world.spawn_bundle(NodeBundle {
                 style: Style {
@@ -220,7 +251,11 @@ fn bars(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], 
                 ..Default::default()
             });
             let fill = world.spawn_bundle(NodeBundle {
-                style: Style { width: Val::Percent(100.0), height: Val::Percent(100.0), ..Default::default() },
+                style: Style {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..Default::default()
+                },
                 background_color: BackgroundColor(style.bar_fill),
                 ..Default::default()
             });
@@ -232,12 +267,18 @@ fn bars(world: &mut World, entities: &mut OverlayEntities, selected: &[Entity], 
             (back, fill)
         });
         // Above the entity's head: twice its centre height.
-        let screen = crate::pointer::world_to_screen(world, at + Vec3::Y * s.height * 2.0).map(|p| p / k);
+        let screen =
+            crate::pointer::world_to_screen(world, at + Vec3::Y * s.height * 2.0).map(|p| p / k);
         if let Some(mut node) = world.query_mut::<&mut Style>().get_mut(back) {
             match screen {
                 Some(p) => {
                     node.display = Display::Flex;
-                    node.inset = UiRect::new(Val::Px(p.x - style.bar_size.x / 2.0), Val::Auto, Val::Px(p.y - style.bar_size.y), Val::Auto);
+                    node.inset = UiRect::new(
+                        Val::Px(p.x - style.bar_size.x / 2.0),
+                        Val::Auto,
+                        Val::Px(p.y - style.bar_size.y),
+                        Val::Auto,
+                    );
                 }
                 None => node.display = Display::None,
             }
@@ -254,10 +295,16 @@ fn marquee(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) 
         Vec2::new(x, y)
     });
     let k = gizmo_ui::window_px_per_layout_px(world);
-    let rect = pointer.and_then(|p| world.get_resource::<RtsController>()?.dragging(p)).map(|(min, max)| (min / k, max / k));
+    let rect = pointer
+        .and_then(|p| world.get_resource::<RtsController>()?.dragging(p))
+        .map(|(min, max)| (min / k, max / k));
     let node = *entities.marquee.get_or_insert_with(|| {
         let node = world.spawn_bundle(NodeBundle {
-            style: Style { position_type: PositionType::Absolute, display: Display::None, ..Default::default() },
+            style: Style {
+                position_type: PositionType::Absolute,
+                display: Display::None,
+                ..Default::default()
+            },
             background_color: BackgroundColor(style.marquee),
             ..Default::default()
         });
@@ -280,16 +327,25 @@ fn marquee(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) 
 /// The last order's ring, shrinking for [`ORDER_MARK_S`]: on the ground clicked, or around the
 /// thing clicked, at its feet. One ring, made once, hidden in between.
 fn order_mark(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) {
-    let now = world.get_resource::<super::frame::RtsClock>().map_or(0.0, |c| c.0);
-    let shown = world.get_resource::<super::frame::OrderMark>().map(|m| *m).filter(|m| now - m.at < ORDER_MARK_S).and_then(|m| {
-        let t = ((now - m.at) / ORDER_MARK_S) as f32;
-        match m.target {
-            gizmo_rts::OrderTarget::Ground(at) => Some((at, MARK_GROUND.0 + (MARK_GROUND.1 - MARK_GROUND.0) * t)),
-            gizmo_rts::OrderTarget::Entity(e) => footing(world, e).map(|(at, s)| (at, s.radius * (MARK_AROUND - (MARK_AROUND - 1.0) * t))),
-            // A kind of target this overlay does not know how to mark yet.
-            _ => None,
-        }
-    });
+    let now = world
+        .get_resource::<super::frame::RtsClock>()
+        .map_or(0.0, |c| c.0);
+    let shown = world
+        .get_resource::<super::frame::OrderMark>()
+        .map(|m| *m)
+        .filter(|m| now - m.at < ORDER_MARK_S)
+        .and_then(|m| {
+            let t = ((now - m.at) / ORDER_MARK_S) as f32;
+            match m.target {
+                gizmo_rts::OrderTarget::Ground(at) => {
+                    Some((at, MARK_GROUND.0 + (MARK_GROUND.1 - MARK_GROUND.0) * t))
+                }
+                gizmo_rts::OrderTarget::Entity(e) => footing(world, e)
+                    .map(|(at, s)| (at, s.radius * (MARK_AROUND - (MARK_AROUND - 1.0) * t))),
+                // A kind of target this overlay does not know how to mark yet.
+                _ => None,
+            }
+        });
     let ring = *entities.mark.get_or_insert_with(|| {
         world.spawn_bundle((
             Transform::default(),
@@ -305,7 +361,8 @@ fn order_mark(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyl
     match shown {
         Some((at, radius)) => {
             if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(ring) {
-                *t = Transform::new(Vec3::new(at.x, at.y + 0.05, at.z)).with_scale(Vec3::new(radius, 1.0, radius));
+                *t = Transform::new(Vec3::new(at.x, at.y + 0.05, at.z))
+                    .with_scale(Vec3::new(radius, 1.0, radius));
             }
             if hidden {
                 world.remove_component::<IsHidden>(ring);
@@ -318,26 +375,42 @@ fn order_mark(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyl
 
 fn ghost(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) {
     let placing = world.get_resource::<Placing>().map(|p| *p);
-    let ground = world.get_resource::<super::RtsBindings>().map_or(0.0, |b| b.ground_height);
+    let ground = world
+        .get_resource::<super::RtsBindings>()
+        .map_or(0.0, |b| b.ground_height);
     // Where a touch left it (the finger may be on the confirm button by now), else under the cursor.
-    let held = placing.zip(world.get_resource::<PlacementGrid>()).and_then(|(p, grid)| p.held_at(&grid)).map(|at| {
-        let y = world.get_resource::<crate::terrain::HeightField>().map_or(ground, |f| f.height_at(at.x, at.z));
-        Vec3::new(at.x, y, at.z)
-    });
+    let held = placing
+        .zip(world.get_resource::<PlacementGrid>())
+        .and_then(|(p, grid)| p.held_at(&grid))
+        .map(|at| {
+            let y = world
+                .get_resource::<crate::terrain::HeightField>()
+                .map_or(ground, |f| f.height_at(at.x, at.z));
+            Vec3::new(at.x, y, at.z)
+        });
     let cursor = held.or_else(|| super::ground_under_cursor(world, ground));
     // On hills, the ghost sits at the height under the cursor.
     let ground = cursor.map_or(ground, |c| c.y);
-    let shown: Vec<(Transform, bool)> = match (placing, cursor, world.get_resource::<PlacementGrid>()) {
-        (Some(p), Some(at), Some(grid)) => p
-            .cells(&grid, at)
-            .into_iter()
-            .map(|cells| {
-                let size = Vec3::new(cells.width as f32 * grid.cell, 0.2, cells.depth as f32 * grid.cell);
-                (Transform::new(grid.centre_of(cells) + Vec3::Y * (ground + 0.1)).with_scale(size * 0.5), grid.fits(cells, p.footing))
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
+    let shown: Vec<(Transform, bool)> =
+        match (placing, cursor, world.get_resource::<PlacementGrid>()) {
+            (Some(p), Some(at), Some(grid)) => p
+                .cells(&grid, at)
+                .into_iter()
+                .map(|cells| {
+                    let size = Vec3::new(
+                        cells.width as f32 * grid.cell,
+                        0.2,
+                        cells.depth as f32 * grid.cell,
+                    );
+                    (
+                        Transform::new(grid.centre_of(cells) + Vec3::Y * (ground + 0.1))
+                            .with_scale(size * 0.5),
+                        grid.fits(cells, p.footing),
+                    )
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
     // Two ghosts per cell, one per colour, made as needed and kept: the one that applies is shown
     // and moved, the other hidden. Re-tinting one ghost would mean a material of its own per frame.
     while entities.ghosts.len() < shown.len() {
@@ -351,17 +424,27 @@ fn ghost(world: &mut World, entities: &mut OverlayEntities, style: &RtsStyle) {
                 IsHidden,
             ))
         };
-        let pair = (make(world, style.ghost_free), make(world, style.ghost_blocked));
+        let pair = (
+            make(world, style.ghost_free),
+            make(world, style.ghost_blocked),
+        );
         entities.ghosts.push(pair);
     }
     for (i, &(free, blocked)) in entities.ghosts.iter().enumerate() {
         let here = shown.get(i).copied();
-        for (ghost, wanted) in [(free, here.map(|(_, ok)| ok)), (blocked, here.map(|(_, ok)| !ok))] {
-            let Some(ghost) = world.live(ghost) else { continue };
+        for (ghost, wanted) in [
+            (free, here.map(|(_, ok)| ok)),
+            (blocked, here.map(|(_, ok)| !ok)),
+        ] {
+            let Some(ghost) = world.live(ghost) else {
+                continue;
+            };
             let visible = wanted == Some(true);
             let hidden = world.query::<&IsHidden>().get(ghost).is_some();
             if visible {
-                if let (Some(mut t), Some((transform, _))) = (world.query_mut::<&mut Transform>().get_mut(ghost), here) {
+                if let (Some(mut t), Some((transform, _))) =
+                    (world.query_mut::<&mut Transform>().get_mut(ghost), here)
+                {
                     *t = transform;
                 }
             }
@@ -386,10 +469,17 @@ mod tests {
         let selectable = Selectable::click_only(7, 0.8, 1.2);
         let bar = HealthBar { fraction: 0.4 };
         let ring = RingColour(Vec4::new(0.1, 0.2, 0.9, 1.0));
-        world.spawn_bundle((Transform::new(Vec3::new(3.0, 0.0, -2.0)), GlobalTransform::default(), selectable, bar, ring));
+        world.spawn_bundle((
+            Transform::new(Vec3::new(3.0, 0.0, -2.0)),
+            GlobalTransform::default(),
+            selectable,
+            bar,
+            ring,
+        ));
 
         let registry = crate::full_scene_registry();
-        let path = std::env::temp_dir().join(format!("gizmo_rts_round_trip_{}.scene", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("gizmo_rts_round_trip_{}.scene", std::process::id()));
         let path = path.to_string_lossy().to_string();
         SceneData::save(&world, &path, &registry).expect("save");
         let mut reopened = World::new();
@@ -397,7 +487,11 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         loaded.expect("load");
 
-        let found = reopened.query::<(&Selectable, &HealthBar, &RingColour)>().iter().map(|(s, b, r)| (*s, *b, *r)).next();
+        let found = reopened
+            .query::<(&Selectable, &HealthBar, &RingColour)>()
+            .iter()
+            .map(|(s, b, r)| (*s, *b, *r))
+            .next();
         assert_eq!(found, Some((selectable, bar, ring)));
     }
 }

@@ -52,9 +52,23 @@ impl EnvironmentMap {
     /// If `pixels` does not hold `width × height` of them, or either is zero.
     #[must_use]
     pub fn from_equirectangular(pixels: Vec<[f32; 3]>, width: u32, height: u32) -> Self {
-        assert!(width > 0 && height > 0, "an environment map has at least one pixel");
-        assert_eq!(pixels.len(), (width * height) as usize, "{width} × {height} pixels");
-        Self { pixels, width, height, intensity: 1.0, rotation: 0.0, resolution: 256 }
+        assert!(
+            width > 0 && height > 0,
+            "an environment map has at least one pixel"
+        );
+        assert_eq!(
+            pixels.len(),
+            (width * height) as usize,
+            "{width} × {height} pixels"
+        );
+        Self {
+            pixels,
+            width,
+            height,
+            intensity: 1.0,
+            rotation: 0.0,
+            resolution: 256,
+        }
     }
 
     /// A panorama from the bytes of a Radiance `.hdr` file.
@@ -97,7 +111,10 @@ impl EnvironmentMap {
         let (x, y, z) = (x / length, y / length, z / length);
         let u = (z.atan2(x) - self.rotation) / std::f32::consts::TAU + 0.5;
         let v = y.clamp(-1.0, 1.0).acos() / std::f32::consts::PI;
-        let (fx, fy) = (u.rem_euclid(1.0) * self.width as f32 - 0.5, v * self.height as f32 - 0.5);
+        let (fx, fy) = (
+            u.rem_euclid(1.0) * self.width as f32 - 0.5,
+            v * self.height as f32 - 0.5,
+        );
         let (x0, y0) = (fx.floor(), fy.floor());
         let (tx, ty) = (fx - x0, fy - y0);
         let at = |column: f32, row: f32| {
@@ -105,7 +122,12 @@ impl EnvironmentMap {
             let row = (row as i64).clamp(0, i64::from(self.height) - 1) as usize;
             self.pixels[row * self.width as usize + column]
         };
-        let (a, b, c, d) = (at(x0, y0), at(x0 + 1.0, y0), at(x0, y0 + 1.0), at(x0 + 1.0, y0 + 1.0));
+        let (a, b, c, d) = (
+            at(x0, y0),
+            at(x0 + 1.0, y0),
+            at(x0, y0 + 1.0),
+            at(x0 + 1.0, y0 + 1.0),
+        );
         std::array::from_fn(|i| {
             let top = a[i] + (b[i] - a[i]) * tx;
             let bottom = c[i] + (d[i] - c[i]) * tx;
@@ -174,11 +196,19 @@ mod tests {
             .collect();
         let map = EnvironmentMap::from_equirectangular(pixels, w, h);
         assert_eq!(map.sample([1.0, 0.0, 0.0]), [1.0, 0.0, 0.0]);
-        assert_eq!(map.sample([-1.0, 0.0, 0.0]), [0.0, 0.0, 1.0], "across the seam");
+        assert_eq!(
+            map.sample([-1.0, 0.0, 0.0]),
+            [0.0, 0.0, 1.0],
+            "across the seam"
+        );
         assert_eq!(map.sample([0.0, 1.0, 0.0]), [1.0, 1.0, 1.0]);
         assert_eq!(map.sample([0.0, -1.0, 0.0]), [0.0, 0.0, 0.0]);
         let turned = map.clone().with_rotation(std::f32::consts::PI);
-        assert_eq!(turned.sample([-1.0, 0.0, 0.0]), [1.0, 0.0, 0.0], "half a turn swaps them");
+        assert_eq!(
+            turned.sample([-1.0, 0.0, 0.0]),
+            [1.0, 0.0, 0.0],
+            "half a turn swaps them"
+        );
     }
 
     /// Each face's centre looks along its axis, and each is right-handed in the rule's way: going right

@@ -17,7 +17,6 @@ pub fn handle_editor_shortcuts(
     let alt_pressed = input.is_key_pressed(gizmo::winit::keyboard::KeyCode::AltLeft as u32)
         || input.is_key_pressed(gizmo::winit::keyboard::KeyCode::AltRight as u32);
 
-
     if ctrl_pressed {
         ctrl_shortcuts(world, editor_state, input, shift_pressed);
     } else if alt_pressed {
@@ -28,7 +27,12 @@ pub fn handle_editor_shortcuts(
 }
 
 /// Ctrl + a key: undo and redo, copy, paste and duplicate, save, a new scene, select all.
-fn ctrl_shortcuts(world: &mut World, editor_state: &mut EditorState, input: &Input, shift_pressed: bool) {
+fn ctrl_shortcuts(
+    world: &mut World,
+    editor_state: &mut EditorState,
+    input: &Input,
+    shift_pressed: bool,
+) {
     // Ctrl+Z → Undo / Ctrl+Shift+Z → Redo
     if input.is_key_just_pressed(gizmo::winit::keyboard::KeyCode::KeyZ as u32) {
         if shift_pressed {
@@ -45,7 +49,6 @@ fn ctrl_shortcuts(world: &mut World, editor_state: &mut EditorState, input: &Inp
         editor_state.history.redo(world);
         editor_state.status_message = "↩ Redo".to_string();
     }
-
 
     // Ctrl+C → Kopyala (Copy)
     if input.is_key_just_pressed(gizmo::winit::keyboard::KeyCode::KeyC as u32) {
@@ -68,10 +71,7 @@ fn ctrl_shortcuts(world: &mut World, editor_state: &mut EditorState, input: &Inp
             editor_state.duplicate_requests.push(entity);
         }
         if count > 0 {
-            editor_state.status_message = format!(
-                "📥 {} obje yapıştırıldı",
-                count
-            );
+            editor_state.status_message = format!("📥 {} obje yapıştırıldı", count);
         }
     }
 
@@ -142,7 +142,9 @@ fn alt_shortcuts(world: &mut World, editor_state: &mut EditorState, input: &Inpu
             let deleted = world.query::<&gizmo::core::component::IsDeleted>();
             let names = world.query::<&gizmo::core::component::EntityName>();
             let markers = world.query::<&gizmo::core::component::EditorOnly>();
-            world.query::<(Entity, &gizmo::core::component::IsHidden)>().iter()
+            world
+                .query::<(Entity, &gizmo::core::component::IsHidden)>()
+                .iter()
                 .filter(|(id, _)| {
                     // Editor entity'lerini gösterme, sadece kullanıcı entity'leri
                     if deleted.contains(*id) {
@@ -178,11 +180,19 @@ fn alt_shortcuts(world: &mut World, editor_state: &mut EditorState, input: &Inpu
 /// bound once there. They were bound here too: W, E and R a second time and F with a different
 /// meaning, an instant jump to the selection's local positions at a reset distance, on the same
 /// press as the scene view's smooth focus.
-fn plain_shortcuts(world: &mut World, editor_state: &mut EditorState, state: &StudioState, input: &Input, shift_pressed: bool) {
+fn plain_shortcuts(
+    world: &mut World,
+    editor_state: &mut EditorState,
+    state: &StudioState,
+    input: &Input,
+    shift_pressed: bool,
+) {
     // Delete → Seçili objeleri sil — unless the pointer is over a timeline, whose Delete removes
     // its selected keyframe (`EditorState::timeline_hovered`, the last frame's): a press there took
     // the keyframe and the entity with it.
-    if input.is_key_just_pressed(gizmo::winit::keyboard::KeyCode::Delete as u32) && !editor_state.timeline_hovered {
+    if input.is_key_just_pressed(gizmo::winit::keyboard::KeyCode::Delete as u32)
+        && !editor_state.timeline_hovered
+    {
         let count = editor_state.selection.entities.len();
         for &entity in editor_state.selection.entities.iter() {
             editor_state.despawn_requests.push(entity);
@@ -212,27 +222,34 @@ fn plain_shortcuts(world: &mut World, editor_state: &mut EditorState, state: &St
         let mut cam_mut = world.query_mut::<&mut gizmo::renderer::components::Camera>();
         if let Some(mut cam) = cam_mut.get_mut(state.editor_camera) {
             cam.toggle_projection(editor_state.prefs.camera_focus_distance.max(1.0));
-            let mode = if cam.projection.is_orthographic() { "Ortografik" } else { "Perspektif" };
+            let mode = if cam.projection.is_orthographic() {
+                "Ortografik"
+            } else {
+                "Perspektif"
+            };
             editor_state.status_message = format!("📐 Kamera: {} (Numpad5)", mode);
         }
     }
 
     // Escape → Seçimi temizle
     if input.is_key_just_pressed(gizmo::winit::keyboard::KeyCode::Escape as u32)
-        && !editor_state.selection.entities.is_empty() {
-            editor_state.clear_selection();
-            editor_state.status_message = "Seçim temizlendi".to_string();
-        }
+        && !editor_state.selection.entities.is_empty()
+    {
+        editor_state.clear_selection();
+        editor_state.status_message = "Seçim temizlendi".to_string();
+    }
 
     // Space → Play/Stop geçiş
-    if input.is_key_just_pressed(gizmo::winit::keyboard::KeyCode::Space as u32)
-        && shift_pressed {
-            editor_state.toggle_play();
-            let mode_str = if editor_state.is_playing() { "▶ Başladı" } else { "⏹ Durdu" };
-            editor_state.status_message = format!("Simülasyon {}", mode_str);
-        }
+    if input.is_key_just_pressed(gizmo::winit::keyboard::KeyCode::Space as u32) && shift_pressed {
+        editor_state.toggle_play();
+        let mode_str = if editor_state.is_playing() {
+            "▶ Başladı"
+        } else {
+            "⏹ Durdu"
+        };
+        editor_state.status_message = format!("Simülasyon {}", mode_str);
+    }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -272,7 +289,10 @@ mod tests {
         ed.select_exclusive(e);
         ed.timeline_hovered = true;
         handle_editor_shortcuts(&mut world, &mut ed, &studio_state(), &delete());
-        assert!(ed.despawn_requests.is_empty(), "the entity was deleted with the keyframe");
+        assert!(
+            ed.despawn_requests.is_empty(),
+            "the entity was deleted with the keyframe"
+        );
         assert!(ed.is_selected(e));
 
         ed.timeline_hovered = false;
@@ -293,6 +313,10 @@ mod tests {
         input.on_key_pressed(KeyCode::KeyA as u32);
         handle_editor_shortcuts(&mut world, &mut ed, &studio_state(), &input);
         assert_eq!(ed.selection.entities.len(), 3);
-        assert_eq!(ed.selection.primary, Some(ids[0]), "the lowest id, for want of a last click");
+        assert_eq!(
+            ed.selection.primary,
+            Some(ids[0]),
+            "the lowest id, for want of a last click"
+        );
     }
 }

@@ -161,7 +161,12 @@ fn local_time_of_day() -> String {
     #[cfg(target_arch = "wasm32")]
     {
         let now = js_sys::Date::new_0();
-        format!("{:02}:{:02}:{:02}", now.get_hours(), now.get_minutes(), now.get_seconds())
+        format!(
+            "{:02}:{:02}:{:02}",
+            now.get_hours(),
+            now.get_minutes(),
+            now.get_seconds()
+        )
     }
 }
 
@@ -315,13 +320,13 @@ macro_rules! gizmo_log {
 // ──── `tracing-subscriber` bridge — opt-in, see the module docs for why ────
 
 #[cfg(feature = "tracing-layer")]
-use tracing_subscriber::Layer;
-#[cfg(feature = "tracing-layer")]
 use tracing::Subscriber;
 #[cfg(feature = "tracing-layer")]
 use tracing_subscriber::layer::Context;
 #[cfg(feature = "tracing-layer")]
 use tracing_subscriber::registry::LookupSpan;
+#[cfg(feature = "tracing-layer")]
+use tracing_subscriber::Layer;
 
 /// A custom tracing layer that forwards tracing events to Gizmo's internal UI logger.
 ///
@@ -360,10 +365,15 @@ where
         // Remove quotes around the message if it was formatted as a debug string
         let mut msg = visitor.0;
         if msg.starts_with('"') && msg.ends_with('"') {
-            msg = msg[1..msg.len()-1].to_string();
+            msg = msg[1..msg.len() - 1].to_string();
         }
 
-        log_message(level, msg, meta.file().unwrap_or("unknown"), meta.line().unwrap_or(0));
+        log_message(
+            level,
+            msg,
+            meta.file().unwrap_or("unknown"),
+            meta.line().unwrap_or(0),
+        );
     }
 }
 
@@ -394,9 +404,11 @@ pub fn install_console_subscriber() -> bool {
     if tracing::dispatcher::has_been_set() {
         return false;
     }
-    let installed =
-        tracing::subscriber::set_global_default(ConsoleSubscriber { max, next_span: std::sync::atomic::AtomicU64::new(1) })
-            .is_ok();
+    let installed = tracing::subscriber::set_global_default(ConsoleSubscriber {
+        max,
+        next_span: std::sync::atomic::AtomicU64::new(1),
+    })
+    .is_ok();
     if installed {
         CONSOLE_INSTALLED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -436,7 +448,10 @@ impl tracing::Subscriber for ConsoleSubscriber {
     }
 
     fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
-        tracing::span::Id::from_u64(self.next_span.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+        tracing::span::Id::from_u64(
+            self.next_span
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        )
     }
 
     fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
@@ -468,7 +483,12 @@ impl tracing::Subscriber for ConsoleSubscriber {
         if level == LogLevel::Error {
             ERRORS_LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        log_message(level, format!("{}{}", fields.0, fields.1), meta.file().unwrap_or("unknown"), meta.line().unwrap_or(0));
+        log_message(
+            level,
+            format!("{}{}", fields.0, fields.1),
+            meta.file().unwrap_or("unknown"),
+            meta.line().unwrap_or(0),
+        );
     }
 
     fn enter(&self, _: &tracing::span::Id) {}
@@ -537,10 +557,18 @@ mod tests {
         let after = jiff::ZonedDateTime::now().strftime("%H:%M").to_string();
         let b = t.as_bytes();
         assert!(
-            t.len() == 8 && b[2] == b':' && b[5] == b':' && b.iter().enumerate().all(|(i, c)| i == 2 || i == 5 || c.is_ascii_digit()),
+            t.len() == 8
+                && b[2] == b':'
+                && b[5] == b':'
+                && b.iter()
+                    .enumerate()
+                    .all(|(i, c)| i == 2 || i == 5 || c.is_ascii_digit()),
             "HH:MM:SS, got {t:?}"
         );
-        assert!(t[..5] == before || t[..5] == after, "{t} is the local time between {before} and {after}");
+        assert!(
+            t[..5] == before || t[..5] == after,
+            "{t} is the local time between {before} and {after}"
+        );
     }
 
     #[test]
@@ -634,7 +662,10 @@ mod tests {
     #[test]
     fn the_console_subscriber_keeps_each_events_level() {
         let _guard = setup();
-        let subscriber = ConsoleSubscriber { max: tracing::Level::TRACE, next_span: std::sync::atomic::AtomicU64::new(1) };
+        let subscriber = ConsoleSubscriber {
+            max: tracing::Level::TRACE,
+            next_span: std::sync::atomic::AtomicU64::new(1),
+        };
         tracing::subscriber::with_default(subscriber, || {
             tracing::trace!("level check trace");
             tracing::debug!("level check debug");
@@ -642,7 +673,10 @@ mod tests {
             tracing::warn!("level check warn");
         });
         let levels: Vec<(String, LogLevel)> = get_logs(|logs| {
-            logs.iter().filter(|e| e.message.starts_with("level check")).map(|e| (e.message.clone(), e.level)).collect()
+            logs.iter()
+                .filter(|e| e.message.starts_with("level check"))
+                .map(|e| (e.message.clone(), e.level))
+                .collect()
         });
         assert_eq!(
             levels,

@@ -63,10 +63,8 @@ mod tests {
     /// every path alone.
     #[test]
     fn a_scanned_tree_answers_both_directions_and_an_unscanned_one_answers_neither() {
-        let dir = std::env::temp_dir().join(format!(
-            "gizmo-identity-bridge-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("gizmo-identity-bridge-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         let asset = dir.join("thing.png");

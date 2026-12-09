@@ -45,7 +45,10 @@ fn with_ccd_sets_flag_and_prevents_tunnel_end_to_end() {
         cpu_physics_step_system(&w, 1.0 / 240.0);
         peak = peak.max(w.query::<&Transform>().get(bullet).unwrap().position.x);
     }
-    assert!(peak < 0.0, "idiomatik .with_ccd() tünellemeyi önlemeli, tepe_x={peak}");
+    assert!(
+        peak < 0.0,
+        "idiomatik .with_ccd() tünellemeyi önlemeli, tepe_x={peak}"
+    );
 }
 
 #[test]
@@ -76,5 +79,8 @@ fn without_ccd_the_flag_stays_off_and_the_bullet_still_stops() {
         cpu_physics_step_system(&w, 1.0 / 240.0);
         peak = peak.max(w.query::<&Transform>().get(bullet).unwrap().position.x);
     }
-    assert!(peak < 0.0, "CCD'siz idiomatik mermi de duvarın önünde durmalı, tepe_x={peak}");
+    assert!(
+        peak < 0.0,
+        "CCD'siz idiomatik mermi de duvarın önünde durmalı, tepe_x={peak}"
+    );
 }

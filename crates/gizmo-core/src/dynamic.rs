@@ -164,7 +164,10 @@ impl ComponentDescriptor {
 /// one allocation per distinct name however many worlds register it.
 fn intern(name: &str) -> &'static str {
     static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
-    let mut names = NAMES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    let mut names = NAMES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if let Some(&interned) = names.get(name) {
         return interned;
     }
@@ -195,11 +198,17 @@ pub enum DynamicComponentError {
 impl std::fmt::Display for DynamicComponentError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NameTaken(key) => write!(f, "a runtime component of that name is already registered ({key:?})"),
+            Self::NameTaken(key) => write!(
+                f,
+                "a runtime component of that name is already registered ({key:?})"
+            ),
             Self::NotRegistered(key) => write!(f, "{key:?} is not registered in this world"),
             Self::NoSuchEntity(entity) => write!(f, "{entity:?} is not alive"),
             Self::Conflict(key) => write!(f, "the query reaches {key:?} twice, once to write it"),
-            Self::Immutable(key) => write!(f, "{key:?} is immutable and cannot be written through a query"),
+            Self::Immutable(key) => write!(
+                f,
+                "{key:?} is immutable and cannot be written through a query"
+            ),
         }
     }
 }
@@ -288,21 +297,26 @@ impl DynamicQueryBuilder {
     /// [`Conflict`](DynamicComponentError::Conflict) for a component reached twice with one of the two
     /// a write; [`Immutable`](DynamicComponentError::Immutable) for a write of an immutable component.
     pub fn build(self, world: &World) -> Result<DynamicQuery, DynamicComponentError> {
-        let info = |key| world.component_info(key).ok_or(DynamicComponentError::NotRegistered(key));
+        let info = |key| {
+            world
+                .component_info(key)
+                .ok_or(DynamicComponentError::NotRegistered(key))
+        };
         let mut data = Vec::with_capacity(self.data.len());
         for (i, &(key, write)) in self.data.iter().enumerate() {
             let info = info(key)?;
             if write && !info.mutable {
                 return Err(DynamicComponentError::Immutable(key));
             }
-            let twice = self.data.iter().enumerate().any(|(j, &(other, other_write))| {
-                j != i && other == key && (write || other_write)
-            });
+            let twice = self
+                .data
+                .iter()
+                .enumerate()
+                .any(|(j, &(other, other_write))| j != i && other == key && (write || other_write));
             let ticks_read = write
-                && self
-                    .filters
-                    .iter()
-                    .any(|&(other, kind)| other == key && matches!(kind, FilterKind::Changed | FilterKind::Added));
+                && self.filters.iter().any(|&(other, kind)| {
+                    other == key && matches!(kind, FilterKind::Changed | FilterKind::Added)
+                });
             if twice || ticks_read {
                 return Err(DynamicComponentError::Conflict(key));
             }
@@ -316,7 +330,11 @@ impl DynamicQueryBuilder {
         let mut filters = Vec::with_capacity(self.filters.len());
         for &(key, kind) in &self.filters {
             let info = info(key)?;
-            filters.push(Filter { key, kind, sparse: info.storage_type == StorageType::SparseSet });
+            filters.push(Filter {
+                key,
+                kind,
+                sparse: info.storage_type == StorageType::SparseSet,
+            });
         }
         Ok(DynamicQuery { data, filters })
     }
@@ -383,7 +401,9 @@ impl DynamicQuery {
     }
 
     fn admits(&self, arch: &Archetype) -> bool {
-        self.data.iter().all(|t| t.sparse || arch.has_component(t.key))
+        self.data
+            .iter()
+            .all(|t| t.sparse || arch.has_component(t.key))
             && self.filters.iter().all(|f| {
                 f.sparse
                     || match f.kind {
@@ -397,7 +417,10 @@ impl DynamicQuery {
 /// Where one term's values are for the archetype being walked.
 #[derive(Clone, Copy)]
 enum Fetch {
-    Table { data: *mut u8, ticks: *mut ComponentTicks },
+    Table {
+        data: *mut u8,
+        ticks: *mut ComponentTicks,
+    },
     Sparse(*const ComponentSparseSet),
 }
 
@@ -428,7 +451,13 @@ pub struct DynamicRows<'q, 'w> {
 }
 
 impl<'q, 'w> DynamicRows<'q, 'w> {
-    fn new(query: &'q DynamicQuery, world: &'w World, ref_tick: u32, writable: bool, default_filters: bool) -> Self {
+    fn new(
+        query: &'q DynamicQuery,
+        world: &'w World,
+        ref_tick: u32,
+        writable: bool,
+        default_filters: bool,
+    ) -> Self {
         Self {
             query,
             world,
@@ -509,22 +538,38 @@ impl<'q, 'w> DynamicRows<'q, 'w> {
                     // SAFETY: the `&mut Column` lives for these two calls only. Exclusive access to
                     // the column for the iteration is what `iter_mut`'s `&mut World` or the
                     // scheduler's declared access gives, and the builder refused a second term on it.
-                    let col = unsafe { arch.get_column_mut(term.key) }.expect("admitted, so present");
-                    Fetch::Table { data: col.data_ptr_mut(), ticks: col.ticks_ptr_mut() }
+                    let col =
+                        unsafe { arch.get_column_mut(term.key) }.expect("admitted, so present");
+                    Fetch::Table {
+                        data: col.data_ptr_mut(),
+                        ticks: col.ticks_ptr_mut(),
+                    }
                 } else {
                     let col = arch.get_column(term.key).expect("admitted, so present");
                     // Cast to `*mut` only to share the enum: `ptr_mut` refuses a term not opened
                     // for writing, so nothing is ever written through these.
-                    Fetch::Table { data: col.data_ptr().cast_mut(), ticks: col.ticks_ptr().cast_mut() }
+                    Fetch::Table {
+                        data: col.data_ptr().cast_mut(),
+                        ticks: col.ticks_ptr().cast_mut(),
+                    }
                 };
                 self.fetch.push(fetch);
             }
             self.filter_fetch.clear();
             for filter in &self.query.filters {
                 let fetch = if filter.sparse {
-                    FilterFetch::Sparse(self.world.sparse_sets.get(&filter.key).map(|s| s as *const _))
+                    FilterFetch::Sparse(
+                        self.world
+                            .sparse_sets
+                            .get(&filter.key)
+                            .map(|s| s as *const _),
+                    )
                 } else if matches!(filter.kind, FilterKind::Changed | FilterKind::Added) {
-                    FilterFetch::Ticks(arch.get_column(filter.key).expect("admitted, so present").ticks_ptr())
+                    FilterFetch::Ticks(
+                        arch.get_column(filter.key)
+                            .expect("admitted, so present")
+                            .ticks_ptr(),
+                    )
                 } else {
                     FilterFetch::Admitted
                 };
@@ -540,31 +585,41 @@ impl<'q, 'w> DynamicRows<'q, 'w> {
     /// # Safety
     /// `row` is a row of the archetype the fetches were taken from.
     unsafe fn row_matches(&self, row: usize, id: u32) -> bool {
-        let data = self.query.data.iter().zip(&self.fetch).all(|(_, fetch)| match *fetch {
-            // SAFETY: the set is the world's, borrowed for `'w`.
-            Fetch::Sparse(set) => unsafe { (*set).contains(id) },
-            Fetch::Table { .. } => true,
-        });
-        data && self.query.filters.iter().zip(&self.filter_fetch).all(|(filter, fetch)| {
-            let newer = |t: &ComponentTicks| match filter.kind {
-                FilterKind::Changed => t.changed > self.ref_tick,
-                _ => t.added > self.ref_tick,
-            };
-            match *fetch {
-                FilterFetch::Admitted => true,
-                // SAFETY: the caller's `row` is within the column these ticks belong to.
-                FilterFetch::Ticks(ticks) => newer(unsafe { &*ticks.add(row) }),
-                FilterFetch::Sparse(set) => {
-                    // SAFETY: as above, the world's set.
-                    let set = set.map(|s| unsafe { &*s });
-                    match filter.kind {
-                        FilterKind::With => set.is_some_and(|s| s.contains(id)),
-                        FilterKind::Without => !set.is_some_and(|s| s.contains(id)),
-                        _ => set.and_then(|s| s.ticks_for(id)).is_some_and(newer),
+        let data = self
+            .query
+            .data
+            .iter()
+            .zip(&self.fetch)
+            .all(|(_, fetch)| match *fetch {
+                // SAFETY: the set is the world's, borrowed for `'w`.
+                Fetch::Sparse(set) => unsafe { (*set).contains(id) },
+                Fetch::Table { .. } => true,
+            });
+        data && self
+            .query
+            .filters
+            .iter()
+            .zip(&self.filter_fetch)
+            .all(|(filter, fetch)| {
+                let newer = |t: &ComponentTicks| match filter.kind {
+                    FilterKind::Changed => t.changed > self.ref_tick,
+                    _ => t.added > self.ref_tick,
+                };
+                match *fetch {
+                    FilterFetch::Admitted => true,
+                    // SAFETY: the caller's `row` is within the column these ticks belong to.
+                    FilterFetch::Ticks(ticks) => newer(unsafe { &*ticks.add(row) }),
+                    FilterFetch::Sparse(set) => {
+                        // SAFETY: as above, the world's set.
+                        let set = set.map(|s| unsafe { &*s });
+                        match filter.kind {
+                            FilterKind::With => set.is_some_and(|s| s.contains(id)),
+                            FilterKind::Without => !set.is_some_and(|s| s.contains(id)),
+                            _ => set.and_then(|s| s.ticks_for(id)).is_some_and(newer),
+                        }
                     }
                 }
-            }
-        })
+            })
     }
 }
 
@@ -598,7 +653,8 @@ impl DynamicRow<'_> {
             // SAFETY: `row` is in bounds for the column, so the offset stays inside its allocation.
             Fetch::Table { data, .. } => unsafe { data.add(self.row * size) },
             // SAFETY: the set is the world's, and the row matched only if it holds the entity.
-            Fetch::Sparse(set) => unsafe { (*set).get_ptr(self.entity.id()) }.expect("the row matched, so it is there"),
+            Fetch::Sparse(set) => unsafe { (*set).get_ptr(self.entity.id()) }
+                .expect("the row matched, so it is there"),
         }
     }
 
@@ -610,7 +666,10 @@ impl DynamicRow<'_> {
     /// [`DynamicQuery::iter`], which reads only.
     pub fn ptr_mut(&mut self, term: usize) -> *mut u8 {
         let t = self.terms[term];
-        assert!(self.writable, "these rows were opened to read: use `iter_mut` or a `DynamicSystem`");
+        assert!(
+            self.writable,
+            "these rows were opened to read: use `iter_mut` or a `DynamicSystem`"
+        );
         assert!(t.write, "term {term} was declared a `read`");
         match self.fetch[term] {
             Fetch::Table { data, ticks } => {
@@ -723,14 +782,20 @@ impl DynamicSystem {
     {
         // The body is boxed, and a boxed closure's type is gone by the time it runs; calling it through
         // a function item generic over `F` keeps it reachable by a hot patch (`crate::hotpatch`).
-        fn call<F: FnMut(&mut DynamicQueries<'_>, f32)>(body: &mut F, queries: &mut DynamicQueries<'_>, dt: f32) {
+        fn call<F: FnMut(&mut DynamicQueries<'_>, f32)>(
+            body: &mut F,
+            queries: &mut DynamicQueries<'_>,
+            dt: f32,
+        ) {
             body(queries, dt)
         }
         let mut body = body;
         Self {
             queries,
             last_run: 0,
-            body: Box::new(move |queries: &mut DynamicQueries<'_>, dt| crate::hotpatch::hot_call!(call::<F>, &mut body, queries, dt)),
+            body: Box::new(move |queries: &mut DynamicQueries<'_>, dt| {
+                crate::hotpatch::hot_call!(call::<F>, &mut body, queries, dt)
+            }),
         }
     }
 }
@@ -739,9 +804,17 @@ impl System for DynamicSystem {
     fn run(&mut self, world: &World, dt: f32) {
         // As a typed `Query` parameter does: tick 0 is one no world uses, so it means "has not run",
         // which takes the window the schedule opened.
-        let ref_tick = if self.last_run == 0 { world.change_ref_tick } else { self.last_run };
+        let ref_tick = if self.last_run == 0 {
+            world.change_ref_tick
+        } else {
+            self.last_run
+        };
         self.last_run = world.tick;
-        let mut queries = DynamicQueries { world, queries: &self.queries, ref_tick };
+        let mut queries = DynamicQueries {
+            world,
+            queries: &self.queries,
+            ref_tick,
+        };
         (self.body)(&mut queries, dt);
     }
 

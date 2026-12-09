@@ -25,8 +25,12 @@ use gizmo::physics::world::PhysicsWorld;
 use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{MeshData, Text, TextAlign, TextAnchor};
-use gizmo::simple::{set_text, sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
-use gizmo::ui::{BackgroundColor, NodeBundle, PositionType, Style, UiPlugin, UiRect, Val, VirtualButton};
+use gizmo::simple::{
+    set_text, sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
+use gizmo::ui::{
+    BackgroundColor, NodeBundle, PositionType, Style, UiPlugin, UiRect, Val, VirtualButton,
+};
 
 /// Masanın yarı genişliği (x) ve yarı boyu (z); oyuncu +z tarafında.
 const HALF_W: f32 = 0.6;
@@ -55,20 +59,65 @@ fn gravity() -> Vec3 {
 
 fn spawn_table(world: &mut World, visual: bool) {
     world.insert_resource(PhysicsWorld::new().with_gravity(gravity()));
-    let felt = PhysicsMaterial { static_friction: 0.2, dynamic_friction: 0.15, restitution: 0.2, ..Default::default() };
-    let rail = PhysicsMaterial { static_friction: 0.1, dynamic_friction: 0.1, restitution: 0.6, ..Default::default() };
-    let mut walls = vec![(Vec3::new(0.0, -0.05, 0.0), Vec3::new(HALF_W, 0.05, HALF_L), felt, "#1B4F72")];
+    let felt = PhysicsMaterial {
+        static_friction: 0.2,
+        dynamic_friction: 0.15,
+        restitution: 0.2,
+        ..Default::default()
+    };
+    let rail = PhysicsMaterial {
+        static_friction: 0.1,
+        dynamic_friction: 0.1,
+        restitution: 0.6,
+        ..Default::default()
+    };
+    let mut walls = vec![(
+        Vec3::new(0.0, -0.05, 0.0),
+        Vec3::new(HALF_W, 0.05, HALF_L),
+        felt,
+        "#1B4F72",
+    )];
     let h = 0.08;
     // Kenarlar; alttaki kenar ortada açık (boşluk paletlerin arasında).
-    walls.push((Vec3::new(-HALF_W - WALL, h, 0.0), Vec3::new(WALL, h, HALF_L), rail, "#D4AC0D"));
-    walls.push((Vec3::new(HALF_W + WALL, h, 0.0), Vec3::new(WALL, h, HALF_L), rail, "#D4AC0D"));
-    walls.push((Vec3::new(0.0, h, -HALF_L - WALL), Vec3::new(HALF_W + 2.0 * WALL, h, WALL), rail, "#D4AC0D"));
+    walls.push((
+        Vec3::new(-HALF_W - WALL, h, 0.0),
+        Vec3::new(WALL, h, HALF_L),
+        rail,
+        "#D4AC0D",
+    ));
+    walls.push((
+        Vec3::new(HALF_W + WALL, h, 0.0),
+        Vec3::new(WALL, h, HALF_L),
+        rail,
+        "#D4AC0D",
+    ));
+    walls.push((
+        Vec3::new(0.0, h, -HALF_L - WALL),
+        Vec3::new(HALF_W + 2.0 * WALL, h, WALL),
+        rail,
+        "#D4AC0D",
+    ));
     // Atış kanalını ayıran iç duvar, ve paletlere giden eğik kılavuzlar.
-    walls.push((Vec3::new(LANE_X - 0.08, h, 0.35), Vec3::new(0.01, h, 0.75), rail, "#D4AC0D"));
+    walls.push((
+        Vec3::new(LANE_X - 0.08, h, 0.35),
+        Vec3::new(0.01, h, 0.75),
+        rail,
+        "#D4AC0D",
+    ));
     // Kanalın dibi: atılmayı bekleyen top burada durur.
-    walls.push((Vec3::new((LANE_X - 0.07 + HALF_W) * 0.5, h, HALF_L + WALL), Vec3::new((HALF_W - LANE_X + 0.07) * 0.5, h, WALL), rail, "#D4AC0D"));
+    walls.push((
+        Vec3::new((LANE_X - 0.07 + HALF_W) * 0.5, h, HALF_L + WALL),
+        Vec3::new((HALF_W - LANE_X + 0.07) * 0.5, h, WALL),
+        rail,
+        "#D4AC0D",
+    ));
     for (c, half, mat, colour) in walls {
-        let id = world.spawn_bundle((Transform::new(c), RigidBody::new_static(), Velocity::default(), Collider::box_collider(half).with_material(mat)));
+        let id = world.spawn_bundle((
+            Transform::new(c),
+            RigidBody::new_static(),
+            Velocity::default(),
+            Collider::box_collider(half).with_material(mat),
+        ));
         if visual {
             add_visual(world, id, MeshSource("standard_cube".into()), half, colour);
         }
@@ -76,35 +125,63 @@ fn spawn_table(world: &mut World, visual: bool) {
     let corner = 0.3;
     let slants = [
         // Paletin menteşesinden kenara uzanan eğik kılavuzlar.
-        (Vec3::new(-HALF_W, h, FLIPPER_Z - 0.18), Vec3::new(-(FLIPPER_X + 0.02), h, FLIPPER_Z - 0.02)),
-        (Vec3::new(LANE_X - 0.09, h, FLIPPER_Z - 0.18), Vec3::new(FLIPPER_X + 0.02, h, FLIPPER_Z - 0.02)),
+        (
+            Vec3::new(-HALF_W, h, FLIPPER_Z - 0.18),
+            Vec3::new(-(FLIPPER_X + 0.02), h, FLIPPER_Z - 0.02),
+        ),
+        (
+            Vec3::new(LANE_X - 0.09, h, FLIPPER_Z - 0.18),
+            Vec3::new(FLIPPER_X + 0.02, h, FLIPPER_Z - 0.02),
+        ),
         // Üst köşeler: kanaldan çıkan topu masanın içine çevirir.
-        (Vec3::new(HALF_W, h, -HALF_L + corner), Vec3::new(HALF_W - corner, h, -HALF_L)),
-        (Vec3::new(-HALF_W, h, -HALF_L + corner), Vec3::new(-HALF_W + corner, h, -HALF_L)),
+        (
+            Vec3::new(HALF_W, h, -HALF_L + corner),
+            Vec3::new(HALF_W - corner, h, -HALF_L),
+        ),
+        (
+            Vec3::new(-HALF_W, h, -HALF_L + corner),
+            Vec3::new(-HALF_W + corner, h, -HALF_L),
+        ),
     ];
     for (from, to) in slants {
         let mid = (from + to) * 0.5;
         let along = to - from;
         let half = Vec3::new(0.012, h, along.length() * 0.5);
         let rot = Quat::from_rotation_y(along.x.atan2(along.z));
-        let id = world
-            .spawn_bundle((Transform::new(mid).with_rotation(rot), RigidBody::new_static(), Velocity::default(), Collider::box_collider(half).with_material(rail)))
-            ;
+        let id = world.spawn_bundle((
+            Transform::new(mid).with_rotation(rot),
+            RigidBody::new_static(),
+            Velocity::default(),
+            Collider::box_collider(half).with_material(rail),
+        ));
         if visual {
-            add_visual(world, id, MeshSource("standard_cube".into()), half, "#D4AC0D");
+            add_visual(
+                world,
+                id,
+                MeshSource("standard_cube".into()),
+                half,
+                "#D4AC0D",
+            );
         }
     }
     for &(x, z) in &BUMPERS {
-        let id = world
-            .spawn_bundle((
-                Transform::new(Vec3::new(x, 0.08, z)),
-                RigidBody::new_static(),
-                Velocity::default(),
-                Collider::cylinder(BUMPER_R, 0.08).with_material(PhysicsMaterial { restitution: 0.9, ..Default::default() }),
-            ))
-            ;
+        let id = world.spawn_bundle((
+            Transform::new(Vec3::new(x, 0.08, z)),
+            RigidBody::new_static(),
+            Velocity::default(),
+            Collider::cylinder(BUMPER_R, 0.08).with_material(PhysicsMaterial {
+                restitution: 0.9,
+                ..Default::default()
+            }),
+        ));
         if visual {
-            add_visual(world, id, MeshSource("cylinder".into()), Vec3::new(BUMPER_R, 0.08, BUMPER_R), "#E74C3C");
+            add_visual(
+                world,
+                id,
+                MeshSource("cylinder".into()),
+                Vec3::new(BUMPER_R, 0.08, BUMPER_R),
+                "#E74C3C",
+            );
         }
     }
 }
@@ -113,7 +190,10 @@ fn add_visual(world: &mut World, id: Entity, mesh: MeshSource, scale: Vec3, colo
     if let Some(e) = world.live(id) {
         world.add_component(e, GlobalTransform::default());
         world.add_component(e, mesh);
-        world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex(colour).to_vec4(), 0.5, 0.2));
+        world.add_component(
+            e,
+            MaterialDesc::new().with_pbr(Color::srgb_hex(colour).to_vec4(), 0.5, 0.2),
+        );
         world.add_component(e, MeshRenderer::new());
         if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(id) {
             t.scale = scale;
@@ -136,17 +216,24 @@ fn spawn_flippers(world: &mut World, visual: bool) -> [Entity; 2] {
     for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
         let (pos, rot) = flipper_pose(side, FLIPPER_DOWN);
         let half = Vec3::new(0.025, 0.035, FLIPPER_LEN * 0.5);
-        let id = world
-            .spawn_bundle((
-                Transform::new(pos).with_rotation(rot),
-                RigidBody::new_kinematic(),
-                Velocity::default(),
-                Collider::box_collider(half).with_material(PhysicsMaterial { restitution: 0.3, ..Default::default() }),
-                KinematicTarget::new(pos, rot),
-            ))
-            ;
+        let id = world.spawn_bundle((
+            Transform::new(pos).with_rotation(rot),
+            RigidBody::new_kinematic(),
+            Velocity::default(),
+            Collider::box_collider(half).with_material(PhysicsMaterial {
+                restitution: 0.3,
+                ..Default::default()
+            }),
+            KinematicTarget::new(pos, rot),
+        ));
         if visual {
-            add_visual(world, id, MeshSource("standard_cube".into()), half, "#ECF0F1");
+            add_visual(
+                world,
+                id,
+                MeshSource("standard_cube".into()),
+                half,
+                "#ECF0F1",
+            );
         }
         out[k] = id;
     }
@@ -154,16 +241,27 @@ fn spawn_flippers(world: &mut World, visual: bool) -> [Entity; 2] {
 }
 
 fn spawn_ball(world: &mut World, visual: bool) -> Entity {
-    let col = Collider::sphere(BALL).with_material(PhysicsMaterial { restitution: 0.3, ..Default::default() });
+    let col = Collider::sphere(BALL).with_material(PhysicsMaterial {
+        restitution: 0.3,
+        ..Default::default()
+    });
     let mut rb = RigidBody::new(0.08, true);
     rb.ccd_enabled = true;
     rb.update_inertia_from_collider(&col);
-    let id = world.spawn_bundle((Transform::new(Vec3::new(LANE_X, BALL, HALF_L - 0.15)), rb, Velocity::default(), col));
+    let id = world.spawn_bundle((
+        Transform::new(Vec3::new(LANE_X, BALL, HALF_L - 0.15)),
+        rb,
+        Velocity::default(),
+        col,
+    ));
     if visual {
         if let Some(e) = world.live(id) {
             world.add_component(e, GlobalTransform::default());
             world.add_component(e, MeshData::sphere(BALL, 10, 14));
-            world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex("#BDC3C7").to_vec4(), 0.15, 1.0));
+            world.add_component(
+                e,
+                MaterialDesc::new().with_pbr(Color::srgb_hex("#BDC3C7").to_vec4(), 0.15, 1.0),
+            );
             world.add_component(e, MeshRenderer::new());
         }
     }
@@ -172,8 +270,16 @@ fn spawn_ball(world: &mut World, visual: bool) -> Entity {
 
 fn ball_state(world: &World, ball: Entity) -> (Vec3, Vec3) {
     (
-        world.query::<&Transform>().get(ball).map(|t| t.position).unwrap_or(Vec3::ZERO),
-        world.query::<&Velocity>().get(ball).map(|v| v.linear).unwrap_or(Vec3::ZERO),
+        world
+            .query::<&Transform>()
+            .get(ball)
+            .map(|t| t.position)
+            .unwrap_or(Vec3::ZERO),
+        world
+            .query::<&Velocity>()
+            .get(ball)
+            .map(|v| v.linear)
+            .unwrap_or(Vec3::ZERO),
     )
 }
 
@@ -203,7 +309,17 @@ impl Table {
         spawn_table(world, visual);
         let flippers = spawn_flippers(world, visual);
         let ball = spawn_ball(world, visual);
-        Self { physics: FixedPhysics::new(120), flippers, angles: [FLIPPER_DOWN; 2], ball, in_lane: true, score: 0, hits: 0, drains: 0, escaped: false }
+        Self {
+            physics: FixedPhysics::new(120),
+            flippers,
+            angles: [FLIPPER_DOWN; 2],
+            ball,
+            in_lane: true,
+            score: 0,
+            hits: 0,
+            drains: 0,
+            escaped: false,
+        }
     }
 
     /// Bir kare: paletler `up`'a göre döner, fizik ilerler, tamponlar tekmeler, düşen top yenilenir.
@@ -214,7 +330,10 @@ impl Table {
             *a += (want - *a).clamp(-FLIPPER_SPEED * dt, FLIPPER_SPEED * dt);
             let side = if k == 0 { -1.0 } else { 1.0 };
             let (pos, rot) = flipper_pose(side, *a);
-            if let Some(mut t) = world.query_mut::<&mut KinematicTarget>().get_mut(self.flippers[k]) {
+            if let Some(mut t) = world
+                .query_mut::<&mut KinematicTarget>()
+                .get_mut(self.flippers[k])
+            {
                 *t = KinematicTarget::new(pos, rot);
             }
         }
@@ -280,7 +399,10 @@ impl Autopilot {
     fn press(&mut self, world: &World, table: &Table, dt: f32) -> ([bool; 2], bool) {
         let (p, v) = ball_state(world, table.ball);
         let near = p.z > FLIPPER_Z - 0.12 && p.z < FLIPPER_Z + 0.08 && v.z > -0.5;
-        let over = [near && p.x < 0.02, near && p.x > -0.02 && p.x < LANE_X - 0.1];
+        let over = [
+            near && p.x < 0.02,
+            near && p.x > -0.02 && p.x < LANE_X - 0.1,
+        ];
         let mut up = [false; 2];
         for k in 0..2 {
             self.timer[k] -= dt;
@@ -360,7 +482,8 @@ fn setup(world: &mut World, font: gizmo::renderer::text::FontId) -> Game {
     // yöne (−z) 63° iniyordu; her gölge kendi cisminin arkasına düştü ve cisim onu kameradan sakladı —
     // 16 cm'lik bir tamponun 8 cm'lik gölgesi, tamponun kapattığı 14 cm'nin içinde kalıyordu.
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.95)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.95)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 2.4, LightRole::Sun),
     ));
@@ -374,14 +497,29 @@ fn setup(world: &mut World, font: gizmo::renderer::text::FontId) -> Game {
         primary: true,
         ..Default::default()
     });
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-    let banner = world
-        .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
     let touch = spawn_touch_buttons(world);
-    Game { table, balls_left: BALLS, auto: Autopilot::default(), hud, banner, touch, touched: false }
+    Game {
+        table,
+        balls_left: BALLS,
+        auto: Autopilot::default(),
+        hud,
+        banner,
+        touch,
+        touched: false,
+    }
 }
 
 /// Dokunmatik paletler, pencere açmadan: ekranın sol yarısına inen bir parmak sol paleti kaldırıyor,
@@ -392,7 +530,12 @@ fn touch_test() -> bool {
     let mut run = HeadlessFrames::new(World::new()).add_plugin(UiPlugin);
     let game = setup(&mut run.world, HeadlessFrames::font());
     run.world.insert_resource(game);
-    let angles = |run: &HeadlessFrames| run.world.get_resource::<Game>().map(|g| g.table.angles).unwrap_or_default();
+    let angles = |run: &HeadlessFrames| {
+        run.world
+            .get_resource::<Game>()
+            .map(|g| g.table.angles)
+            .unwrap_or_default()
+    };
     let frames = |run: &mut HeadlessFrames, n: usize| {
         for _ in 0..n {
             run.frame(1.0 / 60.0, update);
@@ -401,10 +544,12 @@ fn touch_test() -> bool {
     frames(&mut run, 5);
     let size = gizmo::core::window::WindowInfo::default();
     // Bu ilk dokunuş: palet hemen kalkmalı.
-    run.input.on_touch(1, TouchPhase::Started, size.width * 0.25, size.height * 0.6);
+    run.input
+        .on_touch(1, TouchPhase::Started, size.width * 0.25, size.height * 0.6);
     frames(&mut run, 20);
     let held = angles(&run);
-    run.input.on_touch(1, TouchPhase::Ended, size.width * 0.25, size.height * 0.6);
+    run.input
+        .on_touch(1, TouchPhase::Ended, size.width * 0.25, size.height * 0.6);
     frames(&mut run, 20);
     let released = angles(&run);
     let up = |a: f32| (a - FLIPPER_UP).abs() < 0.01;
@@ -427,7 +572,12 @@ fn spawn_touch_buttons(world: &mut World) -> [Entity; 2] {
         let e = world.spawn_bundle(NodeBundle {
             style: Style {
                 position_type: PositionType::Absolute,
-                inset: UiRect { left, right, top: Val::Percent(0.0), bottom: Val::Percent(0.0) },
+                inset: UiRect {
+                    left,
+                    right,
+                    top: Val::Percent(0.0),
+                    bottom: Val::Percent(0.0),
+                },
                 width: Val::Percent(50.0),
                 ..Default::default()
             },
@@ -437,11 +587,16 @@ fn spawn_touch_buttons(world: &mut World) -> [Entity; 2] {
         world.add_component(e, VirtualButton::default());
         e
     };
-    [half(Val::Percent(0.0), Val::Auto), half(Val::Auto, Val::Percent(0.0))]
+    [
+        half(Val::Percent(0.0), Val::Auto),
+        half(Val::Auto, Val::Percent(0.0)),
+    ]
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.03);
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         game.balls_left = BALLS;
@@ -459,7 +614,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     // Dokunmatik paletler: basılı mı, bu karede mi basıldı.
     let touch: [(bool, bool); 2] = {
         let buttons = world.query::<&VirtualButton>();
-        game.touch.map(|id| buttons.get(id).map_or((false, false), |b| (b.is_pressed(), b.just_pressed())))
+        game.touch.map(|id| {
+            buttons
+                .get(id)
+                .map_or((false, false), |b| (b.is_pressed(), b.just_pressed()))
+        })
     };
     let tapped = touch.iter().any(|t| t.1);
     let (up, fire) = if std::env::var_os("PINBOL_OTO").is_some() {
@@ -468,8 +627,12 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     } else {
         (
             [
-                input.is_key_pressed(KeyCode::KeyA as u32) || input.is_key_pressed(KeyCode::ArrowLeft as u32) || touch[0].0,
-                input.is_key_pressed(KeyCode::KeyD as u32) || input.is_key_pressed(KeyCode::ArrowRight as u32) || touch[1].0,
+                input.is_key_pressed(KeyCode::KeyA as u32)
+                    || input.is_key_pressed(KeyCode::ArrowLeft as u32)
+                    || touch[0].0,
+                input.is_key_pressed(KeyCode::KeyD as u32)
+                    || input.is_key_pressed(KeyCode::ArrowRight as u32)
+                    || touch[1].0,
             ],
             input.is_key_just_pressed(KeyCode::Space as u32) || tapped,
         )
@@ -492,11 +655,23 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         &format!(
             "puan {}   top {left}\n{}{}",
             game.table.score,
-            if game.touched { "sol / sağ yarı: paletler, dokun: at" } else { "A/D: paletler   Space: at   R: baştan" },
-            if game.table.in_lane { "  (top kanalda)" } else { "" }
+            if game.touched {
+                "sol / sağ yarı: paletler, dokun: at"
+            } else {
+                "A/D: paletler   Space: at   R: baştan"
+            },
+            if game.table.in_lane {
+                "  (top kanalda)"
+            } else {
+                ""
+            }
         ),
     );
-    let banner = if over { format!("Oyun bitti: {} puan\nR ile yeniden", game.table.score) } else { String::new() };
+    let banner = if over {
+        format!("Oyun bitti: {} puan\nR ile yeniden", game.table.score)
+    } else {
+        String::new()
+    };
     set_text(world, game.banner, &banner);
     world.insert_resource(game);
 }

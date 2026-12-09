@@ -196,8 +196,11 @@ fn main() {
                 spawned.push((entity, mass, velocity));
             }
             let total_mass: f32 = spawned.iter().map(|(_, m, _)| *m).sum();
-            let drift: Vec3 =
-                spawned.iter().map(|(_, m, v)| *v * *m).fold(Vec3::ZERO, |a, b| a + b) / total_mass;
+            let drift: Vec3 = spawned
+                .iter()
+                .map(|(_, m, v)| *v * *m)
+                .fold(Vec3::ZERO, |a, b| a + b)
+                / total_mass;
             for (entity, mass, velocity) in &spawned {
                 scene.world.add_component(
                     *entity,
@@ -242,11 +245,18 @@ fn main() {
                     gizmo::egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.set_min_width(460.0);
                         ui.heading("Her ikiliyi gezmek");
-                        ui.label(format!("{} cisim · {} çift", c.bodies, c.bodies * (c.bodies - 1) / 2));
+                        ui.label(format!(
+                            "{} cisim · {} çift",
+                            c.bodies,
+                            c.bodies * (c.bodies - 1) / 2
+                        ));
                         ui.separator();
                         ui.label(format!("toplam momentum: {:.6}", c.momentum));
                         ui.label(format!("  başlangıçta   : {:.6}", c.initial_momentum));
-                        ui.label(format!("kinetik enerji : {:.3} (korunmaz, potansiyele döner)", c.kinetic));
+                        ui.label(format!(
+                            "kinetik enerji : {:.3} (korunmaz, potansiyele döner)",
+                            c.kinetic
+                        ));
                         ui.separator();
                         ui.label("motorda iter_combinations YOK, ve ödünç alma kuralı");
                         ui.label("yüzünden tek geçişte elle yazmak da mümkün değil:");
@@ -365,7 +375,11 @@ fn gravity_one_pass(
     }
 }
 
-fn gravity(mut bodies: Query<(&mut Transform, &mut Body)>, mut report: ResMut<Conservation>, time: Res<Time>) {
+fn gravity(
+    mut bodies: Query<(&mut Transform, &mut Body)>,
+    mut report: ResMut<Conservation>,
+    time: Res<Time>,
+) {
     let _ = time;
 
     // 1. geçiş: durumu topla.

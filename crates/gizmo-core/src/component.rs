@@ -419,7 +419,17 @@ pub struct MaterialSource {
     pub texture_source: Option<String>,
 }
 
-impl_component!(Parent, Children, EntityName, IsHidden, EditorOnly, PrefabRequest, IsDeleted, MeshSource, MaterialSource);
+impl_component!(
+    Parent,
+    Children,
+    EntityName,
+    IsHidden,
+    EditorOnly,
+    PrefabRequest,
+    IsDeleted,
+    MeshSource,
+    MaterialSource
+);
 
 // ============================================================
 //  Bundle Trait
@@ -484,7 +494,12 @@ pub trait Bundle {
     /// [`World::add_bundle`](crate::world::World::add_bundle) discharges the
     /// obligation by dropping the live rows itself first, which it can do because it knows —
     /// before the migration — which of the bundle's components the entity already carried.
-    unsafe fn write_to_archetype(self, arch: &mut crate::archetype::Archetype, _row: usize, tick: u32);
+    unsafe fn write_to_archetype(
+        self,
+        arch: &mut crate::archetype::Archetype,
+        _row: usize,
+        tick: u32,
+    );
     /// Attaches the bundle to an entity that already exists, component by component, through
     /// `World::add_component`.
     ///
@@ -497,7 +512,11 @@ pub trait Bundle {
     /// The default body does nothing at all. It exists so that a bundle which only supports the
     /// archetype fast path still compiles; an implementor who forgets to override it gets an
     /// entity with none of the components and no error.
-    fn apply(self, _world: &mut crate::world::World, _entity: crate::entity::Entity) where Self: Sized {}
+    fn apply(self, _world: &mut crate::world::World, _entity: crate::entity::Entity)
+    where
+        Self: Sized,
+    {
+    }
 }
 
 /// A bundle with one extra component appended, as produced by [`BundleExt::with`].
@@ -538,9 +557,16 @@ impl<B: Bundle, C: Component> Bundle for DynamicBundle<B, C> {
         infos
     }
 
-    unsafe fn write_to_archetype(self, arch: &mut crate::archetype::Archetype, row: usize, tick: u32) {
+    unsafe fn write_to_archetype(
+        self,
+        arch: &mut crate::archetype::Archetype,
+        row: usize,
+        tick: u32,
+    ) {
         self.bundle.write_to_archetype(arch, row, tick);
-        let col = arch.get_column_mut(crate::component_key::ComponentKey::of::<C>()).unwrap();
+        let col = arch
+            .get_column_mut(crate::component_key::ComponentKey::of::<C>())
+            .unwrap();
         if col.len() <= row {
             col.push_raw(&self.component as *const _ as *const u8, tick);
             std::mem::forget(self.component);
@@ -580,7 +606,10 @@ pub trait BundleExt: Bundle + Sized {
     /// type the bundle already carries produces a bundle listing that type twice rather than
     /// substituting the earlier one.
     fn with<C: Component>(self, component: C) -> DynamicBundle<Self, C> {
-        DynamicBundle { bundle: self, component }
+        DynamicBundle {
+            bundle: self,
+            component,
+        }
     }
 }
 
@@ -595,10 +624,17 @@ impl<T: Component> Bundle for T {
         world.add_component(entity, self);
     }
 
-    unsafe fn write_to_archetype(self, arch: &mut crate::archetype::Archetype, row: usize, tick: u32) {
-        let col = arch.get_column_mut(crate::component_key::ComponentKey::of::<T>()).unwrap_or_else(|| {
-            panic!(
-                "Component column for `{}` missing in Archetype. Two ways to get here, and \
+    unsafe fn write_to_archetype(
+        self,
+        arch: &mut crate::archetype::Archetype,
+        row: usize,
+        tick: u32,
+    ) {
+        let col = arch
+            .get_column_mut(crate::component_key::ComponentKey::of::<T>())
+            .unwrap_or_else(|| {
+                panic!(
+                    "Component column for `{}` missing in Archetype. Two ways to get here, and \
                  the first version of this message named only one. (1) STORAGE: the bundle \
                  fast-path only reaches Table-storage components, so a SparseSet one must be \
                  routed via World::add_component — `spawn_batch` falls back for sparse bundles, \
@@ -609,9 +645,9 @@ impl<T: Component> Bundle for T {
                  entity — an `on_add` that removes the component it was just given migrates it \
                  — so the discovered archetype was a different one. That was live until \
                  2026-08-31 and is guarded there now; this arm is what it looked like.",
-                std::any::type_name::<T>()
-            )
-        });
+                    std::any::type_name::<T>()
+                )
+            });
         if col.len() <= row {
             col.push_raw(&self as *const _ as *const u8, tick);
             std::mem::forget(self);
@@ -673,7 +709,6 @@ impl_bundle_tuple!(A, B, C, D, E, F, G, H, I, J, K, L, M);
 impl_bundle_tuple!(A, B, C, D, E, F, G, H, I, J, K, L, M, N);
 impl_bundle_tuple!(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O);
 impl_bundle_tuple!(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P);
-
 
 #[cfg(test)]
 mod editor_only_tests {
@@ -738,7 +773,11 @@ mod editor_only_tests {
         let mut sources = Vec::new();
         collect_rs(&workspace.join("crates"), &mut sources);
         collect_rs(&workspace.join("demo"), &mut sources);
-        assert!(sources.len() > 100, "source walk found only {} files", sources.len());
+        assert!(
+            sources.len() > 100,
+            "source walk found only {} files",
+            sources.len()
+        );
 
         let this_file = std::path::Path::new(file!()).file_name().unwrap();
         let mut offenders = Vec::new();
@@ -759,7 +798,9 @@ mod editor_only_tests {
                 if t.starts_with("//") || t.starts_with("///") {
                     continue;
                 }
-                if line.contains("starts_with(\"Editor \")") || line.contains("== \"Highlight Box\"") {
+                if line.contains("starts_with(\"Editor \")")
+                    || line.contains("== \"Highlight Box\"")
+                {
                     offenders.push(format!("{}:{}", path.display(), i + 1));
                 }
             }
@@ -773,7 +814,9 @@ mod editor_only_tests {
     }
 
     fn collect_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {

@@ -152,7 +152,10 @@ fn a_pad_without_force_feedback_swallows_the_request_instead_of_queueing_it() {
 
     // No pad at all is the strictest version of "nothing to shake".
     input.rumble_pad(gizmo_core::input::GamepadId::new(99), 1.0, 1.0, 1.0);
-    assert!(input.has_rumble_requests(), "premise: the request was queued");
+    assert!(
+        input.has_rumble_requests(),
+        "premise: the request was queued"
+    );
     backend.apply_rumble(&mut input);
     assert!(
         !input.has_rumble_requests(),
@@ -161,7 +164,10 @@ fn a_pad_without_force_feedback_swallows_the_request_instead_of_queueing_it() {
     );
 }
 /// Reads lines until an `effect:` arrives, or the timeout expires.
-fn next_effect(lines: &mut Box<dyn Iterator<Item = String>>, timeout: Duration) -> Option<Uploaded> {
+fn next_effect(
+    lines: &mut Box<dyn Iterator<Item = String>>,
+    timeout: Duration,
+) -> Option<Uploaded> {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
         let line = lines.next()?;

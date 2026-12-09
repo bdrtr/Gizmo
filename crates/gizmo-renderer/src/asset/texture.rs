@@ -71,8 +71,15 @@ impl super::AssetManager {
             });
         }
 
-        let (view, mip_level_count) =
-            Self::upload_rgba_texture(device, queue, cache_key, rgba, width, height, wgpu::TextureFormat::Rgba8UnormSrgb);
+        let (view, mip_level_count) = Self::upload_rgba_texture(
+            device,
+            queue,
+            cache_key,
+            rgba,
+            width,
+            height,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        );
         let sampler = crate::texture_quality::material_sampler(
             device,
             "linear_repeat_sampler",
@@ -85,7 +92,8 @@ impl super::AssetManager {
         let bg = self
             .assemble_single_texture_bind_group(device, queue, layout, &view, &sampler, cache_key);
         self.texture_cache.insert(cache_key.to_string(), bg.clone());
-        self.base_colour_views.insert(cache_key.to_string(), Arc::new(view));
+        self.base_colour_views
+            .insert(cache_key.to_string(), Arc::new(view));
         Ok(bg)
     }
 
@@ -114,14 +122,34 @@ impl super::AssetManager {
         height: u32,
     ) -> Result<bool, AssetError> {
         if width == 0 || height == 0 {
-            return Err(AssetError::ZeroDimensionTexture { cache_key: key.to_string(), width, height });
+            return Err(AssetError::ZeroDimensionTexture {
+                cache_key: key.to_string(),
+                width,
+                height,
+            });
         }
-        let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+        let expected = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
         if rgba.len() != expected {
-            return Err(AssetError::RgbaSizeMismatch { cache_key: key.to_string(), got: rgba.len(), expected, width, height });
+            return Err(AssetError::RgbaSizeMismatch {
+                cache_key: key.to_string(),
+                got: rgba.len(),
+                expected,
+                width,
+                height,
+            });
         }
-        let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
-        let rows = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * width), rows_per_image: Some(height) };
+        let extent = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let rows = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4 * width),
+            rows_per_image: Some(height),
+        };
         if let Some((texture, w, h)) = self.data_textures.get(key) {
             if (*w, *h) == (width, height) {
                 queue.write_texture(texture.as_image_copy(), rgba, rows, extent);
@@ -149,16 +177,19 @@ impl super::AssetManager {
             wgpu::FilterMode::Linear,
             false,
         );
-        let bg = self.assemble_single_texture_bind_group(device, queue, layout, &view, &sampler, key);
+        let bg =
+            self.assemble_single_texture_bind_group(device, queue, layout, &view, &sampler, key);
         let view = Arc::new(view);
         self.texture_cache.insert(key.to_string(), bg);
         self.base_colour_views.insert(key.to_string(), view.clone());
-        self.view_cache.insert((key.to_string(), true), view.clone());
+        self.view_cache
+            .insert((key.to_string(), true), view.clone());
         self.view_cache.insert((key.to_string(), false), view);
         // (a material over the old texture with other maps is made again)
         let named = format!("{key:?}");
         self.material_cache.retain(|k, _| !k.contains(&named));
-        self.data_textures.insert(key.to_string(), (texture, width, height));
+        self.data_textures
+            .insert(key.to_string(), (texture, width, height));
         Ok(true)
     }
 
@@ -173,14 +204,32 @@ impl super::AssetManager {
         height: u32,
         format: wgpu::TextureFormat,
     ) -> (wgpu::TextureView, u32) {
-        let (texture, mip_level_count) =
-            Self::upload_rgba_mipped(device, queue, label, rgba, width, height, format, crate::texture_quality::MIPPED_TEXTURE_USAGE);
-        (texture.create_view(&wgpu::TextureViewDescriptor::default()), mip_level_count)
+        let (texture, mip_level_count) = Self::upload_rgba_mipped(
+            device,
+            queue,
+            label,
+            rgba,
+            width,
+            height,
+            format,
+            crate::texture_quality::MIPPED_TEXTURE_USAGE,
+        );
+        (
+            texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            mip_level_count,
+        )
     }
 
     /// [`Self::upload_rgba_texture`] for a test: `rgba` uploaded and mipmapped as a material texture is.
     #[cfg(test)]
-    pub(crate) fn upload_rgba_texture_for_tests(device: &wgpu::Device, queue: &wgpu::Queue, rgba: &[u8], width: u32, height: u32, format: wgpu::TextureFormat) -> (wgpu::TextureView, u32) {
+    pub(crate) fn upload_rgba_texture_for_tests(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> (wgpu::TextureView, u32) {
         Self::upload_rgba_texture(device, queue, "test", rgba, width, height, format)
     }
 
@@ -234,8 +283,12 @@ impl super::AssetManager {
         );
 
         if mip_level_count > 1 {
-            crate::texture_quality::MipmapBlitter::new(device, format)
-                .generate(device, queue, &texture, mip_level_count);
+            crate::texture_quality::MipmapBlitter::new(device, format).generate(
+                device,
+                queue,
+                &texture,
+                mip_level_count,
+            );
         }
 
         (texture, mip_level_count)
@@ -266,11 +319,11 @@ impl super::AssetManager {
             }
             let white = self.create_white_texture(device, queue, layout);
             self.load_gltf_scene(device, queue, layout, white, file)?;
-            return self
-                .view_cache
-                .get(&key)
-                .cloned()
-                .ok_or_else(|| AssetError::GltfImageMissing { key: path_or_uuid.to_string() });
+            return self.view_cache.get(&key).cloned().ok_or_else(|| {
+                AssetError::GltfImageMissing {
+                    key: path_or_uuid.to_string(),
+                }
+            });
         }
         if self.data_textures.contains_key(path_or_uuid) {
             if let Some(view) = self.view_cache.get(&(path_or_uuid.to_string(), srgb)) {
@@ -283,10 +336,19 @@ impl super::AssetManager {
         }
         let (rgba, width, height) = self.decode_texture_rgba(&resolved_path)?;
         if width == 0 || height == 0 {
-            return Err(AssetError::ZeroDimensionTexture { cache_key, width, height });
+            return Err(AssetError::ZeroDimensionTexture {
+                cache_key,
+                width,
+                height,
+            });
         }
-        let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
-        let (view, _) = Self::upload_rgba_texture(device, queue, &cache_key, &rgba, width, height, format);
+        let format = if srgb {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        };
+        let (view, _) =
+            Self::upload_rgba_texture(device, queue, &cache_key, &rgba, width, height, format);
         let view = Arc::new(view);
         self.view_cache.insert((cache_key, srgb), view.clone());
         Ok(view)
@@ -309,8 +371,8 @@ impl super::AssetManager {
     ) -> Arc<wgpu::BindGroup> {
         // The shared default buffer is `MaterialParams::default()`: strengths that ask for nothing
         // else need no buffer of their own.
-        let params_neutral =
-            bytemuck::bytes_of(&maps.params()) == bytemuck::bytes_of(&crate::gpu_types::MaterialParams::default());
+        let params_neutral = bytemuck::bytes_of(&maps.params())
+            == bytemuck::bytes_of(&crate::gpu_types::MaterialParams::default());
         // A glTF image has no single-texture bind group of its own: it goes through the builder.
         let gltf_base = base.is_some_and(|b| super::loaders::split_gltf_image_key(b).is_some());
         if maps.is_empty() && params_neutral && maps.default_sampling() && !gltf_base {
@@ -327,7 +389,10 @@ impl super::AssetManager {
         if let Some(cached) = self.material_cache.get(&key) {
             return cached.clone();
         }
-        let mut view = |path: &Option<String>, srgb: bool, slot: &str| -> Option<Arc<wgpu::TextureView>> {
+        let mut view = |path: &Option<String>,
+                        srgb: bool,
+                        slot: &str|
+         -> Option<Arc<wgpu::TextureView>> {
             let path = path.as_deref()?;
             self.load_texture_view(device, queue, layout, path, srgb)
                 .map_err(|error| tracing::warn!(path, slot, %error, "[Material] map would not load; drawing the neutral one"))
@@ -342,7 +407,11 @@ impl super::AssetManager {
         let lightmap = view(&maps.lightmap, false, "lightmap");
         // The surface's own textures, one array (`material_pack`). A texture that does not load is
         // white in its layer, so the others keep their places.
-        let surface_layers: Vec<Option<Arc<wgpu::TextureView>>> = maps.surface.iter().map(|p| view(&Some(p.clone()), true, "surface")).collect();
+        let surface_layers: Vec<Option<Arc<wgpu::TextureView>>> = maps
+            .surface
+            .iter()
+            .map(|p| view(&Some(p.clone()), true, "surface"))
+            .collect();
         let params = {
             use wgpu::util::DeviceExt;
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -364,7 +433,9 @@ impl super::AssetManager {
                 true,
             )
         });
-        let mut builder = super::AssetManager::material().params(&params).label("material_maps");
+        let mut builder = super::AssetManager::material()
+            .params(&params)
+            .label("material_maps");
         if let Some(s) = sampler.as_ref() {
             builder = builder.sampler(s);
         }
@@ -388,8 +459,14 @@ impl super::AssetManager {
         }
         let surface = (!surface_layers.is_empty()).then(|| {
             self.ensure_material_defaults(device, queue);
-            let d = self.material_defaults.as_ref().expect("material defaults ensured above");
-            let layers: Vec<&wgpu::TextureView> = surface_layers.iter().map(|l| l.as_deref().unwrap_or(&d.white_view)).collect();
+            let d = self
+                .material_defaults
+                .as_ref()
+                .expect("material defaults ensured above");
+            let layers: Vec<&wgpu::TextureView> = surface_layers
+                .iter()
+                .map(|l| l.as_deref().unwrap_or(&d.white_view))
+                .collect();
             d.packer.layers(device, queue, &layers)
         });
         if let Some(v) = surface.as_ref() {
@@ -403,9 +480,11 @@ impl super::AssetManager {
         // world's copy of it — holds its bind group's `Arc`; one held by the cache alone is drawn by
         // nothing, and a material that comes back to those sources builds it again (the textures
         // themselves stay, in `view_cache`). Swept on a miss only: the cache grows on nothing else.
-        self.material_cache.retain(|_, held| Arc::strong_count(held) > 1);
+        self.material_cache
+            .retain(|_, held| Arc::strong_count(held) > 1);
         let (textures, materials) = (&self.texture_cache, &self.material_cache);
-        self.base_colour_views.retain(|key, _| textures.contains_key(key) || materials.contains_key(key));
+        self.base_colour_views
+            .retain(|key, _| textures.contains_key(key) || materials.contains_key(key));
         if let Some(view) = base_view {
             self.base_colour_views.insert(key.clone(), view);
         }
@@ -437,8 +516,12 @@ impl super::AssetManager {
         // A texture the engine generates is made again, not looked for on disk: its name is what a
         // material built over one is saved with (`texture_source_of`).
         match path_or_uuid {
-            Self::CHECKERBOARD_TEXTURE => return Ok(self.create_checkerboard_texture(device, queue, layout)),
-            Self::UV_DEBUG_TEXTURE => return Ok(self.create_uv_debug_texture(device, queue, layout)),
+            Self::CHECKERBOARD_TEXTURE => {
+                return Ok(self.create_checkerboard_texture(device, queue, layout))
+            }
+            Self::UV_DEBUG_TEXTURE => {
+                return Ok(self.create_uv_debug_texture(device, queue, layout))
+            }
             Self::WHITE_TEXTURE => return Ok(self.create_white_texture(device, queue, layout)),
             _ => {}
         }
@@ -487,7 +570,10 @@ impl super::AssetManager {
     /// Whether `key` names a texture the engine generates rather than a file.
     #[must_use]
     pub fn is_generated_texture_key(key: &str) -> bool {
-        matches!(key, Self::WHITE_TEXTURE | Self::CHECKERBOARD_TEXTURE | Self::UV_DEBUG_TEXTURE)
+        matches!(
+            key,
+            Self::WHITE_TEXTURE | Self::CHECKERBOARD_TEXTURE | Self::UV_DEBUG_TEXTURE
+        )
     }
 
     /// The name a material bind group from this manager's texture cache was made under — a file's
@@ -510,11 +596,21 @@ impl super::AssetManager {
     /// `None` for the white one, which is a material with no texture, and for a bind group this
     /// manager did not make.
     #[must_use]
-    pub fn base_colour_view_of(&self, bind_group: &Arc<wgpu::BindGroup>) -> Option<Arc<wgpu::TextureView>> {
-        fn made<'a>(cache: &'a std::collections::HashMap<String, Arc<wgpu::BindGroup>>, bind_group: &Arc<wgpu::BindGroup>) -> Option<&'a String> {
-            cache.iter().find(|(_, cached)| Arc::ptr_eq(cached, bind_group)).map(|(key, _)| key)
+    pub fn base_colour_view_of(
+        &self,
+        bind_group: &Arc<wgpu::BindGroup>,
+    ) -> Option<Arc<wgpu::TextureView>> {
+        fn made<'a>(
+            cache: &'a std::collections::HashMap<String, Arc<wgpu::BindGroup>>,
+            bind_group: &Arc<wgpu::BindGroup>,
+        ) -> Option<&'a String> {
+            cache
+                .iter()
+                .find(|(_, cached)| Arc::ptr_eq(cached, bind_group))
+                .map(|(key, _)| key)
         }
-        let key = made(&self.texture_cache, bind_group).or_else(|| made(&self.material_cache, bind_group))?;
+        let key = made(&self.texture_cache, bind_group)
+            .or_else(|| made(&self.material_cache, bind_group))?;
         self.base_colour_views.get(key).cloned()
     }
 
@@ -522,7 +618,10 @@ impl super::AssetManager {
     /// decal over a bind group it did not make has no texture the forward-only path can find.
     #[must_use]
     pub fn made(&self, bind_group: &Arc<wgpu::BindGroup>) -> bool {
-        self.texture_cache.values().chain(self.material_cache.values()).any(|cached| Arc::ptr_eq(cached, bind_group))
+        self.texture_cache
+            .values()
+            .chain(self.material_cache.values())
+            .any(|cached| Arc::ptr_eq(cached, bind_group))
     }
 
     /// Return (creating once) a 1×1 opaque-white texture.
@@ -617,8 +716,8 @@ impl super::AssetManager {
         }
 
         let mut palette: [u8; 32] = [
-            255, 102, 159, 255, 255, 159, 102, 255, 236, 255, 102, 255, 121, 255, 102, 255, 102, 255,
-            198, 255, 102, 198, 255, 255, 121, 102, 255, 255, 236, 102, 255, 255,
+            255, 102, 159, 255, 255, 159, 102, 255, 236, 255, 102, 255, 121, 255, 102, 255, 102,
+            255, 198, 255, 102, 198, 255, 255, 121, 102, 255, 255, 236, 102, 255, 255,
         ];
 
         let mut texture_data = [0u8; TEXTURE_SIZE * TEXTURE_SIZE * 4];
@@ -670,13 +769,20 @@ mod material_cache_tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device");
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("a noop device");
         let layout = crate::pipeline::layouts::build_layouts(&device).texture;
         (device, queue, layout)
     }
@@ -694,18 +800,36 @@ mod material_cache_tests {
     fn an_animated_strength_does_not_pile_up_bind_groups() {
         let (device, queue, layout) = gpu();
         let mut assets = AssetManager::new();
-        let held: Vec<_> = (0..3).map(|i| assets.load_material(&device, &queue, &layout, None, &scrolled(10.0 + i as f32))).collect();
+        let held: Vec<_> = (0..3)
+            .map(|i| {
+                assets.load_material(&device, &queue, &layout, None, &scrolled(10.0 + i as f32))
+            })
+            .collect();
         let mut drawn = assets.load_material(&device, &queue, &layout, None, &scrolled(0.0));
         for frame in 1..600 {
             // What `rebind_changed_materials` does: the material's bind group replaced by the new value's.
-            drawn = assets.load_material(&device, &queue, &layout, None, &scrolled(frame as f32 / 600.0));
+            drawn = assets.load_material(
+                &device,
+                &queue,
+                &layout,
+                None,
+                &scrolled(frame as f32 / 600.0),
+            );
         }
         // The three held, the one being drawn, and the one before it — which the material still held
         // while its replacement was made, as `rebind_changed_materials` holds it.
-        assert_eq!(assets.material_cache_len(), 5, "the cache kept values nothing draws any more");
+        assert_eq!(
+            assets.material_cache_len(),
+            5,
+            "the cache kept values nothing draws any more"
+        );
         for (i, bind_group) in held.iter().enumerate() {
-            let again = assets.load_material(&device, &queue, &layout, None, &scrolled(10.0 + i as f32));
-            assert!(Arc::ptr_eq(bind_group, &again), "a held material's bind group was dropped and built again");
+            let again =
+                assets.load_material(&device, &queue, &layout, None, &scrolled(10.0 + i as f32));
+            assert!(
+                Arc::ptr_eq(bind_group, &again),
+                "a held material's bind group was dropped and built again"
+            );
         }
         drop(drawn);
     }

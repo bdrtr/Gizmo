@@ -1,6 +1,6 @@
+use super::DemoState;
 use gizmo::physics::world::PhysicsWorld;
 use gizmo::prelude::*;
-use super::DemoState;
 
 pub(super) fn setup(world: &mut World, renderer: &mut Renderer) -> DemoState {
     // --- Geliştirici Konsolu (CVar) Kayıtları ---
@@ -79,11 +79,7 @@ pub(super) fn setup(world: &mut World, renderer: &mut Renderer) -> DemoState {
     world.add_component(camera_ent, Transform::new(Vec3::new(0.0, 5.0, 25.0)));
     world.add_component(
         camera_ent,
-        Camera::new(
-            std::f32::consts::FRAC_PI_4,
-            0.1,
-            1000.0,
-            true),
+        Camera::new(std::f32::consts::FRAC_PI_4, 0.1, 1000.0, true),
     );
     world.add_component(camera_ent, gizmo::core::EntityName("Main Camera".into()));
 

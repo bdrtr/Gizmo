@@ -88,7 +88,11 @@ impl ReflectionProbeGpu {
         let mip_count = size.trailing_zeros() - 1; // down to 4 texels
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("reflection_probe_cube"),
-            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: FACES as u32 * slots },
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: FACES as u32 * slots,
+            },
             mip_level_count: mip_count,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -191,7 +195,11 @@ impl ReflectionProbeGpu {
             device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
-                    size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: layers },
+                    size: wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: layers,
+                    },
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
@@ -199,10 +207,21 @@ impl ReflectionProbeGpu {
                     usage: wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
                 })
-                .create_view(&wgpu::TextureViewDescriptor { dimension: Some(dimension), ..Default::default() })
+                .create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(dimension),
+                    ..Default::default()
+                })
         };
-        let dummy_cube = dummy("reflection_probe_dummy_cube", 6, wgpu::TextureViewDimension::Cube);
-        let dummy_frame = dummy("reflection_probe_dummy_frame", 1, wgpu::TextureViewDimension::D2);
+        let dummy_cube = dummy(
+            "reflection_probe_dummy_cube",
+            6,
+            wgpu::TextureViewDimension::Cube,
+        );
+        let dummy_frame = dummy(
+            "reflection_probe_dummy_frame",
+            1,
+            wgpu::TextureViewDimension::D2,
+        );
 
         let jobs = (0..mip_count)
             .flat_map(|mip| (0..FACES).map(move |face| (mip, face)))
@@ -210,7 +229,12 @@ impl ReflectionProbeGpu {
                 let roughness = mip as f32 / (mip_count - 1).max(1) as f32;
                 device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("reflection_probe_job"),
-                    contents: bytemuck::cast_slice(&[face as f32, roughness, PREFILTER_SAMPLES, size as f32]),
+                    contents: bytemuck::cast_slice(&[
+                        face as f32,
+                        roughness,
+                        PREFILTER_SAMPLES,
+                        size as f32,
+                    ]),
                     usage: wgpu::BufferUsages::UNIFORM,
                 })
             })
@@ -248,27 +272,54 @@ impl ReflectionProbeGpu {
         })
     }
 
-    fn bind(&self, device: &wgpu::Device, job: &wgpu::Buffer, frame: &wgpu::TextureView, cube: &wgpu::TextureView) -> wgpu::BindGroup {
+    fn bind(
+        &self,
+        device: &wgpu::Device,
+        job: &wgpu::Buffer,
+        frame: &wgpu::TextureView,
+        cube: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("reflection_probe_bg"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: job.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(frame) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(cube) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: job.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(frame),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(cube),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
             ],
         })
     }
 
-    fn fullscreen(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup) {
+    fn fullscreen(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        pipeline: &wgpu::RenderPipeline,
+        group: &wgpu::BindGroup,
+    ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("reflection_probe_pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -291,31 +342,59 @@ impl ReflectionProbeGpu {
         face: usize,
     ) {
         let group = self.bind(device, &self.jobs[face], frame, &self.dummy_cube);
-        self.fullscreen(encoder, &self.face_view(0, slot, face), &self.copy_pipeline, &group);
+        self.fullscreen(
+            encoder,
+            &self.face_view(0, slot, face),
+            &self.copy_pipeline,
+            &group,
+        );
     }
 
     /// Writes a panorama's six faces into mip 0 of slot `slot`, for [`record_prefilter`](Self::record_prefilter),
     /// multiplied by `scale`. The desktop's lighting pass applies the map's intensity as it reads the
     /// slot, so it passes 1; the forward-only path's cube has no such factor and passes the intensity.
-    pub fn write_environment(&self, queue: &wgpu::Queue, slot: u32, map: &crate::environment::EnvironmentMap, scale: f32) {
+    pub fn write_environment(
+        &self,
+        queue: &wgpu::Queue,
+        slot: u32,
+        map: &crate::environment::EnvironmentMap,
+        scale: f32,
+    ) {
         for (face, texels) in map.cube_faces(self.size, scale).iter().enumerate() {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.texture,
                     mip_level: 0,
-                    origin: wgpu::Origin3d { x: 0, y: 0, z: slot * FACES as u32 + face as u32 },
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: slot * FACES as u32 + face as u32,
+                    },
                     aspect: wgpu::TextureAspect::All,
                 },
                 bytemuck::cast_slice(texels),
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.size * 8), rows_per_image: Some(self.size) },
-                wgpu::Extent3d { width: self.size, height: self.size, depth_or_array_layers: 1 },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.size * 8),
+                    rows_per_image: Some(self.size),
+                },
+                wgpu::Extent3d {
+                    width: self.size,
+                    height: self.size,
+                    depth_or_array_layers: 1,
+                },
             );
         }
     }
 
     /// Records prefiltering every mip above 0 of slot `slot` from the ones below it. Call once all
     /// six of its faces are in mip 0.
-    pub fn record_prefilter(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, slot: u32) {
+    pub fn record_prefilter(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        slot: u32,
+    ) {
         for mip in 1..self.mip_count {
             // This slot's six layers, every mip below this one, as a cube: disjoint from the mip
             // being written.
@@ -331,7 +410,12 @@ impl ReflectionProbeGpu {
             for face in 0..FACES {
                 let job = &self.jobs[mip as usize * FACES + face];
                 let group = self.bind(device, job, &self.dummy_frame, &source);
-                self.fullscreen(encoder, &self.face_view(mip, slot, face), &self.prefilter_pipeline, &group);
+                self.fullscreen(
+                    encoder,
+                    &self.face_view(mip, slot, face),
+                    &self.prefilter_pipeline,
+                    &group,
+                );
             }
         }
     }

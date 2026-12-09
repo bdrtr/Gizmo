@@ -2,10 +2,10 @@
 use crate::prefs::EditorPrefs;
 use serde::{Deserialize, Serialize};
 
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 // god-file Tier 3 round-2 bölmesi: küçük UI-state tipleri state_types alt-modülünde
 mod state_types;
@@ -65,7 +65,8 @@ pub struct EditorState {
 
     /// The transforms as they were when the current inspector drag started, so a whole drag
     /// becomes ONE undo entry rather than one per frame.
-    pub inspector_drag_original_transforms: std::collections::HashMap<gizmo_core::entity::Entity, gizmo_physics_core::Transform>,
+    pub inspector_drag_original_transforms:
+        std::collections::HashMap<gizmo_core::entity::Entity, gizmo_physics_core::Transform>,
 
     // Other global UI state.
     /// The hierarchy panel's search box.
@@ -98,7 +99,8 @@ pub struct EditorState {
     pub anim_drag_original: Option<std::sync::Arc<[gizmo_renderer::AnimationClip]>>,
     /// The transform clip as a keyframe drag on the transform timeline found it — one undo entry
     /// per drag, as `anim_drag_original` is for a skin's (`crate::keyed_timeline`).
-    pub transform_drag_original: Option<Option<std::sync::Arc<gizmo_renderer::keyed_animation::AnimationClip>>>,
+    pub transform_drag_original:
+        Option<Option<std::sync::Arc<gizmo_renderer::keyed_animation::AnimationClip>>>,
     /// Export/build state: the target, the progress and the last result.
     pub build: BuildState,
     /// The asset browser's own state: where it is looking and what is filtered.
@@ -288,7 +290,10 @@ impl EditorState {
     pub fn enter_play(&mut self) -> EditedWorldState {
         let max_history = self.history.max_history;
         let kept = EditedWorldState {
-            history: std::mem::replace(&mut self.history, crate::history::History::new(max_history)),
+            history: std::mem::replace(
+                &mut self.history,
+                crate::history::History::new(max_history),
+            ),
             selection: std::mem::take(&mut self.selection),
             clipboard: std::mem::take(&mut self.clipboard_entities),
         };
@@ -415,9 +420,7 @@ impl EditorState {
 
             pending_dialog_rx: None,
 
-
             pending_json_updates: Vec::new(),
-
 
             rss_sampled_at: None,
             rss_bytes: None,
@@ -452,7 +455,7 @@ impl Default for EditorState {
 
 pub(crate) fn create_default_dock_state() -> egui_dock::DockState<EditorTab> {
     use egui_dock::{DockState, NodeIndex};
-    
+
     // Root tab "Scene View" and "Game View" in the same area
     let mut state = DockState::new(vec![EditorTab::SceneView, EditorTab::GameView]);
     let surface = state.main_surface_mut();
@@ -753,7 +756,9 @@ mod tests {
     #[test]
     fn the_bottom_dock_hangs_off_the_viewport_not_the_hierarchy() {
         let state = create_default_dock_state();
-        let assets = state.find_tab(&EditorTab::AssetBrowser).expect("asset browser");
+        let assets = state
+            .find_tab(&EditorTab::AssetBrowser)
+            .expect("asset browser");
         let scene = state.find_tab(&EditorTab::SceneView).expect("scene view");
         let hierarchy = state.find_tab(&EditorTab::Hierarchy).expect("hierarchy");
 
@@ -779,9 +784,16 @@ mod tests {
     #[test]
     fn the_profiler_ships_in_the_bottom_dock() {
         let state = create_default_dock_state();
-        let profiler = state.find_tab(&EditorTab::Profiler).expect("profiler is in the layout");
-        let assets = state.find_tab(&EditorTab::AssetBrowser).expect("asset browser");
-        assert_eq!(profiler.node, assets.node, "the profiler belongs in the same leaf as the assets");
+        let profiler = state
+            .find_tab(&EditorTab::Profiler)
+            .expect("profiler is in the layout");
+        let assets = state
+            .find_tab(&EditorTab::AssetBrowser)
+            .expect("asset browser");
+        assert_eq!(
+            profiler.node, assets.node,
+            "the profiler belongs in the same leaf as the assets"
+        );
     }
 
     #[test]
@@ -807,7 +819,11 @@ mod tests {
         assert!(state.is_tab_open(&EditorTab::Settings));
         // İkinci kez açmak duplicate tab yaratmamalı
         state.open_tab(EditorTab::Settings);
-        let count = state.dock_state.iter_all_tabs().filter(|t| t.1 == &EditorTab::Settings).count();
+        let count = state
+            .dock_state
+            .iter_all_tabs()
+            .filter(|t| t.1 == &EditorTab::Settings)
+            .count();
         assert_eq!(count, 1);
     }
 

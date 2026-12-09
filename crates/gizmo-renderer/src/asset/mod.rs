@@ -8,12 +8,12 @@ use wgpu::util::DeviceExt;
 
 pub mod error;
 pub mod loaders;
+mod moving;
 pub mod primitives;
 /// Meshes generated in code rather than loaded — extrusions and solids.
 pub mod procedural;
 /// Texture decoding, upload and the built-in fallback textures.
 pub mod texture;
-mod moving;
 
 pub use error::{AssetError, ObjIndexKind};
 pub use loaders::{GltfNodeData, GltfPrimitive};
@@ -42,7 +42,10 @@ pub struct AssetMeta {
 impl AssetMeta {
     /// A sidecar naming `uuid`, with no content recorded.
     pub fn new(uuid: Uuid) -> Self {
-        Self { uuid, content: None }
+        Self {
+            uuid,
+            content: None,
+        }
     }
 }
 
@@ -67,7 +70,10 @@ impl ContentId {
             h ^= u64::from(b);
             h = h.wrapping_mul(0x0000_0100_0000_01b3);
         }
-        Self { len: bytes.len() as u64, fnv1a: h }
+        Self {
+            len: bytes.len() as u64,
+            fnv1a: h,
+        }
     }
 
     /// The content id of the file at `path`, or `None` if it cannot be read.
@@ -83,7 +89,10 @@ impl ContentId {
 /// Decode an image file to RGBA8 on a background thread (no GPU access). Read through
 /// `gizmo_core::vfs`: the file system, or a mounted asset pack / file.
 pub fn decode_rgba_image_file(path: &str) -> Result<(Vec<u8>, u32, u32), AssetError> {
-    let bytes = gizmo_core::vfs::read(path).map_err(|e| AssetError::ImageDecode { path: PathBuf::from(path), source: image::ImageError::IoError(e) })?;
+    let bytes = gizmo_core::vfs::read(path).map_err(|e| AssetError::ImageDecode {
+        path: PathBuf::from(path),
+        source: image::ImageError::IoError(e),
+    })?;
     let img = image::load_from_memory(&bytes)
         .map_err(|source| AssetError::ImageDecode {
             path: PathBuf::from(path),
@@ -349,7 +358,11 @@ impl MaterialDefaults {
         // Two white layers for binding 8 of a material that is not from a texture pool.
         let pool_placeholder_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("__texture_pool_placeholder__"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 2 },
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 2,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -365,13 +378,22 @@ impl MaterialDefaults {
                 aspect: wgpu::TextureAspect::All,
             },
             &[255u8; 8],
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
-            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 2 },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 2,
+            },
         );
-        let pool_placeholder_view = pool_placeholder_tex.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
+        let pool_placeholder_view =
+            pool_placeholder_tex.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            });
 
         Self {
             _flat_normal_tex: flat_normal_tex,
@@ -483,22 +505,27 @@ impl AssetManager {
     /// to the AssetManager — are dropped.
     pub fn garbage_collect(&mut self) -> usize {
         let mut freed = 0;
-        
+
         let initial_meshes = self.mesh_cache.len();
         self.mesh_cache.retain(|key, mesh| {
-            if key.starts_with("primitive/") { return true; }
+            if key.starts_with("primitive/") {
+                return true;
+            }
             std::sync::Arc::strong_count(&mesh.vbuf) > 1
         });
         freed += initial_meshes - self.mesh_cache.len();
 
         // An upload of mesh data nobody draws any more: the entry's own `Mesh` is the last handle.
         let initial_data = self.data_meshes.len();
-        self.data_meshes.retain(|_, (_, mesh)| std::sync::Arc::strong_count(&mesh.vbuf) > 1);
+        self.data_meshes
+            .retain(|_, (_, mesh)| std::sync::Arc::strong_count(&mesh.vbuf) > 1);
         freed += initial_data - self.data_meshes.len();
 
         let initial_textures = self.texture_cache.len();
         self.texture_cache.retain(|key, tex| {
-            if key.starts_with("primitive/") { return true; }
+            if key.starts_with("primitive/") {
+                return true;
+            }
             std::sync::Arc::strong_count(tex) > 1
         });
         freed += initial_textures - self.texture_cache.len();
@@ -729,8 +756,12 @@ impl AssetManager {
     /// `live` is sorted (`sort_unstable` + `dedup`): a few thousand keys a frame, which a SipHash set
     /// took a twentieth of a phone's main thread to build (Aevum's trees, 2026-12-01).
     pub fn retain_data_meshes(&mut self, live: &[usize]) {
-        debug_assert!(live.windows(2).all(|w| w[0] < w[1]), "`live` must be sorted and deduplicated");
-        self.data_meshes.retain(|key, _| live.binary_search(key).is_ok());
+        debug_assert!(
+            live.windows(2).all(|w| w[0] < w[1]),
+            "`live` must be sorted and deduplicated"
+        );
+        self.data_meshes
+            .retain(|key, _| live.binary_search(key).is_ok());
     }
 
     /// How many textures the glTF files loaded so far are drawn with: an image several files embed
@@ -748,7 +779,11 @@ impl AssetManager {
 
     /// `data` on the GPU — uploaded the first time, shared by every clone after (see
     /// [`MeshData`](crate::components::MeshData)). `None` for empty data.
-    pub fn mesh_from_data(&mut self, device: &wgpu::Device, data: &crate::components::MeshData) -> Option<Mesh> {
+    pub fn mesh_from_data(
+        &mut self,
+        device: &wgpu::Device,
+        data: &crate::components::MeshData,
+    ) -> Option<Mesh> {
         if data.vertices().is_empty() {
             return None;
         }
@@ -763,7 +798,8 @@ impl AssetManager {
         } else {
             Mesh::new_indexed(device, data.vertices(), Vec3::ZERO, source)
         };
-        self.data_meshes.insert(data.key(), (data.clone(), mesh.clone()));
+        self.data_meshes
+            .insert(data.key(), (data.clone(), mesh.clone()));
         Some(mesh)
     }
 
@@ -775,8 +811,15 @@ impl AssetManager {
     /// arguments do: `standard_cube` and `inverted_cube` span ±1, `sphere` has radius 1,
     /// `cylinder` and `cone` radius 1 and half-height 1 about +Y (centred, the cone's apex up),
     /// `plane` is 200 × 200 in XZ, `sprite_quad` 1 × 1.
-    pub const PRIMITIVE_MESH_KEYS: [&'static str; 7] =
-        ["standard_cube", "inverted_cube", "plane", "sphere", "sprite_quad", "cylinder", "cone"];
+    pub const PRIMITIVE_MESH_KEYS: [&'static str; 7] = [
+        "standard_cube",
+        "inverted_cube",
+        "plane",
+        "sphere",
+        "sprite_quad",
+        "cylinder",
+        "cone",
+    ];
 
     /// The built-in primitive a [`MeshSource`](gizmo_core::component::MeshSource) key names —
     /// one of [`PRIMITIVE_MESH_KEYS`](Self::PRIMITIVE_MESH_KEYS) — uploaded **once** and shared,
@@ -789,7 +832,12 @@ impl AssetManager {
     pub fn primitive_mesh(&mut self, device: &wgpu::Device, key: &str) -> Option<Mesh> {
         let shape = PrimitiveShape::parse(key)?;
         let cache_key = format!("primitive/{key}");
-        Some(self.mesh_cache.entry(cache_key).or_insert_with(|| shape.build(device)).clone())
+        Some(
+            self.mesh_cache
+                .entry(cache_key)
+                .or_insert_with(|| shape.build(device))
+                .clone(),
+        )
     }
 
     /// The mesh a `MeshSource` key names, built or read now: a primitive (bare or with its
@@ -804,7 +852,7 @@ impl AssetManager {
         layout: &wgpu::BindGroupLayout,
         key: &str,
     ) -> Mesh {
-    if let Some(primitive) = self.primitive_mesh(device, key) {
+        if let Some(primitive) = self.primitive_mesh(device, key) {
             primitive
         } else if key.starts_with("gltf_mesh_") {
             if let Some(cached) = self.get_cached_mesh(key) {
@@ -814,8 +862,8 @@ impl AssetManager {
                 // format's identity repair — see `MeshSource::split_gltf_key`. Two copies of
                 // it is how the loader and the saver come to disagree about where the file
                 // name ends, which for a node called `wheel_front_left` is not hypothetical.
-                let file_path = gizmo_core::component::MeshSource::split_gltf_key(key)
-                    .map(|(path, _)| path);
+                let file_path =
+                    gizmo_core::component::MeshSource::split_gltf_key(key).map(|(path, _)| path);
 
                 if let Some(path) = file_path {
                     let white = self.create_white_texture(device, queue, layout);
@@ -852,7 +900,9 @@ impl AssetManager {
     /// a mesh can be saved as its `MeshSource`; one made from points in code cannot.
     #[must_use]
     pub fn rebuilds_mesh(key: &str) -> bool {
-        PrimitiveShape::parse(key).is_some() || key.starts_with(gizmo_core::component::MeshSource::GLTF_PREFIX) || key.starts_with("obj:")
+        PrimitiveShape::parse(key).is_some()
+            || key.starts_with(gizmo_core::component::MeshSource::GLTF_PREFIX)
+            || key.starts_with("obj:")
     }
 
     /// Whether a mesh key names a primitive the engine generates rather than a file: one of
@@ -879,10 +929,19 @@ impl AssetManager {
             // The import's own walk (`load_gltf_from_import`, `parse_gltf_node`): each node once,
             // depth first in scene order. Two nodes of one name share a key, and the import's cache
             // keeps the later: so does this.
-            fn walk<'a>(node: gltf::Node<'a>, key: &str, file: &str, seen: &mut std::collections::HashSet<usize>, found: &mut Option<gltf::Primitive<'a>>) {
+            fn walk<'a>(
+                node: gltf::Node<'a>,
+                key: &str,
+                file: &str,
+                seen: &mut std::collections::HashSet<usize>,
+                found: &mut Option<gltf::Primitive<'a>>,
+            ) {
                 if let Some(mesh) = node.mesh() {
                     for (i, primitive) in mesh.primitives().enumerate() {
-                        let name = format!("gltf_mesh_{file}_{}_p{i}", node.name().unwrap_or("<unnamed>"));
+                        let name = format!(
+                            "gltf_mesh_{file}_{}_p{i}",
+                            node.name().unwrap_or("<unnamed>")
+                        );
                         if name == key && primitive.mode() == gltf::mesh::Mode::Triangles {
                             *found = Some(primitive);
                         }
@@ -917,13 +976,22 @@ impl AssetManager {
     /// the lightmap baked for it has somewhere to be read. One upload per key and resolution; a source
     /// that already has a second UV set is returned as it is. `None`, warned about once, for a key
     /// that does not load or a layout that does not fit.
-    pub fn receiver_mesh(&mut self, device: &wgpu::Device, key: &str, width: u32, height: u32) -> Option<Mesh> {
+    pub fn receiver_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        key: &str,
+        width: u32,
+        height: u32,
+    ) -> Option<Mesh> {
         let resolution = width.min(height);
         let cache_key = format!("{key}#lightmap_uv:{resolution}");
         if let Some(mesh) = self.mesh_cache.get(&cache_key) {
             return Some(mesh.clone());
         }
-        if self.receiver_failures.contains(&(key.to_string(), resolution)) {
+        if self
+            .receiver_failures
+            .contains(&(key.to_string(), resolution))
+        {
             return None;
         }
         let laid_out = Self::receiver_vertices(self.source_vertices(key), resolution);
@@ -944,13 +1012,19 @@ impl AssetManager {
     /// A receiver's vertices: the source's own second UV set if it has one, else one laid out at
     /// `resolution`. The one rule [`Self::receiver_mesh`] uploads by and a bake reads by, so the UVs
     /// drawn and the UVs baked are the same.
-    pub fn receiver_vertices(vertices: Option<Vec<Vertex>>, resolution: u32) -> Result<Vec<Vertex>, String> {
+    pub fn receiver_vertices(
+        vertices: Option<Vec<Vertex>>,
+        resolution: u32,
+    ) -> Result<Vec<Vertex>, String> {
         let mut vertices = vertices.ok_or_else(|| "the mesh source does not load".to_string())?;
         if vertices.iter().any(|v| v.lightmap_uv != [0.0, 0.0]) {
             return Ok(vertices);
         }
-        crate::lightmap_uv::unwrap(&mut vertices, &crate::lightmap_uv::UnwrapSettings::default().with_resolution(resolution))
-            .map_err(|e| e.to_string())?;
+        crate::lightmap_uv::unwrap(
+            &mut vertices,
+            &crate::lightmap_uv::UnwrapSettings::default().with_resolution(resolution),
+        )
+        .map_err(|e| e.to_string())?;
         Ok(vertices)
     }
 
@@ -1013,7 +1087,13 @@ impl AssetManager {
                     if mint {
                         let content = ContentId::of_file(asset);
                         if content.is_some() && meta.content != content {
-                            write_asset_meta(&meta_path, &AssetMeta { uuid: meta.uuid, content });
+                            write_asset_meta(
+                                &meta_path,
+                                &AssetMeta {
+                                    uuid: meta.uuid,
+                                    content,
+                                },
+                            );
                         }
                     }
                     meta.uuid
@@ -1024,7 +1104,10 @@ impl AssetManager {
                          existing scene references to this asset will break.",
                         asset.display()
                     );
-                    let meta = AssetMeta { uuid: Uuid::new_v4(), content: ContentId::of_file(asset) };
+                    let meta = AssetMeta {
+                        uuid: Uuid::new_v4(),
+                        content: ContentId::of_file(asset),
+                    };
                     write_asset_meta(&meta_path, &meta);
                     meta.uuid
                 }
@@ -1040,7 +1123,10 @@ impl AssetManager {
             return;
         }
         for asset in found.bare.iter().filter(|a| !adopted.contains(*a)) {
-            let meta = AssetMeta { uuid: Uuid::new_v4(), content: ContentId::of_file(asset) };
+            let meta = AssetMeta {
+                uuid: Uuid::new_v4(),
+                content: ContentId::of_file(asset),
+            };
             write_asset_meta(&sidecar_path(asset), &meta);
             self.register(asset, meta.uuid);
         }
@@ -1089,7 +1175,11 @@ impl AssetManager {
             if mint {
                 let to = sidecar_path(asset);
                 if let Err(e) = std::fs::rename(orphan_path, &to) {
-                    tracing::error!("[AssetManager] could not move {} to {}: {e}", orphan_path.display(), to.display());
+                    tracing::error!(
+                        "[AssetManager] could not move {} to {}: {e}",
+                        orphan_path.display(),
+                        to.display()
+                    );
                     continue;
                 }
             }
@@ -1194,7 +1284,19 @@ pub(crate) fn is_registered_asset(path: &Path) -> bool {
     path.extension().is_some_and(|ext| {
         matches!(
             ext.to_string_lossy().to_lowercase().as_str(),
-            "obj" | "gltf" | "glb" | "png" | "jpg" | "jpeg" | "hdr" | "wav" | "mp3" | "ogg" | "ttf" | "otf" | "ron"
+            "obj"
+                | "gltf"
+                | "glb"
+                | "png"
+                | "jpg"
+                | "jpeg"
+                | "hdr"
+                | "wav"
+                | "mp3"
+                | "ogg"
+                | "ttf"
+                | "otf"
+                | "ron"
         )
     })
 }
@@ -1211,7 +1313,10 @@ fn collect_assets(dir: &Path, found: &mut FoundAssets) {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) => {
-            tracing::error!("[AssetManager] Cannot read directory {}: {e}", dir.display());
+            tracing::error!(
+                "[AssetManager] Cannot read directory {}: {e}",
+                dir.display()
+            );
             return;
         }
     };
@@ -1232,7 +1337,10 @@ fn collect_assets(dir: &Path, found: &mut FoundAssets) {
         } else if path.extension().is_some_and(|x| x == "meta") {
             let asset = path.with_extension("");
             if is_registered_asset(&asset) && !asset.exists() {
-                if let Some(meta) = std::fs::read_to_string(&path).ok().and_then(|s| ron::from_str::<AssetMeta>(&s).ok()) {
+                if let Some(meta) = std::fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|s| ron::from_str::<AssetMeta>(&s).ok())
+                {
                     found.orphans.push((path, meta));
                 }
             }
@@ -1246,7 +1354,10 @@ pub(crate) fn write_asset_meta(meta_path: &Path, meta: &AssetMeta) {
     match ron::ser::to_string_pretty(meta, ron::ser::PrettyConfig::default()) {
         Ok(text) => {
             if let Err(e) = std::fs::write(meta_path, text) {
-                tracing::error!("[AssetManager] WARN: could not write {}: {e}", meta_path.display());
+                tracing::error!(
+                    "[AssetManager] WARN: could not write {}: {e}",
+                    meta_path.display()
+                );
             }
         }
         Err(e) => tracing::error!("[AssetManager] WARN: RON serialisation failed: {e}"),
@@ -1277,7 +1388,6 @@ pub fn read_asset_meta(asset_path: &Path) -> Option<AssetMeta> {
     }
 }
 
-
 #[cfg(test)]
 mod asset_meta_tests {
     use super::{read_asset_meta, AssetMeta};
@@ -1304,7 +1414,10 @@ mod asset_meta_tests {
         .unwrap();
 
         let meta = read_asset_meta(&asset).expect("sidecar should be read");
-        assert_eq!(meta.uuid.to_string(), "ed91a228-ef2a-49ab-a525-1eb3ed0660c0");
+        assert_eq!(
+            meta.uuid.to_string(),
+            "ed91a228-ef2a-49ab-a525-1eb3ed0660c0"
+        );
 
         let _ = std::fs::remove_file(&asset);
         let _ = std::fs::remove_file(&meta_path);
@@ -1340,7 +1453,10 @@ mod asset_meta_tests {
 
         assert!(read_asset_meta(&asset).is_none());
         // And the corrupt file is left exactly as it was, for a human to look at.
-        assert_eq!(std::fs::read_to_string(&meta_path).unwrap(), "this is not ron at all");
+        assert_eq!(
+            std::fs::read_to_string(&meta_path).unwrap(),
+            "this is not ron at all"
+        );
 
         let _ = std::fs::remove_file(&asset);
         let _ = std::fs::remove_file(&meta_path);
@@ -1418,7 +1534,9 @@ mod scan_does_not_write_tests {
     fn the_constructor_body_touches_no_filesystem() {
         let src = include_str!("mod.rs");
         let sig = "pub fn new() -> Self {";
-        let start = src.find(sig).expect("AssetManager::new not found — was it renamed?");
+        let start = src
+            .find(sig)
+            .expect("AssetManager::new not found — was it renamed?");
 
         // Brace-match from the opening `{` of the signature to its close.
         let open = start + sig.len() - 1;
@@ -1438,7 +1556,10 @@ mod scan_does_not_write_tests {
             }
         }
         let body = &src[open..=end];
-        assert!(body.len() > 20, "brace matching failed; the guard would be vacuous");
+        assert!(
+            body.len() > 20,
+            "brace matching failed; the guard would be vacuous"
+        );
 
         for needle in [
             "scan_assets_directory",
@@ -1473,22 +1594,41 @@ mod scan_does_not_write_tests {
                 return;
             };
             let mut m = AssetManager::new();
-            let a = m.primitive_mesh(&device, "sphere").expect("sphere is a primitive");
-            let b = m.primitive_mesh(&device, "sphere").expect("sphere is a primitive");
-            assert!(std::sync::Arc::ptr_eq(&a.vbuf, &b.vbuf), "two requests uploaded two spheres");
-            let cube = m.primitive_mesh(&device, "standard_cube").expect("standard_cube is a primitive");
-            assert!(!std::sync::Arc::ptr_eq(&a.vbuf, &cube.vbuf), "the cube came back as the sphere");
+            let a = m
+                .primitive_mesh(&device, "sphere")
+                .expect("sphere is a primitive");
+            let b = m
+                .primitive_mesh(&device, "sphere")
+                .expect("sphere is a primitive");
+            assert!(
+                std::sync::Arc::ptr_eq(&a.vbuf, &b.vbuf),
+                "two requests uploaded two spheres"
+            );
+            let cube = m
+                .primitive_mesh(&device, "standard_cube")
+                .expect("standard_cube is a primitive");
+            assert!(
+                !std::sync::Arc::ptr_eq(&a.vbuf, &cube.vbuf),
+                "the cube came back as the sphere"
+            );
             assert!(m.primitive_mesh(&device, "demo/assets/tree.obj").is_none());
             for key in AssetManager::PRIMITIVE_MESH_KEYS {
-                assert!(m.primitive_mesh(&device, key).is_some(), "`{key}` is listed and not built");
+                assert!(
+                    m.primitive_mesh(&device, key).is_some(),
+                    "`{key}` is listed and not built"
+                );
             }
 
             let first = std::sync::Arc::downgrade(&a.vbuf);
             drop((a, b, cube));
             m.garbage_collect();
-            let again = m.primitive_mesh(&device, "sphere").expect("sphere is a primitive");
+            let again = m
+                .primitive_mesh(&device, "sphere")
+                .expect("sphere is a primitive");
             assert!(
-                first.upgrade().is_some_and(|f| std::sync::Arc::ptr_eq(&f, &again.vbuf)),
+                first
+                    .upgrade()
+                    .is_some_and(|f| std::sync::Arc::ptr_eq(&f, &again.vbuf)),
                 "collection dropped the cached primitive, so the next entity uploads it again"
             );
         });
@@ -1509,11 +1649,17 @@ mod scan_does_not_write_tests {
             let mut m = AssetManager::new();
             let a = m.load_obj(&device, "standard_sphere");
             let b = m.load_obj(&device, "standard_sphere");
-            assert!(std::sync::Arc::ptr_eq(&a.vbuf, &b.vbuf), "the second request failed all over again");
+            assert!(
+                std::sync::Arc::ptr_eq(&a.vbuf, &b.vbuf),
+                "the second request failed all over again"
+            );
             assert!(m.mesh_cache.contains_key("standard_sphere"));
             drop((a, b));
             m.garbage_collect();
-            assert!(!m.mesh_cache.contains_key("standard_sphere"), "the failure outlived every entity naming it");
+            assert!(
+                !m.mesh_cache.contains_key("standard_sphere"),
+                "the failure outlived every entity naming it"
+            );
         });
     }
 
@@ -1532,10 +1678,20 @@ mod scan_does_not_write_tests {
             let data = crate::components::MeshData::cylinder(1.0, 2.0, 12);
             let a = m.mesh_from_data(&device, &data).unwrap();
             let b = m.mesh_from_data(&device, &data.clone()).unwrap();
-            assert!(std::sync::Arc::ptr_eq(&a.vbuf, &b.vbuf), "a clone uploaded again");
-            let other = m.mesh_from_data(&device, &crate::components::MeshData::cylinder(1.0, 2.0, 12)).unwrap();
+            assert!(
+                std::sync::Arc::ptr_eq(&a.vbuf, &b.vbuf),
+                "a clone uploaded again"
+            );
+            let other = m
+                .mesh_from_data(
+                    &device,
+                    &crate::components::MeshData::cylinder(1.0, 2.0, 12),
+                )
+                .unwrap();
             assert!(!std::sync::Arc::ptr_eq(&a.vbuf, &other.vbuf));
-            assert!(m.mesh_from_data(&device, &crate::components::MeshData::new(Vec::new())).is_none());
+            assert!(m
+                .mesh_from_data(&device, &crate::components::MeshData::new(Vec::new()))
+                .is_none());
             drop((a, b, other));
             assert_eq!(m.garbage_collect(), 2, "two uploads nobody draws");
         });
@@ -1556,11 +1712,25 @@ mod scan_does_not_write_tests {
             let sphere = crate::components::MeshData::sphere(1.0, 8, 12);
             let n = sphere.vertices().len() as u32;
             let plain = m.mesh_from_data(&device, &sphere).unwrap();
-            let changing = m.mesh_from_data(&device, &crate::components::MeshData::changing(sphere.vertices().to_vec())).unwrap();
-            assert!(plain.ibuf.is_some() && plain.closed && plain.vertex_count < n, "the plain path welds and tests");
-            assert!(changing.ibuf.is_none() && !changing.closed, "the changing path does neither");
+            let changing = m
+                .mesh_from_data(
+                    &device,
+                    &crate::components::MeshData::changing(sphere.vertices().to_vec()),
+                )
+                .unwrap();
+            assert!(
+                plain.ibuf.is_some() && plain.closed && plain.vertex_count < n,
+                "the plain path welds and tests"
+            );
+            assert!(
+                changing.ibuf.is_none() && !changing.closed,
+                "the changing path does neither"
+            );
             assert_eq!(changing.vertex_count, n);
-            assert_eq!(changing.vbuf.size() as usize, n as usize * std::mem::size_of::<crate::gpu_types::GpuVertex>());
+            assert_eq!(
+                changing.vbuf.size() as usize,
+                n as usize * std::mem::size_of::<crate::gpu_types::GpuVertex>()
+            );
             assert_eq!(changing.bounds, plain.bounds);
         });
     }
@@ -1585,9 +1755,18 @@ mod scan_does_not_write_tests {
     /// tolerated on Linux and a UNC prefix on Windows.
     #[test]
     fn normalising_an_absolute_path_does_not_double_the_root() {
-        assert_eq!(AssetManager::normalize_path("/tmp/assets/thing.png"), "/tmp/assets/thing.png");
-        assert_eq!(AssetManager::normalize_path("demo/assets/thing.png"), "demo/assets/thing.png");
-        assert_eq!(AssetManager::normalize_path("./demo/thing.png"), "demo/thing.png");
+        assert_eq!(
+            AssetManager::normalize_path("/tmp/assets/thing.png"),
+            "/tmp/assets/thing.png"
+        );
+        assert_eq!(
+            AssetManager::normalize_path("demo/assets/thing.png"),
+            "demo/assets/thing.png"
+        );
+        assert_eq!(
+            AssetManager::normalize_path("./demo/thing.png"),
+            "demo/thing.png"
+        );
         assert!(!AssetManager::normalize_path("demo\\assets\\thing.png").contains('\\'));
         // Idempotent: normalising a normalised path must not change it, or a re-scan would key the
         // same asset twice.
@@ -1630,7 +1809,10 @@ mod scan_does_not_write_tests {
             "scan registered {} assets; only the one with a sidecar has an identity to register",
             m.path_to_uuid.len()
         );
-        assert_eq!(m.get_uuid(&dir.join("thing.png").to_string_lossy()), Some(known));
+        assert_eq!(
+            m.get_uuid(&dir.join("thing.png").to_string_lossy()),
+            Some(known)
+        );
         assert_eq!(
             sidecars(&dir),
             1,
@@ -1651,7 +1833,9 @@ mod scan_does_not_write_tests {
         assert_eq!(sidecars(&dir), 2, "import did not write both sidecars");
 
         // And a second import is idempotent: identities are read back, not reminted.
-        let first = m.get_uuid(&dir.join("thing.png").to_string_lossy()).unwrap();
+        let first = m
+            .get_uuid(&dir.join("thing.png").to_string_lossy())
+            .unwrap();
         let mut m2 = AssetManager::new();
         m2.import_assets_directory(&dir);
         assert_eq!(
@@ -1869,7 +2053,12 @@ impl<'a> MaterialBuilder<'a> {
             (None, None) => &d.white_view,
             (Some(ao), Some(mr)) if ao.texture() == mr.texture() => mr,
             (ao, mr) => {
-                packed = d.packer.orm(device, queue, ao.unwrap_or(&d.white_view), mr.unwrap_or(&d.white_view));
+                packed = d.packer.orm(
+                    device,
+                    queue,
+                    ao.unwrap_or(&d.white_view),
+                    mr.unwrap_or(&d.white_view),
+                );
                 &packed
             }
         };
@@ -1930,13 +2119,28 @@ impl PrimitiveShape {
         }
         // Longest names first: `sprite_quad_` and `conical_frustum_` hold an underscore of their own.
         let names = [
-            "conical_frustum", "sprite_quad", "tetrahedron", "cylinder", "capsule", "sphere", "circle", "torus", "plane",
+            "conical_frustum",
+            "sprite_quad",
+            "tetrahedron",
+            "cylinder",
+            "capsule",
+            "sphere",
+            "circle",
+            "torus",
+            "plane",
             "cone",
         ];
-        let name = names.iter().find(|n| key.strip_prefix(**n).is_some_and(|rest| rest.starts_with('_')))?;
+        let name = names.iter().find(|n| {
+            key.strip_prefix(**n)
+                .is_some_and(|rest| rest.starts_with('_'))
+        })?;
         let args: Vec<&str> = key[name.len() + 1..].split('_').collect();
-        let f = |i: usize| -> Option<f32> { args.get(i)?.parse::<f32>().ok().filter(|v| v.is_finite()) };
-        let n = |i: usize, least: u32| -> Option<u32> { args.get(i)?.parse::<u32>().ok().filter(|v| *v >= least) };
+        let f = |i: usize| -> Option<f32> {
+            args.get(i)?.parse::<f32>().ok().filter(|v| v.is_finite())
+        };
+        let n = |i: usize, least: u32| -> Option<u32> {
+            args.get(i)?.parse::<u32>().ok().filter(|v| *v >= least)
+        };
         let arity = |count: usize| (args.len() == count).then_some(());
         Some(match *name {
             "plane" if args.len() == 1 => Plane(f(0)?),
@@ -1994,13 +2198,21 @@ impl PrimitiveShape {
             PlaneSubdivided(size, segments) => AssetManager::plane_subdivided_data(size, segments),
             Circle(radius, segments) => AssetManager::circle_data(radius, segments),
             Sphere(radius, stacks, slices) => AssetManager::sphere_data(radius, stacks, slices),
-            Cylinder(radius, height, segments) => AssetManager::cylinder_data(radius, height, segments),
+            Cylinder(radius, height, segments) => {
+                AssetManager::cylinder_data(radius, height, segments)
+            }
             Cone(radius, height, segments) => AssetManager::cone_data(radius, height, segments),
-            Torus(radius, tube, radial, tubular) => AssetManager::torus_data(radius, tube, radial, tubular),
-            Capsule(radius, depth, latitudes, longitudes) => AssetManager::capsule_data(radius, depth, latitudes, longitudes),
+            Torus(radius, tube, radial, tubular) => {
+                AssetManager::torus_data(radius, tube, radial, tubular)
+            }
+            Capsule(radius, depth, latitudes, longitudes) => {
+                AssetManager::capsule_data(radius, depth, latitudes, longitudes)
+            }
             SpriteQuad(width, height) => AssetManager::sprite_quad_data(width, height),
             Tetrahedron(size) => AssetManager::tetrahedron_data(size),
-            Frustum(bottom, top, height, segments) => AssetManager::conical_frustum_data(bottom, top, height, segments),
+            Frustum(bottom, top, height, segments) => {
+                AssetManager::conical_frustum_data(bottom, top, height, segments)
+            }
         }
     }
 
@@ -2010,16 +2222,30 @@ impl PrimitiveShape {
             Cube => AssetManager::create_cube(device),
             InvertedCube => AssetManager::create_inverted_cube(device),
             Plane(size) => AssetManager::create_plane(device, size),
-            PlaneSubdivided(size, segments) => AssetManager::create_plane_subdivided(device, size, segments),
+            PlaneSubdivided(size, segments) => {
+                AssetManager::create_plane_subdivided(device, size, segments)
+            }
             Circle(radius, segments) => AssetManager::create_circle(device, radius, segments),
-            Sphere(radius, stacks, slices) => AssetManager::create_sphere(device, radius, stacks, slices),
-            Cylinder(radius, height, segments) => AssetManager::create_cylinder(device, radius, height, segments),
-            Cone(radius, height, segments) => AssetManager::create_cone(device, radius, height, segments),
-            Torus(radius, tube, radial, tubular) => AssetManager::create_torus(device, radius, tube, radial, tubular),
-            Capsule(radius, depth, latitudes, longitudes) => AssetManager::create_capsule(device, radius, depth, latitudes, longitudes),
+            Sphere(radius, stacks, slices) => {
+                AssetManager::create_sphere(device, radius, stacks, slices)
+            }
+            Cylinder(radius, height, segments) => {
+                AssetManager::create_cylinder(device, radius, height, segments)
+            }
+            Cone(radius, height, segments) => {
+                AssetManager::create_cone(device, radius, height, segments)
+            }
+            Torus(radius, tube, radial, tubular) => {
+                AssetManager::create_torus(device, radius, tube, radial, tubular)
+            }
+            Capsule(radius, depth, latitudes, longitudes) => {
+                AssetManager::create_capsule(device, radius, depth, latitudes, longitudes)
+            }
             SpriteQuad(width, height) => AssetManager::create_sprite_quad(device, width, height),
             Tetrahedron(size) => AssetManager::create_tetrahedron(device, size),
-            Frustum(bottom, top, height, segments) => AssetManager::create_conical_frustum(device, bottom, top, height, segments),
+            Frustum(bottom, top, height, segments) => {
+                AssetManager::create_conical_frustum(device, bottom, top, height, segments)
+            }
         }
     }
 }

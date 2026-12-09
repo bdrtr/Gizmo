@@ -17,8 +17,8 @@
 //! scaffolding was written for is no longer commented out anywhere: the fight clock
 //! (`fighter_frame_system`) runs here, on the fixed step, for both paths.
 
-use gizmo_core::Entity;
 use crate::core::World;
+use gizmo_core::Entity;
 
 /// The fixed simulation step: 60 Hz, and the value both paths have always used.
 ///
@@ -209,21 +209,30 @@ fn apply_script_vehicle(
                     vehicle.set_reverse(force < 0.0);
                     vehicle.throttle_input = force.abs();
                 } else {
-                    tracing::trace!(entity = id, "[Scripting] set_engine_force: hedefte VehicleController yok");
+                    tracing::trace!(
+                        entity = id,
+                        "[Scripting] set_engine_force: hedefte VehicleController yok"
+                    );
                 }
             }
             Cmd::SetVehicleSteering(id, steering) => {
                 if let Some(mut vehicle) = vehicles.entity(id).and_then(|e| vehicles.get_mut(e)) {
                     vehicle.steering_input = steering;
                 } else {
-                    tracing::trace!(entity = id, "[Scripting] set_steering: hedefte VehicleController yok");
+                    tracing::trace!(
+                        entity = id,
+                        "[Scripting] set_steering: hedefte VehicleController yok"
+                    );
                 }
             }
             Cmd::SetVehicleBrake(id, brake) => {
                 if let Some(mut vehicle) = vehicles.entity(id).and_then(|e| vehicles.get_mut(e)) {
                     vehicle.brake_input = brake;
                 } else {
-                    tracing::trace!(entity = id, "[Scripting] set_brake: hedefte VehicleController yok");
+                    tracing::trace!(
+                        entity = id,
+                        "[Scripting] set_brake: hedefte VehicleController yok"
+                    );
                 }
             }
             other => rest.push(other),
@@ -335,7 +344,12 @@ fn split_audio_actions(
 ///
 /// The same listener the spatial system uses, so a sound placed by `audio.play_3d` does not jump
 /// on the frame after it starts.
-#[cfg(all(feature = "scripting", feature = "audio", feature = "render", feature = "physics"))]
+#[cfg(all(
+    feature = "scripting",
+    feature = "audio",
+    feature = "render",
+    feature = "physics"
+))]
 fn script_listener_ears(world: &World) -> ([f32; 3], [f32; 3]) {
     crate::systems::audio::listener(world).ears()
 }
@@ -408,9 +422,7 @@ fn apply_script_audio(
                 }
             }
             AudioAction::Play3d(name, pos) => {
-                if let Err(e) =
-                    manager.play_3d(&name, [pos.x, pos.y, pos.z], left_ear, right_ear)
-                {
+                if let Err(e) = manager.play_3d(&name, [pos.x, pos.y, pos.z], left_ear, right_ear) {
                     tracing::warn!(sound = %name, error = %e, "[Scripting] audio.play_3d başarısız");
                 }
             }
@@ -638,7 +650,10 @@ impl PlayLoop {
             // cached per path, so a per-entity value cannot live in the shared Lua environment.
             let mut entity_calls = Vec::new();
             {
-                for (entity, script) in world.query::<(crate::core::Entity, &crate::scripting::Script)>().iter() {
+                for (entity, script) in world
+                    .query::<(crate::core::Entity, &crate::scripting::Script)>()
+                    .iter()
+                {
                     entity_calls.push((
                         entity,
                         script.file_path.clone(),
@@ -664,20 +679,30 @@ impl PlayLoop {
                 // not loaded is not initialised yet, so it is tried again when the file is there.
                 // One whose `on_init` failed is: the error is reported once, not every frame.
                 if !initialized {
-                    let done = match engine.init_entity_in(world, entity_id.id(), &path, &properties) {
-                        Ok(loaded) => loaded,
-                        Err(e) => {
-                            report(PlayReport::EntityScriptError { entity: entity_id, path: &path, error: &e });
-                            true
-                        }
-                    };
+                    let done =
+                        match engine.init_entity_in(world, entity_id.id(), &path, &properties) {
+                            Ok(loaded) => loaded,
+                            Err(e) => {
+                                report(PlayReport::EntityScriptError {
+                                    entity: entity_id,
+                                    path: &path,
+                                    error: &e,
+                                });
+                                true
+                            }
+                        };
                     if done {
-                        if let Some(mut script) = world.query_mut::<&mut crate::scripting::Script>().get_mut(entity_id) {
+                        if let Some(mut script) = world
+                            .query_mut::<&mut crate::scripting::Script>()
+                            .get_mut(entity_id)
+                        {
                             script.initialized = true;
                         }
                     }
                 }
-                if let Err(e) = engine.update_entity_in(world, entity_id.id(), &path, dt, &properties) {
+                if let Err(e) =
+                    engine.update_entity_in(world, entity_id.id(), &path, dt, &properties)
+                {
                     report(PlayReport::EntityScriptError {
                         entity: entity_id,
                         path: &path,
@@ -744,13 +769,21 @@ impl PlayLoop {
     fn physics_pass(&mut self, world: &mut World, dt: f32) -> u32 {
         ensure_physics_world(world);
         if let Some(physics) = world.get_resource::<crate::physics::world::PhysicsWorld>() {
-            self.tick.check(&physics, FIXED_DT, "PlayLoop (the editor's Play and the exported game)");
+            self.tick.check(
+                &physics,
+                FIXED_DT,
+                "PlayLoop (the editor's Play and the exported game)",
+            );
         }
         // The scripts read the physics events of every step since their last update, each once
         // (`PhysicsEventLog`): kept only when there are scripts to read it.
         #[cfg(feature = "scripting")]
-        if world.get_resource::<crate::scripting::ScriptEngine>().is_some()
-            && world.get_resource::<crate::physics::system::PhysicsEventLog>().is_none()
+        if world
+            .get_resource::<crate::scripting::ScriptEngine>()
+            .is_some()
+            && world
+                .get_resource::<crate::physics::system::PhysicsEventLog>()
+                .is_none()
         {
             world.insert_resource(crate::physics::system::PhysicsEventLog::default());
         }
@@ -789,11 +822,19 @@ fn ensure_physics_world(world: &mut World) {
     if world.get_resource::<PhysicsWorld>().is_some() {
         return;
     }
-    if world.query::<&crate::physics::components::RigidBody>().iter().next().is_none() {
+    if world
+        .query::<&crate::physics::components::RigidBody>()
+        .iter()
+        .next()
+        .is_none()
+    {
         return;
     }
-    tracing::info!("[Play] the world has RigidBodies and no PhysicsWorld — one with Earth gravity is added");
-    world.insert_resource(PhysicsWorld::new().with_gravity(crate::math::Vec3::new(0.0, -9.81, 0.0)));
+    tracing::info!(
+        "[Play] the world has RigidBodies and no PhysicsWorld — one with Earth gravity is added"
+    );
+    world
+        .insert_resource(PhysicsWorld::new().with_gravity(crate::math::Vec3::new(0.0, -9.81, 0.0)));
 }
 
 /// The event queue this loop's own systems fill and nothing else creates: `HitEvent`.
@@ -849,9 +890,16 @@ mod tests {
         world.add_component(ball, crate::physics::Collider::sphere(0.5));
         let mut play = PlayLoop::new();
         for _ in 0..30 {
-            play.step(&mut world, FIXED_DT, &crate::core::input::Input::default(), &mut |_| {});
+            play.step(
+                &mut world,
+                FIXED_DT,
+                &crate::core::input::Input::default(),
+                &mut |_| {},
+            );
         }
-        assert!(world.get_resource::<crate::physics::world::PhysicsWorld>().is_some());
+        assert!(world
+            .get_resource::<crate::physics::world::PhysicsWorld>()
+            .is_some());
         let y = world.query::<&Transform>().get(ball).unwrap().position.y;
         assert!(y < 9.5, "the body did not fall: y = {y}");
     }
@@ -863,9 +911,16 @@ mod tests {
         world.spawn();
         let mut play = PlayLoop::new();
         for _ in 0..5 {
-            play.step(&mut world, FIXED_DT, &crate::core::input::Input::default(), &mut |_| {});
+            play.step(
+                &mut world,
+                FIXED_DT,
+                &crate::core::input::Input::default(),
+                &mut |_| {},
+            );
         }
-        assert!(world.get_resource::<crate::physics::world::PhysicsWorld>().is_none());
+        assert!(world
+            .get_resource::<crate::physics::world::PhysicsWorld>()
+            .is_none());
     }
 
     /// `entity.set_color` reaches the entity as a `MaterialDesc` (made if missing, edited if
@@ -878,17 +933,28 @@ mod tests {
         let mut world = World::new();
         let fresh = world.spawn();
         let painted = world.spawn();
-        world.add_component(painted, MaterialDesc::new().with_pbr(crate::math::Vec4::ONE, 0.2, 0.9));
+        world.add_component(
+            painted,
+            MaterialDesc::new().with_pbr(crate::math::Vec4::ONE, 0.2, 0.9),
+        );
         let red = crate::math::Vec4::new(0.9, 0.1, 0.1, 1.0);
         let rest = super::apply_script_color(
             &mut world,
-            vec![Cmd::SetColor(fresh.id(), red), Cmd::SetColor(painted.id(), red), Cmd::HideDialogue],
+            vec![
+                Cmd::SetColor(fresh.id(), red),
+                Cmd::SetColor(painted.id(), red),
+                Cmd::HideDialogue,
+            ],
         );
         assert!(matches!(rest.as_slice(), [Cmd::HideDialogue]), "{rest:?}");
         let descs = world.query::<&MaterialDesc>();
         assert_eq!(descs.get(fresh).map(|d| d.albedo), Some(red));
         let p = descs.get(painted).unwrap();
-        assert_eq!((p.albedo, p.roughness), (red, 0.2), "only the colour changes on an authored material");
+        assert_eq!(
+            (p.albedo, p.roughness),
+            (red, 0.2),
+            "only the colour changes on an authored material"
+        );
     }
 
     /// The audio commands must be *recognised* — the half of the defect that has nothing to do
@@ -920,7 +986,11 @@ mod tests {
             ],
             "all three of the Lua audio API's calls must be answered"
         );
-        assert_eq!(rest.len(), 1, "and the scene command must still be handed back, not eaten");
+        assert_eq!(
+            rest.len(),
+            1,
+            "and the scene command must still be handed back, not eaten"
+        );
     }
 
     /// **A script can drive a car** — the second of the silent Lua APIs.
@@ -954,7 +1024,11 @@ mod tests {
         assert_eq!(car.steering_input, -0.4);
         assert_eq!(car.brake_input, 0.2);
         assert!(!car.reverse_input, "a positive force is not reverse");
-        assert_eq!(rest.len(), 1, "the scene command is not the vehicle handler's to eat");
+        assert_eq!(
+            rest.len(),
+            1,
+            "the scene command is not the vehicle handler's to eat"
+        );
     }
 
     /// **Reverse is a gear, not a negative throttle** — and the two sides of this command said
@@ -980,7 +1054,10 @@ mod tests {
             let vehicles = world.query::<&gizmo_physics_dynamics::VehicleController>();
             let car = vehicles.get(id).expect("the car");
             assert!(car.reverse_input, "a negative force must engage reverse");
-            assert_eq!(car.throttle_input, 0.8, "and spend its magnitude as throttle");
+            assert_eq!(
+                car.throttle_input, 0.8,
+                "and spend its magnitude as throttle"
+            );
             assert_eq!(car.current_gear, 0, "reverse is gear 0");
         }
 
@@ -1031,7 +1108,10 @@ mod tests {
     #[test]
     fn a_short_frame_buys_nothing_and_keeps_its_change() {
         let (steps, debt) = plan_steps(0.0, FIXED_DT / 3.0);
-        assert_eq!(steps, 0, "a 180 Hz frame must not step the solver three times a second late");
+        assert_eq!(
+            steps, 0,
+            "a 180 Hz frame must not step the solver three times a second late"
+        );
         assert!(
             (debt - FIXED_DT / 3.0).abs() < 1e-6,
             "the unspent time is owed, not dropped: {debt}"
@@ -1108,7 +1188,10 @@ mod tests {
              about a script that is now running fine"
         );
         assert_eq!(reload_edge(&mut failed, path, Ok(false)), None);
-        assert!(failed.is_empty(), "a recovered path must not stay in the set");
+        assert!(
+            failed.is_empty(),
+            "a recovered path must not stay in the set"
+        );
     }
 
     /// Two broken scripts are two reports, not one: the memory is keyed by path.
@@ -1151,10 +1234,7 @@ mod tests {
         let mut world = World::new();
         let agent = world.spawn();
         world.add_component(agent, gizmo_physics_core::Transform::new(Vec3::ZERO));
-        world.add_component(
-            agent,
-            gizmo_physics_rigid::components::Velocity::default(),
-        );
+        world.add_component(agent, gizmo_physics_rigid::components::Velocity::default());
         let mut nav = crate::ai::components::NavAgent::default();
         nav.target = Some(Vec3::new(12.0, 0.0, 0.0));
         world.add_component(agent, nav);
@@ -1173,7 +1253,6 @@ mod tests {
             "the play frame must steer the agent toward its target, got {v:?}"
         );
     }
-
 
     /// **The play frame is where the engine's hostless subsystems get their frame.**
     ///
@@ -1227,5 +1306,4 @@ mod tests {
             );
         }
     }
-
 }

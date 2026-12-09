@@ -41,7 +41,16 @@ pub struct ScreenFade {
 impl Default for ScreenFade {
     /// Clear, black, still.
     fn default() -> Self {
-        Self { color: Vec3::ZERO, alpha: 0.0, from: 0.0, to: 0.0, secs: 0.0, t: 0.0, fading: false, just_finished: false }
+        Self {
+            color: Vec3::ZERO,
+            alpha: 0.0,
+            from: 0.0,
+            to: 0.0,
+            secs: 0.0,
+            t: 0.0,
+            fading: false,
+            just_finished: false,
+        }
     }
 }
 
@@ -82,7 +91,10 @@ impl ScreenFade {
 
     /// Clear at once, no fade.
     pub fn clear(&mut self) {
-        *self = Self { color: self.color, ..Self::default() };
+        *self = Self {
+            color: self.color,
+            ..Self::default()
+        };
     }
 
     /// Advances the fade by `dt` seconds. The draw paths call this; a game does not.
@@ -94,7 +106,11 @@ impl ScreenFade {
         if dt.is_finite() && dt > 0.0 {
             self.t += dt;
         }
-        let k = if self.secs <= 0.0 { 1.0 } else { (self.t / self.secs).min(1.0) };
+        let k = if self.secs <= 0.0 {
+            1.0
+        } else {
+            (self.t / self.secs).min(1.0)
+        };
         self.alpha = self.from + (self.to - self.from) * k;
         if k >= 1.0 {
             self.alpha = self.to;
@@ -181,7 +197,11 @@ mod tests {
     fn a_flash_jumps_then_clears_and_odd_inputs_are_tamed() {
         let mut f = ScreenFade::default();
         f.flash(Vec3::new(1.0, 0.0, 0.0), 0.6, 0.3);
-        assert_eq!(f.overlay(), Some(Vec4::new(1.0, 0.0, 0.0, 0.6)), "visible before any advance");
+        assert_eq!(
+            f.overlay(),
+            Some(Vec4::new(1.0, 0.0, 0.0, 0.6)),
+            "visible before any advance"
+        );
         f.advance(0.3);
         assert_eq!(f.overlay(), None);
         f.fade_to(7.0, f32::NAN);
@@ -197,7 +217,10 @@ mod tests {
         let mut world = World::new();
         screen_fade_system(&mut world, 1.0);
         world.insert_resource(ScreenFade::default());
-        world.get_resource_mut::<ScreenFade>().unwrap().fade_out(1.0);
+        world
+            .get_resource_mut::<ScreenFade>()
+            .unwrap()
+            .fade_out(1.0);
         screen_fade_system(&mut world, 0.5);
         assert_eq!(world.get_resource::<ScreenFade>().unwrap().alpha(), 0.5);
     }

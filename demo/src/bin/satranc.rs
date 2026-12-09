@@ -8,5 +8,7 @@ fn main() {
     if std::env::args().any(|a| a == "--test") {
         gizmo::simple::run_self_test(games::satranc::self_test);
     }
-    games::satranc::app().run().expect("uygulama çalıştırılamadı");
+    games::satranc::app()
+        .run()
+        .expect("uygulama çalıştırılamadı");
 }

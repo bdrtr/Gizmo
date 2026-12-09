@@ -1,7 +1,7 @@
 use crate::components::{RigidBody, Velocity};
+use gizmo_math::{Quat, Vec3};
 use gizmo_physics_core::components::Transform;
 use gizmo_physics_core::BodyHandle;
-use gizmo_math::{Quat, Vec3};
 
 /// Semi-implicit Euler physics integrator.
 ///
@@ -354,7 +354,13 @@ fn gyroscopic_change(rb: &RigidBody, rotation: Quat, omega: Vec3, dt: f32) -> Op
     if rb.lock_rotation_x || rb.lock_rotation_y || rb.lock_rotation_z || omega == Vec3::ZERO {
         return None;
     }
-    let skew = |v: Vec3| gizmo_math::Mat3::from_cols(Vec3::new(0.0, v.z, -v.y), Vec3::new(-v.z, 0.0, v.x), Vec3::new(v.y, -v.x, 0.0));
+    let skew = |v: Vec3| {
+        gizmo_math::Mat3::from_cols(
+            Vec3::new(0.0, v.z, -v.y),
+            Vec3::new(-v.z, 0.0, v.x),
+            Vec3::new(v.y, -v.x, 0.0),
+        )
+    };
     let inertia = gizmo_math::Mat3::from_diagonal(i);
     let inverse = gizmo_math::Mat3::from_diagonal(Vec3::ONE / i);
     let w0 = rotation.inverse() * omega;
@@ -368,7 +374,8 @@ fn gyroscopic_change(rb: &RigidBody, rotation: Quat, omega: Vec3, dt: f32) -> Op
         }
         stepped = true;
         // d/dm (I·m × m) = [I·m]× − [m]×·I, and dm/dω₁ = ½.
-        let jacobian = gizmo_math::Mat3::IDENTITY - inverse * (skew(inertia * m) - skew(m) * inertia) * (0.5 * dt);
+        let jacobian = gizmo_math::Mat3::IDENTITY
+            - inverse * (skew(inertia * m) - skew(m) * inertia) * (0.5 * dt);
         if jacobian.determinant().abs() < 1e-12 {
             return None;
         }
@@ -408,7 +415,11 @@ fn average_angular(masked: &Velocity) -> Vec3 {
 /// rotations alone cannot say.
 pub(crate) fn turn(rb: &RigidBody, vel: &Velocity, dt: f32) -> Vec3 {
     let avg = average_angular(&masked_velocity(rb, vel));
-    if avg.length_squared() > 1e-8 { avg * dt } else { Vec3::ZERO }
+    if avg.length_squared() > 1e-8 {
+        avg * dt
+    } else {
+        Vec3::ZERO
+    }
 }
 
 #[cfg(test)]
@@ -481,7 +492,7 @@ mod tests {
         // pre_linear is 0.0, linear is 10.0 => average is 5.0
         vel.pre_linear = Vec3::ZERO;
         vel.linear = Vec3::new(10.0, 0.0, 0.0);
-        
+
         // pre_angular is 0.0, angular is PI (around Y) => average is PI/2
         vel.pre_angular = Vec3::ZERO;
         vel.angular = Vec3::new(0.0, std::f32::consts::PI, 0.0);
@@ -709,7 +720,8 @@ mod tests {
 
         let mut vel = Velocity::new(Vec3::new(f32::NAN, 0.0, 0.0));
 
-        let result = integrator.integrate_velocities(make_entity(4), &mut rb, Quat::IDENTITY, &mut vel, 1.0);
+        let result =
+            integrator.integrate_velocities(make_entity(4), &mut rb, Quat::IDENTITY, &mut vel, 1.0);
         assert!(result.is_err(), "NaN velocity must return an error");
     }
 

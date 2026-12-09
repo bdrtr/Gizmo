@@ -39,8 +39,8 @@ use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::text::FontId;
 use gizmo::simple::{HeadlessFrames, SimpleAppExt, SimpleSceneState};
 use gizmo::ui::{
-    AlignItems, BackgroundColor, ButtonBundle, Clicked, Display, FlexDirection, GridTrack, GridTracks, JustifyContent,
-    NodeBundle, ProgressBar, Style, UiPlugin, UiRect, UiScale, Val,
+    AlignItems, BackgroundColor, ButtonBundle, Clicked, Display, FlexDirection, GridTrack,
+    GridTracks, JustifyContent, NodeBundle, ProgressBar, Style, UiPlugin, UiRect, UiScale, Val,
 };
 
 const COLS: usize = 4;
@@ -67,7 +67,10 @@ const WATER_PRICE: u32 = 60;
 enum Plot {
     Empty,
     /// Ürün ve ekildiği an (Unix saniyesi).
-    Growing { crop: usize, planted: f64 },
+    Growing {
+        crop: usize,
+        planted: f64,
+    },
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -79,7 +82,11 @@ struct Garden {
 
 impl Default for Garden {
     fn default() -> Self {
-        Self { plots: vec![Plot::Empty; PLOTS], coins: 10, watered: false }
+        Self {
+            plots: vec![Plot::Empty; PLOTS],
+            coins: 10,
+            watered: false,
+        }
     }
 }
 
@@ -92,7 +99,9 @@ impl Garden {
     fn progress(&self, plot: Plot, now: f64) -> f32 {
         match plot {
             Plot::Empty => 0.0,
-            Plot::Growing { crop, planted } => ((now - planted).max(0.0) / self.grow_time(crop)).min(1.0) as f32,
+            Plot::Growing { crop, planted } => {
+                ((now - planted).max(0.0) / self.grow_time(crop)).min(1.0) as f32
+            }
         }
     }
 }
@@ -122,7 +131,10 @@ struct Game {
 
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 fn setup(world: &mut World, font: FontId) -> Game {
-    world.spawn_bundle(CameraBundle { primary: true, ..Default::default() });
+    world.spawn_bundle(CameraBundle {
+        primary: true,
+        ..Default::default()
+    });
     world.insert_resource(UiScale::fit(1280.0, 720.0));
     let root = world.spawn_bundle(NodeBundle {
         style: Style {
@@ -167,9 +179,17 @@ fn setup(world: &mut World, font: FontId) -> Game {
             ..Default::default()
         });
         world.add_component(plot, PlotButton(i));
-        world.add_component(plot, Text::screen("", font, 18.0, Vec2::ZERO).with_anchor(TextAnchor::Center));
+        world.add_component(
+            plot,
+            Text::screen("", font, 18.0, Vec2::ZERO).with_anchor(TextAnchor::Center),
+        );
         let bar = world.spawn_bundle(NodeBundle {
-            style: Style { width: Val::Percent(100.0), height: Val::Px(12.0), margin: UiRect::new(Val::ZERO, Val::ZERO, Val::Px(92.0), Val::ZERO), ..Default::default() },
+            style: Style {
+                width: Val::Percent(100.0),
+                height: Val::Px(12.0),
+                margin: UiRect::new(Val::ZERO, Val::ZERO, Val::Px(92.0), Val::ZERO),
+                ..Default::default()
+            },
             background_color: BackgroundColor(Vec4::new(0.0, 0.0, 0.0, 0.35)),
             ..Default::default()
         });
@@ -183,17 +203,28 @@ fn setup(world: &mut World, font: FontId) -> Game {
         plot_labels.push(plot);
     }
     let side = world.spawn_bundle(NodeBundle {
-        style: Style { width: Val::Px(280.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(12.0), ..Default::default() },
+        style: Style {
+            width: Val::Px(280.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(12.0),
+            ..Default::default()
+        },
         background_color: BackgroundColor(Vec4::ZERO),
         ..Default::default()
     });
     let text_node = |world: &mut World, h: f32, size: f32| {
         let n = world.spawn_bundle(NodeBundle {
-            style: Style { height: Val::Px(h), ..Default::default() },
+            style: Style {
+                height: Val::Px(h),
+                ..Default::default()
+            },
             background_color: BackgroundColor(Vec4::ZERO),
             ..Default::default()
         });
-        world.add_component(n, Text::screen("", font, size, Vec2::ZERO).with_anchor(TextAnchor::Center));
+        world.add_component(
+            n,
+            Text::screen("", font, size, Vec2::ZERO).with_anchor(TextAnchor::Center),
+        );
         n
     };
     let status = text_node(world, 60.0, 24.0);
@@ -201,26 +232,49 @@ fn setup(world: &mut World, font: FontId) -> Game {
     let mut children = vec![status];
     for (c, crop) in CROPS.iter().enumerate() {
         let b = world.spawn_bundle(ButtonBundle {
-            style: Style { height: Val::Px(56.0), ..Default::default() },
+            style: Style {
+                height: Val::Px(56.0),
+                ..Default::default()
+            },
             background_color: BackgroundColor(hex(SEED)),
             ..Default::default()
         });
         world.add_component(b, SeedButton(c));
         world.add_component(
             b,
-            Text::screen(format!("{} — {} altın, {:.0} sn → {}", crop.0, crop.2, crop.1, crop.3), font, 17.0, Vec2::ZERO)
-                .with_anchor(TextAnchor::Center),
+            Text::screen(
+                format!(
+                    "{} — {} altın, {:.0} sn → {}",
+                    crop.0, crop.2, crop.1, crop.3
+                ),
+                font,
+                17.0,
+                Vec2::ZERO,
+            )
+            .with_anchor(TextAnchor::Center),
         );
         seed_buttons.push(b);
         children.push(b);
     }
     let water = world.spawn_bundle(ButtonBundle {
-        style: Style { height: Val::Px(56.0), ..Default::default() },
+        style: Style {
+            height: Val::Px(56.0),
+            ..Default::default()
+        },
         background_color: BackgroundColor(hex("#2F4D73")),
         ..Default::default()
     });
     world.add_component(water, WaterButton);
-    world.add_component(water, Text::screen(format!("Sulama — {WATER_PRICE} altın"), font, 17.0, Vec2::ZERO).with_anchor(TextAnchor::Center));
+    world.add_component(
+        water,
+        Text::screen(
+            format!("Sulama — {WATER_PRICE} altın"),
+            font,
+            17.0,
+            Vec2::ZERO,
+        )
+        .with_anchor(TextAnchor::Center),
+    );
     children.push(water);
     let note = text_node(world, 80.0, 17.0);
     children.push(note);
@@ -235,7 +289,11 @@ fn setup(world: &mut World, font: FontId) -> Game {
     // Kayıt: bahçe ve kapalıyken olgunlaşanlar.
     let garden: Garden = SaveData::open("bostan").get("garden").unwrap_or_default();
     let now = unix_time();
-    let ripened = garden.plots.iter().filter(|&&p| p != Plot::Empty && garden.progress(p, now) >= 1.0).count();
+    let ripened = garden
+        .plots
+        .iter()
+        .filter(|&&p| p != Plot::Empty && garden.progress(p, now) >= 1.0)
+        .count();
     let auto = std::env::var_os("BOSTAN_OTO").is_some();
     let mut game = Game {
         garden,
@@ -250,7 +308,11 @@ fn setup(world: &mut World, font: FontId) -> Game {
         auto_clock: 0.0,
     };
     if ripened > 0 {
-        set_text(world, game.note, &format!("Sen yokken {ripened} ürün olgunlaştı."));
+        set_text(
+            world,
+            game.note,
+            &format!("Sen yokken {ripened} ürün olgunlaştı."),
+        );
         game.note_time = 5.0;
     }
     game
@@ -269,29 +331,58 @@ fn self_test() -> bool {
     let t0 = 1_000_000.0;
     let mut checks: Vec<(&str, bool)> = Vec::new();
     let coins = game.garden.coins;
-    checks.push(("turp ekildi", tend(&mut game, 0, t0) && game.garden.coins == coins - price));
-    checks.push(("yarı büyümüş toplanmadı", !tend(&mut game, 0, t0 + grow / 2.0)));
+    checks.push((
+        "turp ekildi",
+        tend(&mut game, 0, t0) && game.garden.coins == coins - price,
+    ));
+    checks.push((
+        "yarı büyümüş toplanmadı",
+        !tend(&mut game, 0, t0 + grow / 2.0),
+    ));
     let half = game.garden.progress(game.garden.plots[0], t0 + grow / 2.0);
     checks.push(("yarı yolda %50", (half - 0.5).abs() < 1e-4));
-    checks.push(("olgun turp satıldı", tend(&mut game, 0, t0 + grow) && game.garden.coins == coins - price + sell));
+    checks.push((
+        "olgun turp satıldı",
+        tend(&mut game, 0, t0 + grow) && game.garden.coins == coins - price + sell,
+    ));
     // Kapanış ve açılış: kaydedilen bahçe, aradaki sürede büyümüş.
     tend(&mut game, 1, t0);
     let mut save = SaveData::in_memory();
     let stored = save.set("garden", &game.garden).is_ok();
     let back: Option<Garden> = save.get("garden");
-    let offline = back.as_ref().map(|g| g.progress(g.plots[1], t0 + grow * 3.0));
-    checks.push(("kayıttan dönen bahçe kapalıyken büyümüş", stored && offline == Some(1.0)));
+    let offline = back
+        .as_ref()
+        .map(|g| g.progress(g.plots[1], t0 + grow * 3.0));
+    checks.push((
+        "kayıttan dönen bahçe kapalıyken büyümüş",
+        stored && offline == Some(1.0),
+    ));
     let rewound = game.garden.progress(game.garden.plots[1], t0 - 500.0);
     checks.push(("geri alınan saat sıfırın altına inmedi", rewound == 0.0));
     game.garden.watered = true;
-    checks.push(("sulama büyümeyi dörtte üçe indirdi", (game.garden.grow_time(0) - grow * 0.75).abs() < 1e-9));
-    let failed: Vec<&str> = checks.iter().filter(|(_, ok)| !ok).map(|(name, _)| *name).collect();
+    checks.push((
+        "sulama büyümeyi dörtte üçe indirdi",
+        (game.garden.grow_time(0) - grow * 0.75).abs() < 1e-9,
+    ));
+    let failed: Vec<&str> = checks
+        .iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(name, _)| *name)
+        .collect();
     println!(
         "bostan --test: {} sınamadan {} geçti{} → {}",
         checks.len(),
         checks.len() - failed.len(),
-        if failed.is_empty() { String::new() } else { format!("; geçmeyen: {}", failed.join(", ")) },
-        if failed.is_empty() { "tamam" } else { "BAŞARISIZ" }
+        if failed.is_empty() {
+            String::new()
+        } else {
+            format!("; geçmeyen: {}", failed.join(", "))
+        },
+        if failed.is_empty() {
+            "tamam"
+        } else {
+            "BAŞARISIZ"
+        }
     );
     failed.is_empty()
 }
@@ -313,15 +404,25 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let now = unix_time();
-    let clicked: Vec<Entity> = world.query::<(Entity, &Clicked)>().iter().filter(|(_, c)| c.0).map(|(entity, _)| entity).collect();
+    let clicked: Vec<Entity> = world
+        .query::<(Entity, &Clicked)>()
+        .iter()
+        .filter(|(_, c)| c.0)
+        .map(|(entity, _)| entity)
+        .collect();
     let mut changed = false;
     for id in clicked {
         if let Some(&SeedButton(c)) = world.query::<&SeedButton>().get(id) {
             game.seed = c;
         }
-        if world.query::<&WaterButton>().get(id).is_some() && !game.garden.watered && game.garden.coins >= WATER_PRICE {
+        if world.query::<&WaterButton>().get(id).is_some()
+            && !game.garden.watered
+            && game.garden.coins >= WATER_PRICE
+        {
             game.garden.coins -= WATER_PRICE;
             game.garden.watered = true;
             changed = true;
@@ -338,7 +439,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         game.auto_clock += dt;
         if game.auto_clock > 0.5 {
             game.auto_clock = 0.0;
-            game.seed = if game.garden.coins >= CROPS[1].2 * 2 { 1 } else { 0 };
+            game.seed = if game.garden.coins >= CROPS[1].2 * 2 {
+                1
+            } else {
+                0
+            };
             for i in 0..PLOTS {
                 changed |= tend(&mut game, i, now);
             }
@@ -346,7 +451,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     }
     if changed {
         let mut save = SaveData::open("bostan");
-        if save.set("garden", &game.garden).and_then(|()| save.save()).is_err() {
+        if save
+            .set("garden", &game.garden)
+            .and_then(|()| save.save())
+            .is_err()
+        {
             gizmo::gizmo_log!(Warning, "bahçe kaydedilemedi");
         }
     }
@@ -364,7 +473,10 @@ fn tend(game: &mut Game, i: usize, now: f64) -> bool {
                 return false;
             }
             game.garden.coins -= cost;
-            game.garden.plots[i] = Plot::Growing { crop: game.seed, planted: now };
+            game.garden.plots[i] = Plot::Growing {
+                crop: game.seed,
+                planted: now,
+            };
             true
         }
         Plot::Growing { crop, .. } if game.garden.progress(plot, now) >= 1.0 => {
@@ -385,17 +497,27 @@ fn draw(world: &mut World, game: &mut Game, now: f64, dt: f32) {
             Plot::Growing { crop, planted } => {
                 let (soil, ripe) = (hex(SOIL), hex(CROPS[crop].4));
                 let left = (game.garden.grow_time(crop) - (now - planted).max(0.0)).max(0.0);
-                let text = if p >= 1.0 { format!("{} — topla!", CROPS[crop].0) } else { format!("{}\n{:.0} sn", CROPS[crop].0, left.ceil()) };
+                let text = if p >= 1.0 {
+                    format!("{} — topla!", CROPS[crop].0)
+                } else {
+                    format!("{}\n{:.0} sn", CROPS[crop].0, left.ceil())
+                };
                 (text, soil.lerp(ripe, 0.35 + 0.65 * p))
             }
         };
         set_text(world, game.plot_labels[i], &label);
-        if let Some(mut bg) = world.query_mut::<&mut BackgroundColor>().get_mut(game.plot_labels[i]) {
+        if let Some(mut bg) = world
+            .query_mut::<&mut BackgroundColor>()
+            .get_mut(game.plot_labels[i])
+        {
             if bg.0 != colour {
                 bg.0 = colour;
             }
         }
-        if let Some(mut bar) = world.query_mut::<&mut ProgressBar>().get_mut(game.plot_bars[i]) {
+        if let Some(mut bar) = world
+            .query_mut::<&mut ProgressBar>()
+            .get_mut(game.plot_bars[i])
+        {
             if bar.value != p {
                 bar.value = p;
             }
@@ -407,8 +529,19 @@ fn draw(world: &mut World, game: &mut Game, now: f64, dt: f32) {
             bg.0 = colour;
         }
     }
-    let water = if game.garden.watered { "  ·  sulandı" } else { "" };
-    set_text(world, game.status, &format!("{} altın{water}\nTohum: {}", game.garden.coins, CROPS[game.seed].0));
+    let water = if game.garden.watered {
+        "  ·  sulandı"
+    } else {
+        ""
+    };
+    set_text(
+        world,
+        game.status,
+        &format!(
+            "{} altın{water}\nTohum: {}",
+            game.garden.coins, CROPS[game.seed].0
+        ),
+    );
     if game.note_time > 0.0 {
         game.note_time -= dt;
         if game.note_time <= 0.0 {

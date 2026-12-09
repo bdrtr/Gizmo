@@ -65,7 +65,14 @@ impl Timer {
     /// A timer of `secs` seconds in `mode`. A negative or NaN duration is taken as zero.
     #[must_use]
     pub fn new(secs: f32, mode: TimerMode) -> Self {
-        Self { duration: clean(secs), elapsed: 0.0, mode, paused: false, finished: false, fired: 0 }
+        Self {
+            duration: clean(secs),
+            elapsed: 0.0,
+            mode,
+            paused: false,
+            finished: false,
+            fired: 0,
+        }
     }
 
     /// Advances the timer by `dt` seconds and returns how many times it finished during this tick:
@@ -102,7 +109,11 @@ impl Timer {
                     // `u32::MAX` times rather than wrapping.
                     self.fired = (self.elapsed / self.duration).floor() as u32;
                     let rest = self.elapsed.rem_euclid(self.duration);
-                    self.elapsed = if rest.is_finite() && rest < self.duration { rest } else { 0.0 };
+                    self.elapsed = if rest.is_finite() && rest < self.duration {
+                        rest
+                    } else {
+                        0.0
+                    };
                 }
                 self.finished = self.fired > 0;
             }
@@ -221,7 +232,11 @@ mod tests {
         assert_eq!(t.tick(0.3), 0);
         assert!(!t.just_finished());
         assert_eq!(t.tick(0.3), 1, "0.6 crosses one period");
-        assert!(near(t.elapsed(), 0.1), "the 0.1 past it is kept, not dropped: {}", t.elapsed());
+        assert!(
+            near(t.elapsed(), 0.1),
+            "the 0.1 past it is kept, not dropped: {}",
+            t.elapsed()
+        );
         assert_eq!(t.tick(1.45), 3, "0.1 + 1.45 = 1.55 crosses three");
         assert!(near(t.elapsed(), 0.05));
         assert_eq!(t.tick(0.0), 0);
@@ -270,7 +285,11 @@ mod tests {
         assert_eq!(zero.tick(0.016), 1, "once a tick, not forever");
         assert_eq!(zero.fraction(), 1.0);
         assert_eq!(Timer::once(-1.0).duration(), 0.0);
-        assert_eq!(Timer::repeating(0.001).tick(f32::INFINITY), u32::MAX, "saturates, no panic");
+        assert_eq!(
+            Timer::repeating(0.001).tick(f32::INFINITY),
+            u32::MAX,
+            "saturates, no panic"
+        );
     }
 
     #[test]

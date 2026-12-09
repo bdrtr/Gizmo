@@ -5,7 +5,6 @@
 use super::super::*;
 
 impl JointSolver {
-
     pub(crate) fn solve_hinge_joint(
         &self,
         joint: &mut Joint,
@@ -42,18 +41,19 @@ impl JointSolver {
         if err_mag > 1e-6 {
             let err_dir = ang_err / err_mag;
             self.apply_angular_constraint(
-                    rigid_bodies,
-                    transforms,
-                    velocities,
-                    idx_a,
-                    idx_b,
-                    err_dir,
-                    -err_mag,
-                    dt,
-                    f32::NEG_INFINITY,
-                    f32::INFINITY,
-                    &mut joint.scratch, row::ANG,
-                );
+                rigid_bodies,
+                transforms,
+                velocities,
+                idx_a,
+                idx_b,
+                err_dir,
+                -err_mag,
+                dt,
+                f32::NEG_INFINITY,
+                f32::INFINITY,
+                &mut joint.scratch,
+                row::ANG,
+            );
         }
 
         // 3. Track current angle
@@ -104,37 +104,38 @@ impl JointSolver {
                     let err = data.lower_limit - data.current_angle;
                     // axis_w points from A to B; positive lambda increases angle
                     self.apply_angular_constraint(
-                            rigid_bodies,
-                            transforms,
-                            velocities,
-                            idx_a,
-                            idx_b,
-                            axis_w,
-                            err,
-                            dt,
-                            0.0,
-                            f32::INFINITY,
-                            &mut joint.scratch, row::LIMIT,
-                        );
+                        rigid_bodies,
+                        transforms,
+                        velocities,
+                        idx_a,
+                        idx_b,
+                        axis_w,
+                        err,
+                        dt,
+                        0.0,
+                        f32::INFINITY,
+                        &mut joint.scratch,
+                        row::LIMIT,
+                    );
                 } else if data.current_angle > data.upper_limit {
                     let err = data.upper_limit - data.current_angle; // negative
                     self.apply_angular_constraint(
-                            rigid_bodies,
-                            transforms,
-                            velocities,
-                            idx_a,
-                            idx_b,
-                            axis_w,
-                            err,
-                            dt,
-                            f32::NEG_INFINITY,
-                            0.0,
-                            &mut joint.scratch, row::LIMIT,
-                        );
+                        rigid_bodies,
+                        transforms,
+                        velocities,
+                        idx_a,
+                        idx_b,
+                        axis_w,
+                        err,
+                        dt,
+                        f32::NEG_INFINITY,
+                        0.0,
+                        &mut joint.scratch,
+                        row::LIMIT,
+                    );
                 }
             }
         }
-
 
         // 5. Motor — velocity constraint along hinge axis
         if data.use_motor {

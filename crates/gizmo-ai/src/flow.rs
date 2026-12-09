@@ -34,7 +34,16 @@ pub struct FlowField {
 }
 
 /// The eight neighbours in the order every walk over them uses: straight first, then diagonal.
-const NEIGHBOURS: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (-1, 1), (1, -1)];
+const NEIGHBOURS: [(i32, i32); 8] = [
+    (1, 0),
+    (-1, 0),
+    (0, 1),
+    (0, -1),
+    (1, 1),
+    (-1, -1),
+    (-1, 1),
+    (1, -1),
+];
 
 impl FlowField {
     /// The field to `goal` on `grid` — `None` when the goal's cell is blocked or off the grid.
@@ -54,7 +63,14 @@ impl FlowField {
             return None;
         }
         let (width, height) = (grid.width, grid.height);
-        let mut field = Self { goal, width, height, cost: vec![u32::MAX; (width * height) as usize], revision: grid.revision(), who };
+        let mut field = Self {
+            goal,
+            width,
+            height,
+            cost: vec![u32::MAX; (width * height) as usize],
+            revision: grid.revision(),
+            who,
+        };
         let index = |p: GridPos| (p.x + p.z * width) as usize;
         field.cost[index(goal)] = 0;
         // Dijkstra outward from the goal. The time *to* the goal from a cell `c` next to a settled
@@ -93,7 +109,12 @@ impl FlowField {
 
     /// The time to the goal from `cell`, in step-cost units; `None` when it does not reach it.
     pub fn cost_at(&self, cell: GridPos) -> Option<u32> {
-        if cell.x < 0 || cell.z < 0 || cell.x >= self.width || cell.z >= self.height || cell.y != self.goal.y {
+        if cell.x < 0
+            || cell.z < 0
+            || cell.x >= self.width
+            || cell.z >= self.height
+            || cell.y != self.goal.y
+        {
             return None;
         }
         Some(self.cost[(cell.x + cell.z * self.width) as usize]).filter(|&c| c != u32::MAX)
@@ -112,14 +133,22 @@ impl FlowField {
     /// `None` when `from` does not reach the goal.
     pub fn route_to_sighted(&self, grid: &NavGrid, from: Vec3, target: Vec3) -> Option<Vec<Vec3>> {
         let clearance = grid.cell_size * 0.3;
-        self.descend(grid, from, target, |point| grid.line_is_clear_as(point, target, clearance, self.who))
+        self.descend(grid, from, target, |point| {
+            grid.line_is_clear_as(point, target, clearance, self.who)
+        })
     }
 
     /// Steps downhill from `from` until the goal or a point `arrived` accepts — `from` itself, then
     /// each cell's centre — then ends at `end`. (The start is judged from where the agent stands,
     /// not its cell's centre: half a cell off, a line clear from the centre can cut a wall's corner,
     /// and an agent held at walls stood pressed against it.)
-    fn descend(&self, grid: &NavGrid, from: Vec3, end: Vec3, arrived: impl Fn(Vec3) -> bool) -> Option<Vec<Vec3>> {
+    fn descend(
+        &self,
+        grid: &NavGrid,
+        from: Vec3,
+        end: Vec3,
+        arrived: impl Fn(Vec3) -> bool,
+    ) -> Option<Vec<Vec3>> {
         let mut at = grid.world_to_grid(from);
         if !grid.walkable_as(at, self.who) {
             at = grid.nearest_walkable_as(at, NavGrid::START_SNAP_CELLS, self.who)?;
@@ -164,7 +193,8 @@ fn passable(grid: &NavGrid, from: GridPos, to: GridPos, who: Mover) -> bool {
         return false;
     }
     if from.x != to.x && from.z != to.z {
-        return grid.walkable_as(GridPos::new(to.x, from.y, from.z), who) && grid.walkable_as(GridPos::new(from.x, from.y, to.z), who);
+        return grid.walkable_as(GridPos::new(to.x, from.y, from.z), who)
+            && grid.walkable_as(GridPos::new(from.x, from.y, to.z), who);
     }
     true
 }
@@ -176,7 +206,10 @@ struct Reverse(u32, GridPos);
 
 impl Ord for Reverse {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        other.0.cmp(&self.0).then_with(|| (other.1.x, other.1.y, other.1.z).cmp(&(self.1.x, self.1.y, self.1.z)))
+        other
+            .0
+            .cmp(&self.0)
+            .then_with(|| (other.1.x, other.1.y, other.1.z).cmp(&(self.1.x, self.1.y, self.1.z)))
     }
 }
 
@@ -210,13 +243,16 @@ impl FlowFields {
 
     /// The field to `goal`'s cell for agents moving as `who`, if one is kept and fresh.
     pub fn get_as(&self, grid: &NavGrid, goal: GridPos, who: Mover) -> Option<&FlowField> {
-        self.fields.iter().find(|f| f.goal == goal && f.who == who && !f.is_stale(grid))
+        self.fields
+            .iter()
+            .find(|f| f.goal == goal && f.who == who && !f.is_stale(grid))
     }
 
     /// Keeps `field`, dropping stale fields, any older one to the same goal, and the oldest past
     /// [`KEPT`](Self::KEPT).
     pub fn keep(&mut self, grid: &NavGrid, field: FlowField) {
-        self.fields.retain(|f| !f.is_stale(grid) && (f.goal, f.who) != (field.goal, field.who));
+        self.fields
+            .retain(|f| !f.is_stale(grid) && (f.goal, f.who) != (field.goal, field.who));
         if self.fields.len() >= Self::KEPT {
             self.fields.remove(0);
         }
@@ -265,7 +301,11 @@ mod tests {
         let grid = cluttered();
         let goal = Vec3::new(28.5, 0.0, 2.5);
         let field = FlowField::build(&grid, goal).expect("open goal");
-        for start in [Vec3::new(1.5, 0.0, 1.5), Vec3::new(5.5, 0.0, 20.5), Vec3::new(15.5, 0.0, 28.5)] {
+        for start in [
+            Vec3::new(1.5, 0.0, 1.5),
+            Vec3::new(5.5, 0.0, 20.5),
+            Vec3::new(15.5, 0.0, 28.5),
+        ] {
             let cells = grid.find_path(start, goal).expect("a route");
             let mut at = grid.world_to_grid(start);
             let mut time = 0;
@@ -274,7 +314,11 @@ mod tests {
                 time += grid.step_cost(at, next);
                 at = next;
             }
-            assert_eq!(field.cost_at(grid.world_to_grid(start)), Some(time), "from {start:?}");
+            assert_eq!(
+                field.cost_at(grid.world_to_grid(start)),
+                Some(time),
+                "from {start:?}"
+            );
         }
     }
 
@@ -284,14 +328,23 @@ mod tests {
         let grid = cluttered();
         let goal = Vec3::new(28.5, 0.0, 2.5);
         let field = FlowField::build(&grid, goal).unwrap();
-        let route = field.route(&grid, Vec3::new(1.5, 0.0, 1.5), Vec3::new(28.7, 0.0, 2.3)).expect("reachable");
+        let route = field
+            .route(&grid, Vec3::new(1.5, 0.0, 1.5), Vec3::new(28.7, 0.0, 2.3))
+            .expect("reachable");
         let last = route.last().copied().unwrap();
-        assert_eq!((last.x, last.z), (28.7, 2.3), "ends at the point asked (at the layer's height, as A*'s does)");
+        assert_eq!(
+            (last.x, last.z),
+            (28.7, 2.3),
+            "ends at the point asked (at the layer's height, as A*'s does)"
+        );
         let mut from = Vec3::new(1.5, 0.0, 1.5);
         for p in &route {
             for k in 0..=20 {
                 let q = from.lerp(*p, k as f32 / 20.0);
-                assert!(grid.is_walkable(grid.world_to_grid(q)), "through a wall at {q:?}");
+                assert!(
+                    grid.is_walkable(grid.world_to_grid(q)),
+                    "through a wall at {q:?}"
+                );
             }
             from = *p;
         }
@@ -307,7 +360,9 @@ mod tests {
             grid.add_obstacle_world(Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5));
         }
         let field = FlowField::build(&grid, Vec3::new(8.5, 0.0, 8.5)).unwrap();
-        assert!(field.route(&grid, Vec3::new(0.5, 0.0, 0.5), Vec3::new(8.5, 0.0, 8.5)).is_none());
+        assert!(field
+            .route(&grid, Vec3::new(0.5, 0.0, 0.5), Vec3::new(8.5, 0.0, 8.5))
+            .is_none());
     }
 
     /// A wall across the grid with one gate: the gate's key holders go through it, everyone else
@@ -323,8 +378,14 @@ mod tests {
             }
         }
         let (from, to) = (Vec3::new(2.5, 0.0, 10.5), Vec3::new(18.5, 0.0, 10.5));
-        assert!(grid.find_path_for(from, to, Some(7)).is_some(), "through the gate");
-        assert!(grid.find_path_for(from, to, Some(3)).is_none(), "another key: no way");
+        assert!(
+            grid.find_path_for(from, to, Some(7)).is_some(),
+            "through the gate"
+        );
+        assert!(
+            grid.find_path_for(from, to, Some(3)).is_none(),
+            "another key: no way"
+        );
         assert!(grid.find_path(from, to).is_none(), "no key: no way");
         let field = FlowField::build_for(&grid, to, Some(7)).unwrap();
         assert!(field.route(&grid, from, to).is_some());
@@ -334,7 +395,10 @@ mod tests {
         kept.keep(&grid, field);
         kept.keep(&grid, closed);
         let goal = grid.world_to_grid(to);
-        assert!(kept.get_for(&grid, goal, Some(7)).is_some() && kept.get(&grid, goal).is_some(), "one field per key");
+        assert!(
+            kept.get_for(&grid, goal, Some(7)).is_some() && kept.get(&grid, goal).is_some(),
+            "one field per key"
+        );
     }
 
     #[test]
@@ -343,8 +407,14 @@ mod tests {
         let field = FlowField::build(&grid, Vec3::new(8.5, 0.0, 8.5)).unwrap();
         let mut kept = FlowFields::default();
         kept.keep(&grid, field);
-        assert!(kept.get(&grid, grid.world_to_grid(Vec3::new(8.5, 0.0, 8.5))).is_some());
+        assert!(kept
+            .get(&grid, grid.world_to_grid(Vec3::new(8.5, 0.0, 8.5)))
+            .is_some());
         grid.add_obstacle_world(Vec3::new(3.5, 0.0, 3.5));
-        assert!(kept.get(&grid, grid.world_to_grid(Vec3::new(8.5, 0.0, 8.5))).is_none(), "a wall went up");
+        assert!(
+            kept.get(&grid, grid.world_to_grid(Vec3::new(8.5, 0.0, 8.5)))
+                .is_none(),
+            "a wall went up"
+        );
     }
 }

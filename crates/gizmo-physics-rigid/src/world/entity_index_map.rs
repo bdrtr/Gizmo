@@ -195,7 +195,9 @@ impl FromIterator<(u32, usize)> for EntityIndexMap {
 // stability to. The length is the only thing worth reporting and it is order-free.
 impl std::fmt::Debug for EntityIndexMap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EntityIndexMap").field("len", &self.map.len()).finish_non_exhaustive()
+        f.debug_struct("EntityIndexMap")
+            .field("len", &self.map.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -211,7 +213,11 @@ mod tests {
 
         assert_eq!(m.insert(3, 0), None);
         assert_eq!(m.insert(8, 1), None);
-        assert_eq!(m.insert(3, 2), Some(0), "insert returns the displaced index");
+        assert_eq!(
+            m.insert(3, 2),
+            Some(0),
+            "insert returns the displaced index"
+        );
 
         assert_eq!(m.len(), 2);
         assert!(!m.is_empty());
@@ -245,7 +251,10 @@ mod tests {
     fn serializes_transparently_as_a_bare_map() {
         let m: EntityIndexMap = [(5u32, 1usize)].into_iter().collect();
         let bare: FxHashMap<u32, usize> = [(5u32, 1usize)].into_iter().collect();
-        assert_eq!(serde_json::to_string(&m).unwrap(), serde_json::to_string(&bare).unwrap());
+        assert_eq!(
+            serde_json::to_string(&m).unwrap(),
+            serde_json::to_string(&bare).unwrap()
+        );
 
         let back: EntityIndexMap = serde_json::from_str(r#"{"5":1}"#).unwrap();
         assert_eq!(back.get(&5), Some(&1));

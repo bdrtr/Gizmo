@@ -56,7 +56,11 @@ struct Bus {
 
 impl Default for Bus {
     fn default() -> Self {
-        Self { gain: 1.0, muted: false, dry: false }
+        Self {
+            gain: 1.0,
+            muted: false,
+            dry: false,
+        }
     }
 }
 
@@ -127,7 +131,11 @@ impl std::fmt::Display for SendError {
         match self {
             Self::ToItself(bus) => write!(f, "bus '{bus}' cannot send to itself"),
             Self::Loop { from, to, through } => {
-                write!(f, "a send from '{from}' to '{to}' would close a loop: {}", through.join(" -> "))
+                write!(
+                    f,
+                    "a send from '{from}' to '{to}' would close a loop: {}",
+                    through.join(" -> ")
+                )
             }
         }
     }
@@ -339,7 +347,11 @@ impl Mixer {
         }
         if let Some(mut through) = self.way(to, from) {
             through.insert(0, from.to_string());
-            return Err(SendError::Loop { from: from.to_string(), to: to.to_string(), through });
+            return Err(SendError::Loop {
+                from: from.to_string(),
+                to: to.to_string(),
+                through,
+            });
         }
         self.bus_entry(from);
         self.bus_entry(to);
@@ -350,12 +362,17 @@ impl Mixer {
 
     /// The level bus `from` sends to bus `to` at, `0` for no send.
     pub fn send_level(&self, from: &str, to: &str) -> f32 {
-        self.sends.get(&(from.to_string(), to.to_string())).copied().unwrap_or(0.0)
+        self.sends
+            .get(&(from.to_string(), to.to_string()))
+            .copied()
+            .unwrap_or(0.0)
     }
 
     /// Every send, `(from, to, level)`, in name order.
     pub fn sends(&self) -> impl Iterator<Item = (&str, &str, f32)> {
-        self.sends.iter().map(|((from, to), level)| (from.as_str(), to.as_str(), *level))
+        self.sends
+            .iter()
+            .map(|((from, to), level)| (from.as_str(), to.as_str(), *level))
     }
 
     /// The buses the sends lead along from `from` to `to`, both ends included, if any do.
@@ -413,8 +430,15 @@ impl Mixer {
     /// Registers a sink on `bus` at unity, replacing any route under that id. The manager does it
     /// before the sound reaches the device, so its first sample is priced.
     pub(crate) fn route(&mut self, id: u64, bus: &str) {
-        self.routes
-            .insert(id, Route { bus: bus.to_string(), volume: 1.0, pitch: 1.0, fade: 1.0 });
+        self.routes.insert(
+            id,
+            Route {
+                bus: bus.to_string(),
+                volume: 1.0,
+                pitch: 1.0,
+                fade: 1.0,
+            },
+        );
         self.buses.entry(bus.to_string()).or_default();
     }
 
@@ -459,7 +483,16 @@ impl Mixer {
             return false;
         };
         let secs = if secs.is_finite() { secs.max(0.0) } else { 0.0 };
-        self.fades.insert(id, Fade { from: route.fade, to: sanitize_gain(to), secs, t: 0.0, stop });
+        self.fades.insert(
+            id,
+            Fade {
+                from: route.fade,
+                to: sanitize_gain(to),
+                secs,
+                t: 0.0,
+                stop,
+            },
+        );
         true
     }
 
@@ -492,7 +525,11 @@ impl Mixer {
         let mut done = Vec::new();
         for (&id, fade) in &mut self.fades {
             fade.t += dt;
-            let k = if fade.secs <= 0.0 { 1.0 } else { (fade.t / fade.secs).min(1.0) };
+            let k = if fade.secs <= 0.0 {
+                1.0
+            } else {
+                (fade.t / fade.secs).min(1.0)
+            };
             if let Some(route) = self.routes.get_mut(&id) {
                 route.fade = fade.from + (fade.to - fade.from) * k;
                 step.changed.push(id);
@@ -538,7 +575,11 @@ impl Mixer {
         let (Some(route), Some(bus)) = (self.routes.get(&id), self.bus_of(id)) else {
             return 0.0;
         };
-        let environment = if self.submerged(bus) { UNDERWATER_VOLUME } else { 1.0 };
+        let environment = if self.submerged(bus) {
+            UNDERWATER_VOLUME
+        } else {
+            1.0
+        };
         route.volume * route.fade * bus.factor() * self.master.factor() * environment
     }
 
@@ -594,7 +635,11 @@ mod tests {
 
         mixer.set_bus_gain(Mixer::MUSIC, 0.25);
         assert_eq!(mixer.volume_for(1), 0.25, "the music sink follows its bus");
-        assert_eq!(mixer.volume_for(2), 1.0, "the sfx sink is on a bus nobody moved");
+        assert_eq!(
+            mixer.volume_for(2),
+            1.0,
+            "the sfx sink is on a bus nobody moved"
+        );
 
         // And a sound that starts *after* the slider moved is priced the same as one that was
         // already playing — the reason the gain lives on the bus and not on the sink.
@@ -612,12 +657,24 @@ mod tests {
         assert_eq!(mixer.volume_for(1), 0.4);
 
         mixer.set_master_muted(true);
-        assert_eq!(mixer.volume_for(1), 0.0, "a mute is silence, not a small number");
+        assert_eq!(
+            mixer.volume_for(1),
+            0.0,
+            "a mute is silence, not a small number"
+        );
         mixer.set_master_muted(false);
-        assert_eq!(mixer.volume_for(1), 0.4, "and it comes back exactly as it was");
+        assert_eq!(
+            mixer.volume_for(1),
+            0.4,
+            "and it comes back exactly as it was"
+        );
 
         mixer.set_bus_muted(Mixer::SFX, true);
-        assert_eq!(mixer.volume_for(1), 0.0, "a bus mute silences its own sounds");
+        assert_eq!(
+            mixer.volume_for(1),
+            0.0,
+            "a bus mute silences its own sounds"
+        );
         mixer.set_bus_muted(Mixer::SFX, false);
         assert_eq!(mixer.volume_for(1), 0.4);
     }
@@ -648,7 +705,11 @@ mod tests {
             UNDERWATER_CUTOFF_HZ,
             "and so must the filter corner, which is the other half of it"
         );
-        assert_eq!(mixer.speed_for(1), 1.0, "the muffle is a filter, not a pitch shift");
+        assert_eq!(
+            mixer.speed_for(1),
+            1.0,
+            "the muffle is a filter, not a pitch shift"
+        );
     }
 
     /// REGRESSION (measured 2026-08-18, real device). Surfacing multiplied every sink by
@@ -691,10 +752,18 @@ mod tests {
 
         mixer.set_master_gain(2.0);
         mixer.set_bus_gain(Mixer::SFX, 1.0);
-        assert_eq!(mixer.volume_for(1), 2.0, "amplification is a legitimate request");
+        assert_eq!(
+            mixer.volume_for(1),
+            2.0,
+            "amplification is a legitimate request"
+        );
 
         mixer.set_sink_volume(1, -3.0);
-        assert_eq!(mixer.volume_for(1), 0.0, "intent is clamped on the same rule");
+        assert_eq!(
+            mixer.volume_for(1),
+            0.0,
+            "intent is clamped on the same rule"
+        );
     }
 
     /// A scene may serialise `AudioSource.pitch = 0.0`, and rodio's sample-rate converter asserts
@@ -733,12 +802,23 @@ mod tests {
         mixer.take_dirty();
 
         mixer.set_bus_dry(Mixer::MUSIC, true);
-        assert!(mixer.take_dirty(), "a sound already playing on the bus has to hear it");
+        assert!(
+            mixer.take_dirty(),
+            "a sound already playing on the bus has to hear it"
+        );
         assert!(mixer.is_bus_dry(Mixer::MUSIC) && !mixer.is_bus_dry(Mixer::SFX));
-        assert_eq!(mixer.volume_for(1), 0.5, "the bus's gain, and no underwater level");
+        assert_eq!(
+            mixer.volume_for(1),
+            0.5,
+            "the bus's gain, and no underwater level"
+        );
         assert_eq!(mixer.cutoff_hz_for(1), 0);
         assert!(!mixer.reverb_reaches(1));
-        assert_eq!(mixer.volume_for(2), UNDERWATER_VOLUME, "the other buses are muffled as before");
+        assert_eq!(
+            mixer.volume_for(2),
+            UNDERWATER_VOLUME,
+            "the other buses are muffled as before"
+        );
         assert_eq!(mixer.cutoff_hz_for(2), UNDERWATER_CUTOFF_HZ);
         assert!(mixer.reverb_reaches(2));
 
@@ -748,10 +828,17 @@ mod tests {
 
         // Routed to a bus that is in the world, a sound is muffled there.
         mixer.route(1, Mixer::SFX);
-        assert_eq!((mixer.volume_for(1), mixer.cutoff_hz_for(1)), (UNDERWATER_VOLUME, UNDERWATER_CUTOFF_HZ));
+        assert_eq!(
+            (mixer.volume_for(1), mixer.cutoff_hz_for(1)),
+            (UNDERWATER_VOLUME, UNDERWATER_CUTOFF_HZ)
+        );
         mixer.set_bus_dry(Mixer::MUSIC, false);
         mixer.route(1, Mixer::MUSIC);
-        assert_eq!(mixer.cutoff_hz_for(1), UNDERWATER_CUTOFF_HZ, "and back in the world, so is the music");
+        assert_eq!(
+            mixer.cutoff_hz_for(1),
+            UNDERWATER_CUTOFF_HZ,
+            "and back in the world, so is the music"
+        );
     }
 
     /// One `Route` per sound ever played is a leak in anything that runs for an hour.
@@ -764,7 +851,11 @@ mod tests {
         assert_eq!(mixer.routed_sinks(), 10);
         mixer.retain_routes(|id| id > 7);
         assert_eq!(mixer.routed_sinks(), 3);
-        assert_eq!(mixer.volume_for(1), 0.0, "a collected sink is unknown again");
+        assert_eq!(
+            mixer.volume_for(1),
+            0.0,
+            "a collected sink is unknown again"
+        );
     }
 
     /// The flag is what lets a game turn a gain through `mixer_mut()` and have it heard, without
@@ -810,7 +901,10 @@ mod tests {
         assert!((mixer.fade_of(1) - 0.75).abs() < 1e-6);
         // What `update_spatial_sink` does every frame: write the distance volume.
         mixer.set_sink_volume(1, 0.5);
-        assert!((mixer.volume_for(1) - 0.5 * 0.75).abs() < 1e-6, "the fade is still applied");
+        assert!(
+            (mixer.volume_for(1) - 0.5 * 0.75).abs() < 1e-6,
+            "the fade is still applied"
+        );
         assert!(mixer.is_fading(1));
         let step = mixer.advance_fades(5.0);
         assert_eq!(step.stop, vec![1], "the fade-out ended: stop it");
@@ -832,7 +926,11 @@ mod tests {
         mixer.advance_fades(0.4);
         mixer.start_fade(2, 0.0, 1.0, false);
         mixer.advance_fades(0.0);
-        assert!((mixer.fade_of(2) - 0.4).abs() < 1e-6, "reversed from 0.4: {}", mixer.fade_of(2));
+        assert!(
+            (mixer.fade_of(2) - 0.4).abs() < 1e-6,
+            "reversed from 0.4: {}",
+            mixer.fade_of(2)
+        );
         mixer.start_fade(2, 0.8, 0.0, false);
         let step = mixer.advance_fades(0.0);
         assert_eq!(mixer.fade_of(2), 0.8);
@@ -851,15 +949,31 @@ mod tests {
         mixer.set_send("b", "c", 0.5).unwrap();
         assert_eq!(
             mixer.set_send("c", "a", 0.5),
-            Err(SendError::Loop { from: "c".into(), to: "a".into(), through: vec!["c".into(), "a".into(), "b".into(), "c".into()] })
+            Err(SendError::Loop {
+                from: "c".into(),
+                to: "a".into(),
+                through: vec!["c".into(), "a".into(), "b".into(), "c".into()]
+            })
         );
-        assert_eq!(mixer.set_send("a", "a", 0.5), Err(SendError::ToItself("a".into())));
-        assert_eq!(mixer.send_level("c", "a"), 0.0, "a refused send changes nothing");
+        assert_eq!(
+            mixer.set_send("a", "a", 0.5),
+            Err(SendError::ToItself("a".into()))
+        );
+        assert_eq!(
+            mixer.send_level("c", "a"),
+            0.0,
+            "a refused send changes nothing"
+        );
         mixer.set_send("a", "c", 0.25).unwrap();
-        assert_eq!(mixer.sends().collect::<Vec<_>>(), vec![("a", "b", 0.5), ("a", "c", 0.25), ("b", "c", 0.5)]);
+        assert_eq!(
+            mixer.sends().collect::<Vec<_>>(),
+            vec![("a", "b", 0.5), ("a", "c", 0.25), ("b", "c", 0.5)]
+        );
         mixer.set_send("b", "c", 0.0).unwrap();
         assert_eq!(mixer.send_level("b", "c"), 0.0);
-        assert!(mixer.set_send("c", "b", 0.5).is_ok(), "with b → c gone, c → b closes nothing");
+        assert!(
+            mixer.set_send("c", "b", 0.5).is_ok(),
+            "with b → c gone, c → b closes nothing"
+        );
     }
-
 }

@@ -33,10 +33,9 @@ pub(crate) fn mip_level_count(width: u32, height: u32) -> u32 {
 ///
 /// The generator downsamples by DRAWING into each mip level (a blit), so the texture has to be
 /// usable as a render target. Forgetting this gives a wgpu validation error at upload time.
-pub(crate) const MIPPED_TEXTURE_USAGE: wgpu::TextureUsages =
-    wgpu::TextureUsages::TEXTURE_BINDING
-        .union(wgpu::TextureUsages::COPY_DST)
-        .union(wgpu::TextureUsages::RENDER_ATTACHMENT);
+pub(crate) const MIPPED_TEXTURE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
+    .union(wgpu::TextureUsages::COPY_DST)
+    .union(wgpu::TextureUsages::RENDER_ATTACHMENT);
 
 /// The sampler for a sampled material texture.
 ///
@@ -195,7 +194,13 @@ impl MipmapBlitter {
     }
 
     /// One layer's chain, from its level views.
-    fn record_layer(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, bind_group_layout: &wgpu::BindGroupLayout, views: &[wgpu::TextureView]) {
+    fn record_layer(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        bind_group_layout: &wgpu::BindGroupLayout,
+        views: &[wgpu::TextureView],
+    ) {
         for target_mip in 1..views.len() {
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 layout: bind_group_layout,

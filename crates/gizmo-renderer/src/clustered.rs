@@ -115,7 +115,8 @@ pub fn table_bytes(grid: ClusterGrid) -> u64 {
 /// At the default grid that is 3456 × (32 + 8) × 4 = 553 KB of VRAM, the decals' lists included,
 /// which is not worth a cleverer scheme.
 pub fn index_bytes(grid: ClusterGrid) -> u64 {
-    (grid.count() * (MAX_LIGHTS_PER_CLUSTER + MAX_DECALS_PER_CLUSTER) * std::mem::size_of::<u32>()) as u64
+    (grid.count() * (MAX_LIGHTS_PER_CLUSTER + MAX_DECALS_PER_CLUSTER) * std::mem::size_of::<u32>())
+        as u64
 }
 
 /// A light, as this module needs it: a sphere of influence in world space.
@@ -168,7 +169,12 @@ impl ClusterAssignment {
     #[must_use]
     pub fn with_decals(mut self, decals: ClusterAssignment) -> Self {
         let base = self.indices.len() as u32;
-        self.table.extend(decals.table.iter().map(|&[offset, count]| [offset + base, count]));
+        self.table.extend(
+            decals
+                .table
+                .iter()
+                .map(|&[offset, count]| [offset + base, count]),
+        );
         self.indices.extend(decals.indices);
         self.dropped += decals.dropped;
         self
@@ -178,13 +184,24 @@ impl ClusterAssignment {
 /// The sphere round a decal's projector box, `model` mapping the unit cube (−0.5..0.5) into the
 /// world: its centre, and half the length of the box's diagonal.
 pub fn decal_sphere(model: Mat4) -> LightSphere {
-    let half_diagonal = 0.5 * (model.x_axis.truncate().length_squared() + model.y_axis.truncate().length_squared() + model.z_axis.truncate().length_squared()).sqrt();
-    LightSphere { center: model.w_axis.truncate(), radius: half_diagonal }
+    let half_diagonal = 0.5
+        * (model.x_axis.truncate().length_squared()
+            + model.y_axis.truncate().length_squared()
+            + model.z_axis.truncate().length_squared())
+        .sqrt();
+    LightSphere {
+        center: model.w_axis.truncate(),
+        radius: half_diagonal,
+    }
 }
 
 /// Assign decals, each its box's sphere ([`decal_sphere`]), to the clusters of `view`: as
 /// [`assign_lights`] does lights, a cluster keeping the first [`MAX_DECALS_PER_CLUSTER`].
-pub fn assign_decals(grid: ClusterGrid, view: ClusterView, decals: &[LightSphere]) -> ClusterAssignment {
+pub fn assign_decals(
+    grid: ClusterGrid,
+    view: ClusterView,
+    decals: &[LightSphere],
+) -> ClusterAssignment {
     assign_spheres(grid, view, decals, MAX_DECALS_PER_CLUSTER)
 }
 
@@ -227,7 +244,11 @@ pub fn slice_of_depth(grid: ClusterGrid, near: f32, far: f32, depth: f32) -> u32
 /// are tested against cluster bounds; this is the point-sized case, which is what a fragment is.
 pub fn cluster_of_point(grid: ClusterGrid, view: ClusterView, world_pos: Vec3) -> u32 {
     let clip = view.view_proj * gizmo_math::Vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0);
-    let inv_w = if clip.w.abs() < 1e-9 { 1.0 } else { 1.0 / clip.w };
+    let inv_w = if clip.w.abs() < 1e-9 {
+        1.0
+    } else {
+        1.0 / clip.w
+    };
     let uv_x = (clip.x * inv_w * 0.5 + 0.5).clamp(0.0, 0.999_999);
     let uv_y = (clip.y * inv_w * 0.5 + 0.5).clamp(0.0, 0.999_999);
     let tile_x = ((uv_x * grid.x as f32) as u32).min(grid.x - 1);
@@ -260,7 +281,12 @@ pub fn assign_lights(
 
 /// [`assign_lights`] and [`assign_decals`]: every sphere to every cluster it might touch, `cap` a
 /// cluster.
-fn assign_spheres(grid: ClusterGrid, view: ClusterView, lights: &[LightSphere], cap: usize) -> ClusterAssignment {
+fn assign_spheres(
+    grid: ClusterGrid,
+    view: ClusterView,
+    lights: &[LightSphere],
+    cap: usize,
+) -> ClusterAssignment {
     let cluster_count = grid.count();
     let mut lists: Vec<Vec<u32>> = vec![Vec::new(); cluster_count];
     let mut dropped = 0u32;
@@ -308,7 +334,8 @@ fn assign_spheres(grid: ClusterGrid, view: ClusterView, lights: &[LightSphere], 
         })
         .map(|(dir, depth)| at_depth(dir, depth))
         .collect();
-    let corner = |i: u32, j: u32, z: u32| corners[((z * (grid.y + 1) + j) * (grid.x + 1) + i) as usize];
+    let corner =
+        |i: u32, j: u32, z: u32| corners[((z * (grid.y + 1) + j) * (grid.x + 1) + i) as usize];
     let mut bounds = vec![Aabb::empty(); cluster_count];
     for z in 0..grid.z {
         for j in 0..grid.y {
@@ -374,7 +401,11 @@ fn assign_spheres(grid: ClusterGrid, view: ClusterView, lights: &[LightSphere], 
         table.push([indices.len() as u32, list.len() as u32]);
         indices.extend_from_slice(list);
     }
-    ClusterAssignment { table, indices, dropped }
+    ClusterAssignment {
+        table,
+        indices,
+        dropped,
+    }
 }
 
 /// Closest-point sphere/AABB overlap test.
@@ -414,29 +445,74 @@ mod tests {
     fn the_decals_lists_follow_the_lights() {
         let grid = ClusterGrid::default();
         let v = view(0.1, 100.0);
-        let lights = assign_lights(grid, v, &[LightSphere { center: Vec3::new(0.0, 0.0, -10.0), radius: 2.0 }]);
-        let model = Mat4::from_scale_rotation_translation(Vec3::new(2.0, 1.0, 4.0), gizmo_math::Quat::from_rotation_y(0.6), Vec3::new(3.0, 0.0, -20.0));
+        let lights = assign_lights(
+            grid,
+            v,
+            &[LightSphere {
+                center: Vec3::new(0.0, 0.0, -10.0),
+                radius: 2.0,
+            }],
+        );
+        let model = Mat4::from_scale_rotation_translation(
+            Vec3::new(2.0, 1.0, 4.0),
+            gizmo_math::Quat::from_rotation_y(0.6),
+            Vec3::new(3.0, 0.0, -20.0),
+        );
         let sphere = decal_sphere(model);
-        for corner in [Vec3::splat(-0.5), Vec3::splat(0.5), Vec3::new(0.5, -0.5, 0.5)] {
-            assert!((model.transform_point3(corner) - sphere.center).length() <= sphere.radius + 1e-4, "a corner outside the sphere");
+        for corner in [
+            Vec3::splat(-0.5),
+            Vec3::splat(0.5),
+            Vec3::new(0.5, -0.5, 0.5),
+        ] {
+            assert!(
+                (model.transform_point3(corner) - sphere.center).length() <= sphere.radius + 1e-4,
+                "a corner outside the sphere"
+            );
         }
-        let decals = assign_decals(grid, v, &[LightSphere { center: Vec3::new(0.0, 0.0, -50.0), radius: 0.5 }, sphere]);
+        let decals = assign_decals(
+            grid,
+            v,
+            &[
+                LightSphere {
+                    center: Vec3::new(0.0, 0.0, -50.0),
+                    radius: 0.5,
+                },
+                sphere,
+            ],
+        );
         let (light_count, light_pairs) = (lights.indices.len() as u32, total(&lights));
         let both = lights.clone().with_decals(decals.clone());
         assert_eq!(both.table.len(), 2 * grid.count());
-        assert_eq!(&both.table[..grid.count()], &lights.table[..], "the lights' half changed");
+        assert_eq!(
+            &both.table[..grid.count()],
+            &lights.table[..],
+            "the lights' half changed"
+        );
         assert_eq!(total(&both), light_pairs + total(&decals));
         for (c, &[offset, count]) in both.table[grid.count()..].iter().enumerate() {
             let [own_offset, own_count] = decals.table[c];
             assert_eq!((offset, count), (own_offset + light_count, own_count));
             let named = &both.indices[offset as usize..(offset + count) as usize];
-            assert_eq!(named, &decals.indices[own_offset as usize..(own_offset + own_count) as usize]);
+            assert_eq!(
+                named,
+                &decals.indices[own_offset as usize..(own_offset + own_count) as usize]
+            );
             assert!(named.iter().all(|&d| d < 2), "a decal named past the list");
         }
         let at = |p: Vec3| both.table[cluster_of_point(grid, v, p) as usize + grid.count()];
-        assert!(at(Vec3::new(3.0, 0.0, -20.0))[1] >= 1, "the box's own cluster has no decal");
-        assert_eq!(at(Vec3::new(-8.0, 3.0, -10.0))[1], 0, "a cluster far from every box has one");
-        assert!((table_bytes(grid) as usize) >= both.table.len() * 8 && (index_bytes(grid) as usize) >= both.indices.len() * 4);
+        assert!(
+            at(Vec3::new(3.0, 0.0, -20.0))[1] >= 1,
+            "the box's own cluster has no decal"
+        );
+        assert_eq!(
+            at(Vec3::new(-8.0, 3.0, -10.0))[1],
+            0,
+            "a cluster far from every box has one"
+        );
+        assert!(
+            (table_bytes(grid) as usize) >= both.table.len() * 8
+                && (index_bytes(grid) as usize) >= both.indices.len() * 4
+        );
     }
 
     /// The table always covers the grid, and an empty scene fills no cluster.
@@ -465,8 +541,16 @@ mod tests {
             let end = slice_depth(grid, near, far, k + 1);
             let inside = start * 1.000_01;
             let before_end = end * 0.999_99;
-            assert_eq!(slice_of_depth(grid, near, far, inside), k, "start of slice {k}");
-            assert_eq!(slice_of_depth(grid, near, far, before_end), k, "end of slice {k}");
+            assert_eq!(
+                slice_of_depth(grid, near, far, inside),
+                k,
+                "start of slice {k}"
+            );
+            assert_eq!(
+                slice_of_depth(grid, near, far, before_end),
+                k,
+                "end of slice {k}"
+            );
         }
         // Out of range clamps rather than indexing past the grid.
         assert_eq!(slice_of_depth(grid, near, far, 0.0), 0);
@@ -482,10 +566,16 @@ mod tests {
         let a = assign_lights(
             grid,
             view(0.1, 100.0),
-            &[LightSphere { center: Vec3::new(0.0, 0.0, -10.0), radius: 1.0 }],
+            &[LightSphere {
+                center: Vec3::new(0.0, 0.0, -10.0),
+                radius: 1.0,
+            }],
         );
         let touched = total(&a);
-        assert!(touched > 0, "a light 10 units in front of the camera must reach some cluster");
+        assert!(
+            touched > 0,
+            "a light 10 units in front of the camera must reach some cluster"
+        );
         assert!(
             touched < grid.count() / 10,
             "a 1-unit light reached {touched} of {} clusters — the cull is not culling",
@@ -526,7 +616,14 @@ mod tests {
                 // scaled by aspect in x.
                 let p = Vec3::new(fx * depth * (16.0 / 9.0), fy * depth, -depth);
                 let want = cluster_of_point(grid, v, p);
-                let a = assign_lights(grid, v, &[LightSphere { center: p, radius: 0.02 }]);
+                let a = assign_lights(
+                    grid,
+                    v,
+                    &[LightSphere {
+                        center: p,
+                        radius: 0.02,
+                    }],
+                );
                 let got: Vec<usize> = a
                     .table
                     .iter()
@@ -542,7 +639,10 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 28, "the sample grid shrank — this guard is only as good as its spread");
+        assert_eq!(
+            checked, 28,
+            "the sample grid shrank — this guard is only as good as its spread"
+        );
     }
 
     /// A light that swallows the whole view volume is in every cluster. The conservative direction
@@ -553,9 +653,16 @@ mod tests {
         let a = assign_lights(
             grid,
             view(0.1, 100.0),
-            &[LightSphere { center: Vec3::ZERO, radius: 1000.0 }],
+            &[LightSphere {
+                center: Vec3::ZERO,
+                radius: 1000.0,
+            }],
         );
-        assert_eq!(total(&a), grid.count(), "every cluster must carry the light");
+        assert_eq!(
+            total(&a),
+            grid.count(),
+            "every cluster must carry the light"
+        );
         assert!(a.table.iter().all(|[_, c]| *c == 1));
     }
 
@@ -567,24 +674,44 @@ mod tests {
         let behind = assign_lights(
             grid,
             v,
-            &[LightSphere { center: Vec3::new(0.0, 0.0, 50.0), radius: 5.0 }],
+            &[LightSphere {
+                center: Vec3::new(0.0, 0.0, 50.0),
+                radius: 5.0,
+            }],
         );
-        assert_eq!(total(&behind), 0, "a light behind the camera lights nothing");
+        assert_eq!(
+            total(&behind),
+            0,
+            "a light behind the camera lights nothing"
+        );
 
         let beyond = assign_lights(
             grid,
             v,
-            &[LightSphere { center: Vec3::new(0.0, 0.0, -500.0), radius: 5.0 }],
+            &[LightSphere {
+                center: Vec3::new(0.0, 0.0, -500.0),
+                radius: 5.0,
+            }],
         );
-        assert_eq!(total(&beyond), 0, "a light past the far plane lights nothing");
+        assert_eq!(
+            total(&beyond),
+            0,
+            "a light past the far plane lights nothing"
+        );
 
         // But one straddling the near plane is kept: it lights what the camera can see.
         let straddling = assign_lights(
             grid,
             v,
-            &[LightSphere { center: Vec3::new(0.0, 0.0, -0.05), radius: 2.0 }],
+            &[LightSphere {
+                center: Vec3::new(0.0, 0.0, -0.05),
+                radius: 2.0,
+            }],
         );
-        assert!(total(&straddling) > 0, "a light around the near plane must be kept");
+        assert!(
+            total(&straddling) > 0,
+            "a light around the near plane must be kept"
+        );
     }
 
     /// The offsets in the table describe the index buffer exactly — contiguous, in cluster order,
@@ -597,14 +724,26 @@ mod tests {
             grid,
             view(0.1, 50.0),
             &[
-                LightSphere { center: Vec3::new(0.0, 0.0, -5.0), radius: 3.0 },
-                LightSphere { center: Vec3::new(2.0, 1.0, -20.0), radius: 8.0 },
-                LightSphere { center: Vec3::ZERO, radius: 500.0 },
+                LightSphere {
+                    center: Vec3::new(0.0, 0.0, -5.0),
+                    radius: 3.0,
+                },
+                LightSphere {
+                    center: Vec3::new(2.0, 1.0, -20.0),
+                    radius: 8.0,
+                },
+                LightSphere {
+                    center: Vec3::ZERO,
+                    radius: 500.0,
+                },
             ],
         );
         let mut expected_offset = 0u32;
         for (cluster, [offset, count]) in a.table.iter().enumerate() {
-            assert_eq!(*offset, expected_offset, "cluster {cluster} offset is not contiguous");
+            assert_eq!(
+                *offset, expected_offset,
+                "cluster {cluster} offset is not contiguous"
+            );
             assert!(
                 (*offset + *count) as usize <= a.indices.len(),
                 "cluster {cluster} runs past the index buffer"
@@ -623,13 +762,19 @@ mod tests {
         let grid = ClusterGrid { x: 1, y: 1, z: 1 };
         // Every light contains the whole (single-cluster) view volume.
         let lights: Vec<LightSphere> = (0..MAX_LIGHTS_PER_CLUSTER + 5)
-            .map(|_| LightSphere { center: Vec3::ZERO, radius: 1000.0 })
+            .map(|_| LightSphere {
+                center: Vec3::ZERO,
+                radius: 1000.0,
+            })
             .collect();
         let a = assign_lights(grid, view(0.1, 50.0), &lights);
         assert_eq!(a.table[0][1] as usize, MAX_LIGHTS_PER_CLUSTER);
         assert_eq!(a.dropped, 5, "the five that did not fit must be reported");
         // The ones kept are the first, which is the caller's ranked order.
-        assert_eq!(a.indices, (0..MAX_LIGHTS_PER_CLUSTER as u32).collect::<Vec<_>>());
+        assert_eq!(
+            a.indices,
+            (0..MAX_LIGHTS_PER_CLUSTER as u32).collect::<Vec<_>>()
+        );
     }
 
     /// Non-finite or zero-radius input is skipped rather than poisoning the assignment.
@@ -638,7 +783,11 @@ mod tests {
     /// kept here as it was.
     #[test]
     fn the_assignment_is_the_per_light_bounds_one() {
-        fn reference(grid: ClusterGrid, view: ClusterView, lights: &[LightSphere]) -> Vec<Vec<u32>> {
+        fn reference(
+            grid: ClusterGrid,
+            view: ClusterView,
+            lights: &[LightSphere],
+        ) -> Vec<Vec<u32>> {
             let mut lists: Vec<Vec<u32>> = vec![Vec::new(); grid.count()];
             let inv = view.view_proj.inverse();
             let ray = |i: u32, j: u32| {
@@ -646,7 +795,9 @@ mod tests {
                 let p = inv * gizmo_math::Vec4::new(ndc(i, grid.x), ndc(j, grid.y), 1.0, 1.0);
                 (Vec3::new(p.x / p.w, p.y / p.w, p.z / p.w) - view.camera_pos).normalize_or_zero()
             };
-            let at_depth = |dir: Vec3, depth: f32| Vec3A::from(view.camera_pos + dir * (depth / dir.dot(view.forward)));
+            let at_depth = |dir: Vec3, depth: f32| {
+                Vec3A::from(view.camera_pos + dir * (depth / dir.dot(view.forward)))
+            };
             for (index, light) in lights.iter().enumerate() {
                 let depth = (light.center - view.camera_pos).dot(view.forward);
                 let (near_d, far_d) = (depth - light.radius, depth + light.radius);
@@ -656,7 +807,10 @@ mod tests {
                 let z0 = slice_of_depth(grid, view.near, view.far, near_d.max(view.near));
                 let z1 = slice_of_depth(grid, view.near, view.far, far_d.min(view.far));
                 for z in z0..=z1 {
-                    let (d0, d1) = (slice_depth(grid, view.near, view.far, z), slice_depth(grid, view.near, view.far, z + 1));
+                    let (d0, d1) = (
+                        slice_depth(grid, view.near, view.far, z),
+                        slice_depth(grid, view.near, view.far, z + 1),
+                    );
                     for j in 0..grid.y {
                         for i in 0..grid.x {
                             let mut bounds = Aabb::empty();
@@ -665,7 +819,9 @@ mod tests {
                                 bounds.extend(at_depth(ray(ci, cj), d1));
                             }
                             let list = &mut lists[grid.index(i, j, z)];
-                            if sphere_touches_aabb(Vec3A::from(light.center), light.radius, bounds) && list.len() < MAX_LIGHTS_PER_CLUSTER {
+                            if sphere_touches_aabb(Vec3A::from(light.center), light.radius, bounds)
+                                && list.len() < MAX_LIGHTS_PER_CLUSTER
+                            {
                                 list.push(index as u32);
                             }
                         }
@@ -679,7 +835,14 @@ mod tests {
             .map(|i| {
                 let t = i as f32 / 300.0;
                 let a = t * std::f32::consts::TAU * 7.0;
-                LightSphere { center: Vec3::new(a.cos() * (2.0 + 60.0 * t), -3.0 + (i % 7) as f32 * 2.0, -150.0 * t + 10.0), radius: 1.0 + (i % 5) as f32 * 7.0 }
+                LightSphere {
+                    center: Vec3::new(
+                        a.cos() * (2.0 + 60.0 * t),
+                        -3.0 + (i % 7) as f32 * 2.0,
+                        -150.0 * t + 10.0,
+                    ),
+                    radius: 1.0 + (i % 5) as f32 * 7.0,
+                }
             })
             .collect();
         for (near, far) in [(0.1, 100.0), (0.5, 20_000.0)] {
@@ -688,9 +851,16 @@ mod tests {
             let want = reference(grid, v, &lights);
             for (cluster, list) in want.iter().enumerate() {
                 let [start, count] = got.table[cluster];
-                assert_eq!(&got.indices[start as usize..(start + count) as usize], list.as_slice(), "cluster {cluster}, near {near}, far {far}");
+                assert_eq!(
+                    &got.indices[start as usize..(start + count) as usize],
+                    list.as_slice(),
+                    "cluster {cluster}, near {near}, far {far}"
+                );
             }
-            assert!(want.iter().map(Vec::len).sum::<usize>() > 1000, "the lights reach a good share of the grid");
+            assert!(
+                want.iter().map(Vec::len).sum::<usize>() > 1000,
+                "the lights reach a good share of the grid"
+            );
         }
     }
 
@@ -701,10 +871,22 @@ mod tests {
             grid,
             view(0.1, 50.0),
             &[
-                LightSphere { center: Vec3::new(f32::NAN, 0.0, -5.0), radius: 5.0 },
-                LightSphere { center: Vec3::new(0.0, 0.0, -5.0), radius: f32::NAN },
-                LightSphere { center: Vec3::new(0.0, 0.0, -5.0), radius: f32::NEG_INFINITY },
-                LightSphere { center: Vec3::new(0.0, 0.0, -5.0), radius: 0.0 },
+                LightSphere {
+                    center: Vec3::new(f32::NAN, 0.0, -5.0),
+                    radius: 5.0,
+                },
+                LightSphere {
+                    center: Vec3::new(0.0, 0.0, -5.0),
+                    radius: f32::NAN,
+                },
+                LightSphere {
+                    center: Vec3::new(0.0, 0.0, -5.0),
+                    radius: f32::NEG_INFINITY,
+                },
+                LightSphere {
+                    center: Vec3::new(0.0, 0.0, -5.0),
+                    radius: 0.0,
+                },
             ],
         );
         assert_eq!(total(&a), 0);
@@ -716,12 +898,18 @@ mod tests {
     fn a_light_with_no_reach_to_end_is_in_every_cluster() {
         let grid = ClusterGrid { x: 2, y: 2, z: 2 };
         for center in [Vec3::ZERO, Vec3::new(0.0, 0.0, 500.0), Vec3::NAN] {
-            let a = assign_lights(grid, view(0.1, 50.0), &[LightSphere { center, radius: f32::INFINITY }]);
+            let a = assign_lights(
+                grid,
+                view(0.1, 50.0),
+                &[LightSphere {
+                    center,
+                    radius: f32::INFINITY,
+                }],
+            );
             assert_eq!(total(&a), grid.count(), "centre {center}");
         }
     }
 }
-
 
 /// The GPU half of the mirror: does the shader's `gizmo_cluster_index` agree with
 /// [`cluster_of_point`]?
@@ -765,7 +953,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 far: view.far,
                 exposure: 1.0,
             },
-            sun: SunFrame { direction: Vec3::NEG_Y, color: [0.0; 4], present: false, angular_radius: 0.0, contact_shadow_length: 0.0 },
+            sun: SunFrame {
+                direction: Vec3::NEG_Y,
+                color: [0.0; 4],
+                present: false,
+                angular_radius: 0.0,
+                contact_shadow_length: 0.0,
+            },
             lights: [LightData::default(); crate::frame_uniforms::MAX_LIGHTS],
             num_lights: 0,
             unbaked_lights: 0,
@@ -826,9 +1020,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let mut points: Vec<[f32; 4]> = Vec::new();
         for k in 0..grid.z {
             // Geometric centre of the slice, which is the middle of an exponentially-sliced range.
-            let depth = (slice_depth(grid, near, far, k) * slice_depth(grid, near, far, k + 1))
-                .sqrt();
-            for (ti, tj) in [(0u32, 0u32), (grid.x / 2, grid.y / 2), (grid.x - 1, grid.y - 1), (1, grid.y - 2)] {
+            let depth =
+                (slice_depth(grid, near, far, k) * slice_depth(grid, near, far, k + 1)).sqrt();
+            for (ti, tj) in [
+                (0u32, 0u32),
+                (grid.x / 2, grid.y / 2),
+                (grid.x - 1, grid.y - 1),
+                (1, grid.y - 2),
+            ] {
                 let p = world_at(
                     (ti as f32 + 0.5) / grid.x as f32,
                     (tj as f32 + 0.5) / grid.y as f32,
@@ -898,9 +1097,18 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             label: Some("mirror_bg"),
             layout: &layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniform_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: point_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: out_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: point_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: out_buffer.as_entire_binding(),
+                },
             ],
         });
 
@@ -951,7 +1159,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         slice.map_async(wgpu::MapMode::Read, move |v| {
             let _ = tx.send(v);
         });
-        let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         rx.recv().unwrap().unwrap();
         // wgpu 30 made this fallible; the range is the whole buffer just mapped, so a failure is a
         // programming error rather than a runtime condition.

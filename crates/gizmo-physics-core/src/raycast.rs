@@ -408,11 +408,25 @@ impl Raycast {
         let half_x = cells_x as f32 * 0.5 * hf.scale.x;
         let half_z = cells_z as f32 * 0.5 * hf.scale.z;
         let entry = o + d * t_enter;
-        let mut col = (((entry.x + half_x) / hf.scale.x).floor() as i64).clamp(0, cells_x as i64 - 1);
-        let mut row = (((entry.z + half_z) / hf.scale.z).floor() as i64).clamp(0, cells_z as i64 - 1);
+        let mut col =
+            (((entry.x + half_x) / hf.scale.x).floor() as i64).clamp(0, cells_x as i64 - 1);
+        let mut row =
+            (((entry.z + half_z) / hf.scale.z).floor() as i64).clamp(0, cells_z as i64 - 1);
 
-        let step_c = if d.x > 0.0 { 1 } else if d.x < 0.0 { -1 } else { 0 };
-        let step_r = if d.z > 0.0 { 1 } else if d.z < 0.0 { -1 } else { 0 };
+        let step_c = if d.x > 0.0 {
+            1
+        } else if d.x < 0.0 {
+            -1
+        } else {
+            0
+        };
+        let step_r = if d.z > 0.0 {
+            1
+        } else if d.z < 0.0 {
+            -1
+        } else {
+            0
+        };
         let boundary = |i: i64, step: i64, half: f32, size: f32| {
             let edge = if step > 0 { (i + 1) as f32 } else { i as f32 };
             edge * size - half
@@ -427,8 +441,16 @@ impl Raycast {
         } else {
             f32::INFINITY
         };
-        let delta_x = if step_c != 0 { (hf.scale.x / d.x).abs() } else { f32::INFINITY };
-        let delta_z = if step_r != 0 { (hf.scale.z / d.z).abs() } else { f32::INFINITY };
+        let delta_x = if step_c != 0 {
+            (hf.scale.x / d.x).abs()
+        } else {
+            f32::INFINITY
+        };
+        let delta_z = if step_r != 0 {
+            (hf.scale.z / d.z).abs()
+        } else {
+            f32::INFINITY
+        };
 
         let mut best: Option<(f32, Vec3)> = None;
         let max_steps = (cells_x as usize + cells_z as usize) * 2 + 8;
@@ -723,9 +745,13 @@ impl Raycast {
         max_distance: f32,
     ) -> Option<(f32, Vec3)> {
         match shape {
-            ColliderShape::Heightfield(hf) => {
-                Self::ray_heightfield_within(ray, transform.position, transform.rotation, hf, max_distance)
-            }
+            ColliderShape::Heightfield(hf) => Self::ray_heightfield_within(
+                ray,
+                transform.position,
+                transform.rotation,
+                hf,
+                max_distance,
+            ),
             _ => Self::ray_shape(ray, shape, transform).filter(|(t, _)| *t <= max_distance),
         }
     }
@@ -834,16 +860,14 @@ impl Raycast {
                                 let v1 = tm.vertices[tm.indices[i + 1] as usize];
                                 let v2 = tm.vertices[tm.indices[i + 2] as usize];
 
-                                if let Some((t, n)) = Self::ray_triangle(local_origin, local_dir, v0, v1, v2) {
-
+                                if let Some((t, n)) =
+                                    Self::ray_triangle(local_origin, local_dir, v0, v1, v2)
+                                {
                                     if t < best_t {
-
                                         best_t = t;
 
                                         best_normal = n;
-
                                     }
-
                                 }
                             }
                         } else {
@@ -861,7 +885,9 @@ impl Raycast {
                         let v0 = tm.vertices[chunk[0] as usize];
                         let v1 = tm.vertices[chunk[1] as usize];
                         let v2 = tm.vertices[chunk[2] as usize];
-                        if let Some((t, n)) = Self::ray_triangle(local_origin, local_dir, v0, v1, v2) {
+                        if let Some((t, n)) =
+                            Self::ray_triangle(local_origin, local_dir, v0, v1, v2)
+                        {
                             if t < best_t {
                                 best_t = t;
                                 best_normal = n;
@@ -956,11 +982,20 @@ mod tests {
     fn math_and_physics_rays_convert_both_ways() {
         let m = gizmo_math::Ray::new(Vec3::new(1.0, 2.0, 3.0), Vec3::new(0.0, 0.0, -2.0));
         let p: Ray = m.into();
-        assert_eq!((p.origin, p.direction), (Vec3::new(1.0, 2.0, 3.0), Vec3::new(0.0, 0.0, -1.0)));
+        assert_eq!(
+            (p.origin, p.direction),
+            (Vec3::new(1.0, 2.0, 3.0), Vec3::new(0.0, 0.0, -1.0))
+        );
         let back: gizmo_math::Ray = p.into();
         assert_eq!(back, m);
-        let ball = crate::components::ColliderShape::Sphere(crate::components::SphereShape { radius: 1.0 });
-        let hit = Raycast::ray_shape(&p, &ball, &crate::components::Transform::new(Vec3::new(1.0, 2.0, -5.0)));
+        let ball = crate::components::ColliderShape::Sphere(crate::components::SphereShape {
+            radius: 1.0,
+        });
+        let hit = Raycast::ray_shape(
+            &p,
+            &ball,
+            &crate::components::Transform::new(Vec3::new(1.0, 2.0, -5.0)),
+        );
         assert!(hit.is_some_and(|(d, _)| (d - 7.0).abs() < 1e-4), "{hit:?}");
     }
 
@@ -983,9 +1018,18 @@ mod tests {
         let down = Ray::new(Vec3::new(0.5, 3.0, 0.5), Vec3::NEG_Y);
         let full = Raycast::ray_shape(&down, &field, &at).expect("the field is under the ray");
         assert!((full.0 - 3.0).abs() < 1e-4, "{full:?}");
-        assert_eq!(Raycast::ray_shape_within(&down, &field, &at, f32::INFINITY), Some(full));
-        assert!(Raycast::ray_shape_within(&down, &field, &at, 3.1).is_some(), "within reach");
-        assert!(Raycast::ray_shape_within(&down, &field, &at, 2.9).is_none(), "past reach");
+        assert_eq!(
+            Raycast::ray_shape_within(&down, &field, &at, f32::INFINITY),
+            Some(full)
+        );
+        assert!(
+            Raycast::ray_shape_within(&down, &field, &at, 3.1).is_some(),
+            "within reach"
+        );
+        assert!(
+            Raycast::ray_shape_within(&down, &field, &at, 2.9).is_none(),
+            "past reach"
+        );
         let ball = ColliderShape::Sphere(crate::components::SphereShape { radius: 1.0 });
         let towards = Ray::new(Vec3::new(0.0, 0.0, 5.0), Vec3::NEG_Z);
         let centre = Transform::new(Vec3::ZERO);
@@ -1113,7 +1157,6 @@ mod tests {
         assert!((t - 4.0).abs() < 1e-4, "distance {t}");
         assert!((n - Vec3::X).length() < 1e-4, "normal {n:?}");
     }
-
 
     #[test]
     fn test_ray_sphere() {
@@ -1296,7 +1339,10 @@ mod tests {
     #[test]
     fn ray_new_normalises_and_rejects_zero_direction() {
         let r = Ray::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 3.0));
-        assert!((r.direction.length() - 1.0).abs() < 1e-6, "direction must be unit");
+        assert!(
+            (r.direction.length() - 1.0).abs() < 1e-6,
+            "direction must be unit"
+        );
         // A degenerate zero direction falls back to +Z instead of producing NaNs.
         let z = Ray::new(Vec3::ZERO, Vec3::ZERO);
         assert_eq!(z.direction, Vec3::Z);
@@ -1328,10 +1374,12 @@ mod tests {
             ),
         ]);
         let ray = Ray::new(Vec3::new(0.0, 0.0, -5.0), Vec3::Z);
-        let (t, _n) =
-            Raycast::ray_shape(&ray, &compound, &Transform::new(Vec3::ZERO)).unwrap();
+        let (t, _n) = Raycast::ray_shape(&ray, &compound, &Transform::new(Vec3::ZERO)).unwrap();
         // Near box's front face at z = -1 ⇒ distance 4 (not the far box at ~14).
-        assert!((t - 4.0).abs() < 1e-3, "expected nearest hit at t≈4, got {t}");
+        assert!(
+            (t - 4.0).abs() < 1e-3,
+            "expected nearest hit at t≈4, got {t}"
+        );
     }
 
     // ── The two ray-triangle tests ───────────────────────────────────────────────────────────
@@ -1358,13 +1406,13 @@ mod tests {
     fn the_two_ray_triangle_implementations_agree_on_hit_and_distance() {
         let (a, b, c) = unit_triangle();
         let cases = [
-            (Vec3::new(0.25, 0.25, -3.0), Vec3::Z),        // through the middle
-            (Vec3::new(0.25, 0.25, 3.0), Vec3::NEG_Z),     // from behind — both are two-sided
-            (Vec3::new(0.9, 0.9, -3.0), Vec3::Z),          // past the hypotenuse: a miss
-            (Vec3::new(-0.5, 0.25, -3.0), Vec3::Z),        // outside u: a miss
-            (Vec3::new(0.5, 0.5, -3.0), Vec3::Z),          // exactly on the hypotenuse
-            (Vec3::new(0.25, 0.25, 3.0), Vec3::Z),         // pointing away: a miss
-            (Vec3::new(0.25, 0.25, -3.0), Vec3::X),        // parallel to the face: a miss
+            (Vec3::new(0.25, 0.25, -3.0), Vec3::Z), // through the middle
+            (Vec3::new(0.25, 0.25, 3.0), Vec3::NEG_Z), // from behind — both are two-sided
+            (Vec3::new(0.9, 0.9, -3.0), Vec3::Z),   // past the hypotenuse: a miss
+            (Vec3::new(-0.5, 0.25, -3.0), Vec3::Z), // outside u: a miss
+            (Vec3::new(0.5, 0.5, -3.0), Vec3::Z),   // exactly on the hypotenuse
+            (Vec3::new(0.25, 0.25, 3.0), Vec3::Z),  // pointing away: a miss
+            (Vec3::new(0.25, 0.25, -3.0), Vec3::X), // parallel to the face: a miss
         ];
         for (origin, dir) in cases {
             let mine = Raycast::ray_triangle(origin, dir, a, b, c).map(|(t, _)| t);
@@ -1375,7 +1423,9 @@ mod tests {
                     (x - y).abs() < 1e-5,
                     "different distances for {origin:?} → {dir:?}: {x} vs {y}"
                 ),
-                _ => panic!("one hit and one missed for {origin:?} → {dir:?}: {mine:?} vs {theirs:?}"),
+                _ => panic!(
+                    "one hit and one missed for {origin:?} → {dir:?}: {mine:?} vs {theirs:?}"
+                ),
             }
         }
     }

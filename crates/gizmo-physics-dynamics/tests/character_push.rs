@@ -61,35 +61,72 @@ fn walk_into_crate(mass: f32, push_force: Option<f32>) -> Run {
         let vx = world.query::<&Velocity>().get(crate_).unwrap().linear.x;
         crate_peak_vx = crate_peak_vx.max(vx);
     }
-    Run { player_x: x(&world, player), crate_x: x(&world, crate_), crate_peak_vx }
+    Run {
+        player_x: x(&world, player),
+        crate_x: x(&world, crate_),
+        crate_peak_vx,
+    }
 }
 
 #[test]
 fn a_character_pushes_a_light_crate_at_walking_pace() {
     let r = walk_into_crate(10.0, None);
     // Contact at t ≈ 0.4 s (player x 1.2), then 2.6 s at up to 3 m/s: ≈ 7.8 m more at most.
-    assert!(r.crate_x > 8.0, "the crate was pushed only to x = {:.2}", r.crate_x);
-    assert!(r.crate_x < 2.0 + 7.8 + 0.1, "the crate went further than walking pace allows: x = {:.2}", r.crate_x);
+    assert!(
+        r.crate_x > 8.0,
+        "the crate was pushed only to x = {:.2}",
+        r.crate_x
+    );
+    assert!(
+        r.crate_x < 2.0 + 7.8 + 0.1,
+        "the crate went further than walking pace allows: x = {:.2}",
+        r.crate_x
+    );
     // The player keeps walking behind it, at the crate's face (half-width 0.5 + radius 0.3).
     let gap = r.crate_x - r.player_x;
-    assert!((0.75..1.0).contains(&gap), "player x {:.2}, crate x {:.2}: gap {gap:.2}", r.player_x, r.crate_x);
+    assert!(
+        (0.75..1.0).contains(&gap),
+        "player x {:.2}, crate x {:.2}: gap {gap:.2}",
+        r.player_x,
+        r.crate_x
+    );
     // Never flung: the push stops adding speed once the crate moves as fast as the character.
-    assert!(r.crate_peak_vx <= WALK + 0.05, "the crate reached {:.2} m/s, faster than the walk", r.crate_peak_vx);
+    assert!(
+        r.crate_peak_vx <= WALK + 0.05,
+        "the crate reached {:.2} m/s, faster than the walk",
+        r.crate_peak_vx
+    );
 }
 
 #[test]
 fn a_crate_heavier_than_the_push_can_slide_does_not_move() {
     // 500 kg: ground friction (~μ·m·g, thousands of newtons) is far beyond the default 400 N.
     let r = walk_into_crate(500.0, None);
-    assert!((r.crate_x - 2.0).abs() < 0.05, "a 500 kg crate moved to x = {:.2}", r.crate_x);
-    assert!(r.player_x < 1.25, "the player walked into the crate: x = {:.2}", r.player_x);
+    assert!(
+        (r.crate_x - 2.0).abs() < 0.05,
+        "a 500 kg crate moved to x = {:.2}",
+        r.crate_x
+    );
+    assert!(
+        r.player_x < 1.25,
+        "the player walked into the crate: x = {:.2}",
+        r.player_x
+    );
 }
 
 #[test]
 fn push_force_zero_turns_pushing_off() {
     let r = walk_into_crate(10.0, Some(0.0));
-    assert!((r.crate_x - 2.0).abs() < 0.01, "push_force 0 still moved the crate to x = {:.2}", r.crate_x);
-    assert!(r.player_x < 1.25, "the player walked into the crate: x = {:.2}", r.player_x);
+    assert!(
+        (r.crate_x - 2.0).abs() < 0.01,
+        "push_force 0 still moved the crate to x = {:.2}",
+        r.crate_x
+    );
+    assert!(
+        r.player_x < 1.25,
+        "the player walked into the crate: x = {:.2}",
+        r.player_x
+    );
 }
 
 #[test]

@@ -58,7 +58,9 @@ use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::screen_fade::ScreenFade;
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{HeadlessFrames, sync_transforms, FixedPhysics, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 
 const PHYSICS_HZ: u32 = 240;
 const MAX_TILT: f32 = 0.16; // ~9°
@@ -133,9 +135,9 @@ struct Game {
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 /// `sound` kapalıyken ses aygıtı açılmaz.
 fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
-
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.1)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-1.1)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 3.0, LightRole::Sun),
     ));
@@ -147,21 +149,40 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
         ..Default::default()
     });
     world.insert_resource(ScreenFade::default());
-    let hud = world
-        .spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),))
-        ;
-    let banner = world
-        .spawn_bundle((Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("dus", Blip::new(Wave::Sine, 420.0, 0.35).with_slide(90.0).with_volume(0.3).wav());
-        audio.load_sound_bytes("hedef", Blip::new(Wave::Square, 523.0, 0.4).with_slide(1046.0).with_volume(0.2).wav());
+        audio.load_sound_bytes(
+            "dus",
+            Blip::new(Wave::Sine, 420.0, 0.35)
+                .with_slide(90.0)
+                .with_volume(0.3)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "hedef",
+            Blip::new(Wave::Square, 523.0, 0.4)
+                .with_slide(1046.0)
+                .with_volume(0.2)
+                .wav(),
+        );
         world.insert_resource(audio);
     }
     let save = SaveData::open("labirent");
-    let best = (0..LEVELS.len()).map(|i| save.get::<f32>(&format!("best{i}"))).collect();
+    let best = (0..LEVELS.len())
+        .map(|i| save.get::<f32>(&format!("best{i}")))
+        .collect();
     let mut game = Game {
         physics: FixedPhysics::new(PHYSICS_HZ),
         level: 0,
@@ -185,12 +206,20 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
 /// Bilyenin bulunduğu kare (tahtanın kendi uzayında), ızgara sırasıyla.
 fn cell_of(rows: &[&str], local: Vec3) -> (i32, i32) {
     let (w, h) = (rows[0].len() as f32, rows.len() as f32);
-    ((local.x + (w - 1.0) / 2.0).round() as i32, (local.z + (h - 1.0) / 2.0).round() as i32)
+    (
+        (local.x + (w - 1.0) / 2.0).round() as i32,
+        (local.z + (h - 1.0) / 2.0).round() as i32,
+    )
 }
 
 /// Kareden hedefe, duvarlardan ve deliklerden geçmeyen en kısa yol (kendisi dahil).
 fn path_to_goal(rows: &[&str], from: (i32, i32)) -> Vec<(i32, i32)> {
-    let at = |x: i32, z: i32| rows.get(z as usize).and_then(|r| r.as_bytes().get(x as usize)).copied().unwrap_or(b'#');
+    let at = |x: i32, z: i32| {
+        rows.get(z as usize)
+            .and_then(|r| r.as_bytes().get(x as usize))
+            .copied()
+            .unwrap_or(b'#')
+    };
     let mut came = std::collections::HashMap::new();
     let mut queue = std::collections::VecDeque::from([from]);
     came.insert(from, from);
@@ -217,9 +246,15 @@ fn path_to_goal(rows: &[&str], from: (i32, i32)) -> Vec<(i32, i32)> {
 /// `LABIRENT_OTO`: yolun bir sonraki karesinin ortasına doğru eğ; bilyenin hızı frenler.
 fn auto_tilt(world: &World, game: &Game) -> (f32, f32) {
     let rows = LEVELS[game.level];
-    let rotation = world.query::<&Transform>().get(game.board).map_or(Quat::IDENTITY, |t| t.rotation);
+    let rotation = world
+        .query::<&Transform>()
+        .get(game.board)
+        .map_or(Quat::IDENTITY, |t| t.rotation);
     let (Some(p), Some(v)) = (
-        world.query::<&Transform>().get(game.ball).map(|t| t.position),
+        world
+            .query::<&Transform>()
+            .get(game.ball)
+            .map(|t| t.position),
         world.query::<&Velocity>().get(game.ball).map(|v| v.linear),
     ) else {
         return (0.0, 0.0);
@@ -245,7 +280,11 @@ fn self_test() -> bool {
     let blocked: Vec<usize> = (0..LEVELS.len())
         .filter(|&l| {
             let rows = LEVELS[l];
-            let start = rows.iter().enumerate().find_map(|(z, r)| r.find('S').map(|x| (x as i32, z as i32))).expect("S");
+            let start = rows
+                .iter()
+                .enumerate()
+                .find_map(|(z, r)| r.find('S').map(|x| (x as i32, z as i32)))
+                .expect("S");
             path_to_goal(rows, start).len() < 2
         })
         .collect();
@@ -301,7 +340,8 @@ fn build_level(world: &mut World, game: &mut Game) {
     }
     let rows = LEVELS[game.level];
     let (w, h) = (rows[0].len() as f32, rows.len() as f32);
-    let cell = |x: usize, z: usize| Vec3::new(x as f32 - (w - 1.0) / 2.0, 0.0, z as f32 - (h - 1.0) / 2.0);
+    let cell =
+        |x: usize, z: usize| Vec3::new(x as f32 - (w - 1.0) / 2.0, 0.0, z as f32 - (h - 1.0) / 2.0);
 
     let mut parts = Vec::new();
     let mut looks: Vec<(Vec3, Vec3, Vec4)> = Vec::new();
@@ -312,13 +352,23 @@ fn build_level(world: &mut World, game: &mut Game) {
             let at = cell(x, z);
             if c != 'O' {
                 let half = Vec3::new(0.5, 0.1, 0.5);
-                parts.push((Transform::new(at - Vec3::Y * 0.1), Collider::box_collider(half)));
-                let colour = if c == 'G' { Vec4::new(0.2, 0.7, 0.3, 1.0) } else { floor };
+                parts.push((
+                    Transform::new(at - Vec3::Y * 0.1),
+                    Collider::box_collider(half),
+                ));
+                let colour = if c == 'G' {
+                    Vec4::new(0.2, 0.7, 0.3, 1.0)
+                } else {
+                    floor
+                };
                 looks.push((at - Vec3::Y * 0.1, half, colour));
             }
             if c == '#' {
                 let half = Vec3::new(0.5, 0.35, 0.5);
-                parts.push((Transform::new(at + Vec3::Y * 0.35), Collider::box_collider(half)));
+                parts.push((
+                    Transform::new(at + Vec3::Y * 0.35),
+                    Collider::box_collider(half),
+                ));
                 looks.push((at + Vec3::Y * 0.35, half, wall));
             }
             if c == 'S' {
@@ -361,11 +411,17 @@ fn build_level(world: &mut World, game: &mut Game) {
 }
 
 fn spawn_ball(world: &mut World, game: &mut Game) {
-    if let Some(e) = world.live(game.ball).filter(|_| game.ball != Entity::new(0, 0)) {
+    if let Some(e) = world
+        .live(game.ball)
+        .filter(|_| game.ball != Entity::new(0, 0))
+    {
         world.despawn(e);
     }
     // Tahta eğikse başlangıç noktası da onunla birlikte.
-    let rotation = world.query::<&Transform>().get(game.board).map_or(Quat::IDENTITY, |t| t.rotation);
+    let rotation = world
+        .query::<&Transform>()
+        .get(game.board)
+        .map_or(Quat::IDENTITY, |t| t.rotation);
     // CCD yok: bilye 240 Hz'de adım başına birkaç santim gidiyor, 20 cm'lik zemini delemez.
     let body = RigidBody::new(0.2, true);
     let ball = world.spawn_bundle((
@@ -382,27 +438,39 @@ fn spawn_ball(world: &mut World, game: &mut Game) {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
 
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         build_level(world, &mut game);
     }
 
     // Eğim: girdinin istediğine doğru, saniyede TILT_SPEED kadar.
-    let (mx, my) = if game.auto { auto_tilt(world, &game) } else { input.move_axis() };
+    let (mx, my) = if game.auto {
+        auto_tilt(world, &game)
+    } else {
+        input.move_axis()
+    };
     let want = Vec2::new(mx, my).clamp_length_max(1.0) * MAX_TILT;
     let step = TILT_SPEED * dt;
     game.tilt += (want - game.tilt).clamp_length_max(step);
     // +x eğimi sağ kenarı indirir (z ekseni etrafında), +y (ileri) uzak kenarı indirir.
     let rotation = Quat::from_rotation_x(-game.tilt.y) * Quat::from_rotation_z(-game.tilt.x);
-    if let Some(mut target) = world.query_mut::<&mut KinematicTarget>().get_mut(game.board) {
+    if let Some(mut target) = world
+        .query_mut::<&mut KinematicTarget>()
+        .get_mut(game.board)
+    {
         *target = KinematicTarget::new(Vec3::ZERO, rotation);
     }
 
     game.physics.advance(world, dt);
     sync_transforms(world);
 
-    let ball = world.query::<&Transform>().get(game.ball).map(|t| t.position);
+    let ball = world
+        .query::<&Transform>()
+        .get(game.ball)
+        .map(|t| t.position);
     match (ball, game.won) {
         (_, Some(t)) => {
             let t = t - dt;
@@ -424,7 +492,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
                     let best = game.best[game.level].map_or(game.clock, |b| b.min(game.clock));
                     game.best[game.level] = Some(best);
                     let mut save = SaveData::open("labirent");
-                    if save.set(&format!("best{}", game.level), &best).and_then(|()| save.save()).is_err() {
+                    if save
+                        .set(&format!("best{}", game.level), &best)
+                        .and_then(|()| save.save())
+                        .is_err()
+                    {
                         gizmo::gizmo_log!(Warning, "süre kaydedilemedi");
                     }
                 }
@@ -451,7 +523,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
         best
     );
     set_text(world, game.hud, &hud);
-    let banner = if game.won.is_some() { format!("Hedef! {:.1} sn", game.clock) } else { String::new() };
+    let banner = if game.won.is_some() {
+        format!("Hedef! {:.1} sn", game.clock)
+    } else {
+        String::new()
+    };
     set_text(world, game.banner, &banner);
     world.insert_resource(game);
 }
@@ -478,7 +554,6 @@ fn set_text(world: &mut World, id: Entity, s: &str) {
         }
     }
 }
-
 
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {
     // A font the machine has (`GIZMO_FONT`, or the platform's usual faces); without one, the

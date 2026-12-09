@@ -202,7 +202,9 @@ impl World {
     ///
     /// If this contract is violated two `&mut T` aliases are formed → undefined behaviour. If
     /// you have exclusive access, use the safe [`World::query_mut`] instead.
-    pub unsafe fn query_unchecked<'w, D: crate::query::QueryData>(&'w self) -> crate::query::Query<'w, D> {
+    pub unsafe fn query_unchecked<'w, D: crate::query::QueryData>(
+        &'w self,
+    ) -> crate::query::Query<'w, D> {
         crate::query::Query::new(self)
     }
 
@@ -220,7 +222,9 @@ impl World {
 
     /// [`query`](Self::query) with its archetype list worked out up front. Every query reads that list from the
     /// world's cache (shared since 2026-12-01, `&World` queries included), so this differs only in when.
-    pub fn query_cached<'w, D: crate::query::QueryData>(&'w mut self) -> crate::query::Query<'w, D> {
+    pub fn query_cached<'w, D: crate::query::QueryData>(
+        &'w mut self,
+    ) -> crate::query::Query<'w, D> {
         crate::query::Query::new_cached(self)
     }
 
@@ -304,7 +308,7 @@ impl World {
 #[cfg(test)]
 mod aliasing_gate_tests {
     use crate::Entity;
-    
+
     use crate::world::World;
 
     #[derive(Clone, Debug, PartialEq)]
@@ -363,7 +367,9 @@ mod aliasing_gate_tests {
     #[test]
     fn read_only_path_allows_repeated_shared_terms() {
         let (w, id) = world_with_one_entity();
-        let (a, b) = w.query_entity::<(&Pos, &Pos)>(id).expect("shared aliasing is fine");
+        let (a, b) = w
+            .query_entity::<(&Pos, &Pos)>(id)
+            .expect("shared aliasing is fine");
         assert_eq!(a.0, b.0);
     }
 

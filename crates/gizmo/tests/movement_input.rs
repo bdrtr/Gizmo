@@ -280,7 +280,10 @@ fn movement_is_read_through_one_function() {
     assert!(
         unused_exceptions.is_empty(),
         "these exceptions are no longer needed — delete them:\n  {}",
-        unused_exceptions.into_iter().collect::<Vec<_>>().join("\n  ")
+        unused_exceptions
+            .into_iter()
+            .collect::<Vec<_>>()
+            .join("\n  ")
     );
 }
 
@@ -305,9 +308,12 @@ fn the_known_movers_still_go_through_the_shared_blend() {
     ];
     for mover in KNOWN_MOVERS {
         let path = root.join(mover);
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("{mover} is gone or unreadable ({e}) — if it moved, move \
-                                        this entry with it"));
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+            panic!(
+                "{mover} is gone or unreadable ({e}) — if it moved, move \
+                                        this entry with it"
+            )
+        });
         assert!(
             text.contains("move_axis(") || text.contains("blend_move_axis("),
             "{mover} no longer reads movement through the shared blend"

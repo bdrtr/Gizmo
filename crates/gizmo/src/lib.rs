@@ -320,7 +320,10 @@ pub fn scene_registry_for(world: &core::World) -> scene::registry::SceneRegistry
 /// # Errors
 /// [`RegistryError`](core::RegistryError) if `name` is taken by another type or `T` is already
 /// registered under another name.
-pub fn register_editor_component<T>(world: &mut core::World, name: &str) -> Result<(), core::RegistryError>
+pub fn register_editor_component<T>(
+    world: &mut core::World,
+    name: &str,
+) -> Result<(), core::RegistryError>
 where
     T: core::component::Component + serde::Serialize + serde::de::DeserializeOwned + Default,
 {

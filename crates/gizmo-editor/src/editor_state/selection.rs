@@ -16,7 +16,13 @@ impl EditorState {
         self.selection
             .primary
             .filter(|p| self.selection.entities.contains(p))
-            .or_else(|| self.selection.entities.iter().copied().min_by_key(|e| e.id()))
+            .or_else(|| {
+                self.selection
+                    .entities
+                    .iter()
+                    .copied()
+                    .min_by_key(|e| e.id())
+            })
     }
 
     /// The animation panels are drawing `entity`'s keyframes: a selected or dragged keyframe of
@@ -24,7 +30,10 @@ impl EditorState {
     /// read `anim_edit`.
     pub(crate) fn keyframes_of(&mut self, entity: gizmo_core::entity::Entity) {
         if self.anim_edit.owner != Some(entity) {
-            self.anim_edit = AnimationEditState { owner: Some(entity), ..Default::default() };
+            self.anim_edit = AnimationEditState {
+                owner: Some(entity),
+                ..Default::default()
+            };
             self.anim_drag_original = None;
             self.transform_drag_original = None;
         }
@@ -94,14 +103,22 @@ mod tests {
 
         state.select_exclusive(ids[0]);
         state.toggle_selection(ids[4]);
-        assert_eq!(state.primary_selection(), Some(ids[4]), "the last one clicked");
+        assert_eq!(
+            state.primary_selection(),
+            Some(ids[4]),
+            "the last one clicked"
+        );
 
         // The rubber band: the set cleared and refilled, the primary left as it was.
         state.selection.entities.clear();
         for &e in &ids[1..4] {
             state.selection.entities.insert(e);
         }
-        assert_eq!(state.primary_selection(), Some(ids[1]), "not the stale primary, and not whichever the set yields first");
+        assert_eq!(
+            state.primary_selection(),
+            Some(ids[1]),
+            "not the stale primary, and not whichever the set yields first"
+        );
 
         // Taking the primary out of the selection hands it on by the same rule.
         state.select_exclusive(ids[5]);
@@ -109,6 +126,10 @@ mod tests {
             state.toggle_selection(e);
         }
         state.toggle_selection(ids[4]);
-        assert_eq!(state.selection.primary, Some(ids[2]), "the lowest id left, not the set's first");
+        assert_eq!(
+            state.selection.primary,
+            Some(ids[2]),
+            "the lowest id left, not the set's first"
+        );
     }
 }

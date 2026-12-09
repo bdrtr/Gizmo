@@ -64,7 +64,10 @@ pub fn register_protected(
         "__newindex",
         lua.create_function(move |_, (_, key, _): (LuaTable, LuaValue, LuaValue)| {
             let key = match &key {
-                LuaValue::String(s) => s.to_str().map(|s| s.to_string()).unwrap_or_else(|_| "?".to_string()),
+                LuaValue::String(s) => s
+                    .to_str()
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|_| "?".to_string()),
                 other => format!("{other:?}"),
             };
             Err::<(), _>(LuaError::RuntimeError(format!(
@@ -101,7 +104,8 @@ mod tests {
     fn engine_api(lua: &Lua) {
         register_protected(lua, "demo", |t| {
             t.set("value", 1)?;
-            lua.load("function demo.helper() return demo.value end").exec()
+            lua.load("function demo.helper() return demo.value end")
+                .exec()
         })
         .unwrap();
     }
@@ -114,7 +118,10 @@ mod tests {
             .load("demo.helper = function() return 99 end")
             .exec()
             .expect_err("overwriting an API function must fail");
-        assert!(format!("{err}").contains("read-only"), "unexpected error: {err}");
+        assert!(
+            format!("{err}").contains("read-only"),
+            "unexpected error: {err}"
+        );
         // …and the original still answers.
         let got: i64 = lua.load("return demo.helper()").eval().unwrap();
         assert_eq!(got, 1);
@@ -125,7 +132,10 @@ mod tests {
     fn an_existing_key_is_protected_too() {
         let lua = Lua::new();
         engine_api(&lua);
-        assert!(lua.load("demo.value = 42").exec().is_err(), "existing keys must be protected");
+        assert!(
+            lua.load("demo.value = 42").exec().is_err(),
+            "existing keys must be protected"
+        );
         let got: i64 = lua.load("return demo.value").eval().unwrap();
         assert_eq!(got, 1, "the write must not have landed");
     }
@@ -136,7 +146,11 @@ mod tests {
         engine_api(&lua);
         // `getmetatable` is blocked, so the proxy cannot be unwrapped…
         let meta: LuaValue = lua.load("return getmetatable(demo)").eval().unwrap();
-        assert_eq!(meta, LuaValue::Boolean(false), "the metatable must not be readable");
+        assert_eq!(
+            meta,
+            LuaValue::Boolean(false),
+            "the metatable must not be readable"
+        );
         // …and no global points at the real table.
         let found: bool = lua
             .load("for k, v in pairs(_G) do if v ~= demo and type(v) == 'table' and rawget(v, 'value') == 1 then return true end end return false")
@@ -151,6 +165,9 @@ mod tests {
         engine_api(&lua);
         raw(&lua, "demo").unwrap().raw_set("value", 7).unwrap();
         let got: i64 = lua.load("return demo.value").eval().unwrap();
-        assert_eq!(got, 7, "a Rust-side raw_set must be visible through the proxy");
+        assert_eq!(
+            got, 7,
+            "a Rust-side raw_set must be visible through the proxy"
+        );
     }
 }

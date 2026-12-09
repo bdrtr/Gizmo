@@ -178,7 +178,12 @@ pub(super) fn upload_gltf_images(
         };
 
         let srgb = srgb_flags.get(i).copied().unwrap_or(true);
-        let key = GltfImageKey { pixels: pixels_hash(&rgba), width, height, srgb };
+        let key = GltfImageKey {
+            pixels: pixels_hash(&rgba),
+            width,
+            height,
+            srgb,
+        };
         if let Some(known) = shared.get(&key) {
             out.push(known.clone());
             reused += 1;
@@ -237,7 +242,12 @@ pub(super) fn upload_gltf_images(
         out.push(image);
     }
     if reused > 0 {
-        tracing::debug!(file = file_path, reused, of = images.len(), "glTF images shared with files loaded before");
+        tracing::debug!(
+            file = file_path,
+            reused,
+            of = images.len(),
+            "glTF images shared with files loaded before"
+        );
     }
 
     // Boş bir komut tamponunu submit etmek zararsız ama gereksiz; 1×1 doku dizilerinde
@@ -258,7 +268,12 @@ mod tests {
     use super::*;
 
     fn image(pixel: [u8; 4]) -> gltf::image::Data {
-        gltf::image::Data { pixels: pixel.repeat(16 * 16), format: gltf::image::Format::R8G8B8A8, width: 16, height: 16 }
+        gltf::image::Data {
+            pixels: pixel.repeat(16 * 16),
+            format: gltf::image::Format::R8G8B8A8,
+            width: 16,
+            height: 16,
+        }
     }
 
     /// Two files embedding the same atlas — what every model of a game's pipeline does — upload it
@@ -273,12 +288,41 @@ mod tests {
         };
         let (atlas, other) = (image([200, 120, 40, 255]), image([10, 20, 30, 255]));
         let mut shared = std::collections::HashMap::new();
-        upload_gltf_images(&device, &queue, "house.glb", std::slice::from_ref(&atlas), &[true], &mut shared);
+        upload_gltf_images(
+            &device,
+            &queue,
+            "house.glb",
+            std::slice::from_ref(&atlas),
+            &[true],
+            &mut shared,
+        );
         assert_eq!(shared.len(), 1);
-        let second = upload_gltf_images(&device, &queue, "barracks.glb", &[atlas.clone(), other], &[true, true], &mut shared);
-        assert_eq!((second.len(), shared.len()), (2, 2), "the atlas again, and one new image");
-        upload_gltf_images(&device, &queue, "normals.glb", &[atlas], &[false], &mut shared);
-        assert_eq!(shared.len(), 3, "the same pixels read as linear data are another texture");
+        let second = upload_gltf_images(
+            &device,
+            &queue,
+            "barracks.glb",
+            &[atlas.clone(), other],
+            &[true, true],
+            &mut shared,
+        );
+        assert_eq!(
+            (second.len(), shared.len()),
+            (2, 2),
+            "the atlas again, and one new image"
+        );
+        upload_gltf_images(
+            &device,
+            &queue,
+            "normals.glb",
+            &[atlas],
+            &[false],
+            &mut shared,
+        );
+        assert_eq!(
+            shared.len(),
+            3,
+            "the same pixels read as linear data are another texture"
+        );
     }
 
     #[test]
@@ -288,6 +332,10 @@ mod tests {
         b[777] ^= 1;
         assert_ne!(pixels_hash(&a.pixels), pixels_hash(&b));
         assert_eq!(pixels_hash(&a.pixels), pixels_hash(&a.pixels.clone()));
-        assert_ne!(pixels_hash(&[0; 7]), pixels_hash(&[0; 8]), "the length counts");
+        assert_ne!(
+            pixels_hash(&[0; 7]),
+            pixels_hash(&[0; 8]),
+            "the length counts"
+        );
     }
 }

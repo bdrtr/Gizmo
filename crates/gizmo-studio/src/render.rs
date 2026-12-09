@@ -6,7 +6,10 @@ use std::collections::HashSet;
 
 /// Identifies the editor's own objects (camera, grid, light, highlight box) and returns the set
 /// of protected ids. Used to keep them from being deleted while a scene is cleared or loaded.
-pub(crate) fn collect_protected_ids(world: &World, editor_camera: Entity) -> std::collections::HashSet<Entity> {
+pub(crate) fn collect_protected_ids(
+    world: &World,
+    editor_camera: Entity,
+) -> std::collections::HashSet<Entity> {
     let mut protected = HashSet::new();
     protected.insert(editor_camera);
 
@@ -137,7 +140,13 @@ fn with_asset_identity<R>(
     op: impl FnOnce(&mut World, Option<&gizmo::asset_identity::ManagerIdentity>) -> R,
 ) -> R {
     let manager = world.remove_resource::<gizmo::renderer::asset::AssetManager>();
-    let result = op(world, manager.as_ref().map(gizmo::asset_identity::ManagerIdentity).as_ref());
+    let result = op(
+        world,
+        manager
+            .as_ref()
+            .map(gizmo::asset_identity::ManagerIdentity)
+            .as_ref(),
+    );
     if let Some(m) = manager {
         world.insert_resource(m);
     }
@@ -186,9 +195,16 @@ fn take_file_requests(world: &mut World, playing: bool) -> FileRequests {
 
 /// The game's setup on a play world ▶ has just built (`crate::pie::GameSetupPending`), and from
 /// then on what it sets on the renderer each frame.
-fn run_game_setup(world: &mut World, state: &StudioState, renderer: &mut gizmo::renderer::Renderer) {
+fn run_game_setup(
+    world: &mut World,
+    state: &StudioState,
+    renderer: &mut gizmo::renderer::Renderer,
+) {
     if let Some(game) = state.game.as_ref().filter(|_| state.session.is_some()) {
-        if world.remove_resource::<crate::pie::GameSetupPending>().is_some() {
+        if world
+            .remove_resource::<crate::pie::GameSetupPending>()
+            .is_some()
+        {
             (game.setup)(world, renderer);
         }
         if let Some(settings) = game.render_settings.as_ref() {
@@ -215,7 +231,8 @@ fn request_gltf(world: &mut World, path: String, pos: Option<gizmo::math::Vec3>)
     };
     if outcome == GltfRequest::Started {
         if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
-            ed.pending_async_gltfs.insert(path.clone(), pos.unwrap_or(gizmo::math::Vec3::ZERO));
+            ed.pending_async_gltfs
+                .insert(path.clone(), pos.unwrap_or(gizmo::math::Vec3::ZERO));
             ed.log_info(&format!("⌛ Asenkron model yüklemesi başlatıldı: {}", path));
         }
     } else {
@@ -241,14 +258,19 @@ fn spawn_completed_gltfs(world: &mut World, renderer: &mut gizmo::renderer::Rend
 
     for err in completed_errors {
         if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
-            ed.log_error(&format!("❌ Model yüklenemedi: {} ({})", err.path, err.message));
+            ed.log_error(&format!(
+                "❌ Model yüklenemedi: {} ({})",
+                err.path, err.message
+            ));
         }
     }
 
     for comp in completed_gltfs {
         let pos = {
             if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
-                ed.pending_async_gltfs.remove(&comp.path).unwrap_or(gizmo::math::Vec3::ZERO)
+                ed.pending_async_gltfs
+                    .remove(&comp.path)
+                    .unwrap_or(gizmo::math::Vec3::ZERO)
             } else {
                 gizmo::math::Vec3::ZERO
             }
@@ -256,7 +278,9 @@ fn spawn_completed_gltfs(world: &mut World, renderer: &mut gizmo::renderer::Rend
 
         let path = comp.path.clone();
         let mut cmds = gizmo::spawner::Commands::new(world, renderer);
-        let result = cmds.spawn_gltf_async_completed(comp, pos, false).map(|b| b.id());
+        let result = cmds
+            .spawn_gltf_async_completed(comp, pos, false)
+            .map(|b| b.id());
         drop(cmds);
 
         if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
@@ -272,9 +296,15 @@ fn spawn_completed_gltfs(world: &mut World, renderer: &mut gizmo::renderer::Rend
 /// world's `AssetManager` knows. The one writer of a scene: the editor's save and the export's
 /// staging (`systems::build`) both, so the scene a game is exported with is the scene the editor
 /// saves.
-pub(crate) fn write_scene(world: &mut World, path: &str, registry: &gizmo::scene::registry::SceneRegistry) -> Result<(), String> {
+pub(crate) fn write_scene(
+    world: &mut World,
+    path: &str,
+    registry: &gizmo::scene::registry::SceneRegistry,
+) -> Result<(), String> {
     with_asset_identity(world, |world, identity| match identity {
-        Some(identity) => gizmo::scene::SceneData::save_with_identity(world, path, registry, identity),
+        Some(identity) => {
+            gizmo::scene::SceneData::save_with_identity(world, path, registry, identity)
+        }
         None => gizmo::scene::SceneData::save(world, path, registry),
     })
     .map_err(|e| e.to_string())
@@ -283,7 +313,11 @@ pub(crate) fn write_scene(world: &mut World, path: &str, registry: &gizmo::scene
 /// Saves the scene to `path`, WITH identity: each asset reference also records the UUID of the
 /// file it names, so a later load can find that file if it has since moved. The path is written
 /// exactly as before — see `gizmo::asset_identity` for what that does and does not survive.
-fn save_scene(world: &mut World, path: String, scene_registry: &gizmo::scene::registry::SceneRegistry) {
+fn save_scene(
+    world: &mut World,
+    path: String,
+    scene_registry: &gizmo::scene::registry::SceneRegistry,
+) {
     warn_undescribed_meshes(world, "Kaydetme");
     let save = write_scene(world, &path, scene_registry);
     if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
@@ -316,11 +350,18 @@ fn clear_scene(world: &mut World, editor_camera: Entity) {
 /// Loads the scene at `path` in place of the current one, WITH identity: any asset reference whose
 /// path has gone stale is repointed at where that asset is now, before the entities are built (the
 /// ECS components carry only the path, so after instantiation there is nothing left to repair from).
-fn load_scene(world: &mut World, editor_camera: Entity, path: String, scene_registry: &gizmo::scene::registry::SceneRegistry) {
+fn load_scene(
+    world: &mut World,
+    editor_camera: Entity,
+    path: String,
+    scene_registry: &gizmo::scene::registry::SceneRegistry,
+) {
     let protected_ids = collect_protected_ids(world, editor_camera);
     despawn_non_protected(world, &protected_ids);
     let load_result = with_asset_identity(world, |world, identity| match identity {
-        Some(identity) => gizmo::scene::SceneData::load_into_with_identity(&path, world, scene_registry, identity),
+        Some(identity) => {
+            gizmo::scene::SceneData::load_into_with_identity(&path, world, scene_registry, identity)
+        }
         None => gizmo::scene::SceneData::load_into(&path, world, scene_registry),
     });
     if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
@@ -335,9 +376,20 @@ fn load_scene(world: &mut World, editor_camera: Entity, path: String, scene_regi
 /// Saves `ent_id` and its children as a prefab at `path`, and says how that went either way. WITH
 /// identity, like the scene save: a prefab is the reusable unit, so a model that moves breaks every
 /// instance of it in every scene — the case the UUID fallback exists for.
-fn save_prefab(world: &mut World, ent_id: Entity, path: String, scene_registry: &gizmo::scene::registry::SceneRegistry) {
+fn save_prefab(
+    world: &mut World,
+    ent_id: Entity,
+    path: String,
+    scene_registry: &gizmo::scene::registry::SceneRegistry,
+) {
     let save = with_asset_identity(world, |world, identity| match identity {
-        Some(identity) => gizmo::scene::SceneData::save_prefab_with_identity(world, ent_id, &path, scene_registry, identity),
+        Some(identity) => gizmo::scene::SceneData::save_prefab_with_identity(
+            world,
+            ent_id,
+            &path,
+            scene_registry,
+            identity,
+        ),
         None => gizmo::scene::SceneData::save_prefab(world, ent_id, &path, scene_registry),
     });
     if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
@@ -360,7 +412,13 @@ fn load_prefab(
     scene_registry: &gizmo::scene::registry::SceneRegistry,
 ) {
     let loaded_root = with_asset_identity(world, |world, identity| match identity {
-        Some(identity) => gizmo::scene::SceneData::load_prefab_with_identity(&path, parent, world, scene_registry, identity),
+        Some(identity) => gizmo::scene::SceneData::load_prefab_with_identity(
+            &path,
+            parent,
+            world,
+            scene_registry,
+            identity,
+        ),
         None => gizmo::scene::SceneData::load_prefab(&path, parent, world, scene_registry),
     });
 
@@ -394,7 +452,11 @@ fn load_prefab(
 /// keeps aiming at what the original aimed at.
 ///
 /// [`SceneData::duplicate`]: gizmo::scene::SceneData::duplicate
-fn duplicate_entity(world: &mut World, ent_id: Entity, scene_registry: &gizmo::scene::registry::SceneRegistry) {
+fn duplicate_entity(
+    world: &mut World,
+    ent_id: Entity,
+    scene_registry: &gizmo::scene::registry::SceneRegistry,
+) {
     let copy = gizmo::scene::SceneData::duplicate(world, ent_id, scene_registry);
     if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
         match copy {
@@ -419,7 +481,8 @@ fn generate_requested_terrains(world: &mut World, renderer: &mut gizmo::renderer
     if terrain_reqs.is_empty() {
         return;
     }
-    let Some(asset_manager) = world.remove_resource::<gizmo::renderer::asset::AssetManager>() else {
+    let Some(asset_manager) = world.remove_resource::<gizmo::renderer::asset::AssetManager>()
+    else {
         if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
             ed.log_error("Kritik Hata: Terrain üretilemedi. AssetManager bulunamadı!");
         }
@@ -460,27 +523,21 @@ fn generate_terrain(world: &mut World, renderer: &mut gizmo::renderer::Renderer,
             Ok((mesh, heights, cols, rows)) => {
                 if let Some(ent) = world.live(ent_id) {
                     // Material yoksa beyaz default ekle
-                    let has_mat = world
-                        .query::<&gizmo::prelude::Material>()
-                        .contains(ent);
+                    let has_mat = world.query::<&gizmo::prelude::Material>().contains(ent);
                     if !has_mat {
                         let dummy_rgba = [255, 255, 255, 255];
                         let dummy_bg = renderer.create_texture(&dummy_rgba, 1, 1);
-                        world.add_component(
-                            ent,
-                            gizmo::prelude::Material::new(dummy_bg),
-                        );
+                        world.add_component(ent, gizmo::prelude::Material::new(dummy_bg));
                     }
 
                     world.add_component(ent, mesh);
-                    world.add_component(
-                        ent,
-                        gizmo::renderer::components::MeshRenderer::new(),
-                    );
+                    world.add_component(ent, gizmo::renderer::components::MeshRenderer::new());
                     // The same collider the game's frame builds (`terrain_mesh_system`).
                     world.add_component(
                         ent,
-                        gizmo::systems::terrain_collider(heights, cols, rows, p_width, p_depth, p_max_h),
+                        gizmo::systems::terrain_collider(
+                            heights, cols, rows, p_width, p_depth, p_max_h,
+                        ),
                     );
                     // Yerçekimi etkilemesin
                     world.add_component(ent, gizmo::physics::RigidBody::new_static());
@@ -562,7 +619,10 @@ mod gltf_request_tests {
         let busy = gltf_request_message(GltfRequest::AlreadyLoading, "a.glb");
         let missing = gltf_request_message(GltfRequest::NoAssetServer, "a.glb");
 
-        assert_ne!(busy, missing, "both failures still produce the same sentence");
+        assert_ne!(
+            busy, missing,
+            "both failures still produce the same sentence"
+        );
         assert!(busy.contains("zaten yükleniyor"), "{busy}");
         assert!(missing.contains("AssetServer"), "{missing}");
         assert!(
@@ -570,7 +630,10 @@ mod gltf_request_tests {
             "a missing AssetServer is still being blamed on a duplicate request: {missing}"
         );
         for line in [&busy, &missing] {
-            assert!(line.contains("a.glb"), "the path is what makes the line actionable: {line}");
+            assert!(
+                line.contains("a.glb"),
+                "the path is what makes the line actionable: {line}"
+            );
         }
     }
 
@@ -591,7 +654,9 @@ mod gltf_request_tests {
         let mut found = Vec::new();
         let mut stack = vec![crates.to_path_buf()];
         while let Some(dir) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_dir() {
@@ -600,7 +665,9 @@ mod gltf_request_tests {
                     }
                     stack.push(path);
                 } else if path.extension().is_some_and(|e| e == "rs") {
-                    let Ok(src) = std::fs::read_to_string(&path) else { continue };
+                    let Ok(src) = std::fs::read_to_string(&path) else {
+                        continue;
+                    };
                     for (n, line) in src.lines().enumerate() {
                         // This file's own doc comments talk about the marker; only real log calls
                         // count, which always open the string right after the format macro's `(`.
@@ -629,7 +696,15 @@ fn warn_undescribed_meshes(world: &mut World, when: &str) {
     }
     let names: Vec<String> = {
         let names = world.query::<&gizmo::core::EntityName>();
-        lost.iter().take(5).map(|e| names.get(*e).map(|n| n.0.clone()).unwrap_or_else(|| format!("#{}", e.id()))).collect()
+        lost.iter()
+            .take(5)
+            .map(|e| {
+                names
+                    .get(*e)
+                    .map(|n| n.0.clone())
+                    .unwrap_or_else(|| format!("#{}", e.id()))
+            })
+            .collect()
     };
     let more = lost.len().saturating_sub(names.len());
     let message = format!(
@@ -661,7 +736,11 @@ mod file_request_tests {
 
     /// Every entity's name, sorted, duplicates kept.
     fn names(world: &World) -> Vec<String> {
-        let mut out: Vec<String> = world.query::<&EntityName>().iter().map(|n| n.0.clone()).collect();
+        let mut out: Vec<String> = world
+            .query::<&EntityName>()
+            .iter()
+            .map(|n| n.0.clone())
+            .collect();
         out.sort();
         out
     }
@@ -694,10 +773,19 @@ mod file_request_tests {
         };
         queue(&mut world);
         let playing = take_file_requests(&mut world, true);
-        assert_eq!((playing.save, playing.load, playing.clear), (None, None, false));
-        assert!(playing.prefab_save.is_some(), "a prefab is made from what is in front of you");
+        assert_eq!(
+            (playing.save, playing.load, playing.clear),
+            (None, None, false)
+        );
+        assert!(
+            playing.prefab_save.is_some(),
+            "a prefab is made from what is in front of you"
+        );
         let ed = world.get_resource::<EditorState>().unwrap();
-        assert!(ed.scene.save_request.is_none() && !ed.scene.clear_request, "refused, not kept for after ⏹");
+        assert!(
+            ed.scene.save_request.is_none() && !ed.scene.clear_request,
+            "refused, not kept for after ⏹"
+        );
         drop(ed);
 
         queue(&mut world);
@@ -713,7 +801,10 @@ mod file_request_tests {
     #[test]
     fn a_saved_scene_loads_back_and_keeps_the_asset_manager() {
         let mut world = editor_world();
-        world.get_resource_mut::<EditorState>().unwrap().has_unsaved_changes = true;
+        world
+            .get_resource_mut::<EditorState>()
+            .unwrap()
+            .has_unsaved_changes = true;
         let camera = world.spawn();
         named(&mut world, "Player", gizmo::math::Vec3::new(1.0, 0.0, 0.0));
         named(&mut world, "Ground", gizmo::math::Vec3::ZERO);
@@ -721,15 +812,38 @@ mod file_request_tests {
         let path = temp_file("round_trip.scene");
 
         save_scene(&mut world, path.clone(), &registry);
-        assert!(world.get_resource::<gizmo::renderer::asset::AssetManager>().is_some(), "the save did not put the asset manager back");
-        assert!(!world.get_resource::<EditorState>().unwrap().has_unsaved_changes, "a save that worked leaves nothing unsaved");
+        assert!(
+            world
+                .get_resource::<gizmo::renderer::asset::AssetManager>()
+                .is_some(),
+            "the save did not put the asset manager back"
+        );
+        assert!(
+            !world
+                .get_resource::<EditorState>()
+                .unwrap()
+                .has_unsaved_changes,
+            "a save that worked leaves nothing unsaved"
+        );
 
         named(&mut world, "Stray", gizmo::math::Vec3::ZERO);
         load_scene(&mut world, camera, path.clone(), &registry);
         let _ = std::fs::remove_file(&path);
-        assert!(world.get_resource::<gizmo::renderer::asset::AssetManager>().is_some(), "the load did not put the asset manager back");
-        assert_eq!(names(&world), ["Ground", "Player"], "the load is the saved scene and nothing else");
-        assert!(world.is_alive(camera), "the editor's camera is protected from a load");
+        assert!(
+            world
+                .get_resource::<gizmo::renderer::asset::AssetManager>()
+                .is_some(),
+            "the load did not put the asset manager back"
+        );
+        assert_eq!(
+            names(&world),
+            ["Ground", "Player"],
+            "the load is the saved scene and nothing else"
+        );
+        assert!(
+            world.is_alive(camera),
+            "the editor's camera is protected from a load"
+        );
     }
 
     /// A prefab dropped from the asset browser lands at the drop, and the one it was saved from
@@ -747,12 +861,23 @@ mod file_request_tests {
         load_prefab(&mut world, path.clone(), None, Some(drop), &registry);
         let _ = std::fs::remove_file(&path);
 
-        assert!(world.get_resource::<gizmo::renderer::asset::AssetManager>().is_some());
+        assert!(world
+            .get_resource::<gizmo::renderer::asset::AssetManager>()
+            .is_some());
         assert_eq!(names(&world), ["Lamp", "Lamp"]);
-        let positions: Vec<(Entity, gizmo::math::Vec3)> =
-            world.query::<(Entity, &Transform)>().iter().map(|(e, t)| (e, t.position)).collect();
-        assert!(positions.iter().any(|&(e, p)| e == lamp && p == at), "the original moved: {positions:?}");
-        assert!(positions.iter().any(|&(e, p)| e != lamp && p == drop), "the instance is not at the drop: {positions:?}");
+        let positions: Vec<(Entity, gizmo::math::Vec3)> = world
+            .query::<(Entity, &Transform)>()
+            .iter()
+            .map(|(e, t)| (e, t.position))
+            .collect();
+        assert!(
+            positions.iter().any(|&(e, p)| e == lamp && p == at),
+            "the original moved: {positions:?}"
+        );
+        assert!(
+            positions.iter().any(|&(e, p)| e != lamp && p == drop),
+            "the instance is not at the drop: {positions:?}"
+        );
     }
 
     /// Ctrl+D: the copy exists and is selected, and no file is written — not in the system's
@@ -768,17 +893,30 @@ mod file_request_tests {
         duplicate_entity(&mut world, original, &registry);
 
         assert_eq!(names(&world), ["Crate", "Crate"]);
-        let primary = world.get_resource::<EditorState>().unwrap().selection.primary;
-        assert!(primary.is_some_and(|e| e != original), "the copy is not the selection: {primary:?}");
+        let primary = world
+            .get_resource::<EditorState>()
+            .unwrap()
+            .selection
+            .primary;
+        assert!(
+            primary.is_some_and(|e| e != original),
+            "the copy is not the selection: {primary:?}"
+        );
         let prefix = format!("gizmo_duplicate_{}_", std::process::id());
         let left: Vec<_> = std::fs::read_dir(std::env::temp_dir())
             .unwrap()
             .filter_map(Result::ok)
             .filter(|f| f.file_name().to_string_lossy().starts_with(&prefix))
             .collect();
-        assert!(left.is_empty(), "the temporary prefab was left behind: {left:?}");
+        assert!(
+            left.is_empty(),
+            "the temporary prefab was left behind: {left:?}"
+        );
         if !folder_was_there {
-            assert!(!project_folder.exists(), "a duplicate created a project folder under the working directory");
+            assert!(
+                !project_folder.exists(),
+                "a duplicate created a project folder under the working directory"
+            );
         }
     }
 }

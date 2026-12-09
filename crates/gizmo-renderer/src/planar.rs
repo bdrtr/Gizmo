@@ -30,8 +30,8 @@ pub fn oblique_projection(projection: Mat4, view: Mat4, plane: Vec4) -> Mat4 {
     let clip_plane = view.inverse().transpose() * plane;
     // The corner of the frustum farthest along the plane: the new far plane passes through it, so
     // nothing the original frustum held is lost.
-    let corner = projection.inverse()
-        * Vec4::new(clip_plane.x.signum(), clip_plane.y.signum(), 1.0, 1.0);
+    let corner =
+        projection.inverse() * Vec4::new(clip_plane.x.signum(), clip_plane.y.signum(), 1.0, 1.0);
     let scale = clip_plane.dot(corner);
     if !scale.is_finite() || scale.abs() < 1e-9 {
         return projection;
@@ -80,7 +80,10 @@ impl PlanarReflections {
     /// The bind group of `owner`'s capture, if it has one this frame.
     #[must_use]
     pub fn captured(&self, owner: u32) -> Option<&wgpu::BindGroup> {
-        self.mirrors.get(&owner).filter(|m| m.captured).map(|m| &*m.bind_group)
+        self.mirrors
+            .get(&owner)
+            .filter(|m| m.captured)
+            .map(|m| &*m.bind_group)
     }
 
     /// Drops the textures of mirrors no longer in `owners`.
@@ -98,17 +101,40 @@ impl PlanarReflections {
     }
 
     /// Adds `owner`'s texture and the bind group that shows it.
-    pub fn insert(&mut self, owner: u32, texture: wgpu::Texture, bind_group: std::sync::Arc<wgpu::BindGroup>) {
-        self.mirrors.insert(owner, Mirror { texture, bind_group, captured: false });
+    pub fn insert(
+        &mut self,
+        owner: u32,
+        texture: wgpu::Texture,
+        bind_group: std::sync::Arc<wgpu::BindGroup>,
+    ) {
+        self.mirrors.insert(
+            owner,
+            Mirror {
+                texture,
+                bind_group,
+                captured: false,
+            },
+        );
     }
 
     /// Records copying the finished capture from `source` (the HDR target) into `owner`'s texture.
-    pub fn record_copy(&mut self, encoder: &mut wgpu::CommandEncoder, source: &wgpu::Texture, owner: u32) {
-        let Some(mirror) = self.mirrors.get_mut(&owner) else { return };
+    pub fn record_copy(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Texture,
+        owner: u32,
+    ) {
+        let Some(mirror) = self.mirrors.get_mut(&owner) else {
+            return;
+        };
         encoder.copy_texture_to_texture(
             source.as_image_copy(),
             mirror.texture.as_image_copy(),
-            wgpu::Extent3d { width: self.size.0, height: self.size.1, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: self.size.0,
+                height: self.size.1,
+                depth_or_array_layers: 1,
+            },
         );
         mirror.captured = true;
         self.captures += 1;
@@ -124,9 +150,18 @@ mod tests {
 
     #[test]
     fn a_reflection_mirrors_across_the_plane_and_fixes_points_on_it() {
-        assert_eq!(reflect_point(Vec3::new(2.0, 5.0, -3.0), FLOOR), Vec3::new(2.0, -3.0, -3.0));
-        assert_eq!(reflect_point(Vec3::new(9.0, 1.0, 9.0), FLOOR), Vec3::new(9.0, 1.0, 9.0));
-        assert_eq!(reflect_direction(Vec3::new(1.0, -1.0, 0.0), Vec3::Y), Vec3::new(1.0, 1.0, 0.0));
+        assert_eq!(
+            reflect_point(Vec3::new(2.0, 5.0, -3.0), FLOOR),
+            Vec3::new(2.0, -3.0, -3.0)
+        );
+        assert_eq!(
+            reflect_point(Vec3::new(9.0, 1.0, 9.0), FLOOR),
+            Vec3::new(9.0, 1.0, 9.0)
+        );
+        assert_eq!(
+            reflect_direction(Vec3::new(1.0, -1.0, 0.0), Vec3::Y),
+            Vec3::new(1.0, 1.0, 0.0)
+        );
     }
 
     /// The oblique near plane: on the mirror the depth is exactly 0, behind it negative (clipped),
@@ -141,10 +176,21 @@ mod tests {
             let c = oblique * view * p.extend(1.0);
             c.z / c.w
         };
-        for p in [Vec3::new(0.0, 1.0, 0.0), Vec3::new(3.0, 1.0, -4.0), Vec3::new(-2.0, 1.0, 1.0)] {
-            assert!(depth(p).abs() < 1e-3, "on the mirror: {p:?} has depth {}", depth(p));
+        for p in [
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(3.0, 1.0, -4.0),
+            Vec3::new(-2.0, 1.0, 1.0),
+        ] {
+            assert!(
+                depth(p).abs() < 1e-3,
+                "on the mirror: {p:?} has depth {}",
+                depth(p)
+            );
         }
-        assert!(depth(Vec3::new(0.0, 0.5, 0.0)) < 0.0, "behind the mirror must be clipped");
+        assert!(
+            depth(Vec3::new(0.0, 0.5, 0.0)) < 0.0,
+            "behind the mirror must be clipped"
+        );
         // Above the mirror, near and far inside the original frustum.
         let original = projection * view;
         let mut kept = 0;
@@ -185,10 +231,17 @@ mod tests {
             let c = m * p.extend(1.0);
             (c.x / c.w, c.y / c.w)
         };
-        for p in [Vec3::new(1.0, 2.0, -1.0), Vec3::new(-3.0, 4.0, -6.0), Vec3::new(0.5, 1.5, 2.0)] {
+        for p in [
+            Vec3::new(1.0, 2.0, -1.0),
+            Vec3::new(-3.0, 4.0, -6.0),
+            Vec3::new(0.5, 1.5, 2.0),
+        ] {
             let (x, y) = ndc(captured, p);
             let (rx, ry) = ndc(real, reflect_point(p, FLOOR));
-            assert!((x + rx).abs() < 1e-3 && (y - ry).abs() < 1e-3, "{p:?}: ({x}, {y}) against ({rx}, {ry})");
+            assert!(
+                (x + rx).abs() < 1e-3 && (y - ry).abs() < 1e-3,
+                "{p:?}: ({x}, {y}) against ({rx}, {ry})"
+            );
         }
     }
 }

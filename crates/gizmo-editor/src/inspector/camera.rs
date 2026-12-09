@@ -1,9 +1,7 @@
-
 use crate::editor_state::EditorState;
 use egui;
 use gizmo_core::World;
 use gizmo_renderer::components::Camera;
-
 
 /// The camera rows: field of view, clip planes, exposure and whether this is the primary camera.
 pub fn draw_camera_section(
@@ -61,8 +59,14 @@ pub fn draw_camera_section(
                     ui.horizontal_wrapped(|ui| {
                         key(ui, state, "exposure");
                         ui.label("Pozlama:");
-                        ui.add(egui::DragValue::new(&mut cam.exposure).speed(0.01).range(0.0..=16.0))
-                            .on_hover_text("Tüm karenin ton eşlemeden önceki çarpanı. 1 = olduğu gibi.");
+                        ui.add(
+                            egui::DragValue::new(&mut cam.exposure)
+                                .speed(0.01)
+                                .range(0.0..=16.0),
+                        )
+                        .on_hover_text(
+                            "Tüm karenin ton eşlemeden önceki çarpanı. 1 = olduğu gibi.",
+                        );
                     });
                     ui.checkbox(&mut cam.primary, "Ana Kamera");
                     // `Camera::clear_color`: off is the one default background
@@ -84,5 +88,3 @@ pub fn draw_camera_section(
         }
     }
 }
-
-

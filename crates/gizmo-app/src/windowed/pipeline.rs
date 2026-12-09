@@ -103,7 +103,11 @@ impl<G: ConditionalSend + 'static> FramePipeline<G> {
         Self {
             home: Some(side),
             report: DrawReport::default(),
-            thread: Some(RenderThread { jobs: Some(jobs), done, handle: Some(handle) }),
+            thread: Some(RenderThread {
+                jobs: Some(jobs),
+                done,
+                handle: Some(handle),
+            }),
         }
     }
 
@@ -124,14 +128,20 @@ impl<G: ConditionalSend + 'static> FramePipeline<G> {
     pub(crate) fn sync(&mut self) -> &mut G {
         #[cfg(not(target_arch = "wasm32"))]
         if self.home.is_none() {
-            let thread = self.thread.as_mut().expect("the draw's side is away only on a render thread");
+            let thread = self
+                .thread
+                .as_mut()
+                .expect("the draw's side is away only on a render thread");
             match thread.done.recv() {
                 Ok((side, report)) => {
                     self.home = Some(side);
                     self.report.merge(report);
                 }
                 Err(_) => {
-                    let handle = thread.handle.take().expect("the render thread is joined once");
+                    let handle = thread
+                        .handle
+                        .take()
+                        .expect("the render thread is joined once");
                     match handle.join() {
                         Err(payload) => {
                             let message = payload
@@ -149,16 +159,24 @@ impl<G: ConditionalSend + 'static> FramePipeline<G> {
                 }
             }
         }
-        self.home.as_mut().expect("the draw's side is home after a sync")
+        self.home
+            .as_mut()
+            .expect("the draw's side is home after a sync")
     }
 
     /// Draws a frame: now, or on the render thread. The draw's side is away until the next
     /// [`sync`](Self::sync).
     pub(crate) fn draw(&mut self, job: DrawJob<G>) {
-        let mut side = self.home.take().expect("a frame is drawn only after a sync");
+        let mut side = self
+            .home
+            .take()
+            .expect("a frame is drawn only after a sync");
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(thread) = self.thread.as_mut() {
-            let jobs = thread.jobs.as_ref().expect("the job channel lives as long as the pipeline");
+            let jobs = thread
+                .jobs
+                .as_ref()
+                .expect("the job channel lives as long as the pipeline");
             // A failed send means the thread is gone, which only a panic in a draw does; the side
             // that came back with the error is dropped here, and `sync` raises the panic.
             let _ = jobs.send((side, job));
@@ -228,7 +246,11 @@ mod tests {
         }));
         // The loop's next update — which inline could not reach until the draw had finished.
         token_tx.send(()).unwrap();
-        assert_eq!(pipe.sync(), &vec![true], "the draw did not overlap the loop");
+        assert_eq!(
+            pipe.sync(),
+            &vec![true],
+            "the draw did not overlap the loop"
+        );
     }
 
     /// The sync point waits for the draw in flight: what the loop gets back has every frame drawn,
@@ -255,9 +277,15 @@ mod tests {
     /// What a draw reports reaches the loop at a sync point after it — once.
     #[test]
     fn a_draws_report_reaches_the_loop_once() {
-        for mut pipe in [FramePipeline::inline(Side::new()), FramePipeline::threaded(Side::new())] {
+        for mut pipe in [
+            FramePipeline::inline(Side::new()),
+            FramePipeline::threaded(Side::new()),
+        ] {
             pipe.sync();
-            pipe.draw(Box::new(|_: &mut Side| DrawReport { exit: true, ..Default::default() }));
+            pipe.draw(Box::new(|_: &mut Side| DrawReport {
+                exit: true,
+                ..Default::default()
+            }));
             pipe.sync();
             assert!(pipe.take_report().exit, "threaded: {}", pipe.is_threaded());
             assert!(!pipe.take_report().exit);
@@ -268,7 +296,10 @@ mod tests {
     /// job — on the render thread or not.
     #[test]
     fn a_draws_report_says_how_long_it_was_busy() {
-        for mut pipe in [FramePipeline::inline(Side::new()), FramePipeline::threaded(Side::new())] {
+        for mut pipe in [
+            FramePipeline::inline(Side::new()),
+            FramePipeline::threaded(Side::new()),
+        ] {
             pipe.sync();
             pipe.draw(Box::new(|_: &mut Side| {
                 thread::sleep(Duration::from_millis(20));
@@ -276,7 +307,11 @@ mod tests {
             }));
             pipe.sync();
             let busy = pipe.take_report().busy;
-            assert!(busy >= Duration::from_millis(20), "threaded: {}, busy {busy:?}", pipe.is_threaded());
+            assert!(
+                busy >= Duration::from_millis(20),
+                "threaded: {}, busy {busy:?}",
+                pipe.is_threaded()
+            );
             assert!(busy < Duration::from_secs(2));
         }
     }
@@ -299,9 +334,15 @@ mod tests {
         }))
         .expect_err("the sync point went on as though the frame had been drawn");
         let message = caught.downcast_ref::<String>().cloned().unwrap_or_default();
-        assert!(message.starts_with("the draw panicked on the render thread"), "{message}");
+        assert!(
+            message.starts_with("the draw panicked on the render thread"),
+            "{message}"
+        );
         assert!(message.ends_with(": the draw failed"), "{message}");
-        assert!(message.contains(&format!("pipeline.rs:{line}")), "the draw's own line is not named: {message}");
+        assert!(
+            message.contains(&format!("pipeline.rs:{line}")),
+            "the draw's own line is not named: {message}"
+        );
     }
 
     /// Dropping the pipeline with a frame in flight waits for that frame: the renderer it holds is

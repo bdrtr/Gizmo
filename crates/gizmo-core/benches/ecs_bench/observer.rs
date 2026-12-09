@@ -1,13 +1,10 @@
-use criterion::Criterion;
-use gizmo_core::{
-    world::World,
-    entity::Entity,
-};
 use super::common::*;
+use criterion::Criterion;
+use gizmo_core::{entity::Entity, world::World};
 
 pub fn bench_observer_lifecycle_insert(c: &mut Criterion) {
+    use gizmo_core::observer::{Insert, On};
     use std::hint::black_box;
-    use gizmo_core::observer::{On, Insert};
 
     let mut world = World::new();
 

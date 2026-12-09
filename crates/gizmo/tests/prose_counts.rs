@@ -30,7 +30,10 @@ fn workspace_root() -> PathBuf {
 /// Struct-variant bodies are skipped by brace depth, so a field called `id` is never mistaken for
 /// a variant, and doc comments are skipped because a variant name has to start the line.
 fn script_command_variants(root: &Path) -> Vec<String> {
-    let src = read_normalised(root.join("crates/gizmo-scripting/src/commands.rs"), "commands.rs");
+    let src = read_normalised(
+        root.join("crates/gizmo-scripting/src/commands.rs"),
+        "commands.rs",
+    );
     let start = src.find("pub enum ScriptCommand {").expect("the enum");
     let body_start = src[start..].find('{').expect("its body") + start;
 
@@ -76,7 +79,9 @@ fn script_command_variants(root: &Path) -> Vec<String> {
 
 /// The body of one `fn`, from its signature to the matching closing brace.
 fn fn_body<'a>(src: &'a str, signature: &str) -> &'a str {
-    let start = src.find(signature).unwrap_or_else(|| panic!("{signature} not found"));
+    let start = src
+        .find(signature)
+        .unwrap_or_else(|| panic!("{signature} not found"));
     let open = src[start..].find('{').expect("a body") + start;
     let mut depth = 0usize;
     for (i, ch) in src[open..].char_indices() {
@@ -166,17 +171,20 @@ fn the_applied_and_returned_split_matches_flush_commands() {
     let root = workspace_root();
     let total = script_command_variants(&root).len();
 
-    let engine_rs = read_normalised(root.join("crates/gizmo-scripting/src/engine.rs"), "engine.rs");
+    let engine_rs = read_normalised(
+        root.join("crates/gizmo-scripting/src/engine.rs"),
+        "engine.rs",
+    );
     let body = fn_body(&engine_rs, "fn apply_command(");
     let applied = script_command_variants(&root)
         .iter()
         .filter(|v| body.contains(&format!("ScriptCommand::{v}")))
         .count();
 
-    let play =
-        read_normalised(root.join("crates/gizmo/src/systems/play.rs"), "play.rs");
+    let play = read_normalised(root.join("crates/gizmo/src/systems/play.rs"), "play.rs");
     let claimed_applied = number_after(&play, "variants, ").expect("the applied count");
-    let claimed_returned = number_after(&play, "the scripting crate and ").expect("the returned count");
+    let claimed_returned =
+        number_after(&play, "the scripting crate and ").expect("the returned count");
 
     assert_eq!(
         claimed_applied, applied,

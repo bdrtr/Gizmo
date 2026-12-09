@@ -39,7 +39,11 @@ impl Looping {
     /// by the caller before anything plays).
     pub(crate) fn new(bytes: Arc<[u8]>, first: Decoder<Bytes>) -> Self {
         let length = first.total_duration();
-        Self { bytes, current: first, length }
+        Self {
+            bytes,
+            current: first,
+            length,
+        }
     }
 }
 
@@ -76,7 +80,9 @@ impl Source for Looping {
 
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
         let within = match self.length {
-            Some(len) if !len.is_zero() => Duration::from_secs_f64(pos.as_secs_f64() % len.as_secs_f64()),
+            Some(len) if !len.is_zero() => {
+                Duration::from_secs_f64(pos.as_secs_f64() % len.as_secs_f64())
+            }
             _ => pos,
         };
         self.current.try_seek(within)
@@ -119,7 +125,11 @@ mod tests {
         let mut l = looping(&bytes);
         l.try_seek(Duration::from_millis(250)).expect("a WAV seeks");
         assert!((l.next().unwrap() - at_250).abs() < 1e-3);
-        l.try_seek(Duration::from_millis(2250)).expect("past the end wraps");
-        assert!((l.next().unwrap() - at_250).abs() < 1e-3, "2.25 s into a 1 s loop is 0.25 s");
+        l.try_seek(Duration::from_millis(2250))
+            .expect("past the end wraps");
+        assert!(
+            (l.next().unwrap() - at_250).abs() < 1e-3,
+            "2.25 s into a 1 s loop is 0.25 s"
+        );
     }
 }

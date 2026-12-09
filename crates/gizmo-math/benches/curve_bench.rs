@@ -1,6 +1,7 @@
-use bevy_math::{cubic_splines::*, VectorSpace, vec2, vec3, vec3a};
+use bevy_math::{cubic_splines::*, vec2, vec3, vec3a, VectorSpace};
 use criterion::{
-    criterion_group, criterion_main, measurement::Measurement, BatchSize, BenchmarkGroup, BenchmarkId, Criterion,
+    criterion_group, criterion_main, measurement::Measurement, BatchSize, BenchmarkGroup,
+    BenchmarkId, Criterion,
 };
 
 fn segment_ease(c: &mut Criterion) {
@@ -48,8 +49,8 @@ fn curve_position(c: &mut Criterion) {
         vec2(1.0, 0.0),
         vec2(1.0, 1.0),
     ]])
-    .to_curve().unwrap()
-    ;
+    .to_curve()
+    .unwrap();
 
     bench_curve(&mut group, "vec2", bezier_2);
 
@@ -59,8 +60,8 @@ fn curve_position(c: &mut Criterion) {
         vec3(1.0, 0.0, 0.0),
         vec3(1.0, 1.0, 1.0),
     ]])
-    .to_curve().unwrap()
-    ;
+    .to_curve()
+    .unwrap();
 
     bench_curve(&mut group, "vec3", bezier_3);
 
@@ -70,8 +71,8 @@ fn curve_position(c: &mut Criterion) {
         vec3a(1.0, 0.0, 0.0),
         vec3a(1.0, 1.0, 1.0),
     ]])
-    .to_curve().unwrap()
-    ;
+    .to_curve()
+    .unwrap();
 
     bench_curve(&mut group, "vec3a", bezier_3a);
 
@@ -85,8 +86,8 @@ fn curve_iter_positions(c: &mut Criterion) {
         vec3a(1.0, 0.0, 0.0),
         vec3a(1.0, 1.0, 1.0),
     ]])
-    .to_curve().unwrap()
-    ;
+    .to_curve()
+    .unwrap();
 
     c.bench_function("curve_iter_positions", |b| {
         b.iter(|| {

@@ -124,11 +124,9 @@ impl SpawnKind {
     pub fn draws(self) -> bool {
         match self {
             Self::Cube | Self::Sphere | Self::Plane | Self::Cylinder | Self::Capsule => true,
-            Self::Empty
-            | Self::Group
-            | Self::PointLight
-            | Self::Camera
-            | Self::ParticleEmitter => false,
+            Self::Empty | Self::Group | Self::PointLight | Self::Camera | Self::ParticleEmitter => {
+                false
+            }
         }
     }
 
@@ -307,11 +305,7 @@ pub struct AssetBrowserState {
     /// The grid's listing of `root`: `(which folder, when it was read, the entries)`, each entry
     /// being `(path, display name, is a directory)`. Re-read when it goes stale rather than every
     /// frame.
-    pub cached_dir: Option<(
-        String,
-        Instant,
-        Vec<(std::path::PathBuf, String, bool)>,
-    )>,
+    pub cached_dir: Option<(String, Instant, Vec<(std::path::PathBuf, String, bool)>)>,
     /// Subfolder listings for the tree, one entry per directory that has been expanded at least
     /// once: `(read at, the folders, how many there were before the cap)`.
     ///
@@ -512,4 +506,3 @@ impl Default for PostProcessSettings {
         }
     }
 }
-

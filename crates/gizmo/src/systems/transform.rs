@@ -20,9 +20,8 @@ impl gizmo_core::system::System for TransformSyncSystem {
         let mut updated = 0usize;
         {
             // SAFETY: see the note above — scheduled system, no other system aliases Transform.
-            let mut transforms = unsafe {
-            world.query_unchecked::<&mut gizmo_physics_core::Transform>()
-        };
+            let mut transforms =
+                unsafe { world.query_unchecked::<&mut gizmo_physics_core::Transform>() };
             // Rebuilt only where it moved, and written WITHOUT a change mark: `local_matrix` is a
             // cache derived from the fields, not a change of its own. Writing it through the
             // change-tracked path marked every `Transform` in the world changed every frame,
@@ -30,7 +29,11 @@ impl gizmo_core::system::System for TransformSyncSystem {
             // `GlobalTransform` — and on a static scene of 60 000 entities it was most of this
             // pass's cost (measured 2026-11-03).
             for mut trans in transforms.iter_mut() {
-                let next = crate::math::Mat4::from_scale_rotation_translation(trans.scale, trans.rotation, trans.position);
+                let next = crate::math::Mat4::from_scale_rotation_translation(
+                    trans.scale,
+                    trans.rotation,
+                    trans.position,
+                );
                 if trans.local_matrix != next {
                     trans.bypass_change_detection().local_matrix = next;
                     updated += 1;
@@ -92,7 +95,9 @@ impl VisitedIds {
     }
 
     fn contains(&self, id: u32) -> bool {
-        self.bits.get((id / 64) as usize).is_some_and(|w| w & (1u64 << (id % 64)) != 0)
+        self.bits
+            .get((id / 64) as usize)
+            .is_some_and(|w| w & (1u64 << (id % 64)) != 0)
     }
 }
 
@@ -135,12 +140,20 @@ const MAX_DEPTH: usize = 4096;
 
 /// The roots of the trees something changed in since tick `since` (see [`PropagationState`]), or `None`
 /// for a full run: a body was lost.
-fn dirty_roots(world: &gizmo_core::world::World, since: u32, bodies_then: usize, bodies_now: usize) -> Option<VisitedIds> {
+fn dirty_roots(
+    world: &gizmo_core::world::World,
+    since: u32,
+    bodies_then: usize,
+    bodies_now: usize,
+) -> Option<VisitedIds> {
     use gizmo_core::component::{Children, Parent};
     use gizmo_core::query::{Added, Changed};
     use gizmo_physics_core::components::GlobalTransform;
     use gizmo_physics_core::Transform;
-    let added_bodies = world.query_since::<Entity, Added<Body>>(since).iter().count();
+    let added_bodies = world
+        .query_since::<Entity, Added<Body>>(since)
+        .iter()
+        .count();
     if bodies_now < bodies_then + added_bodies {
         return None;
     }
@@ -157,11 +170,26 @@ fn dirty_roots(world: &gizmo_core::world::World, since: u32, bodies_then: usize,
             }
         }
     };
-    world.query_since::<Entity, Changed<Transform>>(since).iter().for_each(&mut mark);
-    world.query_since::<Entity, Added<GlobalTransform>>(since).iter().for_each(&mut mark);
-    world.query_since::<Entity, Changed<Parent>>(since).iter().for_each(&mut mark);
-    world.query_since::<Entity, Changed<Children>>(since).iter().for_each(&mut mark);
-    world.query_since::<Entity, Added<Body>>(since).iter().for_each(&mut mark);
+    world
+        .query_since::<Entity, Changed<Transform>>(since)
+        .iter()
+        .for_each(&mut mark);
+    world
+        .query_since::<Entity, Added<GlobalTransform>>(since)
+        .iter()
+        .for_each(&mut mark);
+    world
+        .query_since::<Entity, Changed<Parent>>(since)
+        .iter()
+        .for_each(&mut mark);
+    world
+        .query_since::<Entity, Changed<Children>>(since)
+        .iter()
+        .for_each(&mut mark);
+    world
+        .query_since::<Entity, Added<Body>>(since)
+        .iter()
+        .for_each(&mut mark);
     Some(roots)
 }
 
@@ -211,8 +239,15 @@ impl gizmo_core::system::System for TransformPropagateSystem {
         // Where the last run left off (`PropagationState`): the trees to walk, or all of them.
         let tick = world.tick;
         let bodies_now = world.query::<&Body>().iter().count();
-        let prior = world.get_resource::<PropagationState>().and_then(|s| if s.world == world.id() { s.since.map(|since| (since, s.bodies)) } else { None });
-        let dirty = prior.and_then(|(since, bodies_then)| dirty_roots(world, since, bodies_then, bodies_now));
+        let prior = world.get_resource::<PropagationState>().and_then(|s| {
+            if s.world == world.id() {
+                s.since.map(|since| (since, s.bodies))
+            } else {
+                None
+            }
+        });
+        let dirty = prior
+            .and_then(|(since, bodies_then)| dirty_roots(world, since, bodies_then, bodies_now));
         // The roots (no `Parent`), each with its children in the same walk. They were looked up one root at a
         // time (`Query::get`: the entity's location, its archetype's columns), and the children likewise four
         // look-ups each — its `Transform`, its `GlobalTransform`, its `Children`, whether it is a body — every
@@ -258,17 +293,30 @@ impl gizmo_core::system::System for TransformPropagateSystem {
         // The children, breadth first, each read in one look-up: its transforms, its children, and whether it
         // is a rigid body (`is_body`: a root wherever it hangs).
         // SAFETY: scheduled system; scheduler guarantees disjoint mutable access. The roots' query is dropped.
-        let mut nodes = unsafe { world.query_unchecked::<(&Transform, &mut GlobalTransform, Option<&Children>, Option<&Body>)>() };
+        let mut nodes = unsafe {
+            world.query_unchecked::<(
+                &Transform,
+                &mut GlobalTransform,
+                Option<&Children>,
+                Option<&Body>,
+            )>()
+        };
         let mut head = 0;
         while head < queue.len() {
             let (parent_matrix, current_id) = queue[head];
             head += 1;
-            let Some((local, mut global, children, body)) = nodes.get_mut(current_id) else { continue };
+            let Some((local, mut global, children, body)) = nodes.get_mut(current_id) else {
+                continue;
+            };
             // Same compare-then-write as the root loop. Note the compare is on the
             // COMPOSED world matrix, not the local one: a child whose own `Transform`
             // never moves still lands somewhere new when its parent does, and must be
             // stamped for it (T18). A rigid body is a root wherever it hangs (`is_body`).
-            let matrix = if body.is_some() { local.local_matrix } else { parent_matrix * local.local_matrix };
+            let matrix = if body.is_some() {
+                local.local_matrix
+            } else {
+                parent_matrix * local.local_matrix
+            };
             set_global_matrix(&mut global, matrix);
             for &child in children.map_or(&[][..], |c| &c.0[..]) {
                 if world.is_alive(child) && visited.insert(child.id()) {
@@ -279,10 +327,17 @@ impl gizmo_core::system::System for TransformPropagateSystem {
 
         if let Some(mut state) = world.get_resource_mut::<PropagationState>() {
             // (one short of the tick: what is written later in this same tick is news next time)
-            *state = PropagationState { world: world.id(), since: Some(tick.wrapping_sub(1)), bodies: bodies_now };
+            *state = PropagationState {
+                world: world.id(),
+                since: Some(tick.wrapping_sub(1)),
+                bodies: bodies_now,
+            };
         }
         // Aggregate: bu frame'de dünya-matrisi güncellenen düğüm sayısı (kök + çocuklar).
-        tracing::trace!(nodes = visited.count, "transform_propagate: hiyerarşi dünya-matrisleri güncellendi");
+        tracing::trace!(
+            nodes = visited.count,
+            "transform_propagate: hiyerarşi dünya-matrisleri güncellendi"
+        );
     }
 }
 
@@ -313,13 +368,18 @@ impl gizmo_core::system::System for TransformPropagateSystem {
 /// // Spawned this frame: no propagation has run, but its place is known.
 /// assert_eq!(gizmo::systems::world_position(&world, peg), Some(Vec3::new(10.0, 1.0, 0.0)));
 /// ```
-pub fn world_matrix(world: &gizmo_core::world::World, entity: gizmo_core::entity::Entity) -> Option<crate::math::Mat4> {
+pub fn world_matrix(
+    world: &gizmo_core::world::World,
+    entity: gizmo_core::entity::Entity,
+) -> Option<crate::math::Mat4> {
     use gizmo_core::component::Parent;
     use gizmo_physics_core::Transform;
     /// Deeper than any real hierarchy; past it the chain is taken for a cycle (which is how a
     /// cycle ends: no visited set, since a real chain is a handful of links).
     const MAX_DEPTH: usize = 1024;
-    let local = |t: &Transform| crate::math::Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
+    let local = |t: &Transform| {
+        crate::math::Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position)
+    };
     let mut matrix = local(world.get::<Transform>(entity)?);
     let mut current = entity;
     for _ in 0..MAX_DEPTH {
@@ -338,7 +398,10 @@ pub fn world_matrix(world: &gizmo_core::world::World, entity: gizmo_core::entity
 }
 
 /// The translation of [`world_matrix`]: where the entity is in the world now.
-pub fn world_position(world: &gizmo_core::world::World, entity: gizmo_core::entity::Entity) -> Option<crate::math::Vec3> {
+pub fn world_position(
+    world: &gizmo_core::world::World,
+    entity: gizmo_core::entity::Entity,
+) -> Option<crate::math::Vec3> {
     world_matrix(world, entity).map(|m| m.w_axis.truncate())
 }
 
@@ -373,7 +436,10 @@ pub fn set_parent_keeping_world_pose(
     let link = |world: &mut gizmo_core::world::World| match parent {
         Some(p) => world.add_child(p, child),
         None => {
-            if let Some(old) = world.get::<gizmo_core::component::Parent>(child).map(|p| p.0) {
+            if let Some(old) = world
+                .get::<gizmo_core::component::Parent>(child)
+                .map(|p| p.0)
+            {
                 world.remove_child(old, child);
             }
         }
@@ -396,12 +462,16 @@ pub fn set_parent_keeping_world_pose(
     if parent_world.determinant().abs() < 1e-12 {
         return false;
     }
-    let (scale, rotation, position) = (parent_world.inverse() * child_world).to_scale_rotation_translation();
+    let (scale, rotation, position) =
+        (parent_world.inverse() * child_world).to_scale_rotation_translation();
     if !(scale.is_finite() && rotation.is_finite() && position.is_finite()) {
         return false;
     }
     link(world);
-    if let Some(mut t) = world.query_mut::<&mut gizmo_physics_core::Transform>().get_mut(child) {
+    if let Some(mut t) = world
+        .query_mut::<&mut gizmo_physics_core::Transform>()
+        .get_mut(child)
+    {
         t.set_position(position);
         t.set_rotation(rotation.normalize());
         t.set_scale(scale);
@@ -432,16 +502,19 @@ impl gizmo_core::system::System for BoneAttachmentSystem {
             let query = world.query::<(Entity, &gizmo_renderer::components::BoneAttachment)>();
             let mut skeletons = world.query::<&gizmo_renderer::components::Skeleton>();
             // SAFETY: scheduled system; scheduler guarantees disjoint mutable access.
-            let mut transforms = unsafe {
-                world.query_unchecked::<&mut gizmo_physics_core::Transform>()
-            };
+            let mut transforms =
+                unsafe { world.query_unchecked::<&mut gizmo_physics_core::Transform>() };
 
             for (entity, attachment) in query.iter() {
                 {
                     let sq = &mut skeletons;
-                    let Some(owner) = bone_attachment_skeleton(world, entity) else { continue };
+                    let Some(owner) = bone_attachment_skeleton(world, entity) else {
+                        continue;
+                    };
                     if let Some(skeleton) = sq.get(owner) {
-                        if let Some(global_matrix) = skeleton.global_poses.get(attachment.bone_index) {
+                        if let Some(global_matrix) =
+                            skeleton.global_poses.get(attachment.bone_index)
+                        {
                             {
                                 let tq = &mut transforms;
                                 if let Some(mut trans) = tq.get_mut(entity) {
@@ -461,7 +534,10 @@ impl gizmo_core::system::System for BoneAttachmentSystem {
         }
         if attached > 0 {
             refresh_attached_world_matrices(world);
-            tracing::trace!(attached, "bone_attachment: kemiğe bağlı varlıklar güncellendi");
+            tracing::trace!(
+                attached,
+                "bone_attachment: kemiğe bağlı varlıklar güncellendi"
+            );
         }
     }
 }
@@ -470,7 +546,10 @@ impl gizmo_core::system::System for BoneAttachmentSystem {
 /// `entity` follows: the nearest ancestor carrying one, starting at its parent. `None` when no
 /// ancestor does, or the chain is broken or loops.
 #[cfg(feature = "render")]
-pub fn bone_attachment_skeleton(world: &gizmo_core::world::World, entity: Entity) -> Option<Entity> {
+pub fn bone_attachment_skeleton(
+    world: &gizmo_core::world::World,
+    entity: Entity,
+) -> Option<Entity> {
     use gizmo_core::component::Parent;
     let parents = world.query::<&Parent>();
     let skeletons = world.query::<&gizmo_renderer::components::Skeleton>();
@@ -494,7 +573,9 @@ fn refresh_attached_world_matrices(world: &gizmo_core::world::World) {
     use gizmo_core::component::Children;
     use gizmo_physics_core::components::GlobalTransform;
     use gizmo_physics_core::Transform;
-    let local = |t: &Transform| crate::math::Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
+    let local = |t: &Transform| {
+        crate::math::Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position)
+    };
     let mut stack: Vec<(Entity, crate::math::Mat4)> = world
         .query::<(Entity, &gizmo_renderer::components::BoneAttachment)>()
         .iter()
@@ -527,11 +608,11 @@ fn refresh_attached_world_matrices(world: &gizmo_core::world::World) {
 
 #[cfg(test)]
 mod tests {
-    use gizmo_core::Entity;
     use super::*;
     use gizmo_core::component::Children;
     use gizmo_core::system::System;
     use gizmo_core::world::World;
+    use gizmo_core::Entity;
     use gizmo_physics_core::components::GlobalTransform;
     use gizmo_physics_core::Transform;
 
@@ -550,18 +631,36 @@ mod tests {
         );
         let child = world.spawn();
         let at = Vec3::new(3.0, 1.0, -2.0);
-        world.add_component(child, Transform::new(at).with_rotation(Quat::from_rotation_x(0.3)));
+        world.add_component(
+            child,
+            Transform::new(at).with_rotation(Quat::from_rotation_x(0.3)),
+        );
         let before = world_matrix(&world, child).unwrap();
 
-        assert!(set_parent_keeping_world_pose(&mut world, child, Some(parent)));
-        assert_eq!(world.get::<gizmo_core::component::Parent>(child).map(|p| p.0), Some(parent));
+        assert!(set_parent_keeping_world_pose(
+            &mut world,
+            child,
+            Some(parent)
+        ));
+        assert_eq!(
+            world
+                .get::<gizmo_core::component::Parent>(child)
+                .map(|p| p.0),
+            Some(parent)
+        );
         let under = world_matrix(&world, child).unwrap();
-        assert!(under.abs_diff_eq(before, 1e-4), "parented, the child moved:\n{before}\n→ {under}");
+        assert!(
+            under.abs_diff_eq(before, 1e-4),
+            "parented, the child moved:\n{before}\n→ {under}"
+        );
 
         assert!(set_parent_keeping_world_pose(&mut world, child, None));
         assert!(world.get::<gizmo_core::component::Parent>(child).is_none());
         let t = *world.get::<Transform>(child).unwrap();
-        assert!(t.position.abs_diff_eq(at, 1e-4) && t.scale.abs_diff_eq(Vec3::ONE, 1e-4), "back at the root: {t:?}");
+        assert!(
+            t.position.abs_diff_eq(at, 1e-4) && t.scale.abs_diff_eq(Vec3::ONE, 1e-4),
+            "back at the root: {t:?}"
+        );
     }
 
     /// A rigid body is drawn where the physics has it, whatever its parent: its `Transform` is its
@@ -579,7 +678,10 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
         let group = world.spawn();
-        world.add_component(group, Transform::new(Vec3::new(10.0, 0.0, 0.0)).with_rotation(Quat::from_rotation_y(0.7)));
+        world.add_component(
+            group,
+            Transform::new(Vec3::new(10.0, 0.0, 0.0)).with_rotation(Quat::from_rotation_y(0.7)),
+        );
         world.add_component(group, GlobalTransform::default());
         let floor = world.spawn();
         world.add_component(floor, Transform::new(Vec3::new(0.0, -0.5, 0.0)));
@@ -606,15 +708,44 @@ mod tests {
 
         let simulated = {
             let physics = world.get_resource::<PhysicsWorld>().unwrap();
-            let row = *physics.entity_index_map.get(&crate_.id()).expect("the crate's row");
+            let row = *physics
+                .entity_index_map
+                .get(&crate_.id())
+                .expect("the crate's row");
             physics.transforms[row].position
         };
-        assert!((simulated.y - 0.5).abs() < 0.05 && simulated.x.abs() < 1e-3, "the crate fell onto the floor under it: {simulated}");
-        let drawn = world.get::<GlobalTransform>(crate_).unwrap().matrix.w_axis.truncate();
-        assert!(drawn.abs_diff_eq(simulated, 1e-4), "drawn at {drawn}, simulated at {simulated}");
-        assert!(world_matrix(&world, crate_).unwrap().w_axis.truncate().abs_diff_eq(simulated, 1e-4), "world_matrix agrees");
-        let mesh_at = world.get::<GlobalTransform>(mesh).unwrap().matrix.w_axis.truncate();
-        assert!(mesh_at.abs_diff_eq(simulated + Vec3::new(0.0, 0.5, 0.0), 1e-3), "the mesh hangs under the crate: {mesh_at}");
+        assert!(
+            (simulated.y - 0.5).abs() < 0.05 && simulated.x.abs() < 1e-3,
+            "the crate fell onto the floor under it: {simulated}"
+        );
+        let drawn = world
+            .get::<GlobalTransform>(crate_)
+            .unwrap()
+            .matrix
+            .w_axis
+            .truncate();
+        assert!(
+            drawn.abs_diff_eq(simulated, 1e-4),
+            "drawn at {drawn}, simulated at {simulated}"
+        );
+        assert!(
+            world_matrix(&world, crate_)
+                .unwrap()
+                .w_axis
+                .truncate()
+                .abs_diff_eq(simulated, 1e-4),
+            "world_matrix agrees"
+        );
+        let mesh_at = world
+            .get::<GlobalTransform>(mesh)
+            .unwrap()
+            .matrix
+            .w_axis
+            .truncate();
+        assert!(
+            mesh_at.abs_diff_eq(simulated + Vec3::new(0.0, 0.5, 0.0), 1e-3),
+            "the mesh hangs under the crate: {mesh_at}"
+        );
 
         // Reparented, a body keeps its `Transform`: it is the world pose already.
         let before = *world.get::<Transform>(crate_).unwrap();
@@ -632,13 +763,22 @@ mod tests {
         let b = world.spawn();
         world.add_component(b, Transform::new(Vec3::Y));
         assert!(set_parent_keeping_world_pose(&mut world, b, Some(a)));
-        assert!(!set_parent_keeping_world_pose(&mut world, a, Some(b)), "a under its own child");
+        assert!(
+            !set_parent_keeping_world_pose(&mut world, a, Some(b)),
+            "a under its own child"
+        );
         let flat = world.spawn();
         world.add_component(flat, Transform::new(Vec3::Z).with_scale(Vec3::ZERO));
         let t_before = *world.get::<Transform>(b).unwrap();
-        assert!(!set_parent_keeping_world_pose(&mut world, b, Some(flat)), "under a zero scale");
+        assert!(
+            !set_parent_keeping_world_pose(&mut world, b, Some(flat)),
+            "under a zero scale"
+        );
         assert_eq!(*world.get::<Transform>(b).unwrap(), t_before);
-        assert_eq!(world.get::<gizmo_core::component::Parent>(b).map(|p| p.0), Some(a));
+        assert_eq!(
+            world.get::<gizmo_core::component::Parent>(b).map(|p| p.0),
+            Some(a)
+        );
     }
 
     /// A one-joint skeleton ("Hand") posed at `pose`, on wgpu's no-op backend: a `Skeleton` needs a
@@ -646,21 +786,40 @@ mod tests {
     #[cfg(feature = "render")]
     fn one_bone_skeleton(pose: crate::math::Mat4) -> gizmo_renderer::components::Skeleton {
         use crate::math::{Mat4, Quat, Vec3};
-        use gizmo_renderer::{SkeletonHierarchy, SkeletonJoint};
         use gizmo_renderer::components::Skeleton;
+        use gizmo_renderer::{SkeletonHierarchy, SkeletonJoint};
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
-                noop: wgpu::NoopBackendOptions { enable: true, ..Default::default() },
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("the noop adapter");
-        let (device, _queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a noop device");
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[] });
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 64, usage: wgpu::BufferUsages::UNIFORM, mapped_at_creation: false });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &layout, entries: &[] });
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("a noop device");
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[],
+        });
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 64,
+            usage: wgpu::BufferUsages::UNIFORM,
+            mapped_at_creation: false,
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &layout,
+            entries: &[],
+        });
         let hierarchy = SkeletonHierarchy {
             joints: vec![SkeletonJoint {
                 name: "Hand".into(),
@@ -674,7 +833,12 @@ mod tests {
             }],
             root_transform: Mat4::IDENTITY,
         };
-        let mut skeleton = Skeleton::new(std::sync::Arc::new(bind_group), std::sync::Arc::new(buffer), std::sync::Arc::new(hierarchy), vec![Mat4::IDENTITY]);
+        let mut skeleton = Skeleton::new(
+            std::sync::Arc::new(bind_group),
+            std::sync::Arc::new(buffer),
+            std::sync::Arc::new(hierarchy),
+            vec![Mat4::IDENTITY],
+        );
         skeleton.global_poses = vec![pose];
         skeleton
     }
@@ -690,31 +854,58 @@ mod tests {
         use crate::math::{Mat4, Quat, Vec3};
         use gizmo_core::component::{Children, EntityName, Parent};
         use gizmo_renderer::components::BoneAttachment;
-        let pose = Mat4::from_rotation_translation(Quat::from_rotation_z(0.4), Vec3::new(0.2, 1.1, 0.0));
+        let pose =
+            Mat4::from_rotation_translation(Quat::from_rotation_z(0.4), Vec3::new(0.2, 1.1, 0.0));
         let offset = Mat4::from_translation(Vec3::new(0.0, 0.3, 0.0));
         let mut edited = World::new();
         for _ in 0..3 {
             edited.spawn_bundle((Transform::new(Vec3::ZERO), EntityName::new("Editor Grid")));
         }
-        let model = edited.spawn_bundle((Transform::new(Vec3::new(4.0, 0.0, 0.0)), GlobalTransform::default(), EntityName::new("model")));
-        let sword = edited.spawn_bundle((Transform::new(Vec3::ZERO), GlobalTransform::default(), Parent(model), BoneAttachment { bone_index: 0, offset }));
+        let model = edited.spawn_bundle((
+            Transform::new(Vec3::new(4.0, 0.0, 0.0)),
+            GlobalTransform::default(),
+            EntityName::new("model"),
+        ));
+        let sword = edited.spawn_bundle((
+            Transform::new(Vec3::ZERO),
+            GlobalTransform::default(),
+            Parent(model),
+            BoneAttachment {
+                bone_index: 0,
+                offset,
+            },
+        ));
         edited.add_component(model, Children(vec![sword]));
         let registry = crate::scene_registry_for(&edited);
         let scene = gizmo_scene::SceneData::of_entities(&edited, vec![model, sword], &registry);
         let mut play = World::new();
         let ids = scene.instantiate(&mut play, &registry);
         let (model, sword) = (ids[&model.id()], ids[&sword.id()]);
-        assert_ne!(model.id(), 3, "the trip gave the model a new id, which is the point");
+        assert_ne!(
+            model.id(),
+            3,
+            "the trip gave the model a new id, which is the point"
+        );
         // The model's skeleton is rebuilt at run time — a GPU resource no file holds.
         play.add_component(model, one_bone_skeleton(pose));
-        play.add_component(model, GlobalTransform { matrix: Mat4::from_translation(Vec3::new(4.0, 0.0, 0.0)) });
+        play.add_component(
+            model,
+            GlobalTransform {
+                matrix: Mat4::from_translation(Vec3::new(4.0, 0.0, 0.0)),
+            },
+        );
         // World matrices are run-time too; the frame gives every placed entity one.
         play.add_component(sword, GlobalTransform::default());
         assert_eq!(bone_attachment_skeleton(&play, sword), Some(model));
         BoneAttachmentSystem.run(&play, 1.0 / 60.0);
         let want = Mat4::from_translation(Vec3::new(4.0, 0.0, 0.0)) * pose * offset;
         let drawn = play.get::<GlobalTransform>(sword).unwrap().matrix;
-        assert!(drawn.abs_diff_eq(want, 1e-5), "the sword is drawn at {:?}, its hand at {:?}", drawn.w_axis, want.w_axis);
+        assert!(
+            drawn.abs_diff_eq(want, 1e-5),
+            "the sword is drawn at {:?}, its hand at {:?}",
+            drawn.w_axis,
+            want.w_axis
+        );
     }
 
     /// **An attachment is drawn where its bone is this frame.** The attachment system runs after
@@ -728,32 +919,59 @@ mod tests {
         use gizmo_core::component::Parent;
         use gizmo_renderer::components::BoneAttachment;
         // The pose the animation wrote this frame: the hand raised and turned.
-        let pose = Mat4::from_rotation_translation(Quat::from_rotation_z(0.7), Vec3::new(0.5, 1.4, 0.0));
+        let pose =
+            Mat4::from_rotation_translation(Quat::from_rotation_z(0.7), Vec3::new(0.5, 1.4, 0.0));
         let skeleton = one_bone_skeleton(pose);
 
         let mut world = World::new();
-        let model = world.spawn_bundle((Transform::new(Vec3::new(10.0, 0.0, 0.0)), GlobalTransform::default(), skeleton));
+        let model = world.spawn_bundle((
+            Transform::new(Vec3::new(10.0, 0.0, 0.0)),
+            GlobalTransform::default(),
+            skeleton,
+        ));
         let offset = Mat4::from_translation(Vec3::new(0.0, 0.3, 0.0));
         let sword = world.spawn_bundle((
             Transform::new(Vec3::ZERO),
             GlobalTransform::default(),
             Parent(model),
-            BoneAttachment { bone_index: 0, offset },
+            BoneAttachment {
+                bone_index: 0,
+                offset,
+            },
         ));
-        let gem = world.spawn_bundle((Transform::new(Vec3::new(0.0, 0.8, 0.0)), GlobalTransform::default(), Parent(sword)));
+        let gem = world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, 0.8, 0.0)),
+            GlobalTransform::default(),
+            Parent(sword),
+        ));
         world.add_component(model, Children(vec![sword]));
         world.add_component(sword, Children(vec![gem]));
         // Last frame's propagation: the model where it is, the sword and the gem not yet anywhere.
-        world.add_component(model, GlobalTransform { matrix: Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)) });
+        world.add_component(
+            model,
+            GlobalTransform {
+                matrix: Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+            },
+        );
 
         BoneAttachmentSystem.run(&world, 1.0 / 60.0);
 
         let want = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)) * pose * offset;
         let drawn = world.get::<GlobalTransform>(sword).unwrap().matrix;
-        assert!(drawn.abs_diff_eq(want, 1e-5), "the sword is drawn at {:?}, its hand at {:?}", drawn.w_axis, want.w_axis);
+        assert!(
+            drawn.abs_diff_eq(want, 1e-5),
+            "the sword is drawn at {:?}, its hand at {:?}",
+            drawn.w_axis,
+            want.w_axis
+        );
         let gem_want = want * Mat4::from_translation(Vec3::new(0.0, 0.8, 0.0));
         let gem_drawn = world.get::<GlobalTransform>(gem).unwrap().matrix;
-        assert!(gem_drawn.abs_diff_eq(gem_want, 1e-5), "the gem on the sword is drawn at {:?}, not {:?}", gem_drawn.w_axis, gem_want.w_axis);
+        assert!(
+            gem_drawn.abs_diff_eq(gem_want, 1e-5),
+            "the gem on the sword is drawn at {:?}, not {:?}",
+            gem_drawn.w_axis,
+            gem_want.w_axis
+        );
     }
 
     /// The world matrix through the parents, before any propagation has run: a child spawned
@@ -768,7 +986,12 @@ mod tests {
         let arm = world.spawn();
         let hand = world.spawn();
         let at = |p: Vec3| Transform::new(p);
-        world.add_component(root, at(Vec3::new(10.0, 0.0, 0.0)).with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)).with_scale(Vec3::splat(2.0)));
+        world.add_component(
+            root,
+            at(Vec3::new(10.0, 0.0, 0.0))
+                .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2))
+                .with_scale(Vec3::splat(2.0)),
+        );
         world.add_component(arm, at(Vec3::new(1.0, 0.0, 0.0)));
         world.add_component(hand, at(Vec3::new(0.0, 0.5, 0.0)));
         for e in [root, arm, hand] {
@@ -780,15 +1003,24 @@ mod tests {
         // Not propagated yet: GlobalTransform is the default, world_position already knows.
         let hand_now = world_position(&world, hand).expect("a live chain");
         // root turns +x into -z and doubles: arm at (10, 0, -2), hand 1 m above it.
-        assert!((hand_now - Vec3::new(10.0, 1.0, -2.0)).length() < 1e-5, "{hand_now:?}");
-        assert_eq!(world.get::<GlobalTransform>(hand).map(|g| g.matrix), Some(gizmo_math::Mat4::IDENTITY));
+        assert!(
+            (hand_now - Vec3::new(10.0, 1.0, -2.0)).length() < 1e-5,
+            "{hand_now:?}"
+        );
+        assert_eq!(
+            world.get::<GlobalTransform>(hand).map(|g| g.matrix),
+            Some(gizmo_math::Mat4::IDENTITY)
+        );
 
         TransformSyncSystem.run(&world, 0.0);
         TransformPropagateSystem.run(&world, 0.0);
         for e in [root, arm, hand] {
             let g = world.get::<GlobalTransform>(e).expect("global").matrix;
             let m = world_matrix(&world, e).expect("matrix");
-            assert!(g.abs_diff_eq(m, 1e-5), "propagation and the walk disagree on {e:?}: {g:?} vs {m:?}");
+            assert!(
+                g.abs_diff_eq(m, 1e-5),
+                "propagation and the walk disagree on {e:?}: {g:?} vs {m:?}"
+            );
         }
 
         // A parent moved this frame: the walk sees it, GlobalTransform is a frame behind.
@@ -815,7 +1047,11 @@ mod tests {
         world.add_component(a, Transform::default());
         world.add_component(b, Transform::default());
         world.add_component(a, Parent(bare));
-        assert_eq!(world_matrix(&world, a), None, "an ancestor without a Transform");
+        assert_eq!(
+            world_matrix(&world, a),
+            None,
+            "an ancestor without a Transform"
+        );
 
         world.add_component(a, Parent(b));
         world.add_component(b, Parent(a));
@@ -908,7 +1144,9 @@ mod tests {
 
     fn changed_globals(world: &World) -> Vec<Entity> {
         let mut ids: Vec<Entity> = world
-            .query_filtered::<Entity, gizmo_core::query::Changed<GlobalTransform>>().iter().collect();
+            .query_filtered::<Entity, gizmo_core::query::Changed<GlobalTransform>>()
+            .iter()
+            .collect();
         ids.sort_unstable();
         ids
     }
@@ -961,7 +1199,10 @@ mod tests {
         world.add_component(moving, Transform::new(gizmo_math::Vec3::ZERO));
         let changed = |w: &World| -> Vec<u32> {
             let mut v: Vec<u32> = w
-                .query_filtered::<Entity, gizmo_core::query::Changed<Transform>>().iter().map(|entity| entity.id()).collect();
+                .query_filtered::<Entity, gizmo_core::query::Changed<Transform>>()
+                .iter()
+                .map(|entity| entity.id())
+                .collect();
             v.sort_unstable();
             v
         };
@@ -976,9 +1217,21 @@ mod tests {
             q.get_mut(moving).unwrap().position = gizmo_math::Vec3::new(5.0, 0.0, 0.0);
         }
         TransformSyncSystem.run(&world, 0.0);
-        assert_eq!(changed(&world), vec![moving.id()], "the sync stamped a transform nobody moved");
-        let m = world.query::<&Transform>().get(moving).unwrap().local_matrix;
-        assert_eq!(m.w_axis.truncate(), gizmo_math::Vec3::new(5.0, 0.0, 0.0), "the moved matrix was not rebuilt");
+        assert_eq!(
+            changed(&world),
+            vec![moving.id()],
+            "the sync stamped a transform nobody moved"
+        );
+        let m = world
+            .query::<&Transform>()
+            .get(moving)
+            .unwrap()
+            .local_matrix;
+        assert_eq!(
+            m.w_axis.truncate(),
+            gizmo_math::Vec3::new(5.0, 0.0, 0.0),
+            "the moved matrix was not rebuilt"
+        );
     }
 
     /// The visited bitset answers like `HashSet::insert`: fresh once, then not; ids in different
@@ -1072,7 +1325,11 @@ mod tests {
             (rng % n as u64) as usize
         };
         let globals = |world: &World| -> Vec<(Entity, crate::math::Mat4)> {
-            let mut all: Vec<_> = world.query::<(Entity, &GlobalTransform)>().iter().map(|(e, g)| (e, g.matrix)).collect();
+            let mut all: Vec<_> = world
+                .query::<(Entity, &GlobalTransform)>()
+                .iter()
+                .map(|(e, g)| (e, g.matrix))
+                .collect();
             all.sort_unstable_by_key(|(e, _)| *e);
             all
         };
@@ -1081,12 +1338,16 @@ mod tests {
         let mut skipped = 0;
         for step in 0..600 {
             world.tick += 1;
-            let pick = |next: &mut dyn FnMut(usize) -> usize, alive: &[Entity]| alive[next(alive.len())];
+            let pick =
+                |next: &mut dyn FnMut(usize) -> usize, alive: &[Entity]| alive[next(alive.len())];
             match if alive.len() < 4 { 0 } else { next(9) } {
                 0 | 1 => {
                     let e = world.spawn();
                     let at = Vec3::new(next(20) as f32, next(5) as f32, next(20) as f32);
-                    world.add_component(e, Transform::new(at).with_rotation(Quat::from_rotation_y(next(7) as f32)));
+                    world.add_component(
+                        e,
+                        Transform::new(at).with_rotation(Quat::from_rotation_y(next(7) as f32)),
+                    );
                     if next(4) != 0 {
                         world.add_component(e, GlobalTransform::default());
                     }
@@ -1108,7 +1369,10 @@ mod tests {
                 }
                 5 => {
                     let child = pick(&mut next, &alive);
-                    if let Some(parent) = world.get::<gizmo_core::component::Parent>(child).map(|p| p.0) {
+                    if let Some(parent) = world
+                        .get::<gizmo_core::component::Parent>(child)
+                        .map(|p| p.0)
+                    {
                         world.remove_child(parent, child);
                     }
                 }
@@ -1141,7 +1405,11 @@ mod tests {
             let incremental = globals(&world);
             world.get_resource_mut::<PropagationState>().unwrap().since = None;
             TransformPropagateSystem.run(&world, 0.0);
-            assert_eq!(incremental, globals(&world), "step {step}: a full run moved what the incremental one left");
+            assert_eq!(
+                incremental,
+                globals(&world),
+                "step {step}: a full run moved what the incremental one left"
+            );
 
             // Two more frames with nothing touched: the first still sees this step's writes (they share the
             // tick it kept one short of), the second finds no tree to walk.
@@ -1150,11 +1418,19 @@ mod tests {
             world.tick += 1;
             if let Some(roots) = {
                 let s = world.get_resource::<PropagationState>().unwrap();
-                dirty_roots(&world, s.since.unwrap(), s.bodies, world.query::<&Body>().iter().count())
+                dirty_roots(
+                    &world,
+                    s.since.unwrap(),
+                    s.bodies,
+                    world.query::<&Body>().iter().count(),
+                )
             } {
                 skipped += usize::from(roots.count == 0);
             }
         }
-        assert_eq!(skipped, 600, "a frame that touched nothing still found trees to walk");
+        assert_eq!(
+            skipped, 600,
+            "a frame that touched nothing still found trees to walk"
+        );
     }
 }

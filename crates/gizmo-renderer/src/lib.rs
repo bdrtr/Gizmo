@@ -117,47 +117,22 @@
 pub(crate) mod material_pack;
 pub mod material_sync;
 // Which engine fields a keyed property track may animate, and the world's registry of them.
-pub mod property_animation;
-pub mod mesh_sync;
-pub mod mesh_arena;
-pub mod texture_pool;
-pub mod text_sync;
-pub mod sprite_sync;
-pub mod fog_of_war;
-/// Clustered light culling — which lights can reach which part of the frame.
-pub mod clustered;
 /// Loading, decoding and uploading meshes, textures and glTF scenes.
 pub mod asset;
 pub mod async_assets;
-pub mod backdrop;
-pub mod capture;
-pub mod routing;
-pub mod shader_graph;
-pub mod gltf_model;
-pub mod ground;
-pub mod custom_material;
-pub mod irradiance;
-mod irradiance_bake;
-pub mod lightmap_bake;
-pub mod lightmap_uv;
-pub mod luminance;
-pub mod local_exposure;
-/// Per-object motion: last frame's model matrices and the G-buffer velocity target.
-pub mod motion;
-/// Reflection probes: the scene captured into a prefiltered cube for specular lighting.
-pub mod reflection;
-/// Light cookies: images a spot light projects through its cone.
-pub mod cookies;
-/// The shadow maps point, spot and rectangle lights cast through: one array, layers by rank.
-pub mod local_shadows;
-/// Which casters a shadow pass draws: chunks of a batch's instances, culled by the pass's frustum.
-pub mod shadow_culling;
 /// Auto exposure: the luminance sensor fed back into the composite pass, on the GPU.
 pub mod auto_exposure;
+pub mod backdrop;
+pub mod capture;
 /// Contrast-adaptive sharpening, the last post pass.
 pub mod cas;
+/// Clustered light culling — which lights can reach which part of the frame.
+pub mod clustered;
 pub mod components;
+/// Light cookies: images a spot light projects through its cone.
+pub mod cookies;
 pub mod csm;
+pub mod custom_material;
 /// The immediate-mode line renderer behind the debug gizmos.
 pub mod debug_renderer;
 /// The deferred decal pass.
@@ -165,96 +140,123 @@ pub mod decal;
 /// The G-buffer, its formats, and the deferred lighting pass.
 pub mod deferred;
 pub mod draw_order;
+pub mod fog_of_war;
 pub mod frame_uniforms;
 pub mod frustum_cull;
+pub mod fxaa;
+pub mod gi;
+pub mod gltf_model;
+pub mod ground;
+pub mod irradiance;
+mod irradiance_bake;
+pub mod lightmap_bake;
+pub mod lightmap_uv;
+pub mod local_exposure;
+/// The shadow maps point, spot and rectangle lights cast through: one array, layers by rank.
+pub mod local_shadows;
+pub mod luminance;
+pub mod mesh_arena;
+pub mod mesh_sync;
+/// Per-object motion: last frame's model matrices and the G-buffer velocity target.
+pub mod motion;
 /// Occlusion culling: a small CPU depth buffer of what a game marked as an [`Occluder`](components::Occluder).
 pub mod occlusion;
 /// Planar reflections: the scene drawn again from the camera reflected in a mirror.
 pub mod planar;
-pub mod fxaa;
-pub mod gi;
+pub mod property_animation;
+/// Reflection probes: the scene captured into a prefiltered cube for specular lighting.
+pub mod reflection;
+pub mod routing;
+pub mod shader_graph;
+/// Which casters a shadow pass draws: chunks of a batch's instances, culled by the pass's frustum.
+pub mod shadow_culling;
+pub mod sprite_sync;
+pub mod text_sync;
+pub mod texture_pool;
 // The wgpu descriptors written once (`compute_pipeline`, `buffer_entry`, `texture_2d_entry`).
 pub(crate) mod descriptors;
+pub mod gpu_context;
 /// GPU SPH fluid simulation and its surface rendering.
 pub mod gpu_fluid;
 /// The GPU particle system — simulated and drawn from the same buffer.
 pub mod gpu_particles;
-pub mod gpu_context;
 pub mod gpu_smoke;
 // How long the parts of a frame take on the GPU: timestamps read back a few frames later.
 pub mod animation_lod;
 pub mod crowd;
-pub mod gpu_timer;
 pub mod dynamic_resolution;
-pub mod view_targets;
 /// The renderer's own GPU rigid-body solver, separate from `gizmo-physics-rigid`.
 pub mod gpu_physics;
+pub mod gpu_timer;
 /// The structs that mirror the shaders' own byte layouts.
 pub mod gpu_types;
 pub mod hot_reload;
 pub mod pipeline;
 /// The HDR post-process chain: bloom, depth of field, tone mapping and composite.
 pub mod post_process;
+pub mod view_targets;
 // Rain falling round the camera and splashing where it lands (`Renderer::rainfall`).
+/// The convenience loaders on [`Renderer`] — load a mesh or texture without touching the asset
+/// manager directly.
+pub mod asset_loading;
+/// Colour look-up tables: a grade, or a view transform defined by a table.
+pub mod color_lut;
+/// The environment drawn into a cube for the forward-only path.
+pub(crate) mod env_cube;
+/// An image as the sky: [`EnvironmentMap`](environment::EnvironmentMap).
+pub mod environment;
+/// The post-tonemap overlay: screen sprites, UI backgrounds and screen text on the final image.
+mod overlay;
 pub mod rain;
 /// The rain map: the scene's depth from straight above, keeping what is under cover dry.
 pub mod rain_map;
 /// The [`Renderer`] itself — every GPU resource, and the entry points that drive a frame.
 pub mod renderer;
+/// [`ScreenFade`](screen_fade::ScreenFade): a colour over the whole picture — fades and flashes.
+pub mod screen_fade;
+#[cfg(test)]
+mod shader_contract;
+/// SMAA 1x, which takes FXAA's place in the post chain when it is on.
+pub mod smaa;
+/// Sprites: loaded images and the 2D quad pass.
+pub mod sprite;
 /// Screen-space ambient occlusion.
 pub mod ssao;
 /// Screen-space global illumination.
 pub mod ssgi;
 /// Screen-space reflections.
 pub mod ssr;
-/// An image as the sky: [`EnvironmentMap`](environment::EnvironmentMap).
-pub mod environment;
-/// Colour look-up tables: a grade, or a view transform defined by a table.
-pub mod color_lut;
-/// The environment drawn into a cube for the forward-only path.
-pub(crate) mod env_cube;
 /// Temporal anti-aliasing.
 pub mod taa;
-/// SMAA 1x, which takes FXAA's place in the post chain when it is on.
-pub mod smaa;
-/// The frame copied under glass, for [`Material::transmission`](crate::components::Material::transmission).
-pub mod transmission;
+#[cfg(test)]
+mod test_gpu;
 /// Fonts, glyph rasterisation and text layout.
 pub mod text;
-/// Sprites: loaded images and the 2D quad pass.
-pub mod sprite;
-/// [`ScreenFade`](screen_fade::ScreenFade): a colour over the whole picture — fades and flashes.
-pub mod screen_fade;
-/// The post-tonemap overlay: screen sprites, UI backgrounds and screen text on the final image.
-mod overlay;
+mod texture_quality;
+/// The frame copied under glass, for [`Material::transmission`](crate::components::Material::transmission).
+pub mod transmission;
 /// The UI's frosted glass: the frame behind a box, blurred (`gizmo_ui::BackdropBlur`).
 mod ui_backdrop;
 /// The Gaussian blur the UI's effects share.
 mod ui_blur;
 /// A text's soft shadow (`components::TextShadow`).
 mod ui_shadow;
-#[cfg(test)]
-mod shader_contract;
-#[cfg(test)]
-mod test_gpu;
-mod texture_quality;
 pub mod visibility;
 /// Volumetric lighting — god rays through the shadow cascades.
 pub mod volumetric;
 pub mod web_profile;
-/// The convenience loaders on [`Renderer`] — load a mesh or texture without touching the asset
-/// manager directly.
-pub mod asset_loading;
 
 pub use backdrop::{
     backdrop_clip_position, backdrop_rgba, camera_locked_model, instance_model, is_camera_locked,
     BACKDROP_NDC_DEPTH,
 };
 pub use frame_uniforms::{
-    CameraFrame, EnvironmentFrame, Fog, SceneFrame, ShadowFrame, Sky, SunFrame, UnderwaterFog, Wetness, MAX_LIGHTS,
+    CameraFrame, EnvironmentFrame, Fog, SceneFrame, ShadowFrame, Sky, SunFrame, UnderwaterFog,
+    Wetness, MAX_LIGHTS,
 };
 pub use frustum_cull::{
-    classify_visibility, classify_visibility_world, unseen_visibility, visible_in_frustum, Frustum, Visibility,
+    classify_visibility, classify_visibility_world, unseen_visibility, visible_in_frustum, Frustum,
+    Visibility,
 };
 // `NO_KEY` is deliberately NOT re-exported at the crate root — the name only means anything
 // next to the index. Reach it as `gizmo_renderer::visibility::NO_KEY`.
@@ -262,16 +264,16 @@ pub use visibility::{RenderAabbTree, VisibleSet};
 pub use web_profile::{PostProcessLevel, ShadowQuality, WebProfile};
 
 pub use gizmo_animation::skeletal::{
-    ActiveBlend, AnimationClip, AnimationPlayer, AnimationState, AnimationStateMachine,
-    AnimationLayer, AnimationLayers, AnimationTransition, AnimationUpdate, BlendPoint, BlendSpace, BoneAttachment, BoneMask,
-    InterpolationMode, Keyframe, LayerBlend, RootMotion,
+    ActiveBlend, AnimationClip, AnimationLayer, AnimationLayers, AnimationPlayer, AnimationState,
+    AnimationStateMachine, AnimationTransition, AnimationUpdate, BlendPoint, BlendSpace,
+    BoneAttachment, BoneMask, InterpolationMode, Keyframe, LayerBlend, RootMotion,
     SkeletonHierarchy, SkeletonJoint, Track,
 };
 /// The ECS systems that advance animation players and write their poses into skeletons.
 pub mod animation_system;
 pub use animation_system::{
-    animation_state_machine_update_system, animation_state_machine_update_system_seen, animation_update_system,
-    animation_update_system_seen, upload_skin_poses,
+    animation_state_machine_update_system, animation_state_machine_update_system_seen,
+    animation_update_system, animation_update_system_seen, upload_skin_poses,
 };
 pub use gizmo_animation::skeletal::decompose_mat4;
 
@@ -285,20 +287,19 @@ pub use gizmo_animation::skeletal::decompose_mat4;
 /// ([`keyed_animation_system`](keyed_animation::keyed_animation_system)).
 /// Named apart from the skeletal [`AnimationPlayer`] and [`AnimationClip`], which play a skin.
 pub mod keyed_animation {
+    pub use crate::property_animation::{animatable_properties, engine_properties};
     pub use gizmo_animation::clip::{
-        AnimationClip, CubicTangents, InterpolatedValue, Interpolation, Keyframes, PropertyKind, Track, TrackError,
+        AnimationClip, CubicTangents, InterpolatedValue, Interpolation, Keyframes, PropertyKind,
+        Track, TrackError,
     };
     pub use gizmo_animation::player::AnimationPlayer as KeyedAnimationPlayer;
-    pub use gizmo_animation::property::{PropertyError, PropertyRegistry, PropertyValue, PropertyVector};
-    pub use gizmo_animation::system::{advance_animation, apply_interpolated, keyed_animation_system};
-    pub use crate::property_animation::{animatable_properties, engine_properties};
+    pub use gizmo_animation::property::{
+        PropertyError, PropertyRegistry, PropertyValue, PropertyVector,
+    };
+    pub use gizmo_animation::system::{
+        advance_animation, apply_interpolated, keyed_animation_system,
+    };
 }
-/// Tweens — re-exported because the draw path drives them (`tween::tween_system`), the same way
-/// it drives skeletal animation.
-pub use gizmo_animation::tween;
-/// Inverse kinematics — re-exported for the same reason: the frame preparation applies every
-/// `ik::IkChains` to the skeleton beside it.
-pub use gizmo_animation::ik;
 pub use asset::{
     decode_obj_vertices_for_async, decode_rgba_image_file, AssetError, AssetManager, GltfNodeData,
     GltfPrimitive, ObjIndexKind,
@@ -307,24 +308,33 @@ pub use async_assets::{
     AsyncAssetLoader, CompletedAsyncLoads, GltfImportCompletion, GltfImportError,
     ObjLoadCompletion, TextureReloadCompletion,
 };
+pub use cas::CasState;
 pub use components::{
-    Camera, DirectionalLight, LodGroup, LodLevel, Material, Mesh, MeshRenderer,
-    PointLight, PostProcess, RectLight, SpotLight,
+    Camera, DirectionalLight, LodGroup, LodLevel, Material, Mesh, MeshRenderer, PointLight,
+    PostProcess, RectLight, SpotLight,
 };
 pub use csm::{
-    cascade_split_distances, compute_directional_cascades, directional_cascade_view_projs,
-    compute_directional_cascades_with, fitted_reach, seen_depth, shadow_distance_fade, SceneExtent, ShadowCascades, ShadowSettings,
-    CASCADE_COUNT, CASCADE_LAMBDA, SHADOW_DISTANCE,
+    cascade_split_distances, compute_directional_cascades, compute_directional_cascades_with,
+    directional_cascade_view_projs, fitted_reach, seen_depth, shadow_distance_fade, SceneExtent,
+    ShadowCascades, ShadowSettings, CASCADE_COUNT, CASCADE_LAMBDA, SHADOW_DISTANCE,
     SHADOW_FADE_FRACTION, SHADOW_MAP_RES,
 };
 pub use debug_renderer::{EditorLines, GizmoFrame, GizmoRendererSystem, Gizmos};
 pub use decal::DecalState;
-pub use draw_order::{batch_depth, sort_back_to_front};
 pub use deferred::{
     DeferredState, GBUFFER_ALBEDO_METALLIC_FORMAT, GBUFFER_NORMAL_ROUGHNESS_FORMAT,
     GBUFFER_WORLD_POSITION_FORMAT, GBUFFER_WORLD_TANGENT_FORMAT,
 };
+pub use draw_order::{batch_depth, sort_back_to_front};
+pub use fxaa::{FxaaQuality, FxaaState};
 pub use gi::{LightProbe, ProbeGrid, SHCoeffs};
+/// Inverse kinematics — re-exported for the same reason: the frame preparation applies every
+/// `ik::IkChains` to the skeleton beside it.
+pub use gizmo_animation::ik;
+/// Tweens — re-exported because the draw path drives them (`tween::tween_system`), the same way
+/// it drives skeletal animation.
+pub use gizmo_animation::tween;
+pub use gpu_context::GpuContext;
 pub use gpu_types::{
     InstanceRaw, LightData, MaterialParams, PostProcessUniforms, SceneUniforms, ShadowVsUniform,
     Vertex,
@@ -333,9 +343,6 @@ pub use hot_reload::AssetWatcher;
 pub use pipeline::SceneState;
 pub use post_process::PostProcessState;
 pub use renderer::{RenderContext, Renderer, RendererGpu, RendererStart, RENDER_SCALE_MIN};
-pub use gpu_context::GpuContext;
 pub use ssao::{SsaoParams, SsaoQuality, SsaoState};
 pub use ssgi::SsgiState;
 pub use taa::TaaState;
-pub use fxaa::{FxaaQuality, FxaaState};
-pub use cas::CasState;

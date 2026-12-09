@@ -250,19 +250,23 @@ fn main() {
                     t.add.fetch_add(1, Ordering::Relaxed);
                 });
                 let t = tally.clone();
-                scene.world.register_on_set::<Tracked>(move |world, entity| {
-                    t.set.fetch_add(1, Ordering::Relaxed);
-                    // Kancaya YALNIZ varlık geliyor — ne eski ne yeni değer. Görmek istiyorsan
-                    // dünyadan geri okuyacaksın. Ve motorda tipli tek-varlık okuyucusu yok:
-                    // `World::query` kurup varlığı aramak zorundasın.
-                    let read_back = {
- let q = world.query::<(Entity, &Tracked)>();
-                        q.iter().find(|(e, _)| (*e).id() == entity.id()).map(|(_, c)| c.0)
-                    };
-                    if let Some(v) = read_back {
-                        t.last_value.store(v as usize, Ordering::Relaxed);
-                    }
-                });
+                scene
+                    .world
+                    .register_on_set::<Tracked>(move |world, entity| {
+                        t.set.fetch_add(1, Ordering::Relaxed);
+                        // Kancaya YALNIZ varlık geliyor — ne eski ne yeni değer. Görmek istiyorsan
+                        // dünyadan geri okuyacaksın. Ve motorda tipli tek-varlık okuyucusu yok:
+                        // `World::query` kurup varlığı aramak zorundasın.
+                        let read_back = {
+                            let q = world.query::<(Entity, &Tracked)>();
+                            q.iter()
+                                .find(|(e, _)| (*e).id() == entity.id())
+                                .map(|(_, c)| c.0)
+                        };
+                        if let Some(v) = read_back {
+                            t.last_value.store(v as usize, Ordering::Relaxed);
+                        }
+                    });
                 let t = tally.clone();
                 scene.world.register_on_replace::<Tracked>(move |_, _| {
                     t.replace.fetch_add(1, Ordering::Relaxed);
@@ -280,13 +284,17 @@ fn main() {
                     t.set.fetch_add(1, Ordering::Relaxed);
                 });
                 let t = tally.clone();
-                scene.world.register_on_replace::<TrackedSparse>(move |_, _| {
-                    t.replace.fetch_add(1, Ordering::Relaxed);
-                });
+                scene
+                    .world
+                    .register_on_replace::<TrackedSparse>(move |_, _| {
+                        t.replace.fetch_add(1, Ordering::Relaxed);
+                    });
                 let t = tally.clone();
-                scene.world.register_on_remove::<TrackedSparse>(move |_, _| {
-                    t.remove.fetch_add(1, Ordering::Relaxed);
-                });
+                scene
+                    .world
+                    .register_on_remove::<TrackedSparse>(move |_, _| {
+                        t.remove.fetch_add(1, Ordering::Relaxed);
+                    });
                 let t = tally.clone();
                 scene.world.register_despawn_hook(move |_, _| {
                     t.despawn.fetch_add(1, Ordering::Relaxed);
@@ -324,8 +332,11 @@ fn main() {
                 let fired = row.add + row.set + row.replace + row.remove + row.despawn;
                 scene.world.spawn_bundle((
                     // Yükseklik = ateşlenen kanca sayısı; sıfırsa yassı kalıyor.
-                    Transform::new(Vec3::new(x, fired as f32 * 0.22, 0.0))
-                        .with_scale(Vec3::new(0.45, 0.2 + fired as f32 * 0.22, 0.45)),
+                    Transform::new(Vec3::new(x, fired as f32 * 0.22, 0.0)).with_scale(Vec3::new(
+                        0.45,
+                        0.2 + fired as f32 * 0.22,
+                        0.45,
+                    )),
                     GlobalTransform::default(),
                     cube.clone(),
                     Material::new(white.clone()).with_pbr(

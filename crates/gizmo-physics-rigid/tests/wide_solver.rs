@@ -25,8 +25,18 @@ fn stack(wide: bool, hz: u32) -> PhysicsWorld {
                 let mut rb = RigidBody::new(1.0, true);
                 let col = Collider::box_collider(Vec3::splat(0.25));
                 rb.update_inertia_from_collider(&col);
-                let at = Vec3::new(i as f32 * 0.5 - 1.75, 0.25 + layer as f32 * 0.501, k as f32 * 0.5 - 1.75);
-                w.add_body(BodyHandle::from_id(id), rb, Transform::new(at), Velocity::default(), col);
+                let at = Vec3::new(
+                    i as f32 * 0.5 - 1.75,
+                    0.25 + layer as f32 * 0.501,
+                    k as f32 * 0.5 - 1.75,
+                );
+                w.add_body(
+                    BodyHandle::from_id(id),
+                    rb,
+                    Transform::new(at),
+                    Velocity::default(),
+                    col,
+                );
                 id += 1;
             }
         }
@@ -50,10 +60,23 @@ fn a_coloured_stack_rests_where_the_scalar_step_rests_it() {
         for i in 1..on.transforms.len() {
             worst = worst.max((on.transforms[i].position - off.transforms[i].position).length());
         }
-        assert!(worst < 2e-3, "{hz} Hz: a box rests {worst} m from where the scalar step rests it");
-        let fastest = on.velocities.iter().map(|v| v.linear.length()).fold(0.0, f32::max);
-        assert!(fastest < 0.05, "{hz} Hz: the stack is still moving at {fastest} m/s");
-        let lowest = on.transforms[1..].iter().map(|t| t.position.y).fold(f32::MAX, f32::min);
+        assert!(
+            worst < 2e-3,
+            "{hz} Hz: a box rests {worst} m from where the scalar step rests it"
+        );
+        let fastest = on
+            .velocities
+            .iter()
+            .map(|v| v.linear.length())
+            .fold(0.0, f32::max);
+        assert!(
+            fastest < 0.05,
+            "{hz} Hz: the stack is still moving at {fastest} m/s"
+        );
+        let lowest = on.transforms[1..]
+            .iter()
+            .map(|t| t.position.y)
+            .fold(f32::MAX, f32::min);
         assert!(lowest > 0.24, "{hz} Hz: a box sank to {lowest}");
     }
 }

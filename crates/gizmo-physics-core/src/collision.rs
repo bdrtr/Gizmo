@@ -591,7 +591,10 @@ mod tests {
         let mut it = points.into_iter();
         assert!(it.next().is_some());
         for _ in 0..3 {
-            assert!(it.next().is_none(), "exhausted iterator must stay exhausted");
+            assert!(
+                it.next().is_none(),
+                "exhausted iterator must stay exhausted"
+            );
             assert_eq!(it.len(), 0);
         }
     }

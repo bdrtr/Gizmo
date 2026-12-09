@@ -58,8 +58,14 @@ const HALL_SIGHT: f32 = 18.0;
 const SCOUT_SIGHT: f32 = 14.0;
 const SCOUT_SPEED: f32 = 7.0;
 /// The scout's loop, walked round and round.
-const ROUTE: [Vec2; 6] =
-    [Vec2::new(-40.0, -40.0), Vec2::new(40.0, -44.0), Vec2::new(46.0, 10.0), Vec2::new(20.0, 44.0), Vec2::new(-30.0, 40.0), Vec2::new(-8.0, -4.0)];
+const ROUTE: [Vec2; 6] = [
+    Vec2::new(-40.0, -40.0),
+    Vec2::new(40.0, -44.0),
+    Vec2::new(46.0, 10.0),
+    Vec2::new(20.0, 44.0),
+    Vec2::new(-30.0, 40.0),
+    Vec2::new(-8.0, -4.0),
+];
 /// The enemy's soldiers: the middle of their patrol, its half-length along x, and its speed.
 const PATROLS: [(Vec2, f32, f32); 5] = [
     (Vec2::new(0.0, 0.0), 10.0, 2.0),
@@ -77,7 +83,9 @@ const TOWER_TOP: f32 = 15.0;
 
 /// Where the scout is after walking `d` metres round the loop.
 fn on_route(d: f32) -> Vec2 {
-    let legs: Vec<(Vec2, Vec2)> = (0..ROUTE.len()).map(|i| (ROUTE[i], ROUTE[(i + 1) % ROUTE.len()])).collect();
+    let legs: Vec<(Vec2, Vec2)> = (0..ROUTE.len())
+        .map(|i| (ROUTE[i], ROUTE[(i + 1) % ROUTE.len()]))
+        .collect();
     let total: f32 = legs.iter().map(|(a, b)| a.distance(*b)).sum();
     let mut d = d.rem_euclid(total);
     for (a, b) in legs {
@@ -130,32 +138,95 @@ fn spawn_block(world: &mut World, at: Vec3, scale: Vec3, colour: Vec4, mesh: &st
 
 fn setup(world: &mut World, font: Option<gizmo::renderer::text::FontId>) -> Game {
     let half = CELLS as f32 * CELL * 0.5;
-    spawn_block(world, Vec3::new(0.0, -0.5, 0.0), Vec3::new(half, 0.5, half), Color::srgb_hex("#6E8B4A").to_vec4(), "standard_cube");
+    spawn_block(
+        world,
+        Vec3::new(0.0, -0.5, 0.0),
+        Vec3::new(half, 0.5, half),
+        Color::srgb_hex("#6E8B4A").to_vec4(),
+        "standard_cube",
+    );
     // Scenery, darkened by the fog with the ground: rocks in a fixed scatter.
     for i in 0..70u32 {
         let x = ((i * 7919) % 1000) as f32 / 1000.0 * 2.0 * half - half;
         let z = ((i * 104_729 + 17) % 1000) as f32 / 1000.0 * 2.0 * half - half;
         let s = 0.6 + (i % 5) as f32 * 0.3;
-        spawn_block(world, Vec3::new(x, s * 0.5, z), Vec3::new(s, s * 0.5, s * 0.8), Color::srgb_hex("#8A8174").to_vec4(), "standard_cube");
+        spawn_block(
+            world,
+            Vec3::new(x, s * 0.5, z),
+            Vec3::new(s, s * 0.5, s * 0.8),
+            Color::srgb_hex("#8A8174").to_vec4(),
+            "standard_cube",
+        );
     }
-    spawn_block(world, Vec3::new(HALL.x, 2.5, HALL.y), Vec3::new(4.0, 2.5, 4.0), Color::srgb_hex("#3D6FB0").to_vec4(), "standard_cube");
-    let scout = spawn_block(world, Vec3::ZERO, Vec3::new(0.6, 1.0, 0.6), Color::srgb_hex("#4A90E2").to_vec4(), "cylinder");
-    let soldiers = (0..PATROLS.len()).map(|_| spawn_block(world, Vec3::ZERO, Vec3::new(0.6, 1.0, 0.6), Color::srgb_hex("#D0402B").to_vec4(), "cylinder")).collect();
-    let tower = spawn_block(world, Vec3::ZERO, Vec3::ONE, Color::srgb_hex("#B04A3A").to_vec4(), "standard_cube");
+    spawn_block(
+        world,
+        Vec3::new(HALL.x, 2.5, HALL.y),
+        Vec3::new(4.0, 2.5, 4.0),
+        Color::srgb_hex("#3D6FB0").to_vec4(),
+        "standard_cube",
+    );
+    let scout = spawn_block(
+        world,
+        Vec3::ZERO,
+        Vec3::new(0.6, 1.0, 0.6),
+        Color::srgb_hex("#4A90E2").to_vec4(),
+        "cylinder",
+    );
+    let soldiers = (0..PATROLS.len())
+        .map(|_| {
+            spawn_block(
+                world,
+                Vec3::ZERO,
+                Vec3::new(0.6, 1.0, 0.6),
+                Color::srgb_hex("#D0402B").to_vec4(),
+                "cylinder",
+            )
+        })
+        .collect();
+    let tower = spawn_block(
+        world,
+        Vec3::ZERO,
+        Vec3::ONE,
+        Color::srgb_hex("#B04A3A").to_vec4(),
+        "standard_cube",
+    );
     let ghost = world.spawn_bundle((
         Transform::new(Vec3::ZERO),
         GlobalTransform::default(),
         MeshSource("standard_cube".into()),
-        MaterialDesc::new().with_pbr(Vec4::new(0.75, 0.62, 0.58, 0.55), 0.9, 0.0).with_transparent(true),
+        MaterialDesc::new()
+            .with_pbr(Vec4::new(0.75, 0.62, 0.58, 0.55), 0.9, 0.0)
+            .with_transparent(true),
         MeshRenderer::new(),
         IsHidden,
     ));
     let mut fog = FogOfWar::new([0.0; 2], [1.0; 2], 1, 1);
     fog.floor = 0.06;
     world.insert_resource(fog);
-    let hud = font.map(|font| world.spawn_bundle((Text::pinned("", font, 20.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),)));
+    let hud = font.map(|font| {
+        world.spawn_bundle((Text::pinned(
+            "",
+            font,
+            20.0,
+            TextAnchor::TopLeft,
+            Vec2::new(16.0, 16.0),
+        ),))
+    });
     let sight = SightGrid::centred(CELL, CELLS, CELLS, 2).expect("a grid of cells");
-    let mut game = Game { sight, t: 0.0, since_sight: SIGHT_EVERY, walked: 0.0, paused: false, scout, soldiers, tower, ghost, seen_tower: None, hud, cost_us: 0.0 };
+    let mut game = Game {
+        sight,
+        t: 0.0,
+        since_sight: SIGHT_EVERY,
+        walked: 0.0,
+        paused: false,
+        scout,
+        soldiers,
+        tower,
+        ghost,
+        seen_tower: None,
+        hud,
+        cost_us: 0.0,
+    };
     place(world, &mut game);
     game
 }
@@ -178,13 +249,29 @@ fn show(world: &mut World, e: Entity, shown: bool) {
 /// Moves everything to where time `game.t` puts it.
 fn place(world: &mut World, game: &mut Game) {
     let s = on_route(game.walked);
-    set_transform(world, game.scout, Transform::new(Vec3::new(s.x, 1.0, s.y)).with_scale(Vec3::new(0.6, 1.0, 0.6)));
+    set_transform(
+        world,
+        game.scout,
+        Transform::new(Vec3::new(s.x, 1.0, s.y)).with_scale(Vec3::new(0.6, 1.0, 0.6)),
+    );
     for (i, &e) in game.soldiers.iter().enumerate() {
         let p = patrol(i, game.t);
-        set_transform(world, e, Transform::new(Vec3::new(p.x, 1.0, p.y)).with_scale(Vec3::new(0.6, 1.0, 0.6)));
+        set_transform(
+            world,
+            e,
+            Transform::new(Vec3::new(p.x, 1.0, p.y)).with_scale(Vec3::new(0.6, 1.0, 0.6)),
+        );
     }
     let h = tower_height(game.t);
-    set_transform(world, game.tower, Transform::new(Vec3::new(TOWER.x, h * 0.5, TOWER.y)).with_scale(Vec3::new(TOWER_HALF, h * 0.5, TOWER_HALF)));
+    set_transform(
+        world,
+        game.tower,
+        Transform::new(Vec3::new(TOWER.x, h * 0.5, TOWER.y)).with_scale(Vec3::new(
+            TOWER_HALF,
+            h * 0.5,
+            TOWER_HALF,
+        )),
+    );
 }
 
 /// What a sight update did, for the test.
@@ -195,16 +282,27 @@ struct SightReport {
 
 /// One sight update: your eyes this moment, the fog redrawn from them.
 fn sight_update(world: &mut World, game: &mut Game) -> SightReport {
-    let eyes = [SightSource::new(HALL, HALL_SIGHT), SightSource::new(on_route(game.walked), SCOUT_SIGHT)];
+    let eyes = [
+        SightSource::new(HALL, HALL_SIGHT),
+        SightSource::new(on_route(game.walked), SCOUT_SIGHT),
+    ];
     let t = Instant::now();
     let changed = game.sight.update(ME, eyes);
     // The enemy keeps its own sight too, as a server would; nothing draws it here.
-    game.sight.update(THEM, (0..PATROLS.len()).map(|i| SightSource::new(patrol(i, game.t), 10.0)));
+    game.sight.update(
+        THEM,
+        (0..PATROLS.len()).map(|i| SightSource::new(patrol(i, game.t), 10.0)),
+    );
     game.cost_us = t.elapsed().as_secs_f64() * 1e6;
-    let mut fog = world.get_resource_mut::<FogOfWar>().expect("setup inserts it");
+    let mut fog = world
+        .get_resource_mut::<FogOfWar>()
+        .expect("setup inserts it");
     let before = fog.version;
     sight_to_fog_of_war(&game.sight, ME, SHADES, &mut fog);
-    SightReport { changed, fog_bumped: fog.version != before }
+    SightReport {
+        changed,
+        fog_bumped: fog.version != before,
+    }
 }
 
 /// Shows what you see and hides what you do not: soldiers by the cell they stand in, the tower by
@@ -213,14 +311,28 @@ fn apply_sight(world: &mut World, game: &mut Game) {
     for (i, &e) in game.soldiers.iter().enumerate() {
         show(world, e, game.sight.visible(ME, patrol(i, game.t)));
     }
-    let footprint = game.sight.state_over(ME, TOWER - Vec2::splat(TOWER_HALF), TOWER + Vec2::splat(TOWER_HALF));
+    let footprint = game.sight.state_over(
+        ME,
+        TOWER - Vec2::splat(TOWER_HALF),
+        TOWER + Vec2::splat(TOWER_HALF),
+    );
     if footprint == SightState::Visible {
         game.seen_tower = Some(tower_height(game.t));
     }
     show(world, game.tower, footprint == SightState::Visible);
-    let ghost = (footprint == SightState::Explored).then_some(game.seen_tower).flatten();
+    let ghost = (footprint == SightState::Explored)
+        .then_some(game.seen_tower)
+        .flatten();
     if let Some(h) = ghost {
-        set_transform(world, game.ghost, Transform::new(Vec3::new(TOWER.x, h * 0.5, TOWER.y)).with_scale(Vec3::new(TOWER_HALF, h * 0.5, TOWER_HALF)));
+        set_transform(
+            world,
+            game.ghost,
+            Transform::new(Vec3::new(TOWER.x, h * 0.5, TOWER.y)).with_scale(Vec3::new(
+                TOWER_HALF,
+                h * 0.5,
+                TOWER_HALF,
+            )),
+        );
     }
     show(world, game.ghost, ghost.is_some());
 }
@@ -242,7 +354,9 @@ fn step(world: &mut World, game: &mut Game, dt: f32) -> Option<SightReport> {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     if input.is_key_just_pressed(KeyCode::Space as u32) {
         game.paused = !game.paused;
     }
@@ -252,7 +366,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     }
     step(world, &mut game, dt.min(0.1));
     if let Some(hud) = game.hud {
-        let explored = game.sight.states(ME).filter(|&s| s != SightState::Unexplored).count();
+        let explored = game
+            .sight
+            .states(ME)
+            .filter(|&s| s != SightState::Unexplored)
+            .count();
         let text = format!(
             "visible {} cells, explored {:.0}% of the map; sight update {:.0} us\nSpace: pause the scout   R: start again",
             game.sight.visible_cells(ME),
@@ -282,10 +400,16 @@ fn self_test() -> bool {
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world);
     let cells = (CELLS * CELLS) as usize;
-    let centre = |i: usize| Vec2::new(-64.0 + ((i % CELLS as usize) as f32 + 0.5) * CELL, -64.0 + ((i / CELLS as usize) as f32 + 0.5) * CELL);
+    let centre = |i: usize| {
+        Vec2::new(
+            -64.0 + ((i % CELLS as usize) as f32 + 0.5) * CELL,
+            -64.0 + ((i / CELLS as usize) as f32 + 0.5) * CELL,
+        )
+    };
     let mut ever = vec![false; cells];
     let mut last: Vec<SightState> = vec![SightState::Unexplored; cells];
-    let (mut updates, mut wrong, mut ambiguous, mut went_back, mut texel_wrong, mut version_wrong) = (0, 0, 0, 0, 0, 0);
+    let (mut updates, mut wrong, mut ambiguous, mut went_back, mut texel_wrong, mut version_wrong) =
+        (0, 0, 0, 0, 0, 0);
     let (mut soldier_wrong, mut soldier_seen, mut soldier_hidden) = (0, 0, 0);
     let (mut ghost_stale, mut ghost_wrong, mut tower_seen) = (0, 0, 0);
     let mut lap_explored = 0;
@@ -293,7 +417,9 @@ fn self_test() -> bool {
     while run.elapsed < 75.0 {
         let mut report = None;
         run.frame(1.0 / 60.0, |world, _state, dt, _input| {
-            let Some(mut game) = world.remove_resource::<Game>() else { return };
+            let Some(mut game) = world.remove_resource::<Game>() else {
+                return;
+            };
             report = step(world, &mut game, dt);
             world.insert_resource(game);
         });
@@ -309,18 +435,36 @@ fn self_test() -> bool {
         }
         // The tower or its ghost: the real one while its footprint is in sight, the ghost at the
         // height last seen while it is only explored.
-        let footprint = game.sight.state_over(ME, TOWER - Vec2::splat(TOWER_HALF), TOWER + Vec2::splat(TOWER_HALF));
-        let ghost_height = world.query::<&Transform>().get(game.ghost).map(|t| t.scale.y * 2.0);
+        let footprint = game.sight.state_over(
+            ME,
+            TOWER - Vec2::splat(TOWER_HALF),
+            TOWER + Vec2::splat(TOWER_HALF),
+        );
+        let ghost_height = world
+            .query::<&Transform>()
+            .get(game.ghost)
+            .map(|t| t.scale.y * 2.0);
         match footprint {
             SightState::Visible => {
                 tower_seen += 1;
-                ghost_wrong += usize::from(hidden.get(game.tower).is_some() || hidden.get(game.ghost).is_none());
+                ghost_wrong += usize::from(
+                    hidden.get(game.tower).is_some() || hidden.get(game.ghost).is_none(),
+                );
             }
             SightState::Explored => {
-                ghost_wrong += usize::from(hidden.get(game.tower).is_none() || hidden.get(game.ghost).is_some() || ghost_height != game.seen_tower);
-                ghost_stale += usize::from(game.seen_tower.is_some_and(|h| h < tower_height(game.t)));
+                ghost_wrong += usize::from(
+                    hidden.get(game.tower).is_none()
+                        || hidden.get(game.ghost).is_some()
+                        || ghost_height != game.seen_tower,
+                );
+                ghost_stale +=
+                    usize::from(game.seen_tower.is_some_and(|h| h < tower_height(game.t)));
             }
-            SightState::Unexplored => ghost_wrong += usize::from(hidden.get(game.tower).is_none() || hidden.get(game.ghost).is_none()),
+            SightState::Unexplored => {
+                ghost_wrong += usize::from(
+                    hidden.get(game.tower).is_none() || hidden.get(game.ghost).is_none(),
+                )
+            }
         }
         let Some(report) = report else { continue };
         updates += 1;
@@ -334,27 +478,51 @@ fn self_test() -> bool {
                     wrong += usize::from(states[i] != SightState::Visible);
                 }
                 Some(false) => {
-                    let want = if ever[i] { SightState::Explored } else { SightState::Unexplored };
+                    let want = if ever[i] {
+                        SightState::Explored
+                    } else {
+                        SightState::Unexplored
+                    };
                     wrong += usize::from(states[i] != want);
                 }
                 None => ambiguous += 1,
             }
             // A cell on an edge that fixed point put in sight was seen all the same.
             ever[i] |= states[i] == SightState::Visible;
-            went_back += usize::from(last[i] != SightState::Unexplored && states[i] == SightState::Unexplored);
+            went_back += usize::from(
+                last[i] != SightState::Unexplored && states[i] == SightState::Unexplored,
+            );
         }
         let changed = states != last;
         last = states;
-        version_wrong += usize::from(changed != report.changed || report.changed != report.fog_bumped);
+        version_wrong +=
+            usize::from(changed != report.changed || report.changed != report.fog_bumped);
         let fog = world.get_resource::<FogOfWar>().expect("the fog");
-        texel_wrong += fog.texels.iter().zip(&last).filter(|&(&t, &s)| t != SHADES[s as usize]).count();
-        texel_wrong += usize::from(fog.texels.len() != cells || fog.width != CELLS || fog.height != CELLS || fog.origin != [-64.0, -64.0]);
+        texel_wrong += fog
+            .texels
+            .iter()
+            .zip(&last)
+            .filter(|&(&t, &s)| t != SHADES[s as usize])
+            .count();
+        texel_wrong += usize::from(
+            fog.texels.len() != cells
+                || fog.width != CELLS
+                || fog.height != CELLS
+                || fog.origin != [-64.0, -64.0],
+        );
         if lap_explored == 0 && game.walked >= route_length() {
-            lap_explored = last.iter().filter(|&&s| s != SightState::Unexplored).count();
+            lap_explored = last
+                .iter()
+                .filter(|&&s| s != SightState::Unexplored)
+                .count();
         }
     }
-    let explored = last.iter().filter(|&&s| s != SightState::Unexplored).count();
-    let cost = [(80, 400, false), (80, 400, true), (256, 400, false)].map(|(n, sources, clustered)| sight_cost(n, sources, clustered));
+    let explored = last
+        .iter()
+        .filter(|&&s| s != SightState::Unexplored)
+        .count();
+    let cost = [(80, 400, false), (80, 400, true), (256, 400, false)]
+        .map(|(n, sources, clustered)| sight_cost(n, sources, clustered));
 
     let ok = updates >= 370
         && wrong == 0
@@ -386,7 +554,9 @@ fn self_test() -> bool {
 }
 
 fn route_length() -> f32 {
-    (0..ROUTE.len()).map(|i| ROUTE[i].distance(ROUTE[(i + 1) % ROUTE.len()])).sum()
+    (0..ROUTE.len())
+        .map(|i| ROUTE[i].distance(ROUTE[(i + 1) % ROUTE.len()]))
+        .sum()
 }
 
 /// The mean cost of one player's sight update with `sources` eyes of 8–18 m on a map of `n × n`
@@ -395,13 +565,23 @@ fn route_length() -> f32 {
 fn sight_cost(n: u32, sources: usize, clustered: bool) -> (f64, f64) {
     const RUNS: usize = 60;
     let mut sight = SightGrid::centred(CELL, n, n, 1).expect("cells");
-    let span = if clustered { n as f32 * CELL * 0.25 } else { n as f32 * CELL * 0.95 };
+    let span = if clustered {
+        n as f32 * CELL * 0.25
+    } else {
+        n as f32 * CELL * 0.95
+    };
     let eyes = |k: usize| -> Vec<SightSource> {
         (0..sources)
             .map(|i| {
-                let (a, b) = ((i * 7919 % 1009) as f32 / 1009.0, (i * 104_729 % 1013) as f32 / 1013.0);
+                let (a, b) = (
+                    (i * 7919 % 1009) as f32 / 1009.0,
+                    (i * 104_729 % 1013) as f32 / 1013.0,
+                );
                 let walk = k as f32 * 0.3;
-                SightSource::new(Vec2::new((a - 0.5) * span + walk, (b - 0.5) * span), 8.0 + (i % 6) as f32 * 2.0)
+                SightSource::new(
+                    Vec2::new((a - 0.5) * span + walk, (b - 0.5) * span),
+                    8.0 + (i % 6) as f32 * 2.0,
+                )
             })
             .collect()
     };
@@ -427,7 +607,8 @@ fn main() {
         .with_simple_scene(|scene, _state| {
             let font = scene.renderer.default_font();
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.8)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.8)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.95, 0.85), 2.4, LightRole::Sun),
             ));

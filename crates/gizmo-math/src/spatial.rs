@@ -1,6 +1,6 @@
 use crate::{Mat3, Vec3};
-use std::ops::{Add, Mul, Sub};
 use serde::{Deserialize, Serialize};
+use std::ops::{Add, Mul, Sub};
 
 /// A Plücker coordinate — a 6-D "spatial" vector held as two `Vec3` halves, **angular
 /// first**.
@@ -379,7 +379,6 @@ impl SpatialInertia {
 
         SpatialVector::new(force_w, force_v)
     }
-
 }
 
 impl Add for SpatialInertia {
@@ -677,7 +676,11 @@ mod tests {
     #[test]
     fn spatial_inertia_mul_vec_matches_to_matrix() {
         // Key consistency test: mul_vec() should produce the same result as to_matrix().mul_vec()
-        let si = SpatialInertia::new(3.0, Mat3::from_diagonal(Vec3::new(2.0, 4.0, 6.0)), Vec3::new(0.5, -0.3, 0.1));
+        let si = SpatialInertia::new(
+            3.0,
+            Mat3::from_diagonal(Vec3::new(2.0, 4.0, 6.0)),
+            Vec3::new(0.5, -0.3, 0.1),
+        );
         let vel = SpatialVector::new(Vec3::new(1.0, -0.5, 0.8), Vec3::new(-0.2, 0.7, -0.4));
 
         let result_direct = si.mul_vec(vel);
@@ -686,12 +689,14 @@ mod tests {
         assert!(
             vec3_approx(result_direct.w, result_matrix.w),
             "mul_vec.w = {:?}, to_matrix().mul_vec.w = {:?}",
-            result_direct.w, result_matrix.w
+            result_direct.w,
+            result_matrix.w
         );
         assert!(
             vec3_approx(result_direct.v, result_matrix.v),
             "mul_vec.v = {:?}, to_matrix().mul_vec.v = {:?}",
-            result_direct.v, result_matrix.v
+            result_direct.v,
+            result_matrix.v
         );
     }
 
@@ -712,8 +717,7 @@ mod tests {
         // Referans: düzeltme HER ZAMAN uygulanır (koşulsuz).
         let com_cross_v = com.cross(vel.v);
         let com_cross_w = com.cross(vel.w);
-        let expected_w =
-            rot.mul_vec3(vel.w) + com_cross_v * mass - com.cross(com_cross_w) * mass;
+        let expected_w = rot.mul_vec3(vel.w) + com_cross_v * mass - com.cross(com_cross_w) * mass;
 
         let result_direct = si.mul_vec(vel);
         // Bit-aynı olmalı: aynı işlem sırası.
@@ -726,7 +730,8 @@ mod tests {
     #[test]
     fn spatial_inertia_mul_vec_matches_to_matrix_zero_com() {
         // Also verify consistency when COM = 0
-        let si = SpatialInertia::from_mass_inertia(5.0, Mat3::from_diagonal(Vec3::new(1.0, 2.0, 3.0)));
+        let si =
+            SpatialInertia::from_mass_inertia(5.0, Mat3::from_diagonal(Vec3::new(1.0, 2.0, 3.0)));
         let vel = SpatialVector::new(Vec3::new(1.0, 2.0, 3.0), Vec3::new(4.0, 5.0, 6.0));
 
         let result_direct = si.mul_vec(vel);
@@ -785,11 +790,15 @@ mod tests {
     #[test]
     fn spatial_inertia_to_matrix_zero_com() {
         // COM = 0 → skew matrix is zero → simplified form
-        let si = SpatialInertia::from_mass_inertia(4.0, Mat3::from_diagonal(Vec3::new(1.0, 2.0, 3.0)));
+        let si =
+            SpatialInertia::from_mass_inertia(4.0, Mat3::from_diagonal(Vec3::new(1.0, 2.0, 3.0)));
         let mat = si.to_matrix();
 
         // m00 = rot (no shift since c=0 → c_cross_c_cross = 0)
-        assert!(mat3_approx(mat.m00, Mat3::from_diagonal(Vec3::new(1.0, 2.0, 3.0))));
+        assert!(mat3_approx(
+            mat.m00,
+            Mat3::from_diagonal(Vec3::new(1.0, 2.0, 3.0))
+        ));
         // m01 = mc_cross = 0
         assert!(mat3_approx(mat.m01, Mat3::ZERO));
         // m10 = mc_cross_t = 0
@@ -815,4 +824,3 @@ mod tests {
         );
     }
 }
-

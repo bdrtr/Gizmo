@@ -28,26 +28,41 @@ impl LightOccluder2D {
     /// A closed outline through `points`.
     #[must_use]
     pub fn polygon(points: Vec<Vec2>) -> Self {
-        Self { points, closed: true }
+        Self {
+            points,
+            closed: true,
+        }
     }
 
     /// An open line through `points`.
     #[must_use]
     pub fn line(points: Vec<Vec2>) -> Self {
-        Self { points, closed: false }
+        Self {
+            points,
+            closed: false,
+        }
     }
 
     /// A `size` rectangle centred on the entity — the outline of a crate, a wall, a pillar.
     #[must_use]
     pub fn rectangle(size: Vec2) -> Self {
         let h = size * 0.5;
-        Self::polygon(vec![Vec2::new(-h.x, -h.y), Vec2::new(h.x, -h.y), Vec2::new(h.x, h.y), Vec2::new(-h.x, h.y)])
+        Self::polygon(vec![
+            Vec2::new(-h.x, -h.y),
+            Vec2::new(h.x, -h.y),
+            Vec2::new(h.x, h.y),
+            Vec2::new(-h.x, h.y),
+        ])
     }
 
     /// Its edges in the world's XY plane, placed by `model`: `[a.x, a.y, b.x, b.y]` each.
     #[must_use]
     pub fn world_edges(&self, model: Mat4) -> Vec<[f32; 4]> {
-        let world: Vec<Vec2> = self.points.iter().map(|p| model.transform_point3(p.extend(0.0)).truncate()).collect();
+        let world: Vec<Vec2> = self
+            .points
+            .iter()
+            .map(|p| model.transform_point3(p.extend(0.0)).truncate())
+            .collect();
         let n = world.len();
         if n < 2 {
             return Vec::new();
@@ -73,10 +88,20 @@ mod tests {
         let square = LightOccluder2D::rectangle(Vec2::splat(2.0));
         let edges = square.world_edges(Mat4::from_translation(Vec3::new(10.0, 0.0, 5.0)));
         assert_eq!(edges.len(), 4);
-        assert_eq!(edges[0], [9.0, -1.0, 11.0, -1.0], "moved by the transform, z dropped");
-        assert_eq!(edges[3], [9.0, 1.0, 9.0, -1.0], "and closed back to the first point");
+        assert_eq!(
+            edges[0],
+            [9.0, -1.0, 11.0, -1.0],
+            "moved by the transform, z dropped"
+        );
+        assert_eq!(
+            edges[3],
+            [9.0, 1.0, 9.0, -1.0],
+            "and closed back to the first point"
+        );
         let fence = LightOccluder2D::line(vec![Vec2::ZERO, Vec2::X, Vec2::new(2.0, 0.0)]);
         assert_eq!(fence.world_edges(Mat4::IDENTITY).len(), 2);
-        assert!(LightOccluder2D::line(vec![Vec2::ZERO]).world_edges(Mat4::IDENTITY).is_empty());
+        assert!(LightOccluder2D::line(vec![Vec2::ZERO])
+            .world_edges(Mat4::IDENTITY)
+            .is_empty());
     }
 }

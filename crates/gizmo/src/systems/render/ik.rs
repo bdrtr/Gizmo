@@ -36,7 +36,15 @@ pub fn apply_ik_chains_system(world: &mut World, queue: &wgpu::Queue) {
             .query::<(Entity, &IkChains)>()
             .iter()
             .filter(|(_, ik)| !ik.chains.is_empty())
-            .map(|(e, ik)| (e, ik.clone(), globals.get(e).map_or(gizmo_math::Mat4::IDENTITY, |g| g.matrix.inverse())))
+            .map(|(e, ik)| {
+                (
+                    e,
+                    ik.clone(),
+                    globals
+                        .get(e)
+                        .map_or(gizmo_math::Mat4::IDENTITY, |g| g.matrix.inverse()),
+                )
+            })
             .collect()
     };
     if jobs.is_empty() && world.get_resource::<UnresolvedIkChains>().is_none() {
@@ -45,18 +53,35 @@ pub fn apply_ik_chains_system(world: &mut World, queue: &wgpu::Queue) {
     {
         let mut skeletons = world.query_mut::<&mut Skeleton>();
         for (entity, ik, model_from_world) in &jobs {
-            let Some(mut skeleton) = skeletons.get_mut(*entity) else { continue };
-            let outcome = crate::renderer::ik::apply_ik_chains(&skeleton.hierarchy, &skeleton.local_poses, *model_from_world, &ik.chains);
+            let Some(mut skeleton) = skeletons.get_mut(*entity) else {
+                continue;
+            };
+            let outcome = crate::renderer::ik::apply_ik_chains(
+                &skeleton.hierarchy,
+                &skeleton.local_poses,
+                *model_from_world,
+                &ik.chains,
+            );
             skeleton.global_poses = outcome.global_poses;
             crate::renderer::upload_skin_poses(&skeleton, queue);
-            unresolved_now.push((*entity, outcome.unresolved.iter().map(|&i| ik.chains[i].tip_bone.clone()).collect()));
+            unresolved_now.push((
+                *entity,
+                outcome
+                    .unresolved
+                    .iter()
+                    .map(|&i| ik.chains[i].tip_bone.clone())
+                    .collect(),
+            ));
         }
     }
-    if unresolved_now.iter().all(|(_, names)| names.is_empty()) && world.get_resource::<UnresolvedIkChains>().is_none() {
+    if unresolved_now.iter().all(|(_, names)| names.is_empty())
+        && world.get_resource::<UnresolvedIkChains>().is_none()
+    {
         return;
     }
     let mut said = world.get_resource_mut_or_default::<UnresolvedIkChains>();
-    said.0.retain(|e, _| unresolved_now.iter().any(|(n, _)| n == e));
+    said.0
+        .retain(|e, _| unresolved_now.iter().any(|(n, _)| n == e));
     for (entity, names) in unresolved_now {
         if names.is_empty() {
             said.0.remove(&entity);

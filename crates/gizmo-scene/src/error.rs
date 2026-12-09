@@ -283,7 +283,9 @@ mod tests {
     #[test]
     fn parse_error_reports_the_failure_position() {
         let src = "(\n    version: 1,\n    entities: notalist,\n)";
-        let err: SceneError = ron::from_str::<crate::scene::SceneData>(src).unwrap_err().into();
+        let err: SceneError = ron::from_str::<crate::scene::SceneData>(src)
+            .unwrap_err()
+            .into();
         let SceneError::Parse(ref p) = err else {
             panic!("malformed RON must land in the Parse variant, got {err:?}");
         };
@@ -308,7 +310,11 @@ mod tests {
         let err: SceneError = inner.into();
         assert_eq!(err.to_string(), "scene file parse error");
         let src = err.source().expect("Parse must expose its source");
-        assert_eq!(src.to_string(), expected, "wrapper must Display like the parser error");
+        assert_eq!(
+            src.to_string(),
+            expected,
+            "wrapper must Display like the parser error"
+        );
     }
 
     // Same for the write side.
@@ -329,9 +335,14 @@ mod tests {
     fn io_error_converts_and_preserves_source() {
         let io = std::io::Error::new(std::io::ErrorKind::NotFound, "no such scene");
         let err: SceneError = io.into();
-        assert!(matches!(err, SceneError::Io(_)), "io::Error must map to Io variant");
+        assert!(
+            matches!(err, SceneError::Io(_)),
+            "io::Error must map to Io variant"
+        );
         assert_eq!(err.to_string(), "scene file I/O error");
-        let src = err.source().expect("Io variant must expose its underlying source");
+        let src = err
+            .source()
+            .expect("Io variant must expose its underlying source");
         // The wrapped source is the original io::Error, so its own message survives.
         assert!(src.to_string().contains("no such scene"));
     }
@@ -343,9 +354,15 @@ mod tests {
         let spanned: ron::error::SpannedError =
             ron::from_str::<i32>("definitely not ron").unwrap_err();
         let err: SceneError = spanned.into();
-        assert!(matches!(err, SceneError::Parse(_)), "SpannedError must map to Parse variant");
+        assert!(
+            matches!(err, SceneError::Parse(_)),
+            "SpannedError must map to Parse variant"
+        );
         assert_eq!(err.to_string(), "scene file parse error");
-        assert!(err.source().is_some(), "Parse variant must expose its source");
+        assert!(
+            err.source().is_some(),
+            "Parse variant must expose its source"
+        );
     }
 
     // A RON SERIALIZE failure (saving) is a bare `ron::Error` and must map to `Serialize`.
@@ -353,9 +370,15 @@ mod tests {
     fn serialize_error_converts_and_preserves_source() {
         let ron_err = ron::Error::Message("boom".to_string());
         let err: SceneError = ron_err.into();
-        assert!(matches!(err, SceneError::Serialize(_)), "ron::Error must map to Serialize variant");
+        assert!(
+            matches!(err, SceneError::Serialize(_)),
+            "ron::Error must map to Serialize variant"
+        );
         assert_eq!(err.to_string(), "scene serialization error");
-        assert!(err.source().is_some(), "Serialize variant must expose its source");
+        assert!(
+            err.source().is_some(),
+            "Serialize variant must expose its source"
+        );
     }
 
     // Each variant's Display must be distinct so a log/UI message tells the three failure

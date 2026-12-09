@@ -51,6 +51,9 @@ mod overlay;
 #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
 pub use frame::{ground_under_cursor, rts_frame, rts_setup, under_pointer, RtsBindings, RtsTouch};
 #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
-pub use minimap_widget::{camera_footprint, minimap_image, minimap_input, minimap_paint, minimap_place, minimap_show, minimap_spawn, Minimap, MinimapPointer};
+pub use minimap_widget::{
+    camera_footprint, minimap_image, minimap_input, minimap_paint, minimap_place, minimap_show,
+    minimap_spawn, Minimap, MinimapPointer,
+};
 #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
 pub use overlay::{rts_overlays, BarMode, HealthBar, RingColour, RtsStyle};

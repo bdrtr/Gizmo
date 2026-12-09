@@ -65,7 +65,10 @@ pub fn synthetic_face() -> Vec<u8> {
 /// in the Basic Multilingual Plane (format 4 maps only those).
 #[must_use]
 pub fn synthetic_face_drawing(drawn: char) -> Vec<u8> {
-    assert!(drawn > BLANK_CHAR && (drawn as u32) < 0xFFFF, "the synthetic cmap cannot map {drawn:?}");
+    assert!(
+        drawn > BLANK_CHAR && (drawn as u32) < 0xFFFF,
+        "the synthetic cmap cannot map {drawn:?}"
+    );
     // Glyph 0 is `.notdef` and glyph 2 is the blank: both are empty outlines, which the format
     // expresses as "this glyph's data is zero bytes long" in `loca` rather than as a glyph record.
     // Glyph 1 is the box.
@@ -73,7 +76,10 @@ pub fn synthetic_face_drawing(drawn: char) -> Vec<u8> {
     let glyf = box_glyph.clone();
     // Short `loca` stores half-offsets, so every glyph must start on an even byte. `simple_glyph`
     // pads to that.
-    debug_assert!(glyf.len().is_multiple_of(2), "glyf must be 2-byte aligned for short loca");
+    debug_assert!(
+        glyf.len().is_multiple_of(2),
+        "glyf must be 2-byte aligned for short loca"
+    );
     let loca: Vec<u16> = vec![
         0,                       // glyph 0 starts at 0…
         0,                       // …and is empty, so glyph 1 starts at 0 too
@@ -226,13 +232,21 @@ fn cmap(drawn: char) -> Vec<u8> {
     for (start, _, glyph) in segments {
         // idDelta is added to the character code modulo 65536. The sentinel segment maps 0xFFFF to
         // glyph 0 with a delta of 1, which is what every real font writes there.
-        let delta = if glyph == 0 { 1i16 } else { (glyph as i32 - start as i32) as i16 };
+        let delta = if glyph == 0 {
+            1i16
+        } else {
+            (glyph as i32 - start as i32) as i16
+        };
         sub.extend_from_slice(&delta.to_be_bytes());
     }
     for _ in segments {
         sub.extend_from_slice(&0u16.to_be_bytes()); // idRangeOffset: no glyph array
     }
-    debug_assert_eq!(sub.len(), usize::from(length), "the declared cmap length must be the real one");
+    debug_assert_eq!(
+        sub.len(),
+        usize::from(length),
+        "the declared cmap length must be the real one"
+    );
 
     let mut t = Vec::new();
     t.extend_from_slice(&0u16.to_be_bytes()); // version
@@ -261,8 +275,8 @@ fn simple_glyph_box(x0: i16, y0: i16, x1: i16, y1: i16) -> Vec<u8> {
     t.extend_from_slice(&y1.to_be_bytes());
     t.extend_from_slice(&3u16.to_be_bytes()); // endPtsOfContours: the last point's index
     t.extend_from_slice(&0u16.to_be_bytes()); // instructionLength
-    // ON_CURVE_POINT for every point, and neither coordinate stored short — the long form costs
-    // two bytes a coordinate and saves writing the delta-packing rules a font builder does not need.
+                                              // ON_CURVE_POINT for every point, and neither coordinate stored short — the long form costs
+                                              // two bytes a coordinate and saves writing the delta-packing rules a font builder does not need.
     t.extend(std::iter::repeat_n(0x01u8, points.len()));
     // Coordinates are deltas from the previous point, the first being a delta from the origin.
     let mut prev = 0i16;

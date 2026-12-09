@@ -87,11 +87,13 @@ impl<F: FnMut(&World, &mut Renderer) + gizmo_app::ConditionalSend> Settings for 
 
 /// A [`RenderWorld::with_pass`] closure: the copy, and what the frame was drawn with.
 trait Pass:
-    FnMut(&World, &mut wgpu::CommandEncoder, &wgpu::TextureView, &mut Renderer) + gizmo_app::ConditionalSend
+    FnMut(&World, &mut wgpu::CommandEncoder, &wgpu::TextureView, &mut Renderer)
+    + gizmo_app::ConditionalSend
 {
 }
 impl<F> Pass for F where
-    F: FnMut(&World, &mut wgpu::CommandEncoder, &wgpu::TextureView, &mut Renderer) + gizmo_app::ConditionalSend
+    F: FnMut(&World, &mut wgpu::CommandEncoder, &wgpu::TextureView, &mut Renderer)
+        + gizmo_app::ConditionalSend
 {
 }
 
@@ -213,11 +215,17 @@ impl RenderWorld {
     }
 
     /// The draw: the frame from the copy, then the game's passes over it.
-    fn draw_copy(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, renderer: &mut Renderer) {
+    fn draw_copy(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        renderer: &mut Renderer,
+    ) {
         // The bodies between their steps, in the copy for this draw only: the copy keeps a value until
         // the game writes it again, so it goes back out after.
         #[cfg(feature = "physics")]
-        let replaced = crate::systems::interpolation::apply_overrides(&mut self.world, &self.interpolated);
+        let replaced =
+            crate::systems::interpolation::apply_overrides(&mut self.world, &self.interpolated);
         draw_frame(&self.world, encoder, view, renderer);
         for pass in &mut self.passes {
             pass(&self.world, encoder, view, renderer);
@@ -236,7 +244,12 @@ impl gizmo_app::RenderStage for RenderWorld {
         self.set_up(game, renderer);
     }
 
-    fn draw(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, renderer: &mut Renderer) {
+    fn draw(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        renderer: &mut Renderer,
+    ) {
         self.draw_copy(encoder, view, renderer);
     }
 }
@@ -250,13 +263,13 @@ impl gizmo_app::RenderStage for RenderWorld {
 /// reads is added with [`RenderWorld::extractor_mut`].
 pub fn render_extractor() -> Extractor {
     use crate::core::component::{Children, EditorOnly, IsHidden, Parent};
-    use gizmo_physics_core::components::{GlobalTransform, Transform};
     use crate::renderer::components::{
-        Camera, CameraShake, CameraTarget, Decal, DirectionalLight, LodGroup, Material, Mesh, MeshRenderer, NoWireframe, Occluder,
-        PlanarReflection, PointLight, PostProcess, RectLight, ReflectionProbe, Skeleton, SpotLight, Sprite, Text,
-        Tilemap, Wireframe, WireframeColor,
+        Camera, CameraShake, CameraTarget, Decal, DirectionalLight, LodGroup, Material, Mesh,
+        MeshRenderer, NoWireframe, Occluder, PlanarReflection, PointLight, PostProcess, RectLight,
+        ReflectionProbe, Skeleton, SpotLight, Sprite, Text, Tilemap, Wireframe, WireframeColor,
     };
     use gizmo_core::asset::Handle;
+    use gizmo_physics_core::components::{GlobalTransform, Transform};
 
     let mut extractor = Extractor::new();
     extractor
@@ -354,11 +367,20 @@ mod render_world_tests {
     use std::collections::BTreeSet;
 
     /// The calls through which code reads the world, whose type arguments name what it reads.
-    const READS: &[&str] =
-        &["query", "query_filtered", "get", "get_resource", "try_get_resource", "get_resource_mut", "try_get_resource_mut"];
+    const READS: &[&str] = &[
+        "query",
+        "query_filtered",
+        "get",
+        "get_resource",
+        "try_get_resource",
+        "get_resource_mut",
+        "try_get_resource_mut",
+    ];
 
     /// Words inside a read's type arguments that are not things in the world.
-    const NOT_DATA: &[&str] = &["Entity", "With", "Without", "Changed", "Added", "Option", "Vec"];
+    const NOT_DATA: &[&str] = &[
+        "Entity", "With", "Without", "Changed", "Added", "Option", "Vec",
+    ];
 
     /// Read in these files by the frame's **preparation** only, which hands the draw what it needs
     /// of them in another form — each with that form.
@@ -398,23 +420,40 @@ mod render_world_tests {
         }
         let mut files = Vec::new();
         walk(dir, &mut files);
-        let sources: Vec<_> = files.iter().map(|f| (f, std::fs::read_to_string(f).unwrap_or_default())).collect();
+        let sources: Vec<_> = files
+            .iter()
+            .map(|f| (f, std::fs::read_to_string(f).unwrap_or_default()))
+            .collect();
         let test_files: BTreeSet<String> = sources
             .iter()
             .flat_map(|(_, src)| {
                 src.match_indices("#[cfg(test)]")
                     .filter_map(|(i, a)| {
-                        let name = src[i + a.len()..].trim_start().strip_prefix("mod ")?.split(';').next()?.trim();
-                        name.chars().all(|c| c.is_alphanumeric() || c == '_').then(|| name.to_string())
+                        let name = src[i + a.len()..]
+                            .trim_start()
+                            .strip_prefix("mod ")?
+                            .split(';')
+                            .next()?
+                            .trim();
+                        name.chars()
+                            .all(|c| c.is_alphanumeric() || c == '_')
+                            .then(|| name.to_string())
                     })
                     .collect::<Vec<_>>()
             })
             .collect();
         sources
             .iter()
-            .filter(|(f, _)| f.file_stem().and_then(|s| s.to_str()).is_none_or(|s| !test_files.contains(s)))
+            .filter(|(f, _)| {
+                f.file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_none_or(|s| !test_files.contains(s))
+            })
             .map(|(_, src)| src.find("#[cfg(test)]").map_or(src.as_str(), |i| &src[..i]))
-            .flat_map(|code| code.lines().filter(|line| !line.trim_start().starts_with("//")))
+            .flat_map(|code| {
+                code.lines()
+                    .filter(|line| !line.trim_start().starts_with("//"))
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -423,8 +462,14 @@ mod render_world_tests {
     fn names_read(src: &str) -> BTreeSet<String> {
         let mut names = BTreeSet::new();
         for (at, _) in src.match_indices("::<") {
-            let call: String =
-                src[..at].chars().rev().take_while(|c| c.is_alphanumeric() || *c == '_').collect::<String>().chars().rev().collect();
+            let call: String = src[..at]
+                .chars()
+                .rev()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
             if !READS.contains(&call.as_str()) {
                 continue;
             }
@@ -475,13 +520,23 @@ mod render_world_tests {
     #[test]
     fn animated_light_reaches_the_copy_same_frame() {
         use crate::renderer::components::PointLight;
-        use crate::renderer::keyed_animation::{AnimationClip, Keyframes, KeyedAnimationPlayer, Track};
+        use crate::renderer::keyed_animation::{
+            AnimationClip, KeyedAnimationPlayer, Keyframes, Track,
+        };
         let mut game = World::new();
         let mut time = crate::core::time::Time::new();
         time.update(0.05);
         game.insert_resource(time);
         let mut clip = AnimationClip::default();
-        clip.tracks.push(Track::property("", "PointLight.intensity", vec![0.0, 1.0], Keyframes::Scalar(vec![0.0, 10.0])).unwrap());
+        clip.tracks.push(
+            Track::property(
+                "",
+                "PointLight.intensity",
+                vec![0.0, 1.0],
+                Keyframes::Scalar(vec![0.0, 10.0]),
+            )
+            .unwrap(),
+        );
         let mut player = KeyedAnimationPlayer::new();
         player.play(std::sync::Arc::new(clip));
         let lamp = game.spawn();
@@ -492,8 +547,14 @@ mod render_world_tests {
         for frame in 1..=3 {
             super::super::advance_frame_clocks(&mut game);
             extractor.run(&mut game, &mut copy);
-            let drawn = copy.get::<PointLight>(lamp).expect("the light is copied").intensity;
-            assert!((drawn - frame as f32 * 0.5).abs() < 1.0e-4, "frame {frame}: the copy has {drawn}");
+            let drawn = copy
+                .get::<PointLight>(lamp)
+                .expect("the light is copied")
+                .intensity;
+            assert!(
+                (drawn - frame as f32 * 0.5).abs() < 1.0e-4,
+                "frame {frame}: the copy has {drawn}"
+            );
         }
     }
 
@@ -511,11 +572,21 @@ mod render_world_tests {
         input.set_focused(true);
         game.add_component(field, input);
         extractor.run(&mut game, &mut copy);
-        let got = copy.get::<crate::ui::TextInput>(field).map(|f| (f.value.clone(), f.is_focused()));
+        let got = copy
+            .get::<crate::ui::TextInput>(field)
+            .map(|f| (f.value.clone(), f.is_focused()));
         assert_eq!(got, Some(("deneme".into(), true)));
-        game.query_mut::<&mut crate::ui::TextInput>().get_mut(field).unwrap().value.push('!');
+        game.query_mut::<&mut crate::ui::TextInput>()
+            .get_mut(field)
+            .unwrap()
+            .value
+            .push('!');
         extractor.run(&mut game, &mut copy);
-        assert_eq!(copy.get::<crate::ui::TextInput>(field).map(|f| f.value.clone()), Some("deneme!".into()));
+        assert_eq!(
+            copy.get::<crate::ui::TextInput>(field)
+                .map(|f| f.value.clone()),
+            Some("deneme!".into())
+        );
     }
 
     /// **The copy holds every type the draw reads.** The draw path's source (`systems/render`,
@@ -527,7 +598,10 @@ mod render_world_tests {
     fn the_copy_holds_every_type_the_draw_reads() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/systems/render");
         let read = names_read(&draw_path_source(&dir));
-        assert!(read.len() > 30, "the scan found only {read:?} — it is reading the wrong thing");
+        assert!(
+            read.len() > 30,
+            "the scan found only {read:?} — it is reading the wrong thing"
+        );
 
         let mut copied = BTreeSet::new();
         for c in render_extractor().copies() {
@@ -543,10 +617,21 @@ mod render_world_tests {
         }
         let prepared: BTreeSet<String> = PREPARED.iter().map(|(n, _)| n.to_string()).collect();
 
-        let missing: Vec<&String> = read.iter().filter(|n| !copied.contains(*n) && !prepared.contains(*n)).collect();
-        assert!(missing.is_empty(), "the draw reads these and the render world does not copy them: {missing:?}");
-        let stale: Vec<&String> =
-            prepared.iter().filter(|n| !read.contains(*n) && !copied.contains(*n)).collect();
-        assert!(stale.is_empty(), "PREPARED lists types the draw path no longer names: {stale:?}");
+        let missing: Vec<&String> = read
+            .iter()
+            .filter(|n| !copied.contains(*n) && !prepared.contains(*n))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "the draw reads these and the render world does not copy them: {missing:?}"
+        );
+        let stale: Vec<&String> = prepared
+            .iter()
+            .filter(|n| !read.contains(*n) && !copied.contains(*n))
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "PREPARED lists types the draw path no longer names: {stale:?}"
+        );
     }
 }

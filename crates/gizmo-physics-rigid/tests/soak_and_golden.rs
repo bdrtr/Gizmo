@@ -9,8 +9,8 @@
 //!     soğurur (cross-platform bit-exact GARANTİ EDİLMEZ — bkz. docs/ENGINE.md §5),
 //!     ama davranış-bozucu bir regresyonu yakalar.
 
-use gizmo_physics_core::BodyHandle;
 use gizmo_math::Vec3;
+use gizmo_physics_core::BodyHandle;
 use gizmo_physics_core::{Collider, PhysicsMaterial, Transform};
 use gizmo_physics_rigid::{ConstraintSolver, PhysicsWorld, RigidBody, Velocity};
 
@@ -477,7 +477,10 @@ fn soak_resting_stacks_stay_bounded() {
 #[test]
 fn direct_chain_solve_keeps_small_stack_bounded() {
     let r = run_resting_stack_soak_cfg(6, 300, 0.5, |s| s.direct_chain_solve = true);
-    assert!(r.peak_speed.is_finite(), "direct solve produced non-finite velocity");
+    assert!(
+        r.peak_speed.is_finite(),
+        "direct solve produced non-finite velocity"
+    );
     assert!(
         r.blew_up_at.is_none(),
         "direct-solve chain blew up (peak {:.3} @ {:?})",
@@ -590,7 +593,10 @@ fn sweep_resting_stack_configs() {
                 Some(f) => format!("BLOW@{f:<4}(pk{:>5.0})", r.peak_speed),
                 None => "OK(never)".to_string(),
             };
-            print!("  fr={:<5} N{n}: {tag}    ", fr.map_or("dflt".into(), |x| format!("{x}")));
+            print!(
+                "  fr={:<5} N{n}: {tag}    ",
+                fr.map_or("dflt".into(), |x| format!("{x}"))
+            );
         }
         println!();
     }
@@ -791,7 +797,9 @@ fn probe_resting_stack_sleep() {
                 .collect();
             let maxv = speeds.iter().cloned().fold(0.0f32, f32::max);
             let minv = speeds.iter().cloned().fold(f32::MAX, f32::min);
-            let sleeping = (1..=n).filter(|&i| world.rigid_bodies[i].is_sleeping).count();
+            let sleeping = (1..=n)
+                .filter(|&i| world.rigid_bodies[i].is_sleeping)
+                .count();
             let energy = world.calculate_total_energy();
             if f < 20 || f % 40 == 0 || maxv > 0.5 {
                 println!("  f{f:<4} max={maxv:>7.4} min={minv:>7.4} sleeping={sleeping}/{n} E={energy:>10.4}");
@@ -859,7 +867,10 @@ fn soak_demo_tower_awake_stays_upright() {
     for (i, transform) in world.transforms.iter().enumerate().take(n + 1).skip(1) {
         let p = transform.position;
         assert!(p.is_finite(), "block {i} non-finite");
-        assert!(p.y > 0.0 && p.x.abs() < 8.0, "block {i} left the tower: {p:?}");
+        assert!(
+            p.y > 0.0 && p.x.abs() < 8.0,
+            "block {i} left the tower: {p:?}"
+        );
     }
 }
 
@@ -973,7 +984,10 @@ fn a_block_with_a_two_centimetre_lateral_gap_stays_standing() {
             let finite = (1..=n).all(|i| {
                 world.transforms[i].position.is_finite() && world.velocities[i].linear.is_finite()
             });
-            assert!(finite, "ground {ground_half}: the block went non-finite at frame {f}");
+            assert!(
+                finite,
+                "ground {ground_half}: the block went non-finite at frame {f}"
+            );
             let max_speed = (1..=n)
                 .map(|i| world.velocities[i].linear.length() + world.velocities[i].angular.length())
                 .fold(0.0f32, f32::max);

@@ -43,7 +43,11 @@ impl ProbeBake {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let faces = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("irradiance_bake_faces"),
-            size: wgpu::Extent3d { width: FACE, height: FACE, depth_or_array_layers: 6 },
+            size: wgpu::Extent3d {
+                width: FACE,
+                height: FACE,
+                depth_or_array_layers: 6,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -90,11 +94,13 @@ impl ProbeBake {
         });
         let downsample = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("irradiance_bake_downsample"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("irradiance_bake_downsample"),
-                bind_group_layouts: &[Some(&downsample_layout)],
-                immediate_size: 0,
-            })),
+            layout: Some(
+                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("irradiance_bake_downsample"),
+                    bind_group_layouts: &[Some(&downsample_layout)],
+                    immediate_size: 0,
+                }),
+            ),
             vertex: wgpu::VertexState {
                 module: &module,
                 entry_point: Some("vs_main"),
@@ -104,7 +110,11 @@ impl ProbeBake {
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some("fs_downsample"),
-                targets: &[Some(wgpu::ColorTargetState { format: FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState::default(),
@@ -151,11 +161,13 @@ impl ProbeBake {
         });
         let project = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("irradiance_bake_project"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("irradiance_bake_project"),
-                bind_group_layouts: &[Some(&project_layout)],
-                immediate_size: 0,
-            })),
+            layout: Some(
+                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("irradiance_bake_project"),
+                    bind_group_layouts: &[Some(&project_layout)],
+                    immediate_size: 0,
+                }),
+            ),
             module: &module,
             entry_point: Some("cs_project"),
             compilation_options: Default::default(),
@@ -169,7 +181,16 @@ impl ProbeBake {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        Self { faces, face_views, downsample, downsample_layout, project, project_layout, sampler, pending: None }
+        Self {
+            faces,
+            face_views,
+            downsample,
+            downsample_layout,
+            project,
+            project_layout,
+            sampler,
+            pending: None,
+        }
     }
 
     /// Starts a bake of `count` probes with `ambient` (a radiance) added to each.
@@ -201,8 +222,14 @@ impl ProbeBake {
             label: Some("irradiance_bake_project"),
             layout: &self.project_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&faces) },
-                wgpu::BindGroupEntry { binding: 3, resource: probes.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&faces),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: probes.as_entire_binding(),
+                },
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
@@ -213,18 +240,34 @@ impl ProbeBake {
                 },
             ],
         });
-        self.pending = Some(Pending { probes, group, count });
+        self.pending = Some(Pending {
+            probes,
+            group,
+            count,
+        });
     }
 
     /// Records filtering `frame` — the HDR target, just drawn by a 90° square camera looking along
     /// [`face_basis`](crate::reflection::face_basis)`(face)` — into face `face`.
-    pub(crate) fn record_face(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::TextureView, face: usize) {
+    pub(crate) fn record_face(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &wgpu::TextureView,
+        face: usize,
+    ) {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("irradiance_bake_downsample"),
             layout: &self.downsample_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(frame) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(frame),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
             ],
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -233,7 +276,10 @@ impl ProbeBake {
                 view: &self.face_views[face],
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -248,7 +294,9 @@ impl ProbeBake {
     /// Records projecting the six faces into probe `probe` of the bake in progress. Call once its
     /// six faces are recorded, before the next probe's first.
     pub(crate) fn record_probe(&self, encoder: &mut wgpu::CommandEncoder, probe: usize) {
-        let Some(pending) = self.pending.as_ref() else { return };
+        let Some(pending) = self.pending.as_ref() else {
+            return;
+        };
         if probe as u64 >= pending.count {
             return;
         }
@@ -262,9 +310,19 @@ impl ProbeBake {
     }
 
     /// Records copying the finished bake into `target` — the lighting pass's probes — and ends it.
-    pub(crate) fn record_finish(&mut self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::Buffer) {
+    pub(crate) fn record_finish(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Buffer,
+    ) {
         if let Some(pending) = self.pending.take() {
-            encoder.copy_buffer_to_buffer(&pending.probes, 0, target, 0, pending.count * PROBE_FLOATS * 4);
+            encoder.copy_buffer_to_buffer(
+                &pending.probes,
+                0,
+                target,
+                0,
+                pending.count * PROBE_FLOATS * 4,
+            );
         }
     }
 }

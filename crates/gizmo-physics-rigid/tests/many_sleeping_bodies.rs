@@ -60,7 +60,10 @@ fn scene_with(boxes: usize, asleep: bool) -> World {
         let side = (CELLS as f32 * CELL) as usize / 11;
         let (i, j) = (k % side, k / side);
         let e = world.spawn();
-        world.add_component(e, Transform::new(Vec3::new(3.0 + i as f32 * 11.0, 0.6, 3.0 + j as f32 * 11.0)));
+        world.add_component(
+            e,
+            Transform::new(Vec3::new(3.0 + i as f32 * 11.0, 0.6, 3.0 + j as f32 * 11.0)),
+        );
         let mut rb = RigidBody::new(80.0, true);
         rb.calculate_box_inertia(0.8, 0.8, 0.8);
         rb.is_sleeping = asleep;
@@ -86,7 +89,11 @@ fn run(world: &mut World, steps: usize, measured: usize) -> (f64, usize) {
         }
     }
     times.sort_by(f64::total_cmp);
-    let asleep = world.query::<&RigidBody>().iter().filter(|rb| rb.is_dynamic() && rb.is_sleeping).count();
+    let asleep = world
+        .query::<&RigidBody>()
+        .iter()
+        .filter(|rb| rb.is_dynamic() && rb.is_sleeping)
+        .count();
     (times[times.len() / 2], asleep)
 }
 
@@ -98,7 +105,10 @@ fn resting_bodies_cost_a_step() {
     let mut props = scene(513);
     let (settling, _) = run(&mut props, 60, 30);
     // More steps at rest to sample a profiler against: `GIZMO_REST_STEPS=20000`.
-    let rest_steps = std::env::var("GIZMO_REST_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(600);
+    let rest_steps = std::env::var("GIZMO_REST_STEPS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(600);
     let (rested, asleep) = run(&mut props, rest_steps, 120);
     // Placed asleep, 0.2 m above the ground (where a prop authored to stand on it would be).
     let mut placed = scene_with(513, true);
@@ -122,7 +132,14 @@ fn static_bodies_cost_a_step() {
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
     for k in 0..14_600 {
         let e = world.spawn();
-        world.add_component(e, Transform::new(Vec3::new((k % 120) as f32 * 10.0, 0.0, (k / 120) as f32 * 10.0)));
+        world.add_component(
+            e,
+            Transform::new(Vec3::new(
+                (k % 120) as f32 * 10.0,
+                0.0,
+                (k / 120) as f32 * 10.0,
+            )),
+        );
         world.add_component(e, RigidBody::new_static());
         world.add_component(e, Velocity::default());
         world.add_component(e, Collider::box_collider(Vec3::splat(4.0)));
@@ -130,7 +147,10 @@ fn static_bodies_cost_a_step() {
     let mut copy = World::new();
     let mut extractor = Extractor::new();
     extractor.component::<Transform>();
-    let steps: usize = std::env::var("GIZMO_STATIC_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(200);
+    let steps: usize = std::env::var("GIZMO_STATIC_STEPS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(200);
     let (mut step, mut extract) = (Vec::new(), Vec::new());
     for s in 0..steps {
         let next = world.tick;
@@ -176,15 +196,36 @@ fn a_step_marks_changed_only_the_bodies_it_moved() {
     world.begin_change_frame(next);
     gizmo_physics_rigid::system::physics_step_system(&world, DT);
     world.apply_commands();
-    let transforms: Vec<_> = world.query_since::<Entity, Changed<Transform>>(before).iter().collect();
-    assert_eq!(transforms, vec![falling], "Transform changed by one step: {transforms:?}");
-    let velocities: Vec<_> = world.query_since::<Entity, Changed<Velocity>>(before).iter().collect();
-    assert_eq!(velocities, vec![falling], "Velocity changed by one step: {velocities:?}");
-    let bodies: Vec<_> = world.query_since::<Entity, Changed<RigidBody>>(before).iter().collect();
+    let transforms: Vec<_> = world
+        .query_since::<Entity, Changed<Transform>>(before)
+        .iter()
+        .collect();
+    assert_eq!(
+        transforms,
+        vec![falling],
+        "Transform changed by one step: {transforms:?}"
+    );
+    let velocities: Vec<_> = world
+        .query_since::<Entity, Changed<Velocity>>(before)
+        .iter()
+        .collect();
+    assert_eq!(
+        velocities,
+        vec![falling],
+        "Velocity changed by one step: {velocities:?}"
+    );
+    let bodies: Vec<_> = world
+        .query_since::<Entity, Changed<RigidBody>>(before)
+        .iter()
+        .collect();
     assert!(
         bodies.iter().all(|&e| e == falling),
         "RigidBody changed by one step on a body that did not move: {bodies:?}"
     );
-    let asleep = world.query::<&RigidBody>().iter().filter(|rb| rb.is_dynamic() && rb.is_sleeping).count();
+    let asleep = world
+        .query::<&RigidBody>()
+        .iter()
+        .filter(|rb| rb.is_dynamic() && rb.is_sleeping)
+        .count();
     assert_eq!(asleep, 8, "the placed boxes stay asleep");
 }

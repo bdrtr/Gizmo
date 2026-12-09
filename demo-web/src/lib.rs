@@ -35,8 +35,15 @@ mod web {
     /// demo scene below.
     #[wasm_bindgen(start)]
     pub fn start() {
-        let query = web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default();
-        let wants = |name: &str| query.trim_start_matches('?').split('&').any(|kv| kv == format!("oyun={name}"));
+        let query = web_sys::window()
+            .and_then(|w| w.location().search().ok())
+            .unwrap_or_default();
+        let wants = |name: &str| {
+            query
+                .trim_start_matches('?')
+                .split('&')
+                .any(|kv| kv == format!("oyun={name}"))
+        };
         if wants("pinbol") {
             games::pinbol::app().run().expect("pinbol başlatılamadı");
             return;
@@ -112,7 +119,9 @@ mod web {
                                     &include_bytes!("../assets/beep.wav")[..],
                                 );
                                 match am.play("beep") {
-                                    Ok(_) => log::info!("[demo-web] audio: beep çalıyor (WebAudio aktif)"),
+                                    Ok(_) => log::info!(
+                                        "[demo-web] audio: beep çalıyor (WebAudio aktif)"
+                                    ),
                                     Err(e) => log::warn!("[demo-web] audio: play başarısız: {e}"),
                                 }
                                 world.insert_resource(am);

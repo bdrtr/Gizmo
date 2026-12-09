@@ -260,13 +260,15 @@ unsafe impl<T: 'static> SystemParam for ResMut<'static, T> {
         _state: &'w mut (),
     ) -> Result<Self::Item<'w>, SystemParamFetchError> {
         let value = world.try_get_resource_mut::<T>()?;
-        Ok(ResMut::<T> { value, ref_tick: world.change_ref_tick })
+        Ok(ResMut::<T> {
+            value,
+            ref_tick: world.change_ref_tick,
+        })
     }
     fn get_access_info(info: &mut AccessInfo) {
         info.resource_writes.push(TypeId::of::<T>());
     }
 }
-
 
 // The block below documents THIS impl. It used to sit over a seal impl, where rustdoc never
 // renders it, so forty lines explaining the only optional parameter in the engine were invisible on
@@ -410,8 +412,8 @@ unsafe impl SystemParam for f32 {
 
 // SAFETY: every column the query and its filter can touch is reported by `check_aliasing`, writes as
 // writes, and all of it is declared below; see the `SAFETY` note in `fetch` for the unchecked access.
-unsafe impl<D: crate::query::QueryData + 'static, F: crate::query::QueryFilter + 'static> SystemParam
-    for crate::query::Query<'static, D, F>
+unsafe impl<D: crate::query::QueryData + 'static, F: crate::query::QueryFilter + 'static>
+    SystemParam for crate::query::Query<'static, D, F>
 {
     type Item<'w> = crate::query::Query<'w, D, F>;
     // The tick this system last ran at.
@@ -437,9 +439,15 @@ unsafe impl<D: crate::query::QueryData + 'static, F: crate::query::QueryFilter +
         // `Changed` and `Added` mean "since this system last ran", so every system sees every write
         // exactly once, wherever in the frame it was made. Tick 0 is one no world uses: this system has
         // not run, and takes the window the schedule opened.
-        let reference = if *state == 0 { world.change_ref_tick } else { *state };
+        let reference = if *state == 0 {
+            world.change_ref_tick
+        } else {
+            *state
+        };
         *state = world.tick;
-        Ok(crate::query::Query::<D, F>::new_for_system(world, reference))
+        Ok(crate::query::Query::<D, F>::new_for_system(
+            world, reference,
+        ))
     }
     fn get_access_info(info: &mut AccessInfo) {
         let mut types = Vec::new();
@@ -453,7 +461,6 @@ unsafe impl<D: crate::query::QueryData + 'static, F: crate::query::QueryFilter +
         }
     }
 }
-
 
 #[cfg(test)]
 mod system_param_macro_tests {
@@ -656,7 +663,10 @@ mod optional_param_tests {
         .into_system();
 
         system.run(&world, 0.016);
-        assert_eq!(world.get_resource::<Present>().map(|r| *r), Some(Present(42)));
+        assert_eq!(
+            world.get_resource::<Present>().map(|r| *r),
+            Some(Present(42))
+        );
     }
 
     /// **The access must still be declared.** An `Option` that reported nothing would be
@@ -680,13 +690,16 @@ mod optional_param_tests {
     /// Absence is tolerated; a borrow conflict is not.
     #[test]
     fn a_borrow_conflict_is_not_an_absence() {
-        let missing = SystemParamFetchError::Resource(
-            crate::world::ResourceFetchError::NotFound(std::any::TypeId::of::<Present>()),
-        );
+        let missing = SystemParamFetchError::Resource(crate::world::ResourceFetchError::NotFound(
+            std::any::TypeId::of::<Present>(),
+        ));
         let conflict = SystemParamFetchError::Resource(
             crate::world::ResourceFetchError::BorrowConflict(std::any::TypeId::of::<Present>()),
         );
-        assert!(missing.is_absence(), "a never-inserted resource is an absence");
+        assert!(
+            missing.is_absence(),
+            "a never-inserted resource is an absence"
+        );
         assert!(
             !conflict.is_absence(),
             "a borrow conflict is a scheduling bug — turning it into None would hide it"
@@ -813,7 +826,6 @@ macro_rules! system_param {
     };
 }
 
-
 /// A tuple of parameters is a parameter — `(time, state): (Res<Time>, Res<State<Screen>>)` —
 /// two to eight members, and tuples nest. (No one-tuple: `(Res<T>,)` would be `Res<T>` with
 /// extra punctuation.)
@@ -888,7 +900,10 @@ mod tuple_param_tests {
         schedule.build();
         schedule.run(&mut w, 0.0);
         schedule.run(&mut w, 0.0);
-        assert_eq!(w.get_resource::<Out>().map(|o| o.0.clone()), Some(vec![111, 112]));
+        assert_eq!(
+            w.get_resource::<Out>().map(|o| o.0.clone()),
+            Some(vec![111, 112])
+        );
     }
 
     /// The tuple declares what its members declare — a write inside a tuple is a write, so the
@@ -899,11 +914,16 @@ mod tuple_param_tests {
         <Res<'static, A> as SystemParam>::get_access_info(&mut bare);
         <ResMut<'static, B> as SystemParam>::get_access_info(&mut bare);
         let mut tupled = AccessInfo::default();
-        <(Res<'static, A>, (ResMut<'static, B>, Res<'static, A>)) as SystemParam>::get_access_info(&mut tupled);
+        <(Res<'static, A>, (ResMut<'static, B>, Res<'static, A>)) as SystemParam>::get_access_info(
+            &mut tupled,
+        );
         // The nested tuple reads `A` a second time; the bare list does too, so they still match.
         <Res<'static, A> as SystemParam>::get_access_info(&mut bare);
         assert_eq!(tupled.resource_reads, bare.resource_reads);
-        assert_eq!(tupled.resource_writes, bare.resource_writes, "the write inside the tuple was lost");
+        assert_eq!(
+            tupled.resource_writes, bare.resource_writes,
+            "the write inside the tuple was lost"
+        );
         assert_eq!(tupled.resource_writes, vec![TypeId::of::<B>()]);
     }
 }
@@ -971,7 +991,10 @@ mod local_tests {
         schedule.run(&mut w, 0.0);
         schedule.run(&mut w, 0.0);
 
-        let mut reported = w.get_resource::<Reported>().map(|r| r.0.clone()).unwrap_or_default();
+        let mut reported = w
+            .get_resource::<Reported>()
+            .map(|r| r.0.clone())
+            .unwrap_or_default();
         reported.sort_unstable();
         assert_eq!(
             reported,
@@ -1068,7 +1091,10 @@ mod local_tests {
         schedule.build();
         schedule.run(&mut w, 0.0);
         schedule.run(&mut w, 0.0);
-        assert_eq!(w.get_resource::<Reported>().map(|r| r.0.clone()), Some(vec![11, 12]));
+        assert_eq!(
+            w.get_resource::<Reported>().map(|r| r.0.clone()),
+            Some(vec![11, 12])
+        );
     }
 
     /// A `Local` inside a `system_param!` composite keeps its own value too.

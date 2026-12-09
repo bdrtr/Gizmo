@@ -148,7 +148,11 @@ impl WheelGroundQuery for PhysicsWorld {
         chassis: BodyHandle,
     ) -> Option<WheelGroundHit> {
         let exclude = [chassis];
-        let hit = self.raycast_filtered(ray, max_distance, QueryFilter::default().excluding(&exclude))?;
+        let hit = self.raycast_filtered(
+            ray,
+            max_distance,
+            QueryFilter::default().excluding(&exclude),
+        )?;
         // The hit came out of this world, so the index lookup cannot normally miss; the
         // fallback keeps a torn world from silently producing a zero-grip surface.
         let dynamic_friction = self
@@ -207,7 +211,13 @@ mod tests {
 
         let mut pw = PhysicsWorld::new();
         for (h, t, c) in &bodies {
-            pw.add_body(*h, RigidBody::new_static(), *t, Velocity::default(), c.clone());
+            pw.add_body(
+                *h,
+                RigidBody::new_static(),
+                *t,
+                Velocity::default(),
+                c.clone(),
+            );
         }
         (pw, bodies)
     }
@@ -228,7 +238,11 @@ mod tests {
             GROUND,
             "the chassis (started inside) and the trigger slab at y=0.5 must both be skipped"
         );
-        assert!((hit.hit.distance - 1.0).abs() < 1e-4, "distance {}", hit.hit.distance);
+        assert!(
+            (hit.hit.distance - 1.0).abs() < 1e-4,
+            "distance {}",
+            hit.hit.distance
+        );
         assert_eq!(
             hit.dynamic_friction,
             gizmo_physics_core::components::PhysicsMaterial::ICE.dynamic_friction,
@@ -254,7 +268,13 @@ mod tests {
         let (pw, bodies) = scene();
         let list = ColliderListQuery::new(&bodies);
 
-        for (ox, oz) in [(0.0, 0.0), (0.8, 1.4), (-0.8, -1.4), (30.0, 30.0), (80.0, 0.0)] {
+        for (ox, oz) in [
+            (0.0, 0.0),
+            (0.8, 1.4),
+            (-0.8, -1.4),
+            (30.0, 30.0),
+            (80.0, 0.0),
+        ] {
             let ray = Ray::new(Vec3::new(ox, 1.0, oz), Vec3::NEG_Y);
             let a = pw.cast_wheel_ray(&ray, 3.0, BodyHandle::from_id(CHASSIS));
             let b = list.cast_wheel_ray(&ray, 3.0, BodyHandle::from_id(CHASSIS));

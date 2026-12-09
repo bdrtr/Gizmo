@@ -27,7 +27,9 @@ use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 
 const PHYSICS_HZ: u32 = 240;
 const DICE: usize = 5;
@@ -102,7 +104,8 @@ fn top_face(rotation: Quat) -> (u32, f32) {
 fn setup(world: &mut World, font: FontId) -> Game {
     world.insert_resource(gizmo::physics::world::PhysicsWorld::new());
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.9)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.9)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.96, 0.9), 3.0, LightRole::Sun),
     ));
@@ -127,14 +130,35 @@ fn setup(world: &mut World, font: FontId) -> Game {
             Collider::box_collider(half),
         ));
     };
-    slab(world, Vec3::new(0.0, -0.05, 0.0), Vec3::new(TRAY.x + WALL_T, 0.05, TRAY.y + WALL_T), &felt);
+    slab(
+        world,
+        Vec3::new(0.0, -0.05, 0.0),
+        Vec3::new(TRAY.x + WALL_T, 0.05, TRAY.y + WALL_T),
+        &felt,
+    );
     for sx in [-1.0f32, 1.0] {
-        slab(world, Vec3::new(sx * (TRAY.x + WALL_T * 0.5), WALL_H * 0.5, 0.0), Vec3::new(WALL_T * 0.5, WALL_H * 0.5, TRAY.y + WALL_T), &wood);
+        slab(
+            world,
+            Vec3::new(sx * (TRAY.x + WALL_T * 0.5), WALL_H * 0.5, 0.0),
+            Vec3::new(WALL_T * 0.5, WALL_H * 0.5, TRAY.y + WALL_T),
+            &wood,
+        );
     }
     for sz in [-1.0f32, 1.0] {
-        slab(world, Vec3::new(0.0, WALL_H * 0.5, sz * (TRAY.y + WALL_T * 0.5)), Vec3::new(TRAY.x, WALL_H * 0.5, WALL_T * 0.5), &wood);
+        slab(
+            world,
+            Vec3::new(0.0, WALL_H * 0.5, sz * (TRAY.y + WALL_T * 0.5)),
+            Vec3::new(TRAY.x, WALL_H * 0.5, WALL_T * 0.5),
+            &wood,
+        );
     }
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
     let mut game = Game {
         physics: FixedPhysics::new(PHYSICS_HZ),
         seed: 0x2545_F491,
@@ -158,14 +182,24 @@ fn throw(world: &mut World, game: &mut Game) {
     let ivory = MaterialDesc::new().with_pbr(Vec4::new(0.92, 0.9, 0.82, 1.0), 0.0, 0.35);
     let s = &mut game.seed;
     for k in 0..DICE {
-        let at = Vec3::new(-TRAY.x + 0.2 + 0.15 * rnd(s), 0.35 + 0.1 * k as f32, (k as f32 - 2.0) * 0.2 + 0.05 * (rnd(s) - 0.5));
+        let at = Vec3::new(
+            -TRAY.x + 0.2 + 0.15 * rnd(s),
+            0.35 + 0.1 * k as f32,
+            (k as f32 - 2.0) * 0.2 + 0.05 * (rnd(s) - 0.5),
+        );
         let rotation = Quat::from_euler(EulerRot::XYZ, 6.3 * rnd(s), 6.3 * rnd(s), 6.3 * rnd(s));
-        let mut v = Velocity::new(Vec3::new(1.5 + 1.5 * rnd(s), 0.5 * rnd(s), 0.8 * (rnd(s) - 0.5)));
+        let mut v = Velocity::new(Vec3::new(
+            1.5 + 1.5 * rnd(s),
+            0.5 * rnd(s),
+            0.8 * (rnd(s) - 0.5),
+        ));
         v.angular = Vec3::new(rnd(s) - 0.5, rnd(s) - 0.5, rnd(s) - 0.5) * 40.0;
         let mut body = RigidBody::new(DENSITY * (2.0 * HALF).powi(3), true);
         body.update_inertia_from_collider(&collider);
         let die = world.spawn_bundle((
-            Transform::new(at).with_rotation(rotation).with_scale(Vec3::splat(HALF)),
+            Transform::new(at)
+                .with_rotation(rotation)
+                .with_scale(Vec3::splat(HALF)),
             GlobalTransform::default(),
             MeshSource("standard_cube".into()),
             ivory.clone(),
@@ -183,29 +217,52 @@ fn throw(world: &mut World, game: &mut Game) {
 
 /// Atışın sonucu, zarların şimdiki hâlinden.
 fn read_round(world: &World, game: &Game) -> Round {
-    let mut round = Round { faces: Vec::new(), tilts: Vec::new(), inside: Vec::new(), free: Vec::new(), settled_after: game.settled_at.map(|t| t - game.thrown_at) };
-    let centres: Vec<Vec3> = world.query::<(&Transform, &Die)>().iter().map(|(t, _)| t.position).collect();
+    let mut round = Round {
+        faces: Vec::new(),
+        tilts: Vec::new(),
+        inside: Vec::new(),
+        free: Vec::new(),
+        settled_after: game.settled_at.map(|t| t - game.thrown_at),
+    };
+    let centres: Vec<Vec3> = world
+        .query::<(&Transform, &Die)>()
+        .iter()
+        .map(|(t, _)| t.position)
+        .collect();
     // Bir zarın merkezinden en uzak noktası `HALF·√3`; payıyla.
     let reach = HALF * 1.8;
     for (t, _) in world.query::<(&Transform, &Die)>().iter() {
         let (face, tilt) = top_face(t.rotation);
         let p = t.position;
         let off_walls = p.x.abs() < TRAY.x - reach && p.z.abs() < TRAY.y - reach;
-        let apart = centres.iter().all(|&c| c == p || c.distance(p) > 2.0 * reach);
+        let apart = centres
+            .iter()
+            .all(|&c| c == p || c.distance(p) > 2.0 * reach);
         round.free.push(off_walls && apart);
         round.faces.push(face);
         round.tilts.push(tilt);
-        round.inside.push(t.position.x.abs() < TRAY.x && t.position.z.abs() < TRAY.y && t.position.y > 0.0 && t.position.y < WALL_H + HALF);
+        round.inside.push(
+            t.position.x.abs() < TRAY.x
+                && t.position.z.abs() < TRAY.y
+                && t.position.y > 0.0
+                && t.position.y < WALL_H + HALF,
+        );
     }
     round
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     game.physics.advance(world, dt);
     sync_transforms(world);
     game.clock += dt;
-    let asleep = world.query::<(&RigidBody, &Die)>().iter().filter(|(rb, _)| rb.is_sleeping).count();
+    let asleep = world
+        .query::<(&RigidBody, &Die)>()
+        .iter()
+        .filter(|(rb, _)| rb.is_sleeping)
+        .count();
     if game.settled_at.is_none() && asleep == DICE {
         game.settled_at = Some(game.clock);
     }
@@ -222,7 +279,11 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     if let Some(mut text) = world.query_mut::<&mut Text>().get_mut(game.hud) {
         let sum: u32 = shown.faces.iter().sum();
         text.content = if game.settled_at.is_some() {
-            format!("Atış {}: {:?} = {sum}   (boşluk: yeniden at)", game.rounds.len() + 1, shown.faces)
+            format!(
+                "Atış {}: {:?} = {sum}   (boşluk: yeniden at)",
+                game.rounds.len() + 1,
+                shown.faces
+            )
         } else {
             format!("Atış {}: yuvarlanıyor…", game.rounds.len() + 1)
         };
@@ -239,7 +300,15 @@ fn self_test() -> bool {
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world);
     let dt = 1.0 / 60.0;
-    while run.world.get_resource::<Game>().expect("oyun kaynağı").rounds.len() < ROUNDS && run.elapsed < ROUNDS as f32 * (MAX_ROLL + PAUSE) {
+    while run
+        .world
+        .get_resource::<Game>()
+        .expect("oyun kaynağı")
+        .rounds
+        .len()
+        < ROUNDS
+        && run.elapsed < ROUNDS as f32 * (MAX_ROLL + PAUSE)
+    {
         run.frame(dt, update);
     }
     let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
@@ -273,7 +342,10 @@ fn self_test() -> bool {
     }
     let n: u32 = counts.iter().sum();
     let expected = n as f32 / 6.0;
-    let chi: f32 = counts.iter().map(|&c| (c as f32 - expected).powi(2) / expected).sum();
+    let chi: f32 = counts
+        .iter()
+        .map(|&c| (c as f32 - expected).powi(2) / expected)
+        .sum();
     ok &= chi < 15.09 && cocked * 20 < n + cocked;
     println!(
         "zar --test: {} atış, {n} zar; yüzler 1–6 {counts:?}, χ² {chi:.1} (sınır 15.09); en eğik {worst_tilt:.4} rad, en geç {slowest:.2} s'de uyudu, {cocked} kalkık → {}",

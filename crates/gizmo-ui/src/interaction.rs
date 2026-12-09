@@ -1,16 +1,21 @@
-use gizmo_core::Entity;
-use gizmo_core::query::Query;
-use gizmo_core::system::{Res, ResMut};
-use gizmo_core::input::{GamepadButton, Input};
 use crate::components::{
-    Clicked, ClipContent, DoubleClicked, Drag, DropTarget, Dropdown, Interaction, Node, Scroll, Slider, Toggle, Tooltip, ZIndex,
+    Clicked, ClipContent, DoubleClicked, Drag, DropTarget, Dropdown, Interaction, Node, Scroll,
+    Slider, Toggle, Tooltip, ZIndex,
 };
 use gizmo_core::component::Parent;
+use gizmo_core::input::{GamepadButton, Input};
+use gizmo_core::query::Query;
+use gizmo_core::system::{Res, ResMut};
+use gizmo_core::Entity;
 
 /// The layer `entity` is on: its own [`ZIndex`], or the nearest one up its parents, or `0` — with
 /// the two lookups given, for a caller that asks it of many entities and builds them once
 /// ([`ui_layer`] builds both per call).
-pub fn layer_with(entity: Entity, z: impl Fn(Entity) -> Option<i32>, parent: impl Fn(Entity) -> Option<Entity>) -> i32 {
+pub fn layer_with(
+    entity: Entity,
+    z: impl Fn(Entity) -> Option<i32>,
+    parent: impl Fn(Entity) -> Option<Entity>,
+) -> i32 {
     let mut at = Some(entity);
     // Bounded: a hierarchy cycle (which the core prevents) must not hang a frame.
     for _ in 0..256 {
@@ -29,7 +34,11 @@ pub fn layer_with(entity: Entity, z: impl Fn(Entity) -> Option<i32>, parent: imp
 pub fn ui_layer(world: &gizmo_core::World, entity: Entity) -> i32 {
     let z = world.query::<&ZIndex>();
     let p = world.query::<&Parent>();
-    layer_with(entity, |id| z.get(id).map(|z| z.0), |id| p.get(id).filter(|p| world.is_alive(p.0)).map(|p| p.0))
+    layer_with(
+        entity,
+        |id| z.get(id).map(|z| z.0),
+        |id| p.get(id).filter(|p| world.is_alive(p.0)).map(|p| p.0),
+    )
 }
 
 /// Keyboard and gamepad navigation of the interactive elements — a resource.
@@ -124,15 +133,22 @@ pub(crate) fn point_in_node(point: (f32, f32), node: &Node) -> bool {
 /// wrong one — `kale` did that first, and a click on the empty part of its button bar placed a
 /// tower on the ground underneath. `false` without an [`Input`] resource.
 pub fn pointer_over_ui(world: &gizmo_core::World) -> bool {
-    let Some(input) = world.get_resource::<Input>() else { return false };
+    let Some(input) = world.get_resource::<Input>() else {
+        return false;
+    };
     let p = input.mouse_position();
-    world.query::<&Node>().iter().any(|n| point_in_node(p, n))
-        || {
-            let nodes = world.query::<&Node>();
-            let point = gizmo_math::Vec2::new(p.0, p.1);
-            world.query::<(Entity, &Dropdown)>().iter()
-                .any(|(entity, d)| nodes.get(entity).is_some_and(|n| d.option_at(n, point).is_some()))
-        }
+    world.query::<&Node>().iter().any(|n| point_in_node(p, n)) || {
+        let nodes = world.query::<&Node>();
+        let point = gizmo_math::Vec2::new(p.0, p.1);
+        world
+            .query::<(Entity, &Dropdown)>()
+            .iter()
+            .any(|(entity, d)| {
+                nodes
+                    .get(entity)
+                    .is_some_and(|n| d.option_at(n, point).is_some())
+            })
+    }
 }
 
 /// Writes [`HoverCursor`](gizmo_core::window::HoverCursor): the [`UiCursor`](crate::UiCursor) of the
@@ -150,7 +166,11 @@ pub fn ui_cursor_system(
     clippers: Query<(&Node, Option<&ClipContent>, Option<&Scroll>)>,
 ) {
     let p = input.mouse_position();
-    let parent = |e: Entity| links.get(e).and_then(|(_, p)| p.and_then(|p| links.live(p.0)));
+    let parent = |e: Entity| {
+        links
+            .get(e)
+            .and_then(|(_, p)| p.and_then(|p| links.live(p.0)))
+    };
     let clipped_out = |e: Entity| {
         let mut at = parent(e);
         for _ in 0..256 {
@@ -179,8 +199,22 @@ pub fn ui_cursor_system(
     let front = nodes
         .iter()
         .filter(|(e, n)| point_in_node(p, n) && !clipped_out(*e))
-        .map(|(e, _)| (layer_with(e, |id| links.get(id).and_then(|(z, _)| z.map(|z| z.0)), parent), depth(e), e))
-        .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.id().cmp(&b.2.id())));
+        .map(|(e, _)| {
+            (
+                layer_with(
+                    e,
+                    |id| links.get(id).and_then(|(z, _)| z.map(|z| z.0)),
+                    parent,
+                ),
+                depth(e),
+                e,
+            )
+        })
+        .max_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then(a.1.cmp(&b.1))
+                .then(a.2.id().cmp(&b.2.id()))
+        });
     let mut shape = None;
     let mut at = front.map(|f| f.2);
     for _ in 0..256 {
@@ -220,13 +254,19 @@ pub fn ui_interaction_system(
         layer_with(
             id,
             |e| layers.get(e).and_then(|(z, _)| z.map(|z| z.0)),
-            |e| layers.get(e).and_then(|(_, p)| p.and_then(|p| layers.live(p.0))),
+            |e| {
+                layers
+                    .get(e)
+                    .and_then(|(_, p)| p.and_then(|p| layers.live(p.0)))
+            },
         )
     };
     // Inside every clipping ancestor too: a list item scrolled out of its panel is not drawn, so it
     // must not be clickable where it would have been.
     let visible = |id: Entity| {
-        let mut at = layers.get(id).and_then(|(_, p)| p.and_then(|p| layers.live(p.0)));
+        let mut at = layers
+            .get(id)
+            .and_then(|(_, p)| p.and_then(|p| layers.live(p.0)));
         for _ in 0..256 {
             let Some(a) = at else { return true };
             if let Some((n, c, s)) = clippers.get(a) {
@@ -235,7 +275,9 @@ pub fn ui_interaction_system(
                 }
                 // The scrollbar's strip belongs to the bar: a press there is not on the list item
                 // under it, or dragging the bar would click whatever it was released over.
-                if s.is_some_and(|s| s.in_bar_strip(n, gizmo_math::Vec2::new(mouse_pos.0, mouse_pos.1))) {
+                if s.is_some_and(|s| {
+                    s.in_bar_strip(n, gizmo_math::Vec2::new(mouse_pos.0, mouse_pos.1))
+                }) {
                     return false;
                 }
                 // A list being flicked: the finger is scrolling, not tapping the item under it —
@@ -244,16 +286,22 @@ pub fn ui_interaction_system(
                     return false;
                 }
             }
-            at = layers.get(a).and_then(|(_, p)| p.and_then(|p| layers.live(p.0)));
+            at = layers
+                .get(a)
+                .and_then(|(_, p)| p.and_then(|p| layers.live(p.0)));
         }
         true
     };
     // An open dropdown's list takes the pointer: nothing under it is hovered or pressed.
     let pointer = gizmo_math::Vec2::new(mouse_pos.0, mouse_pos.1);
-    let over_open_list = dropdowns.iter().any(|(n, d)| d.option_at(n, pointer).is_some());
+    let over_open_list = dropdowns
+        .iter()
+        .any(|(n, d)| d.option_at(n, pointer).is_some());
     let under: Vec<(Entity, i32)> = interactions
         .iter_mut()
-        .filter(|(entity, n, _, _)| !over_open_list && point_in_node(mouse_pos, n) && visible(*entity))
+        .filter(|(entity, n, _, _)| {
+            !over_open_list && point_in_node(mouse_pos, n) && visible(*entity)
+        })
         .map(|(entity, ..)| (entity, layer_of(entity)))
         .collect();
     let top = under.iter().map(|(_, l)| *l).max();
@@ -264,11 +312,14 @@ pub fn ui_interaction_system(
     // clicks, and the arrows are not focus moves.
     let typing = fields.iter().any(|f| f.is_focused());
     let (focused, activate) = match navigation {
-        Some(mut nav) if nav.enabled && !typing => {
-            navigate(&input, &mut nav, &mut interactions, &front, &|id| {
-                sliders.get(id).is_some() || dropdowns.get(id).is_some()
-            }, dt)
-        }
+        Some(mut nav) if nav.enabled && !typing => navigate(
+            &input,
+            &mut nav,
+            &mut interactions,
+            &front,
+            &|id| sliders.get(id).is_some() || dropdowns.get(id).is_some(),
+            dt,
+        ),
         Some(mut nav) if nav.enabled => {
             nav.moved_by_keys = false;
             nav.sideways = 0;
@@ -295,7 +346,8 @@ pub fn ui_interaction_system(
         if let Some(mut clicked) = clicked {
             // Released over the element it was pressed on. Released elsewhere, `was` is still
             // `Pressed` but the new state is `None`: cancelled. Or activated from the keyboard.
-            let now = (was == Interaction::Pressed && is_hovered && !is_clicked) || (is_focused && activate);
+            let now = (was == Interaction::Pressed && is_hovered && !is_clicked)
+                || (is_focused && activate);
             if clicked.0 != now {
                 clicked.0 = now;
             }
@@ -319,7 +371,11 @@ fn navigate(
         .filter(|(_, n, _, _)| n.size.x > 0.0 && n.size.y > 0.0)
         .map(|(entity, n, _, _)| (entity, n.position.y, n.position.x, hovered(entity)))
         .collect();
-    order.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)).then(a.0.cmp(&b.0)));
+    order.sort_by(|a, b| {
+        a.1.total_cmp(&b.1)
+            .then(a.2.total_cmp(&b.2))
+            .then(a.0.cmp(&b.0))
+    });
     if order.is_empty() {
         nav.focused = None;
         return (None, false);
@@ -372,7 +428,9 @@ fn navigate(
     nav.moved_by_keys = next || prev;
     if next || prev {
         let n = order.len();
-        let at = nav.focused.and_then(|f| order.iter().position(|o| o.0 == f));
+        let at = nav
+            .focused
+            .and_then(|f| order.iter().position(|o| o.0 == f));
         let i = match (at, next) {
             (None, _) => 0,
             (Some(i), true) => (i + 1) % n,
@@ -411,7 +469,13 @@ pub fn ui_slider_system(
         let pressed_here = down_now && *interaction == Interaction::Pressed;
         let keys_here = if focused == Some(entity) { keys } else { 0 };
         let mut next = *slider;
-        next.step_frame(pressed_here, held, pointer, (node.position.x, node.size.x), keys_here);
+        next.step_frame(
+            pressed_here,
+            held,
+            pointer,
+            (node.position.x, node.size.x),
+            keys_here,
+        );
         if next != *slider {
             *slider = next;
         }
@@ -437,7 +501,14 @@ pub fn ui_dropdown_system(
     for (entity, node, clicked, mut dd) in dropdowns.iter_mut() {
         let mut next = dd.clone();
         let step = if focused == Some(entity) { keys } else { 0 };
-        next.step_frame(clicked.0, press, point_in_node((x, y), node), pointer, node, step);
+        next.step_frame(
+            clicked.0,
+            press,
+            point_in_node((x, y), node),
+            pointer,
+            node,
+            step,
+        );
         if next != *dd {
             *dd = next;
         }
@@ -446,7 +517,10 @@ pub fn ui_dropdown_system(
 
 /// Steps every [`DoubleClicked`] on this frame's [`Clicked`] and the real time since the last. Runs
 /// after `ui_interaction_system`, which sets the click.
-pub fn ui_double_click_system(mut clicks: Query<(&Clicked, &mut DoubleClicked)>, time: Option<Res<gizmo_core::time::Time>>) {
+pub fn ui_double_click_system(
+    mut clicks: Query<(&Clicked, &mut DoubleClicked)>,
+    time: Option<Res<gizmo_core::time::Time>>,
+) {
     let dt = time.map_or(0.0, |t| t.raw_dt());
     for (clicked, mut double) in clicks.iter_mut() {
         let mut next = *double;
@@ -520,8 +594,18 @@ pub fn ui_drop_system(
     layers: Query<(Option<&ZIndex>, Option<&Parent>)>,
     clippers: Query<(&Node, Option<&ClipContent>, Option<&Scroll>)>,
 ) {
-    let parent = |id: Entity| layers.get(id).and_then(|(_, p)| p.and_then(|p| layers.live(p.0)));
-    let layer_of = |id: Entity| layer_with(id, |e| layers.get(e).and_then(|(z, _)| z.map(|z| z.0)), parent);
+    let parent = |id: Entity| {
+        layers
+            .get(id)
+            .and_then(|(_, p)| p.and_then(|p| layers.live(p.0)))
+    };
+    let layer_of = |id: Entity| {
+        layer_with(
+            id,
+            |e| layers.get(e).and_then(|(z, _)| z.map(|z| z.0)),
+            parent,
+        )
+    };
     // `id` is `ancestor` or lies under it.
     let within = |id: Entity, ancestor: Entity| {
         let mut at = Some(id);
@@ -558,7 +642,10 @@ pub fn ui_drop_system(
     let candidates: Vec<(Entity, Node)> = if live.is_empty() {
         Vec::new()
     } else {
-        targets.iter_mut().map(|(entity, n, _)| (entity, *n)).collect()
+        targets
+            .iter_mut()
+            .map(|(entity, n, _)| (entity, *n))
+            .collect()
     };
     let answers: Vec<(Entity, Option<Entity>, bool)> = live
         .iter()
@@ -583,8 +670,14 @@ pub fn ui_drop_system(
 
     // Write only what changed, so `Changed<DropTarget>` / `Changed<Drag>` mean something.
     for (entity, _, mut target) in targets.iter_mut() {
-        let hovered = answers.iter().find(|a| a.1 == Some(entity) && a.2).map(|a| a.0);
-        let dropped = answers.iter().find(|a| a.1 == Some(entity) && !a.2).map(|a| a.0);
+        let hovered = answers
+            .iter()
+            .find(|a| a.1 == Some(entity) && a.2)
+            .map(|a| a.0);
+        let dropped = answers
+            .iter()
+            .find(|a| a.1 == Some(entity) && !a.2)
+            .map(|a| a.0);
         let next = DropTarget::answer(hovered, dropped);
         if *target != next {
             *target = next;
@@ -615,7 +708,11 @@ pub fn ui_scroll_system(
     let dt = time.map_or(0.0, |t| t.raw_dt());
     // The keys moved the focus: bring it into view in the nearest scrolling list around it. A held
     // ↓ walking down a long menu used to walk the focus out of sight.
-    if let Some(focused) = navigation.as_ref().filter(|n| n.enabled && n.moved_this_frame()).and_then(|n| n.focused()) {
+    if let Some(focused) = navigation
+        .as_ref()
+        .filter(|n| n.enabled && n.moved_this_frame())
+        .and_then(|n| n.focused())
+    {
         if let Some(item) = nodes.get(focused).copied() {
             let mut at = parents.get(focused).and_then(|p| parents.live(p.0));
             for _ in 0..256 {
@@ -695,7 +792,10 @@ mod tests {
     fn node(pos: (f32, f32), size: (f32, f32)) -> Node {
         Node {
             position: Vec2::new(pos.0, pos.1),
-            size: Vec2::new(size.0, size.1), visible: true, ..Default::default() }
+            size: Vec2::new(size.0, size.1),
+            visible: true,
+            ..Default::default()
+        }
     }
 
     /// One frame of the real system over `world`, with the mouse at `at` and the primary button
@@ -740,35 +840,72 @@ mod tests {
     /// under the pointer where it would have been.
     #[test]
     fn the_cursor_is_the_hovered_nodes_or_its_nearest_ancestors() {
+        use crate::components::UiCursor;
         use gizmo_core::hierarchy::HierarchyExt;
         use gizmo_core::system::{IntoSystemConfig, Schedule};
         use gizmo_core::window::{CursorShape, HoverCursor};
-        use crate::components::UiCursor;
         let mut world = gizmo_core::World::new();
         world.insert_resource(Input::new());
         world.insert_resource(HoverCursor::default());
         let _screen = world.spawn_bundle((node((0.0, 0.0), (800.0, 600.0)),));
-        let button = world.spawn_bundle((node((0.0, 0.0), (100.0, 40.0)), UiCursor(CursorShape::Pointer)));
+        let button = world.spawn_bundle((
+            node((0.0, 0.0), (100.0, 40.0)),
+            UiCursor(CursorShape::Pointer),
+        ));
         let label = world.spawn_bundle((node((10.0, 10.0), (50.0, 20.0)),));
         world.add_child(button, label);
-        let _popup = world.spawn_bundle((node((80.0, 0.0), (100.0, 100.0)), UiCursor(CursorShape::Default), ZIndex(5)));
+        let _popup = world.spawn_bundle((
+            node((80.0, 0.0), (100.0, 100.0)),
+            UiCursor(CursorShape::Default),
+            ZIndex(5),
+        ));
         let panel = world.spawn_bundle((node((300.0, 0.0), (100.0, 100.0)), ClipContent));
-        let spill = world.spawn_bundle((node((300.0, 50.0), (100.0, 200.0)), UiCursor(CursorShape::NotAllowed)));
+        let spill = world.spawn_bundle((
+            node((300.0, 50.0), (100.0, 200.0)),
+            UiCursor(CursorShape::NotAllowed),
+        ));
         world.add_child(panel, spill);
         let mut s = Schedule::new();
         s.add_di_system(ui_cursor_system.into_config());
         s.build();
         let mut at = |p: (f32, f32)| {
-            world.get_resource_mut::<Input>().unwrap().set_mouse_position(p.0, p.1);
+            world
+                .get_resource_mut::<Input>()
+                .unwrap()
+                .set_mouse_position(p.0, p.1);
             s.run(&mut world, 0.0);
             world.get_resource::<HoverCursor>().unwrap().0
         };
-        assert_eq!(at((20.0, 15.0)), Some(CursorShape::Pointer), "the label inherits the button's");
-        assert_eq!(at((5.0, 35.0)), Some(CursorShape::Pointer), "the button itself");
-        assert_eq!(at((90.0, 20.0)), Some(CursorShape::Default), "the popup in front");
-        assert_eq!(at((500.0, 300.0)), None, "a container without one leaves the game's");
-        assert_eq!(at((350.0, 80.0)), Some(CursorShape::NotAllowed), "inside the clipping panel");
-        assert_eq!(at((350.0, 200.0)), None, "clipped out: not under the pointer there");
+        assert_eq!(
+            at((20.0, 15.0)),
+            Some(CursorShape::Pointer),
+            "the label inherits the button's"
+        );
+        assert_eq!(
+            at((5.0, 35.0)),
+            Some(CursorShape::Pointer),
+            "the button itself"
+        );
+        assert_eq!(
+            at((90.0, 20.0)),
+            Some(CursorShape::Default),
+            "the popup in front"
+        );
+        assert_eq!(
+            at((500.0, 300.0)),
+            None,
+            "a container without one leaves the game's"
+        );
+        assert_eq!(
+            at((350.0, 80.0)),
+            Some(CursorShape::NotAllowed),
+            "inside the clipping panel"
+        );
+        assert_eq!(
+            at((350.0, 200.0)),
+            None,
+            "clipped out: not under the pointer there"
+        );
     }
 
     /// A plain panel counts as UI, not only a button; outside every node is the world.
@@ -776,8 +913,15 @@ mod tests {
     fn a_plain_panel_is_ui_too() {
         let (mut world, _, _) = button_world();
         world.spawn_bundle((node((0.0, 600.0), (800.0, 64.0)),)); // a bar, no Interaction
-        for (at, over) in [((50.0, 20.0), true), ((400.0, 620.0), true), ((400.0, 300.0), false)] {
-            world.get_resource_mut::<Input>().unwrap().set_mouse_position(at.0, at.1);
+        for (at, over) in [
+            ((50.0, 20.0), true),
+            ((400.0, 620.0), true),
+            ((400.0, 300.0), false),
+        ] {
+            world
+                .get_resource_mut::<Input>()
+                .unwrap()
+                .set_mouse_position(at.0, at.1);
             assert_eq!(pointer_over_ui(&world), over, "at {at:?}");
         }
     }
@@ -797,17 +941,32 @@ mod tests {
 
         // The node without a `Clicked` still tracks its interaction.
         frame(&mut world, (250.0, 20.0), true);
-        assert_eq!(world.query::<&Interaction>().get(plain).copied(), Some(Interaction::Pressed));
+        assert_eq!(
+            world.query::<&Interaction>().get(plain).copied(),
+            Some(Interaction::Pressed)
+        );
     }
 
     /// Three buttons in a column (deliberately spawned out of reading order) and navigation on.
     fn menu() -> (gizmo_core::World, [Entity; 3]) {
         let mut world = gizmo_core::World::new();
         world.insert_resource(Input::new());
-        world.insert_resource(UiNavigation { enabled: true, ..Default::default() });
-        let mid = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 100.0), (100.0, 40.0)), ..Default::default() });
-        let top = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 0.0), (100.0, 40.0)), ..Default::default() });
-        let low = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 200.0), (100.0, 40.0)), ..Default::default() });
+        world.insert_resource(UiNavigation {
+            enabled: true,
+            ..Default::default()
+        });
+        let mid = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 100.0), (100.0, 40.0)),
+            ..Default::default()
+        });
+        let top = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 0.0), (100.0, 40.0)),
+            ..Default::default()
+        });
+        let low = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 200.0), (100.0, 40.0)),
+            ..Default::default()
+        });
         (world, [top, mid, low])
     }
 
@@ -827,7 +986,10 @@ mod tests {
         s.build();
         s.run(world, 0.0);
         if let Some(k) = key_name {
-            world.get_resource_mut::<Input>().unwrap().on_key_released(key(k));
+            world
+                .get_resource_mut::<Input>()
+                .unwrap()
+                .on_key_released(key(k));
         }
     }
 
@@ -839,7 +1001,10 @@ mod tests {
     /// id comes back only after the older free ones.
     fn button_on_id(world: &mut gizmo_core::World, id: u32) -> gizmo_core::entity::Entity {
         for _ in 0..64 {
-            let b = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 0.0), (100.0, 40.0)), ..Default::default() });
+            let b = world.spawn_bundle(crate::ButtonBundle {
+                node: node((0.0, 0.0), (100.0, 40.0)),
+                ..Default::default()
+            });
             if b.id() == id {
                 return b;
             }
@@ -852,7 +1017,10 @@ mod tests {
     #[test]
     fn the_focus_does_not_pass_to_a_new_widget_on_a_dead_ones_id() {
         let (mut world, [top, _, _]) = menu();
-        world.get_resource_mut::<UiNavigation>().unwrap().focus(Some(top));
+        world
+            .get_resource_mut::<UiNavigation>()
+            .unwrap()
+            .focus(Some(top));
         press(&mut world, None);
         assert_eq!(focused(&world), Some(top));
         let old = world.live(top).unwrap();
@@ -860,9 +1028,19 @@ mod tests {
         let new = button_on_id(&mut world, top.id());
         assert_ne!(new, old, "the same id, another generation");
         press(&mut world, Some("enter"));
-        assert_eq!(focused(&world), None, "the focus followed the id onto a new widget");
-        assert!(!clicked(&world, new), "Enter pressed a widget nobody focused");
-        assert_eq!(world.query::<&Interaction>().get(new).copied(), Some(Interaction::None));
+        assert_eq!(
+            focused(&world),
+            None,
+            "the focus followed the id onto a new widget"
+        );
+        assert!(
+            !clicked(&world, new),
+            "Enter pressed a widget nobody focused"
+        );
+        assert_eq!(
+            world.query::<&Interaction>().get(new).copied(),
+            Some(Interaction::None)
+        );
     }
 
     /// A game focusing a widget on a recycled id, the one it just spawned, means it: that keeps
@@ -870,12 +1048,18 @@ mod tests {
     #[test]
     fn a_widget_focused_on_a_recycled_id_keeps_the_focus() {
         let (mut world, [top, _, _]) = menu();
-        world.get_resource_mut::<UiNavigation>().unwrap().focus(Some(top));
+        world
+            .get_resource_mut::<UiNavigation>()
+            .unwrap()
+            .focus(Some(top));
         press(&mut world, None);
         let old = world.live(top).unwrap();
         world.despawn(old);
         let new = button_on_id(&mut world, top.id());
-        world.get_resource_mut::<UiNavigation>().unwrap().focus(Some(new));
+        world
+            .get_resource_mut::<UiNavigation>()
+            .unwrap()
+            .focus(Some(new));
         press(&mut world, None);
         press(&mut world, None);
         assert_eq!(focused(&world), Some(new));
@@ -893,7 +1077,11 @@ mod tests {
         }
         assert_eq!(seen, vec![Some(top), Some(mid), Some(low), Some(top)]);
         press(&mut world, Some("up"));
-        assert_eq!(focused(&world), Some(low), "up from the first wraps to the last");
+        assert_eq!(
+            focused(&world),
+            Some(low),
+            "up from the first wraps to the last"
+        );
         press(&mut world, Some("tab"));
         assert_eq!(focused(&world), Some(top), "tab is next");
     }
@@ -904,8 +1092,15 @@ mod tests {
         let (mut world, [top, mid, _]) = menu();
         press(&mut world, Some("down"));
         press(&mut world, Some("down"));
-        assert_eq!(world.query::<&Interaction>().get(mid).copied(), Some(Interaction::Hovered), "focus shows as hover");
-        assert_eq!(world.query::<&Interaction>().get(top).copied(), Some(Interaction::None));
+        assert_eq!(
+            world.query::<&Interaction>().get(mid).copied(),
+            Some(Interaction::Hovered),
+            "focus shows as hover"
+        );
+        assert_eq!(
+            world.query::<&Interaction>().get(top).copied(),
+            Some(Interaction::None)
+        );
         press(&mut world, Some("enter"));
         assert!(clicked(&world, mid) && !clicked(&world, top));
         press(&mut world, None);
@@ -921,7 +1116,10 @@ mod tests {
         press(&mut world, Some("enter"));
         assert_eq!(focused(&world), None);
         assert!(!clicked(&world, mid));
-        assert!(!UiNavigation::default().enabled, "on by default would steal the arrows");
+        assert!(
+            !UiNavigation::default().enabled,
+            "on by default would steal the arrows"
+        );
     }
 
     /// While a text field has the keyboard, the navigation keys are typing, not navigation.
@@ -934,9 +1132,16 @@ mod tests {
         field.set_focused(true);
         world.spawn_bundle((field,));
         press(&mut world, Some("down"));
-        assert_eq!(focused(&world), Some(top), "the arrow moved the focus while typing");
+        assert_eq!(
+            focused(&world),
+            Some(top),
+            "the arrow moved the focus while typing"
+        );
         press(&mut world, Some("enter"));
-        assert!(!clicked(&world, top) && !clicked(&world, mid), "Enter clicked a button while typing");
+        assert!(
+            !clicked(&world, top) && !clicked(&world, mid),
+            "Enter clicked a button while typing"
+        );
     }
 
     /// The mouse moving onto a button takes the focus, so the arrows continue from there.
@@ -965,19 +1170,36 @@ mod tests {
         use gizmo_core::hierarchy::HierarchyExt;
         let mut world = gizmo_core::World::new();
         world.insert_resource(Input::new());
-        let back = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 0.0), (100.0, 100.0)), ..Default::default() });
+        let back = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 0.0), (100.0, 100.0)),
+            ..Default::default()
+        });
         let panel = world.spawn_bundle((node((0.0, 0.0), (300.0, 300.0)), ZIndex(2)));
-        let front = world.spawn_bundle(crate::ButtonBundle { node: node((50.0, 50.0), (100.0, 100.0)), ..Default::default() });
+        let front = world.spawn_bundle(crate::ButtonBundle {
+            node: node((50.0, 50.0), (100.0, 100.0)),
+            ..Default::default()
+        });
         world.add_child(panel, front);
         frame(&mut world, (75.0, 75.0), false);
         let state = |id| world.query::<&Interaction>().get(id).copied();
-        assert_eq!(state(front), Some(Interaction::Hovered), "the front button, layer 2 through its parent");
-        assert_eq!(state(back), Some(Interaction::None), "the button behind took the pointer too");
+        assert_eq!(
+            state(front),
+            Some(Interaction::Hovered),
+            "the front button, layer 2 through its parent"
+        );
+        assert_eq!(
+            state(back),
+            Some(Interaction::None),
+            "the button behind took the pointer too"
+        );
         assert_eq!(ui_layer(&world, front), 2);
         assert_eq!(ui_layer(&world, back), 0);
         frame(&mut world, (75.0, 75.0), true);
         frame(&mut world, (75.0, 75.0), false);
-        assert!(clicked(&world, front) && !clicked(&world, back), "the click went through");
+        assert!(
+            clicked(&world, front) && !clicked(&world, back),
+            "the click went through"
+        );
     }
 
     /// A button scrolled (or cut) out of its panel is not drawn, so it is not under the pointer
@@ -994,15 +1216,29 @@ mod tests {
             } else {
                 world.add_component(panel, ClipContent);
             }
-            let shown = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 60.0), (100.0, 40.0)), ..Default::default() });
-            let hidden = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 100.0), (100.0, 40.0)), ..Default::default() });
+            let shown = world.spawn_bundle(crate::ButtonBundle {
+                node: node((0.0, 60.0), (100.0, 40.0)),
+                ..Default::default()
+            });
+            let hidden = world.spawn_bundle(crate::ButtonBundle {
+                node: node((0.0, 100.0), (100.0, 40.0)),
+                ..Default::default()
+            });
             world.add_child(panel, shown);
             world.add_child(panel, hidden);
             let state = |w: &gizmo_core::World, id| w.query::<&Interaction>().get(id).copied();
             frame(&mut world, (50.0, 120.0), false);
-            assert_eq!(state(&world, hidden), Some(Interaction::None), "clip={clip}: the hidden button took the pointer");
+            assert_eq!(
+                state(&world, hidden),
+                Some(Interaction::None),
+                "clip={clip}: the hidden button took the pointer"
+            );
             frame(&mut world, (50.0, 80.0), false);
-            assert_eq!(state(&world, shown), Some(Interaction::Hovered), "clip={clip}: the visible one did not");
+            assert_eq!(
+                state(&world, shown),
+                Some(Interaction::Hovered),
+                "clip={clip}: the visible one did not"
+            );
         }
     }
 
@@ -1013,7 +1249,10 @@ mod tests {
         let mut world = gizmo_core::World::new();
         world.insert_resource(Input::new());
         let outer = world.spawn_bundle((node((0.0, 0.0), (300.0, 300.0)), Scroll::default()));
-        let inner = world.spawn_bundle((node((0.0, 0.0), (100.0, 100.0)), Scroll::default().with_speed(25.0)));
+        let inner = world.spawn_bundle((
+            node((0.0, 0.0), (100.0, 100.0)),
+            Scroll::default().with_speed(25.0),
+        ));
         let wheel = |world: &mut gizmo_core::World, at: (f32, f32), notches: f32| {
             {
                 let mut input = world.get_resource_mut::<Input>().unwrap();
@@ -1026,15 +1265,25 @@ mod tests {
             s.build();
             s.run(world, 0.0);
         };
-        let offset = |w: &gizmo_core::World, e: gizmo_core::Entity| w.query::<&Scroll>().get(e).unwrap().offset.y;
+        let offset = |w: &gizmo_core::World, e: gizmo_core::Entity| {
+            w.query::<&Scroll>().get(e).unwrap().offset.y
+        };
         wheel(&mut world, (50.0, 50.0), -2.0);
-        assert_eq!((offset(&world, inner), offset(&world, outer)), (50.0, 0.0), "two notches down, at its own speed");
+        assert_eq!(
+            (offset(&world, inner), offset(&world, outer)),
+            (50.0, 0.0),
+            "two notches down, at its own speed"
+        );
         wheel(&mut world, (200.0, 200.0), -1.0);
         assert_eq!((offset(&world, inner), offset(&world, outer)), (50.0, 40.0));
         wheel(&mut world, (50.0, 50.0), 1.0);
         assert_eq!(offset(&world, inner), 25.0, "wheel up goes back");
         wheel(&mut world, (500.0, 500.0), -1.0);
-        assert_eq!((offset(&world, inner), offset(&world, outer)), (25.0, 40.0), "outside both");
+        assert_eq!(
+            (offset(&world, inner), offset(&world, outer)),
+            (25.0, 40.0),
+            "outside both"
+        );
     }
 
     /// One frame of interaction then drag, the order `register` schedules them in.
@@ -1054,7 +1303,10 @@ mod tests {
     fn a_drag_is_captured_from_press_to_release() {
         let mut world = gizmo_core::World::new();
         world.insert_resource(Input::new());
-        let knob = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 0.0), (100.0, 40.0)), ..Default::default() });
+        let knob = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 0.0), (100.0, 40.0)),
+            ..Default::default()
+        });
         world.add_component(knob, Drag::default());
         let drag = |w: &gizmo_core::World| *w.query::<&Drag>().get(knob).unwrap();
 
@@ -1064,13 +1316,23 @@ mod tests {
         assert_eq!(d.start(), Vec2::new(50.0, 20.0));
         drag_frame(&mut world, (300.0, 200.0), true);
         let d = drag(&world);
-        assert!(d.is_dragging() && !d.just_started(), "lost the drag when the pointer left the element");
+        assert!(
+            d.is_dragging() && !d.just_started(),
+            "lost the drag when the pointer left the element"
+        );
         assert_eq!(d.delta(), Vec2::new(250.0, 180.0));
-        assert_eq!(world.query::<&Interaction>().get(knob), Some(&Interaction::None));
+        assert_eq!(
+            world.query::<&Interaction>().get(knob),
+            Some(&Interaction::None)
+        );
         drag_frame(&mut world, (310.0, 200.0), false);
         let d = drag(&world);
         assert!(!d.is_dragging() && d.just_ended());
-        assert_eq!(d.position(), Vec2::new(310.0, 200.0), "dropped where it was released");
+        assert_eq!(
+            d.position(),
+            Vec2::new(310.0, 200.0),
+            "dropped where it was released"
+        );
         drag_frame(&mut world, (310.0, 200.0), false);
         assert!(!drag(&world).just_ended(), "the drop is one frame");
 
@@ -1099,7 +1361,10 @@ mod tests {
         world.insert_resource(Input::new());
         let slot = world.spawn_bundle((node((200.0, 0.0), (80.0, 80.0)), DropTarget::default()));
         let other = world.spawn_bundle((node((400.0, 0.0), (80.0, 80.0)), DropTarget::default()));
-        let item = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 0.0), (80.0, 80.0)), ..Default::default() });
+        let item = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 0.0), (80.0, 80.0)),
+            ..Default::default()
+        });
         world.add_component(item, Drag::default());
         let target = |w: &gizmo_core::World, id: Entity| *w.query::<&DropTarget>().get(id).unwrap();
         let drag = |w: &gizmo_core::World| *w.query::<&Drag>().get(item).unwrap();
@@ -1107,7 +1372,11 @@ mod tests {
         drop_frame(&mut world, (40.0, 40.0), true);
         assert_eq!(drag(&world).over(), None);
         // The item now sits over the slot, as a game moves it — and is still under the pointer.
-        world.query_mut::<&mut Node>().get_mut(item).unwrap().position = Vec2::new(200.0, 0.0);
+        world
+            .query_mut::<&mut Node>()
+            .get_mut(item)
+            .unwrap()
+            .position = Vec2::new(200.0, 0.0);
         drop_frame(&mut world, (240.0, 40.0), true);
         assert_eq!(target(&world, slot).hovered_by(), Some(item));
         assert_eq!(target(&world, other).hovered_by(), None);
@@ -1116,12 +1385,20 @@ mod tests {
 
         drop_frame(&mut world, (240.0, 40.0), false);
         assert_eq!(target(&world, slot).dropped(), Some(item));
-        assert_eq!(target(&world, slot).hovered_by(), None, "a dropped drag no longer hovers");
+        assert_eq!(
+            target(&world, slot).hovered_by(),
+            None,
+            "a dropped drag no longer hovers"
+        );
         assert_eq!(drag(&world).dropped_on(), Some(slot));
         assert_eq!(drag(&world).over(), None);
 
         drop_frame(&mut world, (240.0, 40.0), false);
-        assert_eq!(target(&world, slot).dropped(), None, "the drop is one frame");
+        assert_eq!(
+            target(&world, slot).dropped(),
+            None,
+            "the drop is one frame"
+        );
         assert_eq!(drag(&world).dropped_on(), None, "the drop is one frame");
 
         // Let go over nothing: no target hears of it.
@@ -1147,7 +1424,10 @@ mod tests {
         let inner = spawn(&mut world, (100.0, 300.0), (80.0, 80.0));
         world.add_child(panel, inner);
         // The dragged item is itself a target (items take other items), and has a target child.
-        let item = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 0.0), (80.0, 80.0)), ..Default::default() });
+        let item = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 0.0), (80.0, 80.0)),
+            ..Default::default()
+        });
         world.add_component(item, Drag::default());
         world.add_component(item, DropTarget::default());
         let badge = spawn(&mut world, (0.0, 0.0), (20.0, 20.0));
@@ -1159,15 +1439,21 @@ mod tests {
             w.query_mut::<&mut Node>().get_mut(badge).unwrap().position = Vec2::ZERO;
             drop_frame(w, (10.0, 10.0), true);
             // The item (and its badge) follow the pointer, as a game moves them.
-            w.query_mut::<&mut Node>().get_mut(item).unwrap().position = Vec2::new(at.0 - 10.0, at.1 - 10.0);
-            w.query_mut::<&mut Node>().get_mut(badge).unwrap().position = Vec2::new(at.0 - 10.0, at.1 - 10.0);
+            w.query_mut::<&mut Node>().get_mut(item).unwrap().position =
+                Vec2::new(at.0 - 10.0, at.1 - 10.0);
+            w.query_mut::<&mut Node>().get_mut(badge).unwrap().position =
+                Vec2::new(at.0 - 10.0, at.1 - 10.0);
             drop_frame(w, at, false);
         };
 
         throw(&mut world, (130.0, 330.0));
         assert_eq!(dropped_on(&world), Some(inner), "nested: the smaller one");
         throw(&mut world, (20.0, 220.0));
-        assert_eq!(dropped_on(&world), Some(panel), "outside the slot: the panel");
+        assert_eq!(
+            dropped_on(&world),
+            Some(panel),
+            "outside the slot: the panel"
+        );
 
         // A layer in front wins even though it is bigger.
         let front = spawn(&mut world, (0.0, 200.0), (400.0, 400.0));
@@ -1178,19 +1464,41 @@ mod tests {
 
         // The slot scrolled out of its clipping panel: not a target where it would have been.
         world.add_component(panel, ClipContent);
-        world.query_mut::<&mut Node>().get_mut(inner).unwrap().position = Vec2::new(100.0, 520.0);
+        world
+            .query_mut::<&mut Node>()
+            .get_mut(inner)
+            .unwrap()
+            .position = Vec2::new(100.0, 520.0);
         throw(&mut world, (130.0, 550.0));
-        assert_eq!(dropped_on(&world), None, "a clipped-away slot took the drop");
+        assert_eq!(
+            dropped_on(&world),
+            None,
+            "a clipped-away slot took the drop"
+        );
 
         // A hidden (zero-size) target is no target.
-        world.query_mut::<&mut Node>().get_mut(inner).unwrap().position = Vec2::new(100.0, 300.0);
+        world
+            .query_mut::<&mut Node>()
+            .get_mut(inner)
+            .unwrap()
+            .position = Vec2::new(100.0, 300.0);
         world.query_mut::<&mut Node>().get_mut(inner).unwrap().size = Vec2::ZERO;
         throw(&mut world, (130.0, 330.0));
         assert_eq!(dropped_on(&world), Some(panel));
 
         // Neither the item nor its badge — both under the pointer the whole time — took it.
-        assert!(world.query::<&DropTarget>().get(item).unwrap().dropped().is_none());
-        assert!(world.query::<&DropTarget>().get(badge).unwrap().dropped().is_none());
+        assert!(world
+            .query::<&DropTarget>()
+            .get(item)
+            .unwrap()
+            .dropped()
+            .is_none());
+        assert!(world
+            .query::<&DropTarget>()
+            .get(badge)
+            .unwrap()
+            .dropped()
+            .is_none());
     }
 
     /// A tooltip appears after its delay of resting on the element, follows the pointer, and goes
@@ -1204,7 +1512,10 @@ mod tests {
         let mut time = gizmo_core::time::Time::default();
         time.update(0.2);
         world.insert_resource(time);
-        let e = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 0.0), (100.0, 40.0)), ..Default::default() });
+        let e = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 0.0), (100.0, 40.0)),
+            ..Default::default()
+        });
         world.add_component(e, Tooltip::new("Fidan").with_delay(0.5));
         let id = e;
         let tick = |w: &mut gizmo_core::World, at: (f32, f32), down: bool| {
@@ -1217,42 +1528,91 @@ mod tests {
         };
         assert_eq!(tick(&mut world, (10.0, 10.0), false), None, "0.2 s");
         assert_eq!(tick(&mut world, (10.0, 10.0), false), None, "0.4 s");
-        assert_eq!(tick(&mut world, (12.0, 10.0), false), Some(Vec2::new(12.0, 10.0)), "0.6 s");
-        assert_eq!(tick(&mut world, (30.0, 20.0), false), Some(Vec2::new(30.0, 20.0)), "follows");
+        assert_eq!(
+            tick(&mut world, (12.0, 10.0), false),
+            Some(Vec2::new(12.0, 10.0)),
+            "0.6 s"
+        );
+        assert_eq!(
+            tick(&mut world, (30.0, 20.0), false),
+            Some(Vec2::new(30.0, 20.0)),
+            "follows"
+        );
         assert_eq!(tick(&mut world, (300.0, 20.0), false), None, "left");
-        assert_eq!(tick(&mut world, (10.0, 10.0), false), None, "the wait starts again");
+        assert_eq!(
+            tick(&mut world, (10.0, 10.0), false),
+            None,
+            "the wait starts again"
+        );
         tick(&mut world, (10.0, 10.0), false);
         assert!(tick(&mut world, (10.0, 10.0), false).is_some());
-        assert_eq!(tick(&mut world, (10.0, 10.0), true), None, "a press hides it");
+        assert_eq!(
+            tick(&mut world, (10.0, 10.0), true),
+            None,
+            "a press hides it"
+        );
         // The right button leaves the element `Hovered`, and still hides it (a context menu).
         tick(&mut world, (10.0, 10.0), false);
         tick(&mut world, (10.0, 10.0), false);
         assert!(tick(&mut world, (10.0, 10.0), false).is_some());
-        world.get_resource_mut::<Input>().unwrap().on_mouse_button_pressed(1);
+        world
+            .get_resource_mut::<Input>()
+            .unwrap()
+            .on_mouse_button_pressed(1);
         let mut s = Schedule::new();
         s.add_di_system(ui_tooltip_system.into_config());
         s.build();
         s.run(&mut world, 0.0);
-        assert_eq!(world.query::<&Tooltip>().get(id).unwrap().shown_at(), None, "right button");
-        world.get_resource_mut::<Input>().unwrap().on_mouse_button_released(1);
+        assert_eq!(
+            world.query::<&Tooltip>().get(id).unwrap().shown_at(),
+            None,
+            "right button"
+        );
+        world
+            .get_resource_mut::<Input>()
+            .unwrap()
+            .on_mouse_button_released(1);
         tick(&mut world, (10.0, 10.0), false);
         tick(&mut world, (10.0, 10.0), false);
-        world.query_mut::<&mut Tooltip>().get_mut(id).unwrap().text.clear();
-        assert_eq!(tick(&mut world, (10.0, 10.0), false), None, "empty says nothing");
+        world
+            .query_mut::<&mut Tooltip>()
+            .get_mut(id)
+            .unwrap()
+            .text
+            .clear();
+        assert_eq!(
+            tick(&mut world, (10.0, 10.0), false),
+            None,
+            "empty says nothing"
+        );
 
         // Focused by the keys, the pointer elsewhere: `Hovered`, but no tooltip.
         world.query_mut::<&mut Tooltip>().get_mut(id).unwrap().text = "Fidan".into();
-        world.insert_resource(UiNavigation { enabled: true, ..Default::default() });
-        world.get_resource_mut::<UiNavigation>().unwrap().focus(Some(id));
+        world.insert_resource(UiNavigation {
+            enabled: true,
+            ..Default::default()
+        });
+        world
+            .get_resource_mut::<UiNavigation>()
+            .unwrap()
+            .focus(Some(id));
         for _ in 0..5 {
             assert_eq!(tick(&mut world, (300.0, 300.0), false), None);
         }
-        assert_eq!(world.query::<&Interaction>().get(id), Some(&Interaction::Hovered));
+        assert_eq!(
+            world.query::<&Interaction>().get(id),
+            Some(&Interaction::Hovered)
+        );
     }
 
     /// Interaction then sliders, the order `register` schedules them in, with the mouse at `at`
     /// and `down` or not, and `key_name` just pressed.
-    fn slider_frame(world: &mut gizmo_core::World, at: (f32, f32), down: bool, key_name: Option<&str>) {
+    fn slider_frame(
+        world: &mut gizmo_core::World,
+        at: (f32, f32),
+        down: bool,
+        key_name: Option<&str>,
+    ) {
         use gizmo_core::system::{IntoSystemConfig, Schedule};
         {
             let mut input = world.get_resource_mut::<Input>().unwrap();
@@ -1273,7 +1633,10 @@ mod tests {
         s.build();
         s.run(world, 0.0);
         if let Some(k) = key_name {
-            world.get_resource_mut::<Input>().unwrap().on_key_released(key(k));
+            world
+                .get_resource_mut::<Input>()
+                .unwrap()
+                .on_key_released(key(k));
         }
     }
 
@@ -1283,18 +1646,28 @@ mod tests {
     fn dragging_a_slider_sets_its_value_from_the_pointer() {
         let mut world = gizmo_core::World::new();
         world.insert_resource(Input::new());
-        let s = world.spawn_bundle(crate::ButtonBundle { node: node((100.0, 0.0), (200.0, 30.0)), ..Default::default() });
+        let s = world.spawn_bundle(crate::ButtonBundle {
+            node: node((100.0, 0.0), (200.0, 30.0)),
+            ..Default::default()
+        });
         world.add_component(s, Slider::new(0.5));
         let get = |w: &gizmo_core::World| *w.query::<&Slider>().get(s).unwrap();
 
         slider_frame(&mut world, (150.0, 15.0), true, None);
         assert!((get(&world).value - 0.25).abs() < 1e-6 && get(&world).just_changed());
         slider_frame(&mut world, (900.0, 400.0), true, None);
-        assert_eq!(get(&world).value, 1.0, "captured off the track, and clamped");
+        assert_eq!(
+            get(&world).value,
+            1.0,
+            "captured off the track, and clamped"
+        );
         slider_frame(&mut world, (900.0, 400.0), true, None);
         assert!(!get(&world).just_changed(), "no move, no change");
         slider_frame(&mut world, (50.0, 400.0), false, None);
-        assert!(get(&world).just_released() && get(&world).value == 0.0, "the release position counts");
+        assert!(
+            get(&world).just_released() && get(&world).value == 0.0,
+            "the release position counts"
+        );
         slider_frame(&mut world, (250.0, 15.0), false, None);
         assert_eq!(get(&world).value, 0.0, "hovering is not dragging");
     }
@@ -1305,18 +1678,28 @@ mod tests {
     fn the_arrows_step_a_focused_slider_instead_of_moving_the_focus() {
         let (mut world, [top, mid, _]) = menu();
         world.add_component(world.live(mid).unwrap(), Slider::new(0.5).with_step(0.1));
-        world.get_resource_mut::<UiNavigation>().unwrap().focus(Some(mid));
+        world
+            .get_resource_mut::<UiNavigation>()
+            .unwrap()
+            .focus(Some(mid));
         let value = |w: &gizmo_core::World| w.query::<&Slider>().get(mid).unwrap().value;
         slider_frame(&mut world, (500.0, 500.0), false, Some("right"));
         assert!((value(&world) - 0.6).abs() < 1e-6);
-        assert_eq!(focused(&world), Some(mid), "right moved the focus off the slider");
+        assert_eq!(
+            focused(&world),
+            Some(mid),
+            "right moved the focus off the slider"
+        );
         slider_frame(&mut world, (500.0, 500.0), false, Some("left"));
         slider_frame(&mut world, (500.0, 500.0), false, Some("left"));
         assert!((value(&world) - 0.4).abs() < 1e-6);
         slider_frame(&mut world, (500.0, 500.0), false, Some("up"));
         assert_eq!(focused(&world), Some(top), "up still moves the focus");
         slider_frame(&mut world, (500.0, 500.0), false, Some("right"));
-        assert!((value(&world) - 0.4).abs() < 1e-6, "an unfocused slider took the key");
+        assert!(
+            (value(&world) - 0.4).abs() < 1e-6,
+            "an unfocused slider took the key"
+        );
     }
 
     /// **Two clicks on one button within half a second are a double click, on the second's frame
@@ -1347,12 +1730,18 @@ mod tests {
             assert!(!pressed, "a press is not a click");
             released
         };
-        assert!(!click(&mut world, 1.0 / 60.0), "one click is not a double click");
+        assert!(
+            !click(&mut world, 1.0 / 60.0),
+            "one click is not a double click"
+        );
         assert!(click(&mut world, 0.2), "a second one 0.2 s later is");
         assert!(!step(&mut world, false, 1.0 / 60.0), "on its frame only");
         assert!(!click(&mut world, 0.1), "a third quick one starts again");
         assert!(click(&mut world, 0.1), "and the fourth finishes the next");
-        assert!(!click(&mut world, 1.0), "a second later is a first click again");
+        assert!(
+            !click(&mut world, 1.0),
+            "a second later is a first click again"
+        );
         assert!(!click(&mut world, 0.6), "and 0.6 s after that, too");
     }
 
@@ -1376,7 +1765,10 @@ mod tests {
         step(&mut world, (50.0, 20.0), false);
         assert!(t(&world).on && t(&world).just_changed());
         step(&mut world, (50.0, 20.0), false);
-        assert!(t(&world).on && !t(&world).just_changed(), "one flip per click");
+        assert!(
+            t(&world).on && !t(&world).just_changed(),
+            "one flip per click"
+        );
         step(&mut world, (50.0, 20.0), true);
         step(&mut world, (50.0, 20.0), false);
         assert!(!t(&world).on, "the second click flips it back");
@@ -1395,11 +1787,18 @@ mod tests {
         let mut scroll = Scroll::default();
         scroll.fit(Vec2::new(0.0, 300.0)); // 400 px of content in a 100 px box
         let list = world.spawn_bundle((list_node, scroll));
-        let item = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 0.0), (100.0, 40.0)), ..Default::default() });
+        let item = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 0.0), (100.0, 40.0)),
+            ..Default::default()
+        });
         world.add_child(list, item);
 
         let (at, size) = scroll.thumb(&list_node).expect("it overflows");
-        assert_eq!((at, size), (Vec2::new(92.0, 0.0), Vec2::new(6.0, 25.0)), "a quarter of the track");
+        assert_eq!(
+            (at, size),
+            (Vec2::new(92.0, 0.0), Vec2::new(6.0, 25.0)),
+            "a quarter of the track"
+        );
 
         let run = |w: &mut gizmo_core::World, p: (f32, f32), down: bool| {
             frame(w, p, down);
@@ -1410,7 +1809,11 @@ mod tests {
         };
         let offset = |w: &gizmo_core::World| w.query::<&Scroll>().get(list).unwrap().offset.y;
         run(&mut world, (95.0, 10.0), true); // on the thumb, 10 px into it
-        assert_eq!(world.query::<&Interaction>().get(item), Some(&Interaction::None), "the press went to the item under the bar");
+        assert_eq!(
+            world.query::<&Interaction>().get(item),
+            Some(&Interaction::None),
+            "the press went to the item under the bar"
+        );
         run(&mut world, (300.0, 47.5), true); // thumb top to 37.5 of 75 travel, off the box
         assert!((offset(&world) - 150.0).abs() < 1e-3, "{}", offset(&world));
         run(&mut world, (95.0, 500.0), true);
@@ -1420,7 +1823,10 @@ mod tests {
         assert_eq!(offset(&world), 300.0, "released: moving does not scroll");
         // A press on the item itself, left of the strip, is the item's.
         run(&mut world, (50.0, 10.0), true);
-        assert_eq!(world.query::<&Interaction>().get(item), Some(&Interaction::Pressed));
+        assert_eq!(
+            world.query::<&Interaction>().get(item),
+            Some(&Interaction::Pressed)
+        );
     }
 
     /// A dropdown opens on a click, takes the pointer while open (the button under its list is
@@ -1431,27 +1837,45 @@ mod tests {
         use gizmo_core::system::{IntoSystemConfig, Schedule};
         let mut world = gizmo_core::World::new();
         world.insert_resource(Input::new());
-        world.insert_resource(UiNavigation { enabled: true, ..Default::default() });
-        let dd = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 0.0), (100.0, 30.0)), ..Default::default() });
+        world.insert_resource(UiNavigation {
+            enabled: true,
+            ..Default::default()
+        });
+        let dd = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 0.0), (100.0, 30.0)),
+            ..Default::default()
+        });
         world.add_component(dd, Dropdown::new(["Low", "Medium", "High"], 0));
-        let below = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 40.0), (100.0, 30.0)), ..Default::default() });
-        let run = |w: &mut gizmo_core::World, at: (f32, f32), down: bool, key_name: Option<&str>| {
-            {
-                let mut input = w.get_resource_mut::<Input>().unwrap();
-                input.begin_frame();
-                input.set_mouse_position(at.0, at.1);
-                if down { input.on_mouse_button_pressed(0) } else { input.on_mouse_button_released(0) }
-                if let Some(k) = key_name { input.on_key_pressed(key(k)) }
-            }
-            let mut s = Schedule::new();
-            s.add_di_system(ui_interaction_system.into_config().label("i"));
-            s.add_di_system(ui_dropdown_system.into_config().after("i"));
-            s.build();
-            s.run(w, 0.0);
-            if let Some(k) = key_name {
-                w.get_resource_mut::<Input>().unwrap().on_key_released(key(k));
-            }
-        };
+        let below = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 40.0), (100.0, 30.0)),
+            ..Default::default()
+        });
+        let run =
+            |w: &mut gizmo_core::World, at: (f32, f32), down: bool, key_name: Option<&str>| {
+                {
+                    let mut input = w.get_resource_mut::<Input>().unwrap();
+                    input.begin_frame();
+                    input.set_mouse_position(at.0, at.1);
+                    if down {
+                        input.on_mouse_button_pressed(0)
+                    } else {
+                        input.on_mouse_button_released(0)
+                    }
+                    if let Some(k) = key_name {
+                        input.on_key_pressed(key(k))
+                    }
+                }
+                let mut s = Schedule::new();
+                s.add_di_system(ui_interaction_system.into_config().label("i"));
+                s.add_di_system(ui_dropdown_system.into_config().after("i"));
+                s.build();
+                s.run(w, 0.0);
+                if let Some(k) = key_name {
+                    w.get_resource_mut::<Input>()
+                        .unwrap()
+                        .on_key_released(key(k));
+                }
+            };
         let get = |w: &gizmo_core::World| w.query::<&Dropdown>().get(dd).unwrap().clone();
 
         run(&mut world, (50.0, 15.0), true, None);
@@ -1459,12 +1883,24 @@ mod tests {
         assert!(get(&world).is_open(), "a click opens it");
         run(&mut world, (50.0, 45.0), false, None);
         assert_eq!(get(&world).hovered(), Some(0));
-        assert_eq!(world.query::<&Interaction>().get(below), Some(&Interaction::None), "the list let the pointer through");
+        assert_eq!(
+            world.query::<&Interaction>().get(below),
+            Some(&Interaction::None),
+            "the list let the pointer through"
+        );
         run(&mut world, (50.0, 75.0), true, None); // on "Medium", over nothing else... and on `below`'s edge row
         let d = get(&world);
-        assert!(!d.is_open() && d.selected == 1 && d.just_changed() && d.selected_option() == Some("Medium"));
+        assert!(
+            !d.is_open()
+                && d.selected == 1
+                && d.just_changed()
+                && d.selected_option() == Some("Medium")
+        );
         run(&mut world, (50.0, 75.0), false, None);
-        assert!(!world.query::<&Clicked>().get(below).unwrap().0, "picking an option clicked what was under it");
+        assert!(
+            !world.query::<&Clicked>().get(below).unwrap().0,
+            "picking an option clicked what was under it"
+        );
 
         // Open, then press elsewhere: closed, unchanged.
         run(&mut world, (50.0, 15.0), true, None);
@@ -1475,12 +1911,19 @@ mod tests {
         run(&mut world, (500.0, 500.0), false, None);
 
         // The keyboard steps it while focused, wrapping.
-        world.get_resource_mut::<UiNavigation>().unwrap().focus(Some(dd));
+        world
+            .get_resource_mut::<UiNavigation>()
+            .unwrap()
+            .focus(Some(dd));
         run(&mut world, (500.0, 500.0), false, Some("right"));
         assert_eq!(get(&world).selected, 2);
         run(&mut world, (500.0, 500.0), false, Some("right"));
         assert_eq!(get(&world).selected, 0, "wraps");
-        assert_eq!(world.get_resource::<UiNavigation>().unwrap().focused(), Some(dd), "→ moved the focus off it");
+        assert_eq!(
+            world.get_resource::<UiNavigation>().unwrap().focused(),
+            Some(dd),
+            "→ moved the focus off it"
+        );
     }
 
     /// A finger on a list: a tap still clicks the item; a drag past the slop scrolls the content
@@ -1497,7 +1940,10 @@ mod tests {
         let mut scroll = Scroll::default();
         scroll.fit(Vec2::new(0.0, 1000.0));
         let list = world.spawn_bundle((node((0.0, 0.0), (100.0, 200.0)), scroll));
-        let item = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, 0.0), (80.0, 40.0)), ..Default::default() });
+        let item = world.spawn_bundle(crate::ButtonBundle {
+            node: node((0.0, 0.0), (80.0, 40.0)),
+            ..Default::default()
+        });
         world.add_child(list, item);
         let step = |w: &mut gizmo_core::World, touch: Option<(TouchPhase, f32)>| {
             {
@@ -1507,7 +1953,9 @@ mod tests {
                     input.on_touch(1, phase, 40.0, y);
                 }
             }
-            w.get_resource_mut::<gizmo_core::time::Time>().unwrap().update(1.0 / 60.0);
+            w.get_resource_mut::<gizmo_core::time::Time>()
+                .unwrap()
+                .update(1.0 / 60.0);
             let mut s = Schedule::new();
             s.add_di_system(ui_scroll_system.into_config().label("s"));
             s.add_di_system(ui_interaction_system.into_config().after("s"));
@@ -1520,20 +1968,34 @@ mod tests {
         // A tap: down and up in place — the item is clicked, nothing scrolls.
         step(&mut world, Some((Started, 20.0)));
         step(&mut world, Some((Ended, 20.0)));
-        assert!(clicked(&world) && offset(&world) == 0.0, "a tap on a list item stopped being a tap");
+        assert!(
+            clicked(&world) && offset(&world) == 0.0,
+            "a tap on a list item stopped being a tap"
+        );
         step(&mut world, None);
 
         // A drag down that ends over the item: past the slop the content follows the finger, and
         // the release — over the item it started on — clicks nothing.
-        world.query_mut::<&mut Scroll>().get_mut(list).unwrap().offset.y = 500.0;
+        world
+            .query_mut::<&mut Scroll>()
+            .get_mut(list)
+            .unwrap()
+            .offset
+            .y = 500.0;
         step(&mut world, Some((Started, 5.0)));
         for y in [9.0, 16.0, 25.0, 35.0] {
             step(&mut world, Some((Moved, y)));
         }
         let dragged = offset(&world);
-        assert!(dragged <= 485.0, "the content did not follow the finger: {dragged}");
+        assert!(
+            dragged <= 485.0,
+            "the content did not follow the finger: {dragged}"
+        );
         step(&mut world, Some((Ended, 35.0)));
-        assert!(!clicked(&world), "a scroll ended by clicking the item it was let go over");
+        assert!(
+            !clicked(&world),
+            "a scroll ended by clicking the item it was let go over"
+        );
         // The fling: it keeps going the same way, slower and slower, then stops.
         step(&mut world, None);
         let a = offset(&world);
@@ -1542,9 +2004,15 @@ mod tests {
         }
         let b = offset(&world);
         step(&mut world, None);
-        assert!(a < dragged && b < a, "no slide after the release: {dragged} {a} {b}");
+        assert!(
+            a < dragged && b < a,
+            "no slide after the release: {dragged} {a} {b}"
+        );
         assert_eq!(offset(&world), b, "it never stopped");
-        assert!(b > 0.0, "it slid all the way to the edge — the fling does not slow down: {b}");
+        assert!(
+            b > 0.0,
+            "it slid all the way to the edge — the fling does not slow down: {b}"
+        );
 
         // The mouse dragging across the list does not scroll it.
         let before = offset(&world);
@@ -1553,7 +2021,11 @@ mod tests {
                 let mut input = world.get_resource_mut::<Input>().unwrap();
                 input.begin_frame();
                 input.set_mouse_position(40.0, y);
-                if down { input.on_mouse_button_pressed(0) } else { input.on_mouse_button_released(0) }
+                if down {
+                    input.on_mouse_button_pressed(0)
+                } else {
+                    input.on_mouse_button_released(0)
+                }
             }
             let mut s = Schedule::new();
             s.add_di_system(ui_scroll_system.into_config());
@@ -1583,7 +2055,9 @@ mod tests {
                     input.on_key_released(key("down"));
                 }
             }
-            w.get_resource_mut::<gizmo_core::time::Time>().unwrap().update(1.0 / 60.0);
+            w.get_resource_mut::<gizmo_core::time::Time>()
+                .unwrap()
+                .update(1.0 / 60.0);
             let mut s = Schedule::new();
             s.add_di_system(ui_interaction_system.into_config());
             s.build();
@@ -1604,10 +2078,17 @@ mod tests {
         frame_with(&mut world, false, false);
 
         // Two taps in consecutive frames.
-        world.get_resource_mut::<UiNavigation>().unwrap().focus(Some(top));
+        world
+            .get_resource_mut::<UiNavigation>()
+            .unwrap()
+            .focus(Some(top));
         frame_with(&mut world, true, false);
         frame_with(&mut world, true, false);
-        assert_eq!(focused(&world), Some(low), "the second quick tap was swallowed as a hold");
+        assert_eq!(
+            focused(&world),
+            Some(low),
+            "the second quick tap was swallowed as a hold"
+        );
     }
 
     /// Moving the focus with the keys onto an item scrolled out of sight scrolls the list to show
@@ -1618,14 +2099,20 @@ mod tests {
         use gizmo_core::system::{IntoSystemConfig, Schedule};
         let mut world = gizmo_core::World::new();
         world.insert_resource(Input::new());
-        world.insert_resource(UiNavigation { enabled: true, ..Default::default() });
+        world.insert_resource(UiNavigation {
+            enabled: true,
+            ..Default::default()
+        });
         let mut scroll = Scroll::default();
         scroll.fit(Vec2::new(0.0, 300.0));
         let list = world.spawn_bundle((node((0.0, 0.0), (100.0, 100.0)), scroll));
         // Laid out as if unscrolled: four 40 px items stacked at 0, 50, 100, 150.
         let items: Vec<Entity> = (0..4)
             .map(|i| {
-                let e = world.spawn_bundle(crate::ButtonBundle { node: node((0.0, i as f32 * 50.0), (100.0, 40.0)), ..Default::default() });
+                let e = world.spawn_bundle(crate::ButtonBundle {
+                    node: node((0.0, i as f32 * 50.0), (100.0, 40.0)),
+                    ..Default::default()
+                });
                 world.add_child(list, e);
                 e
             })
@@ -1638,13 +2125,25 @@ mod tests {
             s.build();
             s.run(w, 0.0);
         };
-        world.get_resource_mut::<UiNavigation>().unwrap().focus(Some(items[2]));
+        world
+            .get_resource_mut::<UiNavigation>()
+            .unwrap()
+            .focus(Some(items[2]));
         run(&mut world, Some("down")); // onto the item at 150..190, below the 0..100 box
         assert_eq!(focused(&world), Some(items[3]));
-        assert_eq!(offset(&world), 90.0, "its bottom (190) should meet the box's (100)");
+        assert_eq!(
+            offset(&world),
+            90.0,
+            "its bottom (190) should meet the box's (100)"
+        );
         // Scrolled now, the layout would have moved the items; move them as it would.
         for (i, id) in items.iter().enumerate() {
-            world.query_mut::<&mut Node>().get_mut(*id).unwrap().position.y = i as f32 * 50.0 - 90.0;
+            world
+                .query_mut::<&mut Node>()
+                .get_mut(*id)
+                .unwrap()
+                .position
+                .y = i as f32 * 50.0 - 90.0;
         }
         run(&mut world, Some("down")); // wraps to the first item, at -90, above the box
         assert_eq!(focused(&world), Some(items[0]));
@@ -1659,9 +2158,17 @@ mod tests {
     fn releasing_off_the_button_cancels_the_click() {
         let (mut world, b, _) = button_world();
         // Checked after EVERY frame: a click reported while dragging off is still a click.
-        for (at, down) in [((50.0, 20.0), true), ((150.0, 20.0), true), ((150.0, 20.0), false), ((150.0, 20.0), false)] {
+        for (at, down) in [
+            ((50.0, 20.0), true),
+            ((150.0, 20.0), true),
+            ((150.0, 20.0), false),
+            ((150.0, 20.0), false),
+        ] {
             frame(&mut world, at, down);
-            assert!(!clicked(&world, b), "clicked at {at:?}, button down = {down}");
+            assert!(
+                !clicked(&world, b),
+                "clicked at {at:?}, button down = {down}"
+            );
         }
     }
 
@@ -1673,7 +2180,10 @@ mod tests {
         let b = node((100.0, 0.0), (100.0, 50.0));
 
         let point = (100.0, 25.0);
-        assert!(!point_in_node(point, &a), "left node must not claim the shared right edge");
+        assert!(
+            !point_in_node(point, &a),
+            "left node must not claim the shared right edge"
+        );
         assert!(point_in_node(point, &b), "right node owns its left edge");
     }
 
@@ -1745,11 +2255,26 @@ mod tests {
             for j in 0..20 {
                 let p = (i as f32, j as f32);
                 let hits = cells.iter().filter(|c| point_in_node(p, c)).count();
-                assert_eq!(hits, 1, "point {p:?} must land in exactly one cell (got {hits})");
+                assert_eq!(
+                    hits, 1,
+                    "point {p:?} must land in exactly one cell (got {hits})"
+                );
             }
         }
         // Points just past the far edges belong to no cell (upper bound exclusive).
-        assert_eq!(cells.iter().filter(|c| point_in_node((20.0, 5.0), c)).count(), 0);
-        assert_eq!(cells.iter().filter(|c| point_in_node((5.0, 20.0), c)).count(), 0);
+        assert_eq!(
+            cells
+                .iter()
+                .filter(|c| point_in_node((20.0, 5.0), c))
+                .count(),
+            0
+        );
+        assert_eq!(
+            cells
+                .iter()
+                .filter(|c| point_in_node((5.0, 20.0), c))
+                .count(),
+            0
+        );
     }
 }

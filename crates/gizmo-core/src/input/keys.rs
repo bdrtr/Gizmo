@@ -24,72 +24,72 @@
 ///
 /// Lower-case, ASCII. Sorted by nothing in particular — look up with [`code_from_name`].
 pub const NAMED_KEYS: &[(&str, u32)] = &[
-    ("a", 19), // KeyCode::KeyA
-    ("b", 20), // KeyCode::KeyB
-    ("c", 21), // KeyCode::KeyC
-    ("d", 22), // KeyCode::KeyD
-    ("e", 23), // KeyCode::KeyE
-    ("f", 24), // KeyCode::KeyF
-    ("g", 25), // KeyCode::KeyG
-    ("h", 26), // KeyCode::KeyH
-    ("i", 27), // KeyCode::KeyI
-    ("j", 28), // KeyCode::KeyJ
-    ("k", 29), // KeyCode::KeyK
-    ("l", 30), // KeyCode::KeyL
-    ("m", 31), // KeyCode::KeyM
-    ("n", 32), // KeyCode::KeyN
-    ("o", 33), // KeyCode::KeyO
-    ("p", 34), // KeyCode::KeyP
-    ("q", 35), // KeyCode::KeyQ
-    ("r", 36), // KeyCode::KeyR
-    ("s", 37), // KeyCode::KeyS
-    ("t", 38), // KeyCode::KeyT
-    ("u", 39), // KeyCode::KeyU
-    ("v", 40), // KeyCode::KeyV
-    ("w", 41), // KeyCode::KeyW
-    ("x", 42), // KeyCode::KeyX
-    ("y", 43), // KeyCode::KeyY
-    ("z", 44), // KeyCode::KeyZ
-    ("0", 5), // KeyCode::Digit0
-    ("1", 6), // KeyCode::Digit1
-    ("2", 7), // KeyCode::Digit2
-    ("3", 8), // KeyCode::Digit3
-    ("4", 9), // KeyCode::Digit4
-    ("5", 10), // KeyCode::Digit5
-    ("6", 11), // KeyCode::Digit6
-    ("7", 12), // KeyCode::Digit7
-    ("8", 13), // KeyCode::Digit8
-    ("9", 14), // KeyCode::Digit9
-    ("space", 62), // KeyCode::Space
-    ("tab", 63), // KeyCode::Tab
-    ("escape", 114), // KeyCode::Escape
-    ("enter", 57), // KeyCode::Enter
+    ("a", 19),         // KeyCode::KeyA
+    ("b", 20),         // KeyCode::KeyB
+    ("c", 21),         // KeyCode::KeyC
+    ("d", 22),         // KeyCode::KeyD
+    ("e", 23),         // KeyCode::KeyE
+    ("f", 24),         // KeyCode::KeyF
+    ("g", 25),         // KeyCode::KeyG
+    ("h", 26),         // KeyCode::KeyH
+    ("i", 27),         // KeyCode::KeyI
+    ("j", 28),         // KeyCode::KeyJ
+    ("k", 29),         // KeyCode::KeyK
+    ("l", 30),         // KeyCode::KeyL
+    ("m", 31),         // KeyCode::KeyM
+    ("n", 32),         // KeyCode::KeyN
+    ("o", 33),         // KeyCode::KeyO
+    ("p", 34),         // KeyCode::KeyP
+    ("q", 35),         // KeyCode::KeyQ
+    ("r", 36),         // KeyCode::KeyR
+    ("s", 37),         // KeyCode::KeyS
+    ("t", 38),         // KeyCode::KeyT
+    ("u", 39),         // KeyCode::KeyU
+    ("v", 40),         // KeyCode::KeyV
+    ("w", 41),         // KeyCode::KeyW
+    ("x", 42),         // KeyCode::KeyX
+    ("y", 43),         // KeyCode::KeyY
+    ("z", 44),         // KeyCode::KeyZ
+    ("0", 5),          // KeyCode::Digit0
+    ("1", 6),          // KeyCode::Digit1
+    ("2", 7),          // KeyCode::Digit2
+    ("3", 8),          // KeyCode::Digit3
+    ("4", 9),          // KeyCode::Digit4
+    ("5", 10),         // KeyCode::Digit5
+    ("6", 11),         // KeyCode::Digit6
+    ("7", 12),         // KeyCode::Digit7
+    ("8", 13),         // KeyCode::Digit8
+    ("9", 14),         // KeyCode::Digit9
+    ("space", 62),     // KeyCode::Space
+    ("tab", 63),       // KeyCode::Tab
+    ("escape", 114),   // KeyCode::Escape
+    ("enter", 57),     // KeyCode::Enter
     ("backspace", 52), // KeyCode::Backspace
-    ("delete", 72), // KeyCode::Delete
-    ("home", 75), // KeyCode::Home
-    ("end", 73), // KeyCode::End
-    ("lshift", 60), // KeyCode::ShiftLeft
-    ("rshift", 61), // KeyCode::ShiftRight
-    ("lctrl", 55), // KeyCode::ControlLeft
-    ("rctrl", 56), // KeyCode::ControlRight
-    ("lalt", 50), // KeyCode::AltLeft
-    ("ralt", 51), // KeyCode::AltRight
-    ("up", 82), // KeyCode::ArrowUp
-    ("down", 79), // KeyCode::ArrowDown
-    ("left", 80), // KeyCode::ArrowLeft
-    ("right", 81), // KeyCode::ArrowRight
-    ("f1", 159), // KeyCode::F1
-    ("f2", 160), // KeyCode::F2
-    ("f3", 161), // KeyCode::F3
-    ("f4", 162), // KeyCode::F4
-    ("f5", 163), // KeyCode::F5
-    ("f6", 164), // KeyCode::F6
-    ("f7", 165), // KeyCode::F7
-    ("f8", 166), // KeyCode::F8
-    ("f9", 167), // KeyCode::F9
-    ("f10", 168), // KeyCode::F10
-    ("f11", 169), // KeyCode::F11
-    ("f12", 170), // KeyCode::F12
+    ("delete", 72),    // KeyCode::Delete
+    ("home", 75),      // KeyCode::Home
+    ("end", 73),       // KeyCode::End
+    ("lshift", 60),    // KeyCode::ShiftLeft
+    ("rshift", 61),    // KeyCode::ShiftRight
+    ("lctrl", 55),     // KeyCode::ControlLeft
+    ("rctrl", 56),     // KeyCode::ControlRight
+    ("lalt", 50),      // KeyCode::AltLeft
+    ("ralt", 51),      // KeyCode::AltRight
+    ("up", 82),        // KeyCode::ArrowUp
+    ("down", 79),      // KeyCode::ArrowDown
+    ("left", 80),      // KeyCode::ArrowLeft
+    ("right", 81),     // KeyCode::ArrowRight
+    ("f1", 159),       // KeyCode::F1
+    ("f2", 160),       // KeyCode::F2
+    ("f3", 161),       // KeyCode::F3
+    ("f4", 162),       // KeyCode::F4
+    ("f5", 163),       // KeyCode::F5
+    ("f6", 164),       // KeyCode::F6
+    ("f7", 165),       // KeyCode::F7
+    ("f8", 166),       // KeyCode::F8
+    ("f9", 167),       // KeyCode::F9
+    ("f10", 168),      // KeyCode::F10
+    ("f11", 169),      // KeyCode::F11
+    ("f12", 170),      // KeyCode::F12
     // A strategy game's "next idle worker" (Sovereignty, 2026-11-29).
     ("period", 46), // KeyCode::Period
 ];
@@ -116,7 +116,11 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for (name, _) in NAMED_KEYS {
             assert!(seen.insert(*name), "`{name}` is listed twice");
-            assert_eq!(*name, name.to_ascii_lowercase(), "`{name}` must be lower-case");
+            assert_eq!(
+                *name,
+                name.to_ascii_lowercase(),
+                "`{name}` must be lower-case"
+            );
         }
     }
 

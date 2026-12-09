@@ -7,5 +7,7 @@ fn main() {
     if std::env::args().any(|a| a == "--test") {
         gizmo::simple::run_self_test(games::pinbol::self_test);
     }
-    games::pinbol::app().run().expect("uygulama çalıştırılamadı");
+    games::pinbol::app()
+        .run()
+        .expect("uygulama çalıştırılamadı");
 }

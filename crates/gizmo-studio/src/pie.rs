@@ -56,14 +56,17 @@ pub struct GameSetupPending;
 
 /// The resource types a play session starts afresh rather than borrowing from the edited world.
 fn starts_afresh(type_id: TypeId) -> bool {
-    type_id == TypeId::of::<gizmo::physics::world::PhysicsWorld>() || type_id == TypeId::of::<gizmo::scripting::ScriptEngine>()
+    type_id == TypeId::of::<gizmo::physics::world::PhysicsWorld>()
+        || type_id == TypeId::of::<gizmo::scripting::ScriptEngine>()
 }
 
 /// The play world's physics: a new world with the edited one's gravity and substep rate, or Earth's
 /// gravity at the default rate when the edited world has none. The rate is chosen when a world is
 /// built, so it is copied here or lost: ▶ used to play every game at the default 240 Hz whatever the
 /// game's own world ran at, which is not what its export runs.
-fn play_physics(edited: Option<&gizmo::physics::world::PhysicsWorld>) -> gizmo::physics::world::PhysicsWorld {
+fn play_physics(
+    edited: Option<&gizmo::physics::world::PhysicsWorld>,
+) -> gizmo::physics::world::PhysicsWorld {
     use gizmo::physics::world::PhysicsWorld;
     let Some(edited) = edited else {
         return PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0));
@@ -84,13 +87,21 @@ fn play_physics(edited: Option<&gizmo::physics::world::PhysicsWorld>) -> gizmo::
 pub fn start_play(world: &mut World, state: &mut StudioState) {
     let registry = gizmo::scene_registry_for(world);
     let protected = crate::render::collect_protected_ids(world, state.editor_camera);
-    let scene_entities: Vec<Entity> = world.iter_alive_entities().into_iter().filter(|e| !protected.contains(e)).collect();
+    let scene_entities: Vec<Entity> = world
+        .iter_alive_entities()
+        .into_iter()
+        .filter(|e| !protected.contains(e))
+        .collect();
     let scene = gizmo::scene::SceneData::of_entities(world, scene_entities, &registry);
 
     let mut play = World::new();
     let ids = scene.instantiate(&mut play, &registry);
     let moved = world.move_resources_to(&mut play, |t| !starts_afresh(t));
-    play.insert_resource(play_physics(world.get_resource::<gizmo::physics::world::PhysicsWorld>().as_deref()));
+    play.insert_resource(play_physics(
+        world
+            .get_resource::<gizmo::physics::world::PhysicsWorld>()
+            .as_deref(),
+    ));
     if let Ok(engine) = gizmo::scripting::ScriptEngine::new() {
         play.insert_resource(engine);
     }
@@ -99,9 +110,14 @@ pub fn start_play(world: &mut World, state: &mut StudioState) {
     if let Some(grid) = find_named(world, "Editor Grid") {
         copy_furniture(world, &mut play, grid);
     }
-    let game_camera = ids.get(&state.game_camera.id()).copied().unwrap_or(state.game_camera);
+    let game_camera = ids
+        .get(&state.game_camera.id())
+        .copied()
+        .unwrap_or(state.game_camera);
 
-    let kept = play.get_resource_mut::<EditorState>().map(|mut ed| ed.enter_play());
+    let kept = play
+        .get_resource_mut::<EditorState>()
+        .map(|mut ed| ed.enter_play());
     if state.game.is_some() {
         play.insert_resource(GameSetupPending);
     }
@@ -120,10 +136,14 @@ pub fn start_play(world: &mut World, state: &mut StudioState) {
 
 /// ⏹ — puts the edited world back as ▶ left it and drops the play world. See the [module](self).
 pub fn stop_play(world: &mut World, state: &mut StudioState) {
-    let Some(mut session) = state.session.take() else { return };
+    let Some(mut session) = state.session.take() else {
+        return;
+    };
     world.move_resources_to(&mut session.edited, |t| session.moved.contains(&t));
     std::mem::swap(world, &mut session.edited);
-    if let (Some(kept), Some(mut ed)) = (session.kept.take(), world.get_resource_mut::<EditorState>()) {
+    if let (Some(kept), Some(mut ed)) =
+        (session.kept.take(), world.get_resource_mut::<EditorState>())
+    {
         ed.leave_play(kept);
     }
     state.editor_camera = session.editor_camera;
@@ -140,14 +160,19 @@ pub fn game_camera(world: &World, editor_camera: Entity) -> Option<Entity> {
     let targets = world.query::<&CameraTarget>();
     cameras
         .iter()
-        .find(|(e, c)| *e != editor_camera && c.primary && c.viewport.is_none() && targets.get(*e).is_none())
+        .find(|(e, c)| {
+            *e != editor_camera && c.primary && c.viewport.is_none() && targets.get(*e).is_none()
+        })
         .map(|(e, _)| e)
 }
 
 /// The first entity called `name`.
 fn find_named(world: &World, name: &str) -> Option<Entity> {
     let names = world.query::<&EntityName>();
-    world.iter_alive_entities().into_iter().find(|e| names.get(*e).is_some_and(|n| n.0 == name))
+    world
+        .iter_alive_entities()
+        .into_iter()
+        .find(|e| names.get(*e).is_some_and(|n| n.0 == name))
 }
 
 /// Copies a piece of the editor's furniture (its camera, its grid) into the play world: the
@@ -208,7 +233,9 @@ mod tests {
     fn stop_returns_to_the_edited_world_untouched() {
         let mut world = World::new();
         world.insert_resource(EditorState::new());
-        world.insert_resource(gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -3.0, 0.0)));
+        world.insert_resource(
+            gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -3.0, 0.0)),
+        );
         world.insert_resource(String::from("the host's"));
         let crates: Vec<Entity> = (0..3)
             .map(|i| {
@@ -231,14 +258,38 @@ mod tests {
         assert!(state.session.is_some());
         let names = |w: &World| {
             let q = w.query::<&EntityName>();
-            let mut v: Vec<String> = w.iter_alive_entities().into_iter().filter_map(|e| q.get(e).map(|n| n.0.clone())).collect();
+            let mut v: Vec<String> = w
+                .iter_alive_entities()
+                .into_iter()
+                .filter_map(|e| q.get(e).map(|n| n.0.clone()))
+                .collect();
             v.sort();
             v
         };
-        assert_eq!(names(&world), vec!["Crate 0", "Crate 1", "Crate 2", "Editor Camera"], "the scene, and a copy of the editor's camera");
-        assert_eq!(world.get_resource::<String>().map(|s| s.clone()).as_deref(), Some("the host's"), "the host's resources came along");
-        assert!(world.get_resource::<EditorState>().is_some_and(|ed| ed.selection.entities.is_empty()), "nothing selected in the play world");
-        assert_eq!(world.get::<EntityName>(state.game_camera).map(|n| n.0.clone()).as_deref(), Some("Crate 0"), "the game camera is its copy there");
+        assert_eq!(
+            names(&world),
+            vec!["Crate 0", "Crate 1", "Crate 2", "Editor Camera"],
+            "the scene, and a copy of the editor's camera"
+        );
+        assert_eq!(
+            world.get_resource::<String>().map(|s| s.clone()).as_deref(),
+            Some("the host's"),
+            "the host's resources came along"
+        );
+        assert!(
+            world
+                .get_resource::<EditorState>()
+                .is_some_and(|ed| ed.selection.entities.is_empty()),
+            "nothing selected in the play world"
+        );
+        assert_eq!(
+            world
+                .get::<EntityName>(state.game_camera)
+                .map(|n| n.0.clone())
+                .as_deref(),
+            Some("Crate 0"),
+            "the game camera is its copy there"
+        );
 
         // Under ▶: everything goes, other things come, the gravity turns.
         for e in world.iter_alive_entities() {
@@ -254,19 +305,39 @@ mod tests {
 
         stop_play(&mut world, &mut state);
         assert!(state.session.is_none());
-        assert_eq!((state.editor_camera, state.game_camera), (editor_camera, crates[0]));
+        assert_eq!(
+            (state.editor_camera, state.game_camera),
+            (editor_camera, crates[0])
+        );
         for (i, e) in crates.iter().enumerate() {
-            assert_eq!(world.get::<EntityName>(*e).map(|n| n.0.clone()), Some(format!("Crate {i}")), "the same id, the same crate");
-            assert_eq!(world.get::<Transform>(*e).map(|t| t.position.x), Some(i as f32));
+            assert_eq!(
+                world.get::<EntityName>(*e).map(|n| n.0.clone()),
+                Some(format!("Crate {i}")),
+                "the same id, the same crate"
+            );
+            assert_eq!(
+                world.get::<Transform>(*e).map(|t| t.position.x),
+                Some(i as f32)
+            );
         }
         assert_eq!(names(&world).len(), 4, "no debris");
         assert_eq!(
-            world.get_resource::<gizmo::physics::world::PhysicsWorld>().map(|p| p.integrator.gravity),
+            world
+                .get_resource::<gizmo::physics::world::PhysicsWorld>()
+                .map(|p| p.integrator.gravity),
             Some(Vec3::new(0.0, -3.0, 0.0)),
             "the edited world's own physics, untouched"
         );
-        assert_eq!(world.get_resource::<String>().map(|s| s.clone()).as_deref(), Some("the host's"));
-        assert!(world.get_resource::<EditorState>().is_some_and(|ed| ed.selection.primary == Some(crates[1])), "the selection is back");
+        assert_eq!(
+            world.get_resource::<String>().map(|s| s.clone()).as_deref(),
+            Some("the host's")
+        );
+        assert!(
+            world
+                .get_resource::<EditorState>()
+                .is_some_and(|ed| ed.selection.primary == Some(crates[1])),
+            "the selection is back"
+        );
     }
 
     /// **▶ plays at the edited world's substep rate.** The play world is built afresh, and it was
@@ -279,17 +350,32 @@ mod tests {
         for hz in [60, 120, 240] {
             let mut world = World::new();
             world.insert_resource(EditorState::new());
-            let edited = PhysicsWorld::new().with_gravity(Vec3::new(0.0, -3.0, 0.0)).with_substep_rate(hz).expect("a rate a world accepts");
+            let edited = PhysicsWorld::new()
+                .with_gravity(Vec3::new(0.0, -3.0, 0.0))
+                .with_substep_rate(hz)
+                .expect("a rate a world accepts");
             world.insert_resource(edited);
             let editor_camera = world.spawn();
             world.add_component(editor_camera, EntityName("Editor Camera".into()));
             let mut state = studio_state(editor_camera, editor_camera);
 
             start_play(&mut world, &mut state);
-            let play = world.get_resource::<PhysicsWorld>().map(|p| (p.substep_rate(), p.integrator.gravity));
-            assert_eq!(play, Some((hz, Vec3::new(0.0, -3.0, 0.0))), "the play world at {hz} Hz");
+            let play = world
+                .get_resource::<PhysicsWorld>()
+                .map(|p| (p.substep_rate(), p.integrator.gravity));
+            assert_eq!(
+                play,
+                Some((hz, Vec3::new(0.0, -3.0, 0.0))),
+                "the play world at {hz} Hz"
+            );
             stop_play(&mut world, &mut state);
-            assert_eq!(world.get_resource::<PhysicsWorld>().map(|p| p.substep_rate()), Some(hz), "the edited world back at its rate");
+            assert_eq!(
+                world
+                    .get_resource::<PhysicsWorld>()
+                    .map(|p| p.substep_rate()),
+                Some(hz),
+                "the edited world back at its rate"
+            );
         }
     }
 }

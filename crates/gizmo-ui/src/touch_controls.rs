@@ -53,7 +53,14 @@ impl VirtualStick {
     /// A stick at rest, `radius` pixels for a full push.
     #[must_use]
     pub fn new(radius: f32) -> Self {
-        Self { radius: radius.max(1.0), knob: Vec4::new(1.0, 1.0, 1.0, 0.6), value: Vec2::ZERO, finger: None, centre: Vec2::ZERO, laid_out: false }
+        Self {
+            radius: radius.max(1.0),
+            knob: Vec4::new(1.0, 1.0, 1.0, 0.6),
+            value: Vec2::ZERO,
+            finger: None,
+            centre: Vec2::ZERO,
+            laid_out: false,
+        }
     }
 
     /// Where it points: `-1..=1` on each axis, inside the unit circle, `y` up. Zero when no finger
@@ -131,7 +138,14 @@ fn pointers(input: &Input) -> Vec<Pointer> {
     if !touches.is_empty() {
         return touches
             .iter()
-            .map(|t| (t.id, Vec2::new(t.position.0, t.position.1), t.just_started, t.just_ended))
+            .map(|t| {
+                (
+                    t.id,
+                    Vec2::new(t.position.0, t.position.1),
+                    t.just_started,
+                    t.just_ended,
+                )
+            })
             .collect();
     }
     let (x, y) = input.mouse_position();
@@ -139,7 +153,12 @@ fn pointers(input: &Input) -> Vec<Pointer> {
     if !down {
         return Vec::new();
     }
-    vec![(MOUSE, Vec2::new(x, y), input.is_mouse_button_just_pressed(0), input.is_mouse_button_just_released(0))]
+    vec![(
+        MOUSE,
+        Vec2::new(x, y),
+        input.is_mouse_button_just_pressed(0),
+        input.is_mouse_button_just_released(0),
+    )]
 }
 
 /// Layout has given it somewhere to be touched.
@@ -148,7 +167,10 @@ fn has_box(node: &Node) -> bool {
 }
 
 fn inside(p: Vec2, node: &Node) -> bool {
-    p.x >= node.position.x && p.y >= node.position.y && p.x < node.position.x + node.size.x && p.y < node.position.y + node.size.y
+    p.x >= node.position.x
+        && p.y >= node.position.y
+        && p.x < node.position.x + node.size.x
+        && p.y < node.position.y + node.size.y
 }
 
 /// Advances every [`VirtualStick`] and [`VirtualButton`] from this frame's fingers (or mouse).
@@ -196,8 +218,9 @@ pub fn touch_controls_system(
         }
         let fresh = !next.laid_out;
         if next.finger.is_none() {
-            if let Some(&(id, p, _, _)) =
-                pointers.iter().find(|p| (p.2 || fresh) && !p.3 && !claimed.contains(&p.0) && inside(p.1, node))
+            if let Some(&(id, p, _, _)) = pointers
+                .iter()
+                .find(|p| (p.2 || fresh) && !p.3 && !claimed.contains(&p.0) && inside(p.1, node))
             {
                 next.finger = Some(id);
                 next.centre = p;
@@ -225,8 +248,9 @@ pub fn touch_controls_system(
         if next.finger.is_none() {
             // A finger lifting over a control that has just appeared is not a tap on it: it did
             // not come down there, and it is not staying.
-            if let Some(&(id, _, _, lifted)) =
-                pointers.iter().find(|p| (p.2 || (fresh && !p.3)) && !claimed.contains(&p.0) && inside(p.1, node))
+            if let Some(&(id, _, _, lifted)) = pointers
+                .iter()
+                .find(|p| (p.2 || (fresh && !p.3)) && !claimed.contains(&p.0) && inside(p.1, node))
             {
                 // A tap inside one frame is a press and a release, both reported.
                 next.just_pressed = true;
@@ -247,13 +271,18 @@ pub fn touch_controls_system(
 
 #[cfg(test)]
 mod tests {
-    use gizmo_core::Entity;
     use super::*;
     use gizmo_core::input::TouchPhase::*;
     use gizmo_core::system::{IntoSystemConfig, Schedule};
+    use gizmo_core::Entity;
 
     fn node(x: f32, y: f32, w: f32, h: f32) -> Node {
-        Node { position: Vec2::new(x, y), size: Vec2::new(w, h), visible: true, ..Default::default() }
+        Node {
+            position: Vec2::new(x, y),
+            size: Vec2::new(w, h),
+            visible: true,
+            ..Default::default()
+        }
     }
 
     fn run(world: &mut gizmo_core::World) {
@@ -264,8 +293,17 @@ mod tests {
         world.get_resource_mut::<Input>().unwrap().begin_frame();
     }
 
-    fn touch(world: &mut gizmo_core::World, id: u64, phase: gizmo_core::input::TouchPhase, x: f32, y: f32) {
-        world.get_resource_mut::<Input>().unwrap().on_touch(id, phase, x, y);
+    fn touch(
+        world: &mut gizmo_core::World,
+        id: u64,
+        phase: gizmo_core::input::TouchPhase,
+        x: f32,
+        y: f32,
+    ) {
+        world
+            .get_resource_mut::<Input>()
+            .unwrap()
+            .on_touch(id, phase, x, y);
     }
 
     fn pad() -> (gizmo_core::World, Entity, Entity) {
@@ -286,7 +324,10 @@ mod tests {
 
         touch(&mut world, 1, Started, 100.0, 500.0);
         run(&mut world);
-        assert!(s(&world).is_held() && s(&world).value() == Vec2::ZERO, "a finger landing is not a push");
+        assert!(
+            s(&world).is_held() && s(&world).value() == Vec2::ZERO,
+            "a finger landing is not a push"
+        );
         touch(&mut world, 1, Moved, 125.0, 500.0);
         touch(&mut world, 2, Started, 700.0, 500.0);
         run(&mut world);
@@ -295,12 +336,19 @@ mod tests {
         touch(&mut world, 1, Moved, 100.0, 300.0); // up and out of its box
         touch(&mut world, 2, Moved, 900.0, 900.0);
         run(&mut world);
-        assert!((s(&world).value() - Vec2::new(0.0, 1.0)).length() < 1e-5, "y is up, and clamped: {:?}", s(&world).value());
+        assert!(
+            (s(&world).value() - Vec2::new(0.0, 1.0)).length() < 1e-5,
+            "y is up, and clamped: {:?}",
+            s(&world).value()
+        );
         assert!(b(&world).is_pressed() && !b(&world).just_pressed());
         touch(&mut world, 2, Ended, 900.0, 900.0);
         run(&mut world);
         assert!(b(&world).just_released() && !b(&world).is_pressed());
-        assert!(s(&world).is_held(), "the button's finger lifting let go of the stick");
+        assert!(
+            s(&world).is_held(),
+            "the button's finger lifting let go of the stick"
+        );
         touch(&mut world, 1, Ended, 100.0, 300.0);
         run(&mut world);
         assert!(!s(&world).is_held() && s(&world).value() == Vec2::ZERO);
@@ -319,7 +367,10 @@ mod tests {
         run(&mut world);
         touch(&mut world, 1, Moved, 700.0, 500.0);
         run(&mut world);
-        assert!(!b(&world).is_pressed(), "the stick's finger slid onto the button and pressed it");
+        assert!(
+            !b(&world).is_pressed(),
+            "the stick's finger slid onto the button and pressed it"
+        );
         touch(&mut world, 9, Started, 700.0, 500.0);
         touch(&mut world, 9, Ended, 700.0, 500.0);
         run(&mut world);
@@ -343,15 +394,28 @@ mod tests {
         run(&mut world);
         let s = |w: &gizmo_core::World| *w.query::<&VirtualStick>().get(stick).unwrap();
         let b = |w: &gizmo_core::World| *w.query::<&VirtualButton>().get(fire).unwrap();
-        assert!(!s(&world).is_held() && !b(&world).is_pressed(), "claimed with no box to be inside");
+        assert!(
+            !s(&world).is_held() && !b(&world).is_pressed(),
+            "claimed with no box to be inside"
+        );
         // Layout places them; both fingers are still down.
         *world.query_mut::<&mut Node>().get_mut(stick).unwrap() = node(0.0, 400.0, 200.0, 200.0);
         *world.query_mut::<&mut Node>().get_mut(fire).unwrap() = node(600.0, 400.0, 200.0, 200.0);
         touch(&mut world, 1, Moved, 120.0, 500.0);
         run(&mut world);
-        assert!(s(&world).is_held(), "the stick made under a finger did not take it");
-        assert_eq!(s(&world).centre(), Vec2::new(120.0, 500.0), "centred where the finger is, not a push");
-        assert!(b(&world).is_pressed() && b(&world).just_pressed(), "the button made under a finger did not take it");
+        assert!(
+            s(&world).is_held(),
+            "the stick made under a finger did not take it"
+        );
+        assert_eq!(
+            s(&world).centre(),
+            Vec2::new(120.0, 500.0),
+            "centred where the finger is, not a push"
+        );
+        assert!(
+            b(&world).is_pressed() && b(&world).just_pressed(),
+            "the button made under a finger did not take it"
+        );
         touch(&mut world, 1, Moved, 145.0, 500.0);
         run(&mut world);
         assert_eq!(s(&world).value(), Vec2::new(0.5, 0.0));
@@ -362,7 +426,10 @@ mod tests {
         run(&mut world);
         touch(&mut world, 3, Moved, 700.0, 500.0);
         run(&mut world);
-        assert!(!b(&world).is_pressed(), "a finger sliding onto a settled button pressed it");
+        assert!(
+            !b(&world).is_pressed(),
+            "a finger sliding onto a settled button pressed it"
+        );
     }
 
     /// A full push is the same distance for a thumb on any screen: fingers arrive in frame pixels,
@@ -370,12 +437,17 @@ mod tests {
     #[test]
     fn a_full_push_is_the_radius_in_logical_pixels() {
         let (mut world, stick, _) = pad();
-        world.insert_resource(gizmo_core::window::DisplayScale::from_window(800.0, 400.0, 1.0));
+        world.insert_resource(gizmo_core::window::DisplayScale::from_window(
+            800.0, 400.0, 1.0,
+        ));
         touch(&mut world, 1, Started, 100.0, 500.0);
         run(&mut world);
         touch(&mut world, 1, Moved, 150.0, 500.0); // 50 frame pixels: half of 50 logical at density 2
         run(&mut world);
-        assert_eq!(world.query::<&VirtualStick>().get(stick).unwrap().value(), Vec2::new(0.5, 0.0));
+        assert_eq!(
+            world.query::<&VirtualStick>().get(stick).unwrap().value(),
+            Vec2::new(0.5, 0.0)
+        );
     }
 
     /// A finger lifting over a control on its first frame is no tap.
@@ -402,10 +474,19 @@ mod tests {
             input.on_mouse_button_pressed(0);
         }
         run(&mut world);
-        world.get_resource_mut::<Input>().unwrap().on_mouse_moved(100.0, 550.0);
+        world
+            .get_resource_mut::<Input>()
+            .unwrap()
+            .on_mouse_moved(100.0, 550.0);
         run(&mut world);
-        assert_eq!(world.query::<&VirtualStick>().get(stick).unwrap().value(), Vec2::new(0.0, -1.0));
-        world.get_resource_mut::<Input>().unwrap().on_mouse_button_released(0);
+        assert_eq!(
+            world.query::<&VirtualStick>().get(stick).unwrap().value(),
+            Vec2::new(0.0, -1.0)
+        );
+        world
+            .get_resource_mut::<Input>()
+            .unwrap()
+            .on_mouse_button_released(0);
         run(&mut world);
         assert!(!world.query::<&VirtualStick>().get(stick).unwrap().is_held());
     }

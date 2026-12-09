@@ -10,42 +10,41 @@ use std::sync::Arc;
 /// Registers the AI API functions with Lua.
 pub fn register_ai_api(lua: &Lua, command_queue: Arc<CommandQueue>) -> Result<(), LuaError> {
     crate::api_table::register_protected(lua, "ai", |ai_table| {
+        // === SET TARGET ===
+        {
+            let cq = command_queue.clone();
+            ai_table.set(
+                "set_target",
+                lua.create_function(move |_, (id, x, y, z): (u32, f32, f32, f32)| {
+                    cq.push(ScriptCommand::SetAiTarget(id, Vec3::new(x, y, z)));
+                    Ok(())
+                })?,
+            )?;
+        }
 
-    // === SET TARGET ===
-    {
-        let cq = command_queue.clone();
-        ai_table.set(
-            "set_target",
-            lua.create_function(move |_, (id, x, y, z): (u32, f32, f32, f32)| {
-                cq.push(ScriptCommand::SetAiTarget(id, Vec3::new(x, y, z)));
-                Ok(())
-            })?,
-        )?;
-    }
+        // === CLEAR TARGET ===
+        {
+            let cq = command_queue.clone();
+            ai_table.set(
+                "clear_target",
+                lua.create_function(move |_, id: u32| {
+                    cq.push(ScriptCommand::ClearAiTarget(id));
+                    Ok(())
+                })?,
+            )?;
+        }
 
-    // === CLEAR TARGET ===
-    {
-        let cq = command_queue.clone();
-        ai_table.set(
-            "clear_target",
-            lua.create_function(move |_, id: u32| {
-                cq.push(ScriptCommand::ClearAiTarget(id));
-                Ok(())
-            })?,
-        )?;
-    }
-
-    // === ADD AGENT ===
-    {
-        let cq = command_queue.clone();
-        ai_table.set(
-            "add_agent",
-            lua.create_function(move |_, id: u32| {
-                cq.push(ScriptCommand::AddNavAgent(id));
-                Ok(())
-            })?,
-        )?;
-    }
+        // === ADD AGENT ===
+        {
+            let cq = command_queue.clone();
+            ai_table.set(
+                "add_agent",
+                lua.create_function(move |_, id: u32| {
+                    cq.push(ScriptCommand::AddNavAgent(id));
+                    Ok(())
+                })?,
+            )?;
+        }
 
         Ok(())
     })

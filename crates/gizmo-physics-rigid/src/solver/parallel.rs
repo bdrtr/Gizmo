@@ -27,13 +27,13 @@
 
 use super::tgs::{BlockGroup, Prepared};
 use super::wide::{WideBlock, LANES};
-#[cfg(not(target_arch = "wasm32"))]
-use rayon::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use crate::parallel_compat::*;
 use super::ConstraintSolver;
 use crate::components::Velocity;
+#[cfg(target_arch = "wasm32")]
+use crate::parallel_compat::*;
 use gizmo_math::Vec3;
+#[cfg(not(target_arch = "wasm32"))]
+use rayon::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// More colours than this and the rest of the blocks go to one serial overflow stage. A pile's
@@ -47,7 +47,11 @@ const MAX_COLORS: u32 = 64;
 const MIN_BLOCKS_PER_CHUNK: usize = 8;
 /// Whether the target has the SIMD a wide block is built for (`glam::Vec4`): SSE on x86-64, NEON on
 /// AArch64, `simd128` on wasm. Without it the four lanes are four scalar sums and packing is a loss.
-const WIDE_SIMD: bool = cfg!(any(target_arch = "x86_64", target_arch = "aarch64", target_feature = "simd128"));
+const WIDE_SIMD: bool = cfg!(any(
+    target_arch = "x86_64",
+    target_arch = "aarch64",
+    target_feature = "simd128"
+));
 
 /// Items per chunk at least, an item being a wide block (four blocks) or a block solved alone: the
 /// same two-wide-block floor as `MIN_BLOCKS_PER_CHUNK`'s eight blocks.
@@ -83,7 +87,12 @@ impl Coloring {
 
 /// Greedy colouring in the blocks' own (support) order: each block takes the lowest colour neither
 /// of its dynamic bodies has yet. Deterministic: it depends on the blocks and their order alone.
-pub(super) fn color_blocks(prepared: &[Prepared], groups: &[BlockGroup], island_bodies: &[usize], bodies: usize) -> Coloring {
+pub(super) fn color_blocks(
+    prepared: &[Prepared],
+    groups: &[BlockGroup],
+    island_bodies: &[usize],
+    bodies: usize,
+) -> Coloring {
     thread_local! {
         static USED: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
     }
@@ -120,8 +129,13 @@ pub(super) fn color_blocks(prepared: &[Prepared], groups: &[BlockGroup], island_
         }
         // Colours in use, in order; the overflow last.
         let overflow = counts[overflow_color] > 0;
-        let last_color = counts[..overflow_color].iter().rposition(|&n| n > 0).map_or(0, |c| c + 1);
-        let slots: Vec<usize> = (0..last_color).chain(overflow.then_some(overflow_color)).collect();
+        let last_color = counts[..overflow_color]
+            .iter()
+            .rposition(|&n| n > 0)
+            .map_or(0, |c| c + 1);
+        let slots: Vec<usize> = (0..last_color)
+            .chain(overflow.then_some(overflow_color))
+            .collect();
         let mut starts = Vec::with_capacity(slots.len() + 1);
         let mut slot_of = vec![usize::MAX; overflow_color + 1];
         let mut at = 0;
@@ -138,7 +152,11 @@ pub(super) fn color_blocks(prepared: &[Prepared], groups: &[BlockGroup], island_
             order[fill[s]] = gi as u32;
             fill[s] += 1;
         }
-        Coloring { order, starts, overflow }
+        Coloring {
+            order,
+            starts,
+            overflow,
+        }
     })
 }
 
@@ -169,7 +187,11 @@ unsafe impl<T> Sync for Shared<T> {}
 enum Stage {
     /// One colour's blocks; `biased` is the biased pass (else the relax pass, with restitution),
     /// `reverse` the overflow's order.
-    Color { color: usize, biased: bool, reverse: bool },
+    Color {
+        color: usize,
+        biased: bool,
+        reverse: bool,
+    },
     /// `dp += v · h` for the bodies the sweeps integrate.
     Integrate,
     /// One colour's blocks hand their last step's impulses back to their bodies (the warm start),
@@ -224,9 +246,16 @@ impl ConstraintSolver {
         let (prepared_ro, groups_ro) = (&*s.prepared, s.groups);
         let mut wide: Vec<Vec<WideBlock>> = packed
             .par_iter()
-            .map(|blocks| blocks.par_chunks(LANES).map(|four| WideBlock::build(prepared_ro, groups_ro, four)).collect())
+            .map(|blocks| {
+                blocks
+                    .par_chunks(LANES)
+                    .map(|four| WideBlock::build(prepared_ro, groups_ro, four))
+                    .collect()
+            })
             .collect();
-        let item_count: Vec<usize> = (0..colors).map(|c| wide[c].len() + single[c].len()).collect();
+        let item_count: Vec<usize> = (0..colors)
+            .map(|c| wide[c].len() + single[c].len())
+            .collect();
         let items_of = |c: usize| item_count[c];
         // Each colour's chunk size, in items (a wide block or a single block): its items spread over
         // the workers a few chunks each. The size decides only who solves what, not the result.
@@ -236,7 +265,8 @@ impl ConstraintSolver {
                 if Some(c) == overflow {
                     n.max(1)
                 } else {
-                    n.div_ceil(workers * CHUNKS_PER_WORKER).max(MIN_ITEMS_PER_CHUNK)
+                    n.div_ceil(workers * CHUNKS_PER_WORKER)
+                        .max(MIN_ITEMS_PER_CHUNK)
                 }
             })
             .collect();
@@ -247,7 +277,14 @@ impl ConstraintSolver {
             let reverse = iter % 2 == 1;
             for k in 0..colors {
                 let color = if reverse { colors - 1 - k } else { k };
-                stages.push((Stage::Color { color, biased, reverse }, chunks_of(color)));
+                stages.push((
+                    Stage::Color {
+                        color,
+                        biased,
+                        reverse,
+                    },
+                    chunks_of(color),
+                ));
             }
         };
         let integrate_chunks = s.integrate.len().div_ceil(BODIES_PER_CHUNK);
@@ -269,15 +306,22 @@ impl ConstraintSolver {
             sweep(&mut stages, iter, false);
         }
 
-        let wide_at: Vec<Shared<WideBlock>> = wide.iter_mut().map(|w| Shared(w.as_mut_ptr())).collect();
+        let wide_at: Vec<Shared<WideBlock>> =
+            wide.iter_mut().map(|w| Shared(w.as_mut_ptr())).collect();
         let prepared = Shared(s.prepared.as_mut_ptr());
         let velocities = Shared(s.velocities.as_mut_ptr());
         let dp = Shared(s.dp.as_mut_ptr());
         let (groups, integrate, h) = (s.groups, s.integrate, s.h);
         let (bias_rate, inv_dt, warm) = (s.bias_rate, s.inv_dt, s.warm);
-        let wide_len: Vec<usize> = (0..colors).map(|c| packed[c].len().div_ceil(LANES)).collect();
+        let wide_len: Vec<usize> = (0..colors)
+            .map(|c| packed[c].len().div_ceil(LANES))
+            .collect();
         let work = |stage: Stage, chunk: usize| match stage {
-            Stage::Color { color, biased, reverse } => {
+            Stage::Color {
+                color,
+                biased,
+                reverse,
+            } => {
                 let len = chunk_len[color];
                 let range = chunk * len..((chunk + 1) * len).min(items_of(color));
                 let step = |gi: u32| {
@@ -292,7 +336,9 @@ impl ConstraintSolver {
                         let (dyn_a, dyn_b) = (run[0].dyn_a, run[0].dyn_b);
                         let mut pair = [velocities.at(ia).read(), velocities.at(ib).read()];
                         let dp_ab = (dp.at(ia).read(), dp.at(ib).read());
-                        self.block_group_step(g, run, &mut pair, dp_ab, !biased, biased, bias_rate, inv_dt);
+                        self.block_group_step(
+                            g, run, &mut pair, dp_ab, !biased, biased, bias_rate, inv_dt,
+                        );
                         if dyn_a {
                             velocities.at(ia).write(pair[0]);
                         }
@@ -306,7 +352,16 @@ impl ConstraintSolver {
                         // SAFETY: a wide block is in one chunk of its colour; its lanes' bodies are
                         // its blocks', which no other block of the colour has.
                         unsafe {
-                            (*wide_at[color].at(k)).step(self, groups, velocities.at(0), dp.at(0), !biased, biased, bias_rate, inv_dt);
+                            (*wide_at[color].at(k)).step(
+                                self,
+                                groups,
+                                velocities.at(0),
+                                dp.at(0),
+                                !biased,
+                                biased,
+                                bias_rate,
+                                inv_dt,
+                            );
                         }
                     } else {
                         step(single[color][k - wide_len[color]]);

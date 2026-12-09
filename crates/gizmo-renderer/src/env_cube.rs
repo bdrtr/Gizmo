@@ -86,10 +86,20 @@ impl EnvInputs {
             };
         }
         let blended = u.environment_blend_t > 0.001;
-        let (preset_b, blend_t) = if blended { (u.environment_preset_2, u.environment_blend_t) } else { (0, 0.0) };
-        let sun_matters = preset_uses_sun(u.environment_preset) || (blended && preset_uses_sun(preset_b));
+        let (preset_b, blend_t) = if blended {
+            (u.environment_preset_2, u.environment_blend_t)
+        } else {
+            (0, 0.0)
+        };
+        let sun_matters =
+            preset_uses_sun(u.environment_preset) || (blended && preset_uses_sun(preset_b));
         let sun_direction = match (sun_matters, u.sun_direction[3] > 0.5) {
-            (true, true) => [u.sun_direction[0], u.sun_direction[1], u.sun_direction[2], 1.0],
+            (true, true) => [
+                u.sun_direction[0],
+                u.sun_direction[1],
+                u.sun_direction[2],
+                1.0,
+            ],
             _ => [0.0; 4],
         };
         Self {
@@ -132,7 +142,11 @@ impl Atlas {
     fn new(device: &wgpu::Device, size: u32, levels: u32) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("environment cube atlas"),
-            size: wgpu::Extent3d { width: 6 * size, height: Self::height(size, levels), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: 6 * size,
+                height: Self::height(size, levels),
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -141,7 +155,12 @@ impl Atlas {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        Self { texture, view, size, levels }
+        Self {
+            texture,
+            view,
+            size,
+            levels,
+        }
     }
 
     /// The rows of `levels` mips from `size` down, one above the other.
@@ -160,7 +179,11 @@ impl Storage {
     fn new(device: &wgpu::Device, size: u32, levels: u32) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("environment cube"),
-            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: FACES as u32 },
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: FACES as u32,
+            },
             mip_level_count: levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -176,7 +199,12 @@ impl Storage {
             dimension: Some(wgpu::TextureViewDimension::Cube),
             ..Default::default()
         });
-        Self { texture, view, size, levels }
+        Self {
+            texture,
+            view,
+            size,
+            levels,
+        }
     }
 }
 
@@ -238,15 +266,29 @@ impl EnvironmentCube {
 
     /// Draws every mip and face from `inputs`: all of them in one pass, into the atlas, then each tile
     /// copied into its face and mip.
-    fn draw(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, inputs: EnvInputs) {
+    fn draw(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        inputs: EnvInputs,
+    ) {
         queue.write_buffer(&self.inputs, 0, bytemuck::bytes_of(&inputs));
         let buffer = &self.inputs;
-        let (pipeline, group) = self.bake.get_or_insert_with(|| bake_pipeline(device, buffer));
+        let (pipeline, group) = self
+            .bake
+            .get_or_insert_with(|| bake_pipeline(device, buffer));
         let (size, levels) = (self.storage.size, self.storage.levels);
-        if self.atlas.as_ref().is_none_or(|a| a.size != size || a.levels != levels) {
+        if self
+            .atlas
+            .as_ref()
+            .is_none_or(|a| a.size != size || a.levels != levels)
+        {
             self.atlas = Some(Atlas::new(device, size, levels));
         }
-        let Some(atlas) = self.atlas.as_ref() else { return };
+        let Some(atlas) = self.atlas.as_ref() else {
+            return;
+        };
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("environment cube"),
@@ -254,7 +296,10 @@ impl EnvironmentCube {
                     view: &atlas.view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 ..Default::default()
@@ -276,10 +321,18 @@ impl EnvironmentCube {
                     wgpu::TexelCopyTextureInfo {
                         texture: &self.storage.texture,
                         mip_level: level,
-                        origin: wgpu::Origin3d { x: 0, y: 0, z: face },
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: face,
+                        },
                         aspect: wgpu::TextureAspect::All,
                     },
-                    wgpu::Extent3d { width: edge, height: edge, depth_or_array_layers: 1 },
+                    wgpu::Extent3d {
+                        width: edge,
+                        height: edge,
+                        depth_or_array_layers: 1,
+                    },
                 );
             }
         }
@@ -298,8 +351,14 @@ impl EnvironmentCube {
         map: Option<&EnvironmentMap>,
     ) -> bool {
         self.drawn = None;
-        let size = map.map_or(BASE_SIZE, |m| m.resolution.clamp(8, 1024).next_power_of_two());
-        let levels = if map.is_some() { levels_for(size) } else { sky_levels(size) };
+        let size = map.map_or(BASE_SIZE, |m| {
+            m.resolution.clamp(8, 1024).next_power_of_two()
+        });
+        let levels = if map.is_some() {
+            levels_for(size)
+        } else {
+            sky_levels(size)
+        };
         let resized = (size, levels) != (self.storage.size, self.storage.levels);
         if resized {
             self.storage = Storage::new(device, size, levels);
@@ -308,12 +367,24 @@ impl EnvironmentCube {
             self.showing_map = false;
             return resized;
         };
-        if self.map.as_ref().is_none_or(|(probe, _)| probe.size != size) {
-            let background = self.map.take().map(|(_, b)| b).unwrap_or_else(|| background_pipeline(device, global_layout));
+        if self
+            .map
+            .as_ref()
+            .is_none_or(|(probe, _)| probe.size != size)
+        {
+            let background = self
+                .map
+                .take()
+                .map(|(_, b)| b)
+                .unwrap_or_else(|| background_pipeline(device, global_layout));
             self.map = Some((ReflectionProbeGpu::new(device, size, 1), background));
         }
         let (probe, _) = self.map.as_ref().expect("built above");
-        debug_assert_eq!(probe.mip_count, levels_for(size), "a probe slot copies in mip for mip");
+        debug_assert_eq!(
+            probe.mip_count,
+            levels_for(size),
+            "a probe slot copies in mip for mip"
+        );
         probe.write_environment(queue, 0, map, map.intensity);
         probe.record_prefilter(device, encoder, 0);
         for level in 0..probe.mip_count {
@@ -331,7 +402,11 @@ impl EnvironmentCube {
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
-                wgpu::Extent3d { width: edge, height: edge, depth_or_array_layers: FACES as u32 },
+                wgpu::Extent3d {
+                    width: edge,
+                    height: edge,
+                    depth_or_array_layers: FACES as u32,
+                },
             );
         }
         self.showing_map = true;
@@ -340,13 +415,19 @@ impl EnvironmentCube {
 
     /// What draws the map behind the scene, while there is one.
     pub(crate) fn background(&self) -> Option<&wgpu::RenderPipeline> {
-        self.map.as_ref().filter(|_| self.showing_map).map(|(_, background)| background)
+        self.map
+            .as_ref()
+            .filter(|_| self.showing_map)
+            .map(|(_, background)| background)
     }
 }
 
 /// The map behind the scene: `environment_sky.wgsl` reading the cube's sharpest mip, at the far plane so
 /// it lands only where nothing was drawn.
-fn background_pipeline(device: &wgpu::Device, global_layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+fn background_pipeline(
+    device: &wgpu::Device,
+    global_layout: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
     let source = include_str!("shaders/environment_sky.wgsl");
     #[cfg(not(gizmo_forward_only))]
     let shader = crate::pipeline::shaders::load_shader_composed_with(
@@ -357,7 +438,11 @@ fn background_pipeline(device: &wgpu::Device, global_layout: &wgpu::BindGroupLay
         &[("ENV_CUBE", naga_oil::compose::ShaderDefValue::Bool(true))],
     );
     #[cfg(gizmo_forward_only)]
-    let shader = crate::pipeline::shaders::load_shader_composed_web(device, source, "Environment Cube Sky Shader");
+    let shader = crate::pipeline::shaders::load_shader_composed_web(
+        device,
+        source,
+        "Environment Cube Sky Shader",
+    );
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("environment cube sky"),
         bind_group_layouts: &[Some(global_layout)],
@@ -366,12 +451,21 @@ fn background_pipeline(device: &wgpu::Device, global_layout: &wgpu::BindGroupLay
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("environment cube sky"),
         layout: Some(&layout),
-        vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
             entry_point: Some("fs_main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState { format: FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            targets: &[Some(wgpu::ColorTargetState {
+                format: FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
         }),
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: Some(wgpu::DepthStencilState {
@@ -387,7 +481,10 @@ fn background_pipeline(device: &wgpu::Device, global_layout: &wgpu::BindGroupLay
     })
 }
 
-fn bake_pipeline(device: &wgpu::Device, inputs: &wgpu::Buffer) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
+fn bake_pipeline(
+    device: &wgpu::Device,
+    inputs: &wgpu::Buffer,
+) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
     let source = include_str!("shaders/env_bake.wgsl");
     #[cfg(not(gizmo_forward_only))]
     let shader = crate::pipeline::shaders::load_shader_composed(
@@ -397,7 +494,11 @@ fn bake_pipeline(device: &wgpu::Device, inputs: &wgpu::Buffer) -> (wgpu::RenderP
         "Environment Cube Shader",
     );
     #[cfg(gizmo_forward_only)]
-    let shader = crate::pipeline::shaders::load_shader_composed_web(device, source, "Environment Cube Shader");
+    let shader = crate::pipeline::shaders::load_shader_composed_web(
+        device,
+        source,
+        "Environment Cube Shader",
+    );
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("environment cube"),
         entries: &[wgpu::BindGroupLayoutEntry {
@@ -415,7 +516,10 @@ fn bake_pipeline(device: &wgpu::Device, inputs: &wgpu::Buffer) -> (wgpu::RenderP
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("environment cube"),
         layout: &layout,
-        entries: &[wgpu::BindGroupEntry { binding: 0, resource: inputs.as_entire_binding() }],
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: inputs.as_entire_binding(),
+        }],
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("environment cube"),
@@ -434,10 +538,17 @@ fn bake_pipeline(device: &wgpu::Device, inputs: &wgpu::Buffer) -> (wgpu::RenderP
         fragment: Some(wgpu::FragmentState {
             module: &shader,
             entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState { format: FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            targets: &[Some(wgpu::ColorTargetState {
+                format: FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
             compilation_options: Default::default(),
         }),
-        primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            ..Default::default()
+        },
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
@@ -494,28 +605,68 @@ mod tests {
         let sky = uniforms();
         differs(&sky, |u| u.sky_horizon[0] = 0.5, "a set sky's horizon");
         differs(&sky, |u| u.sky_zenith[3] = 2.0, "a set sky's intensity");
-        same(&sky, |u| u.sun_direction[0] = 0.3, "the sun under a set sky");
-        same(&sky, |u| u.environment_preset = 2, "a preset under a set sky");
+        same(
+            &sky,
+            |u| u.sun_direction[0] = 0.3,
+            "the sun under a set sky",
+        );
+        same(
+            &sky,
+            |u| u.environment_preset = 2,
+            "a preset under a set sky",
+        );
 
         let sunset = presets();
-        differs(&sunset, |u| u.sun_direction[0] = 0.3, "the sun under Sunset Gold");
-        differs(&sunset, |u| u.sun_direction[3] = 0.0, "the sun going under Sunset Gold");
+        differs(
+            &sunset,
+            |u| u.sun_direction[0] = 0.3,
+            "the sun under Sunset Gold",
+        );
+        differs(
+            &sunset,
+            |u| u.sun_direction[3] = 0.0,
+            "the sun going under Sunset Gold",
+        );
         differs(&sunset, |u| u.environment_preset = 2, "another preset");
-        same(&sunset, |u| u.sky_horizon[0] = 0.5, "an unset sky's colours");
-        same(&sunset, |u| u.environment_preset_2 = 1, "a preset not blended towards");
+        same(
+            &sunset,
+            |u| u.sky_horizon[0] = 0.5,
+            "an unset sky's colours",
+        );
+        same(
+            &sunset,
+            |u| u.environment_preset_2 = 1,
+            "a preset not blended towards",
+        );
         differs(&sunset, |u| u.environment_blend_t = 0.5, "a blend");
         let mut gone = sunset;
         gone.sun_direction[3] = 0.0;
-        same(&gone, |u| u.sun_direction[0] = 0.3, "a missing sun's placeholder");
+        same(
+            &gone,
+            |u| u.sun_direction[0] = 0.3,
+            "a missing sun's placeholder",
+        );
 
         let mut studio = presets();
         studio.environment_preset = 1;
-        same(&studio, |u| u.sun_direction[0] = 0.3, "the sun under Studio Neutral");
-        same(&studio, |u| u.sun_direction[3] = 0.0, "the sun going under Studio Neutral");
+        same(
+            &studio,
+            |u| u.sun_direction[0] = 0.3,
+            "the sun under Studio Neutral",
+        );
+        same(
+            &studio,
+            |u| u.sun_direction[3] = 0.0,
+            "the sun going under Studio Neutral",
+        );
         let mut towards_sunset = studio;
         towards_sunset.environment_preset_2 = 0;
         towards_sunset.environment_blend_t = 0.5;
-        differs(&towards_sunset, |u| u.sun_direction[0] = 0.3, "the sun under a blend towards Sunset Gold");
+        differs(
+            &towards_sunset,
+            |u| u.sun_direction[0] = 0.3,
+            "the sun under a blend towards Sunset Gold",
+        );
     }
 
     /// **The presets the cube's key leaves the sun out of really have none** — the shader's side of
@@ -548,7 +699,11 @@ mod tests {
                 queue.submit(Some(encoder.finish()));
                 // Every face's centre and a corner, sharp and rough.
                 let mut out = Vec::new();
-                for (level, at) in [(0, BASE_SIZE / 2), (0, 3), (levels - 1, (BASE_SIZE >> (levels - 1)) / 2)] {
+                for (level, at) in [
+                    (0, BASE_SIZE / 2),
+                    (0, 3),
+                    (levels - 1, (BASE_SIZE >> (levels - 1)) / 2),
+                ] {
                     for face in 0..6 {
                         out.extend(texel(&device, &queue, &cube, level, face, at, at));
                     }
@@ -559,9 +714,16 @@ mod tests {
             let aside = [0.7, -0.3, 0.6, 1.0];
             for preset in 0..4 {
                 let (a, b) = (drawn(preset, overhead), drawn(preset, aside));
-                let apart = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
+                let apart = a
+                    .iter()
+                    .zip(&b)
+                    .map(|(x, y)| (x - y).abs())
+                    .fold(0.0f32, f32::max);
                 if preset_uses_sun(preset) {
-                    assert!(apart > 0.05, "preset {preset} places a sun, and moving it changed nothing");
+                    assert!(
+                        apart > 0.05,
+                        "preset {preset} places a sun, and moving it changed nothing"
+                    );
                 } else {
                     assert!(apart < 1e-6, "preset {preset} has no sun of the scene's, and moving it changed the cube by {apart}");
                 }
@@ -570,7 +732,15 @@ mod tests {
     }
 
     /// Reads one texel of a mip and face back, as linear RGB.
-    fn texel(device: &wgpu::Device, queue: &wgpu::Queue, cube: &EnvironmentCube, level: u32, face: u32, x: u32, y: u32) -> [f32; 3] {
+    fn texel(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cube: &EnvironmentCube,
+        level: u32,
+        face: u32,
+        x: u32,
+        y: u32,
+    ) -> [f32; 3] {
         let staging = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 256,
@@ -587,14 +757,25 @@ mod tests {
             },
             wgpu::TexelCopyBufferInfo {
                 buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: Some(1) },
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(1),
+                },
             },
-            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
         );
         queue.submit(Some(encoder.finish()));
         let slice = staging.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
-        let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         let bytes = slice.get_mapped_range().expect("mapped").to_vec();
         let half = |i: usize| half_to_f32(u16::from_le_bytes([bytes[i * 2], bytes[i * 2 + 1]]));
         [half(0), half(1), half(2)]
@@ -627,23 +808,47 @@ mod tests {
             let mut cube = EnvironmentCube::new(&device);
             let u = uniforms();
             let mut encoder = device.create_command_encoder(&Default::default());
-            assert!(cube.update(&device, &queue, &mut encoder, &u), "the first frame draws it");
+            assert!(
+                cube.update(&device, &queue, &mut encoder, &u),
+                "the first frame draws it"
+            );
             queue.submit(Some(encoder.finish()));
             let mut encoder = device.create_command_encoder(&Default::default());
-            assert!(!cube.update(&device, &queue, &mut encoder, &u), "the same sky does not draw it again");
+            assert!(
+                !cube.update(&device, &queue, &mut encoder, &u),
+                "the same sky does not draw it again"
+            );
             queue.submit(Some(encoder.finish()));
 
             let mid = BASE_SIZE / 2;
             let close = |got: [f32; 3], want: [f32; 3], what: &str| {
-                assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.1), "{what}: {got:?}, wanted {want:?}");
+                assert!(
+                    got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.1),
+                    "{what}: {got:?}, wanted {want:?}"
+                );
             };
-            close(texel(&device, &queue, &cube, 0, 2, mid, mid), [1.0, 0.0, 0.0], "+Y, sharp");
-            close(texel(&device, &queue, &cube, 0, 3, mid, mid), [0.0, 0.0, 1.0], "-Y, sharp");
-            close(texel(&device, &queue, &cube, 0, 0, mid, mid), [0.0, 1.0, 0.0], "+X at the horizon, sharp");
+            close(
+                texel(&device, &queue, &cube, 0, 2, mid, mid),
+                [1.0, 0.0, 0.0],
+                "+Y, sharp",
+            );
+            close(
+                texel(&device, &queue, &cube, 0, 3, mid, mid),
+                [0.0, 0.0, 1.0],
+                "-Y, sharp",
+            );
+            close(
+                texel(&device, &queue, &cube, 0, 0, mid, mid),
+                [0.0, 1.0, 0.0],
+                "+X at the horizon, sharp",
+            );
             // Near the top of +X the sky is mostly red, at its bottom mostly blue: `t` runs downwards.
             let top = texel(&device, &queue, &cube, 0, 0, mid, 2);
             let bottom = texel(&device, &queue, &cube, 0, 0, mid, BASE_SIZE - 3);
-            assert!(top[0] > top[2] && bottom[2] > bottom[0], "+X is upside down: top {top:?}, bottom {bottom:?}");
+            assert!(
+                top[0] > top[2] && bottom[2] > bottom[0],
+                "+X is upside down: top {top:?}, bottom {bottom:?}"
+            );
 
             let last = sky_levels(BASE_SIZE) - 1;
             let small = (BASE_SIZE >> last) / 2;
@@ -671,32 +876,56 @@ mod tests {
                 .flat_map(|_| {
                     (0..w).map(move |column| {
                         let u = (column as f32 + 0.5) / w as f32;
-                        if (0.25..0.75).contains(&u) { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] }
+                        if (0.25..0.75).contains(&u) {
+                            [1.0, 0.0, 0.0]
+                        } else {
+                            [0.0, 0.0, 1.0]
+                        }
                     })
                 })
                 .collect();
-            let map = EnvironmentMap::from_equirectangular(pixels, w, h).with_intensity(2.0).with_resolution(64);
+            let map = EnvironmentMap::from_equirectangular(pixels, w, h)
+                .with_intensity(2.0)
+                .with_resolution(64);
             let mut cube = EnvironmentCube::new(&device);
             let u = uniforms();
 
             let mut encoder = device.create_command_encoder(&Default::default());
-            assert!(cube.set_map(&device, &queue, &mut encoder, &layouts.global, Some(&map)), "64 is not the sky's size");
-            assert!(!cube.update(&device, &queue, &mut encoder, &u), "the sky does not draw over a map");
+            assert!(
+                cube.set_map(&device, &queue, &mut encoder, &layouts.global, Some(&map)),
+                "64 is not the sky's size"
+            );
+            assert!(
+                !cube.update(&device, &queue, &mut encoder, &u),
+                "the sky does not draw over a map"
+            );
             queue.submit(Some(encoder.finish()));
             assert!(cube.background().is_some(), "a map stands behind the scene");
             let red = texel(&device, &queue, &cube, 0, 0, 32, 32);
-            assert!((red[0] - 2.0).abs() < 0.05 && red[2] < 0.05, "+X at twice the brightness: {red:?}");
+            assert!(
+                (red[0] - 2.0).abs() < 0.05 && red[2] < 0.05,
+                "+X at twice the brightness: {red:?}"
+            );
             let blue = texel(&device, &queue, &cube, 0, 1, 32, 32);
             assert!(blue[2] > 1.9 && blue[0] < 0.05, "-X: {blue:?}");
 
             let mut encoder = device.create_command_encoder(&Default::default());
-            assert!(cube.set_map(&device, &queue, &mut encoder, &layouts.global, None), "back to the sky's size");
-            assert!(cube.update(&device, &queue, &mut encoder, &u), "the sky is drawn again");
+            assert!(
+                cube.set_map(&device, &queue, &mut encoder, &layouts.global, None),
+                "back to the sky's size"
+            );
+            assert!(
+                cube.update(&device, &queue, &mut encoder, &u),
+                "the sky is drawn again"
+            );
             queue.submit(Some(encoder.finish()));
             assert!(cube.background().is_none());
             let mid = BASE_SIZE / 2;
             let up = texel(&device, &queue, &cube, 0, 2, mid, mid);
-            assert!(up[0] > 0.9 && up[2] < 0.1, "+Y is the sky's red again: {up:?}");
+            assert!(
+                up[0] > 0.9 && up[2] < 0.1,
+                "+Y is the sky's red again: {up:?}"
+            );
         });
     }
 }

@@ -129,9 +129,21 @@ mod tests {
 
         let replacement = ReflectionProbe::new();
         for seen in [first, asked, probe.capture_request()] {
-            assert_ne!(replacement.capture_request(), seen, "a new probe looks like an old one to the renderer");
+            assert_ne!(
+                replacement.capture_request(),
+                seen,
+                "a new probe looks like an old one to the renderer"
+            );
         }
-        assert_eq!(probe.clone().capture_request(), probe.capture_request(), "a copy is the same probe");
-        assert_eq!(replacement, ReflectionProbe::new(), "probes built alike compare equal");
+        assert_eq!(
+            probe.clone().capture_request(),
+            probe.capture_request(),
+            "a copy is the same probe"
+        );
+        assert_eq!(
+            replacement,
+            ReflectionProbe::new(),
+            "probes built alike compare equal"
+        );
     }
 }

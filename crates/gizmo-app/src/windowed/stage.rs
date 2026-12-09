@@ -35,7 +35,12 @@ pub trait RenderStage: ConditionalSend + 'static {
     fn prepare(&mut self, game: &mut World, renderer: &mut Renderer);
 
     /// The draw, from what [`prepare`](Self::prepare) kept, into `view`.
-    fn draw(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, renderer: &mut Renderer);
+    fn draw(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        renderer: &mut Renderer,
+    );
 }
 
 /// Whether the app draws on a render thread: a render stage does, unless the app said `false` to
@@ -70,12 +75,19 @@ pub(crate) struct DrawSide {
 }
 
 /// The low-level render hook's signature — see [`App::set_render`](crate::App::set_render).
-pub(crate) type RawRenderFn<State> =
-    dyn FnMut(&mut World, &State, &mut wgpu::CommandEncoder, &wgpu::TextureView, &mut Renderer, f32);
+pub(crate) type RawRenderFn<State> = dyn FnMut(
+    &mut World,
+    &State,
+    &mut wgpu::CommandEncoder,
+    &wgpu::TextureView,
+    &mut Renderer,
+    f32,
+);
 
 /// The render hook's signature through a [`RenderContext`] — see
 /// [`App::set_simple_render`](crate::App::set_simple_render).
-pub(crate) type SimpleRenderFn<State> = dyn for<'a> FnMut(&mut World, &State, &mut RenderContext<'a>);
+pub(crate) type SimpleRenderFn<State> =
+    dyn for<'a> FnMut(&mut World, &State, &mut RenderContext<'a>);
 
 /// The one way an app draws its frame. One field rather than three, so that installing a hook
 /// replaces the last one — with three, a second hook was silently outranked by the first.
@@ -117,7 +129,9 @@ mod tests {
     /// silently outranked a stage or a simple hook installed after it.
     #[test]
     fn installing_a_render_hook_replaces_the_last_one() {
-        let app = App::<()>::new("t", 8, 8).set_render(|_, _, _, _, _, _| {}).set_render_stage(Nothing);
+        let app = App::<()>::new("t", 8, 8)
+            .set_render(|_, _, _, _, _, _| {})
+            .set_render_stage(Nothing);
         assert_eq!(app.render.name(), "set_render_stage");
         let app = app.set_simple_render(|_, _, _| {});
         assert_eq!(app.render.name(), "set_simple_render");
@@ -139,19 +153,40 @@ mod tests {
             .filter(|l| !l.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n");
-        let draw_fn = code.find("fn draw_and_present(").expect("the draw is one function");
-        let draw_body = &code[draw_fn..code[draw_fn..].find("\n}").map(|e| draw_fn + e).expect("its body ends")];
-        assert_eq!(code.matches("acquire_backbuffer(renderer)").count(), 1, "the image is acquired somewhere else too");
-        assert!(draw_body.contains("acquire_backbuffer(renderer)"), "the image is acquired outside the draw");
+        let draw_fn = code
+            .find("fn draw_and_present(")
+            .expect("the draw is one function");
+        let draw_body = &code[draw_fn
+            ..code[draw_fn..]
+                .find("\n}")
+                .map(|e| draw_fn + e)
+                .expect("its body ends")];
+        assert_eq!(
+            code.matches("acquire_backbuffer(renderer)").count(),
+            1,
+            "the image is acquired somewhere else too"
+        );
+        assert!(
+            draw_body.contains("acquire_backbuffer(renderer)"),
+            "the image is acquired outside the draw"
+        );
 
-        let prepare = code.find("stage.prepare(&mut self.world, &mut side.renderer)").expect("the loop prepares the stage");
+        let prepare = code
+            .find("stage.prepare(&mut self.world, &mut side.renderer)")
+            .expect("the loop prepares the stage");
         let first_draw = [code.find("gpu.draw("), code.find("draw_and_present(\n")]
             .into_iter()
             .flatten()
             .min()
             .expect("the loop draws");
-        assert!(prepare < first_draw, "a frame is handed to the draw before the stage is prepared");
-        assert!(code.contains("stage.draw(encoder, view, renderer)"), "the stage's draw is not what the draw runs");
+        assert!(
+            prepare < first_draw,
+            "a frame is handed to the draw before the stage is prepared"
+        );
+        assert!(
+            code.contains("stage.draw(encoder, view, renderer)"),
+            "the stage's draw is not what the draw runs"
+        );
     }
 
     /// A frame that is not drawn still ends: the rumble its systems asked for goes to the pads, and
@@ -168,20 +203,38 @@ mod tests {
             .join("\n");
         // One method's body: from its `fn` to the brace that closes it.
         let body = |name: &str| -> &str {
-            let start = code.find(name).unwrap_or_else(|| panic!("`{name}` is gone"));
-            let end = code[start..].find("\n    }\n").map(|e| start + e).expect("its body ends");
+            let start = code
+                .find(name)
+                .unwrap_or_else(|| panic!("`{name}` is gone"));
+            let end = code[start..]
+                .find("\n    }\n")
+                .map(|e| start + e)
+                .expect("its body ends");
             &code[start..end]
         };
         // The frame (`redraw`) syncs with the draw in `sync_and_draw` and clears its input after it;
         // nothing between the two, and nothing in the draw half, leaves the frame.
         let redraw = body("fn redraw(");
-        let sync = redraw.find("self.sync_and_draw(").expect("the frame has a sync point");
-        let end = redraw.find("self.input.begin_frame();").expect("the frame clears its input");
+        let sync = redraw
+            .find("self.sync_and_draw(")
+            .expect("the frame has a sync point");
+        let end = redraw
+            .find("self.input.begin_frame();")
+            .expect("the frame clears its input");
         assert!(sync < end);
-        assert!(!redraw[sync..end].contains("return"), "the frame can leave the loop before its input is cleared");
+        assert!(
+            !redraw[sync..end].contains("return"),
+            "the frame can leave the loop before its input is cleared"
+        );
         let draw_half = body("fn sync_and_draw(");
-        assert!(draw_half.contains("let side = gpu.sync();"), "the sync point is not in the frame's draw half");
-        assert!(!draw_half.contains("return"), "the draw half can leave the frame before its input is cleared");
+        assert!(
+            draw_half.contains("let side = gpu.sync();"),
+            "the sync point is not in the frame's draw half"
+        );
+        assert!(
+            !draw_half.contains("return"),
+            "the draw half can leave the frame before its input is cleared"
+        );
     }
 
     /// A render stage draws on a render thread unless the app says otherwise; a hook that is handed
@@ -189,10 +242,20 @@ mod tests {
     #[test]
     fn a_stage_draws_on_a_render_thread_by_default() {
         let native = cfg!(not(target_arch = "wasm32"));
-        assert_eq!(draws_on_a_render_thread(None, true), native, "the default for a stage");
+        assert_eq!(
+            draws_on_a_render_thread(None, true),
+            native,
+            "the default for a stage"
+        );
         assert_eq!(draws_on_a_render_thread(Some(true), true), native);
-        assert!(!draws_on_a_render_thread(Some(false), true), "the app asked for the loop's thread");
-        assert!(!draws_on_a_render_thread(None, false), "a raw hook writes the world mid-draw");
+        assert!(
+            !draws_on_a_render_thread(Some(false), true),
+            "the app asked for the loop's thread"
+        );
+        assert!(
+            !draws_on_a_render_thread(None, false),
+            "a raw hook writes the world mid-draw"
+        );
         assert!(!draws_on_a_render_thread(Some(true), false));
     }
 
@@ -209,11 +272,23 @@ mod tests {
             .filter(|l| !l.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n");
-        let draw_fn = code.find("fn draw_and_present(").expect("the draw is one function");
-        let draw_side = &code[draw_fn..code.find("/// Write the presented frame").unwrap_or(code.len())];
-        assert!(!draw_side.contains("reconfigure_surface("), "the draw configures the swapchain itself again");
-        let sync = code.find("let side = gpu.sync();").expect("the frame has a sync point");
-        let configure = code.find("side.renderer.reconfigure_surface()").expect("the loop configures a stale swapchain");
+        let draw_fn = code
+            .find("fn draw_and_present(")
+            .expect("the draw is one function");
+        let draw_side = &code[draw_fn
+            ..code
+                .find("/// Write the presented frame")
+                .unwrap_or(code.len())];
+        assert!(
+            !draw_side.contains("reconfigure_surface("),
+            "the draw configures the swapchain itself again"
+        );
+        let sync = code
+            .find("let side = gpu.sync();")
+            .expect("the frame has a sync point");
+        let configure = code
+            .find("side.renderer.reconfigure_surface()")
+            .expect("the loop configures a stale swapchain");
         assert!(sync < configure && configure < code.find("stage.prepare(").expect("prepare"));
     }
 }

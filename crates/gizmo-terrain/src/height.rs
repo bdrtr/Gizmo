@@ -34,7 +34,11 @@ impl HeightField {
     #[must_use]
     pub fn flat(grid: TerrainGrid, height: f32) -> Self {
         let n = grid.sample_count();
-        Self { grid, heights: vec![height; n], pinned: vec![false; n] }
+        Self {
+            grid,
+            heights: vec![height; n],
+            pinned: vec![false; n],
+        }
     }
 
     /// A field whose sample at `(x, z)` (field frame) is `height(Vec2::new(x, z))` — hills made in
@@ -43,8 +47,15 @@ impl HeightField {
     /// # Errors
     ///
     /// [`TerrainError::NotFinite`] when `height` gives a NaN or an infinity.
-    pub fn from_fn(grid: TerrainGrid, mut height: impl FnMut(Vec2) -> f32) -> Result<Self, TerrainError> {
-        let heights = grid.all().samples().map(|(c, r)| height(grid.sample_xz(c, r))).collect();
+    pub fn from_fn(
+        grid: TerrainGrid,
+        mut height: impl FnMut(Vec2) -> f32,
+    ) -> Result<Self, TerrainError> {
+        let heights = grid
+            .all()
+            .samples()
+            .map(|(c, r)| height(grid.sample_xz(c, r)))
+            .collect();
         Self::from_samples(grid, heights)
     }
 
@@ -56,13 +67,20 @@ impl HeightField {
     /// [`TerrainError::NotFinite`] for a NaN or an infinity.
     pub fn from_samples(grid: TerrainGrid, heights: Vec<f32>) -> Result<Self, TerrainError> {
         if heights.len() != grid.sample_count() {
-            return Err(TerrainError::SampleCount { expected: grid.sample_count(), got: heights.len() });
+            return Err(TerrainError::SampleCount {
+                expected: grid.sample_count(),
+                got: heights.len(),
+            });
         }
         if let Some(index) = heights.iter().position(|h| !h.is_finite()) {
             return Err(TerrainError::NotFinite { index });
         }
         let n = heights.len();
-        Ok(Self { grid, heights, pinned: vec![false; n] })
+        Ok(Self {
+            grid,
+            heights,
+            pinned: vec![false; n],
+        })
     }
 
     /// The grid the samples are on.
@@ -93,7 +111,10 @@ impl HeightField {
     ///
     /// When the sample is off the grid, or `height` is not finite.
     pub fn set_height(&mut self, col: u32, row: u32, height: f32) {
-        assert!(height.is_finite(), "terrain height must be finite, got {height}");
+        assert!(
+            height.is_finite(),
+            "terrain height must be finite, got {height}"
+        );
         let i = self.grid.index(col, row);
         self.heights[i] = height;
     }
@@ -111,7 +132,8 @@ impl HeightField {
     #[must_use]
     pub fn height_at(&self, x: f32, z: f32) -> f32 {
         let cols = self.grid.cols() as usize;
-        self.grid.interpolate(x, z, |c, r| self.heights[r as usize * cols + c as usize])
+        self.grid
+            .interpolate(x, z, |c, r| self.heights[r as usize * cols + c as usize])
     }
 
     /// The up-facing unit normal of the triangle `(x, z)` is in: the slope as drawn and as collided
@@ -140,20 +162,27 @@ impl HeightField {
     /// ([`TerrainGrid::cell_corners`]).
     #[must_use]
     pub fn cell_triangles(&self, col: u32, row: u32) -> [[Vec3; 3]; 2] {
-        self.grid.cell_corners(col, row).map(|tri| tri.map(|(c, r)| self.position(c, r)))
+        self.grid
+            .cell_corners(col, row)
+            .map(|tri| tri.map(|(c, r)| self.position(c, r)))
     }
 
     /// Every triangle of the surface, cell by cell, row by row: two per cell, counter-clockwise seen
     /// from above.
     pub fn triangles(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
         let (cols, rows) = (self.grid.cols(), self.grid.rows());
-        (0..rows - 1).flat_map(move |row| (0..cols - 1).flat_map(move |col| self.cell_triangles(col, row)))
+        (0..rows - 1)
+            .flat_map(move |row| (0..cols - 1).flat_map(move |col| self.cell_triangles(col, row)))
     }
 
     /// The lowest and the highest sample.
     #[must_use]
     pub fn height_range(&self) -> (f32, f32) {
-        self.heights.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &h| (lo.min(h), hi.max(h)))
+        self.heights
+            .iter()
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &h| {
+                (lo.min(h), hi.max(h))
+            })
     }
 
     /// The field as a static collider: a [`Collider::heightfield`] of these samples, centred on the
@@ -165,7 +194,12 @@ impl HeightField {
     #[must_use]
     pub fn collider(&self) -> Collider {
         let cell = self.grid.cell();
-        Collider::heightfield(self.heights.clone(), self.grid.rows(), self.grid.cols(), Vec3::new(cell.x, 1.0, cell.y))
+        Collider::heightfield(
+            self.heights.clone(),
+            self.grid.rows(),
+            self.grid.cols(),
+            Vec3::new(cell.x, 1.0, cell.y),
+        )
     }
 
     /// Whether sample `(col, row)` was levelled for a footprint and is held there against the falloff
@@ -202,8 +236,16 @@ mod tests {
 
     /// Points inside every drawn triangle, by barycentric weights, and the triangle's own height there.
     fn inside_points(field: &HeightField) -> Vec<Vec3> {
-        let weights = [[0.5, 0.3, 0.2], [0.2, 0.2, 0.6], [0.1, 0.8, 0.1], [0.34, 0.33, 0.33]];
-        field.triangles().flat_map(|t| weights.map(|w| t[0] * w[0] + t[1] * w[1] + t[2] * w[2])).collect()
+        let weights = [
+            [0.5, 0.3, 0.2],
+            [0.2, 0.2, 0.6],
+            [0.1, 0.8, 0.1],
+            [0.34, 0.33, 0.33],
+        ];
+        field
+            .triangles()
+            .flat_map(|t| weights.map(|w| t[0] * w[0] + t[1] * w[1] + t[2] * w[2]))
+            .collect()
     }
 
     /// **`height_at` is the drawn surface**, inside every triangle and not only on the samples —
@@ -214,11 +256,20 @@ mod tests {
         assert_eq!(field.triangles().count(), 3 * 2 * 2);
         for p in inside_points(&field) {
             let h = field.height_at(p.x, p.z);
-            assert!((h - p.y).abs() < 1e-4, "at ({}, {}) the triangle is at {} and height_at says {h}", p.x, p.z, p.y);
+            assert!(
+                (h - p.y).abs() < 1e-4,
+                "at ({}, {}) the triangle is at {} and height_at says {h}",
+                p.x,
+                p.z,
+                p.y
+            );
         }
         for (c, r) in field.grid().all().samples() {
             let p = field.position(c, r);
-            assert!((field.height_at(p.x, p.z) - p.y).abs() < 1e-5, "on sample ({c}, {r})");
+            assert!(
+                (field.height_at(p.x, p.z) - p.y).abs() < 1e-5,
+                "on sample ({c}, {r})"
+            );
         }
     }
 
@@ -230,9 +281,18 @@ mod tests {
         assert!(matches!(collider.shape, ColliderShape::Heightfield(_)));
         for p in inside_points(&field) {
             let from = Vec3::new(p.x, 100.0, p.z);
-            let (d, _) = Raycast::ray_shape(&Ray::new(from, -Vec3::Y), &collider.shape, &Transform::default())
-                .unwrap_or_else(|| panic!("a ray at ({}, {}) misses the ground", p.x, p.z));
-            assert!((100.0 - d - field.height_at(p.x, p.z)).abs() < 1e-3, "collided at {}, drawn at {}", 100.0 - d, p.y);
+            let (d, _) = Raycast::ray_shape(
+                &Ray::new(from, -Vec3::Y),
+                &collider.shape,
+                &Transform::default(),
+            )
+            .unwrap_or_else(|| panic!("a ray at ({}, {}) misses the ground", p.x, p.z));
+            assert!(
+                (100.0 - d - field.height_at(p.x, p.z)).abs() < 1e-3,
+                "collided at {}, drawn at {}",
+                100.0 - d,
+                p.y
+            );
         }
     }
 
@@ -253,11 +313,23 @@ mod tests {
     #[test]
     fn samples_that_do_not_fit_are_refused() {
         let grid = TerrainGrid::new(3, 3, Vec2::ONE).unwrap();
-        assert_eq!(HeightField::from_samples(grid, vec![0.0; 8]), Err(TerrainError::SampleCount { expected: 9, got: 8 }));
+        assert_eq!(
+            HeightField::from_samples(grid, vec![0.0; 8]),
+            Err(TerrainError::SampleCount {
+                expected: 9,
+                got: 8
+            })
+        );
         let mut h = vec![0.0; 9];
         h[4] = f32::NAN;
-        assert_eq!(HeightField::from_samples(grid, h), Err(TerrainError::NotFinite { index: 4 }));
-        assert!(HeightField::from_fn(grid, |p| p.x / p.y).is_err(), "0/0 at the centre");
+        assert_eq!(
+            HeightField::from_samples(grid, h),
+            Err(TerrainError::NotFinite { index: 4 })
+        );
+        assert!(
+            HeightField::from_fn(grid, |p| p.x / p.y).is_err(),
+            "0/0 at the centre"
+        );
     }
 
     #[test]

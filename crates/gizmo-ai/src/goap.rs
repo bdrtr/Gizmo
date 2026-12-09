@@ -508,7 +508,8 @@ mod tests {
     fn single_action_reaches_goal() {
         let cur = state(&[("armed", false)]);
         let actions = vec![GoapAction::new("arm", 1.0).add_effect("armed", true)];
-        let plan = GoapPlanner::plan(&cur, &actions, &single_goal(&[("armed", true)])).expect("plan");
+        let plan =
+            GoapPlanner::plan(&cur, &actions, &single_goal(&[("armed", true)])).expect("plan");
         assert_eq!(plan.len(), 1);
         assert_eq!(plan[0].name, "arm");
     }
@@ -523,7 +524,8 @@ mod tests {
                 .add_precondition("has_weapon", true)
                 .add_effect("enemy_dead", true),
         ];
-        let plan = GoapPlanner::plan(&cur, &actions, &single_goal(&[("enemy_dead", true)])).expect("plan");
+        let plan =
+            GoapPlanner::plan(&cur, &actions, &single_goal(&[("enemy_dead", true)])).expect("plan");
         assert_eq!(
             plan.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
             vec!["pick_up", "attack"]
@@ -534,8 +536,12 @@ mod tests {
     fn already_satisfied_goal_gives_empty_plan() {
         let cur = state(&[("safe", true)]);
         let actions = vec![GoapAction::new("hide", 1.0).add_effect("safe", true)];
-        let plan = GoapPlanner::plan(&cur, &actions, &single_goal(&[("safe", true)])).expect("plan");
-        assert!(plan.is_empty(), "no actions needed when the goal already holds");
+        let plan =
+            GoapPlanner::plan(&cur, &actions, &single_goal(&[("safe", true)])).expect("plan");
+        assert!(
+            plan.is_empty(),
+            "no actions needed when the goal already holds"
+        );
     }
 
     #[test]
@@ -556,7 +562,10 @@ mod tests {
         ];
         let plan = GoapPlanner::plan(&cur, &actions, &single_goal(&[("x", true)])).expect("plan");
         assert_eq!(plan.len(), 1);
-        assert_eq!(plan[0].name, "cheap", "planner must choose the cheaper action");
+        assert_eq!(
+            plan[0].name, "cheap",
+            "planner must choose the cheaper action"
+        );
     }
 
     #[test]
@@ -566,14 +575,23 @@ mod tests {
         // heuristic over-estimating and closing the goal via the pricier route.)
         let cur = state(&[("a", false), ("b", false)]);
         let actions = vec![
-            GoapAction::new("both", 3.0).add_effect("a", true).add_effect("b", true),
+            GoapAction::new("both", 3.0)
+                .add_effect("a", true)
+                .add_effect("b", true),
             GoapAction::new("do_a", 1.0).add_effect("a", true),
-            GoapAction::new("do_b", 1.0).add_precondition("a", true).add_effect("b", true),
+            GoapAction::new("do_b", 1.0)
+                .add_precondition("a", true)
+                .add_effect("b", true),
         ];
-        let plan = GoapPlanner::plan(&cur, &actions, &single_goal(&[("a", true), ("b", true)])).expect("plan");
+        let plan = GoapPlanner::plan(&cur, &actions, &single_goal(&[("a", true), ("b", true)]))
+            .expect("plan");
         let total: f32 = plan.iter().map(|a| a.cost).sum();
-        assert_eq!(total, 2.0, "planner returned a suboptimal plan (cost {total}, expected 2.0): {:?}",
-            plan.iter().map(|a| a.name.as_str()).collect::<Vec<_>>());
+        assert_eq!(
+            total,
+            2.0,
+            "planner returned a suboptimal plan (cost {total}, expected 2.0): {:?}",
+            plan.iter().map(|a| a.name.as_str()).collect::<Vec<_>>()
+        );
     }
 
     // NOT a regression test, and deliberately labelled as such: switching the parent
@@ -603,7 +621,10 @@ mod tests {
 
         let names: Vec<String> = plan.iter().map(|a| a.name.clone()).collect();
         let expected: Vec<String> = (0..N).map(|i| format!("step{i}")).collect();
-        assert_eq!(names, expected, "every ancestor must appear exactly once, in order");
+        assert_eq!(
+            names, expected,
+            "every ancestor must appear exactly once, in order"
+        );
     }
 
     #[test]
@@ -618,6 +639,9 @@ mod tests {
             GoapGoal::new("high", 9.0).add_desired_state("y", true),
         ];
         let plan = GoapPlanner::plan(&cur, &actions, &goals).expect("plan");
-        assert_eq!(plan[0].name, "do_y", "highest-priority goal must be planned first");
+        assert_eq!(
+            plan[0].name, "do_y",
+            "highest-priority goal must be planned first"
+        );
     }
 }

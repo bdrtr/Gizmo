@@ -32,7 +32,11 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 impl BehindSurface {
     /// Builds the texture, every mip view and the downsample pipeline for a frame of this size.
     pub fn new(device: &wgpu::Device, width: u32, height: u32) -> Self {
-        let size = wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 };
+        let size = wgpu::Extent3d {
+            width: width.max(1),
+            height: height.max(1),
+            depth_or_array_layers: 1,
+        };
         let mip_level_count = size.max_mips(wgpu::TextureDimension::D2);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("behind glass"),
@@ -137,14 +141,27 @@ impl BehindSurface {
                     label: Some("behind glass downsample"),
                     layout: &layout,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&source) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&source),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&sampler),
+                        },
                     ],
                 });
                 (level_view(level), bind_group)
             })
             .collect();
-        Self { texture, view, depth, depth_view, pipeline, levels }
+        Self {
+            texture,
+            view,
+            depth,
+            depth_view,
+            pipeline,
+            levels,
+        }
     }
 
     /// The view group 0 offers the glass shader: every level.
@@ -161,9 +178,22 @@ impl BehindSurface {
 
     /// Copies the frame and its depth as they stand and rebuilds the mip chain. `depth` is the
     /// frame's depth buffer, the size of `frame`.
-    pub fn capture(&self, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::Texture, depth: &wgpu::Texture) {
-        let extent = wgpu::Extent3d { width: frame.width(), height: frame.height(), depth_or_array_layers: 1 };
-        encoder.copy_texture_to_texture(frame.as_image_copy(), self.texture.as_image_copy(), extent);
+    pub fn capture(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &wgpu::Texture,
+        depth: &wgpu::Texture,
+    ) {
+        let extent = wgpu::Extent3d {
+            width: frame.width(),
+            height: frame.height(),
+            depth_or_array_layers: 1,
+        };
+        encoder.copy_texture_to_texture(
+            frame.as_image_copy(),
+            self.texture.as_image_copy(),
+            extent,
+        );
         encoder.copy_texture_to_texture(depth.as_image_copy(), self.depth.as_image_copy(), extent);
         for (target, source) in &self.levels {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

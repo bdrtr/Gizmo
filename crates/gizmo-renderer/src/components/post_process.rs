@@ -93,7 +93,10 @@ pub enum DofBlur {
 impl Default for DofBlur {
     /// A round bokeh.
     fn default() -> Self {
-        Self::Bokeh { blades: 0, rotation: 0.0 }
+        Self::Bokeh {
+            blades: 0,
+            rotation: 0.0,
+        }
     }
 }
 
@@ -107,7 +110,10 @@ impl DofBlur {
     /// An iris of `blades` blades (3 or more), turned by `rotation` radians.
     #[must_use]
     pub fn blades(blades: u32, rotation: f32) -> Self {
-        Self::Bokeh { blades, rotation: if rotation.is_finite() { rotation } else { 0.0 } }
+        Self::Bokeh {
+            blades,
+            rotation: if rotation.is_finite() { rotation } else { 0.0 },
+        }
     }
 
     /// What the shader reads: `[mode, blades, rotation, 0]`.
@@ -116,7 +122,12 @@ impl DofBlur {
         match self {
             Self::Bokeh { blades, rotation } => {
                 let blades = if blades >= 3 { blades.min(64) } else { 0 };
-                [0.0, blades as f32, if blades == 0 { 0.0 } else { rotation }, 0.0]
+                [
+                    0.0,
+                    blades as f32,
+                    if blades == 0 { 0.0 } else { rotation },
+                    0.0,
+                ]
             }
             Self::Gaussian => [1.0, 0.0, 0.0, 0.0],
         }
@@ -162,7 +173,12 @@ impl PostProcess {
     ///
     /// The range is floored just above zero: a focus band of zero width makes every depth
     /// out of focus, which reads as a broken frame rather than as a very shallow one.
-    pub fn with_depth_of_field(mut self, focus_dist: f32, focus_range: f32, blur_size: f32) -> Self {
+    pub fn with_depth_of_field(
+        mut self,
+        focus_dist: f32,
+        focus_range: f32,
+        blur_size: f32,
+    ) -> Self {
         self.dof_focus_dist = focus_dist.max(0.0);
         self.dof_focus_range = focus_range.max(0.001);
         self.dof_blur_size = blur_size.max(0.0);
@@ -195,7 +211,8 @@ impl PostProcess {
         }
         let focal = 0.5 * self.dof_sensor_height / (fov * 0.5).tan();
         let focus = self.dof_focus_dist.max(focal * 1.01);
-        0.5 * focal * focal / (self.dof_f_stops * (focus - focal)) / self.dof_sensor_height * frame_height as f32
+        0.5 * focal * focal / (self.dof_f_stops * (focus - focal)) / self.dof_sensor_height
+            * frame_height as f32
     }
 
     /// Builder: the lens artefacts — corner darkening, channel separation, grain.
@@ -229,7 +246,11 @@ impl PostProcess {
         self.dof_max_depth = self.dof_max_depth.clamp(0.0, 100_000.0);
         if let DofBlur::Bokeh { blades, rotation } = &mut self.dof_blur {
             *blades = if *blades >= 3 { (*blades).min(64) } else { 0 };
-            *rotation = if rotation.is_finite() { rotation.rem_euclid(std::f32::consts::TAU) } else { 0.0 };
+            *rotation = if rotation.is_finite() {
+                rotation.rem_euclid(std::f32::consts::TAU)
+            } else {
+                0.0
+            };
         }
         self.film_grain = self.film_grain.clamp(0.0, 1.0);
         self
@@ -255,7 +276,11 @@ mod tests {
     #[test]
     fn the_default_is_the_no_component_behaviour() {
         let p = PostProcess::default();
-        assert_eq!(p.bloom_intensity, crate::post_process::DEFAULT_BLOOM_INTENSITY, "the renderer's bloom_intensity");
+        assert_eq!(
+            p.bloom_intensity,
+            crate::post_process::DEFAULT_BLOOM_INTENSITY,
+            "the renderer's bloom_intensity"
+        );
         assert_eq!(p.bloom_threshold, 0.85, "the renderer's bloom_threshold");
         assert_eq!(p.chromatic_aberration, 0.0);
         assert_eq!(p.film_grain, 0.012, "the renderer's film_grain_intensity");
@@ -274,11 +299,17 @@ mod tests {
     fn the_builders_refuse_the_values_that_break_a_frame() {
         let p = PostProcess::new().with_depth_of_field(-1.0, 0.0, -5.0);
         assert_eq!(p.dof_focus_dist, 0.0);
-        assert!(p.dof_focus_range > 0.0, "a zero-width focus band puts every depth out of focus");
+        assert!(
+            p.dof_focus_range > 0.0,
+            "a zero-width focus band puts every depth out of focus"
+        );
         assert_eq!(p.dof_blur_size, 0.0);
 
         let g = PostProcess::new().with_grade(-0.5, -0.1, -1.0);
-        assert_eq!((g.vignette, g.chromatic_aberration, g.film_grain), (0.0, 0.0, 0.0));
+        assert_eq!(
+            (g.vignette, g.chromatic_aberration, g.film_grain),
+            (0.0, 0.0, 0.0)
+        );
     }
 
     /// The clamp inherited from the editor's `validate_post_process`, with the ranges it enforced.
@@ -300,7 +331,10 @@ mod tests {
         assert_eq!(p.bloom_threshold, 10.0);
         assert_eq!(p.vignette, 1.0);
         assert_eq!(p.chromatic_aberration, 0.1);
-        assert!(p.dof_focus_range > 0.0, "a zero-width focus band blurs every depth");
+        assert!(
+            p.dof_focus_range > 0.0,
+            "a zero-width focus band blurs every depth"
+        );
         assert_eq!(p.film_grain, 1.0);
     }
 
@@ -318,7 +352,9 @@ mod tests {
     #[test]
     fn a_graded_camera_is_not_neutral() {
         assert!(!PostProcess::new().with_grade(0.4, 0.0, 0.012).is_neutral());
-        assert!(!PostProcess::new().with_depth_of_field(4.5, 2.0, 3.0).is_neutral());
+        assert!(!PostProcess::new()
+            .with_depth_of_field(4.5, 2.0, 3.0)
+            .is_neutral());
     }
 }
 
@@ -336,10 +372,24 @@ mod lens_tests {
         let k = grade.dof_lens_factor(fov, 1080);
         let at_ten = k * (10.0 - 5.0) / 10.0;
         assert!((at_ten - 3.65).abs() < 0.01, "{at_ten}");
-        let stopped_down = PostProcess::new().with_lens(5.0, 8.0, 64.0).dof_lens_factor(fov, 1080);
-        assert!((stopped_down - k / 4.0).abs() < 1e-3, "two stops are a quarter of the blur");
-        let long = PostProcess::new().with_lens(5.0, 2.0, 64.0).dof_lens_factor(fov / 2.0, 1080);
-        assert!(long > k * 3.5, "twice the focal length, four times the blur: {k} and {long}");
-        assert_eq!(PostProcess::new().dof_lens_factor(fov, 1080), 0.0, "no lens asked for");
+        let stopped_down = PostProcess::new()
+            .with_lens(5.0, 8.0, 64.0)
+            .dof_lens_factor(fov, 1080);
+        assert!(
+            (stopped_down - k / 4.0).abs() < 1e-3,
+            "two stops are a quarter of the blur"
+        );
+        let long = PostProcess::new()
+            .with_lens(5.0, 2.0, 64.0)
+            .dof_lens_factor(fov / 2.0, 1080);
+        assert!(
+            long > k * 3.5,
+            "twice the focal length, four times the blur: {k} and {long}"
+        );
+        assert_eq!(
+            PostProcess::new().dof_lens_factor(fov, 1080),
+            0.0,
+            "no lens asked for"
+        );
     }
 }

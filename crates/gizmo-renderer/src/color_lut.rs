@@ -68,7 +68,9 @@ impl std::fmt::Display for ColorLutError {
         match self {
             ColorLutError::Size => write!(f, "no LUT_3D_SIZE between 2 and 128"),
             ColorLutError::Line(n) => write!(f, "line {n} is neither a keyword nor three numbers"),
-            ColorLutError::Entries { expected, found } => write!(f, "{found} entries where the size asks for {expected}"),
+            ColorLutError::Entries { expected, found } => {
+                write!(f, "{found} entries where the size asks for {expected}")
+            }
             ColorLutError::OneDimensional => write!(f, "a 1D table; only 3D ones are read"),
         }
     }
@@ -92,9 +94,19 @@ impl ColorLut {
         let size = size.clamp(2, 128);
         let step = |i: u32| i as f32 / (size - 1) as f32;
         let texels = (0..size * size * size)
-            .map(|i| [step(i % size), step(i / size % size), step(i / (size * size))])
+            .map(|i| {
+                [
+                    step(i % size),
+                    step(i / size % size),
+                    step(i / (size * size)),
+                ]
+            })
             .collect();
-        Self { size, texels, domain: LutDomain::Grade }
+        Self {
+            size,
+            texels,
+            domain: LutDomain::Grade,
+        }
     }
 
     /// A table from the text of a `.cube` file (Adobe's and Resolve's format): `LUT_3D_SIZE`, an
@@ -119,7 +131,10 @@ impl ColorLut {
                 "TITLE" => {}
                 "LUT_1D_SIZE" => return Err(ColorLutError::OneDimensional),
                 "LUT_3D_SIZE" => {
-                    size = words.next().and_then(|w| w.parse::<u32>().ok()).filter(|s| (2..=128).contains(s));
+                    size = words
+                        .next()
+                        .and_then(|w| w.parse::<u32>().ok())
+                        .filter(|s| (2..=128).contains(s));
                     if size.is_none() {
                         return Err(ColorLutError::Size);
                     }
@@ -135,9 +150,16 @@ impl ColorLut {
         let size = size.ok_or(ColorLutError::Size)?;
         let expected = (size * size * size) as usize;
         if texels.len() != expected {
-            return Err(ColorLutError::Entries { expected, found: texels.len() });
+            return Err(ColorLutError::Entries {
+                expected,
+                found: texels.len(),
+            });
         }
-        let lut = Self { size, texels, domain: LutDomain::Grade };
+        let lut = Self {
+            size,
+            texels,
+            domain: LutDomain::Grade,
+        };
         if low == [0.0; 3] && high == [1.0; 3] {
             return Ok(lut);
         }
@@ -145,8 +167,14 @@ impl ColorLut {
         let step = |i: u32| i as f32 / (size - 1) as f32;
         let texels = (0..size * size * size)
             .map(|i| {
-                let unit = [step(i % size), step(i / size % size), step(i / (size * size))];
-                lut.sample(std::array::from_fn(|c| (unit[c] - low[c]) / (high[c] - low[c]).max(1e-6)))
+                let unit = [
+                    step(i % size),
+                    step(i / size % size),
+                    step(i / (size * size)),
+                ];
+                lut.sample(std::array::from_fn(|c| {
+                    (unit[c] - low[c]) / (high[c] - low[c]).max(1e-6)
+                }))
             })
             .collect();
         Ok(Self { texels, ..lut })
@@ -177,7 +205,9 @@ impl ColorLut {
         let mut out = [0.0; 3];
         for corner in 0..8 {
             let d = [corner & 1, (corner >> 1) & 1, (corner >> 2) & 1];
-            let w: f32 = (0..3).map(|c| if d[c] == 1 { t[c] } else { 1.0 - t[c] }).product();
+            let w: f32 = (0..3)
+                .map(|c| if d[c] == 1 { t[c] } else { 1.0 - t[c] })
+                .product();
             let v = at(base[0] + d[0], base[1] + d[1], base[2] + d[2]);
             for c in 0..3 {
                 out[c] += v[c] * w;
@@ -188,7 +218,11 @@ impl ColorLut {
 
     /// The table as a 3D texture for the post composite.
     pub(crate) fn upload(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
-        let size = wgpu::Extent3d { width: self.size, height: self.size, depth_or_array_layers: self.size };
+        let size = wgpu::Extent3d {
+            width: self.size,
+            height: self.size,
+            depth_or_array_layers: self.size,
+        };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("colour look-up table"),
             size,
@@ -200,7 +234,11 @@ impl ColorLut {
             view_formats: &[],
         });
         let half = |v: f32| half::f16::from_f32(v).to_bits();
-        let data: Vec<u16> = self.texels.iter().flat_map(|&[r, g, b]| [half(r), half(g), half(b), half(1.0)]).collect();
+        let data: Vec<u16> = self
+            .texels
+            .iter()
+            .flat_map(|&[r, g, b]| [half(r), half(g), half(b), half(1.0)])
+            .collect();
         queue.write_texture(
             texture.as_image_copy(),
             bytemuck::cast_slice(&data),
@@ -224,7 +262,11 @@ pub(crate) fn unset_view(device: &wgpu::Device) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("no colour look-up table"),
-            size: wgpu::Extent3d { width: 2, height: 2, depth_or_array_layers: 2 },
+            size: wgpu::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 2,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D3,
@@ -250,19 +292,38 @@ mod tests {
     fn a_cube_file_reads_red_fastest() {
         let lut = ColorLut::from_cube(SWAP).expect("a valid file");
         assert_eq!(lut.size(), 2);
-        assert_eq!(lut.sample([1.0, 0.0, 0.0]), [0.0, 0.0, 1.0], "red becomes blue");
-        assert_eq!(lut.sample([0.0, 0.0, 1.0]), [1.0, 0.0, 0.0], "blue becomes red");
+        assert_eq!(
+            lut.sample([1.0, 0.0, 0.0]),
+            [0.0, 0.0, 1.0],
+            "red becomes blue"
+        );
+        assert_eq!(
+            lut.sample([0.0, 0.0, 1.0]),
+            [1.0, 0.0, 0.0],
+            "blue becomes red"
+        );
         assert_eq!(lut.sample([0.0, 1.0, 0.0]), [0.0, 1.0, 0.0], "green stays");
         let mid = lut.sample([0.25, 0.5, 0.75]);
-        assert!((mid[0] - 0.75).abs() < 1e-6 && (mid[2] - 0.25).abs() < 1e-6, "trilinear in between: {mid:?}");
+        assert!(
+            (mid[0] - 0.75).abs() < 1e-6 && (mid[2] - 0.25).abs() < 1e-6,
+            "trilinear in between: {mid:?}"
+        );
     }
 
     #[test]
     fn the_identity_changes_nothing() {
         let lut = ColorLut::identity(17);
-        for rgb in [[0.0, 0.0, 0.0], [0.3, 0.6, 0.9], [1.0, 1.0, 1.0], [0.123, 0.456, 0.789]] {
+        for rgb in [
+            [0.0, 0.0, 0.0],
+            [0.3, 0.6, 0.9],
+            [1.0, 1.0, 1.0],
+            [0.123, 0.456, 0.789],
+        ] {
             let out = lut.sample(rgb);
-            assert!(out.iter().zip(rgb).all(|(o, i)| (o - i).abs() < 1e-5), "{rgb:?} gave {out:?}");
+            assert!(
+                out.iter().zip(rgb).all(|(o, i)| (o - i).abs() < 1e-5),
+                "{rgb:?} gave {out:?}"
+            );
         }
     }
 
@@ -273,22 +334,47 @@ mod tests {
         let text = "LUT_3D_SIZE 2\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 2 2 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
         let lut = ColorLut::from_cube(text).expect("a valid file");
         let out = lut.sample([1.0, 0.5, 0.0]);
-        assert!((out[0] - 0.5).abs() < 1e-5 && (out[1] - 0.25).abs() < 1e-5, "{out:?}");
+        assert!(
+            (out[0] - 0.5).abs() < 1e-5 && (out[1] - 0.25).abs() < 1e-5,
+            "{out:?}"
+        );
     }
 
     #[test]
     fn a_bad_file_says_what_is_wrong() {
         assert_eq!(ColorLut::from_cube("0 0 0\n"), Err(ColorLutError::Size));
-        assert_eq!(ColorLut::from_cube("LUT_3D_SIZE 1\n"), Err(ColorLutError::Size));
-        assert_eq!(ColorLut::from_cube("LUT_1D_SIZE 16\n"), Err(ColorLutError::OneDimensional));
-        assert_eq!(ColorLut::from_cube("LUT_3D_SIZE 2\n0 0\n"), Err(ColorLutError::Line(2)));
-        assert_eq!(ColorLut::from_cube("LUT_3D_SIZE 2\n0 0 0\n"), Err(ColorLutError::Entries { expected: 8, found: 1 }));
+        assert_eq!(
+            ColorLut::from_cube("LUT_3D_SIZE 1\n"),
+            Err(ColorLutError::Size)
+        );
+        assert_eq!(
+            ColorLut::from_cube("LUT_1D_SIZE 16\n"),
+            Err(ColorLutError::OneDimensional)
+        );
+        assert_eq!(
+            ColorLut::from_cube("LUT_3D_SIZE 2\n0 0\n"),
+            Err(ColorLutError::Line(2))
+        );
+        assert_eq!(
+            ColorLut::from_cube("LUT_3D_SIZE 2\n0 0 0\n"),
+            Err(ColorLutError::Entries {
+                expected: 8,
+                found: 1
+            })
+        );
     }
 
     #[test]
     fn a_domain_reaches_the_shader_as_numbers() {
         assert_eq!(LutDomain::Grade.params(), [1.0, 0.0, 0.0]);
         assert_eq!(LutDomain::Reinhard.params(), [2.0, 0.0, 0.0]);
-        assert_eq!(LutDomain::Log2 { min_ev: -12.5, max_ev: 12.5 }.params(), [3.0, -12.5, 12.5]);
+        assert_eq!(
+            LutDomain::Log2 {
+                min_ev: -12.5,
+                max_ev: 12.5
+            }
+            .params(),
+            [3.0, -12.5, 12.5]
+        );
     }
 }

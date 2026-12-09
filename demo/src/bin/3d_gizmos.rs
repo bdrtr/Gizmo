@@ -132,7 +132,11 @@ fn draw_example_collection(
     draw_grid(&mut gizmos, Vec3::splat(10.0), 20, 2.0, PURPLE);
 
     // Küpün anahattı — `draw_box` motorun kendi ilkel çağrısı.
-    gizmos.draw_box(Vec3::new(-0.625, -0.125, -0.625), Vec3::new(0.625, 1.125, 0.625), BLACK);
+    gizmos.draw_box(
+        Vec3::new(-0.625, -0.125, -0.625),
+        Vec3::new(0.625, 1.125, 0.625),
+        BLACK,
+    );
 
     // Y ekseni etrafında ileri geri süzülen 2×2 dikdörtgen.
     let rect_x = t.cos() * 2.5;

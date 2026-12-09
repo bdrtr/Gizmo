@@ -5,10 +5,10 @@
 //!
 //! Sahne KÜÇÜK tutulur (debug'da hızlı): temas/island/uyku yollarını uyaracak kadar kutu.
 
-use gizmo::physics::BodyHandle;
 use gizmo::math::Vec3;
 use gizmo::physics::components::{Collider, RigidBody, Transform, Velocity};
 use gizmo::physics::world::PhysicsWorld;
+use gizmo::physics::BodyHandle;
 
 fn main() {
     let mut world = PhysicsWorld::new();

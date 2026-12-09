@@ -52,8 +52,13 @@ use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::rts::{rts_frame, rts_overlays, rts_setup, HealthBar, OrderKind, OrderTarget, SelectMode, Selectable, Selection};
-use gizmo::simple::{HeadlessFrames, sync_transforms, FixedPhysics, SimpleAppExt, SimpleSceneState};
+use gizmo::rts::{
+    rts_frame, rts_overlays, rts_setup, HealthBar, OrderKind, OrderTarget, SelectMode, Selectable,
+    Selection,
+};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 use gizmo::ui::UiPlugin;
 
 const HALF_W: f32 = 22.0;
@@ -105,7 +110,8 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
         MeshRenderer::new(),
     ));
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.95)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.95)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.95, 0.88), 3.0, LightRole::Sun),
     ));
@@ -116,20 +122,40 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
         primary: true,
         ..Default::default()
     });
-    let hud = world
-        .spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),))
-        ;
-    let banner = world
-        .spawn_bundle((Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.35), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.35), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
     // Seçim, kontrol grupları, emirler ve halkalar/can çubukları/seçim kutusu: gizmo::rts.
     rts_setup(world);
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("ates", Blip::new(Wave::Noise, 900.0, 0.05).with_volume(0.08).wav());
-        audio.load_sound_bytes("emir", Blip::new(Wave::Square, 660.0, 0.06).with_slide(880.0).with_volume(0.12).wav());
-        audio.load_sound_bytes("dus", Blip::new(Wave::Sine, 300.0, 0.25).with_slide(90.0).with_volume(0.2).wav());
+        audio.load_sound_bytes(
+            "ates",
+            Blip::new(Wave::Noise, 900.0, 0.05).with_volume(0.08).wav(),
+        );
+        audio.load_sound_bytes(
+            "emir",
+            Blip::new(Wave::Square, 660.0, 0.06)
+                .with_slide(880.0)
+                .with_volume(0.12)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "dus",
+            Blip::new(Wave::Sine, 300.0, 0.25)
+                .with_slide(90.0)
+                .with_volume(0.2)
+                .wav(),
+        );
         world.insert_resource(audio);
     }
     let mut game = Game {
@@ -156,11 +182,27 @@ fn battle(auto: bool, limit: f32) -> (Option<Side>, usize, usize, f32) {
     game.auto = auto;
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world).add_plugin(UiPlugin);
-    while run.elapsed < limit && run.world.get_resource::<Game>().is_some_and(|g| g.over.is_none()) {
+    while run.elapsed < limit
+        && run
+            .world
+            .get_resource::<Game>()
+            .is_some_and(|g| g.over.is_none())
+    {
         run.frame(1.0 / 60.0, update);
     }
-    let alive = |side: Side| run.world.query::<&Unit>().iter().filter(|u| u.side == side && u.hp > 0.0).count();
-    (run.world.get_resource::<Game>().and_then(|g| g.over), alive(Side::Blue), alive(Side::Red), run.elapsed)
+    let alive = |side: Side| {
+        run.world
+            .query::<&Unit>()
+            .iter()
+            .filter(|u| u.side == side && u.hp > 0.0)
+            .count()
+    };
+    (
+        run.world.get_resource::<Game>().and_then(|g| g.over),
+        alive(Side::Blue),
+        alive(Side::Red),
+        run.elapsed,
+    )
 }
 
 /// Gerçek girdiyle, `gizmo::rts`'in baştan sona yolu: fare mavi bölüğün üstünde bir kutu çizer —
@@ -169,16 +211,31 @@ fn battle(auto: bool, limit: f32) -> (Option<Side>, usize, usize, f32) {
 fn mouse_check() -> (usize, f32) {
     use gizmo::core::input::mouse;
     let mut world = World::new();
-    world.insert_resource(WindowInfo { width: 1280.0, height: 720.0 });
+    world.insert_resource(WindowInfo {
+        width: 1280.0,
+        height: 720.0,
+    });
     let game = setup(&mut world, HeadlessFrames::font(), false);
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world).add_plugin(UiPlugin);
     run.frame(1.0 / 60.0, update);
 
-    let blues: Vec<Vec3> = blue_units(&run.world).into_iter().map(|(_, at)| at).collect();
-    let screen: Vec<Vec2> = blues.iter().filter_map(|&at| gizmo::pointer::world_to_screen(&run.world, at)).collect();
-    let lo = screen.iter().fold(Vec2::splat(f32::INFINITY), |a, &p| a.min(p)) - Vec2::splat(20.0);
-    let hi = screen.iter().fold(Vec2::splat(f32::NEG_INFINITY), |a, &p| a.max(p)) + Vec2::splat(20.0);
+    let blues: Vec<Vec3> = blue_units(&run.world)
+        .into_iter()
+        .map(|(_, at)| at)
+        .collect();
+    let screen: Vec<Vec2> = blues
+        .iter()
+        .filter_map(|&at| gizmo::pointer::world_to_screen(&run.world, at))
+        .collect();
+    let lo = screen
+        .iter()
+        .fold(Vec2::splat(f32::INFINITY), |a, &p| a.min(p))
+        - Vec2::splat(20.0);
+    let hi = screen
+        .iter()
+        .fold(Vec2::splat(f32::NEG_INFINITY), |a, &p| a.max(p))
+        + Vec2::splat(20.0);
     run.input.set_mouse_position(lo.x, lo.y);
     run.input.on_mouse_button_pressed(mouse::LEFT);
     run.frame(1.0 / 60.0, update);
@@ -192,10 +249,15 @@ fn mouse_check() -> (usize, f32) {
     let target = Vec3::new(0.0, 0.0, 2.0);
     let mean = |world: &World| {
         let at: Vec<Vec3> = blue_units(world).into_iter().map(|(_, p)| p).collect();
-        at.iter().map(|p| Vec3::new(p.x, 0.0, p.z).distance(target)).sum::<f32>() / at.len().max(1) as f32
+        at.iter()
+            .map(|p| Vec3::new(p.x, 0.0, p.z).distance(target))
+            .sum::<f32>()
+            / at.len().max(1) as f32
     };
     let before = mean(&run.world);
-    let Some(aim) = gizmo::pointer::world_to_screen(&run.world, target) else { return (selected, 0.0) };
+    let Some(aim) = gizmo::pointer::world_to_screen(&run.world, target) else {
+        return (selected, 0.0);
+    };
     run.input.set_mouse_position(aim.x, aim.y);
     run.input.on_mouse_button_pressed(mouse::RIGHT);
     run.frame(1.0 / 60.0, update);
@@ -210,7 +272,12 @@ fn self_test() -> bool {
     let (won, blue, red, time) = battle(true, 240.0);
     let (idle, _, idle_red, _) = battle(false, 60.0);
     let (selected, closer) = mouse_check();
-    let ok = won.is_some() && red < 14 && idle.is_none() && idle_red == 14 && selected == 12 && closer > 5.0;
+    let ok = won.is_some()
+        && red < 14
+        && idle.is_none()
+        && idle_red == 14
+        && selected == 12
+        && closer > 5.0;
     println!(
         "komutan --test: otomatik {:?} ({time:.0} s, mavi {blue} sağ, kırmızı {red}); emirsiz bir dakikada {:?}, kırmızı {idle_red} sağ; \
          fareyle kutu {selected} seçti, sağ tıkla bölük {closer:.1} m yaklaştı → {}",
@@ -238,7 +305,11 @@ fn main() {
 }
 
 fn restart(world: &mut World, game: &mut Game) {
-    let units: Vec<Entity> = world.query::<(Entity, &Unit)>().iter().map(|(entity, _)| entity).collect();
+    let units: Vec<Entity> = world
+        .query::<(Entity, &Unit)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     for id in units {
         despawn_unit(world, id);
     }
@@ -252,10 +323,19 @@ fn restart(world: &mut World, game: &mut Game) {
     game.physics.reset();
 
     // Kayalar: ızgarada engel, sahnede gri kutular. İki üs çevresi boş.
-    let mut grid = NavGrid::centred_on(1.0, (HALF_W * 2.0) as i32, (HALF_D * 2.0) as i32, Vec3::ZERO);
+    let mut grid = NavGrid::centred_on(
+        1.0,
+        (HALF_W * 2.0) as i32,
+        (HALF_D * 2.0) as i32,
+        Vec3::ZERO,
+    );
     grid.needs_rebuild = false;
     for _ in 0..40 {
-        let at = Vec3::new(game.rng.range(-HALF_W + 2.0..HALF_W - 2.0).floor() + 0.5, 0.0, game.rng.range(-HALF_D + 2.0..HALF_D - 2.0).floor() + 0.5);
+        let at = Vec3::new(
+            game.rng.range(-HALF_W + 2.0..HALF_W - 2.0).floor() + 0.5,
+            0.0,
+            game.rng.range(-HALF_D + 2.0..HALF_D - 2.0).floor() + 0.5,
+        );
         if at.distance(Vec3::new(-15.0, 0.0, 9.0)) < 6.0 || at.distance(ENEMY_BASE) < 6.0 {
             continue;
         }
@@ -272,11 +352,16 @@ fn restart(world: &mut World, game: &mut Game) {
     world.insert_resource(grid);
 
     for i in 0..12 {
-        let at = Vec3::new(-17.0 + (i % 4) as f32 * 1.4, 0.0, 7.0 + (i / 4) as f32 * 1.4);
+        let at = Vec3::new(
+            -17.0 + (i % 4) as f32 * 1.4,
+            0.0,
+            7.0 + (i / 4) as f32 * 1.4,
+        );
         spawn_unit(world, Side::Blue, at);
     }
     for i in 0..14 {
-        let at = ENEMY_BASE + Vec3::new((i % 5) as f32 * 1.4 - 2.8, 0.0, (i / 5) as f32 * 1.4 - 1.4);
+        let at =
+            ENEMY_BASE + Vec3::new((i % 5) as f32 * 1.4 - 2.8, 0.0, (i / 5) as f32 * 1.4 - 1.4);
         spawn_unit(world, Side::Red, at);
     }
 }
@@ -306,7 +391,11 @@ fn spawn_unit(world: &mut World, side: Side, at: Vec3) {
         Collider::sphere(0.3),
         // Düzen 1,2 m aralıklı: ayrışma ondan kısa, yoksa yerine varan bölük kendini dağıtır.
         NavAgent::new(3.0, 12.0, 0.6).with_separation(1.0, 1.5),
-        Unit { side, hp: HP, reload: 0.0 },
+        Unit {
+            side,
+            hp: HP,
+            reload: 0.0,
+        },
         selectable,
         HealthBar { fraction: 1.0 },
     ));
@@ -319,7 +408,9 @@ fn despawn_unit(world: &mut World, id: Entity) {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.05);
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         restart(world, &mut game);
@@ -335,7 +426,9 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
                 let to = match target {
                     OrderTarget::Ground(at) => Some(at),
                     // Bir birlime sağ tık: oraya yürü (menzile girince kendiliğinden ateş eder).
-                    OrderTarget::Entity(e) => world.query::<&Transform>().get(e).map(|t| t.position),
+                    OrderTarget::Entity(e) => {
+                        world.query::<&Transform>().get(e).map(|t| t.position)
+                    }
                     _ => None,
                 };
                 if let Some(to) = to {
@@ -380,7 +473,9 @@ fn count(world: &World) -> (usize, usize) {
 
 fn blue_units(world: &World) -> Vec<(Entity, Vec3)> {
     let transforms = world.query::<&Transform>();
-    world.query::<(Entity, &Unit)>().iter()
+    world
+        .query::<(Entity, &Unit)>()
+        .iter()
         .filter(|(_, u)| u.side == Side::Blue)
         .filter_map(|(entity, _)| transforms.get(entity).map(|t| (entity, t.position)))
         .collect()
@@ -389,14 +484,27 @@ fn blue_units(world: &World) -> Vec<(Entity, Vec3)> {
 /// Mavi `units`'i `to` çevresinde bir kare düzene yürütür — hepsi aynı noktaya koşup itişmesin.
 /// Seçimde kırmızı varsa (tıklanıp seçilmiş) emir ona gitmez.
 fn order(world: &mut World, units: &[Entity], to: Vec3) {
-    let units: Vec<Entity> = units.iter().copied().filter(|&id| world.query::<&Unit>().get(id).is_some_and(|u| u.side == Side::Blue)).collect();
+    let units: Vec<Entity> = units
+        .iter()
+        .copied()
+        .filter(|&id| {
+            world
+                .query::<&Unit>()
+                .get(id)
+                .is_some_and(|u| u.side == Side::Blue)
+        })
+        .collect();
     let n = units.len();
     if n == 0 {
         return;
     }
     let side = (n as f32).sqrt().ceil() as usize;
     for (i, &id) in units.iter().enumerate() {
-        let offset = Vec3::new((i % side) as f32 - (side - 1) as f32 / 2.0, 0.0, (i / side) as f32 - (side - 1) as f32 / 2.0) * 1.2;
+        let offset = Vec3::new(
+            (i % side) as f32 - (side - 1) as f32 / 2.0,
+            0.0,
+            (i / side) as f32 - (side - 1) as f32 / 2.0,
+        ) * 1.2;
         if let Some(mut agent) = world.query_mut::<&mut NavAgent>().get_mut(id) {
             agent.set_target(to + offset);
         }
@@ -408,13 +516,19 @@ fn order(world: &mut World, units: &[Entity], to: Vec3) {
 fn combat(world: &mut World, dt: f32) {
     let all: Vec<(Entity, Side, Vec3)> = {
         let transforms = world.query::<&Transform>();
-        world.query::<(Entity, &Unit)>().iter().filter_map(|(entity, u)| transforms.get(entity).map(|t| (entity, u.side, t.position))).collect()
+        world
+            .query::<(Entity, &Unit)>()
+            .iter()
+            .filter_map(|(entity, u)| transforms.get(entity).map(|t| (entity, u.side, t.position)))
+            .collect()
     };
     let mut hits: Vec<(Entity, Vec3, Vec3)> = Vec::new();
     {
         let mut units = world.query_mut::<&mut Unit>();
         for &(id, side, at) in &all {
-            let Some(mut unit) = units.get_mut(id) else { continue };
+            let Some(mut unit) = units.get_mut(id) else {
+                continue;
+            };
             unit.reload = (unit.reload - dt).max(0.0);
             if unit.reload > 0.0 {
                 continue;
@@ -449,7 +563,9 @@ fn combat(world: &mut World, dt: f32) {
         let len = from.distance(to);
         let yaw = (to.x - from.x).atan2(to.z - from.z);
         world.spawn_bundle((
-            Transform::new(mid).with_rotation(Quat::from_rotation_y(yaw)).with_scale(Vec3::new(0.03, 0.03, len * 0.5)),
+            Transform::new(mid)
+                .with_rotation(Quat::from_rotation_y(yaw))
+                .with_scale(Vec3::new(0.03, 0.03, len * 0.5)),
             GlobalTransform::default(),
             MeshSource("standard_cube".into()),
             MaterialDesc::new().with_unlit(Vec4::new(1.0, 0.9, 0.5, 1.0)),
@@ -480,7 +596,14 @@ fn combat(world: &mut World, dt: f32) {
 fn camera_controls(world: &mut World, input: &Input, dt: f32) {
     let (mx, my) = input.move_axis();
     let wheel = input.mouse_scroll();
-    let Some(id) = world.query::<(Entity, &Camera)>().iter().next().map(|(entity, _)| entity) else { return };
+    let Some(id) = world
+        .query::<(Entity, &Camera)>()
+        .iter()
+        .next()
+        .map(|(entity, _)| entity)
+    else {
+        return;
+    };
     if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(id) {
         t.position += Vec3::new(mx, 0.0, -my) * 14.0 * dt;
         t.position.y = (t.position.y - wheel * 1.5).clamp(8.0, 30.0);
@@ -499,7 +622,9 @@ fn autoplay(world: &mut World, game: &mut Game, dt: f32) {
         }
         return;
     }
-    let empty = world.get_resource::<Selection>().is_none_or(|s| s.is_empty());
+    let empty = world
+        .get_resource::<Selection>()
+        .is_none_or(|s| s.is_empty());
     if empty || game.auto_clock > 3.0 {
         let blues: Vec<Entity> = blue_units(world).into_iter().map(|(id, _)| id).collect();
         if let Some(mut selection) = world.get_resource_mut::<Selection>() {
@@ -507,7 +632,12 @@ fn autoplay(world: &mut World, game: &mut Game, dt: f32) {
         }
         let reds: Vec<Vec3> = {
             let transforms = world.query::<&Transform>();
-            world.query::<(Entity, &Unit)>().iter().filter(|(_, u)| u.side == Side::Red).filter_map(|(entity, _)| transforms.get(entity).map(|t| t.position)).collect()
+            world
+                .query::<(Entity, &Unit)>()
+                .iter()
+                .filter(|(_, u)| u.side == Side::Red)
+                .filter_map(|(entity, _)| transforms.get(entity).map(|t| t.position))
+                .collect()
         };
         let target = reds.first().copied().unwrap_or(ENEMY_BASE);
         order(world, &blues, target);
@@ -528,7 +658,6 @@ fn set_text(world: &mut World, id: Entity, s: &str) {
         }
     }
 }
-
 
 fn load_font(renderer: &mut gizmo::renderer::Renderer) -> FontId {
     // A font the machine has (`GIZMO_FONT`, or the platform's usual faces); without one, the

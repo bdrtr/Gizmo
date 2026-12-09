@@ -30,7 +30,9 @@ fn every_joint_of_a_new_humanoid_is_closed() {
         let joint = &pw.joints[j];
         let at = |h: gizmo_physics_core::BodyHandle| ts.get(world.entity(h.id()).unwrap()).unwrap();
         let (a, b) = (at(joint.entity_a), at(joint.entity_b));
-        let gap = ((a.position + a.rotation * joint.local_anchor_a) - (b.position + b.rotation * joint.local_anchor_b)).length();
+        let gap = ((a.position + a.rotation * joint.local_anchor_a)
+            - (b.position + b.rotation * joint.local_anchor_b))
+            .length();
         assert!(gap < 1e-4, "joint {j} is {gap:.3} m apart at spawn");
     }
 }
@@ -44,9 +46,15 @@ fn a_new_humanoid_in_zero_gravity_stays_still() {
         gizmo_physics_rigid::system::physics_step_system(&world, 1.0 / 60.0);
     }
     let vs = world.query::<&Velocity>();
-    let (v, w) = ragdoll.bones.iter().fold((0.0f32, 0.0f32), |(v, w), (_, e)| {
-        let vel = vs.get(*e).unwrap();
-        (v.max(vel.linear.length()), w.max(vel.angular.length()))
-    });
-    assert!(v < 0.05 && w < 0.05, "a ragdoll born at rest moves: {v:.2} m/s, {w:.2} rad/s after a second");
+    let (v, w) = ragdoll
+        .bones
+        .iter()
+        .fold((0.0f32, 0.0f32), |(v, w), (_, e)| {
+            let vel = vs.get(*e).unwrap();
+            (v.max(vel.linear.length()), w.max(vel.angular.length()))
+        });
+    assert!(
+        v < 0.05 && w < 0.05,
+        "a ragdoll born at rest moves: {v:.2} m/s, {w:.2} rad/s after a second"
+    );
 }

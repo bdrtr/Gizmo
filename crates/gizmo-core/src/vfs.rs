@@ -69,7 +69,10 @@ pub fn write(path: impl AsRef<std::path::Path>, data: impl Into<Arc<[u8]>>) -> s
     #[cfg(target_arch = "wasm32")]
     {
         let k = key(&path.as_ref().to_string_lossy());
-        MOUNTED.write().unwrap_or_else(|e| e.into_inner()).insert(k.clone(), data.clone());
+        MOUNTED
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(k.clone(), data.clone());
         persist(Change::Write(k, data));
         Ok(())
     }
@@ -88,7 +91,12 @@ pub fn remove(path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
     #[cfg(target_arch = "wasm32")]
     {
         let k = key(&path.as_ref().to_string_lossy());
-        if MOUNTED.write().unwrap_or_else(|e| e.into_inner()).remove(&k).is_some() {
+        if MOUNTED
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&k)
+            .is_some()
+        {
             persist(Change::Remove(k));
         }
         Ok(())
@@ -141,18 +149,25 @@ impl std::error::Error for PackError {}
 /// The format: [`PACK_MAGIC`], then per file a little-endian `u32` path length, the path (UTF-8),
 /// a little-endian `u64` data length and the data.
 pub fn mount_pack(bytes: &[u8]) -> Result<usize, PackError> {
-    let rest = bytes.strip_prefix(PACK_MAGIC.as_slice()).ok_or(PackError::NotAPack)?;
+    let rest = bytes
+        .strip_prefix(PACK_MAGIC.as_slice())
+        .ok_or(PackError::NotAPack)?;
     let mut files = Vec::new();
     let mut at = 0usize;
     let take = |at: &mut usize, n: usize| -> Result<&[u8], PackError> {
-        let end = at.checked_add(n).filter(|e| *e <= rest.len()).ok_or(PackError::Truncated)?;
+        let end = at
+            .checked_add(n)
+            .filter(|e| *e <= rest.len())
+            .ok_or(PackError::Truncated)?;
         let s = &rest[*at..end];
         *at = end;
         Ok(s)
     };
     while at < rest.len() {
         let n = u32::from_le_bytes(take(&mut at, 4)?.try_into().expect("four bytes")) as usize;
-        let path = std::str::from_utf8(take(&mut at, n)?).map_err(|_| PackError::BadPath)?.to_string();
+        let path = std::str::from_utf8(take(&mut at, n)?)
+            .map_err(|_| PackError::BadPath)?
+            .to_string();
         let len = u64::from_le_bytes(take(&mut at, 8)?.try_into().expect("eight bytes"));
         let len = usize::try_from(len).map_err(|_| PackError::Truncated)?;
         let data: Arc<[u8]> = take(&mut at, len)?.into();
@@ -166,7 +181,10 @@ pub fn mount_pack(bytes: &[u8]) -> Result<usize, PackError> {
 
 /// Mounts one file from memory at `path` (a test, or a file a game made at run time).
 pub fn mount_file(path: &str, data: impl Into<Arc<[u8]>>) {
-    MOUNTED.write().unwrap_or_else(|e| e.into_inner()).insert(key(path), data.into());
+    MOUNTED
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key(path), data.into());
 }
 
 /// Forgets everything mounted.
@@ -175,7 +193,11 @@ pub fn unmount_all() {
 }
 
 fn mounted(path: &str) -> Option<Arc<[u8]>> {
-    MOUNTED.read().unwrap_or_else(|e| e.into_inner()).get(&key(path)).cloned()
+    MOUNTED
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key(path))
+        .cloned()
 }
 
 /// A file's bytes: mounted, or (on the desktop) from the file system.
@@ -190,7 +212,10 @@ pub fn read(path: impl AsRef<std::path::Path>) -> std::io::Result<Arc<[u8]>> {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{p}: not in the mounted assets")))
+        Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("{p}: not in the mounted assets"),
+        ))
     }
 }
 
@@ -204,19 +229,25 @@ pub fn read_head(path: impl AsRef<std::path::Path>, n: usize) -> std::io::Result
     {
         use std::io::Read;
         let mut head = Vec::with_capacity(n);
-        std::fs::File::open(p)?.take(n as u64).read_to_end(&mut head)?;
+        std::fs::File::open(p)?
+            .take(n as u64)
+            .read_to_end(&mut head)?;
         Ok(head)
     }
     #[cfg(target_arch = "wasm32")]
     {
-        Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{}: not in the mounted files", p.display())))
+        Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("{}: not in the mounted files", p.display()),
+        ))
     }
 }
 
 /// A file as UTF-8 text.
 pub fn read_to_string(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
     let b = read(path)?;
-    String::from_utf8(b.to_vec()).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    String::from_utf8(b.to_vec())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
 /// Whether a file is there (mounted, or on the desktop's file system).
@@ -231,12 +262,20 @@ pub fn exists(path: impl AsRef<std::path::Path>) -> bool {
 /// on the desktop, the file system's.
 pub fn list(dir: impl AsRef<std::path::Path>) -> Vec<String> {
     let d = key(&dir.as_ref().to_string_lossy());
-    let prefix = if d.is_empty() { String::new() } else { format!("{d}/") };
+    let prefix = if d.is_empty() {
+        String::new()
+    } else {
+        format!("{d}/")
+    };
     let names: std::collections::BTreeSet<String> = MOUNTED
         .read()
         .unwrap_or_else(|e| e.into_inner())
         .keys()
-        .filter_map(|k| k.strip_prefix(&prefix).filter(|r| !r.contains('/')).map(str::to_string))
+        .filter_map(|k| {
+            k.strip_prefix(&prefix)
+                .filter(|r| !r.contains('/'))
+                .map(str::to_string)
+        })
         .collect();
     #[cfg(not(target_arch = "wasm32"))]
     let names = {
@@ -256,7 +295,11 @@ pub fn list(dir: impl AsRef<std::path::Path>) -> Vec<String> {
 /// Writes a pack of every file under `dir` (recursively), at paths `prefix/<relative path>` —
 /// `write_pack("assets", "assets", out)` packs a game's `assets/` folder for the browser.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn write_pack(dir: &std::path::Path, prefix: &str, out: &mut impl std::io::Write) -> std::io::Result<usize> {
+pub fn write_pack(
+    dir: &std::path::Path,
+    prefix: &str,
+    out: &mut impl std::io::Write,
+) -> std::io::Result<usize> {
     write_pack_where(dir, prefix, out, |_| true)
 }
 
@@ -269,12 +312,20 @@ pub fn write_pack_where(
     out: &mut impl std::io::Write,
     keep: impl Fn(&str) -> bool,
 ) -> std::io::Result<usize> {
-    fn walk(d: &std::path::Path, rel: &str, files: &mut Vec<(String, std::path::PathBuf)>) -> std::io::Result<()> {
+    fn walk(
+        d: &std::path::Path,
+        rel: &str,
+        files: &mut Vec<(String, std::path::PathBuf)>,
+    ) -> std::io::Result<()> {
         let mut entries: Vec<_> = std::fs::read_dir(d)?.flatten().collect();
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             let name = e.file_name().to_string_lossy().to_string();
-            let r = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            let r = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
             if e.file_type()?.is_dir() {
                 walk(&e.path(), &r, files)?;
             } else {
@@ -316,7 +367,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         assert_eq!(mount_pack(b"nope"), Err(PackError::NotAPack));
-        assert_eq!(mount_pack(&pack[..pack.len() - 1]), Err(PackError::Truncated));
+        assert_eq!(
+            mount_pack(&pack[..pack.len() - 1]),
+            Err(PackError::Truncated)
+        );
         assert!(!exists("packed/a.txt"), "a refused pack mounts nothing");
         assert_eq!(mount_pack(&pack), Ok(2));
         assert_eq!(&*read("packed/a.txt").unwrap(), b"alpha");
@@ -340,14 +394,24 @@ mod tests {
         std::fs::write(dir.join("music/song.ogg"), b"la").unwrap();
         let later = |rel: &str| rel.starts_with("music/");
         let (mut first, mut second) = (Vec::new(), Vec::new());
-        assert_eq!(write_pack_where(&dir, "split", &mut first, |r| !later(r)).unwrap(), 1);
-        assert_eq!(write_pack_where(&dir, "split", &mut second, later).unwrap(), 1);
+        assert_eq!(
+            write_pack_where(&dir, "split", &mut first, |r| !later(r)).unwrap(),
+            1
+        );
+        assert_eq!(
+            write_pack_where(&dir, "split", &mut second, later).unwrap(),
+            1
+        );
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(mount_pack(&first), Ok(1));
         assert!(exists("split/a.txt") && !exists("split/music/song.ogg"));
         assert_eq!(mount_pack(&second), Ok(1));
         assert_eq!(&*read("split/music/song.ogg").unwrap(), b"la");
-        assert_eq!(&*read("split/a.txt").unwrap(), b"alpha", "the second pack replaced the first");
+        assert_eq!(
+            &*read("split/a.txt").unwrap(),
+            b"alpha",
+            "the second pack replaced the first"
+        );
     }
 
     /// A game's own file is written whole (a crash mid-write leaves the old one: it goes to `.tmp` first),
@@ -360,7 +424,10 @@ mod tests {
         assert_eq!(&*read(&f).unwrap(), &[1u8, 2, 3]);
         assert_eq!(read_head(&f, 2).unwrap(), vec![1u8, 2]);
         assert_eq!(read_head(&f, 9).unwrap(), vec![1u8, 2, 3]);
-        assert!(!dir.join("saves/slot.sav.tmp").exists(), "the temporary file is renamed over it");
+        assert!(
+            !dir.join("saves/slot.sav.tmp").exists(),
+            "the temporary file is renamed over it"
+        );
         assert_eq!(list(dir.join("saves")), vec!["slot.sav".to_string()]);
         write(&f, vec![9u8]).unwrap();
         assert_eq!(&*read(&f).unwrap(), &[9u8]);

@@ -145,7 +145,15 @@ impl SsrState {
     /// filter averages away. `frame` is TAA's frame counter, or 0 without TAA, where a fixed grain
     /// is better than one that flickers.
     pub fn upload(&self, queue: &wgpu::Queue, frame: u32) {
-        queue.write_buffer(&self.params_buffer, 0, bytemuck::bytes_of(&SsrUniform { params: self.params, frame, _pad: [0; 3] }));
+        queue.write_buffer(
+            &self.params_buffer,
+            0,
+            bytemuck::bytes_of(&SsrUniform {
+                params: self.params,
+                frame,
+                _pad: [0; 3],
+            }),
+        );
     }
 
     /// Builds every SSR resource for a target of the given size.
@@ -173,7 +181,12 @@ impl SsrState {
         let apply_bgl = Self::mk_apply_bgl(device);
         let (geometry_texture, geometry_view) = Self::mk_ssr_tex(device, half_w, half_h);
         let prepare_bgl = Self::mk_blur_bgl(device, "ssr_prepare_bgl");
-        let prepare_bind_group = Self::mk_textures_bg(device, &prepare_bgl, &deferred.normal_roughness_view, &deferred.world_position_view);
+        let prepare_bind_group = Self::mk_textures_bg(
+            device,
+            &prepare_bgl,
+            &deferred.normal_roughness_view,
+            &deferred.world_position_view,
+        );
         let prepare_pipeline = Self::mk_prepare_pipeline(device, &prepare_bgl);
 
         let params = SsrParams::default();
@@ -181,7 +194,11 @@ impl SsrState {
             device,
             &wgpu::util::BufferInitDescriptor {
                 label: Some("ssr_params"),
-                contents: bytemuck::bytes_of(&SsrUniform { params, frame: 0, _pad: [0; 3] }),
+                contents: bytemuck::bytes_of(&SsrUniform {
+                    params,
+                    frame: 0,
+                    _pad: [0; 3],
+                }),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             },
         );
@@ -200,15 +217,28 @@ impl SsrState {
             &params_buffer,
         );
 
-        let apply_bind_group = Self::mk_apply_bg(device, &apply_bgl, &ssr_view, &linear_sampler, &deferred.seen_view);
+        let apply_bind_group = Self::mk_apply_bg(
+            device,
+            &apply_bgl,
+            &ssr_view,
+            &linear_sampler,
+            &deferred.seen_view,
+        );
 
-        let ssr_pipeline = Self::mk_ssr_pipeline(device, scene, &ssr_bgl, &deferred.irradiance.bind_group_layout);
+        let ssr_pipeline = Self::mk_ssr_pipeline(
+            device,
+            scene,
+            &ssr_bgl,
+            &deferred.irradiance.bind_group_layout,
+        );
         let apply_pipeline = Self::mk_apply_pipeline(device, &apply_bgl);
 
         let (blur_texture, blur_view) = Self::mk_ssr_tex(device, half_w, half_h);
         let blur_bgl = Self::mk_blur_bgl(device, "ssr_blur_bgl");
-        let blur_along_bind_group = Self::mk_textures_bg(device, &blur_bgl, &ssr_view, &geometry_view);
-        let blur_across_bind_group = Self::mk_textures_bg(device, &blur_bgl, &blur_view, &geometry_view);
+        let blur_along_bind_group =
+            Self::mk_textures_bg(device, &blur_bgl, &ssr_view, &geometry_view);
+        let blur_across_bind_group =
+            Self::mk_textures_bg(device, &blur_bgl, &blur_view, &geometry_view);
         let blur_along_pipeline = Self::mk_blur_pipeline(device, scene, &blur_bgl, "fs_along");
         let blur_across_pipeline = Self::mk_blur_pipeline(device, scene, &blur_bgl, "fs_across");
 
@@ -250,7 +280,10 @@ impl SsrState {
                 view: &self.geometry_view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -264,10 +297,24 @@ impl SsrState {
 
     /// Records the glossy resolve: the march's result in [`ssr_view`](Self::ssr_view) spread over each
     /// surface's lobe, in two passes, and left there for the apply pass.
-    pub fn record_blur(&self, encoder: &mut wgpu::CommandEncoder, scene_bind_group: &wgpu::BindGroup) {
+    pub fn record_blur(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene_bind_group: &wgpu::BindGroup,
+    ) {
         for (label, target, pipeline, bind_group) in [
-            ("SSR Blur Along", &self.blur_view, &self.blur_along_pipeline, &self.blur_along_bind_group),
-            ("SSR Blur Across", &self.ssr_view, &self.blur_across_pipeline, &self.blur_across_bind_group),
+            (
+                "SSR Blur Along",
+                &self.blur_view,
+                &self.blur_along_pipeline,
+                &self.blur_along_bind_group,
+            ),
+            (
+                "SSR Blur Across",
+                &self.ssr_view,
+                &self.blur_across_pipeline,
+                &self.blur_across_bind_group,
+            ),
         ] {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
@@ -305,8 +352,12 @@ impl SsrState {
         let half_h = (height / 2).max(1);
         let (ssr_texture, ssr_view) = Self::mk_ssr_tex(device, half_w, half_h);
         let (geometry_texture, geometry_view) = Self::mk_ssr_tex(device, half_w, half_h);
-        self.prepare_bind_group =
-            Self::mk_textures_bg(device, &self.prepare_bgl, &deferred.normal_roughness_view, &deferred.world_position_view);
+        self.prepare_bind_group = Self::mk_textures_bg(
+            device,
+            &self.prepare_bgl,
+            &deferred.normal_roughness_view,
+            &deferred.world_position_view,
+        );
 
         self.ssr_bind_group = Self::mk_ssr_bg(
             device,
@@ -321,11 +372,18 @@ impl SsrState {
             &self.nearest_sampler,
             &self.params_buffer,
         );
-        self.apply_bind_group =
-            Self::mk_apply_bg(device, &self.apply_bgl, &ssr_view, &self.nearest_sampler, &deferred.seen_view);
+        self.apply_bind_group = Self::mk_apply_bg(
+            device,
+            &self.apply_bgl,
+            &ssr_view,
+            &self.nearest_sampler,
+            &deferred.seen_view,
+        );
         let (blur_texture, blur_view) = Self::mk_ssr_tex(device, half_w, half_h);
-        self.blur_along_bind_group = Self::mk_textures_bg(device, &self.blur_bgl, &ssr_view, &geometry_view);
-        self.blur_across_bind_group = Self::mk_textures_bg(device, &self.blur_bgl, &blur_view, &geometry_view);
+        self.blur_along_bind_group =
+            Self::mk_textures_bg(device, &self.blur_bgl, &ssr_view, &geometry_view);
+        self.blur_across_bind_group =
+            Self::mk_textures_bg(device, &self.blur_bgl, &blur_view, &geometry_view);
         self.blur_texture = blur_texture;
         self.blur_view = blur_view;
         self.geometry_texture = geometry_texture;
@@ -488,13 +546,22 @@ impl SsrState {
             label: Some("ssr_textures_bg"),
             layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(first) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(second) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(first),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(second),
+                },
             ],
         })
     }
 
-    fn mk_prepare_pipeline(device: &wgpu::Device, bgl: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+    fn mk_prepare_pipeline(
+        device: &wgpu::Device,
+        bgl: &wgpu::BindGroupLayout,
+    ) -> wgpu::RenderPipeline {
         let shader = crate::pipeline::shaders::load_shader_composed_with(
             device,
             "demo/assets/shaders/ssr_prepare.wgsl",
@@ -714,12 +781,19 @@ impl SsrState {
             "demo/assets/shaders/ssr.wgsl",
             include_str!("shaders/ssr.wgsl"),
             "SSR Shader",
-            &[("REFLECTION_GROUP", naga_oil::compose::ShaderDefValue::UInt(2))],
+            &[(
+                "REFLECTION_GROUP",
+                naga_oil::compose::ShaderDefValue::UInt(2),
+            )],
         );
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ssr_layout"),
             // Group 2 is the irradiance volume's, which holds the reflection probes.
-            bind_group_layouts: &[Some(&scene.global_bind_group_layout), Some(bgl), Some(reflections)],
+            bind_group_layouts: &[
+                Some(&scene.global_bind_group_layout),
+                Some(bgl),
+                Some(reflections),
+            ],
             immediate_size: 0,
         });
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

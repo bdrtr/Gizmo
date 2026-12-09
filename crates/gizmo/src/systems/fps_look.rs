@@ -265,9 +265,7 @@ impl gizmo_core::system::System for FpsLookSystem {
 
         {
             // SAFETY: exclusive sistem; scheduler disjoint mutable erişim garanti eder.
-            let mut q = unsafe {
-            world.query_unchecked::<(&mut FpsLook, &mut Transform)>()
-        };
+            let mut q = unsafe { world.query_unchecked::<(&mut FpsLook, &mut Transform)>() };
             for (mut look, mut t) in q.iter_mut() {
                 if look.enabled {
                     // The gate covers the MOUSE only. A stick has no cursor to fight with, so
@@ -343,11 +341,19 @@ mod tests {
         // Aşağı fare-delta'sı pitch'i azaltır (dy>0 → pitch-=), aşırı clamp'lenir.
         look.apply_look(0.0, 100000.0);
         assert!(look.pitch >= -look.pitch_limit - 1e-6);
-        assert!((look.pitch + look.pitch_limit).abs() < 1e-4, "aşağı-clamp: {}", look.pitch);
+        assert!(
+            (look.pitch + look.pitch_limit).abs() < 1e-4,
+            "aşağı-clamp: {}",
+            look.pitch
+        );
 
         // Yukarı çok → +limit'e clamp.
         look.apply_look(0.0, -1_000_000.0);
-        assert!((look.pitch - look.pitch_limit).abs() < 1e-4, "yukarı-clamp: {}", look.pitch);
+        assert!(
+            (look.pitch - look.pitch_limit).abs() < 1e-4,
+            "yukarı-clamp: {}",
+            look.pitch
+        );
     }
 
     /// The rule the two look inputs differ by, checked from both sides. Getting it backwards is
@@ -361,7 +367,10 @@ mod tests {
         let mut slow = FpsLook::new().with_sensitivity(0.01);
         fast.apply_look(100.0, 0.0);
         slow.apply_look(100.0, 0.0);
-        assert_eq!(fast.yaw, slow.yaw, "a mouse delta must not depend on the frame rate");
+        assert_eq!(
+            fast.yaw, slow.yaw,
+            "a mouse delta must not depend on the frame rate"
+        );
 
         // A stick deflection is a rate: held for twice as long, it must turn twice as far.
         let mut short = FpsLook::new().with_stick_sensitivity(2.0);
@@ -384,9 +393,17 @@ mod tests {
     fn stick_look_clamps_pitch_like_the_mouse_does() {
         let mut look = FpsLook::new().with_stick_sensitivity(10.0);
         look.apply_stick_look(0.0, 1.0, 100.0);
-        assert!((look.pitch - look.pitch_limit).abs() < 1e-4, "up: {}", look.pitch);
+        assert!(
+            (look.pitch - look.pitch_limit).abs() < 1e-4,
+            "up: {}",
+            look.pitch
+        );
         look.apply_stick_look(0.0, -1.0, 100.0);
-        assert!((look.pitch + look.pitch_limit).abs() < 1e-4, "down: {}", look.pitch);
+        assert!(
+            (look.pitch + look.pitch_limit).abs() < 1e-4,
+            "down: {}",
+            look.pitch
+        );
     }
 
     #[test]
@@ -456,7 +473,9 @@ mod tests {
             world.query::<&FpsLook>().get(cam).unwrap().yaw
         }
 
-        let gated = FpsLook::new().with_sensitivity(0.01).with_look_button(mouse::RIGHT);
+        let gated = FpsLook::new()
+            .with_sensitivity(0.01)
+            .with_look_button(mouse::RIGHT);
         assert_eq!(
             yaw_after(gated, false, 0.0),
             0.0,
@@ -493,7 +512,12 @@ mod tests {
             }
             world.insert_resource(input);
             FpsLookSystem.run(&world, 1.0);
-            world.query::<&Transform>().get(cam).unwrap().position.length()
+            world
+                .query::<&Transform>()
+                .get(cam)
+                .unwrap()
+                .position
+                .length()
         }
 
         let look = FpsLook::new()
@@ -515,10 +539,8 @@ mod tests {
             KeyCode::ShiftLeft as u32,
             "the default descend key is what a shift-to-sprint caller collides with"
         );
-        let moved = FpsLook::new().with_vertical_keys(
-            code_from_name("r").unwrap(),
-            code_from_name("f").unwrap(),
-        );
+        let moved = FpsLook::new()
+            .with_vertical_keys(code_from_name("r").unwrap(), code_from_name("f").unwrap());
         assert_eq!(moved.up_key, code_from_name("r").unwrap());
         assert_eq!(moved.down_key, code_from_name("f").unwrap());
     }
@@ -545,7 +567,11 @@ mod tests {
         let mut sys = FpsLookSystem;
         sys.run(&world, 1.0 / 60.0);
 
-        let (yaw, pitch) = Camera::yaw_pitch_of(world.query::<&Transform>().get(e).unwrap().rotation);
-        assert!((yaw - 1.2).abs() < 1e-5 && (pitch - 0.4).abs() < 1e-5, "{yaw} {pitch}");
+        let (yaw, pitch) =
+            Camera::yaw_pitch_of(world.query::<&Transform>().get(e).unwrap().rotation);
+        assert!(
+            (yaw - 1.2).abs() < 1e-5 && (pitch - 0.4).abs() < 1e-5,
+            "{yaw} {pitch}"
+        );
     }
 }

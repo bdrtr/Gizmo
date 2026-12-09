@@ -119,11 +119,7 @@ fn main() {
                 // okumuyor. Işıma ertelenmiş yolun işi.
                 let mut material = Material::new(white.clone())
                     .with_pbr(Vec4::new(0.02, 0.02, 0.03, 1.0), 0.5, 0.0)
-                    .with_emissive(Vec3::new(
-                        strength * 0.35,
-                        strength * 0.55,
-                        strength * 1.0,
-                    ));
+                    .with_emissive(Vec3::new(strength * 0.35, strength * 0.55, strength * 1.0));
                 material.material_type = gizmo::renderer::components::MaterialType::BakedLit;
                 scene.world.spawn_bundle((
                     Transform::new(Vec3::new(x, 0.0, 0.0)),

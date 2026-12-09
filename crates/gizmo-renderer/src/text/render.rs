@@ -127,7 +127,13 @@ const NO_CLIP: [f32; 4] = [-1.0e9, -1.0e9, 1.0e9, 1.0e9];
 /// as it is, a 0.8-pixel line covers a pixel's centre or not depending on where it falls, and a rule under a
 /// heading came and went with the layout.
 fn hairline(top_left: Vec2, size: Vec2) -> (Vec2, Vec2) {
-    let snap = |at: f32, len: f32| if len > 0.0 && len < 1.0 { ((at + len * 0.5).floor(), 1.0) } else { (at, len) };
+    let snap = |at: f32, len: f32| {
+        if len > 0.0 && len < 1.0 {
+            ((at + len * 0.5).floor(), 1.0)
+        } else {
+            (at, len)
+        }
+    };
     let (x, w) = snap(top_left.x, size.x);
     let (y, h) = snap(top_left.y, size.y);
     (Vec2::new(x, y), Vec2::new(w, h))
@@ -138,17 +144,61 @@ impl GlyphInstance {
     /// through `vertex_attr_array!`, whose expansion is a temporary that cannot outlive the
     /// function returning the layout.
     const ATTRS: [wgpu::VertexAttribute; 11] = [
-        wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 16, shader_location: 1, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 32, shader_location: 2, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 48, shader_location: 3, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 64, shader_location: 4, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 80, shader_location: 5, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 96, shader_location: 6, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 112, shader_location: 7, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 128, shader_location: 8, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 144, shader_location: 9, format: wgpu::VertexFormat::Float32x4 },
-        wgpu::VertexAttribute { offset: 160, shader_location: 10, format: wgpu::VertexFormat::Float32x4 },
+        wgpu::VertexAttribute {
+            offset: 0,
+            shader_location: 0,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 16,
+            shader_location: 1,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 32,
+            shader_location: 2,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 48,
+            shader_location: 3,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 64,
+            shader_location: 4,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 80,
+            shader_location: 5,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 96,
+            shader_location: 6,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 112,
+            shader_location: 7,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 128,
+            shader_location: 8,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 144,
+            shader_location: 9,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 160,
+            shader_location: 10,
+            format: wgpu::VertexFormat::Float32x4,
+        },
     ];
 
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -274,21 +324,44 @@ impl LayoutCache {
     fn hash(mode: u8, text: &Text, wrap: Option<f32>, runs: &[crate::text::StyleRun]) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (mode, text.font, text.size_px.to_bits(), wrap.map(f32::to_bits), text.content.as_str()).hash(&mut h);
-        (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits), text.max_lines).hash(&mut h);
+        (
+            mode,
+            text.font,
+            text.size_px.to_bits(),
+            wrap.map(f32::to_bits),
+            text.content.as_str(),
+        )
+            .hash(&mut h);
+        (
+            text.letter_spacing.to_bits(),
+            text.line_height.map(f32::to_bits),
+            text.max_lines,
+        )
+            .hash(&mut h);
         for r in runs {
             r.key().hash(&mut h);
         }
         h.finish()
     }
 
-    fn matches(key: &LayoutKey, mode: u8, text: &Text, wrap: Option<f32>, runs: &[crate::text::StyleRun]) -> bool {
+    fn matches(
+        key: &LayoutKey,
+        mode: u8,
+        text: &Text,
+        wrap: Option<f32>,
+        runs: &[crate::text::StyleRun],
+    ) -> bool {
         key.mode == mode
             && key.font == text.font
             && key.px == text.size_px.to_bits()
             && key.wrap == wrap.map(f32::to_bits)
             && key.content == text.content
-            && key.spacing == (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits), text.max_lines)
+            && key.spacing
+                == (
+                    text.letter_spacing.to_bits(),
+                    text.line_height.map(f32::to_bits),
+                    text.max_lines,
+                )
             && key.runs.len() == runs.len()
             && key.runs.iter().zip(runs).all(|(k, r)| *k == r.key())
     }
@@ -311,7 +384,12 @@ fn layer_runs(sorted: &[i32]) -> Vec<(i32, std::ops::Range<usize>)> {
 fn sort_by_layer(items: &[GlyphInstance], layers: &[i32]) -> (Vec<GlyphInstance>, Vec<i32>) {
     let mut idx: Vec<usize> = (0..items.len()).collect();
     idx.sort_by_key(|&i| layers.get(i).copied().unwrap_or(0));
-    (idx.iter().map(|&i| items[i]).collect(), idx.iter().map(|&i| layers.get(i).copied().unwrap_or(0)).collect())
+    (
+        idx.iter().map(|&i| items[i]).collect(),
+        idx.iter()
+            .map(|&i| layers.get(i).copied().unwrap_or(0))
+            .collect(),
+    )
 }
 
 impl std::fmt::Debug for TextRenderer {
@@ -345,10 +423,22 @@ impl TextRenderer {
     ) -> Self {
         let atlas = GlyphAtlas::new(device, queue, ATLAS_SIZE);
         let backdrop_layout = Self::backdrop_layout(device);
-        let canvas_identity = device.create_buffer(&wgpu::BufferDescriptor { label: Some("Text Canvas (output)"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let canvas_identity = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Text Canvas (output)"),
+            size: 32,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         queue.write_buffer(&canvas_identity, 0, bytemuck::cast_slice(&OUTPUT_CANVAS));
         let stand_in = Self::backdrop_stand_in(device, queue);
-        let backdrop_none = Self::backdrop_group(device, &backdrop_layout, &stand_in.0, &stand_in.1, &canvas_identity, "Text Backdrop (none)");
+        let backdrop_none = Self::backdrop_group(
+            device,
+            &backdrop_layout,
+            &stand_in.0,
+            &stand_in.1,
+            &canvas_identity,
+            "Text Backdrop (none)",
+        );
         let (pipeline_world, overlay) = Self::build_pipelines(
             device,
             global_bind_group_layout,
@@ -403,7 +493,6 @@ impl TextRenderer {
         }
     }
 
-
     /// Compiles the shader and builds the two pipelines. Shared by [`new`](Self::new) and
     /// [`rebuild_pipelines`](Self::rebuild_pipelines) so the two cannot drift — a hot reload that
     /// rebuilt one of them differently is a picture that changes for no reason the shader gives.
@@ -431,7 +520,11 @@ impl TextRenderer {
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Text Pipeline Layout"),
-            bind_group_layouts: &[Some(global_bind_group_layout), Some(atlas_layout), Some(backdrop_layout)],
+            bind_group_layouts: &[
+                Some(global_bind_group_layout),
+                Some(atlas_layout),
+                Some(backdrop_layout),
+            ],
             immediate_size: 0,
         });
 
@@ -480,11 +573,25 @@ impl TextRenderer {
         };
 
         let world = make("Text Pipeline (world)", wgpu::CompareFunction::LessEqual);
-        let kind = |label, entry| crate::overlay::OverlayPipelines::new(label, shader.clone(), layout.clone(), GlyphInstance::desc, entry);
+        let kind = |label, entry| {
+            crate::overlay::OverlayPipelines::new(
+                label,
+                shader.clone(),
+                layout.clone(),
+                GlyphInstance::desc,
+                entry,
+            )
+        };
         let overlay = OverlayKinds {
             any: kind("Text Pipeline (overlay)", ("fs_main", "fs_main_encoded")),
-            shadow: kind("Text Pipeline (overlay, box shadows)", ("fs_shadow", "fs_shadow_encoded")),
-            styled: kind("Text Pipeline (overlay, styled boxes)", ("fs_box", "fs_box_encoded")),
+            shadow: kind(
+                "Text Pipeline (overlay, box shadows)",
+                ("fs_shadow", "fs_shadow_encoded"),
+            ),
+            styled: kind(
+                "Text Pipeline (overlay, styled boxes)",
+                ("fs_box", "fs_box_encoded"),
+            ),
         };
         (world, overlay)
     }
@@ -531,7 +638,10 @@ impl TextRenderer {
     /// # Errors
     ///
     /// See [`FontLibrary::load_file`].
-    pub fn load_font_file(&mut self, path: impl AsRef<std::path::Path>) -> Result<FontId, FontError> {
+    pub fn load_font_file(
+        &mut self,
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<FontId, FontError> {
         self.layouts.entries.clear();
         std::sync::Arc::make_mut(&mut self.library).load_file(path)
     }
@@ -634,7 +744,9 @@ impl TextRenderer {
     /// edge antialiased; the rectangular trimming [`set_clip`](Self::set_clip) and `queue_clipped` do on the CPU
     /// still applies. `None`, or radii all zero, rounds nothing.
     pub fn set_round_clip(&mut self, clip: Option<([Vec2; 2], Vec4)>) {
-        self.round_clip = clip.filter(|(_, r)| r.max_element() > 0.0).map(|([lo, hi], r)| ([lo.x, lo.y, hi.x, hi.y], r.max(Vec4::ZERO).to_array()));
+        self.round_clip = clip
+            .filter(|(_, r)| r.max_element() > 0.0)
+            .map(|([lo, hi], r)| ([lo.x, lo.y, hi.x, hi.y], r.max(Vec4::ZERO).to_array()));
     }
 
     /// Gives the quads `from..` of `list` the rounded clip, if one is set.
@@ -642,7 +754,12 @@ impl TextRenderer {
         if let Some((rect, radii)) = round {
             for q in &mut list[from..] {
                 // (the rectangle of the rounded clip, intersected with any it had)
-                q.clip = [q.clip[0].max(rect[0]), q.clip[1].max(rect[1]), q.clip[2].min(rect[2]), q.clip[3].min(rect[3])];
+                q.clip = [
+                    q.clip[0].max(rect[0]),
+                    q.clip[1].max(rect[1]),
+                    q.clip[2].min(rect[2]),
+                    q.clip[3].min(rect[3]),
+                ];
                 q.clip_radii = radii;
             }
         }
@@ -652,41 +769,93 @@ impl TextRenderer {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Text Backdrop Layout"),
             entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: wgpu::BufferSize::new(32) },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(32),
+                    },
                     count: None,
                 },
             ],
         })
     }
 
-    fn backdrop_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, view: &wgpu::TextureView, sampler: &wgpu::Sampler, canvas: &wgpu::Buffer, label: &str) -> wgpu::BindGroup {
+    fn backdrop_group(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        view: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+        canvas: &wgpu::Buffer,
+        label: &str,
+    ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: canvas.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: canvas.as_entire_binding(),
+                },
             ],
         })
     }
 
     /// Group 2 for drawing a shadow batch's glyphs into its place in the shadows' atlas: `canvas` holds
     /// that place (`text.wgsl`'s `Canvas`), and no backdrop.
-    pub(crate) fn shadow_canvas_group(&self, device: &wgpu::Device, canvas: &wgpu::Buffer) -> wgpu::BindGroup {
-        Self::backdrop_group(device, &self.backdrop_layout, &self.stand_in.0, &self.stand_in.1, canvas, "Text Shadow Canvas")
+    pub(crate) fn shadow_canvas_group(
+        &self,
+        device: &wgpu::Device,
+        canvas: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        Self::backdrop_group(
+            device,
+            &self.backdrop_layout,
+            &self.stand_in.0,
+            &self.stand_in.1,
+            canvas,
+            "Text Shadow Canvas",
+        )
     }
 
     /// A transparent texel and a sampler: group 2 while no backdrop is blurred.
-    fn backdrop_stand_in(device: &wgpu::Device, queue: &wgpu::Queue) -> (wgpu::TextureView, wgpu::Sampler) {
+    fn backdrop_stand_in(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> (wgpu::TextureView, wgpu::Sampler) {
         let t = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Text Backdrop (none)"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -694,7 +863,20 @@ impl TextRenderer {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        queue.write_texture(t.as_image_copy(), &[0, 0, 0, 0], wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: None }, wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 });
+        queue.write_texture(
+            t.as_image_copy(),
+            &[0, 0, 0, 0],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
         let v = t.create_view(&wgpu::TextureViewDescriptor::default());
         let s = device.create_sampler(&wgpu::SamplerDescriptor::default());
         (v, s)
@@ -729,8 +911,20 @@ impl TextRenderer {
     }
 
     /// The blurred frame the boxes that asked for a backdrop sample this frame.
-    pub(crate) fn set_backdrop(&mut self, device: &wgpu::Device, view: &wgpu::TextureView, sampler: &wgpu::Sampler) {
-        self.backdrop_group = Some(Self::backdrop_group(device, &self.backdrop_layout, view, sampler, &self.canvas_identity, "Text Backdrop"));
+    pub(crate) fn set_backdrop(
+        &mut self,
+        device: &wgpu::Device,
+        view: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+    ) {
+        self.backdrop_group = Some(Self::backdrop_group(
+            device,
+            &self.backdrop_layout,
+            view,
+            sampler,
+            &self.canvas_identity,
+            "Text Backdrop",
+        ));
     }
 
     /// The overlay layer the quads queued from now on go to — a UI node's `ZIndex`.
@@ -768,7 +962,14 @@ impl TextRenderer {
     /// [`queue_rect`](Self::queue_rect), cut to `clip` (`[min, max]` in window pixels) — what a UI
     /// panel that clips its content does to a child's background. Nothing is queued when the two
     /// do not overlap.
-    pub fn queue_rect_clipped(&mut self, top_left: Vec2, size: Vec2, color: Vec4, screen_size: Vec2, clip: Option<[Vec2; 2]>) {
+    pub fn queue_rect_clipped(
+        &mut self,
+        top_left: Vec2,
+        size: Vec2,
+        color: Vec4,
+        screen_size: Vec2,
+        clip: Option<[Vec2; 2]>,
+    ) {
         let (top_left, size) = match clip {
             Some([lo, hi]) => {
                 let a = top_left.max(lo);
@@ -816,8 +1017,30 @@ impl TextRenderer {
     /// layer order as [`queue_rect`](Self::queue_rect), which a box with no border and no radius
     /// draws the same as. Not clipped.
     #[allow(clippy::too_many_arguments)]
-    pub fn queue_box(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, axis: GradientAxis, border: Vec4, borders: Vec4, radii: Vec4, screen_size: Vec2) {
-        self.queue_box_over(top_left, size, fill, fill_end, axis, border, borders, radii, None, screen_size);
+    pub fn queue_box(
+        &mut self,
+        top_left: Vec2,
+        size: Vec2,
+        fill: Vec4,
+        fill_end: Vec4,
+        axis: GradientAxis,
+        border: Vec4,
+        borders: Vec4,
+        radii: Vec4,
+        screen_size: Vec2,
+    ) {
+        self.queue_box_over(
+            top_left,
+            size,
+            fill,
+            fill_end,
+            axis,
+            border,
+            borders,
+            radii,
+            None,
+            screen_size,
+        );
     }
 
     /// [`queue_box`](Self::queue_box) over the frame behind it blurred — CSS's `backdrop-filter: blur(…)`,
@@ -826,7 +1049,19 @@ impl TextRenderer {
     /// The backdrop is the scene the overlay is drawn over, blurred once a frame by the largest deviation
     /// asked for.
     #[allow(clippy::too_many_arguments)]
-    pub fn queue_box_over(&mut self, top_left: Vec2, size: Vec2, fill: Vec4, fill_end: Vec4, axis: GradientAxis, border: Vec4, borders: Vec4, radii: Vec4, backdrop: Option<(f32, f32)>, screen_size: Vec2) {
+    pub fn queue_box_over(
+        &mut self,
+        top_left: Vec2,
+        size: Vec2,
+        fill: Vec4,
+        fill_end: Vec4,
+        axis: GradientAxis,
+        border: Vec4,
+        borders: Vec4,
+        radii: Vec4,
+        backdrop: Option<(f32, f32)>,
+        screen_size: Vec2,
+    ) {
         // A frosted box's colours come unfaded, its opacity beside them: a box faded out is not drawn at all (it
         // would come out at full strength with its backdrop dropped).
         if backdrop.is_some_and(|b| b.1 <= 0.0) {
@@ -834,7 +1069,13 @@ impl TextRenderer {
         }
         let backdrop = backdrop.filter(|b| b.0 > 0.0 && b.1 > 0.0);
         let borders = borders.max(Vec4::ZERO);
-        if size.x <= 0.0 || size.y <= 0.0 || (backdrop.is_none() && fill.w <= 0.0 && fill_end.w <= 0.0 && (border.w <= 0.0 || borders.max_element() <= 0.0)) {
+        if size.x <= 0.0
+            || size.y <= 0.0
+            || (backdrop.is_none()
+                && fill.w <= 0.0
+                && fill_end.w <= 0.0
+                && (border.w <= 0.0 || borders.max_element() <= 0.0))
+        {
             return;
         }
         let (top_left, size) = hairline(top_left, size);
@@ -843,17 +1084,37 @@ impl TextRenderer {
             let screen = screen_size.max(Vec2::ONE);
             let (lo, hi) = (top_left / screen, (top_left + size) / screen);
             let at = [lo.x, lo.y, hi.x, hi.y];
-            match self.frosted_layers.iter_mut().find(|f| f.layer == self.layer) {
+            match self
+                .frosted_layers
+                .iter_mut()
+                .find(|f| f.layer == self.layer)
+            {
                 Some(f) => {
-                    f.bounds = [f.bounds[0].min(at[0]), f.bounds[1].min(at[1]), f.bounds[2].max(at[2]), f.bounds[3].max(at[3])];
+                    f.bounds = [
+                        f.bounds[0].min(at[0]),
+                        f.bounds[1].min(at[1]),
+                        f.bounds[2].max(at[2]),
+                        f.bounds[3].max(at[3]),
+                    ];
                 }
                 None => {
-                    let before = self.rect_layers.iter().filter(|l| **l == self.layer).count() as u32;
-                    self.frosted_layers.push(FrostedLayer { layer: self.layer, before, bounds: at });
+                    let before = self
+                        .rect_layers
+                        .iter()
+                        .filter(|l| **l == self.layer)
+                        .count() as u32;
+                    self.frosted_layers.push(FrostedLayer {
+                        layer: self.layer,
+                        before,
+                        bounds: at,
+                    });
                 }
             }
         }
-        let (a, b) = (Self::ndc(top_left, screen_size), Self::ndc(top_left + size, screen_size));
+        let (a, b) = (
+            Self::ndc(top_left, screen_size),
+            Self::ndc(top_left + size, screen_size),
+        );
         self.rect_layers.push(self.layer);
         // (a box reads no glyph: a radial gradient's centre rides in its texture coordinates)
         let (axis_id, uv) = match axis {
@@ -872,11 +1133,22 @@ impl TextRenderer {
             color: fill.to_array(),
             origin: [1.0, axis_id, backdrop.map_or(0.0, |b| b.1), -1.0],
             // (`w` 1 + the part of the turn drawn, 0 for the whole border)
-            style: [size.x, size.y, if self.box_dashed { 1.0 } else { 0.0 }, if self.box_arc < 1.0 { 1.0 + self.box_arc.max(0.0) } else { 0.0 }],
+            style: [
+                size.x,
+                size.y,
+                if self.box_dashed { 1.0 } else { 0.0 },
+                if self.box_arc < 1.0 {
+                    1.0 + self.box_arc.max(0.0)
+                } else {
+                    0.0
+                },
+            ],
             border: border.to_array(),
             color2: fill_end.to_array(),
             clip: self.box_clip,
-            radii: radii.clamp(Vec4::ZERO, Vec4::splat(size.x.min(size.y) * 0.5)).to_array(),
+            radii: radii
+                .clamp(Vec4::ZERO, Vec4::splat(size.x.min(size.y) * 0.5))
+                .to_array(),
             borders: borders.to_array(),
             clip_radii: [0.0; 4],
         });
@@ -888,14 +1160,27 @@ impl TextRenderer {
     /// grown by `spread`, its edge blurred over
     /// `blur` pixels, in `color`. Queue it before the box it belongs to.
     #[allow(clippy::too_many_arguments)]
-    pub fn queue_shadow(&mut self, top_left: Vec2, size: Vec2, radii: Vec4, color: Vec4, offset: Vec2, blur: f32, spread: f32, screen_size: Vec2) {
+    pub fn queue_shadow(
+        &mut self,
+        top_left: Vec2,
+        size: Vec2,
+        radii: Vec4,
+        color: Vec4,
+        offset: Vec2,
+        blur: f32,
+        spread: f32,
+        screen_size: Vec2,
+    ) {
         let blur = blur.max(0.5);
         let at = top_left + offset - Vec2::splat(spread + blur);
         let quad = size + Vec2::splat(2.0 * (spread + blur));
         if quad.x <= 0.0 || quad.y <= 0.0 || color.w <= 0.0 {
             return;
         }
-        let (a, b) = (Self::ndc(at, screen_size), Self::ndc(at + quad, screen_size));
+        let (a, b) = (
+            Self::ndc(at, screen_size),
+            Self::ndc(at + quad, screen_size),
+        );
         self.rect_layers.push(self.layer);
         let at = self.rects.len();
         self.rects.push(GlyphInstance {
@@ -915,7 +1200,10 @@ impl TextRenderer {
     }
 
     fn ndc(p: Vec2, screen_size: Vec2) -> Vec2 {
-        Vec2::new(p.x / screen_size.x.max(1.0) * 2.0 - 1.0, 1.0 - p.y / screen_size.y.max(1.0) * 2.0)
+        Vec2::new(
+            p.x / screen_size.x.max(1.0) * 2.0 - 1.0,
+            1.0 - p.y / screen_size.y.max(1.0) * 2.0,
+        )
     }
 
     /// Adds one `Text` to this frame, rasterising any glyph the atlas has not seen.
@@ -982,7 +1270,11 @@ impl TextRenderer {
                         wrap: wrap.map(f32::to_bits),
                         runs: runs.iter().map(crate::text::StyleRun::key).collect(),
                         content: text.content.clone(),
-                        spacing: (text.letter_spacing.to_bits(), text.line_height.map(f32::to_bits), text.max_lines),
+                        spacing: (
+                            text.letter_spacing.to_bits(),
+                            text.line_height.map(f32::to_bits),
+                            text.max_lines,
+                        ),
                     };
                     self.layouts.entries.insert(hash, (key, layout.clone()));
                 }
@@ -1004,7 +1296,9 @@ impl TextRenderer {
         // The shadows first, each a copy of the glyphs in its colour, moved by its offset; the overlay draws
         // them under the layer's glyphs (`crate::ui_shadow`).
         if !text.shadows.is_empty() && !text.space.needs_world_position() {
-            let at = screen_anchor.or_else(|| text.space.screen_point(screen_size)).unwrap_or_default();
+            let at = screen_anchor
+                .or_else(|| text.space.screen_point(screen_size))
+                .unwrap_or_default();
             let mut shadow_text = text.clone();
             shadow_text.gradient = None;
             for span in &mut shadow_text.spans {
@@ -1014,47 +1308,107 @@ impl TextRenderer {
             for (rank, shadow) in text.shadows.iter().enumerate() {
                 shadow_text.color = shadow.color * Vec4::new(1.0, 1.0, 1.0, text.color.w);
                 let before = self.shadows.len();
-                let Self { atlas, library, shadows, .. } = self;
-                place_clipped(&layout, &shadow_text, world_origin, Some(at + shadow.offset), screen_size, clip, &mut dropped, shadows, |g| {
-                    atlas.glyph(queue, library, g.font, g.glyph, g.px)
-                });
+                let Self {
+                    atlas,
+                    library,
+                    shadows,
+                    ..
+                } = self;
+                place_clipped(
+                    &layout,
+                    &shadow_text,
+                    world_origin,
+                    Some(at + shadow.offset),
+                    screen_size,
+                    clip,
+                    &mut dropped,
+                    shadows,
+                    |g| atlas.glyph(queue, library, g.font, g.glyph, g.px),
+                );
                 Self::round_from(self.round_clip, &mut self.shadows, before);
                 for g in &self.shadows[before..] {
-                    let px = |x: f32, y: f32| Vec2::new((x + 1.0) * 0.5 * screen_size.x, (1.0 - y) * 0.5 * screen_size.y);
+                    let px = |x: f32, y: f32| {
+                        Vec2::new(
+                            (x + 1.0) * 0.5 * screen_size.x,
+                            (1.0 - y) * 0.5 * screen_size.y,
+                        )
+                    };
                     let (a, b) = (px(g.rect[0], g.rect[1]), px(g.rect[2], g.rect[3]));
-                    self.shadow_boxes.push([a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)]);
+                    self.shadow_boxes.push([
+                        a.x.min(b.x),
+                        a.y.min(b.y),
+                        a.x.max(b.x),
+                        a.y.max(b.y),
+                    ]);
                 }
                 let added = self.shadows.len() - before;
-                self.shadow_keys.extend(std::iter::repeat_n((self.layer, rank as u32, shadow.blur), added));
+                self.shadow_keys.extend(std::iter::repeat_n(
+                    (self.layer, rank as u32, shadow.blur),
+                    added,
+                ));
             }
         }
         // The boxes of its boxed parts (`InlineBox`), under its glyphs: the overlay paints a layer's backgrounds
         // before its glyphs. On the screen only: a world label's parts are drawn unboxed.
         if !layout.boxes.is_empty() && !text.space.needs_world_position() {
-            let at = screen_anchor.or_else(|| text.space.screen_point(screen_size)).unwrap_or_default();
+            let at = screen_anchor
+                .or_else(|| text.space.screen_point(screen_size))
+                .unwrap_or_default();
             let origin = at - text.anchor.factors() * Vec2::new(layout.width, layout.height);
             let kept = self.box_clip;
             if let Some([lo, hi]) = clip {
                 self.box_clip = [lo.x, lo.y, hi.x, hi.y];
             }
             for b in &layout.boxes {
-                let Some(ib) = text.spans.iter().find(|s| s.start == b.start).and_then(|s| s.boxed) else { continue };
+                let Some(ib) = text
+                    .spans
+                    .iter()
+                    .find(|s| s.start == b.start)
+                    .and_then(|s| s.boxed)
+                else {
+                    continue;
+                };
                 let alpha = Vec4::new(1.0, 1.0, 1.0, text.color.w);
                 let grow = ib.pad.y + ib.border_width;
                 let top_left = origin + Vec2::new(b.x0, b.top - grow);
                 let size = Vec2::new(b.x1 - b.x0, b.bottom - b.top + 2.0 * grow);
-                self.queue_box(top_left, size, ib.fill * alpha, ib.fill * alpha, GradientAxis::Vertical, ib.border * alpha, Vec4::splat(ib.border_width), Vec4::splat(ib.radius), screen_size);
+                self.queue_box(
+                    top_left,
+                    size,
+                    ib.fill * alpha,
+                    ib.fill * alpha,
+                    GradientAxis::Vertical,
+                    ib.border * alpha,
+                    Vec4::splat(ib.border_width),
+                    Vec4::splat(ib.radius),
+                    screen_size,
+                );
             }
             self.box_clip = kept;
         }
         let before = self.screen.len();
-        let Self { atlas, library, world, screen, .. } = self;
-        place_clipped(&layout, text, world_origin, screen_anchor, screen_size, clip, world, screen, |g| {
-            atlas.glyph(queue, library, g.font, g.glyph, g.px)
-        });
+        let Self {
+            atlas,
+            library,
+            world,
+            screen,
+            ..
+        } = self;
+        place_clipped(
+            &layout,
+            text,
+            world_origin,
+            screen_anchor,
+            screen_size,
+            clip,
+            world,
+            screen,
+            |g| atlas.glyph(queue, library, g.font, g.glyph, g.px),
+        );
         Self::round_from(self.round_clip, &mut self.screen, before);
         let added = self.screen.len() - before;
-        self.screen_layers.extend(std::iter::repeat_n(self.layer, added));
+        self.screen_layers
+            .extend(std::iter::repeat_n(self.layer, added));
     }
 
     /// The screen rectangles, a line each, of `text.content[from..to]` (byte offsets) where
@@ -1062,13 +1416,21 @@ impl TextRenderer {
     /// `from == to`, one rectangle of no width, as tall as the line's glyphs — where its caret goes. Empty for
     /// world text, text in columns and a font that is not loaded.
     #[must_use]
-    pub fn text_range_rects(&self, text: &Text, screen_anchor: Option<Vec2>, screen_size: Vec2, from: usize, to: usize) -> Vec<[Vec2; 2]> {
+    pub fn text_range_rects(
+        &self,
+        text: &Text,
+        screen_anchor: Option<Vec2>,
+        screen_size: Vec2,
+        from: usize,
+        to: usize,
+    ) -> Vec<[Vec2; 2]> {
         text_range_rects(&self.library, text, screen_anchor, screen_size, from, to)
     }
 
     /// Uploads this frame's quads, growing the buffer if it has to.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        let needed = (self.world.len() + self.rects.len() + self.screen.len() + self.shadows.len()) as u32;
+        let needed =
+            (self.world.len() + self.rects.len() + self.screen.len() + self.shadows.len()) as u32;
         self.uploaded_world = 0;
         self.uploaded_rects = 0;
         self.uploaded_screen = 0;
@@ -1098,7 +1460,9 @@ impl TextRenderer {
         let mut order: Vec<usize> = (0..self.shadows.len()).collect();
         order.sort_by(|&a, &b| {
             let (ka, kb) = (self.shadow_keys[a], self.shadow_keys[b]);
-            ka.0.cmp(&kb.0).then(kb.1.cmp(&ka.1)).then(ka.2.total_cmp(&kb.2))
+            ka.0.cmp(&kb.0)
+                .then(kb.1.cmp(&ka.1))
+                .then(ka.2.total_cmp(&kb.2))
         });
         let shadows: Vec<GlyphInstance> = order.iter().map(|&i| self.shadows[i]).collect();
         let mut offset = 0u64;
@@ -1125,9 +1489,21 @@ impl TextRenderer {
             match self.shadow_runs.last_mut() {
                 Some((_, run)) if same => {
                     run.range.end = at + 1;
-                    run.bbox = [run.bbox[0].min(b[0]), run.bbox[1].min(b[1]), run.bbox[2].max(b[2]), run.bbox[3].max(b[3])];
+                    run.bbox = [
+                        run.bbox[0].min(b[0]),
+                        run.bbox[1].min(b[1]),
+                        run.bbox[2].max(b[2]),
+                        run.bbox[3].max(b[3]),
+                    ];
                 }
-                _ => self.shadow_runs.push((layer, crate::ui_shadow::ShadowRun { range: at..at + 1, blur, bbox: b })),
+                _ => self.shadow_runs.push((
+                    layer,
+                    crate::ui_shadow::ShadowRun {
+                        range: at..at + 1,
+                        blur,
+                        bbox: b,
+                    },
+                )),
             }
         }
 
@@ -1136,17 +1512,27 @@ impl TextRenderer {
         let glyph_base = rect_base + rects.len();
         let rect_runs = layer_runs(&rect_layers);
         let glyph_runs = layer_runs(&screen_layers);
-        let mut layers: Vec<i32> = rect_runs.iter().chain(glyph_runs.iter()).map(|(l, _)| *l).collect();
+        let mut layers: Vec<i32> = rect_runs
+            .iter()
+            .chain(glyph_runs.iter())
+            .map(|(l, _)| *l)
+            .collect();
         layers.sort_unstable();
         layers.dedup();
         let find = |runs: &[(i32, std::ops::Range<usize>)], l: i32, base: usize| {
-            runs.iter()
-                .find(|(x, _)| *x == l)
-                .map_or(0..0, |(_, r)| (base + r.start) as u32..(base + r.end) as u32)
+            runs.iter().find(|(x, _)| *x == l).map_or(0..0, |(_, r)| {
+                (base + r.start) as u32..(base + r.end) as u32
+            })
         };
         self.overlay_runs = layers
             .into_iter()
-            .map(|l| (l, find(&rect_runs, l, rect_base), find(&glyph_runs, l, glyph_base)))
+            .map(|l| {
+                (
+                    l,
+                    find(&rect_runs, l, rect_base),
+                    find(&glyph_runs, l, glyph_base),
+                )
+            })
             .collect();
     }
 
@@ -1155,7 +1541,11 @@ impl TextRenderer {
     /// Screen text and UI backgrounds are not drawn here: they go onto the final image after tone
     /// mapping, through `crate::overlay`. The pass needs a depth attachment, and
     /// [`upload`](Self::upload) must have run this frame.
-    pub fn render<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, global_bind_group: &'a wgpu::BindGroup) {
+    pub fn render<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        global_bind_group: &'a wgpu::BindGroup,
+    ) {
         if self.uploaded_world == 0 {
             return;
         }
@@ -1185,8 +1575,22 @@ impl TextRenderer {
 
     /// A shadow batch's glyphs, into its place in the shadows' atlas (`Rgba16Float`): `canvas` is the group
     /// [`shadow_canvas_group`](Self::shadow_canvas_group) made for that place.
-    pub(crate) fn render_shadow_glyphs(&self, pass: &mut wgpu::RenderPass<'_>, device: &wgpu::Device, global_bind_group: &wgpu::BindGroup, canvas: &wgpu::BindGroup, range: std::ops::Range<u32>) {
-        self.draw_overlay_in(pass, device, wgpu::TextureFormat::Rgba16Float, global_bind_group, canvas, range);
+    pub(crate) fn render_shadow_glyphs(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        device: &wgpu::Device,
+        global_bind_group: &wgpu::BindGroup,
+        canvas: &wgpu::BindGroup,
+        range: std::ops::Range<u32>,
+    ) {
+        self.draw_overlay_in(
+            pass,
+            device,
+            wgpu::TextureFormat::Rgba16Float,
+            global_bind_group,
+            canvas,
+            range,
+        );
     }
 
     /// One layer's screen glyphs.
@@ -1211,7 +1615,14 @@ impl TextRenderer {
         global_bind_group: &wgpu::BindGroup,
         range: std::ops::Range<u32>,
     ) {
-        self.draw_overlay_in(pass, device, format, global_bind_group, self.backdrop_group.as_ref().unwrap_or(&self.backdrop_none), range);
+        self.draw_overlay_in(
+            pass,
+            device,
+            format,
+            global_bind_group,
+            self.backdrop_group.as_ref().unwrap_or(&self.backdrop_none),
+            range,
+        );
     }
 
     /// [`draw_overlay`](Self::draw_overlay) with group 2 given: the backdrop and the canvas drawn in.
@@ -1232,7 +1643,12 @@ impl TextRenderer {
         pass.set_bind_group(2, group2, &[]);
         pass.set_vertex_buffer(0, self.buffer.slice(..));
         // In runs of one kind, each with its own pipeline, in buffer order: the paint order stays the buffer's.
-        let kind_at = |i: u32| i.checked_sub(self.uploaded_world).and_then(|r| self.rect_kinds.get(r as usize)).copied().unwrap_or(QuadKind::Any);
+        let kind_at = |i: u32| {
+            i.checked_sub(self.uploaded_world)
+                .and_then(|r| self.rect_kinds.get(r as usize))
+                .copied()
+                .unwrap_or(QuadKind::Any)
+        };
         let mut start = range.start;
         let mut bound = None;
         while start < range.end {
@@ -1274,7 +1690,11 @@ impl TextRenderer {
 /// A host that places the text itself — a UI box, a tooltip — passes `screen_anchor` and has
 /// decided the width already, so it gets `max_width` unchanged; so does a world label. A point
 /// outside the window leaves no room to measure from, and the text keeps its own width there too.
-pub(crate) fn wrap_width(text: &Text, screen_anchor: Option<Vec2>, screen_size: Vec2) -> Option<f32> {
+pub(crate) fn wrap_width(
+    text: &Text,
+    screen_anchor: Option<Vec2>,
+    screen_size: Vec2,
+) -> Option<f32> {
     if screen_anchor.is_some() {
         return text.max_width;
     }
@@ -1282,8 +1702,16 @@ pub(crate) fn wrap_width(text: &Text, screen_anchor: Option<Vec2>, screen_size: 
         return text.max_width;
     };
     let hang = text.anchor.factors().x;
-    let right = if hang < 1.0 { (screen_size.x - point.x) / (1.0 - hang) } else { f32::INFINITY };
-    let left = if hang > 0.0 { point.x / hang } else { f32::INFINITY };
+    let right = if hang < 1.0 {
+        (screen_size.x - point.x) / (1.0 - hang)
+    } else {
+        f32::INFINITY
+    };
+    let left = if hang > 0.0 {
+        point.x / hang
+    } else {
+        f32::INFINITY
+    };
     let room = right.min(left);
     if !(room.is_finite() && room > 0.0) {
         return text.max_width;
@@ -1293,22 +1721,44 @@ pub(crate) fn wrap_width(text: &Text, screen_anchor: Option<Vec2>, screen_size: 
 
 /// Where screen text in lines is placed: its layout, its box's top-left, and each line's shift across the
 /// box (its alignment). `None` for world text, text in columns and a font that is not loaded.
-fn placed(library: &super::FontLibrary, text: &Text, screen_anchor: Option<Vec2>, screen_size: Vec2) -> Option<(super::TextLayout, Option<f32>, Vec2, Vec<f32>)> {
+fn placed(
+    library: &super::FontLibrary,
+    text: &Text,
+    screen_anchor: Option<Vec2>,
+    screen_size: Vec2,
+) -> Option<(super::TextLayout, Option<f32>, Vec2, Vec<f32>)> {
     if text.space.needs_world_position() || text.vertical {
         return None;
     }
     let wrap = wrap_width(text, screen_anchor, screen_size);
     let layout = library.layout_text(text, wrap)?;
-    let at = screen_anchor.or_else(|| text.space.screen_point(screen_size)).unwrap_or_default();
+    let at = screen_anchor
+        .or_else(|| text.space.screen_point(screen_size))
+        .unwrap_or_default();
     let origin = at - text.anchor.factors() * Vec2::new(layout.width, layout.height);
-    let factor = if text.align == crate::components::TextAlign::Start { 0.0 } else { text.align.factor() };
-    let shifts = layout.line_widths.iter().map(|w| (layout.width - w) * factor).collect();
+    let factor = if text.align == crate::components::TextAlign::Start {
+        0.0
+    } else {
+        text.align.factor()
+    };
+    let shifts = layout
+        .line_widths
+        .iter()
+        .map(|w| (layout.width - w) * factor)
+        .collect();
     Some((layout, wrap, origin, shifts))
 }
 
 /// [`TextRenderer::text_range_rects`], over any library — what a text field's selection and caret are drawn by.
 #[must_use]
-pub fn text_range_rects(library: &super::FontLibrary, text: &Text, screen_anchor: Option<Vec2>, screen_size: Vec2, from: usize, to: usize) -> Vec<[Vec2; 2]> {
+pub fn text_range_rects(
+    library: &super::FontLibrary,
+    text: &Text,
+    screen_anchor: Option<Vec2>,
+    screen_size: Vec2,
+    from: usize,
+    to: usize,
+) -> Vec<[Vec2; 2]> {
     let Some((_, wrap, origin, shifts)) = placed(library, text, screen_anchor, screen_size) else {
         return Vec::new();
     };
@@ -1319,9 +1769,15 @@ pub fn text_range_rects(library: &super::FontLibrary, text: &Text, screen_anchor
     let (a, b) = (stops[0], stops[1]);
     if from == to {
         let x = origin.x + shift(a.line) + a.x;
-        return vec![[Vec2::new(x, origin.y + a.top), Vec2::new(x, origin.y + a.top + a.height)]];
+        return vec![[
+            Vec2::new(x, origin.y + a.top),
+            Vec2::new(x, origin.y + a.top + a.height),
+        ]];
     }
-    let widths = library.layout_text(text, wrap).map(|l| l.line_widths).unwrap_or_default();
+    let widths = library
+        .layout_text(text, wrap)
+        .map(|l| l.line_widths)
+        .unwrap_or_default();
     (a.line..=b.line)
         .map(|line| {
             let width = widths.get(line as usize).copied().unwrap_or(0.0);
@@ -1329,9 +1785,16 @@ pub fn text_range_rects(library: &super::FontLibrary, text: &Text, screen_anchor
             let x1 = if line == b.line { b.x } else { width };
             // (a line between: its top as far down as its share of the way to `b`'s)
             let lines = (b.line - a.line) as f32;
-            let top = if line == b.line { b.top } else { a.top + (b.top - a.top) * (line - a.line) as f32 / lines };
+            let top = if line == b.line {
+                b.top
+            } else {
+                a.top + (b.top - a.top) * (line - a.line) as f32 / lines
+            };
             let x = origin.x + shift(line);
-            [Vec2::new(x + x0, origin.y + top), Vec2::new(x + x1, origin.y + top + a.height)]
+            [
+                Vec2::new(x + x0, origin.y + top),
+                Vec2::new(x + x1, origin.y + top + a.height),
+            ]
         })
         .collect()
 }
@@ -1340,12 +1803,27 @@ pub fn text_range_rects(library: &super::FontLibrary, text: &Text, screen_anchor
 /// `point` (window pixels) on screen text placed at `screen_anchor`: the nearest one on the line the point
 /// is on — the nearest line when it is above or below them all. Its index in `boundaries`.
 #[must_use]
-pub fn text_caret_at(library: &super::FontLibrary, text: &Text, screen_anchor: Option<Vec2>, screen_size: Vec2, point: Vec2, boundaries: &[usize]) -> Option<usize> {
+pub fn text_caret_at(
+    library: &super::FontLibrary,
+    text: &Text,
+    screen_anchor: Option<Vec2>,
+    screen_size: Vec2,
+    point: Vec2,
+    boundaries: &[usize],
+) -> Option<usize> {
     let (_, wrap, origin, shifts) = placed(library, text, screen_anchor, screen_size)?;
     let stops = library.caret_stops(text, wrap, boundaries)?;
     let local = point - origin;
     // (the line: the one whose glyph box holds the point's height, or the nearest)
-    let gap = |s: &super::CaretStop| if local.y < s.top { s.top - local.y } else if local.y > s.top + s.height { local.y - s.top - s.height } else { 0.0 };
+    let gap = |s: &super::CaretStop| {
+        if local.y < s.top {
+            s.top - local.y
+        } else if local.y > s.top + s.height {
+            local.y - s.top - s.height
+        } else {
+            0.0
+        }
+    };
     let line = stops.iter().min_by(|a, b| gap(a).total_cmp(&gap(b)))?.line;
     stops
         .iter()
@@ -1353,7 +1831,9 @@ pub fn text_caret_at(library: &super::FontLibrary, text: &Text, screen_anchor: O
         .filter(|(_, s)| s.line == line)
         .min_by(|(_, a), (_, b)| {
             let shift = shifts.get(line as usize).copied().unwrap_or(0.0);
-            (a.x + shift - local.x).abs().total_cmp(&(b.x + shift - local.x).abs())
+            (a.x + shift - local.x)
+                .abs()
+                .total_cmp(&(b.x + shift - local.x).abs())
         })
         .map(|(i, _)| i)
 }
@@ -1376,13 +1856,28 @@ fn place(
     screen: &mut Vec<GlyphInstance>,
     entry_of: impl FnMut(&super::PositionedGlyph) -> Option<super::GlyphEntry>,
 ) {
-    place_clipped(layout, text, world_origin, screen_anchor, screen_size, None, world, screen, entry_of);
+    place_clipped(
+        layout,
+        text,
+        world_origin,
+        screen_anchor,
+        screen_size,
+        None,
+        world,
+        screen,
+        entry_of,
+    );
 }
 
 /// A screen quad `[min, max]` (window pixels) with texture rectangle `uv`, cut to `clip`: the part
 /// inside, with `uv` cut by the same fractions so the glyph is trimmed rather than squashed.
 /// `None` when nothing of it is inside.
-fn clip_quad(min: Vec2, max: Vec2, uv: [f32; 4], clip: [Vec2; 2]) -> Option<(Vec2, Vec2, [f32; 4])> {
+fn clip_quad(
+    min: Vec2,
+    max: Vec2,
+    uv: [f32; 4],
+    clip: [Vec2; 2],
+) -> Option<(Vec2, Vec2, [f32; 4])> {
     let a = min.max(clip[0]);
     let b = max.min(clip[1]);
     if b.x <= a.x || b.y <= a.y {
@@ -1391,7 +1886,16 @@ fn clip_quad(min: Vec2, max: Vec2, uv: [f32; 4], clip: [Vec2; 2]) -> Option<(Vec
     let size = (max - min).max(Vec2::splat(f32::MIN_POSITIVE));
     let (f0, f1) = ((a - min) / size, (b - min) / size);
     let (du, dv) = (uv[2] - uv[0], uv[3] - uv[1]);
-    Some((a, b, [uv[0] + du * f0.x, uv[1] + dv * f0.y, uv[0] + du * f1.x, uv[1] + dv * f1.y]))
+    Some((
+        a,
+        b,
+        [
+            uv[0] + du * f0.x,
+            uv[1] + dv * f0.y,
+            uv[0] + du * f1.x,
+            uv[1] + dv * f1.y,
+        ],
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1426,7 +1930,12 @@ fn place_clipped(
         } else {
             box_offset + Vec2::new(g.x + ox, g.y + oy)
         };
-        let max = min + if g.sideways { Vec2::new(h, w) } else { Vec2::new(w, h) };
+        let max = min
+            + if g.sideways {
+                Vec2::new(h, w)
+            } else {
+                Vec2::new(w, h)
+            };
         // The atlas box as the shader reads it for a turned glyph: u from top to bottom, v from left to right.
         let [u0, v0, u1, v1] = entry.uv;
         let turned = [u0, v1, u1, v0];
@@ -1446,20 +1955,22 @@ fn place_clipped(
                     )
                 };
                 let (lo, hi, uv) = match clip {
-                    Some(c) if g.sideways => match clip_quad(position + min, position + max, [0.0, 0.0, 1.0, 1.0], c) {
-                        // The fractions of the box that are left, along the screen's axes.
-                        Some((lo, hi, [fx0, fy0, fx1, fy1])) => {
-                            let along = |from: f32, to: f32, t: f32| from + (to - from) * t;
-                            let uv = [
-                                along(turned[0], turned[2], fy0),
-                                along(turned[1], turned[3], fx0),
-                                along(turned[0], turned[2], fy1),
-                                along(turned[1], turned[3], fx1),
-                            ];
-                            (lo, hi, uv)
+                    Some(c) if g.sideways => {
+                        match clip_quad(position + min, position + max, [0.0, 0.0, 1.0, 1.0], c) {
+                            // The fractions of the box that are left, along the screen's axes.
+                            Some((lo, hi, [fx0, fy0, fx1, fy1])) => {
+                                let along = |from: f32, to: f32, t: f32| from + (to - from) * t;
+                                let uv = [
+                                    along(turned[0], turned[2], fy0),
+                                    along(turned[1], turned[3], fx0),
+                                    along(turned[0], turned[2], fy1),
+                                    along(turned[1], turned[3], fx1),
+                                ];
+                                (lo, hi, uv)
+                            }
+                            None => continue,
                         }
-                        None => continue,
-                    },
+                    }
                     Some(c) => match clip_quad(position + min, position + max, entry.uv, c) {
                         Some(q) => q,
                         None => continue,
@@ -1477,7 +1988,18 @@ fn place_clipped(
                         let fade = |c: Vec4| (c * Vec4::new(1.0, 1.0, 1.0, alpha)).to_array();
                         let (at, mid) = gr.middle.unwrap_or((0.5, gr.top.lerp(gr.bottom, 0.5)));
                         let top = position.y + box_offset.y;
-                        (3.0, fade(gr.top), fade(mid), fade(gr.bottom), [top, top + layout.height, at, f32::from(u8::from(gr.middle.is_some()))])
+                        (
+                            3.0,
+                            fade(gr.top),
+                            fade(mid),
+                            fade(gr.bottom),
+                            [
+                                top,
+                                top + layout.height,
+                                at,
+                                f32::from(u8::from(gr.middle.is_some())),
+                            ],
+                        )
                     }
                     None => (0.0, color, [0.0; 4], [0.0; 4], [0.0; 4]),
                 };
@@ -1528,15 +2050,49 @@ mod layout_cache_tests {
     fn a_kept_layout_matches_only_its_own_text() {
         let font = crate::text::FontId(0);
         let text = Text::screen("Kristal 3/15", font, 22.0, Vec2::ZERO);
-        let key = LayoutKey { mode: 0, font, px: 22.0f32.to_bits(), wrap: None, runs: Vec::new(), content: text.content.clone(), spacing: (0, None, None) };
+        let key = LayoutKey {
+            mode: 0,
+            font,
+            px: 22.0f32.to_bits(),
+            wrap: None,
+            runs: Vec::new(),
+            content: text.content.clone(),
+            spacing: (0, None, None),
+        };
         assert!(LayoutCache::matches(&key, 0, &text, None, &[]));
-        assert!(!LayoutCache::matches(&key, 0, &Text::screen("Kristal 4/15", font, 22.0, Vec2::ZERO), None, &[]), "another string");
-        assert!(!LayoutCache::matches(&key, 0, &Text::screen("Kristal 3/15", font, 24.0, Vec2::ZERO), None, &[]), "another size");
-        assert!(!LayoutCache::matches(&key, 0, &text, Some(100.0), &[]), "another wrap");
+        assert!(
+            !LayoutCache::matches(
+                &key,
+                0,
+                &Text::screen("Kristal 4/15", font, 22.0, Vec2::ZERO),
+                None,
+                &[]
+            ),
+            "another string"
+        );
+        assert!(
+            !LayoutCache::matches(
+                &key,
+                0,
+                &Text::screen("Kristal 3/15", font, 24.0, Vec2::ZERO),
+                None,
+                &[]
+            ),
+            "another size"
+        );
+        assert!(
+            !LayoutCache::matches(&key, 0, &text, Some(100.0), &[]),
+            "another wrap"
+        );
         assert!(!LayoutCache::matches(&key, 1, &text, None, &[]), "vertical");
         assert_ne!(
             LayoutCache::hash(0, &text, None, &[]),
-            LayoutCache::hash(0, &Text::screen("Kristal 4/15", font, 22.0, Vec2::ZERO), None, &[])
+            LayoutCache::hash(
+                0,
+                &Text::screen("Kristal 4/15", font, 22.0, Vec2::ZERO),
+                None,
+                &[]
+            )
         );
     }
 }
@@ -1551,8 +2107,14 @@ mod tests {
         let (at, size) = hairline(Vec2::new(10.3, 598.6), Vec2::new(300.0, 0.82));
         assert_eq!((at, size), (Vec2::new(10.3, 599.0), Vec2::new(300.0, 1.0)));
         // A vertical one, and a box a pixel or more across, which stays as it is.
-        assert_eq!(hairline(Vec2::new(4.9, 2.0), Vec2::new(0.5, 8.0)), (Vec2::new(5.0, 2.0), Vec2::new(1.0, 8.0)));
-        assert_eq!(hairline(Vec2::new(4.9, 2.0), Vec2::new(1.0, 8.0)), (Vec2::new(4.9, 2.0), Vec2::new(1.0, 8.0)));
+        assert_eq!(
+            hairline(Vec2::new(4.9, 2.0), Vec2::new(0.5, 8.0)),
+            (Vec2::new(5.0, 2.0), Vec2::new(1.0, 8.0))
+        );
+        assert_eq!(
+            hairline(Vec2::new(4.9, 2.0), Vec2::new(1.0, 8.0)),
+            (Vec2::new(4.9, 2.0), Vec2::new(1.0, 8.0))
+        );
     }
     use crate::components::{TextAnchor, TextSpace};
     use crate::text::{FontLibrary, GlyphEntry, PositionedGlyph, TextLayout};
@@ -1561,7 +2123,11 @@ mod tests {
     /// placement and nothing else. A real entry's offset is a bearing; zero here makes the
     /// arithmetic readable, and [`an_offset_moves_the_box_and_nothing_else`] puts one back.
     fn entry(offset: [f32; 2]) -> GlyphEntry {
-        GlyphEntry { uv: [0.0, 0.0, 0.1, 0.1], size: [10.0, 10.0], offset }
+        GlyphEntry {
+            uv: [0.0, 0.0, 0.1, 0.1],
+            size: [10.0, 10.0],
+            offset,
+        }
     }
 
     /// One glyph on the baseline at pen 0, in a 10-wide, 20-tall box.
@@ -1571,25 +2137,48 @@ mod tests {
     fn rich_parts_carry_their_face_and_size() {
         use crate::components::Span;
         let red = Vec4::new(1.0, 0.0, 0.0, 1.0);
-        let colours = Text::screen("", FontId(0), 16.0, Vec2::ZERO).rich([("a", red), ("b", Vec4::ONE)]);
+        let colours =
+            Text::screen("", FontId(0), 16.0, Vec2::ZERO).rich([("a", red), ("b", Vec4::ONE)]);
         assert_eq!(colours.content, "ab");
         assert!(colours.style_runs().is_empty());
         assert_eq!(colours.color_at(0), red);
 
-        let t = Text::screen("", FontId(0), 16.0, Vec2::ZERO)
-            .rich([Span::new("Can: "), Span::new("5").color(red).size(32.0), Span::new("!").font(FontId(1))]);
+        let t = Text::screen("", FontId(0), 16.0, Vec2::ZERO).rich([
+            Span::new("Can: "),
+            Span::new("5").color(red).size(32.0),
+            Span::new("!").font(FontId(1)),
+        ]);
         assert_eq!(t.content, "Can: 5!");
         let runs = t.style_runs();
         assert_eq!(runs.len(), 3);
-        assert_eq!((runs[0].start, runs[0].px, runs[0].font), (0, 16.0, FontId(0)), "the text's own");
-        assert_eq!((runs[1].start, runs[1].px, runs[1].font), (5, 32.0, FontId(0)));
-        assert_eq!((runs[2].start, runs[2].px, runs[2].font), (6, 16.0, FontId(1)));
+        assert_eq!(
+            (runs[0].start, runs[0].px, runs[0].font),
+            (0, 16.0, FontId(0)),
+            "the text's own"
+        );
+        assert_eq!(
+            (runs[1].start, runs[1].px, runs[1].font),
+            (5, 32.0, FontId(0))
+        );
+        assert_eq!(
+            (runs[2].start, runs[2].px, runs[2].font),
+            (6, 16.0, FontId(1))
+        );
         assert_eq!(t.color_at(5), red);
     }
 
     fn one_glyph() -> TextLayout {
         TextLayout {
-            glyphs: vec![PositionedGlyph { font: FontId(0), glyph: 1, x: 0.0, y: 0.0, line: 0, px: 16.0, cluster: 0 , sideways: false }],
+            glyphs: vec![PositionedGlyph {
+                font: FontId(0),
+                glyph: 1,
+                x: 0.0,
+                y: 0.0,
+                line: 0,
+                px: 16.0,
+                cluster: 0,
+                sideways: false,
+            }],
             width: 10.0,
             height: 20.0,
             lines: 1,
@@ -1606,9 +2195,22 @@ mod tests {
         t
     }
 
-    fn quads(t: &Text, layout: &TextLayout, e: GlyphEntry) -> (Vec<GlyphInstance>, Vec<GlyphInstance>) {
+    fn quads(
+        t: &Text,
+        layout: &TextLayout,
+        e: GlyphEntry,
+    ) -> (Vec<GlyphInstance>, Vec<GlyphInstance>) {
         let (mut w, mut s) = (Vec::new(), Vec::new());
-        place(layout, t, Vec3::new(1.0, 2.0, 3.0), None, Vec2::new(100.0, 200.0), &mut w, &mut s, |_| Some(e));
+        place(
+            layout,
+            t,
+            Vec3::new(1.0, 2.0, 3.0),
+            None,
+            Vec2::new(100.0, 200.0),
+            &mut w,
+            &mut s,
+            |_| Some(e),
+        );
         (w, s)
     }
 
@@ -1625,7 +2227,16 @@ mod tests {
         let mut t = Text::screen("", FontId(0), 16.0, Vec2::ZERO).rich([("ab", red), ("c", green)]);
         t.color = Vec4::new(1.0, 1.0, 1.0, 0.5);
         assert_eq!(t.content, "abc");
-        let glyph = |cluster: u32| PositionedGlyph { font: FontId(0), glyph: 1, x: 0.0, y: 0.0, line: 0, px: 16.0, cluster, sideways: false };
+        let glyph = |cluster: u32| PositionedGlyph {
+            font: FontId(0),
+            glyph: 1,
+            x: 0.0,
+            y: 0.0,
+            line: 0,
+            px: 16.0,
+            cluster,
+            sideways: false,
+        };
         let layout = TextLayout {
             glyphs: vec![glyph(0), glyph(1), glyph(2)],
             width: 30.0,
@@ -1636,9 +2247,25 @@ mod tests {
             boxes: Vec::new(),
         };
         let (mut w, mut s) = (Vec::new(), Vec::new());
-        place(&layout, &t, Vec3::ZERO, None, Vec2::new(100.0, 100.0), &mut w, &mut s, |_| Some(entry([0.0, 0.0])));
+        place(
+            &layout,
+            &t,
+            Vec3::ZERO,
+            None,
+            Vec2::new(100.0, 100.0),
+            &mut w,
+            &mut s,
+            |_| Some(entry([0.0, 0.0])),
+        );
         let colours: Vec<[f32; 4]> = s.iter().map(|g| g.color).collect();
-        assert_eq!(colours, [[1.0, 0.0, 0.0, 0.5], [1.0, 0.0, 0.0, 0.5], [0.0, 1.0, 0.0, 0.5]]);
+        assert_eq!(
+            colours,
+            [
+                [1.0, 0.0, 0.0, 0.5],
+                [1.0, 0.0, 0.0, 0.5],
+                [0.0, 1.0, 0.0, 0.5]
+            ]
+        );
 
         // Plain text has no spans and takes the text's colour.
         let plain = Text::screen("abc", FontId(0), 16.0, Vec2::ZERO).with_color(green);
@@ -1647,9 +2274,17 @@ mod tests {
 
     #[test]
     fn screen_text_converts_pixels_to_ndc_with_y_flipped() {
-        let t = text(TextSpace::Screen { position: Vec2::new(50.0, 100.0) }, TextAnchor::TopLeft);
+        let t = text(
+            TextSpace::Screen {
+                position: Vec2::new(50.0, 100.0),
+            },
+            TextAnchor::TopLeft,
+        );
         let (world, screen) = quads(&t, &one_glyph(), entry([0.0, 0.0]));
-        assert!(world.is_empty(), "screen text must not reach the world list");
+        assert!(
+            world.is_empty(),
+            "screen text must not reach the world list"
+        );
         assert_eq!(screen.len(), 1);
         let r = screen[0].rect;
         // x: 50/100 of the width → NDC 0; 60/100 → 0.2.
@@ -1659,7 +2294,10 @@ mod tests {
         assert!((r[1] - 0.0).abs() < 1e-5, "top {} should be 0", r[1]);
         assert!((r[3] + 0.1).abs() < 1e-5, "bottom {} should be −0.1", r[3]);
         assert!(r[3] < r[1], "the box's bottom must be below its top in NDC");
-        assert_eq!(screen[0].origin[3], -1.0, "the screen marker is a negative w");
+        assert_eq!(
+            screen[0].origin[3], -1.0,
+            "the screen marker is a negative w"
+        );
     }
 
     /// World text lands in world units around the origin, with y up.
@@ -1667,7 +2305,10 @@ mod tests {
     fn world_text_is_local_units_around_the_origin_with_y_up() {
         let t = text(TextSpace::World { px_per_unit: 10.0 }, TextAnchor::TopLeft);
         let (world, screen) = quads(&t, &one_glyph(), entry([0.0, 0.0]));
-        assert!(screen.is_empty(), "world text must not reach the screen list");
+        assert!(
+            screen.is_empty(),
+            "world text must not reach the screen list"
+        );
         assert_eq!(world.len(), 1);
         let r = world[0].rect;
         // 10 px at 10 px/unit is one unit wide, and the box hangs BELOW the baseline going down…
@@ -1677,8 +2318,15 @@ mod tests {
         assert!(r[3] < r[1], "world y must grow up: {r:?}");
         assert!((r[1] - 0.0).abs() < 1e-5);
         assert!((r[3] + 1.0).abs() < 1e-5, "one unit tall, got {}", r[3]);
-        assert_eq!(&world[0].origin[..3], &[1.0, 2.0, 3.0], "the anchor is the entity's position");
-        assert_eq!(world[0].origin[3], 1.0, "the world marker is a non-negative w");
+        assert_eq!(
+            &world[0].origin[..3],
+            &[1.0, 2.0, 3.0],
+            "the anchor is the entity's position"
+        );
+        assert_eq!(
+            world[0].origin[3], 1.0,
+            "the world marker is a non-negative w"
+        );
     }
 
     /// `px_per_unit` scales the quad and nothing else.
@@ -1703,13 +2351,21 @@ mod tests {
     #[test]
     fn the_anchor_shifts_the_box_by_its_fraction_of_the_box_size() {
         let at = |anchor| {
-            let t = text(TextSpace::Screen { position: Vec2::new(50.0, 100.0) }, anchor);
+            let t = text(
+                TextSpace::Screen {
+                    position: Vec2::new(50.0, 100.0),
+                },
+                anchor,
+            );
             let (_, s) = quads(&t, &one_glyph(), entry([0.0, 0.0]));
             // Back to pixels, so the assertion reads in the units the anchor is specified in.
             Vec2::new((s[0].rect[0] + 1.0) * 50.0, (1.0 - s[0].rect[1]) * 100.0)
         };
         let top_left = at(TextAnchor::TopLeft);
-        assert!((top_left - Vec2::new(50.0, 100.0)).length() < 1e-3, "{top_left:?}");
+        assert!(
+            (top_left - Vec2::new(50.0, 100.0)).length() < 1e-3,
+            "{top_left:?}"
+        );
         let centre = at(TextAnchor::Center);
         assert!(
             (centre - Vec2::new(45.0, 90.0)).length() < 1e-3,
@@ -1736,16 +2392,30 @@ mod tests {
         let hud = Text::pinned("x", f, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0));
         assert_eq!(wrap_width(&hud, None, screen), Some(334.0));
         // Its own narrower width wins; a wider one is cut to the window.
-        assert_eq!(wrap_width(&hud.clone().with_max_width(200.0), None, screen), Some(200.0));
-        assert_eq!(wrap_width(&hud.clone().with_max_width(900.0), None, screen), Some(334.0));
+        assert_eq!(
+            wrap_width(&hud.clone().with_max_width(200.0), None, screen),
+            Some(200.0)
+        );
+        assert_eq!(
+            wrap_width(&hud.clone().with_max_width(900.0), None, screen),
+            Some(334.0)
+        );
         // Centred at 40 % across: twice the room to the nearer (left) edge.
-        let title = Text::pinned_at("x", f, 44.0, Vec2::new(0.4, 0.3), Vec2::ZERO).with_anchor(TextAnchor::Center);
+        let title = Text::pinned_at("x", f, 44.0, Vec2::new(0.4, 0.3), Vec2::ZERO)
+            .with_anchor(TextAnchor::Center);
         assert_eq!(wrap_width(&title, None, screen), Some(280.0));
         // Hung from the top-right corner 16 px in: the room to the left edge.
         let score = Text::pinned("x", f, 22.0, TextAnchor::TopRight, Vec2::new(-16.0, 16.0));
         assert_eq!(wrap_width(&score, None, screen), Some(334.0));
         // An absolute screen position measures the same way.
-        assert_eq!(wrap_width(&Text::screen("x", f, 22.0, Vec2::new(50.0, 0.0)), None, screen), Some(300.0));
+        assert_eq!(
+            wrap_width(
+                &Text::screen("x", f, 22.0, Vec2::new(50.0, 0.0)),
+                None,
+                screen
+            ),
+            Some(300.0)
+        );
     }
 
     #[test]
@@ -1755,7 +2425,10 @@ mod tests {
         let hud = Text::pinned("x", f, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0));
         // A host that places it (a UI box, a tooltip) has chosen the width already.
         assert_eq!(wrap_width(&hud, Some(Vec2::new(10.0, 10.0)), screen), None);
-        assert_eq!(wrap_width(&Text::world("x", f, 22.0, 64.0), None, screen), None);
+        assert_eq!(
+            wrap_width(&Text::world("x", f, 22.0, 64.0), None, screen),
+            None
+        );
         // A point off the window leaves nothing to measure from.
         let off = Text::screen("x", f, 22.0, Vec2::new(400.0, 0.0));
         assert_eq!(wrap_width(&off, None, screen), None);
@@ -1764,24 +2437,48 @@ mod tests {
     #[test]
     fn a_pinned_text_follows_the_window_size() {
         let centre_on = |anchor, offset, size: Vec2| {
-            let mut t = text(TextSpace::Pinned { at: TextAnchor::factors(anchor), offset }, anchor);
+            let mut t = text(
+                TextSpace::Pinned {
+                    at: TextAnchor::factors(anchor),
+                    offset,
+                },
+                anchor,
+            );
             t.anchor = anchor;
             let (mut w, mut s) = (Vec::new(), Vec::new());
-            place(&one_glyph(), &t, Vec3::ZERO, None, size, &mut w, &mut s, |_| Some(entry([0.0, 0.0])));
+            place(
+                &one_glyph(),
+                &t,
+                Vec3::ZERO,
+                None,
+                size,
+                &mut w,
+                &mut s,
+                |_| Some(entry([0.0, 0.0])),
+            );
             assert!(w.is_empty(), "a pinned text is screen text");
             // The glyph's centre, back in window pixels.
             let r = s[0].rect;
-            Vec2::new(((r[0] + r[2]) * 0.5 + 1.0) * 0.5 * size.x, (1.0 - (r[1] + r[3]) * 0.5) * 0.5 * size.y)
+            Vec2::new(
+                ((r[0] + r[2]) * 0.5 + 1.0) * 0.5 * size.x,
+                (1.0 - (r[1] + r[3]) * 0.5) * 0.5 * size.y,
+            )
         };
         // The one glyph is 10×10 at the top of a 10×20 box; centring the box puts its centre
         // 5 px above the window's centre.
         for size in [Vec2::new(100.0, 200.0), Vec2::new(300.0, 400.0)] {
             let c = centre_on(TextAnchor::Center, Vec2::ZERO, size);
             let want = size * 0.5 + Vec2::new(0.0, -5.0);
-            assert!((c - want).length() < 1e-3, "centred on {size:?}: {c:?}, want {want:?}");
+            assert!(
+                (c - want).length() < 1e-3,
+                "centred on {size:?}: {c:?}, want {want:?}"
+            );
             let corner = centre_on(TextAnchor::TopRight, Vec2::new(-16.0, 16.0), size);
             let want = Vec2::new(size.x - 16.0 - 5.0, 16.0 + 5.0);
-            assert!((corner - want).length() < 1e-3, "top-right on {size:?}: {corner:?}, want {want:?}");
+            assert!(
+                (corner - want).length() < 1e-3,
+                "top-right on {size:?}: {corner:?}, want {want:?}"
+            );
         }
     }
 
@@ -1791,14 +2488,32 @@ mod tests {
     #[test]
     fn a_text_pinned_at_a_fraction_follows_the_window_size() {
         for size in [Vec2::new(100.0, 200.0), Vec2::new(300.0, 400.0)] {
-            let t = text(TextSpace::Pinned { at: Vec2::new(0.25, 0.3), offset: Vec2::new(2.0, -4.0) }, TextAnchor::TopLeft);
+            let t = text(
+                TextSpace::Pinned {
+                    at: Vec2::new(0.25, 0.3),
+                    offset: Vec2::new(2.0, -4.0),
+                },
+                TextAnchor::TopLeft,
+            );
             let (mut w, mut s) = (Vec::new(), Vec::new());
-            place(&one_glyph(), &t, Vec3::ZERO, None, size, &mut w, &mut s, |_| Some(entry([0.0, 0.0])));
+            place(
+                &one_glyph(),
+                &t,
+                Vec3::ZERO,
+                None,
+                size,
+                &mut w,
+                &mut s,
+                |_| Some(entry([0.0, 0.0])),
+            );
             // The glyph's top-left corner, back in window pixels.
             let r = s[0].rect;
             let corner = Vec2::new((r[0] + 1.0) * 0.5 * size.x, (1.0 - r[1]) * 0.5 * size.y);
             let want = size * Vec2::new(0.25, 0.3) + Vec2::new(2.0, -4.0);
-            assert!((corner - want).length() < 1e-3, "on {size:?}: {corner:?}, want {want:?}");
+            assert!(
+                (corner - want).length() < 1e-3,
+                "on {size:?}: {corner:?}, want {want:?}"
+            );
         }
     }
 
@@ -1806,11 +2521,27 @@ mod tests {
     /// layer's entries exactly once, low to high.
     #[test]
     fn layers_sort_stably_and_group_into_runs() {
-        let quad = |x: f32| GlyphInstance { rect: [x, 0.0, 0.0, 0.0], uv: [0.0; 4], color: [0.0; 4], origin: [0.0; 4], style: [0.0; 4], border: [0.0; 4], color2: [0.0; 4], clip: NO_CLIP, radii: [0.0; 4], borders: [0.0; 4], clip_radii: [0.0; 4] };
+        let quad = |x: f32| GlyphInstance {
+            rect: [x, 0.0, 0.0, 0.0],
+            uv: [0.0; 4],
+            color: [0.0; 4],
+            origin: [0.0; 4],
+            style: [0.0; 4],
+            border: [0.0; 4],
+            color2: [0.0; 4],
+            clip: NO_CLIP,
+            radii: [0.0; 4],
+            borders: [0.0; 4],
+            clip_radii: [0.0; 4],
+        };
         let items = [quad(0.0), quad(1.0), quad(2.0), quad(3.0), quad(4.0)];
         let (sorted, layers) = sort_by_layer(&items, &[1, 0, 1, -2, 0]);
         assert_eq!(layers, vec![-2, 0, 0, 1, 1]);
-        assert_eq!(sorted.iter().map(|q| q.rect[0]).collect::<Vec<_>>(), vec![3.0, 1.0, 4.0, 0.0, 2.0], "not stable");
+        assert_eq!(
+            sorted.iter().map(|q| q.rect[0]).collect::<Vec<_>>(),
+            vec![3.0, 1.0, 4.0, 0.0, 2.0],
+            "not stable"
+        );
         assert_eq!(layer_runs(&layers), vec![(-2, 0..1), (0, 1..3), (1, 3..5)]);
         assert!(layer_runs(&[]).is_empty());
     }
@@ -1822,7 +2553,16 @@ mod tests {
     #[test]
     fn a_sideways_glyph_turns_its_box_and_its_texture() {
         let layout = TextLayout {
-            glyphs: vec![PositionedGlyph { font: FontId(0), glyph: 1, x: 100.0, y: 200.0, line: 0, px: 16.0, cluster: 0, sideways: true }],
+            glyphs: vec![PositionedGlyph {
+                font: FontId(0),
+                glyph: 1,
+                x: 100.0,
+                y: 200.0,
+                line: 0,
+                px: 16.0,
+                cluster: 0,
+                sideways: true,
+            }],
             width: 0.0,
             height: 0.0,
             lines: 1,
@@ -1832,12 +2572,26 @@ mod tests {
         };
         // 4 wide and 10 tall, with its top 10 above the baseline and starting 1 right of the pen. Pixels
         // here equal NDC scale, so the box can be read off the instance: a window of 2 by 2 would flip y.
-        let entry = GlyphEntry { uv: [0.1, 0.2, 0.3, 0.4], size: [4.0, 10.0], offset: [1.0, -10.0] };
+        let entry = GlyphEntry {
+            uv: [0.1, 0.2, 0.3, 0.4],
+            size: [4.0, 10.0],
+            offset: [1.0, -10.0],
+        };
         let text = Text::screen("x", FontId(0), 16.0, Vec2::ZERO);
         let size = Vec2::new(1000.0, 1000.0);
         let run = |clip: Option<[Vec2; 2]>| {
             let (mut world, mut screen) = (Vec::new(), Vec::new());
-            place_clipped(&layout, &text, Vec3::ZERO, Some(Vec2::ZERO), size, clip, &mut world, &mut screen, |_| Some(entry));
+            place_clipped(
+                &layout,
+                &text,
+                Vec3::ZERO,
+                Some(Vec2::ZERO),
+                size,
+                clip,
+                &mut world,
+                &mut screen,
+                |_| Some(entry),
+            );
             screen
         };
         let whole = run(None);
@@ -1846,28 +2600,76 @@ mod tests {
         let i = whole[0];
         // (x, y) goes to (-y, x): x from 100 + 0 to 100 + 10, y from 200 + 1 to 200 + 5.
         let close = |a: f32, b: f32| (a - b).abs() < 1e-3;
-        assert!(close(px(i.rect[0]), 100.0) && close(px(i.rect[2]), 110.0), "{:?}", i.rect);
-        assert!(close(py(i.rect[1]), 201.0) && close(py(i.rect[3]), 205.0), "{:?}", i.rect);
+        assert!(
+            close(px(i.rect[0]), 100.0) && close(px(i.rect[2]), 110.0),
+            "{:?}",
+            i.rect
+        );
+        assert!(
+            close(py(i.rect[1]), 201.0) && close(py(i.rect[3]), 205.0),
+            "{:?}",
+            i.rect
+        );
         assert_eq!(i.origin[3], -2.0, "the shader is told");
-        assert_eq!(i.uv, [0.1, 0.4, 0.3, 0.2], "u down the screen, v from the glyph's foot at the left");
+        assert_eq!(
+            i.uv,
+            [0.1, 0.4, 0.3, 0.2],
+            "u down the screen, v from the glyph's foot at the left"
+        );
 
         let right_half = run(Some([Vec2::new(105.0, 0.0), Vec2::new(500.0, 500.0)]));
         let c = right_half[0];
         assert!(close(px(c.rect[0]), 105.0), "{:?}", c.rect);
-        assert!(close(c.uv[0], 0.1) && close(c.uv[2], 0.3), "u is untouched: {:?}", c.uv);
-        assert!(close(c.uv[1], 0.3) && close(c.uv[3], 0.2), "v starts halfway: {:?}", c.uv);
+        assert!(
+            close(c.uv[0], 0.1) && close(c.uv[2], 0.3),
+            "u is untouched: {:?}",
+            c.uv
+        );
+        assert!(
+            close(c.uv[1], 0.3) && close(c.uv[3], 0.2),
+            "v starts halfway: {:?}",
+            c.uv
+        );
     }
 
     #[test]
     fn a_clip_trims_a_glyph_and_its_texture_together() {
         let uv = [0.2, 0.4, 0.6, 0.8];
         // A 10×10 glyph at (0,0); the clip ends at x = 5: the left half, the left half of the uv.
-        let (a, b, cut) = clip_quad(Vec2::ZERO, Vec2::splat(10.0), uv, [Vec2::splat(-100.0), Vec2::new(5.0, 100.0)]).unwrap();
+        let (a, b, cut) = clip_quad(
+            Vec2::ZERO,
+            Vec2::splat(10.0),
+            uv,
+            [Vec2::splat(-100.0), Vec2::new(5.0, 100.0)],
+        )
+        .unwrap();
         assert_eq!((a, b), (Vec2::ZERO, Vec2::new(5.0, 10.0)));
-        assert!((cut[0] - 0.2).abs() < 1e-6 && (cut[2] - 0.4).abs() < 1e-6, "u halved: {cut:?}");
-        assert!((cut[1] - 0.4).abs() < 1e-6 && (cut[3] - 0.8).abs() < 1e-6, "v untouched: {cut:?}");
-        assert!(clip_quad(Vec2::ZERO, Vec2::splat(10.0), uv, [Vec2::splat(20.0), Vec2::splat(30.0)]).is_none());
-        assert_eq!(clip_quad(Vec2::ZERO, Vec2::splat(10.0), uv, [Vec2::splat(-1.0), Vec2::splat(11.0)]).unwrap().2, uv);
+        assert!(
+            (cut[0] - 0.2).abs() < 1e-6 && (cut[2] - 0.4).abs() < 1e-6,
+            "u halved: {cut:?}"
+        );
+        assert!(
+            (cut[1] - 0.4).abs() < 1e-6 && (cut[3] - 0.8).abs() < 1e-6,
+            "v untouched: {cut:?}"
+        );
+        assert!(clip_quad(
+            Vec2::ZERO,
+            Vec2::splat(10.0),
+            uv,
+            [Vec2::splat(20.0), Vec2::splat(30.0)]
+        )
+        .is_none());
+        assert_eq!(
+            clip_quad(
+                Vec2::ZERO,
+                Vec2::splat(10.0),
+                uv,
+                [Vec2::splat(-1.0), Vec2::splat(11.0)]
+            )
+            .unwrap()
+            .2,
+            uv
+        );
     }
 
     /// Clipping a three-glyph string to the first glyph's box keeps one glyph.
@@ -1875,9 +2677,36 @@ mod tests {
     fn a_clipped_text_keeps_only_what_is_inside() {
         let layout = TextLayout {
             glyphs: vec![
-                PositionedGlyph { font: FontId(0), glyph: 1, x: 0.0, y: 0.0, line: 0, px: 16.0, cluster: 0 , sideways: false },
-                PositionedGlyph { font: FontId(0), glyph: 2, x: 10.0, y: 0.0, line: 0, px: 16.0, cluster: 0 , sideways: false },
-                PositionedGlyph { font: FontId(0), glyph: 3, x: 20.0, y: 0.0, line: 0, px: 16.0, cluster: 0 , sideways: false },
+                PositionedGlyph {
+                    font: FontId(0),
+                    glyph: 1,
+                    x: 0.0,
+                    y: 0.0,
+                    line: 0,
+                    px: 16.0,
+                    cluster: 0,
+                    sideways: false,
+                },
+                PositionedGlyph {
+                    font: FontId(0),
+                    glyph: 2,
+                    x: 10.0,
+                    y: 0.0,
+                    line: 0,
+                    px: 16.0,
+                    cluster: 0,
+                    sideways: false,
+                },
+                PositionedGlyph {
+                    font: FontId(0),
+                    glyph: 3,
+                    x: 20.0,
+                    y: 0.0,
+                    line: 0,
+                    px: 16.0,
+                    cluster: 0,
+                    sideways: false,
+                },
             ],
             width: 30.0,
             height: 20.0,
@@ -1886,36 +2715,82 @@ mod tests {
             line_rtl: vec![false],
             boxes: Vec::new(),
         };
-        let t = text(TextSpace::Screen { position: Vec2::ZERO }, TextAnchor::TopLeft);
+        let t = text(
+            TextSpace::Screen {
+                position: Vec2::ZERO,
+            },
+            TextAnchor::TopLeft,
+        );
         let (mut w, mut s) = (Vec::new(), Vec::new());
         let clip = Some([Vec2::ZERO, Vec2::new(10.0, 50.0)]);
-        place_clipped(&layout, &t, Vec3::ZERO, None, Vec2::new(100.0, 100.0), clip, &mut w, &mut s, |_| Some(entry([0.0, 0.0])));
+        place_clipped(
+            &layout,
+            &t,
+            Vec3::ZERO,
+            None,
+            Vec2::new(100.0, 100.0),
+            clip,
+            &mut w,
+            &mut s,
+            |_| Some(entry([0.0, 0.0])),
+        );
         assert_eq!(s.len(), 1, "only the first glyph is inside the box");
     }
 
     /// A pinned text under a UI box takes the box's answer, like a `Screen` one.
     #[test]
     fn a_supplied_anchor_wins_over_a_pin_too() {
-        let t = text(TextSpace::Pinned { at: Vec2::ZERO, offset: Vec2::ZERO }, TextAnchor::TopLeft);
+        let t = text(
+            TextSpace::Pinned {
+                at: Vec2::ZERO,
+                offset: Vec2::ZERO,
+            },
+            TextAnchor::TopLeft,
+        );
         let (mut w, mut s) = (Vec::new(), Vec::new());
-        place(&one_glyph(), &t, Vec3::ZERO, Some(Vec2::new(50.0, 50.0)), Vec2::new(100.0, 100.0), &mut w, &mut s, |_| {
-            Some(entry([0.0, 0.0]))
-        });
-        assert!((s[0].rect[0] - 0.0).abs() < 1e-5, "the host's 50 px is NDC 0, got {}", s[0].rect[0]);
+        place(
+            &one_glyph(),
+            &t,
+            Vec3::ZERO,
+            Some(Vec2::new(50.0, 50.0)),
+            Vec2::new(100.0, 100.0),
+            &mut w,
+            &mut s,
+            |_| Some(entry([0.0, 0.0])),
+        );
+        assert!(
+            (s[0].rect[0] - 0.0).abs() < 1e-5,
+            "the host's 50 px is NDC 0, got {}",
+            s[0].rect[0]
+        );
     }
 
     /// The glyph's own bearing moves the box and leaves its size alone.
     #[test]
     fn an_offset_moves_the_box_and_nothing_else() {
-        let t = text(TextSpace::Screen { position: Vec2::ZERO }, TextAnchor::TopLeft);
+        let t = text(
+            TextSpace::Screen {
+                position: Vec2::ZERO,
+            },
+            TextAnchor::TopLeft,
+        );
         let (_, plain) = quads(&t, &one_glyph(), entry([0.0, 0.0]));
         let (_, borne) = quads(&t, &one_glyph(), entry([3.0, -7.0]));
         let width = |i: &GlyphInstance| i.rect[2] - i.rect[0];
         let height = |i: &GlyphInstance| i.rect[1] - i.rect[3];
-        assert!((width(&plain[0]) - width(&borne[0])).abs() < 1e-6, "the bearing changed the size");
+        assert!(
+            (width(&plain[0]) - width(&borne[0])).abs() < 1e-6,
+            "the bearing changed the size"
+        );
         assert!((height(&plain[0]) - height(&borne[0])).abs() < 1e-6);
-        assert!(borne[0].rect[0] > plain[0].rect[0], "a positive x bearing moves it right");
-        assert!(borne[0].rect[1] > plain[0].rect[1], "a negative y bearing moves it UP the screen");
+        assert!(
+            borne[0].rect[0] > plain[0].rect[0],
+            "a positive x bearing moves it right"
+        );
+        assert!(
+            borne[0].rect[1] > plain[0].rect[1],
+            "a negative y bearing moves it UP the screen"
+        );
     }
 
     /// A glyph the atlas cannot supply is skipped, and the rest of the string still draws.
@@ -1923,9 +2798,36 @@ mod tests {
     fn a_missing_atlas_entry_drops_that_glyph_and_no_other() {
         let layout = TextLayout {
             glyphs: vec![
-                PositionedGlyph { font: FontId(0), glyph: 1, x: 0.0, y: 0.0, line: 0, px: 16.0, cluster: 0 , sideways: false },
-                PositionedGlyph { font: FontId(0), glyph: 2, x: 10.0, y: 0.0, line: 0, px: 16.0, cluster: 0 , sideways: false },
-                PositionedGlyph { font: FontId(0), glyph: 3, x: 20.0, y: 0.0, line: 0, px: 16.0, cluster: 0 , sideways: false },
+                PositionedGlyph {
+                    font: FontId(0),
+                    glyph: 1,
+                    x: 0.0,
+                    y: 0.0,
+                    line: 0,
+                    px: 16.0,
+                    cluster: 0,
+                    sideways: false,
+                },
+                PositionedGlyph {
+                    font: FontId(0),
+                    glyph: 2,
+                    x: 10.0,
+                    y: 0.0,
+                    line: 0,
+                    px: 16.0,
+                    cluster: 0,
+                    sideways: false,
+                },
+                PositionedGlyph {
+                    font: FontId(0),
+                    glyph: 3,
+                    x: 20.0,
+                    y: 0.0,
+                    line: 0,
+                    px: 16.0,
+                    cluster: 0,
+                    sideways: false,
+                },
             ],
             width: 30.0,
             height: 20.0,
@@ -1934,22 +2836,46 @@ mod tests {
             line_rtl: vec![false],
             boxes: Vec::new(),
         };
-        let t = text(TextSpace::Screen { position: Vec2::ZERO }, TextAnchor::TopLeft);
+        let t = text(
+            TextSpace::Screen {
+                position: Vec2::ZERO,
+            },
+            TextAnchor::TopLeft,
+        );
         let (mut w, mut s) = (Vec::new(), Vec::new());
-        place(&layout, &t, Vec3::ZERO, None, Vec2::new(100.0, 100.0), &mut w, &mut s, |g| {
-            (g.glyph != 2).then(|| entry([0.0, 0.0]))
-        });
+        place(
+            &layout,
+            &t,
+            Vec3::ZERO,
+            None,
+            Vec2::new(100.0, 100.0),
+            &mut w,
+            &mut s,
+            |g| (g.glyph != 2).then(|| entry([0.0, 0.0])),
+        );
         assert_eq!(s.len(), 2, "the missing glyph took its neighbours with it");
     }
 
     /// An unknown font produces nothing rather than a panic, and does not disturb the frame.
     #[test]
     fn an_empty_layout_queues_nothing() {
-        let t = text(TextSpace::Screen { position: Vec2::ZERO }, TextAnchor::TopLeft);
+        let t = text(
+            TextSpace::Screen {
+                position: Vec2::ZERO,
+            },
+            TextAnchor::TopLeft,
+        );
         let (mut w, mut s) = (Vec::new(), Vec::new());
-        place(&TextLayout::default(), &t, Vec3::ZERO, None, Vec2::new(100.0, 100.0), &mut w, &mut s, |_| {
-            unreachable!("an empty layout must not ask the atlas for anything")
-        });
+        place(
+            &TextLayout::default(),
+            &t,
+            Vec3::ZERO,
+            None,
+            Vec2::new(100.0, 100.0),
+            &mut w,
+            &mut s,
+            |_| unreachable!("an empty layout must not ask the atlas for anything"),
+        );
         assert!(w.is_empty() && s.is_empty());
     }
 
@@ -1961,11 +2887,23 @@ mod tests {
     /// would be a layout bug wearing a placement bug's clothes.
     #[test]
     fn a_supplied_anchor_replaces_the_authored_one_and_moves_nothing_else() {
-        let t = text(TextSpace::Screen { position: Vec2::new(10.0, 10.0) }, TextAnchor::TopLeft);
+        let t = text(
+            TextSpace::Screen {
+                position: Vec2::new(10.0, 10.0),
+            },
+            TextAnchor::TopLeft,
+        );
         let (mut w1, mut s1) = (Vec::new(), Vec::new());
-        place(&one_glyph(), &t, Vec3::ZERO, None, Vec2::new(100.0, 100.0), &mut w1, &mut s1, |_| {
-            Some(entry([0.0, 0.0]))
-        });
+        place(
+            &one_glyph(),
+            &t,
+            Vec3::ZERO,
+            None,
+            Vec2::new(100.0, 100.0),
+            &mut w1,
+            &mut s1,
+            |_| Some(entry([0.0, 0.0])),
+        );
         let (mut w2, mut s2) = (Vec::new(), Vec::new());
         place(
             &one_glyph(),
@@ -1984,9 +2922,15 @@ mod tests {
             "the override moved the text by {} NDC, expected 1.0",
             s2[0].rect[0] - s1[0].rect[0]
         );
-        assert!((s2[0].rect[1] - s1[0].rect[1]).abs() < 1e-6, "it moved vertically too");
+        assert!(
+            (s2[0].rect[1] - s1[0].rect[1]).abs() < 1e-6,
+            "it moved vertically too"
+        );
         let width = |i: &GlyphInstance| i.rect[2] - i.rect[0];
-        assert!((width(&s1[0]) - width(&s2[0])).abs() < 1e-6, "the override resized the glyph");
+        assert!(
+            (width(&s1[0]) - width(&s2[0])).abs() < 1e-6,
+            "the override resized the glyph"
+        );
         assert_eq!(s1[0].uv, s2[0].uv);
     }
 

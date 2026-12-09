@@ -22,9 +22,9 @@
 //! Kontrol: ↑/↓ (veya HUD slider) rüzgar hızı (HUD drag okuması). Çalıştır:
 //! `cargo run -p demo --bin wind_tunnel`
 
-use gizmo::core::Entity;
 use gizmo::app::App;
 use gizmo::core::world::World;
+use gizmo::core::Entity;
 use gizmo::egui;
 use gizmo::math::{Mat4, Quat, Vec3, Vec4};
 use gizmo::physics::components::GlobalTransform;
@@ -60,7 +60,7 @@ struct WindTunnel {
     wind_speed: f32, // m/s
     cam_id: Entity,
     t: f32,
-    ribbon_id: Entity,           // akış-çizgisi şerit mesh entity'si
+    ribbon_id: Entity,        // akış-çizgisi şerit mesh entity'si
     seeds: Vec<Vec3>,         // akış çizgisi başlangıç noktaları (girişte)
     obstacles: Vec<[f32; 4]>, // arabayı temsil eden engel küreleri (her frame entegrasyonda)
     view_dir: Vec3,           // kameraya bakan şerit yönü
@@ -176,14 +176,13 @@ fn setup(world: &mut World, renderer: &mut gizmo::renderer::Renderer) -> WindTun
         let yaw = look.z.atan2(look.x);
         let pitch = look.y.clamp(-1.0, 1.0).asin();
         let t = Transform::new(cam_pos).with_rotation(Camera::rotation_from(yaw, pitch));
-        world
-            .spawn_bundle((
-                t,
-                GlobalTransform {
-                    matrix: t.local_matrix,
-                },
-                Camera::new(1.05, 0.1, 500.0, true),
-            ))
+        world.spawn_bundle((
+            t,
+            GlobalTransform {
+                matrix: t.local_matrix,
+            },
+            Camera::new(1.05, 0.1, 500.0, true),
+        ))
     };
 
     // AKIŞ-ÇİZGİSİ ŞERİTLERİ: ön kesiti kaplayan tohum ızgarası. Şeritler HER FRAME (update'te)
@@ -216,17 +215,16 @@ fn setup(world: &mut World, renderer: &mut gizmo::renderer::Renderer) -> WindTun
         let verts = build_ribbon_verts(&seeds, &obstacles, view_dir, RIBBON_WIDTH, 0.0, 0.0);
         println!("[wind_tunnel] şerit vertex sayısı: {}", verts.len());
         let t = Transform::new(Vec3::ZERO);
-        world
-            .spawn_bundle((
-                t,
-                GlobalTransform {
-                    matrix: t.local_matrix,
-                },
-                MeshData::new(verts),
-                // Yarı-saydam unlit → araba aralardan görünür; vertex renkleri her frame animasyonlanır.
-                Material::new(white.clone()).with_unlit(Vec4::new(0.95, 0.97, 1.0, 0.30)),
-                MeshRenderer::new(),
-            ))
+        world.spawn_bundle((
+            t,
+            GlobalTransform {
+                matrix: t.local_matrix,
+            },
+            MeshData::new(verts),
+            // Yarı-saydam unlit → araba aralardan görünür; vertex renkleri her frame animasyonlanır.
+            Material::new(white.clone()).with_unlit(Vec4::new(0.95, 0.97, 1.0, 0.30)),
+            MeshRenderer::new(),
+        ))
     };
 
     WindTunnel {

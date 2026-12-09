@@ -33,12 +33,15 @@ fn sync_one(
     let face_changed = synced.is_none_or(|s| s != font);
     // Compared without allocating: this runs for every text, every frame.
     let name_matches = || {
-        let current = font.and_then(|f| renderer.text.as_ref().and_then(|t| t.library().name_of(f)));
+        let current =
+            font.and_then(|f| renderer.text.as_ref().and_then(|t| t.library().name_of(f)));
         current == name.as_deref()
     };
     if unresolved || (!face_changed && name.is_some() && !name_matches()) {
         // Read from a file, or a name set by hand: the name decides the face.
-        let Some(n) = name.as_deref() else { return (font, name) };
+        let Some(n) = name.as_deref() else {
+            return (font, name);
+        };
         return match renderer.font_by_name(n) {
             Ok(id) => (Some(id), name),
             Err(error) => {
@@ -58,10 +61,19 @@ fn sync_one(
 pub fn sync_text_fonts(world: &mut World, renderer: &mut crate::Renderer) {
     let texts: Vec<(Entity, Text, Option<SyncedFonts>)> = {
         let synced = world.query::<&SyncedFonts>();
-        world.query::<(Entity, &Text)>().iter().map(|(e, t)| (e, t.clone(), synced.get(e).cloned())).collect()
+        world
+            .query::<(Entity, &Text)>()
+            .iter()
+            .map(|(e, t)| (e, t.clone(), synced.get(e).cloned()))
+            .collect()
     };
     for (entity, mut text, synced) in texts {
-        let (font, name) = sync_one(renderer, Some(text.font), text.font_name.clone(), synced.as_ref().map(|s| Some(s.font)));
+        let (font, name) = sync_one(
+            renderer,
+            Some(text.font),
+            text.font_name.clone(),
+            synced.as_ref().map(|s| Some(s.font)),
+        );
         let mut changed = font != Some(text.font) || name != text.font_name;
         text.font = font.unwrap_or(text.font);
         text.font_name = name;
@@ -74,8 +86,13 @@ pub fn sync_text_fonts(world: &mut World, renderer: &mut crate::Renderer) {
             span.font_name = n;
             span_fonts.push(span.font);
         }
-        let now = SyncedFonts { font: text.font, spans: span_fonts };
-        let resync = synced.as_ref().is_none_or(|s| s.font != now.font || s.spans != now.spans);
+        let now = SyncedFonts {
+            font: text.font,
+            spans: span_fonts,
+        };
+        let resync = synced
+            .as_ref()
+            .is_none_or(|s| s.font != now.font || s.spans != now.spans);
         if changed {
             if let Some(mut t) = world.query_mut::<&mut Text>().get_mut(entity) {
                 *t = text;
@@ -86,4 +103,3 @@ pub fn sync_text_fonts(world: &mut World, renderer: &mut crate::Renderer) {
         }
     }
 }
-

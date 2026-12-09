@@ -1,10 +1,10 @@
-use gizmo_core::Entity;
+use crate::components::{Node, Style};
+use crate::layout::UiContext;
+use gizmo_core::component::{Children, Parent};
 use gizmo_core::query::Query;
 use gizmo_core::system::{Res, ResMut};
 use gizmo_core::window::WindowInfo;
-use gizmo_core::component::{Children, Parent};
-use crate::components::{Style, Node};
-use crate::layout::UiContext;
+use gizmo_core::Entity;
 
 /// Where a root node goes in the window: the origin, unless it is
 /// [`PositionType::Absolute`](crate::components::PositionType::Absolute) — then its `left`/`top`
@@ -14,7 +14,11 @@ use crate::layout::UiContext;
 /// Before this an absolutely-positioned root ignored its `inset` and sat at the top-left like
 /// every other root, so a dialog or a HUD corner panel could not be placed (`ui_layout`'s window,
 /// 2026-11-02).
-fn root_origin(style: &Style, size: gizmo_math::Vec2, window: gizmo_math::Vec2) -> gizmo_math::Vec2 {
+fn root_origin(
+    style: &Style,
+    size: gizmo_math::Vec2,
+    window: gizmo_math::Vec2,
+) -> gizmo_math::Vec2 {
     use crate::components::{PositionType, Val};
     if style.position_type != PositionType::Absolute {
         return gizmo_math::Vec2::ZERO;
@@ -25,7 +29,9 @@ fn root_origin(style: &Style, size: gizmo_math::Vec2, window: gizmo_math::Vec2) 
         _ => None,
     };
     let axis = |near: Val, far: Val, extent: f32, own: f32| {
-        resolve(near, extent).or_else(|| resolve(far, extent).map(|f| extent - f - own)).unwrap_or(0.0)
+        resolve(near, extent)
+            .or_else(|| resolve(far, extent).map(|f| extent - f - own))
+            .unwrap_or(0.0)
     };
     gizmo_math::Vec2::new(
         axis(style.inset.left, style.inset.right, window.x, size.x),
@@ -46,7 +52,11 @@ fn stretched_root(style: &Style, window: gizmo_math::Vec2) -> Style {
         Val::Percent(p) => Some(p / 100.0 * extent),
         _ => None,
     };
-    let span = |size: Val, near: Val, far: Val, extent: f32| match (size, resolve(near, extent), resolve(far, extent)) {
+    let span = |size: Val, near: Val, far: Val, extent: f32| match (
+        size,
+        resolve(near, extent),
+        resolve(far, extent),
+    ) {
         (Val::Auto, Some(a), Some(b)) => Val::Px((extent - a - b).max(0.0)),
         _ => size,
     };
@@ -67,7 +77,10 @@ struct Room {
 impl Room {
     /// The whole window.
     fn window(window: gizmo_math::Vec2) -> Room {
-        Room { origin: gizmo_math::Vec2::ZERO, size: window }
+        Room {
+            origin: gizmo_math::Vec2::ZERO,
+            size: window,
+        }
     }
 
     /// The window less what `area` covers (frame pixels; `scale` frame pixels per layout pixel). A safe
@@ -77,7 +90,10 @@ impl Room {
         let near = gizmo_math::Vec2::new(area.left.max(0.0), area.top.max(0.0)) * k;
         let far = gizmo_math::Vec2::new(area.right.max(0.0), area.bottom.max(0.0)) * k;
         let origin = near.min(window);
-        Room { origin, size: (window - origin - far).max(gizmo_math::Vec2::ZERO) }
+        Room {
+            origin,
+            size: (window - origin - far).max(gizmo_math::Vec2::ZERO),
+        }
     }
 }
 
@@ -93,8 +109,14 @@ pub fn ui_content_system(world: &mut gizmo_core::World) {
     let Some(measure) = world.get_resource::<ContentMeasure>().map(|m| m.0.clone()) else {
         return;
     };
-    let nodes: Vec<Entity> = world.query::<(Entity, &Style)>().iter().map(|(e, _)| e).collect();
-    let mut measured = world.remove_resource::<MeasuredContent>().unwrap_or_default();
+    let nodes: Vec<Entity> = world
+        .query::<(Entity, &Style)>()
+        .iter()
+        .map(|(e, _)| e)
+        .collect();
+    let mut measured = world
+        .remove_resource::<MeasuredContent>()
+        .unwrap_or_default();
     let mut now = rustc_hash::FxHashSet::default();
     let mut writes = Vec::new();
     for e in nodes {
@@ -120,8 +142,13 @@ pub fn ui_content_system(world: &mut gizmo_core::World) {
 /// Whether `entity`'s laid-out children, `kids`, reach past the bottom of its padding box — what a
 /// classic scrollbar shows for. Layout pixels.
 fn overflows_y(ctx: &UiContext, entity: Entity, kids: &[Entity]) -> bool {
-    let Some((size, _)) = ctx.relative_layout(entity) else { return false };
-    let reach = kids.iter().filter_map(|&k| ctx.margin_end(k)).fold(0.0f32, |m, e| m.max(e.y));
+    let Some((size, _)) = ctx.relative_layout(entity) else {
+        return false;
+    };
+    let reach = kids
+        .iter()
+        .filter_map(|&k| ctx.margin_end(k))
+        .fold(0.0f32, |m, e| m.max(e.y));
     reach + ctx.inner_end(entity).y - size.y > 0.01
 }
 
@@ -142,7 +169,10 @@ pub fn ui_layout_system(
     scale: Option<ResMut<crate::scale::UiScale>>,
     moved: Query<&crate::animate::UiTransform>,
     display: Option<Res<gizmo_core::window::DisplayScale>>,
-    (safe_area, safe_roots): (Option<Res<gizmo_core::window::SafeArea>>, Query<&crate::components::SafeAreaRoot>),
+    (safe_area, safe_roots): (
+        Option<Res<gizmo_core::window::SafeArea>>,
+        Query<&crate::components::SafeAreaRoot>,
+    ),
 ) {
     // Track the real (resized) window size so root layout uses the actual available
     // space instead of the construction-time default (which was never updated).
@@ -165,8 +195,16 @@ pub fn ui_layout_system(
     ctx.window_size = window_px / s;
     // (the room a root is laid out in: the window, or for a `SafeAreaRoot` the safe part of it)
     let whole = Room::window(ctx.window_size);
-    let safe = safe_area.as_deref().map_or(whole, |a| Room::safe(ctx.window_size, a, s));
-    let room = |e: Entity| if safe_roots.get(e).is_some() { safe } else { whole };
+    let safe = safe_area
+        .as_deref()
+        .map_or(whole, |a| Room::safe(ctx.window_size, a, s));
+    let room = |e: Entity| {
+        if safe_roots.get(e).is_some() {
+            safe
+        } else {
+            whole
+        }
+    };
     let mut current_entities = rustc_hash::FxHashSet::default();
 
     // 1. Ensure every entity with a Style has a layout node carrying that style.
@@ -182,8 +220,16 @@ pub fn ui_layout_system(
             None => false,
         };
         if in_scroll && style.flex_shrink != 0.0 {
-            ctx.sync_style(entity, &Style { flex_shrink: 0.0, ..*style });
-        } else if parents.get(entity).is_none() && style.position_type == crate::components::PositionType::Absolute {
+            ctx.sync_style(
+                entity,
+                &Style {
+                    flex_shrink: 0.0,
+                    ..*style
+                },
+            );
+        } else if parents.get(entity).is_none()
+            && style.position_type == crate::components::PositionType::Absolute
+        {
             let stretched = stretched_root(style, room(entity).size);
             ctx.sync_style(entity, &stretched);
         } else {
@@ -200,7 +246,10 @@ pub fn ui_layout_system(
         // (`get_mut` only to read: see step 1)
         if let Some(scroll) = scrolls.get_mut(entity) {
             if let Some(bar) = scroll.bar {
-                ctx.sync_scrollbar(entity, Some(if scroll.bar_shown() { bar.width } else { 0.0 }));
+                ctx.sync_scrollbar(
+                    entity,
+                    Some(if scroll.bar_shown() { bar.width } else { 0.0 }),
+                );
             }
         }
     }
@@ -250,7 +299,8 @@ pub fn ui_layout_system(
     // The adjacency the mirror actually handed taffy, pruned exactly as taffy received it.
     // Step 5 walks THIS rather than `Children` — see the comment there for why the two must
     // not be allowed to disagree.
-    let mut mirrored_children: rustc_hash::FxHashMap<Entity, Vec<Entity>> = rustc_hash::FxHashMap::default();
+    let mut mirrored_children: rustc_hash::FxHashMap<Entity, Vec<Entity>> =
+        rustc_hash::FxHashMap::default();
     let mut to_mirror = roots.clone();
     while let Some(entity) = to_mirror.pop() {
         if !ctx.is_tracked(entity) {
@@ -287,7 +337,9 @@ pub fn ui_layout_system(
     for _ in 0..2 {
         let mut changed = false;
         for (&entity, kids) in &mirrored_children {
-            let Some(mut scroll) = scrolls.get_mut(entity) else { continue };
+            let Some(mut scroll) = scrolls.get_mut(entity) else {
+                continue;
+            };
             let Some(bar) = scroll.bar else { continue };
             let overflows = overflows_y(&ctx, entity, kids);
             let shown = scroll.bar_shown();
@@ -334,7 +386,11 @@ pub fn ui_layout_system(
     // Each entry carries whether the parent is shown: a `Display::None` node hides its subtree,
     // which taffy does not lay out (its boxes keep whatever they held, the window's corner for
     // one never shown), and `Node::visible` is how the draw and the hit tests know.
-    let shown = |e: Entity| styles.get(e).is_none_or(|(_, style)| style.display != crate::components::Display::None);
+    let shown = |e: Entity| {
+        styles
+            .get(e)
+            .is_none_or(|(_, style)| style.display != crate::components::Display::None)
+    };
     // Each entry also carries what its ancestors' `UiTransform::scale`s do to a layout point: `k * p + t`.
     let mut stack: Vec<(Entity, gizmo_math::Vec2, bool, (f32, gizmo_math::Vec2))> = roots
         .iter()
@@ -360,7 +416,13 @@ pub fn ui_layout_system(
         // about the box's centre, on top of what its ancestors' do.
         let own = moved.get(entity);
         let abs = parent_origin + local + own.map_or(gizmo_math::Vec2::ZERO, |t| t.translation);
-        let ko = own.map_or(1.0, |t| if t.scale.is_finite() { t.scale.max(0.0) } else { 1.0 });
+        let ko = own.map_or(1.0, |t| {
+            if t.scale.is_finite() {
+                t.scale.max(0.0)
+            } else {
+                1.0
+            }
+        });
         let centre = abs + size * 0.5;
         let (k, t) = (pk * ko, pt + centre * (pk * (1.0 - ko)));
         if let Some(mut node) = nodes.get_mut(entity) {
@@ -399,17 +461,25 @@ pub fn ui_layout_system(
             let mut origin = abs;
             if let Some(mut scroll) = scrolls.get_mut(entity) {
                 // (to each child's margin box: a last row's bottom margin stays below it at the end)
-                let reach = kids.iter().filter_map(|&k| ctx.margin_end(k)).fold(gizmo_math::Vec2::ZERO, |m, e| m.max(e));
+                let reach = kids
+                    .iter()
+                    .filter_map(|&k| ctx.margin_end(k))
+                    .fold(gizmo_math::Vec2::ZERO, |m, e| m.max(e));
                 // The offset is in window pixels (it is moved by wheels, fingers and thumbs, which
                 // live there); the layout is in layout pixels.
                 let max = (reach + ctx.inner_end(entity) - size).max(gizmo_math::Vec2::ZERO) * s;
                 // Only write when something moves, so `Changed<Scroll>` means a real change.
-                if scroll.max_offset() != max || scroll.offset != scroll.offset.clamp(gizmo_math::Vec2::ZERO, max) {
+                if scroll.max_offset() != max
+                    || scroll.offset != scroll.offset.clamp(gizmo_math::Vec2::ZERO, max)
+                {
                     scroll.fit(max);
                 }
                 origin = abs - scroll.offset / s;
                 // (the shown classic bar's width, in window pixels: what its thumb is drawn and dragged by)
-                let px = scroll.bar.filter(|_| scroll.bar_shown()).map_or(0.0, |b| b.width * k * s);
+                let px = scroll
+                    .bar
+                    .filter(|_| scroll.bar_shown())
+                    .map_or(0.0, |b| b.width * k * s);
                 if scroll.bar_px() != px {
                     scroll.set_bar_px(px);
                 }
@@ -425,7 +495,7 @@ pub fn ui_layout_system(
 mod tests {
     use crate::components::{Interaction, Node, Style, UiRect, Val};
     use crate::layout::UiContext;
-    use gizmo_core::component::{Parent, Children};
+    use gizmo_core::component::{Children, Parent};
     use gizmo_core::entity::Entity;
     use gizmo_core::input::Input;
     use gizmo_core::system::Schedule;
@@ -457,7 +527,11 @@ mod tests {
     }
 
     fn sized_style(w: f32, h: f32) -> Style {
-        Style { width: Val::Px(w), height: Val::Px(h), ..Default::default() }
+        Style {
+            width: Val::Px(w),
+            height: Val::Px(h),
+            ..Default::default()
+        }
     }
 
     /// A container that stacks its children vertically, so a sibling's offset is readable.
@@ -492,21 +566,46 @@ mod tests {
     fn a_layout_that_did_not_move_marks_no_node_changed() {
         let (mut world, mut schedule) = make_world();
         set_window(&mut world, 800.0, 600.0);
-        let boxed = |w: f32| Style { width: Val::Px(w), height: Val::Px(50.0), ..Default::default() };
-        let parent = world.spawn_bundle(crate::NodeBundle { style: boxed(300.0), ..Default::default() });
-        let child = world.spawn_bundle(crate::NodeBundle { style: boxed(100.0), ..Default::default() });
+        let boxed = |w: f32| Style {
+            width: Val::Px(w),
+            height: Val::Px(50.0),
+            ..Default::default()
+        };
+        let parent = world.spawn_bundle(crate::NodeBundle {
+            style: boxed(300.0),
+            ..Default::default()
+        });
+        let child = world.spawn_bundle(crate::NodeBundle {
+            style: boxed(100.0),
+            ..Default::default()
+        });
         gizmo_core::hierarchy::HierarchyExt::add_child(&mut world, parent, child);
         schedule.run(&mut world, 0.016);
         let changed_during = |world: &mut World, schedule: &mut Schedule| -> Vec<Entity> {
             let since = world.tick;
             schedule.run(world, 0.016);
-            let mut v: Vec<Entity> = world.query_since::<Entity, gizmo_core::query::Changed<Node>>(since).iter().collect();
+            let mut v: Vec<Entity> = world
+                .query_since::<Entity, gizmo_core::query::Changed<Node>>(since)
+                .iter()
+                .collect();
             v.sort_unstable();
             v
         };
-        assert_eq!(changed_during(&mut world, &mut schedule), vec![], "nothing moved");
-        world.query_mut::<&mut Style>().get_mut(child).unwrap().width = Val::Px(120.0);
-        assert_eq!(changed_during(&mut world, &mut schedule), vec![child], "the child grew");
+        assert_eq!(
+            changed_during(&mut world, &mut schedule),
+            vec![],
+            "nothing moved"
+        );
+        world
+            .query_mut::<&mut Style>()
+            .get_mut(child)
+            .unwrap()
+            .width = Val::Px(120.0);
+        assert_eq!(
+            changed_during(&mut world, &mut schedule),
+            vec![child],
+            "the child grew"
+        );
     }
 
     #[test]
@@ -520,7 +619,10 @@ mod tests {
             border: UiRect::all(Val::Px(1.0)),
             ..Default::default()
         };
-        let e = world.spawn_bundle(crate::NodeBundle { style, ..Default::default() });
+        let e = world.spawn_bundle(crate::NodeBundle {
+            style,
+            ..Default::default()
+        });
         schedule.run(&mut world, 0.016);
         let n = node_of(&world, e);
         assert_eq!(n.inset, gizmo_math::Vec4::new(7.0, 4.0, 3.0, 5.0));
@@ -528,7 +630,11 @@ mod tests {
         assert_vec2(n.content_size(), 90.0, 41.0);
         world.insert_resource(crate::UiScale::fixed(2.0));
         schedule.run(&mut world, 0.016);
-        assert_eq!(node_of(&world, e).inset, gizmo_math::Vec4::new(14.0, 8.0, 6.0, 10.0), "scaled with the box");
+        assert_eq!(
+            node_of(&world, e).inset,
+            gizmo_math::Vec4::new(14.0, 8.0, 6.0, 10.0),
+            "scaled with the box"
+        );
     }
 
     fn assert_vec2(got: Vec2, x: f32, y: f32) {
@@ -552,7 +658,13 @@ mod tests {
         let (mut world, mut schedule) = make_world();
         set_window(&mut world, 800.0, 600.0);
         let panel = world.spawn();
-        world.add_component(panel, Style { display: Display::None, ..column_style(300.0, 200.0) });
+        world.add_component(
+            panel,
+            Style {
+                display: Display::None,
+                ..column_style(300.0, 200.0)
+            },
+        );
         world.add_component(panel, Node::default());
         let label = world.spawn();
         world.add_component(label, sized_style(100.0, 40.0));
@@ -560,12 +672,28 @@ mod tests {
         world.add_component(label, Parent(panel));
         world.add_component(panel, Children(vec![label]));
         schedule.run(&mut world, 0.016);
-        assert!(!node_of(&world, panel).visible && !node_of(&world, label).visible, "a closed panel shows nothing");
-        world.get_resource_mut::<Input>().unwrap().set_mouse_position(5.0, 5.0);
-        assert!(!crate::interaction::pointer_over_ui(&world), "the window's corner is not over a hidden box");
-        world.query_mut::<&mut Style>().get_mut(panel).unwrap().display = Display::Flex;
+        assert!(
+            !node_of(&world, panel).visible && !node_of(&world, label).visible,
+            "a closed panel shows nothing"
+        );
+        world
+            .get_resource_mut::<Input>()
+            .unwrap()
+            .set_mouse_position(5.0, 5.0);
+        assert!(
+            !crate::interaction::pointer_over_ui(&world),
+            "the window's corner is not over a hidden box"
+        );
+        world
+            .query_mut::<&mut Style>()
+            .get_mut(panel)
+            .unwrap()
+            .display = Display::Flex;
         schedule.run(&mut world, 0.016);
-        assert!(node_of(&world, panel).visible && node_of(&world, label).visible, "opened, it shows again");
+        assert!(
+            node_of(&world, panel).visible && node_of(&world, label).visible,
+            "opened, it shows again"
+        );
         assert!(crate::interaction::pointer_over_ui(&world));
     }
 
@@ -581,7 +709,11 @@ mod tests {
                 display: Display::Grid,
                 width: Val::Px(330.0),
                 height: Val::Px(300.0),
-                grid_template_columns: GridTracks::new(&[GridTrack::Px(100.0), GridTrack::Fr(1.0), GridTrack::Fr(2.0)]),
+                grid_template_columns: GridTracks::new(&[
+                    GridTrack::Px(100.0),
+                    GridTrack::Fr(1.0),
+                    GridTrack::Fr(2.0),
+                ]),
                 grid_auto_rows: GridTrack::Px(40.0),
                 column_gap: Val::Px(10.0),
                 row_gap: Val::Px(5.0),
@@ -640,8 +772,15 @@ mod tests {
                 display: Display::Grid,
                 width: Val::Px(400.0),
                 height: Val::Px(200.0),
-                grid_template_columns: GridTracks::new(&[GridTrack::Percent(25.0), GridTrack::Percent(25.0), GridTrack::Percent(50.0)]),
-                grid_template_rows: GridTracks::new(&[GridTrack::Px(30.0), GridTrack::Percent(50.0)]),
+                grid_template_columns: GridTracks::new(&[
+                    GridTrack::Percent(25.0),
+                    GridTrack::Percent(25.0),
+                    GridTrack::Percent(50.0),
+                ]),
+                grid_template_rows: GridTracks::new(&[
+                    GridTrack::Px(30.0),
+                    GridTrack::Percent(50.0),
+                ]),
                 ..Default::default()
             },
         );
@@ -649,7 +788,11 @@ mod tests {
         let item = world.spawn();
         world.add_component(
             item,
-            Style { grid_column: GridPlacement::LineSpan(2, 2), grid_row: GridPlacement::Line(2), ..Default::default() },
+            Style {
+                grid_column: GridPlacement::LineSpan(2, 2),
+                grid_row: GridPlacement::Line(2),
+                ..Default::default()
+            },
         );
         world.add_component(item, Node::default());
         world.add_component(item, Parent(grid));
@@ -686,17 +829,54 @@ mod tests {
             let e = world.spawn();
             world.add_component(
                 e,
-                Style { position_type, inset, width: Val::Px(100.0), height: Val::Px(50.0), ..Default::default() },
+                Style {
+                    position_type,
+                    inset,
+                    width: Val::Px(100.0),
+                    height: Val::Px(50.0),
+                    ..Default::default()
+                },
             );
             world.add_component(e, Node::default());
             e
         };
-        let near = spawn(&mut world, UiRect { left: Val::Px(300.0), top: Val::Percent(10.0), right: Val::Auto, bottom: Val::Auto }, PositionType::Absolute);
-        let far = spawn(&mut world, UiRect { left: Val::Auto, top: Val::Auto, right: Val::Px(20.0), bottom: Val::Px(30.0) }, PositionType::Absolute);
-        let flow = spawn(&mut world, UiRect { left: Val::Px(300.0), top: Val::Px(300.0), right: Val::Auto, bottom: Val::Auto }, PositionType::Relative);
+        let near = spawn(
+            &mut world,
+            UiRect {
+                left: Val::Px(300.0),
+                top: Val::Percent(10.0),
+                right: Val::Auto,
+                bottom: Val::Auto,
+            },
+            PositionType::Absolute,
+        );
+        let far = spawn(
+            &mut world,
+            UiRect {
+                left: Val::Auto,
+                top: Val::Auto,
+                right: Val::Px(20.0),
+                bottom: Val::Px(30.0),
+            },
+            PositionType::Absolute,
+        );
+        let flow = spawn(
+            &mut world,
+            UiRect {
+                left: Val::Px(300.0),
+                top: Val::Px(300.0),
+                right: Val::Auto,
+                bottom: Val::Auto,
+            },
+            PositionType::Relative,
+        );
         schedule.run(&mut world, 0.016);
         assert_vec2(node_of(&world, near).position, 300.0, 60.0);
-        assert_vec2(node_of(&world, far).position, 800.0 - 20.0 - 100.0, 600.0 - 30.0 - 50.0);
+        assert_vec2(
+            node_of(&world, far).position,
+            800.0 - 20.0 - 100.0,
+            600.0 - 30.0 - 50.0,
+        );
         assert_vec2(node_of(&world, flow).position, 0.0, 0.0);
     }
 
@@ -728,11 +908,35 @@ mod tests {
 
     /// An absolute root at the window's bottom-left, 100 × 50, and one spanning it: `(corner, span)`.
     fn corner_and_span(world: &mut World, safe: bool) -> (Entity, Entity) {
-        let abs = |inset| Style { position_type: crate::components::PositionType::Absolute, inset, ..Default::default() };
+        let abs = |inset| Style {
+            position_type: crate::components::PositionType::Absolute,
+            inset,
+            ..Default::default()
+        };
         let corner = world.spawn();
-        world.add_component(corner, Style { width: Val::Px(100.0), height: Val::Px(50.0), ..abs(UiRect { left: Val::Px(10.0), bottom: Val::Px(20.0), right: Val::Auto, top: Val::Auto }) });
+        world.add_component(
+            corner,
+            Style {
+                width: Val::Px(100.0),
+                height: Val::Px(50.0),
+                ..abs(UiRect {
+                    left: Val::Px(10.0),
+                    bottom: Val::Px(20.0),
+                    right: Val::Auto,
+                    top: Val::Auto,
+                })
+            },
+        );
         let span = world.spawn();
-        world.add_component(span, abs(UiRect { left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0) }));
+        world.add_component(
+            span,
+            abs(UiRect {
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+            }),
+        );
         for e in [corner, span] {
             world.add_component(e, Node::default());
             if safe {
@@ -747,11 +951,20 @@ mod tests {
         let (mut world, mut schedule) = make_world();
         set_window(&mut world, 800.0, 600.0);
         // A camera hole down the left edge, a navigation bar along the bottom.
-        world.insert_resource(gizmo_core::window::SafeArea { left: 90.0, top: 0.0, right: 0.0, bottom: 40.0 });
+        world.insert_resource(gizmo_core::window::SafeArea {
+            left: 90.0,
+            top: 0.0,
+            right: 0.0,
+            bottom: 40.0,
+        });
         let (corner, span) = corner_and_span(&mut world, true);
         let (plain, _) = corner_and_span(&mut world, false);
         schedule.run(&mut world, 0.016);
-        assert_vec2(node_of(&world, corner).position, 90.0 + 10.0, 600.0 - 40.0 - 20.0 - 50.0);
+        assert_vec2(
+            node_of(&world, corner).position,
+            90.0 + 10.0,
+            600.0 - 40.0 - 20.0 - 50.0,
+        );
         assert_vec2(node_of(&world, span).position, 90.0, 0.0);
         assert_vec2(node_of(&world, span).size, 800.0 - 90.0, 600.0 - 40.0);
         // Unmarked, the window's.
@@ -763,11 +976,20 @@ mod tests {
         let (mut world, mut schedule) = make_world();
         set_window(&mut world, 800.0, 600.0);
         world.insert_resource(crate::scale::UiScale::fixed(2.0));
-        world.insert_resource(gizmo_core::window::SafeArea { left: 90.0, top: 0.0, right: 0.0, bottom: 0.0 });
+        world.insert_resource(gizmo_core::window::SafeArea {
+            left: 90.0,
+            top: 0.0,
+            right: 0.0,
+            bottom: 0.0,
+        });
         let (corner, _) = corner_and_span(&mut world, true);
         schedule.run(&mut world, 0.016);
         // 45 layout pixels of safe area, 10 of inset: 110 frame pixels in.
-        assert_vec2(node_of(&world, corner).position, 90.0 + 20.0, 600.0 - 40.0 - 100.0);
+        assert_vec2(
+            node_of(&world, corner).position,
+            90.0 + 20.0,
+            600.0 - 40.0 - 100.0,
+        );
     }
 
     #[test]
@@ -783,7 +1005,16 @@ mod tests {
     #[test]
     fn a_safe_area_wider_than_the_window_leaves_no_room() {
         let window = gizmo_math::Vec2::new(800.0, 600.0);
-        let room = super::Room::safe(window, &gizmo_core::window::SafeArea { left: 500.0, top: 0.0, right: 500.0, bottom: 0.0 }, 1.0);
+        let room = super::Room::safe(
+            window,
+            &gizmo_core::window::SafeArea {
+                left: 500.0,
+                top: 0.0,
+                right: 500.0,
+                bottom: 0.0,
+            },
+            1.0,
+        );
         assert_eq!(room.size.x, 0.0);
         assert!(room.origin.x <= window.x);
     }
@@ -797,7 +1028,12 @@ mod tests {
             e,
             Style {
                 position_type: crate::components::PositionType::Absolute,
-                inset: UiRect { left: Val::Px(400.0), right: Val::Px(0.0), top: Val::Percent(10.0), bottom: Val::Px(0.0) },
+                inset: UiRect {
+                    left: Val::Px(400.0),
+                    right: Val::Px(0.0),
+                    top: Val::Percent(10.0),
+                    bottom: Val::Px(0.0),
+                },
                 ..Default::default()
             },
         );
@@ -819,7 +1055,14 @@ mod tests {
 
         let spawn = |world: &mut World, width: Val| {
             let e = world.spawn();
-            world.add_component(e, Style { width, height: Val::Px(10.0), ..Default::default() });
+            world.add_component(
+                e,
+                Style {
+                    width,
+                    height: Val::Px(10.0),
+                    ..Default::default()
+                },
+            );
             world.add_component(e, Node::default());
             e
         };
@@ -888,7 +1131,10 @@ mod tests {
         // padding gave `mid` a non-zero relative offset, so the grandchild's
         // absolute position must be strictly greater than its parent-relative
         // location alone — proving the ancestor offset was added in, not dropped.
-        assert!(loc_mid.x > 0.0 && loc_mid.y > 0.0, "padding should offset mid within root");
+        assert!(
+            loc_mid.x > 0.0 && loc_mid.y > 0.0,
+            "padding should offset mid within root"
+        );
         assert!(
             pl.x > loc_leaf.x + 1.0 && pl.y > loc_leaf.y + 1.0,
             "grandchild absolute {pl:?} must exceed its parent-relative {loc_leaf:?}"
@@ -907,10 +1153,19 @@ mod tests {
         style.border = UiRect::all(Val::Px(2.0));
         world.add_component(list, style);
         world.add_component(list, Node::default());
-        world.add_component(list, Scroll::default().with_bar(Scrollbar::new(8.0, gizmo_math::Vec4::ONE, 4.0)));
+        world.add_component(
+            list,
+            Scroll::default().with_bar(Scrollbar::new(8.0, gizmo_math::Vec4::ONE, 4.0)),
+        );
         let row = |world: &mut World| {
             let r = world.spawn();
-            world.add_component(r, Style { height: Val::Px(40.0), ..Default::default() });
+            world.add_component(
+                r,
+                Style {
+                    height: Val::Px(40.0),
+                    ..Default::default()
+                },
+            );
             world.add_component(r, Node::default());
             world.add_component(r, Parent(list));
             r
@@ -971,7 +1226,11 @@ mod tests {
         world.add_component(root, Node::default());
         let mut abs = sized_style(20.0, 20.0);
         abs.position_type = PositionType::Absolute;
-        abs.inset = UiRect { left: Val::Px(5.0), top: Val::Px(7.0), ..UiRect::ZERO };
+        abs.inset = UiRect {
+            left: Val::Px(5.0),
+            top: Val::Px(7.0),
+            ..UiRect::ZERO
+        };
         let kids: Vec<Entity> = [sized_style(50.0, 30.0), abs]
             .into_iter()
             .map(|st| {
@@ -1001,8 +1260,17 @@ mod tests {
     fn a_box_that_loses_its_children_as_its_parent_hides_lays_out_again() {
         use crate::components::{Display, PositionType};
         let (mut world, mut schedule) = make_world();
-        let whole = UiRect { left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0) };
-        let abs = |inset: UiRect| Style { position_type: PositionType::Absolute, inset, ..Default::default() };
+        let whole = UiRect {
+            left: Val::Px(0.0),
+            right: Val::Px(0.0),
+            top: Val::Px(0.0),
+            bottom: Val::Px(0.0),
+        };
+        let abs = |inset: UiRect| Style {
+            position_type: PositionType::Absolute,
+            inset,
+            ..Default::default()
+        };
         let root = world.spawn();
         world.add_component(root, abs(whole));
         world.add_component(root, Node::default());
@@ -1014,7 +1282,12 @@ mod tests {
         let strips: Vec<Entity> = (0..3)
             .map(|i| {
                 let k = world.spawn();
-                let mut st = abs(UiRect { left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(i as f32 * 10.0), bottom: Val::Auto });
+                let mut st = abs(UiRect {
+                    left: Val::Px(0.0),
+                    right: Val::Px(0.0),
+                    top: Val::Px(i as f32 * 10.0),
+                    bottom: Val::Auto,
+                });
                 st.height = Val::Px(30.0);
                 world.add_component(k, st);
                 world.add_component(k, Node::default());
@@ -1028,7 +1301,13 @@ mod tests {
             world.despawn(k);
         }
         world.add_component(shade, Children(Vec::new()));
-        world.add_component(root, Style { display: Display::None, ..abs(whole) });
+        world.add_component(
+            root,
+            Style {
+                display: Display::None,
+                ..abs(whole)
+            },
+        );
         schedule.run(&mut world, 0.016);
         schedule.run(&mut world, 0.016);
         world.add_component(root, abs(whole));
@@ -1052,7 +1331,11 @@ mod tests {
         world.add_component(root, Children(vec![panel]));
         let mut abs = sized_style(20.0, 20.0);
         abs.position_type = PositionType::Absolute;
-        abs.inset = UiRect { left: Val::Px(5.0), top: Val::Px(7.0), ..UiRect::ZERO };
+        abs.inset = UiRect {
+            left: Val::Px(5.0),
+            top: Val::Px(7.0),
+            ..UiRect::ZERO
+        };
         let (tip, keep) = (world.spawn(), world.spawn());
         for k in [tip, keep] {
             world.add_component(k, abs);
@@ -1061,7 +1344,13 @@ mod tests {
         }
         world.add_component(panel, Children(vec![tip, keep]));
         schedule.run(&mut world, 0.016);
-        world.add_component(panel, Style { display: Display::None, ..sized_style(200.0, 100.0) });
+        world.add_component(
+            panel,
+            Style {
+                display: Display::None,
+                ..sized_style(200.0, 100.0)
+            },
+        );
         schedule.run(&mut world, 0.016);
         world.despawn(tip);
         world.add_component(panel, Children(vec![keep]));
@@ -1096,7 +1385,11 @@ mod tests {
         world.add_component(list, Children(rows.to_vec()));
         schedule.run(&mut world, 0.016);
         // Five 40 px rows and the last one's 9 px margin in a 100 px box: Chrome scrolls 109, not 100.
-        assert_vec2(world.query::<&Scroll>().get(list).unwrap().max_offset(), 0.0, 109.0);
+        assert_vec2(
+            world.query::<&Scroll>().get(list).unwrap().max_offset(),
+            0.0,
+            109.0,
+        );
     }
 
     #[test]
@@ -1124,14 +1417,24 @@ mod tests {
         assert_vec2(max, 0.0, 100.0);
         assert_vec2(node_of(&world, rows[1]).position, 0.0, 40.0);
 
-        world.query_mut::<&mut Scroll>().get_mut(list).unwrap().offset.y = 30.0;
+        world
+            .query_mut::<&mut Scroll>()
+            .get_mut(list)
+            .unwrap()
+            .offset
+            .y = 30.0;
         schedule.run(&mut world, 0.016);
         assert_vec2(node_of(&world, rows[1]).position, 0.0, 10.0);
         assert_vec2(node_of(&world, rows[0]).position, 0.0, -30.0);
         assert_vec2(node_of(&world, list).position, 0.0, 0.0);
 
         // Past the end is clamped: the last row's bottom meets the box's bottom.
-        world.query_mut::<&mut Scroll>().get_mut(list).unwrap().offset.y = 500.0;
+        world
+            .query_mut::<&mut Scroll>()
+            .get_mut(list)
+            .unwrap()
+            .offset
+            .y = 500.0;
         schedule.run(&mut world, 0.016);
         assert_eq!(world.query::<&Scroll>().get(list).unwrap().offset.y, 100.0);
         assert_vec2(node_of(&world, rows[4]).position, 0.0, 60.0);
@@ -1139,10 +1442,23 @@ mod tests {
         // With padding, the end keeps the bottom padding below the last row, as the start keeps
         // the top padding above the first: 10 + 200 + 10 in a 100 px box scrolls 120. (And the
         // 100 px rows now overflow the 80 px inside sideways, by 20.)
-        world.query_mut::<&mut Style>().get_mut(list).unwrap().padding = UiRect::all(Val::Px(10.0));
-        world.query_mut::<&mut Scroll>().get_mut(list).unwrap().offset.y = 500.0;
+        world
+            .query_mut::<&mut Style>()
+            .get_mut(list)
+            .unwrap()
+            .padding = UiRect::all(Val::Px(10.0));
+        world
+            .query_mut::<&mut Scroll>()
+            .get_mut(list)
+            .unwrap()
+            .offset
+            .y = 500.0;
         schedule.run(&mut world, 0.016);
-        assert_vec2(world.query::<&Scroll>().get(list).unwrap().max_offset(), 20.0, 120.0);
+        assert_vec2(
+            world.query::<&Scroll>().get(list).unwrap().max_offset(),
+            20.0,
+            120.0,
+        );
         assert_vec2(node_of(&world, rows[4]).position, 10.0, 50.0);
     }
 
@@ -1157,16 +1473,34 @@ mod tests {
         let (mut world, mut schedule) = make_world();
         set_window(&mut world, 800.0, 600.0);
         let row = world.spawn();
-        world.add_component(row, Style { column_gap: Val::Px(6.0), ..Default::default() });
+        world.add_component(
+            row,
+            Style {
+                column_gap: Val::Px(6.0),
+                ..Default::default()
+            },
+        );
         world.add_component(row, Node::default());
         let icon = world.spawn();
         world.add_component(icon, sized_style(20.0, 20.0));
         world.add_component(icon, Node::default());
         let label = world.spawn();
-        world.add_component(label, Style { padding: UiRect::all(Val::Px(4.0)), ..Default::default() });
+        world.add_component(
+            label,
+            Style {
+                padding: UiRect::all(Val::Px(4.0)),
+                ..Default::default()
+            },
+        );
         world.add_component(label, Node::default());
         let fixed = world.spawn();
-        world.add_component(fixed, Style { width: Val::Px(50.0), ..Default::default() });
+        world.add_component(
+            fixed,
+            Style {
+                width: Val::Px(50.0),
+                ..Default::default()
+            },
+        );
         world.add_component(fixed, Node::default());
         for c in [icon, label, fixed] {
             world.add_component(c, Parent(row));
@@ -1174,16 +1508,24 @@ mod tests {
         world.add_component(row, Children(vec![icon, label, fixed]));
         let wide = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(70));
         let w = wide.clone();
-        world.insert_resource(ContentMeasure(std::sync::Arc::new(move |_world: &World, e: Entity| {
-            let x = w.load(std::sync::atomic::Ordering::Relaxed) as f32;
-            (e == label || e == fixed).then_some(gizmo_math::Vec2::new(x, 18.0)).filter(|_| x > 0.0)
-        })));
+        world.insert_resource(ContentMeasure(std::sync::Arc::new(
+            move |_world: &World, e: Entity| {
+                let x = w.load(std::sync::atomic::Ordering::Relaxed) as f32;
+                (e == label || e == fixed)
+                    .then_some(gizmo_math::Vec2::new(x, 18.0))
+                    .filter(|_| x > 0.0)
+            },
+        )));
         schedule.run(&mut world, 0.016);
         assert_vec2(node_of(&world, label).size, 78.0, 26.0);
         // (stretched to the row, as CSS's `align-items: normal` does)
         assert_vec2(node_of(&world, fixed).size, 50.0, 26.0);
         assert_vec2(node_of(&world, label).position, 26.0, 0.0);
-        assert_vec2(node_of(&world, row).size, 20.0 + 6.0 + 78.0 + 6.0 + 50.0, 26.0);
+        assert_vec2(
+            node_of(&world, row).size,
+            20.0 + 6.0 + 78.0 + 6.0 + 50.0,
+            26.0,
+        );
         // The label grows in this frame's layout, not the next one's.
         wide.store(120, std::sync::atomic::Ordering::Relaxed);
         schedule.run(&mut world, 0.016);
@@ -1214,7 +1556,14 @@ mod tests {
         world.add_component(child, Parent(root));
         world.add_component(root, Children(vec![child]));
         let wide = world.spawn();
-        world.add_component(wide, Style { width: Val::Percent(100.0), height: Val::Px(5.0), ..Default::default() });
+        world.add_component(
+            wide,
+            Style {
+                width: Val::Percent(100.0),
+                height: Val::Px(5.0),
+                ..Default::default()
+            },
+        );
         world.add_component(wide, Node::default());
         schedule.run(&mut world, 0.016);
         assert_vec2(node_of(&world, root).size, 200.0, 600.0);
@@ -1249,8 +1598,17 @@ mod tests {
             .collect();
         world.add_component(list, Children(rows.to_vec()));
         schedule.run(&mut world, 0.016);
-        assert_vec2(world.query::<&Scroll>().get(list).unwrap().max_offset(), 0.0, 200.0);
-        world.query_mut::<&mut Scroll>().get_mut(list).unwrap().offset.y = 50.0;
+        assert_vec2(
+            world.query::<&Scroll>().get(list).unwrap().max_offset(),
+            0.0,
+            200.0,
+        );
+        world
+            .query_mut::<&mut Scroll>()
+            .get_mut(list)
+            .unwrap()
+            .offset
+            .y = 50.0;
         schedule.run(&mut world, 0.016);
         assert_vec2(node_of(&world, rows[1]).position, 0.0, 30.0);
     }
@@ -1279,7 +1637,14 @@ mod tests {
         world.add_component(next, Parent(root));
         world.add_component(root, Children(vec![card, next]));
 
-        world.add_component(card, UiTransform { translation: Vec2::new(40.0, 5.0), opacity: 1.0, ..Default::default() });
+        world.add_component(
+            card,
+            UiTransform {
+                translation: Vec2::new(40.0, 5.0),
+                opacity: 1.0,
+                ..Default::default()
+            },
+        );
         schedule.run(&mut world, 0.016);
         assert_vec2(node_of(&world, card).position, 40.0, 5.0);
         assert_vec2(node_of(&world, label).position, 50.0, 15.0);
@@ -1296,7 +1661,10 @@ mod tests {
         world.insert_resource(time);
         world.add_component(next, UiTween::translation(Vec2::new(100.0, 0.0), 0.5));
         schedule.run(&mut world, 0.016);
-        assert!(world.query::<&UiTransform>().get(next).is_some(), "no transform was added");
+        assert!(
+            world.query::<&UiTransform>().get(next).is_some(),
+            "no transform was added"
+        );
         schedule.run(&mut world, 0.016);
         assert_vec2(node_of(&world, next).position, 50.0, 100.0);
         schedule.run(&mut world, 0.016);
@@ -1330,7 +1698,13 @@ mod tests {
         world.add_component(next, Parent(root));
         world.add_component(root, Children(vec![card, next]));
 
-        world.add_component(card, UiTransform { scale: 2.0, ..Default::default() });
+        world.add_component(
+            card,
+            UiTransform {
+                scale: 2.0,
+                ..Default::default()
+            },
+        );
         schedule.run(&mut world, 0.016);
         let n = node_of(&world, card);
         assert_vec2(n.position, -50.0, -50.0);
@@ -1343,7 +1717,13 @@ mod tests {
         assert_eq!(node_of(&world, next).scale, 1.0);
 
         // The label at half its own size, about its own centre (-10, -10 in the card's frame, -10 × 2 … ).
-        world.add_component(label, UiTransform { scale: 0.5, ..Default::default() });
+        world.add_component(
+            label,
+            UiTransform {
+                scale: 0.5,
+                ..Default::default()
+            },
+        );
         schedule.run(&mut world, 0.016);
         assert_vec2(node_of(&world, label).position, -20.0, -20.0);
         assert_vec2(node_of(&world, label).size, 20.0, 20.0);
@@ -1370,14 +1750,36 @@ mod tests {
         use crate::components::{Display, FlexDirection, GridTrack, GridTracks};
         let (mut world, mut schedule) = make_world();
         let grid = world.spawn();
-        world.add_component(grid, Style { display: Display::Grid, width: Val::Px(300.0), grid_template_columns: GridTracks::new(&[GridTrack::Px(84.0), GridTrack::Fr(1.0)]), ..Default::default() });
+        world.add_component(
+            grid,
+            Style {
+                display: Display::Grid,
+                width: Val::Px(300.0),
+                grid_template_columns: GridTracks::new(&[GridTrack::Px(84.0), GridTrack::Fr(1.0)]),
+                ..Default::default()
+            },
+        );
         world.add_component(grid, Node::default());
         let label = world.spawn();
-        world.add_component(label, Style { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..Default::default() });
+        world.add_component(
+            label,
+            Style {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(4.0),
+                ..Default::default()
+            },
+        );
         world.add_component(label, Node::default());
         world.add_component(label, Parent(grid));
         let icon = world.spawn();
-        world.add_component(icon, Style { height: Val::Px(30.0), flex_shrink: 0.0, ..Default::default() });
+        world.add_component(
+            icon,
+            Style {
+                height: Val::Px(30.0),
+                flex_shrink: 0.0,
+                ..Default::default()
+            },
+        );
         world.add_component(icon, Node::default());
         world.add_component(icon, Parent(label));
         let name = world.spawn();
@@ -1386,7 +1788,13 @@ mod tests {
         world.add_component(name, Parent(label));
         world.add_component(label, Children(vec![icon, name]));
         let cell = world.spawn();
-        world.add_component(cell, Style { min_height: Val::Px(44.0), ..Default::default() });
+        world.add_component(
+            cell,
+            Style {
+                min_height: Val::Px(44.0),
+                ..Default::default()
+            },
+        );
         world.add_component(cell, Node::default());
         world.add_component(cell, Parent(grid));
         world.add_component(grid, Children(vec![label, cell]));
@@ -1555,19 +1963,30 @@ mod tests {
         let btn = world.spawn();
         world.add_component(
             btn,
-            Node { position: Vec2::new(100.0, 100.0), size: Vec2::new(50.0, 30.0), visible: true, ..Default::default() },
+            Node {
+                position: Vec2::new(100.0, 100.0),
+                size: Vec2::new(50.0, 30.0),
+                visible: true,
+                ..Default::default()
+            },
         );
         world.add_component(btn, Interaction::None);
 
         let interaction = |world: &World| *world.query::<&Interaction>().get(btn).unwrap();
 
         // Pointer outside the box -> None.
-        world.get_resource_mut::<Input>().unwrap().set_mouse_position(10.0, 10.0);
+        world
+            .get_resource_mut::<Input>()
+            .unwrap()
+            .set_mouse_position(10.0, 10.0);
         schedule.run(&mut world, 0.016);
         assert_eq!(interaction(&world), Interaction::None);
 
         // Pointer inside, button up -> Hovered.
-        world.get_resource_mut::<Input>().unwrap().set_mouse_position(120.0, 110.0);
+        world
+            .get_resource_mut::<Input>()
+            .unwrap()
+            .set_mouse_position(120.0, 110.0);
         schedule.run(&mut world, 0.016);
         assert_eq!(interaction(&world), Interaction::Hovered);
 
@@ -1598,22 +2017,41 @@ mod tests {
         let a = world.spawn();
         world.add_component(
             a,
-            Node { position: Vec2::new(0.0, 0.0), size: Vec2::new(50.0, 50.0), visible: true, ..Default::default() },
+            Node {
+                position: Vec2::new(0.0, 0.0),
+                size: Vec2::new(50.0, 50.0),
+                visible: true,
+                ..Default::default()
+            },
         );
         world.add_component(a, Interaction::None);
 
         let b = world.spawn();
         world.add_component(
             b,
-            Node { position: Vec2::new(100.0, 0.0), size: Vec2::new(50.0, 50.0), visible: true, ..Default::default() },
+            Node {
+                position: Vec2::new(100.0, 0.0),
+                size: Vec2::new(50.0, 50.0),
+                visible: true,
+                ..Default::default()
+            },
         );
         world.add_component(b, Interaction::None);
 
         // Pointer over `a` only.
-        world.get_resource_mut::<Input>().unwrap().set_mouse_position(25.0, 25.0);
+        world
+            .get_resource_mut::<Input>()
+            .unwrap()
+            .set_mouse_position(25.0, 25.0);
         schedule.run(&mut world, 0.016);
 
-        assert_eq!(*world.query::<&Interaction>().get(a).unwrap(), Interaction::Hovered);
-        assert_eq!(*world.query::<&Interaction>().get(b).unwrap(), Interaction::None);
+        assert_eq!(
+            *world.query::<&Interaction>().get(a).unwrap(),
+            Interaction::Hovered
+        );
+        assert_eq!(
+            *world.query::<&Interaction>().get(b).unwrap(),
+            Interaction::None
+        );
     }
 }

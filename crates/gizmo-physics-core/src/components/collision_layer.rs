@@ -50,7 +50,7 @@ pub struct CollisionLayer {
     /// masks accept it. What is tested against this field is the *other* collider's `layer`,
     /// never its mask, and scene queries ignore this field entirely: they match the query's
     /// own mask against this collider's `layer`.
-    pub mask: u32,  // Which layers this object collides with (bitfield)
+    pub mask: u32, // Which layers this object collides with (bitfield)
 }
 
 impl Default for CollisionLayer {

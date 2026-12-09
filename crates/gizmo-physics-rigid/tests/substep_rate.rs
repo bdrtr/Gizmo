@@ -4,13 +4,21 @@
 
 use gizmo_math::Vec3;
 use gizmo_physics_core::{BodyHandle, Collider, Transform};
-use gizmo_physics_rigid::{PhysicsWorld, RigidBody, SubstepRateError, Velocity, DEFAULT_SUBSTEP_RATE, SUBSTEP_RATES};
+use gizmo_physics_rigid::{
+    PhysicsWorld, RigidBody, SubstepRateError, Velocity, DEFAULT_SUBSTEP_RATE, SUBSTEP_RATES,
+};
 
 fn falling_ball(world: &mut PhysicsWorld) {
     let mut rb = RigidBody::new(1.0, true);
     rb.calculate_sphere_inertia(0.5);
     rb.linear_damping = 0.0;
-    world.add_body(BodyHandle::from_id(1), rb, Transform::new(Vec3::new(0.0, 100.0, 0.0)), Velocity::default(), Collider::sphere(0.5));
+    world.add_body(
+        BodyHandle::from_id(1),
+        rb,
+        Transform::new(Vec3::new(0.0, 100.0, 0.0)),
+        Velocity::default(),
+        Collider::sphere(0.5),
+    );
 }
 
 fn resting_box(world: &mut PhysicsWorld) {
@@ -23,7 +31,13 @@ fn resting_box(world: &mut PhysicsWorld) {
     );
     let mut rb = RigidBody::new(1.0, true);
     rb.calculate_box_inertia(1.0, 1.0, 1.0);
-    world.add_body(BodyHandle::from_id(1), rb, Transform::new(Vec3::new(0.0, 0.5, 0.0)), Velocity::default(), Collider::box_collider(Vec3::splat(0.5)));
+    world.add_body(
+        BodyHandle::from_id(1),
+        rb,
+        Transform::new(Vec3::new(0.0, 0.5, 0.0)),
+        Velocity::default(),
+        Collider::box_collider(Vec3::splat(0.5)),
+    );
 }
 
 #[test]
@@ -39,13 +53,21 @@ fn a_new_world_steps_at_240_hz_and_its_substep_is_the_old_constant_to_the_bit() 
 #[test]
 fn a_rate_outside_the_accepted_range_is_refused_and_says_why() {
     for hz in [*SUBSTEP_RATES.start(), 60, 120, 240, *SUBSTEP_RATES.end()] {
-        let world = PhysicsWorld::new().with_substep_rate(hz).expect("an accepted rate");
+        let world = PhysicsWorld::new()
+            .with_substep_rate(hz)
+            .expect("an accepted rate");
         assert_eq!(world.substep_rate(), hz);
     }
     for hz in [0, SUBSTEP_RATES.start() - 1, SUBSTEP_RATES.end() + 1] {
-        let err = PhysicsWorld::new().with_substep_rate(hz).err().expect("refused");
+        let err = PhysicsWorld::new()
+            .with_substep_rate(hz)
+            .err()
+            .expect("refused");
         assert_eq!(err, SubstepRateError::OutOfRange { hz });
-        assert!(err.to_string().contains(&hz.to_string()), "the message names the rate: {err}");
+        assert!(
+            err.to_string().contains(&hz.to_string()),
+            "the message names the rate: {err}"
+        );
     }
 }
 
@@ -60,8 +82,16 @@ fn the_longest_frame_a_step_takes_is_paid_in_full_at_any_rate() {
         let v = world.velocities[0].linear.y;
         // The whole substeps a quarter second holds; the part of one left waits for the next call.
         let ran = (0.25 / world.substep_dt() + 1e-4).floor() * world.substep_dt();
-        assert!((v + 9.81 * ran).abs() < 2e-3, "{hz} Hz: {v} m/s after a clamped frame, not {}", -9.81 * ran);
-        assert!(world.accumulator < world.substep_dt(), "{hz} Hz: {} s of debt", world.accumulator);
+        assert!(
+            (v + 9.81 * ran).abs() < 2e-3,
+            "{hz} Hz: {v} m/s after a clamped frame, not {}",
+            -9.81 * ran
+        );
+        assert!(
+            world.accumulator < world.substep_dt(),
+            "{hz} Hz: {} s of debt",
+            world.accumulator
+        );
     }
 }
 
@@ -73,7 +103,11 @@ fn a_snapshot_puts_the_world_back_at_the_rate_it_was_taken_at() {
     let mut world = PhysicsWorld::new();
     falling_ball(&mut world);
     world.restore_snapshot(&snap);
-    assert_eq!(world.substep_rate(), 60, "the accumulator and the counters in it are in 60 Hz units");
+    assert_eq!(
+        world.substep_rate(),
+        60,
+        "the accumulator and the counters in it are in 60 Hz units"
+    );
     assert_eq!(world.state_hash(), slow.state_hash());
 }
 
@@ -100,7 +134,12 @@ fn a_box_at_rest_sleeps_at_every_rate() {
             world.step(1.0 / 60.0).expect("step");
             world.rigid_bodies[1].is_sleeping
         });
-        let frame = asleep_at.unwrap_or_else(|| panic!("{hz} Hz: the box never slept (|v| = {})", world.velocities[1].linear.length()));
+        let frame = asleep_at.unwrap_or_else(|| {
+            panic!(
+                "{hz} Hz: the box never slept (|v| = {})",
+                world.velocities[1].linear.length()
+            )
+        });
         assert!(frame < 60, "{hz} Hz: asleep only at frame {frame}");
         let y = world.transforms[1].position.y;
         assert!((y - 0.5).abs() < 0.02, "{hz} Hz: the box rests at {y}");

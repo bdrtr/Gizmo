@@ -6,8 +6,8 @@
 //! beside it in the same batch seeing a torn view.
 //!
 //! [`in_state`] turns a state value into a run condition.
-use crate::Entity;
 use crate::world::World;
+use crate::Entity;
 
 /// The State struct used to manage the logical states in the game.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,7 +107,11 @@ pub struct StateHooks<S: Clone + PartialEq + Eq + Send + Sync + 'static> {
 
 impl<S: Clone + PartialEq + Eq + Send + Sync + 'static> Default for StateHooks<S> {
     fn default() -> Self {
-        Self { enter: Vec::new(), exit: Vec::new(), entered_initial: false }
+        Self {
+            enter: Vec::new(),
+            exit: Vec::new(),
+            entered_initial: false,
+        }
     }
 }
 
@@ -148,7 +152,9 @@ pub fn add_state<S: Clone + PartialEq + Eq + Send + Sync + 'static>(world: &mut 
     if world.get_resource::<StateDrivers>().is_none() {
         world.insert_resource(StateDrivers::default());
     }
-    let mut drivers = world.get_resource_mut::<StateDrivers>().expect("just ensured");
+    let mut drivers = world
+        .get_resource_mut::<StateDrivers>()
+        .expect("just ensured");
     let id = std::any::TypeId::of::<S>();
     if !drivers.0.iter().any(|(t, _)| *t == id) {
         drivers.0.push((id, drive_state::<S>));
@@ -180,14 +186,18 @@ fn hooks_of<S: Clone + PartialEq + Eq + Send + Sync + 'static>(
     if world.get_resource::<StateHooks<S>>().is_none() {
         world.insert_resource(StateHooks::<S>::default());
     }
-    world.get_resource_mut::<StateHooks<S>>().expect("just ensured")
+    world
+        .get_resource_mut::<StateHooks<S>>()
+        .expect("just ensured")
 }
 
 /// Runs every driver [`add_state`] registered, in registration order. The application loop calls
 /// this once a frame, before the fixed-step and update schedules, so every system of the frame
 /// sees the frame's state; a world with no driven state does nothing.
 pub fn run_state_drivers(world: &mut World) {
-    let Some(drivers) = world.get_resource::<StateDrivers>().map(|d| d.0.iter().map(|(_, f)| *f).collect::<Vec<_>>())
+    let Some(drivers) = world
+        .get_resource::<StateDrivers>()
+        .map(|d| d.0.iter().map(|(_, f)| *f).collect::<Vec<_>>())
     else {
         return;
     };
@@ -197,7 +207,9 @@ pub fn run_state_drivers(world: &mut World) {
 }
 
 fn drive_state<S: Clone + PartialEq + Eq + Send + Sync + 'static>(world: &mut World) {
-    let Some(mut hooks) = world.remove_resource::<StateHooks<S>>() else { return };
+    let Some(mut hooks) = world.remove_resource::<StateHooks<S>>() else {
+        return;
+    };
     let Some(current) = world.get_resource::<State<S>>().map(|s| s.get().clone()) else {
         world.insert_resource(hooks);
         return;
@@ -207,9 +219,15 @@ fn drive_state<S: Clone + PartialEq + Eq + Send + Sync + 'static>(world: &mut Wo
         despawn_scoped::<S, DespawnOnEnter<S>>(world, &current, |d| &d.0);
         run_hooks(&mut hooks.enter, &current, world);
     } else {
-        let switched = world.get_resource_mut::<State<S>>().map(|mut s| s.apply_transitions()).unwrap_or(false);
+        let switched = world
+            .get_resource_mut::<State<S>>()
+            .map(|mut s| s.apply_transitions())
+            .unwrap_or(false);
         if switched {
-            let next = world.get_resource::<State<S>>().map(|s| s.get().clone()).expect("checked above");
+            let next = world
+                .get_resource::<State<S>>()
+                .map(|s| s.get().clone())
+                .expect("checked above");
             run_hooks(&mut hooks.exit, &current, world);
             despawn_scoped::<S, DespawnOnExit<S>>(world, &current, |d| &d.0);
             despawn_scoped::<S, DespawnOnEnter<S>>(world, &next, |d| &d.0);
@@ -233,7 +251,11 @@ fn run_hooks<S: PartialEq>(hooks: &mut [(S, StateHook)], state: &S, world: &mut 
     }
 }
 
-fn despawn_scoped<S: PartialEq, M: crate::Component>(world: &mut World, state: &S, of: fn(&M) -> &S) {
+fn despawn_scoped<S: PartialEq, M: crate::Component>(
+    world: &mut World,
+    state: &S,
+    of: fn(&M) -> &S,
+) {
     use crate::hierarchy::HierarchyExt;
     let scoped: Vec<Entity> = world
         .query::<(Entity, &M)>()
@@ -272,7 +294,11 @@ mod tests {
     fn a_requested_switch_is_not_visible_until_it_is_applied() {
         let mut state = State::new(Screen::Menu);
         state.set(Screen::Playing);
-        assert_eq!(*state.get(), Screen::Menu, "the switch must not happen at the call");
+        assert_eq!(
+            *state.get(),
+            Screen::Menu,
+            "the switch must not happen at the call"
+        );
         assert!(state.apply_transitions());
         assert_eq!(*state.get(), Screen::Playing);
     }
@@ -291,7 +317,10 @@ mod tests {
     fn asking_for_the_state_you_are_already_in_is_not_a_transition() {
         let mut state = State::new(Screen::Menu);
         state.set(Screen::Menu);
-        assert!(!state.apply_transitions(), "re-asserting the current state must be a no-op");
+        assert!(
+            !state.apply_transitions(),
+            "re-asserting the current state must be a no-op"
+        );
     }
 
     /// Two `set`s before an apply keep the last, and the intermediate is never observed by
@@ -303,7 +332,10 @@ mod tests {
         state.set(Screen::Paused);
         assert!(state.apply_transitions());
         assert_eq!(*state.get(), Screen::Paused);
-        assert!(!state.apply_transitions(), "and the queue is empty afterwards");
+        assert!(
+            !state.apply_transitions(),
+            "and the queue is empty afterwards"
+        );
     }
 
     /// The surprising one, and therefore the one most worth pinning: `set` compares against the
@@ -332,7 +364,10 @@ mod tests {
     fn a_state_condition_is_false_when_the_machine_is_not_in_the_world() {
         let world = World::new();
         let mut condition = in_state(Screen::Menu);
-        assert!(!condition(&world), "no machine means no state, so nothing gated may run");
+        assert!(
+            !condition(&world),
+            "no machine means no state, so nothing gated may run"
+        );
     }
 
     #[test]
@@ -344,7 +379,10 @@ mod tests {
 
         let mut in_menu = in_state(Screen::Menu);
         let mut in_play = in_state(Screen::Playing);
-        assert!(in_menu(&world), "before the apply the machine is still in Menu");
+        assert!(
+            in_menu(&world),
+            "before the apply the machine is still in Menu"
+        );
         assert!(!in_play(&world));
 
         world
@@ -360,7 +398,11 @@ mod tests {
     struct Log(Vec<String>);
 
     fn log(world: &mut World, line: &str) {
-        world.get_resource_mut::<Log>().expect("log").0.push(line.to_string());
+        world
+            .get_resource_mut::<Log>()
+            .expect("log")
+            .0
+            .push(line.to_string());
     }
 
     fn driven() -> World {
@@ -403,13 +445,22 @@ mod tests {
         world.add_component(hud, DespawnOnExit(Screen::Playing));
         let level = world.spawn();
 
-        world.get_resource_mut::<State<Screen>>().unwrap().set(Screen::Playing);
+        world
+            .get_resource_mut::<State<Screen>>()
+            .unwrap()
+            .set(Screen::Playing);
         assert_eq!(lines(&world), ["enter menu"], "nothing happens at the call");
         run_state_drivers(&mut world);
 
         assert_eq!(lines(&world), ["enter menu", "exit menu", "enter playing"]);
-        assert_eq!(*world.get_resource::<State<Screen>>().unwrap().get(), Screen::Playing);
-        assert!(world.live(button).is_none(), "the menu's button went with the menu");
+        assert_eq!(
+            *world.get_resource::<State<Screen>>().unwrap().get(),
+            Screen::Playing
+        );
+        assert!(
+            world.live(button).is_none(),
+            "the menu's button went with the menu"
+        );
         assert!(world.live(label).is_none(), "and its child with it");
         assert!(world.live(hud).is_some(), "the playing HUD stays");
         assert!(world.live(level).is_some(), "an unscoped entity stays");
@@ -424,7 +475,10 @@ mod tests {
         let at_start = world.spawn();
         world.add_component(at_start, DespawnOnEnter(Screen::Menu));
         run_state_drivers(&mut world);
-        assert!(world.live(at_start).is_none(), "the initial state is entered too");
+        assert!(
+            world.live(at_start).is_none(),
+            "the initial state is entered too"
+        );
 
         let loading = world.spawn();
         world.add_component(loading, DespawnOnEnter(Screen::Playing));
@@ -433,15 +487,24 @@ mod tests {
         let elsewhere = world.spawn();
         world.add_component(elsewhere, DespawnOnEnter(Screen::Paused));
         on_enter(&mut world, Screen::Playing, move |w| {
-            assert!(!w.is_alive(loading), "gone before the state's own hooks run");
+            assert!(
+                !w.is_alive(loading),
+                "gone before the state's own hooks run"
+            );
         });
         run_state_drivers(&mut world);
         assert!(world.live(loading).is_some(), "nothing until the switch");
-        world.get_resource_mut::<State<Screen>>().unwrap().set(Screen::Playing);
+        world
+            .get_resource_mut::<State<Screen>>()
+            .unwrap()
+            .set(Screen::Playing);
         run_state_drivers(&mut world);
         assert!(world.live(loading).is_none());
         assert!(world.live(bar).is_none(), "and its child with it");
-        assert!(world.live(elsewhere).is_some(), "a marker for another state stays");
+        assert!(
+            world.live(elsewhere).is_some(),
+            "a marker for another state stays"
+        );
     }
 
     /// A `set` made inside a hook is the next frame's switch, not this one's; and a hook added
@@ -450,16 +513,31 @@ mod tests {
     fn a_hook_can_queue_a_switch_and_add_hooks() {
         let mut world = driven();
         on_enter(&mut world, Screen::Playing, |w| {
-            w.get_resource_mut::<State<Screen>>().unwrap().set(Screen::Paused);
+            w.get_resource_mut::<State<Screen>>()
+                .unwrap()
+                .set(Screen::Paused);
             on_enter(w, Screen::Paused, |w| log(w, "enter paused"));
         });
         run_state_drivers(&mut world);
-        world.get_resource_mut::<State<Screen>>().unwrap().set(Screen::Playing);
+        world
+            .get_resource_mut::<State<Screen>>()
+            .unwrap()
+            .set(Screen::Playing);
         run_state_drivers(&mut world);
-        assert_eq!(*world.get_resource::<State<Screen>>().unwrap().get(), Screen::Playing, "one switch a frame");
+        assert_eq!(
+            *world.get_resource::<State<Screen>>().unwrap().get(),
+            Screen::Playing,
+            "one switch a frame"
+        );
         run_state_drivers(&mut world);
-        assert_eq!(*world.get_resource::<State<Screen>>().unwrap().get(), Screen::Paused);
-        assert_eq!(lines(&world), ["enter menu", "exit menu", "enter playing", "enter paused"]);
+        assert_eq!(
+            *world.get_resource::<State<Screen>>().unwrap().get(),
+            Screen::Paused
+        );
+        assert_eq!(
+            lines(&world),
+            ["enter menu", "exit menu", "enter playing", "enter paused"]
+        );
     }
 
     /// No driven state, nothing to do — the app loop calls this every frame for every world.

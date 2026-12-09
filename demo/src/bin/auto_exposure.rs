@@ -309,8 +309,8 @@ fn sense_luminance(renderer: &gizmo::renderer::Renderer) -> Option<(f32, f32)> {
     let (w, h) = (tex.width(), tex.height());
     // Rgba16Float: kanal başına 2 bayt, piksel başına 8.
     const BPP: u32 = 8;
-    let padded = (w * BPP).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-        * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let padded =
+        (w * BPP).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
 
     let staging = renderer.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("ae_sensor"),
@@ -435,7 +435,9 @@ impl RenderStage for Sensed {
                 if matches!(self.mode, Sensor::GpuReadback | Sensor::GpuOnly) {
                     ae.gpu_cost_ms = reading.gpu_cost_ms;
                 }
-                if reading.cpu.is_some() || matches!(self.mode, Sensor::GpuReadback | Sensor::GpuOnly) {
+                if reading.cpu.is_some()
+                    || matches!(self.mode, Sensor::GpuReadback | Sensor::GpuOnly)
+                {
                     ae.samples += 1;
                 }
 
@@ -485,7 +487,12 @@ impl RenderStage for Sensed {
         self.copy.prepare(game, renderer);
     }
 
-    fn draw(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, renderer: &mut Renderer) {
+    fn draw(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        renderer: &mut Renderer,
+    ) {
         // Kare süresi: sensörün gerçek bedeli bu, tek bir çağrının süresi değil. Çizimden ÖNCE
         // damgalanıyor ki ölçülen şey bu karenin çiziminin tamamı olsun.
         let frame_start = std::time::Instant::now();
@@ -532,7 +539,10 @@ fn config() -> (f32, bool) {
         .and_then(|v| v.parse().ok())
         .unwrap_or(1.0f32)
         .clamp(0.05, 16.0);
-    (e, matches!(std::env::var("GIZMO_AE_POS").as_deref(), Ok("karanlik")))
+    (
+        e,
+        matches!(std::env::var("GIZMO_AE_POS").as_deref(), Ok("karanlik")),
+    )
 }
 
 fn main() {
@@ -627,7 +637,13 @@ fn main() {
         })
         // Pozlama her karede yazılıyor: aktüatörün canlı olduğunu göstermenin yolu bu.
         .add_update_system(apply_exposure.in_phase(Phase::Update))
-        .set_render_stage(Sensed { copy: RenderWorld::new(), mode, reducer: None, sense: false, reading: Reading::default() })
+        .set_render_stage(Sensed {
+            copy: RenderWorld::new(),
+            mode,
+            reducer: None,
+            sense: false,
+            reading: Reading::default(),
+        })
         .set_ui(|world, _state, ctx| {
             let Some(a) = world.get_resource::<Ae>().map(|a| *a) else {
                 return;

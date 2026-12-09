@@ -257,7 +257,9 @@ fn main() {
             // Ebeveyn: başlangıçta merkezde, her kare dönüyor.
             let parent = scene.world.spawn();
             scene.world.add_component(parent, Transform::default());
-            scene.world.add_component(parent, GlobalTransform::default());
+            scene
+                .world
+                .add_component(parent, GlobalTransform::default());
             scene.world.add_component(parent, cube.clone());
             scene.world.add_component(
                 parent,

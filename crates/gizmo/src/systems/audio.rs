@@ -1,5 +1,5 @@
-use gizmo_core::Entity;
 use gizmo_audio::{AudioManager, AudioSource};
+use gizmo_core::Entity;
 use gizmo_core::World;
 use gizmo_math::Vec3;
 use gizmo_physics_core::Transform;
@@ -77,10 +77,15 @@ impl Listener {
 /// for the player.
 pub fn listener(world: &World) -> Listener {
     let mut listener = Listener::default();
-    let Some(camera) = gizmo_renderer::components::active_camera(world) else { return listener };
+    let Some(camera) = gizmo_renderer::components::active_camera(world) else {
+        return listener;
+    };
     // Where the camera is and how it is turned through its parents, this frame — a camera on a
     // car's child hears from the car.
-    let matrix = world.query::<&gizmo_renderer::Camera>().get(camera).and_then(|_| crate::systems::transform::world_matrix(world, camera));
+    let matrix = world
+        .query::<&gizmo_renderer::Camera>()
+        .get(camera)
+        .and_then(|_| crate::systems::transform::world_matrix(world, camera));
     if let Some(matrix) = matrix {
         let (_, rotation, at) = matrix.to_scale_rotation_translation();
         listener.position = at;
@@ -140,7 +145,11 @@ pub fn audio_spatial_system(world: &mut World, _dt: f32) {
     let listener_vel = ear.velocity;
     let (left_ear_arr, right_ear_arr) = ear.ears();
 
-    let source_ids: Vec<Entity> = world.query::<(Entity, &AudioSource)>().iter().map(|(entity, _)| entity).collect();
+    let source_ids: Vec<Entity> = world
+        .query::<(Entity, &AudioSource)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     // SAFETY: exclusive `&mut World`; AudioSource is a distinct component type from the
     // read-only Velocity/Transform queries, so this mutable query never aliases them.
     let mut sources = unsafe { world.query_unchecked::<&mut AudioSource>() };
@@ -267,7 +276,10 @@ mod tests {
         let camera = world.spawn();
         world.add_component(camera, Camera::new(1.0, 0.1, 1000.0, false));
         world.add_component(camera, Transform::new(Vec3::new(5.0, 1.0, -2.0)));
-        assert_eq!(gizmo_renderer::components::active_camera(&world), Some(camera));
+        assert_eq!(
+            gizmo_renderer::components::active_camera(&world),
+            Some(camera)
+        );
         assert_eq!(listener(&world).position, Vec3::new(5.0, 1.0, -2.0));
     }
 
@@ -290,7 +302,8 @@ mod tests {
             world.add_component(entity, Camera::new(1.0, 0.1, 1000.0, true));
             world.add_component(
                 entity,
-                Transform::new(Vec3::new(1.0, 2.0, 3.0)).with_rotation(Camera::rotation_from(yaw, pitch)),
+                Transform::new(Vec3::new(1.0, 2.0, 3.0))
+                    .with_rotation(Camera::rotation_from(yaw, pitch)),
             );
 
             let heard = listener(&world);
@@ -319,7 +332,10 @@ mod tests {
     #[test]
     fn finished_one_shot_does_not_restart() {
         let mut s = AudioSource::new("boom"); // is_3d=true, has_played=false, sink=None
-        assert!(should_autostart(&s), "fresh 3D source should auto-start once");
+        assert!(
+            should_autostart(&s),
+            "fresh 3D source should auto-start once"
+        );
 
         // Simulate the system starting playback.
         s.has_played = true;
@@ -342,7 +358,10 @@ mod tests {
     fn non_3d_source_never_autostarts() {
         let mut s = AudioSource::new("ui_click");
         s.is_3d = false;
-        assert!(!should_autostart(&s), "2D sources are not handled by the spatial system");
+        assert!(
+            !should_autostart(&s),
+            "2D sources are not handled by the spatial system"
+        );
     }
 
     /// The system function itself, which had no test at all — the two above cover
@@ -407,7 +426,9 @@ mod tests {
             "an audio-less scene must not hold the device"
         );
         assert!(
-            world.get_resource::<gizmo_audio::host::AudioLoadState>().is_none(),
+            world
+                .get_resource::<gizmo_audio::host::AudioLoadState>()
+                .is_none(),
             "and nothing was tried, so there is nothing to remember"
         );
     }

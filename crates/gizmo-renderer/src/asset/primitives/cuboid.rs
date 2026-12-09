@@ -7,7 +7,12 @@ impl crate::asset::AssetManager {
     /// The normals point inwards, so the faces are visible with the camera at the cube's centre
     /// looking out.
     pub fn create_inverted_cube(device: &wgpu::Device) -> Mesh {
-        Mesh::new_indexed(device, &Self::inverted_cube_data(), Vec3::ZERO, "inverted_cube".to_string())
+        Mesh::new_indexed(
+            device,
+            &Self::inverted_cube_data(),
+            Vec3::ZERO,
+            "inverted_cube".to_string(),
+        )
     }
 
     /// [`create_inverted_cube`](Self::create_inverted_cube)'s triangle list.
@@ -121,7 +126,8 @@ impl crate::asset::AssetManager {
                     normal: face.normal,
                     tex_coords: face.uvs[i],
                     joint_indices: [0; 4],
-                    joint_weights: [0.0; 4], ..Default::default()
+                    joint_weights: [0.0; 4],
+                    ..Default::default()
                 });
             }
         }
@@ -132,7 +138,12 @@ impl crate::asset::AssetManager {
     /// Builds an ordinary cube mesh (outward-facing normals, correct for PBR lighting and
     /// shading).
     pub fn create_cube(device: &wgpu::Device) -> Mesh {
-        Mesh::new_indexed(device, &Self::cube_data(), Vec3::ZERO, "standard_cube".to_string())
+        Mesh::new_indexed(
+            device,
+            &Self::cube_data(),
+            Vec3::ZERO,
+            "standard_cube".to_string(),
+        )
     }
 
     /// [`create_cube`](Self::create_cube)'s triangle list, ±1 on every axis.
@@ -244,7 +255,8 @@ impl crate::asset::AssetManager {
                     normal: face.normal,
                     tex_coords: face.uvs[i],
                     joint_indices: [0; 4],
-                    joint_weights: [0.0; 4], ..Default::default()
+                    joint_weights: [0.0; 4],
+                    ..Default::default()
                 });
             }
         }

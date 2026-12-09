@@ -93,8 +93,8 @@ struct Game {
     // varlıklar
     cube: Mesh,
     ball_mesh: Mesh,
-    base_mat: Material,    // beyaz doku üzerine tint'lenecek şablon
-    ground_mat: Material,  // dama tahtası platform
+    base_mat: Material,   // beyaz doku üzerine tint'lenecek şablon
+    ground_mat: Material, // dama tahtası platform
     // Altın hedef BLUEPRINT'i: gövde (dynamic + collider + friction…) BİR KEZ tanımlı,
     // her hedef yalnız konumla spawn'lanır (`spawn_target` → `target_prefab.spawn`).
     target_prefab: Prefab,
@@ -219,7 +219,11 @@ fn load_level(g: &mut Game, world: &mut World, idx: usize) {
                 for col in 0..6 {
                     let x = -2.5 + col as f32;
                     let y = PLATFORM_TOP + BLOCK_H + row as f32;
-                    let c = if (row + col) % 2 == 0 { stone_a } else { stone_b };
+                    let c = if (row + col) % 2 == 0 {
+                        stone_a
+                    } else {
+                        stone_b
+                    };
                     spawn_block(
                         g,
                         world,
@@ -231,7 +235,11 @@ fn load_level(g: &mut Game, world: &mut World, idx: usize) {
                 }
             }
             for &x in &[-2.0_f32, 0.0, 2.0] {
-                spawn_target(g, world, Vec3::new(x, PLATFORM_TOP + 5.0 + BLOCK_H, STRUCT_Z));
+                spawn_target(
+                    g,
+                    world,
+                    Vec3::new(x, PLATFORM_TOP + 5.0 + BLOCK_H, STRUCT_Z),
+                );
             }
         }
         // ---- Bölüm 2: İKİZ SÜTUNLAR + KİRİŞ ----
@@ -263,8 +271,16 @@ fn load_level(g: &mut Game, world: &mut World, idx: usize) {
                 3.0,
             );
             spawn_target(g, world, Vec3::new(0.0, lintel_y + 0.9, STRUCT_Z));
-            spawn_target(g, world, Vec3::new(-3.5, PLATFORM_TOP + 6.0 + BLOCK_H, STRUCT_Z));
-            spawn_target(g, world, Vec3::new(3.5, PLATFORM_TOP + 6.0 + BLOCK_H, STRUCT_Z));
+            spawn_target(
+                g,
+                world,
+                Vec3::new(-3.5, PLATFORM_TOP + 6.0 + BLOCK_H, STRUCT_Z),
+            );
+            spawn_target(
+                g,
+                world,
+                Vec3::new(3.5, PLATFORM_TOP + 6.0 + BLOCK_H, STRUCT_Z),
+            );
         }
         // ---- Bölüm 3: GÖKDELEN + PİRAMİT ----
         _ => {
@@ -303,7 +319,11 @@ fn load_level(g: &mut Game, world: &mut World, idx: usize) {
                 for col in 0..count {
                     let x = start + col as f32;
                     let y = PLATFORM_TOP + BLOCK_H + row as f32;
-                    let c = if (row + col) % 2 == 0 { stone_b } else { stone_a };
+                    let c = if (row + col) % 2 == 0 {
+                        stone_b
+                    } else {
+                        stone_a
+                    };
                     spawn_block(
                         g,
                         world,
@@ -314,9 +334,21 @@ fn load_level(g: &mut Game, world: &mut World, idx: usize) {
                     );
                 }
             }
-            spawn_target(g, world, Vec3::new(4.0, PLATFORM_TOP + 5.0 + BLOCK_H, STRUCT_Z));
-            spawn_target(g, world, Vec3::new(2.5, PLATFORM_TOP + 2.0 + BLOCK_H, STRUCT_Z));
-            spawn_target(g, world, Vec3::new(5.5, PLATFORM_TOP + 2.0 + BLOCK_H, STRUCT_Z));
+            spawn_target(
+                g,
+                world,
+                Vec3::new(4.0, PLATFORM_TOP + 5.0 + BLOCK_H, STRUCT_Z),
+            );
+            spawn_target(
+                g,
+                world,
+                Vec3::new(2.5, PLATFORM_TOP + 2.0 + BLOCK_H, STRUCT_Z),
+            );
+            spawn_target(
+                g,
+                world,
+                Vec3::new(5.5, PLATFORM_TOP + 2.0 + BLOCK_H, STRUCT_Z),
+            );
         }
     }
 
@@ -354,8 +386,7 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> Game {
     let ball_mesh = AssetManager::create_sphere(&renderer.device, BALL_R, 28, 28);
 
     let base_mat = Material::new(white.clone()).with_pbr(Vec4::ONE, 0.6, 0.0);
-    let ground_mat =
-        Material::new(checker).with_pbr(Vec4::new(0.34, 0.36, 0.40, 1.0), 0.9, 0.05);
+    let ground_mat = Material::new(checker).with_pbr(Vec4::new(0.34, 0.36, 0.40, 1.0), 0.9, 0.05);
 
     // Altın hedef blueprint'i — gövde config'i (dynamic mass + collider + sürtünme/sekme/
     // sönümleme) BİR KEZ burada, `spawn_target` her seferinde yalnız konumla klonlayıp spawn'lar.
@@ -404,7 +435,8 @@ fn setup(world: &mut World, renderer: &mut Renderer) -> Game {
         cube.clone(),
         pit,
         MeshRenderer::new(),
-        RigidBodyBundle::static_body().with_collider(Collider::box_collider(Vec3::new(600.0, 1.0, 600.0))),
+        RigidBodyBundle::static_body()
+            .with_collider(Collider::box_collider(Vec3::new(600.0, 1.0, 600.0))),
     ));
 
     // --- güneş + dolgu ışığı ---
@@ -473,22 +505,21 @@ fn fire(g: &mut Game, world: &mut World, power: f32) {
     let dir = Camera::forward_from(g.yaw, g.pitch);
     let pos = CANNON_POS + dir * 2.5;
     let ball_mat = g.tint(Vec4::new(0.18, 0.19, 0.22, 1.0), 0.3, 1.0);
-    let e = world
-        .spawn_bundle((
-            Transform::new(pos),
-            g.ball_mesh.clone(),
-            ball_mat,
-            MeshRenderer::new(),
-            // CCD YOK — çünkü bu hızlarda GEREKSİZ: 45 m/s @ 240Hz = 0.19 birim/adım ≪
-            // 1 birim blok → tünelleme zaten olmaz (izole reproda CCD'siz de tünellemedi).
-            // (Önceki yanlış gerekçem "CCD donduruyor"du; 6 repro bunu çürüttü — CCD çalışıyor,
-            //  yalnızca burada gerekmediği için açmıyorum. >240 m/s istenirse .with_ccd() ekle.)
-            RigidBodyBundle::dynamic(BALL_MASS)
-                .with_collider(Collider::sphere(BALL_R))
-                .with_velocity(dir * speed)
-                .with_friction(0.6)
-                .with_restitution(0.15),
-        ));
+    let e = world.spawn_bundle((
+        Transform::new(pos),
+        g.ball_mesh.clone(),
+        ball_mat,
+        MeshRenderer::new(),
+        // CCD YOK — çünkü bu hızlarda GEREKSİZ: 45 m/s @ 240Hz = 0.19 birim/adım ≪
+        // 1 birim blok → tünelleme zaten olmaz (izole reproda CCD'siz de tünellemedi).
+        // (Önceki yanlış gerekçem "CCD donduruyor"du; 6 repro bunu çürüttü — CCD çalışıyor,
+        //  yalnızca burada gerekmediği için açmıyorum. >240 m/s istenirse .with_ccd() ekle.)
+        RigidBodyBundle::dynamic(BALL_MASS)
+            .with_collider(Collider::sphere(BALL_R))
+            .with_velocity(dir * speed)
+            .with_friction(0.6)
+            .with_restitution(0.15),
+    ));
     // güllenin sıcak izi
     world.add_component(e, PointLight::new(Vec3::new(1.0, 0.45, 0.1), 9.0, 14.0));
     // Otomatik temizlik: 7 sn sonra ya da uçuruma düşünce sil (motor halleder).
@@ -522,18 +553,17 @@ fn confetti_burst(g: &mut Game, world: &mut World, at: Vec3) {
             g.rand_range(-8.0, 8.0),
             g.rand_range(-8.0, 8.0),
         );
-        let e = world
-            .spawn_bundle((
-                Transform::new(at).with_scale(Vec3::splat(0.14)),
-                g.cube.clone(),
-                mat,
-                MeshRenderer::new(),
-                RigidBodyBundle::dynamic(0.05)
-                    .with_collider(Collider::box_collider(Vec3::splat(0.14)))
-                    .with_velocity(vel)
-                    .with_angular_velocity(spin)
-                    .with_restitution(0.4),
-            ));
+        let e = world.spawn_bundle((
+            Transform::new(at).with_scale(Vec3::splat(0.14)),
+            g.cube.clone(),
+            mat,
+            MeshRenderer::new(),
+            RigidBodyBundle::dynamic(0.05)
+                .with_collider(Collider::box_collider(Vec3::splat(0.14)))
+                .with_velocity(vel)
+                .with_angular_velocity(spin)
+                .with_restitution(0.4),
+        ));
         world.add_component(e, DespawnAfter::secs(7.0));
         world.add_component(e, DespawnBelowY::new(-60.0));
         world.add_component(e, TransientFx);
@@ -555,9 +585,15 @@ fn update(world: &mut World, g: &mut Game, dt: f32, input: &Input) {
             || md.1.abs() > 1.0
             || input.is_mouse_button_pressed(0)
             || [
-                KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD,
-                KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::ArrowLeft,
-                KeyCode::ArrowRight, KeyCode::Space,
+                KeyCode::KeyW,
+                KeyCode::KeyA,
+                KeyCode::KeyS,
+                KeyCode::KeyD,
+                KeyCode::ArrowUp,
+                KeyCode::ArrowDown,
+                KeyCode::ArrowLeft,
+                KeyCode::ArrowRight,
+                KeyCode::Space,
             ]
             .iter()
             .any(|&c| input.is_key_pressed(c as u32));
@@ -627,7 +663,11 @@ fn update(world: &mut World, g: &mut Game, dt: f32, input: &Input) {
 
     // --- R / N ---
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
-        let lvl = if g.phase == Phase::AllCleared { 0 } else { g.level };
+        let lvl = if g.phase == Phase::AllCleared {
+            0
+        } else {
+            g.level
+        };
         if g.phase == Phase::AllCleared {
             g.score = 0;
         }
@@ -773,7 +813,11 @@ fn ui(_world: &mut World, g: &mut Game, ctx: &egui::Context) {
                     .color(Color32::from_rgb(255, 210, 90)),
             );
             ui.separator();
-            ui.label(RichText::new(format!("SKOR: {}", g.score)).size(18.0).color(Color32::WHITE));
+            ui.label(
+                RichText::new(format!("SKOR: {}", g.score))
+                    .size(18.0)
+                    .color(Color32::WHITE),
+            );
             ui.label(
                 RichText::new(format!("🎯 Kalan hedef: {}", g.targets_alive))
                     .size(16.0)
@@ -784,9 +828,15 @@ fn ui(_world: &mut World, g: &mut Game, ctx: &egui::Context) {
             } else {
                 Color32::from_rgb(150, 220, 255)
             };
-            ui.label(RichText::new(format!("💣 Gülle: {}", g.shots_left.max(0))).size(16.0).color(ammo_col));
+            ui.label(
+                RichText::new(format!("💣 Gülle: {}", g.shots_left.max(0)))
+                    .size(16.0)
+                    .color(ammo_col),
+            );
             ui.separator();
-            ui.label(RichText::new(format!("FPS: {:.0}", g.fps)).color(Color32::from_rgb(160, 255, 160)));
+            ui.label(
+                RichText::new(format!("FPS: {:.0}", g.fps)).color(Color32::from_rgb(160, 255, 160)),
+            );
             ui.small("Fare / WASD: nişan  •  SPACE: güçlü atış  •  Sol tık: hızlı  •  R: tekrar");
         });
 
@@ -798,7 +848,11 @@ fn ui(_world: &mut World, g: &mut Game, ctx: &egui::Context) {
             .anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -40.0))
             .frame(egui::Frame::window(&ctx.global_style()).fill(Color32::from_black_alpha(210)))
             .show(ctx, |ui| {
-                ui.label(RichText::new("GÜÇ").strong().color(Color32::from_rgb(255, 200, 80)));
+                ui.label(
+                    RichText::new("GÜÇ")
+                        .strong()
+                        .color(Color32::from_rgb(255, 200, 80)),
+                );
                 ui.add(
                     egui::ProgressBar::new(g.charge)
                         .desired_width(260.0)
@@ -814,7 +868,12 @@ fn ui(_world: &mut World, g: &mut Game, ctx: &egui::Context) {
         .fixed_pos(egui::pos2(c.x - 8.0, c.y - 14.0))
         .interactable(false)
         .show(ctx, |ui| {
-            ui.label(RichText::new("+").size(28.0).strong().color(Color32::from_rgb(255, 255, 255)));
+            ui.label(
+                RichText::new("+")
+                    .size(28.0)
+                    .strong()
+                    .color(Color32::from_rgb(255, 255, 255)),
+            );
         });
 
     // orta banner
@@ -842,7 +901,11 @@ fn ui(_world: &mut World, g: &mut Game, ctx: &egui::Context) {
             .show(ctx, |ui| {
                 ui.label(RichText::new(text).size(26.0).strong().color(col));
                 if g.phase == Phase::AllCleared || g.phase == Phase::Cleared {
-                    ui.label(RichText::new(format!("Toplam skor: {}", g.score)).size(18.0).color(Color32::WHITE));
+                    ui.label(
+                        RichText::new(format!("Toplam skor: {}", g.score))
+                            .size(18.0)
+                            .color(Color32::WHITE),
+                    );
                 }
             });
     }

@@ -33,7 +33,10 @@ impl Default for Limiter {
     /// A ceiling of about −1 dBFS (0.89) and a 100 ms release: room for the converter, and slow
     /// enough not to pump on a bass note.
     fn default() -> Self {
-        Self { ceiling: 0.89, release: 0.1 }
+        Self {
+            ceiling: 0.89,
+            release: 0.1,
+        }
     }
 }
 
@@ -41,9 +44,20 @@ impl Limiter {
     /// Any shape: the ceiling is clamped into `0.01..=1`, the release into `0.001..=5` seconds.
     #[must_use]
     pub fn new(ceiling: f32, release: f32) -> Self {
-        let c = if ceiling.is_nan() { 1.0 } else { ceiling.clamp(0.01, 1.0) };
-        let r = if release.is_nan() { 0.1 } else { release.clamp(0.001, 5.0) };
-        Self { ceiling: c, release: r }
+        let c = if ceiling.is_nan() {
+            1.0
+        } else {
+            ceiling.clamp(0.01, 1.0)
+        };
+        let r = if release.is_nan() {
+            0.1
+        } else {
+            release.clamp(0.001, 5.0)
+        };
+        Self {
+            ceiling: c,
+            release: r,
+        }
     }
 }
 
@@ -66,7 +80,10 @@ impl LimiterControl {
 
     /// Sets the shape, or `None` for off. Heard from the next frame.
     pub(crate) fn set(&self, limiter: Option<Limiter>) {
-        let l = limiter.unwrap_or(Limiter { ceiling: 0.0, release: 0.1 });
+        let l = limiter.unwrap_or(Limiter {
+            ceiling: 0.0,
+            release: 0.1,
+        });
         self.release.store(l.release.to_bits(), Ordering::Relaxed);
         self.ceiling.store(l.ceiling.to_bits(), Ordering::Relaxed);
     }
@@ -116,8 +133,9 @@ pub(crate) fn master_bus(
 }
 
 /// What the master bus hands the device: the sum, equalized, compressed and limited.
-pub(crate) type MasterOut =
-    LimiterStage<crate::compressor::CompressorStage<crate::equalizer::EqualizerStage<rodio::mixer::MixerSource>>>;
+pub(crate) type MasterOut = LimiterStage<
+    crate::compressor::CompressorStage<crate::equalizer::EqualizerStage<rodio::mixer::MixerSource>>,
+>;
 
 /// The most channels a frame is buffered for. A source with more passes through unlimited.
 const MAX_CHANNELS: usize = 16;
@@ -253,7 +271,11 @@ mod tests {
     fn run(samples: Vec<f32>, limiter: Option<Limiter>) -> (Vec<f32>, f32) {
         let control = LimiterControl::new();
         control.set(limiter);
-        let src = SamplesBuffer::new(NonZero::new(2).unwrap(), NonZero::new(RATE).unwrap(), samples);
+        let src = SamplesBuffer::new(
+            NonZero::new(2).unwrap(),
+            NonZero::new(RATE).unwrap(),
+            samples,
+        );
         let out: Vec<f32> = LimiterStage::new(src, control.clone()).collect();
         (out, control.take_min_gain())
     }
@@ -262,17 +284,33 @@ mod tests {
     fn eight_loud_voices_never_pass_the_ceiling_and_keep_their_balance() {
         let input = sines(8, 0.5, RATE as usize / 4);
         let raw_peak = input.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-        assert!(raw_peak > 3.9, "the unlimited sum peaks near 4.0, got {raw_peak}");
+        assert!(
+            raw_peak > 3.9,
+            "the unlimited sum peaks near 4.0, got {raw_peak}"
+        );
 
         let (out, min_gain) = run(input.clone(), Some(Limiter::default()));
-        assert_eq!(out.len(), input.len(), "the limiter must not drop or add samples");
+        assert_eq!(
+            out.len(),
+            input.len(),
+            "the limiter must not drop or add samples"
+        );
         let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-        assert!(peak <= 0.89 + 1e-6, "limited peak {peak} passed the ceiling");
+        assert!(
+            peak <= 0.89 + 1e-6,
+            "limited peak {peak} passed the ceiling"
+        );
         assert!(peak > 0.85, "the limiter turned it down too far: {peak}");
-        assert!(min_gain < 0.25, "the reported gain {min_gain} must show the reduction");
+        assert!(
+            min_gain < 0.25,
+            "the reported gain {min_gain} must show the reduction"
+        );
         // One gain per frame: right is still exactly half of left wherever left is non-zero.
         for f in out.chunks(2) {
-            assert!((f[1] - f[0] * 0.5).abs() <= 1e-6, "a frame's channels got different gains: {f:?}");
+            assert!(
+                (f[1] - f[0] * 0.5).abs() <= 1e-6,
+                "a frame's channels got different gains: {f:?}"
+            );
         }
     }
 
@@ -280,7 +318,10 @@ mod tests {
     fn under_the_ceiling_and_off_are_bit_exact() {
         let quiet = sines(1, 0.5, RATE as usize / 10);
         let (out, g) = run(quiet.clone(), Some(Limiter::default()));
-        assert_eq!(out, quiet, "a mix under the ceiling must come through untouched");
+        assert_eq!(
+            out, quiet,
+            "a mix under the ceiling must come through untouched"
+        );
         assert_eq!(g, 1.0);
 
         let loud = sines(8, 0.5, RATE as usize / 10);
@@ -302,7 +343,11 @@ mod tests {
         );
         // Nothing playing for a while: the bus keeps answering (with silence) rather than ending.
         for _ in 0..4800 {
-            assert_eq!(master.next(), Some(0.0), "an idle bus must not read as finished");
+            assert_eq!(
+                master.next(),
+                Some(0.0),
+                "an idle bus must not read as finished"
+            );
         }
         // Two sounds after the silence: what comes out is their plain sum, bit for bit.
         let a = sines(1, 0.3, 2000);
@@ -312,7 +357,11 @@ mod tests {
         let out: Vec<f32> = master.by_ref().take(a.len()).collect();
         let expected: Vec<f32> = a.iter().zip(&b).map(|(x, y)| 0.0 + x + y).collect();
         assert_eq!(out, expected);
-        assert_eq!(master.next(), Some(0.0), "and it is still alive after they finish");
+        assert_eq!(
+            master.next(),
+            Some(0.0),
+            "and it is still alive after they finish"
+        );
     }
 
     #[test]
@@ -326,13 +375,22 @@ mod tests {
         let (out, _) = run(input.clone(), Some(Limiter::new(0.89, 0.05)));
 
         let ratio = |range: std::ops::Range<usize>| {
-            let (a, b) = range.fold((0.0f32, 0.0f32), |(a, b), i| (a + out[i].abs(), b + input[i].abs()));
+            let (a, b) = range.fold((0.0f32, 0.0f32), |(a, b), i| {
+                (a + out[i].abs(), b + input[i].abs())
+            });
             a / b
         };
         // Just after the burst: still held down.
-        assert!(ratio(burst..burst + 960) < 0.6, "the release let go at once");
+        assert!(
+            ratio(burst..burst + 960) < 0.6,
+            "the release let go at once"
+        );
         // Half a second later (10 time constants): back to exactly the input.
         let late = burst + RATE as usize;
-        assert_eq!(out[late..late + 960], input[late..late + 960], "the gain never came back");
+        assert_eq!(
+            out[late..late + 960],
+            input[late..late + 960],
+            "the gain never came back"
+        );
     }
 }

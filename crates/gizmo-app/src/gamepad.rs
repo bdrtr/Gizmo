@@ -189,7 +189,9 @@ impl GamepadBackend {
             // f32 0..=1 → the u16 the driver speaks. Rounded rather than truncated so a request
             // of 1.0 reaches full scale instead of one short of it.
             let scale = |v: f32| (v.clamp(0.0, 1.0) * f32::from(u16::MAX)).round() as u16;
-            let ms = (request.duration_secs * 1000.0).round().clamp(0.0, 60_000.0) as u32;
+            let ms = (request.duration_secs * 1000.0)
+                .round()
+                .clamp(0.0, 60_000.0) as u32;
             let play_for = gilrs::ff::Ticks::from_ms(ms);
 
             let mut builder = gilrs::ff::EffectBuilder::new();
@@ -270,7 +272,9 @@ impl GamepadBackend {
                 EventType::ButtonReleased(button, _) => {
                     if let Some(ours) = translate_button(button) {
                         input.on_gamepad_button_released(pad, ours);
-                        Self::entry(&mut self.known, pad).held.retain(|b| *b != ours);
+                        Self::entry(&mut self.known, pad)
+                            .held
+                            .retain(|b| *b != ours);
                     }
                     sync_trigger_travel(gilrs, id, button, pad, &mut self.known, input);
                 }
@@ -501,6 +505,10 @@ mod tests {
             Some(GamepadAxis::RightTrigger)
         );
         assert_eq!(trigger_axis_of(Button::South), None);
-        assert_eq!(trigger_axis_of(Button::LeftTrigger), None, "that is a bumper");
+        assert_eq!(
+            trigger_axis_of(Button::LeftTrigger),
+            None,
+            "that is a bumper"
+        );
     }
 }

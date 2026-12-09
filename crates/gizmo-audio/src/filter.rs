@@ -34,7 +34,9 @@ pub(crate) struct MuffleControl {
 impl MuffleControl {
     /// A control that is not filtering anything.
     pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self { cutoff_hz: AtomicU32::new(0) })
+        Arc::new(Self {
+            cutoff_hz: AtomicU32::new(0),
+        })
     }
 
     /// Sets the cutoff in Hz, or `0` to bypass. Heard on the next buffer the device pulls — the
@@ -166,8 +168,8 @@ where
 
         let c = self.coefficients;
         let state = &mut self.channels[self.channel];
-        let y = c.b0 * sample + c.b1 * state.x1 + c.b2 * state.x2 - c.a1 * state.y1
-            - c.a2 * state.y2;
+        let y =
+            c.b0 * sample + c.b1 * state.x1 + c.b2 * state.x2 - c.a1 * state.y1 - c.a2 * state.y2;
         state.x2 = state.x1;
         state.x1 = sample;
         state.y2 = state.y1;
@@ -233,7 +235,11 @@ mod tests {
 
     impl Signal {
         fn new(samples: Vec<Sample>, rate: u32, channels: u16) -> Self {
-            Self { samples: samples.into_iter(), rate, channels }
+            Self {
+                samples: samples.into_iter(),
+                rate,
+                channels,
+            }
         }
     }
 
@@ -259,7 +265,8 @@ mod tests {
         }
         fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
             // Jump to the frame at `pos`.
-            let frame = (pos.as_secs_f64() * f64::from(self.rate)) as usize * usize::from(self.channels);
+            let frame =
+                (pos.as_secs_f64() * f64::from(self.rate)) as usize * usize::from(self.channels);
             let rest: Vec<Sample> = self.samples.as_slice().get(frame..).unwrap_or(&[]).to_vec();
             self.samples = rest.into_iter();
             Ok(())
@@ -273,15 +280,21 @@ mod tests {
         let control = MuffleControl::new();
         control.set_cutoff_hz(800);
         // Half a second of full-scale square wave, then half a second of silence.
-        let mut samples: Vec<Sample> = (0..RATE / 2).map(|i| if (i / 30) % 2 == 0 { 1.0 } else { -1.0 }).collect();
+        let mut samples: Vec<Sample> = (0..RATE / 2)
+            .map(|i| if (i / 30) % 2 == 0 { 1.0 } else { -1.0 })
+            .collect();
         samples.extend(std::iter::repeat_n(0.0, (RATE / 2) as usize));
         let mut m = Muffle::new(Signal::new(samples, RATE, 1), control);
         for _ in 0..1000 {
             m.next();
         }
-        m.try_seek(Duration::from_millis(600)).expect("the signal seeks");
+        m.try_seek(Duration::from_millis(600))
+            .expect("the signal seeks");
         let first = m.next().expect("samples after the seek");
-        assert_eq!(first, 0.0, "the filter rang on into the silence it seeked to: {first}");
+        assert_eq!(
+            first, 0.0,
+            "the filter rang on into the silence it seeked to: {first}"
+        );
     }
 
     const RATE: u32 = 48_000;
@@ -354,7 +367,10 @@ mod tests {
              through shared filter state"
         );
         let left_energy: f32 = out.iter().step_by(2).map(|s| s.abs()).sum();
-        assert!(left_energy > 0.0, "and the left channel must still be carrying something");
+        assert!(
+            left_energy > 0.0,
+            "and the left channel must still be carrying something"
+        );
     }
 
     /// Bypass has to be free and exact: `0` is the state a game is in for its whole run except
@@ -411,6 +427,9 @@ mod tests {
         control.set_cutoff_hz(0);
         let _bypassed: Vec<Sample> = muffle.by_ref().take(100).collect();
         assert!(muffle.tuned_for.is_none(), "bypass must drop the tuning");
-        assert!(muffle.channels.is_empty(), "and the per-channel memory with it");
+        assert!(
+            muffle.channels.is_empty(),
+            "and the per-channel memory with it"
+        );
     }
 }

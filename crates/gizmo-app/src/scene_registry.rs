@@ -52,7 +52,10 @@ pub fn full_scene_registry() -> SceneRegistry {
         reg_or_warn!(DirectionalLight, "DirectionalLight");
         reg_or_warn!(SpotLight, "SpotLight");
         reg_or_warn!(RectLight, "RectLight");
-        reg_or_warn!(gizmo_renderer::irradiance::IrradianceVolume, "IrradianceVolume");
+        reg_or_warn!(
+            gizmo_renderer::irradiance::IrradianceVolume,
+            "IrradianceVolume"
+        );
         // These three were addable in the editor and unsaveable: a user could put a particle
         // emitter, a terrain or a bone attachment on an entity, save, reopen, and find it gone —
         // silently, because a component the registry does not know is simply not written. All
@@ -85,7 +88,10 @@ pub fn full_scene_registry() -> SceneRegistry {
         // come back from it — `gizmo_renderer::gltf_model`). Without them an animated model reopened
         // in its bind pose and never moved.
         reg_or_warn!(gizmo_renderer::gltf_model::GltfModel, "GltfModel");
-        reg_or_warn!(gizmo_renderer::components::AnimationPlayer, "AnimationPlayer");
+        reg_or_warn!(
+            gizmo_renderer::components::AnimationPlayer,
+            "AnimationPlayer"
+        );
         // Drawn as one of a crowd, from its model's baked clips: the game's choice, kept.
         reg_or_warn!(gizmo_renderer::crowd::CrowdAnimation, "CrowdAnimation");
         // A model's clips as the editor's timeline left them, played instead of the file's.
@@ -96,11 +102,20 @@ pub fn full_scene_registry() -> SceneRegistry {
         // What is seen, saved (scene fidelity, 2026-11-14): `gizmo-studio/tests/scene_fidelity.rs`
         // holds every component to this list or to a reason it is not on it.
         reg_or_warn!(gizmo_core::component::IsHidden, "IsHidden");
-        reg_or_warn!(gizmo_renderer::components::ReflectionProbe, "ReflectionProbe");
-        reg_or_warn!(gizmo_renderer::components::PlanarReflection, "PlanarReflection");
+        reg_or_warn!(
+            gizmo_renderer::components::ReflectionProbe,
+            "ReflectionProbe"
+        );
+        reg_or_warn!(
+            gizmo_renderer::components::PlanarReflection,
+            "PlanarReflection"
+        );
         reg_or_warn!(gizmo_renderer::components::Occluder, "Occluder");
         // A static mesh's lightmap size; the map it bakes into is the material's (`MaterialMaps`).
-        reg_or_warn!(gizmo_renderer::components::LightmapReceiver, "LightmapReceiver");
+        reg_or_warn!(
+            gizmo_renderer::components::LightmapReceiver,
+            "LightmapReceiver"
+        );
         reg_or_warn!(gizmo_renderer::components::Wireframe, "Wireframe");
         reg_or_warn!(gizmo_renderer::components::WireframeColor, "WireframeColor");
         reg_or_warn!(gizmo_renderer::components::NoWireframe, "NoWireframe");
@@ -108,9 +123,15 @@ pub fn full_scene_registry() -> SceneRegistry {
         reg_or_warn!(gizmo_renderer::components::ColorTween, "ColorTween");
         // A state machine's graph, state, playhead and blend — its clips are the model's, given
         // back by `resolve_gltf_models`.
-        reg_or_warn!(gizmo_renderer::components::AnimationStateMachine, "AnimationStateMachine");
+        reg_or_warn!(
+            gizmo_renderer::components::AnimationStateMachine,
+            "AnimationStateMachine"
+        );
         // The layers over either: their clips, masks, playheads and fades.
-        reg_or_warn!(gizmo_renderer::components::AnimationLayers, "AnimationLayers");
+        reg_or_warn!(
+            gizmo_renderer::components::AnimationLayers,
+            "AnimationLayers"
+        );
         // Which joint's travel moves the entity, and whether the engine moves it (the delta is a frame's).
         reg_or_warn!(gizmo_renderer::components::RootMotion, "RootMotion");
         // The limbs the engine bends: each chain's tip bone by name, its target and pole as world
@@ -123,24 +144,39 @@ pub fn full_scene_registry() -> SceneRegistry {
         // The scene's fluid (its dials, its box, how much of it) and what stands in it — both
         // handed to the GPU solver by the frame preparation (`gizmo::systems::render::fluid`).
         #[cfg(feature = "physics")]
-        reg_or_warn!(gizmo_physics_core::components::FluidSimulation, "FluidSimulation");
-        reg_or_warn!(gizmo_renderer::components::FluidInteractor, "FluidInteractor");
+        reg_or_warn!(
+            gizmo_physics_core::components::FluidSimulation,
+            "FluidSimulation"
+        );
+        reg_or_warn!(
+            gizmo_renderer::components::FluidInteractor,
+            "FluidInteractor"
+        );
         // And the water itself, read from the GPU as it is saved.
         reg_or_warn!(gizmo_renderer::gpu_fluid::FluidState, "FluidState");
-        reg_or_warn!(gizmo_renderer::components::SpriteAnimation, "SpriteAnimation");
+        reg_or_warn!(
+            gizmo_renderer::components::SpriteAnimation,
+            "SpriteAnimation"
+        );
         // Saved in its faces by name (`text_sync`): "default", a path, or a name a game loads it under.
         reg_or_warn!(gizmo_renderer::components::Text, "Text");
         // Saved in their images by name and sampling (`sprite_sync`).
         reg_or_warn!(gizmo_renderer::components::Sprite, "Sprite");
         reg_or_warn!(gizmo_renderer::components::Tilemap, "Tilemap");
         // The shapes that shade lit sprites.
-        reg_or_warn!(gizmo_renderer::components::LightOccluder2D, "LightOccluder2D");
+        reg_or_warn!(
+            gizmo_renderer::components::LightOccluder2D,
+            "LightOccluder2D"
+        );
         // A decal owns a GPU bind group; what travels is its description (`sync_decals`).
         reg_or_warn!(gizmo_renderer::components::DecalDesc, "DecalDesc");
         // A LOD group owns GPU meshes; what travels is its description (`sync_lod_groups`).
         reg_or_warn!(gizmo_renderer::components::LodGroupDesc, "LodGroupDesc");
         // A camera drawing into a texture: its size, the texture made again (`sync_camera_targets`).
-        reg_or_warn!(gizmo_renderer::components::CameraTargetDesc, "CameraTargetDesc");
+        reg_or_warn!(
+            gizmo_renderer::components::CameraTargetDesc,
+            "CameraTargetDesc"
+        );
     }
 
     // A transform eased to a target, where it had got to; a clip of keyed transforms and fields and
@@ -149,7 +185,9 @@ pub fn full_scene_registry() -> SceneRegistry {
     if let Err(e) = reg.register_serializable::<gizmo_animation::tween::Tween>("Tween") {
         tracing::warn!(error = ?e, "[Scene] Tween registration failed");
     }
-    if let Err(e) = reg.register_serializable::<gizmo_animation::player::AnimationPlayer>("KeyedAnimationPlayer") {
+    if let Err(e) = reg
+        .register_serializable::<gizmo_animation::player::AnimationPlayer>("KeyedAnimationPlayer")
+    {
         tracing::warn!(error = ?e, "[Scene] KeyedAnimationPlayer registration failed");
     }
     // A game timer, wherever it is ticking.
@@ -159,22 +197,36 @@ pub fn full_scene_registry() -> SceneRegistry {
     // Vehicles and drowning, the dynamics layer's.
     #[cfg(feature = "physics")]
     {
-        if let Err(e) = reg.register_serializable::<gizmo_physics_dynamics::vehicle::VehicleController>("VehicleController") {
+        if let Err(e) = reg
+            .register_serializable::<gizmo_physics_dynamics::vehicle::VehicleController>(
+                "VehicleController",
+            )
+        {
             tracing::warn!(error = ?e, "[Scene] VehicleController registration failed");
         }
-        if let Err(e) = reg.register_serializable::<gizmo_physics_dynamics::vehicle::WheelVisual>("WheelVisual") {
+        if let Err(e) =
+            reg.register_serializable::<gizmo_physics_dynamics::vehicle::WheelVisual>("WheelVisual")
+        {
             tracing::warn!(error = ?e, "[Scene] WheelVisual registration failed");
         }
-        if let Err(e) = reg.register_serializable::<gizmo_physics_dynamics::boat::BoatController>("BoatController") {
+        if let Err(e) = reg
+            .register_serializable::<gizmo_physics_dynamics::boat::BoatController>("BoatController")
+        {
             tracing::warn!(error = ?e, "[Scene] BoatController registration failed");
         }
-        if let Err(e) = reg.register_serializable::<gizmo_physics_dynamics::afloat::Afloat>("Afloat") {
+        if let Err(e) =
+            reg.register_serializable::<gizmo_physics_dynamics::afloat::Afloat>("Afloat")
+        {
             tracing::warn!(error = ?e, "[Scene] Afloat registration failed");
         }
-        if let Err(e) = reg.register_serializable::<gizmo_physics_dynamics::afloat::Sinking>("Sinking") {
+        if let Err(e) =
+            reg.register_serializable::<gizmo_physics_dynamics::afloat::Sinking>("Sinking")
+        {
             tracing::warn!(error = ?e, "[Scene] Sinking registration failed");
         }
-        if let Err(e) = reg.register_serializable::<gizmo_physics_dynamics::oxygen::Oxygen>("Oxygen") {
+        if let Err(e) =
+            reg.register_serializable::<gizmo_physics_dynamics::oxygen::Oxygen>("Oxygen")
+        {
             tracing::warn!(error = ?e, "[Scene] Oxygen registration failed");
         }
     }
@@ -220,7 +272,10 @@ pub fn scene_registry_for_world(world: &gizmo_core::World) -> SceneRegistry {
         // menu alone (studio registers `Material` that way), and each of those would make every
         // save warn once per entity and count the component as dropped.
         let added = reg.extend_serializable_from(&game);
-        tracing::debug!(added, "[Scene] game components merged into the scene registry");
+        tracing::debug!(
+            added,
+            "[Scene] game components merged into the scene registry"
+        );
     }
     reg
 }
@@ -260,7 +315,8 @@ mod tests {
             "the engine-only registry wrote a component it was never told about?"
         );
 
-        gizmo_scene::scene::SceneData::save(&world, path, &scene_registry_for_world(&world)).unwrap();
+        gizmo_scene::scene::SceneData::save(&world, path, &scene_registry_for_world(&world))
+            .unwrap();
         let mut loaded = gizmo_core::World::new();
         let mut game = gizmo_core::ComponentRegistry::new();
         game.register_editable::<Health>("Health").unwrap();
@@ -290,7 +346,9 @@ mod tests {
         let multiply = graph.add(NodeKind::Multiply, [200.0, 60.0]);
         graph.connect(noise, 0, multiply, 0).unwrap();
         graph.connect(color, 0, multiply, 1).unwrap();
-        graph.connect(multiply, 0, graph.output().unwrap(), 0).unwrap();
+        graph
+            .connect(multiply, 0, graph.output().unwrap(), 0)
+            .unwrap();
 
         let mut world = gizmo_core::World::new();
         let e = world.spawn();
@@ -299,8 +357,13 @@ mod tests {
         gizmo_scene::scene::SceneData::save(&world, path, &full_scene_registry()).unwrap();
 
         let mut loaded = gizmo_core::World::new();
-        gizmo_scene::scene::SceneData::load_into(path, &mut loaded, &full_scene_registry()).unwrap();
-        let graphs: Vec<ShaderGraph> = loaded.query::<&SurfaceGraph>().iter().map(|g| g.graph.clone()).collect();
+        gizmo_scene::scene::SceneData::load_into(path, &mut loaded, &full_scene_registry())
+            .unwrap();
+        let graphs: Vec<ShaderGraph> = loaded
+            .query::<&SurfaceGraph>()
+            .iter()
+            .map(|g| g.graph.clone())
+            .collect();
         assert_eq!(graphs, vec![graph]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -313,7 +376,13 @@ mod tests {
     #[cfg(feature = "render")]
     fn lights_and_cameras_are_registered() {
         let reg = full_scene_registry();
-        for name in ["Camera", "PointLight", "DirectionalLight", "SpotLight", "RectLight"] {
+        for name in [
+            "Camera",
+            "PointLight",
+            "DirectionalLight",
+            "SpotLight",
+            "RectLight",
+        ] {
             assert!(
                 reg.contains_name(name),
                 "{name} must round-trip; a scene that loses its lights is not a scene"

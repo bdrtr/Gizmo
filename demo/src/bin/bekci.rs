@@ -100,7 +100,10 @@ fn build_scene(world: &mut World, oto: Option<&str>) {
             script(MUCEVHER, &[]),
         ));
     }
-    let props: Vec<(&str, ScriptValue)> = oto.map(|o| ("oto", ScriptValue::Text(o.into()))).into_iter().collect();
+    let props: Vec<(&str, ScriptValue)> = oto
+        .map(|o| ("oto", ScriptValue::Text(o.into())))
+        .into_iter()
+        .collect();
     world.spawn_bundle((
         EntityName::new("hirsiz"),
         Transform::new(Vec3::new(0.0, 0.4, -8.0)).with_scale(Vec3::splat(0.4)),
@@ -117,15 +120,21 @@ fn build_scene(world: &mut World, oto: Option<&str>) {
 
 fn report(r: PlayReport<'_>) {
     match r {
-        PlayReport::ScriptError { error } | PlayReport::EntityScriptError { error, .. } => eprintln!("bekci: betik hatası: {error}"),
+        PlayReport::ScriptError { error } | PlayReport::EntityScriptError { error, .. } => {
+            eprintln!("bekci: betik hatası: {error}")
+        }
         PlayReport::ScriptBroke { path, error } => eprintln!("bekci: {path} yüklenemedi: {error}"),
-        PlayReport::ScriptLog { level, message } if level != "info" => eprintln!("bekci: {message}"),
+        PlayReport::ScriptLog { level, message } if level != "info" => {
+            eprintln!("bekci: {message}")
+        }
         _ => {}
     }
 }
 
 fn global(world: &mut World, path: &str, name: &str) -> Option<ScriptValue> {
-    world.get_resource_mut::<ScriptEngine>().and_then(|mut e| e.get_global(path, name))
+    world
+        .get_resource_mut::<ScriptEngine>()
+        .and_then(|mut e| e.get_global(path, name))
 }
 
 fn text(world: &mut World, path: &str, name: &str) -> String {
@@ -143,7 +152,12 @@ fn number(world: &mut World, path: &str, name: &str) -> f64 {
 }
 
 fn named(world: &World, name: &str) -> Vec<Entity> {
-    world.query::<(Entity, &EntityName)>().iter().filter(|(_, n)| n.0 == name).map(|(e, _)| e).collect()
+    world
+        .query::<(Entity, &EntityName)>()
+        .iter()
+        .filter(|(_, n)| n.0 == name)
+        .map(|(e, _)| e)
+        .collect()
 }
 
 /// Sahne kurulur, dosyaya yazılır ve boş bir dünyaya oradan yüklenir — dışa aktarılan oyunun yolu.
@@ -155,7 +169,9 @@ fn world_from_scene_file(oto: &str) -> World {
     let path = file.to_string_lossy().to_string();
     gizmo::scene::SceneData::save(&source, &path, &registry).expect("sahne yazılamadı");
     let mut world = World::new();
-    world.insert_resource(gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
+    world.insert_resource(
+        gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)),
+    );
     world.insert_resource(ScriptEngine::new().expect("Lua başlatılamadı"));
     gizmo::scene::SceneData::load_into(&path, &mut world, &registry).expect("sahne okunamadı");
     let _ = std::fs::remove_file(&file);
@@ -177,7 +193,9 @@ struct Outcome {
 
 fn play(oto: &str, fps: f32) -> Outcome {
     let mut world = world_from_scene_file(oto);
-    let guards: Vec<Entity> = (1..=GUARDS.len()).map(|i| named(&world, &format!("bekci{i}"))[0]).collect();
+    let guards: Vec<Entity> = (1..=GUARDS.len())
+        .map(|i| named(&world, &format!("bekci{i}"))[0])
+        .collect();
     let mut off_lane = vec![0.0f32; guards.len()];
     let mut travelled = vec![0.0f64; guards.len()];
     let mut last_x: Vec<f32> = vec![-GUARD_END as f32; guards.len()];
@@ -188,7 +206,11 @@ fn play(oto: &str, fps: f32) -> Outcome {
         loop_.step(&mut world, 1.0 / fps, &input, &mut report);
         frames += 1;
         for (i, g) in guards.iter().enumerate() {
-            let p = world.query::<&Transform>().get(*g).map(|t| t.position).expect("bekçinin Transform'u");
+            let p = world
+                .query::<&Transform>()
+                .get(*g)
+                .map(|t| t.position)
+                .expect("bekçinin Transform'u");
             let z = GUARDS[i].0;
             let past_end = (p.x.abs() - GUARD_END as f32).max(0.0);
             off_lane[i] = off_lane[i].max((p.z - z).abs()).max(past_end);
@@ -207,7 +229,10 @@ fn play(oto: &str, fps: f32) -> Outcome {
         gems: number(&mut world, MUCEVHER, "toplanan"),
         gems_left: named(&world, "mucevher").len(),
         inits: number(&mut world, BEKCI, "bekciler"),
-        guards: off_lane.into_iter().zip(travelled.into_iter().map(|d| d / seconds as f64)).collect(),
+        guards: off_lane
+            .into_iter()
+            .zip(travelled.into_iter().map(|d| d / seconds as f64))
+            .collect(),
         waited: number(&mut world, HIRSIZ, "bekleme"),
         seconds,
     }
@@ -220,9 +245,19 @@ fn self_test() -> bool {
     for fps in [30.0, 60.0, 144.0] {
         let o = play("dikkatli", fps);
         // Her bekçi kendi hızıyla, yüzde birden yakın: üçünün `props`'u ayrı ve ayrı okunuyor.
-        let paced = o.guards.iter().zip(GUARDS).all(|((_, measured), (_, speed))| (measured / speed - 1.0).abs() < 0.01);
+        let paced = o
+            .guards
+            .iter()
+            .zip(GUARDS)
+            .all(|((_, measured), (_, speed))| (measured / speed - 1.0).abs() < 0.01);
         let on_lane = o.guards.iter().all(|(off, _)| *off < 1e-3);
-        let good = o.state == "kazandi" && o.gems == GEMS.len() as f64 && o.gems_left == 0 && o.inits == GUARDS.len() as f64 && paced && on_lane && o.waited > 0.0;
+        let good = o.state == "kazandi"
+            && o.gems == GEMS.len() as f64
+            && o.gems_left == 0
+            && o.inits == GUARDS.len() as f64
+            && paced
+            && on_lane
+            && o.waited > 0.0;
         ok &= good;
         lines.push(format!(
             "dikkatli {fps:.0} fps: {} ({:.0} s, {:.1} s bekledi), {} mücevher, sahnede {} kaldı, {} on_init, bekçi hızları {:?}, hattan sapma {:.1e}",
@@ -239,8 +274,15 @@ fn self_test() -> bool {
     let careless = play("dalgin", 60.0);
     let caught = careless.state == "yakalandi";
     ok &= caught;
-    lines.push(format!("dalgın 60 fps: {} ({:.0} s)", careless.state, careless.seconds));
-    println!("bekci --test: {} → {}", lines.join("; "), if ok { "tamam" } else { "BAŞARISIZ" });
+    lines.push(format!(
+        "dalgın 60 fps: {} ({:.0} s)",
+        careless.state, careless.seconds
+    ));
+    println!(
+        "bekci --test: {} → {}",
+        lines.join("; "),
+        if ok { "tamam" } else { "BAŞARISIZ" }
+    );
     ok
 }
 
@@ -257,7 +299,8 @@ fn main() {
         .with_simple_scene(|scene, _state| {
             let font = load_font(scene.renderer);
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.0)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.0)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.97, 0.92), 2.5, LightRole::Sun),
             ));
@@ -270,10 +313,23 @@ fn main() {
             });
             let oto = std::env::var_os("BEKCI_OTO").map(|_| "dikkatli");
             build_scene(scene.world, oto);
-            scene.world.insert_resource(gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
-            scene.world.insert_resource(ScriptEngine::new().expect("Lua başlatılamadı"));
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-            scene.world.insert_resource(Game { play: PlayLoop::new(), hud });
+            scene.world.insert_resource(
+                gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)),
+            );
+            scene
+                .world
+                .insert_resource(ScriptEngine::new().expect("Lua başlatılamadı"));
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
+            scene.world.insert_resource(Game {
+                play: PlayLoop::new(),
+                hud,
+            });
         })
         .replace_update(update)
         .run()
@@ -281,7 +337,9 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     game.play.step(world, dt, input, &mut report);
     let line = format!(
         "Mücevher {} / {}   {}",

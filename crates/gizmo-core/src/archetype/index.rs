@@ -1,6 +1,6 @@
-use crate::component_key::ComponentKey;
 use super::{Archetype, EntityLocation};
 use crate::archetype::ComponentInfo;
+use crate::component_key::ComponentKey;
 use std::any::TypeId;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -98,7 +98,11 @@ impl ArchetypeIndex {
                 // Every key reaching an archetype was registered first — by its type's insert or by
                 // `World::register_component` — and an info made up here would be a column of the
                 // wrong size.
-                infos.push(*component_infos.get(&t).expect("a component is registered before it is stored"));
+                infos.push(
+                    *component_infos
+                        .get(&t)
+                        .expect("a component is registered before it is stored"),
+                );
             }
             let id = self.push_archetype(&infos);
             self.set_to_id.insert(new_types, id);
@@ -141,7 +145,11 @@ impl ArchetypeIndex {
                 // Every key reaching an archetype was registered first — by its type's insert or by
                 // `World::register_component` — and an info made up here would be a column of the
                 // wrong size.
-                infos.push(*component_infos.get(&t).expect("a component is registered before it is stored"));
+                infos.push(
+                    *component_infos
+                        .get(&t)
+                        .expect("a component is registered before it is stored"),
+                );
             }
             let id = self.push_archetype(&infos);
             self.set_to_id.insert(new_types, id);
@@ -157,13 +165,25 @@ impl ArchetypeIndex {
     /// Empties the match cache: an archetype was created or removed, or the indices moved.
     fn forget_matches(&mut self) {
         // (`&mut`: no query can be reading it; a poisoned lock only means a panic elsewhere mid-insert)
-        self.query_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        self.query_cache
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
     }
 
     /// The indices of the archetypes `predicate` — query type `query_type_id`'s `matches_archetype` — takes,
     /// in order: from the cache, or worked out once and cached. A read lock and a hash look-up per call.
-    pub(crate) fn matching_archetypes(&self, query_type_id: TypeId, predicate: fn(&Archetype) -> bool) -> Arc<[usize]> {
-        let cached = self.query_cache.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(&query_type_id).cloned();
+    pub(crate) fn matching_archetypes(
+        &self,
+        query_type_id: TypeId,
+        predicate: fn(&Archetype) -> bool,
+    ) -> Arc<[usize]> {
+        let cached = self
+            .query_cache
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&query_type_id)
+            .cloned();
         let matching = cached.unwrap_or_else(|| {
             let fresh: Arc<[usize]> = self.matching_archetypes_uncached(predicate).into();
             // (two threads may both miss and both work it out: the same answer, whichever lands)
@@ -193,7 +213,12 @@ impl ArchetypeIndex {
 
     /// [`matching_archetypes`](Self::matching_archetypes) worked out: every archetype, one predicate each.
     fn matching_archetypes_uncached(&self, predicate: fn(&Archetype) -> bool) -> Vec<usize> {
-        self.archetypes.iter().enumerate().filter(|(_, arch)| predicate(arch)).map(|(idx, _)| idx).collect()
+        self.archetypes
+            .iter()
+            .enumerate()
+            .filter(|(_, arch)| predicate(arch))
+            .map(|(idx, _)| idx)
+            .collect()
     }
 
     /// Total archetype count
@@ -304,7 +329,10 @@ impl ArchetypeIndex {
         // Map'leri küçült
         self.set_to_id.shrink_to_fit();
         self.entity_archetype.shrink_to_fit();
-        self.query_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).shrink_to_fit();
+        self.query_cache
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .shrink_to_fit();
 
         removed_count
     }

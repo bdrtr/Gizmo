@@ -34,10 +34,10 @@
 use gizmo_core::Entity;
 use gizmo_core::World;
 
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 /// One entity's captured state: its name plus every registry-known component, each already
 /// serialized to a RON string.
@@ -208,7 +208,8 @@ impl SceneSnapshot {
                 };
                 if let Some(reg) = registry.get_registration(type_id) {
                     if let Some(ptr) = world.get_component_ptr(entity, type_id) {
-                        match crate::serde_bridge::serialize_component(registry, reg, type_id, ptr) {
+                        match crate::serde_bridge::serialize_component(registry, reg, type_id, ptr)
+                        {
                             Some(string_repr) => {
                                 component_count += 1;
                                 components.insert(reg.name.clone(), string_repr);
@@ -330,7 +331,7 @@ impl SceneSnapshot {
                 ) {
                     continue;
                 }
-                
+
                 if !snap_ids.contains(&id.id()) {
                     to_despawn.push(*ent);
                 }
@@ -376,8 +377,11 @@ impl SceneSnapshot {
 
         // References read back as what they name now: an entity still alive is itself, one this
         // restore had to spawn again is its new entity (its id may differ).
-        let mut now: std::collections::HashMap<u32, gizmo_core::entity::Entity> =
-            world.iter_alive_entities().into_iter().map(|e| (e.id(), e)).collect();
+        let mut now: std::collections::HashMap<u32, gizmo_core::entity::Entity> = world
+            .iter_alive_entities()
+            .into_iter()
+            .map(|e| (e.id(), e))
+            .collect();
         now.extend(targets.iter().map(|(snap, ent)| (snap.entity_id, *ent)));
         let _references = gizmo_core::entity::references::loading(&now);
         for (snap_entity, ent) in targets {
@@ -521,7 +525,10 @@ mod tests {
         let snapshot = SceneSnapshot::capture(&world, &registry, &protected);
         let first = snapshot.age();
         let second = snapshot.age();
-        assert!(second >= first, "age must not run backwards: {second:?} < {first:?}");
+        assert!(
+            second >= first,
+            "age must not run backwards: {second:?} < {first:?}"
+        );
         // Sanity bound: a snapshot taken microseconds ago is not hours old — catches a
         // timestamp that was never set from the clock at all (e.g. a `Default`).
         assert!(
@@ -596,7 +603,11 @@ mod tests {
 
         let ent = world.spawn();
         assert_eq!(ent.id(), burned_id, "ön koşul: id yeniden kullanılmalı");
-        assert_ne!(ent.generation(), 0, "ön koşul: recycled entity generation ≥ 1");
+        assert_ne!(
+            ent.generation(),
+            0,
+            "ön koşul: recycled entity generation ≥ 1"
+        );
         world.add_component(ent, gizmo_core::EntityName::new("Recycled"));
         world.add_component(
             ent,
@@ -627,7 +638,11 @@ mod tests {
         protected.insert(keep);
 
         let snapshot = SceneSnapshot::capture(&world, &registry, &protected);
-        assert_eq!(snapshot.entity_count(), 1, "only the unprotected entity is captured");
+        assert_eq!(
+            snapshot.entity_count(),
+            1,
+            "only the unprotected entity is captured"
+        );
         assert_eq!(snapshot.entities[0].name.as_deref(), Some("Cube"));
     }
 
@@ -647,8 +662,16 @@ mod tests {
         world.add_component(real, gizmo_core::EntityName::new("Enemy"));
 
         let snapshot = SceneSnapshot::capture(&world, &registry, &protected);
-        let names: Vec<_> = snapshot.entities.iter().filter_map(|e| e.name.clone()).collect();
-        assert_eq!(names, vec!["Enemy".to_string()], "only the real entity is snapshotted");
+        let names: Vec<_> = snapshot
+            .entities
+            .iter()
+            .filter_map(|e| e.name.clone())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["Enemy".to_string()],
+            "only the real entity is snapshotted"
+        );
     }
 
     // The full Play→Stop contract: `restore` must (a) DESPAWN entities spawned during play
@@ -674,8 +697,14 @@ mod tests {
 
         // Stop: restore must remove the play-time bullet, keep Original.
         let result = snapshot.restore(&mut world, &registry, &protected);
-        assert_eq!(result.despawned, 1, "the play-time bullet must be despawned");
-        assert_eq!(result.restored, 1, "the one snapshot entity must be restored");
+        assert_eq!(
+            result.despawned, 1,
+            "the play-time bullet must be despawned"
+        );
+        assert_eq!(
+            result.restored, 1,
+            "the one snapshot entity must be restored"
+        );
 
         let names = world.query::<&gizmo_core::EntityName>();
         let alive_names: Vec<_> = world
@@ -684,7 +713,10 @@ mod tests {
             .filter_map(|e| names.get(e).map(|n| n.0.clone()))
             .collect();
         assert!(alive_names.contains(&"Original".to_string()));
-        assert!(!alive_names.contains(&"Bullet".to_string()), "bullet must be gone after Stop");
+        assert!(
+            !alive_names.contains(&"Bullet".to_string()),
+            "bullet must be gone after Stop"
+        );
     }
 
     // Restore must reinstate component VALUES, not just names — the whole point of the
@@ -734,7 +766,10 @@ mod tests {
         };
         let s = result.to_string();
         assert!(s.contains("2 entity silindi"), "despawn count missing: {s}");
-        assert!(s.contains("3 entity geri yüklendi"), "restore count missing: {s}");
+        assert!(
+            s.contains("3 entity geri yüklendi"),
+            "restore count missing: {s}"
+        );
         // 5 ms → "5.00ms" (secs_f64 * 1000, {:.2}).
         assert!(s.contains("5.00ms"), "duration ms formatting wrong: {s}");
     }

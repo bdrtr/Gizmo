@@ -11,10 +11,10 @@
 //! component, so it takes part in the engine's *same-platform* replay and rollback
 //! bit-equality guarantee. Cross-platform bit-exactness is out of scope.
 
-use gizmo_math::{Mat3, Quat, Vec3};
-use serde::{Deserialize, Serialize};
 #[cfg(feature = "reflect")]
 use bevy_reflect::Reflect;
+use gizmo_math::{Mat3, Quat, Vec3};
+use serde::{Deserialize, Serialize};
 
 use super::Velocity;
 use gizmo_physics_core::{Collider, ColliderShape};
@@ -28,7 +28,7 @@ use gizmo_physics_core::{Collider, ColliderShape};
 pub enum BodyType {
     /// Fully simulated: gravity, the force/torque accumulators, damping and contact
     /// impulses all apply, and the body is a sleep candidate.
-    Dynamic,   // Fully simulated
+    Dynamic, // Fully simulated
     /// Driven by user code, never by the solver. Velocity integration is skipped
     /// entirely (no gravity, no accumulated forces, no damping), but position
     /// integration still advances the transform from whatever [`Velocity`] you write,
@@ -39,7 +39,7 @@ pub enum BodyType {
     /// static body's [`Velocity`] has no effect. Moving one means writing its
     /// `Transform` yourself. [`RigidBody::new_static`] additionally parks it as
     /// sleeping with all six axes locked.
-    Static,    // Never moves
+    Static, // Never moves
 }
 
 /// Mass properties and motion policy of one simulated body.
@@ -671,7 +671,9 @@ impl RigidBody {
         if self.is_dynamic() {
             self.inv_mass()
         } else if self.is_kinematic() {
-            self.contact_mass.filter(|m| *m > 0.0 && m.is_finite()).map_or(0.0, |m| 1.0 / m)
+            self.contact_mass
+                .filter(|m| *m > 0.0 && m.is_finite())
+                .map_or(0.0, |m| 1.0 / m)
         } else {
             0.0
         }
@@ -1085,7 +1087,10 @@ mod tests {
         assert_eq!(rb.drag_coefficient, 0.5);
         assert_eq!(rb.drag_area, 1.2);
         // Clamp: negatif damping 0'a.
-        assert_eq!(RigidBody::default().with_damping(-1.0, -2.0).linear_damping, 0.0);
+        assert_eq!(
+            RigidBody::default().with_damping(-1.0, -2.0).linear_damping,
+            0.0
+        );
     }
 
     /// A ConvexHull's inertia must be derived from its AABB (it used to be a fixed 1×1×1, so
@@ -1163,7 +1168,10 @@ mod tests {
             rb.local_inertia.x,
             expected_i_xz
         );
-        assert_eq!(rb.local_inertia.x, rb.local_inertia.z, "i_xz simetrik olmalı");
+        assert_eq!(
+            rb.local_inertia.x, rb.local_inertia.z,
+            "i_xz simetrik olmalı"
+        );
 
         // Spin ekseni (i_y) değişmemeli.
         let expected_i_y = m_cyl * (r * r) / 2.0 + m_sph * 2.0 * (r * r) / 5.0;

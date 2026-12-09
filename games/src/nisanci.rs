@@ -47,7 +47,9 @@ use gizmo::renderer::components::{ParticleEmitter, Text, TextAlign, TextAnchor};
 use gizmo::renderer::screen_fade::ScreenFade;
 use gizmo::renderer::text::FontId;
 use gizmo::simple::{HeadlessFrames, SimpleAppExt, SimpleSceneState};
-use gizmo::ui::{BackgroundColor, NodeBundle, PositionType, Style, UiPlugin, UiRect, Val, VirtualStick};
+use gizmo::ui::{
+    BackgroundColor, NodeBundle, PositionType, Style, UiPlugin, UiRect, Val, VirtualStick,
+};
 
 /// Arenanın yarı genişliği/derinliği.
 const ARENA: f32 = 12.0;
@@ -104,7 +106,6 @@ struct Game {
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 /// `sound` kapalıyken ses aygıtı açılmaz.
 fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
-
     world.spawn_bundle((
         Transform::new(Vec3::new(0.0, -0.1, 0.0)).with_scale(Vec3::new(ARENA, 0.1, ARENA)),
         GlobalTransform::default(),
@@ -113,29 +114,28 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
         MeshRenderer::new(),
     ));
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.1)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-1.1)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.95, 0.9), 3.0, LightRole::Sun),
     ));
-    let player = world
-        .spawn_bundle((
-            Transform::new(Vec3::new(0.0, 0.4, 0.0)).with_scale(Vec3::splat(0.4)),
-            GlobalTransform::default(),
-            MeshSource("standard_cube".into()),
-            MaterialDesc::new().with_unlit(Vec4::new(0.3, 0.8, 1.0, 1.0)).with_emissive(Vec3::new(0.2, 0.6, 1.0)),
-            MeshRenderer::new(),
-            Player,
-        ))
-        ;
-    let camera = world
-        .spawn_bundle(CameraBundle {
-            position: Vec3::new(0.0, CAMERA_HEIGHT, CAMERA_BACK),
-            yaw: -std::f32::consts::FRAC_PI_2,
-            pitch: CAMERA_PITCH,
-            primary: true,
-            ..Default::default()
-        })
-        ;
+    let player = world.spawn_bundle((
+        Transform::new(Vec3::new(0.0, 0.4, 0.0)).with_scale(Vec3::splat(0.4)),
+        GlobalTransform::default(),
+        MeshSource("standard_cube".into()),
+        MaterialDesc::new()
+            .with_unlit(Vec4::new(0.3, 0.8, 1.0, 1.0))
+            .with_emissive(Vec3::new(0.2, 0.6, 1.0)),
+        MeshRenderer::new(),
+        Player,
+    ));
+    let camera = world.spawn_bundle(CameraBundle {
+        position: Vec3::new(0.0, CAMERA_HEIGHT, CAMERA_BACK),
+        yaw: -std::f32::consts::FRAC_PI_2,
+        pitch: CAMERA_PITCH,
+        primary: true,
+        ..Default::default()
+    });
     let mut shake = CameraShake::default();
     shake.max_offset = 0.25;
     shake.max_angle = 0.0;
@@ -145,19 +145,42 @@ fn setup(world: &mut World, font: FontId, sound: bool) -> Game {
     }
     world.insert_resource(ScreenFade::default());
 
-    let hud = world
-        .spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),))
-        ;
-    let banner = world
-        .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.4), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.4), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
 
     if let Some(mut audio) = sound.then(AudioManager::new).and_then(Result::ok) {
-        audio.load_sound_bytes("ates", Blip::new(Wave::Square, 900.0, 0.04).with_slide(500.0).with_volume(0.06).wav());
-        audio.load_sound_bytes("vur", Blip::new(Wave::Noise, 1400.0, 0.08).with_slide(300.0).with_volume(0.2).wav());
-        audio.load_sound_bytes("acı", Blip::new(Wave::Saw, 220.0, 0.35).with_slide(70.0).with_volume(0.35).wav());
+        audio.load_sound_bytes(
+            "ates",
+            Blip::new(Wave::Square, 900.0, 0.04)
+                .with_slide(500.0)
+                .with_volume(0.06)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "vur",
+            Blip::new(Wave::Noise, 1400.0, 0.08)
+                .with_slide(300.0)
+                .with_volume(0.2)
+                .wav(),
+        );
+        audio.load_sound_bytes(
+            "acı",
+            Blip::new(Wave::Saw, 220.0, 0.35)
+                .with_slide(70.0)
+                .with_volume(0.35)
+                .wav(),
+        );
         world.insert_resource(audio);
     }
 
@@ -190,12 +213,18 @@ pub fn self_test() -> bool {
     let mut game = setup(&mut world, HeadlessFrames::font(), false);
     game.auto = true;
     world.insert_resource(game);
-    let mut run = HeadlessFrames::new(world).add_plugin(UiPlugin).add_plugin(LifetimePlugin);
+    let mut run = HeadlessFrames::new(world)
+        .add_plugin(UiPlugin)
+        .add_plugin(LifetimePlugin);
     let (mut sparks_most, mut deaths, mut best) = (0usize, 0u32, (0u32, 0u32));
     let mut was_alive = true;
     while run.elapsed < 120.0 {
         run.frame(1.0 / 60.0, update);
-        let (lives, score, wave) = run.world.get_resource::<Game>().map(|g| (g.lives, g.score, g.wave)).expect("oyun kaynağı");
+        let (lives, score, wave) = run
+            .world
+            .get_resource::<Game>()
+            .map(|g| (g.lives, g.score, g.wave))
+            .expect("oyun kaynağı");
         if lives == 0 && was_alive {
             deaths += 1;
         }
@@ -229,14 +258,23 @@ fn camera_test() -> bool {
     let phone = 9.0 / 19.5;
     let half_width = distance * (fov * 0.5).tan() * phone;
     let edge = ARENA - 0.5;
-    let seen = [-edge, edge].iter().all(|&x| (x - camera_x(x, phone, fov)).abs() + PLAYER_RADIUS < half_width);
-    let still = [-edge, 0.0, edge].iter().all(|&x| camera_x(x, 16.0 / 9.0, fov) == 0.0);
+    let seen = [-edge, edge]
+        .iter()
+        .all(|&x| (x - camera_x(x, phone, fov)).abs() + PLAYER_RADIUS < half_width);
+    let still = [-edge, 0.0, edge]
+        .iter()
+        .all(|&x| camera_x(x, 16.0 / 9.0, fov) == 0.0);
     // Telefonda çubuklar gezinme çubuğunun üstünde: 79 kare pikseli kapalı, yoğunluk 2.
     let mut world = World::new();
     let plain = matches!(stick_bottom(&world), Val::Percent(_));
     world.insert_resource(gizmo::core::window::WindowInfo::new(656.0, 1000.0));
-    world.insert_resource(gizmo::core::window::SafeArea { bottom: 79.0, ..Default::default() });
-    world.insert_resource(gizmo::core::window::DisplayScale::from_window(656.0, 328.0, 1.0));
+    world.insert_resource(gizmo::core::window::SafeArea {
+        bottom: 79.0,
+        ..Default::default()
+    });
+    world.insert_resource(gizmo::core::window::DisplayScale::from_window(
+        656.0, 328.0, 1.0,
+    ));
     let above = matches!(stick_bottom(&world), Val::Px(p) if (p - 54.5).abs() < 0.01);
     let ok = seen && still && plain && above;
     println!(
@@ -256,7 +294,12 @@ fn touch_test() -> bool {
     let game = setup(&mut world, HeadlessFrames::font(), false);
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world).add_plugin(UiPlugin);
-    let x = |run: &HeadlessFrames| run.world.get_resource::<Game>().map(|g| player_position(&run.world, &g).x).unwrap_or(0.0);
+    let x = |run: &HeadlessFrames| {
+        run.world
+            .get_resource::<Game>()
+            .map(|g| player_position(&run.world, &g).x)
+            .unwrap_or(0.0)
+    };
     let size = gizmo::core::window::WindowInfo::default();
     let (fx, fy) = (size.width * 0.15, size.height * 0.8);
     let start = x(&run);
@@ -277,9 +320,11 @@ fn touch_test() -> bool {
         g.ended_at = g.t;
     }
     let tap = |run: &mut HeadlessFrames, id: u64| {
-        run.input.on_touch(id, TouchPhase::Started, size.width * 0.5, size.height * 0.4);
+        run.input
+            .on_touch(id, TouchPhase::Started, size.width * 0.5, size.height * 0.4);
         run.frame(1.0 / 60.0, update);
-        run.input.on_touch(id, TouchPhase::Ended, size.width * 0.5, size.height * 0.4);
+        run.input
+            .on_touch(id, TouchPhase::Ended, size.width * 0.5, size.height * 0.4);
         run.frame(1.0 / 60.0, update);
     };
     tap(&mut run, 2);
@@ -316,11 +361,13 @@ pub fn app() -> App<SimpleSceneState> {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     game.t += dt;
     let pad = input.gamepad();
-    let restart_pressed =
-        input.is_key_just_pressed(KeyCode::KeyR as u32) || pad.is_some_and(|p| p.is_just_pressed(GamepadButton::Start));
+    let restart_pressed = input.is_key_just_pressed(KeyCode::KeyR as u32)
+        || pad.is_some_and(|p| p.is_just_pressed(GamepadButton::Start));
     // Telefonda R de Start da yok: oyun bittikten bir saniye sonra ekrana inen bir parmak yeniden
     // başlatıyor. O bekleme, son anda telaşla ekrana basan başparmağın sonucu görmeden yeni oyunu
     // başlatmasın diye.
@@ -352,8 +399,13 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
 /// kamera yanlara oyuncuyu izliyor, arenanın kenarında duruyor; geniş bir pencerede yerinden
 /// kıpırdamıyor.
 fn follow_with_camera(world: &mut World, game: &Game, dt: f32) {
-    let aspect = world.get_resource::<gizmo::core::window::WindowInfo>().map_or(16.0 / 9.0, |w| w.aspect_ratio());
-    let fov = world.query::<&Camera>().get(game.camera).map_or(std::f32::consts::FRAC_PI_3, |c| c.fov);
+    let aspect = world
+        .get_resource::<gizmo::core::window::WindowInfo>()
+        .map_or(16.0 / 9.0, |w| w.aspect_ratio());
+    let fov = world
+        .query::<&Camera>()
+        .get(game.camera)
+        .map_or(std::f32::consts::FRAC_PI_3, |c| c.fov);
     let target = camera_x(player_position(world, game).x, aspect, fov);
     if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(game.camera) {
         // Yumuşak: oyuncu dönünce görüntü sarsılmasın.
@@ -368,11 +420,19 @@ fn camera_x(player_x: f32, aspect: f32, fov: f32) -> f32 {
     let distance = (CAMERA_HEIGHT * CAMERA_HEIGHT + CAMERA_BACK * CAMERA_BACK).sqrt();
     let half_width = distance * (fov * 0.5).tan() * aspect;
     let room = ARENA + 1.0 - half_width;
-    if room > 0.0 { player_x.clamp(-room, room) } else { 0.0 }
+    if room > 0.0 {
+        player_x.clamp(-room, room)
+    } else {
+        0.0
+    }
 }
 
 fn player_position(world: &World, game: &Game) -> Vec3 {
-    world.query::<&Transform>().get(game.player).map(|t| t.position).unwrap_or(Vec3::ZERO)
+    world
+        .query::<&Transform>()
+        .get(game.player)
+        .map(|t| t.position)
+        .unwrap_or(Vec3::ZERO)
 }
 
 fn move_player(world: &mut World, game: &mut Game, input: &Input, dt: f32) {
@@ -386,10 +446,18 @@ fn move_player(world: &mut World, game: &mut Game, input: &Input, dt: f32) {
     };
     // Ekranda yukarı = dünyada -Z (kamera kuzeye bakıyor).
     let step = Vec3::new(mx, 0.0, -my);
-    let step = if step.length() > 1.0 { step.normalize() } else { step };
+    let step = if step.length() > 1.0 {
+        step.normalize()
+    } else {
+        step
+    };
     if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(game.player) {
         let p = t.position + step * PLAYER_SPEED * dt;
-        t.position = Vec3::new(p.x.clamp(-ARENA + 0.5, ARENA - 0.5), p.y, p.z.clamp(-ARENA + 0.5, ARENA - 0.5));
+        t.position = Vec3::new(
+            p.x.clamp(-ARENA + 0.5, ARENA - 0.5),
+            p.y,
+            p.z.clamp(-ARENA + 0.5, ARENA - 0.5),
+        );
     }
 }
 
@@ -402,7 +470,9 @@ fn aim_and_fire(world: &mut World, game: &mut Game, input: &Input, dt: f32) {
         // En yakın düşmana.
         let nearest = {
             let ts = world.query::<&Transform>();
-            world.query::<(Entity, &Enemy)>().iter()
+            world
+                .query::<(Entity, &Enemy)>()
+                .iter()
                 .filter_map(|(entity, _)| ts.get(entity).map(|t| t.position))
                 .min_by(|a, b| a.distance(me).total_cmp(&b.distance(me)))
         };
@@ -410,7 +480,9 @@ fn aim_and_fire(world: &mut World, game: &mut Game, input: &Input, dt: f32) {
         if let Some(n) = nearest {
             game.aim = (n - me).with_y(0.0).normalize_or(game.aim);
         }
-    } else if let Some(v) = self::stick(world, game.sticks.map(|s| s.1)).filter(|v| v.length() > 0.3) {
+    } else if let Some(v) =
+        self::stick(world, game.sticks.map(|s| s.1)).filter(|v| v.length() > 0.3)
+    {
         // Sağ çubuk: ittiğin yöne nişan al ve ateş et.
         game.aim = Vec3::new(v.x, 0.0, -v.y).normalize_or(game.aim);
         firing = true;
@@ -438,9 +510,14 @@ fn aim_and_fire(world: &mut World, game: &mut Game, input: &Input, dt: f32) {
             Transform::new(me + dir * 0.5).with_scale(Vec3::new(0.08, 0.08, 0.08)),
             GlobalTransform::default(),
             MeshSource("sphere".into()),
-            MaterialDesc::new().with_unlit(Vec4::new(1.0, 0.85, 0.3, 1.0)).with_emissive(Vec3::new(3.0, 2.0, 0.5)),
+            MaterialDesc::new()
+                .with_unlit(Vec4::new(1.0, 0.85, 0.3, 1.0))
+                .with_emissive(Vec3::new(3.0, 2.0, 0.5)),
             MeshRenderer::new(),
-            Bullet { velocity: dir * BULLET_SPEED, life: 1.2 },
+            Bullet {
+                velocity: dir * BULLET_SPEED,
+                life: 1.2,
+            },
         ));
     }
     if shots > 0 {
@@ -456,7 +533,12 @@ fn spawn_sticks(world: &mut World) -> (Entity, Entity) {
         let e = world.spawn_bundle(NodeBundle {
             style: Style {
                 position_type: PositionType::Absolute,
-                inset: UiRect { left, right, top: Val::Auto, bottom },
+                inset: UiRect {
+                    left,
+                    right,
+                    top: Val::Auto,
+                    bottom,
+                },
                 // Pencereye oranlı: telefonda yatay ekranın iki alt köşesi, masaüstünde küçük.
                 width: Val::Percent(30.0),
                 height: Val::Percent(40.0),
@@ -468,7 +550,10 @@ fn spawn_sticks(world: &mut World) -> (Entity, Entity) {
         world.add_component(e, VirtualStick::new(70.0));
         e
     };
-    (spawn(Val::Percent(2.0), Val::Auto), spawn(Val::Auto, Val::Percent(2.0)))
+    (
+        spawn(Val::Percent(2.0), Val::Auto),
+        spawn(Val::Auto, Val::Percent(2.0)),
+    )
 }
 
 /// Çubukların alt boşluğu: pencerenin %3'ü, sistemin kapladığı alt kenarın üstünde.
@@ -479,7 +564,9 @@ fn stick_bottom(world: &World) -> Val {
         return Val::Percent(3.0);
     }
     let height = world.get_resource::<WindowInfo>().map_or(0.0, |w| w.height);
-    let density = world.get_resource::<DisplayScale>().map_or(1.0, |d| d.get());
+    let density = world
+        .get_resource::<DisplayScale>()
+        .map_or(1.0, |d| d.get());
     // `Val::Px` mantıksal piksel; `SafeArea` ve pencere kare pikseli.
     Val::Px((covered + height * 0.03) / density)
 }
@@ -512,7 +599,12 @@ fn spawn_enemies(world: &mut World, game: &mut Game, dt: f32) {
     let (hp, speed, size, colour) = if tough {
         (5, 2.2, 0.55, Vec4::new(0.9, 0.35, 0.1, 1.0))
     } else {
-        (2, 3.2 + game.rng.range(0.0..0.8), 0.38, Vec4::new(0.85, 0.15, 0.3, 1.0))
+        (
+            2,
+            3.2 + game.rng.range(0.0..0.8),
+            0.38,
+            Vec4::new(0.85, 0.15, 0.3, 1.0),
+        )
     };
     world.spawn_bundle((
         Transform::new(at).with_scale(Vec3::splat(size)),
@@ -529,7 +621,11 @@ fn chase(world: &mut World, game: &Game, dt: f32) {
     let me = player_position(world, game);
     let enemies: Vec<(Entity, Vec3, f32)> = {
         let ts = world.query::<&Transform>();
-        world.query::<(Entity, &Enemy)>().iter().filter_map(|(entity, e)| ts.get(entity).map(|t| (entity, t.position, e.speed))).collect()
+        world
+            .query::<(Entity, &Enemy)>()
+            .iter()
+            .filter_map(|(entity, e)| ts.get(entity).map(|t| (entity, t.position, e.speed)))
+            .collect()
     };
     let mut ts = world.query_mut::<&mut Transform>();
     for (i, &(id, p, speed)) in enemies.iter().enumerate() {
@@ -550,7 +646,11 @@ fn chase(world: &mut World, game: &Game, dt: f32) {
 fn fly_bullets(world: &mut World, game: &mut Game, dt: f32) {
     let targets: Vec<(Entity, Vec3)> = {
         let ts = world.query::<&Transform>();
-        world.query::<(Entity, &Enemy)>().iter().filter_map(|(entity, _)| ts.get(entity).map(|t| (entity, t.position))).collect()
+        world
+            .query::<(Entity, &Enemy)>()
+            .iter()
+            .filter_map(|(entity, _)| ts.get(entity).map(|t| (entity, t.position)))
+            .collect()
     };
     let mut dead_bullets = Vec::new();
     let mut hits: Vec<(Entity, Vec3)> = Vec::new();
@@ -576,7 +676,9 @@ fn fly_bullets(world: &mut World, game: &mut Game, dt: f32) {
     for (enemy, at) in hits {
         let killed = {
             let mut es = world.query_mut::<&mut Enemy>();
-            let Some(mut e) = es.get_mut(enemy) else { continue };
+            let Some(mut e) = es.get_mut(enemy) else {
+                continue;
+            };
             e.hp -= 1;
             e.hp == 0
         };
@@ -601,8 +703,13 @@ fn get_hit(world: &mut World, game: &mut Game, dt: f32) {
     let me = player_position(world, game);
     let touching: Vec<Entity> = {
         let ts = world.query::<&Transform>();
-        world.query::<(Entity, &Enemy)>().iter()
-            .filter(|(entity, _)| ts.get(*entity).is_some_and(|t| t.position.distance(me) < ENEMY_RADIUS + PLAYER_RADIUS))
+        world
+            .query::<(Entity, &Enemy)>()
+            .iter()
+            .filter(|(entity, _)| {
+                ts.get(*entity)
+                    .is_some_and(|t| t.position.distance(me) < ENEMY_RADIUS + PLAYER_RADIUS)
+            })
             .map(|(entity, _)| entity)
             .collect()
     };
@@ -689,7 +796,15 @@ fn draw_hud(world: &mut World, game: &Game) {
         );
     }
     if let Some(mut t) = texts.get_mut(game.banner) {
-        let again = if game.sticks.is_some() { "dokun: yeniden" } else { "R / Start: yeniden" };
-        t.content = if game.lives == 0 { format!("Bitti — {} puan\n{again}", game.score) } else { String::new() };
+        let again = if game.sticks.is_some() {
+            "dokun: yeniden"
+        } else {
+            "R / Start: yeniden"
+        };
+        t.content = if game.lives == 0 {
+            format!("Bitti — {} puan\n{again}", game.score)
+        } else {
+            String::new()
+        };
     }
 }

@@ -56,13 +56,15 @@ pub mod touch;
 
 pub use controller::{RtsController, RtsFrame, RtsInput, RtsState};
 pub use gesture::{Gesture, PointerGesture};
-pub use groups::{ControlGroups, GROUP_COUNT};
-pub use order::{ArmedCommand, OrderKind, OrderRequest, OrderTarget};
-pub use placement::{line_cells, CellRect, Footing, LineConfirmed, PlacementConfirmed, PlacementGrid, Placing};
-pub use selection::{Candidate, SelectMode, Selectable, Selection};
 pub use graph::Graph;
-pub use rail::{Going, RailNetwork, RailTraffic};
+pub use groups::{ControlGroups, GROUP_COUNT};
 pub use minimap::{CellLayout, MinimapArea, MinimapCanvas};
+pub use order::{ArmedCommand, OrderKind, OrderRequest, OrderTarget};
+pub use placement::{
+    line_cells, CellRect, Footing, LineConfirmed, PlacementConfirmed, PlacementGrid, Placing,
+};
+pub use rail::{Going, RailNetwork, RailTraffic};
+pub use selection::{Candidate, SelectMode, Selectable, Selection};
 pub use sight::{SightGrid, SightSource, SightState};
 pub use spatial::PointGrid;
 pub use touch::{Finger, TouchFrame, TouchGesture, TouchGestures, Trace};
@@ -70,7 +72,8 @@ pub use touch::{Finger, TouchFrame, TouchGesture, TouchGestures, Trace};
 /// The common types, for `use gizmo_rts::prelude::*`.
 pub mod prelude {
     pub use crate::{
-        ArmedCommand, Candidate, ControlGroups, Footing, OrderKind, OrderRequest, OrderTarget, PlacementConfirmed, PlacementGrid, Placing,
-        RtsController, RtsFrame, RtsInput, RtsState, SelectMode, Selectable, Selection,
+        ArmedCommand, Candidate, ControlGroups, Footing, OrderKind, OrderRequest, OrderTarget,
+        PlacementConfirmed, PlacementGrid, Placing, RtsController, RtsFrame, RtsInput, RtsState,
+        SelectMode, Selectable, Selection,
     };
 }

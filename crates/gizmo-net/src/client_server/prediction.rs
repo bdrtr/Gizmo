@@ -130,7 +130,10 @@ mod tests {
         p.add_input(1.0, 0.0, false, 1.0); // tick 2
 
         // Sunucu tick 0'a kadar işledi ve x=10.0 otoriter durumunu bildirdi.
-        let server_state = PredictedState { position: [10.0, 0.0, 0.0], velocity: [0.0; 3] };
+        let server_state = PredictedState {
+            position: [10.0, 0.0, 0.0],
+            velocity: [0.0; 3],
+        };
         let corrected = p.reconcile(0, server_state, step);
 
         // tick 1 ve 2 hâlâ onaysız → kuyrukta kalmalı ve replay edilmeli.
@@ -146,7 +149,10 @@ mod tests {
         p.add_input(1.0, 0.0, false, 1.0); // tick 0
         p.add_input(1.0, 0.0, false, 1.0); // tick 1
 
-        let server_state = PredictedState { position: [5.0, 0.0, 0.0], velocity: [0.0; 3] };
+        let server_state = PredictedState {
+            position: [5.0, 0.0, 0.0],
+            velocity: [0.0; 3],
+        };
         // Sunucu son girdiyi (tick 1) işledi → tüm kuyruk onaylı.
         let corrected = p.reconcile(1, server_state, step);
 
@@ -169,7 +175,10 @@ mod tests {
     #[test]
     fn reconcile_with_empty_queue_returns_server_state_untouched() {
         let mut p = ClientPredictor::new();
-        let server = PredictedState { position: [3.0, 4.0, 5.0], velocity: [1.0, 0.0, 0.0] };
+        let server = PredictedState {
+            position: [3.0, 4.0, 5.0],
+            velocity: [1.0, 0.0, 0.0],
+        };
         let corrected = p.reconcile(0, server, |_s, _i| panic!("boş kuyrukta replay olmamalı"));
         assert_eq!(corrected.position, [3.0, 4.0, 5.0]);
         assert_eq!(corrected.velocity, [1.0, 0.0, 0.0]);
@@ -191,11 +200,17 @@ mod tests {
         p.current_tick = 5;
         p.add_input(1.0, 0.0, false, 1.0); // tick 5, move_x=1
         p.add_input(2.0, 0.0, false, 1.0); // tick 6, move_x=2
-        // Sunucu tick 4'e kadar işledi → tick 5,6 onaysız, ikisi de replay edilir.
-        // FIFO (5 sonra 6): ((0*2+1)*2+2) = 4.  Ters sıra ((0*2+2)*2+1) = 5 olurdu.
-        let server = PredictedState { position: [0.0, 0.0, 0.0], velocity: [0.0; 3] };
+                                           // Sunucu tick 4'e kadar işledi → tick 5,6 onaysız, ikisi de replay edilir.
+                                           // FIFO (5 sonra 6): ((0*2+1)*2+2) = 4.  Ters sıra ((0*2+2)*2+1) = 5 olurdu.
+        let server = PredictedState {
+            position: [0.0, 0.0, 0.0],
+            velocity: [0.0; 3],
+        };
         let corrected = p.reconcile(4, server, scale_step);
-        assert_eq!(corrected.position[0], 4.0, "pending girdiler FIFO sırayla oynatılmalı");
+        assert_eq!(
+            corrected.position[0], 4.0,
+            "pending girdiler FIFO sırayla oynatılmalı"
+        );
     }
 
     // REGRESYON (wraparound-güvenli reconcile): tick uzayı u32::MAX→0 taştıktan sonra
@@ -211,10 +226,17 @@ mod tests {
         assert_eq!(p.pending_inputs.len(), 3);
 
         // Sunucu tick (u32::MAX-1)'i işledi → kalanlar u32::MAX ve 0.
-        let server = PredictedState { position: [100.0, 0.0, 0.0], velocity: [0.0; 3] };
+        let server = PredictedState {
+            position: [100.0, 0.0, 0.0],
+            velocity: [0.0; 3],
+        };
         let corrected = p.reconcile(u32::MAX - 1, server, step);
 
-        assert_eq!(p.pending_inputs.len(), 2, "sarma sonrası girdiler korunmalı");
+        assert_eq!(
+            p.pending_inputs.len(),
+            2,
+            "sarma sonrası girdiler korunmalı"
+        );
         assert_eq!(p.pending_inputs.front().unwrap().tick, u32::MAX);
         assert_eq!(p.pending_inputs.back().unwrap().tick, 0);
         // 100 + 1 (tick u32::MAX) + 1 (tick 0) = 102.
@@ -231,11 +253,16 @@ mod tests {
         for _ in 0..20 {
             p.add_input(1.0, 0.0, false, 1.0);
         }
-        let at = |x: f32| PredictedState { position: [x, 0.0, 0.0], velocity: [0.0; 3] };
+        let at = |x: f32| PredictedState {
+            position: [x, 0.0, 0.0],
+            velocity: [0.0; 3],
+        };
         let paired = p.clone().reconcile(10, at(11.0), step);
         assert_eq!(paired.position[0], 20.0);
         let apart = p.reconcile(10, at(9.0), step);
-        assert_eq!(apart.position[0], 18.0, "the mismatch is what PlayerState exists to prevent");
+        assert_eq!(
+            apart.position[0], 18.0,
+            "the mismatch is what PlayerState exists to prevent"
+        );
     }
 }
-

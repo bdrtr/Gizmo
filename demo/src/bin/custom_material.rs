@@ -96,7 +96,9 @@
 
 use gizmo::prelude::*;
 use gizmo::renderer::components::MaterialType;
-use gizmo::renderer::custom_material::{CustomMaterial, CustomPipelineOptions, MaterialId, SurfaceId};
+use gizmo::renderer::custom_material::{
+    CustomMaterial, CustomPipelineOptions, MaterialId, SurfaceId,
+};
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
 
 /// Özel gölgelendirici.
@@ -291,13 +293,21 @@ fn main() {
 
             // Kayıtsız id: kaydedilenden sonrası. Çizim yolu bunu hiçbir şeye düşürmemeli.
             let used_id = if dangling { MaterialId(id.0 + 99) } else { id };
-            let used_surface = if dangling { SurfaceId(surface.0 + 99) } else { surface };
+            let used_surface = if dangling {
+                SurfaceId(surface.0 + 99)
+            } else {
+                surface
+            };
 
             let spheres: [(f32, MaterialType, std::sync::Arc<wgpu::BindGroup>); 4] = [
                 (-5.1, MaterialType::Pbr, white.clone()),
                 (-1.7, MaterialType::Unlit, white.clone()),
                 (1.7, MaterialType::Custom(used_id), custom_bg),
-                (5.1, MaterialType::CustomSurface(used_surface), white.clone()),
+                (
+                    5.1,
+                    MaterialType::CustomSurface(used_surface),
+                    white.clone(),
+                ),
             ];
             for (i, (x, kind, bg)) in spheres.into_iter().enumerate() {
                 let x = match only {
@@ -305,7 +315,8 @@ fn main() {
                     Some(_) => continue,
                     None => x,
                 };
-                let mut mat = Material::new(bg).with_pbr(Vec4::new(0.35, 0.75, 0.95, 1.0), 0.4, 0.0);
+                let mut mat =
+                    Material::new(bg).with_pbr(Vec4::new(0.35, 0.75, 0.95, 1.0), 0.4, 0.0);
                 mat.material_type = kind;
                 scene.world.spawn_bundle((
                     Transform::new(Vec3::new(x, 0.6, 0.0)),
@@ -347,7 +358,8 @@ fn main() {
         // Zamanı `Timed` tamponuna yüklemek renderer'ın işi: her senkron noktasında, kare
         // hazırlanmadan önce, sayaç oyunun kaynağından okunarak.
         .set_render_stage(RenderWorld::new().with_settings(|game, renderer| {
-            let (Some(r), Some(t)) = (game.get_resource::<Report>(), game.get_resource::<Timed>()) else {
+            let (Some(r), Some(t)) = (game.get_resource::<Report>(), game.get_resource::<Timed>())
+            else {
                 return;
             };
             let secs = r.frame as f32 / 60.0;
@@ -358,16 +370,25 @@ fn main() {
                 .write_buffer(&t.buffer, 0, bytemuck::cast_slice(&data));
         }))
         .set_ui(move |world, _state, ctx| {
-            let r = world.get_resource::<Report>().map(|r| *r).unwrap_or_default();
+            let r = world
+                .get_resource::<Report>()
+                .map(|r| *r)
+                .unwrap_or_default();
             gizmo::egui::Area::new("cm".into())
                 .anchor(gizmo::egui::Align2::LEFT_TOP, [12.0, 12.0])
                 .show(ctx, |ui| {
                     gizmo::egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.set_min_width(440.0);
                         ui.heading("Kendi materyalin");
-                        ui.label(format!("kayıtlı materyal: {} · kare {}", r.registered, r.frame));
+                        ui.label(format!(
+                            "kayıtlı materyal: {} · kare {}",
+                            r.registered, r.frame
+                        ));
                         ui.monospace(format!("  MaterialType::Custom(MaterialId({}))", r.id));
-                        ui.monospace(format!("  MaterialType::CustomSurface(SurfaceId({}))", r.surface));
+                        ui.monospace(format!(
+                            "  MaterialType::CustomSurface(SurfaceId({}))",
+                            r.surface
+                        ));
                         if dangling {
                             ui.colored_label(
                                 gizmo::egui::Color32::from_rgb(230, 160, 80),

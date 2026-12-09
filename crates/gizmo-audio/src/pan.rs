@@ -28,7 +28,11 @@ pub(crate) struct Panned<I: Source> {
 
 impl<I: Source> Panned<I> {
     pub(crate) fn new(input: I, pan: f32) -> Self {
-        Self { input, pan: pan.clamp(-1.0, 1.0), pending: None }
+        Self {
+            input,
+            pan: pan.clamp(-1.0, 1.0),
+            pending: None,
+        }
     }
 
     fn input_channels(&self) -> u16 {
@@ -77,7 +81,11 @@ impl<I: Source> Iterator for Panned<I> {
 impl<I: Source> Source for Panned<I> {
     fn current_span_len(&self) -> Option<usize> {
         let len = self.input.current_span_len()?;
-        Some(if self.input_channels() == 1 { len * 2 } else { len })
+        Some(if self.input_channels() == 1 {
+            len * 2
+        } else {
+            len
+        })
     }
 
     fn channels(&self) -> ChannelCount {
@@ -107,7 +115,11 @@ mod tests {
     use rodio::buffer::SamplesBuffer;
 
     fn run(channels: u16, input: &[f32], pan: f32) -> (u16, Vec<f32>) {
-        let src = SamplesBuffer::new(NonZero::new(channels).unwrap(), NonZero::new(48_000).unwrap(), input.to_vec());
+        let src = SamplesBuffer::new(
+            NonZero::new(channels).unwrap(),
+            NonZero::new(48_000).unwrap(),
+            input.to_vec(),
+        );
         let p = Panned::new(src, pan);
         let ch = p.channels().get();
         (ch, p.collect())

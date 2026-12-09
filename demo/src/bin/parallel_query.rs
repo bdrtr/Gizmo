@@ -286,10 +286,10 @@ fn apply_resize(world: &mut World, direction: i32) {
         // Sorgu dünyayı ödünç alıyor; silmeden önce listeyi toplayıp bırakmak gerek.
         let doomed: Vec<Entity> = world
             .query::<(Entity, &Velocity)>()
-                .iter()
-                .map(|(entity, _)| entity)
-                .take(current - target)
-                .collect();
+            .iter()
+            .map(|(entity, _)| entity)
+            .take(current - target)
+            .collect();
         for entity in doomed {
             world.despawn(entity);
         }

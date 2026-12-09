@@ -50,8 +50,15 @@ pub trait IntoPipeStage<I, O, Marker> {
 /// Pipes one system into another.
 pub trait SystemPipe<I, T, Marker>: IntoPipeStage<I, T, Marker> + Sized {
     /// Hands what `self` returns to `next`, whose first parameter is [`In<T>`](In).
-    fn pipe<O, NextMarker, Next: IntoPipeStage<T, O, NextMarker>>(self, next: Next) -> Piped<Self::Stage, Next::Stage, T> {
-        Piped { first: self.into_stage(), next: next.into_stage(), _value: PhantomData }
+    fn pipe<O, NextMarker, Next: IntoPipeStage<T, O, NextMarker>>(
+        self,
+        next: Next,
+    ) -> Piped<Self::Stage, Next::Stage, T> {
+        Piped {
+            first: self.into_stage(),
+            next: next.into_stage(),
+            _value: PhantomData,
+        }
     }
 }
 
@@ -110,7 +117,9 @@ where
         struct Run<P, O>(P, PhantomData<fn() -> O>);
         impl<P: PipeStage<(), O>, O: SystemOutput + 'static> System for Run<P, O> {
             fn run(&mut self, world: &World, dt: f32) {
-                self.0.run_with((), world, dt).handle(world, std::any::type_name::<P>());
+                self.0
+                    .run_with((), world, dt)
+                    .handle(world, std::any::type_name::<P>());
             }
             fn access_info(&self) -> AccessInfo {
                 self.0.access_info()
@@ -135,7 +144,10 @@ pub struct FnStage<F, Marker, State> {
 fn fetch<'w, P: SystemParam>(world: &'w World, dt: f32, state: &'w mut P::State) -> P::Item<'w> {
     match P::fetch(world, dt, state) {
         Ok(value) => value,
-        Err(e) => panic!("system parameter '{}' could not be fetched: {e}", std::any::type_name::<P>()),
+        Err(e) => panic!(
+            "system parameter '{}' could not be fetched: {e}",
+            std::any::type_name::<P>()
+        ),
     }
 }
 
@@ -320,7 +332,11 @@ mod tests {
     #[test]
     fn the_last_half_may_return_a_result() {
         fn check(In(value): In<i32>) -> Result<(), String> {
-            if value > 5 { Err(format!("{value} is too many")) } else { Ok(()) }
+            if value > 5 {
+                Err(format!("{value} is too many"))
+            } else {
+                Ok(())
+            }
         }
         fn remember(_system: &str, error: &dyn std::fmt::Display) {
             assert!(error.to_string().contains("10 is too many"), "{error}");
@@ -330,6 +346,9 @@ mod tests {
         let mut world = world();
         world.insert_resource(crate::system::SystemErrorHandler(remember));
         world.run_system(total.pipe(check));
-        assert!(REPORTED.load(std::sync::atomic::Ordering::SeqCst), "the handler never heard of it");
+        assert!(
+            REPORTED.load(std::sync::atomic::Ordering::SeqCst),
+            "the handler never heard of it"
+        );
     }
 }

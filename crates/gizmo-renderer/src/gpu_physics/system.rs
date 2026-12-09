@@ -33,11 +33,21 @@ fn live(mut body: GpuBox) -> GpuBox {
 
 /// A full table, logged once until a slot of it is freed.
 fn report_full(table: &str, capacity: u32) {
-    tracing::error!(table, capacity, "[GpuPhysics] the table is full; what does not fit is left out until a slot is freed");
+    tracing::error!(
+        table,
+        capacity,
+        "[GpuPhysics] the table is full; what does not fit is left out until a slot is freed"
+    );
 }
 
 /// The solver's parameters, from the step, gravity and the live counts.
-fn sim_params(dt: f32, gravity: [f32; 3], num_boxes: u32, num_colliders: u32, num_joints: u32) -> PhysicsSimParams {
+fn sim_params(
+    dt: f32,
+    gravity: [f32; 3],
+    num_boxes: u32,
+    num_colliders: u32,
+    num_joints: u32,
+) -> PhysicsSimParams {
     PhysicsSimParams {
         dt,
         _pad0: [0; 3],
@@ -182,12 +192,27 @@ struct SimBuffers {
 }
 
 impl SimBuffers {
-    fn new(device: &wgpu::Device, max_boxes: u32, grid_size: u32, max_joints: u32, params: &PhysicsSimParams) -> Self {
+    fn new(
+        device: &wgpu::Device,
+        max_boxes: u32,
+        grid_size: u32,
+        max_joints: u32,
+        params: &PhysicsSimParams,
+    ) -> Self {
         let init = |label: &str, contents: &[u8], usage: wgpu::BufferUsages| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            })
         };
         let empty = |label: &str, size: wgpu::BufferAddress, usage: wgpu::BufferUsages| {
-            device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
         };
         let per_box = |size: usize| max_boxes as wgpu::BufferAddress * size as wgpu::BufferAddress;
         use wgpu::BufferUsages as U;
@@ -208,15 +233,32 @@ impl SimBuffers {
             bytemuck::cast_slice(&vec![GpuCollider::NONE; MAX_STATIC_COLLIDERS as usize]),
             U::STORAGE | U::COPY_DST,
         );
-        let awake_flags =
-            init("GPU Physics Awake Flags Buffer", bytemuck::cast_slice(&vec![0u32; max_boxes as usize]), U::STORAGE | U::COPY_DST);
-        let params = init("GPU Physics Params Buffer", bytemuck::bytes_of(params), U::UNIFORM | U::COPY_DST);
-        let grid_heads =
-            init("GPU Physics Grid Heads Buffer", bytemuck::cast_slice(&vec![-1i32; grid_size as usize]), U::STORAGE | U::COPY_DST);
-        let linked_nodes =
-            init("GPU Physics Linked Nodes Buffer", bytemuck::cast_slice(&vec![-1i32; max_boxes as usize]), U::STORAGE | U::COPY_DST);
+        let awake_flags = init(
+            "GPU Physics Awake Flags Buffer",
+            bytemuck::cast_slice(&vec![0u32; max_boxes as usize]),
+            U::STORAGE | U::COPY_DST,
+        );
+        let params = init(
+            "GPU Physics Params Buffer",
+            bytemuck::bytes_of(params),
+            U::UNIFORM | U::COPY_DST,
+        );
+        let grid_heads = init(
+            "GPU Physics Grid Heads Buffer",
+            bytemuck::cast_slice(&vec![-1i32; grid_size as usize]),
+            U::STORAGE | U::COPY_DST,
+        );
+        let linked_nodes = init(
+            "GPU Physics Linked Nodes Buffer",
+            bytemuck::cast_slice(&vec![-1i32; max_boxes as usize]),
+            U::STORAGE | U::COPY_DST,
+        );
         let (vertices, indices) = create_cube();
-        let box_vertex = init("Box Vertex Buffer", bytemuck::cast_slice(&crate::gpu_types::pack_vertices(&vertices)), U::VERTEX);
+        let box_vertex = init(
+            "Box Vertex Buffer",
+            bytemuck::cast_slice(&crate::gpu_types::pack_vertices(&vertices)),
+            U::VERTEX,
+        );
         let box_index = init("Box Index Buffer", bytemuck::cast_slice(&indices), U::INDEX);
         let indirect_data: [u32; 5] = [
             indices.len() as u32, // vertex_count
@@ -225,7 +267,11 @@ impl SimBuffers {
             0,                    // base_vertex
             0,                    // first_instance
         ];
-        let indirect = init("Culling Indirect Buffer", bytemuck::cast_slice(&indirect_data), U::INDIRECT | U::STORAGE | U::COPY_DST);
+        let indirect = init(
+            "Culling Indirect Buffer",
+            bytemuck::cast_slice(&indirect_data),
+            U::INDIRECT | U::STORAGE | U::COPY_DST,
+        );
         Self {
             boxes,
             colliders,
@@ -237,17 +283,30 @@ impl SimBuffers {
             box_index,
             index_count: indices.len() as u32,
             indirect,
-            culled_boxes: empty("Culled Boxes Buffer", per_box(std::mem::size_of::<GpuBox>()), U::STORAGE | U::VERTEX),
+            culled_boxes: empty(
+                "Culled Boxes Buffer",
+                per_box(std::mem::size_of::<GpuBox>()),
+                U::STORAGE | U::VERTEX,
+            ),
             joints: empty(
                 "GPU Physics Joints Buffer",
-                max_joints as wgpu::BufferAddress * std::mem::size_of::<GpuJoint>() as wgpu::BufferAddress,
+                max_joints as wgpu::BufferAddress
+                    * std::mem::size_of::<GpuJoint>() as wgpu::BufferAddress,
                 U::STORAGE | U::COPY_DST,
             ),
             // 352 bytes per box under std430 (see `GpuBoxContacts` for the offset walk). Driven by
             // `size_of` so the CPU allocation and the shader's std430 element stride can never drift
             // apart again.
-            box_contacts: empty("GPU Physics Box Contacts Cache", per_box(std::mem::size_of::<GpuBoxContacts>()), U::STORAGE | U::COPY_DST),
-            readback: empty("GPU Physics Readback Buffer", per_box(std::mem::size_of::<GpuBox>()), U::MAP_READ | U::COPY_DST),
+            box_contacts: empty(
+                "GPU Physics Box Contacts Cache",
+                per_box(std::mem::size_of::<GpuBoxContacts>()),
+                U::STORAGE | U::COPY_DST,
+            ),
+            readback: empty(
+                "GPU Physics Readback Buffer",
+                per_box(std::mem::size_of::<GpuBox>()),
+                U::MAP_READ | U::COPY_DST,
+            ),
         }
     }
 }
@@ -308,7 +367,12 @@ impl DebugOverlay {
         });
         let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Debug Params"),
-            contents: bytemuck::bytes_of(&DebugParams { num_boxes: max_boxes, num_joints: 0, show_wireframes: 0, _pad: 0 }),
+            contents: bytemuck::bytes_of(&DebugParams {
+                num_boxes: max_boxes,
+                num_joints: 0,
+                show_wireframes: 0,
+                _pad: 0,
+            }),
             usage: U::UNIFORM | U::COPY_DST,
         });
         let stage = wgpu::ShaderStages::COMPUTE;
@@ -347,7 +411,10 @@ impl DebugOverlay {
         );
         let render = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Physics Debug Lines"),
-            layout: Some(&pipeline_layout("Debug Render Layout", global_bind_group_layout)),
+            layout: Some(&pipeline_layout(
+                "Debug Render Layout",
+                global_bind_group_layout,
+            )),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_debug"),
@@ -364,7 +431,10 @@ impl DebugOverlay {
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
-            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::LineList, ..Default::default() },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::LineList,
+                ..Default::default()
+            },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
                 depth_write_enabled: Some(false),
@@ -376,7 +446,15 @@ impl DebugOverlay {
             multiview_mask: None,
             cache: None,
         });
-        Self { flags: std::sync::atomic::AtomicU32::new(0), lines, count, params, bind_group, compute, render }
+        Self {
+            flags: std::sync::atomic::AtomicU32::new(0),
+            lines,
+            count,
+            params,
+            bind_group,
+            compute,
+            render,
+        }
     }
 
     fn on(&self) -> bool {
@@ -417,7 +495,15 @@ impl GpuPhysicsSystem {
             &b.culled_boxes,
             &b.indirect,
         );
-        let debug = DebugOverlay::new(device, global_bind_group_layout, output_format, depth_format, max_boxes, &b.boxes, &b.joints);
+        let debug = DebugOverlay::new(
+            device,
+            global_bind_group_layout,
+            output_format,
+            depth_format,
+            max_boxes,
+            &b.boxes,
+            &b.joints,
+        );
         Self {
             max_boxes,
             grid_size,
@@ -466,13 +552,18 @@ impl GpuPhysicsSystem {
         // A free slot stays free: a body written into it would be simulated with nothing in the
         // table knowing it is there (that is `add_box`'s job). A body is not freed by writing
         // `BOX_FREE` into it either — that is `remove_box`'s.
-        if self.box_slots.get(index as usize).is_some_and(|held| matches!(held, Slot::Live | Slot::Owned(_))) {
+        if self
+            .box_slots
+            .get(index as usize)
+            .is_some_and(|held| matches!(held, Slot::Live | Slot::Owned(_)))
+        {
             self.write_box(queue, index, &live(*box_struct));
         }
     }
 
     fn write_box(&self, queue: &wgpu::Queue, slot: u32, body: &GpuBox) {
-        let offset = (slot as wgpu::BufferAddress) * std::mem::size_of::<GpuBox>() as wgpu::BufferAddress;
+        let offset =
+            (slot as wgpu::BufferAddress) * std::mem::size_of::<GpuBox>() as wgpu::BufferAddress;
         queue.write_buffer(&self.boxes_buffer, offset, bytemuck::cast_slice(&[*body]));
     }
 
@@ -521,7 +612,8 @@ impl GpuPhysicsSystem {
         if bodies.is_empty() {
             return start..end;
         }
-        let offset = (start as wgpu::BufferAddress) * std::mem::size_of::<GpuBox>() as wgpu::BufferAddress;
+        let offset =
+            (start as wgpu::BufferAddress) * std::mem::size_of::<GpuBox>() as wgpu::BufferAddress;
         queue.write_buffer(&self.boxes_buffer, offset, bytemuck::cast_slice(&bodies));
         self.box_slots[start as usize..end as usize].fill(Slot::Live);
         let next_copy = self.copies_recorded.load(Ordering::SeqCst);
@@ -539,14 +631,17 @@ impl GpuPhysicsSystem {
     /// the engine numbered its bodies by counting them, so a body despawned and another spawned
     /// shared a slot with one still alive.
     pub fn remove_box(&mut self, queue: &wgpu::Queue, slot: u32) {
-        let Some(held) = self.box_slots.get_mut(slot as usize) else { return };
+        let Some(held) = self.box_slots.get_mut(slot as usize) else {
+            return;
+        };
         if !matches!(held, Slot::Live | Slot::Owned(_)) {
             return;
         }
         *held = Slot::Leaving;
         // Only the state, so the next step knows where the body was: it wakes what rested on it
         // there, forgets its contacts and frees the slot (`BOX_LEAVING`). Not given out until then.
-        let offset = (slot as wgpu::BufferAddress) * std::mem::size_of::<GpuBox>() as wgpu::BufferAddress
+        let offset = (slot as wgpu::BufferAddress)
+            * std::mem::size_of::<GpuBox>() as wgpu::BufferAddress
             + std::mem::offset_of!(GpuBox, state) as wgpu::BufferAddress;
         queue.write_buffer(&self.boxes_buffer, offset, bytemuck::bytes_of(&BOX_LEAVING));
         self.leaving.push(slot);
@@ -566,7 +661,9 @@ impl GpuPhysicsSystem {
         self.free_boxes.append(&mut self.left);
         self.boxes_full_reported = false;
         let high_water = self.box_high_water;
-        while self.box_high_water > 0 && self.box_slots[self.box_high_water as usize - 1] == Slot::Free {
+        while self.box_high_water > 0
+            && self.box_slots[self.box_high_water as usize - 1] == Slot::Free
+        {
             self.box_high_water -= 1;
         }
         if self.box_high_water != high_water {
@@ -579,7 +676,11 @@ impl GpuPhysicsSystem {
     /// Frees every box slot held for an entity that `keep` — asked with the entity and its slot —
     /// says no longer claims it. The engine's submit path calls it every frame with "is still
     /// linked to that slot".
-    pub fn retain_owned_boxes(&mut self, queue: &wgpu::Queue, mut keep: impl FnMut(gizmo_core::Entity, u32) -> bool) {
+    pub fn retain_owned_boxes(
+        &mut self,
+        queue: &wgpu::Queue,
+        mut keep: impl FnMut(gizmo_core::Entity, u32) -> bool,
+    ) {
         let gone: Vec<u32> = self.box_slots[..self.box_high_water as usize]
             .iter()
             .enumerate()
@@ -627,14 +728,23 @@ impl GpuPhysicsSystem {
     /// Overwrites the static collider in slot `index`. A free slot stays free — that is
     /// [`add_collider`](Self::add_collider)'s.
     pub fn update_collider(&self, queue: &wgpu::Queue, index: u32, collider: &GpuCollider) {
-        if self.collider_slots.get(index as usize).is_some_and(|held| matches!(held, Slot::Live | Slot::Owned(_))) {
+        if self
+            .collider_slots
+            .get(index as usize)
+            .is_some_and(|held| matches!(held, Slot::Live | Slot::Owned(_)))
+        {
             self.write_collider(queue, index, collider);
         }
     }
 
     fn write_collider(&self, queue: &wgpu::Queue, slot: u32, collider: &GpuCollider) {
-        let offset = (slot as wgpu::BufferAddress) * std::mem::size_of::<GpuCollider>() as wgpu::BufferAddress;
-        queue.write_buffer(&self.colliders_buffer, offset, bytemuck::cast_slice(&[*collider]));
+        let offset = (slot as wgpu::BufferAddress)
+            * std::mem::size_of::<GpuCollider>() as wgpu::BufferAddress;
+        queue.write_buffer(
+            &self.colliders_buffer,
+            offset,
+            bytemuck::cast_slice(&[*collider]),
+        );
     }
 
     /// Adds a static collider in a free slot and returns the slot, or `None` when all
@@ -669,7 +779,9 @@ impl GpuPhysicsSystem {
     /// Frees static-collider slot `slot`: the solver skips it ([`GpuCollider::NONE`]) and the next
     /// [`add_collider`](Self::add_collider) reuses it.
     pub fn remove_collider(&mut self, queue: &wgpu::Queue, slot: u32) {
-        let Some(held) = self.collider_slots.get_mut(slot as usize) else { return };
+        let Some(held) = self.collider_slots.get_mut(slot as usize) else {
+            return;
+        };
         if *held == Slot::Free {
             return;
         }
@@ -681,7 +793,11 @@ impl GpuPhysicsSystem {
 
     /// Frees every static-collider slot held for an entity that `keep` — asked with the entity and
     /// its slot — says no longer claims it.
-    pub fn retain_owned_colliders(&mut self, queue: &wgpu::Queue, mut keep: impl FnMut(gizmo_core::Entity, u32) -> bool) {
+    pub fn retain_owned_colliders(
+        &mut self,
+        queue: &wgpu::Queue,
+        mut keep: impl FnMut(gizmo_core::Entity, u32) -> bool,
+    ) {
         let gone: Vec<u32> = self.collider_slots[..self.collider_count as usize]
             .iter()
             .enumerate()
@@ -758,7 +874,12 @@ impl GpuPhysicsSystem {
     ///
     /// It stepped once for every frame drawn, whatever the frame's length: the bodies fell twice as
     /// fast at 120 Hz as at 60, went on falling under ⏸, and took no notice of a time scale.
-    pub fn advance(&mut self, encoder: &mut wgpu::CommandEncoder, queue: &wgpu::Queue, elapsed: f32) -> u32 {
+    pub fn advance(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
+        elapsed: f32,
+    ) -> u32 {
         // The bodies taken out before the steps last recorded have been through them: their slots
         // are free now, and given back from the top. Before recording, so the parameters this
         // writes (`queue.write_buffer`, applied at the next submission) are the ones these steps run on.
@@ -980,7 +1101,8 @@ impl GpuPhysicsSystem {
 
         if self.readback_state.load(Ordering::SeqCst) == 3 {
             let slice = self.readback_buffer.slice(..);
-            let view = slice.get_mapped_range()
+            let view = slice
+                .get_mapped_range()
                 // wgpu 30 made this fallible; the range is the whole buffer we just mapped, so a
                 // failure here is a programming error rather than a runtime condition.
                 .expect("a just-mapped buffer's full range is always valid");
@@ -991,7 +1113,8 @@ impl GpuPhysicsSystem {
             drop(view);
             self.readback_buffer.unmap();
 
-            self.copy_returned.store(self.copy_in_flight.load(Ordering::SeqCst), Ordering::SeqCst);
+            self.copy_returned
+                .store(self.copy_in_flight.load(Ordering::SeqCst), Ordering::SeqCst);
             self.readback_state.store(0, Ordering::SeqCst);
 
             return Some(vec_data);
@@ -1069,16 +1192,25 @@ mod tests {
                 return;
             };
             let layouts = crate::pipeline::layouts::build_layouts(&device);
-            let physics =
-                GpuPhysicsSystem::new(&device, 64, &layouts.global, wgpu::TextureFormat::Rgba16Float, wgpu::TextureFormat::Depth32Float);
+            let physics = GpuPhysicsSystem::new(
+                &device,
+                64,
+                &layouts.global,
+                wgpu::TextureFormat::Rgba16Float,
+                wgpu::TextureFormat::Depth32Float,
+            );
             assert!(!physics.debug.on(), "off until a flag asks for a line");
             physics.set_debug_flags(&queue, 1);
             assert!(physics.debug.on());
             let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+            let mut encoder =
+                device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
             physics.debug_compute_pass(&mut encoder);
             queue.submit(Some(encoder.finish()));
-            assert!(scope.pop().await.is_none(), "the overlay's dispatch is valid");
+            assert!(
+                scope.pop().await.is_none(),
+                "the overlay's dispatch is valid"
+            );
             physics.set_debug_flags(&queue, 0);
             assert!(!physics.debug.on(), "and off again with no flag");
         });

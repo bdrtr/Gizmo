@@ -41,10 +41,15 @@
 use gizmo::audio::AudioManager;
 use gizmo::core::input::Input;
 use gizmo::prelude::*;
-use gizmo::renderer::components::{ColorTween, ParticleEmitter, ProjectionMode, Text, TextAlign, TextAnchor};
+use gizmo::renderer::components::{
+    ColorTween, ParticleEmitter, ProjectionMode, Text, TextAlign, TextAnchor,
+};
 use gizmo::renderer::text::FontId;
 use gizmo::simple::{HeadlessFrames, SimpleAppExt, SimpleSceneState};
-use gizmo::ui::{BackgroundColor, NodeBundle, PositionType, ProgressBar, Style, UiPlugin, UiRect, Val, VirtualButton};
+use gizmo::ui::{
+    BackgroundColor, NodeBundle, PositionType, ProgressBar, Style, UiPlugin, UiRect, Val,
+    VirtualButton,
+};
 
 const RATE: u32 = 44_100;
 const BPM: f32 = 120.0;
@@ -123,36 +128,46 @@ fn setup(world: &mut World, font: FontId, audio: Option<AudioManager>) -> Game {
     for (lane, mark) in lane_marks.iter_mut().enumerate() {
         let c = LANE_COLOURS[lane];
         world.spawn_bundle((
-            Transform::new(Vec3::new(lane_x(lane), 0.5, -1.0)).with_scale(Vec3::new(0.5, 4.8, 0.05)),
+            Transform::new(Vec3::new(lane_x(lane), 0.5, -1.0))
+                .with_scale(Vec3::new(0.5, 4.8, 0.05)),
             GlobalTransform::default(),
             MeshSource("standard_cube".into()),
             MaterialDesc::new().with_unlit(Vec4::new(c.x * 0.12, c.y * 0.12, c.z * 0.12, 1.0)),
             MeshRenderer::new(),
         ));
-        *mark = world
-            .spawn_bundle((
-                Transform::new(Vec3::new(lane_x(lane), HIT_Y, -0.5)).with_scale(Vec3::new(0.55, 0.08, 0.1)),
-                GlobalTransform::default(),
-                MeshSource("standard_cube".into()),
-                MaterialDesc::new().with_unlit(Vec4::new(c.x * 0.5, c.y * 0.5, c.z * 0.5, 1.0)),
-                MeshRenderer::new(),
-            ))
-            ;
+        *mark = world.spawn_bundle((
+            Transform::new(Vec3::new(lane_x(lane), HIT_Y, -0.5))
+                .with_scale(Vec3::new(0.55, 0.08, 0.1)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            MaterialDesc::new().with_unlit(Vec4::new(c.x * 0.5, c.y * 0.5, c.z * 0.5, 1.0)),
+            MeshRenderer::new(),
+        ));
     }
 
-    let hud = world
-        .spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),))
-        ;
-    let judgement = world
-        .spawn_bundle((Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let judgement =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 40.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
 
     let progress = world.spawn_bundle(NodeBundle {
         style: Style {
             position_type: PositionType::Absolute,
-            inset: UiRect { left: Val::Px(0.0), top: Val::Px(0.0), right: Val::Auto, bottom: Val::Auto },
+            inset: UiRect {
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                right: Val::Auto,
+                bottom: Val::Auto,
+            },
             width: Val::Percent(100.0),
             height: Val::Px(6.0),
             ..Default::default()
@@ -160,7 +175,10 @@ fn setup(world: &mut World, font: FontId, audio: Option<AudioManager>) -> Game {
         background_color: BackgroundColor(Vec4::new(1.0, 1.0, 1.0, 0.08)),
         ..Default::default()
     });
-    world.add_component(progress, ProgressBar::new(0.0).with_fill(Vec4::new(0.9, 0.85, 0.4, 0.9)));
+    world.add_component(
+        progress,
+        ProgressBar::new(0.0).with_fill(Vec4::new(0.9, 0.85, 0.4, 0.9)),
+    );
 
     // Müzik: sentezlenmiş bir döngü; notalar onun vuruşlarına göre.
     let (samples, loop_len) = song();
@@ -204,7 +222,9 @@ fn play_song(auto: bool) -> (u32, u32, u32, usize, f32) {
     let last = game.notes.iter().map(|n| n.t).fold(0.0, f32::max);
     let total = game.notes.len();
     world.insert_resource(game);
-    let mut run = HeadlessFrames::new(world).add_plugin(UiPlugin).add_plugin(gizmo::systems::lifetime::LifetimePlugin);
+    let mut run = HeadlessFrames::new(world)
+        .add_plugin(UiPlugin)
+        .add_plugin(gizmo::systems::lifetime::LifetimePlugin);
     let (mut frames, mut heard) = (0u32, 0u32);
     while run.elapsed < last + 2.0 {
         run.frame(1.0 / FPS as f32, update);
@@ -213,7 +233,13 @@ fn play_song(auto: bool) -> (u32, u32, u32, usize, f32) {
         heard += u32::from(sound.iter().any(|s| s.abs() > 1e-3));
     }
     let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
-    (game.perfect, game.good, game.missed, total, heard as f32 / frames.max(1) as f32)
+    (
+        game.perfect,
+        game.good,
+        game.missed,
+        total,
+        heard as f32 / frames.max(1) as f32,
+    )
 }
 
 /// `--test`: pencere ve ses kartı açmadan iki şarkı, müziğin konumuna göre. Her notaya tam
@@ -222,7 +248,11 @@ fn play_song(auto: bool) -> (u32, u32, u32, usize, f32) {
 fn self_test() -> bool {
     let (perfect, good, missed, total, heard) = play_song(true);
     let (_, _, idle_missed, _, _) = play_song(false);
-    let ok = total > 0 && missed == 0 && perfect + good == total as u32 && idle_missed == total as u32 && heard > 0.9;
+    let ok = total > 0
+        && missed == 0
+        && perfect + good == total as u32
+        && idle_missed == total as u32
+        && heard > 0.9;
     println!(
         "ritim --test: {total} nota; otomatik {perfect} mükemmel, {good} iyi, {missed} kaçtı; hiç basmayan {idle_missed} kaçırdı; müzik karelerin %{:.0}'inde duyuldu → {}",
         heard * 100.0,
@@ -244,7 +274,10 @@ fn main() {
             {
                 let mut q = scene.world.query_mut::<&mut Camera>();
                 for mut cam in q.iter_mut() {
-                    cam.projection = ProjectionMode::OrthographicFit { width: 7.0, height: 9.0 };
+                    cam.projection = ProjectionMode::OrthographicFit {
+                        width: 7.0,
+                        height: 9.0,
+                    };
                 }
             }
             let game = setup(scene.world, font, AudioManager::new().ok());
@@ -263,7 +296,9 @@ fn song_time(world: &World, game: &Game) -> f32 {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     game.fallback_clock += dt;
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         restart(world, &mut game);
@@ -318,7 +353,11 @@ fn judge(world: &mut World, game: &mut Game, lane: usize, now: f32) {
     }
     note.state = NoteState::Hit;
     let entity = note.entity.take();
-    let (text, points) = if off <= PERFECT { ("Mükemmel", 300) } else { ("İyi", 100) };
+    let (text, points) = if off <= PERFECT {
+        ("Mükemmel", 300)
+    } else {
+        ("İyi", 100)
+    };
     if off <= PERFECT {
         game.perfect += 1;
     } else {
@@ -330,7 +369,11 @@ fn judge(world: &mut World, game: &mut Game, lane: usize, now: f32) {
     if let Some(id) = entity {
         world.despawn(id);
     }
-    burst(world, Vec3::new(lane_x(lane), HIT_Y, 0.0), LANE_COLOURS[lane]);
+    burst(
+        world,
+        Vec3::new(lane_x(lane), HIT_Y, 0.0),
+        LANE_COLOURS[lane],
+    );
     say(world, game.judgement, text, Vec4::new(1.0, 1.0, 0.8, 1.0));
 }
 
@@ -348,7 +391,12 @@ fn sweep_misses(world: &mut World, game: &mut Game, now: f32) {
     if missed > 0 {
         game.missed += missed;
         game.combo = 0;
-        say(world, game.judgement, "Kaçtı", Vec4::new(1.0, 0.4, 0.4, 1.0));
+        say(
+            world,
+            game.judgement,
+            "Kaçtı",
+            Vec4::new(1.0, 0.4, 0.4, 1.0),
+        );
     }
 }
 
@@ -372,15 +420,15 @@ fn place_notes(world: &mut World, game: &mut Game, now: f32) {
             None => {
                 let c = LANE_COLOURS[n.lane];
                 n.entity = Some(
-                    world
-                        .spawn_bundle((
-                            Transform::new(at).with_scale(Vec3::new(0.5, 0.14, 0.2)),
-                            GlobalTransform::default(),
-                            MeshSource("standard_cube".into()),
-                            MaterialDesc::new().with_unlit(c).with_emissive(c.truncate() * 0.6),
-                            MeshRenderer::new(),
-                        ))
-                        ,
+                    world.spawn_bundle((
+                        Transform::new(at).with_scale(Vec3::new(0.5, 0.14, 0.2)),
+                        GlobalTransform::default(),
+                        MeshSource("standard_cube".into()),
+                        MaterialDesc::new()
+                            .with_unlit(c)
+                            .with_emissive(c.truncate() * 0.6),
+                        MeshRenderer::new(),
+                    )),
                 );
             }
         }
@@ -398,7 +446,10 @@ fn restart(world: &mut World, game: &mut Game) {
     if let (Some(id), Some(mut audio)) = (game.music, world.get_resource_mut::<AudioManager>()) {
         if let Err(e) = audio.seek(id, 0.0) {
             // Başa sarılamıyorsa: şarkının sıfırı bir sonraki döngü başı (vuruşlar hizalı kalsın).
-            gizmo::gizmo_log!(Warning, "müzik başa sarılamadı ({e}); bir sonraki döngüden başlanıyor");
+            gizmo::gizmo_log!(
+                Warning,
+                "müzik başa sarılamadı ({e}); bir sonraki döngüden başlanıyor"
+            );
             let p = audio.position(id).unwrap_or(0.0);
             game.offset = (p / game.loop_len).ceil() * game.loop_len;
         }
@@ -443,7 +494,13 @@ fn flash(world: &mut World, mark: Entity, colour: Vec4) {
         if let Some(mut m) = world.query_mut::<&mut Material>().get_mut(mark) {
             m.albedo = colour;
         }
-        world.add_component(e, ColorTween::to(Vec4::new(colour.x * 0.5, colour.y * 0.5, colour.z * 0.5, 1.0), 0.15));
+        world.add_component(
+            e,
+            ColorTween::to(
+                Vec4::new(colour.x * 0.5, colour.y * 0.5, colour.z * 0.5, 1.0),
+                0.15,
+            ),
+        );
     }
 }
 
@@ -466,7 +523,12 @@ fn burst(world: &mut World, at: Vec3, colour: Vec4) {
     b.size_end = 0.0;
     b.color_start = colour;
     b.color_end = colour.truncate().extend(0.0);
-    world.spawn_bundle((Transform::new(at), GlobalTransform::default(), b, gizmo::systems::lifetime::DespawnAfter::secs(0.6)));
+    world.spawn_bundle((
+        Transform::new(at),
+        GlobalTransform::default(),
+        b,
+        gizmo::systems::lifetime::DespawnAfter::secs(0.6),
+    ));
 }
 
 fn draw_hud(world: &mut World, game: &Game, now: f32) {
@@ -477,7 +539,11 @@ fn draw_hud(world: &mut World, game: &Game, now: f32) {
     }
     let done = game.notes.iter().all(|n| n.state != NoteState::Waiting);
     if let Some(mut t) = world.query_mut::<&mut Text>().get_mut(game.hud) {
-        let lap = if game.loop_len > 0.0 { now / game.loop_len } else { 0.0 };
+        let lap = if game.loop_len > 0.0 {
+            now / game.loop_len
+        } else {
+            0.0
+        };
         t.content = format!(
             "Skor {}   Kombo {} (en iyi {})\nMükemmel {}   İyi {}   Kaçan {}   / {}\nŞarkı {:.2} s   tur {:.1}{}",
             game.score,
@@ -505,7 +571,12 @@ fn chart() -> Vec<Note> {
         let on_beat = half % 2 == 0;
         if on_beat || rng.chance(0.3) {
             lane = (lane + rng.range(1..LANES as u32) as usize) % LANES;
-            notes.push(Note { t: half as f32 * BEAT / 2.0, lane, entity: None, state: NoteState::Waiting });
+            notes.push(Note {
+                t: half as f32 * BEAT / 2.0,
+                lane,
+                entity: None,
+                state: NoteState::Waiting,
+            });
         }
     }
     notes

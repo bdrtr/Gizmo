@@ -39,26 +39,26 @@ pub mod asset_identity;
 /// [`save::SaveData`] — a game's settings, scores and progress, kept between runs.
 pub mod save;
 // What something carries, in slots of stacks (`inventory::Inventory`, `inventory::ItemCatalog`).
-pub mod inventory;
-/// [`locale::Locale`] — a game's strings in several languages; [`locale::LocalizedText`].
-pub mod locale;
 /// The in-engine developer console: a `~`-style overlay that reads and writes
 /// [`gizmo_core::cvar`] variables and prints the engine's log buffer. Drawn by the windowed
 /// loop when the `egui` feature is on, over whatever the game is rendering.
 #[cfg(feature = "egui")]
 pub mod dev_console;
-/// Generic immediate-mode overlay UI runtime (egui integration).
-#[cfg(feature = "egui")]
-pub mod egui_ctx;
 /// Per-frame editor integration (scene/game RTT + scene save/load), kept out of
 /// the windowed event loop.
 #[cfg(feature = "editor")]
 pub mod editor_runtime;
+/// Generic immediate-mode overlay UI runtime (egui integration).
+#[cfg(feature = "egui")]
+pub mod egui_ctx;
 /// Per-frame simulation stepping — the fixed-timestep loop and the once-per-frame
 /// update schedule. Dependency-free, so it is available in every configuration.
 pub mod frame;
 /// The frame rate a game asks for: a cap and vsync ([`FrameLimit`]).
 pub mod frame_limit;
+pub mod inventory;
+/// [`locale::Locale`] — a game's strings in several languages; [`locale::LocalizedText`].
+pub mod locale;
 // Game data that reloads while the game runs; its docs are its own `//!` (an outer `///` here
 // would be read in this module's scope, where the inner docs' links do not resolve).
 pub mod hot_data;
@@ -70,10 +70,6 @@ pub use frame_limit::FrameLimit;
 /// this module knows which one it is talking to.
 #[cfg(feature = "gamepad")]
 pub mod gamepad;
-/// The registry scene save/load uses. NOT `gizmo_scene::registry::default_scene_registry`
-/// — see the module docs for why.
-#[cfg(feature = "scene")]
-pub mod scene_registry;
 /// High-level gameplay physics systems (vehicle / character controllers) wired
 /// into the app schedule. Requires the `physics` feature.
 #[cfg(feature = "physics")]
@@ -84,6 +80,10 @@ pub mod gameplay;
 /// app knowing what it is. It speaks `AppLike` rather than a concrete `App`, which is what lets
 /// the same plugin be applied to the windowed and the headless runtime.
 pub mod plugin;
+/// The registry scene save/load uses. NOT `gizmo_scene::registry::default_scene_registry`
+/// — see the module docs for why.
+#[cfg(feature = "scene")]
+pub mod scene_registry;
 
 pub use plugin::{AppLike, Plugin};
 
@@ -204,7 +204,8 @@ struct WebConsole;
 #[cfg(target_arch = "wasm32")]
 impl log::Log for WebConsole {
     fn enabled(&self, m: &log::Metadata) -> bool {
-        m.level() <= log::Level::Info && (m.level() == log::Level::Error || !m.target().starts_with("symphonia"))
+        m.level() <= log::Level::Info
+            && (m.level() == log::Level::Error || !m.target().starts_with("symphonia"))
     }
 
     fn log(&self, record: &log::Record) {
@@ -266,7 +267,10 @@ pub fn setup_panic_hook() {
                 "Bilinmeyen konum".to_string()
             };
 
-            let error_msg = format!("Gizmo Engine Coktu!\n\nKonum: {}\nHata: {}\n", location, message);
+            let error_msg = format!(
+                "Gizmo Engine Coktu!\n\nKonum: {}\nHata: {}\n",
+                location, message
+            );
             tracing::error!("{}", error_msg);
             // The render thread's panic is raised again on the main thread at the next sync point,
             // and that is where the dialog opens — with that line's location unless this one is
@@ -305,9 +309,18 @@ static RENDER_THREAD_PANIC: std::sync::Mutex<Option<String>> = std::sync::Mutex:
 /// Where the last panic on the render thread happened (`file:line`), taken — what the loop adds to
 /// the panic it raises again at the sync point, so the crash dialog names the draw's line rather
 /// than the pipeline's. `None` without the engine's panic hook.
-#[cfg_attr(any(target_arch = "wasm32", not(all(feature = "window", feature = "render"))), allow(dead_code))]
+#[cfg_attr(
+    any(
+        target_arch = "wasm32",
+        not(all(feature = "window", feature = "render"))
+    ),
+    allow(dead_code)
+)]
 pub(crate) fn take_render_thread_panic_location() -> Option<String> {
-    RENDER_THREAD_PANIC.lock().ok().and_then(|mut last| last.take())
+    RENDER_THREAD_PANIC
+        .lock()
+        .ok()
+        .and_then(|mut last| last.take())
 }
 
 /// Whether a panic on the thread named `thread` opens the crash dialog: only on the main thread.
@@ -318,12 +331,21 @@ pub(crate) fn take_render_thread_panic_location() -> Option<String> {
 /// in any case: the render thread's reaches the loop at its next sync point, which panics again on
 /// the main thread with the draw's message — that one opens the dialog — and a worker's is the
 /// business of whoever joins it.
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), feature = "window"))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    feature = "window"
+))]
 fn shows_panic_dialog(thread: Option<&str>) -> bool {
     thread == Some("main")
 }
 
-#[cfg(all(test, not(target_arch = "wasm32"), not(target_os = "android"), feature = "window"))]
+#[cfg(all(
+    test,
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    feature = "window"
+))]
 mod panic_dialog_tests {
     #[test]
     fn only_the_main_thread_opens_the_crash_dialog() {

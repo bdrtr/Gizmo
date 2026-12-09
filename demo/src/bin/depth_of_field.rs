@@ -97,8 +97,13 @@ struct Dof {
 
 /// `B`'nin dolaştırdığı biçimler.
 const SHAPES: [(&str, fn() -> gizmo::renderer::components::DofBlur); 3] = [
-    ("bokeh, yuvarlak", gizmo::renderer::components::DofBlur::round),
-    ("bokeh, altı kanat", || gizmo::renderer::components::DofBlur::blades(6, 0.0)),
+    (
+        "bokeh, yuvarlak",
+        gizmo::renderer::components::DofBlur::round,
+    ),
+    ("bokeh, altı kanat", || {
+        gizmo::renderer::components::DofBlur::blades(6, 0.0)
+    }),
     ("gauss", || gizmo::renderer::components::DofBlur::Gaussian),
 ];
 
@@ -112,7 +117,10 @@ impl Default for Dof {
             enabled: focus > 0.0,
             focus: focus.max(0.1),
             // Motorun kendi varsayılanları: menzil 2,0 ve bulanıklık 4,0.
-            range: std::env::var("GIZMO_DOF_RANGE").ok().and_then(|v| v.parse().ok()).unwrap_or(6.0f32),
+            range: std::env::var("GIZMO_DOF_RANGE")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(6.0f32),
             blur: 6.0,
             shape: 0,
         }

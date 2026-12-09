@@ -79,8 +79,14 @@ fn main() {
             // Beş şekil, beşinin de collider'ı mesh'iyle birebir. Tek sayı bilerek: ortadaki
             // şekil ekranın merkezine denk gelsin ki `GIZMO_PICK_SELFTEST` bir şeye çarpsın.
             let shapes: [(Mesh, Collider); 5] = [
-                (AssetManager::create_cube(device), Collider::box_collider(Vec3::splat(0.5))),
-                (AssetManager::create_sphere(device, 0.5, 16, 24), Collider::sphere(0.5)),
+                (
+                    AssetManager::create_cube(device),
+                    Collider::box_collider(Vec3::splat(0.5)),
+                ),
+                (
+                    AssetManager::create_sphere(device, 0.5, 16, 24),
+                    Collider::sphere(0.5),
+                ),
                 (
                     AssetManager::create_capsule(device, 0.35, 0.5, 8, 16),
                     Collider::capsule(0.35, 0.25),
@@ -202,7 +208,12 @@ fn pick_under_cursor(
     if mx < 0.0 || my < 0.0 || mx > window.width || my > window.height {
         return;
     }
-    let ray = camera.screen_to_ray((mx, my), (window.width, window.height), camera_pos, camera_rot);
+    let ray = camera.screen_to_ray(
+        (mx, my),
+        (window.width, window.height),
+        camera_pos,
+        camera_rot,
+    );
 
     // 3) Işını çarpışma dünyasına at.
     //
@@ -225,7 +236,11 @@ fn pick_under_cursor(
     for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
         gizmos.draw_line(hit.point - axis * 0.12, hit.point + axis * 0.12, color);
     }
-    gizmos.draw_line(hit.point, hit.point + hit.normal * 0.6, [0.2, 0.9, 1.0, 1.0]);
+    gizmos.draw_line(
+        hit.point,
+        hit.point + hit.normal * 0.6,
+        [0.2, 0.9, 1.0, 1.0],
+    );
 
     // Sol tık: sıradaki renge geç.
     if input.is_mouse_button_just_pressed(0) {

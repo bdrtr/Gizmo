@@ -58,12 +58,13 @@ pub use broadphase::SpatialHash;
 pub use gizmo_math::Aabb;
 
 pub use collision::{
-    CollisionEvent, CollisionEventType, ContactManifold, ContactPoint, ContactPoints, ContactPointsIter, TriggerEvent, FractureEvent
+    CollisionEvent, CollisionEventType, ContactManifold, ContactPoint, ContactPoints,
+    ContactPointsIter, FractureEvent, TriggerEvent,
 };
 pub use components::{
-    Collider, ColliderShape, CollisionLayer, CombineMode, ConvexHullShape, PhysicsMaterial,
-    PlaneShape, SphereShape, Transform, TriMeshShape, BoxShape, CapsuleShape, ConeShape, CylinderShape,
-    HeightfieldShape
+    BoxShape, CapsuleShape, Collider, ColliderShape, CollisionLayer, CombineMode, ConeShape,
+    ConvexHullShape, CylinderShape, HeightfieldShape, PhysicsMaterial, PlaneShape, SphereShape,
+    Transform, TriMeshShape,
 };
 pub use error::GizmoError;
 pub use gjk::Gjk;

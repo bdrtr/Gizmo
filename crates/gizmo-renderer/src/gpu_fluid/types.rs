@@ -88,12 +88,23 @@ pub struct FluidCollider {
 
 impl FluidCollider {
     /// An obstacle of `shape` at `position`, moving at `velocity` (world space, metres).
-    pub fn of(shape: &crate::components::FluidShape, position: gizmo_math::Vec3, velocity: gizmo_math::Vec3) -> Self {
+    pub fn of(
+        shape: &crate::components::FluidShape,
+        position: gizmo_math::Vec3,
+        velocity: gizmo_math::Vec3,
+    ) -> Self {
         let (shape_type, radius, half_extents) = match *shape {
             crate::components::FluidShape::Sphere(r) => (0, r, [0.0; 3]),
             crate::components::FluidShape::Box(h) => (1, 0.0, h.to_array()),
         };
-        Self { position: position.to_array(), radius, velocity: velocity.to_array(), shape_type, half_extents, _pad: 0.0 }
+        Self {
+            position: position.to_array(),
+            radius,
+            velocity: velocity.to_array(),
+            shape_type,
+            half_extents,
+            _pad: 0.0,
+        }
     }
 }
 
@@ -240,7 +251,9 @@ impl FluidSettings {
     /// The neighbour grid's cells along each axis.
     pub fn grid_size(&self) -> [u32; 3] {
         let h = self.particle_radius.max(1e-3);
-        std::array::from_fn(|i| ((self.bounds_max[i] - self.bounds_min[i]).max(h) / h).ceil() as u32 + 1)
+        std::array::from_fn(|i| {
+            ((self.bounds_max[i] - self.bounds_min[i]).max(h) / h).ceil() as u32 + 1
+        })
     }
 }
 
@@ -252,8 +265,20 @@ pub const MAX_FLUID_COLLIDERS: usize = 256;
 // drifts from its WGSL twin is read as garbage on the GPU, and a test would only say so on the
 // targets that run tests.
 const _: () = {
-    assert!(std::mem::size_of::<FluidParticle>() == 64, "FluidParticle is 64 bytes in the shaders");
-    assert!(std::mem::size_of::<FluidParams>().is_multiple_of(16), "FluidParams is a uniform: 16-byte rows");
-    assert!(std::mem::size_of::<FluidCollider>() == 48, "FluidCollider is 48 bytes in the shaders");
-    assert!(std::mem::size_of::<ParticleHash>() == 8, "ParticleHash is 8 bytes in the shaders");
+    assert!(
+        std::mem::size_of::<FluidParticle>() == 64,
+        "FluidParticle is 64 bytes in the shaders"
+    );
+    assert!(
+        std::mem::size_of::<FluidParams>().is_multiple_of(16),
+        "FluidParams is a uniform: 16-byte rows"
+    );
+    assert!(
+        std::mem::size_of::<FluidCollider>() == 48,
+        "FluidCollider is 48 bytes in the shaders"
+    );
+    assert!(
+        std::mem::size_of::<ParticleHash>() == 8,
+        "ParticleHash is 8 bytes in the shaders"
+    );
 };

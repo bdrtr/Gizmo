@@ -133,8 +133,11 @@ fn main() {
                     Transform::new(Vec3::new(i as f32 * SPACING, 1.0, -12.0)),
                     GlobalTransform::default(),
                     AssetManager::create_sphere(device, 1.0, 20, 32),
-                    Material::new(white.clone())
-                        .with_pbr(Vec4::new(0.85, 0.82, 0.78, 1.0), 0.6, 0.0),
+                    Material::new(white.clone()).with_pbr(
+                        Vec4::new(0.85, 0.82, 0.78, 1.0),
+                        0.6,
+                        0.0,
+                    ),
                     MeshRenderer::new(),
                 ));
             }

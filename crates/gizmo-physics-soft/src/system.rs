@@ -1,7 +1,7 @@
-use gizmo_core::Entity;
 use crate::coupling::{RigidImpulse, RigidReaction};
 use crate::{cloth::Cloth, rope::Rope, SoftBodyMesh};
 use gizmo_core::world::World;
+use gizmo_core::Entity;
 use gizmo_math::Vec3;
 use gizmo_physics_core::{BodyHandle, Collider, Transform};
 
@@ -56,11 +56,18 @@ pub fn soft_body_step_system(world: &World, dt: f32, gravity: Vec3) {
         // solid. All bodies take the same sub-steps, interleaved, so that after each one the
         // bodies can be kept out of each other (`resolve_soft_contacts`): a jelly dropped on a
         // jelly fell through it.
-        let n = bodies.iter().map(|b| b.stable_substeps(dt)).max().unwrap_or(1);
+        let n = bodies
+            .iter()
+            .map(|b| b.stable_substeps(dt))
+            .max()
+            .unwrap_or(1);
         let sub = dt / n as f32;
         // Each body's surface, found once for the frame's sub-steps (`resolve_soft_contacts_with`).
         let faces: Vec<Vec<[u32; 3]>> = if bodies.len() > 1 {
-            bodies.iter().map(|b| crate::soft_contact::surface_faces(b)).collect()
+            bodies
+                .iter()
+                .map(|b| crate::soft_contact::surface_faces(b))
+                .collect()
         } else {
             Vec::new()
         };
@@ -69,7 +76,8 @@ pub fn soft_body_step_system(world: &World, dt: f32, gravity: Vec3) {
                 body.step_coupled(sub, gravity, &rigid_colliders, &reactions, &mut impulses);
             }
             if bodies.len() > 1 {
-                let mut views: Vec<&mut SoftBodyMesh> = bodies.iter_mut().map(|b| &mut **b).collect();
+                let mut views: Vec<&mut SoftBodyMesh> =
+                    bodies.iter_mut().map(|b| &mut **b).collect();
                 crate::soft_contact::resolve_soft_contacts_with(&mut views, &faces);
             }
         }
@@ -232,7 +240,14 @@ pub fn cloth_step_system(world: &World, dt: f32, gravity: Vec3) {
         // SAFETY: scheduled system, exclusive view of Cloth — see `soft_body_step_system` above.
         let mut q = unsafe { world.query_unchecked::<&mut Cloth>() };
         for mut cloth in q.iter_mut() {
-            cloth.step_coupled(dt, gravity, sub_steps, &rigid_colliders, &reactions, &mut impulses);
+            cloth.step_coupled(
+                dt,
+                gravity,
+                sub_steps,
+                &rigid_colliders,
+                &reactions,
+                &mut impulses,
+            );
         }
     }
     #[cfg(feature = "rigid-coupling")]

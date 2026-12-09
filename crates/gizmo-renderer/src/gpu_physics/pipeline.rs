@@ -60,19 +60,20 @@ pub fn create_physics_pipelines(
     use crate::descriptors::{buffer_entry, compute_pipeline, whole_buffer_entries};
     use wgpu::BufferBindingType::{Storage, Uniform};
     let compute = wgpu::ShaderStages::COMPUTE;
-    let compute_bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        entries: &[
-            buffer_entry(0, compute, Uniform),
-            buffer_entry(1, compute, Storage { read_only: false }),
-            buffer_entry(2, compute, Storage { read_only: false }),
-            buffer_entry(3, compute, Storage { read_only: false }),
-            buffer_entry(4, compute, Storage { read_only: true }),
-            buffer_entry(5, compute, Storage { read_only: false }),
-            buffer_entry(6, compute, Storage { read_only: false }),
-            buffer_entry(7, compute, Storage { read_only: false }),
-        ],
-        label: Some("physics_compute_layout"),
-    });
+    let compute_bind_group_layout =
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            entries: &[
+                buffer_entry(0, compute, Uniform),
+                buffer_entry(1, compute, Storage { read_only: false }),
+                buffer_entry(2, compute, Storage { read_only: false }),
+                buffer_entry(3, compute, Storage { read_only: false }),
+                buffer_entry(4, compute, Storage { read_only: true }),
+                buffer_entry(5, compute, Storage { read_only: false }),
+                buffer_entry(6, compute, Storage { read_only: false }),
+                buffer_entry(7, compute, Storage { read_only: false }),
+            ],
+            label: Some("physics_compute_layout"),
+        });
 
     let compute_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         layout: &compute_bind_group_layout,
@@ -100,7 +101,15 @@ pub fn create_physics_pipelines(
         immediate_size: 0,
     });
 
-    let stage = |label: &str, entry: &str| compute_pipeline(device, label, &compute_pipeline_layout, &compute_shader, entry);
+    let stage = |label: &str, entry: &str| {
+        compute_pipeline(
+            device,
+            label,
+            &compute_pipeline_layout,
+            &compute_shader,
+            entry,
+        )
+    };
     let pipeline_clear = stage("Physics Clear", "clear_grid");
     let pipeline_build = stage("Physics Build", "build_grid");
     let pipeline_narrowphase = stage("Physics Narrowphase", "narrowphase");
@@ -131,7 +140,10 @@ pub fn create_physics_pipelines(
             module: &render_shader,
             entry_point: Some("vs_main"),
             compilation_options: Default::default(),
-            buffers: &[Some(crate::gpu_types::GpuVertex::desc()), Some(GpuBox::desc())],
+            buffers: &[
+                Some(crate::gpu_types::GpuVertex::desc()),
+                Some(GpuBox::desc()),
+            ],
         },
         fragment: Some(wgpu::FragmentState {
             module: &render_shader,
@@ -158,22 +170,28 @@ pub fn create_physics_pipelines(
         }),
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-            cache: None,
+        cache: None,
     });
 
-    let culling_bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        entries: &[
-            buffer_entry(0, compute, Uniform),
-            buffer_entry(1, compute, Storage { read_only: true }),
-            buffer_entry(2, compute, Storage { read_only: false }),
-            buffer_entry(3, compute, Storage { read_only: false }),
-        ],
-        label: Some("physics_culling_layout"),
-    });
+    let culling_bind_group_layout =
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            entries: &[
+                buffer_entry(0, compute, Uniform),
+                buffer_entry(1, compute, Storage { read_only: true }),
+                buffer_entry(2, compute, Storage { read_only: false }),
+                buffer_entry(3, compute, Storage { read_only: false }),
+            ],
+            label: Some("physics_culling_layout"),
+        });
 
     let culling_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         layout: &culling_bind_group_layout,
-        entries: &whole_buffer_entries(&[params_buffer, boxes_buffer, culled_boxes_buffer, indirect_buffer]),
+        entries: &whole_buffer_entries(&[
+            params_buffer,
+            boxes_buffer,
+            culled_boxes_buffer,
+            indirect_buffer,
+        ]),
         label: Some("physics_culling_bind_group"),
     });
 
@@ -187,11 +205,20 @@ pub fn create_physics_pipelines(
 
     let culling_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Physics Culling Pipeline Layout"),
-        bind_group_layouts: &[Some(global_bind_group_layout), Some(&culling_bind_group_layout)],
+        bind_group_layouts: &[
+            Some(global_bind_group_layout),
+            Some(&culling_bind_group_layout),
+        ],
         immediate_size: 0,
     });
 
-    let pipeline_culling = compute_pipeline(device, "Physics Culling Pipeline", &culling_pipeline_layout, &culling_shader, "cull_main");
+    let pipeline_culling = compute_pipeline(
+        device,
+        "Physics Culling Pipeline",
+        &culling_pipeline_layout,
+        &culling_shader,
+        "cull_main",
+    );
 
     PhysicsPipelines {
         compute_bind_group_layout,

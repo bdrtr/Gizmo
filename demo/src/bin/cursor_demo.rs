@@ -15,11 +15,7 @@ use gizmo::prelude::*;
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
 
 fn main() {
-    let mut app = gizmo::app::App::<SimpleSceneState>::new(
-        "Gizmo Engine - Cursor Demo",
-        1280,
-        720,
-    );
+    let mut app = gizmo::app::App::<SimpleSceneState>::new("Gizmo Engine - Cursor Demo", 1280, 720);
 
     app = app
         .with_simple_scene(|scene, state| {

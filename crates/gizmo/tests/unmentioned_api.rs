@@ -91,7 +91,9 @@ fn public_fns(files: &[PathBuf]) -> BTreeMap<String, (PathBuf, usize)> {
         let code = code_only(raw.split("#[cfg(test)]").next().unwrap_or(""));
         for (i, line) in code.lines().enumerate() {
             let t = line.trim_start();
-            let Some(rest) = t.strip_prefix("pub fn ").or_else(|| t.strip_prefix("pub async fn "))
+            let Some(rest) = t
+                .strip_prefix("pub fn ")
+                .or_else(|| t.strip_prefix("pub async fn "))
             else {
                 continue;
             };
@@ -133,7 +135,11 @@ fn public_functions_nothing_mentions() {
             ));
         }
     }
-    assert!(haystack.len() > 200, "only {} sources found", haystack.len());
+    assert!(
+        haystack.len() > 200,
+        "only {} sources found",
+        haystack.len()
+    );
 
     let sources = crate_sources(&root);
     assert!(sources.len() >= 15, "only {} crates found", sources.len());
@@ -180,7 +186,8 @@ fn mentions(name: &str, haystack: &[(String, String, usize)]) -> (usize, usize) 
             from = at + name.len();
             // Whole word only.
             let before_ok = at == 0
-                || !code.as_bytes()[at - 1].is_ascii_alphanumeric() && code.as_bytes()[at - 1] != b'_';
+                || !code.as_bytes()[at - 1].is_ascii_alphanumeric()
+                    && code.as_bytes()[at - 1] != b'_';
             let after = code.as_bytes().get(from);
             let after_ok = after.is_none_or(|c| !c.is_ascii_alphanumeric() && *c != b'_');
             if !before_ok || !after_ok {

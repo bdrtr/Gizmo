@@ -28,9 +28,18 @@ impl_component!(CompB);
 #[derive(Debug, Clone)]
 enum Op {
     Spawn,
-    Add { is_a: bool, idx: usize, val: u64 },
-    Remove { is_a: bool, idx: usize },
-    Despawn { idx: usize },
+    Add {
+        is_a: bool,
+        idx: usize,
+        val: u64,
+    },
+    Remove {
+        is_a: bool,
+        idx: usize,
+    },
+    Despawn {
+        idx: usize,
+    },
     /// `World::compact`, interleaved with the rest rather than run once at the end.
     ///
     /// It is here because compaction is not a no-op on state any more: it truncates the

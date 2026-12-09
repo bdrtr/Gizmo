@@ -37,7 +37,10 @@ impl RootMotion {
     /// Root motion from the skeleton's root joint, applied to the entity's `Transform`.
     #[must_use]
     pub fn applied() -> Self {
-        Self { apply: true, ..Self::default() }
+        Self {
+            apply: true,
+            ..Self::default()
+        }
     }
 
     /// Root motion from the skeleton's root joint, left in [`delta`](Self::delta) for the game.
@@ -59,7 +62,10 @@ impl RootMotion {
     pub fn joint(&self, hierarchy: &super::SkeletonHierarchy) -> Option<usize> {
         match &self.bone {
             Some(name) => hierarchy.joints.iter().position(|j| &j.name == name),
-            None => hierarchy.joints.iter().position(|j| j.parent_index.is_none()),
+            None => hierarchy
+                .joints
+                .iter()
+                .position(|j| j.parent_index.is_none()),
         }
     }
 
@@ -67,7 +73,12 @@ impl RootMotion {
     /// frame becomes [`delta`](Self::delta) and the joint is put back over its bind position (its
     /// height kept). `wrap`: the joint where the clip ends and where it begins, when the playhead went
     /// round this frame — the travel runs on through both.
-    pub fn take(&mut self, hierarchy: &super::SkeletonHierarchy, pose: &mut [super::layers::JointPose], wrap: Option<(Vec3, Vec3)>) {
+    pub fn take(
+        &mut self,
+        hierarchy: &super::SkeletonHierarchy,
+        pose: &mut [super::layers::JointPose],
+        wrap: Option<(Vec3, Vec3)>,
+    ) {
         let Some(i) = self.joint(hierarchy).filter(|&i| i < pose.len()) else {
             self.delta = Vec3::ZERO;
             return;
@@ -102,7 +113,10 @@ mod tests {
             bind_rotation: Quat::IDENTITY,
             bind_scale: Vec3::ONE,
         };
-        SkeletonHierarchy { joints: vec![joint("root", None), joint("hips", Some(0))], root_transform: Mat4::IDENTITY }
+        SkeletonHierarchy {
+            joints: vec![joint("root", None), joint("hips", Some(0))],
+            root_transform: Mat4::IDENTITY,
+        }
     }
 
     /// The joint's travel across the ground is the delta and the joint stays over its bind position,
@@ -115,14 +129,30 @@ mod tests {
         let mut pose = at(0.2, 1.1);
         rm.take(&h, &mut pose, None);
         assert_eq!(rm.delta, Vec3::ZERO, "nothing to compare with yet");
-        assert_eq!(pose[0].0, Vec3::new(0.0, 1.1, 0.0), "back over its bind position, its height kept");
+        assert_eq!(
+            pose[0].0,
+            Vec3::new(0.0, 1.1, 0.0),
+            "back over its bind position, its height kept"
+        );
         let mut pose = at(0.5, 1.0);
         rm.take(&h, &mut pose, None);
-        assert!((rm.delta - Vec3::new(0.0, 0.0, 0.3)).length() < 1e-6, "{:?}", rm.delta);
+        assert!(
+            (rm.delta - Vec3::new(0.0, 0.0, 0.3)).length() < 1e-6,
+            "{:?}",
+            rm.delta
+        );
         // Round the loop: from 0.5 to the end at 1.0, then from the start at 0.0 to 0.1.
         let mut pose = at(0.1, 1.0);
-        rm.take(&h, &mut pose, Some((Vec3::new(0.0, 1.0, 1.0), Vec3::new(0.0, 1.0, 0.0))));
-        assert!((rm.delta - Vec3::new(0.0, 0.0, 0.6)).length() < 1e-6, "{:?}", rm.delta);
+        rm.take(
+            &h,
+            &mut pose,
+            Some((Vec3::new(0.0, 1.0, 1.0), Vec3::new(0.0, 1.0, 0.0))),
+        );
+        assert!(
+            (rm.delta - Vec3::new(0.0, 0.0, 0.6)).length() < 1e-6,
+            "{:?}",
+            rm.delta
+        );
         assert_eq!(RootMotion::read().from_bone("hips").joint(&h), Some(1));
     }
 }

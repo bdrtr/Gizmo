@@ -54,7 +54,11 @@ fn net(x: f32) -> Cloth {
     let spacing = NET_W / (N - 1) as f32;
     let mut cloth = Cloth::new(N, N, spacing, 0.03);
     for n in &mut cloth.nodes {
-        let p = Vec3::new(n.position.x - NET_W / 2.0 + x, NET_Y, n.position.y - NET_W / 2.0);
+        let p = Vec3::new(
+            n.position.x - NET_W / 2.0 + x,
+            NET_Y,
+            n.position.y - NET_W / 2.0,
+        );
         n.position = p;
         n.prev_position = p;
     }
@@ -91,7 +95,10 @@ fn spawn_fruit(world: &mut World, at: Vec3, visual: bool) {
     if visual {
         world.add_component(e, GlobalTransform::default());
         world.add_component(e, MeshSource("sphere".into()));
-        world.add_component(e, MaterialDesc::new().with_pbr(Color::srgb_hex("#E67E22").to_vec4(), 0.5, 0.0));
+        world.add_component(
+            e,
+            MaterialDesc::new().with_pbr(Color::srgb_hex("#E67E22").to_vec4(), 0.5, 0.0),
+        );
         world.add_component(e, MeshRenderer::new());
     }
 }
@@ -102,7 +109,11 @@ fn spawn_fruit(world: &mut World, at: Vec3, visual: bool) {
 fn settle(world: &mut World, dt: f32) -> (u32, u32) {
     let fruits: Vec<(Entity, Vec3, f32)> = {
         let ts = world.query::<&Transform>();
-        world.query::<(Entity, &Fruit)>().iter().filter_map(|(entity, _)| Some((entity, ts.get(entity)?.position, 0.0))).collect()
+        world
+            .query::<(Entity, &Fruit)>()
+            .iter()
+            .filter_map(|(entity, _)| Some((entity, ts.get(entity)?.position, 0.0)))
+            .collect()
     };
     let (mut caught, mut missed) = (0, 0);
     for (id, p, speed) in fruits {
@@ -155,7 +166,11 @@ fn self_test() -> bool {
     for frame in 0..60 * 24 {
         if frame % 120 == 0 && frame < 60 * 20 {
             let k = (frame / 120) as f32;
-            spawn_fruit(&mut world, Vec3::new((k * 0.37).sin() * 0.6, NET_Y + 2.5, (k * 0.71).cos() * 0.5), false);
+            spawn_fruit(
+                &mut world,
+                Vec3::new((k * 0.37).sin() * 0.6, NET_Y + 2.5, (k * 0.71).cos() * 0.5),
+                false,
+            );
         }
         physics.advance(&mut world, dt);
         world.apply_commands();
@@ -164,7 +179,10 @@ fn self_test() -> bool {
         missed += m;
     }
     let ok = caught == 10 && missed == 0;
-    println!("file --test: 10 meyve, {caught} yakalandı, {missed} kaçtı → {}", if ok { "tamam" } else { "BAŞARISIZ" });
+    println!(
+        "file --test: 10 meyve, {caught} yakalandı, {missed} kaçtı → {}",
+        if ok { "tamam" } else { "BAŞARISIZ" }
+    );
     ok
 }
 
@@ -188,9 +206,12 @@ fn main() {
     App::<SimpleSceneState>::new("Gizmo Engine - File", 1280, 720)
         .with_simple_scene(|scene, _state| {
             let font = load_font(scene.renderer);
-            scene.world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
+            scene
+                .world
+                .insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
             scene.world.spawn_bundle((
-                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.8)),
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(-0.8)),
                 GlobalTransform::default(),
                 DirectionalLight::new(Vec3::new(1.0, 0.96, 0.88), 1.8, LightRole::Sun),
             ));
@@ -203,23 +224,37 @@ fn main() {
             });
             ground(scene.world);
             scene.world.spawn_bundle((
-                Transform::new(Vec3::new(0.0, -0.05, 0.0)).with_scale(Vec3::new(FIELD + 2.0, 0.05, 3.0)),
+                Transform::new(Vec3::new(0.0, -0.05, 0.0)).with_scale(Vec3::new(
+                    FIELD + 2.0,
+                    0.05,
+                    3.0,
+                )),
                 GlobalTransform::default(),
                 MeshSource("standard_cube".into()),
                 MaterialDesc::new().with_pbr(Color::srgb_hex("#6A994E").to_vec4(), 0.9, 0.0),
                 MeshRenderer::new(),
             ));
-            let net_id = scene
-                .world
-                .spawn_bundle((Transform::new(Vec3::ZERO), net(0.0), MaterialDesc::new().with_pbr(Color::srgb_hex("#F2E8CF").to_vec4(), 0.9, 0.0)))
-                ;
-            let hud = scene.world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-            let banner = scene
-                .world
-                .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-                    .with_anchor(TextAnchor::Center)
-                    .with_align(TextAlign::Center),))
-                ;
+            let net_id = scene.world.spawn_bundle((
+                Transform::new(Vec3::ZERO),
+                net(0.0),
+                MaterialDesc::new().with_pbr(Color::srgb_hex("#F2E8CF").to_vec4(), 0.9, 0.0),
+            ));
+            let hud = scene.world.spawn_bundle((Text::pinned(
+                "",
+                font,
+                22.0,
+                TextAnchor::TopLeft,
+                Vec2::new(16.0, 16.0),
+            ),));
+            let banner = scene.world.spawn_bundle((Text::pinned_at(
+                "",
+                font,
+                44.0,
+                Vec2::new(0.5, 0.3),
+                Vec2::ZERO,
+            )
+            .with_anchor(TextAnchor::Center)
+            .with_align(TextAlign::Center),));
             scene.world.insert_resource(Game {
                 physics: FixedPhysics::new(60),
                 net: net_id,
@@ -239,11 +274,17 @@ fn main() {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.05);
     let over = game.missed >= MISSES;
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
-        let fruits: Vec<Entity> = world.query::<(Entity, &Fruit)>().iter().map(|(entity, _)| entity).collect();
+        let fruits: Vec<Entity> = world
+            .query::<(Entity, &Fruit)>()
+            .iter()
+            .map(|(entity, _)| entity)
+            .collect();
         for id in fruits {
             if let Some(e) = world.live(id) {
                 world.despawn(e);
@@ -261,7 +302,8 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     if !over {
         game.clock += dt;
         let (mx, _) = input.move_axis();
-        let target = (game.net_x + mx * SPEED * dt).clamp(-FIELD / 2.0 + NET_W / 2.0, FIELD / 2.0 - NET_W / 2.0);
+        let target = (game.net_x + mx * SPEED * dt)
+            .clamp(-FIELD / 2.0 + NET_W / 2.0, FIELD / 2.0 - NET_W / 2.0);
         let dx = target - game.net_x;
         game.net_x = target;
         if let Some(mut c) = world.query_mut::<&mut Cloth>().get_mut(game.net) {
@@ -285,9 +327,20 @@ fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Inp
     set_text(
         world,
         game.hud,
-        &format!("yakalanan {}   kaçan {}/{MISSES}\nA/D: fileyi kaydır   R: baştan", game.caught, game.missed),
+        &format!(
+            "yakalanan {}   kaçan {}/{MISSES}\nA/D: fileyi kaydır   R: baştan",
+            game.caught, game.missed
+        ),
     );
-    set_text(world, game.banner, if game.missed >= MISSES { "Bitti!\nR ile yeniden" } else { "" });
+    set_text(
+        world,
+        game.banner,
+        if game.missed >= MISSES {
+            "Bitti!\nR ile yeniden"
+        } else {
+            ""
+        },
+    );
     world.insert_resource(game);
 }
 

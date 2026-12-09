@@ -162,9 +162,19 @@ impl EguiContext {
             },
         );
 
-        let ctx = Self { context, state, cursor: EguiCursor::Free };
+        let ctx = Self {
+            context,
+            state,
+            cursor: EguiCursor::Free,
+        };
         ctx.apply_theme();
-        (ctx, EguiPainter { renderer, frame_count: 0 })
+        (
+            ctx,
+            EguiPainter {
+                renderer,
+                frame_count: 0,
+            },
+        )
     }
 
     /// Applies the editor's visual design.
@@ -222,12 +232,19 @@ impl EguiContext {
             output.cursor_icon = egui::CursorIcon::Default;
             output.cursor_image = None;
         }
-        self.state.handle_platform_output(window, std::mem::take(&mut full_output.platform_output));
+        self.state
+            .handle_platform_output(window, std::mem::take(&mut full_output.platform_output));
         let pixels_per_point = window.scale_factor() as f32;
-        let paint_jobs = self.context.tessellate(std::mem::take(&mut full_output.shapes), pixels_per_point);
+        let paint_jobs = self
+            .context
+            .tessellate(std::mem::take(&mut full_output.shapes), pixels_per_point);
         // The deltas move into the frame, which owns them from here on.
         let textures_delta = std::mem::take(&mut full_output.textures_delta);
-        EguiFrame { paint_jobs, textures_delta, pixels_per_point }
+        EguiFrame {
+            paint_jobs,
+            textures_delta,
+            pixels_per_point,
+        }
     }
 }
 
@@ -253,7 +270,8 @@ impl EguiPainter {
         // render as blank boxes a frame later.
         for (id, image_deltas) in &frame.textures_delta.set {
             for image_delta in image_deltas {
-                self.renderer.update_texture(device, queue, *id, image_delta);
+                self.renderer
+                    .update_texture(device, queue, *id, image_delta);
             }
         }
 
@@ -274,8 +292,13 @@ impl EguiPainter {
             pixels_per_point: frame.pixels_per_point,
         };
 
-        self.renderer
-            .update_buffers(device, queue, encoder, &frame.paint_jobs, &screen_descriptor);
+        self.renderer.update_buffers(
+            device,
+            queue,
+            encoder,
+            &frame.paint_jobs,
+            &screen_descriptor,
+        );
 
         // -- EGUI ÇİZİCİSİNİ AKTİFLEŞTİR: Motorun Pass'inin Üzerine Ek Çizim Yapar --
         {
@@ -299,7 +322,8 @@ impl EguiPainter {
                 // egui-wgpu 0.34's `render` wants a `RenderPass<'static>`.
                 .forget_lifetime();
 
-            self.renderer.render(&mut render_pass, &frame.paint_jobs, &screen_descriptor);
+            self.renderer
+                .render(&mut render_pass, &frame.paint_jobs, &screen_descriptor);
         }
 
         // Eski dokuları sil — çizimden SONRA: bu karenin paint job'ları hâlâ o dokulara bakıyor.
@@ -329,7 +353,8 @@ impl EguiPainter {
     pub fn absorb(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, mut frame: EguiFrame) {
         for (id, image_deltas) in &frame.textures_delta.set {
             for image_delta in image_deltas {
-                self.renderer.update_texture(device, queue, *id, image_delta);
+                self.renderer
+                    .update_texture(device, queue, *id, image_delta);
             }
         }
         // Nothing was painted this frame, so unlike `paint` there is no paint job left holding a
@@ -359,7 +384,8 @@ mod screen_descriptor_tests {
                 let bytes = line.as_bytes();
                 let mut i = 0;
                 while i + 1 < bytes.len() {
-                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':') {
+                    if bytes[i] == b'/' && bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':')
+                    {
                         end = i;
                         break;
                     }
@@ -451,7 +477,11 @@ mod egui_frame_ownership_tests {
         let caught = std::panic::catch_unwind(|| {
             let mut textures_delta = egui::TexturesDelta::default();
             textures_delta.free.insert(egui::TextureId::Managed(7));
-            let _frame = super::EguiFrame { paint_jobs: Vec::new(), textures_delta, pixels_per_point: 1.0 };
+            let _frame = super::EguiFrame {
+                paint_jobs: Vec::new(),
+                textures_delta,
+                pixels_per_point: 1.0,
+            };
             panic!("the draw failed");
         });
         assert!(caught.is_err());
@@ -470,6 +500,9 @@ mod egui_frame_ownership_tests {
              unhandled TexturesDelta is the assert that killed the demos: clear it once its \
              contents have been applied"
         );
-        assert!(clears >= 2, "both the painted and the unpainted path clear it");
+        assert!(
+            clears >= 2,
+            "both the painted and the unpainted path clear it"
+        );
     }
 }

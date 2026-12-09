@@ -51,17 +51,49 @@ pub trait BuildSystemDyn {
     fn build_state(self, world: &mut World) -> Self;
     fn build_system<F>(self, f: F) -> Box<dyn gizmo_core::system::System>
     where
-        F: FnMut(DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam) + Send + Sync + 'static;
+        F: FnMut(
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+            ) + Send
+            + Sync
+            + 'static;
 }
 
-impl BuildSystemDyn for (
-    DynParamBuilder, DynParamBuilder, DynParamBuilder, DynParamBuilder,
-    DynParamBuilder, DynParamBuilder, DynParamBuilder, DynParamBuilder
-) {
-    fn build_state(self, _world: &mut World) -> Self { self }
+impl BuildSystemDyn
+    for (
+        DynParamBuilder,
+        DynParamBuilder,
+        DynParamBuilder,
+        DynParamBuilder,
+        DynParamBuilder,
+        DynParamBuilder,
+        DynParamBuilder,
+        DynParamBuilder,
+    )
+{
+    fn build_state(self, _world: &mut World) -> Self {
+        self
+    }
     fn build_system<F>(self, f: F) -> Box<dyn gizmo_core::system::System>
     where
-        F: FnMut(DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam) + Send + Sync + 'static
+        F: FnMut(
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+                DynSystemParam,
+            ) + Send
+            + Sync
+            + 'static,
     {
         let t1 = self.0.type_id;
         let t2 = self.1.type_id;
@@ -76,12 +108,35 @@ impl BuildSystemDyn for (
             f: F,
             types: [std::any::TypeId; 8],
         }
-        impl<F: FnMut(DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam) + Send + Sync + 'static> gizmo_core::system::System for DynSys<F> {
+        impl<
+                F: FnMut(
+                        DynSystemParam,
+                        DynSystemParam,
+                        DynSystemParam,
+                        DynSystemParam,
+                        DynSystemParam,
+                        DynSystemParam,
+                        DynSystemParam,
+                        DynSystemParam,
+                    ) + Send
+                    + Sync
+                    + 'static,
+            > gizmo_core::system::System for DynSys<F>
+        {
             fn run(&mut self, _world: &World, _dt: f32) {
                 for &t in &self.types {
                     std::hint::black_box(t);
                 }
-                (self.f)(DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam, DynSystemParam);
+                (self.f)(
+                    DynSystemParam,
+                    DynSystemParam,
+                    DynSystemParam,
+                    DynSystemParam,
+                    DynSystemParam,
+                    DynSystemParam,
+                    DynSystemParam,
+                    DynSystemParam,
+                );
             }
             fn access_info(&self) -> gizmo_core::system::AccessInfo {
                 gizmo_core::system::AccessInfo::new()

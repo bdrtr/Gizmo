@@ -93,13 +93,21 @@ impl SkeletonsSeen {
     /// clip, state or playhead was changed by something other than the driver's clock since the
     /// driver last left it (or it was never driven) — posed then whatever its size.
     #[must_use]
-    pub fn poses(&self, skeleton: &Skeleton, entity: u32, update: AnimationUpdate, moved: bool) -> bool {
+    pub fn poses(
+        &self,
+        skeleton: &Skeleton,
+        entity: u32,
+        update: AnimationUpdate,
+        moved: bool,
+    ) -> bool {
         if !self.recording || moved || update == AnimationUpdate::Always {
             return true;
         }
         match self.pixels(skeleton) {
             None => false,
-            Some(pixels) => (self.frame + u64::from(entity)).is_multiple_of(u64::from(pose_interval(pixels))),
+            Some(pixels) => {
+                (self.frame + u64::from(entity)).is_multiple_of(u64::from(pose_interval(pixels)))
+            }
         }
     }
 

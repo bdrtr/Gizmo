@@ -11,7 +11,7 @@ pub mod components {
 }
 
 // Some legacy usages accessed RigidBody directly from gizmo::physics
-pub use components::{RigidBody, Velocity, GpuPhysicsLink, GlobalTransform};
+pub use components::{GlobalTransform, GpuPhysicsLink, RigidBody, Velocity};
 pub use gizmo_physics_core::Transform;
 
 /// The rigid-body world — `PhysicsWorld`, its step, and the scene queries over it.
@@ -70,14 +70,15 @@ pub mod fracture {
     pub use gizmo_physics_rigid::fracture::*;
 }
 
-
 #[cfg(feature = "physics-soft")]
 /// Cloth simulation, from the soft-body crate.
 pub mod cloth {
     pub use gizmo_physics_soft::cloth::*;
 }
 
-pub use system::{apply_impulse, physics_fracture_system, physics_explosion_system, physics_step_system};
+pub use system::{
+    apply_impulse, physics_explosion_system, physics_fracture_system, physics_step_system,
+};
 
 // Gameplay controller systems (Pacejka vehicle + kinematic character). These drive
 // `VehicleController` / `CharacterController` and must run *before* `physics_step_system`
@@ -90,8 +91,9 @@ pub use system::{apply_impulse, physics_fracture_system, physics_explosion_syste
 // stepping physics by hand calls it the way the demos above call theirs.
 #[cfg(feature = "physics-dynamics")]
 pub use gizmo_physics_dynamics::{
-    boat_controller_system, character_controller_system, fighter_frame_system, hit_detection_system, oxygen_system,
-    sinking_system, vehicle_controller_system, wheel_visual_system, BoatController, Oxygen, WheelVisual,
+    boat_controller_system, character_controller_system, fighter_frame_system,
+    hit_detection_system, oxygen_system, sinking_system, vehicle_controller_system,
+    wheel_visual_system, BoatController, Oxygen, WheelVisual,
 };
 // Fleets: hulls riding a swell without a body each, and the change to full physics as one sinks.
 #[cfg(feature = "physics-dynamics")]
@@ -154,7 +156,11 @@ fn box_for_quad(
     if !(size.x > 0.0 && size.y > 0.0 && size.is_finite()) {
         return None;
     }
-    let half = Vec3::new(size.x * 0.5, size.y * 0.5, (depth.abs() * scale.z * 0.5).max(1e-3));
+    let half = Vec3::new(
+        size.x * 0.5,
+        size.y * 0.5,
+        (depth.abs() * scale.z * 0.5).max(1e-3),
+    );
     // The renderer places a corner `c ∈ [0,1]²` at `(c − anchor) · (w, −h)` (top-left origin, Y
     // down in the image, Y up in the world). The centre is `c = (0.5, 0.5)`.
     let centre = (Vec2::splat(0.5) - anchor) * Vec2::new(size.x, -size.y);
@@ -188,7 +194,9 @@ pub fn tilemap_collider(
     solid: impl Fn(u32) -> bool,
 ) -> Option<components::Collider> {
     let (width, height) = map.size();
-    grid_collider(width, height, map.tile_size, depth, |x, y| map.get(x, y).is_some_and(&solid))
+    grid_collider(width, height, map.tile_size, depth, |x, y| {
+        map.get(x, y).is_some_and(&solid)
+    })
 }
 
 /// The collider of a `width × height` grid of `tile_size` cells whose cell `(x, y)` is solid when
@@ -252,7 +260,11 @@ fn merge_solid_cells(width: u32, height: u32, solid: impl Fn(u32, u32) -> bool) 
     done
 }
 
-fn rects_to_collider(rects: &[[u32; 4]], tile: gizmo_math::Vec2, depth: f32) -> Option<components::Collider> {
+fn rects_to_collider(
+    rects: &[[u32; 4]],
+    tile: gizmo_math::Vec2,
+    depth: f32,
+) -> Option<components::Collider> {
     use gizmo_math::Vec3;
     if rects.is_empty() || !(tile.x > 0.0 && tile.y > 0.0 && tile.is_finite()) {
         return None;
@@ -266,8 +278,15 @@ fn rects_to_collider(rects: &[[u32; 4]], tile: gizmo_math::Vec2, depth: f32) -> 
                 -((y0 + y1) as f32 * 0.5 * tile.y),
                 0.0,
             );
-            let half = Vec3::new((x1 - x0) as f32 * 0.5 * tile.x, (y1 - y0) as f32 * 0.5 * tile.y, half_z);
-            (components::Transform::new(centre), components::Collider::box_collider(half))
+            let half = Vec3::new(
+                (x1 - x0) as f32 * 0.5 * tile.x,
+                (y1 - y0) as f32 * 0.5 * tile.y,
+                half_z,
+            );
+            (
+                components::Transform::new(centre),
+                components::Collider::box_collider(half),
+            )
         })
         .collect();
     Some(components::Collider::compound(parts))
@@ -280,14 +299,19 @@ mod tilemap_collider_tests {
 
     fn grid(rows: &[&str]) -> Vec<[u32; 4]> {
         let w = rows.iter().map(|r| r.len()).max().unwrap_or(0) as u32;
-        merge_solid_cells(w, rows.len() as u32, |x, y| rows[y as usize].as_bytes().get(x as usize) == Some(&b'#'))
+        merge_solid_cells(w, rows.len() as u32, |x, y| {
+            rows[y as usize].as_bytes().get(x as usize) == Some(&b'#')
+        })
     }
 
     #[test]
     fn a_solid_block_is_one_box_and_shapes_take_few() {
         assert_eq!(grid(&["####", "####", "####"]), vec![[0, 0, 4, 3]]);
         // An L: the stem and the foot cannot share columns, so two boxes.
-        assert_eq!(grid(&["#...", "#...", "####"]), vec![[0, 0, 1, 2], [0, 2, 4, 3]]);
+        assert_eq!(
+            grid(&["#...", "#...", "####"]),
+            vec![[0, 0, 1, 2], [0, 2, 4, 3]]
+        );
         // A hole splits a row into two runs.
         assert_eq!(grid(&["#.##"]), vec![[0, 0, 1, 1], [2, 0, 4, 1]]);
         assert!(grid(&["....", ""]).is_empty());
@@ -302,7 +326,9 @@ mod tilemap_collider_tests {
             for (x, c) in row.bytes().enumerate() {
                 let n = rects
                     .iter()
-                    .filter(|r| (r[0]..r[2]).contains(&(x as u32)) && (r[1]..r[3]).contains(&(y as u32)))
+                    .filter(|r| {
+                        (r[0]..r[2]).contains(&(x as u32)) && (r[1]..r[3]).contains(&(y as u32))
+                    })
                     .count();
                 assert_eq!(n, usize::from(c == b'#'), "cell ({x}, {y})");
             }
@@ -313,9 +339,13 @@ mod tilemap_collider_tests {
     #[test]
     fn boxes_are_placed_in_the_maps_frame() {
         let c = rects_to_collider(&[[1, 2, 3, 3]], Vec2::new(2.0, 1.0), 1.0).unwrap();
-        let components::ColliderShape::Compound(parts) = &c.shape else { panic!("compound") };
+        let components::ColliderShape::Compound(parts) = &c.shape else {
+            panic!("compound")
+        };
         assert_eq!(parts[0].0.position, Vec3::new(4.0, -2.5, 0.0));
-        let components::ColliderShape::Box(b) = &*parts[0].1 else { panic!("box") };
+        let components::ColliderShape::Box(b) = &*parts[0].1 else {
+            panic!("box")
+        };
         assert_eq!(b.half_extents, Vec3::new(2.0, 0.5, 0.5));
         assert!(rects_to_collider(&[], Vec2::ONE, 1.0).is_none());
     }
@@ -327,7 +357,9 @@ mod tilemap_collider_tests {
     #[test]
     fn a_ball_lands_on_a_tile_floor() {
         let floor = grid_collider(10, 2, Vec2::ONE, 1.0, |_, _| true).unwrap();
-        let components::ColliderShape::Compound(parts) = &floor.shape else { panic!("compound") };
+        let components::ColliderShape::Compound(parts) = &floor.shape else {
+            panic!("compound")
+        };
         assert_eq!(parts.len(), 1, "a full grid is one box");
 
         let mut world = crate::core::World::new();
@@ -347,8 +379,16 @@ mod tilemap_collider_tests {
         for _ in 0..240 {
             system::physics_step_system(&world, 1.0 / 60.0);
         }
-        let y = world.query::<&components::Transform>().get(ball).unwrap().position.y;
-        assert!((y - 0.5).abs() < 0.05, "the ball rests at y = {y}, the floor top is 0 and its radius 0.5");
+        let y = world
+            .query::<&components::Transform>()
+            .get(ball)
+            .unwrap()
+            .position
+            .y;
+        assert!(
+            (y - 0.5).abs() < 0.05,
+            "the ball rests at y = {y}, the floor top is 0 and its radius 0.5"
+        );
     }
 }
 
@@ -371,7 +411,10 @@ mod sprite_collider_tests {
     #[test]
     fn a_centred_sprite_gets_a_centred_box_of_its_size() {
         let c = box_for_quad(Vec2::new(3.0, 1.0), Vec2::splat(0.5), Vec3::ONE, 1.0).unwrap();
-        assert!(matches!(c.shape, components::ColliderShape::Box(_)), "no compound when centred");
+        assert!(
+            matches!(c.shape, components::ColliderShape::Box(_)),
+            "no compound when centred"
+        );
         assert_eq!(box_of(&c), (Vec3::ZERO, Vec3::new(1.5, 0.5, 0.5)));
     }
 
@@ -391,7 +434,12 @@ mod sprite_collider_tests {
 
     #[test]
     fn scale_sizes_the_box_the_way_the_renderer_draws_the_sprite() {
-        let scaled = box_for_quad(Vec2::new(2.0, 2.0), Vec2::new(0.5, 1.0), Vec3::new(-3.0, 0.5, 2.0), 1.0);
+        let scaled = box_for_quad(
+            Vec2::new(2.0, 2.0),
+            Vec2::new(0.5, 1.0),
+            Vec3::new(-3.0, 0.5, 2.0),
+            1.0,
+        );
         let (centre, half) = box_of(&scaled.unwrap());
         assert_eq!(half, Vec3::new(3.0, 0.5, 1.0));
         assert_eq!(centre, Vec3::new(0.0, 0.5, 0.0));

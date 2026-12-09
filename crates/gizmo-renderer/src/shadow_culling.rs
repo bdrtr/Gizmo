@@ -47,7 +47,9 @@ pub fn spatial_order(bounds: &[Aabb]) -> Vec<u32> {
     let all = bounds.iter().fold(Aabb::empty(), |a, b| a.merge(*b));
     let size = (all.max - all.min).max(gizmo_math::Vec3A::splat(1e-6));
     let key = |b: &Aabb| -> u32 {
-        let t = ((b.center() - all.min) / size).clamp(gizmo_math::Vec3A::ZERO, gizmo_math::Vec3A::ONE) * 1023.0;
+        let t = ((b.center() - all.min) / size)
+            .clamp(gizmo_math::Vec3A::ZERO, gizmo_math::Vec3A::ONE)
+            * 1023.0;
         // A non-finite centre sorts first rather than poisoning the order.
         let q = |v: f32| if v.is_finite() { v as u32 } else { 0 };
         spread(q(t.x)) | (spread(q(t.y)) << 1) | (spread(q(t.z)) << 2)
@@ -85,7 +87,11 @@ pub fn visible_ranges<'a>(
     frustum: &'a Frustum,
     uploaded: u32,
 ) -> impl Iterator<Item = Range<u32>> + 'a {
-    let mut seen = chunks.iter().filter(|c| frustum.intersects_aabb(c.bounds)).map(|c| c.range.clone()).peekable();
+    let mut seen = chunks
+        .iter()
+        .filter(|c| frustum.intersects_aabb(c.bounds))
+        .map(|c| c.range.clone())
+        .peekable();
     std::iter::from_fn(move || {
         let mut range = seen.next()?;
         while let Some(next) = seen.peek() {
@@ -106,12 +112,17 @@ mod tests {
     use gizmo_math::{Mat4, Vec3};
 
     fn cube_at(x: f32, z: f32) -> Aabb {
-        Aabb::new(Vec3::new(x - 0.5, 0.0, z - 0.5), Vec3::new(x + 0.5, 1.0, z + 0.5))
+        Aabb::new(
+            Vec3::new(x - 0.5, 0.0, z - 0.5),
+            Vec3::new(x + 0.5, 1.0, z + 0.5),
+        )
     }
 
     /// A 64 × 64 grid of boxes, spawned row by row.
     fn grid() -> Vec<Aabb> {
-        (0..64 * 64).map(|i| cube_at((i % 64) as f32 * 2.0, (i / 64) as f32 * 2.0)).collect()
+        (0..64 * 64)
+            .map(|i| cube_at((i % 64) as f32 * 2.0, (i / 64) as f32 * 2.0))
+            .collect()
     }
 
     /// In spatial order, a chunk is a patch of the grid, not a strip across it: no chunk's box is
@@ -123,7 +134,11 @@ mod tests {
         let order = spatial_order(&bounds);
         let mut sorted: Vec<u32> = order.clone();
         sorted.sort_unstable();
-        assert_eq!(sorted, (0..bounds.len() as u32).collect::<Vec<_>>(), "a permutation");
+        assert_eq!(
+            sorted,
+            (0..bounds.len() as u32).collect::<Vec<_>>(),
+            "a permutation"
+        );
         let ordered: Vec<Aabb> = order.iter().map(|&i| bounds[i as usize]).collect();
         let mut chunks = Vec::new();
         chunk(&ordered, 100, &mut chunks);
@@ -136,7 +151,10 @@ mod tests {
         }
         let mut unsorted = Vec::new();
         chunk(&bounds, 0, &mut unsorted);
-        assert!((unsorted[0].bounds.max.x - unsorted[0].bounds.min.x) > 100.0, "spawn order: a row");
+        assert!(
+            (unsorted[0].bounds.max.x - unsorted[0].bounds.min.x) > 100.0,
+            "spawn order: a row"
+        );
     }
 
     /// A batch no larger than a chunk keeps its order: there is nothing to cull inside it.
@@ -161,14 +179,20 @@ mod tests {
         let frustum = Frustum::from_matrix(&view_proj);
         let ranges: Vec<Range<u32>> = visible_ranges(&chunks, &frustum, u32::MAX).collect();
         let drawn: u32 = ranges.iter().map(|r| r.end - r.start).sum();
-        assert!(drawn > 0 && drawn <= 4 * SHADOW_CHUNK as u32, "{drawn} of 4096 instances drawn");
+        assert!(
+            drawn > 0 && drawn <= 4 * SHADOW_CHUNK as u32,
+            "{drawn} of 4096 instances drawn"
+        );
         for pair in ranges.windows(2) {
             assert!(pair[0].end < pair[1].start, "neighbours merged: {ranges:?}");
         }
         // Every box the frustum meets is in a drawn range.
         for (slot, b) in ordered.iter().enumerate() {
             if frustum.intersects_aabb(*b) {
-                assert!(ranges.iter().any(|r| r.contains(&(slot as u32))), "box {slot} meets the frustum and is not drawn");
+                assert!(
+                    ranges.iter().any(|r| r.contains(&(slot as u32))),
+                    "box {slot} meets the frustum and is not drawn"
+                );
             }
         }
         // Clamped to the buffer.
@@ -182,7 +206,9 @@ mod tests {
         let bounds = grid();
         let mut chunks = Vec::new();
         chunk(&bounds, 7, &mut chunks);
-        let frustum = Frustum::from_matrix(&(Mat4::orthographic_rh(-1000.0, 1000.0, -1000.0, 1000.0, -1000.0, 1000.0)));
+        let frustum = Frustum::from_matrix(
+            &(Mat4::orthographic_rh(-1000.0, 1000.0, -1000.0, 1000.0, -1000.0, 1000.0)),
+        );
         let ranges: Vec<Range<u32>> = visible_ranges(&chunks, &frustum, u32::MAX).collect();
         assert_eq!(ranges, vec![7..7 + 64 * 64]);
     }

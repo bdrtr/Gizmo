@@ -50,7 +50,9 @@ use gizmo::physics::{BodyHandle, Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::text::FontId;
-use gizmo::simple::{HeadlessFrames, sync_transforms, FixedPhysics, SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{
+    sync_transforms, FixedPhysics, HeadlessFrames, SimpleAppExt, SimpleSceneState,
+};
 
 const HOOK_Y: f32 = 10.0;
 const HOOK_RANGE: (f32, f32) = (-9.0, 6.0);
@@ -92,10 +94,10 @@ struct Game {
 
 /// Sahneyi ve oyun durumunu kurar (pencere de GPU da gerekmez; `--test` aynısını kullanır).
 fn setup(world: &mut World, font: FontId) -> Game {
-
     world.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
     world.spawn_bundle((
-        Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_y(-0.5) * Quat::from_rotation_x(-0.7)),
+        Transform::new(Vec3::ZERO)
+            .with_rotation(Quat::from_rotation_y(-0.5) * Quat::from_rotation_x(-0.7)),
         GlobalTransform::default(),
         DirectionalLight::new(Vec3::new(1.0, 0.92, 0.82), 1.8, LightRole::Sun),
     ));
@@ -124,12 +126,19 @@ fn setup(world: &mut World, font: FontId) -> Game {
         MaterialDesc::new().with_pbr(Color::srgb_hex("#E1A73B").to_vec4(), 0.5, 0.6),
         MeshRenderer::new(),
     ));
-    let hud = world.spawn_bundle((Text::pinned("", font, 22.0, TextAnchor::TopLeft, Vec2::new(16.0, 16.0)),));
-    let banner = world
-        .spawn_bundle((Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
-            .with_anchor(TextAnchor::Center)
-            .with_align(TextAlign::Center),))
-        ;
+    let hud = world.spawn_bundle((Text::pinned(
+        "",
+        font,
+        22.0,
+        TextAnchor::TopLeft,
+        Vec2::new(16.0, 16.0),
+    ),));
+    let banner =
+        world.spawn_bundle((
+            Text::pinned_at("", font, 44.0, Vec2::new(0.5, 0.3), Vec2::ZERO)
+                .with_anchor(TextAnchor::Center)
+                .with_align(TextAlign::Center),
+        ));
     let mut game = Game {
         physics: FixedPhysics::new(60),
         hook: Entity::new(0, 0),
@@ -172,7 +181,12 @@ fn self_test() -> bool {
     world.insert_resource(game);
     let mut run = HeadlessFrames::new(world);
     let dt = 1.0 / 60.0;
-    while run.world.get_resource::<Game>().is_some_and(|g| g.over.is_none()) && run.elapsed < 120.0 {
+    while run
+        .world
+        .get_resource::<Game>()
+        .is_some_and(|g| g.over.is_none())
+        && run.elapsed < 120.0
+    {
         run.frame(dt, update);
     }
     let game = run.world.get_resource::<Game>().expect("oyun kaynağı");
@@ -190,8 +204,16 @@ fn self_test() -> bool {
 }
 
 fn restart(world: &mut World, game: &mut Game) {
-    let actors: Vec<Entity> = world.query::<(Entity, &Actor)>().iter().map(|(entity, _)| entity).collect();
-    let debris: Vec<Entity> = world.query::<(Entity, &gizmo::physics::components::Debris)>().iter().map(|(entity, _)| entity).collect();
+    let actors: Vec<Entity> = world
+        .query::<(Entity, &Actor)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
+    let debris: Vec<Entity> = world
+        .query::<(Entity, &gizmo::physics::components::Debris)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .collect();
     for id in actors.into_iter().chain(debris) {
         if let Some(e) = world.live(id) {
             world.despawn(e);
@@ -199,35 +221,31 @@ fn restart(world: &mut World, game: &mut Game) {
     }
     game.hook_x = HOOK_RANGE.0;
     let hook_at = Vec3::new(game.hook_x, HOOK_Y, 0.0);
-    game.hook = world
-        .spawn_bundle((
-            Transform::new(hook_at).with_scale(Vec3::new(0.3, 0.25, 0.3)),
-            GlobalTransform::default(),
-            MeshSource("standard_cube".into()),
-            MaterialDesc::new().with_pbr(Color::srgb_hex("#333333").to_vec4(), 0.5, 0.8),
-            MeshRenderer::new(),
-            RigidBody::new_kinematic(),
-            Velocity::default(),
-            Collider::box_collider(Vec3::new(0.3, 0.25, 0.3)),
-            KinematicTarget::new(hook_at, Quat::IDENTITY),
-            Actor,
-        ))
-        ;
+    game.hook = world.spawn_bundle((
+        Transform::new(hook_at).with_scale(Vec3::new(0.3, 0.25, 0.3)),
+        GlobalTransform::default(),
+        MeshSource("standard_cube".into()),
+        MaterialDesc::new().with_pbr(Color::srgb_hex("#333333").to_vec4(), 0.5, 0.8),
+        MeshRenderer::new(),
+        RigidBody::new_kinematic(),
+        Velocity::default(),
+        Collider::box_collider(Vec3::new(0.3, 0.25, 0.3)),
+        KinematicTarget::new(hook_at, Quat::IDENTITY),
+        Actor,
+    ));
     let mut ball = RigidBody::new(BALL_MASS, true);
     ball.lock_translation_z = true;
-    game.ball = world
-        .spawn_bundle((
-            Transform::new(hook_at - Vec3::Y * ROPE).with_scale(Vec3::splat(BALL_R)),
-            GlobalTransform::default(),
-            MeshSource("sphere".into()),
-            MaterialDesc::new().with_pbr(Color::srgb_hex("#2C3E50").to_vec4(), 0.3, 0.9),
-            MeshRenderer::new(),
-            ball,
-            Velocity::default(),
-            Collider::sphere(BALL_R),
-            Actor,
-        ))
-        ;
+    game.ball = world.spawn_bundle((
+        Transform::new(hook_at - Vec3::Y * ROPE).with_scale(Vec3::splat(BALL_R)),
+        GlobalTransform::default(),
+        MeshSource("sphere".into()),
+        MaterialDesc::new().with_pbr(Color::srgb_hex("#2C3E50").to_vec4(), 0.3, 0.9),
+        MeshRenderer::new(),
+        ball,
+        Velocity::default(),
+        Collider::sphere(BALL_R),
+        Actor,
+    ));
     let colours = ["#C0392B", "#B03A2E", "#A93226", "#CB4335"];
     for floor in 0..FLOORS {
         for col in 0..COLUMNS {
@@ -240,7 +258,11 @@ fn restart(world: &mut World, game: &mut Game) {
                 Transform::new(at).with_scale(BLOCK),
                 GlobalTransform::default(),
                 MeshSource("standard_cube".into()),
-                MaterialDesc::new().with_pbr(Color::srgb_hex(colours[(floor + col) % 4]).to_vec4(), 0.85, 0.0),
+                MaterialDesc::new().with_pbr(
+                    Color::srgb_hex(colours[(floor + col) % 4]).to_vec4(),
+                    0.85,
+                    0.0,
+                ),
                 MeshRenderer::new(),
                 RigidBody::new(30.0, true),
                 Velocity::default(),
@@ -260,9 +282,13 @@ fn restart(world: &mut World, game: &mut Game) {
     }
     if let Some(mut physics) = world.get_resource_mut::<PhysicsWorld>() {
         physics.joints.clear();
-        physics
-            .joints
-            .push(Joint::rope(BodyHandle::from_id(game.hook.id()), BodyHandle::from_id(game.ball.id()), Vec3::ZERO, Vec3::ZERO, ROPE));
+        physics.joints.push(Joint::rope(
+            BodyHandle::from_id(game.hook.id()),
+            BodyHandle::from_id(game.ball.id()),
+            Vec3::ZERO,
+            Vec3::ZERO,
+            ROPE,
+        ));
     }
     game.clock = 0.0;
     game.down = 0;
@@ -272,7 +298,9 @@ fn restart(world: &mut World, game: &mut Game) {
 }
 
 fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
-    let Some(mut game) = world.remove_resource::<Game>() else { return };
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
     let dt = dt.min(0.05);
     if input.is_key_just_pressed(KeyCode::KeyR as u32) {
         restart(world, &mut game);
@@ -311,8 +339,14 @@ fn autopilot(world: &World, game: &mut Game, dt: f32) {
     const BACK: f32 = 2.0;
     let standing_x = {
         let ts = world.query::<&Transform>();
-        world.query::<(Entity, &Block)>().iter()
-            .filter_map(|(entity, b)| ts.get(entity).filter(|t| t.position.y > b.0 - BLOCK.y * 2.0).map(|t| t.position.x))
+        world
+            .query::<(Entity, &Block)>()
+            .iter()
+            .filter_map(|(entity, b)| {
+                ts.get(entity)
+                    .filter(|t| t.position.y > b.0 - BLOCK.y * 2.0)
+                    .map(|t| t.position.x)
+            })
             .fold(f32::INFINITY, f32::min)
     };
     if standing_x.is_finite() {
@@ -328,7 +362,9 @@ fn count_down(world: &World, game: &mut Game) {
     game.broken = COLUMNS * FLOORS - world.query::<&Block>().iter().count();
     let standing = {
         let ts = world.query::<&Transform>();
-        world.query::<(Entity, &Block)>().iter()
+        world
+            .query::<(Entity, &Block)>()
+            .iter()
             .filter(|(entity, b)| {
                 ts.get(*entity).is_some_and(|t| {
                     let upright = (t.rotation * Vec3::Y).y > 0.9;
@@ -342,7 +378,12 @@ fn count_down(world: &World, game: &mut Game) {
 
 fn draw_rope(world: &mut World, game: &Game) {
     let ts = world.query::<&Transform>();
-    let (Some(a), Some(b)) = (ts.get(game.hook).map(|t| t.position), ts.get(game.ball).map(|t| t.position)) else { return };
+    let (Some(a), Some(b)) = (
+        ts.get(game.hook).map(|t| t.position),
+        ts.get(game.ball).map(|t| t.position),
+    ) else {
+        return;
+    };
     drop(ts);
     if let Some(mut g) = world.get_resource_mut::<gizmo::renderer::Gizmos>() {
         g.draw_line(a, b, [0.15, 0.15, 0.15, 1.0]);

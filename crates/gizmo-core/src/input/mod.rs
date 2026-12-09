@@ -227,7 +227,12 @@ impl Input {
                 }
             }
             TouchPhase::Moved | TouchPhase::Ended | TouchPhase::Cancelled => {
-                if let Some(t) = self.touches.fingers.iter_mut().find(|t| t.id == id && !t.just_ended) {
+                if let Some(t) = self
+                    .touches
+                    .fingers
+                    .iter_mut()
+                    .find(|t| t.id == id && !t.just_ended)
+                {
                     t.delta.0 += x - t.position.0;
                     t.delta.1 += y - t.position.1;
                     t.position = (x, y);
@@ -597,7 +602,10 @@ impl Input {
     /// it, a pinch's zoom is graded by it.
     #[inline]
     pub fn mouse_scroll_pixels(&self) -> (f32, f32) {
-        (self.mouse_scroll_px.0 + self.mouse_scroll_x * SCROLL_LINE_PX, self.mouse_scroll_px.1 + self.mouse_scroll_delta * SCROLL_LINE_PX)
+        (
+            self.mouse_scroll_px.0 + self.mouse_scroll_x * SCROLL_LINE_PX,
+            self.mouse_scroll_px.1 + self.mouse_scroll_delta * SCROLL_LINE_PX,
+        )
     }
 
     // ==================== GAMEPAD ====================
@@ -715,24 +723,24 @@ mod axis;
 mod binding_names;
 mod fighter;
 mod gamepad;
+/// [`HoldRepeat`]: a held key that fires again and again.
+pub mod hold_repeat;
 mod mapping;
 pub mod rumble;
 /// Fingers on a touchscreen — [`Touch`], and the first one as the mouse.
 pub mod touch;
-/// [`HoldRepeat`]: a held key that fires again and again.
-pub mod hold_repeat;
 pub use axis::{blend_move_axis, MoveKeys};
+pub use binding_names::{binding_from_name, binding_to_name, UnknownBinding};
 pub use fighter::{FighterInputBuffer, FrameActions, FrameRecord, PlaybackData};
 pub use gamepad::{
-    apply_stick_deadzone, apply_trigger_deadzone, gamepad_axis_from_name,
-    gamepad_button_from_name, AxisDirection, Gamepad, GamepadAxis, GamepadButton, GamepadDeadzone,
-    GamepadId, Gamepads, NAMED_GAMEPAD_AXES, NAMED_GAMEPAD_BUTTONS,
+    apply_stick_deadzone, apply_trigger_deadzone, gamepad_axis_from_name, gamepad_button_from_name,
+    AxisDirection, Gamepad, GamepadAxis, GamepadButton, GamepadDeadzone, GamepadId, Gamepads,
+    NAMED_GAMEPAD_AXES, NAMED_GAMEPAD_BUTTONS,
 };
+pub use hold_repeat::HoldRepeat;
 pub use mapping::{ActionMap, InputBinding};
-pub use binding_names::{binding_from_name, binding_to_name, UnknownBinding};
 pub use rumble::RumbleRequest;
 pub use touch::{Touch, TouchPhase};
-pub use hold_repeat::HoldRepeat;
 
 fn sub(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
     (a.0 - b.0, a.1 - b.1)
@@ -778,7 +786,10 @@ mod tests {
         input.begin_frame();
 
         assert!(input.is_key_pressed(5), "re-pressed key must stay held");
-        assert!(!input.is_key_just_pressed(5), "no spurious just_pressed after begin_frame");
+        assert!(
+            !input.is_key_just_pressed(5),
+            "no spurious just_pressed after begin_frame"
+        );
     }
 
     // ──── Fast-Tap Testleri ────
@@ -909,8 +920,14 @@ mod tests {
 
         // Odak kaybı: OS artık key-up göndermez → release_all hepsini bırakmalı.
         input.release_all();
-        assert!(!input.is_key_pressed(65), "A odak kaybından sonra hâlâ basılı");
-        assert!(!input.is_key_pressed(87), "W odak kaybından sonra hâlâ basılı");
+        assert!(
+            !input.is_key_pressed(65),
+            "A odak kaybından sonra hâlâ basılı"
+        );
+        assert!(
+            !input.is_key_pressed(87),
+            "W odak kaybından sonra hâlâ basılı"
+        );
         assert!(!input.is_mouse_button_pressed(1));
         assert_eq!(input.mouse_delta(), (0.0, 0.0));
         // Bırakma bu frame'de just_released olarak görünür (temiz kenar).
@@ -928,8 +945,14 @@ mod tests {
     #[test]
     fn the_cursor_is_outside_until_it_reports_a_position_and_after_it_leaves() {
         let mut input = Input::new();
-        assert!(!input.cursor_inside(), "(0, 0) before any report is not the cursor in the corner");
-        assert!(input.is_focused(), "a window is focused until told otherwise");
+        assert!(
+            !input.cursor_inside(),
+            "(0, 0) before any report is not the cursor in the corner"
+        );
+        assert!(
+            input.is_focused(),
+            "a window is focused until told otherwise"
+        );
         input.set_mouse_position(5.0, 7.0);
         assert!(input.cursor_inside());
         input.on_cursor_left();

@@ -222,6 +222,12 @@ fn ccd_makes_a_bounce_a_thud() {
         let _ = world.step(DT);
     }
     let (mover, target) = (world.velocities[0].linear.x, world.velocities[1].linear.x);
-    assert!(mover.abs() < 0.1, "an elastic hit should stop the mover, left it at {mover}");
-    assert!(target > v * 0.9, "an elastic hit should pass the speed on, target got {target}");
+    assert!(
+        mover.abs() < 0.1,
+        "an elastic hit should stop the mover, left it at {mover}"
+    );
+    assert!(
+        target > v * 0.9,
+        "an elastic hit should pass the speed on, target got {target}"
+    );
 }

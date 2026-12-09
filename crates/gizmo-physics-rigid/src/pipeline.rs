@@ -5,22 +5,24 @@
 //! for exactly one pipeline stage and returns a typed result so the caller
 //! can handle errors at the right boundary.
 
+use crate::joints::Joint;
+#[cfg(target_arch = "wasm32")]
+use crate::parallel_compat::*;
+use crate::solver::ManifoldEnds;
+use crate::world::CachedPair;
 use crate::{
     components::{RigidBody, Velocity},
     world::PhysicsWorld,
 };
-use gizmo_physics_core::{Collider, Transform};
-use gizmo_physics_core::{CollisionEvent, CollisionEventType, ContactManifold, ContactPoints, TriggerEvent};
-use gizmo_physics_core::narrowphase::NarrowPhase;
-use crate::world::CachedPair;
-use crate::solver::ManifoldEnds;
-use gizmo_physics_core::BodyHandle;
-use crate::joints::Joint;
 use gizmo_math::Vec3;
+use gizmo_physics_core::narrowphase::NarrowPhase;
+use gizmo_physics_core::BodyHandle;
+use gizmo_physics_core::{Collider, Transform};
+use gizmo_physics_core::{
+    CollisionEvent, CollisionEventType, ContactManifold, ContactPoints, TriggerEvent,
+};
 #[cfg(not(target_arch = "wasm32"))]
 use rayon::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use crate::parallel_compat::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Awake dynamic bodies below which a per-body loop runs on the calling thread.
@@ -35,7 +37,12 @@ const PARALLEL_MIN_AWAKE: usize = 256;
 
 /// Whether a per-body loop over `bodies` is worth the thread pool — see [`PARALLEL_MIN_AWAKE`].
 fn worth_parallel(bodies: &[RigidBody]) -> bool {
-    bodies.iter().filter(|rb| !rb.is_sleeping && rb.is_dynamic()).take(PARALLEL_MIN_AWAKE).count() >= PARALLEL_MIN_AWAKE
+    bodies
+        .iter()
+        .filter(|rb| !rb.is_sleeping && rb.is_dynamic())
+        .take(PARALLEL_MIN_AWAKE)
+        .count()
+        >= PARALLEL_MIN_AWAKE
 }
 
 /// Whether a loop over `items` independent jobs is worth the thread pool, given how many it takes
@@ -54,7 +61,6 @@ const PARALLEL_MIN_MANIFOLDS: usize = 32;
 /// See [`worth_parallel_jobs`]: placing a pair's contacts in the sorted list is a few comparisons,
 /// tens of nanoseconds.
 const PARALLEL_MIN_PAIR_CHECKS: usize = 2048;
-
 
 /// The fracture events one manifold's strongest contact produces.
 ///
@@ -82,8 +88,12 @@ fn collect_fracture_events(
     };
 
     for entity in [manifold.entity_a, manifold.entity_b] {
-        let Some(&idx) = entity_map.get(&entity.id()) else { continue };
-        let Some(threshold) = rigid_bodies[idx].fracture_threshold else { continue };
+        let Some(&idx) = entity_map.get(&entity.id()) else {
+            continue;
+        };
+        let Some(threshold) = rigid_bodies[idx].fracture_threshold else {
+            continue;
+        };
         if contact.normal_impulse > threshold {
             out.push(gizmo_physics_core::FractureEvent {
                 entity,
@@ -197,84 +207,91 @@ impl PhysicsWorld {
         // Over every body, in parallel when there is enough awake to be worth it (`worth_parallel`).
         // `try_for_each` short-circuits on the first `Err` and propagates it.
         let parallel = worth_parallel(&self.rigid_bodies);
-        let integrate =
-                |((((&entity, rb), transform), vel), collider): ((((&BodyHandle, &mut RigidBody), &Transform), &mut Velocity), &Collider)| -> Result<(), gizmo_physics_core::GizmoError> {
-                    if rb.is_sleeping {
-                        return Ok(());
+        let integrate = |((((&entity, rb), transform), vel), collider): (
+            (((&BodyHandle, &mut RigidBody), &Transform), &mut Velocity),
+            &Collider,
+        )|
+         -> Result<(), gizmo_physics_core::GizmoError> {
+            if rb.is_sleeping {
+                return Ok(());
+            }
+
+            // ── Cache pre-velocity for Heun's method (Diferansiyel hesap) ──
+            vel.pre_linear = vel.linear;
+            vel.pre_angular = vel.angular;
+
+            let pos = transform.position;
+
+            // ── Gravity field resolution (highest priority wins) ──
+            let active_gravity = gravity_fields
+                .iter()
+                .filter(|f| f.shape.contains(pos))
+                .max_by_key(|f| f.priority)
+                .map_or(default_gravity, |f| f.gravity);
+
+            // ── Fluid buoyancy & drag ─────────────────────────────
+            // Summed over cells of the body, each at its own point: see
+            // `FluidZone::push_on`. The torque is what rights a tipped hull.
+            if !fluid_zones.is_empty() {
+                let com = pos + transform.rotation * rb.center_of_mass;
+                let mut force = gizmo_math::Vec3::ZERO;
+                let mut torque = gizmo_math::Vec3::ZERO;
+                let (mut drag_force, mut drag_torque) =
+                    (gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ZERO);
+                let (mut drag_rate, mut drag_rate_turn) = (0.0f32, 0.0f32);
+                for zone in fluid_zones {
+                    if let Some(push) = zone.push_on(
+                        collider,
+                        pos,
+                        transform.rotation,
+                        com,
+                        vel.linear,
+                        vel.angular,
+                        active_gravity,
+                    ) {
+                        force += push.force;
+                        torque += push.torque;
+                        drag_force += push.drag_force;
+                        drag_torque += push.drag_torque;
+                        drag_rate += push.drag_rate;
+                        drag_rate_turn += push.drag_rate_turn;
                     }
+                }
+                // Buoyancy explicitly; the drag implicitly, linearised about this velocity:
+                // a backward-Euler step divides it by `1 + κ·dt/m`, so it brings a body to
+                // rest at any step length and never past it. Explicit, it overshot once
+                // `κ·dt/m > 1` and diverged past 2 — a 2.4 kg crate in a pool of linear drag
+                // 300 was 0.52 at 240 Hz and 2.08 at 60 (2026-11-24). Turning, the same with
+                // `Σκ·r²` against the largest inverse inertia, the most a drag torque can spin.
+                let inv_m = rb.inv_mass();
+                let inv_i = rb.inv_world_inertia_tensor(transform.rotation);
+                let inv_i_max = inv_i.x_axis.x.max(inv_i.y_axis.y).max(inv_i.z_axis.z);
+                vel.linear += (force + drag_force / (1.0 + drag_rate * inv_m * dt)) * inv_m * dt;
+                vel.angular +=
+                    inv_i * (torque + drag_torque / (1.0 + drag_rate_turn * inv_i_max * dt)) * dt;
+            }
 
-                    // ── Cache pre-velocity for Heun's method (Diferansiyel hesap) ──
-                    vel.pre_linear = vel.linear;
-                    vel.pre_angular = vel.angular;
+            // ── Velocity integration ──────────────────────────────
+            let local_integrator = crate::integrator::Integrator {
+                gravity: active_gravity,
+                air_density: self.integrator.air_density,
+                wind: self.integrator.wind,
+            };
 
-                    let pos = transform.position;
+            local_integrator.integrate_velocities(entity, rb, transform.rotation, vel, dt)?;
 
-                    // ── Gravity field resolution (highest priority wins) ──
-                    let active_gravity = gravity_fields
-                        .iter()
-                        .filter(|f| f.shape.contains(pos))
-                        .max_by_key(|f| f.priority)
-                        .map_or(default_gravity, |f| f.gravity);
+            // ── Watchlist debug logging ───────────────────────────
+            if !watchlist.is_empty() && watchlist.contains(&entity) {
+                tracing::debug!(
+                    "WATCHLIST [{:?}]: pos={:.3?}  lin_vel={:.3?}",
+                    entity,
+                    transform.position,
+                    vel.linear,
+                );
+            }
 
-                    // ── Fluid buoyancy & drag ─────────────────────────────
-                    // Summed over cells of the body, each at its own point: see
-                    // `FluidZone::push_on`. The torque is what rights a tipped hull.
-                    if !fluid_zones.is_empty() {
-                        let com = pos + transform.rotation * rb.center_of_mass;
-                        let mut force = gizmo_math::Vec3::ZERO;
-                        let mut torque = gizmo_math::Vec3::ZERO;
-                        let (mut drag_force, mut drag_torque) = (gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ZERO);
-                        let (mut drag_rate, mut drag_rate_turn) = (0.0f32, 0.0f32);
-                        for zone in fluid_zones {
-                            if let Some(push) = zone.push_on(
-                                collider,
-                                pos,
-                                transform.rotation,
-                                com,
-                                vel.linear,
-                                vel.angular,
-                                active_gravity,
-                            ) {
-                                force += push.force;
-                                torque += push.torque;
-                                drag_force += push.drag_force;
-                                drag_torque += push.drag_torque;
-                                drag_rate += push.drag_rate;
-                                drag_rate_turn += push.drag_rate_turn;
-                            }
-                        }
-                        // Buoyancy explicitly; the drag implicitly, linearised about this velocity:
-                        // a backward-Euler step divides it by `1 + κ·dt/m`, so it brings a body to
-                        // rest at any step length and never past it. Explicit, it overshot once
-                        // `κ·dt/m > 1` and diverged past 2 — a 2.4 kg crate in a pool of linear drag
-                        // 300 was 0.52 at 240 Hz and 2.08 at 60 (2026-11-24). Turning, the same with
-                        // `Σκ·r²` against the largest inverse inertia, the most a drag torque can spin.
-                        let inv_m = rb.inv_mass();
-                        let inv_i = rb.inv_world_inertia_tensor(transform.rotation);
-                        let inv_i_max = inv_i.x_axis.x.max(inv_i.y_axis.y).max(inv_i.z_axis.z);
-                        vel.linear += (force + drag_force / (1.0 + drag_rate * inv_m * dt)) * inv_m * dt;
-                        vel.angular += inv_i * (torque + drag_torque / (1.0 + drag_rate_turn * inv_i_max * dt)) * dt;
-                    }
-
-                    // ── Velocity integration ──────────────────────────────
-                    let local_integrator = crate::integrator::Integrator {
-                        gravity: active_gravity,
-                        air_density: self.integrator.air_density,
-                        wind: self.integrator.wind,
-                    };
-
-                    local_integrator.integrate_velocities(entity, rb, transform.rotation, vel, dt)?;
-
-                    // ── Watchlist debug logging ───────────────────────────
-                    if !watchlist.is_empty() && watchlist.contains(&entity) {
-                        tracing::debug!(
-                            "WATCHLIST [{:?}]: pos={:.3?}  lin_vel={:.3?}",
-                            entity, transform.position, vel.linear,
-                        );
-                    }
-
-                    Ok(())
-                };
+            Ok(())
+        };
         let result = if parallel {
             self.entities
                 .par_iter()
@@ -292,18 +309,15 @@ impl PhysicsWorld {
                 .zip(self.colliders.iter())
                 .try_for_each(&integrate)
         };
-        result
-            .inspect_err(|e| {
-                tracing::error!("Velocity integration failed: {e:?}");
-                if let Err(snap_err) =
-                    self.trigger_snapshot("Velocity Integration Error (NaN/Overflow)")
-                {
-                    tracing::error!("Failed to write physics snapshot: {snap_err}");
-                }
-            })
+        result.inspect_err(|e| {
+            tracing::error!("Velocity integration failed: {e:?}");
+            if let Err(snap_err) =
+                self.trigger_snapshot("Velocity Integration Error (NaN/Overflow)")
+            {
+                tracing::error!("Failed to write physics snapshot: {snap_err}");
+            }
+        })
     }
-
-
 
     // ================================================================== //
     //  Stage 2 — Broadphase                                               //
@@ -334,8 +348,13 @@ impl PhysicsWorld {
         // swept boxes of a moving pile being most of the step's broad phase — then put in the tree
         // in index order, which only `&mut self` can do. The same boxes in the same order.
         self.settled_bounds.resize(self.entities.len(), None);
-        let (entities, rigid_bodies, transforms, velocities, colliders) =
-            (&self.entities, &self.rigid_bodies, &self.transforms, &self.velocities, &self.colliders);
+        let (entities, rigid_bodies, transforms, velocities, colliders) = (
+            &self.entities,
+            &self.rigid_bodies,
+            &self.transforms,
+            &self.velocities,
+            &self.colliders,
+        );
         let (settled_bounds, spatial_hash) = (&self.settled_bounds, &self.spatial_hash);
         let plan = |i: usize| -> Option<Planned> {
             let entity = entities[i];
@@ -353,7 +372,10 @@ impl PhysicsWorld {
                 // What the skip relies on, checked wherever tests run (debug): the refresh it
                 // saves would have found the body inside its box and changed nothing.
                 debug_assert!(
-                    spatial_hash.holds(entity, &collider.compute_aabb(transform.position, transform.rotation)),
+                    spatial_hash.holds(
+                        entity,
+                        &collider.compute_aabb(transform.position, transform.rotation)
+                    ),
                     "body {} skipped by the broadphase is not inside the box the tree holds for it",
                     entity.id()
                 );
@@ -368,10 +390,14 @@ impl PhysicsWorld {
             // too (testing is_dynamic() here silently dropped every kinematic CCD body).
             // A dynamic body moving a fair part of its own size in one substep is swept too (and
             // given speculative contacts, `pair_contacts`), CCD or not: see `moves_fast`.
-            let fast = rb.is_dynamic() && !rb.is_sleeping && moves_fast(vel.linear.length() * dt, collider);
+            let fast = rb.is_dynamic()
+                && !rb.is_sleeping
+                && moves_fast(vel.linear.length() * dt, collider);
             // Any other body that moves is swept to where this substep takes it, so a pair it can
             // close in the substep reaches the narrow phase (`near_contacts`).
-            let moving = !rb.is_static() && !rb.is_sleeping && (vel.linear != Vec3::ZERO || vel.angular != Vec3::ZERO);
+            let moving = !rb.is_static()
+                && !rb.is_sleeping
+                && (vel.linear != Vec3::ZERO || vel.angular != Vec3::ZERO);
             // Its bounds where this substep takes it (`body_bounds`): the narrow phase's end pose.
             let at_end = |aabb_now: gizmo_physics_core::Aabb| {
                 if rb.is_static() || rb.is_sleeping {
@@ -402,10 +428,16 @@ impl PhysicsWorld {
             // A body turning fast for its size reaches, on the way, what neither its box now nor its
             // box at the end holds: a rod turning 0.8 rad a substep stands upright between them. It
             // is put in the tree as the ball it turns in, along its way.
-            let aabb = if rb.is_dynamic() && !rb.is_sleeping && spins_fast(vel.angular.length() * dt, collider) {
+            let aabb = if rb.is_dynamic()
+                && !rb.is_sleeping
+                && spins_fast(vel.angular.length() * dt, collider)
+            {
                 let (from, to) = (transform.position, transform.position + vel.linear * dt);
                 let reach = Vec3::splat(bounding_radius(collider));
-                aabb.merge(gizmo_math::Aabb::new(from.min(to) - reach, from.max(to) + reach))
+                aabb.merge(gizmo_math::Aabb::new(
+                    from.min(to) - reach,
+                    from.max(to) + reach,
+                ))
             } else {
                 aabb
             };
@@ -414,7 +446,11 @@ impl PhysicsWorld {
             // Whether the tree already holds the box — most bodies on most substeps — is asked here,
             // on every thread, rather than by the insertion on this one.
             let put = if rb.is_static() {
-                if spatial_hash.holds_static(entity, &aabb) { Put::Held } else { Put::Static }
+                if spatial_hash.holds_static(entity, &aabb) {
+                    Put::Held
+                } else {
+                    Put::Static
+                }
             } else if spatial_hash.holds_moving(entity, &aabb) {
                 Put::Held
             } else if moving {
@@ -427,19 +463,39 @@ impl PhysicsWorld {
             // A dynamic body turning fast for its size is looked at after the solve too.
             let sets_going = fast
                 || (rb.is_kinematic() && moves_fast(vel.linear.length() * dt, collider))
-                || (rb.is_dynamic() && !rb.is_sleeping && spins_fast(vel.angular.length() * dt, collider));
-            Some(Planned { settled: settled.then_some(pose), aabb, put, bounds, sets_going })
+                || (rb.is_dynamic()
+                    && !rb.is_sleeping
+                    && spins_fast(vel.angular.length() * dt, collider));
+            Some(Planned {
+                settled: settled.then_some(pose),
+                aabb,
+                put,
+                bounds,
+                sets_going,
+            })
         };
         let plans: Vec<Option<Planned>> = if worth_parallel(&self.rigid_bodies) {
             (0..self.entities.len()).into_par_iter().map(plan).collect()
         } else {
             (0..self.entities.len()).map(plan).collect()
         };
-        let empty = gizmo_physics_core::Aabb { min: gizmo_math::Vec3A::ZERO, max: gizmo_math::Vec3A::ZERO };
+        let empty = gizmo_physics_core::Aabb {
+            min: gizmo_math::Vec3A::ZERO,
+            max: gizmo_math::Vec3A::ZERO,
+        };
         self.body_bounds.resize(self.entities.len(), (empty, empty));
         let mut any_fast = false;
         for (i, planned) in plans.into_iter().enumerate() {
-            let Some(Planned { settled, aabb, put, bounds, sets_going }) = planned else { continue };
+            let Some(Planned {
+                settled,
+                aabb,
+                put,
+                bounds,
+                sets_going,
+            }) = planned
+            else {
+                continue;
+            };
             any_fast |= sets_going;
             self.settled_bounds[i] = settled;
             self.body_bounds[i] = bounds;
@@ -447,7 +503,9 @@ impl PhysicsWorld {
             match put {
                 Put::Static => self.spatial_hash.insert_static(entity, aabb),
                 // Its leaf, when it has to be remade, reaches ahead along the way it is going.
-                Put::Moving(displacement) => self.spatial_hash.insert_moving(entity, aabb, displacement),
+                Put::Moving(displacement) => {
+                    self.spatial_hash.insert_moving(entity, aabb, displacement)
+                }
                 Put::Still => self.spatial_hash.insert(entity, aabb),
                 Put::Held => {}
             }
@@ -475,7 +533,15 @@ impl PhysicsWorld {
     /// Returns the set of [`ContactManifold`]s to be fed into the solver, their ends, the triggers to
     /// confirm, and the pairs of fast impacts the hold is to look at after the solve (`Met::Impact`).
     #[tracing::instrument(skip_all, name = "narrowphase_collision")]
-    pub(crate) fn narrowphase_and_collision_step(&mut self, dt: f32) -> (Vec<ContactManifold>, Vec<ManifoldEnds>, Vec<PendingTrigger>, Vec<[u32; 2]>) {
+    pub(crate) fn narrowphase_and_collision_step(
+        &mut self,
+        dt: f32,
+    ) -> (
+        Vec<ContactManifold>,
+        Vec<ManifoldEnds>,
+        Vec<PendingTrigger>,
+        Vec<[u32; 2]>,
+    ) {
         let candidates = self.spatial_hash.query_pairs();
         let disabled_joint_pairs = self.collision_disabled_joint_pairs();
         let jointed = self.jointed_bodies();
@@ -494,40 +560,45 @@ impl PhysicsWorld {
         // list that costs nothing to go through woke the whole pool every substep (0.06 -> 0.18 ms
         // a frame for the bench's 200-box tower). Either way the tested pairs keep the candidates'
         // order.
-        let (dormant_pairs, mut narrowphase_results): (Vec<(BodyHandle, BodyHandle)>, Vec<PairContacts>) =
-            if candidates.len() >= PARALLEL_MIN_PAIR_CHECKS {
-                let examine = |&pair: &(BodyHandle, BodyHandle)| self.examine_pair(pair, (&disabled_joint_pairs, &jointed), dt);
-                let examined: Vec<Examined> = candidates.par_iter().filter_map(examine).collect();
-                let mut dormant = Vec::new();
-                let mut found = Vec::with_capacity(examined.len());
-                for e in examined {
-                    match e {
-                        Examined::Dormant(pair) => dormant.push(pair),
-                        Examined::Found(contacts) => found.push(contacts),
-                    }
+        let (dormant_pairs, mut narrowphase_results): (
+            Vec<(BodyHandle, BodyHandle)>,
+            Vec<PairContacts>,
+        ) = if candidates.len() >= PARALLEL_MIN_PAIR_CHECKS {
+            let examine = |&pair: &(BodyHandle, BodyHandle)| {
+                self.examine_pair(pair, (&disabled_joint_pairs, &jointed), dt)
+            };
+            let examined: Vec<Examined> = candidates.par_iter().filter_map(examine).collect();
+            let mut dormant = Vec::new();
+            let mut found = Vec::with_capacity(examined.len());
+            for e in examined {
+                match e {
+                    Examined::Dormant(pair) => dormant.push(pair),
+                    Examined::Found(contacts) => found.push(contacts),
                 }
-                (dormant, found)
-            } else {
-                let mut dormant = Vec::new();
-                let mut tested = Vec::with_capacity(candidates.len());
-                for &pair in &candidates {
-                    let rows = self.rows_of(&pair);
-                    if self.pair_is_dormant(rows) {
-                        dormant.push(pair);
-                    } else {
-                        tested.push((pair, rows));
-                    }
+            }
+            (dormant, found)
+        } else {
+            let mut dormant = Vec::new();
+            let mut tested = Vec::with_capacity(candidates.len());
+            for &pair in &candidates {
+                let rows = self.rows_of(&pair);
+                if self.pair_is_dormant(rows) {
+                    dormant.push(pair);
+                } else {
+                    tested.push((pair, rows));
                 }
-                let test = |&(pair, (a, b)): &((BodyHandle, BodyHandle), (Option<usize>, Option<usize>))| {
+            }
+            let test =
+                |&(pair, (a, b)): &((BodyHandle, BodyHandle), (Option<usize>, Option<usize>))| {
                     self.pair_contacts(pair, (a?, b?), (&disabled_joint_pairs, &jointed), dt)
                 };
-                let found = if worth_parallel_jobs(tested.len(), PARALLEL_MIN_PAIRS) {
-                    tested.par_iter().filter_map(test).collect()
-                } else {
-                    tested.iter().filter_map(test).collect()
-                };
-                (dormant, found)
+            let found = if worth_parallel_jobs(tested.len(), PARALLEL_MIN_PAIRS) {
+                tested.par_iter().filter_map(test).collect()
+            } else {
+                tested.iter().filter_map(test).collect()
             };
+            (dormant, found)
+        };
         drop(_t);
         let candidate_count = candidates.len();
         drop(candidates);
@@ -640,12 +711,16 @@ impl PhysicsWorld {
         if self.pair_is_dormant((a, b)) {
             return Some(Examined::Dormant(pair));
         }
-        self.pair_contacts(pair, (a?, b?), joints, dt).map(Examined::Found)
+        self.pair_contacts(pair, (a?, b?), joints, dt)
+            .map(Examined::Found)
     }
 
     /// The rows of a pair's two bodies, `None` for one the world does not hold.
     fn rows_of(&self, &(a, b): &(BodyHandle, BodyHandle)) -> (Option<usize>, Option<usize>) {
-        (self.entity_index_map.get(&a.id()).copied(), self.entity_index_map.get(&b.id()).copied())
+        (
+            self.entity_index_map.get(&a.id()).copied(),
+            self.entity_index_map.get(&b.id()).copied(),
+        )
     }
 
     /// Whether neither of a pair's bodies (by `rows_of`) can make a new contact: each static, a
@@ -669,12 +744,14 @@ impl PhysicsWorld {
 
     /// The ids of the bodies a joint holds.
     fn jointed_bodies(&self) -> FxHashSet<u32> {
-        self.joints.iter().flat_map(|j| [j.entity_a.id(), j.entity_b.id()]).collect()
+        self.joints
+            .iter()
+            .flat_map(|j| [j.entity_a.id(), j.entity_b.id()])
+            .collect()
     }
 
     fn collision_disabled_joint_pairs(&self) -> FxHashSet<(u32, u32)> {
-        self
-            .joints
+        self.joints
             .iter()
             .filter(|j| !j.collision_enabled)
             .map(|j| {
@@ -695,7 +772,6 @@ impl PhysicsWorld {
         (disabled_joint_pairs, jointed): (&FxHashSet<(u32, u32)>, &FxHashSet<u32>),
         dt: f32,
     ) -> Option<PairContacts> {
-
         let collider_a = &self.colliders[idx_a];
         let collider_b = &self.colliders[idx_b];
 
@@ -747,7 +823,10 @@ impl PhysicsWorld {
         // alone it turned 25 rad/s, and at 60 Hz a 10 cm box dropped 20 cm on a mesh landed on its
         // side (2026-11-26).
         if fast && solid && !contacts.is_empty() {
-            if let Some(deepest) = contacts.iter().max_by(|x, y| x.penetration.total_cmp(&y.penetration)) {
+            if let Some(deepest) = contacts
+                .iter()
+                .max_by(|x, y| x.penetration.total_cmp(&y.penetration))
+            {
                 let met = self.met_contacts((idx_a, idx_b), 0.0, deepest.normal, dt);
                 if let Some(face) = self.face_impact((idx_a, idx_b), &met) {
                     contacts = vec![face];
@@ -762,7 +841,10 @@ impl PhysicsWorld {
             // lever arms the contact will have (`near_contacts`). A pair closing faster than its size
             // allows could be past each other by the end of the substep, so it takes the swept
             // contact below instead.
-            let near = !fast && (moving(rb_a) || moving(rb_b)) && !collider_a.is_trigger && !collider_b.is_trigger;
+            let near = !fast
+                && (moving(rb_a) || moving(rb_b))
+                && !collider_a.is_trigger
+                && !collider_b.is_trigger;
             if near {
                 contacts = self.near_contacts((idx_a, idx_b), dt);
             }
@@ -805,7 +887,10 @@ impl PhysicsWorld {
                         };
                         if let Some(face) = self.face_impact((idx_a, idx_b), &met) {
                             Met::Contacts(vec![face])
-                        } else if met.iter().all(|c| through_centre(c, idx_a) && through_centre(c, idx_b)) {
+                        } else if met
+                            .iter()
+                            .all(|c| through_centre(c, idx_a) && through_centre(c, idx_b))
+                        {
                             Met::Contacts(met)
                         } else if gap <= self.pair_slop(idx_a, idx_b) && !met.is_empty() {
                             // Touching now: the points are the impact's where the pair stands, with no
@@ -835,7 +920,9 @@ impl PhysicsWorld {
         // of the contacts as they are, however they were found: a box struck on its corner at 60 m/s
         // and turning 80 rad/s at 240 Hz had its next contact from `near_contacts`, and the hold
         // let its other corner end 12 cm in the ground (2026-11-26).
-        let spins = |rb: &RigidBody, v: &Velocity, c: &Collider| moving(rb) && spins_fast(v.angular.length() * dt, c);
+        let spins = |rb: &RigidBody, v: &Velocity, c: &Collider| {
+            moving(rb) && spins_fast(v.angular.length() * dt, c)
+        };
         let impact = solid
             && !contacts.is_empty()
             && (fast || spins(rb_a, vel_a, collider_a) || spins(rb_b, vel_b, collider_b));
@@ -847,12 +934,16 @@ impl PhysicsWorld {
             let vel_b = self.velocities[idx_b].linear;
             if let Some(up) = collider_a.one_way {
                 let up = transform_a.rotation * up;
-                contacts.retain(|c| gizmo_physics_core::Collider::one_way_keeps(up, c.normal, vel_b - vel_a));
+                contacts.retain(|c| {
+                    gizmo_physics_core::Collider::one_way_keeps(up, c.normal, vel_b - vel_a)
+                });
             }
             if let Some(up) = collider_b.one_way {
                 // B is the platform: flip the pair so the rule sees it as A.
                 let up = transform_b.rotation * up;
-                contacts.retain(|c| gizmo_physics_core::Collider::one_way_keeps(up, -c.normal, vel_a - vel_b));
+                contacts.retain(|c| {
+                    gizmo_physics_core::Collider::one_way_keeps(up, -c.normal, vel_a - vel_b)
+                });
             }
         }
 
@@ -866,12 +957,13 @@ impl PhysicsWorld {
         // Which contacts took their state from the pair's last substep (a bit each).
         let mut carried = 0u64;
         if !collider_a.is_trigger && !collider_b.is_trigger {
-            if let Some((_, Some(old_manifold))) =
-                self.contact_cache.get(&(entity_a, entity_b)).map(|e| (e.is_trigger, e.manifold.as_ref()))
+            if let Some((_, Some(old_manifold))) = self
+                .contact_cache
+                .get(&(entity_a, entity_b))
+                .map(|e| (e.is_trigger, e.manifold.as_ref()))
             {
                 warm = Some(old_manifold.lifetime + 1);
-                let ws_tol_sq =
-                    self.solver.warm_start_match_tolerance.powi(2);
+                let ws_tol_sq = self.solver.warm_start_match_tolerance.powi(2);
                 // A point with no match in a pair that was already touching takes the pair's state: a
                 // sliding box's points move past the matching tolerance every substep above 4.8 m/s at
                 // 240 Hz, and a piece rocking on its edge makes new ones — neither starts afresh.
@@ -905,16 +997,24 @@ impl PhysicsWorld {
         if !collider_a.is_trigger && !collider_b.is_trigger {
             let threshold = self.solver.static_friction_velocity_threshold;
             let point_velocity = |idx: usize, p: Vec3| {
-                let (v, t, rb) = (&self.velocities[idx], &self.transforms[idx], &self.rigid_bodies[idx]);
+                let (v, t, rb) = (
+                    &self.velocities[idx],
+                    &self.transforms[idx],
+                    &self.rigid_bodies[idx],
+                );
                 if rb.is_static() {
                     return Vec3::ZERO;
                 }
-                v.pre_linear + v.pre_angular.cross(p - (t.position + t.rotation * rb.center_of_mass))
+                v.pre_linear
+                    + v.pre_angular
+                        .cross(p - (t.position + t.rotation * rb.center_of_mass))
             };
             for (k, contact) in contacts.iter_mut().enumerate() {
                 if carried & (1 << k) == 0 {
-                    let rel = point_velocity(idx_b, contact.point) - point_velocity(idx_a, contact.point);
-                    contact.sliding = (rel - contact.normal * rel.dot(contact.normal)).length() > threshold;
+                    let rel =
+                        point_velocity(idx_b, contact.point) - point_velocity(idx_a, contact.point);
+                    contact.sliding =
+                        (rel - contact.normal * rel.dot(contact.normal)).length() > threshold;
                 }
             }
         }
@@ -945,7 +1045,11 @@ impl PhysicsWorld {
             }
         }
         if is_trigger {
-            self.trigger_events.push(TriggerEvent { trigger_entity: pair.0, other_entity: pair.1, event_type: CollisionEventType::Ended });
+            self.trigger_events.push(TriggerEvent {
+                trigger_entity: pair.0,
+                other_entity: pair.1,
+                event_type: CollisionEventType::Ended,
+            });
         } else {
             self.collision_events.push(CollisionEvent {
                 entity_a: pair.0,
@@ -962,23 +1066,54 @@ impl PhysicsWorld {
     /// it this substep — it is handed back to be asked again after the solve, when the substep's
     /// motion is known (`confirm_triggers`).
     fn record_trigger(&mut self, found: &PairContacts) -> Option<PendingTrigger> {
-        let PairContacts { entity_a, entity_b, is_trigger_a, .. } = *found;
+        let PairContacts {
+            entity_a,
+            entity_b,
+            is_trigger_a,
+            ..
+        } = *found;
         let pair = (entity_a, entity_b);
         let overlaps = found.contacts.iter().any(|c| c.penetration >= 0.0);
         let (slot, was_touched) = match self.contact_cache.slot(&pair) {
             Some(slot) => {
                 let entry = self.contact_cache.at_mut(slot);
                 let was = entry.is_trigger && entry.touched;
-                *entry = CachedPair { is_trigger: true, manifold: None, seen: true, touched: was };
+                *entry = CachedPair {
+                    is_trigger: true,
+                    manifold: None,
+                    seen: true,
+                    touched: was,
+                };
                 (slot, was)
             }
-            None => (self.contact_cache.insert(pair, CachedPair { is_trigger: true, manifold: None, seen: true, touched: false }).0, false),
+            None => (
+                self.contact_cache
+                    .insert(
+                        pair,
+                        CachedPair {
+                            is_trigger: true,
+                            manifold: None,
+                            seen: true,
+                            touched: false,
+                        },
+                    )
+                    .0,
+                false,
+            ),
         };
         if !overlaps && !was_touched {
-            return Some(PendingTrigger { slot, bodies: found.bodies, trigger_is_a: is_trigger_a });
+            return Some(PendingTrigger {
+                slot,
+                bodies: found.bodies,
+                trigger_is_a: is_trigger_a,
+            });
         }
         self.contact_cache.at_mut(slot).touched = true;
-        let event_type = if was_touched { CollisionEventType::Persisting } else { CollisionEventType::Started };
+        let event_type = if was_touched {
+            CollisionEventType::Persisting
+        } else {
+            CollisionEventType::Started
+        };
         self.trigger_events.push(TriggerEvent {
             trigger_entity: if is_trigger_a { entity_a } else { entity_b },
             other_entity: if is_trigger_a { entity_b } else { entity_a },
@@ -999,7 +1134,11 @@ impl PhysicsWorld {
             let [a, b] = p.bodies.map(|i| i as usize);
             let moves = |i: usize| {
                 let rb = &self.rigid_bodies[i];
-                if rb.is_static() || rb.is_sleeping { Vec3::ZERO } else { self.velocities[i].linear }
+                if rb.is_static() || rb.is_sleeping {
+                    Vec3::ZERO
+                } else {
+                    self.velocities[i].linear
+                }
             };
             let (ta, tb) = (&self.transforms[a], &self.transforms[b]);
             // B held still, A moving by the difference: the same meeting, under translation.
@@ -1033,7 +1172,15 @@ impl PhysicsWorld {
     /// A solid contact: its manifold with the pair's combined material and warm start, and the
     /// pair's slot in the contact cache (its entry kept for the next step), and its event.
     fn record_solid_contact(&mut self, found: PairContacts) -> (ContactManifold, u32) {
-        let PairContacts { entity_a, entity_b, contacts, material_a: mat_a, material_b: mat_b, warm, .. } = found;
+        let PairContacts {
+            entity_a,
+            entity_b,
+            contacts,
+            material_a: mat_a,
+            material_b: mat_b,
+            warm,
+            ..
+        } = found;
         let pair = (entity_a, entity_b);
         // ── Solid contact ─────────────────────────────────────────
         let mut manifold = ContactManifold::new(entity_a, entity_b);
@@ -1061,7 +1208,10 @@ impl PhysicsWorld {
         // on is reported (`persisting_contact_events`). A pair with no warm start is new to the
         // solid contacts; one with a warm start is going on.
         let real = contacts.iter().any(|c| c.penetration >= 0.0);
-        let was_touched = self.contact_cache.get(&pair).is_some_and(|e| !e.is_trigger && e.touched);
+        let was_touched = self
+            .contact_cache
+            .get(&pair)
+            .is_some_and(|e| !e.is_trigger && e.touched);
         // A pair touches when a contact reaches zero depth; one found by speculative contacts only
         // is asked again after the solve (`write_back_island`, `CachedPair::touched`).
         let touched = was_touched || real;
@@ -1070,7 +1220,8 @@ impl PhysicsWorld {
             (true, _, true) => Some(CollisionEventType::Persisting),
             _ => None,
         };
-        let event_points: Option<ContactPoints> = event_type.map(|_| contacts.iter().copied().take(4).collect());
+        let event_points: Option<ContactPoints> =
+            event_type.map(|_| contacts.iter().copied().take(4).collect());
 
         // Warm-start: the impulses were already carried across on the worker that found
         // these contacts (see `NpResult`'s last field). What is left is the part that
@@ -1113,12 +1264,29 @@ impl PhysicsWorld {
                 entry.touched |= touched;
                 slot
             }
-            None => self.contact_cache.insert(pair, CachedPair { is_trigger: false, manifold: None, seen: true, touched }).0,
+            None => {
+                self.contact_cache
+                    .insert(
+                        pair,
+                        CachedPair {
+                            is_trigger: false,
+                            manifold: None,
+                            seen: true,
+                            touched,
+                        },
+                    )
+                    .0
+            }
         };
 
         // A contact going on is reported only when asked for (`persisting_contact_events`).
         if let (Some(event_type), Some(contact_points)) = (event_type, event_points) {
-            self.collision_events.push(CollisionEvent { entity_a, entity_b, event_type, contact_points });
+            self.collision_events.push(CollisionEvent {
+                entity_a,
+                entity_b,
+                event_type,
+                contact_points,
+            });
         }
 
         (manifold, slot)
@@ -1150,7 +1318,12 @@ impl PhysicsWorld {
     /// (hinges, springs, …) of the substep. Returns the bounces of speculative contacts
     /// (`solve_contacts`' `bounces`), which the step adds after integrating positions.
     #[tracing::instrument(skip_all, name = "constraint_solve")]
-    pub(crate) fn constraint_solve_step(&mut self, manifolds: Vec<ContactManifold>, ends: Vec<ManifoldEnds>, dt: f32) -> Vec<(usize, Vec3, Vec3)> {
+    pub(crate) fn constraint_solve_step(
+        &mut self,
+        manifolds: Vec<ContactManifold>,
+        ends: Vec<ManifoldEnds>,
+        dt: f32,
+    ) -> Vec<(usize, Vec3, Vec3)> {
         let mut bounces: Vec<(usize, Vec3, Vec3)> = Vec::new();
 
         // Dynamic bodies the island sleep rule got to decide about this substep. Declared out
@@ -1182,8 +1355,12 @@ impl PhysicsWorld {
         // Where each of them stands before the solve: what the solve moves it by, its position
         // correction included, is how it is pushed out — the soft contact pushes by position as much
         // as by velocity.
-        let dug_from: Vec<(usize, Vec3, gizmo_math::Quat)> =
-            digging.iter().enumerate().filter(|&(_, &d)| d).map(|(i, _)| (i, self.transforms[i].position, self.transforms[i].rotation)).collect();
+        let dug_from: Vec<(usize, Vec3, gizmo_math::Quat)> = digging
+            .iter()
+            .enumerate()
+            .filter(|&(_, &d)| d)
+            .map(|(i, _)| (i, self.transforms[i].position, self.transforms[i].rotation))
+            .collect();
 
         // The joints' pass opens before the contacts: a joint whose body is in a contact island is
         // solved there, in the island's own sweeps (`solve_island_contacts`); `coupled` marks those.
@@ -1193,7 +1370,15 @@ impl PhysicsWorld {
         let coupled = if manifolds.is_empty() {
             Vec::new()
         } else {
-            self.solve_islands(manifolds, ends, dt, &mut in_island, &mut bounces, &mut island_sleep, joints_open)
+            self.solve_islands(
+                manifolds,
+                ends,
+                dt,
+                &mut in_island,
+                &mut bounces,
+                &mut island_sleep,
+                joints_open,
+            )
         };
 
         // ── Joints ────────────────────────────────────────────────────────
@@ -1240,14 +1425,23 @@ impl PhysicsWorld {
         for (i, position, rotation) in dug_from {
             let (t, v) = (&self.transforms[i], &self.velocities[i]);
             let reach = bounding_radius(&self.colliders[i]);
-            let turned = (t.rotation * rotation.inverse()).to_axis_angle().1.abs().min(std::f32::consts::TAU);
+            let turned = (t.rotation * rotation.inverse())
+                .to_axis_angle()
+                .1
+                .abs()
+                .min(std::f32::consts::TAU);
             let moved = (t.position - position).length() + turned * reach;
             let moving = (v.linear.length() + v.angular.length() * reach) * dt;
             if moved.max(moving) <= still {
                 digging[i] = false;
             }
         }
-        for ((rb, vel), &dig) in self.rigid_bodies.iter_mut().zip(&self.velocities).zip(&digging) {
+        for ((rb, vel), &dig) in self
+            .rigid_bodies
+            .iter_mut()
+            .zip(&self.velocities)
+            .zip(&digging)
+        {
             if rb.is_dynamic() && !rb.is_sleeping {
                 rb.advance_sleep_counter(vel, required);
                 if dig {
@@ -1259,7 +1453,11 @@ impl PhysicsWorld {
         // ── Sleep, island by island ───────────────────────────────────────
         // A whole island or none of it (see `solve_island`), and never one that had a mover.
         for (has_mover, members) in island_sleep {
-            if !has_mover && members.iter().all(|&i| self.rigid_bodies[i].sleep_eligible(required)) {
+            if !has_mover
+                && members
+                    .iter()
+                    .all(|&i| self.rigid_bodies[i].sleep_eligible(required))
+            {
                 for i in members {
                     self.rigid_bodies[i].is_sleeping = true;
                 }
@@ -1315,7 +1513,10 @@ impl PhysicsWorld {
             .joints
             .iter()
             .map(|j| {
-                let (a, b) = (entity_map.get(&j.entity_a.id())?, entity_map.get(&j.entity_b.id())?);
+                let (a, b) = (
+                    entity_map.get(&j.entity_a.id())?,
+                    entity_map.get(&j.entity_b.id())?,
+                );
                 (with_joints && !j.is_broken).then_some((*a as u32, *b as u32))
             })
             .collect();
@@ -1327,7 +1528,8 @@ impl PhysicsWorld {
             rigid_bodies.len(),
         );
         let island_count = islands.len();
-        let island_groups = crate::island::IslandManager::split_by_island(manifolds, ends, &islands);
+        let island_groups =
+            crate::island::IslandManager::split_by_island(manifolds, ends, &islands);
 
         // Each island's joints, by mutable reference, so islands solved in parallel each own theirs.
         let mut joints = std::mem::take(&mut self.joints);
@@ -1339,16 +1541,28 @@ impl PhysicsWorld {
             }
         }
 
-        let solve_island = |((island_manifolds, island_ends), island_joints): ((Vec<ContactManifold>, Vec<ManifoldEnds>), Vec<&mut Joint>)| {
-            self.solve_island(island_manifolds, island_ends, island_joints, dt)
-        };
+        let solve_island =
+            |((island_manifolds, island_ends), island_joints): (
+                (Vec<ContactManifold>, Vec<ManifoldEnds>),
+                Vec<&mut Joint>,
+            )| { self.solve_island(island_manifolds, island_ends, island_joints, dt) };
         // On the calling thread when there are few islands (`worth_parallel_jobs`); order is kept.
         let results: Vec<IslandResult> = if island_groups.len() > 1
-            && worth_parallel_jobs(island_groups.iter().map(|(m, _)| m.len()).sum(), PARALLEL_MIN_MANIFOLDS)
-        {
-            island_groups.into_par_iter().zip(buckets).map(solve_island).collect()
+            && worth_parallel_jobs(
+                island_groups.iter().map(|(m, _)| m.len()).sum(),
+                PARALLEL_MIN_MANIFOLDS,
+            ) {
+            island_groups
+                .into_par_iter()
+                .zip(buckets)
+                .map(solve_island)
+                .collect()
         } else {
-            island_groups.into_iter().zip(buckets).map(solve_island).collect()
+            island_groups
+                .into_iter()
+                .zip(buckets)
+                .map(solve_island)
+                .collect()
         };
         self.joints = joints;
 
@@ -1365,7 +1579,14 @@ impl PhysicsWorld {
         let mut total_fractures = 0usize;
         let mut retired: Vec<Vec<ContactManifold>> = Vec::with_capacity(island_count);
         for result in results {
-            let (wakes, fractures) = self.write_back_island(result, &event_index, in_island, bounces, island_sleep, &mut retired);
+            let (wakes, fractures) = self.write_back_island(
+                result,
+                &event_index,
+                in_island,
+                bounces,
+                island_sleep,
+                &mut retired,
+            );
             total_wakes += wakes;
             total_fractures += fractures;
         }
@@ -1390,7 +1611,13 @@ impl PhysicsWorld {
     /// One island's solve, on whichever worker drew it: whether it is solved at all and whether it
     /// wakes its sleepers, the contact solve itself (`solve_island_contacts`), the fractures it
     /// caused, and whether the island as a whole may sleep.
-    fn solve_island(&self, mut island_manifolds: Vec<ContactManifold>, mut ends: Vec<ManifoldEnds>, mut joints: Vec<&mut Joint>, dt: f32) -> IslandResult {
+    fn solve_island(
+        &self,
+        mut island_manifolds: Vec<ContactManifold>,
+        mut ends: Vec<ManifoldEnds>,
+        mut joints: Vec<&mut Joint>,
+        dt: f32,
+    ) -> IslandResult {
         let entity_map = &self.entity_index_map;
         let rigid_bodies = &self.rigid_bodies;
         let velocities = &self.velocities;
@@ -1419,16 +1646,25 @@ impl PhysicsWorld {
         let mut island_indices: Vec<usize> = ends
             .iter()
             .flat_map(|e| e.bodies.map(|i| i as usize))
-            .chain(joints.iter().flat_map(|j| [j.entity_a, j.entity_b]).filter_map(|e| entity_map.get(&e.id()).copied()))
+            .chain(
+                joints
+                    .iter()
+                    .flat_map(|j| [j.entity_a, j.entity_b])
+                    .filter_map(|e| entity_map.get(&e.id()).copied()),
+            )
             .collect();
         island_indices.sort_unstable();
         island_indices.dedup();
-        let island_active = island_indices
-            .iter()
-            .any(|&i| (rigid_bodies[i].is_dynamic() && !rigid_bodies[i].is_sleeping) || kinematic_moving(i));
+        let island_active = island_indices.iter().any(|&i| {
+            (rigid_bodies[i].is_dynamic() && !rigid_bodies[i].is_sleeping) || kinematic_moving(i)
+        });
 
         if !island_active {
-            return IslandResult { manifolds: island_manifolds, ends, ..IslandResult::default() };
+            return IslandResult {
+                manifolds: island_manifolds,
+                ends,
+                ..IslandResult::default()
+            };
         }
 
         // Gerçek hareketli: eşik üstü hızlı uyanık dinamik VEYA hareketli kinematik.
@@ -1438,14 +1674,22 @@ impl PhysicsWorld {
             // substep's gravity): the integrated one still holds `g·dt`, which alone is over
             // the threshold below about 200 Hz, and would make a body at rest a mover.
             let v = &velocities[i];
-            let ended = Velocity { linear: v.pre_linear, angular: v.pre_angular, ..*v };
+            let ended = Velocity {
+                linear: v.pre_linear,
+                angular: v.pre_angular,
+                ..*v
+            };
             (rb.is_dynamic() && !rb.is_sleeping && !rb.can_sleep(&ended)) || kinematic_moving(i)
         });
 
         // Uyuyanı YALNIZ gerçek bir hareketli varsa uyandır (yerleşen
         // komşu uyuyanı geri uyandırmasın → ada topluca uyuyabilsin).
         let wake_updates: Vec<usize> = if island_has_mover {
-            island_indices.iter().copied().filter(|&i| rigid_bodies[i].is_dynamic() && rigid_bodies[i].is_sleeping).collect()
+            island_indices
+                .iter()
+                .copied()
+                .filter(|&i| rigid_bodies[i].is_dynamic() && rigid_bodies[i].is_sleeping)
+                .collect()
         } else {
             Vec::new()
         };
@@ -1455,7 +1699,14 @@ impl PhysicsWorld {
             position_corrections: Vec::with_capacity(island_indices.len()),
             ..IslandResult::default()
         };
-        let stats = self.solve_island_contacts(&mut island_manifolds, &mut ends, &mut joints, &island_indices, &mut result, dt);
+        let stats = self.solve_island_contacts(
+            &mut island_manifolds,
+            &mut ends,
+            &mut joints,
+            &island_indices,
+            &mut result,
+            dt,
+        );
         result.stats = stats;
 
         // Fracture detection. Its own function: it is a question about the solved
@@ -1485,7 +1736,11 @@ impl PhysicsWorld {
         // which the ECS mirror was never told about. On screen the box lagged a step behind the
         // physics; in a debug build the step's own check panicked ("neither brought over nor
         // written back", `system.rs`). 2026-11-23.
-        let members: Vec<usize> = island_indices.iter().copied().filter(|&idx| rigid_bodies[idx].is_dynamic()).collect();
+        let members: Vec<usize> = island_indices
+            .iter()
+            .copied()
+            .filter(|&idx| rigid_bodies[idx].is_dynamic())
+            .collect();
 
         result.manifolds = island_manifolds;
         result.ends = ends;
@@ -1559,7 +1814,16 @@ impl PhysicsWorld {
                 // sweep comes first, as it does in the free joints' pass.
                 let joint_solver = &self.joint_solver;
                 if !joints.is_empty() && joint_solver.warm_starts() {
-                    joint_solver.sweep_island(joints, entity_map, rigid_bodies, crate::joints::Poses::of(transforms), &mut buf, dt, true, false);
+                    joint_solver.sweep_island(
+                        joints,
+                        entity_map,
+                        rigid_bodies,
+                        crate::joints::Poses::of(transforms),
+                        &mut buf,
+                        dt,
+                        true,
+                        false,
+                    );
                 }
                 let has_joints = !joints.is_empty();
                 // The dynamic bodies the joints hold, for the TGS position integration.
@@ -1585,15 +1849,30 @@ impl PhysicsWorld {
                             let (linear, angular) = dp[i];
                             pose.position += linear;
                             if angular.length_squared() > 1e-12 {
-                                pose.rotation = (gizmo_math::Quat::from_scaled_axis(angular) * pose.rotation).normalize();
+                                pose.rotation = (gizmo_math::Quat::from_scaled_axis(angular)
+                                    * pose.rotation)
+                                    .normalize();
                             }
                             (i, pose)
                         }));
                     }
                     let poses = crate::joints::Poses::of(transforms).with(&moved);
-                    joint_solver.sweep_island(joints, entity_map, rigid_bodies, poses, v, dt, false, relax);
+                    joint_solver.sweep_island(
+                        joints,
+                        entity_map,
+                        rigid_bodies,
+                        poses,
+                        v,
+                        dt,
+                        false,
+                        relax,
+                    );
                 };
-                let between: crate::solver::BetweenSweeps<'_> = has_joints.then_some(crate::solver::IslandJoints { bodies: &held, sweep: &mut sweep_joints });
+                let between: crate::solver::BetweenSweeps<'_> =
+                    has_joints.then_some(crate::solver::IslandJoints {
+                        bodies: &held,
+                        sweep: &mut sweep_joints,
+                    });
                 let stats = solver.solve_contacts_with(
                     island_manifolds,
                     ends,
@@ -1616,7 +1895,8 @@ impl PhysicsWorld {
                     // to the bounce buffer, not into the solved velocity.
                     if !rigid_bodies[idx].is_dynamic() && rigid_bodies[idx].responds_to_contacts() {
                         let bounce = bounce_buf[idx].0;
-                        kinematic_responses.push((idx, buf[idx].linear - velocities[idx].linear + bounce));
+                        kinematic_responses
+                            .push((idx, buf[idx].linear - velocities[idx].linear + bounce));
                     }
                     if rigid_bodies[idx].is_dynamic() {
                         velocity_updates.push((idx, buf[idx]));
@@ -1726,7 +2006,10 @@ impl PhysicsWorld {
             // takes its share of the correction all the same: the step moves a body
             // that stays asleep. Noted for whoever mirrors the world (`moved_asleep`).
             let rb = &self.rigid_bodies[idx];
-            if rb.is_dynamic() && rb.is_sleeping && (dlin != gizmo_math::Vec3::ZERO || dang != gizmo_math::Vec3::ZERO) {
+            if rb.is_dynamic()
+                && rb.is_sleeping
+                && (dlin != gizmo_math::Vec3::ZERO || dang != gizmo_math::Vec3::ZERO)
+            {
                 self.moved_asleep.push(self.entities[idx].id());
             }
             let t = &mut self.transforms[idx];
@@ -1745,12 +2028,18 @@ impl PhysicsWorld {
         // thread, cost 0.9–1.8 ms of a 4000-sphere pile's 60 Hz step, on its critical path.
         let mut replaced = Vec::with_capacity(island_manifolds.len());
         for (manifold, end) in island_manifolds.into_iter().zip(ends) {
-
             // The solved contact points on the matching collision event, if there is one.
             if !event_index.is_empty() {
-                let (key_ab, key_ba) = ((manifold.entity_a, manifold.entity_b), (manifold.entity_b, manifold.entity_a));
-                if let Some(&idx) = event_index.get(&key_ab).or_else(|| event_index.get(&key_ba)) {
-                    self.collision_events[idx].contact_points = manifold.contacts.iter().copied().take(4).collect();
+                let (key_ab, key_ba) = (
+                    (manifold.entity_a, manifold.entity_b),
+                    (manifold.entity_b, manifold.entity_a),
+                );
+                if let Some(&idx) = event_index
+                    .get(&key_ab)
+                    .or_else(|| event_index.get(&key_ba))
+                {
+                    self.collision_events[idx].contact_points =
+                        manifold.contacts.iter().copied().take(4).collect();
                 }
             }
 
@@ -1762,9 +2051,19 @@ impl PhysicsWorld {
             if met {
                 entry.touched = true;
                 let contact_points = manifold.contacts.iter().copied().take(4).collect();
-                self.collision_events.push(CollisionEvent { entity_a: manifold.entity_a, entity_b: manifold.entity_b, event_type: CollisionEventType::Started, contact_points });
+                self.collision_events.push(CollisionEvent {
+                    entity_a: manifold.entity_a,
+                    entity_b: manifold.entity_b,
+                    event_type: CollisionEventType::Started,
+                    contact_points,
+                });
             }
-            replaced.extend(self.contact_cache.at_mut(end.cache).manifold.replace(manifold));
+            replaced.extend(
+                self.contact_cache
+                    .at_mut(end.cache)
+                    .manifold
+                    .replace(manifold),
+            );
         }
         retired.push(replaced);
         counts
@@ -1797,18 +2096,19 @@ impl PhysicsWorld {
         for j in self.joints.iter().filter(|j| !j.is_broken) {
             let ia = self.entity_index_map.get(&j.entity_a.id()).copied();
             let ib = self.entity_index_map.get(&j.entity_b.id()).copied();
-            let (Some(ia), Some(ib)) = (ia, ib) else { continue };
+            let (Some(ia), Some(ib)) = (ia, ib) else {
+                continue;
+            };
             if ia == ib {
                 continue;
             }
-            let intern = |g: usize,
-                              local: &mut FxHashMap<usize, usize>,
-                              members: &mut Vec<usize>| {
-                *local.entry(g).or_insert_with(|| {
-                    members.push(g);
-                    members.len() - 1
-                })
-            };
+            let intern =
+                |g: usize, local: &mut FxHashMap<usize, usize>, members: &mut Vec<usize>| {
+                    *local.entry(g).or_insert_with(|| {
+                        members.push(g);
+                        members.len() - 1
+                    })
+                };
             let la = intern(ia, &mut local, &mut members);
             let lb = intern(ib, &mut local, &mut members);
             edges.push((la, lb));
@@ -1887,19 +2187,22 @@ impl PhysicsWorld {
         let integrator = &self.integrator;
 
         let parallel = worth_parallel(&self.rigid_bodies);
-        let integrate =
-                |(((&entity, rb), transform), vel): (((&BodyHandle, &mut RigidBody), &mut Transform), &mut Velocity)| -> Result<(), gizmo_physics_core::GizmoError> {
-                    if rb.is_sleeping {
-                        return Ok(());
-                    }
+        let integrate = |(((&entity, rb), transform), vel): (
+            ((&BodyHandle, &mut RigidBody), &mut Transform),
+            &mut Velocity,
+        )|
+         -> Result<(), gizmo_physics_core::GizmoError> {
+            if rb.is_sleeping {
+                return Ok(());
+            }
 
-                    // Apply axis locks before position integration.
-                    rb.enforce_locks(vel);
+            // Apply axis locks before position integration.
+            rb.enforce_locks(vel);
 
-                    integrator.integrate_positions(entity, rb, transform, vel, dt)?;
+            integrator.integrate_positions(entity, rb, transform, vel, dt)?;
 
-                    Ok(())
-                };
+            Ok(())
+        };
         let result = if parallel {
             self.entities
                 .par_iter()
@@ -1915,15 +2218,14 @@ impl PhysicsWorld {
                 .zip(self.velocities.iter_mut())
                 .try_for_each(&integrate)
         };
-        result
-            .inspect_err(|e| {
-                tracing::error!("Position integration failed: {e:?}");
-                if let Err(snap_err) =
-                    self.trigger_snapshot("Position Integration Error (NaN/Overflow)")
-                {
-                    tracing::error!("Failed to write physics snapshot: {snap_err}");
-                }
-            })
+        result.inspect_err(|e| {
+            tracing::error!("Position integration failed: {e:?}");
+            if let Err(snap_err) =
+                self.trigger_snapshot("Position Integration Error (NaN/Overflow)")
+            {
+                tracing::error!("Failed to write physics snapshot: {snap_err}");
+            }
+        })
     }
 
     /// The kinematic CCD bodies that may outrun discrete detection this substep, with where each
@@ -1936,8 +2238,10 @@ impl PhysicsWorld {
                 rb.ccd_enabled && rb.is_kinematic() && !rb.is_sleeping && {
                     let travel = self.velocities[i].linear.length() * dt;
                     // Own half-extents: only a body that outruns discrete detection.
-                    let size = self.colliders[i].compute_aabb(gizmo_math::Vec3::ZERO, self.transforms[i].rotation);
-                    let half = (gizmo_math::Vec3::from(size.max) - gizmo_math::Vec3::from(size.min)) * 0.5;
+                    let size = self.colliders[i]
+                        .compute_aabb(gizmo_math::Vec3::ZERO, self.transforms[i].rotation);
+                    let half =
+                        (gizmo_math::Vec3::from(size.max) - gizmo_math::Vec3::from(size.min)) * 0.5;
                     travel > half.min_element().max(1e-4)
                 }
             })
@@ -1974,7 +2278,9 @@ impl PhysicsWorld {
                 if j == i
                     || !self.rigid_bodies[j].is_static()
                     || self.colliders[j].is_trigger
-                    || !self.colliders[i].collision_layer.can_collide_with(&self.colliders[j].collision_layer)
+                    || !self.colliders[i]
+                        .collision_layer
+                        .can_collide_with(&self.colliders[j].collision_layer)
                 {
                     continue;
                 }
@@ -1983,7 +2289,8 @@ impl PhysicsWorld {
                     Vec3::from(own.min) + start.min(end),
                     Vec3::from(own.max) + start.max(end),
                 );
-                let target = self.colliders[j].compute_aabb(self.transforms[j].position, self.transforms[j].rotation);
+                let target = self.colliders[j]
+                    .compute_aabb(self.transforms[j].position, self.transforms[j].rotation);
                 if !swept.intersects(target) {
                     continue;
                 }
@@ -1991,12 +2298,23 @@ impl PhysicsWorld {
                 let (pos_j, rot_j) = (self.transforms[j].position, self.transforms[j].rotation);
                 // Already touching where it started: the discrete contact's, as a kinematic body's
                 // contacts always are.
-                if NarrowPhase::test_collision(shape_i, start, rot, shape_j, pos_j, rot_j).is_some() {
+                if NarrowPhase::test_collision(shape_i, start, rot, shape_j, pos_j, rot_j).is_some()
+                {
                     continue;
                 }
                 let moved = end - start;
                 let Some(c) = gizmo_physics_core::Gjk::speculative_contact(
-                    shape_i, start, rot, moved / dt, 0.0, shape_j, pos_j, rot_j, Vec3::ZERO, 0.0, dt,
+                    shape_i,
+                    start,
+                    rot,
+                    moved / dt,
+                    0.0,
+                    shape_j,
+                    pos_j,
+                    rot_j,
+                    Vec3::ZERO,
+                    0.0,
+                    dt,
                 ) else {
                     continue;
                 };
@@ -2050,7 +2368,11 @@ impl PhysicsWorld {
             positions: self.transforms.iter().map(|t| t.position).collect(),
             rotations: self.transforms.iter().map(|t| t.rotation).collect(),
             // A fast impact's pair is looked at as one the solve had no contact of (`Met::Impact`).
-            solved: ends.iter().map(|e| e.bodies).filter(|b| !impacts.contains(b)).collect(),
+            solved: ends
+                .iter()
+                .map(|e| e.bodies)
+                .filter(|b| !impacts.contains(b))
+                .collect(),
         }
     }
 
@@ -2080,14 +2402,16 @@ impl PhysicsWorld {
     /// Everything in order of id, so a run does not depend on the tree's shape.
     #[tracing::instrument(skip_all, name = "hold_set_going")]
     pub(crate) fn hold_set_going(&mut self, before: BeforeSolve, dt: f32) {
-
         let mut going: Vec<usize> = (0..self.entities.len())
             .filter(|&i| {
                 let rb = &self.rigid_bodies[i];
                 let moved = self.transforms[i].position - before.positions[i];
                 let turned = crate::integrator::turn(rb, &self.velocities[i], dt).length();
                 let c = &self.colliders[i];
-                rb.is_dynamic() && !rb.is_sleeping && !c.is_trigger && (moves_fast(moved.length(), c) || spins_fast(turned, c))
+                rb.is_dynamic()
+                    && !rb.is_sleeping
+                    && !c.is_trigger
+                    && (moves_fast(moved.length(), c) || spins_fast(turned, c))
             })
             .collect();
         if going.is_empty() {
@@ -2119,7 +2443,9 @@ impl PhysicsWorld {
         // Which need it, asked of the bodies where the solve left them: nothing is moved yet, so on
         // every thread. Most of the fast bodies of a scene are on their way through the air.
         let needs = |&i: &usize| {
-            self.reached(&look, &held, i).into_iter().any(|j| self.held_at(&look, i, j).is_some())
+            self.reached(&look, &held, i)
+                .into_iter()
+                .any(|j| self.held_at(&look, i, j).is_some())
         };
         let mut todo: Vec<usize> = if worth_parallel_jobs(going.len(), PARALLEL_MIN_PAIRS) {
             going.par_iter().copied().filter(needs).collect()
@@ -2150,7 +2476,10 @@ impl PhysicsWorld {
                         moved.push(i);
                         tracing::trace!(entity = ?self.entities[i], other = ?self.entities[j], "a body set going in the solve was held at what it reached");
                     }
-                    looked.insert((i, j), (self.transforms[i].position, self.transforms[j].position));
+                    looked.insert(
+                        (i, j),
+                        (self.transforms[i].position, self.transforms[j].position),
+                    );
                 }
             }
             // Then the fast bodies whose way crosses that of one held: the broad phase's boxes of them
@@ -2173,12 +2502,18 @@ impl PhysicsWorld {
     fn way_box(&self, look: &Look, i: usize) -> gizmo_math::Aabb {
         let own = if self.turns(look, i) {
             // Every way it was turned on the way.
-            gizmo_math::Aabb::from_center_half_extents(Vec3::ZERO, Vec3::splat(bounding_radius(&self.colliders[i])))
+            gizmo_math::Aabb::from_center_half_extents(
+                Vec3::ZERO,
+                Vec3::splat(bounding_radius(&self.colliders[i])),
+            )
         } else {
             self.colliders[i].compute_aabb(Vec3::ZERO, self.transforms[i].rotation)
         };
         let (start, end) = (look.starts[i], self.transforms[i].position);
-        gizmo_math::Aabb::new(Vec3::from(own.min) + start.min(end), Vec3::from(own.max) + start.max(end))
+        gizmo_math::Aabb::new(
+            Vec3::from(own.min) + start.min(end),
+            Vec3::from(own.max) + start.max(end),
+        )
     }
 
     /// What body `i` may have to be held at: what its way reached and the solve had no contact of,
@@ -2191,7 +2526,11 @@ impl PhysicsWorld {
             .into_iter()
             .filter_map(|e| self.entity_index_map.get(&e.id()).copied())
             .filter(|&j| {
-                j != i && (held[i] || held[j] || self.many_faced(i, j) || !look.solved.contains(&(i.min(j) as u32, i.max(j) as u32)))
+                j != i
+                    && (held[i]
+                        || held[j]
+                        || self.many_faced(i, j)
+                        || !look.solved.contains(&(i.min(j) as u32, i.max(j) as u32)))
             })
             .collect();
         reached.sort_unstable_by_key(|&j| self.entities[j].id());
@@ -2218,7 +2557,8 @@ impl PhysicsWorld {
                 return Some(held);
             }
         }
-        self.held_moving(look, i, j).map(|at| (at, self.transforms[i].rotation))
+        self.held_moving(look, i, j)
+            .map(|at| (at, self.transforms[i].rotation))
     }
 
     /// [`held_at`](Self::held_at) for a body that turned: followed along its way and its turn
@@ -2237,12 +2577,23 @@ impl PhysicsWorld {
         const HALVINGS: u32 = 10;
         let (ci, cj) = (&self.colliders[i], &self.colliders[j]);
         let (a, b) = (self.entities[i].id(), self.entities[j].id());
-        if cj.is_trigger || !ci.collision_layer.can_collide_with(&cj.collision_layer) || look.disabled.contains(&(a.min(b), a.max(b))) {
+        if cj.is_trigger
+            || !ci.collision_layer.can_collide_with(&cj.collision_layer)
+            || look.disabled.contains(&(a.min(b), a.max(b)))
+        {
             return None;
         }
         let turn = crate::integrator::turn(&self.rigid_bodies[i], &self.velocities[i], look.dt);
-        let (from_i, to_i, turned_from) = (look.starts[i], self.transforms[i].position, look.turned_from[i]);
-        let (from_j, to_j, rotation_j) = (look.starts[j], self.transforms[j].position, self.transforms[j].rotation);
+        let (from_i, to_i, turned_from) = (
+            look.starts[i],
+            self.transforms[i].position,
+            look.turned_from[i],
+        );
+        let (from_j, to_j, rotation_j) = (
+            look.starts[j],
+            self.transforms[j].position,
+            self.transforms[j].rotation,
+        );
         let pose = |s: f32| {
             let rotation = (gizmo_math::Quat::from_scaled_axis(turn * s) * turned_from).normalize();
             (from_i.lerp(to_i, s), rotation, from_j.lerp(to_j, s))
@@ -2305,7 +2656,9 @@ impl PhysicsWorld {
                 left = Vec3::ZERO;
                 break;
             }
-            let Some((gap, normal)) = self.reach(look, (i, at), j, left, many) else { break };
+            let Some((gap, normal)) = self.reach(look, (i, at), j, left, many) else {
+                break;
+            };
             let into = left.dot(normal);
             if into <= tolerance {
                 // Along it: what lies past it is still ahead.
@@ -2343,7 +2696,14 @@ impl PhysicsWorld {
     pub(crate) fn body_slop(&self, i: usize) -> f32 {
         let shape = &self.colliders[i].shape;
         let thickness = shape.half_thickness();
-        if thickness <= 0.0 && matches!(shape, gizmo_physics_core::ColliderShape::Plane(_) | gizmo_physics_core::ColliderShape::TriMesh(_) | gizmo_physics_core::ColliderShape::Heightfield(_)) {
+        if thickness <= 0.0
+            && matches!(
+                shape,
+                gizmo_physics_core::ColliderShape::Plane(_)
+                    | gizmo_physics_core::ColliderShape::TriMesh(_)
+                    | gizmo_physics_core::ColliderShape::Heightfield(_)
+            )
+        {
             return self.solver.slop;
         }
         self.solver.slop.min(SLOP_SHARE * thickness)
@@ -2357,28 +2717,56 @@ impl PhysicsWorld {
     /// Whether either of a pair is a surface of many faces, one of which says nothing of the next.
     fn many_faced(&self, i: usize, j: usize) -> bool {
         use gizmo_physics_core::ColliderShape::{Compound, Heightfield, TriMesh};
-        [i, j].into_iter().any(|k| matches!(self.colliders[k].shape, Compound(_) | Heightfield(_) | TriMesh(_)))
+        [i, j].into_iter().any(|k| {
+            matches!(
+                self.colliders[k].shape,
+                Compound(_) | Heightfield(_) | TriMesh(_)
+            )
+        })
     }
 
     /// How far apart `i`, standing at `at`, and `j`, where it started, are, and along which normal
     /// (from `i`), where `motion` — `i`'s as `j` sees it — closes them: `None` for a pair that does
     /// not collide, or that the motion does not bring together. Of a pair with `many` faces the
     /// first the motion meets, touched or not; a convex pair that touched already has no gap.
-    fn reach(&self, look: &Look, (i, at): (usize, Vec3), j: usize, motion: Vec3, many: bool) -> Option<(f32, Vec3)> {
+    fn reach(
+        &self,
+        look: &Look,
+        (i, at): (usize, Vec3),
+        j: usize,
+        motion: Vec3,
+        many: bool,
+    ) -> Option<(f32, Vec3)> {
         let (ci, cj) = (&self.colliders[i], &self.colliders[j]);
         let (a, b) = (self.entities[i].id(), self.entities[j].id());
-        if cj.is_trigger || !ci.collision_layer.can_collide_with(&cj.collision_layer) || look.disabled.contains(&(a.min(b), a.max(b))) {
+        if cj.is_trigger
+            || !ci.collision_layer.can_collide_with(&cj.collision_layer)
+            || look.disabled.contains(&(a.min(b), a.max(b)))
+        {
             return None;
         }
         let (at_j, dt) = (look.starts[j], look.dt);
         let (ri, rj) = (self.transforms[i].rotation, self.transforms[j].rotation);
-        let touching = if many { None } else { NarrowPhase::test_collision(&ci.shape, at, ri, &cj.shape, at_j, rj) };
+        let touching = if many {
+            None
+        } else {
+            NarrowPhase::test_collision(&ci.shape, at, ri, &cj.shape, at_j, rj)
+        };
         let (gap, normal) = match touching {
             Some(c) => (0.0, c.normal),
             None => {
                 let (c, gap) = gizmo_physics_core::Gjk::speculative_meeting(
-                    &ci.shape, at, ri, motion / dt, self.rigid_bodies[i].inv_mass(),
-                    &cj.shape, at_j, rj, Vec3::ZERO, self.rigid_bodies[j].inv_mass(), dt,
+                    &ci.shape,
+                    at,
+                    ri,
+                    motion / dt,
+                    self.rigid_bodies[i].inv_mass(),
+                    &cj.shape,
+                    at_j,
+                    rj,
+                    Vec3::ZERO,
+                    self.rigid_bodies[j].inv_mass(),
+                    dt,
                 )?;
                 (gap, c.normal)
             }
@@ -2386,7 +2774,13 @@ impl PhysicsWorld {
         let (vi, vj) = (motion / dt, Vec3::ZERO);
         // A one-way surface's say, as the narrow phase's (`pair_contacts`).
         let keeps = |up: Vec3, n: Vec3, v: Vec3| Collider::one_way_keeps(up, n, v);
-        if ci.one_way.is_some_and(|up| !keeps(ri * up, normal, vj - vi)) || cj.one_way.is_some_and(|up| !keeps(rj * up, -normal, vi - vj)) {
+        if ci
+            .one_way
+            .is_some_and(|up| !keeps(ri * up, normal, vj - vi))
+            || cj
+                .one_way
+                .is_some_and(|up| !keeps(rj * up, -normal, vi - vj))
+        {
             return None;
         }
         Some((gap, normal))
@@ -2455,7 +2849,10 @@ pub(crate) fn turn_reach(collider: &Collider) -> f32 {
 /// The radius of the ball about a body's origin that holds its collider however it is turned.
 fn bounding_radius(collider: &Collider) -> f32 {
     let b = collider.compute_aabb(Vec3::ZERO, gizmo_math::Quat::IDENTITY);
-    Vec3::from(b.min).abs().max(Vec3::from(b.max).abs()).length()
+    Vec3::from(b.min)
+        .abs()
+        .max(Vec3::from(b.max).abs())
+        .length()
 }
 
 /// Whether a body turning `angle` radians this substep sweeps its shape's points as far as
@@ -2478,7 +2875,6 @@ pub(crate) fn spins_fast(angle: f32, collider: &Collider) -> bool {
 pub(crate) fn closes_fast(travel: f32, thickness_a: f32, thickness_b: f32) -> bool {
     travel > FAST_SHARE * (thickness_a + thickness_b)
 }
-
 
 /// Whether `q`, in the plane of `points` (normal `n`), lies in the patch they span: on the segment of
 /// two, in the triangle of three, in one of the four triangles of four (their hull, whatever their
@@ -2523,7 +2919,6 @@ fn advanced(t: &Transform, v: &Velocity, dt: f32) -> (Vec3, gizmo_math::Quat) {
     (t.position + v.linear * dt, rotation)
 }
 
-
 impl PhysicsWorld {
     /// The contacts this substep's motion closes between two bodies that do not touch yet: the pair
     /// tested where their velocities take them by the substep's end, each point brought back to now
@@ -2535,10 +2930,17 @@ impl PhysicsWorld {
     /// At 60 Hz a 50 kg box falling 2 m landed 6 cm deep into the ground and was pushed out, opening
     /// the joints that held it; at 240 Hz a box dropped from 5 m came to rest 1.35 mm deep
     /// (2026-11-24). Now 2.7 mm and 0.05.
-    fn near_contacts(&self, (idx_a, idx_b): (usize, usize), dt: f32) -> Vec<gizmo_physics_core::ContactPoint> {
+    fn near_contacts(
+        &self,
+        (idx_a, idx_b): (usize, usize),
+        dt: f32,
+    ) -> Vec<gizmo_physics_core::ContactPoint> {
         // Where the turn's look finds nothing, the end pose is looked at as for any pair: the look's
         // steps are at most `MAX_SAMPLES` of the way, and a fast small body can pass between two.
-        if let Some(found) = self.turning_contacts((idx_a, idx_b), dt).filter(|found| !found.is_empty()) {
+        if let Some(found) = self
+            .turning_contacts((idx_a, idx_b), dt)
+            .filter(|found| !found.is_empty())
+        {
             return found;
         }
         let ((pa, qa), (pb, qb)) = (self.pose_after(idx_a, dt), self.pose_after(idx_b, dt));
@@ -2548,7 +2950,8 @@ impl PhysicsWorld {
         // test here.
         let (box_a, box_b) = (self.body_bounds[idx_a].1, self.body_bounds[idx_b].1);
         let spare = gizmo_math::Vec3A::splat(0.01);
-        if (box_a.min - spare).cmpgt(box_b.max).any() || (box_b.min - spare).cmpgt(box_a.max).any() {
+        if (box_a.min - spare).cmpgt(box_b.max).any() || (box_b.min - spare).cmpgt(box_a.max).any()
+        {
             return Vec::new();
         }
         let (shape_a, shape_b) = (&self.colliders[idx_a].shape, &self.colliders[idx_b].shape);
@@ -2565,12 +2968,19 @@ impl PhysicsWorld {
         // point is deeper than the solver lets a contact sink, the pair is tested again just past
         // where it meets — the depth against how far the motion closed it there gives the moment —
         // a slop's depth into each other.
-        if let Some(deepest) = found.iter().max_by(|x, y| x.penetration.total_cmp(&y.penetration)) {
-            let closed = (self.travel_of(idx_a, pa, deepest.point, dt) - self.travel_of(idx_b, pb, deepest.point, dt)).dot(deepest.normal);
+        if let Some(deepest) = found
+            .iter()
+            .max_by(|x, y| x.penetration.total_cmp(&y.penetration))
+        {
+            let closed = (self.travel_of(idx_a, pa, deepest.point, dt)
+                - self.travel_of(idx_b, pb, deepest.point, dt))
+            .dot(deepest.normal);
             if deepest.penetration > slop && closed > deepest.penetration {
                 let meets = dt * (1.0 - (deepest.penetration - slop) / closed);
-                let ((ma, mqa), (mb, mqb)) = (self.pose_after(idx_a, meets), self.pose_after(idx_b, meets));
-                let there = NarrowPhase::test_collision_manifold(shape_a, ma, mqa, shape_b, mb, mqb);
+                let ((ma, mqa), (mb, mqb)) =
+                    (self.pose_after(idx_a, meets), self.pose_after(idx_b, meets));
+                let there =
+                    NarrowPhase::test_collision_manifold(shape_a, ma, mqa, shape_b, mb, mqb);
                 if !there.is_empty() {
                     return self.brought_back((idx_a, idx_b), there, meets, slop);
                 }
@@ -2589,13 +2999,18 @@ impl PhysicsWorld {
     /// A rod turning 200 rad/s over a plate it reaches the edge of was held a skin short of the
     /// plate after every substep (`held_turning`) and touched it in none: the end pose had turned
     /// past it, and the rod turned for ever at 200 rad/s (2026-11-26).
-    fn turning_contacts(&self, (idx_a, idx_b): (usize, usize), dt: f32) -> Option<Vec<gizmo_physics_core::ContactPoint>> {
+    fn turning_contacts(
+        &self,
+        (idx_a, idx_b): (usize, usize),
+        dt: f32,
+    ) -> Option<Vec<gizmo_physics_core::ContactPoint>> {
         const MAX_SAMPLES: f32 = 64.0;
         const HALVINGS: u32 = 10;
         let turn = |i: usize| {
             let r = &self.rigid_bodies[i];
             let w = self.velocities[i].angular.length() * dt;
-            (r.is_dynamic() && !r.is_sleeping && spins_fast(w, &self.colliders[i])).then_some(w * turn_reach(&self.colliders[i]))
+            (r.is_dynamic() && !r.is_sleeping && spins_fast(w, &self.colliders[i]))
+                .then_some(w * turn_reach(&self.colliders[i]))
         };
         let (turn_a, turn_b) = (turn(idx_a), turn(idx_b));
         if turn_a.is_none() && turn_b.is_none() {
@@ -2603,11 +3018,16 @@ impl PhysicsWorld {
         }
         let (shape_a, shape_b) = (&self.colliders[idx_a].shape, &self.colliders[idx_b].shape);
         let depth = |after: f32| {
-            let ((pa, qa), (pb, qb)) = (self.pose_after(idx_a, after), self.pose_after(idx_b, after));
-            NarrowPhase::test_collision_manifold(shape_a, pa, qa, shape_b, pb, qb).iter().map(|c| c.penetration).fold(f32::NEG_INFINITY, f32::max)
+            let ((pa, qa), (pb, qb)) =
+                (self.pose_after(idx_a, after), self.pose_after(idx_b, after));
+            NarrowPhase::test_collision_manifold(shape_a, pa, qa, shape_b, pb, qb)
+                .iter()
+                .map(|c| c.penetration)
+                .fold(f32::NEG_INFINITY, f32::max)
         };
         let moved = |i: usize| self.pose_after(i, dt).0 - self.transforms[i].position;
-        let sweep = (moved(idx_a) - moved(idx_b)).length() + turn_a.unwrap_or(0.0) + turn_b.unwrap_or(0.0);
+        let sweep =
+            (moved(idx_a) - moved(idx_b)).length() + turn_a.unwrap_or(0.0) + turn_b.unwrap_or(0.0);
         let step = FAST_SHARE * (shape_a.half_thickness() + shape_b.half_thickness());
         let samples = (sweep / step.max(1e-4)).ceil().clamp(1.0, MAX_SAMPLES) as u32;
         let slop = self.pair_slop(idx_a, idx_b);
@@ -2642,10 +3062,20 @@ impl PhysicsWorld {
     /// impact had no lever arm, and its friction took the slide out of a ball landing on a ramp
     /// with no spin — dropped 30 m onto 30° at 60 Hz it stopped dead along the ramp, where
     /// rolling keeps 5/7 of the speed (2026-11-25).
-    fn met_contacts(&self, (idx_a, idx_b): (usize, usize), gap: f32, normal: Vec3, dt: f32) -> Vec<gizmo_physics_core::ContactPoint> {
+    fn met_contacts(
+        &self,
+        (idx_a, idx_b): (usize, usize),
+        gap: f32,
+        normal: Vec3,
+        dt: f32,
+    ) -> Vec<gizmo_physics_core::ContactPoint> {
         let speed = |i: usize| {
             let rb = &self.rigid_bodies[i];
-            if rb.is_static() || rb.is_sleeping { Vec3::ZERO } else { self.velocities[i].linear }
+            if rb.is_static() || rb.is_sleeping {
+                Vec3::ZERO
+            } else {
+                self.velocities[i].linear
+            }
         };
         let closing = (speed(idx_a) - speed(idx_b)).dot(normal);
         if closing <= 1e-6 {
@@ -2672,7 +3102,11 @@ impl PhysicsWorld {
     /// 0.009 rad/s and a box 0.03, which a contact's slop then let grow into a tilt on the next
     /// landing (2026-11-26). The one point has no order. Its friction acts on the face, where the
     /// patch's would: a box landing flat while it slides is turned by it as by them.
-    fn face_impact(&self, (idx_a, idx_b): (usize, usize), met: &[gizmo_physics_core::ContactPoint]) -> Option<gizmo_physics_core::ContactPoint> {
+    fn face_impact(
+        &self,
+        (idx_a, idx_b): (usize, usize),
+        met: &[gizmo_physics_core::ContactPoint],
+    ) -> Option<gizmo_physics_core::ContactPoint> {
         if met.len() < 2 {
             return None;
         }
@@ -2687,16 +3121,37 @@ impl PhysicsWorld {
         if met.iter().any(|c| c.normal.dot(n) < 0.9999) {
             return None;
         }
-        let (shallowest, deepest) = met.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), c| (lo.min(c.penetration), hi.max(c.penetration)));
+        let (shallowest, deepest) = met
+            .iter()
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), c| {
+                (lo.min(c.penetration), hi.max(c.penetration))
+            });
         if deepest - shallowest > 1e-4 {
             return None;
         }
         let velocity_at = |k: usize, p: Vec3| {
-            let (r, t, v) = (&self.rigid_bodies[k], &self.transforms[k], &self.velocities[k]);
-            if r.is_static() || r.is_sleeping { Vec3::ZERO } else { v.linear + v.angular.cross(p - (t.position + t.rotation * r.center_of_mass)) }
+            let (r, t, v) = (
+                &self.rigid_bodies[k],
+                &self.transforms[k],
+                &self.velocities[k],
+            );
+            if r.is_static() || r.is_sleeping {
+                Vec3::ZERO
+            } else {
+                v.linear
+                    + v.angular
+                        .cross(p - (t.position + t.rotation * r.center_of_mass))
+            }
         };
-        let closing: Vec<f32> = met.iter().map(|c| (velocity_at(idx_a, c.point) - velocity_at(idx_b, c.point)).dot(n)).collect();
-        let (slow, fast) = closing.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+        let closing: Vec<f32> = met
+            .iter()
+            .map(|c| (velocity_at(idx_a, c.point) - velocity_at(idx_b, c.point)).dot(n))
+            .collect();
+        let (slow, fast) = closing
+            .iter()
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &v| {
+                (lo.min(v), hi.max(v))
+            });
         if fast - slow > 1e-3 * fast.abs().max(slow.abs()).max(1e-6) {
             return None;
         }
@@ -2706,7 +3161,9 @@ impl PhysicsWorld {
         if !spans(met, over, n) {
             return None;
         }
-        let mut c = *met.iter().max_by(|x, y| x.penetration.total_cmp(&y.penetration))?;
+        let mut c = *met
+            .iter()
+            .max_by(|x, y| x.penetration.total_cmp(&y.penetration))?;
         c.point = over;
         c.local_point_a = over - self.transforms[idx_a].position;
         c.local_point_b = over - self.transforms[idx_b].position;
@@ -2721,17 +3178,28 @@ impl PhysicsWorld {
     /// body a joint holds — the hold moves a body alone, after the solve, and a joint's is moved
     /// with what it is jointed to or not at all: a falling chain whose fast links were held where
     /// they met opened its joints 11 cm at 60 Hz (2026-11-26).
-    fn held_to_impact(&self, (idx_a, idx_b): (usize, usize), jointed: &FxHashSet<u32>, dt: f32) -> bool {
+    fn held_to_impact(
+        &self,
+        (idx_a, idx_b): (usize, usize),
+        jointed: &FxHashSet<u32>,
+        dt: f32,
+    ) -> bool {
         let (ra, rb) = (&self.rigid_bodies[idx_a], &self.rigid_bodies[idx_b]);
         if ra.is_kinematic() || rb.is_kinematic() {
             return false;
         }
-        if !jointed.is_empty() && [idx_a, idx_b].iter().any(|&i| jointed.contains(&self.entities[i].id())) {
+        if !jointed.is_empty()
+            && [idx_a, idx_b]
+                .iter()
+                .any(|&i| jointed.contains(&self.entities[i].id()))
+        {
             return false;
         }
         [idx_a, idx_b].into_iter().any(|i| {
             let r = &self.rigid_bodies[i];
-            r.is_dynamic() && !r.is_sleeping && moves_fast(self.velocities[i].linear.length() * dt, &self.colliders[i])
+            r.is_dynamic()
+                && !r.is_sleeping
+                && moves_fast(self.velocities[i].linear.length() * dt, &self.colliders[i])
         })
     }
 
@@ -2741,9 +3209,20 @@ impl PhysicsWorld {
     /// Not only what closes by more than a slop, as `near_contacts` keeps: of a pair touching now,
     /// looked at a slop ahead, every point closes by just the slop, and which of them passed was the
     /// rounding's to say. A box landing flat kept one corner of four, and it turned 17 rad/s.
-    fn contacts_after(&self, (idx_a, idx_b): (usize, usize), after: f32) -> Vec<gizmo_physics_core::ContactPoint> {
+    fn contacts_after(
+        &self,
+        (idx_a, idx_b): (usize, usize),
+        after: f32,
+    ) -> Vec<gizmo_physics_core::ContactPoint> {
         let ((pa, qa), (pb, qb)) = (self.pose_after(idx_a, after), self.pose_after(idx_b, after));
-        let found = NarrowPhase::test_collision_manifold(&self.colliders[idx_a].shape, pa, qa, &self.colliders[idx_b].shape, pb, qb);
+        let found = NarrowPhase::test_collision_manifold(
+            &self.colliders[idx_a].shape,
+            pa,
+            qa,
+            &self.colliders[idx_b].shape,
+            pb,
+            qb,
+        );
         if found.is_empty() {
             return found;
         }
@@ -2753,7 +3232,11 @@ impl PhysicsWorld {
     /// A body's pose `after` from now, where its velocity takes it; a static or sleeping one's is
     /// where it is.
     fn pose_after(&self, i: usize, after: f32) -> (Vec3, gizmo_math::Quat) {
-        let (t, v, rb) = (&self.transforms[i], &self.velocities[i], &self.rigid_bodies[i]);
+        let (t, v, rb) = (
+            &self.transforms[i],
+            &self.velocities[i],
+            &self.rigid_bodies[i],
+        );
         if rb.is_static() || rb.is_sleeping {
             (t.position, t.rotation)
         } else {
@@ -2781,29 +3264,48 @@ impl PhysicsWorld {
         after: f32,
         closing: f32,
     ) -> Vec<gizmo_physics_core::ContactPoint> {
-        let (pa, pb) = (self.pose_after(idx_a, after).0, self.pose_after(idx_b, after).0);
-        let (now_a, now_b) = (self.transforms[idx_a].position, self.transforms[idx_b].position);
+        let (pa, pb) = (
+            self.pose_after(idx_a, after).0,
+            self.pose_after(idx_b, after).0,
+        );
+        let (now_a, now_b) = (
+            self.transforms[idx_a].position,
+            self.transforms[idx_b].position,
+        );
         // Brought back with the bodies, each by its share of the inverse mass: onto the moving body's
         // surface where the other is fixed — a ball's underside, not the floor under where it is
         // going, which put the lever arm a share of the slide behind it and lifted a rolling ball.
-        let (wa, wb) = (self.rigid_bodies[idx_a].inv_mass(), self.rigid_bodies[idx_b].inv_mass());
+        let (wa, wb) = (
+            self.rigid_bodies[idx_a].inv_mass(),
+            self.rigid_bodies[idx_b].inv_mass(),
+        );
         let total = wa + wb;
         // `near_contacts` keeps only what closes by more than the solver lets a resting contact sink
         // (`slop`): a body at rest or rolling on a surface touches it within that and is the narrow
         // phase's as before; an impact would sink a substep's travel.
-        found.retain(|c| (self.travel_of(idx_a, pa, c.point, after) - self.travel_of(idx_b, pb, c.point, after)).dot(c.normal) > closing);
+        found.retain(|c| {
+            (self.travel_of(idx_a, pa, c.point, after) - self.travel_of(idx_b, pb, c.point, after))
+                .dot(c.normal)
+                > closing
+        });
         for c in &mut found {
-            let (da, db) = (self.travel_of(idx_a, pa, c.point, after), self.travel_of(idx_b, pb, c.point, after));
+            let (da, db) = (
+                self.travel_of(idx_a, pa, c.point, after),
+                self.travel_of(idx_b, pb, c.point, after),
+            );
             // The normal points from A to B: A moving along it deepens the contact.
             c.penetration = (c.penetration - (da - db).dot(c.normal)).min(-f32::EPSILON);
-            c.point -= if total > 0.0 { (da * wa + db * wb) / total } else { (da + db) * 0.5 };
+            c.point -= if total > 0.0 {
+                (da * wa + db * wb) / total
+            } else {
+                (da + db) * 0.5
+            };
             c.local_point_a = c.point - now_a;
             c.local_point_b = c.point - now_b;
         }
         found
     }
 }
-
 
 /// What the broad phase does with one body this substep (`broadphase_step`): the bounds it is put in
 /// the tree with, how, and what it records as the pose it is settled at.

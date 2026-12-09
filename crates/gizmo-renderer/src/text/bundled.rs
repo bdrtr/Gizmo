@@ -32,11 +32,21 @@ mod tests {
     #[test]
     fn the_bundled_face_draws_turkish() {
         let mut lib = FontLibrary::new();
-        let font = lib.load(super::noto_sans()).expect("the bundled face parses");
+        let font = lib
+            .load(super::noto_sans())
+            .expect("the bundled face parses");
         let letters = "ÇĞİÖŞÜçğıöşü";
         let layout = lib.layout(font, 32.0, letters).expect("it lays out");
-        assert_eq!(layout.glyphs.len(), letters.chars().count(), "a letter laid out as nothing");
-        assert!(layout.glyphs.iter().all(|g| g.glyph != 0), "a letter fell to .notdef: {:?}", layout.glyphs);
+        assert_eq!(
+            layout.glyphs.len(),
+            letters.chars().count(),
+            "a letter laid out as nothing"
+        );
+        assert!(
+            layout.glyphs.iter().all(|g| g.glyph != 0),
+            "a letter fell to .notdef: {:?}",
+            layout.glyphs
+        );
         assert!(super::NOTO_SANS_LICENSE.contains("SIL OPEN FONT LICENSE Version 1.1"));
     }
 }

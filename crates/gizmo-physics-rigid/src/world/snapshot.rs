@@ -55,7 +55,7 @@ impl PhysicsWorld {
             moved_asleep: _,
             stepped_gravity: _,
             #[cfg(feature = "ecs")]
-            ecs_sync: _,
+                ecs_sync: _,
             entity_index_map: _,
             ecs_generations: _,
             departed_contacts: _,
@@ -169,12 +169,25 @@ impl PhysicsWorld {
             let v = &self.velocities[i];
             let rb = &self.rigid_bodies[i];
             for bits in [
-                t.position.x, t.position.y, t.position.z,
-                t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w,
-                v.linear.x, v.linear.y, v.linear.z,
-                v.angular.x, v.angular.y, v.angular.z,
-                rb.force_accumulator.x, rb.force_accumulator.y, rb.force_accumulator.z,
-                rb.torque_accumulator.x, rb.torque_accumulator.y, rb.torque_accumulator.z,
+                t.position.x,
+                t.position.y,
+                t.position.z,
+                t.rotation.x,
+                t.rotation.y,
+                t.rotation.z,
+                t.rotation.w,
+                v.linear.x,
+                v.linear.y,
+                v.linear.z,
+                v.angular.x,
+                v.angular.y,
+                v.angular.z,
+                rb.force_accumulator.x,
+                rb.force_accumulator.y,
+                rb.force_accumulator.z,
+                rb.torque_accumulator.x,
+                rb.torque_accumulator.y,
+                rb.torque_accumulator.z,
             ] {
                 h.write_u32(bits.to_bits());
             }
@@ -291,7 +304,7 @@ impl PhysicsWorld {
             moved_asleep: _,
             stepped_gravity: _,
             #[cfg(feature = "ecs")]
-            ecs_sync: _,
+                ecs_sync: _,
             entity_index_map: _,
             ecs_generations: _,
             departed_contacts: _,
@@ -313,10 +326,24 @@ impl PhysicsWorld {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         let mut out = Into(&mut h);
         // Every `write!` below goes to a hasher, which takes anything.
-        let _ = write!(out, "{substep_rate}{integrator:?}{solver:?}{joint_solver:?}{gravity_fields:?}");
+        let _ = write!(
+            out,
+            "{substep_rate}{integrator:?}{solver:?}{joint_solver:?}{gravity_fields:?}"
+        );
         for zone in fluid_zones {
-            let super::FluidZone { shape, density, viscosity, linear_drag, quadratic_drag, fog_color: _, fog_density: _ } = zone;
-            let _ = write!(out, "{shape:?}{density:?}{viscosity:?}{linear_drag:?}{quadratic_drag:?}|");
+            let super::FluidZone {
+                shape,
+                density,
+                viscosity,
+                linear_drag,
+                quadratic_drag,
+                fog_color: _,
+                fog_density: _,
+            } = zone;
+            let _ = write!(
+                out,
+                "{shape:?}{density:?}{viscosity:?}{linear_drag:?}{quadratic_drag:?}|"
+            );
         }
         for ((entity, body), collider) in entities.iter().zip(rigid_bodies).zip(colliders) {
             let mut body = *body;

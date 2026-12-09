@@ -10,9 +10,14 @@ pub fn update_studio(world: &mut World, state: &mut StudioState, dt: f32, input:
 
     // ▶ / ⏹ first, before anything borrows the editor's state out of the world: they swap the
     // world itself (`crate::pie`).
-    let (start, stop) = world.get_resource_mut::<EditorState>().map_or((false, false), |mut ed| {
-        (std::mem::take(&mut ed.play_start_request), std::mem::take(&mut ed.play_stop_request))
-    });
+    let (start, stop) = world
+        .get_resource_mut::<EditorState>()
+        .map_or((false, false), |mut ed| {
+            (
+                std::mem::take(&mut ed.play_start_request),
+                std::mem::take(&mut ed.play_stop_request),
+            )
+        });
     if stop {
         crate::pie::stop_play(world, state);
         if let Some(mut audio) = world.get_resource_mut::<gizmo::audio::AudioManager>() {
@@ -26,7 +31,9 @@ pub fn update_studio(world: &mut World, state: &mut StudioState, dt: f32, input:
         crate::pie::start_play(world, state);
         let count = world.iter_alive_entities().len();
         if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
-            ed.log_info(&format!("▶ Play: oyun kendi dünyasında başladı ({count} varlık)."));
+            ed.log_info(&format!(
+                "▶ Play: oyun kendi dünyasında başladı ({count} varlık)."
+            ));
         }
     }
 
@@ -56,7 +63,11 @@ pub fn update_studio(world: &mut World, state: &mut StudioState, dt: f32, input:
         crate::systems::shortcuts::handle_editor_shortcuts(world, editor_state, state, input);
         crate::systems::simulation::handle_simulation(world, editor_state, state, dt, input);
         crate::systems::scene_ops::handle_scene_operations(world, editor_state, state);
-        crate::systems::asset_moves::handle_asset_move(world, editor_state, state.session.is_some());
+        crate::systems::asset_moves::handle_asset_move(
+            world,
+            editor_state,
+            state.session.is_some(),
+        );
 
         // Garbage Collection & Auto-Save (her frame kontrol, belirli aralıklarla çalışır)
         crate::systems::gc::garbage_collection_system(world, state, editor_state, dt);

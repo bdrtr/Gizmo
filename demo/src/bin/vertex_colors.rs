@@ -137,7 +137,9 @@ fn main() {
                         ui.label("ama onu okuyan tek shader baked_lit.wgsl —");
                         ui.label("  ertelenmiş PBR yolu köşe rengine hiç bakmıyor.");
                         ui.separator();
-                        ui.label("köşe alfası dolgu değil: final_alpha = köşe.a × örnek.a × doku.a");
+                        ui.label(
+                            "köşe alfası dolgu değil: final_alpha = köşe.a × örnek.a × doku.a",
+                        );
                     });
                 });
         })

@@ -71,7 +71,12 @@ pub struct BakeSettings {
 
 impl Default for BakeSettings {
     fn default() -> Self {
-        Self { samples: 256, bounces: 2, padding: 2, seed: 0 }
+        Self {
+            samples: 256,
+            bounces: 2,
+            padding: 2,
+            seed: 0,
+        }
     }
 }
 
@@ -127,7 +132,13 @@ impl BakeMesh {
     /// A grey mesh that blocks and bounces light and receives none.
     #[must_use]
     pub fn new(vertices: impl Into<Vec<Vertex>>, transform: Mat4) -> Self {
-        Self { vertices: vertices.into(), transform, albedo: Vec3::splat(0.8), emissive: Vec3::ZERO, lightmap_size: None }
+        Self {
+            vertices: vertices.into(),
+            transform,
+            albedo: Vec3::splat(0.8),
+            emissive: Vec3::ZERO,
+            lightmap_size: None,
+        }
     }
 
     /// A mesh from positions alone, a flat triangle list — something that blocks and bounces light.
@@ -136,8 +147,15 @@ impl BakeMesh {
     pub fn from_positions(positions: &[Vec3], transform: Mat4) -> Self {
         let mut vertices = Vec::with_capacity(positions.len());
         for tri in positions.as_chunks::<3>().0 {
-            let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero().to_array();
-            vertices.extend(tri.iter().map(|p| Vertex { position: p.to_array(), normal: n, ..Default::default() }));
+            let n = (tri[1] - tri[0])
+                .cross(tri[2] - tri[0])
+                .normalize_or_zero()
+                .to_array();
+            vertices.extend(tri.iter().map(|p| Vertex {
+                position: p.to_array(),
+                normal: n,
+                ..Default::default()
+            }));
         }
         Self::new(vertices, transform)
     }
@@ -234,18 +252,39 @@ impl BakeLight {
     /// A point light at `position` reaching `radius`.
     #[must_use]
     pub fn point(position: Vec3, color: Vec3, intensity: f32, radius: f32) -> Self {
-        Self::of(BakeLightKind::Point { position, radius: radius.max(0.001) }, color, intensity)
+        Self::of(
+            BakeLightKind::Point {
+                position,
+                radius: radius.max(0.001),
+            },
+            color,
+            intensity,
+        )
     }
 
     /// A spot light at `position` pointing along `direction`, with its core and outer half-angles in
     /// radians.
     #[must_use]
-    pub fn spot(position: Vec3, direction: Vec3, color: Vec3, intensity: f32, radius: f32, inner_angle: f32, outer_angle: f32) -> Self {
+    pub fn spot(
+        position: Vec3,
+        direction: Vec3,
+        color: Vec3,
+        intensity: f32,
+        radius: f32,
+        inner_angle: f32,
+        outer_angle: f32,
+    ) -> Self {
         let direction = direction.try_normalize().unwrap_or(Vec3::NEG_Y);
         let outer = outer_angle.max(0.0);
         let inner = inner_angle.clamp(0.0, outer);
         Self::of(
-            BakeLightKind::Spot { position, direction, radius: radius.max(0.001), cos_inner: inner.cos(), cos_outer: outer.cos() },
+            BakeLightKind::Spot {
+                position,
+                direction,
+                radius: radius.max(0.001),
+                cos_inner: inner.cos(),
+                cos_outer: outer.cos(),
+            },
             color,
             intensity,
         )
@@ -266,8 +305,20 @@ impl BakeLight {
 
     /// The scene's `SpotLight`, at `position` pointing along `direction`. Its cookie is not baked.
     #[must_use]
-    pub fn from_spot(light: &crate::components::SpotLight, position: Vec3, direction: Vec3) -> Self {
-        Self::spot(position, direction, light.color, light.intensity, light.radius, light.inner_angle, light.outer_angle)
+    pub fn from_spot(
+        light: &crate::components::SpotLight,
+        position: Vec3,
+        direction: Vec3,
+    ) -> Self {
+        Self::spot(
+            position,
+            direction,
+            light.color,
+            light.intensity,
+            light.radius,
+            light.inner_angle,
+            light.outer_angle,
+        )
     }
 
     /// This light with its direct light and shadow baked too — for a light the scene does not have
@@ -279,7 +330,12 @@ impl BakeLight {
     }
 
     fn of(kind: BakeLightKind, color: Vec3, intensity: f32) -> Self {
-        Self { kind, color: color.max(Vec3::ZERO), intensity: intensity.max(0.0), bake_direct: false }
+        Self {
+            kind,
+            color: color.max(Vec3::ZERO),
+            intensity: intensity.max(0.0),
+            bake_direct: false,
+        }
     }
 }
 
@@ -380,10 +436,14 @@ impl LightmapBake {
         for (i, mesh) in self.meshes.iter().enumerate() {
             if let Some((w, h)) = mesh.lightmap_size {
                 if w == 0 || h == 0 {
-                    return Err(LightmapError::EmptyLightmap { mesh: BakeMeshId(i) });
+                    return Err(LightmapError::EmptyLightmap {
+                        mesh: BakeMeshId(i),
+                    });
                 }
                 if w > MAX_LIGHTMAP_SIZE || h > MAX_LIGHTMAP_SIZE {
-                    return Err(LightmapError::TooLarge { mesh: BakeMeshId(i) });
+                    return Err(LightmapError::TooLarge {
+                        mesh: BakeMeshId(i),
+                    });
                 }
             }
         }
@@ -396,10 +456,16 @@ impl LightmapBake {
             };
             let texels = rasterize(&scene, i, width, height);
             if texels.is_empty() {
-                return Err(LightmapError::NothingCovered { mesh: BakeMeshId(i) });
+                return Err(LightmapError::NothingCovered {
+                    mesh: BakeMeshId(i),
+                });
             }
             let lit = trace_all(&scene, &self.settings, i as u64, &texels);
-            let mut map = Lightmap { width, height, texels: vec![Vec3::ZERO; (width * height) as usize] };
+            let mut map = Lightmap {
+                width,
+                height,
+                texels: vec![Vec3::ZERO; (width * height) as usize],
+            };
             let mut covered = vec![false; map.texels.len()];
             for (texel, light) in texels.iter().zip(lit) {
                 let at = (texel.y * width + texel.x) as usize;
@@ -452,7 +518,12 @@ impl Lightmap {
     /// The light at texel `(x, y)`, `(0, 0)` the top-left. Panics outside the image.
     #[must_use]
     pub fn texel(&self, x: u32, y: u32) -> Vec3 {
-        assert!(x < self.width && y < self.height, "texel ({x}, {y}) outside a {}×{} lightmap", self.width, self.height);
+        assert!(
+            x < self.width && y < self.height,
+            "texel ({x}, {y}) outside a {}×{} lightmap",
+            self.width,
+            self.height
+        );
         self.texels[(y * self.width + x) as usize]
     }
 
@@ -467,12 +538,24 @@ impl Lightmap {
     /// scale is 1.
     #[must_use]
     pub fn to_rgba8(&self) -> (Vec<u8>, f32) {
-        let max = self.texels.iter().fold(0.0f32, |m, t| m.max(t.max_element()));
-        let scale = if max > 0.0 && max.is_finite() { max } else { 1.0 };
+        let max = self
+            .texels
+            .iter()
+            .fold(0.0f32, |m, t| m.max(t.max_element()));
+        let scale = if max > 0.0 && max.is_finite() {
+            max
+        } else {
+            1.0
+        };
         let mut bytes = Vec::with_capacity(self.texels.len() * 4);
         for t in &self.texels {
             let c = (*t / scale).clamp(Vec3::ZERO, Vec3::ONE) * 255.0;
-            bytes.extend_from_slice(&[c.x.round() as u8, c.y.round() as u8, c.z.round() as u8, 255]);
+            bytes.extend_from_slice(&[
+                c.x.round() as u8,
+                c.y.round() as u8,
+                c.z.round() as u8,
+                255,
+            ]);
         }
         (bytes, scale)
     }
@@ -483,7 +566,9 @@ impl Lightmap {
         let (bytes, scale) = self.to_rgba8();
         let image = image::RgbaImage::from_raw(self.width, self.height, bytes)
             .ok_or_else(|| LightmapError::Write("texel count does not match the size".into()))?;
-        image.save(path.as_ref()).map_err(|e| LightmapError::Write(e.to_string()))?;
+        image
+            .save(path.as_ref())
+            .map_err(|e| LightmapError::Write(e.to_string()))?;
         Ok(scale)
     }
 }
@@ -550,26 +635,52 @@ impl<'a> Scene<'a> {
                 let p = tri.map(|v| mesh.transform.transform_point3(Vec3::from(v.position)));
                 let e1 = p[1] - p[0];
                 let e2 = p[2] - p[0];
-                let Some(normal) = e1.cross(e2).try_normalize() else { continue };
-                let n = tri.map(|v| normal_matrix.transform_vector3(Vec3::from(v.normal)).try_normalize().unwrap_or(normal));
+                let Some(normal) = e1.cross(e2).try_normalize() else {
+                    continue;
+                };
+                let n = tri.map(|v| {
+                    normal_matrix
+                        .transform_vector3(Vec3::from(v.normal))
+                        .try_normalize()
+                        .unwrap_or(normal)
+                });
                 mine.push(tris.len() as u32);
                 uvs.push(tri.map(|v| Vec2::from(v.lightmap_uv)));
-                tris.push(Triangle { v0: p[0], e1, e2, normal, n, mesh: m as u32 });
+                tris.push(Triangle {
+                    v0: p[0],
+                    e1,
+                    e2,
+                    normal,
+                    n,
+                    mesh: m as u32,
+                });
             }
             by_mesh.push(mine);
         }
-        let (lo, hi) = tris.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), t| {
-            let (a, b) = tri_bounds(t);
-            (lo.min(a), hi.max(b))
-        });
-        let extent = if tris.is_empty() { 1.0 } else { (hi - lo).max_element() };
+        let (lo, hi) = tris.iter().fold(
+            (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+            |(lo, hi), t| {
+                let (a, b) = tri_bounds(t);
+                (lo.min(a), hi.max(b))
+            },
+        );
+        let extent = if tris.is_empty() {
+            1.0
+        } else {
+            (hi - lo).max_element()
+        };
         let bias = (extent * 2e-5).max(1e-4);
 
         // The BVH sorts `tris`; the per-mesh lists and UVs follow through the permutation.
         let mut order: Vec<u32> = (0..tris.len() as u32).collect();
         let mut nodes = Vec::new();
         if !tris.is_empty() {
-            nodes.push(Node { min: Vec3::ZERO, max: Vec3::ZERO, first: 0, count: 0 });
+            nodes.push(Node {
+                min: Vec3::ZERO,
+                max: Vec3::ZERO,
+                first: 0,
+                count: 0,
+            });
             build_node(&tris, &mut order, 0, tris.len(), &mut nodes, 0);
         }
         let sorted: Vec<Triangle> = order.iter().map(|&i| tris[i as usize]).collect();
@@ -586,7 +697,16 @@ impl<'a> Scene<'a> {
         for (old, uv) in uvs.into_iter().enumerate() {
             sorted_uvs[new_index[old] as usize] = uv;
         }
-        Self { tris: sorted, nodes, meshes: &bake.meshes, lights: &bake.lights, sky: bake.sky, bias, by_mesh, uvs: sorted_uvs }
+        Self {
+            tris: sorted,
+            nodes,
+            meshes: &bake.meshes,
+            lights: &bake.lights,
+            sky: bake.sky,
+            bias,
+            by_mesh,
+            uvs: sorted_uvs,
+        }
     }
 
     /// The nearest surface along the ray, as (triangle, t, u, v).
@@ -617,8 +737,20 @@ impl<'a> Scene<'a> {
             } else {
                 // Nearer child last, so it is visited first.
                 let (a, b) = (node.first, node.first + 1);
-                let da = slab(origin, inv, self.nodes[a as usize].min, self.nodes[a as usize].max, limit);
-                let db = slab(origin, inv, self.nodes[b as usize].min, self.nodes[b as usize].max, limit);
+                let da = slab(
+                    origin,
+                    inv,
+                    self.nodes[a as usize].min,
+                    self.nodes[a as usize].max,
+                    limit,
+                );
+                let db = slab(
+                    origin,
+                    inv,
+                    self.nodes[b as usize].min,
+                    self.nodes[b as usize].max,
+                    limit,
+                );
                 let (near, far, near_hit, far_hit) = match (da, db) {
                     (Some(x), Some(y)) if y < x => (b, a, db, da),
                     _ => (a, b, da, db),
@@ -638,11 +770,21 @@ impl<'a> Scene<'a> {
     }
 
     fn sky(&self, dir: Vec3) -> Vec3 {
-        let Some(sky) = self.sky else { return Vec3::ZERO };
+        let Some(sky) = self.sky else {
+            return Vec3::ZERO;
+        };
         // `sky_gradient` in `common.wgsl`, sharp: what a ray in this direction sees.
-        let (zenith, horizon, ground) = (Vec3::from(sky.zenith), Vec3::from(sky.horizon), Vec3::from(sky.ground));
+        let (zenith, horizon, ground) = (
+            Vec3::from(sky.zenith),
+            Vec3::from(sky.horizon),
+            Vec3::from(sky.ground),
+        );
         let y = dir.y.clamp(-1.0, 1.0);
-        let c = if y >= 0.0 { horizon.lerp(zenith, y.sqrt()) } else { horizon.lerp(ground, (-y).sqrt()) };
+        let c = if y >= 0.0 {
+            horizon.lerp(zenith, y.sqrt())
+        } else {
+            horizon.lerp(ground, (-y).sqrt())
+        };
         c * sky.intensity
     }
 
@@ -662,11 +804,18 @@ impl<'a> Scene<'a> {
                     let dist = d.length();
                     (d / dist.max(1e-6), dist, falloff(dist, radius))
                 }
-                BakeLightKind::Spot { position, direction, radius, cos_inner, cos_outer } => {
+                BakeLightKind::Spot {
+                    position,
+                    direction,
+                    radius,
+                    cos_inner,
+                    cos_outer,
+                } => {
                     let d = position - p;
                     let dist = d.length();
                     let l = d / dist.max(1e-6);
-                    let ramp = ((-l).dot(direction) - cos_outer) / (cos_inner - cos_outer).max(0.001);
+                    let ramp =
+                        ((-l).dot(direction) - cos_outer) / (cos_inner - cos_outer).max(0.001);
                     let ramp = ramp.clamp(0.0, 1.0);
                     (l, dist, falloff(dist, radius) * ramp * ramp)
                 }
@@ -675,7 +824,11 @@ impl<'a> Scene<'a> {
             if cos <= 0.0 || atten <= 0.0 || geo.dot(to_light) <= 0.0 {
                 continue;
             }
-            let reach = if distance.is_finite() { (distance - self.bias * 2.0).max(0.0) } else { f32::MAX };
+            let reach = if distance.is_finite() {
+                (distance - self.bias * 2.0).max(0.0)
+            } else {
+                f32::MAX
+            };
             if self.hit(origin, to_light, reach).is_some() {
                 continue;
             }
@@ -686,7 +839,9 @@ impl<'a> Scene<'a> {
 
     /// The light arriving at `origin` along `dir`, having bounced `depth` times already.
     fn incoming(&self, origin: Vec3, dir: Vec3, depth: u32, bounces: u32, rng: &mut Rng) -> Vec3 {
-        let Some((i, t, u, v)) = self.hit(origin, dir, f32::MAX) else { return self.sky(dir) };
+        let Some((i, t, u, v)) = self.hit(origin, dir, f32::MAX) else {
+            return self.sky(dir);
+        };
         let tri = &self.tris[i as usize];
         if tri.normal.dot(dir) >= 0.0 {
             // The back of a surface: the inside of a solid.
@@ -713,7 +868,14 @@ fn tri_bounds(t: &Triangle) -> (Vec3, Vec3) {
 
 /// Builds the node at `slot` over `order[first..end]`: a leaf of up to four triangles, or two
 /// children side by side at the end of `nodes`, split at the median centroid of the longest axis.
-fn build_node(tris: &[Triangle], order: &mut [u32], first: usize, end: usize, nodes: &mut Vec<Node>, slot: usize) {
+fn build_node(
+    tris: &[Triangle],
+    order: &mut [u32],
+    first: usize,
+    end: usize,
+    nodes: &mut Vec<Node>,
+    slot: usize,
+) {
     let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     let (mut cmin, mut cmax) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     for &i in &order[first..end] {
@@ -724,9 +886,20 @@ fn build_node(tris: &[Triangle], order: &mut [u32], first: usize, end: usize, no
         cmin = cmin.min(c);
         cmax = cmax.max(c);
     }
-    nodes[slot] = Node { min, max, first: first as u32, count: (end - first) as u32 };
+    nodes[slot] = Node {
+        min,
+        max,
+        first: first as u32,
+        count: (end - first) as u32,
+    };
     let extent = cmax - cmin;
-    let axis = if extent.x >= extent.y && extent.x >= extent.z { 0 } else if extent.y >= extent.z { 1 } else { 2 };
+    let axis = if extent.x >= extent.y && extent.x >= extent.z {
+        0
+    } else if extent.y >= extent.z {
+        1
+    } else {
+        2
+    };
     if end - first <= 4 || extent[axis] <= 0.0 {
         return;
     }
@@ -737,7 +910,12 @@ fn build_node(tris: &[Triangle], order: &mut [u32], first: usize, end: usize, no
     let mid = first + (end - first) / 2;
     order[first..end].select_nth_unstable_by(mid - first, |&a, &b| centre(a).total_cmp(&centre(b)));
     let left = nodes.len();
-    let placeholder = || Node { min: Vec3::ZERO, max: Vec3::ZERO, first: 0, count: 0 };
+    let placeholder = || Node {
+        min: Vec3::ZERO,
+        max: Vec3::ZERO,
+        first: 0,
+        count: 0,
+    };
     nodes.push(placeholder());
     nodes.push(placeholder());
     build_node(tris, order, first, mid, nodes, left);
@@ -752,7 +930,11 @@ fn slab(origin: Vec3, inv: Vec3, min: Vec3, max: Vec3, limit: f32) -> Option<f32
     let near = t0.min(t1).max_element().max(0.0);
     let far = t0.max(t1).min_element().min(limit);
     // NaN (a zero direction component on the slab's plane) fails both comparisons: kept.
-    if near > far { None } else { Some(near) }
+    if near > far {
+        None
+    } else {
+        Some(near)
+    }
 }
 
 /// Möller–Trumbore, both faces: (t, u, v).
@@ -853,7 +1035,10 @@ fn rasterize(scene: &Scene<'_>, m: usize, width: u32, height: u32) -> Vec<Texel>
         let lo = uv[0].min(uv[1]).min(uv[2]) - Vec2::ONE;
         let hi = uv[0].max(uv[1]).max(uv[2]) + Vec2::ONE;
         let (x0, y0) = (lo.x.floor().max(0.0) as u32, lo.y.floor().max(0.0) as u32);
-        let (x1, y1) = (hi.x.ceil().min(size.x - 1.0).max(0.0) as u32, hi.y.ceil().min(size.y - 1.0).max(0.0) as u32);
+        let (x1, y1) = (
+            hi.x.ceil().min(size.x - 1.0).max(0.0) as u32,
+            hi.y.ceil().min(size.y - 1.0).max(0.0) as u32,
+        );
         if lo.x > size.x || lo.y > size.y || hi.x < 0.0 || hi.y < 0.0 {
             continue;
         }
@@ -920,7 +1105,9 @@ fn clamp_barycentric(u: f32, v: f32) -> (f32, f32) {
 fn trace_all(scene: &Scene<'_>, settings: &BakeSettings, mesh: u64, texels: &[Texel]) -> Vec<Vec3> {
     let shade = |t: &Texel| -> Vec3 {
         let mut rng = Rng::new(
-            settings.seed ^ mesh.wrapping_mul(0xA24B_AED4_963E_E407) ^ (u64::from(t.y) << 32 | u64::from(t.x)).wrapping_mul(0x9FB2_1C65_1E98_DF25),
+            settings.seed
+                ^ mesh.wrapping_mul(0xA24B_AED4_963E_E407)
+                ^ (u64::from(t.y) << 32 | u64::from(t.x)).wrapping_mul(0x9FB2_1C65_1E98_DF25),
         );
         let origin = t.position + t.geo * scene.bias;
         let n = settings.samples.max(1);
@@ -929,7 +1116,10 @@ fn trace_all(scene: &Scene<'_>, settings: &BakeSettings, mesh: u64, texels: &[Te
         let mut sum = Vec3::ZERO;
         for s in 0..n {
             let (a, b) = if s < k * k {
-                ((((s % k) as f32) + rng.next()) / k as f32, (((s / k) as f32) + rng.next()) / k as f32)
+                (
+                    (((s % k) as f32) + rng.next()) / k as f32,
+                    (((s / k) as f32) + rng.next()) / k as f32,
+                )
             } else {
                 (rng.next(), rng.next())
             };
@@ -941,18 +1131,23 @@ fn trace_all(scene: &Scene<'_>, settings: &BakeSettings, mesh: u64, texels: &[Te
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let threads = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get).min(texels.len().max(1));
+        let threads = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .min(texels.len().max(1));
         if threads > 1 {
             let mut out = vec![Vec3::ZERO; texels.len()];
             let chunk = texels.len().div_ceil(threads * 8).max(1);
             let next = std::sync::atomic::AtomicUsize::new(0);
-            let slots: Vec<std::sync::Mutex<&mut [Vec3]>> = out.chunks_mut(chunk).map(std::sync::Mutex::new).collect();
+            let slots: Vec<std::sync::Mutex<&mut [Vec3]>> =
+                out.chunks_mut(chunk).map(std::sync::Mutex::new).collect();
             std::thread::scope(|s| {
                 for _ in 0..threads {
                     s.spawn(|| loop {
                         let c = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(slot) = slots.get(c) else { break };
-                        let mut slot = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let mut slot = slot
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         let start = c * chunk;
                         for (o, t) in slot.iter_mut().zip(&texels[start..]) {
                             *o = shade(t);
@@ -978,7 +1173,16 @@ fn dilate(map: &mut Lightmap, covered: &mut [bool], rings: u32) {
                     continue;
                 }
                 let (mut sum, mut count) = (Vec3::ZERO, 0);
-                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                for (dx, dy) in [
+                    (-1, 0),
+                    (1, 0),
+                    (0, -1),
+                    (0, 1),
+                    (-1, -1),
+                    (1, -1),
+                    (-1, 1),
+                    (1, 1),
+                ] {
                     let (nx, ny) = (x + dx, y + dy);
                     if nx >= 0 && ny >= 0 && nx < w && ny < h && covered[(ny * w + nx) as usize] {
                         sum += map.texels[(ny * w + nx) as usize];
@@ -1009,23 +1213,46 @@ mod tests {
     fn square(y: f32, half: f32, up: bool) -> Vec<Vertex> {
         let corner = |u: f32, v: f32| Vertex {
             position: [-half + u * half * 2.0, y, -half + v * half * 2.0],
-            normal: if up { [0.0, 1.0, 0.0] } else { [0.0, -1.0, 0.0] },
+            normal: if up {
+                [0.0, 1.0, 0.0]
+            } else {
+                [0.0, -1.0, 0.0]
+            },
             tex_coords: [u, v],
             lightmap_uv: [u, v],
             ..Default::default()
         };
-        let (a, b, c, d) = (corner(0.0, 0.0), corner(0.0, 1.0), corner(1.0, 1.0), corner(1.0, 0.0));
-        if up { vec![a, b, c, a, c, d] } else { vec![a, c, b, a, d, c] }
+        let (a, b, c, d) = (
+            corner(0.0, 0.0),
+            corner(0.0, 1.0),
+            corner(1.0, 1.0),
+            corner(1.0, 0.0),
+        );
+        if up {
+            vec![a, b, c, a, c, d]
+        } else {
+            vec![a, c, b, a, d, c]
+        }
     }
 
     /// A closed axis-aligned box from `lo` to `hi`, faces outward.
     fn cuboid(lo: Vec3, hi: Vec3) -> Vec<Vertex> {
-        let p = |x: f32, y: f32, z: f32| Vec3::new(if x > 0.0 { hi.x } else { lo.x }, if y > 0.0 { hi.y } else { lo.y }, if z > 0.0 { hi.z } else { lo.z });
+        let p = |x: f32, y: f32, z: f32| {
+            Vec3::new(
+                if x > 0.0 { hi.x } else { lo.x },
+                if y > 0.0 { hi.y } else { lo.y },
+                if z > 0.0 { hi.z } else { lo.z },
+            )
+        };
         let mut out = Vec::new();
         let mut quad = |a: Vec3, b: Vec3, c: Vec3, d: Vec3| {
             let n = (b - a).cross(c - a).normalize();
             for q in [a, b, c, a, c, d] {
-                out.push(Vertex { position: q.to_array(), normal: n.to_array(), ..Default::default() });
+                out.push(Vertex {
+                    position: q.to_array(),
+                    normal: n.to_array(),
+                    ..Default::default()
+                });
             }
         };
         let (s, e) = (-1.0, 1.0);
@@ -1046,20 +1273,32 @@ mod tests {
     /// shaders drew there before it had one. The unit the whole bake is in.
     #[test]
     fn an_open_floor_under_a_uniform_sky_bakes_the_sky_colour() {
-        let mut bake = LightmapBake::new().with_sky(Sky::uniform([0.4, 0.2, 0.1])).with_settings(BakeSettings::default().with_samples(64));
-        let floor = bake.add_mesh(BakeMesh::new(square(0.0, 5.0, true), Mat4::IDENTITY).receiving(8, 8));
+        let mut bake = LightmapBake::new()
+            .with_sky(Sky::uniform([0.4, 0.2, 0.1]))
+            .with_settings(BakeSettings::default().with_samples(64));
+        let floor =
+            bake.add_mesh(BakeMesh::new(square(0.0, 5.0, true), Mat4::IDENTITY).receiving(8, 8));
         let baked = bake.run().unwrap();
         let m = mean(baked.get(floor).unwrap());
-        assert!((m - Vec3::new(0.4, 0.2, 0.1)).abs().max_element() < 1e-4, "{m}");
+        assert!(
+            (m - Vec3::new(0.4, 0.2, 0.1)).abs().max_element() < 1e-4,
+            "{m}"
+        );
     }
 
     /// A box on the floor shades the floor under the sky beside it and blacks out under it; the
     /// open floor far off keeps nearly all of the sky.
     #[test]
     fn a_box_on_the_floor_darkens_the_floor_around_it() {
-        let mut bake = LightmapBake::new().with_sky(Sky::uniform([1.0, 1.0, 1.0])).with_settings(BakeSettings::default().with_samples(256).with_bounces(0));
-        let floor = bake.add_mesh(BakeMesh::new(square(0.0, 4.0, true), Mat4::IDENTITY).receiving(32, 32));
-        bake.add_mesh(BakeMesh::new(cuboid(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0)), Mat4::IDENTITY));
+        let mut bake = LightmapBake::new()
+            .with_sky(Sky::uniform([1.0, 1.0, 1.0]))
+            .with_settings(BakeSettings::default().with_samples(256).with_bounces(0));
+        let floor =
+            bake.add_mesh(BakeMesh::new(square(0.0, 4.0, true), Mat4::IDENTITY).receiving(32, 32));
+        bake.add_mesh(BakeMesh::new(
+            cuboid(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0)),
+            Mat4::IDENTITY,
+        ));
         let baked = bake.run().unwrap();
         let map = baked.get(floor).unwrap();
         let under = map.texel(16, 16).x;
@@ -1079,33 +1318,57 @@ mod tests {
         let settings = BakeSettings::default().with_samples(4).with_bounces(0);
         let lit = |baked_only: bool, blocked: bool| {
             let mut bake = LightmapBake::new().with_settings(settings);
-            let floor = bake.add_mesh(BakeMesh::new(square(0.0, 1.0, true), Mat4::IDENTITY).receiving(4, 4));
+            let floor = bake
+                .add_mesh(BakeMesh::new(square(0.0, 1.0, true), Mat4::IDENTITY).receiving(4, 4));
             if blocked {
-                bake.add_mesh(BakeMesh::new(cuboid(Vec3::new(-2.0, 1.0, -2.0), Vec3::new(2.0, 1.2, 2.0)), Mat4::IDENTITY));
+                bake.add_mesh(BakeMesh::new(
+                    cuboid(Vec3::new(-2.0, 1.0, -2.0), Vec3::new(2.0, 1.2, 2.0)),
+                    Mat4::IDENTITY,
+                ));
             }
             let light = BakeLight::point(Vec3::new(0.0, 2.0, 0.0), Vec3::ONE, 10.0, 20.0);
-            bake.add_light(if baked_only { light.baked_only() } else { light });
+            bake.add_light(if baked_only {
+                light.baked_only()
+            } else {
+                light
+            });
             bake.run().unwrap().get(floor).unwrap().clone()
         };
         let runtime = lit(false, false);
-        assert_eq!(mean(&runtime), Vec3::ZERO, "a run-time light's direct light was baked");
+        assert_eq!(
+            mean(&runtime),
+            Vec3::ZERO,
+            "a run-time light's direct light was baked"
+        );
         let baked = lit(true, false);
         // Texel (1, 1)'s centre is at (-0.25, 0, -0.25) on the floor.
         let p = Vec3::new(-0.25, 0.0, -0.25);
         let d = Vec3::new(0.0, 2.0, 0.0) - p;
-        let expect = 10.0 * falloff(d.length(), 20.0) * (d.y / d.length()) * std::f32::consts::FRAC_1_PI;
+        let expect =
+            10.0 * falloff(d.length(), 20.0) * (d.y / d.length()) * std::f32::consts::FRAC_1_PI;
         let got = baked.texel(1, 1).x;
-        assert!((got - expect).abs() < 1e-4 * expect.max(1.0), "{got} against {expect}");
-        assert_eq!(mean(&lit(true, true)), Vec3::ZERO, "the light shone through the box over it");
+        assert!(
+            (got - expect).abs() < 1e-4 * expect.max(1.0),
+            "{got} against {expect}"
+        );
+        assert_eq!(
+            mean(&lit(true, true)),
+            Vec3::ZERO,
+            "the light shone through the box over it"
+        );
     }
 
     /// An emissive panel over the floor lights it with no light at all — an area light — and the
     /// floor's light falls off away from under it.
     #[test]
     fn an_emissive_panel_lights_the_floor() {
-        let mut bake = LightmapBake::new().with_settings(BakeSettings::default().with_samples(256).with_bounces(0));
-        let floor = bake.add_mesh(BakeMesh::new(square(0.0, 6.0, true), Mat4::IDENTITY).receiving(24, 24));
-        bake.add_mesh(BakeMesh::new(square(2.0, 1.0, false), Mat4::IDENTITY).with_emissive(Vec3::splat(4.0)));
+        let mut bake = LightmapBake::new()
+            .with_settings(BakeSettings::default().with_samples(256).with_bounces(0));
+        let floor =
+            bake.add_mesh(BakeMesh::new(square(0.0, 6.0, true), Mat4::IDENTITY).receiving(24, 24));
+        bake.add_mesh(
+            BakeMesh::new(square(2.0, 1.0, false), Mat4::IDENTITY).with_emissive(Vec3::splat(4.0)),
+        );
         let map = bake.run().unwrap().get(floor).unwrap().clone();
         let centre = map.texel(12, 12).x;
         let edge = map.texel(1, 12).x;
@@ -1119,13 +1382,31 @@ mod tests {
     #[test]
     fn a_lit_wall_bounces_light_onto_the_floor() {
         let bake_with = |bounces: u32| {
-            let mut bake = LightmapBake::new().with_settings(BakeSettings::default().with_samples(128).with_bounces(bounces));
-            let floor = bake.add_mesh(BakeMesh::new(square(0.0, 2.0, true), Mat4::IDENTITY).receiving(8, 8));
+            let mut bake = LightmapBake::new().with_settings(
+                BakeSettings::default()
+                    .with_samples(128)
+                    .with_bounces(bounces),
+            );
+            let floor = bake
+                .add_mesh(BakeMesh::new(square(0.0, 2.0, true), Mat4::IDENTITY).receiving(8, 8));
             // A roof keeps the sun off the floor; the wall stands past the roof's edge, in the sun.
-            bake.add_mesh(BakeMesh::new(cuboid(Vec3::new(-3.0, 3.0, -3.0), Vec3::new(1.5, 3.2, 3.0)), Mat4::IDENTITY));
-            bake.add_mesh(BakeMesh::new(cuboid(Vec3::new(2.5, 0.0, -3.0), Vec3::new(2.7, 6.0, 3.0)), Mat4::IDENTITY).with_albedo(Vec3::ONE));
+            bake.add_mesh(BakeMesh::new(
+                cuboid(Vec3::new(-3.0, 3.0, -3.0), Vec3::new(1.5, 3.2, 3.0)),
+                Mat4::IDENTITY,
+            ));
+            bake.add_mesh(
+                BakeMesh::new(
+                    cuboid(Vec3::new(2.5, 0.0, -3.0), Vec3::new(2.7, 6.0, 3.0)),
+                    Mat4::IDENTITY,
+                )
+                .with_albedo(Vec3::ONE),
+            );
             // Low from −X: under the roof's edge, onto the wall's west face, not onto the floor.
-            bake.add_light(BakeLight::directional(Vec3::new(1.0, -0.6, 0.0), Vec3::ONE, 5.0));
+            bake.add_light(BakeLight::directional(
+                Vec3::new(1.0, -0.6, 0.0),
+                Vec3::ONE,
+                5.0,
+            ));
             mean(bake.run().unwrap().get(floor).unwrap())
         };
         let none = bake_with(0);
@@ -1139,9 +1420,15 @@ mod tests {
     /// does.
     #[test]
     fn a_mesh_from_positions_blocks_light() {
-        let positions: Vec<Vec3> = cuboid(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0)).iter().map(|v| Vec3::from(v.position)).collect();
-        let mut bake = LightmapBake::new().with_sky(Sky::uniform([1.0, 1.0, 1.0])).with_settings(BakeSettings::default().with_samples(16));
-        let floor = bake.add_mesh(BakeMesh::new(square(0.0, 4.0, true), Mat4::IDENTITY).receiving(32, 32));
+        let positions: Vec<Vec3> = cuboid(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0))
+            .iter()
+            .map(|v| Vec3::from(v.position))
+            .collect();
+        let mut bake = LightmapBake::new()
+            .with_sky(Sky::uniform([1.0, 1.0, 1.0]))
+            .with_settings(BakeSettings::default().with_samples(16));
+        let floor =
+            bake.add_mesh(BakeMesh::new(square(0.0, 4.0, true), Mat4::IDENTITY).receiving(32, 32));
         bake.add_mesh(BakeMesh::from_positions(&positions, Mat4::IDENTITY));
         let map = bake.run().unwrap().get(floor).unwrap().clone();
         assert!(map.texel(16, 16).x < 0.01, "{}", map.texel(16, 16));
@@ -1152,14 +1439,32 @@ mod tests {
     #[test]
     fn a_bake_is_deterministic() {
         let run = || {
-            let mut bake = LightmapBake::new().with_sky(Sky::gradient([0.2, 0.3, 0.9], [0.8, 0.8, 0.7], [0.1, 0.1, 0.1])).with_settings(BakeSettings::default().with_samples(32));
-            let floor = bake.add_mesh(BakeMesh::new(square(0.0, 3.0, true), Mat4::IDENTITY).receiving(32, 32));
-            bake.add_mesh(BakeMesh::new(cuboid(Vec3::splat(-0.5), Vec3::splat(0.5)), Mat4::from_translation(Vec3::Y)));
-            bake.add_light(BakeLight::directional(Vec3::new(0.3, -1.0, 0.2), Vec3::ONE, 2.0));
+            let mut bake = LightmapBake::new()
+                .with_sky(Sky::gradient(
+                    [0.2, 0.3, 0.9],
+                    [0.8, 0.8, 0.7],
+                    [0.1, 0.1, 0.1],
+                ))
+                .with_settings(BakeSettings::default().with_samples(32));
+            let floor = bake
+                .add_mesh(BakeMesh::new(square(0.0, 3.0, true), Mat4::IDENTITY).receiving(32, 32));
+            bake.add_mesh(BakeMesh::new(
+                cuboid(Vec3::splat(-0.5), Vec3::splat(0.5)),
+                Mat4::from_translation(Vec3::Y),
+            ));
+            bake.add_light(BakeLight::directional(
+                Vec3::new(0.3, -1.0, 0.2),
+                Vec3::ONE,
+                2.0,
+            ));
             bake.run().unwrap().get(floor).unwrap().clone()
         };
         let (a, b) = (run(), run());
-        assert!(a.texels().iter().zip(b.texels()).all(|(x, y)| x.to_array().map(f32::to_bits) == y.to_array().map(f32::to_bits)));
+        assert!(a
+            .texels()
+            .iter()
+            .zip(b.texels())
+            .all(|(x, y)| x.to_array().map(f32::to_bits) == y.to_array().map(f32::to_bits)));
     }
 
     /// A receiver whose second UV set was never filled is an error that says so, not a black map.
@@ -1171,10 +1476,17 @@ mod tests {
         }
         let mut bake = LightmapBake::new();
         let floor = bake.add_mesh(BakeMesh::new(flat, Mat4::IDENTITY).receiving(4, 4));
-        assert_eq!(bake.run().unwrap_err(), LightmapError::NothingCovered { mesh: floor });
+        assert_eq!(
+            bake.run().unwrap_err(),
+            LightmapError::NothingCovered { mesh: floor }
+        );
         let mut bake = LightmapBake::new();
-        let floor = bake.add_mesh(BakeMesh::new(square(0.0, 1.0, true), Mat4::IDENTITY).receiving(0, 4));
-        assert_eq!(bake.run().unwrap_err(), LightmapError::EmptyLightmap { mesh: floor });
+        let floor =
+            bake.add_mesh(BakeMesh::new(square(0.0, 1.0, true), Mat4::IDENTITY).receiving(0, 4));
+        assert_eq!(
+            bake.run().unwrap_err(),
+            LightmapError::EmptyLightmap { mesh: floor }
+        );
     }
 
     /// Islands are padded: the texels around a triangle that covers part of the map take its light,
@@ -1185,7 +1497,9 @@ mod tests {
         for v in &mut half {
             v.lightmap_uv = [v.lightmap_uv[0] * 0.5, v.lightmap_uv[1]];
         }
-        let mut bake = LightmapBake::new().with_sky(Sky::uniform([1.0, 1.0, 1.0])).with_settings(BakeSettings::default().with_samples(4).with_padding(2));
+        let mut bake = LightmapBake::new()
+            .with_sky(Sky::uniform([1.0, 1.0, 1.0]))
+            .with_settings(BakeSettings::default().with_samples(4).with_padding(2));
         let floor = bake.add_mesh(BakeMesh::new(half, Mat4::IDENTITY).receiving(16, 4));
         let map = bake.run().unwrap().get(floor).unwrap().clone();
         // The island ends at x = 8: texel 7's centre is on it, texel 8's half a texel off its edge,
@@ -1202,11 +1516,19 @@ mod tests {
     /// The 8-bit image's scale is the brightest channel, and scale × byte / 255 is the light back.
     #[test]
     fn the_rgba8_image_carries_its_scale() {
-        let map = Lightmap { width: 2, height: 1, texels: vec![Vec3::new(3.0, 1.5, 0.0), Vec3::new(0.75, 0.0, 0.0)] };
+        let map = Lightmap {
+            width: 2,
+            height: 1,
+            texels: vec![Vec3::new(3.0, 1.5, 0.0), Vec3::new(0.75, 0.0, 0.0)],
+        };
         let (bytes, scale) = map.to_rgba8();
         assert_eq!(scale, 3.0);
         assert_eq!(bytes, vec![255, 128, 0, 255, 64, 0, 0, 255]);
-        let black = Lightmap { width: 1, height: 1, texels: vec![Vec3::ZERO] };
+        let black = Lightmap {
+            width: 1,
+            height: 1,
+            texels: vec![Vec3::ZERO],
+        };
         assert_eq!(black.to_rgba8(), (vec![0, 0, 0, 255], 1.0));
     }
 }

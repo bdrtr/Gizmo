@@ -4,9 +4,9 @@ use crate::{
     solver::ConstraintSolver,
 };
 use gizmo_physics_core::broadphase::SpatialHash;
-use gizmo_physics_core::{CollisionEvent, ContactManifold, TriggerEvent};
 use gizmo_physics_core::components::{Collider, Transform};
 use gizmo_physics_core::BodyHandle;
+use gizmo_physics_core::{CollisionEvent, ContactManifold, TriggerEvent};
 
 use rustc_hash::FxHashMap;
 use std::path::PathBuf;
@@ -21,7 +21,8 @@ mod scene_query;
 mod snapshot;
 mod step;
 #[cfg(test)]
-#[allow(clippy::field_reassign_with_default)] // testlerde Default sonrası alan atama okunabilirlik için
+#[allow(clippy::field_reassign_with_default)]
+// testlerde Default sonrası alan atama okunabilirlik için
 mod tests;
 
 pub use entity_index_map::EntityIndexMap;
@@ -47,7 +48,11 @@ impl std::fmt::Display for SnapshotError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             SnapshotError::Create { path, .. } => {
-                write!(f, "failed to create physics snapshot file '{}'", path.display())
+                write!(
+                    f,
+                    "failed to create physics snapshot file '{}'",
+                    path.display()
+                )
             }
             SnapshotError::Serialize(_) => {
                 write!(f, "failed to serialize physics snapshot to JSON")
@@ -211,13 +216,13 @@ pub struct FluidZone {
     /// `-gravity * submerged_volume * density`, so this scales lift linearly; `0.0`
     /// removes lift while leaving drag intact, and values above the body's own density
     /// make it float.
-    pub density: f32,        // kg/m^3
+    pub density: f32, // kg/m^3
     /// Dynamic viscosity, intended for a Stokes-drag term.
     ///
     /// **Currently inert**: the rigid-body pipeline builds drag from
     /// [`linear_drag`](Self::linear_drag) and [`quadratic_drag`](Self::quadratic_drag)
     /// only and never reads this field. Setting it has no effect on the simulation.
-    pub viscosity: f32,      // dynamic viscosity for Stokes drag
+    pub viscosity: f32, // dynamic viscosity for Stokes drag
     /// Coefficient of the speed-proportional drag term.
     ///
     /// The drag force magnitude is `(linear_drag * |v| + quadratic_drag * |v|²)`, worked out
@@ -226,7 +231,7 @@ pub struct FluidZone {
     /// exactly this. Below about `1e-4` m/s a cell gets no drag at all — the direction would be
     /// ill-defined. `0.0` (the [`Default`]) means an inviscid zone that only floats
     /// bodies; nothing damps them and they will bob indefinitely.
-    pub linear_drag: f32,    // fallback linear drag
+    pub linear_drag: f32, // fallback linear drag
     /// Coefficient of the `|v|²` term of the same drag force; it dominates
     /// [`linear_drag`](Self::linear_drag) at high speed and is negligible at low
     /// speed. Same submerged-ratio scaling and same low-speed cut-off.
@@ -382,8 +387,7 @@ impl std::error::Error for SubstepRateError {}
 /// the subsystems that read it do, and it cannot be recomputed from transforms or velocities.
 /// Being `#[non_exhaustive]`, downstream `match`es need a fallback arm; the vehicle model
 /// treats unknown variants as the no-penalty case.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 #[non_exhaustive]
 pub enum Weather {
     /// Dry conditions and the [`Default`] — the neutral, no-penalty baseline every
@@ -396,7 +400,6 @@ pub enum Weather {
     /// Snow or ice — a grip penalty that does not vary with speed.
     Snow,
 }
-
 
 /// A compact snapshot of the physics state for rewinding
 ///
@@ -838,9 +841,16 @@ impl ContactCache {
 
     /// Puts `entry` in for `pair`, in the pair's slot if it has one; returns the slot and what was
     /// there.
-    pub(crate) fn insert(&mut self, pair: (BodyHandle, BodyHandle), entry: CachedPair) -> (u32, Option<CachedPair>) {
+    pub(crate) fn insert(
+        &mut self,
+        pair: (BodyHandle, BodyHandle),
+        entry: CachedPair,
+    ) -> (u32, Option<CachedPair>) {
         if let Some(slot) = self.slot(&pair) {
-            return (slot, Some(std::mem::replace(&mut self.slots[slot as usize], entry)));
+            return (
+                slot,
+                Some(std::mem::replace(&mut self.slots[slot as usize], entry)),
+            );
         }
         let slot = match self.free.pop() {
             Some(slot) => {
@@ -859,12 +869,27 @@ impl ContactCache {
     pub(crate) fn remove(&mut self, pair: &(BodyHandle, BodyHandle)) -> Option<CachedPair> {
         let slot = self.slot_of.remove(pair)?;
         self.free.push(slot);
-        Some(std::mem::replace(&mut self.slots[slot as usize], CachedPair { is_trigger: false, manifold: None, seen: false, touched: false }))
+        Some(std::mem::replace(
+            &mut self.slots[slot as usize],
+            CachedPair {
+                is_trigger: false,
+                manifold: None,
+                seen: false,
+                touched: false,
+            },
+        ))
     }
 
     /// Keeps the pairs `keep` says yes to, walking them in the map's order.
-    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&(BodyHandle, BodyHandle), &mut CachedPair) -> bool) {
-        let ContactCache { slot_of, slots, free } = self;
+    pub(crate) fn retain(
+        &mut self,
+        mut keep: impl FnMut(&(BodyHandle, BodyHandle), &mut CachedPair) -> bool,
+    ) {
+        let ContactCache {
+            slot_of,
+            slots,
+            free,
+        } = self;
         slot_of.retain(|pair, &mut slot| {
             let entry = &mut slots[slot as usize];
             if keep(pair, entry) {
@@ -890,18 +915,37 @@ impl ContactCache {
         h.write_usize(pairs.len());
         for ((a, b), &slot) in pairs {
             // `seen` is false between steps, so it is not in here.
-            let CachedPair { is_trigger, manifold, seen: _, touched } = &self.slots[slot as usize];
+            let CachedPair {
+                is_trigger,
+                manifold,
+                seen: _,
+                touched,
+            } = &self.slots[slot as usize];
             h.write_u32(a.id());
             h.write_u32(b.id());
             h.write_u8(*is_trigger as u8 | (*touched as u8) << 1 | (manifold.is_some() as u8) << 2);
             let Some(m) = manifold else { continue };
             h.write_u32(m.lifetime);
-            for bits in [m.friction, m.static_friction, m.restitution, m.rolling_friction] {
+            for bits in [
+                m.friction,
+                m.static_friction,
+                m.restitution,
+                m.rolling_friction,
+            ] {
                 h.write_u32(bits.to_bits());
             }
             h.write_usize(m.contacts.len());
             for c in &m.contacts {
-                let gizmo_physics_core::collision::ContactPoint { point, normal, penetration, local_point_a, local_point_b, normal_impulse, tangent_impulse, sliding } = c;
+                let gizmo_physics_core::collision::ContactPoint {
+                    point,
+                    normal,
+                    penetration,
+                    local_point_a,
+                    local_point_b,
+                    normal_impulse,
+                    tangent_impulse,
+                    sliding,
+                } = c;
                 for v in [point, normal, local_point_a, local_point_b, tangent_impulse] {
                     for bits in v.to_array() {
                         h.write_u32(bits.to_bits());
@@ -922,9 +966,15 @@ mod contact_cache_tests {
     use rustc_hash::FxHashMap;
 
     fn entry(tag: u32) -> CachedPair {
-        let mut manifold = ContactManifold::new(BodyHandle::from_id(tag), BodyHandle::from_id(tag + 1));
+        let mut manifold =
+            ContactManifold::new(BodyHandle::from_id(tag), BodyHandle::from_id(tag + 1));
         manifold.lifetime = tag;
-        CachedPair { is_trigger: tag.is_multiple_of(5), manifold: Some(manifold), seen: true, touched: true }
+        CachedPair {
+            is_trigger: tag.is_multiple_of(5),
+            manifold: Some(manifold),
+            seen: true,
+            touched: true,
+        }
     }
 
     /// Through a churn of new pairs, replaced entries, removals and sweeps, the slotted cache holds
@@ -941,19 +991,31 @@ mod contact_cache_tests {
             (seed >> 16) % m
         };
         for round in 0..400u32 {
-            let pair = (BodyHandle::from_id(next(30)), BodyHandle::from_id(30 + next(30)));
+            let pair = (
+                BodyHandle::from_id(next(30)),
+                BodyHandle::from_id(30 + next(30)),
+            );
             match next(10) {
                 0..=5 => {
                     let tag = round * 3 + 1;
                     let (slot, old) = cache.insert(pair, entry(tag));
-                    assert_eq!(old.and_then(|e| e.manifold).map(|m| m.lifetime), model.insert(pair, tag));
+                    assert_eq!(
+                        old.and_then(|e| e.manifold).map(|m| m.lifetime),
+                        model.insert(pair, tag)
+                    );
                     if let Some(&kept) = slot_of.get(&pair) {
                         assert_eq!(slot, kept, "a pair moved slot while it lasted");
                     }
                     slot_of.insert(pair, slot);
                 }
                 6..=7 => {
-                    assert_eq!(cache.remove(&pair).and_then(|e| e.manifold).map(|m| m.lifetime), model.remove(&pair));
+                    assert_eq!(
+                        cache
+                            .remove(&pair)
+                            .and_then(|e| e.manifold)
+                            .map(|m| m.lifetime),
+                        model.remove(&pair)
+                    );
                     slot_of.remove(&pair);
                 }
                 _ => {
@@ -964,18 +1026,36 @@ mod contact_cache_tests {
                         e.manifold.as_ref().is_some_and(|m| m.lifetime % 4 != cut)
                     });
                     let expected: Vec<_> = model.keys().copied().collect();
-                    assert_eq!(seen, expected, "the sweep walked the pairs in another order");
+                    assert_eq!(
+                        seen, expected,
+                        "the sweep walked the pairs in another order"
+                    );
                     model.retain(|_, tag| *tag % 4 != cut);
                     slot_of.retain(|p, _| model.contains_key(p));
                 }
             }
-            assert_eq!(cache.keys().copied().collect::<Vec<_>>(), model.keys().copied().collect::<Vec<_>>());
+            assert_eq!(
+                cache.keys().copied().collect::<Vec<_>>(),
+                model.keys().copied().collect::<Vec<_>>()
+            );
             for (pair, &tag) in &model {
-                assert_eq!(cache.get(pair).and_then(|e| e.manifold.as_ref()).map(|m| m.lifetime), Some(tag));
+                assert_eq!(
+                    cache
+                        .get(pair)
+                        .and_then(|e| e.manifold.as_ref())
+                        .map(|m| m.lifetime),
+                    Some(tag)
+                );
                 let slot = cache.slot(pair).unwrap();
-                assert_eq!(cache.at_mut(slot).manifold.as_ref().map(|m| m.lifetime), Some(tag));
+                assert_eq!(
+                    cache.at_mut(slot).manifold.as_ref().map(|m| m.lifetime),
+                    Some(tag)
+                );
             }
         }
-        assert!(cache.free.len() + cache.slot_of.len() == cache.slots.len(), "a slot was lost or shared");
+        assert!(
+            cache.free.len() + cache.slot_of.len() == cache.slots.len(),
+            "a slot was lost or shared"
+        );
     }
 }

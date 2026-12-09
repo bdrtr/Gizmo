@@ -178,11 +178,13 @@ pub fn ui_settings_window(ui: &mut egui::Ui, state: &mut EditorState) {
             .show(ui, |ui| {
                 ui.checkbox(&mut state.post_process.fxaa_enabled, "FXAA Anti-Aliasing");
                 ui.label(
-                    egui::RichText::new("Kenar yumuşatma — düşük GPU maliyeti ile pürüzsüz kenarlar.")
-                        .weak()
-                        .small(),
+                    egui::RichText::new(
+                        "Kenar yumuşatma — düşük GPU maliyeti ile pürüzsüz kenarlar.",
+                    )
+                    .weak()
+                    .small(),
                 );
-                
+
                 ui.separator();
                 ui.heading("SSAO (Ekran Uzayı Ortam Gölgeleme)");
                 // Disabled, with its reason. Until 2026-11-22 it did nothing: the panels drew through
@@ -205,7 +207,7 @@ pub fn ui_settings_window(ui: &mut egui::Ui, state: &mut EditorState) {
                              viewport differ from the game.",
                         );
                 });
-                
+
                 ui.separator();
                 // Bloom, tonemapping and depth of field used to be here as a second set of
                 // sliders over the same editor-only struct — two panels writing values that
