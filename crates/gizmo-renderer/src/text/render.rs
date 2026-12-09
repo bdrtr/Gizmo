@@ -122,6 +122,17 @@ pub enum GradientAxis {
 /// No clip: the whole window and far past it.
 const NO_CLIP: [f32; 4] = [-1.0e9, -1.0e9, 1.0e9, 1.0e9];
 
+/// A box thinner than a window pixel on an axis, made one pixel thick there, on the pixel row (or column) its
+/// middle is in — what a browser's pixel snapping does to a `height: 1px` line on a UI scaled under 1. Drawn
+/// as it is, a 0.8-pixel line covers a pixel's centre or not depending on where it falls, and a rule under a
+/// heading came and went with the layout.
+fn hairline(top_left: Vec2, size: Vec2) -> (Vec2, Vec2) {
+    let snap = |at: f32, len: f32| if len > 0.0 && len < 1.0 { ((at + len * 0.5).floor(), 1.0) } else { (at, len) };
+    let (x, w) = snap(top_left.x, size.x);
+    let (y, h) = snap(top_left.y, size.y);
+    (Vec2::new(x, y), Vec2::new(w, h))
+}
+
 impl GlyphInstance {
     /// The four `vec4`s, at the locations `shaders/text.wgsl` declares. Written out rather than
     /// through `vertex_attr_array!`, whose expansion is a temporary that cannot outlive the
@@ -759,6 +770,7 @@ impl TextRenderer {
         if size.x <= 0.0 || size.y <= 0.0 || color.w <= 0.0 {
             return;
         }
+        let (top_left, size) = hairline(top_left, size);
         let to_ndc = |p: Vec2| {
             Vec2::new(
                 p.x / screen_size.x.max(1.0) * 2.0 - 1.0,
@@ -815,6 +827,7 @@ impl TextRenderer {
         if size.x <= 0.0 || size.y <= 0.0 || (backdrop.is_none() && fill.w <= 0.0 && fill_end.w <= 0.0 && (border.w <= 0.0 || borders.max_element() <= 0.0)) {
             return;
         }
+        let (top_left, size) = hairline(top_left, size);
         if let Some((blur, _)) = backdrop {
             self.backdrop_sigma = self.backdrop_sigma.max(blur);
             let screen = screen_size.max(Vec2::ONE);
@@ -1520,6 +1533,16 @@ mod layout_cache_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_thinner_than_a_pixel_is_one_pixel_on_the_row_its_middle_is_in() {
+        // 0.82 px tall, between two pixel centres: one whole row, the one it mostly covers.
+        let (at, size) = hairline(Vec2::new(10.3, 598.6), Vec2::new(300.0, 0.82));
+        assert_eq!((at, size), (Vec2::new(10.3, 599.0), Vec2::new(300.0, 1.0)));
+        // A vertical one, and a box a pixel or more across, which stays as it is.
+        assert_eq!(hairline(Vec2::new(4.9, 2.0), Vec2::new(0.5, 8.0)), (Vec2::new(5.0, 2.0), Vec2::new(1.0, 8.0)));
+        assert_eq!(hairline(Vec2::new(4.9, 2.0), Vec2::new(1.0, 8.0)), (Vec2::new(4.9, 2.0), Vec2::new(1.0, 8.0)));
+    }
     use crate::components::{TextAnchor, TextSpace};
     use crate::text::{FontLibrary, GlyphEntry, PositionedGlyph, TextLayout};
 
