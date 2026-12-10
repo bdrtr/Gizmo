@@ -2671,7 +2671,7 @@ mod tests {
         );
     }
 
-    // Name lookup helpers (the Lua/editor query surface): exact-match hit, miss returns
+    // Name lookup helpers (the script/editor query surface): exact-match hit, miss returns
     // `None`, and `entity_names` enumerates every named entity.
     #[test]
     fn find_entity_by_name_and_entity_names_enumerate_named_entities() {

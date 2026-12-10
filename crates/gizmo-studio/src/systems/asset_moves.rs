@@ -347,7 +347,7 @@ mod tests {
             ("assets/car.glb".into(), "assets/vehicles/car.glb".into()),
             ("assets/rock.obj".into(), "assets/stone.obj".into()),
             ("assets/bark.png".into(), "assets/wood/bark.png".into()),
-            ("scripts/door.lua".into(), "scripts/gate.lua".into()),
+            ("scripts/door.rhai".into(), "scripts/gate.rhai".into()),
         ])
     }
 
@@ -384,7 +384,7 @@ mod tests {
             texture_source: Some("assets/bark.png".into()),
         };
         world.add_component(other, mat);
-        world.add_component(obj, gizmo::scripting::Script::new("scripts/door.lua"));
+        world.add_component(obj, gizmo::scripting::Script::new("scripts/door.rhai"));
         world.add_component(sub, Terrain::new("assets/height.png".into(), 1.0, 1.0, 1.0));
 
         let n = rewrite_world(&mut world, &moves());
@@ -417,7 +417,7 @@ mod tests {
                 .get(obj)
                 .unwrap()
                 .file_path,
-            "scripts/gate.lua"
+            "scripts/gate.rhai"
         );
         assert_eq!(
             world.query::<&Terrain>().get(sub).unwrap().heightmap_path,

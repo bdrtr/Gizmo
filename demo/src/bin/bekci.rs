@@ -1,12 +1,12 @@
-//! # Bekçi — kuralları varlıklara bağlı Lua betiklerinde
+//! # Bekçi — kuralları varlıklara bağlı Rhai betiklerinde
 //!
 //! Hırsız avlunun güney ucundan çıkar, üç devriye hattını geçer ve kuzeydeki beş mücevheri toplar;
 //! bir bekçiye bir metreden fazla yaklaşırsa yakalanır. Rust tarafı yalnız sahneyi kurar: her şeyin
 //! davranışı, varlıklara `Script` bileşeniyle bağlı üç betikte (`demo/assets/scripts/`):
 //!
-//! - `bekci.lua` — üç bekçi aynı dosyayı paylaşır; her birinin uçları ve hızı kendi `props`'unda.
-//! - `mucevher.lua` — beş mücevher; tetikleyicisine hırsız girince toplanır, kendini yok eder.
-//! - `hirsiz.lua` — hırsız; otomatik pilotu (`props.oto`) bir hattı yalnız bekçi uzak kalacaksa
+//! - `bekci.rhai` — üç bekçi aynı dosyayı paylaşır; her birinin uçları ve hızı kendi `props`'unda.
+//! - `mucevher.rhai` — beş mücevher; tetikleyicisine hırsız girince toplanır, kendini yok eder.
+//! - `hirsiz.rhai` — hırsız; otomatik pilotu (`props.oto`) bir hattı yalnız bekçi uzak kalacaksa
 //!   geçer. Elle: ok tuşları ya da WASD.
 //!
 //! Motorun hangi yollarını yürüttüğü — `kirici` betiği genel olarak yüklüyordu; burada betikler
@@ -17,10 +17,10 @@
 //!   editörün ▶'sinde ne dışa aktarılan oyunda çalışıyordu. Burada bekçiler `on_init`'te yön alır;
 //!   o olmadan hiçbiri kıpırdamaz.
 //! - **Varlık başına `props`**, sahne dosyasından geçerek: üç bekçinin üç hızı.
-//! - **Paylaşılan ortam**: aynı dosyayı çalıştıran varlıkların globalleri ortak (`toplanan`),
+//! - **Paylaşılan durum**: aynı dosyayı çalıştıran varlıkların durumu (`this`) ortak (`toplanan`),
 //!   kendi durumları kimlikle anahtarlı.
-//! - **Betikten okunan tetikleyici olaylar** (`physics.triggers`), `RigidBody`'siz tetikleyici
-//!   collider'larda, ve `scene.find_by_name`, `scene.get_all_entities`, `entity.destroy`.
+//! - **Betikten okunan tetikleyici olaylar** (`physics::triggers`), `RigidBody`'siz tetikleyici
+//!   collider'larda, ve `scene::find_by_name`, `scene::get_all_entities`, `entity::destroy`.
 //!
 //! `bekci --test`: sahne kurulur, bir sahne dosyasına yazılır ve boş bir dünyaya oradan yüklenir;
 //! sonra otomatik pilot dikkatli 30, 60 ve 144 fps'te oynar — her birinde beş mücevher toplanmalı,
@@ -36,9 +36,9 @@ use gizmo::scripting::{Script, ScriptEngine, ScriptValue};
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
 use gizmo::systems::{PlayLoop, PlayReport};
 
-const BEKCI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/scripts/bekci.lua");
-const MUCEVHER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/scripts/mucevher.lua");
-const HIRSIZ: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/scripts/hirsiz.lua");
+const BEKCI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/scripts/bekci.rhai");
+const MUCEVHER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/scripts/mucevher.rhai");
+const HIRSIZ: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/scripts/hirsiz.rhai");
 /// Bekçiler: (z, hız m/s). Hepsi x'te −6 ile 6 arasında gezer.
 const GUARDS: [(f32, f64); 3] = [(-4.0, 2.0), (0.0, 3.0), (4.0, 2.5)];
 const GUARD_END: f64 = 6.0;
@@ -133,8 +133,8 @@ fn report(r: PlayReport<'_>) {
 
 fn global(world: &mut World, path: &str, name: &str) -> Option<ScriptValue> {
     world
-        .get_resource_mut::<ScriptEngine>()
-        .and_then(|mut e| e.get_global(path, name))
+        .get_resource::<ScriptEngine>()
+        .and_then(|e| e.get_global(path, name))
 }
 
 fn text(world: &mut World, path: &str, name: &str) -> String {
@@ -172,7 +172,7 @@ fn world_from_scene_file(oto: &str) -> World {
     world.insert_resource(
         gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)),
     );
-    world.insert_resource(ScriptEngine::new().expect("Lua başlatılamadı"));
+    world.insert_resource(ScriptEngine::new());
     gizmo::scene::SceneData::load_into(&path, &mut world, &registry).expect("sahne okunamadı");
     let _ = std::fs::remove_file(&file);
     world
@@ -316,9 +316,7 @@ fn main() {
             scene.world.insert_resource(
                 gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)),
             );
-            scene
-                .world
-                .insert_resource(ScriptEngine::new().expect("Lua başlatılamadı"));
+            scene.world.insert_resource(ScriptEngine::new());
             let hud = scene.world.spawn_bundle((Text::pinned(
                 "",
                 font,

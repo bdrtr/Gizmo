@@ -22,7 +22,7 @@ use crate::update::copy_dir_all;
 ///     (`gizmo_runtime.rs`: `for root in ["assets", "demo/assets"]`), so shipping it under its own
 ///     name is what that code was already prepared for.
 ///   * `scripts` — `scripts/`, **not** `demo/scripts`. The editor stamps new scripts as
-///     `Script::new("scripts/new_script.lua")` and `ScriptEngine::load_script` reads that path
+///     `Script::new("scripts/new_script.rhai")` and `ScriptEngine::load_script` reads that path
 ///     straight through `std::fs::read_to_string`, i.e. relative to the working directory. The old
 ///     source was a directory nothing writes to and nothing reads from.
 ///   * `scenes` — `scenes/`, for the same reason: `demo/scenes` is written by nobody.
@@ -968,7 +968,7 @@ mod export_copy_tests {
             ships_with_export("./demo/assets/grass.jpg"),
             "a leading ./ is the same file"
         );
-        assert!(ships_with_export("scripts/player.lua"));
+        assert!(ships_with_export("scripts/player.rhai"));
         assert!(ships_with_export("media/logo.png"));
 
         assert!(
@@ -1014,7 +1014,10 @@ mod export_copy_tests {
         // (2) Under a shipped tree: must not be reported, whether or not the test's working
         //     directory happens to contain it.
         let shipped = world.spawn();
-        world.add_component(shipped, gizmo::scripting::Script::new("scripts/player.lua"));
+        world.add_component(
+            shipped,
+            gizmo::scripting::Script::new("scripts/player.rhai"),
+        );
 
         // (3) A sound named rather than pathed — the game's to register, not the packager's.
         let sound = world.spawn();
@@ -1248,8 +1251,8 @@ mod export_copy_tests {
         let root = scratch("real");
         let src = root.join("scripts");
         std::fs::create_dir_all(src.join("enemies")).expect("kaynak ağacı");
-        std::fs::write(src.join("player.lua"), b"-- player").expect("dosya");
-        std::fs::write(src.join("enemies/slime.lua"), b"-- slime").expect("iç dosya");
+        std::fs::write(src.join("player.rhai"), b"// player").expect("dosya");
+        std::fs::write(src.join("enemies/slime.rhai"), b"// slime").expect("iç dosya");
 
         let dst = root.join("out/scripts");
         let line = describe_copy("scripts", "scripts", copy_export_dir(&src, dst.clone()));
@@ -1259,11 +1262,11 @@ mod export_copy_tests {
             "{line:?}"
         );
         assert!(
-            dst.join("player.lua").is_file(),
+            dst.join("player.rhai").is_file(),
             "üst seviye dosya taşınmadı"
         );
         assert!(
-            dst.join("enemies/slime.lua").is_file(),
+            dst.join("enemies/slime.rhai").is_file(),
             "alt dizindeki dosya taşınmadı — recursion kırık"
         );
         let _ = std::fs::remove_dir_all(&root);
@@ -1530,7 +1533,7 @@ mod export_copy_tests {
     ///
     /// `demo/scenes` and `demo/scripts` were the old sources and neither exists in the repository
     /// — which is why copying from them looked fine. Scripts are the concrete case: the editor
-    /// stamps `Script::new("scripts/new_script.lua")` and the engine resolves that against the
+    /// stamps `Script::new("scripts/new_script.rhai")` and the engine resolves that against the
     /// working directory, so `scripts/` is the only source that can ship a project's scripts.
     #[test]
     fn the_export_reads_the_paths_the_runtime_uses() {

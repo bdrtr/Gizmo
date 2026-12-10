@@ -50,7 +50,7 @@ pub fn ai_frame(world: &mut World, dt: f32) {
 /// Gives the world a [`NavGrid`] if it has agents that need one and nothing supplied it.
 ///
 /// **Nothing in the engine ever constructed a `NavGrid`.** Not the editor, not `PlayLoop`, not a
-/// scene (the resource is not serialised), and not Lua — `ai.add_nav_agent` and `ai.set_target`
+/// scene (the resource is not serialised), and not a script — `ai::add_agent` and `ai::set_target`
 /// exist, so a script could ask for navigation, but the grid those two need had no way into a
 /// world at all. [`ai_navigation_system`] returns on its first line without one, so every
 /// `NavAgent` ever created stood still, in the editor and in exported games alike. This is the

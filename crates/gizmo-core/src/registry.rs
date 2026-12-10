@@ -1,6 +1,6 @@
 //! Component Registry — type name ↔ TypeId mapping at runtime
 //!
-//! It lets Lua scripts and the Editor reach components by name.
+//! It lets scripts and the Editor reach components by name.
 //!
 //! ```
 //! use gizmo_core::registry::ComponentRegistry;

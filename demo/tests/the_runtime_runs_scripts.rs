@@ -1,7 +1,7 @@
 //! Does a script attached to an entity actually run, and when does its effect land?
 //!
 //! The exported game's whole contract is "what Play mode does", and half of that is scripting —
-//! but nothing anywhere drove a real `.lua` file through the loop. There is not one in the
+//! but nothing anywhere drove a real script file through the loop. There is not one in the
 //! repository: the scripting tests all write their source inline into a temp file, and the two
 //! callers of [`gizmo::systems::PlayLoop`] were verified by rendering a scene, which needs no
 //! script at all. This is the other half.
@@ -16,115 +16,115 @@ use gizmo::systems::PlayLoop;
 
 /// A script that moves whatever entity it is attached to, on its per-entity hook.
 const MOVER: &str = r#"
-function on_entity_update(id, dt, props)
-    entity.set_position(id, 5.0, 0.0, 0.0)
-end
+fn on_entity_update(id, dt, props) {
+    entity::set_position(id, 5.0, 0.0, 0.0);
+}
 "#;
 
 /// A script that drives whatever vehicle it is attached to.
 const DRIVER: &str = r#"
-function on_entity_update(id, dt, props)
-    vehicle.set_engine_force(id, -0.6)
-    vehicle.set_steering(id, 0.5)
-    vehicle.set_brake(id, 0.25)
-end
+fn on_entity_update(id, dt, props) {
+    vehicle::set_engine_force(id, -0.6);
+    vehicle::set_steering(id, 0.5);
+    vehicle::set_brake(id, 0.25);
+}
 "#;
 
-/// A script that asks for a sound. The whole Lua audio API is three calls, and this is the one a
+/// A script that asks for a sound. The whole script audio API is three calls, and this is the one a
 /// game makes most.
 const NOISY: &str = r#"
-function on_entity_update(id, dt, props)
-    audio.play("beep")
-end
+fn on_entity_update(id, dt, props) {
+    audio::play("beep");
+}
 "#;
 
 /// A script that freezes its fighter for three frames, once, on the first frame it runs.
 const FREEZER: &str = r#"
-frames = 0
-function on_entity_update(id, dt, props)
-    frames = frames + 1
-    if frames == 1 then
-        fighter.apply_hitstop(id, 3)
-    end
-end
+let frames = 0;
+fn on_entity_update(id, dt, props) {
+    this.frames += 1;
+    if this.frames == 1 {
+        fighter::apply_hitstop(id, 3);
+    }
+}
 "#;
 
 /// A script that drives an animation, then **reads back which clip is playing** and switches on
 /// what it saw. Write, read, write — the loop that proves both halves of the API.
 const DANCER: &str = r#"
-frames = 0
-function on_entity_update(id, dt, props)
-    frames = frames + 1
-    if frames == 1 then
-        animation.play(id, "run", 0.1, true)
-    elseif frames == 2 then
-        animation.set_speed(id, 2.0)
-    elseif animation.is_playing(id, "run") then
-        animation.play(id, "idle", 0.0, true)
-    end
-end
+let frames = 0;
+fn on_entity_update(id, dt, props) {
+    this.frames += 1;
+    if this.frames == 1 {
+        animation::play(id, "run", 0.1, true);
+    } else if this.frames == 2 {
+        animation::set_speed(id, 2.0);
+    } else if animation::is_playing(id, "run") {
+        animation::play(id, "idle", 0.0, true);
+    }
+}
 "#;
 
 /// A script that throws a jab and then **spends the hits the engine reports**: it reads
-/// `fighter.hits()`, takes the damage off the victim's health and stuns them. This is the whole
+/// `fighter::hits()`, takes the damage off the victim's health and stuns them. This is the whole
 /// contract of the event-based design — the engine resolves the hit, the game decides the cost.
 const BRAWLER: &str = r#"
-frames = 0
-function on_entity_update(id, dt, props)
-    frames = frames + 1
-    if frames == 1 then
-        fighter.set_move(id, "Jab", 2, 2, 1, 8.0, 20, 5)
-    end
-    for _, hit in ipairs(fighter.hits()) do
-        local victim = fighter.state(hit.victim)
-        if victim ~= nil then
-            fighter.set_health(hit.victim, victim.health - hit.damage)
-            fighter.apply_hitstun(hit.victim, hit.hitstun)
-        end
-    end
-end
+let frames = 0;
+fn on_entity_update(id, dt, props) {
+    this.frames += 1;
+    if this.frames == 1 {
+        fighter::set_move(id, "Jab", 2, 2, 1, 8.0, 20, 5);
+    }
+    for hit in fighter::hits() {
+        let victim = fighter::state(hit.victim);
+        if victim != () {
+            fighter::set_health(hit.victim, victim.health - hit.damage);
+            fighter::apply_hitstun(hit.victim, hit.hitstun);
+        }
+    }
+}
 "#;
 
 /// A script that throws one 5/3/2 jab, once, on the first frame it runs.
 const JABBER: &str = r#"
-frames = 0
-function on_entity_update(id, dt, props)
-    frames = frames + 1
-    if frames == 1 then
-        fighter.set_move(id, "jab", 5, 3, 2, 8.0)
-    end
-end
+let frames = 0;
+fn on_entity_update(id, dt, props) {
+    this.frames += 1;
+    if this.frames == 1 {
+        fighter::set_move(id, "jab", 5, 3, 2, 8.0);
+    }
+}
 "#;
 
 /// A script that throws a jab and then **watches its own move**: it counts the frames on which the
 /// engine says it is hitting, and remembers the highest move frame it ever saw. Both numbers are
 /// reported through the only channel a script has that a test can read — its position.
 const WATCHER: &str = r#"
-frames = 0
-hits = 0
-last_frame = 0
-stun = 0
-function on_entity_update(id, dt, props)
-    frames = frames + 1
-    if frames == 1 then
-        -- 30 frames of stun and 7 of freeze: this move's own numbers, not the engine's defaults.
-        fighter.set_move(id, "jab", 5, 3, 2, 8.0, 30, 7)
-    elseif fighter.is_attacking(id) then
-        hits = hits + 1
-    end
-    local f = fighter.move_frame(id)
-    if f ~= nil then last_frame = f end
-    local s = fighter.state(id)
-    if s ~= nil and s.move ~= nil then stun = s.move.hitstun_on_hit end
-    entity.set_position(id, hits, last_frame, stun)
-end
+let frames = 0;
+let hits = 0;
+let last_frame = 0;
+let stun = 0;
+fn on_entity_update(id, dt, props) {
+    this.frames += 1;
+    if this.frames == 1 {
+        // 30 frames of stun and 7 of freeze: this move's own numbers, not the engine's defaults.
+        fighter::set_move(id, "jab", 5, 3, 2, 8.0, 30, 7);
+    } else if fighter::is_attacking(id) {
+        this.hits += 1;
+    }
+    let f = fighter::move_frame(id);
+    if f != () { this.last_frame = f.frame; }
+    let s = fighter::state(id);
+    if s != () && s.move != () { this.stun = s.move.hitstun_on_hit; }
+    entity::set_position(id, this.hits, this.last_frame, this.stun);
+}
 "#;
 
 struct TempScript(std::path::PathBuf);
 
 impl TempScript {
     fn new(name: &str, source: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("gizmo_{}_{}.lua", name, std::process::id()));
+        let path = std::env::temp_dir().join(format!("gizmo_{}_{}.rhai", name, std::process::id()));
         std::fs::write(&path, source).expect("script dosyası yazılamadı");
         Self(path)
     }
@@ -145,7 +145,7 @@ impl Drop for TempScript {
 fn world_with_scripted_entity(script_path: &str) -> (World, gizmo::core::Entity) {
     let mut world = World::new();
     world.insert_resource(gizmo::physics::world::PhysicsWorld::new());
-    world.insert_resource(gizmo::scripting::ScriptEngine::new().expect("Lua VM"));
+    world.insert_resource(gizmo::scripting::ScriptEngine::new());
 
     let e = world.spawn();
     world.add_component(e, EntityName::new("Oyuncu"));
@@ -165,7 +165,7 @@ fn position_of(world: &World, id: Entity) -> Vec3 {
 /// **A script attached to an entity moves it, and it does so in the frame it asked to.**
 ///
 /// The second half is the one that had to be measured rather than assumed. The loop ran
-/// `update` → `flush_commands` → per-entity `on_entity_update`, and `entity.set_position` does not
+/// `update` → `flush_commands` → per-entity `on_entity_update`, and `entity::set_position` does not
 /// write the world, it queues a command — so everything a per-entity script asked for waited for
 /// the *next* frame's flush. Measured before the fix: the entity was still at the origin after one
 /// frame and only moved on the second. That is a frame of latency on every per-entity script in
@@ -212,7 +212,7 @@ fn a_scene_saved_with_a_script_loads_and_that_script_runs() {
     // A fresh world, as a launched game has: nothing but what the file carries.
     let mut world = World::new();
     world.insert_resource(gizmo::physics::world::PhysicsWorld::new());
-    world.insert_resource(gizmo::scripting::ScriptEngine::new().expect("Lua VM"));
+    world.insert_resource(gizmo::scripting::ScriptEngine::new());
     gizmo::scene::SceneData::load_into(&scene_path, &mut world, &registry).expect("sahne yükleme");
     let _ = std::fs::remove_file(&scene);
 
@@ -245,7 +245,7 @@ fn a_scene_saved_with_a_script_loads_and_that_script_runs() {
 #[test]
 fn a_missing_script_is_reported_once_and_does_not_stop_the_frame() {
     let missing = std::env::temp_dir()
-        .join(format!("gizmo_absent_{}.lua", std::process::id()))
+        .join(format!("gizmo_absent_{}.rhai", std::process::id()))
         .to_string_lossy()
         .to_string();
     let _ = std::fs::remove_file(&missing);
@@ -277,10 +277,10 @@ fn a_missing_script_is_reported_once_and_does_not_stop_the_frame() {
 
 /// **A script can make a sound.** On real hardware, because silence is exactly the symptom.
 ///
-/// `audio.play` queues a `ScriptCommand::PlaySound`, and `ScriptEngine::flush_commands` cannot
+/// `audio::play` queues a `ScriptCommand::PlaySound`, and `ScriptEngine::flush_commands` cannot
 /// apply it — the scripting crate does not depend on the audio subsystem — so it *returns* it to
 /// the host. Both call sites in `PlayLoop` discarded that return value (`let _unhandled = …`) and
-/// no other consumer existed in the workspace. So the Lua audio API was complete except for the
+/// no other consumer existed in the workspace. So the script audio API was complete except for the
 /// end: the call worked, the command was queued, `api_audio.rs`'s unit test asserted the queueing,
 /// and nothing anywhere ever played a sound. Found 2026-08-18 by following the return value.
 ///
@@ -326,7 +326,7 @@ fn a_script_can_make_a_sound() {
 /// **A script can drive a car, through the whole chain.** No device, so this one runs on CI.
 ///
 /// The unit tests for the handler call it directly; this drives the path a game actually takes —
-/// Lua → command queue → `flush_commands` → *its return value* → `PlayLoop` → the component. That
+/// A script call → command queue → `flush_commands` → *its return value* → `PlayLoop` → the component. That
 /// return value is the link that was missing, and a test that skips it would not have noticed.
 ///
 /// It also pins the reverse mapping at the far end of the chain: `set_engine_force(id, -0.6)` is
@@ -369,9 +369,9 @@ fn fighter_state(world: &World, id: Entity) -> (bool, bool, bool) {
     )
 }
 
-/// **A hitstop asked for from Lua ends.** Three frames must cost three frames.
+/// **A hitstop asked for from a script ends.** Three frames must cost three frames.
 ///
-/// It cost forever. `fighter.apply_hitstop` queues a command, `flush_commands` applies it to the
+/// It cost forever. `fighter::apply_hitstop` queues a command, `flush_commands` applies it to the
 /// component, and `FighterController::is_locked` then answered `true` for the rest of the
 /// process, because *nothing in the engine counted the frames down* — not a system, not the play
 /// loop, not the studio. The component's own documentation said "the game (or a script) must tick
@@ -409,7 +409,7 @@ fn a_hitstop_from_a_script_ends_after_the_frames_it_asked_for() {
     );
 }
 
-/// **A move started from Lua reaches its active window, and then ends.**
+/// **A move started from a script reaches its active window, and then ends.**
 ///
 /// The other half of the same missing clock, and the half a fighting game is built on:
 /// `is_in_active_window` — the function that says "this attack is hitting right now" — had never
@@ -463,7 +463,7 @@ fn a_move_from_a_script_reaches_its_active_window_and_ends() {
 /// way to learn what frame it was on, whether it was hitting, or when it ended. Frame data exists
 /// to be read on the frame it matters.
 ///
-/// The script reports through its own position because that is the one channel a Lua script has
+/// The script reports through its own position because that is the one channel a script has
 /// that a test can read: `x` counts the frames the engine said it was hitting, `y` is the highest
 /// move frame it ever saw.
 ///
@@ -501,9 +501,9 @@ fn a_script_can_read_the_move_it_started() {
     );
     assert_eq!(
         reported.z, 30.0,
-        "the stun the script authored must survive the whole round trip — Lua argument, command, \
-         component, mirror, Lua again. 20 here is `FrameData`'s default winning, which is what \
-         every Lua-authored move used to get whatever it asked for"
+        "the stun the script authored must survive the whole round trip — script argument, command, \
+         component, read, script again. 20 here is `FrameData`'s default winning, which is what \
+         every script-authored move used to get whatever it asked for"
     );
 }
 
@@ -512,8 +512,8 @@ fn a_script_can_read_the_move_it_started() {
 /// The end of the chain, and every link is a thing that did not exist at the start of the day: the
 /// fight clock advances the move, the active window drives the fist's hitbox, `hit_detection_system`
 /// resolves the overlap and reports a `HitEvent` into the queue `PlayLoop` registers, the frame
-/// rotates it so the event is readable at all (here the test is the frame), the Lua mirror hands it to the script, and the script takes the health off
-/// with `fighter.set_health`. Nothing in the engine subtracts it — that is the design.
+/// rotates it so the event is readable at all (here the test is the frame), the script's read hands it over, and the script takes the health off
+/// with `fighter::set_health`. Nothing in the engine subtracts it — that is the design.
 ///
 /// The numbers are the contract: **92**, not 100 (the hit landed and was spent) and not 84 (one
 /// hit per move, however many frames the window is open).
@@ -572,7 +572,7 @@ fn a_script_spends_the_hits_the_engine_reports() {
 /// `ScriptCommand::PlayAnimation` and `SetAnimationSpeed` had working handlers and no producer:
 /// `flush_commands` has applied both to real `AnimationPlayer`s for as long as they have existed,
 /// and nothing anywhere pushed either one. The engine could animate on request and had no way to
-/// be asked — `gizmo-animation`'s own docs even name "the Lua `PlayAnimation` command" while
+/// be asked — `gizmo-animation`'s own docs even name "a script's `animation::play`" while
 /// explaining a warning.
 ///
 /// The script switches to `run`, sets the speed, then *reads back* that `run` is playing and
@@ -639,21 +639,21 @@ fn a_script_sees_each_trigger_entry_once_at_any_frame_rate() {
     use gizmo::physics::{Collider, RigidBody, Velocity};
     use gizmo::scripting::{ScriptEngine, ScriptValue};
     const COUNTER: &str = r#"
-enters = 0
-function on_update(dt)
-    for _, ev in ipairs(physics.triggers) do
-        if ev.status == "enter" then enters = enters + 1 end
-    end
-end
+let enters = 0;
+fn on_update(ctx) {
+    for ev in physics::triggers() {
+        if ev.status == "enter" { this.enters += 1; }
+    }
+}
 "#;
     for fps in [30.0f32, 60.0, 120.0, 240.0] {
         let mut world = World::new();
         world.insert_resource(
             gizmo::physics::world::PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)),
         );
-        let mut engine = ScriptEngine::new().expect("Lua");
+        let mut engine = ScriptEngine::new();
         engine
-            .load_script_source("counter.lua", COUNTER.to_string())
+            .load_script_source("counter.rhai", COUNTER.to_string())
             .expect("the counter loads");
         world.insert_resource(engine);
         world.spawn_bundle((
@@ -672,8 +672,8 @@ end
             play.step(&mut world, 1.0 / fps, &input, &mut |_| {});
         }
         let enters = world
-            .get_resource_mut::<ScriptEngine>()
-            .and_then(|mut e| e.get_global("counter.lua", "enters"));
+            .get_resource::<ScriptEngine>()
+            .and_then(|e| e.get_global("counter.rhai", "enters"));
         assert_eq!(
             enters,
             Some(ScriptValue::Num(1.0)),
@@ -684,7 +684,7 @@ end
 
 /// A material a script gives a collider the physics world already has reaches the solver: a ball
 /// that has been falling for a while is made perfectly bouncy, on a floor made bouncy too, and
-/// comes back up near the height it fell from. Before `physics.set_material` a script had no way
+/// comes back up near the height it fell from. Before `physics::set_material` a script had no way
 /// to set friction or restitution at all — they left `add_rigidbody` for the collider, and no
 /// collider call took them.
 #[test]
@@ -713,13 +713,15 @@ fn a_material_set_from_a_script_reaches_a_collider_already_simulated() {
             play.step(&mut world, 1.0 / 60.0, &input, &mut |_| {});
         }
         if bouncy {
-            let mut engine = ScriptEngine::new().expect("Lua");
+            let mut engine = ScriptEngine::new();
             let src = format!(
-                "done = false\nfunction on_update(dt)\n if not done then physics.set_material({}, 0.0, 1.0) physics.set_material({}, 0.0, 1.0) done = true end\nend\n",
+                "let done = false;\nfn on_update(ctx) {{\n if !this.done {{ physics::set_material({}, 0.0, 1.0); physics::set_material({}, 0.0, 1.0); this.done = true; }}\n}}\n",
                 ball.id(),
                 floor.id()
             );
-            engine.load_script_source("bouncy.lua", src).expect("loads");
+            engine
+                .load_script_source("bouncy.rhai", src)
+                .expect("loads");
             world.insert_resource(engine);
         }
         // The fall from 3 m takes ~0.75 s; the highest point after the first bounce.
@@ -755,23 +757,23 @@ fn a_material_set_from_a_script_reaches_a_collider_already_simulated() {
 fn on_init_runs_once_per_entity_before_its_first_update() {
     use gizmo::scripting::{Script, ScriptEngine, ScriptValue};
     const STARTER: &str = r#"
-inits = 0
-updates_before_init = 0
-started = {}
-function on_init(id, props)
-    inits = inits + 1
-    started[id] = true
-    entity.set_position(id, props.x or 0, 1, 0)
-end
-function on_entity_update(id, dt, props)
-    if not started[id] then updates_before_init = updates_before_init + 1 end
-end
+let inits = 0;
+let updates_before_init = 0;
+let started = #{};
+fn on_init(id, props) {
+    this.inits += 1;
+    this.started[`${id}`] = true;
+    entity::set_position(id, props.x ?? 0, 1, 0);
+}
+fn on_entity_update(id, dt, props) {
+    if !(this.started[`${id}`] ?? false) { this.updates_before_init += 1; }
+}
 "#;
     let script = TempScript::new("starter", STARTER);
     let path = script.path();
     let mut world = World::new();
     world.insert_resource(gizmo::physics::world::PhysicsWorld::new());
-    world.insert_resource(ScriptEngine::new().expect("Lua"));
+    world.insert_resource(ScriptEngine::new());
     let with_x = |x: f64| {
         let mut s = Script::new(&path);
         s.properties.insert("x".into(), ScriptValue::Num(x));
@@ -783,8 +785,8 @@ end
     let mut play = PlayLoop::new();
     let global = |world: &mut World, name: &str| {
         world
-            .get_resource_mut::<ScriptEngine>()
-            .and_then(|mut e| e.get_global(&path, name))
+            .get_resource::<ScriptEngine>()
+            .and_then(|e| e.get_global(&path, name))
     };
     play.step(&mut world, 1.0 / 60.0, &input, &mut |_| {});
     assert_eq!(
@@ -823,14 +825,14 @@ end
     );
 
     // One whose file does not exist yet: initialised when it appears, not marked done before.
-    let late = std::env::temp_dir().join(format!("gizmo_late_{}.lua", std::process::id()));
+    let late = std::env::temp_dir().join(format!("gizmo_late_{}.rhai", std::process::id()));
     let _ = std::fs::remove_file(&late);
     let late_path = late.to_string_lossy().to_string();
     let d = world.spawn_bundle((Transform::new(Vec3::ZERO), Script::new(&late_path)));
     play.step(&mut world, 1.0 / 60.0, &input, &mut |_| {});
     std::fs::write(
         &late,
-        "function on_init(id, props) entity.set_position(id, 0, 7, 0) end",
+        "fn on_init(id, props) { entity::set_position(id, 0, 7, 0); }",
     )
     .expect("write");
     play.step(&mut world, 1.0 / 60.0, &input, &mut |_| {});
@@ -924,25 +926,25 @@ fn play_breaks_explodes_and_swings_ropes() {
     );
 }
 
-/// A Lua call nothing answers is said, once per call, and a game that answers it takes it first.
-/// `dialogue.show`, `race.start` and their kind queued commands the play loop dropped in silence,
+/// A script call nothing answers is said, once per call, and a game that answers it takes it first.
+/// `dialogue::show`, `race::start` and their kind queued commands the play loop dropped in silence,
 /// and could not hand to anyone: a script asked for a race and nothing happened, with no word.
 #[test]
-fn an_unanswered_lua_call_is_said_once_and_can_be_taken() {
+fn an_unanswered_script_call_is_said_once_and_can_be_taken() {
     use gizmo::scripting::{ScriptCommand, ScriptEngine};
     const ASKS: &str = r#"
-function on_update(dt)
-    dialogue.show("Ece", "Merhaba", 2.0)
-    race.start()
-    entity.set_color(1, 1.0, 0.0, 0.0)
-end
+fn on_update(ctx) {
+    dialogue::show("Ece", "Merhaba", 2.0);
+    race::start();
+    entity::set_color(1, 1.0, 0.0, 0.0);
+}
 "#;
     let world_with_script = || {
         let mut world = World::new();
         world.insert_resource(gizmo::physics::world::PhysicsWorld::new());
-        let mut engine = ScriptEngine::new().expect("Lua");
+        let mut engine = ScriptEngine::new();
         engine
-            .load_script_source("asks.lua", ASKS.to_string())
+            .load_script_source("asks.rhai", ASKS.to_string())
             .expect("loads");
         world.insert_resource(engine);
         world
@@ -961,7 +963,7 @@ end
     said.sort();
     assert_eq!(
         said,
-        ["dialogue.show", "race.start"],
+        ["dialogue::show", "race::start"],
         "each unanswered call once, the answered colour never"
     );
 

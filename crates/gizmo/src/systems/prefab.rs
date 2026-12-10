@@ -7,7 +7,7 @@
 //! honest division of labour and it was never taken up. The result was a **silent** one, which is
 //! why this is a bug and not just an unimplemented feature:
 //!
-//! Lua's `entity.spawn_prefab(name, prefab_type, x, y, z)` is a registered API call, and
+//! A script's `entity::create_prefab(name, prefab, x, y, z)` is a registered API call, and
 //! `ScriptEngine::flush_commands` *matches* it — it spawns an entity with an `EntityName`, a
 //! `Transform` and a `PrefabRequest`, and returns nothing to the caller. So the command counted as
 //! applied, the script author saw their entity appear in the hierarchy with the right name in the
@@ -22,7 +22,7 @@
 //! a project-layout question inside a system.
 //!
 //! The prefab is loaded **as a child** of the requesting entity rather than in place of it. That
-//! keeps the name and the position the request already carries — a script's `spawn_prefab("crate",
+//! keeps the name and the position the request already carries — a script's `create_prefab("crate",
 //! …, 0, 5, 0)` produces an entity called `crate` at that point with the prefab hanging under it —
 //! and it is the same shape the editor's drag-and-drop already uses, which passes a parent too.
 
@@ -150,7 +150,7 @@ mod tests {
             .expect("the prefab is written");
         }
 
-        // …and requested, exactly as `flush_commands` leaves it after `entity.spawn_prefab`.
+        // …and requested, exactly as `flush_commands` leaves it after `entity::create_prefab`.
         let mut world = World::new();
         let host = world.spawn();
         world.add_component(host, EntityName::new("crate"));

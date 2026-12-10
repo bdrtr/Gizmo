@@ -25,21 +25,21 @@ fn log_play_report(editor_state: &mut EditorState, report: PlayReport<'_>) {
             editor_state.log_info(&format!("✅ Script yeniden yüklendi: {path}"))
         }
         PlayReport::ScriptLog { level, message } => match level {
-            "error" => editor_state.log_error(&format!("[Lua] {message}")),
-            "warn" => editor_state.log_warning(&format!("[Lua] {message}")),
-            _ => editor_state.log_info(&format!("[Lua] {message}")),
+            "error" => editor_state.log_error(&format!("[Script] {message}")),
+            "warn" => editor_state.log_warning(&format!("[Script] {message}")),
+            _ => editor_state.log_info(&format!("[Script] {message}")),
         },
         PlayReport::Unanswered { call } => editor_state.log_warning(&unanswered_line(call)),
     }
 }
 
-/// The console line for a Lua call nothing answered.
+/// The console line for a script call nothing answered.
 fn unanswered_line(call: &str) -> String {
     match call {
-        "scene.load" | "scene.save" => {
-            format!("⚠ [Lua] `{call}` yok sayıldı: editör, oynayan bir betiğin sahneyi değiştirmesine ya da kaydetmesine izin vermez.")
+        "scene::load" | "scene::save" => {
+            format!("⚠ [Script] `{call}` yok sayıldı: editör, oynayan bir betiğin sahneyi değiştirmesine ya da kaydetmesine izin vermez.")
         }
-        _ => format!("⚠ [Lua] `{call}` yok sayıldı: motorda bunu karşılayan bir altsistem yok."),
+        _ => format!("⚠ [Script] `{call}` yok sayıldı: motorda bunu karşılayan bir altsistem yok."),
     }
 }
 
@@ -116,7 +116,7 @@ fn hot_reload(world: &mut World, editor_state: &mut EditorState, state: &mut Stu
         if !changes.is_empty() {
             for changed_path in changes {
                 let path_str = changed_path.to_string_lossy().to_string();
-                let is_script = path_str.ends_with(".lua");
+                let is_script = path_str.ends_with(".rhai");
 
                 if is_script {
                     editor_state.log_info(&format!("🔥 Script Hot-Reload: {}", path_str));
@@ -734,9 +734,9 @@ mod script_reload_tests {
     /// user gets.
     #[test]
     fn the_engine_reports_success_for_a_script_it_never_loaded() {
-        let mut engine = gizmo::scripting::ScriptEngine::new().expect("Lua VM");
+        let mut engine = gizmo::scripting::ScriptEngine::new();
         let missing = std::env::temp_dir()
-            .join(format!("gizmo_absent_{}.lua", std::process::id()))
+            .join(format!("gizmo_absent_{}.rhai", std::process::id()))
             .to_string_lossy()
             .to_string();
         let _ = std::fs::remove_file(&missing);
@@ -747,7 +747,13 @@ mod script_reload_tests {
         );
         assert!(
             engine
-                .update_entity(1, &missing, 1.0 / 60.0, &Default::default())
+                .update_entity(
+                    &gizmo::core::World::new(),
+                    1,
+                    &missing,
+                    1.0 / 60.0,
+                    &Default::default()
+                )
                 .is_ok(),
             "update_entity returning Ok for a script it never loaded is exactly why discarding \
              the reload error left the failure invisible"

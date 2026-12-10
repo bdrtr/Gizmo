@@ -21,7 +21,7 @@ pub enum EditorTab {
     Console,
     /// The editor's settings window.
     Settings,
-    /// The Lua script editor.
+    /// The script editor.
     ScriptEditor,
     /// Frame timings and the flamegraph.
     Profiler,
@@ -404,12 +404,9 @@ pub struct ScriptEditorState {
     pub is_dirty: bool,
     /// A "discard your changes?" prompt is waiting for an answer.
     pub pending_clear_confirm: bool,
-    /// Draft name in the inspector's "add a property" row. Native-only, like the row itself:
-    /// `gizmo-scripting` is a `cfg(not(target_arch = "wasm32"))` dependency of this crate.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Draft name in the inspector's "add a property" row.
     pub new_property_name: String,
     /// Which kind that draft property will be created as.
-    #[cfg(not(target_arch = "wasm32"))]
     pub new_property_kind: crate::inspector::script::NewPropertyKind,
 }
 

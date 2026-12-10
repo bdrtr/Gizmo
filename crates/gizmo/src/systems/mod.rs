@@ -29,7 +29,8 @@ pub mod play;
 pub mod interpolation;
 #[cfg(feature = "scene")]
 /// Fulfilling a `PrefabRequest` — the resolver `gizmo-core` says the application must supply, and
-/// which Lua's `entity.spawn_prefab` had been producing requests for with nothing to answer them.
+/// which scripts' `entity.spawn_prefab` (now `entity::create_prefab`) had been producing requests
+/// for with nothing to answer them.
 pub mod prefab;
 /// The facade's render path: gathering the scene, batching it and recording the frame.
 #[cfg(feature = "render")]

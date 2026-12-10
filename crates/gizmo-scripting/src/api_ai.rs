@@ -1,87 +1,73 @@
-//! The AI API — the navigation functions exposed to Lua.
+//! `ai::` — navigation agents: give an entity one, send it somewhere, call it back.
 //!
-//! Lets Lua scripts set the destinations NPCs and agents should head for.
+//! ```rhai
+//! ai::add_agent(guard);
+//! ai::set_target(guard, 10, 0, -4);
+//! ```
 
+use crate::api_entity::xyz;
+use crate::call::{add, id, Outcome};
 use crate::commands::{CommandQueue, ScriptCommand};
-use gizmo_math::Vec3;
-use mlua::prelude::*;
+use rhai::{Dynamic, Module, INT};
 use std::sync::Arc;
 
-/// Registers the AI API functions with Lua.
-pub fn register_ai_api(lua: &Lua, command_queue: Arc<CommandQueue>) -> Result<(), LuaError> {
-    crate::api_table::register_protected(lua, "ai", |ai_table| {
-        // === SET TARGET ===
-        {
-            let cq = command_queue.clone();
-            ai_table.set(
-                "set_target",
-                lua.create_function(move |_, (id, x, y, z): (u32, f32, f32, f32)| {
-                    cq.push(ScriptCommand::SetAiTarget(id, Vec3::new(x, y, z)));
-                    Ok(())
-                })?,
-            )?;
-        }
-
-        // === CLEAR TARGET ===
-        {
-            let cq = command_queue.clone();
-            ai_table.set(
-                "clear_target",
-                lua.create_function(move |_, id: u32| {
-                    cq.push(ScriptCommand::ClearAiTarget(id));
-                    Ok(())
-                })?,
-            )?;
-        }
-
-        // === ADD AGENT ===
-        {
-            let cq = command_queue.clone();
-            ai_table.set(
-                "add_agent",
-                lua.create_function(move |_, id: u32| {
-                    cq.push(ScriptCommand::AddNavAgent(id));
-                    Ok(())
-                })?,
-            )?;
-        }
-
+/// The `ai` module.
+pub(crate) fn module(queue: &Arc<CommandQueue>) -> Module {
+    let mut m = Module::new();
+    let q = queue.clone();
+    add(&mut m, "add_agent", move |e: INT| -> Outcome<()> {
+        q.push(ScriptCommand::AddNavAgent(id("ai::add_agent", e)?));
         Ok(())
-    })
+    });
+    let q = queue.clone();
+    add(
+        &mut m,
+        "set_target",
+        move |e: INT, x: Dynamic, y: Dynamic, z: Dynamic| -> Outcome<()> {
+            const CALL: &str = "ai::set_target";
+            q.push(ScriptCommand::SetAiTarget(
+                id(CALL, e)?,
+                xyz(CALL, &x, &y, &z)?,
+            ));
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(
+        &mut m,
+        "set_target",
+        move |e: INT, at: gizmo_math::Vec3| -> Outcome<()> {
+            q.push(ScriptCommand::SetAiTarget(id("ai::set_target", e)?, at));
+            Ok(())
+        },
+    );
+    // The target AND the planned path: clearing only the path left the target set, and the
+    // navigation system planned it again.
+    let q = queue.clone();
+    add(&mut m, "clear_target", move |e: INT| -> Outcome<()> {
+        q.push(ScriptCommand::ClearAiTarget(id("ai::clear_target", e)?));
+        Ok(())
+    });
+    m
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use mlua::Lua;
+    use crate::commands::ScriptCommand;
+    use crate::testing::run;
+    use gizmo_core::World;
 
-    /// ai.add_agent / set_target / clear_target must push the right commands onto the queue.
     #[test]
-    fn ai_calls_push_expected_commands() {
-        let lua = Lua::new();
-        let cq = Arc::new(CommandQueue::new());
-        register_ai_api(&lua, cq.clone()).unwrap();
-
-        lua.load(
-            r#"
-            ai.add_agent(5)
-            ai.set_target(5, 10.0, 0.0, -4.0)
-            ai.clear_target(5)
-            "#,
-        )
-        .exec()
-        .unwrap();
-
-        let cmds = cq.drain();
-        assert_eq!(cmds.len(), 3);
-        assert!(matches!(cmds[0], ScriptCommand::AddNavAgent(5)));
-        match &cmds[1] {
-            ScriptCommand::SetAiTarget(id, target) => {
-                assert_eq!(*id, 5);
-                assert_eq!(*target, Vec3::new(10.0, 0.0, -4.0));
-            }
-            other => panic!("beklenen SetAiTarget, gelen {other:?}"),
-        }
-        assert!(matches!(cmds[2], ScriptCommand::ClearAiTarget(5)));
+    fn ai_calls_queue_their_commands() {
+        let commands = run(
+            &World::new(),
+            "ai::add_agent(4); ai::set_target(4, 1, 0, -2); ai::set_target(4, vec3(3, 0, 0)); ai::clear_target(4);",
+        );
+        assert!(matches!(commands[0], ScriptCommand::AddNavAgent(4)));
+        assert!(
+            matches!(commands[1], ScriptCommand::SetAiTarget(4, p) if p == gizmo_math::Vec3::new(1.0, 0.0, -2.0))
+        );
+        assert!(matches!(commands[2], ScriptCommand::SetAiTarget(4, p) if p.x == 3.0));
+        assert!(matches!(commands[3], ScriptCommand::ClearAiTarget(4)));
     }
 }

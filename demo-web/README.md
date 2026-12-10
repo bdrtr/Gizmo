@@ -78,9 +78,11 @@ deferred shading, screen-space effects and GPU compute subsystems are disabled
 on wasm and the forward shaders are rewritten at load
 (`gizmo_renderer::pipeline`'s `load_shader_web`). The post-process grade goes
 with them: the browser runs a reduced `post_process_wasm.wgsl` with no depth of
-field, chromatic aberration or film grain. Networking (UDP) and
-Lua scripting are native-only for now, so this crate does not enable those two
-features. **Audio is not in that group** — `demo-web` enables the `audio`
+field, chromatic aberration or film grain. Networking (UDP) is native-only for
+now, so this crate does not enable it. Scripting builds for the browser (Rhai is
+pure Rust, and the `scene` feature already brings it so a loaded scene keeps its
+`Script` components), but this demo plays no scripts, so it leaves the facade's
+`scripting` feature off. **Audio is not in that group** — `demo-web` enables the `audio`
 feature and the left-click beep above goes through the engine's own
 `AudioManager`; what the browser adds is the autoplay policy, which is why it
 takes a user gesture to start. See `docs/ENGINE.md` for the full status.

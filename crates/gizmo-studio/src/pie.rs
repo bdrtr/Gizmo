@@ -17,8 +17,8 @@
 //!    them, `register_editor_component`).
 //! 2. The edited world's resources are **moved** there — the input, the clock, the asset caches,
 //!    the editor's own state — except the two a play session starts afresh: the physics world (a
-//!    new one, with the edited one's gravity and substep rate) and the script engine (a new Lua
-//!    state).
+//!    new one, with the edited one's gravity and substep rate) and the script engine (a new one,
+//!    every script loaded afresh).
 //! 3. The editor camera and the grid are copied over, so the Scene view goes on working; the
 //!    editor's selection, undo history and clipboard are set aside
 //!    ([`EditorState::enter_play`]), since their entity ids mean nothing in the new world.
@@ -102,9 +102,7 @@ pub fn start_play(world: &mut World, state: &mut StudioState) {
             .get_resource::<gizmo::physics::world::PhysicsWorld>()
             .as_deref(),
     ));
-    if let Ok(engine) = gizmo::scripting::ScriptEngine::new() {
-        play.insert_resource(engine);
-    }
+    play.insert_resource(gizmo::scripting::ScriptEngine::new());
 
     let editor_camera = copy_furniture(world, &mut play, state.editor_camera);
     if let Some(grid) = find_named(world, "Editor Grid") {

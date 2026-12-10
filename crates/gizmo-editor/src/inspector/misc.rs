@@ -168,7 +168,6 @@ pub fn draw_particle_emitter_section(
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 /// The script rows: which file is attached, and the properties it declares.
 pub fn draw_script_section(
     ui: &mut egui::Ui,
@@ -211,20 +210,6 @@ pub fn draw_script_section(
         state.script.pending_clear_confirm = false;
         state.script.open = true; // Request opening the tab safely
     }
-}
-
-/// The script rows on wasm, where there is no filesystem to browse: a stub that draws nothing.
-///
-/// It needs its own doc comment because `missing_docs` is per-target in exactly the way the wasm
-/// clippy job exists to catch — the native lint never compiles this arm, so the crate read as
-/// fully documented while this one function was not. See the `wasm` job in `.github/workflows/ci.yml`.
-#[cfg(target_arch = "wasm32")]
-pub fn draw_script_section(
-    _ui: &mut egui::Ui,
-    _world: &World,
-    _entity_id: gizmo_core::entity::Entity,
-    _state: &mut EditorState,
-) {
 }
 
 /// The terrain rows, including the generate request the studio acts on.

@@ -1,11 +1,12 @@
-//! The script command queue — where the change requests coming from Lua scripts accumulate.
+//! The script command queue — where the change requests coming from scripts accumulate.
 //!
-//! Lua scripts cannot mutate the World directly (Rust's borrow rules). Commands accumulate in
-//! this queue instead and are applied by `flush()` at the end of the frame.
+//! A script reads the world while its hook runs but never writes it: what it asks for is queued
+//! here and applied by [`ScriptEngine::flush_commands`](crate::ScriptEngine::flush_commands) at a
+//! point of the frame the host chooses, in the order it was asked for.
 
 use gizmo_math::{Quat, Vec3};
 use std::sync::Mutex;
-/// Every change request coming from Lua.
+/// Every change request a script can make.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum ScriptCommand {
@@ -13,7 +14,7 @@ pub enum ScriptCommand {
     /// Move an entity to a world position, in metres.
     SetPosition(u32, Vec3),
     /// Set an entity's world rotation. Not normalised on the way through: a quaternion built by
-    /// hand in Lua arrives as it was written.
+    /// hand in a script arrives as it was written.
     SetRotation(u32, Quat),
     /// Set an entity's scale. Collider geometry does not follow it — see `Collider`.
     SetScale(u32, Vec3),
@@ -79,26 +80,10 @@ pub enum ScriptCommand {
     SetVehicleBrake(u32, f32),
 
     // ── Entity lifecycle ─────────────────────────────────────────────────────
-    /// Spawn a named entity carrying a `Transform` at `position`, and nothing else.
-    SpawnEntity {
-        /// The `EntityName` it is spawned with.
-        name: String,
-        /// Where it appears, in world space.
-        position: Vec3,
-    },
-    /// Spawn an entity from a prefab.
-    SpawnPrefab {
-        /// The `EntityName` the instance is given.
-        name: String,
-        /// Which prefab to instantiate.
-        prefab_type: String,
-        /// Where it appears, in world space.
-        position: Vec3,
-    },
     /// Despawn an entity. A stale id is a no-op, not an error.
     DestroyEntity(u32),
-    /// Spawn the entity a script's `entity.spawn` / `entity.spawn_prefab` reserved during
-    /// `on_update` — the id the call already returned to the script, so commands naming it later
+    /// Spawn the entity a script's `entity::create` / `entity::create_prefab` reserved in a
+    /// hook — the id the call already returned to the script, so commands naming it later
     /// in the same frame (a position, a mesh, a colour) land on it.
     SpawnReserved {
         /// The reserved entity.
@@ -107,7 +92,7 @@ pub enum ScriptCommand {
         name: String,
         /// Where it appears, in world space.
         position: Vec3,
-        /// The prefab key for `spawn_prefab` (a `PrefabRequest`), `None` for `spawn`.
+        /// The prefab key for `create_prefab` (a `PrefabRequest`), `None` for `create`.
         prefab: Option<String>,
     },
     /// Give an entity a mesh to draw: a `MeshSource` with this key (`"standard_cube"`,
@@ -223,11 +208,11 @@ pub enum ScriptCommand {
         ///
         /// Carried here rather than left to `FrameData::default()` because it is the move's own
         /// number and the script authoring the move is the only thing that knows it. Until this
-        /// field existed every Lua-authored move silently inherited a 20-frame stun, and the
+        /// field existed every script-authored move silently inherited a 20-frame stun, and the
         /// script could neither set it nor read it back.
         hitstun: u32,
         /// Frames of hit-freeze this move inflicts on connect — the weight of the blow. Same
-        /// story as `hitstun`: it used to be a constant 5 for every move Lua could start.
+        /// story as `hitstun`: it used to be a constant 5 for every move a script could start.
         hitstop: u32,
     },
     /// Set a fighter's health outright.
@@ -244,61 +229,63 @@ pub enum ScriptCommand {
 }
 
 impl ScriptCommand {
-    /// The Lua call that queues this command — `"dialogue.show"`, `"race.start"` — which is the
-    /// name to give a person when nothing answered it (`gizmo::systems::PlayReport::Unanswered`).
+    /// The script call that queues this command — `"dialogue::show"`, `"race::start"` — which is
+    /// the name to give a person when nothing answered it
+    /// (`gizmo::systems::PlayReport::Unanswered`).
     ///
     /// Exhaustive on purpose, like [`is_finite`](Self::is_finite): a new variant does not compile
     /// until it is named here.
     #[must_use]
-    pub fn lua_call(&self) -> &'static str {
+    pub fn script_call(&self) -> &'static str {
         use ScriptCommand::*;
         match self {
-            SetPosition { .. } => "entity.set_position",
-            SetRotation { .. } => "entity.set_rotation",
-            SetScale { .. } => "entity.set_scale",
-            SetVelocity { .. } => "entity.set_velocity",
-            SetAngularVelocity { .. } => "entity.set_angular_velocity",
-            ApplyForce { .. } => "physics.apply_force",
-            ApplyImpulse { .. } => "physics.apply_impulse",
-            AddRigidBody { .. } => "physics.add_rigidbody",
-            AddBoxCollider { .. } => "physics.add_box_collider",
-            AddSphereCollider { .. } => "physics.add_sphere_collider",
-            SetColliderMaterial { .. } => "physics.set_material",
-            SetVehicleEngineForce { .. } => "vehicle.set_engine_force",
-            SetVehicleSteering { .. } => "vehicle.set_steering",
-            SetVehicleBrake { .. } => "vehicle.set_brake",
-            SpawnEntity { .. } => "entity.spawn",
-            SpawnPrefab { .. } => "entity.spawn_prefab",
-            DestroyEntity { .. } => "entity.destroy",
-            SpawnReserved { .. } => "entity.spawn",
-            SetMesh { .. } => "entity.set_mesh",
-            SetColor { .. } => "entity.set_color",
-            PlaySound { .. } => "audio.play",
-            PlaySound3D { .. } => "audio.play_3d",
-            StopSound { .. } => "audio.stop",
-            LoadScene { .. } => "scene.load",
-            SaveScene { .. } => "scene.save",
-            ShowDialogue { .. } => "dialogue.show",
-            HideDialogue => "dialogue.hide",
-            TriggerCutscene { .. } => "cutscene.play",
-            EndCutscene => "cutscene.stop",
-            StartRace => "race.start",
-            AddCheckpoint { .. } => "race.add_checkpoint",
-            ActivateCheckpoint { .. } => "race.activate_checkpoint",
-            FinishRace { .. } => "race.finish",
-            ResetRace => "race.reset",
-            SetCameraTarget { .. } => "camera.follow",
-            SetCameraFov { .. } => "camera.set_fov",
-            SetEntityName { .. } => "entity.set_name",
-            PlayAnimation { .. } => "animation.play",
-            SetAnimationSpeed { .. } => "animation.set_speed",
-            AddNavAgent { .. } => "ai.add_agent",
-            SetAiTarget { .. } => "ai.set_target",
-            ClearAiTarget { .. } => "ai.clear_target",
-            SetFighterMove { .. } => "fighter.set_move",
-            SetFighterHealth { .. } => "fighter.set_health",
-            ApplyHitstop { .. } => "fighter.apply_hitstop",
-            ApplyHitstun { .. } => "fighter.apply_hitstun",
+            SetPosition { .. } => "entity::set_position",
+            SetRotation { .. } => "entity::set_rotation",
+            SetScale { .. } => "entity::set_scale",
+            SetVelocity { .. } => "entity::set_velocity",
+            SetAngularVelocity { .. } => "entity::set_angular_velocity",
+            ApplyForce { .. } => "physics::apply_force",
+            ApplyImpulse { .. } => "physics::apply_impulse",
+            AddRigidBody { .. } => "physics::add_rigidbody",
+            AddBoxCollider { .. } => "physics::add_box_collider",
+            AddSphereCollider { .. } => "physics::add_sphere_collider",
+            SetColliderMaterial { .. } => "physics::set_material",
+            SetVehicleEngineForce { .. } => "vehicle::set_engine_force",
+            SetVehicleSteering { .. } => "vehicle::set_steering",
+            SetVehicleBrake { .. } => "vehicle::set_brake",
+            DestroyEntity { .. } => "entity::destroy",
+            SpawnReserved { prefab: None, .. } => "entity::create",
+            SpawnReserved {
+                prefab: Some(_), ..
+            } => "entity::create_prefab",
+            SetMesh { .. } => "entity::set_mesh",
+            SetColor { .. } => "entity::set_color",
+            PlaySound { .. } => "audio::play",
+            PlaySound3D { .. } => "audio::play_3d",
+            StopSound { .. } => "audio::stop",
+            LoadScene { .. } => "scene::load",
+            SaveScene { .. } => "scene::save",
+            ShowDialogue { .. } => "dialogue::show",
+            HideDialogue => "dialogue::hide",
+            TriggerCutscene { .. } => "cutscene::play",
+            EndCutscene => "cutscene::stop",
+            StartRace => "race::start",
+            AddCheckpoint { .. } => "race::add_checkpoint",
+            ActivateCheckpoint { .. } => "race::activate_checkpoint",
+            FinishRace { .. } => "race::finish",
+            ResetRace => "race::reset",
+            SetCameraTarget { .. } => "camera::follow",
+            SetCameraFov { .. } => "camera::set_fov",
+            SetEntityName { .. } => "entity::set_name",
+            PlayAnimation { .. } => "animation::play",
+            SetAnimationSpeed { .. } => "animation::set_speed",
+            AddNavAgent { .. } => "ai::add_agent",
+            SetAiTarget { .. } => "ai::set_target",
+            ClearAiTarget { .. } => "ai::clear_target",
+            SetFighterMove { .. } => "fighter::set_move",
+            SetFighterHealth { .. } => "fighter::set_health",
+            ApplyHitstop { .. } => "fighter::apply_hitstop",
+            ApplyHitstun { .. } => "fighter::apply_hitstun",
         }
     }
 
@@ -306,7 +293,7 @@ impl ScriptCommand {
     ///
     /// # Why the queue asks
     ///
-    /// Lua arithmetic produces NaN and infinity quietly — `0/0`, `math.huge`, a division by a
+    /// Script arithmetic produces NaN and infinity quietly — `0.0 / 0.0`, a division by a
     /// velocity that happened to be zero — and a script has no reason to notice. Downstream,
     /// nothing recovers: a NaN position makes an entity vanish and every comparison against it
     /// false, a NaN velocity poisons the integrator for that body and then, through contacts, for
@@ -341,9 +328,7 @@ impl ScriptCommand {
             SetVehicleEngineForce(_, f) | SetVehicleSteering(_, f) | SetVehicleBrake(_, f) => {
                 f.is_finite()
             }
-            SpawnEntity { position, .. }
-            | SpawnPrefab { position, .. }
-            | SpawnReserved { position, .. } => position.is_finite(),
+            SpawnReserved { position, .. } => position.is_finite(),
             SetColor(_, c) => c.is_finite(),
             ShowDialogue { duration, .. } => duration.is_finite(),
             AddCheckpoint {
@@ -378,13 +363,13 @@ impl ScriptCommand {
     }
 }
 
-/// Thread-safe queue of pending [`ScriptCommand`]s, accessible from Lua callbacks.
+/// Thread-safe queue of pending [`ScriptCommand`]s, which the engine's script functions push to.
 ///
-/// Lua callbacks cannot mutate the `World` directly, so they push commands here;
+/// A script function cannot mutate the `World`, so they push commands here;
 /// the engine later drains and applies them at a controlled point in the frame.
 #[derive(Debug, Default)]
 pub struct CommandQueue {
-    /// Pending commands, guarded by a mutex so Lua callbacks can push concurrently.
+    /// Pending commands, guarded by a mutex so script functions can push concurrently.
     pub commands: Mutex<Vec<ScriptCommand>>,
     /// How many commands [`push`](CommandQueue::push) has refused for carrying NaN or infinity.
     /// Cumulative for the life of the queue; a caller that wants a per-frame figure takes
@@ -417,7 +402,7 @@ impl CommandQueue {
             return;
         }
         // Poison-recovery: bir thread lock tutarken panic etse bile kuyruk
-        // kullanılabilir kalır (FFI/Lua callback sınırında panic-free).
+        // kullanılabilir kalır (betik fonksiyonu sınırında panic-free).
         self.commands
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -524,10 +509,11 @@ mod tests {
             radius: f32::NAN,
         };
         assert!(!bad_radius.is_finite(), "radius was not checked");
-        let bad_position = ScriptCommand::SpawnPrefab {
+        let bad_position = ScriptCommand::SpawnReserved {
+            entity: gizmo_core::Entity::new(1, 0),
             name: "x".into(),
-            prefab_type: "y".into(),
             position: Vec3::new(0.0, 0.0, f32::INFINITY),
+            prefab: Some("y".into()),
         };
         assert!(!bad_position.is_finite(), "position.z was not checked");
     }

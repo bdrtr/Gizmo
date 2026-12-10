@@ -24,8 +24,10 @@ content** and **hostile peers**, not remote attackers hitting a server:
   scope. This matters for any game that loads user-supplied maps or mods.
 - **Networking** — `gizmo-net` deserializes peer input and snapshots. A malicious peer
   causing memory unsafety or unbounded allocation is in scope.
-- **Scripting** — `gizmo-scripting` runs Lua with the dangerous globals nilled out. A
-  sandbox escape is in scope.
+- **Scripting** — `gizmo-scripting` runs Rhai scripts with no file access, no module
+  loading, no `eval` and no clock, an operation budget per call and size limits on strings,
+  arrays and maps. A sandbox escape, or a script that hangs or exhausts the process despite
+  those limits, is in scope.
 - **Soundness** — the workspace contains `unsafe`, concentrated in the ECS's type-erased
   storage. **Any way to trigger undefined behaviour from safe user code is a
   vulnerability**, even without a demonstrated exploit. The ECS unsafe surface is covered

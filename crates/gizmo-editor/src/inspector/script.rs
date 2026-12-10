@@ -4,10 +4,10 @@
 //!
 //! **Every value stored on the component gets a row, because every value reaches the script.**
 //! `update_entity` takes `Script::properties` whole and the studio hands it
-//! `script.properties.clone()` — nothing between the scene file and Lua filters it
+//! `script.properties.clone()` — nothing between the scene file and the script filters it
 //! (`every_stored_property_reaches_the_script_declared_or_not`, in `gizmo-scripting`).
 //!
-//! This section used to draw the script's `properties = { … }` declaration instead, and only that.
+//! This section used to draw the script's `properties` declaration instead, and only that.
 //! Two kinds of stored value fell through the gap and both are ordinary:
 //!
 //! - **A stale override.** A script edited from `locked = false` to `locked = "no"` leaves a bool
@@ -142,8 +142,8 @@ pub fn add_refusal<'a>(
     if trimmed.is_empty() {
         return Some("Bir isim yaz.");
     }
-    // Lua reads these as `props.<name>`, so anything that is not an identifier is only reachable
-    // as `props["..."]` — legal, but almost always a typo rather than an intention.
+    // A script reads these as `props.<name>`, so anything that is not an identifier is only
+    // reachable as `props["..."]` — legal, but almost always a typo rather than an intention.
     if !trimmed
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -183,7 +183,7 @@ pub fn draw_script_properties(
     ui.separator();
     if rows.is_empty() {
         ui.label(
-            egui::RichText::new("Bu script özellik bildirmiyor (properties = { … }).")
+            egui::RichText::new("Bu script özellik bildirmiyor (const properties = #{ … };).")
                 .size(10.0)
                 .color(TEXT_DIM),
         );
@@ -338,7 +338,8 @@ mod tests {
     }
 
     /// A property with no override shows the declared default — that is what the script falls
-    /// back to, because a name absent from `props` is nil on the Lua side.
+    /// back to: a name absent from `props` is `()` in the script, and `props.speed ?? properties.speed`
+    /// reads the declaration.
     #[test]
     fn a_property_with_no_override_shows_the_declared_default() {
         let rows = property_rows(&map(&[("speed", ScriptValue::Num(2.4))]), &BTreeMap::new());
@@ -440,7 +441,7 @@ mod tests {
             add_refusal("extra", &declared, &stored).is_some(),
             "already stored"
         );
-        // Lua reads these as `props.<name>`; anything else is only reachable as `props["..."]`.
+        // A script reads these as `props.<name>`; anything else is only reachable as `props["..."]`.
         assert!(add_refusal("has space", &declared, &stored).is_some());
         assert!(add_refusal("has-dash", &declared, &stored).is_some());
         assert!(

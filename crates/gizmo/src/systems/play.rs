@@ -57,7 +57,7 @@ pub enum PlayReport<'a> {
         /// What the shared pass reported.
         error: &'a str,
     },
-    /// One entity's `on_update` failed. Others still ran.
+    /// One entity's `on_init` or `on_entity_update` failed. Others still ran.
     EntityScriptError {
         /// The entity whose script failed.
         entity: Entity,
@@ -68,7 +68,7 @@ pub enum PlayReport<'a> {
     },
     /// A script file has just *started* failing to load — reported on the edge, not every frame.
     ///
-    /// The edge is the point: the editor stamps `scripts/new_script.lua`, a path nothing creates,
+    /// The edge is the point: the editor stamps `scripts/new_script.rhai`, a path nothing creates,
     /// so a script component pointing at a missing file is the common case. Announcing it per
     /// frame is sixty identical lines a second; announcing it never is what used to happen.
     ScriptBroke {
@@ -89,22 +89,22 @@ pub enum PlayReport<'a> {
         /// The line itself.
         message: &'a str,
     },
-    /// A script called something nothing answered — `call` is the Lua call, `"dialogue.show"`,
-    /// `"race.start"`. Said once per call per loop, on the step after it was asked.
+    /// A script called something nothing answered — `call` is the script call, `"dialogue::show"`,
+    /// `"race::start"`. Said once per call per loop, on the step after it was asked.
     ///
     /// The engine has no dialogue, cutscene or race subsystem and no camera-follow behaviour, and
     /// the editor will not let a script switch or save its scene. A game that has its own takes
     /// the commands with [`PlayLoop::take_unanswered`] before the next step, and this is never
     /// said. Until 2026-11-23 they were dropped in silence, and nothing could take them.
     Unanswered {
-        /// The Lua call nothing answered.
+        /// The script call nothing answered.
         call: &'a str,
     },
 }
 
 /// The edge a script's load attempt just crossed, if any.
 ///
-/// The decision needs nothing from Lua — a set and a `Result` — so it is compiled whenever its
+/// The decision needs nothing from the script engine — a set and a `Result` — so it is compiled whenever its
 /// tests are, which is what keeps them running in a default (scripting-off) build. It still has
 /// to be gated: without `test` in this list a wasm build, where `scripting` is off, carries an
 /// enum and a function nobody calls, and `-D warnings` is a CI gate. Measured the hard way.
@@ -122,7 +122,7 @@ enum ReloadEdge {
 /// This is where those subsystems are, and each handler passes on what it does not speak for.
 ///
 /// **What still goes unanswered, and why it is a list rather than a shrug.** Of `ScriptCommand`'s
-/// 46 variants, 26 are applied inside the scripting crate and 20 came back here. This chain now
+/// 44 variants, 24 are applied inside the scripting crate and 20 came back here. This chain now
 /// takes eight of those (three audio, three vehicle, the camera's field of view, a colour). The remaining
 /// twelve are scene load/save, the camera *follow* command, dialogue, cutscenes and the race
 /// subsystem — see docs/ENGINE.md's Scripting section, which carries the enumerated list and what
@@ -139,7 +139,7 @@ fn apply_host_commands(
     apply_script_camera(world, rest)
 }
 
-/// `entity.set_color(id, r, g, b[, a])`: the entity's `MaterialDesc` takes the colour (linear),
+/// `entity::set_color(id, r, g, b[, a])`: the entity's `MaterialDesc` takes the colour (linear),
 /// one is made if it has none — a script-spawned entity with a mesh and a colour is drawn — and a
 /// live `Material` takes it too, so the per-frame material sync has nothing to disagree about.
 #[cfg(all(feature = "scripting", feature = "render"))]
@@ -181,14 +181,14 @@ fn apply_script_color(
     unhandled
 }
 
-/// Drive a vehicle from Lua: `vehicle.set_engine_force`, `set_steering`, `set_brake`.
+/// Drive a vehicle from a script: `vehicle::set_engine_force`, `set_steering`, `set_brake`.
 ///
 /// **Two unit traps here, and both were live.** `SetVehicleEngineForce`'s documentation says
 /// "negative drives it backwards", while `VehicleController::throttle_input`'s says the opposite in
 /// as many words: *"Only its magnitude is used, so a negative value is **not** reverse — use
 /// `set_reverse` for that."* Assigning the command's value straight into the field would have
-/// honoured neither: `vehicle.set_engine_force(id, -1)` would have driven the car **forwards**.
-/// The mapping below keeps the Lua promise by engaging reverse, which is idempotent and safe to
+/// honoured neither: `vehicle::set_engine_force(id, -1)` would have driven the car **forwards**.
+/// The mapping below keeps the script API's promise by engaging reverse, which is idempotent and safe to
 /// call every frame from a held input.
 ///
 /// Steering and brake do line up with their fields (−1..1 and 0..1), and are passed through
@@ -250,7 +250,7 @@ fn apply_script_vehicle(
     unhandled
 }
 
-/// `camera.set_fov` from Lua, applied to the primary camera.
+/// `camera::set_fov` from a script, applied to the primary camera.
 ///
 /// **The third unit trap of the afternoon.** `ScriptCommand::SetCameraFov`'s documentation says
 /// *degrees*; `Camera::fov`'s says *radians*. A script asking for a 60° field of view would have
@@ -310,11 +310,11 @@ fn apply_script_camera(
 #[cfg(all(feature = "scripting", feature = "audio"))]
 #[derive(Debug, PartialEq)]
 enum AudioAction {
-    /// `audio.play(name)`
+    /// `audio::play(name)`
     Play(String),
-    /// `audio.play_3d(name, x, y, z)`
+    /// `audio::play_3d(name, x, y, z)`
     Play3d(String, crate::math::Vec3),
-    /// `audio.stop(name)`
+    /// `audio::stop(name)`
     Stop(String),
 }
 
@@ -342,7 +342,7 @@ fn split_audio_actions(
 
 /// The ears a script-placed 3D sound is measured against.
 ///
-/// The same listener the spatial system uses, so a sound placed by `audio.play_3d` does not jump
+/// The same listener the spatial system uses, so a sound placed by `audio::play_3d` does not jump
 /// on the frame after it starts.
 #[cfg(all(
     feature = "scripting",
@@ -371,7 +371,7 @@ fn script_listener_ears(_world: &World) -> ([f32; 3], [f32; 3]) {
 /// **What this closes.** `ScriptEngine::flush_commands` applies everything the scripting crate can
 /// reach and *returns* the rest. Both call sites in this file discarded that return value with
 /// `let _unhandled = …`, and no other consumer existed anywhere in the workspace — so
-/// `audio.play("jump")` from Lua queued a command, passed a unit test asserting the command was
+/// `audio::play("jump")` from a script queued a command, passed a unit test asserting the command was
 /// queued, and made no sound in the editor's Play mode or in any exported game. The API existed
 /// end to end except for the end.
 ///
@@ -418,17 +418,17 @@ fn apply_script_audio(
         match action {
             AudioAction::Play(name) => {
                 if let Err(e) = manager.play(&name) {
-                    tracing::warn!(sound = %name, error = %e, "[Scripting] audio.play başarısız");
+                    tracing::warn!(sound = %name, error = %e, "[Scripting] audio::play başarısız");
                 }
             }
             AudioAction::Play3d(name, pos) => {
                 if let Err(e) = manager.play_3d(&name, [pos.x, pos.y, pos.z], left_ear, right_ear) {
-                    tracing::warn!(sound = %name, error = %e, "[Scripting] audio.play_3d başarısız");
+                    tracing::warn!(sound = %name, error = %e, "[Scripting] audio::play_3d başarısız");
                 }
             }
             AudioAction::Stop(name) => {
                 let stopped = manager.stop_by_name(&name);
-                tracing::trace!(sound = %name, stopped, "[Scripting] audio.stop");
+                tracing::trace!(sound = %name, stopped, "[Scripting] audio::stop");
             }
         }
     }
@@ -449,7 +449,7 @@ fn apply_script_audio(
 /// The studio used to run `let _ = engine.reload_if_changed(&path);` — result discarded — and the
 /// only other call, `update_entity`, returns `Ok(())` for a script it never loaded. So a `Script`
 /// component pointing at a file that is not there did nothing, forever, and said nothing; the
-/// editor's own `➕ Bileşen Ekle ▸ Script` stamps `scripts/new_script.lua`, a path no part of the
+/// editor's own `➕ Bileşen Ekle ▸ Script` stamps `scripts/new_script.rhai`, a path no part of the
 /// editor creates. Reporting it naively is no better: this runs per entity per frame.
 ///
 /// `failed` is the memory that turns a stream into two edges — the moment it breaks and the
@@ -481,7 +481,7 @@ pub struct PlayLoop {
     /// [`take_unanswered`](Self::take_unanswered) until the next step.
     #[cfg(feature = "scripting")]
     unanswered: Vec<crate::scripting::ScriptCommand>,
-    /// The Lua calls already reported as [`PlayReport::Unanswered`], each said once.
+    /// The script calls already reported as [`PlayReport::Unanswered`], each said once.
     #[cfg(feature = "scripting")]
     reported_unanswered: std::collections::BTreeSet<&'static str>,
     /// The scene's UI systems (`gizmo_ui::register`): built on the first step the world has a UI.
@@ -519,17 +519,17 @@ impl PlayLoop {
     /// The commands the scripts asked for this step that the engine does not answer — dialogue,
     /// cutscenes, races, a camera follow, a scene switch — in the order they were asked, for a
     /// game that answers them itself. Take them before the next step: what is left then is
-    /// reported, once per Lua call ([`PlayReport::Unanswered`]), and dropped.
+    /// reported, once per script call ([`PlayReport::Unanswered`]), and dropped.
     #[cfg(feature = "scripting")]
     pub fn take_unanswered(&mut self) -> Vec<crate::scripting::ScriptCommand> {
         std::mem::take(&mut self.unanswered)
     }
 
-    /// Reports what the last step's scripts asked and nobody took, once per Lua call.
+    /// Reports what the last step's scripts asked and nobody took, once per script call.
     #[cfg(feature = "scripting")]
     fn report_unanswered(&mut self, report: &mut dyn FnMut(PlayReport<'_>)) {
         for cmd in std::mem::take(&mut self.unanswered) {
-            let call = cmd.lua_call();
+            let call = cmd.script_call();
             if self.reported_unanswered.insert(call) {
                 report(PlayReport::Unanswered { call });
             }
@@ -581,7 +581,7 @@ impl PlayLoop {
         {
             let _ = (input, report);
         }
-        // Straight after the scripts, because a script is what asks: `entity.spawn_prefab` queues
+        // Straight after the scripts, because a script is what asks: `entity::create_prefab` queues
         // a command that `flush_commands` turns into an entity carrying a `PrefabRequest`, and
         // until this call nothing in the workspace read that component. So the call counted as
         // applied and produced a named, empty transform — no mesh, no collider, nothing of the
@@ -623,7 +623,7 @@ impl PlayLoop {
             .try_get_resource::<crate::scripting::ScriptEngine>()
             .is_err()
         {
-            // No Lua VM (it failed to start, or this game has no scripts). Physics still runs —
+            // No script engine: this game has no scripts. Physics still runs —
             // a game whose scripts cannot load is still a game that should draw and fall.
             return;
         }
@@ -638,7 +638,7 @@ impl PlayLoop {
             // Commands the shared pass queued, applied before the per-entity hooks run so those
             // hooks read a world that already reflects them.
             //
-            // (`entity.set_position` and its neighbours do not write the world; they push a
+            // (`entity::set_position` and its neighbours do not write the world; they push a
             // command. So "flush" is not bookkeeping — it is when a script's decision becomes
             // true.) What `flush_commands` hands back is what the scripting crate cannot reach
             // from where it stands; the audio half is answered here, and scene switching is still
@@ -647,7 +647,7 @@ impl PlayLoop {
             unanswered.extend(apply_host_commands(world, unhandled));
 
             // Per-entity `on_update`. The entity's own property overrides ride along: scripts are
-            // cached per path, so a per-entity value cannot live in the shared Lua environment.
+            // cached per path, so a per-entity value cannot live in the script's shared state.
             let mut entity_calls = Vec::new();
             {
                 for (entity, script) in world
@@ -679,18 +679,17 @@ impl PlayLoop {
                 // not loaded is not initialised yet, so it is tried again when the file is there.
                 // One whose `on_init` failed is: the error is reported once, not every frame.
                 if !initialized {
-                    let done =
-                        match engine.init_entity_in(world, entity_id.id(), &path, &properties) {
-                            Ok(loaded) => loaded,
-                            Err(e) => {
-                                report(PlayReport::EntityScriptError {
-                                    entity: entity_id,
-                                    path: &path,
-                                    error: &e,
-                                });
-                                true
-                            }
-                        };
+                    let done = match engine.init_entity(world, entity_id.id(), &path, &properties) {
+                        Ok(loaded) => loaded,
+                        Err(e) => {
+                            report(PlayReport::EntityScriptError {
+                                entity: entity_id,
+                                path: &path,
+                                error: &e,
+                            });
+                            true
+                        }
+                    };
                     if done {
                         if let Some(mut script) = world
                             .query_mut::<&mut crate::scripting::Script>()
@@ -700,8 +699,7 @@ impl PlayLoop {
                         }
                     }
                 }
-                if let Err(e) =
-                    engine.update_entity_in(world, entity_id.id(), &path, dt, &properties)
+                if let Err(e) = engine.update_entity(world, entity_id.id(), &path, dt, &properties)
                 {
                     report(PlayReport::EntityScriptError {
                         entity: entity_id,
@@ -923,7 +921,7 @@ mod tests {
             .is_none());
     }
 
-    /// `entity.set_color` reaches the entity as a `MaterialDesc` (made if missing, edited if
+    /// `entity::set_color` reaches the entity as a `MaterialDesc` (made if missing, edited if
     /// there), and leaves the unhandled pile.
     #[cfg(all(feature = "scripting", feature = "render"))]
     #[test]
@@ -984,7 +982,7 @@ mod tests {
                 AudioAction::Play3d("explosion".into(), Vec3::new(1.0, 2.0, 3.0)),
                 AudioAction::Stop("music".into()),
             ],
-            "all three of the Lua audio API's calls must be answered"
+            "all three of the script audio API's calls must be answered"
         );
         assert_eq!(
             rest.len(),
@@ -993,10 +991,10 @@ mod tests {
         );
     }
 
-    /// **A script can drive a car** — the second of the silent Lua APIs.
+    /// **A script can drive a car** — the second of the silent script APIs.
     ///
-    /// `vehicle.set_engine_force` / `set_steering` / `set_brake` queued commands nobody applied,
-    /// exactly like `audio.play`. Unlike audio these need no device, so the effect itself is
+    /// `vehicle::set_engine_force` / `set_steering` / `set_brake` queued commands nobody applied,
+    /// exactly like `audio::play`. Unlike audio these need no device, so the effect itself is
     /// assertable here.
     #[cfg(all(feature = "scripting", feature = "physics-dynamics"))]
     #[test]
@@ -1037,7 +1035,7 @@ mod tests {
     /// `SetVehicleEngineForce`'s documentation: *"Negative drives it backwards."*
     /// `VehicleController::throttle_input`'s: *"Only its magnitude is used, so a negative value is
     /// **not** reverse."* Assigning the value straight through would have honoured neither —
-    /// `vehicle.set_engine_force(id, -1)` would have driven the car **forwards** at full throttle,
+    /// `vehicle::set_engine_force(id, -1)` would have driven the car **forwards** at full throttle,
     /// which is the worst possible reading of "backwards".
     #[cfg(all(feature = "scripting", feature = "physics-dynamics"))]
     #[test]
@@ -1165,7 +1163,7 @@ mod tests {
     #[test]
     fn a_broken_script_is_reported_once_and_its_recovery_too() {
         let mut failed = std::collections::BTreeSet::new();
-        let path = "scripts/new_script.lua";
+        let path = "scripts/new_script.rhai";
 
         assert_eq!(
             reload_edge(&mut failed, path, Err("Script okunamadı".into())),
@@ -1199,21 +1197,21 @@ mod tests {
     fn each_script_is_tracked_on_its_own() {
         let mut failed = std::collections::BTreeSet::new();
         assert!(matches!(
-            reload_edge(&mut failed, "a.lua", Err("yok".into())),
+            reload_edge(&mut failed, "a.rhai", Err("yok".into())),
             Some(ReloadEdge::Broke(_))
         ));
         assert!(
             matches!(
-                reload_edge(&mut failed, "b.lua", Err("yok".into())),
+                reload_edge(&mut failed, "b.rhai", Err("yok".into())),
                 Some(ReloadEdge::Broke(_))
             ),
             "a second broken script was swallowed because the first one had already reported"
         );
         assert_eq!(
-            reload_edge(&mut failed, "a.lua", Ok(true)),
+            reload_edge(&mut failed, "a.rhai", Ok(true)),
             Some(ReloadEdge::Recovered)
         );
-        assert_eq!(failed.iter().collect::<Vec<_>>(), ["b.lua"]);
+        assert_eq!(failed.iter().collect::<Vec<_>>(), ["b.rhai"]);
     }
 
     /// **A `NavAgent` in a running game is steered.**

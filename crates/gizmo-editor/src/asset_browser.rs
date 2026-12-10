@@ -530,7 +530,7 @@ pub enum AssetKind {
     Texture,
     /// A sound file.
     Audio,
-    /// A Lua script.
+    /// A Rhai script.
     Script,
     /// A WGSL shader.
     Shader,
@@ -594,7 +594,7 @@ pub fn asset_kind(filename: &str) -> AssetKind {
         AssetKind::Texture
     } else if is("wav") || is("ogg") || is("mp3") || is("flac") {
         AssetKind::Audio
-    } else if is("lua") {
+    } else if is("rhai") {
         AssetKind::Script
     } else if is("json") || is("toml") || is("ron") {
         AssetKind::Data
@@ -1262,7 +1262,7 @@ mod tests {
     fn image_audio_script_data_extensions() {
         assert_eq!(get_file_icon("albedo.png"), "🖼️");
         assert_eq!(get_file_icon("hit.wav"), "🔊");
-        assert_eq!(get_file_icon("ai.lua"), "📜");
+        assert_eq!(get_file_icon("ai.rhai"), "📜");
         assert_eq!(get_file_icon("prefs.toml"), "📋");
         assert_eq!(get_file_icon("data.json"), "📋");
         assert_eq!(get_file_icon("box.prefab"), "📦");

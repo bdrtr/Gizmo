@@ -215,7 +215,7 @@ impl GamepadButton {
 ///
 /// The counterpart of [`NAMED_KEYS`](super::NAMED_KEYS), and it exists for the same reason: a
 /// name is what a config file, a rebinding UI or a script has to work with, and a second
-/// transcription of these names somewhere else is a second thing to get wrong. The Lua input
+/// transcription of these names somewhere else is a second thing to get wrong. The script input
 /// API reads this table rather than carrying its own copy — the copy is exactly how the key
 /// table came to describe the wrong keyboard for months.
 pub const NAMED_GAMEPAD_BUTTONS: &[(&str, GamepadButton)] = &[
@@ -1222,7 +1222,7 @@ mod tests {
         assert_eq!(input.gamepad().unwrap().dpad(), (0.0, 1.0));
     }
 
-    /// The name tables are what a config file and the Lua API address controls by, so every
+    /// The name tables are what a config file and the script API address controls by, so every
     /// control must have exactly one name and every name must resolve.
     #[test]
     fn every_control_has_exactly_one_name() {

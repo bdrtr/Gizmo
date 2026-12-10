@@ -1,25 +1,25 @@
-//! # Kırıcı — kuralları Lua'da yazılmış bir tuğla kırma oyunu
+//! # Kırıcı — kuralları Rhai'de yazılmış bir tuğla kırma oyunu
 //!
-//! Raketle topu karşıla, tuğlaları kır. Oyunun bütünü `demo/assets/scripts/kirici.lua`'da: duvarlar,
+//! Raketle topu karşıla, tuğlaları kır. Oyunun bütünü `demo/assets/scripts/kirici.rhai`'da: duvarlar,
 //! tuğlalar, raket ve top oradan doğar; tuğla, betiğin okuduğu çarpışmalarla kırılır. Rust tarafı
 //! yalnız kamerayı ve ışığı kurar, motorun `PlayLoop`'u ile oynatır — editörün ▶'si ve dışa aktarılan
 //! her oyun bu döngüyle oynar — ve skoru HUD'a yazar.
 //!
 //! Motorun hangi yollarını yürüttüğü:
 //!
-//! - **Lua'nın fizik olayları** (`physics.collisions`), her karede, adımları ne olursa olsun. Bu oyun
+//! - **Betiğin fizik olayları** (`physics::collisions`), her karede, adımları ne olursa olsun. Bu oyun
 //!   tasarlanırken bulunan: betik yalnız son fizik adımının olaylarını görüyordu; iki adımlı bir
 //!   karede birincisini kaybediyor, adımsız bir karede sonuncuyu yeniden görüyordu (`5ce6ee57`).
 //!   Ölçüldü, o düzeltme geri alınınca bu `--test` 30 fps'te 29/32 tuğlada kalıyor (kaybolan
 //!   vuruşlar: top tuğladan kırmadan seker) ve 144 fps'te 23/32'de (raket vuruşu ikinci kez
 //!   işlenir, raket o arada yer değiştirmiştir, topun açısı bozulur).
-//! - **Lua'dan collider malzemesi** (`physics.set_material`): top ve duvarlar sürtünmesiz ve tam
+//! - **Betikten collider malzemesi** (`physics::set_material`): top ve duvarlar sürtünmesiz ve tam
 //!   sekmeli. Bu oyunla eklendi — sürtünme ve sekme `add_rigidbody`'den collider'a taşındığında
-//!   hiçbir Lua çağrısı onları almamıştı; bir betiğin yaptığı her collider 0.3 sekiyordu.
-//! - **Betikten doğan ve yok edilen varlıklar**: `entity.spawn`'ın döndürdüğü kimlik, collider'lar,
-//!   gövde, `entity.destroy`.
+//!   hiçbir betik çağrısı onları almamıştı; bir betiğin yaptığı her collider 0.3 sekiyordu.
+//! - **Betikten doğan ve yok edilen varlıklar**: `entity::create`'in döndürdüğü kimlik, collider'lar,
+//!   gövde, `entity::destroy`.
 //! - **Yalnız çarpıştırıcı olan tuğlalar, duvarlar ve raket**: statik geometri; raket her karede
-//!   `entity.set_position` ile taşınır.
+//!   `entity::set_position` ile taşınır.
 //!
 //! Topun yönü iki sınırın içinde tutulur: yatay bileşen hızın en az dörtte biri, çünkü çözücü
 //! 1 m/s'nin altında çarpan bir teması sektirmez (`restitution_velocity_threshold`) ve duvara
@@ -38,15 +38,15 @@ use gizmo::scripting::{ScriptEngine, ScriptValue};
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
 use gizmo::systems::{PlayLoop, PlayReport};
 
-const SCRIPT: &str = include_str!("../../assets/scripts/kirici.lua");
-const NAME: &str = "kirici.lua";
+const SCRIPT: &str = include_str!("../../assets/scripts/kirici.rhai");
+const NAME: &str = "kirici.rhai";
 const BRICKS: usize = 32;
 
 fn engine(auto: bool) -> ScriptEngine {
-    let mut engine = ScriptEngine::new().expect("Lua başlatılamadı");
+    let mut engine = ScriptEngine::new();
     engine
         .load_script_source(NAME, SCRIPT.to_string())
-        .expect("kirici.lua yüklenemedi");
+        .expect("kirici.rhai yüklenemedi");
     if auto {
         engine
             .set_global(NAME, "OTO", ScriptValue::Bool(true))
@@ -67,8 +67,8 @@ fn report(r: PlayReport<'_>) {
 
 fn global(world: &mut World, name: &str) -> Option<ScriptValue> {
     world
-        .get_resource_mut::<ScriptEngine>()
-        .and_then(|mut e| e.get_global(NAME, name))
+        .get_resource::<ScriptEngine>()
+        .and_then(|e| e.get_global(NAME, name))
 }
 
 fn number(world: &mut World, name: &str) -> f64 {

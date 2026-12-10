@@ -322,8 +322,9 @@ jobs:
   # ── WASM: the sim core AND the browser graphics stack must compile to wasm32 ─
   # Locks (a) the deterministic simulation core (math/core/physics/ai/animation/
   # scene), and (b) the WebGPU browser stack: renderer, windowed app runtime and
-  # the `demo-web` browser demo (facade with the web feature subset — audio,
-  # network, editor and scripting stay native-only for now, see RELEASING §4g).
+  # the `demo-web` browser demo (facade with the web feature subset — network
+  # and the editor stay native-only for now, see RELEASING §4g). Scripting is
+  # Rhai, pure Rust, and is built and linted for the browser here too.
   # `demo-web` was verified end-to-end in headless Chrome (WebGPU adapter,
   # 90 rendered frames, scene pixels) on 2026-07-02; this gate keeps it building.
   wasm:
@@ -340,7 +341,8 @@ jobs:
         run: |
           cargo build --locked --target wasm32-unknown-unknown \
             -p gizmo-math -p gizmo-core -p gizmo-physics-core -p gizmo-physics-rigid \
-            -p gizmo-physics-soft -p gizmo-ai -p gizmo-animation -p gizmo-scene -p gizmo-rts -p gizmo-terrain
+            -p gizmo-physics-soft -p gizmo-ai -p gizmo-animation -p gizmo-scene -p gizmo-rts -p gizmo-terrain \
+            -p gizmo-scripting
       - name: Build browser graphics stack for wasm32 (renderer + app + facade)
         run: |
           cargo build --locked --target wasm32-unknown-unknown -p gizmo-renderer
@@ -359,15 +361,15 @@ jobs:
           cargo clippy --locked --target wasm32-unknown-unknown \
             -p gizmo-math -p gizmo-core -p gizmo-physics-core -p gizmo-physics-rigid \
             -p gizmo-physics-soft -p gizmo-ai -p gizmo-animation -p gizmo-scene -p gizmo-rts -p gizmo-terrain \
-            -p gizmo-renderer \
+            -p gizmo-renderer -p gizmo-scripting \
             -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
           # `gizmo-editor` is NOT shipped in the browser — `demo-web` does not enable the facade's
           # editor feature. It is linted here anyway because the crate *declares* wasm intent:
-          # `gizmo-scripting` is a `cfg(not(target_arch = "wasm32"))` dependency, `web-time`
-          # a wasm one, and items are cfg'd accordingly. Nothing compiled that arm, so it rotted:
-          # a scripting-only function lost its `cfg` and the crate stopped building for wasm
-          # entirely, plus a `let mut` that is dead once the native arm is stripped. Neither was
-          # visible to any other job. (2026-08-16)
+          # `rfd` is a `cfg(not(target_arch = "wasm32"))` dependency, `web-time` a wasm one, and
+          # items are cfg'd accordingly. Nothing compiled that arm, so it rotted: a function lost
+          # its `cfg` and the crate stopped building for wasm entirely, plus a `let mut` that is
+          # dead once the native arm is stripped. Neither was visible to any other job.
+          # (2026-08-16; scripting was native-only then, and is not since Rhai, 2026-12-10.)
           cargo clippy --locked --target wasm32-unknown-unknown -p gizmo-editor \
             -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
           cargo clippy --locked --target wasm32-unknown-unknown -p gizmo-app \
@@ -381,6 +383,12 @@ jobs:
             --no-default-features --features render,physics,scene,gamepad \
             -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
           cargo clippy --locked --target wasm32-unknown-unknown -p demo-web \
+            -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
+          # The facade's script pass, which `demo-web` leaves off: scripting is Rhai since
+          # 2026-12-10 and builds for the browser, and this is the arm that exists only when the
+          # `scripting` feature is on.
+          cargo clippy --locked --target wasm32-unknown-unknown -p gizmo-engine \
+            --no-default-features --features render,physics,scene,scripting \
             -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
 
 

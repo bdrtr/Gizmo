@@ -29,7 +29,7 @@ use gizmo_scene::registry::SceneRegistry;
 pub fn full_scene_registry() -> SceneRegistry {
     let mut reg = gizmo_scene::registry::default_scene_registry();
 
-    #[cfg(all(feature = "scene", not(target_arch = "wasm32")))]
+    #[cfg(feature = "scene")]
     gizmo_scripting::register_script_components(&mut reg);
 
     #[cfg(feature = "render")]

@@ -1,229 +1,184 @@
-//! The animation API — skeletal playback exposed to Lua.
+//! `animation::` — skeletal playback: start a clip, set its speed, and read what is playing.
 //!
-//! Two halves, like the fighter API. The **write** half queues
-//! [`ScriptCommand::PlayAnimation`] and [`ScriptCommand::SetAnimationSpeed`]; the **read** half
-//! mirrors each entity's [`AnimationPlayer`](gizmo_animation::skeletal::AnimationPlayer) once a
-//! frame so a script can ask which clip is running and how far through it is.
+//! ```rhai
+//! if !animation::is_playing(id, "run") { animation::play(id, "run"); }  // cross-fades, loops
+//! animation::play(id, "punch", 0.05, false);                           // a one-shot
+//! let s = animation::state(id);   // () if that entity has no player, otherwise:
+//! s.clip; s.time; s.duration; s.speed; s.looping; s.clips
+//! ```
 //!
-//! **Both commands already had working handlers and no producer.** `flush_commands` has applied
-//! `PlayAnimation` and `SetAnimationSpeed` to real `AnimationPlayer`s for as long as they have
-//! existed, and nothing anywhere pushed either one — no Lua binding, no Rust caller, no test. The
-//! engine could animate on request and had no way to be asked. `gizmo-animation`'s own
-//! documentation names "the Lua `PlayAnimation` command" while explaining why a failed clip lookup
-//! is logged, which is how far the assumption had spread.
+//! `s.clips` is what lets a script choose: a clip name that does not exist is ignored by the
+//! engine with a warning, so a script that wants to be robust checks the list rather than hoping.
 
+use crate::call::{add, id, map, num, world, Outcome};
 use crate::commands::{CommandQueue, ScriptCommand};
-use gizmo_core::Entity;
-use gizmo_core::World;
-use mlua::prelude::*;
+use gizmo_animation::skeletal::AnimationPlayer;
+use rhai::{Array, Dynamic, Module, FLOAT, INT};
 use std::sync::Arc;
 
 /// Cross-fade used when a script does not name one, in seconds.
 ///
-/// Not zero: a clip switch with no blend is a visible pop, and a script saying `animation.play(id,
-/// "run")` is asking for the ordinary thing. Name a blend to override it, `0` included.
+/// Not zero: a clip switch with no blend is a visible pop, and a script saying
+/// `animation::play(id, "run")` is asking for the ordinary thing. Name a blend to override it,
+/// `0` included.
 const DEFAULT_BLEND: f32 = 0.2;
 
-/// Registers the animation API functions with Lua.
-pub fn register_animation_api(lua: &Lua, command_queue: Arc<CommandQueue>) -> Result<(), LuaError> {
-    crate::api_table::register_protected(lua, "animation", |animation_table| {
-        // The engine writes this every frame (`update_animation_read_api`); Lua reads it through
-        // the helpers below. Same shape as `entity._positions`: `table[entity_id] = value`.
-        animation_table.raw_set("_state", lua.create_table()?)?;
+/// The `animation` module.
+pub(crate) fn module(queue: &Arc<CommandQueue>) -> Module {
+    let mut m = Module::new();
+    let q = queue.clone();
+    add(&mut m, "play", move |e: INT, clip: &str| -> Outcome<()> {
+        play(&q, e, clip, DEFAULT_BLEND, true)
+    });
+    let q = queue.clone();
+    add(
+        &mut m,
+        "play",
+        move |e: INT, clip: &str, blend: Dynamic| -> Outcome<()> {
+            play(&q, e, clip, num("animation::play", &blend)?, true)
+        },
+    );
+    let q = queue.clone();
+    add(
+        &mut m,
+        "play",
+        move |e: INT, clip: &str, blend: Dynamic, looping: bool| -> Outcome<()> {
+            play(&q, e, clip, num("animation::play", &blend)?, looping)
+        },
+    );
+    let q = queue.clone();
+    add(
+        &mut m,
+        "set_speed",
+        move |e: INT, speed: Dynamic| -> Outcome<()> {
+            const CALL: &str = "animation::set_speed";
+            q.push(ScriptCommand::SetAnimationSpeed(
+                id(CALL, e)?,
+                num(CALL, &speed)?,
+            ));
+            Ok(())
+        },
+    );
 
-        // === PLAY ===
-        //
-        // `blend` and `loop_anim` are optional: `animation.play(id, "run")` cross-fades over
-        // DEFAULT_BLEND and loops, which is what a locomotion clip wants. A one-shot is
-        // `animation.play(id, "punch", 0.1, false)`.
-        {
-            let cq = command_queue.clone();
-            animation_table.raw_set(
-                "play",
-                lua.create_function(
-                    move |_,
-                          (id, name, blend, loop_anim): (
-                        u32,
-                        String,
-                        Option<f32>,
-                        Option<bool>,
-                    )| {
-                        cq.push(ScriptCommand::PlayAnimation {
-                            id,
-                            name,
-                            blend: blend.unwrap_or(DEFAULT_BLEND),
-                            loop_anim: loop_anim.unwrap_or(true),
-                        });
-                        Ok(())
-                    },
-                )?,
-            )?;
-        }
+    add(&mut m, "state", |e: INT| -> Outcome<Dynamic> {
+        read("animation::state", e, |p| state(p).into())
+    });
+    // The clip playing right now; `()` with no player, or with a clip index out of range, which
+    // the engine treats as a supported state.
+    add(&mut m, "clip", |e: INT| -> Outcome<Dynamic> {
+        read("animation::clip", e, |p| {
+            p.current_clip()
+                .map_or(Dynamic::UNIT, |c| c.name.clone().into())
+        })
+    });
+    // Is `clip` the one playing? The question a script asks before switching, since re-selecting
+    // the active clip is deliberately a no-op in the engine.
+    add(
+        &mut m,
+        "is_playing",
+        |e: INT, clip: &str| -> Outcome<Dynamic> {
+            read("animation::is_playing", e, |p| {
+                p.current_clip().is_some_and(|c| c.name == clip).into()
+            })
+            .map(|answer| {
+                if answer.is_unit() {
+                    false.into()
+                } else {
+                    answer
+                }
+            })
+        },
+    );
+    m
+}
 
-        // === SPEED ===
-        {
-            let cq = command_queue.clone();
-            animation_table.raw_set(
-                "set_speed",
-                lua.create_function(move |_, (id, speed): (u32, f32)| {
-                    cq.push(ScriptCommand::SetAnimationSpeed(id, speed));
-                    Ok(())
-                })?,
-            )?;
-        }
+fn play(queue: &CommandQueue, e: INT, clip: &str, blend: f32, looping: bool) -> Outcome<()> {
+    queue.push(ScriptCommand::PlayAnimation {
+        id: id("animation::play", e)?,
+        name: clip.to_string(),
+        blend,
+        loop_anim: looping,
+    });
+    Ok(())
+}
 
-        lua.load(
-            r#"
-            function animation.state(id)
-                return animation._state[id]
-            end
-
-            -- The clip playing right now, or nil if the entity has no player (or its clip index
-            -- has been put out of range, which the engine treats as a supported state).
-            function animation.clip(id)
-                local s = animation._state[id]
-                if s == nil then return nil end
-                return s.clip
-            end
-
-            -- Is `name` the clip currently playing? The question a script asks before switching,
-            -- since re-selecting the active clip is deliberately a no-op in the engine.
-            function animation.is_playing(id, name)
-                local s = animation._state[id]
-                return s ~= nil and s.clip == name or false
-            end
-        "#,
-        )
-        .exec()?;
-
-        Ok(())
+/// Reads entity `e`'s player: `()` when it has none.
+fn read(call: &str, e: INT, answer: impl FnOnce(&AnimationPlayer) -> Dynamic) -> Outcome<Dynamic> {
+    let e = id(call, e)?;
+    world(call, |w| {
+        let Some(entity) = w.entity(e) else {
+            return Dynamic::UNIT;
+        };
+        let players = w.query::<&AnimationPlayer>();
+        players.get(entity).map_or(Dynamic::UNIT, answer)
     })
 }
 
-#[tracing::instrument(skip_all, name = "script_animation_read")]
-/// Mirrors every [`AnimationPlayer`](gizmo_animation::skeletal::AnimationPlayer) into Lua, once a
-/// frame.
-///
-/// ```lua
-/// local s = animation.state(id)   -- nil if that entity has no player
-/// s.clip        -- name of the clip being sampled, nil if the index is out of range
-/// s.time        -- playhead in seconds
-/// s.duration    -- the clip's length in seconds, nil with no clip
-/// s.speed       -- playback multiplier; 0 is frozen, negative runs backwards
-/// s.looping     -- whether the active clip wraps
-/// s.clips       -- every clip name this player can select, in order
-/// ```
-///
-/// `s.clips` is what makes a script able to *choose*: a clip name that does not exist is ignored by
-/// the engine with a warning, so a script that wants to be robust checks the list rather than
-/// hoping.
-pub fn update_animation_read_api(lua: &Lua, world: &World) -> Result<(), LuaError> {
-    // The real table, not the global: the global is a read-only proxy so a script cannot rewrite
-    // the API (see `api_table`), and the engine's per-frame writes go behind it.
-    let animation_table = crate::api_table::raw(lua, "animation")?;
-
-    let states = lua.create_table()?;
-    let players = world.query::<&gizmo_animation::skeletal::AnimationPlayer>();
-    for (entity, _) in world
-        .query::<(Entity, &gizmo_animation::skeletal::AnimationPlayer)>()
+fn state(p: &AnimationPlayer) -> rhai::Map {
+    let clips: Array = p
+        .animations
         .iter()
-    {
-        if let Some(player) = players.get(entity) {
-            let state = lua.create_table()?;
-            state.set("time", player.current_time)?;
-            state.set("speed", player.speed)?;
-            state.set("looping", player.loop_anim)?;
-            if let Some(clip) = player.current_clip() {
-                state.set("clip", clip.name.clone())?;
-                state.set("duration", clip.duration)?;
-            }
-
-            let clips = lua.create_table()?;
-            for (i, clip) in player.animations.iter().enumerate() {
-                clips.set(i + 1, clip.name.clone())?;
-            }
-            state.set("clips", clips)?;
-
-            states.set(entity.id(), state)?;
-        }
-    }
-
-    animation_table.raw_set("_state", states)?;
-    Ok(())
+        .map(|c| Dynamic::from(c.name.clone()))
+        .collect();
+    let (clip, duration) = match p.current_clip() {
+        Some(c) => (c.name.clone().into(), FLOAT::from(c.duration).into()),
+        None => (Dynamic::UNIT, Dynamic::UNIT),
+    };
+    map([
+        ("clip", clip),
+        ("duration", duration),
+        ("time", FLOAT::from(p.current_time).into()),
+        ("speed", FLOAT::from(p.speed).into()),
+        ("looping", p.loop_anim.into()),
+        ("clips", clips.into()),
+    ])
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::commands::CommandQueue;
+    use crate::commands::ScriptCommand;
+    use crate::testing::{run, run_reading};
+    use gizmo_core::World;
 
-    /// `animation.play` fills in the ordinary case — a cross-fade and a loop — and takes an
+    /// `animation::play` fills in the ordinary case — a cross-fade and a loop — and takes an
     /// override for either. A one-shot attack clip is the reason the override exists.
     #[test]
     fn play_defaults_to_a_looping_cross_fade_and_takes_overrides() {
-        let lua = Lua::new();
-        let cq = Arc::new(CommandQueue::new());
-        register_animation_api(&lua, cq.clone()).unwrap();
-
-        lua.load(
+        let commands = run(
+            &World::new(),
             r#"
-            animation.play(1, "run")
-            animation.play(2, "punch", 0.05, false)
-            animation.set_speed(1, 1.5)
+            animation::play(1, "run");
+            animation::play(2, "punch", 0.05, false);
+            animation::play(3, "walk", 0);
+            animation::set_speed(1, 1.5);
             "#,
-        )
-        .exec()
-        .unwrap();
-
-        let cmds = cq.drain();
-        assert_eq!(cmds.len(), 3);
-        match &cmds[0] {
-            ScriptCommand::PlayAnimation {
-                id,
-                name,
-                blend,
-                loop_anim,
-            } => {
-                assert_eq!((*id, name.as_str()), (1, "run"));
-                assert!(
-                    (blend - DEFAULT_BLEND).abs() < 1e-6,
-                    "unnamed blend is the default"
-                );
-                assert!(*loop_anim, "a clip a script just names is a looping one");
-            }
-            other => panic!("beklenen PlayAnimation, gelen {other:?}"),
-        }
-        match &cmds[1] {
-            ScriptCommand::PlayAnimation {
-                id,
-                name,
-                blend,
-                loop_anim,
-            } => {
-                assert_eq!((*id, name.as_str()), (2, "punch"));
-                assert!((blend - 0.05).abs() < 1e-6);
-                assert!(!*loop_anim, "a one-shot must stay a one-shot");
-            }
-            other => panic!("beklenen PlayAnimation, gelen {other:?}"),
-        }
-        assert!(
-            matches!(cmds[2], ScriptCommand::SetAnimationSpeed(1, s) if (s - 1.5).abs() < 1e-6)
         );
+        assert!(matches!(
+            &commands[0],
+            ScriptCommand::PlayAnimation { id: 1, name, blend, loop_anim: true }
+                if name == "run" && *blend == super::DEFAULT_BLEND
+        ));
+        assert!(matches!(
+            &commands[1],
+            ScriptCommand::PlayAnimation { id: 2, name, blend, loop_anim: false }
+                if name == "punch" && *blend == 0.05
+        ));
+        assert!(matches!(
+            &commands[2],
+            ScriptCommand::PlayAnimation { id: 3, blend, loop_anim: true, .. } if *blend == 0.0
+        ));
+        assert!(matches!(commands[3], ScriptCommand::SetAnimationSpeed(1, s) if s == 1.5));
     }
 
-    /// The read helpers answer safely for an entity with no player: `nil`, `nil`, `false`.
+    /// No player: `()`, `()`, `false`.
     #[test]
-    fn the_read_helpers_have_safe_answers_for_a_missing_player() {
-        let lua = Lua::new();
-        register_animation_api(&lua, Arc::new(CommandQueue::new())).unwrap();
-        lua.load(
-            r#"
-            assert(animation.state(1) == nil, "oynatıcı yoksa state nil")
-            assert(animation.clip(1) == nil, "klip nil")
-            assert(animation.is_playing(1, "run") == false, "hiçbir şey oynamıyor")
-            "#,
-        )
-        .exec()
-        .unwrap();
+    fn the_reads_have_quiet_answers_for_a_missing_player() {
+        let world = World::new();
+        assert_eq!(run_reading(&world, "type_of(animation::state(1))"), "()");
+        assert_eq!(run_reading(&world, "type_of(animation::clip(1))"), "()");
+        assert_eq!(
+            run_reading(&world, "animation::is_playing(1, \"run\")"),
+            "false"
+        );
     }
 }

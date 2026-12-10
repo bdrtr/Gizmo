@@ -401,20 +401,10 @@ fn component_registry() -> gizmo::core::ComponentRegistry {
     component_registry
 }
 
-/// The Lua engine the scripts run on. A failure to start it is an error, with its cause: it was
-/// logged as `info` and the cause thrown away.
+/// The Rhai engine the scripts run on.
 fn insert_script_engine(world: &mut World) {
-    // --- SCRIPT ENGINE & ASSET WATCHER BİRLEŞİMİ ---
-    match gizmo::scripting::ScriptEngine::new() {
-        Ok(engine) => {
-            tracing::info!("🚀 Gizmo Studio Script Motoru Başlatıldı.");
-            world.insert_resource(engine);
-        }
-        Err(error) => tracing::error!(
-            ?error,
-            "❌ Gizmo Studio Script Motoru Başlatılamadı — scriptler çalışmayacak"
-        ),
-    }
+    world.insert_resource(gizmo::scripting::ScriptEngine::new());
+    tracing::info!("🚀 Gizmo Studio Script Motoru Başlatıldı.");
 }
 
 #[cfg(test)]

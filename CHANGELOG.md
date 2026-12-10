@@ -48,6 +48,62 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Scripting is [Rhai](https://rhai.rs) now, and Lua is gone. `mlua` built a C Lua with a C compiler,
+so `gizmo-scripting` could not build for the browser at all and carried an `unsafe impl Sync` for
+its VM. Rhai is pure Rust: scripts run on the desktop, in the browser and on Android alike, and the
+crate forbids `unsafe`. Every script must be rewritten — there is no Lua compatibility layer.
+
+### Changed
+
+- **Scripts are `.rhai` files.** The top level runs once when a script loads: its `const`s are
+  constants every function reads, its `let`s are the script's state, on `this` in every hook and
+  in every helper called as `this.helper()`. The hooks are the same three — `on_update(ctx)`
+  (`ctx.dt`, `ctx.elapsed`), `on_init(id, props)`, `on_entity_update(id, dt, props)` — and a hook
+  may take fewer parameters.
+- **The API lives in modules: `entity::set_position(..)`, not `entity.set_position(..)`.** Vectors
+  are `vec3(x, y, z)` values with operators and methods; the `entity::` and `ai::` calls that take
+  `x, y, z` also take one `vec3`. Lists are 0-based Rhai arrays, records Rhai maps.
+- **`entity.spawn` is `entity::create`, `entity.spawn_prefab` is `entity::create_prefab`** — Rhai
+  reserves `spawn`. Both return the new entity's id at once, in every hook.
+- **`ScriptEngine::new()` cannot fail** and returns the engine, not a `Result`.
+- **`init_entity` and `update_entity` take the `&World`**, as `init_entity_in` and
+  `update_entity_in` did; the world-less forms are gone.
+- **The limits are Rhai's:** an operation budget per call
+  (`ScriptEngine::DEFAULT_OPERATION_BUDGET`, `set_operation_budget`) and size limits on strings,
+  arrays and maps (`MAX_STRING_BYTES`, `MAX_ARRAY_LEN`, `MAX_MAP_LEN`). The call depth and
+  expression depth are pinned (`MAX_CALL_LEVELS`, `MAX_EXPR_DEPTH`, `MAX_FUNCTION_EXPR_DEPTH`):
+  Rhai's own defaults are lower in a debug build, and two of the demos' scripts loaded in release
+  and failed in debug.
+- **Scripting builds for `wasm32` and Android.** `gizmo-app` and `gizmo-editor` list
+  `gizmo-scripting` on every target, so a scene loaded in the browser keeps its `Script`
+  components and the editor's script inspector exists there; CI's `wasm` job builds and lints
+  `gizmo-scripting` and the facade with `scripting`.
+- The five demo scripts (`bekci`, `mucevher`, `hirsiz`, `kirici`, `yilan`) are rewritten in Rhai and
+  play the same: `bekci --test` and `kirici --test` pass at 30, 60 and 144 fps, `yilan --test`
+  scores 17 with its 20 segments, as before.
+
+### Removed
+
+- **`mlua` and every Lua script.** `ScriptEngine::set_instruction_budget`, `set_memory_limit`,
+  `DEFAULT_INSTRUCTION_BUDGET` and `DEFAULT_MEMORY_LIMIT` with it: Rhai counts operations and
+  limits sizes instead of watching an allocator.
+- `ScriptEngine::init_entity_in` and `update_entity_in` (see **Changed**).
+- `ScriptCommand::SpawnEntity` and `SpawnPrefab`: a script's spawn always reserves the id, so it
+  is always `SpawnReserved`.
+- The public `api_*` modules of `gizmo-scripting`; what a script calls is documented on the crate.
+- The wasm stub of the editor's `draw_script_section`, and every `cfg(not(target_arch = "wasm32"))`
+  that kept scripting off the web.
+
+### Fixed
+
+- **A constant read in a helper.** Rhai's functions see nothing of the script's top level, so
+  `const SPEED = 4.0;` read inside a helper is "variable not found". The engine's variable
+  resolver answers it from the running script's constants, and only when the function has no
+  name of its own by that spelling: a parameter called like a constant is the parameter. Compiling
+  the script against its constants was tried first and dropped — Rhai's optimiser then wrote an
+  array constant over a parameter of the same name, and left an array read through a method
+  (`HATLAR.len()`) unresolved. Tested: `every_kind_of_constant_reaches_the_helpers`.
+
 ## [0.12.0] — 2026-12-10
 
 Five weeks and 734 commits since `0.11.0`. Most of it came from games again, and from one above all:

@@ -14,9 +14,10 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-# Web feature alt-kümesi: network (std::net UDP), editor (rfd dosya diyaloğu)
-# ve scripting (mlua/C) web backend'i gelene dek kapalı. audio web'de cpal'ın
-# WebAudio backend'iyle çalışır (ilk kullanıcı jestinde başlatılır, autoplay).
+# Web feature alt-kümesi: network (std::net UDP) ve editor (rfd dosya diyaloğu) kapalı.
+# scripting web'de derlenir (Rhai saf Rust; `scene` onu zaten getirir), ama bu demo betik
+# oynatmıyor, o yüzden açılmadı. audio web'de cpal'ın WebAudio backend'iyle çalışır (ilk
+# kullanıcı jestinde başlatılır, autoplay).
 gizmo = { package = "gizmo-engine", path = "../crates/gizmo", default-features = false, features = [
     "window",
     "render",

@@ -511,7 +511,7 @@ pub struct PhysicsWorld {
     /// narrow phase's bookkeeping — on a 4000-sphere pile at 60 Hz, 6500 events with up to four
     /// points each, written twice (before and after the solve), and copied again into the ECS's
     /// queues: about a millisecond of a 12 ms step. Turn it on for what has to follow a contact
-    /// while it lasts (a scraping sound, damage over time, a Lua script's `"stay"`).
+    /// while it lasts (a scraping sound, damage over time, a script's `"stay"`).
     /// Triggers are not affected: [`trigger_events`](Self::trigger_events) always reports
     /// `Persisting`. May be changed between steps.
     pub persisting_contact_events: bool,

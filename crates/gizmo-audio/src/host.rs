@@ -6,7 +6,7 @@
 //! (`gizmo::systems::audio`), because it reads a `Camera` and a `Transform`.
 //!
 //! It lives here rather than there because **both** of the engine's audio entry points need it
-//! and only one of them is spatial: a Lua `audio.play` reaches the manager through the script
+//! and only one of them is spatial: a script's `audio::play` reaches the manager through the script
 //! command path, in builds with no renderer feature at all.
 
 use crate::{AudioManager, AudioSource};

@@ -4178,6 +4178,47 @@ Kapatılanlar (**2026-08-14**), ayrıntısı §7'de:
 
 ### Scripting
 
+**Şimdiki hâli (2026-12-10): Rhai, Lua kalktı.** `gizmo-scripting` [Rhai](https://rhai.rs) üzerinde;
+`mlua` ve her `.lua` dosyası silindi. Sebep tek cümle: mlua C Lua'yı bir C derleyicisiyle kuruyordu,
+yani crate tarayıcı için **hiç** derlenmiyordu (aşağıdaki wasm stub kaydı) ve VM'i için bir
+`unsafe impl Sync` taşıyordu. Rhai saf Rust: betikler masaüstünde, tarayıcıda ve Android'de aynı
+çalışıyor, crate `unsafe`'i `forbid` ediyor, `gizmo-app` ve `gizmo-editor` onu her hedefte
+listeliyor ve CI'nin `wasm` işi crate'i ve `scripting`'li facade'ı derleyip lint'liyor.
+
+- **Betik modeli.** Üst düzey betik yüklenirken bir kez koşuyor, dünya elde değilken: `const`'ları
+  her fonksiyonun okuduğu sabitler, `let`'leri betiğin durumu — her kancada ve `this.yardimci()`
+  diye çağrılan her yardımcıda `this`. Kancalar aynı üç: `on_update(ctx)`, `on_init(id, props)`,
+  `on_entity_update(id, dt, props)`; bir kanca daha az parametre alabilir. Host durumu
+  `get_global` / `set_global` ile okuyup yazıyor.
+- **API modüllerde:** `entity::`, `input::`, `physics::`, `time::`, `animation::`, `fighter::`,
+  `ai::`, `audio::`, `scene::`, `dialogue::`, `cutscene::`, `race::`, `camera::`, `vehicle::`;
+  her yerde `vec3`, `quat`, `clamp`, `lerp`, `print`, `debug`. Her modül dünyayı çağrı anında
+  okuyor (`call.rs`'teki scoped TLS: kanca koşarken `&World` orada, kanca dışında okuma hata).
+- **`spawn` değil `entity::create`:** Rhai `spawn`'ı ayırmış bir kelime olarak tutuyor. Doğurma her
+  zaman kimlik ayırıyor (`SpawnReserved`); `SpawnEntity` ve `SpawnPrefab` kalktı, `ScriptCommand`
+  44 varyant.
+- **Kum havuzu kayıttan ibaret:** `Engine::new_raw()` üstüne açıkça kaydedilen paketler (zaman
+  paketi hariç), `eval` kapalı, modül çözücü yok. Her çağrının bir işlem bütçesi var
+  (`DEFAULT_OPERATION_BUDGET`), metin, dizi ve haritaların boyut sınırı var. Çağrı ve ifade
+  derinliği **sabitlendi** (`MAX_CALL_LEVELS`, `MAX_EXPR_DEPTH`, `MAX_FUNCTION_EXPR_DEPTH`):
+  Rhai'nin kendi varsayılanları debug yapıda daha düşük, ve demo betiklerinden ikisi release'de
+  yüklenip debug'da *"Expression exceeds maximum complexity"* ile düşüyordu. Testi
+  (`a_script_loads_the_same_in_every_build`) düzeltme olmadan kırmızı.
+- **Sabitler, nerede okunursa.** Rhai'nin fonksiyonları saf: betiğin üst düzeyinden hiçbir şey
+  görmüyorlar — ölçüm, bir yardımcıda okunan `const N = 16;` "variable not found". Motorun
+  değişken çözücüsü (`on_var`) adı çalışan betiğin sabitlerinden cevaplıyor, fonksiyonun o adla
+  kendi bir adı yoksa. İlk yol betiği sabitlerine karşı **ikinci kez derlemekti** ve daha hafif
+  görünüyordu; bırakıldı, çünkü Rhai'nin optimizer'ı (a) aynı adı taşıyan bir **parametrenin**
+  yerine dizi sabitini yazdı — `fn shadow(LINES) { LINES }` sabiti döndürdü — ve (b) bir metot
+  çağrısının hedefindeki diziyi (`HATLAR.len()`) çözmeden bıraktı. Test:
+  `every_kind_of_constant_reaches_the_helpers`.
+- **Demolar:** `bekci` (30/60/144 fps, dalgın kip yakalanıyor), `kirici` (32/32, üç kare hızında)
+  ve `yilan` (skor 17, 20 parça) `--test`'leri Rhai betikleriyle geçiyor; `the_runtime_runs_scripts`
+  uçtan uca testi de.
+
+Aşağısı Lua dönemi kaydı, tarihli ve olduğu gibi duruyor: API adları (`entity.spawn`,
+`audio.play`) o dönemin.
+
 Bu bölüm bir zamanlar "32 doğrulanmış kusurdan yedisi düzeltildi" diye başlıyordu. **Kalan 25'in
 arkasında yazılı tek bir madde yok** — bunu bir sonraki okuyanın keşfetmesine bırakmamak için burada
 söylüyor: 32 sayısı, madde listesi saklanmamış bir taramadan geliyor. Aşağıdaki yedi maddenin
@@ -4212,11 +4253,12 @@ Cihazsız yarısı ayrı: komutların **tanınması** — asıl kırık olan yar
 birim testinde.
 
 **Ve aynı soru bütün komut vokabülerine soruldu — LİSTE BU (2026-08-18).** `ScriptCommand`'ın
-**46 varyantı** var; `flush_commands` bunların **26'sını** kendi içinde uyguluyor, **20'si** geri
+**44 varyantı** var; `flush_commands` bunların **24'ünü** kendi içinde uyguluyor, **20'si** geri
 dönüyordu ve hiçbirine bakan yoktu. `PlayLoop` şimdi sekizini karşılıyor. *(2026-11-04: `yilan`
 üç varyant ekledi — kimliği ayrılmış doğurma `SpawnReserved` ve `SetMesh` betik katmanında,
 `SetColor` host'ta. 2026-11-22: `kirici` bir tane daha — collider malzemesi `SetColliderMaterial`,
-betik katmanında.)* *(Sayılar 2026-08-19'da
+betik katmanında. 2026-12-10: Rhai'ye geçişte `SpawnEntity` ve `SpawnPrefab` kalktı — betikten
+doğurma artık hep kimlik ayırıyor, `SpawnReserved`.)* *(Sayılar 2026-08-19'da
 düzeltildi: `SetFighterHealth` aynı gün eklendi ve iki yerde yazılı sayıyı bayatlattı — §8'in
 "düzyazıya yazılan sayı, kodun geride bıraktığı sayıdır" kuralının bu oturumdaki örneği. Ölçüm:
 enum gövdesindeki varyant adları sayıldı, 43.)*
@@ -4295,6 +4337,9 @@ tahmin değil, deponun kendi taraması: `crates/gizmo/tests/unmentioned_api.rs` 
   gidiş-dönüşünde hayatta kalmasını isteyen bir oyun, ya da wasm32'de derlenen bir Lua backend'i.
   İlk adım her iki durumda da manifestte `mlua`'yı hedefe kapılamak — yoksa stub, crate'in
   kurulamadığı bir hedef için yazılmış olmayı sürdürür.
+  *(2026-12-10: ikinci tetikleyici başka yoldan geldi — backend Rhai oldu ve crate wasm32'de
+  derleniyor. Stub geri gelmedi, gerek kalmadı: `gizmo-app` ve `gizmo-editor`'deki hedef kapıları
+  ve `draw_script_section`'ın wasm gövdesi kaldırıldı.)*
 
 Yöntem notu, çünkü aynı tuzağa yine düşüldü: wasm ölçümü ilk kez `cargo check … | tail -30` ile
 alındı ve **kabuk 0 döndürdü** — CLAUDE.md'nin "boruya sokmak çıkış kodunu maskeler" uyarısının

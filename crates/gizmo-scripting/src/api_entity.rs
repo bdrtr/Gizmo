@@ -1,485 +1,431 @@
-//! The entity API — the entity-management functions exposed to Lua.
+//! `entity::` — move, turn, scale, push, name, make and destroy entities, and read them back.
 //!
-//! Gives Lua scripts access to entity position, rotation, velocity and scale. Every change is
-//! written to the command queue.
+//! The writes queue a [`ScriptCommand`]; the reads look at the world the running hook was given
+//! (see [`call`](crate::call)).
+//!
+//! ```rhai
+//! let id = entity::create("crate", 0, 2, 0);   // the id, usable at once
+//! entity::set_mesh(id, "standard_cube");
+//! entity::set_color(id, 0.8, 0.5, 0.2);
+//! entity::set_position(id, entity::get_position(id) + vec3(0, 1, 0));
+//! ```
 
+use crate::call::{add, id, num, world, Outcome};
 use crate::commands::{CommandQueue, ScriptCommand};
-use gizmo_core::Entity;
 use gizmo_core::World;
-use gizmo_math::{Quat, Vec3};
-use mlua::prelude::*;
+use gizmo_math::{Quat, Vec3, Vec4};
+use rhai::{Dynamic, Module, INT};
 use std::sync::Arc;
 
-/// Registers the entity API functions with Lua.
-pub fn register_entity_api(lua: &Lua, command_queue: Arc<CommandQueue>) -> Result<(), LuaError> {
-    crate::api_table::register_protected(lua, "entity", |entity_table| {
-        // === POSITION ===
-        {
-            let cq = command_queue.clone();
-            entity_table.raw_set(
-                "set_position",
-                lua.create_function(move |_, (id, x, y, z): (u32, f32, f32, f32)| {
-                    cq.push(ScriptCommand::SetPosition(id, Vec3::new(x, y, z)));
-                    Ok(())
-                })?,
-            )?;
-        }
+/// The `entity` module.
+pub(crate) fn module(queue: &Arc<CommandQueue>) -> Module {
+    let mut m = Module::new();
+    writes(&mut m, queue);
+    spawns(&mut m, queue);
+    reads(&mut m);
+    m
+}
 
-        // === ROTATION ===
-        {
-            let cq = command_queue.clone();
-            entity_table.raw_set(
-                "set_rotation",
-                lua.create_function(move |_, (id, x, y, z, w): (u32, f32, f32, f32, f32)| {
-                    cq.push(ScriptCommand::SetRotation(id, Quat::from_xyzw(x, y, z, w)));
-                    Ok(())
-                })?,
-            )?;
-        }
-
-        // === MESH / COLOUR ===
-        {
-            let cq = command_queue.clone();
-            entity_table.raw_set(
-                "set_mesh",
-                lua.create_function(move |_, (id, key): (u32, String)| {
-                    cq.push(ScriptCommand::SetMesh(id, key));
-                    Ok(())
-                })?,
-            )?;
-        }
-        {
-            let cq = command_queue.clone();
-            entity_table.raw_set(
-                "set_color",
-                lua.create_function(
-                    move |_, (id, r, g, b, a): (u32, f32, f32, f32, Option<f32>)| {
-                        cq.push(ScriptCommand::SetColor(
-                            id,
-                            gizmo_math::Vec4::new(r, g, b, a.unwrap_or(1.0)),
-                        ));
-                        Ok(())
-                    },
-                )?,
-            )?;
-        }
-
-        // === SCALE ===
-        {
-            let cq = command_queue.clone();
-            entity_table.raw_set(
-                "set_scale",
-                lua.create_function(move |_, (id, x, y, z): (u32, f32, f32, f32)| {
-                    cq.push(ScriptCommand::SetScale(id, Vec3::new(x, y, z)));
-                    Ok(())
-                })?,
-            )?;
-        }
-
-        // === VELOCITY ===
-        {
-            let cq = command_queue.clone();
-            entity_table.raw_set(
-                "set_velocity",
-                lua.create_function(move |_, (id, x, y, z): (u32, f32, f32, f32)| {
-                    cq.push(ScriptCommand::SetVelocity(id, Vec3::new(x, y, z)));
-                    Ok(())
-                })?,
-            )?;
-        }
-
-        {
-            let cq = command_queue.clone();
-            entity_table.raw_set(
-                "set_angular_velocity",
-                lua.create_function(move |_, (id, x, y, z): (u32, f32, f32, f32)| {
-                    cq.push(ScriptCommand::SetAngularVelocity(id, Vec3::new(x, y, z)));
-                    Ok(())
-                })?,
-            )?;
-        }
-
-        // === SPAWN ===
-        {
-            let cq = command_queue.clone();
-            entity_table.raw_set(
-                "spawn",
-                lua.create_function(move |_, (name, x, y, z): (String, f32, f32, f32)| {
-                    cq.push(ScriptCommand::SpawnEntity {
-                        name,
-                        position: Vec3::new(x, y, z),
-                    });
-                    Ok(())
-                })?,
-            )?;
-        }
-
-        // === SPAWN PREFAB ===
-        {
-            let cq = command_queue.clone();
-            entity_table.raw_set(
-                "spawn_prefab",
-                lua.create_function(
-                    move |_, (name, prefab_type, x, y, z): (String, String, f32, f32, f32)| {
-                        cq.push(ScriptCommand::SpawnPrefab {
-                            name,
-                            prefab_type,
-                            position: Vec3::new(x, y, z),
-                        });
-                        Ok(())
-                    },
-                )?,
-            )?;
-        }
-
-        // === DESTROY ===
-        {
-            let cq = command_queue.clone();
-            entity_table.raw_set(
-                "destroy",
-                lua.create_function(move |_, id: u32| {
-                    cq.push(ScriptCommand::DestroyEntity(id));
-                    Ok(())
-                })?,
-            )?;
-        }
-
-        // === SET NAME ===
-        {
-            let cq = command_queue.clone();
-            entity_table.raw_set(
-                "set_name",
-                lua.create_function(move |_, (id, name): (u32, String)| {
-                    cq.push(ScriptCommand::SetEntityName(id, name));
-                    Ok(())
-                })?,
-            )?;
-        }
-
-        // Defined once, at registration: these are static helpers, and the per-frame update path
-        // used to re-`load` them on every frame — which is both wasted work and, now that the API
-        // table is read-only to Lua, a write the proxy rejects.
-        // Lua tarafı get_position(id) gibi helper fonksiyonları kullanır
-        lua.load(
-            r#"
-            function entity.get_position(id)
-                return entity._positions[id] or {x=0, y=0, z=0}
-            end
-            function entity.get_velocity(id)
-                return entity._velocities[id] or {x=0, y=0, z=0}
-            end
-            function entity.get_rotation(id)
-                return entity._rotations[id] or {x=0, y=0, z=0, w=1}
-            end
-            function entity.get_scale(id)
-                return entity._scales[id] or {x=1, y=1, z=1}
-            end
-            function entity.get_name(id)
-                return entity._names[id] or ""
-            end
-        "#,
-        )
-        .exec()?;
-
+/// One command each.
+fn writes(m: &mut Module, queue: &Arc<CommandQueue>) {
+    let q = queue.clone();
+    add(
+        m,
+        "set_position",
+        move |e: INT, x: Dynamic, y: Dynamic, z: Dynamic| -> Outcome<()> {
+            const CALL: &str = "entity::set_position";
+            q.push(ScriptCommand::SetPosition(
+                id(CALL, e)?,
+                xyz(CALL, &x, &y, &z)?,
+            ));
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(m, "set_position", move |e: INT, v: Vec3| -> Outcome<()> {
+        q.push(ScriptCommand::SetPosition(
+            id("entity::set_position", e)?,
+            v,
+        ));
         Ok(())
-    })
-}
-
-/// Refreshes the entity read API from the world, every frame.
-#[tracing::instrument(skip_all, name = "script_entity_read")]
-pub fn update_entity_read_api(lua: &Lua, world: &World) -> Result<(), LuaError> {
-    // The real table, not the global: the global is a read-only proxy so a script cannot
-    // rewrite the API (see `api_table`), and the engine's per-frame writes go behind it.
-    let entity_table = crate::api_table::raw(lua, "entity")?;
-
-    // get_position: World'den doğrudan okunan veriye dayalı closure
-    // Her frame snapshot alarak Lua table'ına yazıyoruz
-    let positions = lua.create_table()?;
-    let velocities = lua.create_table()?;
-    let rotations = lua.create_table()?;
-    let scales = lua.create_table()?;
-    let names = lua.create_table()?;
-
-    let transforms = world.query::<&gizmo_physics_core::Transform>();
-    for (entity, _) in world
-        .query::<(Entity, &gizmo_physics_core::Transform)>()
-        .iter()
-    {
-        if let Some(t) = transforms.get(entity) {
-            let pos = lua.create_table()?;
-            pos.set("x", t.position.x)?;
-            pos.set("y", t.position.y)?;
-            pos.set("z", t.position.z)?;
-            positions.set(entity.id(), pos)?;
-
-            let rot = lua.create_table()?;
-            rot.set("x", t.rotation.x)?;
-            rot.set("y", t.rotation.y)?;
-            rot.set("z", t.rotation.z)?;
-            rot.set("w", t.rotation.w)?;
-            rotations.set(entity.id(), rot)?;
-
-            let scl = lua.create_table()?;
-            scl.set("x", t.scale.x)?;
-            scl.set("y", t.scale.y)?;
-            scl.set("z", t.scale.z)?;
-            scales.set(entity.id(), scl)?;
-        }
-    }
-
-    let vels = world.query::<&gizmo_physics_rigid::components::Velocity>();
-    for (entity, _) in world
-        .query::<(Entity, &gizmo_physics_rigid::components::Velocity)>()
-        .iter()
-    {
-        if let Some(v) = vels.get(entity) {
-            let vel = lua.create_table()?;
-            vel.set("x", v.linear.x)?;
-            vel.set("y", v.linear.y)?;
-            vel.set("z", v.linear.z)?;
-            velocities.set(entity.id(), vel)?;
-        }
-    }
-
-    let entity_names = world.query::<&gizmo_core::EntityName>();
-    for (entity, _) in world.query::<(Entity, &gizmo_core::EntityName)>().iter() {
-        if let Some(n) = entity_names.get(entity) {
-            names.set(entity.id(), n.0.clone())?;
-        }
-    }
-
-    // Snapshot table'ları entity API'sine bağla
-    entity_table.raw_set("_positions", positions)?;
-    entity_table.raw_set("_velocities", velocities)?;
-    entity_table.raw_set("_rotations", rotations)?;
-    entity_table.raw_set("_scales", scales)?;
-    entity_table.raw_set("_names", names)?;
-
-    Ok(())
-}
-
-/// For the length of `run` — a frame's `on_update` calls — `entity.spawn(name, x, y, z)` and
-/// `entity.spawn_prefab(name, prefab, x, y, z)` **return the new entity's id**.
-///
-/// They used to return nothing: the spawn was a queued command, so a script that made something
-/// could not name it afterwards — not to move it, colour it or destroy it — short of finding it
-/// by name on a later frame. Here the id is reserved from `world`'s allocator (which takes
-/// `&World`) and travels in the command, so `local id = entity.spawn(...)` followed by
-/// `entity.set_position(id, ...)` works in the same frame: the queue applies them in order.
-///
-/// Outside the window (a script's top level runs at load, with no world) the plain functions are
-/// back and return `nil`.
-pub(crate) fn with_spawn_ids<R>(
-    lua: &Lua,
-    world: &World,
-    command_queue: &Arc<CommandQueue>,
-    run: impl FnOnce() -> Result<R, LuaError>,
-) -> Result<R, LuaError> {
-    let table = crate::api_table::raw(lua, "entity")?;
-    let plain_spawn: LuaValue = table.raw_get("spawn")?;
-    let plain_prefab: LuaValue = table.raw_get("spawn_prefab")?;
-    let out = lua.scope(|scope| {
-        let cq = command_queue.clone();
-        let spawn = scope.create_function(move |_, (name, x, y, z): (String, f32, f32, f32)| {
-            reserve(world, &cq, name, Vec3::new(x, y, z), None)
-        })?;
-        let cq = command_queue.clone();
-        let spawn_prefab = scope.create_function(
-            move |_, (name, prefab, x, y, z): (String, String, f32, f32, f32)| {
-                reserve(world, &cq, name, Vec3::new(x, y, z), Some(prefab))
-            },
-        )?;
-        table.raw_set("spawn", spawn)?;
-        table.raw_set("spawn_prefab", spawn_prefab)?;
-        run()
     });
-    table.raw_set("spawn", plain_spawn)?;
-    table.raw_set("spawn_prefab", plain_prefab)?;
-    out
+    let q = queue.clone();
+    add(
+        m,
+        "set_rotation",
+        move |e: INT, x: Dynamic, y: Dynamic, z: Dynamic, w: Dynamic| -> Outcome<()> {
+            const CALL: &str = "entity::set_rotation";
+            let quat = Quat::from_xyzw(
+                num(CALL, &x)?,
+                num(CALL, &y)?,
+                num(CALL, &z)?,
+                num(CALL, &w)?,
+            );
+            q.push(ScriptCommand::SetRotation(id(CALL, e)?, quat));
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(m, "set_rotation", move |e: INT, r: Quat| -> Outcome<()> {
+        q.push(ScriptCommand::SetRotation(
+            id("entity::set_rotation", e)?,
+            r,
+        ));
+        Ok(())
+    });
+    let q = queue.clone();
+    add(
+        m,
+        "set_scale",
+        move |e: INT, x: Dynamic, y: Dynamic, z: Dynamic| -> Outcome<()> {
+            const CALL: &str = "entity::set_scale";
+            q.push(ScriptCommand::SetScale(
+                id(CALL, e)?,
+                xyz(CALL, &x, &y, &z)?,
+            ));
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(m, "set_scale", move |e: INT, v: Vec3| -> Outcome<()> {
+        q.push(ScriptCommand::SetScale(id("entity::set_scale", e)?, v));
+        Ok(())
+    });
+    let q = queue.clone();
+    add(
+        m,
+        "set_velocity",
+        move |e: INT, x: Dynamic, y: Dynamic, z: Dynamic| -> Outcome<()> {
+            const CALL: &str = "entity::set_velocity";
+            q.push(ScriptCommand::SetVelocity(
+                id(CALL, e)?,
+                xyz(CALL, &x, &y, &z)?,
+            ));
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(m, "set_velocity", move |e: INT, v: Vec3| -> Outcome<()> {
+        q.push(ScriptCommand::SetVelocity(
+            id("entity::set_velocity", e)?,
+            v,
+        ));
+        Ok(())
+    });
+    let q = queue.clone();
+    add(
+        m,
+        "set_angular_velocity",
+        move |e: INT, x: Dynamic, y: Dynamic, z: Dynamic| -> Outcome<()> {
+            const CALL: &str = "entity::set_angular_velocity";
+            q.push(ScriptCommand::SetAngularVelocity(
+                id(CALL, e)?,
+                xyz(CALL, &x, &y, &z)?,
+            ));
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(
+        m,
+        "set_angular_velocity",
+        move |e: INT, v: Vec3| -> Outcome<()> {
+            q.push(ScriptCommand::SetAngularVelocity(
+                id("entity::set_angular_velocity", e)?,
+                v,
+            ));
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(m, "set_mesh", move |e: INT, key: &str| -> Outcome<()> {
+        q.push(ScriptCommand::SetMesh(
+            id("entity::set_mesh", e)?,
+            key.to_string(),
+        ));
+        Ok(())
+    });
+    // The colour is the host's to apply — materials are the renderer's — so it comes back from
+    // `flush_commands`. Alpha is optional: opaque unless named.
+    let q = queue.clone();
+    add(
+        m,
+        "set_color",
+        move |e: INT, r: Dynamic, g: Dynamic, b: Dynamic| -> Outcome<()> {
+            const CALL: &str = "entity::set_color";
+            let rgba = Vec4::new(num(CALL, &r)?, num(CALL, &g)?, num(CALL, &b)?, 1.0);
+            q.push(ScriptCommand::SetColor(id(CALL, e)?, rgba));
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(
+        m,
+        "set_color",
+        move |e: INT, r: Dynamic, g: Dynamic, b: Dynamic, a: Dynamic| -> Outcome<()> {
+            const CALL: &str = "entity::set_color";
+            let rgba = Vec4::new(
+                num(CALL, &r)?,
+                num(CALL, &g)?,
+                num(CALL, &b)?,
+                num(CALL, &a)?,
+            );
+            q.push(ScriptCommand::SetColor(id(CALL, e)?, rgba));
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(m, "destroy", move |e: INT| -> Outcome<()> {
+        q.push(ScriptCommand::DestroyEntity(id("entity::destroy", e)?));
+        Ok(())
+    });
+    let q = queue.clone();
+    add(m, "set_name", move |e: INT, name: &str| -> Outcome<()> {
+        q.push(ScriptCommand::SetEntityName(
+            id("entity::set_name", e)?,
+            name.to_string(),
+        ));
+        Ok(())
+    });
 }
 
-/// Reserves an entity and queues its spawn; the id is what the Lua call returns.
+/// The id comes back at once.
+fn spawns(m: &mut Module, queue: &Arc<CommandQueue>) {
+    let q = queue.clone();
+    add(
+        m,
+        "create",
+        move |name: &str, x: Dynamic, y: Dynamic, z: Dynamic| -> Outcome<INT> {
+            const CALL: &str = "entity::create";
+            reserve(CALL, &q, name, xyz(CALL, &x, &y, &z)?, None)
+        },
+    );
+    let q = queue.clone();
+    add(m, "create", move |name: &str, at: Vec3| -> Outcome<INT> {
+        reserve("entity::create", &q, name, at, None)
+    });
+    let q = queue.clone();
+    add(
+        m,
+        "create_prefab",
+        move |name: &str, prefab: &str, x: Dynamic, y: Dynamic, z: Dynamic| -> Outcome<INT> {
+            const CALL: &str = "entity::create_prefab";
+            reserve(CALL, &q, name, xyz(CALL, &x, &y, &z)?, Some(prefab))
+        },
+    );
+    let q = queue.clone();
+    add(
+        m,
+        "create_prefab",
+        move |name: &str, prefab: &str, at: Vec3| -> Outcome<INT> {
+            reserve("entity::create_prefab", &q, name, at, Some(prefab))
+        },
+    );
+}
+
+/// The world as it stands.
+///
+/// An entity without the component — or no entity behind the id at all — reads as the
+/// component's rest value: the origin, no motion, no turn, unit scale, no name. A script asking
+/// about something it just destroyed gets a quiet answer rather than a failed frame;
+/// `entity::exists` is there for the script that needs to tell.
+fn reads(m: &mut Module) {
+    add(m, "get_position", |e: INT| -> Outcome<Vec3> {
+        const CALL: &str = "entity::get_position";
+        let e = id(CALL, e)?;
+        world(CALL, |w| transform(w, e).map_or(Vec3::ZERO, |t| t.position))
+    });
+    add(m, "get_rotation", |e: INT| -> Outcome<Quat> {
+        const CALL: &str = "entity::get_rotation";
+        let e = id(CALL, e)?;
+        world(CALL, |w| {
+            transform(w, e).map_or(Quat::IDENTITY, |t| t.rotation)
+        })
+    });
+    add(m, "get_scale", |e: INT| -> Outcome<Vec3> {
+        const CALL: &str = "entity::get_scale";
+        let e = id(CALL, e)?;
+        world(CALL, |w| transform(w, e).map_or(Vec3::ONE, |t| t.scale))
+    });
+    add(m, "get_velocity", |e: INT| -> Outcome<Vec3> {
+        const CALL: &str = "entity::get_velocity";
+        let e = id(CALL, e)?;
+        world(CALL, |w| {
+            w.entity(e)
+                .and_then(|e| {
+                    w.query::<&gizmo_physics_rigid::components::Velocity>()
+                        .get(e)
+                        .map(|v| v.linear)
+                })
+                .unwrap_or(Vec3::ZERO)
+        })
+    });
+    add(m, "get_name", |e: INT| -> Outcome<String> {
+        const CALL: &str = "entity::get_name";
+        let e = id(CALL, e)?;
+        world(CALL, |w| {
+            w.entity(e)
+                .and_then(|e| {
+                    w.query::<&gizmo_core::EntityName>()
+                        .get(e)
+                        .map(|n| n.0.clone())
+                })
+                .unwrap_or_default()
+        })
+    });
+    add(m, "exists", |e: INT| -> Outcome<bool> {
+        const CALL: &str = "entity::exists";
+        let e = id(CALL, e)?;
+        world(CALL, |w| w.entity(e).is_some())
+    });
+}
+
+/// Three numbers as a position, a scale or a velocity.
+pub(crate) fn xyz(call: &str, x: &Dynamic, y: &Dynamic, z: &Dynamic) -> Outcome<Vec3> {
+    Ok(Vec3::new(num(call, x)?, num(call, y)?, num(call, z)?))
+}
+
+fn transform(world: &World, id: u32) -> Option<gizmo_physics_core::Transform> {
+    let entity = world.entity(id)?;
+    world
+        .query::<&gizmo_physics_core::Transform>()
+        .get(entity)
+        .copied()
+}
+
+/// Reserves an entity and queues its spawn; the id is what the call returns.
+///
+/// The id is reserved from the world's allocator and travels in the command, so
+/// `let id = entity::create(..)` followed by `entity::set_position(id, ..)` works in the same
+/// frame: the queue applies them in order.
 fn reserve(
-    world: &World,
-    command_queue: &CommandQueue,
-    name: String,
+    call: &str,
+    queue: &CommandQueue,
+    name: &str,
     position: Vec3,
-    prefab: Option<String>,
-) -> Result<u32, LuaError> {
+    prefab: Option<&str>,
+) -> Outcome<INT> {
     // Checked before reserving: the queue drops a non-finite command, and an id reserved for a
     // command that never arrives would count as alive with nothing behind it.
     if !position.is_finite() {
-        return Err(LuaError::RuntimeError(format!(
-            "entity.spawn('{name}'): the position is not finite"
-        )));
+        return Err(format!("{call}('{name}'): the position is not finite").into());
     }
-    let Some(entities) = world.get_resource::<gizmo_core::entity::allocator::Entities>() else {
-        return Err(LuaError::RuntimeError(
-            "entity.spawn: the world has no entity allocator".into(),
-        ));
-    };
-    let entity = entities.reserve_entity();
-    drop(entities);
-    command_queue.push(ScriptCommand::SpawnReserved {
+    let entity = world(call, |w| {
+        w.get_resource::<gizmo_core::entity::allocator::Entities>()
+            .map(|entities| entities.reserve_entity())
+    })?
+    .ok_or_else(|| format!("{call}: the world has no entity allocator"))?;
+    queue.push(ScriptCommand::SpawnReserved {
         entity,
-        name,
+        name: name.to_string(),
         position,
-        prefab,
+        prefab: prefab.map(str::to_string),
     });
-    Ok(entity.id())
+    Ok(INT::from(entity.id()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::commands::ScriptCommand;
+    use crate::testing::{run, run_err, run_reading};
+    use gizmo_core::World;
+    use gizmo_math::{Quat, Vec3, Vec4};
     use gizmo_physics_core::Transform;
-    use mlua::Lua;
 
-    /// The write side: set_position/scale/velocity/angular_velocity and set_rotation must
-    /// convert their arguments into the right ScriptCommands (Vec3/Quat) and queue them.
+    /// Each write becomes its command, integer and decimal arguments alike.
     #[test]
     fn write_calls_push_expected_commands() {
-        let lua = Lua::new();
-        let cq = Arc::new(CommandQueue::new());
-        register_entity_api(&lua, cq.clone()).unwrap();
-
-        lua.load(
+        let world = World::new();
+        let commands = run(
+            &world,
             r#"
-            entity.set_position(1, 1.0, 2.0, 3.0)
-            entity.set_scale(1, 2.0, 2.0, 2.0)
-            entity.set_velocity(1, -5.0, 0.0, 0.0)
-            entity.set_angular_velocity(1, 0.0, 1.5, 0.0)
-            entity.set_rotation(1, 0.0, 0.0, 0.0, 1.0)
+            entity::set_position(1, 1.0, 2, 3.0);
+            entity::set_scale(1, vec3(2, 2, 2));
+            entity::set_velocity(1, -5, 0, 0);
+            entity::set_angular_velocity(1, 0, 1.5, 0);
+            entity::set_rotation(1, 0, 0, 0, 1);
+            entity::set_color(1, 1, 0.5, 0);
+            entity::set_color(1, 1, 0.5, 0, 0.25);
+            entity::set_mesh(1, "sphere");
+            entity::set_name(9, "renamed");
+            entity::destroy(9);
             "#,
-        )
-        .exec()
-        .unwrap();
-
-        let cmds = cq.drain();
-        assert_eq!(cmds.len(), 5);
-        assert!(
-            matches!(cmds[0], ScriptCommand::SetPosition(1, p) if p == Vec3::new(1.0, 2.0, 3.0))
-        );
-        assert!(matches!(cmds[1], ScriptCommand::SetScale(1, s) if s == Vec3::new(2.0, 2.0, 2.0)));
-        assert!(
-            matches!(cmds[2], ScriptCommand::SetVelocity(1, v) if v == Vec3::new(-5.0, 0.0, 0.0))
         );
         assert!(
-            matches!(cmds[3], ScriptCommand::SetAngularVelocity(1, v) if v == Vec3::new(0.0, 1.5, 0.0))
+            matches!(commands[0], ScriptCommand::SetPosition(1, p) if p == Vec3::new(1.0, 2.0, 3.0))
         );
-        match cmds[4] {
-            ScriptCommand::SetRotation(id, q) => {
-                assert_eq!(id, 1);
-                // Kimlik kuaterniyonu: (0,0,0,1)
-                assert!((q.w - 1.0).abs() < 1e-6 && q.x.abs() < 1e-6);
-            }
-            ref other => panic!("beklenen SetRotation, gelen {other:?}"),
-        }
+        assert!(matches!(commands[1], ScriptCommand::SetScale(1, s) if s == Vec3::splat(2.0)));
+        assert!(
+            matches!(commands[2], ScriptCommand::SetVelocity(1, v) if v == Vec3::new(-5.0, 0.0, 0.0))
+        );
+        assert!(
+            matches!(commands[3], ScriptCommand::SetAngularVelocity(1, v) if v == Vec3::new(0.0, 1.5, 0.0))
+        );
+        assert!(matches!(commands[4], ScriptCommand::SetRotation(1, q) if q == Quat::IDENTITY));
+        assert!(
+            matches!(commands[5], ScriptCommand::SetColor(1, c) if c == Vec4::new(1.0, 0.5, 0.0, 1.0)),
+            "alpha is opaque unless named"
+        );
+        assert!(
+            matches!(commands[6], ScriptCommand::SetColor(1, c) if c == Vec4::new(1.0, 0.5, 0.0, 0.25))
+        );
+        assert!(matches!(&commands[7], ScriptCommand::SetMesh(1, k) if k == "sphere"));
+        assert!(matches!(&commands[8], ScriptCommand::SetEntityName(9, n) if n == "renamed"));
+        assert!(matches!(commands[9], ScriptCommand::DestroyEntity(9)));
+        assert_eq!(commands.len(), 10);
     }
 
-    /// Lifecycle: spawn / spawn_prefab / destroy / set_name must turn into the right
-    /// commands.
+    /// A negative id is refused by name rather than wrapped into some other entity's.
     #[test]
-    fn lifecycle_calls_push_expected_commands() {
-        let lua = Lua::new();
-        let cq = Arc::new(CommandQueue::new());
-        register_entity_api(&lua, cq.clone()).unwrap();
-
-        lua.load(
-            r#"
-            entity.spawn("hero", 4.0, 5.0, 6.0)
-            entity.spawn_prefab("crate", "wooden_box", 0.0, 0.0, 0.0)
-            entity.set_name(9, "renamed")
-            entity.destroy(9)
-            "#,
-        )
-        .exec()
-        .unwrap();
-
-        let cmds = cq.drain();
-        assert_eq!(cmds.len(), 4);
-        match &cmds[0] {
-            ScriptCommand::SpawnEntity { name, position } => {
-                assert_eq!(name, "hero");
-                assert_eq!(*position, Vec3::new(4.0, 5.0, 6.0));
-            }
-            other => panic!("beklenen SpawnEntity, gelen {other:?}"),
-        }
-        match &cmds[1] {
-            ScriptCommand::SpawnPrefab {
-                name,
-                prefab_type,
-                position,
-            } => {
-                assert_eq!(name, "crate");
-                assert_eq!(prefab_type, "wooden_box");
-                assert_eq!(*position, Vec3::ZERO);
-            }
-            other => panic!("beklenen SpawnPrefab, gelen {other:?}"),
-        }
-        match &cmds[2] {
-            ScriptCommand::SetEntityName(id, name) => {
-                assert_eq!(*id, 9);
-                assert_eq!(name, "renamed");
-            }
-            other => panic!("beklenen SetEntityName, gelen {other:?}"),
-        }
-        assert!(matches!(cmds[3], ScriptCommand::DestroyEntity(9)));
+    fn a_negative_id_is_an_error() {
+        let err = run_err(&World::new(), "entity::destroy(-1);");
+        assert!(
+            err.contains("entity::destroy") && err.contains("-1"),
+            "{err}"
+        );
     }
 
-    /// The read side: update_entity_read_api snapshots the World, and get_position must return
-    /// the real value for a known entity.
+    /// The reads are the world as it stands.
     #[test]
-    fn read_api_reflects_world_transform() {
-        let lua = Lua::new();
-        let cq = Arc::new(CommandQueue::new());
-        register_entity_api(&lua, cq).unwrap();
-
+    fn the_reads_see_the_world() {
         let mut world = World::new();
         let e = world.spawn();
-        world.add_component(e, Transform::new(Vec3::new(7.0, 8.0, 9.0)));
-        let id = e.id();
-
-        update_entity_read_api(&lua, &world).unwrap();
-
-        lua.load(format!(
-            r#"
-            local p = entity.get_position({id})
-            assert(math.abs(p.x - 7.0) < 1e-5, "x")
-            assert(math.abs(p.y - 8.0) < 1e-5, "y")
-            assert(math.abs(p.z - 9.0) < 1e-5, "z")
-            "#
-        ))
-        .exec()
-        .unwrap();
+        world.add_component(
+            e,
+            Transform::new(Vec3::new(7.0, 8.0, 9.0)).with_scale(Vec3::new(1.0, 2.0, 3.0)),
+        );
+        world.add_component(e, gizmo_core::EntityName::new("kapi"));
+        let read = |expr: &str| run_reading(&world, &expr.replace("ID", &e.id().to_string()));
+        assert_eq!(read("entity::get_position(ID).y"), "8.0");
+        assert_eq!(read("entity::get_scale(ID).z"), "3.0");
+        assert_eq!(read("entity::get_rotation(ID).w"), "1.0");
+        assert_eq!(read("entity::get_name(ID)"), "kapi");
+        assert_eq!(read("entity::exists(ID)"), "true");
     }
 
-    /// For an unknown entity the getters must return safe defaults: zero position and velocity,
-    /// identity rotation (w=1), unit scale (1,1,1) and an empty name.
+    /// An id with nothing behind it reads as the components' rest values.
     #[test]
-    fn read_api_returns_safe_defaults_for_unknown_id() {
-        let lua = Lua::new();
-        let cq = Arc::new(CommandQueue::new());
-        register_entity_api(&lua, cq).unwrap();
-
-        // Boş dünya → snapshot tabloları boş.
+    fn an_unknown_id_reads_as_rest_values() {
         let world = World::new();
-        update_entity_read_api(&lua, &world).unwrap();
+        let read = |expr: &str| run_reading(&world, expr);
+        assert_eq!(read("entity::get_position(999)"), "(0.0, 0.0, 0.0)");
+        assert_eq!(read("entity::get_velocity(999)"), "(0.0, 0.0, 0.0)");
+        assert_eq!(read("entity::get_scale(999)"), "(1.0, 1.0, 1.0)");
+        assert_eq!(read("entity::get_rotation(999).w"), "1.0");
+        assert_eq!(read("entity::get_name(999)"), "");
+        assert_eq!(read("entity::exists(999)"), "false");
+    }
 
-        lua.load(
-            r#"
-            local p = entity.get_position(999)
-            assert(p.x == 0 and p.y == 0 and p.z == 0, "pozisyon varsayılanı sıfır")
-            local v = entity.get_velocity(999)
-            assert(v.x == 0 and v.y == 0 and v.z == 0, "hız varsayılanı sıfır")
-            local r = entity.get_rotation(999)
-            assert(r.x == 0 and r.y == 0 and r.z == 0 and r.w == 1, "rotasyon varsayılanı kimlik")
-            local s = entity.get_scale(999)
-            assert(s.x == 1 and s.y == 1 and s.z == 1, "ölçek varsayılanı birim")
-            assert(entity.get_name(999) == "", "isim varsayılanı boş string")
-            "#,
-        )
-        .exec()
-        .unwrap();
+    /// At a script's top level there is no world to read, and the error says where to call from.
+    #[test]
+    fn a_read_at_load_names_the_hook_to_call_it_from() {
+        let mut engine = crate::ScriptEngine::new();
+        let err = engine
+            .load_script_source("top.rhai", "let p = entity::get_position(1);".into())
+            .unwrap_err();
+        assert!(
+            err.contains("entity::get_position") && err.contains("on_update"),
+            "{err}"
+        );
     }
 }

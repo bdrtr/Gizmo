@@ -14,9 +14,7 @@ pub mod menu;
 pub mod misc;
 /// The rigid-body and collider rows.
 pub mod physics;
-/// The SCRIPT section's property rows. Native-only: `gizmo-scripting` is a
-/// `cfg(not(target_arch = "wasm32"))` dependency of this crate.
-#[cfg(not(target_arch = "wasm32"))]
+/// The SCRIPT section's property rows.
 pub mod script;
 /// The transform rows, and the Euler↔quaternion conversion behind them.
 pub mod transform;

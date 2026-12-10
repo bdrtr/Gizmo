@@ -1,9 +1,9 @@
-//! # Yılan — kuralları Lua'da yazılmış bir oyun
+//! # Yılan — kuralları Rhai'de yazılmış bir oyun
 //!
 //! 16 × 16 bir tahta, bir yılan, bir yem; yedikçe uzar, kendine ya da kenara çarparsa biter.
-//! Motorun yirmi beşinci oyunu ve kuralları baştan sona **Lua**'da olan ilki
-//! (`demo/assets/scripts/yilan.lua`, ikiliye `include_str!` ile gömülü). Rust tarafı yalnız
-//! tahtayı, kamerayı ve HUD'u kuruyor; her kare facade'in oyun döngüsünü (`PlayLoop::step`,
+//! Motorun yirmi beşinci oyunu ve kuralları baştan sona bir betikte olan ilki (önce Lua'daydı,
+//! şimdi Rhai'de: `demo/assets/scripts/yilan.rhai`, ikiliye `include_str!` ile gömülü). Rust
+//! tarafı yalnız tahtayı, kamerayı ve HUD'u kuruyor; her kare facade'in oyun döngüsünü (`PlayLoop::step`,
 //! editörün ▶'u ve dışa aktarılan oyunun da çalıştırdığı adım) çağırıyor ve skoru betikten okuyor.
 //!
 //! | girdi | iş |
@@ -16,12 +16,12 @@
 //!
 //! ## Motorda bulunan eksikler (bu oyunu yazarken)
 //!
-//! - **`entity.spawn` hiçbir şey döndürmüyordu.** Bir betik yarattığı şeyi sonra adıyla bile
+//! - **`entity::create` (o zamanki adıyla `entity.spawn`) hiçbir şey döndürmüyordu.** Bir betik yarattığı şeyi sonra adıyla bile
 //!   anamıyordu — yılanın parçalarını taşıyamaz, kuyruğunu silemezdi. **Düzeltildi:**
-//!   `on_update` sırasında `spawn` ve `spawn_prefab` yeni varlığın kimliğini döndürüyor; aynı
+//!   `create` ve `create_prefab` yeni varlığın kimliğini hemen döndürüyor; aynı
 //!   karede o kimliğe verilen komutlar ona ulaşıyor.
-//! - **Betikten görünen bir şey yaratılamıyordu.** `spawn` yalnız bir `Transform` veriyordu, mesh
-//!   ya da renk verecek bir çağrı yoktu. **Düzeltildi:** `entity.set_mesh`, `entity.set_color`.
+//! - **Betikten görünen bir şey yaratılamıyordu.** `create` yalnız bir `Transform` veriyordu, mesh
+//!   ya da renk verecek bir çağrı yoktu. **Düzeltildi:** `entity::set_mesh`, `entity::set_color`.
 //! - **Oyun betiğin değerini okuyamıyordu, ona değer veremiyordu** — skor HUD'a yazılamazdı.
 //!   **Düzeltildi:** `ScriptEngine::get_global` / `set_global`.
 //! - **Betik yalnız bir dosyadan yüklenebiliyordu.** **Düzeltildi:** `load_script_source`.
@@ -34,15 +34,15 @@ use gizmo::scripting::{ScriptEngine, ScriptValue};
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
 use gizmo::systems::{PlayLoop, PlayReport};
 
-const SCRIPT: &str = include_str!("../../assets/scripts/yilan.lua");
-const NAME: &str = "yilan.lua";
+const SCRIPT: &str = include_str!("../../assets/scripts/yilan.rhai");
+const NAME: &str = "yilan.rhai";
 const N: f32 = 16.0;
 
 fn engine(auto: bool) -> ScriptEngine {
-    let mut engine = ScriptEngine::new().expect("Lua başlatılamadı");
+    let mut engine = ScriptEngine::new();
     engine
         .load_script_source(NAME, SCRIPT.to_string())
-        .expect("yilan.lua yüklenemedi");
+        .expect("yilan.rhai yüklenemedi");
     if auto {
         engine
             .set_global(NAME, "OTO", ScriptValue::Bool(true))
@@ -63,8 +63,8 @@ fn report(r: PlayReport<'_>) {
 
 fn global(world: &mut World, name: &str) -> Option<ScriptValue> {
     world
-        .get_resource_mut::<ScriptEngine>()
-        .and_then(|mut e| e.get_global(NAME, name))
+        .get_resource::<ScriptEngine>()
+        .and_then(|e| e.get_global(NAME, name))
 }
 
 /// Tahtadaki yılan parçaları: adı `yilan` olan, mesh'i ve rengi olan varlıklar.

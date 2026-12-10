@@ -90,11 +90,11 @@ fn print_report(report: PlayReport<'_>) {
         }
         PlayReport::ScriptRecovered { path } => println!("✅ Script yeniden yüklendi: {path}"),
         PlayReport::ScriptLog { level, message } => match level {
-            "error" | "warn" => eprintln!("[Lua] {message}"),
-            _ => println!("[Lua] {message}"),
+            "error" | "warn" => eprintln!("[Script] {message}"),
+            _ => println!("[Script] {message}"),
         },
         PlayReport::Unanswered { call } => {
-            eprintln!("⚠ [Lua] `{call}` yok sayıldı: bu çalışma zamanında karşılığı yok.")
+            eprintln!("⚠ [Script] `{call}` yok sayıldı: bu çalışma zamanında karşılığı yok.")
         }
     }
 }
@@ -131,12 +131,7 @@ fn setup(world: &mut World, _renderer: &mut Renderer) -> RuntimeState {
         gizmo::renderer::components::Mesh,
     >::default());
 
-    match gizmo::scripting::ScriptEngine::new() {
-        Ok(engine) => world.insert_resource(engine),
-        // A game whose scripts cannot run is still a game that should draw its scene, so this is
-        // reported and survived rather than fatal.
-        Err(e) => eprintln!("❌ Script motoru başlatılamadı: {e}. Script'ler çalışmayacak."),
-    }
+    world.insert_resource(gizmo::scripting::ScriptEngine::new());
 
     RuntimeState {
         play: PlayLoop::new(),

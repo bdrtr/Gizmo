@@ -120,9 +120,10 @@ fn add_requested_component(
                     world.add_component(ent, gizmo::prelude::Material::new(tex));
                 }
             }
-            "Script" => {
-                world.add_component(ent, gizmo::scripting::Script::new("scripts/new_script.lua"))
-            }
+            "Script" => world.add_component(
+                ent,
+                gizmo::scripting::Script::new("scripts/new_script.rhai"),
+            ),
             "ParticleEmitter" => {
                 world.add_component(ent, gizmo::renderer::components::ParticleEmitter::new())
             }

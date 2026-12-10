@@ -176,8 +176,8 @@ impl AnimationPlayer {
     /// match wins — a glTF file with duplicate clip names can only ever reach the first one.
     ///
     /// Returns `false` and changes nothing when no clip carries that name. That is almost
-    /// always a typo, and callers routinely discard the result (the Lua `PlayAnimation`
-    /// command does), so the failure is logged at `warn!` rather than vanishing into an
+    /// always a typo, and callers routinely discard the result (a script's
+    /// `animation::play` does), so the failure is logged at `warn!` rather than vanishing into an
     /// ignored return value and a character that simply never animates.
     ///
     /// Re-selecting the clip that is already active returns `true` but is a **no-op**: the

@@ -173,7 +173,7 @@ impl FighterInputBuffer {
     /// step whose edge fell outside the buffer's window — a button already held when recording
     /// began — which is a motion this buffer never saw the start of.
     ///
-    /// The Lua `fighter.check_combo` in `gizmo-scripting` implements the same rule over the
+    /// The script call `fighter::check_combo` in `gizmo-scripting` implements the same rule over the
     /// mirrored buffer, and a cross-check test there drives both against the same scenarios.
     pub fn check_combo_strict(&self, sequence: &[&str], max_gap: usize) -> bool {
         if sequence.is_empty() || self.frames.is_empty() {

@@ -19,7 +19,7 @@ fn should_autostart(source: &AudioSource) -> bool {
 /// and its right vector (for the two ears).
 ///
 /// Pulled out of [`audio_spatial_system`] so that the script command path can ask the same
-/// question — a `audio.play_3d` from Lua has to place its sound against the same listener the
+/// question — an `audio::play_3d` from a script has to place its sound against the same listener the
 /// spatial system will update it against, or the sound jumps on its second frame.
 #[derive(Debug, Clone, Copy)]
 pub struct Listener {

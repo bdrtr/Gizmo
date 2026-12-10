@@ -220,7 +220,7 @@ pub struct HitEvent {
     /// region's [`Hurtbox::damage_multiplier`].
     ///
     /// The move's number rather than [`Hitbox::damage`] because the move is what a game (or a
-    /// Lua script, through `fighter.set_move`) actually sets per attack, while a box's own
+    /// script, through `fighter::set_move`) actually sets per attack, while a box's own
     /// `damage` is for a hitbox with no fighter behind it — a trap, a projectile — which this
     /// system does not touch.
     pub damage: f32,

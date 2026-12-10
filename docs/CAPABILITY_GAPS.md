@@ -3337,6 +3337,11 @@ whose logic is a script. Four gaps, all closed:
 ~~Left: `on_entity_update` ran without the world, so `spawn` there returned `nil`~~ — closed the
 same night: `update_entity_in` gives it the world, and the play loop calls that.
 
+*(2026-12-10: the rules are `demo/assets/scripts/yilan.rhai` now — scripting moved from Lua to
+Rhai, which builds for the browser and Android. `entity.spawn` is `entity::create`, since Rhai
+reserves `spawn`; `update_entity` takes the world, and `update_entity_in` is gone. `yilan --test`
+still scores 17 with 20 segments.)*
+
 ### C16t. The twenty-fourth game: a landscape (2026-11-04, `golf`)
 
 `demo/src/bin/golf.rs` is three holes of golf on a generated hilly course: aim with the mouse,

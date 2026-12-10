@@ -21,7 +21,16 @@ gizmo-physics-core = { path = "../gizmo-physics-core" , version = "0.12.0" }
 gizmo-physics-rigid = { path = "../gizmo-physics-rigid" , version = "0.12.0" }
 gizmo-ai = { path = "../gizmo-ai" , version = "0.12.0" }
 serde = { version = "1.0.228", features = ["derive"] }
-mlua = { version = "0.12", features = ["lua54", "vendored", "send"] }
+# Rhai, pure Rust: it builds for every target the engine has — the browser and Android included,
+# which C Lua (mlua) never could. `sync` makes the engine, its scripts and their values
+# `Send + Sync`, so `ScriptEngine` is a `World` resource without a hand-written `unsafe impl`.
+# Not the default features: those seed `ahash` from the OS at run time (`getrandom`, which needs a
+# JavaScript shim in the browser); the compile-time seed Rhai always enables is enough for a
+# function table.
+rhai = { version = "1.27", default-features = false, features = ["std", "sync"] }
+# What a script's call into the engine can reach while it runs: the world the hook was given.
+# See `call.rs`.
+scoped-tls = "1.0.1"
 tracing = "0.1.44"
 gizmo-animation = { path = "../gizmo-animation", version = "0.12.0", default-features = false }
 

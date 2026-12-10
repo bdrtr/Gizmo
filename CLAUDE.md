@@ -181,9 +181,16 @@ cargo clippy --target wasm32-unknown-unknown -p demo-web \
   -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
 
 # `gizmo-editor` is linted for wasm too (added 2026-08-16) even though the browser build does not
-# ship an editor: the crate declares wasm intent (target-gated `gizmo-scripting`, `web-time`,
-# cfg'd items), nothing ever compiled that arm, and it had stopped building for wasm entirely.
+# ship an editor: the crate declares wasm intent (target-gated `rfd`, `web-time`, cfg'd items),
+# nothing ever compiled that arm, and it had stopped building for wasm entirely.
 cargo clippy --target wasm32-unknown-unknown -p gizmo-editor \
+  -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
+
+# Scripting builds for the browser since it is Rhai (2026-12-10): the crate, and the facade with it.
+cargo clippy --target wasm32-unknown-unknown -p gizmo-scripting \
+  -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
+cargo clippy --target wasm32-unknown-unknown -p gizmo-engine \
+  --no-default-features --features render,physics,scene,scripting \
   -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
 ```
 
@@ -242,7 +249,7 @@ gizmo-window: standalone, no in-workspace dependencies.
 - **`gizmo-physics-{core,rigid,dynamics,soft}`** — render-agnostic, embeddable physics. BVH/SAP broadphase (Rayon), GJK/EPA narrowphase, TGS-Soft sequential-impulse solver, soft-body FEM/cloth/rope, fracture, joints, vehicle/character dynamics, CCD.
 - **`gizmo-renderer`** — WGPU deferred PBR: CSM shadows, SSAO/SSGI, bloom, volumetric, TAA. Reduced forward-only pipeline on WASM and Android (`gizmo_forward_only`: 4 bind groups, one sun cascade, no G-buffer — so no AO/GI/TAA, and decals are projected in the lit shader; STATUS has the list).
 - **`gizmo-app`** — plugin-driven app loop + phase executor. Windowed loop uses winit 0.30 `ApplicationHandler` (`crates/gizmo-app/src/windowed/`).
-- **`gizmo`** (facade, crate `gizmo-engine`) — `gizmo::prelude::*`, the high-level `SimpleApp`/`App<S>` API. Feature flags gate every subsystem (`render`, `audio`, `physics`, `physics-soft`, `editor`, `scene`, `scripting`, `network`, `egui`, `analysis`, …); `headless` = physics + net, no window/render. Networking and Lua scripting are **native-only** (not on WASM). **Audio is not** — this line said it was until 2026-08-20: `gizmo-audio` carries a `cfg(target_arch = "wasm32")` dependency block and wasm-specific `Send`/`Sync` impls, `demo-web` enables the `audio` feature, and its left-click beep plays through the engine's own `AudioManager` (CI's `wasm` job names audio in the web feature subset it builds).
+- **`gizmo`** (facade, crate `gizmo-engine`) — `gizmo::prelude::*`, the high-level `SimpleApp`/`App<S>` API. Feature flags gate every subsystem (`render`, `audio`, `physics`, `physics-soft`, `editor`, `scene`, `scripting`, `network`, `egui`, `analysis`, …); `headless` = physics + net, no window/render. Networking is **native-only** (not on WASM); scripting is Rhai, pure Rust, and builds for WASM and Android too. **Audio is not** — this line said it was until 2026-08-20: `gizmo-audio` carries a `cfg(target_arch = "wasm32")` dependency block and wasm-specific `Send`/`Sync` impls, `demo-web` enables the `audio` feature, and its left-click beep plays through the engine's own `AudioManager` (CI's `wasm` job names audio in the web feature subset it builds).
 
 ## Determinism contract (important)
 
