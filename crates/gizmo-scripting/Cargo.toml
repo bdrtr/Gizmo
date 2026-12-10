@@ -15,11 +15,11 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-gizmo-core = { path = "../gizmo-core" , version = "0.12.0" }
-gizmo-math = { path = "../gizmo-math" , version = "0.12.0" }
-gizmo-physics-core = { path = "../gizmo-physics-core" , version = "0.12.0" }
-gizmo-physics-rigid = { path = "../gizmo-physics-rigid" , version = "0.12.0" }
-gizmo-ai = { path = "../gizmo-ai" , version = "0.12.0" }
+gizmo-core = { path = "../gizmo-core" , version = "0.13.0" }
+gizmo-math = { path = "../gizmo-math" , version = "0.13.0" }
+gizmo-physics-core = { path = "../gizmo-physics-core" , version = "0.13.0" }
+gizmo-physics-rigid = { path = "../gizmo-physics-rigid" , version = "0.13.0" }
+gizmo-ai = { path = "../gizmo-ai" , version = "0.13.0" }
 serde = { version = "1.0.228", features = ["derive"] }
 # Rhai, pure Rust: it builds for every target the engine has — the browser and Android included,
 # which C Lua (mlua) never could. `sync` makes the engine, its scripts and their values
@@ -32,7 +32,7 @@ rhai = { version = "1.27", default-features = false, features = ["std", "sync"] 
 # See `call.rs`.
 scoped-tls = "1.0.1"
 tracing = "0.1.44"
-gizmo-animation = { path = "../gizmo-animation", version = "0.12.0", default-features = false }
+gizmo-animation = { path = "../gizmo-animation", version = "0.13.0", default-features = false }
 
 [dev-dependencies]
 serde_json = "1"

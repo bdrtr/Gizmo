@@ -26,11 +26,11 @@ naga = { version = "30", features = ["wgsl-in", "wgsl-out"] }
 log = "0.4"
 winit = { workspace = true }
 bytemuck = { version = "1.14", features = ["derive"] }
-gizmo-math = { path = "../gizmo-math" , version = "0.12.0" }
-gizmo-core = { path = "../gizmo-core" , version = "0.12.0" }
-gizmo-animation = { path = "../gizmo-animation", version = "0.12.0", default-features = false }
+gizmo-math = { path = "../gizmo-math" , version = "0.13.0" }
+gizmo-core = { path = "../gizmo-core" , version = "0.13.0" }
+gizmo-animation = { path = "../gizmo-animation", version = "0.13.0", default-features = false }
 # The ground a game owns in memory (`HeightField`, `GroundPaint`), which `ground` draws.
-gizmo-terrain = { path = "../gizmo-terrain", version = "0.12.0" }
+gizmo-terrain = { path = "../gizmo-terrain", version = "0.13.0" }
 tobj = "4.0.3"
 image = { version = "0.25", features = ["webp", "hdr"] }
 half = "2"

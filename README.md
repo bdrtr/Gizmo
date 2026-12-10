@@ -131,10 +131,11 @@ cargo run --release -p demo --bin fluid_rigid
 > `GIZMO_ASSETS` at a directory containing it to get the real thing — see
 > [`assets/README.md`](assets/README.md).
 
-> **Upgrading?** `0.12.0` keeps the minimum Rust at **1.96**; it moves the minor because public
-> signatures changed — the ECS's `Query` above all, which now has Bevy's shape — see its
-> **Changed** and **Removed** sections in the [`CHANGELOG`](CHANGELOG.md). `0.11.0` moved the
-> minor for the same reason, at the same MSRV. `0.10.0` raised the minimum Rust to **1.96** (from 1.92) along with the
+> **Upgrading?** `0.13.0` keeps the minimum Rust at **1.96**; it moves the minor because scripting
+> changed language — scripts are [Rhai](https://rhai.rs) now, Lua is gone, and every script must be
+> rewritten — see its **Changed** and **Removed** sections in the [`CHANGELOG`](CHANGELOG.md).
+> `0.12.0` moved the minor because public signatures changed — the ECS's `Query` above all, which
+> now has Bevy's shape. `0.11.0` moved the minor for the same reason, at the same MSRV. `0.10.0` raised the minimum Rust to **1.96** (from 1.92) along with the
 > `wgpu` 30 / `egui` 0.36 graphics stack — that is why the minor moved. `0.9.1` before it is what
 > followed `0.8.0` on crates.io — `0.9.0` was documented and
 > then never published, so there is nothing to upgrade *from* at that number. It carries the

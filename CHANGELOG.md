@@ -48,10 +48,30 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-10
+
+Two things since `0.12.0`, the same day: scripting that runs everywhere the engine does, and a mesh
+drawn as many copies in one draw. The MSRV is unchanged (**1.96**). The minor moves because the
+scripting language did: read **Changed** and **Removed** before upgrading.
+
 Scripting is [Rhai](https://rhai.rs) now, and Lua is gone. `mlua` built a C Lua with a C compiler,
 so `gizmo-scripting` could not build for the browser at all and carried an `unsafe impl Sync` for
 its VM. Rhai is pure Rust: scripts run on the desktop, in the browser and on Android alike, and the
 crate forbids `unsafe`. Every script must be rewritten — there is no Lua compatibility layer.
+
+### Added
+
+- **`MeshInstances`: one entity drawn as many copies, in one draw.** On an entity with a mesh, a
+  material and a `MeshRenderer`, a list of copies (`MeshInstance`), each a transform, after the
+  entity's, and a colour, times the material's albedo. The renderer walks the entity once, uploads
+  the list into a buffer of its own only when it, the mesh, the material, the renderer or the
+  transform changed, and draws it in every pass the entity's routing reaches — depth, G-buffer,
+  forward, shadows. The list is an `Arc`: the render world shares it, never copies it. A molecule
+  viewer's 59,000-atom protein, an entity per ball and half-bond, opened in ~20 s and drew a frame
+  in 70–340 ms, all of it the renderer's work per entity; as two sets it opens in under 2 s, and a
+  frame costs the GPU's triangles. What a set gives up is on the component: it is culled as a
+  whole, its blended copies are not sorted, its copies have no motion of their own (TAA sees the
+  camera's), it draws at full detail only, and it is never a backdrop, sky or mirror.
 
 ### Changed
 
