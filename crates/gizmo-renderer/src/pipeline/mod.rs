@@ -1733,7 +1733,8 @@ pub fn rebuild_pipelines(renderer: &mut crate::Renderer) {
         cut_out: shadow_cut_out_pipelines,
     } = build_shadow_pipelines(device, &layouts);
     renderer.scene.core = core_pipelines;
-    // (built for what the scene asks now: a build off the frame for an older key is let go)
+    // (built for what the scene asks now: a build off the frame for an older key is let go, once it
+    // is done — `ForwardBuild`'s `Drop`)
     renderer.scene.forward_built = renderer.scene.forward_key();
     renderer.scene.forward_build = None;
     renderer.scene.shadow_pipeline = shadow_pipeline;

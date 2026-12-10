@@ -109,6 +109,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   position, rotation and scale now; a body moved without a mark is still caught. Release builds
   never ran the check, and nothing they simulate changed.
 
+- **The forward-only path crashed in the driver when a process ended early.** It builds its lit
+  pipelines again on a thread of its own when a scene brings a first light or shadow, and nothing
+  waited for that thread: a process that ended meanwhile crashed inside NVIDIA's driver (SIGSEGV or
+  SIGABRT), a test run after all its tests had passed. A renderer dropped now waits for the build it
+  started. Not on Android, where the process outlives its activity. The desktop's own path builds
+  nothing on a thread and never had it.
 - **A scene saves a `MeshInstances` set**, as its list of copies, each copy's transform and colour.
   `0.13.0` left it out of scene files, so a set was gone after a save and reopen, or after the
   editor's ⏹ for an entity play had destroyed; the scene-fidelity test, which holds every

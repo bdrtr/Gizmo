@@ -12,6 +12,9 @@
 //! worse. One build at a time; a key that changes again meanwhile is built when that one is in.
 //!
 //! The browser has no thread to spare for it: there the build is made at once, as before.
+//!
+//! A build let go is waited for ([`ForwardBuild`]'s `Drop`): a process that ends with a thread still
+//! in the graphics driver crashes in it.
 
 use super::{build_core_pipelines, CorePipelines, LayoutRefs, LightShape, ProbeShape, SceneState};
 use crate::Renderer;
@@ -36,6 +39,26 @@ pub(crate) struct ForwardBuild {
     done: std::sync::mpsc::Receiver<CorePipelines>,
     #[cfg(not(target_arch = "wasm32"))]
     started: std::time::Instant,
+    /// The thread that builds, until it is waited for.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Waits for the thread. A renderer dropped while it builds is mostly a process about to end, and
+/// the driver's exit handlers would then take apart what the thread is using: NVIDIA's crashed
+/// there (SIGSEGV, SIGABRT), after a test had passed, until 2026-12-11.
+///
+/// Not on Android. The process outlives its activity there, so the thread ends in peace; and the
+/// system's own thread waits for the app's to return when the activity is destroyed, so seconds
+/// spent here would be an app that does not respond.
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+impl Drop for ForwardBuild {
+    fn drop(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            // (a build that panicked has said so, and the poll builds in its place)
+            let _ = thread.join();
+        }
+    }
 }
 
 impl SceneState {
@@ -130,11 +153,13 @@ pub fn rebuild_forward_pipelines(renderer: &mut Renderer) {
                 let _ = send.send(layouts.build(&device, key));
             });
         match spawned {
-            Ok(_) => {
+            Ok(_thread) => {
                 renderer.scene.forward_build = Some(ForwardBuild {
                     key,
                     done,
                     started: std::time::Instant::now(),
+                    #[cfg(not(target_os = "android"))]
+                    thread: Some(_thread),
                 });
                 tracing::debug!(
                     ?key,
@@ -205,6 +230,29 @@ fn put_in(renderer: &mut Renderer, core: CorePipelines, key: ForwardKey) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No thread is left in the driver when the process ends. A thread stands in for the driver's,
+    /// so this holds on a machine without a GPU too.
+    #[test]
+    fn a_build_let_go_is_waited_for() {
+        let ended = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (send, done) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn({
+            let ended = ended.clone();
+            move || {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                drop(send);
+                ended.store(true, std::sync::atomic::Ordering::Release);
+            }
+        });
+        drop(ForwardBuild {
+            key: ForwardKey::default(),
+            done,
+            started: std::time::Instant::now(),
+            thread: Some(thread),
+        });
+        assert!(ended.load(std::sync::atomic::Ordering::Acquire));
+    }
 
     /// A key that changes is built on a thread and put in by a later poll; until then the scene keeps
     /// what it had, and a second change while the first builds waits its turn.
