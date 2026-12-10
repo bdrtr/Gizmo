@@ -2789,6 +2789,31 @@ fn changed_pixels(a: &[u8], b: &[u8], side: u32) -> (usize, usize) {
     (changed, (side * side) as usize)
 }
 
+/// [`render_world`], once the lit pipelines the scene asks for are in.
+///
+/// The forward-only path builds them again when a frame meets a kind of light or a decal they do
+/// not read, on a thread of its own, and goes on drawing with the ones it has until they are in
+/// (`rebuild_forward_pipelines`, since 2026-12-07: a phone took 11 s over them with the frame
+/// held). The one frame a test draws is that first frame, without the light or the decal. So
+/// there a frame is drawn to ask for them, and the one read is drawn once they are in. The
+/// desktop path builds nothing per scene: one frame, as `render_world`.
+async fn render_world_settled(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
+    #[cfg(gizmo_forward_only)]
+    {
+        render_world(renderer, world).await;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while renderer.scene.forward_pipelines_building() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the lit pipelines the scene asks for were not built in two minutes"
+            );
+            crate::renderer::pipeline::poll_forward_pipelines(renderer);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    render_world(renderer, world).await
+}
+
 /// Drive the REAL [`default_render_pass`] over `world` into a 128×128 offscreen target and
 /// read the frame back as RGBA8 bytes.
 ///
@@ -24732,7 +24757,10 @@ async fn render_decal_scene(
     }
 
     let format = renderer.config.format;
-    (render_world(&mut renderer, &mut world).await, format)
+    (
+        render_world_settled(&mut renderer, &mut world).await,
+        format,
+    )
 }
 
 /// The pixels a red decal in the sun changes from the floor without it: where the decal lies.
@@ -24838,7 +24866,7 @@ async fn render_last_slot_light_scene(white_last: bool) -> Vec<u8> {
     // shader that stops early produces a measurably darker frame rather than a slightly
     // different one.
 
-    render_world(&mut renderer, &mut world).await
+    render_world_settled(&mut renderer, &mut world).await
 }
 
 /// A floor lit (or not) by ONE small point light sitting just above it.
@@ -24891,7 +24919,7 @@ async fn render_small_clustered_light_scene(lit: bool) -> Vec<u8> {
     });
     // No sun: the only light in the frame is the one being clustered.
 
-    render_world(&mut renderer, &mut world).await
+    render_world_settled(&mut renderer, &mut world).await
 }
 
 /// **A small clustered light must still reach the frame.**
