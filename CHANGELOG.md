@@ -75,7 +75,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   phone a swipe turns the snake, without waiting for the finger to lift, and a tap restarts; in a
   narrow window the camera steps back until the board fits. Its `--test` plays both. Rhai adds
   0.96 MB to the page's compressed wasm (6.84 → 7.81 MB). The frame rate is written in its top
-  right corner, twice a second, averaged.
+  right corner, twice a second, averaged. It switches off the effects its scene shows nothing for —
+  volumetric light, bloom, SSAO — and takes SMAA in TAA's place: 4.5 ms of GPU a frame is 1.3 at
+  1080p (RTX 3050 laptop), the picture all but the same.
 - **`Time::measured_dt()`** — how long the frame really took, capped by nothing, which a loop says
   with `Time::set_measured_dt`. Never advance a game by it.
 

@@ -45,8 +45,10 @@ use gizmo::core::input::{code_from_name, Input};
 use gizmo::core::window::WindowInfo;
 use gizmo::prelude::*;
 use gizmo::renderer::components::{active_camera, Text};
+use gizmo::renderer::smaa::SmaaQuality;
+use gizmo::renderer::Renderer;
 use gizmo::scripting::{ScriptEngine, ScriptValue};
-use gizmo::simple::{SimpleAppExt, SimpleSceneState};
+use gizmo::simple::{SceneBuilder, SimpleAppExt, SimpleSceneState};
 use gizmo::systems::{PlayLoop, PlayReport};
 
 const SCRIPT: &str = include_str!("../assets/scripts/yilan.rhai");
@@ -357,14 +359,31 @@ fn counter_test() -> bool {
 /// Bütün oyun: betik ve onu çalıştıran döngü. Masaüstü ikilisi ve tarayıcı yapısı bunu çalıştırıyor.
 pub fn app() -> App<SimpleSceneState> {
     App::<SimpleSceneState>::new("Gizmo Engine - Yılan", 1280, 720)
-        .with_simple_scene(|scene, _state| {
-            // The whole scene is the script's: it builds it on its first frame.
-            scene
-                .world
-                .insert_resource(engine(std::env::var_os("YILAN_OTO").is_some()));
-            scene.world.insert_resource(Game(PlayLoop::new()));
-        })
+        .with_simple_scene(setup)
         .replace_update(update)
+}
+
+fn setup(scene: &mut SceneBuilder, _state: &mut SimpleSceneState) {
+    // The whole scene is the script's: it builds it on its first frame.
+    scene
+        .world
+        .insert_resource(engine(std::env::var_os("YILAN_OTO").is_some()));
+    scene.world.insert_resource(Game(PlayLoop::new()));
+    plain_look(scene.renderer);
+}
+
+/// Motorun açık getirdiği ama bu sahnede karşılığını vermeyen efektler kapalı: kart 1080p'de kareyi
+/// 4,5 yerine 1,3 ms'de çiziyor. Hacimsel ışığın (1,4 ms) süzüleceği hava, bloom'un taşıracağı parlak
+/// bir yer yok; SSAO'dan giden, blokların dibindeki soluk koyuluk. TAA'nın düzgün kenarlarını çok daha
+/// ucuza SMAA tutuyor; TAA'sı zaten olmayan bir hedefte (tarayıcı, telefon) kenarlar eskisi gibi
+/// FXAA'nın.
+fn plain_look(renderer: &mut Renderer) {
+    renderer.volumetric = None;
+    renderer.ssao = None;
+    renderer.bloom_intensity = 0.0;
+    if renderer.taa.take().is_some() {
+        renderer.set_smaa(Some(SmaaQuality::High));
+    }
 }
 
 /// The play loop, kept between frames.
