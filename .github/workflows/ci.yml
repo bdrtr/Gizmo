@@ -20,7 +20,9 @@ jobs:
     # and start actually rendering — on a runner whose adapter is WARP, software-rasterising a
     # 3072² × 4 shadow-map array. It was still going at 5.5 hours against ubuntu's 6 minutes.
     # A timeout does not fix that; it turns it into a report instead of a burnt runner.
-    timeout-minutes: 45
+    # 60, not 45: macOS builds and tests in 43–45 minutes, and on 2026-12-10 it ran out of time
+    # saving its cache after every test had passed.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
