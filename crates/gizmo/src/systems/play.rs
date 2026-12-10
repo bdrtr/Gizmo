@@ -94,7 +94,8 @@ pub enum PlayReport<'a> {
     ///
     /// The engine has no dialogue, cutscene or race subsystem and no camera-follow behaviour, and
     /// the editor will not let a script switch or save its scene. A game that has its own takes
-    /// the commands with [`PlayLoop::take_unanswered`] before the next step, and this is never
+    /// the commands with `PlayLoop::take_unanswered` (the `scripting` feature's, not linked: a
+    /// build without it has this variant and not that) before the next step, and this is never
     /// said. Until 2026-11-23 they were dropped in silence, and nothing could take them.
     Unanswered {
         /// The script call nothing answered.
