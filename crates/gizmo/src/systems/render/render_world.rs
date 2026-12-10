@@ -292,6 +292,7 @@ pub fn render_extractor() -> Extractor {
         .component::<Mesh>()
         .component::<Material>()
         .component::<MeshRenderer>()
+        .component::<crate::renderer::components::MeshInstances>()
         .component::<Handle<Mesh>>()
         .component::<Handle<Material>>()
         .assets::<Mesh>()

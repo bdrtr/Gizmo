@@ -9,6 +9,8 @@
 use super::*;
 use gizmo_core::Entity;
 
+mod instance_sets;
+
 #[derive(Default)]
 /// The per-frame batching scratch: what was grouped, the instance data for it, and the draw
 /// items the passes record from.
@@ -58,6 +60,8 @@ pub struct RenderCache {
     next_serial: u64,
     /// What is kept of each object between collections — see [`kept`](super::kept).
     kept: super::kept::KeptScene,
+    /// Every `MeshInstances` set's instances, uploaded — see [`instance_sets`].
+    sets: instance_sets::SetStore,
 }
 
 thread_local! {
@@ -330,6 +334,24 @@ impl Ranks {
 /// static city measurement, `CommandEncoder::finish` 7.6 → 4.3 ms. It is also what lets a run sharing
 /// a buffer become one draw.
 fn opaque_order(key: &BatchKey, ranks: &mut Ranks) -> u128 {
+    let id = |i: Option<u32>| u128::from(i.map_or(0, |i| i.saturating_add(1)) & 0xFFFF);
+    let material = u128::from(ranks.take(key.mat_id));
+    let skeleton = u128::from(
+        key.skeleton_id
+            .map_or(0, |s| ranks.take(s).saturating_add(1))
+            & 0xF_FFFF,
+    );
+    let mesh = u128::from(ranks.take(key.vbuf_id));
+    route_order(key)
+        | id(key.custom.map(|m| m.0)) << 100
+        | id(key.surface.map(|m| m.0)) << 84
+        | material << 52
+        | skeleton << 32
+        | mesh
+}
+
+/// The part of [`opaque_order`] that is the pipeline a key routes to: its top bits.
+fn route_order(key: &BatchKey) -> u128 {
     let route = [
         key.is_skybox,
         key.is_water,
@@ -345,20 +367,7 @@ fn opaque_order(key: &BatchKey, ranks: &mut Ranks) -> u128 {
     ]
     .iter()
     .fold(0u128, |bits, &flag| bits << 1 | u128::from(flag));
-    let id = |i: Option<u32>| u128::from(i.map_or(0, |i| i.saturating_add(1)) & 0xFFFF);
-    let material = u128::from(ranks.take(key.mat_id));
-    let skeleton = u128::from(
-        key.skeleton_id
-            .map_or(0, |s| ranks.take(s).saturating_add(1))
-            & 0xF_FFFF,
-    );
-    let mesh = u128::from(ranks.take(key.vbuf_id));
     route << 116
-        | id(key.custom.map(|m| m.0)) << 100
-        | id(key.surface.map(|m| m.0)) << 84
-        | material << 52
-        | skeleton << 32
-        | mesh
 }
 
 /// Lets go of the numbers [`opaque_order`] took for `key`.
@@ -473,6 +482,22 @@ pub struct DrawItem {
     /// Empty with none. That path's alone: the desktop's decals paint the G-buffer.
     #[cfg(gizmo_forward_only)]
     pub(super) bounds: crate::math::Aabb,
+    /// A `MeshInstances` set's draw: its instances are in a buffer of its own, not the view's —
+    /// `first_instance`, `camera_count` and `shadow_chunks` count that buffer. `None` for every
+    /// batch of objects.
+    pub(super) set: Option<SetDraw>,
+}
+
+/// What a [`DrawItem`] of a `MeshInstances` set draws with in place of the view's instances
+/// ([`instance_sets`]).
+#[derive(Debug, Clone)]
+pub(super) struct SetDraw {
+    /// The set's instance group, bound where the view's is (`PassPlan::bind_set`).
+    pub(super) group: std::sync::Arc<wgpu::BindGroup>,
+    /// How many instances it holds: what its draws are clamped to, in place of the view's upload.
+    pub(super) count: u32,
+    /// What each instance draws of the buffers: they are all the entity's one mesh.
+    pub(super) range: MeshRange,
 }
 
 impl DrawItem {
@@ -511,12 +536,24 @@ impl DrawItem {
         plan: &mut super::passes::plan::PassPlan<'a>,
         instances: std::ops::Range<u32>,
     ) {
+        if instances.is_empty() {
+            return;
+        }
         plan.set_vertex_buffer(&self.vbuf);
         if let Some(ibuf) = &self.ibuf {
             // Format mesh'ten geliyor: `Mesh::new_indexed` 65536 tekil vertex'e kadar `Uint16`
             // yazıyor. Türetmek değil TAŞIMAK önemli — tamponu yazıldığından farklı bir formatta
             // bağlamak çökmez, sessizce yanlış üçgen çizer.
             plan.set_index_buffer(ibuf, self.index_format);
+        }
+        // A set's instances are one mesh, in its own buffer: one draw, between its group and the
+        // view's.
+        if let Some(set) = &self.set {
+            if plan.bind_set(&set.group) {
+                self.plan_range(plan, set.range, instances);
+                plan.unbind_set();
+            }
+            return;
         }
         let mut at = instances.start;
         while at < instances.end {
@@ -525,16 +562,46 @@ impl DrawItem {
             while end < instances.end && self.ranges[end as usize] == range {
                 end += 1;
             }
-            if self.ibuf.is_some() {
-                plan.draw_indexed(
-                    range.first..range.first + range.count,
-                    range.base_vertex,
-                    at..end,
-                );
-            } else {
-                plan.draw(range.first..range.first + range.count, at..end);
-            }
+            self.plan_range(plan, range, at..end);
             at = end;
+        }
+    }
+
+    /// One draw of `range` of the buffers, for `instances`: indexed when the item is.
+    fn plan_range<'a>(
+        &'a self,
+        plan: &mut super::passes::plan::PassPlan<'a>,
+        range: MeshRange,
+        instances: std::ops::Range<u32>,
+    ) {
+        if self.ibuf.is_some() {
+            plan.draw_indexed(
+                range.first..range.first + range.count,
+                range.base_vertex,
+                instances,
+            );
+        } else {
+            plan.draw(range.first..range.first + range.count, instances);
+        }
+    }
+
+    /// How many instances the item's buffer holds for this frame: the view's upload, `uploaded`, or a
+    /// set's own count. What every range of it is clamped to.
+    pub(super) fn instance_limit(&self, uploaded: u32) -> u32 {
+        self.set.as_ref().map_or(uploaded, |set| set.count)
+    }
+
+    /// Triangles its camera-visible instances draw, for `RenderStats`.
+    pub(super) fn camera_triangles(&self) -> u32 {
+        match &self.set {
+            Some(set) => set.range.count / 3 * self.camera_count,
+            None => {
+                let range = self.first_instance as usize
+                    ..(self.first_instance + self.camera_count) as usize;
+                self.ranges
+                    .get(range)
+                    .map_or(0, |r| r.iter().map(|r| r.count / 3).sum())
+            }
         }
     }
 
@@ -549,7 +616,7 @@ impl DrawItem {
     pub(super) fn camera_instance_range(&self, uploaded: u32) -> std::ops::Range<u32> {
         self.first_instance
             ..(self.first_instance + self.camera_count)
-                .min(uploaded)
+                .min(self.instance_limit(uploaded))
                 .max(self.first_instance)
     }
 }
@@ -927,7 +994,8 @@ pub(super) fn collect_draw_items(
         };
 
         {
-            let q = world.query::<(
+            // A `MeshInstances` set is walked as one thing, by `Walk::sets` below.
+            let q = world.query_filtered::<(
                 Entity,
                 &Mesh,
                 &gizmo_physics_core::components::GlobalTransform,
@@ -939,7 +1007,8 @@ pub(super) fn collect_draw_items(
                 Option<&gizmo_core::pool::Pooled>,
                 Option<&crate::core::component::EditorOnly>,
                 Option<&crate::renderer::components::Occluder>,
-            )>();
+            ), gizmo_core::query::Without<crate::renderer::components::MeshInstances>>(
+            );
             if let Some(candidates) = index_candidates.as_ref() {
                 for &candidate in candidates {
                     let Some(e) = q.entity(candidate) else {
@@ -1005,6 +1074,10 @@ pub(super) fn collect_draw_items(
             }
         }
 
+        cache.sets.begin(world);
+        let sets = walk.sets(world, cache, renderer, !shadow_vp.is_empty());
+        cache.sets.end();
+
         renderer.occluded_objects = walk.occluded_objects;
         test_hooks::records(&cache.records, &cache.batches);
 
@@ -1018,7 +1091,7 @@ pub(super) fn collect_draw_items(
         if !shadow_vp.is_empty() {
             order_casters_spatially(cache, region_b, velocity_read);
         }
-        cache.draw_items = build_draw_items(cache, region_b, cam_pos, !shadow_vp.is_empty());
+        cache.draw_items = build_draw_items(cache, region_b, cam_pos, !shadow_vp.is_empty(), sets);
         upload_instances(renderer, cache, velocity_read)
     })
 }
@@ -1084,6 +1157,22 @@ struct Object<'o> {
 }
 
 /// What the walk fetches of each entity of the component form, in one query.
+/// What a draw's batch key is made from ([`Walk::batch_key`]).
+struct KeyOf<'o> {
+    e: Entity,
+    vbuf: &'o std::sync::Arc<wgpu::Buffer>,
+    ibuf: Option<&'o std::sync::Arc<wgpu::Buffer>>,
+    /// `Mesh::closed`.
+    closed: bool,
+    mat: &'o Material,
+    mesh_renderer: &'o MeshRenderer,
+    routing: crate::renderer::routing::Routing,
+    skeleton: Option<&'o std::sync::Arc<wgpu::BindGroup>>,
+    /// A crossfading detail level: it cuts, so its prepass discards.
+    fades: bool,
+    mirror: Option<Entity>,
+}
+
 type Walked<'q> = (
     Entity,
     &'q Mesh,
@@ -1251,11 +1340,6 @@ impl Walk<'_> {
             skip_mirrors,
             skip_sky,
             hides_grid,
-            wire_any,
-            wire_global,
-            wire_on,
-            wire_off,
-            wire_colors,
             ..
         } = *self;
         let mesh_renderer: &MeshRenderer = obj.mesh_renderer;
@@ -1368,110 +1452,21 @@ impl Walk<'_> {
             .skeleton
             .map(|s: &crate::renderer::components::Skeleton| &s.bind_group);
 
-        // Compute the pass-routing flags up front so they can be part of the
-        // batch key (see BatchKey docs) — not just read from the first material.
-        //
-        // What each material type *means* is decided once, in `gizmo-renderer::routing`,
-        // because this loop and `gizmo-studio`'s each used to decide it with a wildcard
-        // match and the wildcards disagreed: `BakedLit` was routed here and defaulted
-        // there, `Grid` the other way round. `MaterialType` is `#[non_exhaustive]`, so a
-        // wildcard is obligatory *here* and a tenth variant could never be a compile error
-        // in this file — which is why the decision moved to the crate that defines it.
-        let is_skybox = routing.is_skybox;
-        let baked_lit = routing.baked_lit;
-        let is_backdrop = routing.is_backdrop;
-        // "Not in the deferred path", which baked-lit also is not. The two part company in
-        // the shadow pass, where baked-lit casts and unlit does not. A backdrop rides the
-        // same flag, and that is what keeps it out of the z-prepass, the G-buffer and both
-        // shadow passes without any further edit to them.
-        let unlit = routing.skips_deferred;
-        // Which forward pipeline, once `unlit` has said "not the deferred one".
-        let is_water = routing.is_water;
-        let is_grid = routing.is_grid;
-        // Over everything (`Material::on_top`): an unlit draw's, and blended whatever its alpha says.
-        let on_top = obj.mat.on_top && routing.unlit_material && routing.custom.is_none();
-        let is_transparent = draws_blended(
-            obj.mat.is_transparent,
-            obj.mat.albedo.w,
-            obj.mat.alpha_cutoff,
-        ) || on_top;
-        // Only a blended draw blends; an opaque one's mode is moot and must not split it
-        // from its opaque neighbours.
-        let is_transmissive = obj.mat.is_transmissive();
-        let blend_mode = if is_transparent && !is_transmissive {
-            obj.mat.blend_mode
-        } else {
-            Default::default()
-        };
-        // Honoured by this path since 2026-08-15. `Material::with_double_sided` has been
-        // public all along and only the editor acted on it, so a cloth or a leaf authored
-        // double-sided showed both faces in the viewport and lost its back faces in the
-        // game.
-        // A clipped object (`MeshRenderer::clip_above`) shows the inside of its walls through the cut.
-        let clipped = mesh_renderer.clip_above.is_some();
-        let is_double_sided = obj.mat.is_double_sided || clipped;
-        let lobes = cfg!(gizmo_forward_only)
-            && (obj.mat.anisotropy > 0.0 || obj.mat.clear_coat > 0.0 || obj.mat.subsurface > 0.0);
-        // Honoured by BOTH paths from the start, unlike `is_double_sided` above — a flag
-        // the editor obeys and the game ignores makes the viewport lie about the build.
-        let shadows = mesh_renderer.shadows;
-        let casts_shadows = shadows.casts();
-        let visible_in_camera = shadows.visible();
-
-        let wire = (wire_any
-            && crate::renderer::components::draws_wireframe(
-                wire_global,
-                wire_on.get(obj.e).is_some(),
-                wire_off.get(obj.e).is_some(),
-            ))
-        .then(|| {
-            let color = wire_colors.get(obj.e).map(|c| c.0);
-            renderer.scene.wire_color_group(&renderer.device, color)
-        });
-
-        let discards = obj.mat.alpha_cutoff > 0.0 || obj.fade.is_some() || clipped;
-        let details = cfg!(gizmo_forward_only)
-            && crate::renderer::routing::needs_details(
-                obj.mat.alpha_cutoff,
-                obj.fade.is_some(),
-                obj.mat.reflectance,
-                obj.mat.specular_tint.to_array(),
-                renderer.shading_mode,
-            );
-
-        let key = BatchKey {
-            vbuf_id: std::sync::Arc::as_ptr(active_vbuf) as usize,
-            ibuf_id: active_ibuf.map(|b| std::sync::Arc::as_ptr(b) as usize),
-            mat_id: std::sync::Arc::as_ptr(&obj.mat.bind_group) as usize,
-            skeleton_id: skel_bg.map(|bg| std::sync::Arc::as_ptr(bg) as usize),
-            is_transparent,
-            is_transmissive,
-            wire: wire.as_ref().map(|w| std::sync::Arc::as_ptr(w) as usize),
-            discards,
-            blend_mode,
-            on_top,
-            render_order: if is_transparent {
-                mesh_renderer.render_order
-            } else {
-                0
+        let (key, wire) = self.batch_key(
+            renderer,
+            KeyOf {
+                e: obj.e,
+                vbuf: active_vbuf,
+                ibuf: active_ibuf,
+                closed: obj.mesh.closed,
+                mat: obj.mat,
+                mesh_renderer,
+                routing,
+                skeleton: skel_bg,
+                fades: obj.fade.is_some(),
+                mirror,
             },
-            fog_of_war: mesh_renderer.fog_of_war,
-            unlit,
-            baked_lit,
-            is_skybox,
-            is_backdrop,
-            is_double_sided,
-            lobes,
-            details,
-            casts_shadows,
-            visible_in_camera,
-            custom: routing.custom,
-            surface: routing.surface,
-            closed: obj.mesh.closed,
-            is_water,
-            mirror,
-            is_grid,
-        };
+        );
 
         let slot = cache.slot_for(obj.e.id() as usize, key, |key, order, serial| BatchData {
             vbuf: active_vbuf.clone(),
@@ -1499,6 +1494,127 @@ impl Walk<'_> {
             bounds: drawn_world_aabb,
             range: prepared.ranges[lod],
         });
+    }
+
+    /// The batch a draw goes to: what its buffers, its material, its `MeshRenderer` and this
+    /// collection's wireframes make of it — and the lines' colour group, when it draws lines. An
+    /// object's, and a `MeshInstances` set's ([`instance_sets`]), are made
+    /// here, so the two cannot be routed two ways.
+    fn batch_key(
+        &self,
+        renderer: &mut Renderer,
+        of: KeyOf<'_>,
+    ) -> (BatchKey, Option<std::sync::Arc<wgpu::BindGroup>>) {
+        let Walk {
+            wire_any,
+            wire_global,
+            wire_on,
+            wire_off,
+            wire_colors,
+            ..
+        } = *self;
+        // Compute the pass-routing flags up front so they can be part of the
+        // batch key (see BatchKey docs) — not just read from the first material.
+        //
+        // What each material type *means* is decided once, in `gizmo-renderer::routing`,
+        // because this loop and `gizmo-studio`'s each used to decide it with a wildcard
+        // match and the wildcards disagreed: `BakedLit` was routed here and defaulted
+        // there, `Grid` the other way round. `MaterialType` is `#[non_exhaustive]`, so a
+        // wildcard is obligatory *here* and a tenth variant could never be a compile error
+        // in this file — which is why the decision moved to the crate that defines it.
+        let is_skybox = of.routing.is_skybox;
+        let baked_lit = of.routing.baked_lit;
+        let is_backdrop = of.routing.is_backdrop;
+        // "Not in the deferred path", which baked-lit also is not. The two part company in
+        // the shadow pass, where baked-lit casts and unlit does not. A backdrop rides the
+        // same flag, and that is what keeps it out of the z-prepass, the G-buffer and both
+        // shadow passes without any further edit to them.
+        let unlit = of.routing.skips_deferred;
+        // Which forward pipeline, once `unlit` has said "not the deferred one".
+        let is_water = of.routing.is_water;
+        let is_grid = of.routing.is_grid;
+        // Over everything (`Material::on_top`): an unlit draw's, and blended whatever its alpha says.
+        let on_top = of.mat.on_top && of.routing.unlit_material && of.routing.custom.is_none();
+        let is_transparent =
+            draws_blended(of.mat.is_transparent, of.mat.albedo.w, of.mat.alpha_cutoff) || on_top;
+        // Only a blended draw blends; an opaque one's mode is moot and must not split it
+        // from its opaque neighbours.
+        let is_transmissive = of.mat.is_transmissive();
+        let blend_mode = if is_transparent && !is_transmissive {
+            of.mat.blend_mode
+        } else {
+            Default::default()
+        };
+        // Honoured by this path since 2026-08-15. `Material::with_double_sided` has been
+        // public all along and only the editor acted on it, so a cloth or a leaf authored
+        // double-sided showed both faces in the viewport and lost its back faces in the
+        // game.
+        // A clipped object (`MeshRenderer::clip_above`) shows the inside of its walls through the cut.
+        let clipped = of.mesh_renderer.clip_above.is_some();
+        let is_double_sided = of.mat.is_double_sided || clipped;
+        let lobes = cfg!(gizmo_forward_only)
+            && (of.mat.anisotropy > 0.0 || of.mat.clear_coat > 0.0 || of.mat.subsurface > 0.0);
+        // Honoured by BOTH paths from the start, unlike `is_double_sided` above — a flag
+        // the editor obeys and the game ignores makes the viewport lie about the build.
+        let shadows = of.mesh_renderer.shadows;
+        let casts_shadows = shadows.casts();
+        let visible_in_camera = shadows.visible();
+
+        let wire = (wire_any
+            && crate::renderer::components::draws_wireframe(
+                wire_global,
+                wire_on.get(of.e).is_some(),
+                wire_off.get(of.e).is_some(),
+            ))
+        .then(|| {
+            let color = wire_colors.get(of.e).map(|c| c.0);
+            renderer.scene.wire_color_group(&renderer.device, color)
+        });
+
+        let discards = of.mat.alpha_cutoff > 0.0 || of.fades || clipped;
+        let details = cfg!(gizmo_forward_only)
+            && crate::renderer::routing::needs_details(
+                of.mat.alpha_cutoff,
+                of.fades,
+                of.mat.reflectance,
+                of.mat.specular_tint.to_array(),
+                renderer.shading_mode,
+            );
+
+        let key = BatchKey {
+            vbuf_id: std::sync::Arc::as_ptr(of.vbuf) as usize,
+            ibuf_id: of.ibuf.map(|b| std::sync::Arc::as_ptr(b) as usize),
+            mat_id: std::sync::Arc::as_ptr(&of.mat.bind_group) as usize,
+            skeleton_id: of.skeleton.map(|bg| std::sync::Arc::as_ptr(bg) as usize),
+            is_transparent,
+            is_transmissive,
+            wire: wire.as_ref().map(|w| std::sync::Arc::as_ptr(w) as usize),
+            discards,
+            blend_mode,
+            on_top,
+            render_order: if is_transparent {
+                of.mesh_renderer.render_order
+            } else {
+                0
+            },
+            fog_of_war: of.mesh_renderer.fog_of_war,
+            unlit,
+            baked_lit,
+            is_skybox,
+            is_backdrop,
+            is_double_sided,
+            lobes,
+            details,
+            casts_shadows,
+            visible_in_camera,
+            custom: of.routing.custom,
+            surface: of.routing.surface,
+            closed: of.closed,
+            is_water,
+            mirror: of.mirror,
+            is_grid,
+        };
+        (key, wire)
     }
 
     /// What this view makes of an object, from what is worked out of it apart from the view
@@ -1771,6 +1887,8 @@ fn build_draw_items(
     region_b: usize,
     cam_pos: Vec3,
     shadows_drawn: bool,
+    // The `MeshInstances` sets' items (`Walk::sets`), ordered with the rest.
+    sets: Vec<DrawItem>,
 ) -> Vec<DrawItem> {
     // Sized once: grown push by push it was a chain of reallocations of ~200-byte items every
     // frame — the list is handed to the caller, so it starts empty each time.
@@ -1819,62 +1937,28 @@ fn build_draw_items(
         } else {
             0.0
         };
-        local_draw_items.push(DrawItem {
-            vbuf: batch.vbuf.clone(),
-            ibuf: batch.ibuf.clone(),
-            ranges: ranges.clone(),
-            index_format: batch.index_format,
-            bind_group: batch.bind_group.clone(),
-            unlit: batch.key.unlit,
-            baked_lit: batch.key.baked_lit,
-            is_skybox: batch.key.is_skybox,
-            is_backdrop: batch.key.is_backdrop,
-            custom: batch.key.custom,
-            surface: batch.key.surface,
-            closed: batch.key.closed,
-            is_water: batch.key.is_water,
-            mirror: batch.key.mirror,
-            is_grid: batch.key.is_grid,
-            is_double_sided: batch.key.is_double_sided,
-            lobes: batch.key.lobes,
-            details: batch.key.details,
-            casts_shadows: batch.key.casts_shadows,
-            visible_in_camera: batch.key.visible_in_camera,
-            skeleton_bind_group: batch.skeleton_bind_group.clone(),
-            wire: batch.wire.clone(),
-            discards: batch.key.discards,
-            is_transparent: batch.key.is_transparent,
-            is_transmissive: batch.key.is_transmissive,
-            blend_mode: batch.key.blend_mode,
-            layer: draw_layer(
-                batch.key.is_backdrop,
-                batch.key.is_transmissive,
-                batch.key.is_transparent,
-                batch.key.on_top,
-            ),
-            on_top: batch.key.on_top,
-            render_order: batch.key.render_order,
-            fog_of_war: batch.key.fog_of_war,
-            first_instance,
-            camera_count,
-            shadow_chunks: {
-                let mut chunks = Vec::new();
-                if shadows_drawn && batch.key.casts_shadows {
-                    gizmo_renderer::shadow_culling::chunk(
-                        &cache.bounds[run(batch.camera)],
-                        first_instance,
-                        &mut chunks,
-                    );
-                }
-                chunks
-            },
+        let shadow_chunks = {
+            let mut chunks = Vec::new();
+            if shadows_drawn && batch.key.casts_shadows {
+                gizmo_renderer::shadow_culling::chunk(
+                    &cache.bounds[run(batch.camera)],
+                    first_instance,
+                    &mut chunks,
+                );
+            }
+            chunks
+        };
+        local_draw_items.push(draw_item(
+            batch,
+            ranges.clone(),
+            (first_instance, camera_count),
+            shadow_chunks,
             sort_depth,
-            order: batch.order,
             #[cfg(gizmo_forward_only)]
-            bounds: cache.bounds[run(batch.camera)]
+            cache.bounds[run(batch.camera)]
                 .iter()
                 .fold(crate::math::Aabb::empty(), |all, b| all.merge(*b)),
-        });
+        ));
     }
 
     // Region B — all shadow-only casters, after every camera instance. Backfill each
@@ -1891,6 +1975,8 @@ fn build_draw_items(
             );
         }
     }
+
+    local_draw_items.extend(sets);
 
     // Order draw items for correct compositing: backdrops first, then the opaque world,
     // then transparent back-to-front. MUST run after region B backfill (which indexes draw
@@ -1934,6 +2020,65 @@ fn build_draw_items(
     });
     permute_into_order(&mut local_draw_items, keys.iter().map(|k| k.3 as usize));
     local_draw_items
+}
+
+/// The draw item of `batch`: its buffers and routing, and where its instances are — `camera` the
+/// run of its camera-visible ones, `shadow_chunks` its casters' runs. Every item is made here, a
+/// `MeshInstances` set's too ([`instance_sets`]), which then says its instances
+/// are its own ([`DrawItem::set`]).
+fn draw_item(
+    batch: &BatchData,
+    ranges: std::sync::Arc<[MeshRange]>,
+    (first_instance, camera_count): (u32, u32),
+    shadow_chunks: Vec<gizmo_renderer::shadow_culling::ShadowChunk>,
+    sort_depth: f32,
+    #[cfg(gizmo_forward_only)] bounds: crate::math::Aabb,
+) -> DrawItem {
+    DrawItem {
+        vbuf: batch.vbuf.clone(),
+        ibuf: batch.ibuf.clone(),
+        ranges,
+        index_format: batch.index_format,
+        bind_group: batch.bind_group.clone(),
+        unlit: batch.key.unlit,
+        baked_lit: batch.key.baked_lit,
+        is_skybox: batch.key.is_skybox,
+        is_backdrop: batch.key.is_backdrop,
+        custom: batch.key.custom,
+        surface: batch.key.surface,
+        closed: batch.key.closed,
+        is_water: batch.key.is_water,
+        mirror: batch.key.mirror,
+        is_grid: batch.key.is_grid,
+        is_double_sided: batch.key.is_double_sided,
+        lobes: batch.key.lobes,
+        details: batch.key.details,
+        casts_shadows: batch.key.casts_shadows,
+        visible_in_camera: batch.key.visible_in_camera,
+        skeleton_bind_group: batch.skeleton_bind_group.clone(),
+        wire: batch.wire.clone(),
+        discards: batch.key.discards,
+        is_transparent: batch.key.is_transparent,
+        is_transmissive: batch.key.is_transmissive,
+        blend_mode: batch.key.blend_mode,
+        layer: draw_layer(
+            batch.key.is_backdrop,
+            batch.key.is_transmissive,
+            batch.key.is_transparent,
+            batch.key.on_top,
+        ),
+        on_top: batch.key.on_top,
+        render_order: batch.key.render_order,
+        fog_of_war: batch.key.fog_of_war,
+        first_instance,
+        camera_count,
+        shadow_chunks,
+        sort_depth,
+        order: batch.order,
+        #[cfg(gizmo_forward_only)]
+        bounds,
+        set: None,
+    }
 }
 
 /// Uploads the frame's instances (and their last-frame models) and hands the draw list over.

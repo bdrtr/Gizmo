@@ -81,7 +81,8 @@ pub use crate::renderer::asset::AssetManager;
 #[cfg(feature = "render")]
 pub use crate::renderer::components::{
     BlendMode, Camera, CameraShake, DirectionalLight, LightRole, Material, MaterialDesc, Mesh,
-    MeshData, MeshRenderer, Occluder, PlanarReflection, PointLight, RectLight, SpotLight,
+    MeshData, MeshInstance, MeshInstances, MeshRenderer, Occluder, PlanarReflection, PointLight,
+    RectLight, SpotLight,
 };
 #[cfg(feature = "render")]
 pub use crate::renderer::RenderContext;

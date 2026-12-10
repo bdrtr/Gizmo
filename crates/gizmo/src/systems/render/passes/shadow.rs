@@ -161,7 +161,8 @@ fn record_caster_pass(
     pass.set_bind_group(0, light, &[]);
     pass.set_bind_group(3, renderer.scene.view_instance_bind_group(), &[]);
     // Through a plan: a run of casters sharing a pipeline, a material and a buffer is one multi-draw.
-    let mut plan = super::plan::PassPlan::default();
+    let mut plan = super::plan::PassPlan::default()
+        .with_instances(3, renderer.scene.view_instance_bind_group());
     let mut solid = None;
     for item in draw_items {
         if !casts_into_shadow_maps(renderer, item, stops) {
@@ -179,7 +180,7 @@ fn record_caster_pass(
         let mut ranges = gizmo_renderer::shadow_culling::visible_ranges(
             &item.shadow_chunks,
             &frustum,
-            uploaded_instances,
+            item.instance_limit(uploaded_instances),
         )
         .peekable();
         if ranges.peek().is_some() {

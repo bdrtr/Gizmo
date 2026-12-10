@@ -13,6 +13,8 @@ pub mod camera_shake;
 pub mod color_tween;
 /// Projected decals.
 pub mod decal;
+/// Many copies of one mesh, drawn by one entity — [`MeshInstances`].
+pub mod instances;
 /// Lights: point (sphere, tube), spot, directional and rectangle.
 pub mod light;
 /// Marks a static mesh as given a lightmap when the scene is baked — [`LightmapReceiver`].
@@ -50,6 +52,7 @@ pub use camera::*;
 pub use camera_shake::CameraShake;
 pub use color_tween::{color_tween_system, ColorTween};
 pub use decal::*;
+pub use instances::{MeshInstance, MeshInstances};
 pub use light::*;
 pub use lightmap_receiver::LightmapReceiver;
 pub use material::*;

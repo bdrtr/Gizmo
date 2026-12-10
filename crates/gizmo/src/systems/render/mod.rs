@@ -239,13 +239,7 @@ fn record_render_stats(renderer: &mut Renderer, items: &[batching::DrawItem], el
     {
         stats.draw_calls += 1;
         stats.instances += item.camera_count;
-        // Each instance's own range: a batch's instances may be different meshes sharing buffers.
-        let range =
-            item.first_instance as usize..(item.first_instance + item.camera_count) as usize;
-        stats.triangles += item
-            .ranges
-            .get(range)
-            .map_or(0, |r| r.iter().map(|r| r.count / 3).sum());
+        stats.triangles += item.camera_triangles();
     }
     let previous = renderer
         .render_stats
@@ -2027,6 +2021,9 @@ mod keyed_animation_tests;
 
 #[cfg(test)]
 mod crowd_render_tests;
+
+#[cfg(test)]
+mod instance_set_render_tests;
 
 #[cfg(test)]
 mod ground_render_tests;

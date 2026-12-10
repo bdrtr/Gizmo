@@ -107,7 +107,13 @@ pub struct MotionGpu {
     pub layout: wgpu::BindGroupLayout,
     /// The group.
     pub bind_group: wgpu::BindGroup,
+    /// The same group saying there are no previous models (`objects` 0): what a draw whose instances
+    /// are not in the view's buffer binds — a `MeshInstances` set's, whose `instance_index` counts
+    /// its own buffer — so it reads its current model as its last one instead of another object's.
+    pub still_bind_group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
+    /// [`still_bind_group`](Self::still_bind_group)'s uniform: the same view-projections, `objects` 0.
+    still_uniform: wgpu::Buffer,
     previous: wgpu::Buffer,
     capacity: usize,
 }
@@ -146,22 +152,29 @@ impl MotionGpu {
     pub fn new(device: &wgpu::Device, capacity: usize) -> Self {
         let layout = Self::layout(device);
         let identity = gizmo_math::Mat4::IDENTITY.to_cols_array_2d();
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("motion_view_projs"),
-            contents: bytemuck::bytes_of(&MotionUniform {
-                view_proj: identity,
-                prev_view_proj: identity,
-                objects: [0.0; 4],
-            }),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+        let uniform_of = |label| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents: bytemuck::bytes_of(&MotionUniform {
+                    view_proj: identity,
+                    prev_view_proj: identity,
+                    objects: [0.0; 4],
+                }),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            })
+        };
+        let uniform = uniform_of("motion_view_projs");
+        let still_uniform = uniform_of("motion_view_projs_still");
         let capacity = capacity.max(1);
         let previous = Self::previous_buffer(device, capacity);
         let bind_group = Self::bind(device, &layout, &uniform, &previous);
+        let still_bind_group = Self::bind(device, &layout, &still_uniform, &previous);
         Self {
             layout,
             bind_group,
+            still_bind_group,
             uniform,
+            still_uniform,
             previous,
             capacity,
         }
@@ -210,16 +223,13 @@ impl MotionGpu {
         prev_view_proj: Cols,
         objects: bool,
     ) {
-        let objects = [f32::from(u8::from(objects)), 0.0, 0.0, 0.0];
-        queue.write_buffer(
-            &self.uniform,
-            0,
-            bytemuck::bytes_of(&MotionUniform {
-                view_proj,
-                prev_view_proj,
-                objects,
-            }),
-        );
+        let uniform = |objects: bool| MotionUniform {
+            view_proj,
+            prev_view_proj,
+            objects: [f32::from(u8::from(objects)), 0.0, 0.0, 0.0],
+        };
+        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform(objects)));
+        queue.write_buffer(&self.still_uniform, 0, bytemuck::bytes_of(&uniform(false)));
     }
 
     /// Uploads the previous model of every instance, in instance-buffer order. Grows the buffer
@@ -234,6 +244,8 @@ impl MotionGpu {
             self.capacity = previous_models.len().next_power_of_two();
             self.previous = Self::previous_buffer(device, self.capacity);
             self.bind_group = Self::bind(device, &self.layout, &self.uniform, &self.previous);
+            self.still_bind_group =
+                Self::bind(device, &self.layout, &self.still_uniform, &self.previous);
         }
         if !previous_models.is_empty() {
             queue.write_buffer(&self.previous, 0, bytemuck::cast_slice(previous_models));

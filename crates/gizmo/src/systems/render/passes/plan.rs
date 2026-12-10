@@ -41,6 +41,17 @@ enum Cmd<'a> {
 /// Bind group slots a plan keeps track of.
 const GROUPS: usize = 8;
 
+/// Where a pass bound the view's instances, and its motion group if it has one: what a
+/// `MeshInstances` set's draw puts its own in place of, and back after — see
+/// [`PassPlan::with_instances`].
+#[derive(Clone, Copy)]
+struct InstanceSlots<'a> {
+    index: u32,
+    view: &'a wgpu::BindGroup,
+    /// The motion group's slot, the view's group and the one with no previous models.
+    motion: Option<(u32, &'a wgpu::BindGroup, &'a wgpu::BindGroup)>,
+}
+
 /// A pass's draws, waiting to be [replayed](Self::replay) — see the [module](self).
 #[derive(Default)]
 pub(crate) struct PassPlan<'a> {
@@ -50,6 +61,7 @@ pub(crate) struct PassPlan<'a> {
     vertex: Option<*const wgpu::Buffer>,
     index: Option<(*const wgpu::Buffer, wgpu::IndexFormat)>,
     fog_weight: Option<bool>,
+    instances: Option<InstanceSlots<'a>>,
 }
 
 /// What [`PassPlan::replay`] did, for tests and for the frame's statistics.
@@ -62,6 +74,65 @@ pub(crate) struct Replayed {
 }
 
 impl<'a> PassPlan<'a> {
+    /// Notes that the pass has bound the view's instances, `view`, at `index` — so a draw of a
+    /// `MeshInstances` set, whose instances are in a buffer of its own, can bind that buffer's group
+    /// there for its draw and the view's again after ([`bind_set`](Self::bind_set)). A pass that
+    /// draws items through a plan says this, or the plan draws no set.
+    pub(crate) fn with_instances(mut self, index: u32, view: &'a wgpu::BindGroup) -> Self {
+        self.groups[index as usize] = Some(view as *const _);
+        self.instances = Some(InstanceSlots {
+            index,
+            view,
+            motion: None,
+        });
+        self
+    }
+
+    /// Notes that the pass has bound the motion group, `view`, at `index`: a set's draw binds
+    /// `still` there, the same group with no previous models, since the view's are indexed by the
+    /// view's instances (`gizmo_renderer::motion`). After [`with_instances`](Self::with_instances).
+    pub(crate) fn with_motion(
+        mut self,
+        index: u32,
+        view: &'a wgpu::BindGroup,
+        still: &'a wgpu::BindGroup,
+    ) -> Self {
+        self.groups[index as usize] = Some(view as *const _);
+        if let Some(slots) = self.instances.as_mut() {
+            slots.motion = Some((index, view, still));
+        }
+        self
+    }
+
+    /// Binds a set's own instances, `group`, where the view's are, for the draws that follow until
+    /// [`unbind_set`](Self::unbind_set). False, binding nothing, when the pass did not say where its
+    /// instances are: the set's draw would read the view's.
+    pub(crate) fn bind_set(&mut self, group: &'a wgpu::BindGroup) -> bool {
+        let Some(slots) = self.instances else {
+            debug_assert!(
+                false,
+                "a pass drawing a MeshInstances set says where it bound its instances \
+                 (`PassPlan::with_instances`)"
+            );
+            return false;
+        };
+        self.set_bind_group(slots.index, group);
+        if let Some((index, _, still)) = slots.motion {
+            self.set_bind_group(index, still);
+        }
+        true
+    }
+
+    /// Binds the view's instances (and motion group) again after a set's draw.
+    pub(crate) fn unbind_set(&mut self) {
+        if let Some(slots) = self.instances {
+            self.set_bind_group(slots.index, slots.view);
+            if let Some((index, view, _)) = slots.motion {
+                self.set_bind_group(index, view);
+            }
+        }
+    }
+
     pub(crate) fn set_pipeline(&mut self, pipeline: &'a wgpu::RenderPipeline) {
         let at = pipeline as *const _;
         if self.pipeline != Some(at) {

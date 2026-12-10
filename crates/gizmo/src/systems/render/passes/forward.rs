@@ -265,7 +265,9 @@ fn record_forward_motion(
     pass.set_bind_group(2, &renderer.scene.shadow_bind_group, &[]);
     pass.set_bind_group(BG_INSTANCE, renderer.scene.view_instance_bind_group(), &[]);
     pass.set_bind_group(5, &def.motion.bind_group, &[]);
-    let mut plan = super::plan::PassPlan::default();
+    let mut plan = super::plan::PassPlan::default()
+        .with_instances(BG_INSTANCE, renderer.scene.view_instance_bind_group())
+        .with_motion(5, &def.motion.bind_group, &def.motion.still_bind_group);
     for item in draw_items.iter().filter(moving) {
         plan.set_pipeline(&def.motion_pipelines[usize::from(item.is_double_sided)]);
         let skeleton = item
@@ -334,7 +336,8 @@ fn record_veil_depth(
     // the instances.
     pass.set_bind_group(0, &vol.veil_pass, &[]);
     pass.set_bind_group(3, renderer.scene.view_instance_bind_group(), &[]);
-    let mut plan = super::plan::PassPlan::default();
+    let mut plan = super::plan::PassPlan::default()
+        .with_instances(3, renderer.scene.view_instance_bind_group());
     let mut solid = None;
     for item in blended {
         if !veils(item, uploaded_instances) {
@@ -444,7 +447,8 @@ fn redraw_under_decals(
             continue;
         };
         render_pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
-        let mut plan = super::plan::PassPlan::default();
+        let mut plan = super::plan::PassPlan::default()
+            .with_instances(BG_INSTANCE, renderer.scene.view_instance_bind_group());
         plan.set_pipeline(redraw.pipeline(item.lobes, item.details, item.is_double_sided));
         plan.set_fog_weight(item.fog_of_war);
         plan.set_bind_group(1, &item.bind_group);
@@ -512,7 +516,8 @@ fn draw_forward_items(
     uploaded_instances: u32,
     baked: BakedRoute,
 ) {
-    let mut plan = super::plan::PassPlan::default();
+    let mut plan = super::plan::PassPlan::default()
+        .with_instances(BG_INSTANCE, renderer.scene.view_instance_bind_group());
     for item in draw_items {
         // `ShadowCasting::Only`: casts, is not drawn — by this pass either, which until 2026-11-11 did
         // not ask, so a shadow-only draw stood in the picture whenever it was drawn forward: blended,
@@ -551,11 +556,8 @@ fn draw_forward_items(
         // (tüm batch shadow-only / kamera-dışı) aralık BOŞ olur — 0-instance
         // draw'ı hem boşa komut, hem tarayıcıda "instance count of 0 is
         // unusual" uyarısı üretir → tamamen atla.
-        let inst_start = item.first_instance;
-        let inst_end = (item.first_instance + item.camera_count)
-            .min(uploaded_instances)
-            .max(item.first_instance);
-        if inst_end <= inst_start {
+        let instances = item.camera_instance_range(uploaded_instances);
+        if instances.is_empty() {
             continue;
         }
 
@@ -704,7 +706,7 @@ fn draw_forward_items(
                 plan.set_fog_weight(item.fog_of_war);
                 plan.set_bind_group(1, mirror.unwrap_or(&*item.bind_group));
                 plan.set_bind_group(BG_SKELETON, skel_bg.as_ref());
-                item.plan_draw(&mut plan, inst_start..inst_end);
+                item.plan_draw(&mut plan, instances.clone());
             }
         }
 
@@ -718,7 +720,7 @@ fn draw_forward_items(
             plan.set_bind_group(5, wire);
             #[cfg(gizmo_forward_only)]
             let _ = wire;
-            item.plan_draw(&mut plan, inst_start..inst_end);
+            item.plan_draw(&mut plan, instances);
             #[cfg(not(gizmo_forward_only))]
             plan.set_bind_group(5, renderer.irradiance_group());
         }
@@ -785,13 +787,12 @@ fn record_baked_reflective(
     pass.set_bind_group(2, &renderer.scene.shadow_bind_group, &[]);
     pass.set_bind_group(BG_INSTANCE, renderer.scene.view_instance_bind_group(), &[]);
     pass.set_bind_group(5, &def.motion.bind_group, &[]);
-    let mut plan = super::plan::PassPlan::default();
+    let mut plan = super::plan::PassPlan::default()
+        .with_instances(BG_INSTANCE, renderer.scene.view_instance_bind_group())
+        .with_motion(5, &def.motion.bind_group, &def.motion.still_bind_group);
     for item in draw_items.iter().filter(drawn) {
-        let inst_start = item.first_instance;
-        let inst_end = (item.first_instance + item.camera_count)
-            .min(uploaded_instances)
-            .max(item.first_instance);
-        if inst_end <= inst_start {
+        let instances = item.camera_instance_range(uploaded_instances);
+        if instances.is_empty() {
             continue;
         }
         plan.set_pipeline(&def.baked_reflective_pipelines[usize::from(item.is_double_sided)]);
@@ -802,7 +803,7 @@ fn record_baked_reflective(
                 .as_ref()
                 .unwrap_or(&renderer.scene.dummy_skeleton_bind_group),
         );
-        item.plan_draw(&mut plan, inst_start..inst_end);
+        item.plan_draw(&mut plan, instances);
     }
     plan.replay(&mut pass, &renderer.device, renderer.multi_draw);
 }

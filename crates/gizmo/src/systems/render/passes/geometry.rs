@@ -88,7 +88,9 @@ fn z_prepass(
     // flag and a scene is overwhelmingly one-sided, so this is a handful of switches at most.
     // Through a plan: it binds what changes only, and draws a run sharing a pipeline, a material
     // and a buffer as one multi-draw.
-    let mut plan = super::plan::PassPlan::default();
+    let mut plan = super::plan::PassPlan::default()
+        .with_instances(4, renderer.scene.view_instance_bind_group())
+        .with_motion(5, &def.motion.bind_group, &def.motion.still_bind_group);
     let mut bound: Option<(
         Option<gizmo_renderer::custom_material::SurfaceId>,
         bool,
@@ -274,7 +276,9 @@ fn gbuffer_pass(
     gbuf_pass.set_bind_group(2, &renderer.scene.shadow_bind_group, &[]);
     gbuf_pass.set_bind_group(4, renderer.scene.view_instance_bind_group(), &[]);
     gbuf_pass.set_bind_group(5, &def.motion.bind_group, &[]);
-    let mut plan = super::plan::PassPlan::default();
+    let mut plan = super::plan::PassPlan::default()
+        .with_instances(4, renderer.scene.view_instance_bind_group())
+        .with_motion(5, &def.motion.bind_group, &def.motion.still_bind_group);
     let mut bound: Option<(
         Option<gizmo_renderer::custom_material::SurfaceId>,
         bool,
