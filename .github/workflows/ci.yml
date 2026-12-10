@@ -20,13 +20,13 @@ jobs:
     # and start actually rendering — on a runner whose adapter is WARP, software-rasterising a
     # 3072² × 4 shadow-map array. It was still going at 5.5 hours against ubuntu's 6 minutes.
     # A timeout does not fix that; it turns it into a report instead of a burnt runner.
-    # 60, not 45: macOS builds and tests in 43–45 minutes, and on 2026-12-10 it ran out of time
-    # saving its cache after every test had passed.
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # No macOS (owner's call, 2026-12-10): it built and tested in 43–45 minutes, against
+        # Windows' 33 and ubuntu's 20, and ran out of time once after every test had passed.
+        os: [ubuntu-latest, windows-latest]
     steps:
       # The workspace's debug build and its test harnesses — more than 125 demo binaries, each
       # linking wgpu and egui — outgrew the ubuntu runner's free disk on 2026-11-23: three runs in a
