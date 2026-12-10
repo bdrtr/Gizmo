@@ -6296,6 +6296,80 @@ fn an_indexed_mesh_renders_byte_identically_to_the_flat_one() {
     });
 }
 
+/// Geometry made in code with indices (`MeshData::with_indices`) draws the picture its flat
+/// triangle list does, to the byte: with 16-bit indices, and past the 65 536 vertices those name,
+/// with 32-bit ones.
+#[test]
+fn mesh_data_with_indices_renders_byte_identically_to_the_flat_one() {
+    use crate::renderer::components::MeshData;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        for (stacks, slices, format) in [
+            (8, 12, wgpu::IndexFormat::Uint16),
+            (260, 280, wgpu::IndexFormat::Uint32),
+        ] {
+            // A sphere with one side coloured, so a corner taken from elsewhere shows.
+            let mut corners = MeshData::sphere(1.5, stacks, slices).vertices().to_vec();
+            for v in &mut corners {
+                v.color = [
+                    0.5 + v.position[2] / 3.0,
+                    1.0,
+                    0.5 - v.position[1] / 3.0,
+                    1.0,
+                ];
+            }
+            let mut unique = Vec::new();
+            let mut places = std::collections::HashMap::new();
+            let indices: Vec<u32> = corners
+                .iter()
+                .map(|v| {
+                    *places
+                        .entry(bytemuck::bytes_of(v).to_vec())
+                        .or_insert_with(|| {
+                            unique.push(*v);
+                            unique.len() as u32 - 1
+                        })
+                })
+                .collect();
+            let uploaded = |data: MeshData| {
+                move |device: &wgpu::Device| {
+                    AssetManager::new()
+                        .mesh_from_data(device, &data)
+                        .expect("something to draw")
+                }
+            };
+            let flat = render_frame_with_mesh(1.0, uploaded(MeshData::changing(corners))).await;
+            let upload = uploaded(MeshData::changing(unique).with_indices(indices));
+            let indexed = render_frame_with_mesh(1.0, move |device| {
+                let mesh = upload(device);
+                assert!(mesh.ibuf.is_some(), "flat: there is nothing to compare");
+                assert_eq!(mesh.index_format, format);
+                mesh
+            })
+            .await;
+            // The sphere is red and what is behind it grey, on the desktop's path and the forward one.
+            let red = flat
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[0] > p[2] + 8)
+                .count();
+            assert!(red > 1000, "the sphere is in the frame ({red} red pixels)");
+            let differing = flat.iter().zip(&indexed).filter(|(a, b)| a != b).count();
+            assert_eq!(
+                differing, 0,
+                "{differing} bytes differ with {format:?} indices"
+            );
+        }
+    });
+}
+
 // ── ITEM 7: the painted-backdrop path, rendered ────────────────────────────────────────
 //
 // These are the only tests in the tree that can see what a backdrop actually looks like.

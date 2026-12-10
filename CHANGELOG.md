@@ -58,6 +58,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of the window, in the default font; `ui::set_text(id, words)` changes it. Five new
   `ScriptCommand`s: `LookAt` (applied by the scripting crate), `AddCamera`, `AddSun`, `ShowText` and
   `SetText` (answered by the facade's `PlayLoop`).
+- **Geometry made in code can share its corners** (`MeshData::with_indices`). A `MeshData` was a flat
+  triangle list, three vertices a triangle; one made with `changing`, uploaded as it is, then packed
+  and sent every vertex of a smooth surface six times over. With indices each is held, packed and
+  uploaded once, in 16-bit indices where they fit, on every target (`Mesh::new_indexed`'s welding is
+  native only). Measured in gizmol, a molecular viewer, 1280×800 on an RTX 3050 laptop, the frame in
+  which a surface of ~500 000 triangles arrives: hemoglobin 99 → 31 ms, GroEL–GroES 410 → 95 ms. The
+  picture is the flat list's to the byte. `MeshData::triangle_list` gives the triangles flat whichever way
+  they are held, `indices` and `is_empty` say which, and a scene saves the indices. `vertices()` is the
+  triangle list only of a mesh without indices; nothing in the engine makes one with.
 - **A script reads the fingers and the window.** `input::touches()` is every finger on the screen —
   its id, where it is, where it landed, whether it landed or lifted this frame — and
   `ui::window_size()` the window's width and height, in the same pixels.

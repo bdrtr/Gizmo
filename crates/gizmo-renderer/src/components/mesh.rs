@@ -95,13 +95,16 @@ pub struct LightmapCorner {
 }
 
 /// The corners' normals and second UV set, if any corner has a second UV set.
-fn lightmap_corners(vertices: &[crate::gpu_types::Vertex]) -> Option<Arc<[LightmapCorner]>> {
-    vertices
-        .iter()
+fn lightmap_corners<'a>(
+    corners: impl IntoIterator<Item = &'a crate::gpu_types::Vertex> + Clone,
+) -> Option<Arc<[LightmapCorner]>> {
+    corners
+        .clone()
+        .into_iter()
         .any(|v| v.lightmap_uv != [0.0, 0.0])
         .then(|| {
-            vertices
-                .iter()
+            corners
+                .into_iter()
                 .map(|v| LightmapCorner {
                     normal: v.normal,
                     lightmap_uv: v.lightmap_uv,
@@ -245,8 +248,8 @@ impl Mesh {
         Self::from_vertices_with_lod(device, vbuf, vertices, center_offset, source, true)
     }
 
-    /// [`Mesh::new`], with the triangle-list LOD optional — `new_indexed` passes a *unique*
-    /// vertex array, which is not a triangle list, and builds its LOD from its own indices.
+    /// [`Mesh::new`], with the triangle-list LOD and the closedness test optional:
+    /// [`Self::new_changing`] goes without.
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables, unused_mut))]
     fn from_vertices_with_lod(
         device: &wgpu::Device,
@@ -271,8 +274,6 @@ impl Mesh {
         let bounds = gizmo_math::Aabb::from_points(vertices.iter().map(|v| v.position));
         let cpu_vertices: Arc<Vec<Vec3>> =
             Arc::new(vertices.iter().map(|v| Vec3::from(v.position)).collect());
-        // Only a triangle list has edges to match; `new_indexed` hands in its unique vertices with
-        // the LOD off and works this out from its own triangle list afterwards.
         let closed = generate_lod && triangles_close(&cpu_vertices);
         let cpu_lightmap = lightmap_corners(vertices);
 
@@ -280,8 +281,8 @@ impl Mesh {
         let mut lod_vertex_counts = Vec::new();
 
         // A flat triangle list: every three vertices are one triangle, so remapping recovers the
-        // shared corners and the simplifier sees real topology. `new_indexed` does NOT come
-        // through here with LOD on — its vertex array is already unique, not a triangle list.
+        // shared corners and the simplifier sees real topology. (`new_indexed` does not come
+        // through here: `from_index_list` has the topology already.)
         #[cfg(not(target_arch = "wasm32"))]
         if generate_lod && vertex_count as usize > LOD_MIN_CORNERS {
             let (unique_count, indices) = meshopt::generate_vertex_remap(vertices, None);
@@ -376,78 +377,89 @@ impl Mesh {
             for (i, &new_idx) in indices.iter().enumerate() {
                 unique_vertices[new_idx as usize] = vertices[i];
             }
-
-            let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(&format!("VBuf (indexed): {source}")),
-                contents: bytemuck::cast_slice(&crate::gpu_types::pack_vertices(&unique_vertices)),
-                usage: wgpu::BufferUsages::VERTEX,
-            });
-            // 16-bit indeksler, sığdığı sürece: indeks tamponunun bandını ve belleğini yarıya
-            // indiriyor, ve motorun ürettiği her şey rahatça sığıyor (en büyük primitif torus,
-            // 561 tekil vertex). `meshopt` `u32` üretiyor, daraltma burada yapılıyor.
-            //
-            // Eşik `<= 65536`: `u16`'nın taşıyabildiği en büyük indeks 65535, dolayısıyla o kadar
-            // TEKİL VERTEX adreslenebilir. Sınırı `< 65536` yazmak son vertex'i boşuna kaybederdi;
-            // `<= 65537` yazmak sessizce sarardı.
-            let (index_format, index_bytes): (wgpu::IndexFormat, Vec<u8>) = if unique_count <= 65536
-            {
-                let narrow: Vec<u16> = indices.iter().map(|&i| i as u16).collect();
-                (
-                    wgpu::IndexFormat::Uint16,
-                    bytemuck::cast_slice(&narrow).to_vec(),
-                )
-            } else {
-                (
-                    wgpu::IndexFormat::Uint32,
-                    bytemuck::cast_slice(&indices).to_vec(),
-                )
-            };
-            let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(&format!("IBuf: {source}")),
-                // `create_buffer_init` boyutu `COPY_BUFFER_ALIGNMENT`'a kendisi yuvarlıyor, yani
-                // tek sayıda `u16` indeks (2 bayt hizası, 4 değil) sorun değil.
-                contents: &index_bytes,
-                usage: wgpu::BufferUsages::INDEX,
-            });
-
-            // `Mesh::new`'e TEKİLLEŞTİRİLMİŞ diziyi veriyoruz — `vertex_count` ile `vbuf.size()`
-            // arasındaki debug_assert ancak böyle tutar, ve `bounds` iki durumda da aynı nokta
-            // kümesinden çıkıyor.
-            // No triangle-list LOD from `Mesh::new`: `unique_vertices` is not a triangle list, and
-            // feeding it to that path is how a large indexed mesh (every glTF and OBJ import) used to
-            // get a LOD1 of nonsense — each three consecutive unique vertices taken as a triangle.
-            let mut mesh = Mesh::from_vertices_with_lod(
+            Self::from_index_list(
                 device,
-                Arc::new(vbuf),
                 &unique_vertices,
+                &indices,
                 center_offset,
                 source,
-                false,
-            );
-            // The LOD from the real topology, under the same gate as the flat path: it counts
-            // corners (index-list entries), which is what a flat mesh's vertex count also is.
-            if indices.len() > LOD_MIN_CORNERS {
-                if let Some((buf, count)) =
-                    build_lod1(device, &unique_vertices, &indices, &mesh.source)
-                {
-                    mesh.lod_vbufs.push(buf);
-                    mesh.lod_vertex_counts.push(count);
-                    mesh.lod_first_vertices.push(0);
-                }
-            }
-            mesh.index_count = indices.len() as u32;
-            mesh.index_format = index_format;
-            mesh.ibuf = Some(Arc::new(ibuf));
+                true,
+            )
+        }
+    }
 
-            // `cpu_vertices` ORİJİNAL üçgen listesine geri alınıyor. Tekilleştirilmiş diziyi
-            // orada bırakmak sessiz bir bozulma olurdu: alanın tüketicileri onu üçlü gruplar
-            // hâlinde yürüyor (`demo/src/bin/wind_tunnel.rs:535` — `i, i+1, i+2`, adım 3), ve
-            // tekilleştirilmiş bir dizide ardışık üçlüler artık üçgen DEĞİL. Bellek açısından
-            // bu bir gerileme de değil: bu alan zaten tam listeyi tutuyordu.
-            mesh.cpu_vertices = Arc::new(vertices.iter().map(|v| Vec3::from(v.position)).collect());
-            mesh.cpu_lightmap = lightmap_corners(vertices);
-            mesh.closed = triangles_close(&mesh.cpu_vertices);
-            mesh
+    /// The triangles `indices` makes of `vertices`, in a vertex and an index buffer of its own: the
+    /// last step of [`Self::new_indexed`], and what a
+    /// [`MeshData::with_indices`](crate::components::MeshData::with_indices) is uploaded as, on every
+    /// target. Every index is in range and the list is whole triangles: `MeshData` refuses others.
+    ///
+    /// `analysed` is for a mesh that stays: whether it closes, and a LOD where there is meshopt to
+    /// make one. Without, `closed` is false and there is no LOD, as with [`Self::new_changing`].
+    pub(crate) fn from_index_list(
+        device: &wgpu::Device,
+        vertices: &[crate::gpu_types::Vertex],
+        indices: &[u32],
+        center_offset: Vec3,
+        source: String,
+        analysed: bool,
+    ) -> Self {
+        use wgpu::util::DeviceExt;
+        let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(&format!("VBuf (indexed): {source}")),
+            contents: bytemuck::cast_slice(&crate::gpu_types::pack_vertices(vertices)),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        // 16-bit indices where they fit, which halves the buffer; every primitive the engine makes
+        // fits. 65535 is the largest index a `u16` holds, so 65536 vertices can be named.
+        let narrow: Vec<u16>;
+        let (index_format, index_bytes): (wgpu::IndexFormat, &[u8]) = if vertices.len() <= 65536 {
+            narrow = indices.iter().map(|&i| i as u16).collect();
+            (wgpu::IndexFormat::Uint16, bytemuck::cast_slice(&narrow))
+        } else {
+            (wgpu::IndexFormat::Uint32, bytemuck::cast_slice(indices))
+        };
+        let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(&format!("IBuf: {source}")),
+            // `create_buffer_init` pads the size to `COPY_BUFFER_ALIGNMENT` itself: an odd number
+            // of `u16`s is no trouble.
+            contents: index_bytes,
+            usage: wgpu::BufferUsages::INDEX,
+        });
+
+        // The CPU copy is the triangle list, not the shared vertices: whoever reads it walks it in
+        // threes (see the field).
+        let corners = indices.iter().map(|&i| &vertices[i as usize]);
+        let cpu_vertices: Arc<Vec<Vec3>> =
+            Arc::new(corners.clone().map(|v| Vec3::from(v.position)).collect());
+
+        // The LOD from these indices, under the same gate as the flat path's: it counts corners,
+        // which is what a flat mesh's vertex count also is.
+        #[cfg(not(target_arch = "wasm32"))]
+        let lod = (analysed && indices.len() > LOD_MIN_CORNERS)
+            .then(|| build_lod1(device, vertices, indices, &source))
+            .flatten();
+        #[cfg(target_arch = "wasm32")]
+        let lod: Option<(Arc<wgpu::Buffer>, u32)> = None;
+        let (lod_vbufs, lod_vertex_counts): (Vec<_>, Vec<_>) = lod.into_iter().unzip();
+
+        Self {
+            vbuf: Arc::new(vbuf),
+            vertex_count: vertices.len() as u32,
+            ibuf: Some(Arc::new(ibuf)),
+            index_count: indices.len() as u32,
+            index_format,
+            center_offset,
+            source,
+            bounds: gizmo_math::Aabb::from_points(vertices.iter().map(|v| v.position)),
+            closed: analysed && triangles_close(&cpu_vertices),
+            cpu_vertices,
+            cpu_lightmap: lightmap_corners(corners),
+            lod_first_vertices: vec![0; lod_vbufs.len()],
+            lod_vbufs,
+            lod_vertex_counts,
+            first_vertex: 0,
+            first_index: 0,
+            leases: None,
         }
     }
 

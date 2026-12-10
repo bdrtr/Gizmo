@@ -784,7 +784,7 @@ impl AssetManager {
         device: &wgpu::Device,
         data: &crate::components::MeshData,
     ) -> Option<Mesh> {
-        if data.vertices().is_empty() {
+        if data.is_empty() {
             return None;
         }
         if let Some((held, mesh)) = self.data_meshes.get(&data.key()) {
@@ -793,10 +793,13 @@ impl AssetManager {
             }
         }
         let source = format!("mesh_data_{}", data.vertices().len());
-        let mesh = if data.is_changing() {
-            Mesh::new_changing(device, data.vertices(), source)
-        } else {
-            Mesh::new_indexed(device, data.vertices(), Vec3::ZERO, source)
+        let (vertices, changing) = (data.vertices(), data.is_changing());
+        let mesh = match data.indices() {
+            Some(indices) => {
+                Mesh::from_index_list(device, vertices, indices, Vec3::ZERO, source, !changing)
+            }
+            None if changing => Mesh::new_changing(device, vertices, source),
+            None => Mesh::new_indexed(device, vertices, Vec3::ZERO, source),
         };
         self.data_meshes
             .insert(data.key(), (data.clone(), mesh.clone()));
@@ -1732,6 +1735,72 @@ mod scan_does_not_write_tests {
                 n as usize * std::mem::size_of::<crate::gpu_types::GpuVertex>()
             );
             assert_eq!(changing.bounds, plain.bounds);
+        });
+    }
+
+    /// A `MeshData` with indices is uploaded with them — the vertices as given, its triangles
+    /// the same as the flat mesh's — and analysed unless it is changing.
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn mesh_data_with_indices_is_uploaded_with_them() {
+        use crate::components::{MeshData, LOD_MIN_CORNERS};
+        let _gpu = crate::test_gpu::gpu_lock();
+        pollster::block_on(async {
+            let Some((device, _queue)) = crate::test_gpu::headless_device().await else {
+                eprintln!("skipping: no usable GPU adapter");
+                return;
+            };
+            let mut m = AssetManager::new();
+            // A small sphere, and one past where a LOD is made and 16 bits are enough.
+            for (stacks, slices, format, lods) in [
+                (8, 12, wgpu::IndexFormat::Uint16, 0),
+                (260, 280, wgpu::IndexFormat::Uint32, 1),
+            ] {
+                let flat = MeshData::sphere(1.0, stacks, slices);
+                let corners = flat.vertices();
+                assert_eq!(corners.len() > LOD_MIN_CORNERS, lods == 1);
+                let mut unique: Vec<crate::gpu_types::Vertex> = Vec::new();
+                let mut places = std::collections::HashMap::new();
+                let indices: Vec<u32> = corners
+                    .iter()
+                    .map(|v| {
+                        *places.entry(bytemuck::bytes_of(v)).or_insert_with(|| {
+                            unique.push(*v);
+                            unique.len() as u32 - 1
+                        })
+                    })
+                    .collect();
+                let n = unique.len() as u32;
+                assert!(n * 4 < indices.len() as u32, "a sphere shares its corners");
+
+                let welded = m.mesh_from_data(&device, &flat).unwrap();
+                let plain = MeshData::new(unique.clone()).with_indices(indices.clone());
+                let plain = m.mesh_from_data(&device, &plain).unwrap();
+                let changing = MeshData::changing(unique).with_indices(indices.clone());
+                let changing = m.mesh_from_data(&device, &changing).unwrap();
+                for mesh in [&plain, &changing] {
+                    assert!(mesh.ibuf.is_some());
+                    assert_eq!(mesh.vertex_count, n);
+                    assert_eq!(mesh.index_count as usize, indices.len());
+                    assert_eq!(mesh.index_format, format);
+                    assert_eq!(mesh.bounds, welded.bounds);
+                    assert_eq!(
+                        mesh.cpu_vertices, welded.cpu_vertices,
+                        "the CPU copy is the flat triangle list"
+                    );
+                    assert_eq!(
+                        mesh.vbuf.size() as usize,
+                        n as usize * std::mem::size_of::<crate::gpu_types::GpuVertex>()
+                    );
+                }
+                assert_eq!(plain.closed, welded.closed);
+                assert!(plain.closed && !changing.closed);
+                assert_eq!(plain.lod_vbufs.len(), lods);
+                assert_eq!(plain.lod_vertex_counts, welded.lod_vertex_counts);
+                assert!(changing.lod_vbufs.is_empty());
+            }
+            let none = MeshData::sphere(1.0, 8, 12).with_indices(Vec::new());
+            assert!(m.mesh_from_data(&device, &none).is_none(), "no triangles");
         });
     }
 

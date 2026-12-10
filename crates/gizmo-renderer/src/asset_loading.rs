@@ -513,6 +513,62 @@ mod receiver_tests {
         );
     }
 
+    /// An indexed mesh replaced by one that shares half of it is uploaded again: coloured again it
+    /// has other vertices under the same indices, with a part left out other indices over the same
+    /// vertices. A clone put in its place is not.
+    #[test]
+    fn mesh_data_is_uploaded_again_when_either_half_of_it_changes() {
+        use crate::components::MeshData;
+        use crate::gpu_types::Vertex;
+        use std::sync::Arc;
+        let gpu = gpu();
+        let mut assets = AssetManager::new();
+        let mut world = World::new();
+        let entity = world.spawn();
+        let corners = |colour: f32| -> Arc<[Vertex]> {
+            [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+                .map(|[x, y]| Vertex {
+                    position: [x, y, 0.0],
+                    color: [colour, 0.0, 0.0, 1.0],
+                    ..Default::default()
+                })
+                .into()
+        };
+        let mut drawn = |data: MeshData| {
+            world.add_component(entity, data);
+            run_asset_loading_system(
+                &mut world,
+                &gpu.device,
+                &gpu.queue,
+                &gpu.layout,
+                &mut assets,
+            );
+            let mesh = world.query::<&Mesh>().get(entity).cloned();
+            assert_eq!(assets.data_mesh_count(), usize::from(mesh.is_some()));
+            mesh
+        };
+        let (grey, red) = (corners(0.5), corners(1.0));
+        let whole: Arc<[u32]> = [0, 1, 2, 0, 2, 3].into();
+        let half: Arc<[u32]> = [0, 1, 2].into();
+        let first_data = MeshData::changing(grey.clone()).with_indices(whole.clone());
+        let first = drawn(first_data.clone()).expect("drawn");
+        assert_eq!((first.vertex_count, first.index_count), (4, 6));
+        let same = drawn(first_data).expect("drawn");
+        assert!(
+            Arc::ptr_eq(&first.vbuf, &same.vbuf),
+            "a clone uploaded again"
+        );
+        let coloured = drawn(MeshData::changing(red).with_indices(whole)).expect("drawn");
+        assert!(!Arc::ptr_eq(&first.vbuf, &coloured.vbuf), "the old colour");
+        let back = MeshData::changing(grey.clone());
+        let cut = drawn(back.clone().with_indices(half)).expect("drawn");
+        assert_eq!(cut.index_count, 3);
+        assert!(
+            drawn(back.with_indices(Vec::new())).is_none(),
+            "no triangles, nothing drawn"
+        );
+    }
+
     /// What `source_vertices` reads on the CPU is what the loader uploads, corner for corner: every
     /// primitive key (bare and with numbers), a glTF sub-mesh, and nothing for a key that names
     /// nothing.

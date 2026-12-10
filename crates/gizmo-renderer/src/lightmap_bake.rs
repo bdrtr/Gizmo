@@ -116,7 +116,7 @@ impl BakeSettings {
 #[non_exhaustive]
 pub struct BakeMesh {
     /// A flat, counter-clockwise triangle list in the mesh's own space — the engine's one layout
-    /// (`MeshData::vertices`, `Mesh::from_vertices`).
+    /// (`MeshData::triangle_list`, `Mesh::from_vertices`).
     pub vertices: Vec<Vertex>,
     /// Model to world.
     pub transform: Mat4,

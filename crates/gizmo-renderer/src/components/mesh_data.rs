@@ -1,5 +1,6 @@
 //! [`MeshData`] — geometry as data, uploaded by the draw path.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use gizmo_math::Vec2;
@@ -7,8 +8,9 @@ use gizmo_math::Vec2;
 use crate::asset::AssetManager;
 use crate::gpu_types::Vertex;
 
-/// A mesh that is still **data**: a flat triangle list the asset loader uploads the first frame
-/// its entity has no [`Mesh`](crate::components::Mesh).
+/// A mesh that is still **data**: a triangle list — flat, or with
+/// [indices](Self::with_indices) — the asset loader uploads the first frame its entity has no
+/// [`Mesh`](crate::components::Mesh).
 ///
 /// [`MeshSource`](gizmo_core::component::MeshSource) covers the built-in primitives and files;
 /// anything else — an extrusion, a lathed vase, a terrain chunk a system just generated — needed
@@ -32,8 +34,8 @@ use crate::gpu_types::Vertex;
 /// ```
 ///
 /// **Clones share one upload.** The vertices sit behind an `Arc`, and the loader keys its upload
-/// on that allocation: a hundred entities spawned with clones of one `MeshData` draw one vertex
-/// buffer, while two `MeshData` built separately are two uploads even if their vertices are equal
+/// on that allocation (and the indices'): a hundred entities spawned with clones of one
+/// `MeshData` draw one vertex buffer, while two `MeshData` built separately are two uploads even if their vertices are equal
 /// (comparing contents would cost more than the upload it saved).
 ///
 /// **Saved with a scene**, vertices and all (decided 2026-11-14), and so carried through the
@@ -47,7 +49,23 @@ use crate::gpu_types::Vertex;
 #[serde(into = "MeshDataFile", try_from = "MeshDataFile")]
 pub struct MeshData {
     vertices: Arc<[Vertex]>,
+    /// The triangles, three corners each, as places in `vertices`; `None` when `vertices` is the
+    /// triangle list itself.
+    indices: Option<Arc<[u32]>>,
     changing: bool,
+}
+
+/// What is wrong with `indices` as triangles of `vertices` vertices, if anything.
+fn wrong_indices(indices: &[u32], vertices: usize) -> Option<String> {
+    if !indices.len().is_multiple_of(3) {
+        return Some(format!(
+            "a MeshData's indices are triangles, and {} are not whole ones",
+            indices.len()
+        ));
+    }
+    let last = indices.iter().copied().max()?;
+    (last as usize >= vertices)
+        .then(|| format!("a MeshData's indices name vertex {last}, and it has {vertices}"))
 }
 
 impl MeshData {
@@ -57,6 +75,7 @@ impl MeshData {
     pub fn new(vertices: impl Into<Arc<[Vertex]>>) -> Self {
         Self {
             vertices: vertices.into(),
+            indices: None,
             changing: false,
         }
     }
@@ -73,29 +92,95 @@ impl MeshData {
     pub fn changing(vertices: impl Into<Arc<[Vertex]>>) -> Self {
         Self {
             vertices: vertices.into(),
+            indices: None,
             changing: true,
         }
     }
 
-    /// Whether it was made with [`changing`](Self::changing): uploaded flat, without analysis.
+    /// The same vertices, drawn as the triangles `indices` makes of them: each three consecutive
+    /// indices are the corners of one, counter-clockwise, as places in [`vertices`](Self::vertices).
+    /// A vertex the triangles share is then held, packed and uploaded once, where a flat list holds
+    /// it once for each — six times on a smooth surface.
+    ///
+    /// For a [`changing`](Self::changing) mesh this is the whole difference: it is uploaded as given,
+    /// so what is given is what it costs. One made with [`new`](Self::new) is welded on upload
+    /// anyway; with indices it is taken as already welded, and only analysed.
+    ///
+    /// ```
+    /// use gizmo_renderer::components::MeshData;
+    /// use gizmo_renderer::gpu_types::Vertex;
+    ///
+    /// let corner = |x, y| Vertex { position: [x, y, 0.0], ..Default::default() };
+    /// let quad = MeshData::new(vec![
+    ///     corner(0.0, 0.0),
+    ///     corner(1.0, 0.0),
+    ///     corner(1.0, 1.0),
+    ///     corner(0.0, 1.0),
+    /// ])
+    /// .with_indices(vec![0, 1, 2, 0, 2, 3]);
+    /// assert_eq!(quad.vertices().len(), 4);
+    /// assert_eq!(quad.triangle_list().len(), 6);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When the indices are not whole triangles, or one names a vertex that is not there.
+    #[must_use]
+    pub fn with_indices(self, indices: impl Into<Arc<[u32]>>) -> Self {
+        let indices = indices.into();
+        if let Some(wrong) = wrong_indices(&indices, self.vertices.len()) {
+            panic!("{wrong}");
+        }
+        Self {
+            indices: Some(indices),
+            ..self
+        }
+    }
+
+    /// Whether it was made with [`changing`](Self::changing): uploaded as given, without analysis.
     #[must_use]
     pub fn is_changing(&self) -> bool {
         self.changing
     }
 
-    /// The triangle list.
+    /// The vertices: the triangle list itself, or, where there are [`indices`](Self::indices), what
+    /// those pick from. [`triangle_list`](Self::triangle_list) is the triangles either way.
     #[must_use]
     pub fn vertices(&self) -> &[Vertex] {
         &self.vertices
     }
 
+    /// The triangles' corners as places in [`vertices`](Self::vertices), if it was given any
+    /// ([`with_indices`](Self::with_indices)).
+    #[must_use]
+    pub fn indices(&self) -> Option<&[u32]> {
+        self.indices.as_deref()
+    }
+
+    /// The flat triangle list: every three consecutive vertices are one triangle. Borrowed from a
+    /// mesh without indices, written out for one with.
+    #[must_use]
+    pub fn triangle_list(&self) -> Cow<'_, [Vertex]> {
+        match self.indices() {
+            Some(indices) => indices.iter().map(|&i| self.vertices[i as usize]).collect(),
+            None => Cow::Borrowed(&self.vertices),
+        }
+    }
+
+    /// Whether there is nothing to draw: no vertices, or no triangles made of them.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.vertices.is_empty() || self.indices().is_some_and(<[u32]>::is_empty)
+    }
+
     /// The same mesh with a second UV set laid out for a lightmap ([`crate::lightmap_uv::unwrap`]):
-    /// what a mesh made in code needs before it can be baked and drawn lightmapped.
+    /// what a mesh made in code needs before it can be baked and drawn lightmapped. Always flat: a
+    /// corner two triangles share can have a place on the map for each.
     pub fn with_lightmap_uvs(
         &self,
         settings: &crate::lightmap_uv::UnwrapSettings,
     ) -> Result<Self, crate::lightmap_uv::UnwrapError> {
-        let mut vertices = self.vertices.to_vec();
+        let mut vertices = self.triangle_list().into_owned();
         crate::lightmap_uv::unwrap(&mut vertices, settings)?;
         Ok(Self::new(vertices))
     }
@@ -106,16 +191,34 @@ impl MeshData {
         self.vertices.iter().any(|v| v.lightmap_uv != [0.0, 0.0])
     }
 
-    /// The address the loader keys its shared upload on — the same for every clone. An address is a
-    /// key only while its allocation lives, so whatever keeps one keeps a clone beside it: the
-    /// upload cache does, and so does the loader's record of what an entity was uploaded from.
+    /// What the loader keys its shared upload on — the same for every clone: the address of the
+    /// vertices, and that of the indices mixed in. Both, because either can be shared by two
+    /// meshes that differ in the other: a mesh coloured again keeps its indices, one with a part
+    /// left out its vertices.
+    ///
+    /// An address is a key only while its allocation lives, so whatever keeps one keeps a clone
+    /// beside it: the upload cache does, and so does the loader's record of what an entity was
+    /// uploaded from. Two meshes can in principle mix to one key, which
+    /// [`same_allocation`](Self::same_allocation) tells apart: they then only take turns in the cache.
     pub(crate) fn key(&self) -> usize {
-        Arc::as_ptr(&self.vertices) as *const Vertex as usize
+        let vertices = Arc::as_ptr(&self.vertices) as *const Vertex as usize;
+        let indices = self
+            .indices
+            .as_ref()
+            .map_or(0, |i| Arc::as_ptr(i) as *const u32 as usize);
+        // An odd multiplier (the golden ratio's, cut to the word), so that two addresses that move
+        // together do not cancel out.
+        vertices ^ indices.wrapping_mul(0x9e37_79b9_7f4a_7c15_u64 as usize)
     }
 
-    /// Whether `other` is a clone of this one (the same allocation), not merely equal.
+    /// Whether `other` is a clone of this one (the same allocations), not merely equal.
     pub(crate) fn same_allocation(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.vertices, &other.vertices)
+            && match (&self.indices, &other.indices) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
     }
 
     /// A closed 2-D outline extruded along Z by `depth`, centred — see
@@ -210,6 +313,9 @@ struct MeshDataFile {
     tangents: Vec<[f32; 4]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lightmap_uvs: Vec<[f32; 2]>,
+    /// [`MeshData::with_indices`]; left out for a flat list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    indices: Option<Vec<u32>>,
     /// [`MeshData::changing`]; left out when not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     changing: bool,
@@ -240,6 +346,7 @@ impl From<MeshData> for MeshDataFile {
             weights: channel(v, d.joint_weights, |x| x.joint_weights),
             tangents: channel(v, d.tangent, |x| x.tangent),
             lightmap_uvs: channel(v, d.lightmap_uv, |x| x.lightmap_uv),
+            indices: data.indices().map(<[u32]>::to_vec),
             changing: data.changing,
         }
     }
@@ -265,10 +372,18 @@ impl TryFrom<MeshDataFile> for MeshData {
                 ));
             }
         }
-        if !n.is_multiple_of(3) {
-            return Err(format!(
-                "a MeshData is a triangle list, and {n} positions are not whole triangles"
-            ));
+        match &file.indices {
+            Some(indices) => {
+                if let Some(wrong) = wrong_indices(indices, n) {
+                    return Err(wrong);
+                }
+            }
+            None if !n.is_multiple_of(3) => {
+                return Err(format!(
+                    "a MeshData is a triangle list, and {n} positions are not whole triangles"
+                ));
+            }
+            None => {}
         }
         let d = Vertex::default();
         fn pick<T: Copy>(list: &[T], i: usize, default: T) -> T {
@@ -288,6 +403,7 @@ impl TryFrom<MeshDataFile> for MeshData {
             .collect();
         Ok(Self {
             vertices: vertices.into(),
+            indices: file.indices.map(Into::into),
             changing: file.changing,
         })
     }
@@ -385,6 +501,111 @@ mod tests {
                     .expect("reads")
                     .is_changing()
         );
+    }
+
+    /// Four corners, two triangles.
+    fn quad() -> MeshData {
+        let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        let vertices: Vec<Vertex> = corners
+            .iter()
+            .map(|&[x, y]| Vertex {
+                position: [x, y, 0.0],
+                ..Default::default()
+            })
+            .collect();
+        MeshData::new(vertices).with_indices(vec![0, 1, 2, 0, 2, 3])
+    }
+
+    /// The triangles an indexed mesh stands for, whoever asks for them flat.
+    #[test]
+    fn indices_make_the_triangle_list() {
+        let quad = quad();
+        let at = |v: &Vertex| [v.position[0], v.position[1]];
+        let flat: Vec<[f32; 2]> = quad.triangle_list().iter().map(at).collect();
+        assert_eq!(
+            flat,
+            [
+                [0.0, 0.0],
+                [1.0, 0.0],
+                [1.0, 1.0],
+                [0.0, 0.0],
+                [1.0, 1.0],
+                [0.0, 1.0]
+            ]
+        );
+        assert!(
+            matches!(star().triangle_list(), Cow::Borrowed(_)),
+            "a flat mesh is its own triangle list"
+        );
+        assert!(!quad.is_empty());
+        assert!(quad.clone().with_indices(Vec::new()).is_empty());
+        assert!(MeshData::new(Vec::new()).is_empty());
+        // Laid out for a lightmap it is flat, the same as the flat mesh of the same triangles.
+        let settings = crate::lightmap_uv::UnwrapSettings::default();
+        let laid_out = quad.with_lightmap_uvs(&settings).expect("a quad unwraps");
+        let flat = MeshData::new(quad.triangle_list().into_owned())
+            .with_lightmap_uvs(&settings)
+            .expect("and flat");
+        assert!(laid_out.indices().is_none() && laid_out.has_lightmap_uvs());
+        assert_eq!(bytes(&laid_out), bytes(&flat));
+    }
+
+    #[test]
+    #[should_panic(expected = "name vertex 4, and it has 4")]
+    fn an_index_past_the_vertices_is_refused() {
+        let _ = quad().with_indices(vec![0, 1, 4]);
+    }
+
+    #[test]
+    #[should_panic(expected = "4 are not whole ones")]
+    fn half_a_triangle_is_refused() {
+        let _ = quad().with_indices(vec![0, 1, 2, 3]);
+    }
+
+    /// Indices are kept through a scene file, not written for a flat mesh, and refused where they
+    /// do not fit the positions — an empty list too is kept, not read back as a flat mesh.
+    #[test]
+    fn indices_survive_a_scene_file() {
+        let text = ron::to_string(&quad()).expect("writes");
+        let back: MeshData = ron::from_str(&text).expect("reads");
+        assert_eq!(back.indices(), quad().indices());
+        assert_eq!(bytes(&back), bytes(&quad()));
+        assert!(!ron::to_string(&star()).expect("writes").contains("indices"));
+        let none = quad().with_indices(Vec::new());
+        let text = ron::to_string(&none).expect("writes");
+        assert!(ron::from_str::<MeshData>(&text).expect("reads").is_empty());
+        for (indices, why) in [("0, 1, 3", "name vertex 3"), ("0, 1", "not whole ones")] {
+            let damaged =
+                format!("(positions: [(0,0,0), (1,0,0), (0,1,0)], indices: Some([{indices}]))");
+            let error = ron::from_str::<MeshData>(&damaged).expect_err(why);
+            assert!(error.to_string().contains(why), "{error}");
+        }
+    }
+
+    /// Either half shared with another mesh does not make it that mesh: one coloured again keeps
+    /// its indices, one with a part left out keeps its vertices.
+    #[test]
+    fn a_mesh_is_its_vertices_and_its_indices() {
+        let vertices: Arc<[Vertex]> = quad().vertices().into();
+        let again: Arc<[Vertex]> = quad().vertices().into();
+        let indices: Arc<[u32]> = vec![0, 1, 2, 0, 2, 3].into();
+        let half: Arc<[u32]> = vec![0, 1, 2].into();
+        let of =
+            |v: &Arc<[Vertex]>, i: &Arc<[u32]>| MeshData::new(v.clone()).with_indices(i.clone());
+        let mesh = of(&vertices, &indices);
+        let same = of(&vertices, &indices);
+        assert!(mesh.same_allocation(&same) && mesh.key() == same.key());
+        for (other, what) in [
+            (of(&vertices, &half), "other triangles of the same vertices"),
+            (of(&again, &indices), "other vertices, the same triangles"),
+            (MeshData::new(vertices.clone()), "the vertices alone"),
+        ] {
+            assert!(
+                !mesh.same_allocation(&other) && !other.same_allocation(&mesh),
+                "{what}"
+            );
+            assert_ne!(mesh.key(), other.key(), "{what}");
+        }
     }
 
     #[test]

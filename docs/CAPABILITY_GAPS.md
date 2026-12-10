@@ -2492,9 +2492,9 @@ over 1384 rays, 23 676 samples beyond every band bit-identical, the paint's sums
 **What a rebuild costs** (160 m × 160 m, release): at 2 m, vertices 0.9 ms, collider 3 µs, a
 footprint 2 µs, the welded upload 5.4 ms (2.1 ms unwelded); at 1 m, 3.5–4 ms, 20 µs, 5 µs, and 32 ms
 welded (11 ms unwelded). At 2 m a game rebuilds the whole field after an edit; at 1 m the upload is a
-hitch, and the cause is that `MeshData` is a triangle list, six vertices a sample, which the upload
-welds back to one. An indexed `MeshData` (one vertex a sample, an index list) would take that away —
-separate work, in the renderer's mesh path, offered.
+hitch, and the cause is that `ground_vertices` is a triangle list, six vertices a sample, which the
+upload welds back to one. `MeshData::with_indices` (since 2026-12-10) takes one vertex a sample and an
+index list as they are; a ground made that way is the half still open.
 
 Left for the game: rotated footprints, a ground drawn in pieces (the region says which), roads cut
 into the ground (they are paint, or `MeshData::ribbon` laid on `height_at`), and saving the field and paint
