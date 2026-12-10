@@ -122,6 +122,28 @@ fn wake_after_velocity_write(world: &mut World, id: Entity) {
 /// Applies one command to the World, or hands it back (`Some`) when it is not this crate's to
 /// apply: the scene, dialogue, race, camera and vehicle commands, which the host flushing them
 /// applies. A command for an entity that is gone is dropped.
+/// The rotation that turns an entity's front, `−Z`, along `direction`, `+Y` kept up and no roll —
+/// how a camera and a light are aimed (`Camera::front` is `rotation * −Z`, and so is a light's
+/// direction). `None` for a zero or non-finite direction, which has no angle.
+///
+/// Straight up or down, `+Y` cannot be up; the top of the view is then toward `−Z` looking down and
+/// `+Z` looking up, which is where the renderer's `Camera::looking_at` puts it (it keeps the yaw of
+/// `−Z`). The facade's tests hold the two to each other.
+fn facing(direction: gizmo_math::Vec3) -> Option<gizmo_math::Quat> {
+    use gizmo_math::{Quat, Vec3};
+    let forward = direction.normalize_or_zero();
+    if forward == Vec3::ZERO || !forward.is_finite() {
+        return None;
+    }
+    let up = if forward.cross(Vec3::Y).length_squared() < 1e-8 {
+        Vec3::Z * forward.y.signum()
+    } else {
+        Vec3::Y
+    };
+    // `look_to_rh` is the VIEW rotation — world into the eye's frame; the entity's is its inverse.
+    Some(Quat::look_to_rh(forward, up).inverse())
+}
+
 pub(crate) fn apply(world: &mut World, cmd: ScriptCommand, dt: f32) -> Option<ScriptCommand> {
     use gizmo_physics_core::components::FighterController;
     use gizmo_physics_core::Transform;
@@ -135,6 +157,15 @@ pub(crate) fn apply(world: &mut World, cmd: ScriptCommand, dt: f32) -> Option<Sc
         }
         ScriptCommand::SetScale(id, scale) => {
             edit::<Transform>(world, id, "SetScale", |t| t.scale = scale);
+        }
+        ScriptCommand::LookAt(id, target) => {
+            edit::<Transform>(world, id, "LookAt", |t| match facing(target - t.position) {
+                Some(rotation) => t.rotation = rotation,
+                None => trace!(
+                    entity = %id,
+                    "[Scripting] look_at: hedef varlığın kendi yerinde, dönülmedi"
+                ),
+            });
         }
         ScriptCommand::SetVelocity(id, vel) => {
             if let Some(e) = edit::<Velocity>(world, id, "SetVelocity", |v| v.linear = vel) {
@@ -681,6 +712,58 @@ mod tests {
     /// itself consuming them. A command a script can queue disappearing without a trace is the
     /// one thing a script author cannot diagnose. The assertion is now the intent: this crate
     /// hands back what it cannot apply.
+    /// `entity::look_at` turns the front, `−Z`, at the target and keeps `+Y` up — and straight
+    /// down, where `+Y` cannot be up, the top of the view goes to `−Z`. A target on the entity's
+    /// own place leaves it as it was.
+    #[test]
+    fn look_at_turns_the_front_toward_the_target() {
+        let engine = ScriptEngine::new();
+        let mut world = World::new();
+        let eye = world.spawn();
+        world.add_component(eye, Transform::new(Vec3::new(0.0, 17.0, 7.0)));
+        let below = world.spawn();
+        world.add_component(below, Transform::new(Vec3::new(2.0, 10.0, 2.0)));
+        let still = world.spawn();
+        let turned = Quat::from_rotation_y(0.3);
+        world.add_component(
+            still,
+            Transform::new(Vec3::new(1.0, 1.0, 1.0)).with_rotation(turned),
+        );
+
+        let q = engine.command_queue();
+        q.push(ScriptCommand::LookAt(eye.id(), Vec3::ZERO));
+        q.push(ScriptCommand::LookAt(below.id(), Vec3::new(2.0, 0.0, 2.0)));
+        q.push(ScriptCommand::LookAt(still.id(), Vec3::new(1.0, 1.0, 1.0)));
+        engine.flush_commands(&mut world, 0.016);
+
+        let rotation = |e| world.query::<&Transform>().get(e).unwrap().rotation;
+        let close = |a: Vec3, b: Vec3| (a - b).length() < 1e-5;
+
+        let r = rotation(eye);
+        let want = Vec3::new(0.0, -17.0, -7.0).normalize();
+        assert!(close(r * Vec3::NEG_Z, want), "front {:?}", r * Vec3::NEG_Z);
+        assert!(
+            (r * Vec3::X).y.abs() < 1e-5,
+            "no roll: right {:?}",
+            r * Vec3::X
+        );
+        assert!((r * Vec3::Y).y > 0.0, "up stays up: {:?}", r * Vec3::Y);
+
+        let r = rotation(below);
+        assert!(
+            close(r * Vec3::NEG_Z, Vec3::NEG_Y),
+            "front {:?}",
+            r * Vec3::NEG_Z
+        );
+        assert!(
+            close(r * Vec3::Y, Vec3::NEG_Z),
+            "top of the view {:?}",
+            r * Vec3::Y
+        );
+
+        assert_eq!(rotation(still), turned);
+    }
+
     #[test]
     fn flush_returns_everything_it_cannot_apply_itself() {
         let engine = ScriptEngine::new();

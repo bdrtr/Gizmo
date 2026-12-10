@@ -123,9 +123,9 @@ enum ReloadEdge {
 /// This is where those subsystems are, and each handler passes on what it does not speak for.
 ///
 /// **What still goes unanswered, and why it is a list rather than a shrug.** Of `ScriptCommand`'s
-/// 44 variants, 24 are applied inside the scripting crate and 20 came back here. This chain now
-/// takes eight of those (three audio, three vehicle, the camera's field of view, a colour). The remaining
-/// twelve are scene load/save, the camera *follow* command, dialogue, cutscenes and the race
+/// 49 variants, 25 are applied inside the scripting crate and 24 came back here. This chain now
+/// takes twelve of those (three audio, three vehicle, the camera's field of view and the camera
+/// itself, a colour, the sun, a screen text and its words). The remaining twelve are scene load/save, the camera *follow* command, dialogue, cutscenes and the race
 /// subsystem — see docs/ENGINE.md's Scripting section, which carries the enumerated list and what
 /// each one is waiting for. They are not dropped: the loop keeps them for
 /// [`PlayLoop::take_unanswered`], and says what nobody took ([`PlayReport::Unanswered`]).
@@ -137,24 +137,37 @@ fn apply_host_commands(
     let rest = apply_script_audio(world, unhandled);
     let rest = apply_script_vehicle(world, rest);
     let rest = apply_script_color(world, rest);
+    let rest = apply_script_light(world, rest);
+    let rest = apply_script_text(world, rest);
     apply_script_camera(world, rest)
 }
 
 /// `entity::set_color(id, r, g, b[, a])`: the entity's `MaterialDesc` takes the colour (linear),
-/// one is made if it has none — a script-spawned entity with a mesh and a colour is drawn — and a
-/// live `Material` takes it too, so the per-frame material sync has nothing to disagree about.
+/// one is made if it has none, and a live `Material` takes it too, so the per-frame material sync
+/// has nothing to disagree about.
+///
+/// The colour is also what makes a script's entity drawable: it gets a `MeshRenderer` if it has
+/// none. The asset loader gives one beside every material it builds from a `MaterialSource`, but a
+/// description's material is built by `material_sync`, which adds none — and a script cannot name
+/// the renderer's types to add one itself. Measured 2026-12-10, when `yilan` became a script
+/// through and through: its board, snake and food each had a mesh and a material and none was
+/// drawn, and its segments had been undrawn since the game was first written — its `--test`
+/// counted the mesh and the colour, not what the draw reads.
 #[cfg(all(feature = "scripting", feature = "render"))]
 fn apply_script_color(
     world: &mut World,
     unhandled: Vec<crate::scripting::ScriptCommand>,
 ) -> Vec<crate::scripting::ScriptCommand> {
-    use crate::renderer::components::{Material, MaterialDesc};
+    use crate::renderer::components::{Material, MaterialDesc, MeshRenderer};
     use crate::scripting::ScriptCommand as Cmd;
     let mut rest = Vec::new();
     for cmd in unhandled {
         match cmd {
             Cmd::SetColor(id, colour) => {
                 let Some(e) = world.entity(id) else { continue };
+                if world.query::<&MeshRenderer>().get(e).is_none() {
+                    world.add_component(e, MeshRenderer::new());
+                }
                 let has_desc = world.query::<&MaterialDesc>().get(e).is_some();
                 if has_desc {
                     if let Some(mut d) = world.query_mut::<&mut MaterialDesc>().get_mut(e) {
@@ -251,7 +264,8 @@ fn apply_script_vehicle(
     unhandled
 }
 
-/// `camera::set_fov` from a script, applied to the primary camera.
+/// `camera::set_fov` from a script, applied to the primary camera; and `camera::add`, which makes
+/// an entity that camera — a game written wholly as a script has no other way to get one.
 ///
 /// **The third unit trap of the afternoon.** `ScriptCommand::SetCameraFov`'s documentation says
 /// *degrees*; `Camera::fov`'s says *radians*. A script asking for a 60° field of view would have
@@ -272,6 +286,38 @@ fn apply_script_camera(
     let mut rest = Vec::new();
     for cmd in unhandled {
         match cmd {
+            Cmd::AddCamera(id) => {
+                let Some(e) = world.entity(id) else {
+                    tracing::trace!(entity = id, "[Scripting] camera::add: böyle bir varlık yok");
+                    continue;
+                };
+                // One camera the frame is drawn from: the others stop being it, or which one wins
+                // is whichever the renderer's query reaches first.
+                for (other, mut cam) in world
+                    .query_mut::<(Entity, &mut crate::renderer::Camera)>()
+                    .iter_mut()
+                {
+                    cam.primary = other == e;
+                }
+                let has_camera = world.query::<&crate::renderer::Camera>().get(e).is_some();
+                if !has_camera {
+                    // `CameraBundle`'s lens: what a camera made in code gets.
+                    let lens = crate::bundles::CameraBundle::default();
+                    let mut cam = crate::renderer::Camera::new(lens.fov, lens.near, lens.far, true);
+                    cam.exposure = lens.exposure;
+                    world.add_component(e, cam);
+                }
+                let has_global = world
+                    .query::<&gizmo_physics_core::components::GlobalTransform>()
+                    .get(e)
+                    .is_some();
+                if !has_global {
+                    world.add_component(
+                        e,
+                        gizmo_physics_core::components::GlobalTransform::default(),
+                    );
+                }
+            }
             Cmd::SetCameraFov(degrees) => {
                 let radians = degrees.to_radians().max(0.001);
                 // The camera the frame is drawn from — the renderer's own rule (`active_camera`),
@@ -297,6 +343,152 @@ fn apply_script_camera(
 /// Without a renderer there is no camera to point.
 #[cfg(all(feature = "scripting", not(feature = "render")))]
 fn apply_script_camera(
+    _world: &mut World,
+    unhandled: Vec<crate::scripting::ScriptCommand>,
+) -> Vec<crate::scripting::ScriptCommand> {
+    unhandled
+}
+
+/// `light::sun(id, r, g, b, intensity)`: the entity becomes the scene's sun, a directional light
+/// that casts the shadows and shines along the entity's front (`entity::look_at`).
+#[cfg(all(feature = "scripting", feature = "render"))]
+fn apply_script_light(
+    world: &mut World,
+    unhandled: Vec<crate::scripting::ScriptCommand>,
+) -> Vec<crate::scripting::ScriptCommand> {
+    use crate::renderer::components::{DirectionalLight, LightRole};
+    use crate::scripting::ScriptCommand as Cmd;
+    let mut rest = Vec::new();
+    for cmd in unhandled {
+        match cmd {
+            Cmd::AddSun {
+                id,
+                color,
+                intensity,
+            } => {
+                let Some(e) = world.entity(id) else {
+                    tracing::trace!(entity = id, "[Scripting] light::sun: böyle bir varlık yok");
+                    continue;
+                };
+                world.add_component(e, DirectionalLight::new(color, intensity, LightRole::Sun));
+            }
+            other => rest.push(other),
+        }
+    }
+    rest
+}
+
+/// Without a renderer there is nothing to light.
+#[cfg(all(feature = "scripting", not(feature = "render")))]
+fn apply_script_light(
+    _world: &mut World,
+    unhandled: Vec<crate::scripting::ScriptCommand>,
+) -> Vec<crate::scripting::ScriptCommand> {
+    unhandled
+}
+
+/// `ui::text(id, words, size, x, y[, dx, dy])` and `ui::set_text(id, words)`: a text on the
+/// screen, pinned to a point of the window, in the engine's default font.
+///
+/// A script cannot hold a `FontId` — the renderer makes those — so the text names its face, as a
+/// text read from a scene file does, and the renderer finds it (`Text::font_name`).
+#[cfg(all(feature = "scripting", feature = "render"))]
+fn apply_script_text(
+    world: &mut World,
+    unhandled: Vec<crate::scripting::ScriptCommand>,
+) -> Vec<crate::scripting::ScriptCommand> {
+    use crate::renderer::components::Text;
+    use crate::scripting::ScriptCommand as Cmd;
+    let mut rest = Vec::new();
+    for cmd in unhandled {
+        match cmd {
+            Cmd::ShowText {
+                id,
+                content,
+                size_px,
+                at,
+                offset,
+            } => {
+                let Some(e) = world.entity(id) else {
+                    tracing::trace!(entity = id, "[Scripting] ui::text: böyle bir varlık yok");
+                    continue;
+                };
+                world.add_component(e, pinned_text(content, size_px, at, offset));
+            }
+            Cmd::SetText(id, content) => {
+                let Some(e) = world.entity(id) else {
+                    tracing::trace!(
+                        entity = id,
+                        "[Scripting] ui::set_text: böyle bir varlık yok"
+                    );
+                    continue;
+                };
+                match world.query_mut::<&mut Text>().get_mut(e) {
+                    // Unchanged words are not written: a text marked changed is laid out again.
+                    Some(mut text) if text.content != content => text.content = content,
+                    Some(_) => {}
+                    None => tracing::trace!(
+                        entity = id,
+                        "[Scripting] ui::set_text: varlıkta yazı yok, önce ui::text"
+                    ),
+                }
+            }
+            other => rest.push(other),
+        }
+    }
+    rest
+}
+
+/// The text `ui::text` asks for: pinned at `at` (fractions of the window) plus `offset` pixels,
+/// with the part of its own box at the nearest of the nine anchors to `at` on that point, its
+/// lines aligned to that side, and its face found by name.
+#[cfg(all(feature = "scripting", feature = "render"))]
+fn pinned_text(
+    content: String,
+    size_px: f32,
+    at: crate::math::Vec2,
+    offset: crate::math::Vec2,
+) -> crate::renderer::components::Text {
+    use crate::renderer::components::{Text, TextAlign, TextAnchor};
+    let anchor = [
+        TextAnchor::TopLeft,
+        TextAnchor::TopCenter,
+        TextAnchor::TopRight,
+        TextAnchor::CenterLeft,
+        TextAnchor::Center,
+        TextAnchor::CenterRight,
+        TextAnchor::BottomLeft,
+        TextAnchor::BottomCenter,
+        TextAnchor::BottomRight,
+    ]
+    .into_iter()
+    .min_by(|a, b| {
+        let da = a.factors().distance_squared(at);
+        let db = b.factors().distance_squared(at);
+        da.total_cmp(&db)
+    })
+    .unwrap_or_default();
+    let align = match anchor.factors().x {
+        x if x < 0.25 => TextAlign::Start,
+        x if x > 0.75 => TextAlign::Right,
+        _ => TextAlign::Center,
+    };
+    let mut text = Text::pinned_at(
+        content,
+        crate::renderer::text::FontId::UNRESOLVED,
+        size_px,
+        at,
+        offset,
+    )
+    .with_anchor(anchor)
+    .with_align(align);
+    text.font_name = Some(crate::renderer::Renderer::DEFAULT_FONT.to_string());
+    text
+}
+
+/// Without a renderer there is no screen to write on.
+#[cfg(all(feature = "scripting", not(feature = "render")))]
+fn apply_script_text(
     _world: &mut World,
     unhandled: Vec<crate::scripting::ScriptCommand>,
 ) -> Vec<crate::scripting::ScriptCommand> {
@@ -923,7 +1115,7 @@ mod tests {
     }
 
     /// `entity::set_color` reaches the entity as a `MaterialDesc` (made if missing, edited if
-    /// there), and leaves the unhandled pile.
+    /// there) beside a `MeshRenderer`, and leaves the unhandled pile.
     #[cfg(all(feature = "scripting", feature = "render"))]
     #[test]
     fn a_script_colour_becomes_the_entitys_material_description() {
@@ -948,12 +1140,165 @@ mod tests {
         assert!(matches!(rest.as_slice(), [Cmd::HideDialogue]), "{rest:?}");
         let descs = world.query::<&MaterialDesc>();
         assert_eq!(descs.get(fresh).map(|d| d.albedo), Some(red));
+        let renderers = world.query::<&crate::renderer::components::MeshRenderer>();
+        assert!(
+            renderers.get(fresh).is_some() && renderers.get(painted).is_some(),
+            "a coloured script entity is drawable: without a `MeshRenderer` the draw skips it"
+        );
         let p = descs.get(painted).unwrap();
         assert_eq!(
             (p.albedo, p.roughness),
             (red, 0.2),
             "only the colour changes on an authored material"
         );
+    }
+
+    /// `camera::add` makes the entity the camera the frame is drawn from — the one camera that is,
+    /// so a camera the app made before the script ran stops being it — with a `GlobalTransform` as
+    /// a `CameraBundle` has.
+    #[cfg(all(feature = "scripting", feature = "render"))]
+    #[test]
+    fn a_script_camera_becomes_the_one_the_frame_is_drawn_from() {
+        use crate::renderer::Camera;
+        use crate::scripting::ScriptCommand as Cmd;
+        let mut world = World::new();
+        let before = world.spawn_bundle(crate::bundles::CameraBundle::default());
+        let eye = world.spawn();
+        world.add_component(
+            eye,
+            gizmo_physics_core::Transform::new(crate::math::Vec3::new(0.0, 17.0, 7.0)),
+        );
+        let rest = super::apply_script_camera(
+            &mut world,
+            vec![Cmd::AddCamera(eye.id()), Cmd::HideDialogue],
+        );
+        assert!(matches!(rest.as_slice(), [Cmd::HideDialogue]), "{rest:?}");
+        assert_eq!(
+            crate::renderer::components::active_camera(&world),
+            Some(eye)
+        );
+        let cameras = world.query::<&Camera>();
+        assert!(cameras.get(eye).is_some_and(|c| c.primary));
+        assert!(cameras.get(before).is_some_and(|c| !c.primary));
+        assert!(world
+            .query::<&gizmo_physics_core::components::GlobalTransform>()
+            .get(eye)
+            .is_some());
+    }
+
+    /// `entity::look_at` aims an entity as the renderer aims a camera at a point
+    /// (`Camera::looking_at`): the scripting crate cannot call that, so this holds its own rule to
+    /// it, straight down and up included (where the camera keeps 0.001 rad short of vertical).
+    #[cfg(all(feature = "scripting", feature = "render"))]
+    #[test]
+    fn a_script_aims_as_the_renderer_aims_a_camera() {
+        use crate::math::Vec3;
+        use crate::renderer::Camera;
+        use crate::scripting::{ScriptCommand as Cmd, ScriptEngine};
+        let from = Vec3::new(1.0, 4.0, -2.0);
+        for target in [
+            Vec3::ZERO,
+            Vec3::new(9.0, 4.0, -2.0),
+            Vec3::new(-3.0, 9.0, 5.0),
+            Vec3::new(1.0, -6.0, -2.0),
+            Vec3::new(1.0, 12.0, -2.0),
+        ] {
+            let mut world = World::new();
+            let e = world.spawn();
+            world.add_component(e, gizmo_physics_core::Transform::new(from));
+            let engine = ScriptEngine::new();
+            engine.command_queue().push(Cmd::LookAt(e.id(), target));
+            engine.flush_commands(&mut world, 0.016);
+            let got = world
+                .query::<&gizmo_physics_core::Transform>()
+                .get(e)
+                .unwrap()
+                .rotation;
+            let want = Camera::looking_at(from, target).unwrap();
+            for axis in [Vec3::NEG_Z, Vec3::Y, Vec3::X] {
+                let (g, w) = (got * axis, want * axis);
+                assert!(
+                    (g - w).length() < 2e-3,
+                    "toward {target:?}, {axis:?}: script {g:?}, camera {w:?}"
+                );
+            }
+        }
+    }
+
+    /// `light::sun` makes the entity the scene's sun.
+    #[cfg(all(feature = "scripting", feature = "render"))]
+    #[test]
+    fn a_script_sun_is_the_scenes_sun() {
+        use crate::renderer::components::{DirectionalLight, LightRole};
+        use crate::scripting::ScriptCommand as Cmd;
+        let mut world = World::new();
+        let sun = world.spawn();
+        let warm = crate::math::Vec3::new(1.0, 0.97, 0.92);
+        let rest = super::apply_script_light(
+            &mut world,
+            vec![
+                Cmd::AddSun {
+                    id: sun.id(),
+                    color: warm,
+                    intensity: 1.8,
+                },
+                Cmd::HideDialogue,
+            ],
+        );
+        assert!(matches!(rest.as_slice(), [Cmd::HideDialogue]), "{rest:?}");
+        let lights = world.query::<&DirectionalLight>();
+        let light = lights.get(sun).unwrap();
+        assert_eq!(
+            (light.color, light.intensity, light.role),
+            (warm, 1.8, LightRole::Sun)
+        );
+    }
+
+    /// `ui::text` pins a text where it asked — the nearest of the nine anchors on the point, its
+    /// lines to that side — naming the default face for the renderer to find; `ui::set_text`
+    /// changes the words, and on an entity with no text does nothing.
+    #[cfg(all(feature = "scripting", feature = "render"))]
+    #[test]
+    fn a_script_text_is_pinned_where_it_asked_and_names_its_face() {
+        use crate::math::Vec2;
+        use crate::renderer::components::{Text, TextAlign, TextAnchor, TextSpace};
+        use crate::scripting::ScriptCommand as Cmd;
+        let mut world = World::new();
+        let (hud, banner, bare) = (world.spawn(), world.spawn(), world.spawn());
+        let show = |id: Entity, content: &str, at: Vec2, offset: Vec2| Cmd::ShowText {
+            id: id.id(),
+            content: content.into(),
+            size_px: 22.0,
+            at,
+            offset,
+        };
+        let rest = super::apply_script_text(
+            &mut world,
+            vec![
+                show(hud, "skor 0", Vec2::ZERO, Vec2::new(16.0, 16.0)),
+                show(banner, "Bitti!", Vec2::new(0.5, 0.3), Vec2::ZERO),
+                Cmd::SetText(hud.id(), "skor 1".into()),
+                Cmd::SetText(bare.id(), "nowhere".into()),
+                Cmd::HideDialogue,
+            ],
+        );
+        assert!(matches!(rest.as_slice(), [Cmd::HideDialogue]), "{rest:?}");
+        let texts = world.query::<&Text>();
+        let h = texts.get(hud).unwrap();
+        assert_eq!(h.content, "skor 1");
+        assert_eq!((h.anchor, h.align), (TextAnchor::TopLeft, TextAlign::Start));
+        assert_eq!(
+            h.space,
+            TextSpace::Pinned {
+                at: Vec2::ZERO,
+                offset: Vec2::new(16.0, 16.0)
+            }
+        );
+        assert_eq!(h.font_name.as_deref(), Some("default"));
+        assert_eq!(h.font, crate::renderer::text::FontId::UNRESOLVED);
+        let b = texts.get(banner).unwrap();
+        assert_eq!((b.anchor, b.align), (TextAnchor::Center, TextAlign::Center));
+        assert!(texts.get(bare).is_none());
     }
 
     /// The audio commands must be *recognised* — the half of the defect that has nothing to do

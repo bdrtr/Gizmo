@@ -1,15 +1,19 @@
-// Yılan: oyunun bütün kuralları burada, Rhai'de. Rust tarafı yalnız sahneyi kurar, betiği
-// yükler ve skoru HUD'a yazar (`skor`, `durum` değerlerini okuyarak).
+// Yılan: oyunun tamamı burada, Rhai'de — kuralları, tahtası, ışığı, kamerası ve ekrandaki yazılar.
+// Rust tarafı yalnız bu betiği yükler ve her kare motorun oyun döngüsünü (`PlayLoop`) çalıştırır.
 //
 // Izgara 16 × 16, hücre 1 m; yılan her `ADIM` saniyede bir hücre ilerler.
 
 const N = 16;
 const ADIM = 0.14;
 
-// Okunan durum (Rust HUD'u bunları okur).
+// Dışarıdan okunan durum (`yilan --test` bunlara bakar).
 let skor = 0;
 let durum = "oynuyor";   // "oynuyor" | "bitti"
 let OTO = false;         // sınama kipi: kendi kendine oynar; Rust açar (`set_global`)
+
+let hud = ();            // ekrandaki yazılar: sol üstte skor, ortada bitiş
+let afis = ();
+let yazilan = #{ hud: (), afis: () };   // en son yazılan, aynısını her kare yeniden yazmamak için
 
 let yilan = [];          // [#{ x, z, id }, ...] baş önde
 let yon = #{ x: 1, z: 0 };
@@ -18,6 +22,41 @@ let yem = ();            // #{ x, z, id }
 let tohum = 12345;
 let birikim = 0.0;
 let kuruldu = false;
+
+// Tahta, ışık, kamera ve yazılar — bir kez, ilk karede (yüklenirken dünya henüz elde değil).
+fn sahne() {
+    let tahta = entity::create("tahta", 0.0, -0.05, 0.0);
+    entity::set_mesh(tahta, "standard_cube");
+    entity::set_scale(tahta, N / 2.0, 0.05, N / 2.0);
+    entity::set_color(tahta, 0.025, 0.048, 0.080);   // #2C3E50, doğrusal
+
+    let gunes = entity::create("gunes", 0.0, 0.0, 0.0);
+    light::sun(gunes, 1.0, 0.97, 0.92, 1.8);
+    entity::look_at(gunes, -0.18, -0.89, -0.42);        // tepeden, biraz önden ve soldan
+
+    let kamera = entity::create("kamera", 0.0, 17.0, 7.0);
+    camera::add(kamera);
+    entity::look_at(kamera, 0.0, 0.0, 0.0);              // tahtanın ortasına
+
+    this.hud = entity::create("hud", 0.0, 0.0, 0.0);
+    ui::text(this.hud, "", 22, 0, 0, 16, 16);             // sol üst köşe, 16 px içeride
+    this.afis = entity::create("afis", 0.0, 0.0, 0.0);
+    ui::text(this.afis, "", 44, 0.5, 0.3);                // ortada, %30 aşağıda
+}
+
+// Yazılar: yalnız değiştiklerinde.
+fn yazilar() {
+    let hud = "skor " + this.skor + "\noklar / WASD: dön";
+    let afis = if this.durum == "bitti" { "Bitti!\nR ya da boşluk: yeniden" } else { "" };
+    if this.yazilan.hud != hud {
+        ui::set_text(this.hud, hud);
+        this.yazilan.hud = hud;
+    }
+    if this.yazilan.afis != afis {
+        ui::set_text(this.afis, afis);
+        this.yazilan.afis = afis;
+    }
+}
 
 fn konum(x, z) {
     vec3(x - N / 2 + 0.5, 0.5, z - N / 2 + 0.5)
@@ -138,20 +177,20 @@ fn adim() {
 
 fn on_update(ctx) {
     if !this.kuruldu {
+        this.sahne();
         this.basla();
         this.kuruldu = true;
-        return;
-    }
-    if this.durum == "bitti" {
+    } else if this.durum == "bitti" {
         if input::is_just_pressed("r") || input::is_just_pressed("space") { this.basla(); }
-        return;
-    }
-    this.girdi();
-    if this.OTO { this.oto(); }
-    this.birikim += ctx.dt;
-    while this.birikim >= ADIM && this.durum == "oynuyor" {
-        this.birikim -= ADIM;
+    } else {
+        this.girdi();
         if this.OTO { this.oto(); }
-        this.adim();
+        this.birikim += ctx.dt;
+        while this.birikim >= ADIM && this.durum == "oynuyor" {
+            this.birikim -= ADIM;
+            if this.OTO { this.oto(); }
+            this.adim();
+        }
     }
+    this.yazilar();
 }

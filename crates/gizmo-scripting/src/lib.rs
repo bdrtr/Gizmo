@@ -77,9 +77,11 @@
 //! - Everywhere: `vec3(x, y, z)` with `+ - *` and `/`, `.length()`, `.normalize()`, `.dot(b)`,
 //!   `.cross(b)`, `.distance(b)`, `.lerp(b, t)`; `quat(x, y, z, w)`; `clamp(v, lo, hi)`,
 //!   `lerp(a, b, t)`; `print(..)` and `debug(..)` reach [`ScriptEngine::log_queue`].
-//! - `entity::` — read and write position, rotation, scale, velocity; `create` and `create_prefab`
+//! - `entity::` — read and write position, rotation, scale, velocity; `look_at` a point (the
+//!   front, `−Z`, is where a camera looks and a light shines); `create` and `create_prefab`
 //!   return the new id at once (not `spawn`: Rhai reserves the word); `destroy`, `set_name`,
-//!   `set_mesh`, `set_color` (applied by the host), `exists`.
+//!   `set_mesh`, `set_color` (applied by the host; with a mesh and a colour the entity is drawn),
+//!   `exists`.
 //! - `input::` — keys, mouse buttons and movement, gamepads.
 //! - `physics::` — forces and impulses; bodies and colliders, a collider's friction and
 //!   restitution (`set_material`); `ground_at(x, z)`; the trigger and collision events since the
@@ -89,8 +91,12 @@
 //! - `fighter::` — moves and frame data, health, hit-stop and hit-stun, the input buffer, combos,
 //!   this frame's hits.
 //! - `ai::` — navigation agents and their targets.
-//! - `audio::`, `scene::`, `dialogue::`, `cutscene::`, `race::`, `camera::`, `vehicle::` —
-//!   queued and handed back to the host by [`ScriptEngine::flush_commands`].
+//! - `camera::add(id)` (the camera the frame is drawn from), `light::sun(id, r, g, b, intensity)`,
+//!   `ui::text(id, words, size, x, y[, dx, dy])` pinned to a point of the window and
+//!   `ui::set_text(id, words)` — so a whole game, its view and its HUD included, can be a script.
+//! - `audio::`, `scene::`, `dialogue::`, `cutscene::`, `race::`, `camera::`, `light::`, `ui::`,
+//!   `vehicle::` — queued and handed back to the host by [`ScriptEngine::flush_commands`]; the
+//!   facade's play loop answers them.
 //!
 //! ## What a script cannot do
 //! Read a file, `import` a module, `eval` a string, or read the wall clock. Each call into a

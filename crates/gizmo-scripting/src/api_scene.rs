@@ -1,14 +1,26 @@
-//! `scene::`, `dialogue::`, `cutscene::`, `race::`, `camera::` — the game around the entities.
+//! `scene::`, `dialogue::`, `cutscene::`, `race::`, `camera::`, `light::`, `ui::` — the game
+//! around the entities.
 //!
 //! All but `scene::`'s three reads queue a command that the HOST applies: saving and loading
-//! scenes, showing dialogue, playing cutscenes, keeping a race and pointing the camera are not
-//! this crate's to do, so `flush_commands` hands them back (see
+//! scenes, showing dialogue, playing cutscenes, keeping a race, the camera, the sun and the text
+//! on the screen are not this crate's to do — the renderer owns cameras, lights and fonts — so
+//! `flush_commands` hands them back (see
 //! [`ScriptCommand::script_call`](crate::ScriptCommand::script_call)).
 //!
 //! ```rhai
 //! let door = scene::find_by_name("door");     // an id, or () if nothing has that name
 //! dialogue::show("Ada", "The door is locked.");
 //! camera::follow(player);
+//!
+//! let eye = entity::create("camera", 0, 17, 7);
+//! camera::add(eye);                           // the camera the frame is drawn from
+//! entity::look_at(eye, 0, 0, 0);
+//! let sun = entity::create("sun", 0, 0, 0);
+//! light::sun(sun, 1.0, 0.97, 0.92, 1.8);      // shines along its front
+//! entity::look_at(sun, 1, -3, -1);
+//! let score = entity::create("score", 0, 0, 0);
+//! ui::text(score, "score 0", 22, 0, 0, 16, 16);   // top-left corner, 16 px in
+//! ui::set_text(score, "score 1");
 //! ```
 
 use crate::api_entity::xyz;
@@ -22,14 +34,16 @@ const DEFAULT_DIALOGUE_SECONDS: f32 = 3.0;
 /// A checkpoint's radius when `race::add_checkpoint` is not given one, in metres.
 const DEFAULT_CHECKPOINT_RADIUS: f32 = 5.0;
 
-/// The five modules, by the name a script calls them under.
-pub(crate) fn modules(queue: &Arc<CommandQueue>) -> [(&'static str, Module); 5] {
+/// The seven modules, by the name a script calls them under.
+pub(crate) fn modules(queue: &Arc<CommandQueue>) -> [(&'static str, Module); 7] {
     [
         ("scene", scene(queue)),
         ("dialogue", dialogue(queue)),
         ("cutscene", cutscene(queue)),
         ("race", race(queue)),
         ("camera", camera(queue)),
+        ("light", light(queue)),
+        ("ui", ui(queue)),
     ]
 }
 
@@ -191,7 +205,100 @@ fn camera(queue: &Arc<CommandQueue>) -> Module {
         )?));
         Ok(())
     });
+    let q = queue.clone();
+    add(&mut m, "add", move |e: INT| -> Outcome<()> {
+        q.push(ScriptCommand::AddCamera(id("camera::add", e)?));
+        Ok(())
+    });
     m
+}
+
+fn light(queue: &Arc<CommandQueue>) -> Module {
+    let mut m = Module::new();
+    let q = queue.clone();
+    add(
+        &mut m,
+        "sun",
+        move |e: INT, r: Dynamic, g: Dynamic, b: Dynamic, intensity: Dynamic| -> Outcome<()> {
+            const CALL: &str = "light::sun";
+            q.push(ScriptCommand::AddSun {
+                id: id(CALL, e)?,
+                color: xyz(CALL, &r, &g, &b)?,
+                intensity: num(CALL, &intensity)?,
+            });
+            Ok(())
+        },
+    );
+    m
+}
+
+fn ui(queue: &Arc<CommandQueue>) -> Module {
+    let mut m = Module::new();
+    let q = queue.clone();
+    add(
+        &mut m,
+        "text",
+        move |e: INT, content: &str, size: Dynamic, x: Dynamic, y: Dynamic| -> Outcome<()> {
+            const CALL: &str = "ui::text";
+            q.push(show_text(
+                CALL,
+                e,
+                content,
+                &size,
+                [&x, &y],
+                [&Dynamic::ZERO, &Dynamic::ZERO],
+            )?);
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(
+        &mut m,
+        "text",
+        move |e: INT,
+              content: &str,
+              size: Dynamic,
+              x: Dynamic,
+              y: Dynamic,
+              dx: Dynamic,
+              dy: Dynamic|
+              -> Outcome<()> {
+            const CALL: &str = "ui::text";
+            q.push(show_text(CALL, e, content, &size, [&x, &y], [&dx, &dy])?);
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(
+        &mut m,
+        "set_text",
+        move |e: INT, content: &str| -> Outcome<()> {
+            q.push(ScriptCommand::SetText(
+                id("ui::set_text", e)?,
+                content.to_string(),
+            ));
+            Ok(())
+        },
+    );
+    m
+}
+
+/// `ui::text`'s command, its numbers read as `call`'s.
+fn show_text(
+    call: &str,
+    e: INT,
+    content: &str,
+    size: &Dynamic,
+    at: [&Dynamic; 2],
+    offset: [&Dynamic; 2],
+) -> Outcome<ScriptCommand> {
+    Ok(ScriptCommand::ShowText {
+        id: id(call, e)?,
+        content: content.to_string(),
+        size_px: num(call, size)?,
+        at: gizmo_math::Vec2::new(num(call, at[0])?, num(call, at[1])?),
+        offset: gizmo_math::Vec2::new(num(call, offset[0])?, num(call, offset[1])?),
+    })
 }
 
 #[cfg(test)]
@@ -218,6 +325,11 @@ mod tests {
             "race::activate_checkpoint(1)",
             "camera::follow(1)",
             "camera::set_fov(60)",
+            "camera::add(1)",
+            "light::sun(1, 1, 1, 1, 2)",
+            "ui::text(1, \"a\", 22, 0, 0)",
+            "ui::text(1, \"a\", 22, 0, 0, 16, 16)",
+            "ui::set_text(1, \"b\")",
         ] {
             let commands = run(&World::new(), &format!("{call};"));
             assert_eq!(commands.len(), 1, "{call} queued {commands:?}");

@@ -4195,8 +4195,17 @@ listeliyor ve CI'nin `wasm` işi crate'i ve `scripting`'li facade'ı derleyip li
   her yerde `vec3`, `quat`, `clamp`, `lerp`, `print`, `debug`. Her modül dünyayı çağrı anında
   okuyor (`call.rs`'teki scoped TLS: kanca koşarken `&World` orada, kanca dışında okuma hata).
 - **`spawn` değil `entity::create`:** Rhai `spawn`'ı ayırmış bir kelime olarak tutuyor. Doğurma her
-  zaman kimlik ayırıyor (`SpawnReserved`); `SpawnEntity` ve `SpawnPrefab` kalktı, `ScriptCommand`
-  44 varyant.
+  zaman kimlik ayırıyor (`SpawnReserved`); `SpawnEntity` ve `SpawnPrefab` kalktı.
+- **Bütün bir oyun betik olabiliyor:** `entity::look_at` (önü, `−Z`, kameranın baktığı ve ışığın
+  vurduğu yön; kuralı renderer'ın `Camera::looking_at`'ine testle bağlı), `camera::add`,
+  `light::sun`, `ui::text` / `ui::set_text`. `yilan`'ın tahtası, ışığı, kamerası ve HUD'u
+  betikte; Rust yalnız betiği yükleyip `PlayLoop`'u çalıştırıyor.
+- **Betiğin yaptığı varlık hiç çizilmiyordu** — bir kare alınınca görüldü. `set_mesh` ve
+  `set_color` mesh'i ve `MaterialDesc`'i veriyordu, ama çizimin okuduğu `MeshRenderer`'ı asset
+  yükleyicisi yalnız `MaterialSource`'tan kurduğu malzemenin yanına ekliyor. Ölçüm `yilan`'da:
+  yılanı ve yemi görünmüyordu, `--test`'i ise mesh'i ve rengi sayıyordu, çizimin okuduğunu değil.
+  `kirici`'nin tuğlaları, raketi ve topu aynı yoldan yapılıyor, aynı eksik onlarda da vardı. `set_color` artık `MeshRenderer` da getiriyor; `yilan --test`
+  çizilebilir parçaları sayıyor.
 - **Kum havuzu kayıttan ibaret:** `Engine::new_raw()` üstüne açıkça kaydedilen paketler (zaman
   paketi hariç), `eval` kapalı, modül çözücü yok. Her çağrının bir işlem bütçesi var
   (`DEFAULT_OPERATION_BUDGET`), metin, dizi ve haritaların boyut sınırı var. Çağrı ve ifade
@@ -4253,12 +4262,13 @@ Cihazsız yarısı ayrı: komutların **tanınması** — asıl kırık olan yar
 birim testinde.
 
 **Ve aynı soru bütün komut vokabülerine soruldu — LİSTE BU (2026-08-18).** `ScriptCommand`'ın
-**44 varyantı** var; `flush_commands` bunların **24'ünü** kendi içinde uyguluyor, **20'si** geri
-dönüyordu ve hiçbirine bakan yoktu. `PlayLoop` şimdi sekizini karşılıyor. *(2026-11-04: `yilan`
+**49 varyantı** var; `flush_commands` bunların **25'ini** kendi içinde uyguluyor, **24'ü** geri
+dönüyordu ve hiçbirine bakan yoktu. `PlayLoop` şimdi on ikisini karşılıyor. *(2026-11-04: `yilan`
 üç varyant ekledi — kimliği ayrılmış doğurma `SpawnReserved` ve `SetMesh` betik katmanında,
 `SetColor` host'ta. 2026-11-22: `kirici` bir tane daha — collider malzemesi `SetColliderMaterial`,
 betik katmanında. 2026-12-10: Rhai'ye geçişte `SpawnEntity` ve `SpawnPrefab` kalktı — betikten
-doğurma artık hep kimlik ayırıyor, `SpawnReserved`.)* *(Sayılar 2026-08-19'da
+doğurma artık hep kimlik ayırıyor, `SpawnReserved`. Aynı gün `yilan` bütünüyle betik oldu ve beş
+varyant ekledi: `LookAt` betik katmanında; `AddCamera`, `AddSun`, `ShowText`, `SetText` host'ta.)* *(Sayılar 2026-08-19'da
 düzeltildi: `SetFighterHealth` aynı gün eklendi ve iki yerde yazılı sayıyı bayatlattı — §8'in
 "düzyazıya yazılan sayı, kodun geride bıraktığı sayıdır" kuralının bu oturumdaki örneği. Ölçüm:
 enum gövdesindeki varyant adları sayıldı, 43.)*
@@ -4269,6 +4279,9 @@ enum gövdesindeki varyant adları sayıldı, 43.)*
 | `SetVehicleEngineForce` · `SetVehicleSteering` · `SetVehicleBrake` | **karşılandı** — Lua'nın araç API'si de sessizdi; `VehicleController` `gizmo-physics-dynamics`'te, yani scripting crate'inin ulaşamayacağı yerde |
 | `SetCameraFov` | **karşılandı** |
 | `SetColor` | **karşılandı** — varlığın `MaterialDesc`'i (yoksa yaratılır) ve canlı `Material`'ı |
+| `AddCamera` | **karşılandı** (2026-12-10) — varlık birincil kamera olur, öbürleri olmaktan çıkar; merceği `CameraBundle`'ınki |
+| `AddSun` | **karşılandı** (2026-12-10) — `DirectionalLight`, rolü `Sun` |
+| `ShowText` · `SetText` | **karşılandı** (2026-12-10) — pencerenin bir noktasına iğnelenmiş `Text`; yüzü adıyla (`"default"`), renderer buluyor |
 | `LoadScene` · `SaveScene` | açık, **bilerek**: editör yazarın altından sahne değiştiremez. Çalışma zamanı için meşru; tetikleyicisi sahne geçişi isteyen bir oyun |
 | `SetCameraTarget` | açık: bu bir **değer** değil, zaman içinde bir **davranış** istiyor ve motor script'in gösterebileceği bir takip sistemi göndermiyor. Tetikleyici: öyle bir sistem. *(`SetFightCamera` bu satırdaydı; 2026-08-19'da SİLİNDİ — bkz. aşağısı.)* |
 | `ShowDialogue` · `HideDialogue` | açık: diyalog altsistemi yok |

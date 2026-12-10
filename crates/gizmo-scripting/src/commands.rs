@@ -4,7 +4,7 @@
 //! here and applied by [`ScriptEngine::flush_commands`](crate::ScriptEngine::flush_commands) at a
 //! point of the frame the host chooses, in the order it was asked for.
 
-use gizmo_math::{Quat, Vec3};
+use gizmo_math::{Quat, Vec2, Vec3};
 use std::sync::Mutex;
 /// Every change request a script can make.
 #[derive(Debug, Clone)]
@@ -102,6 +102,10 @@ pub enum ScriptCommand {
     /// to the host by `flush_commands`; the facade's play loop turns it into the entity's
     /// `MaterialDesc`.
     SetColor(u32, gizmo_math::Vec4),
+    /// Turn an entity so its front — `−Z`, where a camera looks and a light shines — points at a
+    /// world point, `+Y` kept up. Applied when the queue is, so it aims from where the entity is
+    /// by then: an entity created and placed earlier in the same frame is aimed from that place.
+    LookAt(u32, Vec3),
 
     // ── Audio ────────────────────────────────────────────────────────────────
     /// Play a sound by name, without a position (2D).
@@ -163,6 +167,43 @@ pub enum ScriptCommand {
     SetCameraTarget(u32),
     /// Set the camera's vertical field of view, in degrees.
     SetCameraFov(f32),
+    /// Make an entity the camera the frame is drawn from: it gets a `Camera`, marked primary, and
+    /// every other camera stops being primary. Its aim is its rotation (`entity::look_at`). The
+    /// renderer owns cameras, so the host applies it.
+    AddCamera(u32),
+
+    // ── Light ────────────────────────────────────────────────────────────────
+    /// Make an entity the scene's sun: a directional light that casts the shadows, shining along
+    /// the entity's front (`entity::look_at`). Colour in linear RGB. Applied by the host.
+    AddSun {
+        /// The entity.
+        id: u32,
+        /// Linear RGB.
+        color: Vec3,
+        /// Brightness, as `DirectionalLight::intensity`.
+        intensity: f32,
+    },
+
+    // ── Screen text ──────────────────────────────────────────────────────────
+    /// Put a text on the screen, on an entity, pinned to a point of the window: `at` is a
+    /// fraction of its size (`(0, 0)` the top-left corner, `(0.5, 0.3)` centred 30 % down) and
+    /// `offset` window pixels from there, y down. The part of the text that sits on the point is
+    /// the same fraction of the text's own box, and its lines are aligned to that side. The
+    /// engine's default font. Applied by the host.
+    ShowText {
+        /// The entity that carries it.
+        id: u32,
+        /// The words.
+        content: String,
+        /// Height in pixels.
+        size_px: f32,
+        /// The window's point, as a fraction of its size.
+        at: Vec2,
+        /// Pixels from that point, y down.
+        offset: Vec2,
+    },
+    /// Change the words of a text put up with `ShowText`. Applied by the host.
+    SetText(u32, String),
 
     // ── Components ───────────────────────────────────────────────────────────
     /// Rename an entity, i.e. overwrite its `EntityName`.
@@ -260,6 +301,7 @@ impl ScriptCommand {
             } => "entity::create_prefab",
             SetMesh { .. } => "entity::set_mesh",
             SetColor { .. } => "entity::set_color",
+            LookAt { .. } => "entity::look_at",
             PlaySound { .. } => "audio::play",
             PlaySound3D { .. } => "audio::play_3d",
             StopSound { .. } => "audio::stop",
@@ -276,6 +318,10 @@ impl ScriptCommand {
             ResetRace => "race::reset",
             SetCameraTarget { .. } => "camera::follow",
             SetCameraFov { .. } => "camera::set_fov",
+            AddCamera { .. } => "camera::add",
+            AddSun { .. } => "light::sun",
+            ShowText { .. } => "ui::text",
+            SetText { .. } => "ui::set_text",
             SetEntityName { .. } => "entity::set_name",
             PlayAnimation { .. } => "animation::play",
             SetAnimationSpeed { .. } => "animation::set_speed",
@@ -315,6 +361,7 @@ impl ScriptCommand {
             | ApplyForce(_, v)
             | ApplyImpulse(_, v)
             | SetAiTarget(_, v)
+            | LookAt(_, v)
             | PlaySound3D(_, v) => v.is_finite(),
             SetRotation(_, q) => q.is_finite(),
             AddRigidBody { mass, .. } => mass.is_finite(),
@@ -338,6 +385,15 @@ impl ScriptCommand {
             PlayAnimation { blend, .. } => blend.is_finite(),
             SetFighterMove { damage, .. } => damage.is_finite(),
             SetFighterHealth(_, health) => health.is_finite(),
+            AddSun {
+                color, intensity, ..
+            } => color.is_finite() && intensity.is_finite(),
+            ShowText {
+                size_px,
+                at,
+                offset,
+                ..
+            } => size_px.is_finite() && at.is_finite() && offset.is_finite(),
 
             // Carry no floating-point numbers. Listed rather than wildcarded — see above.
             DestroyEntity(_)
@@ -354,6 +410,8 @@ impl ScriptCommand {
             | FinishRace { .. }
             | ResetRace
             | SetCameraTarget(_)
+            | AddCamera(_)
+            | SetText(_, _)
             | SetEntityName(_, _)
             | AddNavAgent(_)
             | ClearAiTarget(_)

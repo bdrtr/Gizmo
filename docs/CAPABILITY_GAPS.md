@@ -3342,6 +3342,18 @@ Rhai, which builds for the browser and Android. `entity.spawn` is `entity::creat
 reserves `spawn`; `update_entity` takes the world, and `update_entity_in` is gone. `yilan --test`
 still scores 17 with 20 segments.)*
 
+*(Later the same day, the whole game became the script — four more gaps, all closed:)*
+
+- ~~**A script could not place a camera, light the scene or write on the screen**~~ —
+  `camera::add`, `light::sun`, `ui::text` / `ui::set_text`, answered by the play loop.
+- ~~**A script could not aim anything**~~ — `entity::look_at`, held to `Camera::looking_at`.
+- ~~**What a script made was never drawn**~~ — it had a mesh and a material and no `MeshRenderer`,
+  which the asset loader adds only beside a material it builds from a `MaterialSource`. Found by
+  looking at a frame: the board the script now built was missing too, and so had the snake been
+  since the game was written — the `--test` counted the mesh and the colour, not what the draw
+  reads. `entity::set_color` now brings one; the `--test` counts drawable segments. `kirici`'s
+  bricks, paddle and ball had the same gap.
+
 ### C16t. The twenty-fourth game: a landscape (2026-11-04, `golf`)
 
 `demo/src/bin/golf.rs` is three holes of golf on a generated hilly course: aim with the mouse,

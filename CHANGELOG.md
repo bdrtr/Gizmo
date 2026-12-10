@@ -48,7 +48,31 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **A whole game can be a script.** `entity::look_at(id, x, y, z)` turns an entity's front, `−Z`,
+  at a point — where a camera looks and a light shines; its rule is held to the renderer's
+  `Camera::looking_at` by a test. `camera::add(id)` makes an entity the camera the frame is drawn
+  from (every other camera stops being primary), `light::sun(id, r, g, b, intensity)` the scene's
+  sun, and `ui::text(id, words, size, x, y[, dx, dy])` puts a text on the screen, pinned to a point
+  of the window, in the default font; `ui::set_text(id, words)` changes it. Five new
+  `ScriptCommand`s: `LookAt` (applied by the scripting crate), `AddCamera`, `AddSun`, `ShowText` and
+  `SetText` (answered by the facade's `PlayLoop`).
+
+### Changed
+
+- `yilan` is a script through and through: its board, sun, camera and HUD are built by
+  `yilan.rhai`, and the Rust side loads the script and runs the play loop. Its `--test` checks the
+  scene the script built, and that every segment is drawable.
+
 ### Fixed
+
+- **An entity a script made was never drawn.** `entity::set_mesh` and `entity::set_color` gave it a
+  mesh and a `MaterialDesc`, but the `MeshRenderer` the draw reads comes from the asset loader only
+  beside a material it builds from a `MaterialSource` — a description's material is built
+  elsewhere and gets none. Measured on `yilan`, whose snake and food were invisible while its
+  `--test` counted the mesh and the colour; `kirici`'s bricks, paddle and ball, made the same way,
+  had the same gap. The colour now brings a `MeshRenderer` when the entity has none.
 
 - **A scene saves a `MeshInstances` set**, as its list of copies, each copy's transform and colour.
   `0.13.0` left it out of scene files, so a set was gone after a save and reopen, or after the

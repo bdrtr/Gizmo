@@ -94,6 +94,21 @@ fn writes(m: &mut Module, queue: &Arc<CommandQueue>) {
     let q = queue.clone();
     add(
         m,
+        "look_at",
+        move |e: INT, x: Dynamic, y: Dynamic, z: Dynamic| -> Outcome<()> {
+            const CALL: &str = "entity::look_at";
+            q.push(ScriptCommand::LookAt(id(CALL, e)?, xyz(CALL, &x, &y, &z)?));
+            Ok(())
+        },
+    );
+    let q = queue.clone();
+    add(m, "look_at", move |e: INT, v: Vec3| -> Outcome<()> {
+        q.push(ScriptCommand::LookAt(id("entity::look_at", e)?, v));
+        Ok(())
+    });
+    let q = queue.clone();
+    add(
+        m,
         "set_velocity",
         move |e: INT, x: Dynamic, y: Dynamic, z: Dynamic| -> Outcome<()> {
             const CALL: &str = "entity::set_velocity";
