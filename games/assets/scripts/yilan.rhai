@@ -2,14 +2,24 @@
 // Rust tarafı yalnız bu betiği yükler ve her kare motorun oyun döngüsünü (`PlayLoop`) çalıştırır.
 //
 // Izgara 16 × 16, hücre 1 m; yılan her `ADIM` saniyede bir hücre ilerler.
+// Aynı betik masaüstünde ve tarayıcıda (telefonda parmakla) oynanıyor.
 
 const N = 16;
 const ADIM = 0.14;
+const UZAKLIK = 18.385;      // kameranın tahtanın ortasına uzaklığı: |(0, 17, 7)|
+const YARIM_ACI = 0.57735;   // tan(60° / 2), kameranın dikey görüş açısının yarısı
+const KAYDIRMA = 0.04;       // dönüş sayılan sürükleme, pencerenin dar kenarına oranla
 
 // Dışarıdan okunan durum (`yilan --test` bunlara bakar).
 let skor = 0;
 let durum = "oynuyor";   // "oynuyor" | "bitti"
 let OTO = false;         // sınama kipi: kendi kendine oynar; Rust açar (`set_global`)
+
+let kamera = ();
+let uzaklik = 0.0;       // kameranın şu anki uzaklığı (`kadraj`)
+let parmak = ();         // #{ id, x, y }: yön veren parmak ve son dönüşten beri nereden sürüklendiği
+let dokunmatik = false;  // ekrana dokunuldu ya da pencere dikey: yazılar parmağa göre
+let bekleme = 0.0;       // bitişten beri geçen süre, saniye
 
 let hud = ();            // ekrandaki yazılar: sol üstte skor, ortada bitiş
 let afis = ();
@@ -34,20 +44,42 @@ fn sahne() {
     light::sun(gunes, 1.0, 0.97, 0.92, 1.8);
     entity::look_at(gunes, -0.18, -0.89, -0.42);        // tepeden, biraz önden ve soldan
 
-    let kamera = entity::create("kamera", 0.0, 17.0, 7.0);
-    camera::add(kamera);
-    entity::look_at(kamera, 0.0, 0.0, 0.0);              // tahtanın ortasına
+    this.kamera = entity::create("kamera", 0.0, 17.0, 7.0);
+    camera::add(this.kamera);
+    entity::look_at(this.kamera, 0.0, 0.0, 0.0);         // tahtanın ortasına
 
     this.hud = entity::create("hud", 0.0, 0.0, 0.0);
     ui::text(this.hud, "", 22, 0, 0, 16, 16);             // sol üst köşe, 16 px içeride
     this.afis = entity::create("afis", 0.0, 0.0, 0.0);
-    ui::text(this.afis, "", 44, 0.5, 0.3);                // ortada, %30 aşağıda
+    ui::text(this.afis, "", 36, 0.5, 0.2);                // ortada, beşte bir aşağıda
+}
+
+// Dar pencerede (dikey telefon) tahtanın yanları kesilmesin diye kamera geri çekilir. En dar yer
+// tahtanın kameraya yakın kenarı: ortadan 8 m önde, yani bakış yönünde 8 · 7 / 18,385 = 3,05 m
+// daha yakın.
+fn kadraj() {
+    let pencere = ui::window_size();
+    if pencere.width <= 0.0 || pencere.height <= 0.0 { return; }
+    let oran = pencere.width / pencere.height;
+    if oran < 1.0 { this.dokunmatik = true; }
+    let uzaklik = 3.05 + (N / 2 + 0.5) / (YARIM_ACI * oran);
+    if uzaklik < UZAKLIK { uzaklik = UZAKLIK; }
+    if uzaklik != this.uzaklik {
+        this.uzaklik = uzaklik;
+        entity::set_position(this.kamera, vec3(0, 17, 7) * (uzaklik / UZAKLIK));
+    }
 }
 
 // Yazılar: yalnız değiştiklerinde.
 fn yazilar() {
-    let hud = "skor " + this.skor + "\noklar / WASD: dön";
-    let afis = if this.durum == "bitti" { "Bitti!\nR ya da boşluk: yeniden" } else { "" };
+    let hud = "skor " + this.skor + if this.dokunmatik { "\nkaydır: dön" } else { "\noklar / WASD: dön" };
+    let afis = if this.durum != "bitti" {
+        ""
+    } else if this.dokunmatik {
+        "Bitti!\ndokun: yeniden"
+    } else {
+        "Bitti!\nR ya da boşluk: yeniden"
+    };
     if this.yazilan.hud != hud {
         ui::set_text(this.hud, hud);
         this.yazilan.hud = hud;
@@ -111,6 +143,8 @@ fn basla() {
     this.tohum = 12345;
     this.skor = 0;
     this.durum = "oynuyor";
+    this.bekleme = 0.0;
+    this.birikim = 0.0;
     this.yon = #{ x: 1, z: 0 };
     this.sonraki_yon = #{ x: 1, z: 0 };
     for i in 0..3 {
@@ -119,16 +153,51 @@ fn basla() {
     this.yem_koy();
 }
 
-// Girdi: ok tuşları / WASD; ters yöne dönülmez.
+// Ters yöne dönülmez.
+fn don(x, z) {
+    if !(x == -this.yon.x && z == -this.yon.z) { this.sonraki_yon = #{ x: x, z: z }; }
+}
+
+// Girdi: ok tuşları / WASD, ya da parmakla kaydırma.
 fn girdi() {
-    let istek = ();
-    if input::is_just_pressed("up") || input::is_just_pressed("w") { istek = #{ x: 0, z: -1 }; }
-    if input::is_just_pressed("down") || input::is_just_pressed("s") { istek = #{ x: 0, z: 1 }; }
-    if input::is_just_pressed("left") || input::is_just_pressed("a") { istek = #{ x: -1, z: 0 }; }
-    if input::is_just_pressed("right") || input::is_just_pressed("d") { istek = #{ x: 1, z: 0 }; }
-    if istek != () && !(istek.x == -this.yon.x && istek.z == -this.yon.z) {
-        this.sonraki_yon = istek;
+    if input::is_just_pressed("up") || input::is_just_pressed("w") { this.don(0, -1); }
+    if input::is_just_pressed("down") || input::is_just_pressed("s") { this.don(0, 1); }
+    if input::is_just_pressed("left") || input::is_just_pressed("a") { this.don(-1, 0); }
+    if input::is_just_pressed("right") || input::is_just_pressed("d") { this.don(1, 0); }
+    this.kaydirma();
+}
+
+// Parmak `KAYDIRMA` kadar sürüklenince yılan o yana döner — kalkması beklenmez, ve aynı parmak
+// kalkmadan yeniden yön verebilir: her dönüşten sonra yol oradan ölçülür.
+fn kaydirma() {
+    let parmaklar = input::touches();
+    if parmaklar.is_empty() { this.parmak = (); return; }
+    this.dokunmatik = true;
+    let t = parmaklar[0];
+    if this.parmak == () || this.parmak.id != t.id || t.just_started {
+        this.parmak = #{ id: t.id, x: t.start_x, y: t.start_y };
     }
+    let pencere = ui::window_size();
+    let dar = if pencere.width < pencere.height { pencere.width } else { pencere.height };
+    let dx = t.x - this.parmak.x;
+    let dy = t.y - this.parmak.y;
+    if dx.abs() < dar * KAYDIRMA && dy.abs() < dar * KAYDIRMA { return; }
+    if dx.abs() > dy.abs() {
+        this.don(if dx > 0.0 { 1 } else { -1 }, 0);
+    } else {
+        this.don(0, if dy > 0.0 { 1 } else { -1 });
+    }
+    this.parmak.x = t.x;
+    this.parmak.y = t.y;
+}
+
+// Bitince yeniden: R, boşluk ya da bir dokunuş. Yılanı çarptıran kaydırmanın ardından gelen parmak
+// skoru görmeden baştan başlatmasın diye dokunuş yarım saniye bekletilir.
+fn yeniden(dt) {
+    this.bekleme += dt;
+    let dokundu = input::touches().some(|t| t.just_started) && this.bekleme > 0.5;
+    if dokundu { this.dokunmatik = true; }
+    if dokundu || input::is_just_pressed("r") || input::is_just_pressed("space") { this.basla(); }
 }
 
 // Sınama kipi: yemin olduğu yöne, kendine çarpmadan dön.
@@ -181,7 +250,7 @@ fn on_update(ctx) {
         this.basla();
         this.kuruldu = true;
     } else if this.durum == "bitti" {
-        if input::is_just_pressed("r") || input::is_just_pressed("space") { this.basla(); }
+        this.yeniden(ctx.dt);
     } else {
         this.girdi();
         if this.OTO { this.oto(); }
@@ -192,5 +261,6 @@ fn on_update(ctx) {
             this.adim();
         }
     }
+    this.kadraj();
     this.yazilar();
 }

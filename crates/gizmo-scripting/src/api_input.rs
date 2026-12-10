@@ -1,4 +1,5 @@
-//! `input::` — the keys, the mouse and the first gamepad, as the frame's input has them.
+//! `input::` — the keys, the mouse, the fingers and the first gamepad, as the frame's input has
+//! them.
 //!
 //! Read-only: it never queues a command. Key names are `gizmo_core::input::NAMED_KEYS`'s, case
 //! ignored (`"w"`, `"Space"`, `"up"`); gamepad buttons and axes are
@@ -9,11 +10,17 @@
 //! ```rhai
 //! if input::is_just_pressed("space") { this.jump(); }
 //! let stick = input::gamepad_axis("left_stick_x");
+//! for finger in input::touches() {
+//!     let dragged = finger.x - finger.start_x;    // window pixels
+//! }
 //! ```
+//!
+//! The first finger also drives the mouse, so a script that reads the mouse works under a finger
+//! as it is; `touches` is for what a mouse cannot say: a drag from where it began, several fingers.
 
 use crate::call::{add, frame, map, Outcome};
 use gizmo_core::input::{code_from_name, mouse, Gamepad, Input, NAMED_GAMEPAD_BUTTONS};
-use rhai::{Dynamic, Module, FLOAT};
+use rhai::{Array, Dynamic, Module, FLOAT, INT};
 
 /// The `input` module.
 pub(crate) fn module() -> Module {
@@ -48,6 +55,27 @@ pub(crate) fn module() -> Module {
             })
         },
     );
+
+    // Every finger down, in the order they came down; one that lifted this frame is in it once more,
+    // with `just_ended`. Positions are window pixels, `y` down, as `ui::window_size` measures them.
+    add(&mut m, "touches", || -> Outcome<Array> {
+        read("input::touches", |i| {
+            i.touches()
+                .iter()
+                .map(|t| {
+                    Dynamic::from_map(map([
+                        ("id", INT::try_from(t.id).unwrap_or(INT::MAX).into()),
+                        ("x", FLOAT::from(t.position.0).into()),
+                        ("y", FLOAT::from(t.position.1).into()),
+                        ("start_x", FLOAT::from(t.start.0).into()),
+                        ("start_y", FLOAT::from(t.start.1).into()),
+                        ("just_started", t.just_started.into()),
+                        ("just_ended", t.just_ended.into()),
+                    ]))
+                })
+                .collect()
+        })
+    });
 
     // The first gamepad. With nothing plugged in every question answers no, nothing and zero, so
     // a script never has to ask "is there a pad" first.
@@ -205,6 +233,36 @@ mod tests {
         assert_eq!(ask(&input, r#"input::is_mouse_pressed("right")"#), "true");
         assert_eq!(ask(&input, r#"input::is_mouse_pressed("left")"#), "false");
         assert_eq!(ask(&input, r#"input::is_mouse_pressed("thumb")"#), "false");
+    }
+
+    /// A script follows a finger from where it landed to where it lifts; the first one is also the
+    /// mouse.
+    #[test]
+    fn a_script_follows_a_finger_from_where_it_landed() {
+        use gizmo_core::input::touch::TouchPhase;
+
+        let mut input = Input::new();
+        assert_eq!(ask(&input, "input::touches().len()"), "0");
+        input.on_touch(7, TouchPhase::Started, 100.0, 300.0);
+        assert_eq!(ask(&input, "input::touches()[0].just_started"), "true");
+        input.begin_frame();
+        input.on_touch(7, TouchPhase::Moved, 160.0, 290.0);
+        input.on_touch(9, TouchPhase::Started, 5.0, 6.0);
+        assert_eq!(ask(&input, "input::touches().len()"), "2");
+        assert_eq!(
+            ask(
+                &input,
+                "let f = input::touches()[0]; [f.id, f.start_x, f.x, f.start_y, f.y]"
+            ),
+            "[7, 100.0, 160.0, 300.0, 290.0]"
+        );
+        assert_eq!(ask(&input, "input::touches()[0].just_started"), "false");
+        assert_eq!(ask(&input, "input::mouse_position().x"), "160.0");
+        input.begin_frame();
+        input.on_touch(7, TouchPhase::Ended, 160.0, 290.0);
+        assert_eq!(ask(&input, "input::touches()[0].just_ended"), "true");
+        input.begin_frame();
+        assert_eq!(ask(&input, "input::touches()[0].id"), "9");
     }
 
     /// What a game's real `Input` holds turns into what a script reads — including the deadzoned

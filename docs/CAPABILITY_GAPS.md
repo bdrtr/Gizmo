@@ -3354,6 +3354,20 @@ still scores 17 with 20 segments.)*
   reads. `entity::set_color` now brings one; the `--test` counts drawable segments. `kirici`'s
   bricks, paddle and ball had the same gap.
 
+*(And then into the browser, `demo-web/?oyun=yilan` — the first script the web build plays. The
+game is `games/src/yilan.rs` and `games/assets/scripts/yilan.rhai` now, one game for both hosts.
+Two more gaps, both closed:)*
+
+- ~~**A script could not see a finger**~~ beyond the first one's stand-in as the mouse, which does
+  not say where a drag began — `input::touches`.
+- ~~**A script did not know the window's shape**~~, so a portrait phone cut the board's sides off —
+  `ui::window_size`; the script steps its camera back until the board fits.
+
+Measured in headless Chrome, with keys at density 1 and with a finger at density 2.75. Chrome's own
+phone emulation is no guide to text sizes: it says the density is 2.75 and still gives the canvas's
+device-pixel box in CSS pixels (393 for a 393-wide page), so text came out 2.75 times too large
+there; with the real density (`--force-device-scale-factor=2.75`) the box and the text are right.
+
 ### C16t. The twenty-fourth game: a landscape (2026-11-04, `golf`)
 
 `demo/src/bin/golf.rs` is three holes of golf on a generated hilly course: aim with the mouse,

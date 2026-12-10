@@ -82,7 +82,8 @@
 //!   return the new id at once (not `spawn`: Rhai reserves the word); `destroy`, `set_name`,
 //!   `set_mesh`, `set_color` (applied by the host; with a mesh and a colour the entity is drawn),
 //!   `exists`.
-//! - `input::` — keys, mouse buttons and movement, gamepads.
+//! - `input::` — keys, mouse buttons and movement, the fingers on a touchscreen (`touches`),
+//!   gamepads.
 //! - `physics::` — forces and impulses; bodies and colliders, a collider's friction and
 //!   restitution (`set_material`); `ground_at(x, z)`; the trigger and collision events since the
 //!   last frame, each once (`triggers`, `collisions`).
@@ -93,7 +94,8 @@
 //! - `ai::` — navigation agents and their targets.
 //! - `camera::add(id)` (the camera the frame is drawn from), `light::sun(id, r, g, b, intensity)`,
 //!   `ui::text(id, words, size, x, y[, dx, dy])` pinned to a point of the window and
-//!   `ui::set_text(id, words)` — so a whole game, its view and its HUD included, can be a script.
+//!   `ui::set_text(id, words)`, `ui::window_size()` — so a whole game, its view and its HUD
+//!   included, can be a script.
 //! - `audio::`, `scene::`, `dialogue::`, `cutscene::`, `race::`, `camera::`, `light::`, `ui::`,
 //!   `vehicle::` — queued and handed back to the host by [`ScriptEngine::flush_commands`]; the
 //!   facade's play loop answers them.

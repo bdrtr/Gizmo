@@ -58,6 +58,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of the window, in the default font; `ui::set_text(id, words)` changes it. Five new
   `ScriptCommand`s: `LookAt` (applied by the scripting crate), `AddCamera`, `AddSun`, `ShowText` and
   `SetText` (answered by the facade's `PlayLoop`).
+- **A script reads the fingers and the window.** `input::touches()` is every finger on the screen —
+  its id, where it is, where it landed, whether it landed or lifted this frame — and
+  `ui::window_size()` the window's width and height, in the same pixels.
+- **`yilan` in the browser** (`demo-web/?oyun=yilan`): the first script the web build plays. The
+  game moved to the shared `games` crate, so the desktop binary and the page run the same one. On a
+  phone a swipe turns the snake, without waiting for the finger to lift, and a tap restarts; in a
+  narrow window the camera steps back until the board fits. Its `--test` plays both. Rhai adds
+  0.96 MB to the page's compressed wasm (6.84 → 7.81 MB).
 
 ### Changed
 

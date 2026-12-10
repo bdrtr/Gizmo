@@ -21,6 +21,8 @@
 //! oyunun aynısı; telefonda ekranın sol ve sağ yarısı paletler).
 //! `?oyun=nisanci` ikiz çubuklu arena nişancısını açar (`games::nisanci`; telefonda sol alt köşe
 //! yürür, sağ alt köşe nişan alıp ateş eder).
+//! `?oyun=yilan` yılanı açar (`games::yilan`): baştan sona bir Rhai betiği, tarayıcıda da aynı betik;
+//! telefonda kaydırarak dönülür.
 
 #[cfg(target_arch = "wasm32")]
 mod web {
@@ -31,7 +33,8 @@ mod web {
 
     /// The page's `?oyun=` picks what runs: `pinbol` is the pinball game (`games::pinbol`, the same
     /// one the desktop binary runs, with touch flippers), `nisanci` the twin-stick arena shooter
-    /// (`games::nisanci`, a touch stick in each bottom corner); anything else, or nothing, is the
+    /// (`games::nisanci`, a touch stick in each bottom corner), `yilan` the snake that is a Rhai
+    /// script from end to end (`games::yilan`, a swipe turns it); anything else, or nothing, is the
     /// demo scene below.
     #[wasm_bindgen(start)]
     pub fn start() {
@@ -50,6 +53,10 @@ mod web {
         }
         if wants("nisanci") {
             games::nisanci::app().run().expect("nisanci başlatılamadı");
+            return;
+        }
+        if wants("yilan") {
+            games::yilan::app().run().expect("yilan başlatılamadı");
             return;
         }
         demo_scene();

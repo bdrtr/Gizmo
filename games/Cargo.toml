@@ -22,6 +22,8 @@ gizmo = { package = "gizmo-engine", path = "../crates/gizmo", default-features =
     "ui",
     # nisanci's shots and hits are synthesised blips; the browser build has audio too.
     "audio",
+    # yilan is a script from end to end; Rhai is pure Rust, so the browser build plays it too.
+    "scripting",
 ] }
 
 # `dunya --bench`'s one async call (a headless renderer); the desktop's only.

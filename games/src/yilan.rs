@@ -1,0 +1,338 @@
+//! # Yılan — bütünüyle Rhai'de yazılmış bir oyun
+//!
+//! 16 × 16 bir tahta, bir yılan, bir yem; yedikçe uzar, kendine ya da kenara çarparsa biter.
+//! Motorun yirmi beşinci oyunu ve baştan sona bir betik olan ilki: kuralları, tahtası, ışığı,
+//! kamerası ve ekrandaki yazılar `games/assets/scripts/yilan.rhai`'de (ikiliye `include_str!` ile
+//! gömülü; önce Lua'daydı, ve tahtayla HUD'u Rust kuruyordu). Rust tarafı yalnız betiği yüklüyor ve
+//! her kare facade'in oyun döngüsünü (`PlayLoop::step`, editörün ▶'u ve dışa aktarılan oyunun da
+//! çalıştırdığı adım) çağırıyor.
+//!
+//! Masaüstünde `demo/src/bin/yilan.rs`, tarayıcıda `demo-web` (`?oyun=yilan`) çalıştırıyor — ikisi
+//! de [`app`]'i.
+//!
+//! | girdi | iş |
+//! |---|---|
+//! | **oklar · WASD** | dön |
+//! | **R · boşluk** | bitince yeniden |
+//! | **dokunmatik**: kaydır | o yana dön; bitince dokunmak yeniden başlatır |
+//!
+//! `yilan --test` pencere açmaz: betik kendi kendine oynar (`OTO = true`), sonra skor, durum,
+//! tahtadaki parça sayısı ve betiğin kurduğu sahne — kamera, güneş, tahta, yazılar — denetlenir.
+//! Ardından parmakla dönüş ve yeniden başlatma, ve dikey bir telefonda tahtanın bütünüyle görünmesi.
+//! (`YILAN_OTO=1` pencereli oyunda da betiği kendi kendine oynatır.)
+//!
+//! ## Motorda bulunan eksikler (bu oyunu yazarken)
+//!
+//! - **`entity::create` (o zamanki adıyla `entity.spawn`) hiçbir şey döndürmüyordu.** Bir betik
+//!   yarattığı şeyi sonra adıyla bile anamıyordu — yılanın parçalarını taşıyamaz, kuyruğunu
+//!   silemezdi. **Düzeltildi:** `create` ve `create_prefab` yeni varlığın kimliğini hemen
+//!   döndürüyor; aynı karede o kimliğe verilen komutlar ona ulaşıyor.
+//! - **Betikten görünen bir şey yaratılamıyordu.** `create` yalnız bir `Transform` veriyordu, mesh
+//!   ya da renk verecek bir çağrı yoktu. **Düzeltildi:** `entity::set_mesh`, `entity::set_color`.
+//! - **Oyun betiğin değerini okuyamıyordu, ona değer veremiyordu** — skor HUD'a yazılamazdı.
+//!   **Düzeltildi:** `ScriptEngine::get_global` / `set_global`.
+//! - **Betik yalnız bir dosyadan yüklenebiliyordu.** **Düzeltildi:** `load_script_source`.
+//! - **Betik sahnesini kuramıyordu (2026-12-10):** kamera, ışık ve ekrana yazı için bir çağrı
+//!   yoktu, bir varlığı bir noktaya çevirmenin yolu da. **Düzeltildi:** `camera::add`,
+//!   `light::sun`, `ui::text` / `ui::set_text`, `entity::look_at`.
+//! - **Betik parmağı göremiyor, pencerenin biçimini bilmiyordu (2026-12-10):** tarayıcıya çıkınca
+//!   telefonda oynanamazdı, dikey ekranda da tahtanın yanları kesilirdi. **Düzeltildi:**
+//!   `input::touches`, `ui::window_size`.
+
+use gizmo::core::input::touch::TouchPhase;
+use gizmo::core::input::Input;
+use gizmo::core::window::WindowInfo;
+use gizmo::prelude::*;
+use gizmo::renderer::components::{active_camera, Text};
+use gizmo::scripting::{ScriptEngine, ScriptValue};
+use gizmo::simple::{SimpleAppExt, SimpleSceneState};
+use gizmo::systems::{PlayLoop, PlayReport};
+
+const SCRIPT: &str = include_str!("../assets/scripts/yilan.rhai");
+const NAME: &str = "yilan.rhai";
+
+fn engine(auto: bool) -> ScriptEngine {
+    let mut engine = ScriptEngine::new();
+    engine
+        .load_script_source(NAME, SCRIPT.to_string())
+        .expect("yilan.rhai yüklenemedi");
+    if auto {
+        engine
+            .set_global(NAME, "OTO", ScriptValue::Bool(true))
+            .expect("betik yüklü");
+    }
+    engine
+}
+
+fn report(r: PlayReport<'_>) {
+    match r {
+        PlayReport::ScriptError { error } => eprintln!("yilan: betik hatası: {error}"),
+        PlayReport::ScriptLog { level, message } if level != "info" => {
+            eprintln!("yilan: {message}")
+        }
+        _ => {}
+    }
+}
+
+fn global(world: &mut World, name: &str) -> Option<ScriptValue> {
+    world
+        .get_resource::<ScriptEngine>()
+        .and_then(|e| e.get_global(NAME, name))
+}
+
+/// Tahtadaki yılan parçaları: adı `yilan` olan varlıklar, ve bunların çizilebilenleri — mesh'i,
+/// rengi ve çizimin okuduğu `MeshRenderer`'ı olanlar.
+fn segments(world: &World) -> (usize, usize) {
+    let meshes = world.query::<&gizmo::core::component::MeshSource>();
+    let colours = world.query::<&MaterialDesc>();
+    let renderers = world.query::<&MeshRenderer>();
+    let ids: Vec<Entity> = world
+        .query::<(Entity, &gizmo::core::EntityName)>()
+        .iter()
+        .filter(|(_, n)| n.0 == "yilan")
+        .map(|(entity, _)| entity)
+        .collect();
+    let drawn = ids
+        .iter()
+        .filter(|id| {
+            meshes.get(**id).is_some()
+                && colours.get(**id).is_some()
+                && renderers.get(**id).is_some()
+        })
+        .count();
+    (ids.len(), drawn)
+}
+
+/// `--test`: kendi kendine 60 saniye oynar, sonra parmağı ve dikey ekranı dener.
+pub fn self_test() -> bool {
+    let mut world = World::new();
+    world.insert_resource(engine(true));
+    let mut play = PlayLoop::new();
+    let input = Input::default();
+    let mut most = 0.0f64;
+    for _ in 0..60 * 60 {
+        play.step(&mut world, 1.0 / 60.0, &input, &mut report);
+        if let Some(ScriptValue::Num(s)) = global(&mut world, "skor") {
+            most = most.max(s);
+        }
+        if let Some(ScriptValue::Text(t)) = global(&mut world, "durum") {
+            if t == "bitti" {
+                break;
+            }
+        }
+    }
+    let score = match global(&mut world, "skor") {
+        Some(ScriptValue::Num(s)) => s,
+        _ => -1.0,
+    };
+    let state = match global(&mut world, "durum") {
+        Some(ScriptValue::Text(t)) => t,
+        other => format!("{other:?}"),
+    };
+    let (count, drawn) = segments(&world);
+    // Yılan üç parçayla başlar, her yemde bir uzar: tahtada tam o kadar parça olmalı.
+    let expected = 3 + score as usize;
+    let scene = scene_problems(&world, score as u32);
+    let ok = score >= 10.0 && count == expected && drawn == count && scene.is_empty();
+    println!(
+        "yilan --test: skor {score} ({state}), tahtada {count} parça (beklenen {expected}), {drawn} tanesi çizilebilir; sahne: {} → {}",
+        if scene.is_empty() {
+            "kamera, güneş, tahta ve iki yazı betikten".to_string()
+        } else {
+            scene.join("; ")
+        },
+        if ok { "tamam" } else { "BAŞARISIZ" }
+    );
+    let touch = touch_test();
+    let portrait = portrait_test();
+    ok && touch && portrait
+}
+
+/// One game under a finger: what the script is asked each frame, without a window.
+struct Run {
+    world: World,
+    play: PlayLoop,
+    input: Input,
+}
+
+impl Run {
+    fn new(window: WindowInfo) -> Self {
+        let mut world = World::new();
+        world.insert_resource(engine(false));
+        world.insert_resource(window);
+        Self {
+            world,
+            play: PlayLoop::new(),
+            input: Input::new(),
+        }
+    }
+
+    fn frames(&mut self, n: u32) {
+        for _ in 0..n {
+            self.play
+                .step(&mut self.world, 1.0 / 60.0, &self.input, &mut report);
+            self.input.begin_frame();
+        }
+    }
+
+    fn state(&mut self) -> Option<String> {
+        match global(&mut self.world, "durum") {
+            Some(ScriptValue::Text(t)) => Some(t),
+            _ => None,
+        }
+    }
+
+    /// The snake's reach over the board: the smallest and largest of its segments' positions.
+    fn reach(&self) -> (Vec3, Vec3) {
+        self.world
+            .query::<(&Transform, &gizmo::core::EntityName)>()
+            .iter()
+            .filter(|(_, name)| name.0 == "yilan")
+            .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), (t, _)| {
+                (lo.min(t.position), hi.max(t.position))
+            })
+    }
+
+    fn words(&self, name: &str) -> Option<String> {
+        self.world
+            .query::<(&Text, &gizmo::core::EntityName)>()
+            .iter()
+            .find(|(_, n)| n.0 == name)
+            .map(|(t, _)| t.content.clone())
+    }
+}
+
+/// Parmakla: yukarı kaydırınca yılan — parmak kalkmadan — yukarı gider, aynı parmakla sola dönülür,
+/// duvara çarpınca bitiş dokunmaya göre yazılır, ve bir dokunuş baştan başlatır.
+fn touch_test() -> bool {
+    let mut run = Run::new(WindowInfo::new(1080.0, 2400.0));
+    run.frames(2);
+    let row = run.reach().0.z;
+
+    run.input.on_touch(1, TouchPhase::Started, 500.0, 1800.0);
+    run.frames(1);
+    run.input.on_touch(1, TouchPhase::Moved, 510.0, 1700.0);
+    run.frames(20);
+    let up = run.reach().0.z < row - 1.5;
+
+    let column = run.reach().0.x;
+    run.input.on_touch(1, TouchPhase::Moved, 400.0, 1690.0);
+    run.frames(20);
+    let left = run.reach().0.x < column - 1.5;
+    run.input.on_touch(1, TouchPhase::Ended, 400.0, 1690.0);
+
+    run.frames(4 * 60);
+    let over = run.state().as_deref() == Some("bitti")
+        && run.words("afis").as_deref() == Some("Bitti!\ndokun: yeniden");
+    run.input.on_touch(2, TouchPhase::Started, 500.0, 1200.0);
+    run.frames(1);
+    let again = run.state().as_deref() == Some("oynuyor");
+
+    let ok = up && left && over && again;
+    println!(
+        "    dokunmatik: kaydırınca yukarı {up}, aynı parmakla sola {left}, bitişte ipucu {over}, dokununca yeniden {again} → {}",
+        if ok { "tamam" } else { "BAŞARISIZ" }
+    );
+    ok
+}
+
+/// Dikey bir telefonda (9 : 20) tahtanın dört köşesi de karede olmalı; geniş pencerede kamera
+/// yerinde kalmalı.
+fn portrait_test() -> bool {
+    let eye = |window: WindowInfo| {
+        let mut run = Run::new(window);
+        run.frames(3);
+        let camera = active_camera(&run.world);
+        camera.and_then(|e| run.world.query::<&Transform>().get(e).copied())
+    };
+    let phone = WindowInfo::new(1080.0, 2400.0);
+    let half_height = (std::f32::consts::FRAC_PI_3 * 0.5).tan();
+    let seen = eye(phone).is_some_and(|t| {
+        [(-8.0, -8.0), (8.0, -8.0), (-8.0, 8.0), (8.0, 8.0)]
+            .iter()
+            .all(|&(x, z)| {
+                let p = t.rotation.inverse() * (Vec3::new(x, 0.0, z) - t.position);
+                p.x.abs() < -p.z * half_height * phone.aspect_ratio()
+                    && p.y.abs() < -p.z * half_height
+            })
+    });
+    let still = eye(WindowInfo::default())
+        .is_some_and(|t| t.position.distance(Vec3::new(0.0, 17.0, 7.0)) < 1e-3);
+    let ok = seen && still;
+    println!(
+        "    dikey ekran: tahtanın dört köşesi görünüyor mu {seen}, geniş pencerede kamera yerinde mi {still} → {}",
+        if ok { "tamam" } else { "BAŞARISIZ" }
+    );
+    ok
+}
+
+/// The scene the script was to build, and what of it is not there: one entry per problem.
+fn scene_problems(world: &World, score: u32) -> Vec<String> {
+    let mut problems = Vec::new();
+    let named = |name: &str| {
+        world
+            .query::<(Entity, &gizmo::core::EntityName)>()
+            .iter()
+            .find(|(_, n)| n.0 == name)
+            .map(|(e, _)| e)
+    };
+
+    // The camera the frame is drawn from, at (0, 17, 7), looking at the board's middle.
+    match (named("kamera"), active_camera(world)) {
+        (Some(eye), Some(active)) if eye == active => {
+            let t = world.query::<&Transform>().get(eye).copied();
+            let front = t.map(|t| t.rotation * Vec3::NEG_Z);
+            let want = (Vec3::ZERO - Vec3::new(0.0, 17.0, 7.0)).normalize();
+            if !front.is_some_and(|f| (f - want).length() < 1e-4) {
+                problems.push(format!("kamera ortaya bakmıyor ({front:?})"));
+            }
+        }
+        (eye, active) => problems.push(format!("kamera {eye:?}, çizilen {active:?}")),
+    }
+
+    let lights = world.query::<&DirectionalLight>();
+    if !named("gunes").is_some_and(|e| lights.get(e).is_some_and(|l| l.role == LightRole::Sun)) {
+        problems.push("güneş yok".into());
+    }
+
+    let meshes = world.query::<&gizmo::core::component::MeshSource>();
+    let renderers = world.query::<&MeshRenderer>();
+    if !named("tahta").is_some_and(|e| meshes.get(e).is_some() && renderers.get(e).is_some()) {
+        problems.push("tahta yok".into());
+    }
+
+    let texts = world.query::<&Text>();
+    let words = |name: &str| named(name).and_then(|e| texts.get(e).map(|t| t.content.clone()));
+    let hud = format!("skor {score}\noklar / WASD: dön");
+    if words("hud").as_deref() != Some(hud.as_str()) {
+        problems.push(format!("HUD {:?}", words("hud")));
+    }
+    if words("afis").as_deref() != Some("Bitti!\nR ya da boşluk: yeniden") {
+        problems.push(format!("afiş {:?}", words("afis")));
+    }
+    problems
+}
+
+/// Bütün oyun: betik ve onu çalıştıran döngü. Masaüstü ikilisi ve tarayıcı yapısı bunu çalıştırıyor.
+pub fn app() -> App<SimpleSceneState> {
+    App::<SimpleSceneState>::new("Gizmo Engine - Yılan", 1280, 720)
+        .with_simple_scene(|scene, _state| {
+            // The whole scene is the script's: it builds it on its first frame.
+            scene
+                .world
+                .insert_resource(engine(std::env::var_os("YILAN_OTO").is_some()));
+            scene.world.insert_resource(Game(PlayLoop::new()));
+        })
+        .replace_update(update)
+}
+
+/// The play loop, kept between frames.
+struct Game(PlayLoop);
+
+fn update(world: &mut World, _state: &mut SimpleSceneState, dt: f32, input: &Input) {
+    let Some(mut game) = world.remove_resource::<Game>() else {
+        return;
+    };
+    game.0.step(world, dt.min(0.05), input, &mut report);
+    world.insert_resource(game);
+}

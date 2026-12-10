@@ -1,7 +1,7 @@
 //! `scene::`, `dialogue::`, `cutscene::`, `race::`, `camera::`, `light::`, `ui::` — the game
 //! around the entities.
 //!
-//! All but `scene::`'s three reads queue a command that the HOST applies: saving and loading
+//! All but `scene::`'s three reads and `ui::window_size` queue a command that the HOST applies: saving and loading
 //! scenes, showing dialogue, playing cutscenes, keeping a race, the camera, the sun and the text
 //! on the screen are not this crate's to do — the renderer owns cameras, lights and fonts — so
 //! `flush_commands` hands them back (see
@@ -21,12 +21,14 @@
 //! let score = entity::create("score", 0, 0, 0);
 //! ui::text(score, "score 0", 22, 0, 0, 16, 16);   // top-left corner, 16 px in
 //! ui::set_text(score, "score 1");
+//! let window = ui::window_size();             // #{ width, height }, in pixels
 //! ```
 
 use crate::api_entity::xyz;
-use crate::call::{add, id, num, world, Outcome};
+use crate::call::{add, id, map, num, world, Outcome};
 use crate::commands::{CommandQueue, ScriptCommand};
-use rhai::{Array, Dynamic, Module, INT};
+use gizmo_core::window::WindowInfo;
+use rhai::{Array, Dynamic, Module, FLOAT, INT};
 use std::sync::Arc;
 
 /// How long `dialogue::show` keeps a line up when the script does not say, in seconds.
@@ -280,6 +282,20 @@ fn ui(queue: &Arc<CommandQueue>) -> Module {
             Ok(())
         },
     );
+    // The window the frame is drawn on, in the pixels `input::` measures the mouse and the fingers
+    // in. With no window (a headless run) it is `WindowInfo`'s default, 1280 × 720.
+    add(&mut m, "window_size", || -> Outcome<rhai::Map> {
+        world("ui::window_size", |w| {
+            let (width, height) = w
+                .get_resource::<WindowInfo>()
+                .map(|window| window.size())
+                .unwrap_or_else(|| WindowInfo::default().size());
+            map([
+                ("width", FLOAT::from(width).into()),
+                ("height", FLOAT::from(height).into()),
+            ])
+        })
+    });
     m
 }
 
@@ -341,6 +357,16 @@ mod tests {
                 commands[0]
             );
         }
+    }
+
+    /// The window a script fits its view to; with none, the placeholder a headless run has.
+    #[test]
+    fn the_window_is_as_large_as_the_game_has_it() {
+        let size = "let w = ui::window_size(); [w.width, w.height]";
+        let mut world = World::new();
+        assert_eq!(run_reading(&world, size), "[1280.0, 720.0]");
+        world.insert_resource(gizmo_core::window::WindowInfo::new(1080.0, 2400.0));
+        assert_eq!(run_reading(&world, size), "[1080.0, 2400.0]");
     }
 
     #[test]

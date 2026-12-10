@@ -10,3 +10,4 @@ pub mod nisanci;
 pub mod pinbol;
 pub mod satranc;
 pub mod sinama;
+pub mod yilan;

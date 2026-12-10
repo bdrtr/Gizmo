@@ -4200,12 +4200,17 @@ listeliyor ve CI'nin `wasm` işi crate'i ve `scripting`'li facade'ı derleyip li
   vurduğu yön; kuralı renderer'ın `Camera::looking_at`'ine testle bağlı), `camera::add`,
   `light::sun`, `ui::text` / `ui::set_text`. `yilan`'ın tahtası, ışığı, kamerası ve HUD'u
   betikte; Rust yalnız betiği yükleyip `PlayLoop`'u çalıştırıyor.
+- **Tarayıcıda da oynuyor:** `demo-web/?oyun=yilan`, web yapısının çalıştırdığı ilk betik; oyun
+  `games` crate'inde, masaüstü ikilisi de aynısını çalıştırıyor. Betik parmakları
+  (`input::touches`) ve pencerenin biçimini (`ui::window_size`) okuyor: telefonda kaydırınca
+  dönülüyor, dar pencerede kamera tahta sığana kadar geri çekiliyor. Rhai sıkıştırılmış wasm'a
+  0,96 MB ekliyor (6,84 → 7,81 MB).
 - **Betiğin yaptığı varlık hiç çizilmiyordu** — bir kare alınınca görüldü. `set_mesh` ve
   `set_color` mesh'i ve `MaterialDesc`'i veriyordu, ama çizimin okuduğu `MeshRenderer`'ı asset
   yükleyicisi yalnız `MaterialSource`'tan kurduğu malzemenin yanına ekliyor. Ölçüm `yilan`'da:
   yılanı ve yemi görünmüyordu, `--test`'i ise mesh'i ve rengi sayıyordu, çizimin okuduğunu değil.
-  `kirici`'nin tuğlaları, raketi ve topu aynı yoldan yapılıyor, aynı eksik onlarda da vardı. `set_color` artık `MeshRenderer` da getiriyor; `yilan --test`
-  çizilebilir parçaları sayıyor.
+  `kirici`'nin tuğlaları, raketi ve topu aynı yoldan yapılıyor, aynı eksik onlarda da vardı.
+  `set_color` artık `MeshRenderer` da getiriyor; `yilan --test` çizilebilir parçaları sayıyor.
 - **Kum havuzu kayıttan ibaret:** `Engine::new_raw()` üstüne açıkça kaydedilen paketler (zaman
   paketi hariç), `eval` kapalı, modül çözücü yok. Her çağrının bir işlem bütçesi var
   (`DEFAULT_OPERATION_BUDGET`), metin, dizi ve haritaların boyut sınırı var. Çağrı ve ifade

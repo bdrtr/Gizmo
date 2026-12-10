@@ -18,6 +18,11 @@ flippers, and a tap also launches the ball and restarts a finished game.
 desktop `nisanci` binary's game). On a phone the first touch puts a stick in each
 bottom corner: the left one walks, the right one aims and fires while held.
 
+`?oyun=yilan` opens the snake — **https://bdrtr.github.io/Gizmo/?oyun=yilan**. The whole game
+is a Rhai script (`games/assets/scripts/yilan.rhai`): its rules, board, sun, camera and HUD; the
+desktop `yilan` binary runs the same one. On a phone a swipe turns the snake and a tap restarts
+it, and the camera steps back until the board fits a portrait screen.
+
 The browser has no system fonts to borrow, so this crate turns on the engine's
 `bundled-font` feature: Noto Sans Regular (SIL Open Font License 1.1, see
 `crates/gizmo-renderer/assets/fonts/OFL.txt`) is built in, and text — Turkish
@@ -79,10 +84,9 @@ on wasm and the forward shaders are rewritten at load
 (`gizmo_renderer::pipeline`'s `load_shader_web`). The post-process grade goes
 with them: the browser runs a reduced `post_process_wasm.wgsl` with no depth of
 field, chromatic aberration or film grain. Networking (UDP) is native-only for
-now, so this crate does not enable it. Scripting builds for the browser (Rhai is
-pure Rust, and the `scene` feature already brings it so a loaded scene keeps its
-`Script` components), but this demo plays no scripts, so it leaves the facade's
-`scripting` feature off. **Audio is not in that group** — `demo-web` enables the `audio`
+now, so this crate does not enable it. Scripting runs in the browser as on the
+desktop (Rhai is pure Rust): `?oyun=yilan` above is a script, embedded in the
+wasm — there is no file to read it from, so nothing hot-reloads. **Audio is not in that group** — `demo-web` enables the `audio`
 feature and the left-click beep above goes through the engine's own
 `AudioManager`; what the browser adds is the autoplay policy, which is why it
 takes a user gesture to start. See `docs/ENGINE.md` for the full status.
