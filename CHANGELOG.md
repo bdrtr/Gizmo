@@ -82,6 +82,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `--test` counted the mesh and the colour; `kirici`'s bricks, paddle and ball, made the same way,
   had the same gap. The colour now brings a `MeshRenderer` when the entity has none.
 
+- **A debug build no longer stops at a static body whose `Transform` field was written directly.**
+  The physics bridge leaves alone the bodies nothing marked changed, and debug builds check that
+  what it left alone equals the physics world's copy. They compared the whole `Transform`, with
+  `local_matrix` — a cache the transform sync refreshes without a change mark — so `t.scale = …` on
+  a static or sleeping body, without `update_local_matrix`, panicked on a later step ("left out of
+  the sync differs from the physics world's copy"). `pinbol --test` did in debug. The checks compare
+  position, rotation and scale now; a body moved without a mark is still caught. Release builds
+  never ran the check, and nothing they simulate changed.
+
 - **A scene saves a `MeshInstances` set**, as its list of copies, each copy's transform and colour.
   `0.13.0` left it out of scene files, so a set was gone after a save and reopen, or after the
   editor's ⏹ for an entity play had destroyed; the scene-fidelity test, which holds every

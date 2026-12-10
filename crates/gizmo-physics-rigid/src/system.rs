@@ -351,6 +351,14 @@ impl EcsSync {
     }
 }
 
+/// Whether two transforms put a body in the same place: the fields someone writes, and not
+/// `local_matrix`, which is derived from them. The transform sync refreshes that cache in the ECS
+/// without a change mark, so a body the bridge rightly left alone may hold a fresher one than its
+/// row does — and no physics reads it.
+fn same_placement(a: &Transform, b: &Transform) -> bool {
+    a.position == b.position && a.rotation == b.rotation && a.scale == b.scale
+}
+
 /// What leaving a body out of the sync relies on, checked wherever tests run (debug builds call
 /// it): the physics world already holds exactly what the sync would have put there — its rows,
 /// its collider, its generation, and a broadphase box the refresh would not have changed.
@@ -366,7 +374,8 @@ fn assert_clean(
         panic!("body {id:?} left out of the sync is not in the physics world");
     };
     assert!(
-        physics_world.rigid_bodies[i] == *rb && physics_world.transforms[i] == *transform,
+        physics_world.rigid_bodies[i] == *rb
+            && same_placement(&physics_world.transforms[i], transform),
         "body {id:?} left out of the sync differs from the physics world's copy"
     );
     let sleeping_dynamic = rb.is_sleeping && rb.is_dynamic();
@@ -1124,7 +1133,9 @@ fn write_back_to_ecs(
         if untouched {
             // Debug builds only: what leaving it out relies on.
             assert!(
-                *ecs_rb == rb && *ecs_trans == physics_world.transforms[i] && *ecs_vel == physics_world.velocities[i],
+                *ecs_rb == rb
+                    && same_placement(&ecs_trans, &physics_world.transforms[i])
+                    && *ecs_vel == physics_world.velocities[i],
                 "body {entity:?} was neither brought over nor written back, and the step changed it"
             );
             continue;

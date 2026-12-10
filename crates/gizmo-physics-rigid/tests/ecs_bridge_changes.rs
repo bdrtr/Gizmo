@@ -388,3 +388,95 @@ fn a_body_back_from_the_pool_is_simulated_again() {
         "a body back from the pool is simulated again"
     );
 }
+
+/// The facade's transform sync, as it runs every frame: `local_matrix` is rebuilt from the fields
+/// where they moved, without a change mark.
+fn refresh_matrices(world: &mut World) {
+    let mut transforms = world.query_mut::<&mut Transform>();
+    for mut t in transforms.iter_mut() {
+        let mut next = *t;
+        next.update_local_matrix();
+        if next.local_matrix != t.local_matrix {
+            *t.bypass_change_detection() = next;
+        }
+    }
+}
+
+/// `Transform::local_matrix` is a cache of the other fields, and the transform sync refreshes it
+/// without a change mark. The bridge leaves such a body alone, rightly: no physics reads the
+/// matrix. Debug builds compared it all the same and took the refresh for a write the bridge had
+/// missed, so a game that wrote `t.scale` on a static body died on its second step (`pinbol`,
+/// 2026-12-10) — in debug only, where no gate played a game.
+#[test]
+fn a_matrix_refreshed_without_a_mark_is_no_change() {
+    let mut world = new_world();
+    let ground = Collider::box_collider(Vec3::new(10.0, 1.0, 10.0));
+    let below = Vec3::new(0.0, -1.0, 0.0);
+    let floor = body(&mut world, RigidBody::new_static(), below, ground, true);
+    let side = Collider::box_collider(Vec3::splat(1.0));
+    let aside = Vec3::new(20.0, 0.0, 0.0);
+    let wall = body(
+        &mut world,
+        RigidBody::new_static(),
+        aside,
+        side.clone(),
+        false,
+    );
+    let rock = world.spawn();
+    world.add_component(rock, Transform::new(-aside));
+    world.add_component(rock, side);
+    let mut asleep = boxed(5.0);
+    asleep.is_sleeping = true;
+    let cube = Collider::box_collider(Vec3::splat(0.5));
+    let sleeper = body(&mut world, asleep, Vec3::new(0.0, 0.5, 0.0), cube, true);
+
+    let stale = |world: &World, e: Entity| {
+        let t = *world.query::<&Transform>().get(e).unwrap();
+        let mut fresh = t;
+        fresh.update_local_matrix();
+        fresh.local_matrix != t.local_matrix
+    };
+    for e in [floor, wall, rock, sleeper] {
+        let mut transforms = world.query_mut::<&mut Transform>();
+        transforms.get_mut(e).unwrap().scale = Vec3::splat(2.0);
+        drop(transforms);
+        assert!(
+            stale(&world, e),
+            "premise: a field written leaves the cache behind"
+        );
+    }
+    for _ in 0..5 {
+        frame(&mut world);
+        refresh_matrices(&mut world);
+    }
+    for e in [floor, wall, rock, sleeper] {
+        assert!(!stale(&world, e), "{e:?}: the refreshed matrix stays");
+    }
+    assert!(
+        world
+            .query::<&RigidBody>()
+            .get(sleeper)
+            .unwrap()
+            .is_sleeping,
+        "a refreshed matrix wakes nobody"
+    );
+}
+
+/// What the check is there for still fails: a body moved without a change mark, which the bridge
+/// cannot see.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "left out of the sync differs")]
+fn a_body_moved_without_a_mark_is_caught_in_debug_builds() {
+    let mut world = new_world();
+    let side = Collider::box_collider(Vec3::splat(1.0));
+    let wall = body(&mut world, RigidBody::new_static(), Vec3::ZERO, side, true);
+    for _ in 0..3 {
+        frame(&mut world);
+    }
+    let mut transforms = world.query_mut::<&mut Transform>();
+    let mut t = transforms.get_mut(wall).unwrap();
+    t.bypass_change_detection().position.x = 1.0;
+    drop(transforms);
+    frame(&mut world);
+}
