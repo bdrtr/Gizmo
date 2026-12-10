@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 /// One copy in a [`MeshInstances`]: where it is, in its entity's space, and the colour its
 /// material's albedo is multiplied by.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MeshInstance {
     /// Instance → entity. The copy is drawn at the entity's `GlobalTransform` times this.
     pub transform: Mat4,
@@ -51,6 +51,8 @@ impl MeshInstance {
 /// The list is shared ([`Arc`]): cloning the component, as the render world does when it changes, does
 /// not copy it. To change a set, replace the component, or [`set`](Self::set) its list.
 ///
+/// A scene saves a set as its list: each copy's transform and colour, in order.
+///
 /// ```ignore
 /// let rows = (0..100).map(|i| MeshInstance::new(Mat4::from_translation(Vec3::X * i as f32)));
 /// world.add_component(entity, MeshInstances::new(rows.collect::<Vec<_>>()));
@@ -86,6 +88,19 @@ impl MeshInstances {
     /// Whether there are none: the entity then draws nothing.
     pub fn is_empty(&self) -> bool {
         self.instances.is_empty()
+    }
+}
+
+/// The list, as a sequence of copies: read straight from the shared slice, not copied first.
+impl serde::Serialize for MeshInstances {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.instances[..].serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for MeshInstances {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Vec::<MeshInstance>::deserialize(deserializer).map(Self::new)
     }
 }
 

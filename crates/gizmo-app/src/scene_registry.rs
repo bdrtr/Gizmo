@@ -172,6 +172,9 @@ pub fn full_scene_registry() -> SceneRegistry {
         reg_or_warn!(gizmo_renderer::components::DecalDesc, "DecalDesc");
         // A LOD group owns GPU meshes; what travels is its description (`sync_lod_groups`).
         reg_or_warn!(gizmo_renderer::components::LodGroupDesc, "LodGroupDesc");
+        // A set of copies of the entity's mesh: its list, each copy's transform and colour. The
+        // buffer it is drawn from is made again from that.
+        reg_or_warn!(gizmo_renderer::components::MeshInstances, "MeshInstances");
         // A camera drawing into a texture: its size, the texture made again (`sync_camera_targets`).
         reg_or_warn!(
             gizmo_renderer::components::CameraTargetDesc,
@@ -365,6 +368,46 @@ mod tests {
             .map(|g| g.graph.clone())
             .collect();
         assert_eq!(graphs, vec![graph]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A set of copies travels in the scene file: every copy's transform and colour, in order.
+    #[cfg(feature = "render")]
+    #[test]
+    fn a_set_of_copies_survives_a_save_and_load() {
+        use gizmo_math::{Mat4, Quat, Vec3, Vec4};
+        use gizmo_renderer::components::{MeshInstance, MeshInstances};
+        let dir = std::env::temp_dir().join(format!("gizmo_mesh_instances_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("scene.ron");
+        let path = path.to_str().unwrap();
+
+        let copies: Vec<MeshInstance> = (0..3)
+            .map(|i| {
+                let i = i as f32;
+                MeshInstance::new(Mat4::from_scale_rotation_translation(
+                    Vec3::splat(0.5 + i),
+                    Quat::from_rotation_y(0.25 * i),
+                    Vec3::new(i, -2.0 * i, 0.125),
+                ))
+                .with_color(Vec4::new(1.0, 0.5 * i, 0.25, 1.0))
+            })
+            .collect();
+        let mut world = gizmo_core::World::new();
+        let e = world.spawn();
+        world.add_component(e, gizmo_core::EntityName::new("atoms"));
+        world.add_component(e, MeshInstances::new(copies.clone()));
+        gizmo_scene::scene::SceneData::save(&world, path, &full_scene_registry()).unwrap();
+
+        let mut loaded = gizmo_core::World::new();
+        gizmo_scene::scene::SceneData::load_into(path, &mut loaded, &full_scene_registry())
+            .unwrap();
+        let sets: Vec<Vec<MeshInstance>> = loaded
+            .query::<&MeshInstances>()
+            .iter()
+            .map(|s| s.instances().to_vec())
+            .collect();
+        assert_eq!(sets, vec![copies]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

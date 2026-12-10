@@ -48,6 +48,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A scene saves a `MeshInstances` set**, as its list of copies, each copy's transform and colour.
+  `0.13.0` left it out of scene files, so a set was gone after a save and reopen, or after the
+  editor's ⏹ for an entity play had destroyed; the scene-fidelity test, which holds every
+  component to being saved or saying why not, caught it.
+
 ## [0.13.0] — 2026-12-10
 
 Two things since `0.12.0`, the same day: scripting that runs everywhere the engine does, and a mesh

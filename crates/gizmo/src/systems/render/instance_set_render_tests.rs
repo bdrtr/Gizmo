@@ -230,8 +230,13 @@ fn assert_same(a: &[u8], b: &[u8], what: &str) {
     );
 }
 
+/// A renderer for these tests, or `None` where they cannot run: no adapter, or a software one —
+/// `windows-latest` reports WARP, on which a test that draws and reads frames back does not finish
+/// (`Renderer::headless_adapter_is_software`; these four held the Windows job past its 45 minutes).
 fn renderer() -> Option<Renderer> {
-    if !pollster::block_on(Renderer::headless_adapter_available()) {
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
         eprintln!("skipping: no usable GPU adapter");
         return None;
     }
