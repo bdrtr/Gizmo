@@ -83,6 +83,9 @@ pub struct Time {
     dt: f32,
     /// Raw delta time — clamp and scale not applied.
     raw_dt: f32,
+    /// How long the frame took on the wall clock, capped by nothing (seconds).
+    #[serde(default)]
+    measured_dt: f32,
     /// Total elapsed time (seconds, at f64 precision).
     elapsed: f64,
     /// Frame counter.
@@ -111,6 +114,7 @@ impl Time {
         Self {
             dt: 0.0,
             raw_dt: 0.0,
+            measured_dt: 0.0,
             elapsed: 0.0,
             frame_count: 0,
             time_scale: 1.0,
@@ -123,6 +127,7 @@ impl Time {
     /// Must be called once at the start of every frame.
     pub fn update(&mut self, raw_dt: f32) {
         self.raw_dt = raw_dt.max(0.0); // Negatif dt'yi engelle
+        self.measured_dt = self.raw_dt;
         let scale = if self.paused { 0.0 } else { self.time_scale };
         self.dt = (self.raw_dt * scale).min(self.max_dt);
         self.elapsed += self.dt as f64;
@@ -138,11 +143,24 @@ impl Time {
         self.dt
     }
 
-    /// Raw delta time — clamp and scale not applied.
-    /// For systems that need real wall-clock time (e.g. the FPS counter).
+    /// The delta [`update`](Self::update) was given — neither scaled nor held by `max_dt`, so it
+    /// goes on through a pause: what interface animation runs on.
+    ///
+    /// The windowed loop hands `update` at most 50 ms, so after a stall this is not how long the
+    /// frame took. That is [`measured_dt`](Self::measured_dt).
     #[inline]
     pub fn raw_dt(&self) -> f32 {
         self.raw_dt
+    }
+
+    /// How long the frame really took on the wall clock, in seconds, capped by nothing — what a
+    /// frame-rate counter divides by. Never advance a game by it: one stall would be one leap.
+    ///
+    /// It is `raw_dt` unless the loop said otherwise with
+    /// [`set_measured_dt`](Self::set_measured_dt), as the windowed one does every frame.
+    #[inline]
+    pub fn measured_dt(&self) -> f32 {
+        self.measured_dt
     }
 
     /// Total elapsed time (seconds, at f64 precision).
@@ -164,17 +182,26 @@ impl Time {
         self.time_scale
     }
 
-    /// Current FPS (1/raw_dt). Returns 0.0 if raw_dt = 0.
+    /// Current FPS: one over [`measured_dt`](Self::measured_dt), 0.0 when that is zero.
+    ///
+    /// This frame's alone, so it jumps about; a counter people read averages it over a while.
     #[inline]
     pub fn fps(&self) -> f32 {
-        if self.raw_dt > 0.0 {
-            1.0 / self.raw_dt
+        if self.measured_dt > 0.0 {
+            1.0 / self.measured_dt
         } else {
             0.0
         }
     }
 
     // ──── Setter'lar ────
+
+    /// Says how long this frame really took, for a loop that hands [`update`](Self::update) a
+    /// capped delta. Called after `update`, which sets it to what it was given. Nothing but
+    /// [`measured_dt`](Self::measured_dt) and [`fps`](Self::fps) changes.
+    pub fn set_measured_dt(&mut self, seconds: f32) {
+        self.measured_dt = seconds.max(0.0);
+    }
 
     /// Sets the time scale. 0.0 = stop, 0.5 = slow motion, 1.0 = normal, 2.0 = fast.
     pub fn set_time_scale(&mut self, scale: f32) {
@@ -469,6 +496,24 @@ mod tests {
             (time.dt() - 0.01).abs() < 1e-6,
             "the game's own scale did not come back"
         );
+    }
+
+    /// The frame rate is of what the frame took, not of the delta a loop capped for the game: the
+    /// windowed one hands over 50 ms at most, and a counter on that never read under 20.
+    #[test]
+    fn the_frame_rate_is_of_the_measured_frame_not_the_capped_one() {
+        let mut time = Time::new();
+        time.update(0.05);
+        assert!((time.fps() - 20.0).abs() < 1e-3);
+        time.set_measured_dt(0.25);
+        assert!((time.fps() - 4.0).abs() < 1e-3);
+        assert!(
+            (time.dt() - 0.05).abs() < 1e-6,
+            "the game's step is untouched"
+        );
+        assert!((time.raw_dt() - 0.05).abs() < 1e-6);
+        time.update(0.01);
+        assert!((time.fps() - 100.0).abs() < 0.1, "one frame's, not kept");
     }
 
     #[test]

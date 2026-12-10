@@ -18,12 +18,14 @@ let OTO = false;         // sınama kipi: kendi kendine oynar; Rust açar (`set_
 let kamera = ();
 let uzaklik = 0.0;       // kameranın şu anki uzaklığı (`kadraj`)
 let parmak = ();         // #{ id, x, y }: yön veren parmak ve son dönüşten beri nereden sürüklendiği
-let dokunmatik = false;  // ekrana dokunuldu ya da pencere dikey: yazılar parmağa göre
+let dokunmatik = false;  // yazılar parmağa mı klavyeye mi göre: son kullanılan hangisiyse
 let bekleme = 0.0;       // bitişten beri geçen süre, saniye
 
 let hud = ();            // ekrandaki yazılar: sol üstte skor, ortada bitiş
 let afis = ();
 let yazilan = #{ hud: (), afis: () };   // en son yazılan, aynısını her kare yeniden yazmamak için
+let fps = ();            // sağ üstte kare hızı, ve son yazılışından beri sayılan kareler
+let sayac = #{ kare: 0, sure: 0.0 };
 
 let yilan = [];          // [#{ x, z, id }, ...] baş önde
 let yon = #{ x: 1, z: 0 };
@@ -52,6 +54,8 @@ fn sahne() {
     ui::text(this.hud, "", 22, 0, 0, 16, 16);             // sol üst köşe, 16 px içeride
     this.afis = entity::create("afis", 0.0, 0.0, 0.0);
     ui::text(this.afis, "", 36, 0.5, 0.2);                // ortada, beşte bir aşağıda
+    this.fps = entity::create("fps", 0.0, 0.0, 0.0);
+    ui::text(this.fps, "", 22, 1, 0, -16, 16);            // sağ üst köşe, 16 px içeride
 }
 
 // Dar pencerede (dikey telefon) tahtanın yanları kesilmesin diye kamera geri çekilir. En dar yer
@@ -61,11 +65,11 @@ fn kadraj() {
     let pencere = ui::window_size();
     if pencere.width <= 0.0 || pencere.height <= 0.0 { return; }
     let oran = pencere.width / pencere.height;
-    if oran < 1.0 { this.dokunmatik = true; }
     let uzaklik = 3.05 + (N / 2 + 0.5) / (YARIM_ACI * oran);
     if uzaklik < UZAKLIK { uzaklik = UZAKLIK; }
     if uzaklik != this.uzaklik {
         this.uzaklik = uzaklik;
+        if oran < 0.7 { this.dokunmatik = true; }     // telefon kadar dar; yarım ekranlık pencere değil
         entity::set_position(this.kamera, vec3(0, 17, 7) * (uzaklik / UZAKLIK));
     }
 }
@@ -88,6 +92,17 @@ fn yazilar() {
         ui::set_text(this.afis, afis);
         this.yazilan.afis = afis;
     }
+}
+
+// Kare hızı: yarım saniyede bir, o yarım saniyenin ortalaması — her karenin kendininki okunamayacak
+// kadar oynar. Karenin süresi `1 / time::fps()`; `dt` değil, çünkü o 50 ms'de kesik geliyor ve sayaç
+// 20'nin altını hiç gösteremezdi.
+fn kare_hizi() {
+    this.sayac.kare += 1;
+    this.sayac.sure += 1.0 / time::fps();
+    if this.sayac.sure < 0.5 { return; }
+    ui::set_text(this.fps, "" + (this.sayac.kare / this.sayac.sure).round().to_int() + " fps");
+    this.sayac = #{ kare: 0, sure: 0.0 };
 }
 
 fn konum(x, z) {
@@ -160,11 +175,16 @@ fn don(x, z) {
 
 // Girdi: ok tuşları / WASD, ya da parmakla kaydırma.
 fn girdi() {
-    if input::is_just_pressed("up") || input::is_just_pressed("w") { this.don(0, -1); }
-    if input::is_just_pressed("down") || input::is_just_pressed("s") { this.don(0, 1); }
-    if input::is_just_pressed("left") || input::is_just_pressed("a") { this.don(-1, 0); }
-    if input::is_just_pressed("right") || input::is_just_pressed("d") { this.don(1, 0); }
+    if input::is_just_pressed("up") || input::is_just_pressed("w") { this.tus(0, -1); }
+    if input::is_just_pressed("down") || input::is_just_pressed("s") { this.tus(0, 1); }
+    if input::is_just_pressed("left") || input::is_just_pressed("a") { this.tus(-1, 0); }
+    if input::is_just_pressed("right") || input::is_just_pressed("d") { this.tus(1, 0); }
     this.kaydirma();
+}
+
+fn tus(x, z) {
+    this.dokunmatik = false;
+    this.don(x, z);
 }
 
 // Parmak `KAYDIRMA` kadar sürüklenince yılan o yana döner — kalkması beklenmez, ve aynı parmak
@@ -263,4 +283,5 @@ fn on_update(ctx) {
     }
     this.kadraj();
     this.yazilar();
+    this.kare_hizi();
 }

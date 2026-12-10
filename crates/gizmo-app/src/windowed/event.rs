@@ -609,8 +609,8 @@ impl<State: 'static> App<State> {
         // (from the ECS schedule and physics pipeline) nest under it.
         let _frame_span = tracing::trace_span!("frame").entered();
         let now = super::FrameInstant::now();
-        let mut dt = now.duration_since(*last_frame_time).as_secs_f32();
-        dt = dt.min(0.05); // Güvenlik çemberi: Frame takılırsa 50ms'den fazla zıplamayacak, yerçekiminden düşme engellenecek.
+        let measured_dt = now.duration_since(*last_frame_time).as_secs_f32();
+        let mut dt = measured_dt.min(0.05); // Güvenlik çemberi: Frame takılırsa 50ms'den fazla zıplamayacak, yerçekiminden düşme engellenecek.
         *last_frame_time = now;
         tracing::trace!(dt, "[frame] begin");
 
@@ -652,7 +652,7 @@ impl<State: 'static> App<State> {
             crate::editor_runtime::process_scene_requests(&mut self.world);
         }
 
-        self.simulate(window, current_window, state, dt);
+        self.simulate(window, current_window, state, dt, measured_dt);
 
         let pace = self.sync_and_draw(
             #[cfg(feature = "egui")]
@@ -712,6 +712,7 @@ impl<State: 'static> App<State> {
         current_window: &ActiveEventLoop,
         state: &mut State,
         dt: f32,
+        measured_dt: f32,
     ) {
         // ECS Sistemlerini Çalıştırmadan önce DI için Core Resource'ları Güncelle
         self.world.insert_resource(self.input.clone());
@@ -721,6 +722,10 @@ impl<State: 'static> App<State> {
         // iken `min(dt, max_dt) == dt` olduğundan davranış bit-aynı. Kullanıcı
         // update hook'u ham `dt` alır (kamera/UI duraklamada bile akıcı kalsın).
         let sim_dt = crate::frame::advance_time(&mut self.world, dt);
+        // `dt` was capped above, or is a replay's: the frame-rate counter wants what the frame took.
+        if let Some(mut time) = self.world.get_resource_mut::<gizmo_core::time::Time>() {
+            time.set_measured_dt(measured_dt);
+        }
 
         // ═══ Fixed Timestep Fizik Döngüsü ═══
         if let Some(mut profiler) = self

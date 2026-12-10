@@ -18,7 +18,8 @@ pub(crate) fn module() -> Module {
     add(&mut m, "elapsed", || -> Outcome<FLOAT> {
         frame("time::elapsed", |f| FLOAT::from(f.elapsed))
     });
-    // Frames per second, from this frame's `dt`.
+    // Frames per second: one over how long this frame really took, which `dt` is not after a stall
+    // (a host caps it). This frame's alone — a counter averages it, by adding up `1 / fps`.
     add(&mut m, "fps", || -> Outcome<FLOAT> {
         frame("time::fps", |f| FLOAT::from(f.fps))
     });
@@ -42,6 +43,24 @@ mod tests {
         assert_eq!(run_reading(&world, "time::elapsed() == time::dt()"), "true");
         assert_eq!(
             run_reading(&world, "(time::fps() - 60.0).abs() < 0.01"),
+            "true"
+        );
+    }
+
+    /// A host caps the `dt` it plays a slow frame with; the frame rate is still the real one.
+    #[test]
+    fn the_frame_rate_is_the_clocks_and_not_the_capped_dts() {
+        let mut world = World::new();
+        let mut time = gizmo_core::time::Time::new();
+        time.update(1.0 / 60.0);
+        time.set_measured_dt(0.2);
+        world.insert_resource(time);
+        assert_eq!(
+            run_reading(&world, "(time::fps() - 5.0).abs() < 0.01"),
+            "true"
+        );
+        assert_eq!(
+            run_reading(&world, "(time::dt() - 1.0 / 60.0).abs() < 1e-6"),
             "true"
         );
     }

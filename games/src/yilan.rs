@@ -18,7 +18,8 @@
 //!
 //! `yilan --test` pencere açmaz: betik kendi kendine oynar (`OTO = true`), sonra skor, durum,
 //! tahtadaki parça sayısı ve betiğin kurduğu sahne — kamera, güneş, tahta, yazılar — denetlenir.
-//! Ardından parmakla dönüş ve yeniden başlatma, ve dikey bir telefonda tahtanın bütünüyle görünmesi.
+//! Ardından parmakla dönüş ve yeniden başlatma, dikey bir telefonda tahtanın bütünüyle görünmesi, ve
+//! sağ üstteki kare hızının doğru yazılması.
 //! (`YILAN_OTO=1` pencereli oyunda da betiği kendi kendine oynatır.)
 //!
 //! ## Motorda bulunan eksikler (bu oyunu yazarken)
@@ -40,7 +41,7 @@
 //!   `input::touches`, `ui::window_size`.
 
 use gizmo::core::input::touch::TouchPhase;
-use gizmo::core::input::Input;
+use gizmo::core::input::{code_from_name, Input};
 use gizmo::core::window::WindowInfo;
 use gizmo::prelude::*;
 use gizmo::renderer::components::{active_camera, Text};
@@ -145,7 +146,8 @@ pub fn self_test() -> bool {
     );
     let touch = touch_test();
     let portrait = portrait_test();
-    ok && touch && portrait
+    let counter = counter_test();
+    ok && touch && portrait && counter
 }
 
 /// One game under a finger: what the script is asked each frame, without a window.
@@ -228,9 +230,23 @@ fn touch_test() -> bool {
     run.frames(1);
     let again = run.state().as_deref() == Some("oynuyor");
 
-    let ok = up && left && over && again;
+    // The hint follows what is in the player's hand: a key on a phone's screen, and a tall window
+    // on a desktop, which is no phone.
+    let says = |run: &Run, hint: &str| run.words("hud").is_some_and(|t| t.ends_with(hint));
+    let (swipe, keys) = ("kaydır: dön", "oklar / WASD: dön");
+    let touched = says(&run, swipe);
+    run.input.on_touch(2, TouchPhase::Ended, 500.0, 1200.0);
+    run.frames(2);
+    run.input
+        .on_key_pressed(code_from_name("w").expect("a known key"));
+    run.frames(1);
+    let mut tall = Run::new(WindowInfo::new(948.0, 1028.0));
+    tall.frames(2);
+    let hint = touched && says(&run, keys) && says(&tall, keys);
+
+    let ok = up && left && over && again && hint;
     println!(
-        "    dokunmatik: kaydırınca yukarı {up}, aynı parmakla sola {left}, bitişte ipucu {over}, dokununca yeniden {again} → {}",
+        "    dokunmatik: kaydırınca yukarı {up}, aynı parmakla sola {left}, bitişte ipucu {over}, dokununca yeniden {again}, yazı eldeki girdiye göre {hint} → {}",
         if ok { "tamam" } else { "BAŞARISIZ" }
     );
     ok
@@ -311,6 +327,31 @@ fn scene_problems(world: &World, score: u32) -> Vec<String> {
         problems.push(format!("afiş {:?}", words("afis")));
     }
     problems
+}
+
+/// Kare hızı sayacı gerçek hızı yazmalı, oyunun adımının kesildiği 20'nin altında da: pencereli
+/// döngünün yaptığı gibi, oyuna en çok 50 ms verilir ve karenin gerçek süresi saate söylenir.
+fn counter_test() -> bool {
+    let shown = |fps: f32| {
+        let mut run = Run::new(WindowInfo::default());
+        for _ in 0..(fps as u32 * 2).max(8) {
+            let took = 1.0 / fps;
+            let mut clock = Time::new();
+            clock.update(took.min(0.05));
+            clock.set_measured_dt(took);
+            run.world.insert_resource(clock);
+            run.play
+                .step(&mut run.world, took.min(0.05), &run.input, &mut report);
+        }
+        run.words("fps").unwrap_or_default()
+    };
+    let read: Vec<String> = [144.0, 60.0, 10.0].map(shown).into();
+    let ok = read == ["144 fps", "60 fps", "10 fps"];
+    println!(
+        "    kare hızı: 144, 60 ve 10'da yazan {read:?} → {}",
+        if ok { "tamam" } else { "BAŞARISIZ" }
+    );
+    ok
 }
 
 /// Bütün oyun: betik ve onu çalıştıran döngü. Masaüstü ikilisi ve tarayıcı yapısı bunu çalıştırıyor.

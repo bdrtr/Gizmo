@@ -74,7 +74,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   game moved to the shared `games` crate, so the desktop binary and the page run the same one. On a
   phone a swipe turns the snake, without waiting for the finger to lift, and a tap restarts; in a
   narrow window the camera steps back until the board fits. Its `--test` plays both. Rhai adds
-  0.96 MB to the page's compressed wasm (6.84 → 7.81 MB).
+  0.96 MB to the page's compressed wasm (6.84 → 7.81 MB). The frame rate is written in its top
+  right corner, twice a second, averaged.
+- **`Time::measured_dt()`** — how long the frame really took, capped by nothing, which a loop says
+  with `Time::set_measured_dt`. Never advance a game by it.
 
 - **`Material::single_layer`: a see-through object that does not show its own far side.** A blended
   mesh is drawn in the order of its triangles, so a closed or folded one is painted over itself at
@@ -99,6 +102,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   elsewhere and gets none. Measured on `yilan`, whose snake and food were invisible while its
   `--test` counted the mesh and the colour; `kirici`'s bricks, paddle and ball, made the same way,
   had the same gap. The colour now brings a `MeshRenderer` when the entity has none.
+
+- **`Time::fps()` tells the truth under 20.** The windowed loop caps a frame at 50 ms before it gives
+  it to `Time`, so the frame rate, one over that, never read below 20 however slow the game ran —
+  nor did a script's `time::fps()`, which went by the same capped `dt`. Both read the measured time
+  now. What the game is stepped by, and `raw_dt`, which interface animation runs on, are unchanged.
 
 - **A debug build no longer stops at a static body whose `Transform` field was written directly.**
   The physics bridge leaves alone the bodies nothing marked changed, and debug builds check that

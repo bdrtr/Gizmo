@@ -39,7 +39,7 @@ pub(crate) struct Frame {
     pub(crate) dt: f32,
     /// Seconds since the engine was made, summed from `dt`.
     pub(crate) elapsed: f32,
-    /// Frames per second, from `dt`.
+    /// Frames per second, from how long the frame took (`Time::fps`).
     pub(crate) fps: f32,
     /// `physics::triggers()`: every trigger event since the last update, each once.
     pub(crate) triggers: rhai::Array,

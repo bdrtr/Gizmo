@@ -411,7 +411,13 @@ impl ScriptEngine {
     pub fn update(&mut self, world: &World, input: &Input, dt: f32) -> Result<(), String> {
         self.frame.dt = dt;
         self.frame.elapsed += dt;
-        self.frame.fps = 1.0 / dt.max(1e-4);
+        // What the frame took, not `dt`, which a host may cap: under 20 fps the windowed loop's is
+        // 50 ms whatever happened. A world with no clock has only `dt` to go by.
+        self.frame.fps = world
+            .get_resource::<gizmo_core::time::Time>()
+            .map(|time| time.fps())
+            .filter(|fps| *fps > 0.0)
+            .unwrap_or_else(|| 1.0 / dt.max(1e-4));
         self.frame.input = input.clone();
         let (triggers, collisions) = crate::api_physics::take_events(world);
         self.frame.triggers = triggers;
