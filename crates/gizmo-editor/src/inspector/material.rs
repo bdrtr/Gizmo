@@ -188,6 +188,10 @@ pub fn draw_material_section(
                             {
                                 mat.is_transparent = true;
                             }
+                            // `Material::single_layer`: alfa ile karışan, ışıklı bir malzemenin.
+                            let lit = mat.material_type == gizmo_renderer::components::MaterialType::Pbr;
+                            ui.add_enabled(lit, egui::Checkbox::new(&mut mat.single_layer, "Single Layer"))
+                                .on_hover_text("Saydam nesnenin yalnız en yakın katmanı görünür: içindekiler görünür, kendi arka yüzü öne karışmaz. Yalnız Pbr malzemede.");
                         });
 
                         // --- Blend Mode --- Alpha dışındaki her kip malzemeyi saydam yapar

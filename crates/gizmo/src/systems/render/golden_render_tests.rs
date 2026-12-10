@@ -30625,6 +30625,129 @@ fn an_on_top_draw_shows_through_what_stands_in_front_of_it() {
     });
 }
 
+/// `Material::single_layer`: two half-transparent boxes of one set, a red one before a green one, in front
+/// of a wall. The picture is the red one's alone over the wall, whichever is listed first; without it,
+/// both blend, in the order they are listed. From inside a box the wall shows as if there were none,
+/// unless the material is double-sided; and an opaque box before them all hides them.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_single_layer_shows_the_wall_behind_it_and_not_its_own_far_side() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    use crate::renderer::components::{MeshInstance, MeshInstances};
+    const RED: (f32, Vec4) = (-4.0, Vec4::new(0.9, 0.1, 0.1, 1.0));
+    const GREEN: (f32, Vec4) = (-7.0, Vec4::new(0.1, 0.9, 0.1, 1.0));
+    async fn frame(
+        boxes: &[(f32, Vec4)],
+        (single_layer, double_sided, blocked): (bool, bool, bool),
+    ) -> Vec<u8> {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.ssr = None;
+        renderer.volumetric = None;
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        let mut put = |at: Transform, material: Material| {
+            let e = world.spawn();
+            world.add_component(e, at);
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, AssetManager::create_cube(&renderer.device));
+            world.add_component(e, material);
+            world.add_component(e, MeshRenderer::new());
+            e
+        };
+        put(
+            Transform::new(Vec3::new(0.0, 0.0, -12.0)).with_scale(Vec3::new(30.0, 30.0, 0.1)),
+            Material::new(tex.clone()).with_unlit(Vec4::new(0.2, 0.2, 0.6, 1.0)),
+        );
+        if blocked {
+            put(
+                Transform::new(Vec3::new(0.0, 0.0, -1.5)).with_scale(Vec3::new(2.0, 2.0, 0.1)),
+                Material::new(tex.clone()).with_unlit(Vec4::new(0.5, 0.5, 0.5, 1.0)),
+            );
+        }
+        let set = put(
+            Transform::new(Vec3::ZERO),
+            Material::new(tex)
+                .with_pbr(Vec4::new(1.0, 1.0, 1.0, 0.5), 0.8, 0.0)
+                .with_single_layer(single_layer)
+                .with_double_sided(double_sided),
+        );
+        let copies = boxes
+            .iter()
+            .map(|&(z, colour)| {
+                MeshInstance::new(gizmo_math::Mat4::from_translation(Vec3::new(0.0, 0.0, z)))
+                    .with_color(colour)
+            })
+            .collect::<Vec<_>>();
+        world.add_component(set, MeshInstances::new(copies));
+        world.spawn_bundle(DirectionalLightBundle::default());
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::ZERO,
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: 0.0,
+            primary: true,
+            ..Default::default()
+        });
+        render_world(&mut renderer, &mut world).await
+    }
+    let centre = |frame: &[u8]| [0, 1, 2].map(|c| i32::from(frame[(64 * 128 + 64) * 4 + c]));
+    pollster::block_on(async {
+        let layer = (true, false, false);
+        let wall = frame(&[], layer).await;
+        let red = frame(&[RED], layer).await;
+        assert!(
+            centre(&red)[0] > centre(&wall)[0] + 40,
+            "the setup: the red box is seen: {:?} over {:?}",
+            centre(&red),
+            centre(&wall)
+        );
+        assert!(
+            centre(&red)[2] > centre(&red)[1] + 10,
+            "and the wall through it: {:?}",
+            centre(&red)
+        );
+        for order in [[RED, GREEN], [GREEN, RED]] {
+            let both = frame(&order, layer).await;
+            assert_eq!(
+                centre(&both),
+                centre(&red),
+                "the green box behind the red one is not seen through it"
+            );
+            let blended = frame(&order, (false, false, false)).await;
+            assert!(
+                centre(&blended)[1] > centre(&red)[1] + 10,
+                "the setup: without it the green one shows: {:?} and {:?}",
+                centre(&blended),
+                centre(&red)
+            );
+        }
+        // About the camera: its back faces alone are in view.
+        let about = [(0.0, RED.1)];
+        assert_eq!(centre(&frame(&about, layer).await), centre(&wall));
+        let inside = frame(&about, (true, true, false)).await;
+        assert!(
+            centre(&inside)[0] > centre(&wall)[0] + 20,
+            "double-sided, the box is seen from inside: {:?}",
+            centre(&inside)
+        );
+        let hidden = frame(&[RED, GREEN], (true, false, true)).await;
+        let blocked = frame(&[], (true, false, true)).await;
+        assert_eq!(centre(&hidden), centre(&blocked), "behind an opaque box");
+    });
+}
+
 /// `MeshRenderer::render_order`: two half-transparent panes in front of a wall, a red one near and a green
 /// one far. Sorted by distance alone the near red is painted last and leads at the centre; with the far
 /// green given a higher order it is painted last and leads — three.js's `renderOrder`.

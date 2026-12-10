@@ -104,6 +104,8 @@ pub struct CorePipelines {
     pub unlit_keeps: Option<wgpu::RenderPipeline>,
     /// The lit shader with `TRANSMISSION` on: single-sided, then double-sided.
     pub transmissive: [wgpu::RenderPipeline; 2],
+    /// What draws a blended surface's nearest layer alone (`Material::single_layer`).
+    pub single_layer: SingleLayer,
     /// The unlit pipeline under each of them — and, unlike `unlit`, not writing depth: a blended
     /// draw is sorted, and a glow writing depth would hide the glow behind it.
     pub blend_unlit: [wgpu::RenderPipeline; 3],
@@ -113,6 +115,15 @@ pub struct CorePipelines {
     /// The forward-only path's decals ([`DecalRedraw`]): built while a frame draws one, `None` else
     /// and on the desktop, which paints its decals over the G-buffer.
     pub decal_redraw: Option<DecalRedraw>,
+}
+
+/// A blended surface's nearest layer (`Material::single_layer`): its depth first, then its colour where
+/// the depth is the one that left, both from the lit shader's vertex stage, whose position is `@invariant`.
+pub struct SingleLayer {
+    /// The depth, writing no colour: of its front faces, then of both (`Material::is_double_sided`).
+    pub depth: [wgpu::RenderPipeline; 2],
+    /// The colour, blended by alpha, `Equal`. It culls nothing: which faces show, the depth has said.
+    pub colour: wgpu::RenderPipeline,
 }
 
 /// The forward-only path's decals, drawn where they are and nowhere else: the opaque lit surfaces a
@@ -276,12 +287,15 @@ fn forward_pipeline_against(
 
 /// `module`'s vertex stage alone, writing depth: an opaque surface's share of the z-prepass, drawn with the
 /// same vertex stage as its forward draw so that the depths meet exactly (its position is `@invariant`).
+/// `fragment` is `None` in a pass of depth alone; in one with a colour target, a stage that names the
+/// target and writes nothing to it.
 pub(crate) fn depth_only_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
     label: &str,
     cull: Option<wgpu::Face>,
+    fragment: Option<wgpu::FragmentState<'_>>,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
@@ -292,7 +306,7 @@ pub(crate) fn depth_only_pipeline(
             compilation_options: Default::default(),
             buffers: &[Some(crate::gpu_types::GpuVertex::desc())],
         },
-        fragment: None,
+        fragment,
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             front_face: wgpu::FrontFace::Ccw,
@@ -449,6 +463,7 @@ pub(super) fn build_core_pipelines(
         lobes,
         render_details,
         transmissive,
+        single_layer,
     } = lit_pipelines(device, &layouts, &scene);
     let UnlitPipelines {
         unlit,
@@ -493,6 +508,7 @@ pub(super) fn build_core_pipelines(
         render_details,
         unlit_keeps,
         transmissive,
+        single_layer,
         blend_unlit,
         on_top_unlit,
         decal_redraw,
@@ -754,6 +770,7 @@ struct LitPipelines {
     lobes: Option<super::LitSet>,
     render_details: Option<wgpu::RenderPipeline>,
     transmissive: [wgpu::RenderPipeline; 2],
+    single_layer: SingleLayer,
 }
 
 /// The lit surfaces: opaque, double-sided, blended under each mode, glass, and the wireframe. The
@@ -901,6 +918,39 @@ fn lit_pipelines(
                 wgpu::PolygonMode::Fill,
             )
         }),
+        single_layer: SingleLayer {
+            depth: [Some(wgpu::Face::Back), None].map(|cull| {
+                depth_only_pipeline(
+                    device,
+                    &layouts.lit,
+                    details,
+                    "Single Layer Depth Pipeline",
+                    cull,
+                    Some(wgpu::FragmentState {
+                        module: details,
+                        entry_point: Some("fs_depth"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba16Float,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::empty(),
+                        })],
+                    }),
+                )
+            }),
+            colour: forward_pipeline_against(
+                device,
+                &layouts.lit,
+                details,
+                "fs_main",
+                "Single Layer Pipeline",
+                false,
+                None,
+                alpha,
+                wgpu::PolygonMode::Fill,
+                wgpu::CompareFunction::Equal,
+            ),
+        },
         lobes,
         render_details,
         transmissive: [
@@ -1071,12 +1121,14 @@ fn unlit_pipelines(
                 &baked,
                 "Baked-Lit Depth Pipeline",
                 opaque_state.cull,
+                None,
             ),
             depth_only_pipeline(
                 device,
                 layout,
                 &baked,
                 "Baked-Lit Depth TwoSided Pipeline",
+                None,
                 None,
             ),
         ],

@@ -226,6 +226,7 @@ fn a_material_description_survives_the_file() {
             porosity: 0.25,
             // Not the default either.
             on_top: true,
+            single_layer: true,
         },
     );
 

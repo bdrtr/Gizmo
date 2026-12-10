@@ -293,6 +293,20 @@ pub struct Material {
     ///
     /// An unlit material's ([`MaterialType::Unlit`]): a lit one draws as it would without it.
     pub on_top: bool,
+    /// Blended, but showing its nearest layer alone: what lies behind a see-through object shows through
+    /// it, and its own far side does not. A blended mesh is drawn in the order of its triangles, not of
+    /// their distance, so a closed or folded one — a ghosted building, a molecule's surface over what it
+    /// holds — is otherwise painted over itself at random. Its depth is drawn first, then its colour
+    /// where it is nearest. Set it with [`with_single_layer`](Self::with_single_layer).
+    ///
+    /// The depth stays: what blends and is drawn after it, nearer or by
+    /// [`render_order`](crate::components::MeshRenderer::render_order), does not show behind it. Back faces
+    /// count only if the material is [double-sided](Self::is_double_sided), unlike any other blended
+    /// draw's. Objects drawn as one batch, or one `MeshInstances` set, are one such object.
+    ///
+    /// A lit material's ([`MaterialType::Pbr`]) that blends by [`BlendMode::Alpha`] and cuts nothing
+    /// ([`alpha_cutoff`](Self::alpha_cutoff)); any other draws as it would without it.
+    pub single_layer: bool,
     /// The maps [`bind_group`](Self::bind_group) was built from. Set by whatever builds it: a
     /// description, the glTF loader ([`Self::mark_maps_bound`]); [`Material::new`] takes it as none.
     /// When [`maps`](Self::maps) differs from it the first time `material_sync` sees the material,
@@ -677,6 +691,9 @@ pub struct MaterialDesc {
     /// See [`Material::on_top`]. `#[serde(default)]`: scenes saved before it read as depth-tested.
     #[serde(default)]
     pub on_top: bool,
+    /// See [`Material::single_layer`]. `#[serde(default)]`: scenes saved before it blend as they did.
+    #[serde(default)]
+    pub single_layer: bool,
 }
 
 fn default_attenuation_color() -> gizmo_math::Vec3 {
@@ -730,6 +747,7 @@ impl From<&Material> for MaterialDesc {
             specular_tint,
             porosity,
             on_top,
+            single_layer,
         } = m;
         Self {
             albedo: *albedo,
@@ -756,6 +774,7 @@ impl From<&Material> for MaterialDesc {
             specular_tint: *specular_tint,
             porosity: *porosity,
             on_top: *on_top,
+            single_layer: *single_layer,
         }
     }
 }
@@ -792,6 +811,7 @@ impl MaterialDesc {
             specular_tint: self.specular_tint,
             porosity: self.porosity,
             on_top: self.on_top,
+            single_layer: self.single_layer,
         }
     }
 }
@@ -827,6 +847,7 @@ impl Default for MaterialDesc {
             specular_tint: gizmo_math::Vec3::ONE,
             porosity: 1.0,
             on_top: false,
+            single_layer: false,
         }
     }
 }
@@ -994,6 +1015,14 @@ macro_rules! material_builders {
             if on_top {
                 self.is_transparent = true;
             }
+            self
+        }
+
+        /// Shows this blended material's nearest layer alone — see [`Self::single_layer`]. How much of
+        /// what is behind shows is the albedo's alpha, which this leaves as it was.
+        #[must_use]
+        pub fn with_single_layer(mut self, single_layer: bool) -> Self {
+            self.single_layer = single_layer;
             self
         }
 

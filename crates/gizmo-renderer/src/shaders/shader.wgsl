@@ -509,6 +509,11 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
 #endif
 }
 
+// Nothing but the depth: what a blended draw that shows its nearest layer alone draws first
+// (`Material::single_layer`). Its pipeline writes no colour.
+@fragment
+fn fs_depth() {}
+
 #ifdef DETAILS
 // One entry point per blend mode, because fog means something different under each. Fog stands
 // between the camera and the surface, so what reaches the screen is less of the surface and, where

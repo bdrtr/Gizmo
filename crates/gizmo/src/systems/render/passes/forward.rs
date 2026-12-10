@@ -663,6 +663,8 @@ fn draw_forward_items(
                 // produces a bit-identical frame.
                 if item.is_transmissive {
                     renderer.scene.transmissive_pipeline(item.is_double_sided)
+                } else if item.single_layer {
+                    &renderer.scene.core.single_layer.colour
                 } else {
                     renderer.scene.lit_pipeline(
                         item.lobes,
@@ -702,6 +704,14 @@ fn draw_forward_items(
             };
 
             if let Some(pipeline) = pipeline {
+                // Its own depth first, and then its colour where it is nearest (`Material::single_layer`).
+                if item.single_layer {
+                    let depth = &renderer.scene.core.single_layer.depth;
+                    plan.set_pipeline(&depth[usize::from(item.is_double_sided)]);
+                    plan.set_bind_group(1, &item.bind_group);
+                    plan.set_bind_group(BG_SKELETON, skel_bg.as_ref());
+                    item.plan_draw(&mut plan, instances.clone());
+                }
                 plan.set_pipeline(pipeline);
                 plan.set_fog_weight(item.fog_of_war);
                 plan.set_bind_group(1, mirror.unwrap_or(&*item.bind_group));

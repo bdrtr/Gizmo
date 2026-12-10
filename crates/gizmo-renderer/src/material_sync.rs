@@ -380,6 +380,7 @@ mod tests {
             specular_tint: gizmo_math::Vec3::new(0.9, 0.4, 0.1),
             porosity: 0.4,
             on_top: true,
+            single_layer: true,
         };
 
         let text = ron::to_string(&desc).expect("serialize");
@@ -419,6 +420,7 @@ mod tests {
             specular_tint: gizmo_math::Vec3::ONE,
             porosity: 1.0,
             on_top: false,
+            single_layer: false,
         };
         let back: MaterialDesc =
             ron::from_str(&ron::to_string(&desc).expect("serialize")).expect("deserialize");

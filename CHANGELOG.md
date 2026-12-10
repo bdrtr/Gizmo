@@ -76,6 +76,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   narrow window the camera steps back until the board fits. Its `--test` plays both. Rhai adds
   0.96 MB to the page's compressed wasm (6.84 → 7.81 MB).
 
+- **`Material::single_layer`: a see-through object that does not show its own far side.** A blended
+  mesh is drawn in the order of its triangles, so a closed or folded one is painted over itself at
+  random: a ghosted building shows some of its back walls through its front ones, a molecule's
+  surface is a fog of its own folds. With `with_single_layer(true)` its depth is drawn first and its
+  colour then only where it is nearest, so what stands behind or inside it shows through one layer of
+  it. Back faces count only if the material is double-sided. For a lit (`Pbr`) material that blends by
+  alpha; the depth stays, as glass's does. Two draws of the mesh in the place of one, in the same
+  pass, and nothing for any other material. In the inspector as *Single Layer*, and saved.
+
 ### Changed
 
 - `yilan` is a script through and through: its board, sun, camera and HUD are built by

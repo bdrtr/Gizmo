@@ -450,6 +450,8 @@ pub struct DrawItem {
     pub(super) layer: DrawLayer,
     /// Drawn without a depth test, last (`Material::on_top`); an unlit draw's alone.
     pub(super) on_top: bool,
+    /// Blended where it is nearest alone, its depth drawn first (`Material::single_layer`).
+    pub(super) single_layer: bool,
     /// `MeshRenderer::render_order`, a blended draw's; 0 for every opaque one.
     pub(super) render_order: i32,
     /// Darkened by the fog of war (`MeshRenderer::fog_of_war`): a forward draw's blend constant
@@ -650,6 +652,8 @@ pub(crate) struct BatchKey {
     blend_mode: crate::renderer::components::BlendMode,
     /// Another pipeline and another layer.
     on_top: bool,
+    /// Another pipeline, after another draw.
+    single_layer: bool,
     /// Another place in the blended draws' order (`MeshRenderer::render_order`; 0 when opaque, so it splits
     /// no opaque batch).
     render_order: i32,
@@ -1581,6 +1585,17 @@ impl Walk<'_> {
                 renderer.shading_mode,
             );
 
+        // The nearest layer alone (`Material::single_layer`): a lit draw's that blends by alpha. Not one
+        // that discards, whose depth would be drawn over its own holes.
+        let single_layer = of.mat.single_layer
+            && is_transparent
+            && !is_transmissive
+            && blend_mode == crate::renderer::components::BlendMode::Alpha
+            && !of.routing.skips_deferred
+            && of.routing.surface.is_none()
+            && of.mirror.is_none()
+            && !discards;
+
         let key = BatchKey {
             vbuf_id: std::sync::Arc::as_ptr(of.vbuf) as usize,
             ibuf_id: of.ibuf.map(|b| std::sync::Arc::as_ptr(b) as usize),
@@ -1592,6 +1607,7 @@ impl Walk<'_> {
             discards,
             blend_mode,
             on_top,
+            single_layer,
             render_order: if is_transparent {
                 of.mesh_renderer.render_order
             } else {
@@ -2068,6 +2084,7 @@ fn draw_item(
             batch.key.on_top,
         ),
         on_top: batch.key.on_top,
+        single_layer: batch.key.single_layer,
         render_order: batch.key.render_order,
         fog_of_war: batch.key.fog_of_war,
         first_instance,
@@ -2178,6 +2195,7 @@ mod batch_key_tests {
             discards: false,
             blend_mode: Default::default(),
             on_top: false,
+            single_layer: false,
             render_order: 0,
             fog_of_war: true,
             unlit: false,
@@ -2225,6 +2243,7 @@ mod batch_key_tests {
             discards: false,
             blend_mode: Default::default(),
             on_top: false,
+            single_layer: false,
             render_order: 0,
             fog_of_war: true,
             unlit: false,
