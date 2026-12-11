@@ -200,6 +200,13 @@ fn frame(
 
 /// `world` drawn the way a game draws it.
 fn picture(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
+    // The forward-only path draws its first frame without the sun's shadow, while it builds the
+    // pipelines that read it: what is compared is the frame after.
+    #[cfg(gizmo_forward_only)]
+    {
+        frame(renderer, |e, v, r| default_render_pass(world, e, v, r));
+        super::golden_render_tests::wait_for_forward_pipelines(renderer);
+    }
     frame(renderer, |e, v, r| default_render_pass(world, e, v, r))
 }
 

@@ -2802,17 +2802,23 @@ async fn render_world_settled(renderer: &mut Renderer, world: &mut World) -> Vec
     #[cfg(gizmo_forward_only)]
     {
         render_world(renderer, world).await;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-        while renderer.scene.forward_pipelines_building() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the lit pipelines the scene asks for were not built in two minutes"
-            );
-            crate::renderer::pipeline::poll_forward_pipelines(renderer);
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        wait_for_forward_pipelines(renderer);
     }
     render_world(renderer, world).await
+}
+
+/// Waits for the lit pipelines the last frame asked for, if it asked for some.
+#[cfg(gizmo_forward_only)]
+pub(super) fn wait_for_forward_pipelines(renderer: &mut Renderer) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while renderer.scene.forward_pipelines_building() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the lit pipelines the scene asks for were not built in two minutes"
+        );
+        crate::renderer::pipeline::poll_forward_pipelines(renderer);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 /// Drive the REAL [`default_render_pass`] over `world` into a 128×128 offscreen target and
