@@ -428,19 +428,7 @@ impl Renderer {
     /// never panics. It lets GPU-dependent tests skip gracefully on machines with
     /// no GPU (e.g. CI runners) instead of aborting the whole test binary.
     pub async fn headless_adapter_available() -> bool {
-        let instance = headless_instance();
-        instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                force_fallback_adapter: false,
-                // wgpu 30. Limit bucketing exists so a browser can stop untrusted content
-                // fingerprinting the GPU through its exact limits. This is a native engine talking to
-                // its own hardware, and bucketing would cost real limits for a threat it does not have.
-                apply_limit_buckets: false,
-            })
-            .await
-            .is_ok()
+        headless_adapter().await.is_ok()
     }
 
     /// Whether the adapter that [`Self::new_headless`] would pick rasterises on the CPU.
@@ -455,17 +443,7 @@ impl Renderer {
     /// shadow-map array, software-rasterised, per test. Pipeline creation on the same runner takes
     /// seconds, so the split keeps the coverage that matters and drops the part that cannot finish.
     pub async fn headless_adapter_is_software() -> bool {
-        let instance = headless_instance();
-        instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                force_fallback_adapter: false,
-                // wgpu 30. Limit bucketing exists so a browser can stop untrusted content
-                // fingerprinting the GPU through its exact limits. This is a native engine talking to
-                // its own hardware, and bucketing would cost real limits for a threat it does not have.
-                apply_limit_buckets: false,
-            })
+        headless_adapter()
             .await
             .map(|a| a.get_info().device_type == wgpu::DeviceType::Cpu)
             .unwrap_or(false)
@@ -485,22 +463,10 @@ impl Renderer {
     /// device per renderer is what made the golden-image tests flaky (a driver-level crash under
     /// sustained load, no panic and no test name), and what makes a long sweep die with
     /// `radv/amdgpu: Not enough memory for command submission` — measured at ~17 devices on this
-    /// machine. Sharing the *renderer* is not an option (it carries TAA/GI history between
-    /// frames, which every golden test's "one frame from a clean state" assumption depends on);
-    /// sharing the device is.
+    /// machine. Sharing the *renderer* carries what was set on it (fog, sky, exposure) into the next scene, though
+    /// not the frames' history ([`begin_scene`](Self::begin_scene)); sharing the device carries nothing.
     pub async fn headless_device() -> (wgpu::Device, wgpu::Queue) {
-        let instance = headless_instance();
-
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                force_fallback_adapter: false,
-                // wgpu 30. Limit bucketing exists so a browser can stop untrusted content
-                // fingerprinting the GPU through its exact limits. This is a native engine talking to
-                // its own hardware, and bucketing would cost real limits for a threat it does not have.
-                apply_limit_buckets: false,
-            })
+        let adapter = headless_adapter()
             .await
             .expect("Headless Renderer: hiçbir GPU adapter bulunamadı");
 
@@ -928,6 +894,30 @@ fn headless_instance() -> wgpu::Instance {
         static SHARED: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
         SHARED.get_or_init(make).clone()
     }
+}
+
+/// The adapter every renderer without a window draws on: the fastest there is.
+///
+/// Asked for by one thread at a time. Vulkan lets any number ask at once, and NVIDIA's driver (620.73)
+/// crashed, once in some hundred runs, with four threads in its answer together.
+async fn headless_adapter() -> Result<wgpu::Adapter, wgpu::RequestAdapterError> {
+    let instance = headless_instance();
+    let asked = {
+        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        // (it guards nothing that a panic could leave half done)
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        // The driver is asked here, not when the answer is awaited (but a browser's).
+        instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            // wgpu 30. Limit bucketing exists so a browser can stop untrusted content
+            // fingerprinting the GPU through its exact limits. This is a native engine talking to
+            // its own hardware, and bucketing would cost real limits for a threat it does not have.
+            apply_limit_buckets: false,
+        })
+    };
+    asked.await
 }
 
 /// The features every native renderer device is asked for: line polygons (the debug wireframe), the
