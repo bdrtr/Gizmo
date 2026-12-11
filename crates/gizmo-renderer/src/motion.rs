@@ -119,14 +119,16 @@ pub struct MotionGpu {
 }
 
 impl MotionGpu {
-    /// The layout: binding 0 the two view-projections, binding 1 the previous models.
+    /// The layout: binding 0 the two view-projections, binding 1 the previous models. The first is read
+    /// by an impostor's fragments too (`gbuffer.wgsl`'s `fs_sphere`), which alone know where the copy is
+    /// at a pixel, so how it moved there.
     pub fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("motion_layout"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,

@@ -50,13 +50,30 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`MeshInstances::with_impostor`: each copy drawn as the round shape it stands for** (2026-12-12). A
+  set of `Impostor::Sphere` or `Impostor::Cylinder` is drawn into the G-buffer as one quad a copy —
+  four corners, no vertex buffer — each of whose pixels is the shape where that pixel's ray meets it,
+  with its depth, its normal and the UVs the engine's sphere and capped cylinder have there: round
+  however near it is, and as cheap however many copies there are. The ray is cast in the copy's own
+  space, so its transform may scale, turn and shear it. Next to the fine meshes it stands for, through a
+  perspective camera and an orthographic one, 12 and 19 pixels of 16 384 differ by more than 3 of 255,
+  at the edges (`an_impostor_draws_what_a_fine_mesh_does`). What has no G-buffer pass to be drawn in —
+  a shadow, the forward-only path — and a material that is not opaque lit PBR, or a set that is cut,
+  is drawn as the set's mesh, as before; an impostor is always drawn once (no depth prepass), and a
+  copy whose bounding ball holds the eye is left out. In `gizmol`, a virus's 2.4 million atoms as balls
+  and sticks 46.9 → 14.2 ms of the graphics card's a frame on an RTX 3050 laptop, in licorice 41.8 →
+  12.5, space-filling 26.0 → 20.2 — and every one round, where the meshes that fitted were as coarse as
+  octahedra. Saved only when set, so a scene without one reads and writes as it did.
+  `DeferredState::gbuffer_impostor_pipelines`; the motion bind group is now seen by fragment shaders
+  too.
+
 - **`Material::drawn_once`: no depth prepass for what is dense and cheap to shade** (2026-12-11). The
   deferred path draws every opaque lit surface twice, its depth alone first, so that the G-buffer pass
   shades each pixel once; a material drawn once is drawn into the G-buffer alone, writing its depth
   there, as a baked-lit one always was. Where the geometry is many times denser than its shading is
   dear — a molecule, a point cloud — that is faster: in `gizmol`, a virus's 2.4 million atoms as balls
-  and sticks 77.5 → 45.0 ms a frame on an RTX 3050 laptop, its ribbons 12.6 → 8.1, its surface 30.8 →
-  19.8. The picture is the same but where two surfaces lie at the same depth (the prepass gives such a
+  and sticks 77.5 → 46.9 ms of the graphics card's a frame on an RTX 3050 laptop, in licorice 69.1 →
+  41.8, space-filling 28.7 → 26.0, its ribbons 12.6 → 8.9, its surface 30.8 → 23.5. The picture is the same but where two surfaces lie at the same depth (the prepass gives such a
   pixel to the last drawn, this to the first). `MaterialDesc::drawn_once` (`#[serde(default)]`),
   `with_drawn_once`, a checkbox in the editor's material inspector; the pipelines are
   `DeferredState::gbuffer_once_pipelines` and `SurfaceMaterial::gbuffer_once_pipeline`.

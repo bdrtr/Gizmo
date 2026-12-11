@@ -192,7 +192,11 @@ pub fn draw_material_section(
                             let lit = mat.material_type == gizmo_renderer::components::MaterialType::Pbr;
                             ui.add_enabled(lit, egui::Checkbox::new(&mut mat.single_layer, "Single Layer"))
                                 .on_hover_text("Saydam nesnenin yalnız en yakın katmanı görünür: içindekiler görünür, kendi arka yüzü öne karışmaz. Yalnız Pbr malzemede.");
+                        });
+                        ui.horizontal(|ui| {
                             // `Material::drawn_once`: derinlik ön geçişi olmadan, G-buffer'a bir kez.
+                            // (üçüncü kutu yukarıdakilerin yanında dar bir denetçiye sığmıyordu)
+                            let lit = mat.material_type == gizmo_renderer::components::MaterialType::Pbr;
                             ui.add_enabled(lit, egui::Checkbox::new(&mut mat.drawn_once, "Drawn Once"))
                                 .on_hover_text("Derinlik ön geçişi yok: geometri bir kez çizilir. Milyonlarca küçük üçgende (bir molekül, bir nokta bulutu) daha hızlı; gölgelendirmesi pahalı, katman katman bir sahnede daha yavaş. Yalnız Pbr malzemede.");
                         });

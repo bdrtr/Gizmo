@@ -1,3 +1,4 @@
+use crate::components::Impostor;
 use crate::pipeline::{MeshPipeline, SceneState};
 
 // Single source of truth for the deferred G-buffer render-target formats.
@@ -108,6 +109,11 @@ pub struct DeferredState {
     /// The geometry pass of a surface drawn once (`Material::drawn_once`), single-sided then
     /// double-sided: writing its own depth, which no prepass laid, as `gbuffer_baked_pipelines` do.
     pub gbuffer_once_pipelines: [MeshPipeline; 2],
+    /// The geometry pass of a set's copies drawn as round shapes
+    /// ([`MeshInstances::with_impostor`](crate::components::MeshInstances::with_impostor)), the sphere's
+    /// then the cylinder's ([`Self::gbuffer_impostor_pipeline`]): a quad a copy, from no vertex buffer,
+    /// each of its pixels the shape where that pixel's ray meets it, writing its own depth.
+    pub gbuffer_impostor_pipelines: [MeshPipeline; 2],
     /// An opaque baked-lit surface drawn forward (`baked_lit.wgsl`'s `fs_reflective`), single-sided then
     /// double-sided, writing beside its colour what screen-space reflections read of it — RT1, RT2 and
     /// RT5's `w`, as `fs_baked` would: the route when reflections are the only reader. Four targets
@@ -188,6 +194,8 @@ struct GeometryPipelines {
     gbuffer_baked: [MeshPipeline; 2],
     /// `fs_main`'s writing its own depth, likewise.
     gbuffer_once: [MeshPipeline; 2],
+    /// A sphere's impostors, then a cylinder's.
+    gbuffer_impostor: [MeshPipeline; 2],
     /// `baked_lit.wgsl`'s `fs_reflective`, likewise.
     baked_reflective: [MeshPipeline; 2],
     /// The prepass with no fragment stage: single-sided, then double-sided.
@@ -251,6 +259,7 @@ impl DeferredState {
             gbuffer: [gbuffer_pipeline, gbuffer_double_sided_pipeline],
             gbuffer_baked: gbuffer_baked_pipelines,
             gbuffer_once: gbuffer_once_pipelines,
+            gbuffer_impostor: gbuffer_impostor_pipelines,
             baked_reflective: baked_reflective_pipelines,
             z_prepass: [z_prepass_pipeline, z_prepass_double_sided_pipeline],
             z_prepass_discard: z_prepass_discard_pipelines,
@@ -285,6 +294,7 @@ impl DeferredState {
             gbuffer_double_sided_pipeline,
             gbuffer_baked_pipelines,
             gbuffer_once_pipelines,
+            gbuffer_impostor_pipelines,
             baked_reflective_pipelines,
             z_prepass_pipeline,
             z_prepass_double_sided_pipeline,
@@ -396,6 +406,9 @@ impl DeferredState {
                     label,
                 )
             }),
+            gbuffer_impostor: ["sphere", "cylinder"].map(|shape| {
+                Self::create_impostor_pipeline(device, scene, motion_layout, &geometry, shape)
+            }),
             baked_reflective: {
                 let baked = crate::pipeline::shaders::load_shader_composed_with(
                     device,
@@ -452,6 +465,14 @@ impl DeferredState {
         }
     }
 
+    /// The geometry pass's pipeline for a set's copies drawn as `impostor`.
+    pub fn gbuffer_impostor_pipeline(&self, impostor: Impostor) -> &MeshPipeline {
+        &self.gbuffer_impostor_pipelines[match impostor {
+            Impostor::Sphere => 0,
+            Impostor::Cylinder => 1,
+        }]
+    }
+
     /// Recompiles `gbuffer.wgsl`, `deferred_lighting.wgsl` and `environment_sky.wgsl` and rebuilds the
     /// pipelines drawn with them, keeping the targets, the bind groups and the irradiance volume.
     ///
@@ -463,6 +484,7 @@ impl DeferredState {
             gbuffer,
             gbuffer_baked,
             gbuffer_once,
+            gbuffer_impostor,
             baked_reflective,
             z_prepass,
             z_prepass_discard,
@@ -481,6 +503,7 @@ impl DeferredState {
         [self.gbuffer_pipeline, self.gbuffer_double_sided_pipeline] = gbuffer;
         self.gbuffer_baked_pipelines = gbuffer_baked;
         self.gbuffer_once_pipelines = gbuffer_once;
+        self.gbuffer_impostor_pipelines = gbuffer_impostor;
         self.baked_reflective_pipelines = baked_reflective;
         [
             self.z_prepass_pipeline,
@@ -970,19 +993,8 @@ impl DeferredState {
         cull_mode: Option<wgpu::Face>,
         label: &str,
     ) -> MeshPipeline {
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("GBuffer Pipeline Layout"),
-            bind_group_layouts: &[
-                Some(&scene.global_bind_group_layout),   // 0: SceneUniforms
-                Some(&scene.texture_bind_group_layout),  // 1: albedo texture
-                Some(&scene.shadow_bind_group_layout), // 2: shadow (unused in G-pass but slot must exist)
-                Some(&scene.skeleton_bind_group_layout), // 3: skeleton
-                Some(&scene.instance_bind_group_layout), // 4: instances
-                Some(motion_layout),                   // 5: last frame's models + view-projs
-            ],
-            immediate_size: 0,
-        });
-
+        let layout = Self::gbuffer_pipeline_layout(device, scene, motion_layout);
+        let targets = Self::gbuffer_targets();
         MeshPipeline::new(
             device,
             &wgpu::RenderPipelineDescriptor {
@@ -998,45 +1010,7 @@ impl DeferredState {
                     module: shader,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
-                    targets: &[
-                        // RT0: albedo_metallic
-                        Some(wgpu::ColorTargetState {
-                            format: GBUFFER_ALBEDO_METALLIC_FORMAT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        // RT1: normal_roughness
-                        Some(wgpu::ColorTargetState {
-                            format: GBUFFER_NORMAL_ROUGHNESS_FORMAT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        // RT2: world_position
-                        Some(wgpu::ColorTargetState {
-                            format: GBUFFER_WORLD_POSITION_FORMAT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        // RT3: world_tangent
-                        Some(wgpu::ColorTargetState {
-                            format: GBUFFER_WORLD_TANGENT_FORMAT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        // RT4: velocity.
-                        Some(wgpu::ColorTargetState {
-                            format: crate::motion::VELOCITY_FORMAT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        // RT5: emissive — 44 bytes per sample in all, inside the 64 native devices
-                        // are asked for (`native_device_limits`).
-                        Some(wgpu::ColorTargetState {
-                            format: GBUFFER_EMISSIVE_FORMAT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                    ],
+                    targets: &targets,
                 }),
                 primitive: wgpu::PrimitiveState {
                     topology: wgpu::PrimitiveTopology::TriangleList,
@@ -1044,22 +1018,133 @@ impl DeferredState {
                     cull_mode,
                     ..Default::default()
                 },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(writes_depth),
-                    depth_compare: Some(if writes_depth {
-                        wgpu::CompareFunction::Less
-                    } else {
-                        wgpu::CompareFunction::LessEqual
-                    }),
-                    stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
-                }),
+                depth_stencil: Some(Self::gbuffer_depth(writes_depth)),
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
                 cache: None,
             },
         )
+    }
+
+    /// The layout every G-buffer pipeline is drawn with.
+    fn gbuffer_pipeline_layout(
+        device: &wgpu::Device,
+        scene: &SceneState,
+        motion_layout: &wgpu::BindGroupLayout,
+    ) -> wgpu::PipelineLayout {
+        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("GBuffer Pipeline Layout"),
+            bind_group_layouts: &[
+                Some(&scene.global_bind_group_layout),   // 0: SceneUniforms
+                Some(&scene.texture_bind_group_layout),  // 1: albedo texture
+                Some(&scene.shadow_bind_group_layout), // 2: shadow (unused in G-pass but slot must exist)
+                Some(&scene.skeleton_bind_group_layout), // 3: skeleton
+                Some(&scene.instance_bind_group_layout), // 4: instances
+                Some(motion_layout),                   // 5: last frame's models + view-projs
+            ],
+            immediate_size: 0,
+        })
+    }
+
+    /// The G-buffer's targets, as every pipeline that draws into it writes them.
+    fn gbuffer_targets() -> [Option<wgpu::ColorTargetState>; 6] {
+        [
+            // RT0: albedo_metallic
+            Some(wgpu::ColorTargetState {
+                format: GBUFFER_ALBEDO_METALLIC_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+            // RT1: normal_roughness
+            Some(wgpu::ColorTargetState {
+                format: GBUFFER_NORMAL_ROUGHNESS_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+            // RT2: world_position
+            Some(wgpu::ColorTargetState {
+                format: GBUFFER_WORLD_POSITION_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+            // RT3: world_tangent
+            Some(wgpu::ColorTargetState {
+                format: GBUFFER_WORLD_TANGENT_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+            // RT4: velocity.
+            Some(wgpu::ColorTargetState {
+                format: crate::motion::VELOCITY_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+            // RT5: emissive — 44 bytes per sample in all, inside the 64 native devices
+            // are asked for (`native_device_limits`).
+            Some(wgpu::ColorTargetState {
+                format: GBUFFER_EMISSIVE_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+        ]
+    }
+
+    /// The depth a G-buffer pipeline tests: its own, which it `writes_depth` (`Less`), or the
+    /// prepass's (`LessEqual`).
+    fn gbuffer_depth(writes_depth: bool) -> wgpu::DepthStencilState {
+        wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: Some(writes_depth),
+            depth_compare: Some(if writes_depth {
+                wgpu::CompareFunction::Less
+            } else {
+                wgpu::CompareFunction::LessEqual
+            }),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }
+    }
+
+    /// The G-buffer pipeline of a set's copies drawn as round `shape`s, `"sphere"` or `"cylinder"`
+    /// ([`MeshInstances::with_impostor`](crate::components::MeshInstances::with_impostor)):
+    /// `gbuffer.wgsl`'s `vs_{shape}` and `fs_{shape}`, a strip of four vertices a copy from no vertex
+    /// buffer, facing the eye, and writing the depth its fragments work out.
+    fn create_impostor_pipeline(
+        device: &wgpu::Device,
+        scene: &SceneState,
+        motion_layout: &wgpu::BindGroupLayout,
+        shader: &wgpu::ShaderModule,
+        shape: &str,
+    ) -> MeshPipeline {
+        let layout = Self::gbuffer_pipeline_layout(device, scene, motion_layout);
+        let targets = Self::gbuffer_targets();
+        let (vertex, fragment) = (format!("vs_{shape}"), format!("fs_{shape}"));
+        let label = format!("GBuffer Impostor Pipeline ({shape})");
+        let described = wgpu::RenderPipelineDescriptor {
+            label: Some(&label),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(&vertex),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some(&fragment),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: Some(Self::gbuffer_depth(true)),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        };
+        MeshPipeline::from(device.create_render_pipeline(&described))
     }
 
     /// `baked_lit.wgsl`'s `fs_reflective` over the forward pass's layout and depth: the HDR target, then

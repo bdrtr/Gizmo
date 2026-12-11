@@ -239,7 +239,7 @@ fn record_render_stats(renderer: &mut Renderer, items: &[batching::DrawItem], el
     {
         stats.draw_calls += 1;
         stats.instances += item.camera_count;
-        stats.triangles += item.camera_triangles();
+        stats.triangles += item.camera_triangles(renderer.deferred.is_some());
     }
     let previous = renderer
         .render_stats
@@ -2044,6 +2044,8 @@ mod instance_set_render_tests;
 mod compact_mesh_render_tests;
 #[cfg(test)]
 mod drawn_once_render_tests;
+#[cfg(test)]
+mod impostor_render_tests;
 
 #[cfg(test)]
 mod outline_render_tests;

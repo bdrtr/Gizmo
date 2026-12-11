@@ -504,6 +504,9 @@ pub(super) struct SetDraw {
     pub(super) count: u32,
     /// What each instance draws of the buffers: they are all the entity's one mesh.
     pub(super) range: MeshRange,
+    /// What its copies are drawn as into the G-buffer, if not as its mesh
+    /// (`MeshInstances::with_impostor`): `None` too where its `MeshRenderer` cuts it.
+    pub(super) impostor: Option<crate::renderer::components::Impostor>,
 }
 
 impl DrawItem {
@@ -573,6 +576,32 @@ impl DrawItem {
         }
     }
 
+    /// What the G-buffer pass draws this item's copies as, if not as its mesh: a set's impostor
+    /// (`MeshInstances::with_impostor`), where its material is the engine's own, lit and opaque.
+    pub(super) fn impostor(&self) -> Option<crate::renderer::components::Impostor> {
+        let engines = self.surface.is_none() && self.custom.is_none();
+        let lit = !self.unlit && !self.baked_lit && !self.is_transparent;
+        self.set.as_ref()?.impostor.filter(|_| engines && lit)
+    }
+
+    /// Draws `instances` of this set as its [impostor](Self::impostor) into a [`PassPlan`]: four
+    /// vertices a copy, from no vertex buffer, between the set's group and the view's.
+    ///
+    /// [`PassPlan`]: super::passes::plan::PassPlan
+    pub(super) fn plan_impostor<'a>(
+        &'a self,
+        plan: &mut super::passes::plan::PassPlan<'a>,
+        instances: std::ops::Range<u32>,
+    ) {
+        let Some(set) = &self.set else {
+            return;
+        };
+        if !instances.is_empty() && plan.bind_set(&set.group) {
+            plan.draw_unbuffered(0..4, instances);
+            plan.unbind_set();
+        }
+    }
+
     /// One draw of `range` of the buffers, for `instances`: indexed when the item is.
     fn plan_range<'a>(
         &'a self,
@@ -597,9 +626,11 @@ impl DrawItem {
         self.set.as_ref().map_or(uploaded, |set| set.count)
     }
 
-    /// Triangles its camera-visible instances draw, for `RenderStats`.
-    pub(super) fn camera_triangles(&self) -> u32 {
+    /// Triangles its camera-visible instances draw, for `RenderStats`; a quad a copy of a set drawn as
+    /// its impostor where the view draws `impostors` (the deferred path).
+    pub(super) fn camera_triangles(&self, impostors: bool) -> u32 {
         match &self.set {
+            Some(_) if impostors && self.impostor().is_some() => 2 * self.camera_count,
             Some(set) => set.range.count / 3 * self.camera_count,
             None => {
                 let range = self.first_instance as usize

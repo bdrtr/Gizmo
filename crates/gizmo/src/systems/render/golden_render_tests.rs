@@ -22914,7 +22914,14 @@ struct Reopened {
 /// captured on both. The temporal pass is off: two frames of one scene are the same frame.
 #[cfg(feature = "scene")]
 async fn draw_save_reopen(dt: Option<f32>, build: impl FnOnce(&mut World, &Renderer)) -> Reopened {
-    draw_save_reopen_with(dt, |_| {}, |world, renderer| build(world, renderer)).await
+    // On the heap: a test that awaits several holds each one's renderers there, not in its own future,
+    // which a debug build copies from frame to frame of the test thread's stack (it took 2 MiB).
+    Box::pin(draw_save_reopen_with(
+        dt,
+        |_| {},
+        |world, renderer| build(world, renderer),
+    ))
+    .await
 }
 
 /// [`draw_save_reopen`] with `setup` run on each side's renderer first — what a game's own start

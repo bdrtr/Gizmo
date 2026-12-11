@@ -129,8 +129,9 @@ fn z_prepass(
         {
             continue;
         }
-        // Its depth is written with its colour, in the G-buffer pass (`Material::drawn_once`).
-        if item.drawn_once {
+        // Its depth is written with its colour, in the G-buffer pass (`Material::drawn_once`, and a
+        // set's impostor).
+        if item.drawn_once || item.impostor().is_some() {
             continue;
         }
         let key = (
@@ -289,6 +290,7 @@ fn gbuffer_pass(
         bool,
         bool,
         bool,
+        Option<gizmo_renderer::components::Impostor>,
     )> = None;
     for item in draw_items {
         if !item.visible_in_camera {
@@ -297,31 +299,37 @@ fn gbuffer_pass(
         if !item.in_gbuffer(baked) || item.is_transparent {
             continue;
         }
+        let impostor = item.impostor();
         let key = (
             item.surface,
             item.is_double_sided,
             item.baked_lit,
             item.drawn_once,
+            impostor,
         );
         if bound != Some(key) {
             let sided = usize::from(item.is_double_sided);
-            let pipeline = match item.surface {
+            let pipeline = match (item.surface, impostor) {
                 // The engine's G-buffer shader around the game's surface: written as `Pbr` is.
-                Some(id) => match renderer.custom_materials.surface(id).and_then(|s| {
-                    match item.drawn_once {
+                (Some(id), _) => {
+                    let surface = renderer.custom_materials.surface(id);
+                    let pipeline = surface.and_then(|s| match item.drawn_once {
                         true => s.gbuffer_once_pipeline(item.is_double_sided),
                         false => s.gbuffer_pipeline(item.is_double_sided),
-                    }
-                }) {
-                    Some(pipeline) => pipeline,
-                    None => continue,
-                },
+                    });
+                    let Some(pipeline) = pipeline else {
+                        continue;
+                    };
+                    pipeline
+                }
+                // A set's copies as the round shapes they stand for (`with_impostor`).
+                (None, Some(impostor)) => def.gbuffer_impostor_pipeline(impostor),
                 // A baked-lit surface, finished by the lighting pass as `baked_lit.wgsl` draws it.
-                None if item.baked_lit => &def.gbuffer_baked_pipelines[sided],
+                (None, None) if item.baked_lit => &def.gbuffer_baked_pipelines[sided],
                 // Its depth written here, where no prepass laid it (`Material::drawn_once`).
-                None if item.drawn_once => &def.gbuffer_once_pipelines[sided],
-                None if item.is_double_sided => &def.gbuffer_double_sided_pipeline,
-                None => &def.gbuffer_pipeline,
+                (None, None) if item.drawn_once => &def.gbuffer_once_pipelines[sided],
+                (None, None) if item.is_double_sided => &def.gbuffer_double_sided_pipeline,
+                (None, None) => &def.gbuffer_pipeline,
             };
             plan.set_pipeline(pipeline);
             bound = Some(key);
@@ -333,7 +341,11 @@ fn gbuffer_pass(
         plan.set_bind_group(3, skel_bg.as_ref());
         plan.set_bind_group(1, &item.bind_group);
         // Main pass: camera-visible instances only.
-        item.plan_draw(&mut plan, item.camera_instance_range(uploaded_instances));
+        let instances = item.camera_instance_range(uploaded_instances);
+        match impostor {
+            Some(_) => item.plan_impostor(&mut plan, instances),
+            None => item.plan_draw(&mut plan, instances),
+        }
     }
     plan.replay(&mut gbuf_pass, renderer);
 }

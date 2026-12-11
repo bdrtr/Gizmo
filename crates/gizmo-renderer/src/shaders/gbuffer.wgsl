@@ -404,30 +404,6 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> GBufferOut {
     if (surface.alpha_cutoff > 0.0 && surface.alpha < surface.alpha_cutoff) { discard; }
     if (!instance_keeps(in.inst_coat_keep.y, surface.alpha, in.clip_position.xy)) { discard; }
 
-    let albedo = surface.albedo;
-    let metallic = surface.metallic;
-    // A back face is lit as what it is, with the normal towards the viewer. It carried the front's
-    // until 2026-11-07, so the inside of a double-sided cube was lit from the outside.
-    let N = select(-surface.N, surface.N, front);
-    let T = normalize(in.world_tangent.xyz);
-    let roughness = surface.roughness;
-    let emissive = surface.emissive;
-    let lobes = surface_lobes(in.inst_pbr);
-    let anisotropy_raw = lobes.x;
-    let clear_coat_raw = lobes.y;
-    let subsurface_raw = lobes.z;
-
-    // `select`, not `sign`: `sign(0.0)` is 0, which would zero the clear-coat magnitude as well as
-    // the handedness for any mesh whose tangent w is 0. The decoder already resolves 0 to +1
-    // (`tangent_sample.w >= 0.0`); this makes the encoder agree, instead of leaving the two ends
-    // with different ideas about the same edge case.
-    let handedness = select(-1.0, 1.0, in.world_tangent.w >= 0.0);
-    // Two numbers and a sign in one half float, as an integer it holds exactly (up to 2048): 32 steps
-    // of coat, 32 of its roughness from the hard lacquer up, and 1 so that nothing is still signed.
-    let coat_steps = round(clear_coat_raw * 31.0);
-    let coat_rough_steps = round(clamp((in.inst_coat_keep.x - 0.08) / 0.92, 0.0, 1.0) * 31.0);
-    let packed_tangent_w = handedness * (1.0 + coat_steps * 32.0 + coat_rough_steps);
-
     // **Baked light** (`MaterialMaps::lightmap`): what lands on the surface from everything static,
     // so its diffuse share is light the surface gives back now — emitted, in RT5 — and the lighting
     // pass must not add the ambient and the irradiance volume on top. It is told so by the
@@ -437,6 +413,54 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> GBufferOut {
 #else
     let baked = baked_light(in.tex_coords.zw);
 #endif
+    return lit_gbuffer(
+        surface, front, in.world_tangent, in.inst_pbr, in.inst_coat_keep.x, baked, in.world_position,
+        in.base_layer.z != 0u, in.motion_now, in.motion_before, in.inst_tint, in.inst_emissive.w,
+    );
+}
+
+// What the G-buffer holds of a lit surface at a fragment, packed as the lighting pass and every other
+// reader unpack it: `fs_main`'s, and an impostor's (`fs_sphere`, `fs_cylinder`). `world_tangent`'s `w`
+// is the handedness; `coat_roughness` `Material::clear_coat_roughness`; `baked` the lightmap's light
+// (`baked_light`), `w` > 0.5 where there is one; `f0_packed` the instance's F0 with its shadow sign
+// (`InstanceRaw::emissive.w`).
+fn lit_gbuffer(
+    surface: Surface,
+    front: bool,
+    world_tangent: vec4<f32>,
+    inst_pbr: vec4<f32>,
+    coat_roughness: f32,
+    baked: vec4<f32>,
+    world_position: vec3<f32>,
+    fog_exempt: bool,
+    motion_now: vec4<f32>,
+    motion_before: vec4<f32>,
+    inst_tint: vec3<f32>,
+    f0_packed: f32,
+) -> GBufferOut {
+    let albedo = surface.albedo;
+    let metallic = surface.metallic;
+    // A back face is lit as what it is, with the normal towards the viewer. It carried the front's
+    // until 2026-11-07, so the inside of a double-sided cube was lit from the outside.
+    let N = select(-surface.N, surface.N, front);
+    let T = normalize(world_tangent.xyz);
+    let roughness = surface.roughness;
+    let emissive = surface.emissive;
+    let lobes = surface_lobes(inst_pbr);
+    let anisotropy_raw = lobes.x;
+    let clear_coat_raw = lobes.y;
+    let subsurface_raw = lobes.z;
+
+    // `select`, not `sign`: `sign(0.0)` is 0, which would zero the clear-coat magnitude as well as
+    // the handedness for any mesh whose tangent w is 0. The decoder already resolves 0 to +1
+    // (`tangent_sample.w >= 0.0`); this makes the encoder agree, instead of leaving the two ends
+    // with different ideas about the same edge case.
+    let handedness = select(-1.0, 1.0, world_tangent.w >= 0.0);
+    // Two numbers and a sign in one half float, as an integer it holds exactly (up to 2048): 32 steps
+    // of coat, 32 of its roughness from the hard lacquer up, and 1 so that nothing is still signed.
+    let coat_steps = round(clear_coat_raw * 31.0);
+    let coat_rough_steps = round(clamp((coat_roughness - 0.08) / 0.92, 0.0, 1.0) * 31.0);
+    let packed_tangent_w = handedness * (1.0 + coat_steps * 32.0 + coat_rough_steps);
     let lightmapped = baked.w > 0.5;
 
     var out: GBufferOut;
@@ -459,21 +483,318 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> GBufferOut {
     // resolution the `/100` decode was always going to quantise away anyway, and makes the
     // fraction mean only what it is supposed to.
     let packed_ss_aniso = (0.5 + 0.49 * anisotropy_raw) + floor(100.0 * subsurface_raw);
-    out.world_position   = vec4<f32>(in.world_position - scene.camera_pos.xyz, select(packed_ss_aniso, -packed_ss_aniso, in.base_layer.z != 0u));
+    out.world_position   = vec4<f32>(world_position - scene.camera_pos.xyz, select(packed_ss_aniso, -packed_ss_aniso, fog_exempt));
     out.world_tangent    = vec4<f32>(T, packed_tangent_w);
-    let now_ndc    = in.motion_now.xy / in.motion_now.w;
-    let before_ndc = in.motion_before.xy / in.motion_before.w;
+    let now_ndc    = motion_now.xy / motion_now.w;
+    let before_ndc = motion_before.xy / motion_before.w;
     // `Material::specular_tint` has three numbers and the G-buffer two free channels: its luminance goes
     // into the F0 below and its hue into RT4's `zw`, red and blue over the luminance, as `1 −` that so
     // that a target nothing wrote reads white. The lighting pass puts green back from the luminance.
-    let tint = max(in.inst_tint, vec3<f32>(0.0));
+    let tint = max(inst_tint, vec3<f32>(0.0));
     let tint_luminance = max(dot(tint, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-4);
     let hue = tint / tint_luminance;
     out.velocity   = vec4<f32>((now_ndc - before_ndc) * vec2<f32>(0.5, -0.5), 1.0 - hue.r, 1.0 - hue.b);
     // .w: the F0 (`Material::reflectance`) times the tint's luminance, negative when
     // `MeshRenderer::receives_shadows == false`. The lighting pass reads both; see `dielectric_f0`.
-    let f0 = dielectric_f0(in.inst_emissive.w) * tint_luminance;
+    let f0 = dielectric_f0(f0_packed) * tint_luminance;
     let baked_diffuse = albedo * baked.rgb * (1.0 - metallic);
-    out.emissive   = vec4<f32>(max(emissive, vec3<f32>(0.0)) + baked_diffuse, select(f0, -f0, in.inst_emissive.w < 0.0));
+    out.emissive   = vec4<f32>(max(emissive, vec3<f32>(0.0)) + baked_diffuse, select(f0, -f0, f0_packed < 0.0));
     return out;
 }
+
+// ── Impostors (`MeshInstances::with_impostor`) ────────────────────────────────────────────────────────
+// A set's copies drawn as the round shape their mesh stands for — the sphere of radius 1, or the capped
+// cylinder of radius 1 from y = −1 to 1 — through each copy's model, every pixel of it worked out from
+// the ray through it rather than from triangles: a quad a copy, across what the eye can see of it, and
+// each of its fragments the shape where that pixel's ray meets it, writing its own depth. Four vertices a
+// copy, whatever its size on the screen, and round to the pixel. The quad's vertex stage reads no vertex
+// buffer and gives the fragments little: the copy's place, the way into its own space, and its
+// material's values.
+#ifndef CUSTOM_SURFACE
+
+struct ImpostorOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    // Where the ray through the pixel crosses the quad.
+    @location(0) world_position: vec3<f32>,
+    // From the world into the shape's own space: the rows of the inverse of the copy's model, each with
+    // a coordinate of its centre in `w` (`own_place`).
+    @location(1) @interpolate(flat) to_own_x: vec4<f32>,
+    @location(2) @interpolate(flat) to_own_y: vec4<f32>,
+    @location(3) @interpolate(flat) to_own_z: vec4<f32>,
+    // The copy's model applied to `x`: the tangent a mesh's vertices have by default (`Vertex::default`).
+    @location(4) @interpolate(flat) tangent: vec3<f32>,
+    @location(5) @interpolate(flat) albedo: vec4<f32>,
+    @location(6) @interpolate(flat) pbr: vec4<f32>,
+    // `Material::emissive`; w = F0, < 0: receives no shadows.
+    @location(7) @interpolate(flat) emissive: vec4<f32>,
+    // xyz: `Material::specular_tint`; w: `Material::clear_coat_roughness`.
+    @location(8) @interpolate(flat) tint_coat: vec4<f32>,
+    // x: where the base colour is (`base_colour`); y: 1 when the fog of war leaves it alone.
+    @location(9) @interpolate(flat) flags: vec2<u32>,
+};
+
+// The G-buffer, and the depth of the shape where the pixel's ray meets it.
+struct ImpostorGBufferOut {
+    @location(0) albedo_metallic:  vec4<f32>,
+    @location(1) normal_roughness: vec4<f32>,
+    @location(2) world_position:   vec4<f32>,
+    @location(3) world_tangent:    vec4<f32>,
+    @location(4) velocity:         vec4<f32>,
+    @location(5) emissive:         vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+};
+
+// Whether the view is orthographic: its projection leaves `w` at 1, where a perspective's makes it the
+// depth.
+fn is_orthographic() -> bool {
+    return scene.view_proj[0].w == 0.0 && scene.view_proj[1].w == 0.0 && scene.view_proj[2].w == 0.0;
+}
+
+// At most how long the columns `a`, `b` and `c` make a vector of length 1: the square root of the largest
+// row sum of their products, Gershgorin's bound on the largest eigenvalue of MᵀM. The longest of them,
+// exactly, where they are square to each other, as a turn and a scale make them.
+fn reach_of(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> f32 {
+    let ab = abs(dot(a, b));
+    let bc = abs(dot(b, c));
+    let ca = abs(dot(c, a));
+    return sqrt(max(max(dot(a, a) + ab + ca, dot(b, b) + ab + bc), dot(c, c) + bc + ca));
+}
+
+// The circle around what the eye sees, on the plane `plane` ahead of it along `towards`, of the ball of
+// `reach` around `end`: xyz its centre, w its radius; w < 0 where the ball is not wholly in front of
+// the eye.
+fn seen_ball(end: vec3<f32>, reach: f32, towards: vec3<f32>, plane: f32, ortho: bool) -> vec4<f32> {
+    let eye = scene.camera_pos.xyz;
+    let to = end - eye;
+    let along = dot(to, towards);
+    if (ortho) {
+        return vec4<f32>(end + towards * (plane - along), reach);
+    }
+    let far = length(to);
+    if (far <= reach || along <= reach) {
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    }
+    // The cone from the eye that touches the ball is `α` wide around its axis, which is `θ` off the
+    // plane's normal: it crosses the plane in an ellipse no farther anywhere from where its axis does
+    // than its far end, plane × (tan(θ + α) − tan θ) = plane × sin α / (cos(θ + α) cos θ).
+    let sin_a = reach / far;
+    let cos_a = sqrt(max(1.0 - sin_a * sin_a, 0.0));
+    let cos_t = clamp(along / far, 0.0, 1.0);
+    let sin_t = sqrt(max(1.0 - cos_t * cos_t, 0.0));
+    let cos_sum = max(cos_t * cos_a - sin_t * sin_a, 1e-4);
+    return vec4<f32>(eye + to * (plane / along), plane * sin_a / (cos_sum * cos_t));
+}
+
+// A corner of the quad around what the eye can see of a shape that lies within `reach` of the segment
+// from `a` to `b` (a ball's two ends are one): `corner` one of (±1, ±1), along the segment and across
+// it. The quad lies on a plane square to the eye's line to the segment's middle, and holds the circles
+// around what the eye sees there of the two ends' balls, and the band between them. `w` is 0 where the
+// shape is not wholly in front of the eye, and nothing is drawn of it.
+fn impostor_corner(a: vec3<f32>, b: vec3<f32>, reach: f32, corner: vec2<f32>) -> vec4<f32> {
+    let eye = scene.camera_pos.xyz;
+    let middle = (a + b) * 0.5;
+    let ortho = is_orthographic();
+    let towards = select(normalize(middle - eye), normalize(scene.camera_forward.xyz), ortho);
+    // No nearer than twice the near plane, so that the quad is not cut away where the shape is not.
+    // Where it lies does not change what the pixels' rays meet.
+    let plane = max(dot(middle - eye, towards), 2.0 * scene.cascade_params.x);
+    let first = seen_ball(a, reach, towards, plane, ortho);
+    let second = seen_ball(b, reach, towards, plane, ortho);
+    if (min(first.w, second.w) < 0.0) {
+        return vec4<f32>(0.0);
+    }
+    var along = second.xyz - first.xyz;
+    let span = length(along);
+    if (span > 1e-6 * (first.w + second.w)) {
+        along = along / span;
+    } else {
+        let other = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(towards.y) > 0.9);
+        along = normalize(cross(towards, other));
+    }
+    let across = cross(towards, along);
+    let lengthwise = select(-first.w, span + second.w, corner.x > 0.0);
+    let place = first.xyz + along * lengthwise + across * max(first.w, second.w) * corner.y;
+    return vec4<f32>(place, 1.0);
+}
+
+fn impostor_vertex(instance_idx: u32, corner_idx: u32, cylinder: bool) -> ImpostorOutput {
+#ifdef COMPACT
+    let inst = instance_at(instance_idx);
+#else
+    let inst = instances[instance_idx];
+#endif
+    let m = mat3x3<f32>(inst.model_matrix_0.xyz, inst.model_matrix_1.xyz, inst.model_matrix_2.xyz);
+    let centre = inst.model_matrix_3.xyz;
+    // The segment the shape lies around, and how far from it: a ball's, its centre and how far its model
+    // carries a unit vector; a cylinder's, its axis and how far the model carries one across it.
+    var a = centre;
+    var b = centre;
+    var reach = reach_of(m[0], m[1], m[2]);
+    if (cylinder) {
+        a = centre - m[1];
+        b = centre + m[1];
+        reach = reach_of(m[0], m[2], vec3<f32>(0.0));
+    }
+    // A strip: (−1, −1), (1, −1), (−1, 1), (1, 1).
+    let corner = vec2<f32>(f32(corner_idx & 1u) * 2.0 - 1.0, f32(corner_idx >> 1u) * 2.0 - 1.0);
+    let place = impostor_corner(a, b, reach, corner);
+
+    var out: ImpostorOutput;
+    // Not drawn: every corner the same point, past the far plane.
+    out.clip_position = select(vec4<f32>(0.0, 0.0, 2.0, 1.0), scene.view_proj * vec4<f32>(place.xyz, 1.0), place.w > 0.5);
+    out.world_position = place.xyz;
+    // The inverse's transpose's columns are the inverse's rows.
+    let to_own = inverse_transpose_3x3(m);
+    out.to_own_x = vec4<f32>(to_own[0], centre.x);
+    out.to_own_y = vec4<f32>(to_own[1], centre.y);
+    out.to_own_z = vec4<f32>(to_own[2], centre.z);
+    out.tangent = m[0];
+    out.albedo = inst.albedo_color;
+    out.pbr = inst.pbr;
+    out.emissive = inst.emissive;
+    out.tint_coat = vec4<f32>(vec3<f32>(1.0) - inst.optics.xyz, inst.ambient.z);
+    out.flags = vec2<u32>(u32(inst.texture.x), u32(fog_exempt(inst.texture)));
+    return out;
+}
+
+@vertex
+fn vs_sphere(@builtin(instance_index) instance_idx: u32, @builtin(vertex_index) corner_idx: u32) -> ImpostorOutput {
+    return impostor_vertex(instance_idx, corner_idx, false);
+}
+
+@vertex
+fn vs_cylinder(@builtin(instance_index) instance_idx: u32, @builtin(vertex_index) corner_idx: u32) -> ImpostorOutput {
+    return impostor_vertex(instance_idx, corner_idx, true);
+}
+
+// The ray through a fragment, from where it crosses the quad: the eye's line through it, or the view's
+// where that is orthographic. Not of length 1.
+fn impostor_ray(in: ImpostorOutput) -> vec3<f32> {
+    return select(in.world_position - scene.camera_pos.xyz, scene.camera_forward.xyz, is_orthographic());
+}
+
+// A direction of the world in the shape's own space.
+fn own_way(in: ImpostorOutput, way: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(dot(in.to_own_x.xyz, way), dot(in.to_own_y.xyz, way), dot(in.to_own_z.xyz, way));
+}
+
+// A point of the world in the shape's own space.
+fn own_place(in: ImpostorOutput, point: vec3<f32>) -> vec3<f32> {
+    return own_way(in, point - vec3<f32>(in.to_own_x.w, in.to_own_y.w, in.to_own_z.w));
+}
+
+// How far round the shape's axis a point of its own space is, as its mesh's `u` has it: from +x towards
+// +z, 0 to 1.
+fn round_the_axis(own: vec3<f32>) -> f32 {
+    let turned = atan2(own.z, own.x) * 0.15915494309189535;
+    return select(turned, turned + 1.0, turned < 0.0);
+}
+
+// The G-buffer of the shape where the ray from `in`'s pixel meets it, `along` the ray (`impostor_ray`)
+// from the quad: `normal` its normal there in its own space, `uv` its mesh's coordinates there.
+fn impostor_gbuffer(in: ImpostorOutput, along: f32, normal: vec3<f32>, uv: vec2<f32>) -> ImpostorGBufferOut {
+    let hit = in.world_position + impostor_ray(in) * along;
+    let clip = scene.view_proj * vec4<f32>(hit, 1.0);
+    let depth = clip.z / clip.w;
+    // In front of the near plane or past the far one, where a mesh's triangles are cut away.
+    if (clip.w <= 0.0 || depth < 0.0 || depth > 1.0) {
+        discard;
+    }
+    // A normal goes by the inverse's transpose, whose columns are the inverse's rows.
+    let N = in.to_own_x.xyz * normal.x + in.to_own_y.xyz * normal.y + in.to_own_z.xyz * normal.z;
+    let frame = tangent_frame(N, in.tangent, 1.0);
+    let surface = evaluate_surface(
+        surface_uv(uv), in.flags.x, frame.N, frame.T, frame.B, vec3<f32>(1.0), in.albedo, in.pbr, in.emissive.xyz,
+    );
+    if (surface.alpha_cutoff > 0.0 && surface.alpha < surface.alpha_cutoff) {
+        discard;
+    }
+    // A set's copies move with the camera alone (`MeshInstances`): where the ray meets the shape, now and
+    // as last frame's camera saw it.
+    let written = lit_gbuffer(
+        surface, true, vec4<f32>(frame.T, 1.0), in.pbr, in.tint_coat.w, vec4<f32>(0.0), hit, in.flags.y != 0u,
+        motion.view_proj * vec4<f32>(hit, 1.0), motion.prev_view_proj * vec4<f32>(hit, 1.0), in.tint_coat.xyz,
+        in.emissive.w,
+    );
+    var out: ImpostorGBufferOut;
+    out.albedo_metallic = written.albedo_metallic;
+    out.normal_roughness = written.normal_roughness;
+    out.world_position = written.world_position;
+    out.world_tangent = written.world_tangent;
+    out.velocity = written.velocity;
+    out.emissive = written.emissive;
+    out.depth = depth;
+    return out;
+}
+
+// The sphere of radius 1: where the ray first meets it.
+@fragment
+fn fs_sphere(in: ImpostorOutput) -> ImpostorGBufferOut {
+    let origin = own_place(in, in.world_position);
+    let way = own_way(in, impostor_ray(in));
+    let a = dot(way, way);
+    let b = dot(origin, way);
+    let c = dot(origin, origin) - 1.0;
+    let crossing = b * b - a * c;
+    if (crossing < 0.0) {
+        discard;
+    }
+    let along = (-b - sqrt(crossing)) / a;
+    let own = origin + way * along;
+    // As `MeshData::sphere` lays its coordinates: `u` round the axis, `v` from the top down.
+    let uv = vec2<f32>(round_the_axis(own), acos(clamp(own.y, -1.0, 1.0)) * 0.3183098861837907);
+    return impostor_gbuffer(in, along, own, uv);
+}
+
+// The cylinder of radius 1 from y = −1 to 1, capped: where the ray first meets it, its side or an end —
+// the later of where it enters the round tube and where it enters the slab between the ends.
+@fragment
+fn fs_cylinder(in: ImpostorOutput) -> ImpostorGBufferOut {
+    let origin = own_place(in, in.world_position);
+    let way = own_way(in, impostor_ray(in));
+    var enters = -3.0e38;
+    var leaves = 3.0e38;
+    let a = way.x * way.x + way.z * way.z;
+    let b = origin.x * way.x + origin.z * way.z;
+    let c = origin.x * origin.x + origin.z * origin.z - 1.0;
+    if (a > 1e-12) {
+        let crossing = b * b - a * c;
+        if (crossing < 0.0) {
+            discard;
+        }
+        let root = sqrt(crossing);
+        enters = (-b - root) / a;
+        leaves = (-b + root) / a;
+    } else if (c > 0.0) {
+        // Along the axis, outside the tube.
+        discard;
+    }
+    var at_an_end = false;
+    if (abs(way.y) > 1e-12) {
+        let bottom = (-1.0 - origin.y) / way.y;
+        let top = (1.0 - origin.y) / way.y;
+        let slab_enters = min(bottom, top);
+        if (slab_enters > enters) {
+            enters = slab_enters;
+            at_an_end = true;
+        }
+        leaves = min(leaves, max(bottom, top));
+    } else if (abs(origin.y) > 1.0) {
+        discard;
+    }
+    if (enters > leaves) {
+        discard;
+    }
+    let own = origin + way * enters;
+    // As `MeshData::cylinder` lays its coordinates: round the side `u`, down it `v`; an end as the disc
+    // it is.
+    var normal = vec3<f32>(own.x, 0.0, own.z);
+    var uv = vec2<f32>(round_the_axis(own), 0.5 - 0.5 * own.y);
+    if (at_an_end) {
+        normal = vec3<f32>(0.0, -sign(way.y), 0.0);
+        uv = vec2<f32>(0.5 + 0.5 * own.x, 0.5 + 0.5 * own.z);
+    }
+    return impostor_gbuffer(in, enters, normal, uv);
+}
+#endif
+

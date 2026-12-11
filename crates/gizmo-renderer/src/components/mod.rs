@@ -52,7 +52,7 @@ pub use camera::*;
 pub use camera_shake::CameraShake;
 pub use color_tween::{color_tween_system, ColorTween};
 pub use decal::*;
-pub use instances::{CompactInstance, MeshInstance, MeshInstances};
+pub use instances::{CompactInstance, Impostor, MeshInstance, MeshInstances};
 pub use light::*;
 pub use lightmap_receiver::LightmapReceiver;
 pub use material::*;

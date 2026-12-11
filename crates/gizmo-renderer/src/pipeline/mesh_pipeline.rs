@@ -66,7 +66,8 @@ impl MeshPipeline {
     }
 }
 
-/// A pipeline of the caller's own, whose vertex buffer is [`GpuVertex::desc`].
+/// A pipeline of the caller's own, whose vertex buffer is [`GpuVertex::desc`] — or that reads none, as
+/// an impostor's (`DeferredState::gbuffer_impostor_pipelines`).
 impl From<wgpu::RenderPipeline> for MeshPipeline {
     fn from(full: wgpu::RenderPipeline) -> Self {
         Self {

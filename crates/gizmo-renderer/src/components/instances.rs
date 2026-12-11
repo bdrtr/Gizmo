@@ -109,6 +109,18 @@ impl From<CompactInstance> for MeshInstance {
     }
 }
 
+/// A round shape a set's copies can be drawn as ([`MeshInstances::with_impostor`]), in each copy's own
+/// space: what the set's mesh is made of triangles to stand for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Impostor {
+    /// The sphere of radius 1 about the copy's centre:
+    /// [`MeshData::sphere`](crate::components::MeshData::sphere)`(1.0, ..)`.
+    Sphere,
+    /// The capped cylinder of radius 1 about the copy's y axis, from y = −1 to 1:
+    /// [`MeshData::cylinder`](crate::components::MeshData::cylinder)`(1.0, 2.0, ..)`.
+    Cylinder,
+}
+
 /// Draws the entity's `Mesh` once per [`MeshInstance`], with its `Material` and `MeshRenderer`, as
 /// one draw — for the thousands of things that are the same shape: atoms, trees, rocks, crowds of
 /// props.
@@ -130,11 +142,14 @@ impl From<CompactInstance> for MeshInstance {
 /// The list is shared ([`Arc`]): cloning the component, as the render world does when it changes, does
 /// not copy it. To change a set, replace the component, or [`set`](Self::set) its list.
 ///
-/// A scene saves a set as its list: each copy's transform and colour, in order. A compact one's too,
-/// which is a set of [`MeshInstance`]s when it is loaded.
+/// A scene saves a set as its list: each copy's transform and colour, in order, and its
+/// [impostor](Self::with_impostor) if it has one. A compact one's too, which is a set of
+/// [`MeshInstance`]s when it is loaded.
 ///
 /// Millions of copies are better [`compact`](Self::compact): less than a fifth of the memory on the
-/// graphics card, written there as they are.
+/// graphics card, written there as they are. Spheres and cylinders — a molecule's atoms and bonds — are
+/// better drawn as what they stand for ([`with_impostor`](Self::with_impostor)): round to the pixel, at
+/// four vertices a copy.
 ///
 /// ```ignore
 /// let rows = (0..100).map(|i| MeshInstance::new(Mat4::from_translation(Vec3::X * i as f32)));
@@ -143,6 +158,7 @@ impl From<CompactInstance> for MeshInstance {
 #[derive(Clone, Debug, Default)]
 pub struct MeshInstances {
     copies: Copies,
+    impostor: Option<Impostor>,
 }
 
 #[derive(Clone, Debug)]
@@ -162,6 +178,7 @@ impl MeshInstances {
     pub fn new(instances: impl Into<Arc<[MeshInstance]>>) -> Self {
         Self {
             copies: Copies::Full(instances.into()),
+            impostor: None,
         }
     }
 
@@ -173,6 +190,7 @@ impl MeshInstances {
     pub fn compact(instances: impl Into<Arc<[CompactInstance]>>) -> Self {
         Self {
             copies: Copies::Compact(instances.into()),
+            impostor: None,
         }
     }
 
@@ -192,9 +210,9 @@ impl MeshInstances {
         }
     }
 
-    /// Replaces the copies.
+    /// Replaces the copies, drawn as they were.
     pub fn set(&mut self, instances: impl Into<Arc<[MeshInstance]>>) {
-        *self = Self::new(instances);
+        self.copies = Copies::Full(instances.into());
     }
 
     /// How many copies there are.
@@ -209,19 +227,69 @@ impl MeshInstances {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// The same set, its copies drawn as `impostor` where they are drawn into the G-buffer: a quad a
+    /// copy, each of its pixels the shape where that pixel's ray meets it, writing its own depth. Round
+    /// to the pixel however near a copy is, and four vertices a copy however fine it looks.
+    ///
+    /// The entity's mesh is still what is drawn wherever an impostor is not: into the shadow maps, on the
+    /// forward-only path, as a wireframe, and where the material is not lit, opaque and the engine's
+    /// (`Pbr`, not seen through, baked-lit or a game's surface) or the `MeshRenderer` cuts it
+    /// (`clip_above`). So the mesh should be the shape — `MeshData::sphere(1.0, ..)` or
+    /// `MeshData::cylinder(1.0, 2.0, ..)` — and can be as coarse as its shadow allows.
+    ///
+    /// The copies are drawn once, as [`Material::drawn_once`](crate::components::Material::drawn_once)
+    /// has it: a depth prepass would work every pixel out twice. Of the material, all that the G-buffer
+    /// holds is read — its maps at the mesh's coordinates, a normal map with the copy's x axis for its
+    /// tangent — but not the rain on it (`Renderer::wetness`) or a lightmap. A copy the eye is inside of,
+    /// or within a cylinder's radius of one of its ends, is not drawn.
+    #[must_use]
+    pub fn with_impostor(mut self, impostor: Impostor) -> Self {
+        self.impostor = Some(impostor);
+        self
+    }
+
+    /// What its copies are drawn as where they can be, if not as its mesh
+    /// ([`with_impostor`](Self::with_impostor)).
+    pub fn impostor(&self) -> Option<Impostor> {
+        self.impostor
+    }
 }
 
-/// The list, as a sequence of copies: read straight from the shared slice, not copied first, unless
-/// the set is compact.
+/// How a scene writes a set: its list, as every scene did before a set could be drawn as an impostor, or
+/// its list and its impostor.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum Saved<'a> {
+    List(Cow<'a, [MeshInstance]>),
+    Drawn {
+        copies: Cow<'a, [MeshInstance]>,
+        impostor: Impostor,
+    },
+}
+
+/// The list read straight from the shared slice, not copied first, unless the set is compact.
 impl serde::Serialize for MeshInstances {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.instances().serialize(serializer)
+        let copies = self.instances();
+        match self.impostor {
+            None => Saved::List(copies),
+            Some(impostor) => Saved::Drawn { copies, impostor },
+        }
+        .serialize(serializer)
     }
 }
 
 impl<'de> serde::Deserialize<'de> for MeshInstances {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Vec::<MeshInstance>::deserialize(deserializer).map(Self::new)
+        let (copies, impostor) = match Saved::deserialize(deserializer)? {
+            Saved::List(copies) => (copies, None),
+            Saved::Drawn { copies, impostor } => (copies, Some(impostor)),
+        };
+        Ok(Self {
+            copies: Copies::Full(copies.into_owned().into()),
+            impostor,
+        })
     }
 }
 

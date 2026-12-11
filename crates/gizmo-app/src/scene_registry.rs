@@ -376,7 +376,7 @@ mod tests {
     #[test]
     fn a_set_of_copies_survives_a_save_and_load() {
         use gizmo_math::{Mat4, Quat, Vec3, Vec4};
-        use gizmo_renderer::components::{MeshInstance, MeshInstances};
+        use gizmo_renderer::components::{Impostor, MeshInstance, MeshInstances};
         let dir = std::env::temp_dir().join(format!("gizmo_mesh_instances_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("scene.ron");
@@ -397,17 +397,24 @@ mod tests {
         let e = world.spawn();
         world.add_component(e, gizmo_core::EntityName::new("atoms"));
         world.add_component(e, MeshInstances::new(copies.clone()));
+        // And one drawn as impostors, which is saved as its list and its impostor.
+        let round = world.spawn();
+        world.add_component(round, gizmo_core::EntityName::new("round atoms"));
+        let drawn = MeshInstances::new(copies.clone()).with_impostor(Impostor::Sphere);
+        world.add_component(round, drawn);
         gizmo_scene::scene::SceneData::save(&world, path, &full_scene_registry()).unwrap();
 
         let mut loaded = gizmo_core::World::new();
         gizmo_scene::scene::SceneData::load_into(path, &mut loaded, &full_scene_registry())
             .unwrap();
-        let sets: Vec<Vec<MeshInstance>> = loaded
+        let mut sets: Vec<(Vec<MeshInstance>, Option<Impostor>)> = loaded
             .query::<&MeshInstances>()
             .iter()
-            .map(|s| s.instances().to_vec())
+            .map(|s| (s.instances().to_vec(), s.impostor()))
             .collect();
-        assert_eq!(sets, vec![copies]);
+        sets.sort_by_key(|(_, impostor)| impostor.is_some());
+        let round = Some(Impostor::Sphere);
+        assert_eq!(sets, vec![(copies.clone(), None), (copies, round)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

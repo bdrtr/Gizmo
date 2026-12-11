@@ -369,6 +369,10 @@ impl Walk<'_> {
                 group,
                 count,
                 range: prepared.ranges[0],
+                // Cut, it is its mesh, which the cut's cap is drawn on.
+                impostor: set
+                    .impostor()
+                    .filter(|_| mesh_renderer.clip_above.is_none()),
             });
             items.push(item);
         }

@@ -216,6 +216,14 @@ impl<'a> PassPlan<'a> {
         }
     }
 
+    /// A draw that reads no vertex buffer — whose vertex stage works its vertices out from their index
+    /// alone, as an impostor's does — of `vertices` for each of `instances`: drawn with the pipeline's
+    /// own, for meshes that are not compact (`MeshPipeline::from`).
+    pub(crate) fn draw_unbuffered(&mut self, vertices: Range<u32>, instances: Range<u32>) {
+        self.compact = false;
+        self.draw(vertices, instances);
+    }
+
     pub(crate) fn draw_indexed(
         &mut self,
         indices: Range<u32>,
