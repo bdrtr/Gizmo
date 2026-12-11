@@ -115,6 +115,10 @@ impl<State: 'static> App<State> {
             }
         }
 
+        if let Some(app_id) = self.app_id {
+            builder = with_app_id(builder, app_id);
+        }
+
         // winit 0.30: the window is created lazily in `ApplicationHandler::resumed`
         // (the only place a `&ActiveEventLoop` — and thus the non-deprecated
         // `create_window` — is available). Stash the attributes for `resumed`,
@@ -627,5 +631,42 @@ fn on_requested_monitor(
             eprintln!("GIZMO_MONITOR={wanted}: no monitor by that name (there are {names:?}); not opening a window");
             None
         }
+    }
+}
+
+/// The window under the name a Linux or BSD desktop knows the program by: one setting in winit for
+/// both Wayland's `app_id` and X11's `WM_CLASS`.
+fn with_app_id(attrs: WindowAttributes, app_id: &str) -> WindowAttributes {
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "dragonfly",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd"
+    ))]
+    return winit::platform::wayland::WindowAttributesExtWayland::with_name(attrs, app_id, app_id);
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "dragonfly",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd"
+    )))]
+    {
+        let _ = app_id;
+        attrs
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_carries_the_application_s_name_to_the_desktop() {
+        let plain = WindowAttributes::default();
+        assert!(!format!("{plain:?}").contains("gizmol"));
+        let named = with_app_id(plain, "gizmol");
+        assert!(format!("{named:?}").contains("gizmol"), "{named:?}");
     }
 }

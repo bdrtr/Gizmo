@@ -32,6 +32,7 @@ impl<State: 'static> App<State> {
             gamepad_backend: None,
             initial_scene: None,
             window_icon: None,
+            app_id: None,
             record_mode: false,
             playback_file: None,
             record_data: None,
@@ -177,6 +178,18 @@ impl<State: 'static> App<State> {
     /// platform default rather than a failure.
     pub fn with_icon(mut self, icon_bytes: &'static [u8]) -> Self {
         self.window_icon = Some(icon_bytes);
+        self
+    }
+
+    /// Names the application to a Linux (or BSD) desktop, which finds the program's `.desktop` file
+    /// by it: the window's icon in the dock and the switcher, and its windows grouped under the
+    /// launcher. `"gizmol"` for `gizmol.desktop`.
+    ///
+    /// It is Wayland's `app_id` and the class of X11's `WM_CLASS`. Wayland takes no icon from a
+    /// window ([`with_icon`](Self::with_icon) does nothing there), so without this a program's is
+    /// the desktop's stand-in. Elsewhere it is ignored.
+    pub fn with_app_id(mut self, app_id: &'static str) -> Self {
+        self.app_id = Some(app_id);
         self
     }
 

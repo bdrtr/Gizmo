@@ -145,6 +145,7 @@ pub struct App<State: 'static = ()> {
     gamepad_backend: Option<crate::gamepad::GamepadBackend>,
     initial_scene: Option<String>,
     window_icon: Option<&'static [u8]>,
+    app_id: Option<&'static str>,
     /// When `true`, per-frame input is recorded and saved on exit.
     pub record_mode: bool,
     /// Optional path to an input recording to replay instead of live input.
@@ -223,6 +224,7 @@ impl<State: 'static> std::fmt::Debug for App<State> {
         ds.field("event_queues", &self.world.event_queue_count())
             .field("initial_scene", &self.initial_scene)
             .field("window_icon", &self.window_icon.map(|b| b.len()))
+            .field("app_id", &self.app_id)
             .field("record_mode", &self.record_mode)
             .field("playback_file", &self.playback_file)
             .field("playback_frame_index", &self.playback_frame_index)

@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`App::with_app_id`: the name a Linux desktop knows the program by** (2026-12-11). Wayland takes
+  no icon from a window — it looks for the `.desktop` file named as the window's `app_id`, and the
+  engine set none, so every program's window had the desktop's stand-in icon and was not grouped
+  under its launcher. The same name is X11's `WM_CLASS`; elsewhere it is ignored.
+
 - **A whole game can be a script.** `entity::look_at(id, x, y, z)` turns an entity's front, `−Z`,
   at a point — where a camera looks and a light shines; its rule is held to the renderer's
   `Camera::looking_at` by a test. `camera::add(id)` makes an entity the camera the frame is drawn
