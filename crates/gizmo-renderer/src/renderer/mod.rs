@@ -1573,6 +1573,29 @@ impl Renderer {
     /// A zero width or height is ignored (a minimised window reports one), and so is the size the
     /// renderer already has: the surface is configured again and nothing is rebuilt.
     pub fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
+        self.resize_to(new_size, false);
+    }
+
+    /// Readies a renderer without a window for another scene, `width` × `height` pixels: the screen's
+    /// targets are made anew, and what it remembers of the last scene's frames — the anti-aliasing's
+    /// history, where things were, the shadows' extent — is forgotten, so that the next picture is the
+    /// one a new renderer would draw.
+    ///
+    /// What was made once is kept: the pipelines, the fonts, the textures loaded. That is what it is
+    /// for: on DirectX 12 a new renderer takes the better part of a minute, nearly all of it
+    /// pipelines. What was *set* (fog, sky, lines, exposure) stays set as well, and is the
+    /// next scene's to set again.
+    pub fn begin_scene(&mut self, width: u32, height: u32) {
+        let size = winit::dpi::PhysicalSize::new(width.max(1), height.max(1));
+        self.resize_to(size, true);
+        self.previous_view_proj = None;
+        self.motion_history = Default::default();
+        self.skeletons_seen = Default::default();
+        self.scene_extent = Default::default();
+    }
+
+    /// Takes a new size; with `anew`, the one it has too.
+    fn resize_to(&mut self, new_size: winit::dpi::PhysicalSize<u32>, anew: bool) {
         // A zero size first, before the web cap: the cap gives a canvas with no size yet 1280 × 720,
         // and through it a minimised window rebuilt the whole chain at 1280 × 720 — and, for a window
         // that size, at its own size, which left SSR bound to the dropped HDR target (below).
@@ -1585,7 +1608,7 @@ impl Renderer {
         // fiziksel çözünürlükte yeniden kurup `Renderer::new`'daki 640x360
         // perf cap'ini sessizce delerdi.
         let new_size = crate::renderer::construction::cap_render_size(new_size, self.render_budget);
-        if new_size == self.size {
+        if new_size == self.size && !anew {
             if let Some(ref surface) = self.surface {
                 surface.configure(&self.device, &self.config);
             }

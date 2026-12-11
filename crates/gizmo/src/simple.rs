@@ -1391,7 +1391,35 @@ impl GpuFrames {
         if !pollster::block_on(Renderer::headless_adapter_available()) {
             return Err(GpuFramesError::NoAdapter);
         }
-        let mut renderer = pollster::block_on(Renderer::new_headless(width, height, None));
+        let renderer = pollster::block_on(Renderer::new_headless(width, height, None));
+        Ok(Self::drawn_by(renderer, width, height, setup))
+    }
+
+    /// Another scene on a renderer that has drawn one ([`into_renderer`](Self::into_renderer)): its
+    /// frames are those of a new renderer, without the wait for one
+    /// ([`Renderer::begin_scene`]). For many pictures one after another.
+    pub fn on_renderer(
+        mut renderer: Renderer,
+        width: u32,
+        height: u32,
+        setup: impl FnOnce(&mut SceneBuilder, &mut SimpleSceneState),
+    ) -> Self {
+        renderer.begin_scene(width, height);
+        Self::drawn_by(renderer, width, height, setup)
+    }
+
+    /// The renderer, the scene done with: for the next one ([`on_renderer`](Self::on_renderer)).
+    #[must_use]
+    pub fn into_renderer(self) -> Renderer {
+        self.renderer
+    }
+
+    fn drawn_by(
+        mut renderer: Renderer,
+        width: u32,
+        height: u32,
+        setup: impl FnOnce(&mut SceneBuilder, &mut SimpleSceneState),
+    ) -> Self {
         let mut world = World::new();
         world.insert_resource(gizmo_core::cvar::CVarRegistry::new());
         world.insert_resource(gizmo_core::window::WindowInfo {
@@ -1429,7 +1457,7 @@ impl GpuFrames {
             view_formats: renderer.output_view_formats(),
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        Ok(Self {
+        Self {
             world,
             state,
             input: Input::default(),
@@ -1442,7 +1470,7 @@ impl GpuFrames {
             target,
             view,
             screenshot: gizmo_renderer::capture::CaptureRequest::from_env(),
-        })
+        }
     }
 
     /// Builds a plugin into this run, as `App::add_plugin` would.
@@ -1755,6 +1783,43 @@ mod gpu_frames_tests {
             "the cube is red: {middle:?}"
         );
         assert_ne!(middle, corner, "the cube is not the background");
+    }
+
+    /// **A renderer goes on to another scene as a new one would begin it**: after another scene, at
+    /// another size and at its own, the same pixels after every frame — nothing of the last in the
+    /// anti-aliasing's history, nor in where things were.
+    #[test]
+    fn a_second_scene_on_a_renderer_is_the_one_a_new_renderer_draws() {
+        let _gpu = crate::test_gpu::gpu_lock();
+        let cube = |scene: &mut SceneBuilder, state: &mut SimpleSceneState| {
+            scene.spawn_camera(state, Vec3::new(0.0, 1.5, 5.0), Vec3::ZERO);
+            scene.spawn_cube(Vec3::ZERO, 2.0, Vec3::new(0.9, 0.1, 0.1));
+        };
+        let two = |scene: &mut SceneBuilder, state: &mut SimpleSceneState| {
+            scene.spawn_camera(state, Vec3::new(3.0, 0.5, 4.0), Vec3::ZERO);
+            scene.spawn_cube(Vec3::new(1.0, 0.0, 0.0), 1.0, Vec3::new(0.1, 0.2, 0.9));
+            scene.spawn_cube(Vec3::new(-1.0, 0.5, 0.0), 1.5, Vec3::new(0.1, 0.9, 0.2));
+        };
+        let draw = |run: &mut GpuFrames| -> Vec<Vec<u8>> {
+            let mut frame = |_| {
+                run.frame(1.0 / 60.0, |_, _, _, _| {});
+                run.capture()
+            };
+            (0..5).map(&mut frame).collect()
+        };
+        let Ok(mut run) = GpuFrames::new(160, 90, cube) else {
+            return;
+        };
+        let first = draw(&mut run);
+        for (width, height) in [(200, 120), (160, 90)] {
+            let mut other = GpuFrames::on_renderer(run.into_renderer(), width, height, two);
+            assert_eq!(draw(&mut other)[0].len(), (width * height * 4) as usize);
+            run = GpuFrames::on_renderer(other.into_renderer(), 160, 90, cube);
+            for (k, (again, new)) in draw(&mut run).iter().zip(&first).enumerate() {
+                let off = again.iter().zip(new).filter(|(a, b)| a != b).count();
+                assert_eq!(off, 0, "frame {k} after one of {width}x{height}");
+            }
+        }
     }
 }
 
