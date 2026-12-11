@@ -1,3 +1,4 @@
+use crate::components::mesh::PreparedMesh;
 use crate::components::Mesh;
 use crate::renderer::Vertex;
 use gizmo_math::Vec3;
@@ -793,14 +794,10 @@ impl AssetManager {
             }
         }
         let source = format!("mesh_data_{}", data.vertices().len());
-        let (vertices, changing) = (data.vertices(), data.is_changing());
-        let mesh = match data.indices() {
-            Some(indices) => {
-                Mesh::from_index_list(device, vertices, indices, Vec3::ZERO, source, !changing)
-            }
-            None if changing => Mesh::new_changing(device, vertices, source),
-            None => Mesh::new_indexed(device, vertices, Vec3::ZERO, source),
-        };
+        let mesh = data
+            .take_prepared()
+            .unwrap_or_else(|| PreparedMesh::of(data))
+            .upload(device, Vec3::ZERO, source);
         self.data_meshes
             .insert(data.key(), (data.clone(), mesh.clone()));
         Some(mesh)
@@ -1801,6 +1798,51 @@ mod scan_does_not_write_tests {
             }
             let none = MeshData::sphere(1.0, 8, 12).with_indices(Vec::new());
             assert!(m.mesh_from_data(&device, &none).is_none(), "no triangles");
+        });
+    }
+
+    /// A prepared `MeshData` is the same mesh on the GPU as one that was not, of every kind; what was
+    /// prepared is gone with the upload, and a second upload does without.
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn prepared_mesh_data_is_uploaded_the_same() {
+        use crate::components::MeshData;
+        let _gpu = crate::test_gpu::gpu_lock();
+        pollster::block_on(async {
+            let Some((device, _queue)) = crate::test_gpu::headless_device().await else {
+                eprintln!("skipping: no usable GPU adapter");
+                return;
+            };
+            // Past where a LOD is made.
+            let corners = MeshData::sphere(1.0, 80, 90).vertices().to_vec();
+            let order: Vec<u32> = (0..corners.len() as u32).rev().collect();
+            for (what, data) in [
+                ("flat", MeshData::new(corners.clone())),
+                ("changing", MeshData::changing(corners.clone())),
+                (
+                    "indexed",
+                    MeshData::new(corners.clone()).with_indices(order.clone()),
+                ),
+                (
+                    "changing, indexed",
+                    MeshData::changing(corners).with_indices(order),
+                ),
+            ] {
+                let facts = |data: &MeshData| {
+                    let mesh = AssetManager::new().mesh_from_data(&device, data).unwrap();
+                    (
+                        (mesh.vertex_count, mesh.index_count, mesh.index_format),
+                        (mesh.vbuf.size(), mesh.ibuf.as_ref().map(|b| b.size())),
+                        (mesh.bounds, mesh.closed, mesh.lod_vertex_counts.clone()),
+                        mesh.cpu_vertices.clone(),
+                    )
+                };
+                let plain = facts(&data);
+                let prepared = data.prepared();
+                assert_eq!(facts(&prepared), plain, "{what}");
+                assert!(prepared.take_prepared().is_none(), "{what}: held twice");
+                assert_eq!(facts(&prepared), plain, "{what}, uploaded again");
+            }
         });
     }
 

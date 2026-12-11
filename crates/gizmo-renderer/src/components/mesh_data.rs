@@ -1,11 +1,12 @@
 //! [`MeshData`] — geometry as data, uploaded by the draw path.
 
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gizmo_math::Vec2;
 
 use crate::asset::AssetManager;
+use crate::components::mesh::PreparedMesh;
 use crate::gpu_types::Vertex;
 
 /// A mesh that is still **data**: a triangle list — flat, or with
@@ -53,6 +54,9 @@ pub struct MeshData {
     /// triangle list itself.
     indices: Option<Arc<[u32]>>,
     changing: bool,
+    /// What [`prepared`](Self::prepared) worked out, until an upload takes it: the clones share one,
+    /// as they share the upload.
+    prepared: Arc<Mutex<Option<PreparedMesh>>>,
 }
 
 /// What is wrong with `indices` as triangles of `vertices` vertices, if anything.
@@ -77,6 +81,7 @@ impl MeshData {
             vertices: vertices.into(),
             indices: None,
             changing: false,
+            prepared: Arc::default(),
         }
     }
 
@@ -94,6 +99,7 @@ impl MeshData {
             vertices: vertices.into(),
             indices: None,
             changing: true,
+            prepared: Arc::default(),
         }
     }
 
@@ -133,8 +139,40 @@ impl MeshData {
         }
         Self {
             indices: Some(indices),
+            prepared: Arc::default(),
             ..self
         }
+    }
+
+    /// The same mesh with the CPU's share of its upload done **now, on the calling thread**: the
+    /// vertices packed for the GPU, the bounds, the copy the CPU keeps, and for one made with
+    /// [`new`](Self::new) the welding, the closedness test and the LOD. Copying it into buffers is all
+    /// that is left to the frame that first draws it.
+    ///
+    /// For a large mesh made on a thread of its own, while the frames go on: 810 000 vertices in a
+    /// million triangles ([`changing`](Self::changing), [with indices](Self::with_indices)) held the
+    /// frame that brought them 190 ms, 13 of them the copying (2026-12-11, on a busy laptop). On the
+    /// thread that draws it saves nothing.
+    ///
+    /// Last, after [`with_indices`](Self::with_indices), which makes another mesh. The upload takes
+    /// what was prepared, so it is not held twice; a mesh uploaded a second time, its entity having
+    /// been gone for a while, is worked out then like any other.
+    #[must_use]
+    pub fn prepared(self) -> Self {
+        if !self.is_empty() {
+            let prepared = PreparedMesh::of(&self);
+            *self.lock_prepared() = Some(prepared);
+        }
+        self
+    }
+
+    fn lock_prepared(&self) -> MutexGuard<'_, Option<PreparedMesh>> {
+        self.prepared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What [`prepared`](Self::prepared) worked out, if it did and no upload has taken it.
+    pub(crate) fn take_prepared(&self) -> Option<PreparedMesh> {
+        self.lock_prepared().take()
     }
 
     /// Whether it was made with [`changing`](Self::changing): uploaded as given, without analysis.
@@ -155,6 +193,11 @@ impl MeshData {
     #[must_use]
     pub fn indices(&self) -> Option<&[u32]> {
         self.indices.as_deref()
+    }
+
+    /// [`indices`](Self::indices), to hold on to without a copy.
+    pub(crate) fn shared_indices(&self) -> Option<&Arc<[u32]>> {
+        self.indices.as_ref()
     }
 
     /// The flat triangle list: every three consecutive vertices are one triangle. Borrowed from a
@@ -405,6 +448,7 @@ impl TryFrom<MeshDataFile> for MeshData {
             vertices: vertices.into(),
             indices: file.indices.map(Into::into),
             changing: file.changing,
+            prepared: Arc::default(),
         })
     }
 }
@@ -412,6 +456,23 @@ impl TryFrom<MeshDataFile> for MeshData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What was prepared is there for one upload, the clones' too, and is never another mesh's.
+    #[test]
+    fn a_prepared_mesh_is_taken_once_and_is_of_these_triangles() {
+        let quad = MeshData::new(MeshData::sphere(1.0, 4, 6).vertices()[..6].to_vec());
+        assert!(quad.take_prepared().is_none(), "nothing prepared unasked");
+        let quad = quad.prepared();
+        let clone = quad.clone();
+        // Other triangles of the same vertices are another mesh, with nothing prepared.
+        let half = quad.clone().with_indices(vec![0, 1, 2]);
+        assert!(half.take_prepared().is_none());
+        assert!(clone.take_prepared().is_some());
+        assert!(quad.take_prepared().is_none(), "the clones share it");
+        // Again if asked again; of nothing, nothing.
+        assert!(quad.prepared().take_prepared().is_some());
+        assert!(MeshData::new(vec![]).prepared().take_prepared().is_none());
+    }
 
     fn star() -> MeshData {
         let star: Vec<Vec2> = (0..10)

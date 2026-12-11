@@ -94,6 +94,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   alpha; the depth stays, as glass's does. Two draws of the mesh in the place of one, in the same
   pass, and nothing for any other material. In the inspector as *Single Layer*, and saved.
 
+- **`MeshData::prepared`: a large mesh no longer holds the frame that brings it.** Whatever uploads a
+  `MeshData` packed its vertices, worked out its bounds and wrote the CPU's copy of its triangles on
+  the thread that draws, in one frame, even where the mesh itself had been made on another. Called at
+  the end of making one, `prepared()` does that there, with the welding, the closedness test and the
+  LOD of a mesh that stays; copying into buffers is what is left to the frame. A molecule's surface
+  of 810 000 vertices and a million triangles: that frame went from 206–317 ms to 40–67 (RTX 3050
+  laptop, busy). The mesh is the same either way: both go through one piece of code.
+
 ### Changed
 
 - `yilan` is a script through and through: its board, sun, camera and HUD are built by
