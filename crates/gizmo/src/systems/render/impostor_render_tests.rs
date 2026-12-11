@@ -92,6 +92,9 @@ struct Drawn {
     orthographic: bool,
     /// Whether the molecule casts its shadow.
     casts: bool,
+    /// The camera's near and far planes, where not its own: hugging the molecule, as a molecule
+    /// viewer's do.
+    depths: Option<(f32, f32)>,
 }
 
 /// The molecule over a floor in the sun, its balls one set of `meshes.0` and its sticks one of
@@ -145,11 +148,14 @@ fn scene(renderer: &Renderer, meshes: &(Mesh, Mesh), drawn: Drawn) -> (World, [E
         primary: true,
         ..Default::default()
     });
+    let mut seen = *world.query::<&Camera>().get(camera).unwrap();
     if drawn.orthographic {
-        let mut seen = *world.query::<&Camera>().get(camera).unwrap();
         seen.projection = ProjectionMode::Orthographic { height: 7.0 };
-        world.add_component(camera, seen);
     }
+    if let Some((near, far)) = drawn.depths {
+        (seen.near, seen.far) = (near, far);
+    }
+    world.add_component(camera, seen);
     (world, sets)
 }
 
@@ -166,10 +172,12 @@ fn meshes(renderer: &Renderer, (stacks, slices, segments): (u32, u32, u32)) -> (
 
 /// **An impostor draws what a fine mesh of its shape does.** A small molecule — sticks into balls, a
 /// ball near the eye and off to the side, one longer one way, a stick slanted by a shear — over a floor
-/// it shadows, through a perspective camera and an orthographic one: as meshes of 24 576 and 1024
-/// triangles, and as impostors of the same meshes, the same picture to within the meshes' facets — 12
-/// and 19 pixels of 16 384 off by more than 3 of 255 when this was written, at the edges. Its shadow is
-/// still its mesh's; and the frame counts two triangles a copy.
+/// it shadows, through a perspective camera and an orthographic one, with the camera's own near and far
+/// planes and with planes that hug the molecule as a molecule viewer's do: as meshes of 24 576 and 1024
+/// triangles, and as impostors of the same meshes, the same picture to within the meshes' facets — 10 to
+/// 28 pixels of 16 384 off by more than 3 of 255 when this was written, at the edges (where a near plane
+/// more than half as far as the far one pushed the quads past the far plane, 2150). Its shadow is still
+/// its mesh's; and the frame counts two triangles a copy.
 #[test]
 fn an_impostor_draws_what_a_fine_mesh_does() {
     let _gpu = crate::test_gpu::gpu_lock();
@@ -178,13 +186,18 @@ fn an_impostor_draws_what_a_fine_mesh_does() {
     };
     let fine = meshes(&renderer, (96, 128, 256));
     let impostors = renderer.deferred.is_some();
-    for orthographic in [false, true] {
+    // The camera's own planes; planes that cut the ball near the eye in two; and planes that hug the
+    // molecule, the near one more than half as far as the far one.
+    let depths = [None, Some((2.6, 8.0)), Some((4.2, 8.0))];
+    for (orthographic, depths) in depths.into_iter().flat_map(|d| [(false, d), (true, d)]) {
         let view = ["perspective", "orthographic"][usize::from(orthographic)];
+        let view = format!("{view}, {depths:?}");
         let mut draw = |impostors, casts| {
             let drawn = Drawn {
                 impostors,
                 orthographic,
                 casts,
+                depths,
             };
             let (mut world, _) = scene(&renderer, &fine, drawn);
             let picture = picture(&mut renderer, &mut world);
@@ -267,6 +280,7 @@ fn what_cannot_be_an_impostor_is_drawn_as_its_mesh() {
                 impostors,
                 orthographic: false,
                 casts: true,
+                depths: None,
             };
             let (mut world, sets) = scene(&renderer, &coarse, drawn);
             for e in sets {
