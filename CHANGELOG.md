@@ -50,6 +50,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`GpuFrames::on_any_adapter`: frames with no window, on a software adapter too** (2026-12-11).
+  `GpuFrames::new` refuses one, since what it times is nothing a player sees; but a picture is as
+  good drawn by the processor, and a cluster's node or a CI runner has nothing else. Same frames,
+  no check.
+- **A machine with OpenGL alone is told it has no graphics driver to draw with** (2026-12-11). The
+  renderer took its adapter there, and then panicked in the first pipeline: the desktop path's
+  shaders cannot be made for OpenGL. `WGPU_BACKEND` is read without a window too, and still picks
+  whichever is asked for.
+
 - **`App::with_app_id`: the name a Linux desktop knows the program by** (2026-12-11). Wayland takes
   no icon from a window — it looks for the `.desktop` file named as the window's `app_id`, and the
   engine set none, so every program's window had the desktop's stand-in icon and was not grouped

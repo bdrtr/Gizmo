@@ -1286,6 +1286,7 @@ pub enum GpuFramesError {
     /// No GPU adapter at all.
     NoAdapter,
     /// Only a software one (llvmpipe, WARP): what it measures is not what a player's GPU does.
+    /// [`GpuFrames::on_any_adapter`] draws on it.
     SoftwareAdapter,
 }
 
@@ -1374,6 +1375,21 @@ impl GpuFrames {
         }
         if pollster::block_on(Renderer::headless_adapter_is_software()) {
             return Err(GpuFramesError::SoftwareAdapter);
+        }
+        Self::on_any_adapter(width, height, setup)
+    }
+
+    /// The same, drawn by whatever adapter there is, a software one (lavapipe, WARP) too: for
+    /// frames that are looked at, not timed — a picture made on a server or a cluster's node with
+    /// no GPU. The picture is the GPU's but for rounding; a frame takes a good part of a second
+    /// instead of milliseconds.
+    pub fn on_any_adapter(
+        width: u32,
+        height: u32,
+        setup: impl FnOnce(&mut SceneBuilder, &mut SimpleSceneState),
+    ) -> Result<Self, GpuFramesError> {
+        if !pollster::block_on(Renderer::headless_adapter_available()) {
+            return Err(GpuFramesError::NoAdapter);
         }
         let mut renderer = pollster::block_on(Renderer::new_headless(width, height, None));
         let mut world = World::new();

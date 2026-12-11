@@ -157,10 +157,10 @@ impl Renderer {
 
         #[cfg(target_arch = "wasm32")]
         let backends = wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL;
-        // (`WGPU_BACKEND=vulkan|dx12|metal|gl`, wgpu's own variable, picks one: under Wine, whose shader
-        // compiler lacks Shader Model 5.1 resource arrays, DX12 cannot build the renderer and Vulkan can)
+        // (`WGPU_BACKEND=vulkan` under Wine, whose shader compiler lacks Shader Model 5.1 resource arrays:
+        // DX12 cannot build the renderer there and Vulkan can)
         #[cfg(not(target_arch = "wasm32"))]
-        let backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::all());
+        let backends = native_backends();
 
         log::info!("[Renderer] Window size: {}x{}", size.width, size.height);
         log::info!("[Renderer] Backends: {:?}", backends);
@@ -258,7 +258,7 @@ impl Renderer {
                             backends
                         );
                         panic!(
-                            "GPU adapter bulunamadı! Backends: {:?}, Window size: {}x{}",
+                            "no graphics driver to draw with: none of {:?} has an adapter (window {}x{})",
                             backends, size.width, size.height
                         );
                     }
@@ -429,7 +429,7 @@ impl Renderer {
     /// no GPU (e.g. CI runners) instead of aborting the whole test binary.
     pub async fn headless_adapter_available() -> bool {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::all(),
+            backends: native_backends(),
             flags: wgpu::InstanceFlags::default(),
             memory_budget_thresholds: Default::default(),
             backend_options: Default::default(),
@@ -462,7 +462,7 @@ impl Renderer {
     /// seconds, so the split keeps the coverage that matters and drops the part that cannot finish.
     pub async fn headless_adapter_is_software() -> bool {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::all(),
+            backends: native_backends(),
             flags: wgpu::InstanceFlags::default(),
             memory_budget_thresholds: Default::default(),
             backend_options: Default::default(),
@@ -502,7 +502,7 @@ impl Renderer {
     /// sharing the device is.
     pub async fn headless_device() -> (wgpu::Device, wgpu::Queue) {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::all(),
+            backends: native_backends(),
             flags: wgpu::InstanceFlags::default(),
             memory_budget_thresholds: Default::default(),
             backend_options: Default::default(),
@@ -905,6 +905,20 @@ fn screen_effects(
             size.height,
         )),
     )
+}
+
+/// The graphics APIs a native renderer looks for an adapter in, with a window or without: those its
+/// shaders can be made for. The full path's cannot be made for OpenGL (they read depth textures texel by
+/// texel, which its shading language has no word for), so a machine with that alone has no adapter,
+/// and is told so, instead of failing in the first pipeline. `WGPU_BACKEND=vulkan|dx12|metal|gl`, wgpu's
+/// own variable, picks one whatever this says.
+fn native_backends() -> wgpu::Backends {
+    let ours = if cfg!(gizmo_forward_only) {
+        wgpu::Backends::all()
+    } else {
+        wgpu::Backends::PRIMARY
+    };
+    wgpu::Backends::from_env().unwrap_or(ours)
 }
 
 /// The features every native renderer device is asked for: line polygons (the debug wireframe), the
