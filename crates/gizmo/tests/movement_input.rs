@@ -66,6 +66,11 @@ const EXCEPTIONS: &[(&str, &str)] = &[
          from anything that reads movement.",
     ),
     (
+        "crates/gizmo-app/src/windowed/keys.rs",
+        "the same layer's keys by letter: the alphabet's key codes, which it PRODUCES from what a key \
+         writes (`App::with_keys_by_letter`). W is in it as Q is.",
+    ),
+    (
         "demo/src/bin/keyboard_input.rs",
         "the key is the SUBJECT, not a direction: this demo watches one key (A) to show the \
          three edges apart — pressed, just-pressed, just-released — and nothing in it moves. \
