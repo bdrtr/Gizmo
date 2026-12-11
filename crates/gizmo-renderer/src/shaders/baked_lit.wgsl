@@ -11,6 +11,9 @@
 // its own. On the web schema that group does not exist (the 4-bind-group limit), and there the
 // shadow term is 1.0 — the same reduction the rest of the web pipeline already makes.
 #import gizmo::common::{SceneUniforms, apply_fog, instance_keeps, BAKED_SUN_SHARE, fog_exempt}
+#ifdef COMPACT
+#import gizmo::compact::{CompactInstance, compact_color, compact_model}
+#endif
 #import gizmo::fog::height_fog
 #import gizmo::surface::{clip_height, clipped_away, rain_on, rain_ripples, ripple_footprint, water_normal, wet_darkening, wet_roughness, WATER_F0}
 #import gizmo::common::{compute_direct_lighting, dielectric_f0}
@@ -136,6 +139,27 @@ struct InstanceRaw {
 
 @group(#{INSTANCE_GROUP}) @binding(0)
 var<storage, read> instances: array<InstanceRaw>;
+#ifdef COMPACT
+@group(#{INSTANCE_GROUP}) @binding(1)
+var<storage, read> compact: array<CompactInstance>;
+// What `index` draws: the view's instance, or a set's; of a compact set's copies, what they share with the
+// copy's own place and colour (`gizmo::compact`).
+fn instance_at(index: u32) -> InstanceRaw {
+    if (arrayLength(&compact) < 2u) {
+        return instances[index];
+    }
+    var inst = instances[0];
+    let one = compact[index];
+    let model = mat4x4<f32>(inst.model_matrix_0, inst.model_matrix_1, inst.model_matrix_2, inst.model_matrix_3)
+        * compact_model(one);
+    inst.model_matrix_0 = model[0];
+    inst.model_matrix_1 = model[1];
+    inst.model_matrix_2 = model[2];
+    inst.model_matrix_3 = model[3];
+    inst.albedo_color = vec4<f32>(inst.albedo_color.rgb * compact_color(one), inst.albedo_color.a);
+    return inst;
+}
+#endif
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -199,7 +223,11 @@ struct VertexOutput {
 
 @vertex
 fn vs_main(input: VertexInput, @builtin(instance_index) i: u32) -> VertexOutput {
+#ifdef COMPACT
+    let inst = instance_at(i);
+#else
     let inst = instances[i];
+#endif
     let model = mat4x4<f32>(
         inst.model_matrix_0,
         inst.model_matrix_1,

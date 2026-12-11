@@ -8,6 +8,9 @@
 // Every shadow pipeline has the same groups, so a pass binds the same ones whichever it draws with:
 // 0 this pass's light, 1 the material (read only with `CUT_OUT`), 2 the skeleton, 3 the instances.
 
+#ifdef COMPACT
+#import gizmo::compact::{CompactInstance, compact_color, compact_model}
+#endif
 #ifdef CUT_OUT
 #import gizmo::common::{instance_keeps}
 #import gizmo::surface::{Surface, tangent_frame, clip_height, clipped_away}
@@ -67,6 +70,26 @@ struct InstanceData {
     skin: vec4<f32>,
 };
 @group(3) @binding(0) var<storage, read> instances: array<InstanceData>;
+#ifdef COMPACT
+@group(3) @binding(1) var<storage, read> compact: array<CompactInstance>;
+// What `index` draws: the view's instance, or a set's; of a compact set's copies, what they share with the
+// copy's own place and colour (`gizmo::compact`).
+fn instance_at(index: u32) -> InstanceData {
+    if (arrayLength(&compact) < 2u) {
+        return instances[index];
+    }
+    var inst = instances[0];
+    let one = compact[index];
+    let model = mat4x4<f32>(inst.model_matrix_0, inst.model_matrix_1, inst.model_matrix_2, inst.model_matrix_3)
+        * compact_model(one);
+    inst.model_matrix_0 = model[0];
+    inst.model_matrix_1 = model[1];
+    inst.model_matrix_2 = model[2];
+    inst.model_matrix_3 = model[3];
+    inst.albedo_color = vec4<f32>(inst.albedo_color.rgb * compact_color(one), inst.albedo_color.a);
+    return inst;
+}
+#endif
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -112,7 +135,11 @@ fn inverse_transpose_3x3(m: mat3x3<f32>) -> mat3x3<f32> {
 
 @vertex
 fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> VertexOutput {
+#ifdef COMPACT
+    let inst = instance_at(instance_idx);
+#else
     let inst = instances[instance_idx];
+#endif
     let model = mat4x4<f32>(inst.model_matrix_0, inst.model_matrix_1, inst.model_matrix_2, inst.model_matrix_3);
 
     var skin_mat = mat4x4<f32>(

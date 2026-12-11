@@ -415,6 +415,38 @@ fn every_instance_declaration_matches_the_bytes_rust_uploads() {
     );
 }
 
+/// A compact set's copies are uploaded as they are kept: where `compact.wgsl` reads each part is
+/// where `CompactInstance` has it.
+#[test]
+fn a_compact_copy_is_read_where_rust_has_it() {
+    use crate::components::CompactInstance;
+    let src = include_str!("shaders/compact.wgsl");
+    let declared = struct_members("compact.wgsl", src, "CompactInstance");
+    let (_, fields, span) = declared.first().expect("compact.wgsl declares it");
+    assert_eq!(*span as usize, std::mem::size_of::<CompactInstance>());
+    let copy = CompactInstance::new(
+        gizmo_math::Vec3::new(1.0, 2.0, 4.0),
+        gizmo_math::Quat::from_xyzw(1.0, 0.0, 0.0, 0.0),
+        gizmo_math::Vec3::new(5.0, 6.0, 7.0),
+    )
+    .with_color(gizmo_math::Vec3::new(8.0, 16.0, 32.0));
+    let words: &[u32] = bytemuck::cast_slice(std::slice::from_ref(&copy));
+    let at = |name: &str| {
+        let offset = fields.iter().find(|(n, _)| n == name);
+        words[offset.unwrap_or_else(|| panic!("no `{name}`")).1 as usize / 4]
+    };
+    let halves = |low: f32, high: f32| {
+        let bits = |of: f32| u32::from(half::f16::from_f32(of).to_bits());
+        bits(low) | bits(high) << 16
+    };
+    let axis = ["translation_x", "translation_y", "translation_z"].map(|n| f32::from_bits(at(n)));
+    assert_eq!(axis, [5.0, 6.0, 7.0]);
+    assert_eq!((at("rotation_xy"), at("rotation_zw")), (0x7FFF, 0));
+    assert_eq!(at("scale_xy"), halves(1.0, 2.0));
+    assert_eq!(at("scale_z_red"), halves(4.0, 8.0));
+    assert_eq!(at("green_blue"), halves(16.0, 32.0));
+}
+
 /// The light array's element, same rule. It is the field the prefix copies most often carry
 /// without reading, and a wrong element size there moves everything after it.
 #[test]

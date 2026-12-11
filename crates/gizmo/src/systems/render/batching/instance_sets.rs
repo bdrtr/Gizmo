@@ -16,6 +16,7 @@
 //! (`PassPlan::bind_set`).
 
 use super::*;
+use crate::math::Aabb;
 use crate::renderer::components::{MeshInstance, MeshInstances};
 use crate::renderer::gpu_types::InstanceRaw;
 use gizmo_physics_core::components::GlobalTransform;
@@ -30,7 +31,7 @@ struct Uploaded {
     group: std::sync::Arc<wgpu::BindGroup>,
     count: u32,
     /// The box around every instance, in the world: what the set is culled by.
-    aabb: crate::math::Aabb,
+    aabb: Aabb,
     /// Its instances' runs for the shadow maps, numbered in its own buffer: none while nothing drew
     /// one of it, and its instances are in their own order.
     chunks: Option<Vec<ShadowChunk>>,
@@ -82,13 +83,14 @@ impl SetStore {
     }
 
     /// `entity`'s set as it is uploaded, uploading it if it is not; or if it is `cast`, drawn into a
-    /// shadow map, and has no runs for one.
+    /// shadow map, and has no runs for one. `base`: the entity's own instance, and whether its shaders
+    /// read a compact set's copies.
     fn get_or_upload(
         &mut self,
         renderer: &Renderer,
         entity: Entity,
         of: (&Mesh, &GlobalTransform, &Material, &MeshInstances),
-        base: &InstanceRaw,
+        base: (&InstanceRaw, bool),
         cast: bool,
     ) -> &mut Uploaded {
         let collection = self.collection;
@@ -121,77 +123,139 @@ impl SetStore {
     }
 }
 
-/// `make` of each of `0..count`, in order, shared among the threads where there are some: a set of a
-/// few thousand copies is worked out by one.
-fn each<T: Send>(count: usize, make: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
+/// How many copies a thread takes at a time.
+const SOME: usize = 4096;
+
+/// `make` of each of `0..count`, in order, shared among the threads where there are some, each taking a
+/// `few` or more: a set of a few thousand copies is worked out by one.
+fn each<T: Send>(count: usize, few: usize, make: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         use rayon::prelude::*;
-        let each = (0..count).into_par_iter().with_min_len(4096);
+        let each = (0..count).into_par_iter().with_min_len(few);
         each.map(make).collect()
     }
     #[cfg(target_arch = "wasm32")]
-    (0..count).map(make).collect()
+    {
+        let _ = few;
+        (0..count).map(make).collect()
+    }
+}
+
+/// Whether the shaders that draw what is `routed` so read a compact set's copies (`gizmo::compact`);
+/// for the others they are written out in full.
+fn reads_compact(routed: &crate::renderer::routing::Routing) -> bool {
+    let is_engines = routed.custom.is_none() && !routed.is_water && !routed.is_grid;
+    crate::renderer::pipeline::READS_COMPACT && is_engines
+}
+
+/// The order copies are written in for the shadow maps, and the runs of it they draw.
+type Runs = (Vec<u32>, Vec<ShadowChunk>);
+
+/// The box around all of `count` copies, each in what `bounds` makes its own; and if they are `cast`,
+/// their runs for the shadow maps.
+fn around(
+    count: usize,
+    bounds: impl Fn(usize) -> Aabb + Sync + Send,
+    cast: bool,
+) -> (Aabb, Option<Runs>) {
+    let all = |all: Aabb, one: &Aabb| all.merge(*one);
+    if cast {
+        let bounds = each(count, SOME, bounds);
+        let order = spatial_order(&bounds);
+        let ordered: Vec<Aabb> = order.iter().map(|&i| bounds[i as usize]).collect();
+        let mut chunks = Vec::new();
+        chunk(&ordered, 0, &mut chunks);
+        let around = bounds.iter().fold(Aabb::empty(), all);
+        return (around, Some((order, chunks)));
+    }
+    // (a few thousand at a time, so that no list of them is kept)
+    let some = |part: usize| {
+        let copies = part * SOME..((part + 1) * SOME).min(count);
+        copies.fold(Aabb::empty(), |all, i| all.merge(bounds(i)))
+    };
+    let parts = each(count.div_ceil(SOME), 1, some);
+    (parts.iter().fold(Aabb::empty(), all), None)
 }
 
 /// Works out `entity`'s instances — each the entity's own (`base`, its material's values) at its
 /// place and in its colour — and writes them to a buffer of their own; if the set is `cast`, in runs
-/// for the shadow maps.
+/// for the shadow maps. A compact set's copies are written as they are, and beside them the one
+/// instance that is the entity's own.
 fn upload(
     renderer: &Renderer,
     entity: Entity,
     (mesh, trans, mat, set): (&Mesh, &GlobalTransform, &Material, &MeshInstances),
-    base: &InstanceRaw,
+    (base, compact): (&InstanceRaw, bool),
     cast: bool,
 ) -> Uploaded {
     // As `kept::prepare` places a mesh: the entity's matrix, then the mesh's centre offset.
     let centre = Mat4::from_translation(mesh.center_offset);
-    let copies = set.instances();
-    let model = |copy: &MeshInstance| trans.matrix * copy.transform * centre;
-
-    let bounds = each(copies.len(), |i| mesh.bounds.transform(&model(&copies[i])));
-    let aabb = bounds
-        .iter()
-        .fold(crate::math::Aabb::empty(), |all, b| all.merge(*b));
-    let order = cast.then(|| spatial_order(&bounds));
-    let chunks = order.as_ref().map(|order| {
-        let bounds: Vec<_> = order.iter().map(|&i| bounds[i as usize]).collect();
-        let mut chunks = Vec::new();
-        chunk(&bounds, 0, &mut chunks);
-        chunks
-    });
-
-    let instances = each(copies.len(), |slot| {
-        let copy = &copies[order.as_ref().map_or(slot, |order| order[slot] as usize)];
-        InstanceRaw {
-            model: model(copy).to_cols_array_2d(),
-            albedo_color: (mat.albedo * copy.color).to_array(),
-            ..*base
+    let model = |transform: Mat4| trans.matrix * transform * centre;
+    let written = |contents: &[u8]| {
+        let label = Some("mesh_instances");
+        let usage = wgpu::BufferUsages::STORAGE;
+        renderer
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label,
+                contents,
+                usage,
+            })
+    };
+    let group = |instances: &[InstanceRaw], copies: Option<&wgpu::Buffer>| {
+        let instances = written(bytemuck::cast_slice(instances));
+        let scene = &renderer.scene;
+        scene.instance_group(&renderer.device, &instances, copies, "mesh_instances_group")
+    };
+    let (group, aabb, runs) = match set.compact_instances().filter(|_| compact) {
+        Some(copies) => {
+            let bounds = |i: usize| mesh.bounds.transform(&model(copies[i].transform()));
+            let (aabb, runs) = around(copies.len(), bounds, cast);
+            let order = runs.as_ref().map(|(order, _)| order);
+            let is_centred = mesh.center_offset == Vec3::ZERO;
+            let buffer = if is_centred && order.is_none() && copies.len() > 1 {
+                written(bytemuck::cast_slice(copies))
+            } else {
+                let mut all = each(copies.len(), SOME, |slot| {
+                    let copy = copies[order.map_or(slot, |order| order[slot] as usize)];
+                    match is_centred {
+                        true => copy,
+                        false => copy.at(copy.transform().transform_point3(mesh.center_offset)),
+                    }
+                });
+                // One that is not drawn: where there are two, the shaders know them for a set's.
+                all.push(bytemuck::Zeroable::zeroed());
+                written(bytemuck::cast_slice(&all))
+            };
+            let own = InstanceRaw {
+                model: trans.matrix.to_cols_array_2d(),
+                ..*base
+            };
+            (group(&[own], Some(&buffer)), aabb, runs)
         }
-    });
-    let buffer = renderer
-        .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("mesh_instances"),
-            contents: bytemuck::cast_slice(&instances),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
-    let group = renderer
-        .device
-        .create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("mesh_instances_group"),
-            layout: &renderer.scene.instance_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buffer.as_entire_binding(),
-            }],
-        });
+        None => {
+            let copies = set.instances();
+            let bounds = |i: usize| mesh.bounds.transform(&model(copies[i].transform));
+            let (aabb, runs) = around(copies.len(), bounds, cast);
+            let order = runs.as_ref().map(|(order, _)| order);
+            let instances = each(copies.len(), SOME, |slot| {
+                let copy: &MeshInstance = &copies[order.map_or(slot, |order| order[slot] as usize)];
+                InstanceRaw {
+                    model: model(copy.transform).to_cols_array_2d(),
+                    albedo_color: (mat.albedo * copy.color).to_array(),
+                    ..*base
+                }
+            });
+            (group(&instances, None), aabb, runs)
+        }
+    };
     Uploaded {
         entity,
         group: std::sync::Arc::new(group),
-        count: copies.len() as u32,
+        count: set.len() as u32,
         aabb,
-        chunks,
+        chunks: runs.map(|(_, chunks)| chunks),
         found: 0,
     }
 }
@@ -235,9 +299,8 @@ impl Walk<'_> {
             }
             let cast = shadows_drawn && mesh_renderer.shadows.casts();
             let of = (mesh, trans, mat, set);
-            let uploaded = cache
-                .sets
-                .get_or_upload(renderer, e, of, &prepared.instance, cast);
+            let base = (&prepared.instance, reads_compact(&routing));
+            let uploaded = cache.sets.get_or_upload(renderer, e, of, base, cast);
             let (group, count) = (uploaded.group.clone(), uploaded.count);
             let chunks = uploaded.chunks.clone().filter(|_| cast).unwrap_or_default();
             // Seen as one thing, the box around all of its instances.

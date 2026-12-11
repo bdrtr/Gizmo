@@ -188,8 +188,12 @@ pub struct SceneState {
     /// One identity matrix: the baked poses (binding 1) of a skeleton posed live, which never reads
     /// them.
     pub no_baked_poses: Arc<wgpu::Buffer>,
-    /// Layout of the instance storage buffer's group.
+    /// Layout of the instances' group: the instance storage buffer, and a compact set's copies. Made
+    /// with [`instance_group`](Self::instance_group).
     pub instance_bind_group_layout: wgpu::BindGroupLayout,
+    /// One copy of no size: what is bound as a compact set's copies for every draw that is not of one.
+    /// One, where a set binds two or more, is how the shaders tell.
+    pub no_compact_instances: wgpu::Buffer,
     /// The per-frame [`InstanceRaw`](crate::gpu_types::InstanceRaw) buffer, grown as needed by
     /// [`ensure_instance_capacity`](Self::ensure_instance_capacity).
     pub instance_buffer: wgpu::Buffer,
@@ -368,6 +372,7 @@ impl SceneView {
         let (instance_buffer, instance_bind_group) = instance_store(
             device,
             &scene.instance_bind_group_layout,
+            &scene.no_compact_instances,
             instance_capacity,
             label,
         );
@@ -1174,7 +1179,7 @@ impl SceneState {
     /// at least `needed` instances, rebuilding its bind group, and returns whether it reallocated.
     /// A caller holding the old bind group must re-read it when this returns `true`.
     pub fn ensure_instance_capacity(&mut self, device: &wgpu::Device, needed: usize) -> bool {
-        let layout = &self.instance_bind_group_layout;
+        let (layout, none) = (&self.instance_bind_group_layout, &self.no_compact_instances);
         let (buffer, bind_group, capacity) = match self.active_view {
             None => (
                 &mut self.instance_buffer,
@@ -1201,9 +1206,26 @@ impl SceneState {
         } else {
             needed.max(*capacity + *capacity / 2).max(*capacity + 4096)
         };
-        (*buffer, *bind_group) = instance_store(device, layout, new_capacity, "instances (grown)");
+        let label = "instances (grown)";
+        (*buffer, *bind_group) = instance_store(device, layout, none, new_capacity, label);
         *capacity = new_capacity;
         true
+    }
+
+    /// The group a draw binds its instances with, for instances of the caller's own: `instances`, each an
+    /// [`InstanceRaw`](crate::gpu_types::InstanceRaw); or with `copies`, two
+    /// [`CompactInstance`](crate::components::CompactInstance)s or more, the one instance whose transform
+    /// and material they share: where the shaders read them ([`READS_COMPACT`]).
+    pub fn instance_group(
+        &self,
+        device: &wgpu::Device,
+        instances: &wgpu::Buffer,
+        copies: Option<&wgpu::Buffer>,
+        label: &str,
+    ) -> wgpu::BindGroup {
+        let layout = &self.instance_bind_group_layout;
+        let copies = copies.unwrap_or(&self.no_compact_instances);
+        instance_group(device, layout, instances, copies, label)
     }
 
     /// The instance buffer the active view's draws read — its own, or the frame's (selected as
@@ -1243,10 +1265,43 @@ impl SceneState {
     }
 }
 
-/// An instance buffer of `capacity` instances and its bind group.
+/// Whether the engine's shaders read a compact set's copies as they are kept
+/// ([`MeshInstances::compact`](crate::components::MeshInstances::compact)): on the desktop. The
+/// forward-only path's shaders are what they were without them, and a set is written out for it in full:
+/// the phones it is for have drivers that miscompile more than can be seen here, and have not been
+/// tried.
+pub const READS_COMPACT: bool = !cfg!(gizmo_forward_only);
+
+/// How many bindings the instances' group has: them, and where they are read a compact set's copies.
+const INSTANCE_BINDINGS: usize = 1 + READS_COMPACT as usize;
+
+/// The group of `instances`, and of a compact set's `copies` or what stands for none.
+fn instance_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    instances: &wgpu::Buffer,
+    copies: &wgpu::Buffer,
+    label: &str,
+) -> wgpu::BindGroup {
+    fn entry((binding, buffer): (u32, &wgpu::Buffer)) -> wgpu::BindGroupEntry<'_> {
+        wgpu::BindGroupEntry {
+            binding,
+            resource: buffer.as_entire_binding(),
+        }
+    }
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some(label),
+        layout,
+        entries: &[(0, instances), (1, copies)].map(entry)[..INSTANCE_BINDINGS],
+    })
+}
+
+/// An instance buffer of `capacity` instances and its bind group; `none` stands for a compact set's
+/// copies.
 fn instance_store(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
+    none: &wgpu::Buffer,
     capacity: usize,
     label: &str,
 ) -> (wgpu::Buffer, wgpu::BindGroup) {
@@ -1256,14 +1311,7 @@ fn instance_store(
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: buffer.as_entire_binding(),
-        }],
-        label: Some(label),
-    });
+    let bind_group = instance_group(device, layout, &buffer, none, label);
     (buffer, bind_group)
 }
 
@@ -1374,8 +1422,23 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
     let (dummy_skeleton_bind_group, identity_joints, no_baked_poses) =
         dummy_skeleton(device, &layouts.skeleton);
     let initial_capacity: usize = 8_192;
-    let (instance_buffer, instance_bind_group) =
-        instance_storage(device, &layouts.instance, initial_capacity);
+    let no_compact_instances = {
+        use wgpu::util::DeviceExt;
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("no compact instances"),
+            contents: bytemuck::bytes_of(
+                &<crate::components::CompactInstance as bytemuck::Zeroable>::zeroed(),
+            ),
+            usage: wgpu::BufferUsages::STORAGE,
+        })
+    };
+    let (instance_buffer, instance_bind_group) = instance_store(
+        device,
+        &layouts.instance,
+        &no_compact_instances,
+        initial_capacity,
+        "Instance Buffer",
+    );
 
     let wire_color_layout = layouts::wire_color_layout(device);
     let indirect = crate::irradiance::IrradianceState::layout(device);
@@ -1460,6 +1523,7 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         identity_joints,
         no_baked_poses,
         instance_bind_group_layout: layouts.instance,
+        no_compact_instances,
         instance_buffer,
         instance_bind_group,
         instance_capacity: initial_capacity,
@@ -1618,29 +1682,6 @@ fn dummy_skeleton(
         ],
     }));
     (group, Arc::new(buffer), Arc::new(baked))
-}
-
-/// The instance buffer, room for `capacity` instances, and its group.
-fn instance_storage(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    capacity: usize,
-) -> (wgpu::Buffer, wgpu::BindGroup) {
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("Instance Buffer"),
-        size: (capacity * std::mem::size_of::<crate::InstanceRaw>()) as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("instance_bind_group"),
-        layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: buffer.as_entire_binding(),
-        }],
-    });
-    (buffer, group)
 }
 
 /// The lit shaders' shadow group: the cascades, the comparison sampler, the local shadow array and

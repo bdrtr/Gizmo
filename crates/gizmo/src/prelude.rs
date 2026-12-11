@@ -80,9 +80,9 @@ pub use crate::renderer::asset::AssetManager;
 // A label typed out a character at a time.
 #[cfg(feature = "render")]
 pub use crate::renderer::components::{
-    BlendMode, Camera, CameraShake, DirectionalLight, LightRole, Material, MaterialDesc, Mesh,
-    MeshData, MeshInstance, MeshInstances, MeshRenderer, Occluder, PlanarReflection, PointLight,
-    RectLight, SpotLight,
+    BlendMode, Camera, CameraShake, CompactInstance, DirectionalLight, LightRole, Material,
+    MaterialDesc, Mesh, MeshData, MeshInstance, MeshInstances, MeshRenderer, Occluder,
+    PlanarReflection, PointLight, RectLight, SpotLight,
 };
 #[cfg(feature = "render")]
 pub use crate::renderer::RenderContext;

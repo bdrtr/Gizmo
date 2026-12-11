@@ -21,6 +21,9 @@
 #endif
 #endif
 #import gizmo::common::{SceneUniforms, compute_direct_lighting, scene_environment, apply_fog}
+#ifdef COMPACT
+#import gizmo::compact::{CompactInstance, compact_color, compact_model}
+#endif
 #import gizmo::fog::height_fog
 // The local lights, in tiers on the forward-only path as the material is (`LightShape`): their loop only
 // while a scene has one, a sized source's and a rectangle's lighting only while it has one of those. Not
@@ -260,6 +263,27 @@ struct InstanceData {
 
 @group(#{INSTANCE_GROUP}) @binding(0)
 var<storage, read> instances: array<InstanceData>;
+#ifdef COMPACT
+@group(#{INSTANCE_GROUP}) @binding(1)
+var<storage, read> compact: array<CompactInstance>;
+// What `index` draws: the view's instance, or a set's; of a compact set's copies, what they share with the
+// copy's own place and colour (`gizmo::compact`).
+fn instance_at(index: u32) -> InstanceData {
+    if (arrayLength(&compact) < 2u) {
+        return instances[index];
+    }
+    var inst = instances[0];
+    let one = compact[index];
+    let model = mat4x4<f32>(inst.model_matrix_0, inst.model_matrix_1, inst.model_matrix_2, inst.model_matrix_3)
+        * compact_model(one);
+    inst.model_matrix_0 = model[0];
+    inst.model_matrix_1 = model[1];
+    inst.model_matrix_2 = model[2];
+    inst.model_matrix_3 = model[3];
+    inst.albedo_color = vec4<f32>(inst.albedo_color.rgb * compact_color(one), inst.albedo_color.a);
+    return inst;
+}
+#endif
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -336,7 +360,11 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     out.tex_coords = vec4<f32>(surface_uv(input.tex_coords), input.lightmap_uv);
 #endif
     
+#ifdef COMPACT
+    let inst = instance_at(instance_idx);
+#else
     let inst = instances[instance_idx];
+#endif
     let model = mat4x4<f32>(
         inst.model_matrix_0,
         inst.model_matrix_1,

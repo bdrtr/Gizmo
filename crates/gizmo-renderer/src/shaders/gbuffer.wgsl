@@ -9,6 +9,9 @@
 // The scene block is the one `common.wgsl` declares, all of it: a partial copy here stopped at
 // `num_lights`, and the scene's rain (`wetness`) lies past it.
 #import gizmo::common::{SceneUniforms, instance_keeps, dielectric_f0, BAKED_SURFACE, fog_exempt}
+#ifdef COMPACT
+#import gizmo::compact::{CompactInstance, compact_color, compact_model}
+#endif
 #ifdef RAIN_MAP
 #import gizmo::common::{rain_exposure}
 #endif
@@ -139,6 +142,26 @@ fn skin_joint(skin: vec4<f32>, joint: u32) -> mat4x4<f32> {
     return a * (1.0 - skin.z) + b * skin.z;
 }
 @group(4) @binding(0) var<storage, read> instances: array<InstanceData>;
+#ifdef COMPACT
+@group(4) @binding(1) var<storage, read> compact: array<CompactInstance>;
+// What `index` draws: the view's instance, or a set's; of a compact set's copies, what they share with the
+// copy's own place and colour (`gizmo::compact`).
+fn instance_at(index: u32) -> InstanceData {
+    if (arrayLength(&compact) < 2u) {
+        return instances[index];
+    }
+    var inst = instances[0];
+    let one = compact[index];
+    let model = mat4x4<f32>(inst.model_matrix_0, inst.model_matrix_1, inst.model_matrix_2, inst.model_matrix_3)
+        * compact_model(one);
+    inst.model_matrix_0 = model[0];
+    inst.model_matrix_1 = model[1];
+    inst.model_matrix_2 = model[2];
+    inst.model_matrix_3 = model[3];
+    inst.albedo_color = vec4<f32>(inst.albedo_color.rgb * compact_color(one), inst.albedo_color.a);
+    return inst;
+}
+#endif
 
 // Motion (`crate::motion`): this and last frame's UNJITTERED view-projections, and the model each
 // instance was drawn with last frame, in instance order. The velocity target is the difference
@@ -167,7 +190,11 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     out.tex_coords = vec4<f32>(surface_uv(input.tex_coords), input.lightmap_uv);
 #endif
 
+#ifdef COMPACT
+    let inst  = instance_at(instance_idx);
+#else
     let inst  = instances[instance_idx];
+#endif
     let model = mat4x4<f32>(
         inst.model_matrix_0, inst.model_matrix_1,
         inst.model_matrix_2, inst.model_matrix_3,

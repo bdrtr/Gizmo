@@ -48,13 +48,14 @@ pub(crate) fn build_layouts(device: &wgpu::Device) -> Layouts {
                 buffer_entry(1, Stages::VERTEX, BufferType::Storage { read_only: true }),
             ],
         ),
+        // Binding 1, where the shaders read it: a compact set's copies (`MeshInstances::compact`); every
+        // other draw binds one that is not read there (`SceneState::instance_group`).
         instance: layout(
             "instance_bind_group_layout",
-            &[buffer_entry(
-                0,
-                Stages::VERTEX,
-                BufferType::Storage { read_only: true },
-            )],
+            &[0, 1].map(|binding| {
+                let instances = BufferType::Storage { read_only: true };
+                buffer_entry(binding, Stages::VERTEX, instances)
+            })[..super::INSTANCE_BINDINGS],
         ),
     }
 }

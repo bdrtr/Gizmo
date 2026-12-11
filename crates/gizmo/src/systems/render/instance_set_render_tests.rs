@@ -9,7 +9,7 @@ use crate::math::{Mat4, Quat, Vec3, Vec4};
 use crate::physics::components::{GlobalTransform, Transform};
 use crate::renderer::asset::AssetManager;
 use crate::renderer::components::{
-    Material, Mesh, MeshInstance, MeshInstances, MeshRenderer, RenderStats,
+    CompactInstance, Material, Mesh, MeshInstance, MeshInstances, MeshRenderer, RenderStats,
 };
 use crate::renderer::Renderer;
 use gizmo_core::Entity;
@@ -286,6 +286,76 @@ fn a_set_draws_what_its_copies_would_as_entities_in_one_draw() {
     );
     assert_eq!(entity_stats.instances, 10);
     assert_eq!(set_stats.triangles, entity_stats.triangles);
+}
+
+/// **A compact set draws what the full one does**: in every kind of material the engine has a shader
+/// for that draws a set — lit, seen through, unlit, baked-lit, and a water, whose shader does not read
+/// compact copies and is given full ones — nine copies longer one way than the others, and one alone,
+/// of a mesh off its middle, under an entity that is itself moved, turned and scaled.
+#[test]
+fn a_compact_set_draws_what_the_full_one_does() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let sticks: Vec<_> = copies()
+        .into_iter()
+        .map(|(_, rotation, offset, colour)| (Vec3::new(0.2, 0.7, 0.35), rotation, offset, colour))
+        .collect();
+    let compact: Vec<CompactInstance> = sticks
+        .iter()
+        .map(|&(scale, rotation, offset, colour)| {
+            CompactInstance::new(scale, rotation, offset).with_color(colour.truncate())
+        })
+        .collect();
+    type Made = fn(Material) -> Material;
+    let kinds: [(&str, Made); 5] = [
+        ("lit", |m| m.with_pbr(Vec4::ONE, 0.5, 0.0)),
+        ("seen through", |m| {
+            m.with_pbr(Vec4::new(1.0, 1.0, 1.0, 0.5), 0.5, 0.0)
+                .with_transparent(true)
+        }),
+        ("unlit", |m| m.with_unlit(Vec4::ONE)),
+        ("baked-lit", |m| m.with_baked_lit(Vec4::ONE)),
+        ("water", |m| m.with_water(Vec4::new(0.2, 0.5, 0.8, 0.9))),
+    ];
+    for (kind, made) in kinds {
+        for count in [9, 1] {
+            let mut draw = |set: Option<MeshInstances>| {
+                let (mut world, entity) = scene(&renderer, &sticks[..1], AT, As::Set);
+                let is_there = set.is_some();
+                world.add_component(entity, set.unwrap_or_default());
+                let mut mesh = world.query::<&Mesh>().get(entity).unwrap().clone();
+                mesh.center_offset = Vec3::new(0.4, -0.2, 0.1);
+                world.add_component(entity, mesh);
+                let material = world.query::<&Material>().get(entity).unwrap().clone();
+                world.add_component(entity, made(material));
+                let mut turned = Transform::new(AT + Vec3::new(0.2, 0.1, 0.0));
+                turned.rotation = Quat::from_rotation_z(0.4);
+                turned.scale = Vec3::new(1.1, 0.9, 1.0);
+                world.add_component(entity, turned);
+                let picture = picture(&mut renderer, &mut world);
+                let drawn = world.get_resource::<RenderStats>().unwrap().instances;
+                assert_eq!(
+                    drawn as usize,
+                    1 + if is_there { count } else { 0 },
+                    "{kind}"
+                );
+                picture
+            };
+            let full = draw(Some(set_of(&sticks[..count])));
+            let set = MeshInstances::compact(compact[..count].to_vec());
+            let kept = draw(Some(MeshInstances::new(set.instances().into_owned())));
+            let small = draw(Some(set));
+            // Where the shader puts them is where they are kept to be; and that is off by what 16-bit
+            // numbers are, a few pixels at the edges.
+            assert_same(&kept, &small, &format!("{count} {kind}"));
+            let (_, off) = compare(&full, &small);
+            assert!(off < 60, "{count} {kind}: {off} pixels are other ones");
+            let (_, shown) = compare(&draw(None), &small);
+            assert!(shown > 40 * count, "{count} {kind}: {shown} pixels");
+        }
+    }
 }
 
 /// **A set larger than WebGPU's default buffer is drawn.** Nine cubes and enough of no size that

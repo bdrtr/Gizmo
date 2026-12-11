@@ -50,6 +50,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`MeshInstances::compact`: a set of millions of copies in 32 bytes each** (2026-12-11). A
+  `CompactInstance` is scaled, turned and moved, and coloured, in 32 bytes where a `MeshInstance` has 80,
+  and is written to the graphics card as it is, where a full copy takes 176. Its place is kept as given,
+  its scale and colour are 16-bit floats and its rotation four 16-bit fractions: beside the full set, a
+  few pixels at the edges are others. Drawn by the engine's own lit, unlit, baked-lit and shadow shaders;
+  one with a game's shader, a water's or a grid's is written out in full, as before, and so is every one
+  on the forward-only path, whose shaders are unchanged. A virus of 2.4 million atoms as balls and
+  sticks: 3149 → 973 MB on the card.
+
 - **Lines round what is drawn (`Renderer::outline`, `gizmo_renderer::outline`)** (2026-12-11), as an
   illustrator inks a figure: where a surface ends more than `Outline::step` metres in front of what is
   behind it, `Outline::width` pixels wide and right beside the edge, so a thin thing keeps its width. What
@@ -132,6 +141,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`MeshInstances::instances` gives a `Cow`** (2026-12-11), not a slice: a compact set's copies are made
+  full ones for it. `compact_instances` gives those as they are kept. Where a `&[MeshInstance]` was
+  wanted, `&set.instances()` is one.
 - **A `MeshInstances` set that changes every frame costs less** (2026-12-11). Its instances were
   put in spatial order for the shadow maps whether or not a frame drew one; now only where something
   casts, and what is worked out of each copy is shared among the threads. A molecule of 95 000 atoms

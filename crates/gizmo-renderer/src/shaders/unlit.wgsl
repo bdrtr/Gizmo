@@ -2,6 +2,9 @@
 // skeleton/instance group indices come from #{SKELETON_GROUP}/#{INSTANCE_GROUP} (3/4 native,
 // 2/3 web) so the 4-bind-group WebGPU schema works without text surgery.
 #import gizmo::common::{SceneUniforms}
+#ifdef COMPACT
+#import gizmo::compact::{CompactInstance, compact_color, compact_model}
+#endif
 // `KEEPS`: this draw may discard, for a cut-out or a LOD crossfade. Apart, because a shader that can
 // discard costs a phone's depth optimisations whether or not it does.
 #ifdef KEEPS
@@ -74,6 +77,27 @@ struct InstanceRaw {
 
 @group(#{INSTANCE_GROUP}) @binding(0)
 var<storage, read> instances: array<InstanceRaw>;
+#ifdef COMPACT
+@group(#{INSTANCE_GROUP}) @binding(1)
+var<storage, read> compact: array<CompactInstance>;
+// What `index` draws: the view's instance, or a set's; of a compact set's copies, what they share with the
+// copy's own place and colour (`gizmo::compact`).
+fn instance_at(index: u32) -> InstanceRaw {
+    if (arrayLength(&compact) < 2u) {
+        return instances[index];
+    }
+    var inst = instances[0];
+    let one = compact[index];
+    let model = mat4x4<f32>(inst.model_matrix_0, inst.model_matrix_1, inst.model_matrix_2, inst.model_matrix_3)
+        * compact_model(one);
+    inst.model_matrix_0 = model[0];
+    inst.model_matrix_1 = model[1];
+    inst.model_matrix_2 = model[2];
+    inst.model_matrix_3 = model[3];
+    inst.albedo_color = vec4<f32>(inst.albedo_color.rgb * compact_color(one), inst.albedo_color.a);
+    return inst;
+}
+#endif
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -107,7 +131,11 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     out.color = input.color;
     out.tex_coords = input.tex_coords;
     
+#ifdef COMPACT
+    let inst = instance_at(instance_idx);
+#else
     let inst = instances[instance_idx];
+#endif
     let model = mat4x4<f32>(
         inst.model_matrix_0,
         inst.model_matrix_1,

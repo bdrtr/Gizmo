@@ -1,6 +1,8 @@
 //! [`MeshInstances`] — many copies of one mesh, drawn by one entity.
 
-use gizmo_math::{Mat4, Vec4};
+use gizmo_math::{Mat4, Quat, Vec3, Vec4};
+use half::f16;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// One copy in a [`MeshInstances`]: where it is, in its entity's space, and the colour its
@@ -30,6 +32,83 @@ impl MeshInstance {
     }
 }
 
+/// A [`MeshInstance`] in 32 bytes instead of 80, and 32 instead of 176 on the graphics card, for sets of
+/// millions of copies ([`MeshInstances::compact`]): a copy that is scaled, turned and moved, opaque as
+/// its material is.
+///
+/// Its place is kept as it is given. Its scale and its colour are 16-bit floats: to a two-thousandth of
+/// what they are, and from 0.00006 to 65504. Its rotation is right to a ten-thousandth of a degree or
+/// two.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct CompactInstance {
+    translation: [f32; 3],
+    /// A unit quaternion's parts, as fractions of `i16::MAX`.
+    rotation: [i16; 4],
+    /// 16-bit floats' bits, as the colour's.
+    scale: [u16; 3],
+    color: [u16; 3],
+}
+
+impl CompactInstance {
+    /// A copy `scale`d, turned by `rotation`, a unit quaternion, and moved by `translation`, in the
+    /// material's own colour.
+    pub fn new(scale: Vec3, rotation: Quat, translation: Vec3) -> Self {
+        let part = |part: f32| (part.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16;
+        Self {
+            translation: translation.to_array(),
+            rotation: rotation.to_array().map(part),
+            scale: scale.to_array().map(|s| f16::from_f32(s).to_bits()),
+            color: [f16::ONE.to_bits(); 3],
+        }
+    }
+
+    /// The same copy with its material's albedo multiplied by `color`.
+    #[must_use]
+    pub fn with_color(mut self, color: Vec3) -> Self {
+        self.color = color.to_array().map(|c| f16::from_f32(c).to_bits());
+        self
+    }
+
+    /// The same copy moved to `translation`.
+    #[must_use]
+    pub fn at(mut self, translation: Vec3) -> Self {
+        self.translation = translation.to_array();
+        self
+    }
+
+    /// How it is scaled along each axis, as it is kept.
+    pub fn scale(&self) -> Vec3 {
+        Vec3::from_array(self.scale.map(|s| f16::from_bits(s).to_f32()))
+    }
+
+    /// How it is turned, as it is kept.
+    pub fn rotation(&self) -> Quat {
+        Quat::from_array(self.rotation.map(|r| f32::from(r) / f32::from(i16::MAX))).normalize()
+    }
+
+    /// Where it is, in its entity's space.
+    pub fn translation(&self) -> Vec3 {
+        Vec3::from_array(self.translation)
+    }
+
+    /// What it multiplies its material's albedo by, as it is kept.
+    pub fn color(&self) -> Vec3 {
+        Vec3::from_array(self.color.map(|c| f16::from_bits(c).to_f32()))
+    }
+
+    /// Instance → entity, as [`MeshInstance::transform`].
+    pub fn transform(&self) -> Mat4 {
+        Mat4::from_scale_rotation_translation(self.scale(), self.rotation(), self.translation())
+    }
+}
+
+impl From<CompactInstance> for MeshInstance {
+    fn from(copy: CompactInstance) -> Self {
+        MeshInstance::new(copy.transform()).with_color(copy.color().extend(1.0))
+    }
+}
+
 /// Draws the entity's `Mesh` once per [`MeshInstance`], with its `Material` and `MeshRenderer`, as
 /// one draw — for the thousands of things that are the same shape: atoms, trees, rocks, crowds of
 /// props.
@@ -51,7 +130,11 @@ impl MeshInstance {
 /// The list is shared ([`Arc`]): cloning the component, as the render world does when it changes, does
 /// not copy it. To change a set, replace the component, or [`set`](Self::set) its list.
 ///
-/// A scene saves a set as its list: each copy's transform and colour, in order.
+/// A scene saves a set as its list: each copy's transform and colour, in order. A compact one's too,
+/// which is a set of [`MeshInstance`]s when it is loaded.
+///
+/// Millions of copies are better [`compact`](Self::compact): less than a fifth of the memory on the
+/// graphics card, written there as they are.
 ///
 /// ```ignore
 /// let rows = (0..100).map(|i| MeshInstance::new(Mat4::from_translation(Vec3::X * i as f32)));
@@ -59,42 +142,80 @@ impl MeshInstance {
 /// ```
 #[derive(Clone, Debug, Default)]
 pub struct MeshInstances {
-    instances: Arc<[MeshInstance]>,
+    copies: Copies,
+}
+
+#[derive(Clone, Debug)]
+enum Copies {
+    Full(Arc<[MeshInstance]>),
+    Compact(Arc<[CompactInstance]>),
+}
+
+impl Default for Copies {
+    fn default() -> Self {
+        Copies::Full(Arc::default())
+    }
 }
 
 impl MeshInstances {
     /// A set of these copies.
     pub fn new(instances: impl Into<Arc<[MeshInstance]>>) -> Self {
         Self {
-            instances: instances.into(),
+            copies: Copies::Full(instances.into()),
         }
     }
 
-    /// The copies.
-    pub fn instances(&self) -> &[MeshInstance] {
-        &self.instances
+    /// A set of these copies, kept and drawn in 32 bytes each ([`CompactInstance`]).
+    ///
+    /// The engine's own shaders for lit, unlit and baked-lit materials read them as they are, and a
+    /// game's surface through them; for a game's own material, a water or a grid the copies are written
+    /// out as [`MeshInstance`]s are, and take as much.
+    pub fn compact(instances: impl Into<Arc<[CompactInstance]>>) -> Self {
+        Self {
+            copies: Copies::Compact(instances.into()),
+        }
+    }
+
+    /// The copies: the list itself, or one made of a [`compact`](Self::compact) set's.
+    pub fn instances(&self) -> Cow<'_, [MeshInstance]> {
+        match &self.copies {
+            Copies::Full(copies) => Cow::Borrowed(copies),
+            Copies::Compact(copies) => copies.iter().map(|&copy| copy.into()).collect(),
+        }
+    }
+
+    /// The copies of a [`compact`](Self::compact) set.
+    pub fn compact_instances(&self) -> Option<&[CompactInstance]> {
+        match &self.copies {
+            Copies::Full(_) => None,
+            Copies::Compact(copies) => Some(copies),
+        }
     }
 
     /// Replaces the copies.
     pub fn set(&mut self, instances: impl Into<Arc<[MeshInstance]>>) {
-        self.instances = instances.into();
+        *self = Self::new(instances);
     }
 
     /// How many copies there are.
     pub fn len(&self) -> usize {
-        self.instances.len()
+        match &self.copies {
+            Copies::Full(copies) => copies.len(),
+            Copies::Compact(copies) => copies.len(),
+        }
     }
 
     /// Whether there are none: the entity then draws nothing.
     pub fn is_empty(&self) -> bool {
-        self.instances.is_empty()
+        self.len() == 0
     }
 }
 
-/// The list, as a sequence of copies: read straight from the shared slice, not copied first.
+/// The list, as a sequence of copies: read straight from the shared slice, not copied first, unless
+/// the set is compact.
 impl serde::Serialize for MeshInstances {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.instances[..].serialize(serializer)
+        self.instances().serialize(serializer)
     }
 }
 
@@ -105,3 +226,47 @@ impl<'de> serde::Deserialize<'de> for MeshInstances {
 }
 
 gizmo_core::impl_component!(MeshInstances);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A compact copy is the full one to within what it says it keeps, and 32 bytes.
+    #[test]
+    fn a_compact_copy_is_where_the_full_one_is() {
+        assert_eq!(std::mem::size_of::<CompactInstance>(), 32);
+        for k in 0..200 {
+            let k = k as f32;
+            let scale = Vec3::new(0.1 + k * 0.03, 1.7, 40.0 - k * 0.19);
+            let axis = Vec3::new(k.sin(), (k * 1.7).cos(), 0.3).normalize();
+            let rotation = Quat::from_axis_angle(axis, k * 0.37);
+            let place = Vec3::new(k * 11.3, -731.25, 0.001 * k);
+            let color = Vec3::new(0.8, k / 200.0, 3.5);
+            let copy = CompactInstance::new(scale, rotation, place).with_color(color);
+            assert_eq!(copy.translation(), place);
+            let of = |v: Vec3| v.length() / 2000.0;
+            assert!((copy.scale() - scale).length() < of(scale), "{scale}");
+            assert!((copy.color() - color).length() < of(color), "{color}");
+            // A corner of it, as far off as its size and its turn are.
+            let full = Mat4::from_scale_rotation_translation(scale, rotation, place);
+            let kept = MeshInstance::from(copy).transform;
+            let off = full.transform_point3(Vec3::ONE) - kept.transform_point3(Vec3::ONE);
+            assert!(off.length() < of(scale) + 1e-3, "{k}: {off}");
+            assert_eq!(copy.at(Vec3::X).translation(), Vec3::X);
+        }
+    }
+
+    /// Either kind of set says what its copies are, and how many.
+    #[test]
+    fn a_compact_set_gives_its_copies_as_full_ones() {
+        let one = CompactInstance::new(Vec3::splat(2.0), Quat::IDENTITY, Vec3::Y);
+        let set = MeshInstances::compact(vec![one, one.at(Vec3::X)]);
+        assert_eq!((set.len(), set.is_empty()), (2, false));
+        assert_eq!(set.compact_instances().map(<[_]>::len), Some(2));
+        let full = MeshInstances::new(set.instances().into_owned());
+        assert_eq!(full.instances(), set.instances());
+        assert!(full.compact_instances().is_none());
+        assert_eq!(set.instances()[1].transform.w_axis.truncate(), Vec3::X);
+        assert!(MeshInstances::default().is_empty());
+    }
+}

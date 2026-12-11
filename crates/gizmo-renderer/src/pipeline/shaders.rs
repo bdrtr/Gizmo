@@ -24,6 +24,10 @@ const SURFACE_WGSL: &str = include_str!("../shaders/surface.wgsl");
 /// shader, and what a game's surface can start from.
 const MATERIAL_WGSL: &str = include_str!("../shaders/material.wgsl");
 
+/// A compact set's copies (`#define_import_path gizmo::compact`): how the 32 bytes of a
+/// [`CompactInstance`](crate::components::CompactInstance) are read.
+const COMPACT_WGSL: &str = include_str!("../shaders/compact.wgsl");
+
 /// The import path a game's surface module is composed under — see
 /// [`SurfaceMaterial`](crate::custom_material::SurfaceMaterial). `gbuffer.wgsl` and `shader.wgsl`
 /// import `material_surface` from it when `CUSTOM_SURFACE` is defined.
@@ -43,7 +47,7 @@ const REFLECTION_PROBES_WGSL: &str = include_str!("../shaders/reflection_probes.
 /// middle. `SHADOWS` keeps the `#ifdef SHADOWS` shadow bindings + PCF block; the group
 /// indices place skeleton at 3 and instance at 4 (see build_core_pipelines' native layout).
 pub(crate) fn native_render_defs() -> HashMap<String, ShaderDefValue> {
-    HashMap::from([
+    let mut defs = HashMap::from([
         ("SHADOWS".to_string(), ShaderDefValue::Bool(true)),
         // The sun's cascades, in the shadow group with the rest of the shadows.
         ("SUN_SHADOWS".to_string(), ShaderDefValue::Bool(true)),
@@ -114,7 +118,12 @@ pub(crate) fn native_render_defs() -> HashMap<String, ShaderDefValue> {
         // A cut-out or a LOD crossfade in `unlit.wgsl`, for the same reason.
         ("KEEPS".to_string(), ShaderDefValue::Bool(true)),
         ("LOBES".to_string(), ShaderDefValue::Bool(true)),
-    ])
+    ]);
+    // (the forward-only path composes its shadow shaders with these too)
+    if super::READS_COMPACT {
+        defs.insert("COMPACT".to_string(), ShaderDefValue::Bool(true));
+    }
+    defs
 }
 
 /// Shader-defs for the WEB render schema: WebGPU caps bind groups at 4, so the shadow group
@@ -290,7 +299,10 @@ pub(crate) fn shader_dir_copy(file: &str) -> Option<String> {
 /// A composer with the engine's importable modules registered, each after those it imports.
 fn engine_composer() -> Result<naga_oil::compose::Composer, String> {
     use naga_oil::compose::{ComposableModuleDescriptor, Composer, ShaderLanguage};
-    let mut composer = Composer::default();
+    // And half floats in a word, as a compact set's copies have them: every device wgpu has takes them.
+    let capabilities =
+        naga::valid::Capabilities::default() | naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32;
+    let mut composer = Composer::default().with_capabilities(capabilities);
     // pbr_ext imports gizmo::common, so it must be registered after common. Only shaders that
     // `#import gizmo::pbr_ext` pull it in; registering it is otherwise inert. Material after
     // `surface`, which it imports.
@@ -300,6 +312,7 @@ fn engine_composer() -> Result<naga_oil::compose::Composer, String> {
         (PBR_EXT_WGSL, "gizmo/pbr_ext.wgsl"),
         (SURFACE_WGSL, "gizmo/surface.wgsl"),
         (MATERIAL_WGSL, "gizmo/material.wgsl"),
+        (COMPACT_WGSL, "gizmo/compact.wgsl"),
         (IRRADIANCE_WGSL, "gizmo/irradiance.wgsl"),
         (REFLECTION_PROBES_WGSL, "gizmo/reflection_probes.wgsl"),
     ] {
@@ -574,6 +587,23 @@ mod tests {
         for (name, src) in native_only {
             compose_wgsl(src, name, native_render_defs());
         }
+    }
+
+    /// The forward-only path's shaders know nothing of compact sets (`READS_COMPACT`): they are what
+    /// was tried on the phones they are for.
+    #[test]
+    fn no_web_shader_reads_a_compact_set() {
+        for (name, src) in [
+            ("shader.wgsl", SHADER_SRC),
+            ("unlit.wgsl", include_str!("../shaders/unlit.wgsl")),
+            ("baked_lit.wgsl", include_str!("../shaders/baked_lit.wgsl")),
+        ] {
+            let composed = compose_wgsl(src, name, web_render_defs());
+            assert!(!composed.contains("compact"), "{name}");
+        }
+        assert!(!web_render_defs().contains_key("COMPACT"));
+        let is_native = native_render_defs().contains_key("COMPACT");
+        assert_eq!(is_native, !cfg!(gizmo_forward_only));
     }
 
     /// No shader function takes a big value by value. `gizmo_cluster_index` took the whole
