@@ -5,7 +5,8 @@
 //! walked, and again only when the set, its entity's mesh, transform, material or `MeshRenderer`
 //! changed since the last collection ([`SetStore::begin`], the same test `kept` makes of an object).
 //! In the instances' spatial order, so that the runs the shadow maps draw are compact, as an object
-//! batch's are (`gizmo_renderer::shadow_culling`).
+//! batch's are (`gizmo_renderer::shadow_culling`); in their own while no frame draws a shadow map of
+//! the set, which spares a set that changes every frame the sorting.
 //!
 //! Each collection then makes of a set what it makes of an object — whether the view sees it, its
 //! batch key, its draw item, through the same [`Walk::seen`], [`Walk::batch_key`] and
@@ -15,8 +16,10 @@
 //! (`PassPlan::bind_set`).
 
 use super::*;
-use crate::renderer::components::MeshInstances;
+use crate::renderer::components::{MeshInstance, MeshInstances};
+use crate::renderer::gpu_types::InstanceRaw;
 use gizmo_physics_core::components::GlobalTransform;
+use gizmo_renderer::shadow_culling::{chunk, spatial_order, ShadowChunk};
 use wgpu::util::DeviceExt;
 
 /// A set's instances on the GPU, and what is worked out of them apart from the view.
@@ -28,8 +31,9 @@ struct Uploaded {
     count: u32,
     /// The box around every instance, in the world: what the set is culled by.
     aabb: crate::math::Aabb,
-    /// Its instances' runs for the shadow maps, numbered in its own buffer.
-    chunks: Vec<gizmo_renderer::shadow_culling::ShadowChunk>,
+    /// Its instances' runs for the shadow maps, numbered in its own buffer: none while nothing drew
+    /// one of it, and its instances are in their own order.
+    chunks: Option<Vec<ShadowChunk>>,
     /// The collection that last found its entity: one not found is let go ([`SetStore::end`]).
     found: u64,
 }
@@ -77,25 +81,29 @@ impl SetStore {
         self.sets.retain(|_, set| set.found == collection);
     }
 
-    /// `entity`'s set as it is uploaded, uploading it if it is not.
+    /// `entity`'s set as it is uploaded, uploading it if it is not; or if it is `cast`, drawn into a
+    /// shadow map, and has no runs for one.
     fn get_or_upload(
         &mut self,
         renderer: &Renderer,
         entity: Entity,
         of: (&Mesh, &GlobalTransform, &Material, &MeshInstances),
-        base: &crate::renderer::gpu_types::InstanceRaw,
+        base: &InstanceRaw,
+        cast: bool,
     ) -> &mut Uploaded {
         let collection = self.collection;
         let set = match self.sets.entry(entity.id()) {
-            std::collections::hash_map::Entry::Occupied(slot) if slot.get().entity == entity => {
+            std::collections::hash_map::Entry::Occupied(slot)
+                if slot.get().entity == entity && (!cast || slot.get().chunks.is_some()) =>
+            {
                 slot.into_mut()
             }
             std::collections::hash_map::Entry::Occupied(mut slot) => {
-                slot.insert(upload(renderer, entity, of, base));
+                slot.insert(upload(renderer, entity, of, base, cast));
                 slot.into_mut()
             }
             std::collections::hash_map::Entry::Vacant(slot) => {
-                slot.insert(upload(renderer, entity, of, base))
+                slot.insert(upload(renderer, entity, of, base, cast))
             }
         };
         set.found = collection;
@@ -113,35 +121,54 @@ impl SetStore {
     }
 }
 
+/// `make` of each of `0..count`, in order, shared among the threads where there are some: a set of a
+/// few thousand copies is worked out by one.
+fn each<T: Send>(count: usize, make: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        let each = (0..count).into_par_iter().with_min_len(4096);
+        each.map(make).collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    (0..count).map(make).collect()
+}
+
 /// Works out `entity`'s instances — each the entity's own (`base`, its material's values) at its
-/// place and in its colour — and writes them to a buffer of their own.
+/// place and in its colour — and writes them to a buffer of their own; if the set is `cast`, in runs
+/// for the shadow maps.
 fn upload(
     renderer: &Renderer,
     entity: Entity,
     (mesh, trans, mat, set): (&Mesh, &GlobalTransform, &Material, &MeshInstances),
-    base: &crate::renderer::gpu_types::InstanceRaw,
+    base: &InstanceRaw,
+    cast: bool,
 ) -> Uploaded {
     // As `kept::prepare` places a mesh: the entity's matrix, then the mesh's centre offset.
     let centre = Mat4::from_translation(mesh.center_offset);
-    let mut instances = Vec::with_capacity(set.len());
-    let mut bounds = Vec::with_capacity(set.len());
-    for copy in set.instances() {
-        let model = trans.matrix * copy.transform * centre;
-        let mut instance = *base;
-        instance.model = model.to_cols_array_2d();
-        instance.albedo_color = (mat.albedo * copy.color).to_array();
-        instances.push(instance);
-        bounds.push(mesh.bounds.transform(&model));
-    }
-    let order = gizmo_renderer::shadow_culling::spatial_order(&bounds);
-    let instances: Vec<_> = order.iter().map(|&i| instances[i as usize]).collect();
-    let bounds: Vec<_> = order.iter().map(|&i| bounds[i as usize]).collect();
-    let mut chunks = Vec::new();
-    gizmo_renderer::shadow_culling::chunk(&bounds, 0, &mut chunks);
+    let copies = set.instances();
+    let model = |copy: &MeshInstance| trans.matrix * copy.transform * centre;
+
+    let bounds = each(copies.len(), |i| mesh.bounds.transform(&model(&copies[i])));
     let aabb = bounds
         .iter()
         .fold(crate::math::Aabb::empty(), |all, b| all.merge(*b));
+    let order = cast.then(|| spatial_order(&bounds));
+    let chunks = order.as_ref().map(|order| {
+        let bounds: Vec<_> = order.iter().map(|&i| bounds[i as usize]).collect();
+        let mut chunks = Vec::new();
+        chunk(&bounds, 0, &mut chunks);
+        chunks
+    });
 
+    let instances = each(copies.len(), |slot| {
+        let copy = &copies[order.as_ref().map_or(slot, |order| order[slot] as usize)];
+        InstanceRaw {
+            model: model(copy).to_cols_array_2d(),
+            albedo_color: (mat.albedo * copy.color).to_array(),
+            ..*base
+        }
+    });
     let buffer = renderer
         .device
         .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -162,7 +189,7 @@ fn upload(
     Uploaded {
         entity,
         group: std::sync::Arc::new(group),
-        count: instances.len() as u32,
+        count: copies.len() as u32,
         aabb,
         chunks,
         found: 0,
@@ -206,16 +233,13 @@ impl Walk<'_> {
             if routing.is_backdrop || routing.is_skybox || (self.hides_grid && routing.is_grid) {
                 continue;
             }
-            let uploaded =
-                cache
-                    .sets
-                    .get_or_upload(renderer, e, (mesh, trans, mat, set), &prepared.instance);
+            let cast = shadows_drawn && mesh_renderer.shadows.casts();
+            let of = (mesh, trans, mat, set);
+            let uploaded = cache
+                .sets
+                .get_or_upload(renderer, e, of, &prepared.instance, cast);
             let (group, count) = (uploaded.group.clone(), uploaded.count);
-            let chunks = if shadows_drawn && mesh_renderer.shadows.casts() {
-                uploaded.chunks.clone()
-            } else {
-                Vec::new()
-            };
+            let chunks = uploaded.chunks.clone().filter(|_| cast).unwrap_or_default();
             // Seen as one thing, the box around all of its instances.
             prepared.aabb = uploaded.aabb;
             prepared.centre = Vec3::from(uploaded.aabb.center());

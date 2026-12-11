@@ -122,6 +122,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **A `MeshInstances` set that changes every frame costs less** (2026-12-11). Its instances were
+  put in spatial order for the shadow maps whether or not a frame drew one; now only where something
+  casts, and what is worked out of each copy is shared among the threads. A molecule of 95 000 atoms
+  played as balls and sticks, 175 000 copies replaced every frame and no shadows: 50 ms a frame
+  before, 38 now. Where nothing casts, a blended material's copies are drawn in the set's own order,
+  as its documentation says.
 - `yilan` is a script through and through: its board, sun, camera and HUD are built by
   `yilan.rhai`, and the Rust side loads the script and runs the play loop. Its `--test` checks the
   scene the script built, and that every segment is drawable.

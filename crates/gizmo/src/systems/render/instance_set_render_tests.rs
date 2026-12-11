@@ -389,6 +389,64 @@ fn a_set_follows_what_changes_about_it() {
     );
 }
 
+/// **A set casts once something is there to cast for.** Drawn under a light that casts nothing, its
+/// instances are uploaded in no order for a shadow map; the light made the sun, with nothing about
+/// the set changed, they are the copies' picture as entities, shadows and all. Two hundred cubes,
+/// more than a shadow map's run holds.
+#[test]
+fn a_set_drawn_without_shadows_casts_when_the_sun_comes() {
+    use crate::renderer::components::{DirectionalLight, LightRole};
+    let _gpu = crate::test_gpu::gpu_lock();
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let many: Vec<_> = (0..200)
+        .map(|i| {
+            // Every seventh place in turn, so that neighbours in the list stand apart.
+            let k = i * 7 % 200;
+            let place = Vec3::new((k % 20) as f32 - 9.5, (k / 20) as f32 - 4.5, 0.0) * 0.3;
+            let colour = Vec4::new(0.9, 0.3 + 0.003 * k as f32, 0.4, 1.0);
+            (Vec3::splat(0.2), Quat::IDENTITY, place, colour)
+        })
+        .collect();
+    let light = |world: &mut World, role: LightRole| {
+        for (_, mut light) in world
+            .query_mut::<(Entity, &mut DirectionalLight)>()
+            .iter_mut()
+        {
+            light.role = role;
+        }
+    };
+    let (mut world, _) = scene(&renderer, &many, AT, As::Set);
+    light(&mut world, LightRole::Generic);
+    picture(&mut renderer, &mut world);
+    // Two frames on, where nothing of the set is news to the collection.
+    world.increment_tick();
+    world.increment_tick();
+    let unshadowed = picture(&mut renderer, &mut world);
+    world.increment_tick();
+    world.increment_tick();
+    light(&mut world, LightRole::Sun);
+    let shadowed = picture(&mut renderer, &mut world);
+
+    let (mut entities, _) = scene(&renderer, &many, AT, As::Entities);
+    assert_same(
+        &shadowed,
+        &picture(&mut renderer, &mut entities),
+        "the set under the sun",
+    );
+    light(&mut entities, LightRole::Generic);
+    assert_same(
+        &unshadowed,
+        &picture(&mut renderer, &mut entities),
+        "the set with no shadows",
+    );
+    assert!(
+        compare(&unshadowed, &shadowed).1 > 100,
+        "the sun casts nothing here"
+    );
+}
+
 /// **A set is drawn from a copy of the world as from the world.** The render world's extraction
 /// copies the component, and a change to it reaches the copy: the copy's pictures are the game's,
 /// before and after.
