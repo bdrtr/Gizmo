@@ -2795,7 +2795,8 @@ fn changed_pixels(a: &[u8], b: &[u8], side: u32) -> (usize, usize) {
 /// not read, on a thread of its own, and goes on drawing with the ones it has until they are in
 /// (`rebuild_forward_pipelines`, since 2026-12-07: a phone took 11 s over them with the frame
 /// held). The one frame a test draws is that first frame, without the light or the decal. So
-/// there a frame is drawn to ask for them, and the one read is drawn once they are in. The
+/// there a frame is drawn to ask for them, and the one read is drawn once they are in: a test of a
+/// light, a shadow, a probe or the rain draws through here, one that counts frames does not. The
 /// desktop path builds nothing per scene: one frame, as `render_world`.
 async fn render_world_settled(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
     #[cfg(gizmo_forward_only)]
@@ -4291,7 +4292,7 @@ fn rain_darkens_what_faces_up_and_leaves_a_wall_dry() {
             intensity: 3.0,
             ..Default::default()
         });
-        render_world(&mut renderer, &mut world).await
+        render_world_settled(&mut renderer, &mut world).await
     }
     pollster::block_on(async {
         let dry = frame(None).await;
@@ -4389,7 +4390,7 @@ fn a_sealed_surface_sheds_the_rain_and_a_porous_one_soaks_it_up() {
             intensity: 3.0,
             ..Default::default()
         });
-        render_world(&mut renderer, &mut world).await
+        render_world_settled(&mut renderer, &mut world).await
     }
     pollster::block_on(async {
         let dry = frame(1.0, false).await;
@@ -5675,7 +5676,7 @@ fn a_light_outside_the_bake_lights_a_baked_floor_and_one_inside_it_does_not() {
             primary: true,
             ..Default::default()
         });
-        render_world(&mut renderer, &mut world).await
+        render_world_settled(&mut renderer, &mut world).await
     }
     pollster::block_on(async {
         let none = frame(false, false).await;
@@ -5768,7 +5769,7 @@ fn a_wet_baked_road_glints_with_the_lamps_over_it() {
             primary: true,
             ..Default::default()
         });
-        render_world(&mut renderer, &mut world).await
+        render_world_settled(&mut renderer, &mut world).await
     }
     pollster::block_on(async {
         assert_eq!(
@@ -9199,7 +9200,7 @@ fn a_fill_light_lights_as_the_sun_does_without_its_shadow() {
             primary: true,
             ..Default::default()
         });
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         let patch = |cx: usize, cy: usize| {
             let mut sum = 0.0;
             for y in cy - 2..cy + 2 {
@@ -9303,7 +9304,7 @@ fn shadows_turned_off_leave_the_suns_light_and_take_its_shadow() {
             primary: true,
             ..Default::default()
         });
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         let patch = |cx: usize, cy: usize| {
             let mut sum = 0.0;
             for y in cy - 2..cy + 2 {
@@ -11600,8 +11601,8 @@ async fn mirror_in_probe_room(renderer: &mut Renderer, probe: bool) -> [u8; 3] {
         ..Default::default()
     });
     // Two frames: a probe that appears on the forward-only path builds that path's pipelines again.
-    render_world(renderer, &mut world).await;
-    let frame = render_world(renderer, &mut world).await;
+    render_world_settled(renderer, &mut world).await;
+    let frame = render_world_settled(renderer, &mut world).await;
     let i = (64 * 128 + 64) * 4;
     [frame[i], frame[i + 1], frame[i + 2]]
 }
@@ -11851,15 +11852,15 @@ fn a_mirror_reflects_the_probe_room_and_not_the_sky() {
             }
             n
         };
-        let sky = render_world(&mut renderer, &mut world).await;
+        let sky = render_world_settled(&mut renderer, &mut world).await;
         let probe = world.spawn_bundle((
             Transform::new(Vec3::ZERO),
             GlobalTransform::default(),
             ReflectionProbe::new(),
         ));
-        let room = render_world(&mut renderer, &mut world).await;
+        let room = render_world_settled(&mut renderer, &mut world).await;
         world.despawn(probe);
-        let back = render_world(&mut renderer, &mut world).await;
+        let back = render_world_settled(&mut renderer, &mut world).await;
 
         assert!(
             magenta(&sky) <= 20,
@@ -11947,7 +11948,7 @@ fn a_probe_box_puts_the_reflection_where_the_mirror_faces() {
             primary: true,
             ..Default::default()
         });
-        render_world(&mut renderer, &mut world).await
+        render_world_settled(&mut renderer, &mut world).await
     }
     // (white, magenta) over the mirror's face, minus its middle.
     fn colours(frame: &[u8]) -> (usize, usize) {
@@ -12035,7 +12036,7 @@ fn a_clear_coat_reflects_the_probe_room() {
             primary: true,
             ..Default::default()
         });
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         // Mean magenta excess, (r + b)/2 − g, over the face minus its middle.
         let (mut sum, mut n) = (0.0f64, 0.0f64);
         for y in 42..86usize {
@@ -12177,7 +12178,7 @@ fn each_room_s_mirror_reflects_its_own_probe() {
             }
             sum / n
         };
-        let frame_a = render_world(&mut renderer, &mut world).await;
+        let frame_a = render_world_settled(&mut renderer, &mut world).await;
         let in_a = colours(&frame_a);
         let excess_in = excess(&frame_a);
         for (id, primary) in [(cam_a, false), (cam_b, true)] {
@@ -12185,7 +12186,7 @@ fn each_room_s_mirror_reflects_its_own_probe() {
                 c.primary = primary;
             }
         }
-        let in_b = colours(&render_world(&mut renderer, &mut world).await);
+        let in_b = colours(&render_world_settled(&mut renderer, &mut world).await);
         assert!(
             in_a.1 >= 1200,
             "room A's mirror should reflect its magenta wall: {in_a:?} (white, magenta)"
@@ -12210,7 +12211,7 @@ fn each_room_s_mirror_reflects_its_own_probe() {
                 c.primary = primary;
             }
         }
-        let excess_faded = excess(&render_world(&mut renderer, &mut world).await);
+        let excess_faded = excess(&render_world_settled(&mut renderer, &mut world).await);
         // Measured: 39.17 fully in, 23.14 faded; 39.17 again with no fade, or with the edit
         // only uploaded on a capture.
         assert!(
@@ -12274,7 +12275,7 @@ fn a_transparent_surface_reflects_the_probe_room() {
             primary: true,
             ..Default::default()
         });
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         let (mut sum, mut n) = (0.0f64, 0.0f64);
         for y in 42..86usize {
             for x in 42..86usize {
@@ -12882,7 +12883,7 @@ fn a_sphere_light_spreads_its_highlight_without_adding_energy() {
             primary: true,
             ..Default::default()
         });
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         let luma: Vec<f32> = frame
             .as_chunks::<4>()
             .0
@@ -13220,7 +13221,7 @@ fn a_tube_light_stretches_its_highlight_along_the_tube() {
             primary: true,
             ..Default::default()
         });
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         let luma: Vec<f32> = frame
             .as_chunks::<4>()
             .0
@@ -13342,7 +13343,7 @@ fn a_rect_light_lights_one_side_like_a_point_light_seen_face_on() {
             primary: true,
             ..Default::default()
         });
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         let luma: Vec<f32> = frame
             .as_chunks::<4>()
             .0
@@ -13485,7 +13486,7 @@ fn a_rect_light_reflects_as_a_panel() {
             primary: true,
             ..Default::default()
         });
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         let luma: Vec<f32> = frame
             .as_chunks::<4>()
             .0
@@ -13584,7 +13585,7 @@ fn a_spot_light_projects_its_cookie_the_right_way_round() {
             primary: true,
             ..Default::default()
         });
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         let luma: Vec<f32> = frame
             .as_chunks::<4>()
             .0
@@ -15947,7 +15948,7 @@ fn a_point_light_falls_off_alike_on_every_pass() {
             primary: true,
             ..Default::default()
         });
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         let mut sum = 0.0;
         for y in 60..68 {
             for x in 60..68 {
@@ -16114,7 +16115,7 @@ fn a_surface_can_refuse_shadows_on_both_paths() {
             primary: true,
             ..Default::default()
         });
-        render_world(&mut renderer, &mut world).await
+        render_world_settled(&mut renderer, &mut world).await
     }
     let luma =
         |f: &[u8], i: usize| (f[i * 4] as i32 + f[i * 4 + 1] as i32 + f[i * 4 + 2] as i32) / 3;
@@ -16233,7 +16234,7 @@ fn a_solid_surface_casts_by_its_shape_without_running_its_function() {
             primary: true,
             ..Default::default()
         });
-        render_world(&mut renderer, &mut world).await
+        render_world_settled(&mut renderer, &mut world).await
     }
     let luma =
         |f: &[u8], i: usize| (f[i * 4] as i32 + f[i * 4 + 1] as i32 + f[i * 4 + 2] as i32) / 3;
@@ -16402,7 +16403,7 @@ fn a_simple_camera_casts_no_shadow_and_reads_none() {
                 c.order = order;
             }
         }
-        render_world(&mut renderer, &mut world).await
+        render_world_settled(&mut renderer, &mut world).await
     }
     let luma =
         |f: &[u8], i: usize| (f[i * 4] as i32 + f[i * 4 + 1] as i32 + f[i * 4 + 2] as i32) / 3;
@@ -16777,7 +16778,7 @@ async fn local_light_render(
         primary: true,
         ..Default::default()
     });
-    let frame = render_world(&mut renderer, &mut world).await;
+    let frame = render_world_settled(&mut renderer, &mut world).await;
     let stats = *world
         .get_resource::<crate::renderer::components::RenderStats>()
         .expect("the game path publishes RenderStats");
@@ -17863,7 +17864,7 @@ async fn thin_caster_frame(
             primary: true,
             ..Default::default()
         });
-        render_world(&mut renderer, &mut world).await
+        render_world_settled(&mut renderer, &mut world).await
     }
 }
 
@@ -19798,7 +19799,7 @@ fn shadow_bias_multipliers_thin_a_near_shadow() {
             primary: true,
             ..Default::default()
         });
-        render_world(&mut renderer, &mut world).await
+        render_world_settled(&mut renderer, &mut world).await
     }
     let luma =
         |f: &[u8], i: usize| (f[i * 4] as i32 + f[i * 4 + 1] as i32 + f[i * 4 + 2] as i32) / 3;
@@ -28238,7 +28239,7 @@ fn a_render_scale_draws_the_scene_smaller_and_the_overlay_at_full_size() {
             gizmo_math::Vec2::splat(24.0),
             gizmo_math::Vec2::splat(8.0),
         ),));
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         (frame, renderer.view_target_sizes())
     }
     pollster::block_on(async {
@@ -30337,7 +30338,7 @@ async fn render_hidden_scene(case: HiddenCase) -> Vec<u8> {
         ..Default::default()
     });
 
-    render_world(&mut renderer, &mut world).await
+    render_world_settled(&mut renderer, &mut world).await
 }
 
 /// **An editor's view draws its furniture, and no other view does** (`ViewOptions::furniture`,

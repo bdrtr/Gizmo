@@ -938,6 +938,15 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
         gpu.owners = owner_ids;
         renderer.reflection_probe = Some(gpu);
     }
+    // What was captured while the forward-only path's lit pipelines were being built lacks what they
+    // were built for — the scene's lights, mostly — and nothing else would capture it again.
+    if !renderer.scene.forward_pipelines_building() {
+        if let Some(gpu) = renderer.reflection_probe.as_mut() {
+            for slot in std::mem::take(&mut gpu.behind) {
+                gpu.captured[slot] = None;
+            }
+        }
+    }
     // A slot is captured when it holds nothing yet, another probe, or an older request of this one.
     let asked = |slot: usize| Some((probes[slot].0, probes[slot].1.capture_request()));
     let pending: Vec<usize> = {
@@ -998,6 +1007,7 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
             gpu.captured_at[slot] = positions[slot].to_array();
             gpu.captured[slot] = asked(slot);
         }
+        let mut behind = false;
         for face in 0..FACES {
             let (forward, up) = crate::renderer::reflection::face_basis(face);
             let mut encoder =
@@ -1030,6 +1040,8 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
                 false,
                 Some(fixed),
             );
+            // (asked after each face: it is the draw that starts a build, and that puts one in)
+            behind |= renderer.scene.forward_pipelines_building();
             if let Some(gpu) = renderer.reflection_probe.as_ref() {
                 gpu.record_face(
                     &renderer.device,
@@ -1041,7 +1053,10 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
             }
             renderer.queue.submit(std::iter::once(encoder.finish()));
         }
-        if let Some(gpu) = renderer.reflection_probe.as_ref() {
+        if let Some(gpu) = renderer.reflection_probe.as_mut() {
+            if behind && !gpu.behind.contains(&slot) {
+                gpu.behind.push(slot);
+            }
             let mut encoder =
                 renderer
                     .device

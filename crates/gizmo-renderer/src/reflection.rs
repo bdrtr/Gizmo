@@ -58,6 +58,11 @@ pub struct ReflectionProbeGpu {
     /// different request is captured again. This is the renderer's own record: the draw path
     /// never writes the probe component, so it can draw from a copy of the game world.
     pub captured: Vec<Option<(gizmo_core::Entity, u64)>>,
+    /// The slots captured while the forward-only path's lit pipelines for the scene were still on
+    /// their way ([`rebuild_forward_pipelines`](crate::pipeline::rebuild_forward_pipelines)): they
+    /// hold it without the lights or the shadows it was waiting for, and are captured once more when
+    /// the pipelines are in.
+    pub behind: Vec<usize>,
     /// The parameters last uploaded to the lighting pass, so they are re-sent only when they change.
     pub uploaded: Vec<crate::irradiance::ReflectionSource>,
     /// Edge length of mip 0, in texels.
@@ -247,6 +252,7 @@ impl ReflectionProbeGpu {
             owners: Vec::new(),
             captured_at: vec![[0.0; 3]; slots as usize],
             captured: vec![None; slots as usize],
+            behind: Vec::new(),
             uploaded: Vec::new(),
             size,
             mip_count,

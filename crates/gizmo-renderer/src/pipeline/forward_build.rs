@@ -9,7 +9,8 @@
 //! and the frames go on drawing with the pipelines they have until [`poll_forward_pipelines`] puts
 //! the new ones in. That is safe because the key changes only what the shaders compute, never the
 //! groups they bind: a frame drawn with the old ones lacks a shadow or a light for a moment, nothing
-//! worse. One build at a time; a key that changes again meanwhile is built when that one is in.
+//! worse — and what is drawn once and kept, a reflection probe, is drawn again when they are in
+//! ([`ReflectionProbeGpu::behind`](crate::reflection::ReflectionProbeGpu::behind)). One build at a time; a key that changes again meanwhile is built when that one is in.
 //!
 //! The browser has no thread to spare for it: there the build is made at once, as before.
 //!

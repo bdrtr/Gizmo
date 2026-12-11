@@ -115,6 +115,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   SIGABRT), a test run after all its tests had passed. A renderer dropped now waits for the build it
   started. Not on Android, where the process outlives its activity. The desktop's own path builds
   nothing on a thread and never had it.
+- **On a phone a reflection probe kept a room without its lights.** A probe is captured once, on the
+  first frame it exists, and there the lit pipelines for the scene's lights were still being built on
+  their thread: mirrors, clear coats and metals reflected an unlit room from then on. A probe captured
+  while they are built is captured once more when they are in. In the browser, which builds them at
+  once, and on the desktop nothing changes.
 - **A scene saves a `MeshInstances` set**, as its list of copies, each copy's transform and colour.
   `0.13.0` left it out of scene files, so a set was gone after a save and reopen, or after the
   editor's ⏹ for an entity play had destroyed; the scene-fidelity test, which holds every
