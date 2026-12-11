@@ -429,7 +429,19 @@ impl<State: 'static> App<State> {
             WindowEvent::KeyboardInput {
                 event: kb_event, ..
             } => {
-                let codes_to_press = Self::key_codes_for(kb_event);
+                let mut codes_to_press = Self::key_codes_for(kb_event);
+                if let Some(keys) = &mut self.by_letter {
+                    let (key, logical) = (kb_event.physical_key, &kb_event.logical_key);
+                    let code = match kb_event.state {
+                        winit::event::ElementState::Pressed => {
+                            keys.pressed(key, logical, kb_event.repeat)
+                        }
+                        winit::event::ElementState::Released => keys.released(key),
+                    };
+                    if let Some(code) = code {
+                        codes_to_press = vec![code as u32];
+                    }
+                }
                 // The text the press wrote, as the layout produced it — for name
                 // fields and the like (`Input::typed_text`). Not while egui owns
                 // the keyboard, for the same reason as the key presses below.

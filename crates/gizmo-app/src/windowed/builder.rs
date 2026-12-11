@@ -33,6 +33,7 @@ impl<State: 'static> App<State> {
             initial_scene: None,
             window_icon: None,
             app_id: None,
+            by_letter: None,
             record_mode: false,
             playback_file: None,
             record_data: None,
@@ -190,6 +191,18 @@ impl<State: 'static> App<State> {
     /// the desktop's stand-in. Elsewhere it is ignored.
     pub fn with_app_id(mut self, app_id: &'static str) -> Self {
         self.app_id = Some(app_id);
+        self
+    }
+
+    /// Has a key be the letter it writes, on whatever keyboard: `KeyCode::KeyZ` is the key that writes a
+    /// z, which is another one in Germany. For a program whose menus say "Ctrl+Z"; a game's WASD are
+    /// places, and without this a key is its place, named as on a US keyboard.
+    ///
+    /// A plus and a minus are `NumpadAdd` and `NumpadSubtract` wherever they are. A key that writes
+    /// neither these nor a letter from a to z stays its place: the digits, and all keys of another
+    /// alphabet.
+    pub fn with_keys_by_letter(mut self) -> Self {
+        self.by_letter = Some(super::keys::ByLetter::default());
         self
     }
 

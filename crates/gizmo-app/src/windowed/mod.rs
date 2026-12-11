@@ -146,6 +146,8 @@ pub struct App<State: 'static = ()> {
     initial_scene: Option<String>,
     window_icon: Option<&'static [u8]>,
     app_id: Option<&'static str>,
+    /// What keys write, where they are to be that and not their places.
+    by_letter: Option<keys::ByLetter>,
     /// When `true`, per-frame input is recorded and saved on exit.
     pub record_mode: bool,
     /// Optional path to an input recording to replay instead of live input.
@@ -236,6 +238,7 @@ impl<State: 'static> std::fmt::Debug for App<State> {
 
 mod builder;
 mod event;
+mod keys;
 mod lifecycle;
 mod pacing;
 mod pipeline;
