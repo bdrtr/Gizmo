@@ -307,6 +307,19 @@ pub struct Material {
     /// A lit material's ([`MaterialType::Pbr`]) that blends by [`BlendMode::Alpha`] and cuts nothing
     /// ([`alpha_cutoff`](Self::alpha_cutoff)); any other draws as it would without it.
     pub single_layer: bool,
+    /// Drawn once: into the G-buffer, writing its own depth there, and not laid into the depth prepass
+    /// first. The prepass is a second pass over the geometry, so that the G-buffer pass shades each pixel
+    /// once however many surfaces overlap it; where the geometry is many times denser than its shading is
+    /// dear — a molecule of millions of atoms, a point cloud, a mesh of millions of small triangles — it
+    /// costs more than it saves. Measured 2026-12-11 in `gizmol` (an RTX 3050 laptop, 1920 × 1080): a
+    /// virus's 2.4 million atoms as balls and sticks, 77.5 ms a frame with the prepass and 45.0 without;
+    /// its ribbons, 12.6 and 8.1. Set it with [`with_drawn_once`](Self::with_drawn_once).
+    ///
+    /// The picture is the same but where two of its surfaces lie at the same depth, which the prepass
+    /// gives to the last drawn and this to the first. A lit material's on the deferred path, opaque or cut
+    /// out; elsewhere — the forward-only path, which has no prepass, or a blended draw — it changes
+    /// nothing, and a baked-lit material is drawn once already.
+    pub drawn_once: bool,
     /// The maps [`bind_group`](Self::bind_group) was built from. Set by whatever builds it: a
     /// description, the glTF loader ([`Self::mark_maps_bound`]); [`Material::new`] takes it as none.
     /// When [`maps`](Self::maps) differs from it the first time `material_sync` sees the material,
@@ -694,6 +707,9 @@ pub struct MaterialDesc {
     /// See [`Material::single_layer`]. `#[serde(default)]`: scenes saved before it blend as they did.
     #[serde(default)]
     pub single_layer: bool,
+    /// See [`Material::drawn_once`]. `#[serde(default)]`: scenes saved before it have their prepass.
+    #[serde(default)]
+    pub drawn_once: bool,
 }
 
 fn default_attenuation_color() -> gizmo_math::Vec3 {
@@ -748,6 +764,7 @@ impl From<&Material> for MaterialDesc {
             porosity,
             on_top,
             single_layer,
+            drawn_once,
         } = m;
         Self {
             albedo: *albedo,
@@ -775,6 +792,7 @@ impl From<&Material> for MaterialDesc {
             porosity: *porosity,
             on_top: *on_top,
             single_layer: *single_layer,
+            drawn_once: *drawn_once,
         }
     }
 }
@@ -812,6 +830,7 @@ impl MaterialDesc {
             porosity: self.porosity,
             on_top: self.on_top,
             single_layer: self.single_layer,
+            drawn_once: self.drawn_once,
         }
     }
 }
@@ -848,6 +867,7 @@ impl Default for MaterialDesc {
             porosity: 1.0,
             on_top: false,
             single_layer: false,
+            drawn_once: false,
         }
     }
 }
@@ -1023,6 +1043,13 @@ macro_rules! material_builders {
         #[must_use]
         pub fn with_single_layer(mut self, single_layer: bool) -> Self {
             self.single_layer = single_layer;
+            self
+        }
+
+        /// Draws this into the G-buffer alone, with no depth prepass before — see [`Self::drawn_once`].
+        #[must_use]
+        pub fn with_drawn_once(mut self, drawn_once: bool) -> Self {
+            self.drawn_once = drawn_once;
             self
         }
 

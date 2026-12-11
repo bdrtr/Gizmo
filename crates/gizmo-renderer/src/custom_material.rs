@@ -410,6 +410,8 @@ struct SurfacePipelines {
 /// The surface's G-buffer pipelines, single-sided then double-sided each.
 struct DeferredSurface {
     gbuffer: [MeshPipeline; 2],
+    /// Writing its own depth, for a draw with no prepass (`Material::drawn_once`).
+    gbuffer_once: [MeshPipeline; 2],
     /// Always the prepass with a fragment stage: the surface decides where it is cut, so the depth it
     /// leaves must have the same holes as the G-buffer.
     prepass: [MeshPipeline; 2],
@@ -496,6 +498,17 @@ impl SurfaceMaterial {
             .deferred
             .as_ref()
             .map(|d| &d.gbuffer[usize::from(double_sided)])
+    }
+
+    /// The G-buffer pass's pipeline for a draw of this surface that is drawn once
+    /// ([`Material::drawn_once`](crate::components::Material::drawn_once)): writing its own depth, which no
+    /// prepass laid. `None` where there is no G-buffer.
+    #[must_use]
+    pub fn gbuffer_once_pipeline(&self, double_sided: bool) -> Option<&MeshPipeline> {
+        self.pipelines
+            .deferred
+            .as_ref()
+            .map(|d| &d.gbuffer_once[usize::from(double_sided)])
     }
 
     /// The depth prepass's, likewise.
@@ -737,6 +750,11 @@ impl SurfacePipelines {
                     gbuffer: sides.map(|cull| {
                         crate::deferred::DeferredState::create_gbuffer_pipeline(
                             device, scene, motion, &geometry, "fs_main", false, cull, label,
+                        )
+                    }),
+                    gbuffer_once: sides.map(|cull| {
+                        crate::deferred::DeferredState::create_gbuffer_pipeline(
+                            device, scene, motion, &geometry, "fs_main", true, cull, label,
                         )
                     }),
                     prepass: sides.map(|cull| {

@@ -454,6 +454,8 @@ pub struct DrawItem {
     pub(super) on_top: bool,
     /// Blended where it is nearest alone, its depth drawn first (`Material::single_layer`).
     pub(super) single_layer: bool,
+    /// Into the G-buffer with its own depth, and not into the prepass (`Material::drawn_once`).
+    pub(super) drawn_once: bool,
     /// `MeshRenderer::render_order`, a blended draw's; 0 for every opaque one.
     pub(super) render_order: i32,
     /// Darkened by the fog of war (`MeshRenderer::fog_of_war`): a forward draw's blend constant
@@ -656,6 +658,8 @@ pub(crate) struct BatchKey {
     on_top: bool,
     /// Another pipeline, after another draw.
     single_layer: bool,
+    /// Another pipeline, and no prepass.
+    drawn_once: bool,
     /// Another place in the blended draws' order (`MeshRenderer::render_order`; 0 when opaque, so it splits
     /// no opaque batch).
     render_order: i32,
@@ -1599,6 +1603,9 @@ impl Walk<'_> {
             && of.routing.surface.is_none()
             && of.mirror.is_none()
             && !discards;
+        // Drawn once (`Material::drawn_once`): a lit draw's into the G-buffer. A baked-lit one is already.
+        let drawn_once =
+            of.mat.drawn_once && !is_transparent && !unlit && !baked_lit && of.mirror.is_none();
 
         let key = BatchKey {
             vbuf_id: std::sync::Arc::as_ptr(of.vbuf) as usize,
@@ -1612,6 +1619,7 @@ impl Walk<'_> {
             blend_mode,
             on_top,
             single_layer,
+            drawn_once,
             render_order: if is_transparent {
                 of.mesh_renderer.render_order
             } else {
@@ -2090,6 +2098,7 @@ fn draw_item(
         ),
         on_top: batch.key.on_top,
         single_layer: batch.key.single_layer,
+        drawn_once: batch.key.drawn_once,
         render_order: batch.key.render_order,
         fog_of_war: batch.key.fog_of_war,
         first_instance,
@@ -2201,6 +2210,7 @@ mod batch_key_tests {
             blend_mode: Default::default(),
             on_top: false,
             single_layer: false,
+            drawn_once: false,
             render_order: 0,
             fog_of_war: true,
             unlit: false,
@@ -2249,6 +2259,7 @@ mod batch_key_tests {
             blend_mode: Default::default(),
             on_top: false,
             single_layer: false,
+            drawn_once: false,
             render_order: 0,
             fog_of_war: true,
             unlit: false,

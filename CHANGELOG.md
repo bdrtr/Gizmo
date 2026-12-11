@@ -50,6 +50,17 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`Material::drawn_once`: no depth prepass for what is dense and cheap to shade** (2026-12-11). The
+  deferred path draws every opaque lit surface twice, its depth alone first, so that the G-buffer pass
+  shades each pixel once; a material drawn once is drawn into the G-buffer alone, writing its depth
+  there, as a baked-lit one always was. Where the geometry is many times denser than its shading is
+  dear — a molecule, a point cloud — that is faster: in `gizmol`, a virus's 2.4 million atoms as balls
+  and sticks 77.5 → 45.0 ms a frame on an RTX 3050 laptop, its ribbons 12.6 → 8.1, its surface 30.8 →
+  19.8. The picture is the same but where two surfaces lie at the same depth (the prepass gives such a
+  pixel to the last drawn, this to the first). `MaterialDesc::drawn_once` (`#[serde(default)]`),
+  `with_drawn_once`, a checkbox in the editor's material inspector; the pipelines are
+  `DeferredState::gbuffer_once_pipelines` and `SurfaceMaterial::gbuffer_once_pipeline`.
+
 - **`MeshData::compact`: a mesh of millions of vertices in 28 bytes each** (2026-12-11). A
   `CompactVertex` is a place, a normal and a colour, to the bit as the packed `GpuVertex` has them, in
   28 bytes where a `Vertex` takes 104 and a `GpuVertex` 60 on the card; it is kept so, and written to the

@@ -129,6 +129,10 @@ fn z_prepass(
         {
             continue;
         }
+        // Its depth is written with its colour, in the G-buffer pass (`Material::drawn_once`).
+        if item.drawn_once {
+            continue;
+        }
         let key = (
             item.surface,
             item.is_double_sided,
@@ -284,6 +288,7 @@ fn gbuffer_pass(
         Option<gizmo_renderer::custom_material::SurfaceId>,
         bool,
         bool,
+        bool,
     )> = None;
     for item in draw_items {
         if !item.visible_in_camera {
@@ -292,22 +297,29 @@ fn gbuffer_pass(
         if !item.in_gbuffer(baked) || item.is_transparent {
             continue;
         }
-        let key = (item.surface, item.is_double_sided, item.baked_lit);
+        let key = (
+            item.surface,
+            item.is_double_sided,
+            item.baked_lit,
+            item.drawn_once,
+        );
         if bound != Some(key) {
+            let sided = usize::from(item.is_double_sided);
             let pipeline = match item.surface {
                 // The engine's G-buffer shader around the game's surface: written as `Pbr` is.
-                Some(id) => match renderer
-                    .custom_materials
-                    .surface(id)
-                    .and_then(|s| s.gbuffer_pipeline(item.is_double_sided))
-                {
+                Some(id) => match renderer.custom_materials.surface(id).and_then(|s| {
+                    match item.drawn_once {
+                        true => s.gbuffer_once_pipeline(item.is_double_sided),
+                        false => s.gbuffer_pipeline(item.is_double_sided),
+                    }
+                }) {
                     Some(pipeline) => pipeline,
                     None => continue,
                 },
                 // A baked-lit surface, finished by the lighting pass as `baked_lit.wgsl` draws it.
-                None if item.baked_lit => {
-                    &def.gbuffer_baked_pipelines[usize::from(item.is_double_sided)]
-                }
+                None if item.baked_lit => &def.gbuffer_baked_pipelines[sided],
+                // Its depth written here, where no prepass laid it (`Material::drawn_once`).
+                None if item.drawn_once => &def.gbuffer_once_pipelines[sided],
                 None if item.is_double_sided => &def.gbuffer_double_sided_pipeline,
                 None => &def.gbuffer_pipeline,
             };

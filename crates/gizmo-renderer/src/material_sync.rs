@@ -381,6 +381,7 @@ mod tests {
             porosity: 0.4,
             on_top: true,
             single_layer: true,
+            drawn_once: true,
         };
 
         let text = ron::to_string(&desc).expect("serialize");
@@ -421,6 +422,7 @@ mod tests {
             porosity: 1.0,
             on_top: false,
             single_layer: false,
+            drawn_once: false,
         };
         let back: MaterialDesc =
             ron::from_str(&ron::to_string(&desc).expect("serialize")).expect("deserialize");

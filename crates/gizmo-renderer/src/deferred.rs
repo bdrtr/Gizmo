@@ -105,6 +105,9 @@ pub struct DeferredState {
     /// G-buffer — decals — sees it. The forward path keeps drawing it with `baked_lit.wgsl` where there
     /// is no G-buffer.
     pub gbuffer_baked_pipelines: [MeshPipeline; 2],
+    /// The geometry pass of a surface drawn once (`Material::drawn_once`), single-sided then
+    /// double-sided: writing its own depth, which no prepass laid, as `gbuffer_baked_pipelines` do.
+    pub gbuffer_once_pipelines: [MeshPipeline; 2],
     /// An opaque baked-lit surface drawn forward (`baked_lit.wgsl`'s `fs_reflective`), single-sided then
     /// double-sided, writing beside its colour what screen-space reflections read of it — RT1, RT2 and
     /// RT5's `w`, as `fs_baked` would: the route when reflections are the only reader. Four targets
@@ -183,6 +186,8 @@ struct GeometryPipelines {
     gbuffer: [MeshPipeline; 2],
     /// `fs_baked`'s, likewise.
     gbuffer_baked: [MeshPipeline; 2],
+    /// `fs_main`'s writing its own depth, likewise.
+    gbuffer_once: [MeshPipeline; 2],
     /// `baked_lit.wgsl`'s `fs_reflective`, likewise.
     baked_reflective: [MeshPipeline; 2],
     /// The prepass with no fragment stage: single-sided, then double-sided.
@@ -245,6 +250,7 @@ impl DeferredState {
         let GeometryPipelines {
             gbuffer: [gbuffer_pipeline, gbuffer_double_sided_pipeline],
             gbuffer_baked: gbuffer_baked_pipelines,
+            gbuffer_once: gbuffer_once_pipelines,
             baked_reflective: baked_reflective_pipelines,
             z_prepass: [z_prepass_pipeline, z_prepass_double_sided_pipeline],
             z_prepass_discard: z_prepass_discard_pipelines,
@@ -278,6 +284,7 @@ impl DeferredState {
             gbuffer_pipeline,
             gbuffer_double_sided_pipeline,
             gbuffer_baked_pipelines,
+            gbuffer_once_pipelines,
             baked_reflective_pipelines,
             z_prepass_pipeline,
             z_prepass_double_sided_pipeline,
@@ -373,6 +380,22 @@ impl DeferredState {
                     "GBuffer Baked TwoSided Pipeline",
                 ),
             ],
+            gbuffer_once: [
+                (back, "GBuffer Once Pipeline"),
+                (None, "GBuffer Once TwoSided Pipeline"),
+            ]
+            .map(|(cull, label)| {
+                Self::create_gbuffer_pipeline(
+                    device,
+                    scene,
+                    motion_layout,
+                    &geometry,
+                    "fs_main",
+                    true,
+                    cull,
+                    label,
+                )
+            }),
             baked_reflective: {
                 let baked = crate::pipeline::shaders::load_shader_composed_with(
                     device,
@@ -439,6 +462,7 @@ impl DeferredState {
         let GeometryPipelines {
             gbuffer,
             gbuffer_baked,
+            gbuffer_once,
             baked_reflective,
             z_prepass,
             z_prepass_discard,
@@ -456,6 +480,7 @@ impl DeferredState {
         );
         [self.gbuffer_pipeline, self.gbuffer_double_sided_pipeline] = gbuffer;
         self.gbuffer_baked_pipelines = gbuffer_baked;
+        self.gbuffer_once_pipelines = gbuffer_once;
         self.baked_reflective_pipelines = baked_reflective;
         [
             self.z_prepass_pipeline,

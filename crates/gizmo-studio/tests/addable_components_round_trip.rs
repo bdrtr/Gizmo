@@ -227,6 +227,7 @@ fn a_material_description_survives_the_file() {
             // Not the default either.
             on_top: true,
             single_layer: true,
+            drawn_once: true,
         },
     );
 
