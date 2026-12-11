@@ -13,14 +13,23 @@
 //! | girdi | iş |
 //! |---|---|
 //! | **oklar · WASD** | dön |
+//! | **Y** | yapay zekâ oynasın; yine Y ya da bir yön tuşu: sen oyna |
 //! | **R · boşluk** | bitince yeniden |
-//! | **dokunmatik**: kaydır | o yana dön; bitince dokunmak yeniden başlatır |
+//! | **dokunmatik**: kaydır | o yana dön |
+//! | **dokunmatik**: dokun | yapay zekâ oynasın, yine dokun: bıraksın; bitince yeniden başlatır |
 //!
-//! `yilan --test` pencere açmaz: betik kendi kendine oynar (`OTO = true`), sonra skor, durum,
-//! tahtadaki parça sayısı ve betiğin kurduğu sahne — kamera, güneş, tahta, yazılar — denetlenir.
-//! Ardından parmakla dönüş ve yeniden başlatma, dikey bir telefonda tahtanın bütünüyle görünmesi, ve
-//! sağ üstteki kare hızının doğru yazılması.
-//! (`YILAN_OTO=1` pencereli oyunda da betiği kendi kendine oynatır.)
+//! ## Yapay zekâ
+//!
+//! Betiğin son bölümü. Tahtanın her hücresinden bir kez geçen kapalı bir turu bilir, yeme
+//! kestirmeden gider, ve bir kestirmeye ancak ardından tura dönebilecekse girer: kendini
+//! kapatmaz, sonunda tahta dolar (253 yem, on bin adım kadar). Oyunu ortasında da devralır;
+//! oyuncunun çok sıkışık bıraktığı bir yılanı her zaman kurtaramaz.
+//!
+//! `yilan --test` pencere açmaz: yapay zekâ tahtayı doldurana dek oynar (`OTO = true`; hata ayıklama
+//! yapısında 100 yeme dek). Ardından duvara çarpan bir yılanla skor, durum, parça sayısı ve betiğin
+//! kurduğu sahne — kamera, güneş, tahta, yazılar; yapay zekânın devralması ve bırakması; parmakla
+//! dönüş, dokunuş ve yeniden başlatma; dikey bir telefonda tahtanın bütünüyle görünmesi; sağ üstteki
+//! kare hızının doğru yazılması. (`YILAN_OTO=1` pencereli oyunu yapay zekâyla başlatır.)
 //!
 //! ## Motorda bulunan eksikler (bu oyunu yazarken)
 //!
@@ -106,39 +115,70 @@ fn segments(world: &World) -> (usize, usize) {
     (ids.len(), drawn)
 }
 
-/// `--test`: kendi kendine 60 saniye oynar, sonra parmağı ve dikey ekranı dener.
+/// `--test`: yapay zekâ tahtayı doldurana dek oynar; sonra duvar, devralma, parmak, dikey ekran ve
+/// kare hızı denenir.
 pub fn self_test() -> bool {
-    let mut world = World::new();
-    world.insert_resource(engine(true));
-    let mut play = PlayLoop::new();
-    let input = Input::default();
-    let mut most = 0.0f64;
-    for _ in 0..60 * 60 {
-        play.step(&mut world, 1.0 / 60.0, &input, &mut report);
-        if let Some(ScriptValue::Num(s)) = global(&mut world, "skor") {
-            most = most.max(s);
+    [
+        ai_test(),
+        wall_test(),
+        handover_test(),
+        touch_test(),
+        portrait_test(),
+        counter_test(),
+    ]
+    .iter()
+    .all(|ok| *ok)
+}
+
+/// Seconds the snake takes for a cell: the script's `ADIM`.
+const STEP: f32 = 0.14;
+
+/// Yapay zekâ bütün tahtayı doldurmalı: 3 parçayla başlar, 253 yem yer. Yem de tahtaya yayılmalı:
+/// ilk 100'ü rastgele düşse 83 kadar ayrı hücreyi bulur (üreteç bozukken yalnız 8'i). Hata ayıklama yapısında betik on kat yavaş: orada 100 yem yeter.
+fn ai_test() -> bool {
+    let whole = !cfg!(debug_assertions);
+    let goal = if whole { 253 } else { 100 };
+    let mut run = Run::new(WindowInfo::default());
+    run.give_to_ai();
+    let mut steps = 0;
+    let mut food = std::collections::BTreeSet::new();
+    while run.state().as_deref() == Some("oynuyor") && run.score() < goal && steps < 20_000 {
+        if run.score() < 100 {
+            food.extend(run.food());
         }
-        if let Some(ScriptValue::Text(t)) = global(&mut world, "durum") {
-            if t == "bitti" {
-                break;
-            }
-        }
+        run.play.step(&mut run.world, STEP, &run.input, &mut report);
+        steps += 1;
     }
-    let score = match global(&mut world, "skor") {
-        Some(ScriptValue::Num(s)) => s,
-        _ => -1.0,
+    let (state, score) = (run.state().unwrap_or_default(), run.score());
+    let (count, drawn) = segments(&run.world);
+    let banner = run.words("afis").unwrap_or_default();
+    let ended = if whole {
+        state == "kazandi" && banner == "Tahta doldu!\nR ya da boşluk: yeniden"
+    } else {
+        state == "oynuyor" && banner.is_empty()
     };
-    let state = match global(&mut world, "durum") {
-        Some(ScriptValue::Text(t)) => t,
-        other => format!("{other:?}"),
-    };
-    let (count, drawn) = segments(&world);
-    // Yılan üç parçayla başlar, her yemde bir uzar: tahtada tam o kadar parça olmalı.
-    let expected = 3 + score as usize;
-    let scene = scene_problems(&world, score as u32);
-    let ok = score >= 10.0 && count == expected && drawn == count && scene.is_empty();
+    let spread = food.len() >= 65;
+    let ok = ended && spread && score == goal && count == 3 + goal as usize && drawn == count;
     println!(
-        "yilan --test: skor {score} ({state}), tahtada {count} parça (beklenen {expected}), {drawn} tanesi çizilebilir; sahne: {} → {}",
+        "yilan --test: yapay zekâ {steps} adımda skor {score} ({state}), tahtada {count} parça, {drawn} tanesi çizilebilir; ilk 100 yem {} ayrı hücrede → {}",
+        food.len(),
+        if ok { "tamam" } else { "BAŞARISIZ" }
+    );
+    ok
+}
+
+/// Dokunulmayan yılan dümdüz gidip duvara çarpar; tahtada skora göre kaç parça olmalıysa o kadar
+/// parça, ve betiğin kurduğu sahne yerinde olmalı.
+fn wall_test() -> bool {
+    let mut run = Run::new(WindowInfo::default());
+    run.frames(4 * 60);
+    let (state, score) = (run.state().unwrap_or_default(), run.score());
+    let (count, drawn) = segments(&run.world);
+    let expected = 3 + score as usize;
+    let scene = scene_problems(&run.world, score);
+    let ok = state == "bitti" && count == expected && drawn == count && scene.is_empty();
+    println!(
+        "    duvar: skor {score} ({state}), tahtada {count} parça (beklenen {expected}), {drawn} tanesi çizilebilir; sahne: {} → {}",
         if scene.is_empty() {
             "kamera, güneş, tahta ve iki yazı betikten".to_string()
         } else {
@@ -146,13 +186,39 @@ pub fn self_test() -> bool {
         },
         if ok { "tamam" } else { "BAŞARISIZ" }
     );
-    let touch = touch_test();
-    let portrait = portrait_test();
-    let counter = counter_test();
-    ok && touch && portrait && counter
+    ok
 }
 
-/// One game under a finger: what the script is asked each frame, without a window.
+/// Y yılanı yapay zekâya verir: duvara çarpacağı yerde döner ve yem yer. Yön tuşu geri alır: yılan o
+/// yöne gider ve duvara çarpar. Bitince Y, yapay zekâyla yeniden başlatır.
+fn handover_test() -> bool {
+    let mut run = Run::new(WindowInfo::default());
+    run.frames(30);
+    run.press("y");
+    run.frames(20 * 60);
+    let plays = run.state().as_deref() == Some("oynuyor")
+        && run.score() >= 5
+        && run.says("yapay zekâ oynuyor\nyön tuşu: sen oyna");
+    // Two of the four turn the snake whichever way it is going; the last one it runs into a wall by.
+    run.press("up");
+    run.frames(10);
+    run.press("left");
+    run.frames(1);
+    let taken = run.says("oklar / WASD: dön\nY: yapay zekâ");
+    run.frames(4 * 60);
+    let over = run.state().as_deref() == Some("bitti");
+    run.press("y");
+    run.frames(20 * 60);
+    let again = run.state().as_deref() == Some("oynuyor") && run.score() >= 5;
+    let ok = plays && taken && over && again;
+    println!(
+        "    devralma: Y ile yapay zekâ oynuyor {plays}, yön tuşuyla oyuncunun {taken}, sonra duvarda biter {over}, Y ile yeniden {again} → {}",
+        if ok { "tamam" } else { "BAŞARISIZ" }
+    );
+    ok
+}
+
+/// One game as the window plays it, without the window.
 struct Run {
     world: World,
     play: PlayLoop,
@@ -184,6 +250,42 @@ impl Run {
             Some(ScriptValue::Text(t)) => Some(t),
             _ => None,
         }
+    }
+
+    /// The AI from the start, as `YILAN_OTO=1` has it.
+    fn give_to_ai(&mut self) {
+        self.world.insert_resource(engine(true));
+        self.play = PlayLoop::new();
+        self.frames(1);
+    }
+
+    /// A key pressed and let go, a frame long.
+    fn press(&mut self, key: &str) {
+        let key = code_from_name(key).expect("a known key");
+        self.input.on_key_pressed(key);
+        self.frames(1);
+        self.input.on_key_released(key);
+    }
+
+    fn score(&mut self) -> u32 {
+        match global(&mut self.world, "skor") {
+            Some(ScriptValue::Num(s)) => s as u32,
+            _ => 0,
+        }
+    }
+
+    /// The cell the food lies in.
+    fn food(&self) -> Option<(i32, i32)> {
+        self.world
+            .query::<(&Transform, &gizmo::core::EntityName)>()
+            .iter()
+            .find(|(_, name)| name.0 == "yem")
+            .map(|(t, _)| (t.position.x.floor() as i32, t.position.z.floor() as i32))
+    }
+
+    /// Whether the top-left words end with `hint`.
+    fn says(&self, hint: &str) -> bool {
+        self.words("hud").is_some_and(|t| t.ends_with(hint))
     }
 
     /// The snake's reach over the board: the smallest and largest of its segments' positions.
@@ -232,23 +334,38 @@ fn touch_test() -> bool {
     run.frames(1);
     let again = run.state().as_deref() == Some("oynuyor");
 
-    // The hint follows what is in the player's hand: a key on a phone's screen, and a tall window
-    // on a desktop, which is no phone.
-    let says = |run: &Run, hint: &str| run.words("hud").is_some_and(|t| t.ends_with(hint));
-    let (swipe, keys) = ("kaydır: dön", "oklar / WASD: dön");
-    let touched = says(&run, swipe);
+    // The finger that started the game again is not a tap in it; the next one is, and a swipe is the
+    // player's again.
+    let (swipe, keys) = (
+        "kaydır: dön\ndokun: yapay zekâ",
+        "oklar / WASD: dön\nY: yapay zekâ",
+    );
     run.input.on_touch(2, TouchPhase::Ended, 500.0, 1200.0);
     run.frames(2);
-    run.input
-        .on_key_pressed(code_from_name("w").expect("a known key"));
+    let touched = run.says(swipe);
+    run.input.on_touch(3, TouchPhase::Started, 500.0, 1200.0);
+    run.frames(5);
+    run.input.on_touch(3, TouchPhase::Ended, 505.0, 1204.0);
+    run.frames(2);
+    let given = run.says("yapay zekâ oynuyor\nkaydır: sen oyna");
+    run.input.on_touch(4, TouchPhase::Started, 500.0, 1200.0);
     run.frames(1);
+    run.input.on_touch(4, TouchPhase::Moved, 500.0, 1400.0);
+    run.frames(1);
+    run.input.on_touch(4, TouchPhase::Ended, 500.0, 1400.0);
+    run.frames(2);
+    let tap = touched && given && run.says(swipe);
+
+    // The hint follows what is in the player's hand: a key on a phone's screen, and a tall window
+    // on a desktop, which is no phone.
+    run.press("w");
     let mut tall = Run::new(WindowInfo::new(948.0, 1028.0));
     tall.frames(2);
-    let hint = touched && says(&run, keys) && says(&tall, keys);
+    let hint = run.says(keys) && tall.says(keys);
 
-    let ok = up && left && over && again && hint;
+    let ok = up && left && over && again && tap && hint;
     println!(
-        "    dokunmatik: kaydırınca yukarı {up}, aynı parmakla sola {left}, bitişte ipucu {over}, dokununca yeniden {again}, yazı eldeki girdiye göre {hint} → {}",
+        "    dokunmatik: kaydırınca yukarı {up}, aynı parmakla sola {left}, bitişte ipucu {over}, dokununca yeniden {again}, dokununca yapay zekâ ve kaydırınca oyuncu {tap}, yazı eldeki girdiye göre {hint} → {}",
         if ok { "tamam" } else { "BAŞARISIZ" }
     );
     ok
@@ -321,7 +438,7 @@ fn scene_problems(world: &World, score: u32) -> Vec<String> {
 
     let texts = world.query::<&Text>();
     let words = |name: &str| named(name).and_then(|e| texts.get(e).map(|t| t.content.clone()));
-    let hud = format!("skor {score}\noklar / WASD: dön");
+    let hud = format!("skor {score}\noklar / WASD: dön\nY: yapay zekâ");
     if words("hud").as_deref() != Some(hud.as_str()) {
         problems.push(format!("HUD {:?}", words("hud")));
     }

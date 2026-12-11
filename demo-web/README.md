@@ -21,7 +21,8 @@ bottom corner: the left one walks, the right one aims and fires while held.
 `?oyun=yilan` opens the snake — **https://bdrtr.github.io/Gizmo/?oyun=yilan**. The whole game
 is a Rhai script (`games/assets/scripts/yilan.rhai`): its rules, board, sun, camera and HUD; the
 desktop `yilan` binary runs the same one. On a phone a swipe turns the snake and a tap restarts
-it, and the camera steps back until the board fits a portrait screen.
+it, and the camera steps back until the board fits a portrait screen. **Y**, or a tap while it runs,
+lets an AI play; a turn takes the snake back.
 
 The browser has no system fonts to borrow, so this crate turns on the engine's
 `bundled-font` feature: Noto Sans Regular (SIL Open Font License 1.1, see

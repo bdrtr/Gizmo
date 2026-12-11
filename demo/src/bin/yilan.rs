@@ -2,7 +2,7 @@
 //!
 //! Oyunun kendisi `games/assets/scripts/yilan.rhai`'de, onu çalıştıran `games/src/yilan.rs`'te:
 //! tarayıcı yapısı (`demo-web`, `?oyun=yilan`) da aynı oyunu çalıştırıyor. `yilan --test` pencere
-//! açmaz: betik kendi kendine oynar, sonra parmakla dönüş ve dikey ekran denenir.
+//! açmaz: yapay zekâ tahtayı doldurur, sonra devralma, parmakla dönüş ve dikey ekran denenir.
 
 fn main() {
     if std::env::args().any(|a| a == "--test") {

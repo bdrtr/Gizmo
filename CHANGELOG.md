@@ -77,7 +77,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   0.96 MB to the page's compressed wasm (6.84 → 7.81 MB). The frame rate is written in its top
   right corner, twice a second, averaged. It switches off the effects its scene shows nothing for —
   volumetric light, bloom, SSAO — and takes SMAA in TAA's place: 4.5 ms of GPU a frame is 1.3 at
-  1080p (RTX 3050 laptop), the picture all but the same.
+  1080p (RTX 3050 laptop), the picture all but the same. **Y**, or a tap, hands the snake to an AI,
+  at any moment; a turn takes it back. It knows a closed tour of the board and leaves it for a
+  shorter way to the food only where it can come back to it, so it fills the board — all 253 foods,
+  which the game now counts as won. The food used to fall on only 8 of the 256 cells, chosen by the
+  low bits of a linear congruential generator; it falls on any free one.
 - **`Time::measured_dt()`** — how long the frame really took, capped by nothing, which a loop says
   with `Time::set_measured_dt`. Never advance a game by it.
 
