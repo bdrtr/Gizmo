@@ -58,6 +58,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   renderer took its adapter there, and then panicked in the first pipeline: the desktop path's
   shaders cannot be made for OpenGL. `WGPU_BACKEND` is read without a window too, and still picks
   whichever is asked for.
+- **Renderers without a window share one `wgpu::Instance`** (2026-12-11). Two made at once on two
+  threads loaded and unloaded the graphics drivers under each other, and the Vulkan loader jumped
+  into one that was gone. Looking for OpenGL too had hidden it; it is now made once, kept, and
+  `GpuFrames::new` opens it once instead of three times.
 
 - **`App::with_app_id`: the name a Linux desktop knows the program by** (2026-12-11). Wayland takes
   no icon from a window — it looks for the `.desktop` file named as the window's `app_id`, and the

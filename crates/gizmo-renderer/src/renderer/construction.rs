@@ -428,13 +428,7 @@ impl Renderer {
     /// never panics. It lets GPU-dependent tests skip gracefully on machines with
     /// no GPU (e.g. CI runners) instead of aborting the whole test binary.
     pub async fn headless_adapter_available() -> bool {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: native_backends(),
-            flags: wgpu::InstanceFlags::default(),
-            memory_budget_thresholds: Default::default(),
-            backend_options: Default::default(),
-            display: None,
-        });
+        let instance = headless_instance();
         instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -461,13 +455,7 @@ impl Renderer {
     /// shadow-map array, software-rasterised, per test. Pipeline creation on the same runner takes
     /// seconds, so the split keeps the coverage that matters and drops the part that cannot finish.
     pub async fn headless_adapter_is_software() -> bool {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: native_backends(),
-            flags: wgpu::InstanceFlags::default(),
-            memory_budget_thresholds: Default::default(),
-            backend_options: Default::default(),
-            display: None,
-        });
+        let instance = headless_instance();
         instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -501,13 +489,7 @@ impl Renderer {
     /// frames, which every golden test's "one frame from a clean state" assumption depends on);
     /// sharing the device is.
     pub async fn headless_device() -> (wgpu::Device, wgpu::Queue) {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: native_backends(),
-            flags: wgpu::InstanceFlags::default(),
-            memory_budget_thresholds: Default::default(),
-            backend_options: Default::default(),
-            display: None,
-        });
+        let instance = headless_instance();
 
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -919,6 +901,31 @@ fn native_backends() -> wgpu::Backends {
         wgpu::Backends::PRIMARY
     };
     wgpu::Backends::from_env().unwrap_or(ours)
+}
+
+/// The instance every renderer without a window is made on: one for the whole process, made the first
+/// time it is asked for. Making and dropping one each, two threads would load and unload the graphics
+/// drivers under each other, which the Vulkan loader does not survive: one jumps into a driver the other
+/// has just closed (seen as a crash in `vkEnumerateInstanceExtensionProperties`, nine runs in ten, with
+/// two pictures drawn at once).
+fn headless_instance() -> wgpu::Instance {
+    let make = || {
+        wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: native_backends(),
+            flags: wgpu::InstanceFlags::default(),
+            memory_budget_thresholds: Default::default(),
+            backend_options: Default::default(),
+            display: None,
+        })
+    };
+    // (a browser's is no thread's but its own, and loads nothing)
+    #[cfg(target_arch = "wasm32")]
+    return make();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static SHARED: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+        SHARED.get_or_init(make).clone()
+    }
 }
 
 /// The features every native renderer device is asked for: line polygons (the debug wireframe), the

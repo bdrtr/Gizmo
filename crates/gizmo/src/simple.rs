@@ -2020,6 +2020,22 @@ mod fly_camera_tests {
 mod tests {
     use super::*;
 
+    /// Scenes drawn without a window on several threads at once, each from nothing: what two pictures
+    /// asked for together are. The Vulkan loader crashed on it while each had an instance of its own.
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn frames_without_a_window_are_drawn_on_several_threads_at_once() {
+        for _ in 0..3 {
+            std::thread::scope(|scope| {
+                let one = || {
+                    let mut run = GpuFrames::on_any_adapter(32, 32, |_, _| {}).expect("an adapter");
+                    run.frame(1.0 / 60.0, |_, _, _, _| {});
+                };
+                (0..4).for_each(|_| drop(scope.spawn(one)));
+            });
+        }
+    }
+
     #[test]
     fn test_camera_settings_default() {
         let settings = CameraSettings::default();
