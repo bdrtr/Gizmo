@@ -5,6 +5,7 @@
 
 mod forward_build;
 pub(crate) mod layouts;
+mod mesh_pipeline;
 mod pipelines;
 // `pub(crate)` for `compose_module`: the layout contract tests parse what the pipeline composes,
 // which is the point of them — see `crate::shader_contract`.
@@ -18,6 +19,7 @@ pub use shaders::{load_shader_composed_web, load_shader_composed_web_with};
 
 pub use forward_build::{poll_forward_pipelines, rebuild_forward_pipelines};
 use layouts::{build_layouts, LayoutRefs};
+pub use mesh_pipeline::MeshPipeline;
 use pipelines::{build_core_pipelines, build_shadow_pipelines};
 pub(crate) use pipelines::{forward_pipeline, lit_set, shadow_pipeline, with_fog_weight};
 pub use pipelines::{CorePipelines, DecalRedraw};
@@ -34,13 +36,13 @@ use wgpu::util::DeviceExt;
 /// ([`SurfaceMaterial`](crate::custom_material::SurfaceMaterial)).
 pub struct LitSet {
     /// As [`CorePipelines::render`].
-    pub render: wgpu::RenderPipeline,
+    pub render: MeshPipeline,
     /// As [`CorePipelines::render_double_sided`].
-    pub render_double_sided: wgpu::RenderPipeline,
+    pub render_double_sided: MeshPipeline,
     /// As [`CorePipelines::transparent`].
-    pub transparent: wgpu::RenderPipeline,
+    pub transparent: MeshPipeline,
     /// As [`CorePipelines::blend_lit`].
-    pub blend: [wgpu::RenderPipeline; 3],
+    pub blend: [MeshPipeline; 3],
 }
 
 /// Sahne render durumu — pipeline'lar, shadow, skeleton ve global bind group'lar
@@ -52,15 +54,15 @@ pub struct SceneState {
     pub core: CorePipelines,
     /// Depth-only, for rendering into the shadow cascades: a mesh that closes, by its front faces —
     /// what the light meets first (see `pipelines::build_shadow_pipelines`).
-    pub shadow_pipeline: wgpu::RenderPipeline,
+    pub shadow_pipeline: MeshPipeline,
     /// The same by both faces: a mesh that does not close (`Mesh::closed` — a plane, a card, a sheet
     /// of cloth), and every mesh in a local light's layers, which a light inside a solid would shine
     /// out of by its front faces alone. [`shadow_pipeline_for`](Self::shadow_pipeline_for) chooses.
-    pub shadow_open_pipeline: wgpu::RenderPipeline,
+    pub shadow_open_pipeline: MeshPipeline,
     /// The two above with a fragment stage that cuts where the material does — a cut-out, a LOD
     /// crossfade — closed then open. Every shadow pipeline binds the same groups: the pass's light, the
     /// material, the skeleton and the instances.
-    pub shadow_cut_out_pipelines: [wgpu::RenderPipeline; 2],
+    pub shadow_cut_out_pipelines: [MeshPipeline; 2],
     /// The wireframe pipeline's group 5, one bind group per line colour asked for.
     pub wire_color_layout: wgpu::BindGroupLayout,
     /// Those bind groups, by colour. `None` is the one that says "no colour of its own".
@@ -194,6 +196,10 @@ pub struct SceneState {
     /// One copy of no size: what is bound as a compact set's copies for every draw that is not of one.
     /// One, where a set binds two or more, is how the shaders tell.
     pub no_compact_instances: wgpu::Buffer,
+    /// One [`GpuVertex`](crate::gpu_types::GpuVertex) of [`Vertex::default`](crate::gpu_types::Vertex):
+    /// the second vertex buffer of a draw of [`CompactVertex`](crate::gpu_types::CompactVertex)s, which
+    /// reads the attributes they leave out here.
+    pub default_vertex: wgpu::Buffer,
     /// The per-frame [`InstanceRaw`](crate::gpu_types::InstanceRaw) buffer, grown as needed by
     /// [`ensure_instance_capacity`](Self::ensure_instance_capacity).
     pub instance_buffer: wgpu::Buffer,
@@ -406,7 +412,7 @@ impl SceneState {
         &self,
         unlit: bool,
         mode: crate::components::BlendMode,
-    ) -> Option<&wgpu::RenderPipeline> {
+    ) -> Option<&MeshPipeline> {
         let i = crate::components::BlendMode::VARIANTS
             .iter()
             .position(|m| *m == mode)?;
@@ -418,7 +424,7 @@ impl SceneState {
     }
 
     /// The pipeline an unlit draw over everything (`Material::on_top`) blending with `mode` uses.
-    pub fn on_top_unlit(&self, mode: crate::components::BlendMode) -> &wgpu::RenderPipeline {
+    pub fn on_top_unlit(&self, mode: crate::components::BlendMode) -> &MeshPipeline {
         let i = pipelines::ON_TOP_MODES
             .iter()
             .position(|m| *m == mode)
@@ -461,7 +467,7 @@ impl SceneState {
     /// mesh anywhere, and every mesh in a local light's layers); and through the cut-out stage if the
     /// draw `cuts` — a cut-out or a LOD crossfade. A game's surface has its own
     /// ([`SurfaceMaterial::shadow_pipeline`](crate::custom_material::SurfaceMaterial::shadow_pipeline)).
-    pub fn shadow_pipeline_for(&self, front_faces: bool, cuts: bool) -> &wgpu::RenderPipeline {
+    pub fn shadow_pipeline_for(&self, front_faces: bool, cuts: bool) -> &MeshPipeline {
         match (cuts, front_faces) {
             (true, front_faces) => &self.shadow_cut_out_pipelines[usize::from(!front_faces)],
             (false, true) => &self.shadow_pipeline,
@@ -472,7 +478,7 @@ impl SceneState {
     /// The lit pipeline that also reads the frame behind it, for a draw that
     /// [is glass](crate::components::Material::is_transmissive). Opaque as far as the blend goes,
     /// and it writes depth: what it shows of the world, it read.
-    pub fn transmissive_pipeline(&self, double_sided: bool) -> &wgpu::RenderPipeline {
+    pub fn transmissive_pipeline(&self, double_sided: bool) -> &MeshPipeline {
         &self.core.transmissive[usize::from(double_sided)]
     }
 
@@ -653,7 +659,7 @@ impl SceneState {
 
     /// The pipeline for an unlit draw that is opaque, or `transparent` and blending by alpha.
     /// `discards` says an opaque one may discard; a blended one always may.
-    pub fn unlit_for(&self, discards: bool, transparent: bool) -> &wgpu::RenderPipeline {
+    pub fn unlit_for(&self, discards: bool, transparent: bool) -> &MeshPipeline {
         if transparent {
             return &self.core.unlit_blended;
         }
@@ -679,7 +685,7 @@ impl SceneState {
         transparent: bool,
         double_sided: bool,
         mode: crate::components::BlendMode,
-    ) -> &wgpu::RenderPipeline {
+    ) -> &MeshPipeline {
         let index = crate::components::BlendMode::VARIANTS
             .iter()
             .position(|m| *m == mode);
@@ -1265,10 +1271,11 @@ impl SceneState {
     }
 }
 
-/// Whether the engine's shaders read a compact set's copies as they are kept
-/// ([`MeshInstances::compact`](crate::components::MeshInstances::compact)): on the desktop. The
-/// forward-only path's shaders are what they were without them, and a set is written out for it in full:
-/// the phones it is for have drivers that miscompile more than can be seen here, and have not been
+/// Whether the engine's shaders read a compact set's copies, and its pipelines a compact mesh's vertices,
+/// as they are kept ([`MeshInstances::compact`](crate::components::MeshInstances::compact),
+/// [`MeshData::compact`](crate::components::MeshData::compact)): on the desktop. The forward-only path's
+/// shaders and pipelines are what they were without them, and a set or a mesh is written out for it in
+/// full: the phones it is for have drivers that miscompile more than can be seen here, and have not been
 /// tried.
 pub const READS_COMPACT: bool = !cfg!(gizmo_forward_only);
 
@@ -1440,6 +1447,13 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         "Instance Buffer",
     );
 
+    let default_vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("the default vertex"),
+        contents: bytemuck::bytes_of(&crate::gpu_types::GpuVertex::from(
+            &crate::gpu_types::Vertex::default(),
+        )),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
     let wire_color_layout = layouts::wire_color_layout(device);
     let indirect = crate::irradiance::IrradianceState::layout(device);
     let layout_refs = LayoutRefs {
@@ -1524,6 +1538,7 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         no_baked_poses,
         instance_bind_group_layout: layouts.instance,
         no_compact_instances,
+        default_vertex,
         instance_buffer,
         instance_bind_group,
         instance_capacity: initial_capacity,

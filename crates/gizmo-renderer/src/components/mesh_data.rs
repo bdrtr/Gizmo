@@ -7,7 +7,7 @@ use gizmo_math::Vec2;
 
 use crate::asset::AssetManager;
 use crate::components::mesh::PreparedMesh;
-use crate::gpu_types::Vertex;
+use crate::gpu_types::{CompactVertex, Vertex};
 
 /// A mesh that is still **data**: a triangle list — flat, or with
 /// [indices](Self::with_indices) — the asset loader uploads the first frame its entity has no
@@ -49,7 +49,7 @@ use crate::gpu_types::Vertex;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(into = "MeshDataFile", try_from = "MeshDataFile")]
 pub struct MeshData {
-    vertices: Arc<[Vertex]>,
+    vertices: Vertices,
     /// The triangles, three corners each, as places in `vertices`; `None` when `vertices` is the
     /// triangle list itself.
     indices: Option<Arc<[u32]>>,
@@ -57,6 +57,13 @@ pub struct MeshData {
     /// What [`prepared`](Self::prepared) worked out, until an upload takes it: the clones share one,
     /// as they share the upload.
     prepared: Arc<Mutex<Option<PreparedMesh>>>,
+}
+
+/// A mesh's vertices, shared by its clones.
+#[derive(Clone, Debug)]
+enum Vertices {
+    Full(Arc<[Vertex]>),
+    Compact(Arc<[CompactVertex]>),
 }
 
 /// What is wrong with `indices` as triangles of `vertices` vertices, if anything.
@@ -77,10 +84,14 @@ impl MeshData {
     /// nothing.
     #[must_use]
     pub fn new(vertices: impl Into<Arc<[Vertex]>>) -> Self {
+        Self::of(Vertices::Full(vertices.into()), false)
+    }
+
+    fn of(vertices: Vertices, changing: bool) -> Self {
         Self {
-            vertices: vertices.into(),
+            vertices,
             indices: None,
-            changing: false,
+            changing,
             prepared: Arc::default(),
         }
     }
@@ -95,12 +106,47 @@ impl MeshData {
     /// closedness test 0.05 — every frame, for each pool.
     #[must_use]
     pub fn changing(vertices: impl Into<Arc<[Vertex]>>) -> Self {
-        Self {
-            vertices: vertices.into(),
-            indices: None,
-            changing: true,
-            prepared: Arc::default(),
-        }
+        Self::of(Vertices::Full(vertices.into()), true)
+    }
+
+    /// A mesh of millions of vertices in as little memory as draws the same picture: each takes 28 bytes
+    /// ([`CompactVertex`]) instead of 104 here and 60 on the graphics card, where it is written as it is.
+    /// Uploaded as given, like a [`changing`](Self::changing) one, and best
+    /// [with indices](Self::with_indices).
+    ///
+    /// A place, a normal and a colour are all it has room for: no texture can be laid on it, no skeleton
+    /// moves it and no lightmap is baked for it, and the CPU keeps no copy of its triangles
+    /// ([`Mesh::cpu_vertices`](crate::components::Mesh::cpu_vertices) is empty). On the forward-only path
+    /// (a phone, the browser) it is written to the graphics card in full; here it is as small there too.
+    /// A material of the game's own draws it if it was made by
+    /// [`CustomMaterial::from_wgsl`](crate::custom_material::CustomMaterial::from_wgsl), and not with a
+    /// pipeline of its own.
+    ///
+    /// Measured 2026-12-11 in `gizmol`, which draws a molecule's ribbons and surface so, on an RTX 3050
+    /// laptop: a virus's ribbons, 5.7 million vertices in 11.3 million triangles, took 2.0 GB at their
+    /// peak and 1239 MB on the card, now 1.2 GB and 997 MB, and a frame 14.8 ms of the card's time, now
+    /// 12.8; its surface 2075 MB on the card, now 1299, and a frame 42.7 ms, now 32.0. The pictures are
+    /// the same to the byte.
+    ///
+    /// ```
+    /// use gizmo_math::{Vec3, Vec4};
+    /// use gizmo_renderer::components::MeshData;
+    /// use gizmo_renderer::gpu_types::CompactVertex;
+    ///
+    /// let red = Vec4::new(1.0, 0.0, 0.0, 1.0);
+    /// let corner = |x, y| CompactVertex::new(Vec3::new(x, y, 0.0), Vec3::Z).with_color(red);
+    /// let quad = MeshData::compact(vec![
+    ///     corner(0.0, 0.0),
+    ///     corner(1.0, 0.0),
+    ///     corner(1.0, 1.0),
+    ///     corner(0.0, 1.0),
+    /// ])
+    /// .with_indices(vec![0, 1, 2, 0, 2, 3]);
+    /// assert_eq!(quad.vertices()[2].position, [1.0, 1.0, 0.0]);
+    /// ```
+    #[must_use]
+    pub fn compact(vertices: impl Into<Arc<[CompactVertex]>>) -> Self {
+        Self::of(Vertices::Compact(vertices.into()), true)
     }
 
     /// The same vertices, drawn as the triangles `indices` makes of them: each three consecutive
@@ -134,7 +180,7 @@ impl MeshData {
     #[must_use]
     pub fn with_indices(self, indices: impl Into<Arc<[u32]>>) -> Self {
         let indices = indices.into();
-        if let Some(wrong) = wrong_indices(&indices, self.vertices.len()) {
+        if let Some(wrong) = wrong_indices(&indices, self.vertex_count()) {
             panic!("{wrong}");
         }
         Self {
@@ -175,17 +221,48 @@ impl MeshData {
         self.lock_prepared().take()
     }
 
-    /// Whether it was made with [`changing`](Self::changing): uploaded as given, without analysis.
+    /// Whether it was made with [`changing`](Self::changing) or [`compact`](Self::compact): uploaded as
+    /// given, without analysis.
     #[must_use]
     pub fn is_changing(&self) -> bool {
         self.changing
     }
 
     /// The vertices: the triangle list itself, or, where there are [`indices`](Self::indices), what
-    /// those pick from. [`triangle_list`](Self::triangle_list) is the triangles either way.
+    /// those pick from. [`triangle_list`](Self::triangle_list) is the triangles either way. Borrowed,
+    /// but for a [`compact`](Self::compact) mesh's, which are written out in full.
     #[must_use]
-    pub fn vertices(&self) -> &[Vertex] {
-        &self.vertices
+    pub fn vertices(&self) -> Cow<'_, [Vertex]> {
+        match &self.vertices {
+            Vertices::Full(vertices) => Cow::Borrowed(vertices),
+            Vertices::Compact(vertices) => vertices.iter().map(Vertex::from).collect(),
+        }
+    }
+
+    /// A [`compact`](Self::compact) mesh's vertices, as it keeps them.
+    #[must_use]
+    pub fn compact_vertices(&self) -> Option<&[CompactVertex]> {
+        match &self.vertices {
+            Vertices::Full(_) => None,
+            Vertices::Compact(vertices) => Some(vertices),
+        }
+    }
+
+    /// [`compact_vertices`](Self::compact_vertices), to hold on to without a copy.
+    pub(crate) fn shared_compact_vertices(&self) -> Option<&Arc<[CompactVertex]>> {
+        match &self.vertices {
+            Vertices::Full(_) => None,
+            Vertices::Compact(vertices) => Some(vertices),
+        }
+    }
+
+    /// How many [`vertices`](Self::vertices) it has.
+    #[must_use]
+    pub fn vertex_count(&self) -> usize {
+        match &self.vertices {
+            Vertices::Full(vertices) => vertices.len(),
+            Vertices::Compact(vertices) => vertices.len(),
+        }
     }
 
     /// The triangles' corners as places in [`vertices`](Self::vertices), if it was given any
@@ -204,16 +281,17 @@ impl MeshData {
     /// mesh without indices, written out for one with.
     #[must_use]
     pub fn triangle_list(&self) -> Cow<'_, [Vertex]> {
+        let vertices = self.vertices();
         match self.indices() {
-            Some(indices) => indices.iter().map(|&i| self.vertices[i as usize]).collect(),
-            None => Cow::Borrowed(&self.vertices),
+            Some(indices) => indices.iter().map(|&i| vertices[i as usize]).collect(),
+            None => vertices,
         }
     }
 
     /// Whether there is nothing to draw: no vertices, or no triangles made of them.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.vertices.is_empty() || self.indices().is_some_and(<[u32]>::is_empty)
+        self.vertex_count() == 0 || self.indices().is_some_and(<[u32]>::is_empty)
     }
 
     /// The same mesh with a second UV set laid out for a lightmap ([`crate::lightmap_uv::unwrap`]):
@@ -231,7 +309,10 @@ impl MeshData {
     /// Whether any vertex has a second UV set (`Vertex::lightmap_uv` not zero).
     #[must_use]
     pub fn has_lightmap_uvs(&self) -> bool {
-        self.vertices.iter().any(|v| v.lightmap_uv != [0.0, 0.0])
+        match &self.vertices {
+            Vertices::Full(vertices) => vertices.iter().any(|v| v.lightmap_uv != [0.0, 0.0]),
+            Vertices::Compact(_) => false,
+        }
     }
 
     /// What the loader keys its shared upload on — the same for every clone: the address of the
@@ -244,7 +325,10 @@ impl MeshData {
     /// uploaded from. Two meshes can in principle mix to one key, which
     /// [`same_allocation`](Self::same_allocation) tells apart: they then only take turns in the cache.
     pub(crate) fn key(&self) -> usize {
-        let vertices = Arc::as_ptr(&self.vertices) as *const Vertex as usize;
+        let vertices = match &self.vertices {
+            Vertices::Full(v) => Arc::as_ptr(v) as *const Vertex as usize,
+            Vertices::Compact(v) => Arc::as_ptr(v) as *const CompactVertex as usize,
+        };
         let indices = self
             .indices
             .as_ref()
@@ -256,7 +340,12 @@ impl MeshData {
 
     /// Whether `other` is a clone of this one (the same allocations), not merely equal.
     pub(crate) fn same_allocation(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.vertices, &other.vertices)
+        let vertices = match (&self.vertices, &other.vertices) {
+            (Vertices::Full(a), Vertices::Full(b)) => Arc::ptr_eq(a, b),
+            (Vertices::Compact(a), Vertices::Compact(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        };
+        vertices
             && match (&self.indices, &other.indices) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                 (None, None) => true,
@@ -362,11 +451,15 @@ struct MeshDataFile {
     /// [`MeshData::changing`]; left out when not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     changing: bool,
+    /// [`MeshData::compact`]; left out when not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    compact: bool,
 }
 
 impl From<MeshData> for MeshDataFile {
     fn from(data: MeshData) -> Self {
-        let v = data.vertices();
+        let vertices = data.vertices();
+        let v = &*vertices;
         let d = Vertex::default();
         // A channel's values, or nothing when every vertex holds the default there.
         fn channel<T: Copy + PartialEq>(
@@ -391,6 +484,7 @@ impl From<MeshData> for MeshDataFile {
             lightmap_uvs: channel(v, d.lightmap_uv, |x| x.lightmap_uv),
             indices: data.indices().map(<[u32]>::to_vec),
             changing: data.changing,
+            compact: data.compact_vertices().is_some(),
         }
     }
 }
@@ -400,15 +494,18 @@ impl TryFrom<MeshDataFile> for MeshData {
 
     fn try_from(file: MeshDataFile) -> Result<Self, String> {
         let n = file.positions.len();
-        for (name, len) in [
-            ("normals", file.normals.len()),
-            ("uvs", file.uvs.len()),
-            ("colors", file.colors.len()),
-            ("joints", file.joints.len()),
-            ("weights", file.weights.len()),
-            ("tangents", file.tangents.len()),
-            ("lightmap_uvs", file.lightmap_uvs.len()),
+        for (name, len, in_compact) in [
+            ("normals", file.normals.len(), true),
+            ("uvs", file.uvs.len(), false),
+            ("colors", file.colors.len(), true),
+            ("joints", file.joints.len(), false),
+            ("weights", file.weights.len(), false),
+            ("tangents", file.tangents.len(), false),
+            ("lightmap_uvs", file.lightmap_uvs.len(), false),
         ] {
+            if len != 0 && file.compact && !in_compact {
+                return Err(format!("a compact MeshData has no room for {name}"));
+            }
             if len != 0 && len != n {
                 return Err(format!(
                     "a MeshData's {name} hold {len} values for {n} positions"
@@ -444,11 +541,14 @@ impl TryFrom<MeshDataFile> for MeshData {
                 lightmap_uv: pick(&file.lightmap_uvs, i, d.lightmap_uv),
             })
             .collect();
+        let data = if file.compact {
+            Self::compact(vertices.iter().map(CompactVertex::from).collect::<Vec<_>>())
+        } else {
+            Self::of(Vertices::Full(vertices.into()), file.changing)
+        };
         Ok(Self {
-            vertices: vertices.into(),
             indices: file.indices.map(Into::into),
-            changing: file.changing,
-            prepared: Arc::default(),
+            ..data
         })
     }
 }
@@ -485,8 +585,8 @@ mod tests {
         MeshData::extrude(&star, 0.3).expect("a star triangulates")
     }
 
-    fn bytes(data: &MeshData) -> &[u8] {
-        bytemuck::cast_slice(data.vertices())
+    fn bytes(data: &MeshData) -> Vec<u8> {
+        bytemuck::cast_slice(&data.vertices()).to_vec()
     }
 
     /// **Saved and read back, a mesh is the same mesh, to the bit**: every channel of every vertex.
@@ -509,6 +609,46 @@ mod tests {
             bytes(&data),
             "a vertex changed on the way through a scene file"
         );
+    }
+
+    /// A compact mesh is its vertices as a full one has them, but for what it has no room for; it is
+    /// saved and read back to the bit, and a file that gives it what it has no room for is refused.
+    #[test]
+    fn a_compact_mesh_is_kept_and_saved_as_it_is() {
+        let full = star().vertices().into_owned();
+        let compact: Vec<CompactVertex> = full.iter().map(CompactVertex::from).collect();
+        let data = MeshData::compact(compact.clone()).with_indices(vec![0, 1, 2, 2, 1, 0]);
+        assert!(data.is_changing() && !data.has_lightmap_uvs());
+        assert_eq!(data.vertex_count(), full.len());
+        assert_eq!(data.compact_vertices(), Some(&compact[..]));
+        for (kept, given) in data.vertices().iter().zip(&full) {
+            assert_eq!(kept.position, given.position);
+            for (k, g) in kept.normal.iter().zip(given.normal) {
+                assert!((k - g).abs() <= 0.5 / 32767.0, "{k} {g}");
+            }
+            assert_eq!(
+                (kept.tex_coords, kept.tangent),
+                (Vertex::default().tex_coords, Vertex::default().tangent)
+            );
+        }
+        // Read back, written out in full and made compact again, it is the same vertices to the bit.
+        let again: Vec<CompactVertex> = data.vertices().iter().map(CompactVertex::from).collect();
+        assert_eq!(again, compact);
+        let text = ron::to_string(&data).expect("writes");
+        assert!(
+            text.contains("compact:true") && !text.contains("uvs"),
+            "{text}"
+        );
+        let back: MeshData = ron::from_str(&text).expect("reads");
+        assert_eq!(back.compact_vertices(), Some(&compact[..]));
+        assert_eq!(back.indices(), data.indices());
+        let clone = data.clone();
+        assert!(clone.same_allocation(&data) && clone.key() == data.key());
+        assert!(!back.same_allocation(&data));
+        let damaged =
+            "(positions: [(0,0,0), (1,0,0), (0,1,0)], uvs: [(0,0), (1,0), (0,1)], compact: true)";
+        let error = ron::from_str::<MeshData>(damaged).expect_err("a compact mesh with UVs");
+        assert!(error.to_string().contains("no room for uvs"), "{error}");
     }
 
     /// A channel every vertex holds at its default is not written: a plain extrusion is its

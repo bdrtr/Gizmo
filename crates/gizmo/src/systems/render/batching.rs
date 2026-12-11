@@ -385,6 +385,8 @@ pub struct DrawItem {
     // Fields are `pub(super)` (= visible across the whole `render` module tree) so the sibling
     // `passes/` recorders can still read them now that DrawItem lives here, not in mod.rs.
     pub(super) vbuf: std::sync::Arc<wgpu::Buffer>,
+    /// Whether `vbuf` holds compact vertices (`Mesh::compact`).
+    pub(super) compact: bool,
     /// If `Some`, this batch is drawn with `draw_indexed`; if `None`, with a plain `draw`.
     /// Always `None` while a LOD level is active — see `collect_draw_items`.
     pub(super) ibuf: Option<std::sync::Arc<wgpu::Buffer>>,
@@ -541,7 +543,7 @@ impl DrawItem {
         if instances.is_empty() {
             return;
         }
-        plan.set_vertex_buffer(&self.vbuf);
+        plan.set_vertex_buffer(&self.vbuf, self.compact);
         if let Some(ibuf) = &self.ibuf {
             // Format mesh'ten geliyor: `Mesh::new_indexed` 65536 tekil vertex'e kadar `Uint16`
             // yazıyor. Türetmek değil TAŞIMAK önemli — tamponu yazıldığından farklı bir formatta
@@ -700,6 +702,7 @@ pub(crate) struct BatchKey {
 
 pub(crate) struct BatchData {
     vbuf: std::sync::Arc<wgpu::Buffer>,
+    compact: bool,
     ibuf: Option<std::sync::Arc<wgpu::Buffer>>,
     index_format: wgpu::IndexFormat,
     bind_group: std::sync::Arc<wgpu::BindGroup>,
@@ -1474,6 +1477,7 @@ impl Walk<'_> {
 
         let slot = cache.slot_for(obj.e.id() as usize, key, |key, order, serial| BatchData {
             vbuf: active_vbuf.clone(),
+            compact: obj.mesh.compact,
             ibuf: active_ibuf.cloned(),
             index_format: active_index_format,
             bind_group: obj.mat.bind_group.clone(),
@@ -2052,6 +2056,7 @@ fn draw_item(
 ) -> DrawItem {
     DrawItem {
         vbuf: batch.vbuf.clone(),
+        compact: batch.compact,
         ibuf: batch.ibuf.clone(),
         ranges,
         index_format: batch.index_format,

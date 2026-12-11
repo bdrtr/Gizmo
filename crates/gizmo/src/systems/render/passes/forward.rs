@@ -300,7 +300,7 @@ fn record_forward_motion(
         plan.set_bind_group(1, &item.bind_group);
         item.plan_draw(&mut plan, item.camera_instance_range(uploaded_instances));
     }
-    plan.replay(&mut pass, &renderer.device, renderer.multi_draw);
+    plan.replay(&mut pass, renderer);
 }
 
 /// The depth of the nearest surface that blends, depth only, into the volumetric march's
@@ -372,7 +372,7 @@ fn record_veil_depth(
         super::shadow::bind_caster(&mut plan, renderer, item, pipeline, &mut solid);
         item.plan_draw(&mut plan, instances);
     }
-    plan.replay(&mut pass, &renderer.device, renderer.multi_draw);
+    plan.replay(&mut pass, renderer);
     if let Some((particles, depth)) = particles.as_ref() {
         particles.record_veil(&mut pass, renderer.scene.view_bind_group(), depth);
     }
@@ -481,7 +481,7 @@ fn redraw_under_decals(
                 .unwrap_or(&*renderer.scene.dummy_skeleton_bind_group),
         );
         item.plan_draw(&mut plan, instances);
-        plan.replay(render_pass, &renderer.device, renderer.multi_draw);
+        plan.replay(render_pass, renderer);
     }
     render_pass.set_scissor_rect(0, 0, width, height);
 }
@@ -757,7 +757,7 @@ fn draw_forward_items(
             plan.set_bind_group(5, renderer.irradiance_group());
         }
     }
-    plan.replay(render_pass, &renderer.device, renderer.multi_draw);
+    plan.replay(render_pass, renderer);
 }
 
 /// The opaque baked-lit surfaces on [`BakedRoute::Reflective`]: drawn forward (`baked_lit.wgsl`'s
@@ -837,7 +837,7 @@ fn record_baked_reflective(
         );
         item.plan_draw(&mut plan, instances);
     }
-    plan.replay(&mut pass, &renderer.device, renderer.multi_draw);
+    plan.replay(&mut pass, renderer);
 }
 
 /// An [`EnvironmentMap`](crate::renderer::environment::EnvironmentMap) behind the scene: at the far

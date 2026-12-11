@@ -1,13 +1,16 @@
 use bytemuck::{Pod, Zeroable};
+use gizmo_math::{Vec3, Vec4};
 
 /// A vertex as the engine builds, imports and keeps one on the CPU: every attribute at full
 /// precision, 104 bytes. What the GPU is handed is [`GpuVertex`], the same vertex packed to 60
 /// bytes ([`pack_vertices`]) — every mesh's buffer holds those.
 ///
-/// There is deliberately no second, leaner layout for meshes that carry no skin or no tangents:
-/// a mesh with two possible strides is a mesh that can be bound to the wrong pipeline. Absent
-/// source attributes are normalised at import instead (see [`Default`]), so a shader may always
-/// read all seven.
+/// A mesh that carries no skin or no tangents has them all the same: absent source attributes are
+/// normalised at import (see [`Default`]), so a shader may always read all eight. Until 2026-12-11 this
+/// was the one layout there was, since a mesh with two possible strides can be bound to the wrong
+/// pipeline. There is a second now, [`CompactVertex`], for a mesh of millions of vertices made in code
+/// that asks for it; which pipeline draws which is said in one place
+/// ([`MeshPipeline`](crate::pipeline::MeshPipeline)).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
 pub struct Vertex {
@@ -21,7 +24,7 @@ pub struct Vertex {
     /// for it declare `@location(1) color: vec3<f32>` and read only the RGB — a vertex format
     /// may supply more components than the shader consumes.
     ///
-    /// The attribute is ALWAYS present, because this is the engine's one vertex layout. A
+    /// The attribute is ALWAYS present. A
     /// source file that carries no colours is normalised to opaque white **at import** (see
     /// [`Default`] and the glTF loader), which is the only place that knows the attribute was
     /// absent. Downstream code must therefore take this value at face value: `[0,0,0,1]`
@@ -66,8 +69,9 @@ impl Default for Vertex {
     }
 }
 
-/// The engine's one GPU vertex layout — every mesh buffer, every pipeline, one stride: a [`Vertex`]
-/// packed to 60 bytes from 104 ([`GpuVertex::from`], [`pack_vertices`]).
+/// A [`Vertex`] as the GPU has it, packed to 60 bytes from 104 ([`GpuVertex::from`],
+/// [`pack_vertices`]): the layout of every mesh's buffer but a
+/// [compact](crate::components::MeshData::compact) one's ([`CompactVertex`]).
 ///
 /// Each attribute in the narrowest format that still holds what it carries, and every one arrives
 /// in the shader as the `f32`/`u32` vector it always was — wgpu converts on fetch — so no shader
@@ -160,58 +164,155 @@ pub fn pack_vertices(vertices: &[Vertex]) -> Vec<GpuVertex> {
 }
 
 impl GpuVertex {
-    /// This layout as wgpu describes it: the stride, and one attribute per field at locations
-    /// 0..=7 — the locations every engine shader and a custom material's declare.
+    /// One attribute per field, at locations 0..=7 — the locations every engine shader and a custom
+    /// material's declare.
     ///
     /// Offsets are taken from `offset_of!` rather than written out: a hand-maintained running sum
     /// is one slip away from a pipeline that reads normals out of the tex-coords.
+    const ATTRIBUTES: [wgpu::VertexAttribute; 8] = [
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(GpuVertex, position) as u64,
+            shader_location: 0,
+            format: wgpu::VertexFormat::Float32x3,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(GpuVertex, color) as u64,
+            shader_location: 1,
+            format: wgpu::VertexFormat::Float16x4,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(GpuVertex, normal) as u64,
+            shader_location: 2,
+            format: wgpu::VertexFormat::Snorm16x4,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(GpuVertex, tex_coords) as u64,
+            shader_location: 3,
+            format: wgpu::VertexFormat::Float32x2,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(GpuVertex, joint_indices) as u64,
+            shader_location: 4,
+            format: wgpu::VertexFormat::Uint8x4,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(GpuVertex, joint_weights) as u64,
+            shader_location: 5,
+            format: wgpu::VertexFormat::Unorm8x4,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(GpuVertex, tangent) as u64,
+            shader_location: 6,
+            format: wgpu::VertexFormat::Snorm16x4,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(GpuVertex, lightmap_uv) as u64,
+            shader_location: 7,
+            format: wgpu::VertexFormat::Float32x2,
+        },
+    ];
+
+    /// This layout as wgpu describes it: the stride and the attributes.
     pub fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
-        const ATTRIBUTES: [wgpu::VertexAttribute; 8] = [
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(GpuVertex, position) as u64,
-                shader_location: 0,
-                format: wgpu::VertexFormat::Float32x3,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(GpuVertex, color) as u64,
-                shader_location: 1,
-                format: wgpu::VertexFormat::Float16x4,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(GpuVertex, normal) as u64,
-                shader_location: 2,
-                format: wgpu::VertexFormat::Snorm16x4,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(GpuVertex, tex_coords) as u64,
-                shader_location: 3,
-                format: wgpu::VertexFormat::Float32x2,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(GpuVertex, joint_indices) as u64,
-                shader_location: 4,
-                format: wgpu::VertexFormat::Uint8x4,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(GpuVertex, joint_weights) as u64,
-                shader_location: 5,
-                format: wgpu::VertexFormat::Unorm8x4,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(GpuVertex, tangent) as u64,
-                shader_location: 6,
-                format: wgpu::VertexFormat::Snorm16x4,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(GpuVertex, lightmap_uv) as u64,
-                shader_location: 7,
-                format: wgpu::VertexFormat::Float32x2,
-            },
-        ];
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuVertex>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &ATTRIBUTES,
+            attributes: &Self::ATTRIBUTES,
+        }
+    }
+}
+
+/// A vertex in 28 bytes: its place, its colour and its normal, each as a [`GpuVertex`] has it, to the
+/// bit. For a mesh of millions of vertices that no picture is laid on and no skeleton moves
+/// ([`MeshData::compact`](crate::components::MeshData::compact)), which keeps them so on the CPU too,
+/// where a [`Vertex`] takes 104.
+///
+/// The attributes it has no room for are what [`Vertex::default`] has.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Pod, Zeroable)]
+pub struct CompactVertex {
+    position: [f32; 3],
+    color: [u16; 4],
+    normal: [i16; 4],
+}
+
+impl CompactVertex {
+    /// A white vertex at `position`, in the mesh's own space, with this `normal`, a unit vector.
+    pub fn new(position: Vec3, normal: Vec3) -> Self {
+        Self {
+            position: position.to_array(),
+            color: [half::f16::ONE.to_bits(); 4],
+            normal: normal.extend(0.0).to_array().map(snorm16),
+        }
+    }
+
+    /// The same vertex, coloured.
+    #[must_use]
+    pub fn with_color(mut self, color: Vec4) -> Self {
+        self.color = color.to_array().map(|c| half::f16::from_f32(c).to_bits());
+        self
+    }
+
+    /// Where it is, in the mesh's own space.
+    pub fn position(&self) -> Vec3 {
+        Vec3::from_array(self.position)
+    }
+
+    /// Its normal, as it is kept: to a thirty-thousandth.
+    pub fn normal(&self) -> Vec3 {
+        Vec4::from_array(self.normal.map(|n| (f32::from(n) / 32767.0).max(-1.0))).truncate()
+    }
+
+    /// Its colour, as it is kept: to a two-thousandth of what it is.
+    pub fn color(&self) -> Vec4 {
+        Vec4::from_array(self.color.map(|c| half::f16::from_bits(c).to_f32()))
+    }
+
+    /// This layout as wgpu describes it: these vertices in the first buffer, and in the second one
+    /// [`GpuVertex`] of [`Vertex::default`], which a stride of nothing reads again for every vertex, for
+    /// the attributes these do not have. A shader reads all eight, as of a full mesh.
+    // (Not on the forward-only path, whose pipelines read full vertices alone: `READS_COMPACT`.)
+    #[cfg_attr(gizmo_forward_only, allow(dead_code))]
+    pub(crate) fn desc<'a>() -> [wgpu::VertexBufferLayout<'a>; 2] {
+        const OWN: [wgpu::VertexAttribute; 3] = {
+            let [position, color, normal, ..] = GpuVertex::ATTRIBUTES;
+            [position, color, normal]
+        };
+        const OTHERS: [wgpu::VertexAttribute; 5] = {
+            let [_, _, _, others @ ..] = GpuVertex::ATTRIBUTES;
+            others
+        };
+        // The fields these have are a `GpuVertex`'s first ones, at the same places.
+        const _: () = assert!(
+            std::mem::offset_of!(CompactVertex, color) == std::mem::offset_of!(GpuVertex, color)
+                && std::mem::offset_of!(CompactVertex, normal)
+                    == std::mem::offset_of!(GpuVertex, normal)
+        );
+        let layout = |stride, attributes| wgpu::VertexBufferLayout {
+            array_stride: stride,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes,
+        };
+        [
+            layout(std::mem::size_of::<Self>() as u64, &OWN[..]),
+            layout(0, &OTHERS[..]),
+        ]
+    }
+}
+
+impl From<&Vertex> for CompactVertex {
+    fn from(v: &Vertex) -> Self {
+        Self::new(v.position.into(), v.normal.into()).with_color(v.color.into())
+    }
+}
+
+impl From<&CompactVertex> for Vertex {
+    fn from(v: &CompactVertex) -> Self {
+        Self {
+            position: v.position,
+            color: v.color().to_array(),
+            normal: v.normal().to_array(),
+            ..Self::default()
         }
     }
 }
@@ -1115,6 +1216,42 @@ mod tests {
     // is `crate::shader_contract`, which parses the shaders and compares their field offsets to
     // `offset_of!` on these structs. Keep both: this one fails first and reads clearly, that one
     // says which shader disagreed.
+    /// A compact vertex is a packed one's first 28 bytes, to the bit, and the rest of what a shader
+    /// reads of it is the default vertex's.
+    #[test]
+    fn a_compact_vertex_is_the_start_of_a_packed_one() {
+        assert_eq!(std::mem::size_of::<CompactVertex>(), 28);
+        let vertex = Vertex {
+            position: [1.5, -2.0, 1.0e-3],
+            color: [0.2, 0.7, 1.4, 0.5],
+            normal: [0.6, -0.8, 0.0],
+            ..Vertex::default()
+        };
+        let packed = GpuVertex::from(&vertex);
+        let compact = CompactVertex::from(&vertex);
+        assert_eq!(
+            bytemuck::bytes_of(&compact),
+            &bytemuck::bytes_of(&packed)[..28]
+        );
+        let back = Vertex::from(&compact);
+        assert_eq!(GpuVertex::from(&back), packed, "read back, the same bits");
+        let [own, others] = CompactVertex::desc();
+        assert_eq!((own.array_stride, others.array_stride), (28, 0));
+        let mut locations: Vec<u32> = (own.attributes.iter())
+            .chain(others.attributes)
+            .map(|a| a.shader_location)
+            .collect();
+        locations.sort_unstable();
+        assert_eq!(locations, (0..8).collect::<Vec<_>>());
+        let default = GpuVertex::from(&Vertex::default());
+        for attribute in others.attributes {
+            let full = GpuVertex::ATTRIBUTES[attribute.shader_location as usize];
+            assert_eq!(*attribute, full, "read from a whole default vertex");
+            let end = (full.offset + full.format.size()) as usize;
+            assert!(end <= std::mem::size_of_val(&default));
+        }
+    }
+
     #[test]
     fn gpu_struct_sizes_match_the_shader_layout() {
         // 96 (was 92) since the vertex colour became RGBA; 104 since the lightmap's UV set.

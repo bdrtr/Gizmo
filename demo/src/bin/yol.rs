@@ -147,14 +147,14 @@ fn self_test() -> bool {
     // Every top corner on the ground as drawn, lifted.
     let worst_off = [&track, &road]
         .iter()
-        .flat_map(|m| m.vertices().iter())
+        .flat_map(|m| m.vertices().into_owned())
         .filter(|v| v.normal[1] > 0.3)
         .map(|v| (v.position[1] - land.at(v.position[0], v.position[2]) - lift).abs())
         .fold(0.0f32, f32::max);
     // Every skirt's foot (a skirt vertex below its edge) under the ground: no gap to see through.
     let feet_above = [&track, &road]
         .iter()
-        .flat_map(|m| m.vertices().iter())
+        .flat_map(|m| m.vertices().into_owned())
         .filter(|v| v.normal[1].abs() < 0.3)
         .map(|v| v.position)
         .filter(|[x, y, z]| *y < land.at(*x, *z) + lift - 0.05)

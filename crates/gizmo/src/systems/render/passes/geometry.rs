@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::renderer::pipeline::MeshPipeline;
 
 pub fn record_deferred_geometry(
     encoder: &mut wgpu::CommandEncoder,
@@ -167,7 +168,7 @@ fn z_prepass(
         // Main pass: camera-visible instances only.
         item.plan_draw(&mut plan, item.camera_instance_range(uploaded_instances));
     }
-    plan.replay(&mut z_pass, &renderer.device, renderer.multi_draw);
+    plan.replay(&mut z_pass, renderer);
 }
 
 /// The prepass pipeline of a surface with no fragment stage of its own: by whether it cuts and
@@ -177,7 +178,7 @@ fn plain_prepass(
     def: &gizmo_renderer::deferred::DeferredState,
     discards: bool,
     double_sided: bool,
-) -> &wgpu::RenderPipeline {
+) -> &MeshPipeline {
     match (discards, double_sided) {
         (true, two_sided) => &def.z_prepass_discard_pipelines[usize::from(two_sided)],
         (false, true) => &def.z_prepass_double_sided_pipeline,
@@ -322,7 +323,7 @@ fn gbuffer_pass(
         // Main pass: camera-visible instances only.
         item.plan_draw(&mut plan, item.camera_instance_range(uploaded_instances));
     }
-    plan.replay(&mut gbuf_pass, &renderer.device, renderer.multi_draw);
+    plan.replay(&mut gbuf_pass, renderer);
 }
 
 /// The decal pass: the frame's decals, blended into the G-buffer's albedo.

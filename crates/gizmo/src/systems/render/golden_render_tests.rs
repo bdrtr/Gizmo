@@ -21460,14 +21460,17 @@ fn a_hot_reload_rebuilds_the_deferred_pipelines_and_every_surface() {
             .add_surface_material("red", RED_SURFACE_WGSL)
             .expect("composes");
         // The forward-only path has no G-buffer, so only the forward halves are there to rebuild.
+        let of = |r: &Renderer, p: &gizmo_renderer::pipeline::MeshPipeline| {
+            p.for_mesh(&r.device, false).expect("draws").clone()
+        };
         let deferred = |r: &Renderer| match r.deferred.as_ref() {
             Some(d) => vec![
-                d.gbuffer_pipeline.clone(),
-                d.gbuffer_double_sided_pipeline.clone(),
-                d.z_prepass_pipeline.clone(),
-                d.z_prepass_double_sided_pipeline.clone(),
-                d.z_prepass_discard_pipelines[0].clone(),
-                d.z_prepass_discard_pipelines[1].clone(),
+                of(r, &d.gbuffer_pipeline),
+                of(r, &d.gbuffer_double_sided_pipeline),
+                of(r, &d.z_prepass_pipeline),
+                of(r, &d.z_prepass_double_sided_pipeline),
+                of(r, &d.z_prepass_discard_pipelines[0]),
+                of(r, &d.z_prepass_discard_pipelines[1]),
                 d.environment_sky_pipeline.clone(),
                 d.lighting_pipeline.clone(),
             ],
@@ -21476,14 +21479,12 @@ fn a_hot_reload_rebuilds_the_deferred_pipelines_and_every_surface() {
         let surface = |r: &Renderer| {
             let s = r.custom_materials.surface(id).expect("registered");
             let mut pipelines = vec![
-                s.lit_pipeline(false, true, false, Default::default())
-                    .clone(),
-                s.lit_pipeline(true, false, true, Default::default())
-                    .clone(),
-                s.transmissive_pipeline(false).clone(),
+                of(r, s.lit_pipeline(false, true, false, Default::default())),
+                of(r, s.lit_pipeline(true, false, true, Default::default())),
+                of(r, s.transmissive_pipeline(false)),
             ];
-            pipelines.extend(s.gbuffer_pipeline(false).cloned());
-            pipelines.extend(s.prepass_pipeline(true).cloned());
+            pipelines.extend(s.gbuffer_pipeline(false).map(|p| of(r, p)));
+            pipelines.extend(s.prepass_pipeline(true).map(|p| of(r, p)));
             assert_eq!(
                 pipelines.len(),
                 if r.deferred.is_some() { 5 } else { 3 },

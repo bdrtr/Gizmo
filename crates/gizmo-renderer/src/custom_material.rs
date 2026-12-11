@@ -103,6 +103,8 @@
 //! call site still compiles. `routing.rs` gains one arm and stays exhaustive — a tenth built-in
 //! variant is still a compile error there, which is the property that module exists for.
 
+use crate::pipeline::MeshPipeline;
+
 /// A registered custom material. Only meaningful to the [`MaterialRegistry`] that minted it.
 ///
 /// `Copy` and `Eq` so it can live inside [`MaterialType`](crate::components::MaterialType), which
@@ -122,7 +124,7 @@ pub struct CustomMaterial {
     /// and — on native — `2` shadow, `3` skeleton, `4` instance. A shader may leave later groups
     /// undeclared if it does not read them; it may not renumber them, and there is no spare group
     /// to add. The module docs say where a custom material's data goes instead.
-    pub pipeline: wgpu::RenderPipeline,
+    pub pipeline: MeshPipeline,
     /// Whether this material's geometry is drawn into the shadow cascades.
     ///
     /// Default `true`: a custom material is usually an ordinary opaque surface with an unusual
@@ -132,12 +134,14 @@ pub struct CustomMaterial {
 }
 
 impl CustomMaterial {
-    /// A custom material with the defaults: casts shadows.
+    /// A custom material with the defaults: casts shadows. Its pipeline, if it is one of the game's own
+    /// made with `wgpu`, reads [`GpuVertex`](crate::gpu_types::GpuVertex)s, and draws no mesh whose
+    /// vertices are [compact](crate::components::MeshData::compact).
     #[must_use]
-    pub fn new(label: impl Into<String>, pipeline: wgpu::RenderPipeline) -> Self {
+    pub fn new(label: impl Into<String>, pipeline: impl Into<MeshPipeline>) -> Self {
         Self {
             label: label.into(),
-            pipeline,
+            pipeline: pipeline.into(),
             casts_shadows: true,
         }
     }
@@ -273,47 +277,50 @@ impl CustomMaterial {
             immediate_size: 0,
         });
 
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some(options.vertex_entry),
-                compilation_options: Default::default(),
-                buffers: &[Some(crate::gpu_types::GpuVertex::desc())],
+        let pipeline = MeshPipeline::new(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some(options.vertex_entry),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(options.fragment_entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        // The forward pass draws into the HDR target, not the surface; its alpha is the fog of
+                        // war's weight (`with_fog_weight`).
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        blend: crate::pipeline::with_fog_weight(options.blend),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: options.cull_mode,
+                    unclipped_depth: false,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    conservative: false,
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(options.depth_write),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some(options.fragment_entry),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    // The forward pass draws into the HDR target, not the surface; its alpha is the fog of
-                    // war's weight (`with_fog_weight`).
-                    format: wgpu::TextureFormat::Rgba16Float,
-                    blend: crate::pipeline::with_fog_weight(options.blend),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                strip_index_format: None,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: options.cull_mode,
-                unclipped_depth: false,
-                polygon_mode: wgpu::PolygonMode::Fill,
-                conservative: false,
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(options.depth_write),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
 
         Self::new(label, pipeline)
     }
@@ -394,18 +401,18 @@ struct SurfacePipelines {
     /// `None` on the desktop path, whose `lit` has them.
     lobes: Option<crate::pipeline::LitSet>,
     /// Glass, single-sided then double-sided.
-    glass: [wgpu::RenderPipeline; 2],
+    glass: [MeshPipeline; 2],
     /// The shadow pass, a closed mesh then an open one, always through the cut-out stage: only the
     /// surface's own code knows where it is cut. On every path; the volumetric veil draws through it too.
-    shadow: Option<[wgpu::RenderPipeline; 2]>,
+    shadow: Option<[MeshPipeline; 2]>,
 }
 
 /// The surface's G-buffer pipelines, single-sided then double-sided each.
 struct DeferredSurface {
-    gbuffer: [wgpu::RenderPipeline; 2],
+    gbuffer: [MeshPipeline; 2],
     /// Always the prepass with a fragment stage: the surface decides where it is cut, so the depth it
     /// leaves must have the same holes as the G-buffer.
-    prepass: [wgpu::RenderPipeline; 2],
+    prepass: [MeshPipeline; 2],
 }
 
 impl SurfaceMaterial {
@@ -484,7 +491,7 @@ impl SurfaceMaterial {
 
     /// The G-buffer pass's pipeline for a draw of this surface, `None` where there is no G-buffer.
     #[must_use]
-    pub fn gbuffer_pipeline(&self, double_sided: bool) -> Option<&wgpu::RenderPipeline> {
+    pub fn gbuffer_pipeline(&self, double_sided: bool) -> Option<&MeshPipeline> {
         self.pipelines
             .deferred
             .as_ref()
@@ -493,7 +500,7 @@ impl SurfaceMaterial {
 
     /// The depth prepass's, likewise.
     #[must_use]
-    pub fn prepass_pipeline(&self, double_sided: bool) -> Option<&wgpu::RenderPipeline> {
+    pub fn prepass_pipeline(&self, double_sided: bool) -> Option<&MeshPipeline> {
         self.pipelines
             .deferred
             .as_ref()
@@ -511,7 +518,7 @@ impl SurfaceMaterial {
         transparent: bool,
         double_sided: bool,
         mode: crate::components::BlendMode,
-    ) -> &wgpu::RenderPipeline {
+    ) -> &MeshPipeline {
         let set = self
             .pipelines
             .lobes
@@ -534,7 +541,7 @@ impl SurfaceMaterial {
     /// The glass pipeline, for a draw of this surface that
     /// [is transmissive](crate::components::Material::is_transmissive).
     #[must_use]
-    pub fn transmissive_pipeline(&self, double_sided: bool) -> &wgpu::RenderPipeline {
+    pub fn transmissive_pipeline(&self, double_sided: bool) -> &MeshPipeline {
         &self.pipelines.glass[usize::from(double_sided)]
     }
 
@@ -549,7 +556,7 @@ impl SurfaceMaterial {
     /// map's own rather than the picture's: `frag_coord` is the shadow map's pixel, and
     /// `front_facing` is the face turned to the light.
     #[must_use]
-    pub fn shadow_pipeline(&self, front_faces: bool) -> Option<&wgpu::RenderPipeline> {
+    pub fn shadow_pipeline(&self, front_faces: bool) -> Option<&MeshPipeline> {
         self.pipelines
             .shadow
             .as_ref()

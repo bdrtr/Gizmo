@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::renderer::pipeline::MeshPipeline;
 
 /// What a draw casts with: a game's surface its own pipeline, anything else the engine's, by whether
 /// it is drawn by its front faces alone (`front_faces`: its mesh closes, and the pass is the sun's) and
@@ -8,7 +9,7 @@ pub(super) fn caster_pipeline<'a>(
     renderer: &'a Renderer,
     item: &DrawItem,
     front_faces: bool,
-) -> Option<&'a wgpu::RenderPipeline> {
+) -> Option<&'a MeshPipeline> {
     match item.surface {
         // A surface that never cuts casts as a plain solid does: no fragment stage to run.
         Some(id) => {
@@ -43,7 +44,7 @@ pub(super) fn bind_caster<'a>(
     plan: &mut super::plan::PassPlan<'a>,
     renderer: &'a Renderer,
     item: &'a DrawItem,
-    pipeline: &'a wgpu::RenderPipeline,
+    pipeline: &'a MeshPipeline,
     solid: &mut Option<&'a wgpu::BindGroup>,
 ) {
     plan.set_pipeline(pipeline);
@@ -191,7 +192,7 @@ fn record_caster_pass(
             item.plan_draw(&mut plan, range);
         }
     }
-    plan.replay(&mut pass, &renderer.device, renderer.multi_draw);
+    plan.replay(&mut pass, renderer);
     drawn
 }
 

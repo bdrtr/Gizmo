@@ -17,10 +17,13 @@
 //! without indirect execution at all — the plan replays every draw as it came, which is the frame
 //! the pass recorded before plans existed.
 
+use crate::renderer::pipeline::MeshPipeline;
+use crate::renderer::Renderer;
 use std::ops::Range;
 
 enum Cmd<'a> {
-    Pipeline(&'a wgpu::RenderPipeline),
+    /// For meshes whose vertices are compact, or for the others.
+    Pipeline(&'a MeshPipeline, bool),
     BindGroup(u32, &'a wgpu::BindGroup),
     Vertex(&'a wgpu::Buffer),
     Index(&'a wgpu::Buffer, wgpu::IndexFormat),
@@ -56,7 +59,11 @@ struct InstanceSlots<'a> {
 #[derive(Default)]
 pub(crate) struct PassPlan<'a> {
     cmds: Vec<Cmd<'a>>,
-    pipeline: Option<*const wgpu::RenderPipeline>,
+    /// What the next draw is drawn with, and whether its vertices are compact: the two together say
+    /// which of the pipeline's own it takes, so that is put down with the draw.
+    pipeline: Option<&'a MeshPipeline>,
+    compact: bool,
+    bound: Option<(*const MeshPipeline, bool)>,
     groups: [Option<*const wgpu::BindGroup>; GROUPS],
     vertex: Option<*const wgpu::Buffer>,
     index: Option<(*const wgpu::Buffer, wgpu::IndexFormat)>,
@@ -133,12 +140,32 @@ impl<'a> PassPlan<'a> {
         }
     }
 
-    pub(crate) fn set_pipeline(&mut self, pipeline: &'a wgpu::RenderPipeline) {
-        let at = pipeline as *const _;
-        if self.pipeline != Some(at) {
-            self.pipeline = Some(at);
-            self.cmds.push(Cmd::Pipeline(pipeline));
+    pub(crate) fn set_pipeline(&mut self, pipeline: &'a MeshPipeline) {
+        self.pipeline = Some(pipeline);
+    }
+
+    /// Puts down the pipeline for the mesh that is bound, if it is another than the last draw's. False
+    /// when there is none: a pipeline of the game's own, for a compact mesh.
+    fn bind_pipeline(&mut self) -> bool {
+        let Some(pipeline) = self.pipeline else {
+            return true;
+        };
+        if !pipeline.draws(self.compact) {
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                tracing::warn!(
+                    "a mesh made with `MeshData::compact` is not drawn: its material's pipeline is the \
+                     game's own, and reads `GpuVertex`s (`CustomMaterial::from_wgsl` makes one for both)"
+                );
+            });
+            return false;
         }
+        let wanted = (pipeline as *const _, self.compact);
+        if self.bound != Some(wanted) {
+            self.bound = Some(wanted);
+            self.cmds.push(Cmd::Pipeline(pipeline, self.compact));
+        }
+        true
     }
 
     pub(crate) fn set_bind_group(&mut self, index: u32, group: &'a wgpu::BindGroup) {
@@ -150,7 +177,10 @@ impl<'a> PassPlan<'a> {
         }
     }
 
-    pub(crate) fn set_vertex_buffer(&mut self, buffer: &'a wgpu::Buffer) {
+    /// Binds a mesh's vertices, `compact` ([`Mesh::compact`](crate::renderer::components::Mesh::compact))
+    /// or not.
+    pub(crate) fn set_vertex_buffer(&mut self, buffer: &'a wgpu::Buffer, compact: bool) {
+        self.compact = compact;
         let at = buffer as *const _;
         if self.vertex != Some(at) {
             self.vertex = Some(at);
@@ -178,7 +208,7 @@ impl<'a> PassPlan<'a> {
     }
 
     pub(crate) fn draw(&mut self, vertices: Range<u32>, instances: Range<u32>) {
-        if !vertices.is_empty() && !instances.is_empty() {
+        if !vertices.is_empty() && !instances.is_empty() && self.bind_pipeline() {
             self.cmds.push(Cmd::Draw {
                 vertices,
                 instances,
@@ -192,7 +222,7 @@ impl<'a> PassPlan<'a> {
         base_vertex: i32,
         instances: Range<u32>,
     ) {
-        if !indices.is_empty() && !instances.is_empty() {
+        if !indices.is_empty() && !instances.is_empty() && self.bind_pipeline() {
             self.cmds.push(Cmd::DrawIndexed {
                 indices,
                 base_vertex,
@@ -201,9 +231,6 @@ impl<'a> PassPlan<'a> {
         }
     }
 
-    /// Records the plan into `pass`: what it set, in order, and its draws — each run of two or
-    /// more with nothing set between them as one multi-draw when `multi` (the device has indirect
-    /// execution and `INDIRECT_FIRST_INSTANCE`), every one on its own otherwise.
     /// The runs `replay` merges: two or more draws of one kind (indexed or not) with nothing set
     /// between them. Their arguments, packed as the indirect draw structs, and per command where a
     /// run starts — `Some((byte offset into the arguments, draws))`. Nothing when `!multi`.
@@ -268,15 +295,11 @@ impl<'a> PassPlan<'a> {
     }
 
     /// Records the plan into `pass`: what it set, in order, and its draws — each run of two or
-    /// more with nothing set between them as one multi-draw when `multi` (the device has indirect
-    /// execution and `INDIRECT_FIRST_INSTANCE`), every one on its own otherwise.
-    pub(crate) fn replay(
-        self,
-        pass: &mut wgpu::RenderPass<'_>,
-        device: &wgpu::Device,
-        multi: bool,
-    ) -> Replayed {
+    /// more with nothing set between them as one multi-draw where the device has indirect execution
+    /// and `INDIRECT_FIRST_INSTANCE` ([`Renderer::multi_draw`]), every one on its own otherwise.
+    pub(crate) fn replay(self, pass: &mut wgpu::RenderPass<'_>, renderer: &Renderer) -> Replayed {
         use wgpu::util::DeviceExt;
+        let (device, multi) = (&renderer.device, renderer.multi_draw);
         // The runs, found first: their arguments go into one buffer, which has to exist before
         // the first of them is recorded.
         let (args, runs) = self.runs(multi);
@@ -288,6 +311,11 @@ impl<'a> PassPlan<'a> {
             })
         });
 
+        // What a compact mesh's vertices leave out, beside every one of them: a pipeline that does not
+        // read it does not mind it.
+        if (self.cmds.iter()).any(|cmd| matches!(cmd, Cmd::Pipeline(_, true))) {
+            pass.set_vertex_buffer(1, renderer.scene.default_vertex.slice(..));
+        }
         let mut replayed = Replayed::default();
         let mut i = 0;
         while i < self.cmds.len() {
@@ -304,7 +332,12 @@ impl<'a> PassPlan<'a> {
                 continue;
             }
             match &self.cmds[i] {
-                Cmd::Pipeline(p) => pass.set_pipeline(p),
+                Cmd::Pipeline(p, compact) => {
+                    // (`bind_pipeline` put down none that does not draw it)
+                    if let Some(p) = p.for_mesh(device, *compact) {
+                        pass.set_pipeline(p);
+                    }
+                }
                 Cmd::BindGroup(index, group) => pass.set_bind_group(*index, *group, &[]),
                 Cmd::Vertex(buffer) => pass.set_vertex_buffer(0, buffer.slice(..)),
                 Cmd::Index(buffer, format) => pass.set_index_buffer(buffer.slice(..), *format),
@@ -396,15 +429,15 @@ mod tests {
 
         let mut plan = PassPlan::default();
         plan.set_bind_group(1, &red);
-        plan.set_vertex_buffer(&vertices);
+        plan.set_vertex_buffer(&vertices, false);
         plan.draw(0..3, 0..1);
         plan.set_bind_group(1, &red); // the same: nothing recorded
-        plan.set_vertex_buffer(&vertices); // the same
+        plan.set_vertex_buffer(&vertices, false); // the same
         plan.draw(3..9, 1..3);
         plan.draw(9..12, 3..4);
         plan.set_bind_group(1, &green); // a change ends the run
         plan.draw(12..15, 4..5);
-        plan.set_vertex_buffer(&other_vertices);
+        plan.set_vertex_buffer(&other_vertices, false);
         plan.set_index_buffer(&indices, wgpu::IndexFormat::Uint32);
         plan.draw_indexed(0..6, 10, 5..6);
         plan.draw_indexed(6..9, 20, 6..8);
@@ -419,7 +452,7 @@ mod tests {
             .cmds
             .iter()
             .map(|c| match c {
-                Cmd::Pipeline(_) => "pipeline",
+                Cmd::Pipeline(..) => "pipeline",
                 Cmd::BindGroup(..) => "group",
                 Cmd::Vertex(_) => "vertex",
                 Cmd::Index(..) => "index",
@@ -456,6 +489,78 @@ mod tests {
         assert!(
             args.is_empty() && runs.is_empty(),
             "nothing is merged without multi-draw"
+        );
+    }
+
+    /// The pipeline is put down with the draw, for the layout of the mesh that is bound: again where the
+    /// layout changes under the same pipeline, not where it does not. A pipeline of a game's own, which
+    /// has no second layout, draws no compact mesh, and nothing of it is put down.
+    #[test]
+    fn a_plan_puts_down_the_pipeline_for_the_bound_mesh() {
+        use crate::renderer::pipeline::MeshPipeline;
+        let device = noop();
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(
+                "@vertex fn vs(@location(0) p: vec3<f32>) -> @builtin(position) vec4<f32> \
+                 { return vec4<f32>(p, 1.0); }"
+                    .into(),
+            ),
+        });
+        let own: MeshPipeline = device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: None,
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(crate::renderer::gpu_types::GpuVertex::desc())],
+                },
+                fragment: None,
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+            .into();
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 64,
+            usage: wgpu::BufferUsages::VERTEX,
+            mapped_at_creation: false,
+        });
+        let mut plan = PassPlan::default();
+        plan.set_pipeline(&own);
+        plan.set_vertex_buffer(&buffer, false);
+        plan.draw(0..3, 0..1);
+        plan.set_pipeline(&own); // the same: nothing put down
+        plan.draw(3..6, 0..1);
+        plan.set_vertex_buffer(&buffer, true);
+        plan.draw(0..3, 0..1); // not drawn
+        plan.set_vertex_buffer(&buffer, false);
+        plan.draw(6..9, 0..1);
+        let put: Vec<String> = plan
+            .cmds
+            .iter()
+            .map(|c| match c {
+                Cmd::Pipeline(_, compact) => format!("pipeline {compact}"),
+                Cmd::Vertex(_) => "vertex".into(),
+                Cmd::Draw { .. } => "draw".into(),
+                _ => "other".into(),
+            })
+            .collect();
+        assert_eq!(
+            put,
+            ["vertex", "pipeline false", "draw", "draw", "draw"],
+            "one buffer, and a pipeline for full vertices"
         );
     }
 }

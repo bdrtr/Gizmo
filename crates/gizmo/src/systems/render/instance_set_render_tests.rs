@@ -211,7 +211,7 @@ pub(super) fn picture(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
 }
 
 /// The largest difference between two pictures, of 255, and how many pixels differ by more than 3.
-fn compare(a: &[u8], b: &[u8]) -> (u8, usize) {
+pub(super) fn compare(a: &[u8], b: &[u8]) -> (u8, usize) {
     let worst = a
         .iter()
         .zip(b)

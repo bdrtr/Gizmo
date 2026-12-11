@@ -503,7 +503,7 @@ mod tests {
         let ground = spawn(
             &mut world,
             &gpu,
-            Mesh::from_vertices(&gpu.device, data.vertices(), "floor"),
+            Mesh::from_vertices(&gpu.device, &data.vertices(), "floor"),
             Transform::new(Vec3::ZERO),
         );
         world.add_component(ground, data);
@@ -523,12 +523,9 @@ mod tests {
             "the entity's MeshData was not given the UVs"
         );
         // Where the floor's centre and a corner landed in the lightmap.
+        let vertices = laid_out.vertices();
         let at = |p: [f32; 3]| {
-            let v = laid_out
-                .vertices()
-                .iter()
-                .find(|v| v.position == p)
-                .unwrap();
+            let v = vertices.iter().find(|v| v.position == p).unwrap();
             (
                 (v.lightmap_uv[0] * 32.0) as u32,
                 (v.lightmap_uv[1] * 32.0) as u32,

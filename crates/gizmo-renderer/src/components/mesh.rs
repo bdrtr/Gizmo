@@ -13,10 +13,16 @@ pub(crate) use prepared::PreparedMesh;
 /// cloning a `Mesh` clones the handles, not the vertices.
 #[derive(Clone)]
 pub struct Mesh {
-    /// The vertex buffer, laid out as [`Vertex`](crate::gpu_types::Vertex).
+    /// The vertex buffer: [`GpuVertex`](crate::gpu_types::GpuVertex)s, or
+    /// [`CompactVertex`](crate::gpu_types::CompactVertex)s if the mesh is [`compact`](Self::compact).
     pub vbuf: Arc<wgpu::Buffer>,
     /// How many vertices `vbuf` holds. For an unindexed mesh this is also the draw count.
     pub vertex_count: u32,
+    /// Whether [`vbuf`](Self::vbuf) holds [`CompactVertex`](crate::gpu_types::CompactVertex)s: a mesh
+    /// uploaded from a [`MeshData::compact`](crate::components::MeshData::compact), where the pipelines
+    /// read them ([`READS_COMPACT`](crate::pipeline::READS_COMPACT)). It is what a
+    /// [`MeshPipeline`](crate::pipeline::MeshPipeline) is asked by.
+    pub compact: bool,
     /// The index buffer, if there is one. `None` means the mesh is drawn as a flat triangle
     /// list (`draw`), `Some` means `draw_indexed`.
     ///
@@ -51,6 +57,8 @@ pub struct Mesh {
     /// `Some`) the vertex buffer has been deduplicated while this field stays a triangle list.
     /// That is the contract because consumers walk this in groups of three; a caller who wants
     /// the order matching the GPU buffer has to read `ibuf`.
+    ///
+    /// Empty for a mesh made from a [`MeshData::compact`](crate::components::MeshData::compact).
     pub cpu_vertices: Arc<Vec<Vec3>>,
     /// What a lightmap bake needs beyond the positions — each corner's normal and second UV set,
     /// in [`Self::cpu_vertices`]'s order — kept only for a mesh **that has a second UV set** (a
@@ -288,6 +296,7 @@ impl Mesh {
         Self {
             vbuf,
             vertex_count,
+            compact: false,
             ibuf: None,
             index_count: 0,
             index_format: wgpu::IndexFormat::Uint32,
@@ -366,6 +375,7 @@ impl Mesh {
         Self {
             vbuf,
             vertex_count: 0,
+            compact: false,
             ibuf: None,
             index_count: 0,
             index_format: wgpu::IndexFormat::Uint32,
@@ -409,6 +419,10 @@ impl Mesh {
     /// `bounds`/`vertex_count` are not updated (the position range is expected to stay the same)
     /// and above 20000 vertices the LOD buffers are not updated.
     pub fn update_vertices(&self, queue: &wgpu::Queue, vertices: &[crate::gpu_types::Vertex]) {
+        debug_assert!(
+            !self.compact,
+            "a compact mesh's buffer is not written again"
+        );
         let packed = crate::gpu_types::pack_vertices(vertices);
         let bytes: &[u8] = bytemuck::cast_slice(&packed);
         // Within this mesh's own vertices: in a shared buffer, past them is another mesh.
@@ -523,6 +537,7 @@ impl Mesh {
         Self {
             vbuf,
             vertex_count: vertices.len() as u32,
+            compact: false,
             ibuf: None,
             index_count: 0,
             index_format: wgpu::IndexFormat::Uint32,

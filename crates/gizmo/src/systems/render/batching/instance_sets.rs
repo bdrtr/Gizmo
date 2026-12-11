@@ -342,6 +342,7 @@ impl Walk<'_> {
             };
             let batch = BatchData {
                 vbuf: mesh.vbuf.clone(),
+                compact: mesh.compact,
                 ibuf: mesh.ibuf.clone(),
                 index_format: mesh.index_format,
                 bind_group: mat.bind_group.clone(),

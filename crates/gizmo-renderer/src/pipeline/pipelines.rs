@@ -1,6 +1,7 @@
 //! Creating the render pipelines (core + shadow).
 
 use super::layouts::LayoutRefs;
+use super::MeshPipeline;
 
 /// The fixed-function state of one baked-lit pipeline variant.
 ///
@@ -44,74 +45,74 @@ pub(super) fn baked_lit_state(is_transparent: bool) -> BakedLitState {
 /// `build_core_pipelines` makes.
 pub struct CorePipelines {
     /// The main opaque PBR pipeline, back faces culled.
-    pub render: wgpu::RenderPipeline,
+    pub render: MeshPipeline,
     /// The same, with culling off, for materials marked double-sided.
-    pub render_double_sided: wgpu::RenderPipeline,
+    pub render_double_sided: MeshPipeline,
     /// Line-topology, for wireframe views.
-    pub wireframe: wgpu::RenderPipeline,
+    pub wireframe: MeshPipeline,
     /// Albedo straight through, no lighting — see [`MaterialType::Unlit`](crate::components::MaterialType::Unlit).
     /// Opaque: it does not blend (`pipelines::OPAQUE`).
-    pub unlit: wgpu::RenderPipeline,
+    pub unlit: MeshPipeline,
     /// The same for a transparent unlit draw blending by alpha; the other blend modes have
     /// [`blend_unlit`](Self::blend_unlit).
-    pub unlit_blended: wgpu::RenderPipeline,
+    pub unlit_blended: MeshPipeline,
     /// Baked lighting × texture, with the sun's cascade term. See `shaders/baked_lit.wgsl`.
-    pub baked_lit: wgpu::RenderPipeline,
+    pub baked_lit: MeshPipeline,
     /// The same, culling nothing, for a double-sided baked-lit material (`Material::double_sided`). The
     /// forward path drew every opaque baked-lit surface with the culling pipeline until 2026-11-19, so a
     /// double-sided one lost its back faces there — and kept them through the G-buffer
     /// (`DeferredState::gbuffer_baked_pipelines`), which had both.
-    pub baked_lit_double_sided: wgpu::RenderPipeline,
+    pub baked_lit_double_sided: MeshPipeline,
     /// The same shader with alpha blending and no depth write, for a `BakedLit` material
     /// marked transparent — a decal or skid-mark layer, which the opaque variant would paint
     /// over the road as solid geometry no matter what alpha the shader produced.
-    pub baked_lit_transparent: wgpu::RenderPipeline,
+    pub baked_lit_transparent: MeshPipeline,
     /// A solid baked-lit surface's share of the z-prepass, culling back faces and nothing: its depth alone,
     /// from the same vertex stage as its forward draw (`baked_lit.wgsl`'s position is `@invariant`), so
     /// that the forward pass shades only what is in front of it.
-    pub baked_lit_depth: [wgpu::RenderPipeline; 2],
+    pub baked_lit_depth: [MeshPipeline; 2],
     /// The generated atmospheric sky — a gradient from the sun's direction and colour, ignoring
     /// the mesh. Contrast [`backdrop`](Self::backdrop).
-    pub sky: wgpu::RenderPipeline,
+    pub sky: MeshPipeline,
     /// The mesh's own painted sky/panorama — see `crate::backdrop`.
-    pub backdrop: wgpu::RenderPipeline,
+    pub backdrop: MeshPipeline,
     /// The animated water surface: `shaders/water.wgsl`, Gerstner displacement in the vertex
     /// stage and a Fresnel sky term in the fragment stage. Forward-only — the G-buffer is filled
     /// by a shader that does not displace, so a water surface routed through it would be shaded at
     /// the flat plane's depth. Selected by [`Routing::is_water`](crate::routing::Routing::is_water).
-    pub water: wgpu::RenderPipeline,
+    pub water: MeshPipeline,
     /// The same, culling off — an ocean surface is looked at from underneath.
-    pub water_double_sided: wgpu::RenderPipeline,
+    pub water_double_sided: MeshPipeline,
     /// What a [`PlanarReflection`](crate::components::PlanarReflection) draws with once captured.
-    pub mirror: wgpu::RenderPipeline,
+    pub mirror: MeshPipeline,
     /// Water with a [`PlanarReflection`](crate::components::PlanarReflection), once captured.
-    pub water_mirror: wgpu::RenderPipeline,
+    pub water_mirror: MeshPipeline,
     /// Alpha-blended, no depth write, for the transparent bucket.
-    pub transparent: wgpu::RenderPipeline,
+    pub transparent: MeshPipeline,
     /// The editor's ground grid.
-    pub grid: wgpu::RenderPipeline,
+    pub grid: MeshPipeline,
     /// The lit transparent pipeline under each of `BlendMode::VARIANTS`.
-    pub blend_lit: [wgpu::RenderPipeline; 3],
+    pub blend_lit: [MeshPipeline; 3],
     /// The lit pipelines with anisotropy, clear coat and subsurface, on the path where the ones above
     /// leave them out. See [`LitSet`](super::LitSet).
     pub lobes: Option<super::LitSet>,
     /// [`render`](Self::render) with `DETAILS`, on the forward-only path, whose
     /// plain one leaves them out: a single-sided opaque draw that needs a cut-out, a LOD crossfade or
     /// its own reflectance. `None` on the desktop path, whose lit pipelines always have them.
-    pub render_details: Option<wgpu::RenderPipeline>,
+    pub render_details: Option<MeshPipeline>,
     /// [`unlit`](Self::unlit) with `KEEPS`, on the forward-only path, whose plain one
     /// cannot discard: a cut-out, a LOD crossfade. `None` on the desktop path, whose unlit pipeline can.
-    pub unlit_keeps: Option<wgpu::RenderPipeline>,
+    pub unlit_keeps: Option<MeshPipeline>,
     /// The lit shader with `TRANSMISSION` on: single-sided, then double-sided.
-    pub transmissive: [wgpu::RenderPipeline; 2],
+    pub transmissive: [MeshPipeline; 2],
     /// What draws a blended surface's nearest layer alone (`Material::single_layer`).
     pub single_layer: SingleLayer,
     /// The unlit pipeline under each of them — and, unlike `unlit`, not writing depth: a blended
     /// draw is sorted, and a glow writing depth would hide the glow behind it.
-    pub blend_unlit: [wgpu::RenderPipeline; 3],
+    pub blend_unlit: [MeshPipeline; 3],
     /// The unlit pipeline over everything (`Material::on_top`): no depth test, no depth write, culling
     /// nothing. Alpha first, then each of `BlendMode::VARIANTS`.
-    pub on_top_unlit: [wgpu::RenderPipeline; 4],
+    pub on_top_unlit: [MeshPipeline; 4],
     /// The forward-only path's decals ([`DecalRedraw`]): built while a frame draws one, `None` else
     /// and on the desktop, which paints its decals over the G-buffer.
     pub decal_redraw: Option<DecalRedraw>,
@@ -121,9 +122,9 @@ pub struct CorePipelines {
 /// the depth is the one that left, both from the lit shader's vertex stage, whose position is `@invariant`.
 pub struct SingleLayer {
     /// The depth, writing no colour: of its front faces, then of both (`Material::is_double_sided`).
-    pub depth: [wgpu::RenderPipeline; 2],
+    pub depth: [MeshPipeline; 2],
     /// The colour, blended by alpha, `Equal`. It culls nothing: which faces show, the depth has said.
-    pub colour: wgpu::RenderPipeline,
+    pub colour: MeshPipeline,
 }
 
 /// The forward-only path's decals, drawn where they are and nowhere else: the opaque lit surfaces a
@@ -136,25 +137,20 @@ pub struct SingleLayer {
 /// for a pixel outside every decal won back little (`ENABLED_BY_DEFAULT`'s sitting, ENGINE §3 item 6).
 pub struct DecalRedraw {
     /// Over [`CorePipelines::render`]'s draws.
-    pub render: wgpu::RenderPipeline,
+    pub render: MeshPipeline,
     /// Over `render_details`' (`DETAILS`, single-sided).
-    pub render_details: wgpu::RenderPipeline,
+    pub render_details: MeshPipeline,
     /// Over `render_double_sided`'s.
-    pub render_double_sided: wgpu::RenderPipeline,
+    pub render_double_sided: MeshPipeline,
     /// Over the lobes' single-sided and double-sided ones (`DETAILS`, `LOBES`).
-    pub lobes: [wgpu::RenderPipeline; 2],
+    pub lobes: [MeshPipeline; 2],
 }
 
 impl DecalRedraw {
     /// The redraw of an opaque lit draw that [`SceneState::lit_pipeline`](super::SceneState::lit_pipeline)
     /// gave the same `lobes`, `details` and `double_sided`.
     #[must_use]
-    pub fn pipeline(
-        &self,
-        lobes: bool,
-        details: bool,
-        double_sided: bool,
-    ) -> &wgpu::RenderPipeline {
+    pub fn pipeline(&self, lobes: bool, details: bool, double_sided: bool) -> &MeshPipeline {
         match (lobes, double_sided) {
             (true, sided) => &self.lobes[usize::from(sided)],
             (false, true) => &self.render_double_sided,
@@ -178,7 +174,7 @@ pub(crate) fn forward_pipeline(
     cull: Option<wgpu::Face>,
     blend: Option<wgpu::BlendState>,
     polygon_mode: wgpu::PolygonMode,
-) -> wgpu::RenderPipeline {
+) -> MeshPipeline {
     forward_pipeline_against(
         device,
         layout,
@@ -239,50 +235,53 @@ fn forward_pipeline_against(
     blend: Option<wgpu::BlendState>,
     polygon_mode: wgpu::PolygonMode,
     compare: wgpu::CompareFunction,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[Some(crate::gpu_types::GpuVertex::desc())],
+) -> MeshPipeline {
+    MeshPipeline::new(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: with_fog_weight(blend),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: cull,
+                unclipped_depth: false,
+                polygon_mode,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(depth_write),
+                depth_compare: Some(compare),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview_mask: None,
+            cache: None,
         },
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba16Float,
-                blend: with_fog_weight(blend),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            strip_index_format: None,
-            front_face: wgpu::FrontFace::Ccw,
-            cull_mode: cull,
-            unclipped_depth: false,
-            polygon_mode,
-            conservative: false,
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: Some(depth_write),
-            depth_compare: Some(compare),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: 1,
-            mask: !0,
-            alpha_to_coverage_enabled: false,
-        },
-        multiview_mask: None,
-        cache: None,
-    })
+    )
 }
 
 /// `module`'s vertex stage alone, writing depth: an opaque surface's share of the z-prepass, drawn with the
@@ -296,34 +295,37 @@ pub(crate) fn depth_only_pipeline(
     label: &str,
     cull: Option<wgpu::Face>,
     fragment: Option<wgpu::FragmentState<'_>>,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[Some(crate::gpu_types::GpuVertex::desc())],
+) -> MeshPipeline {
+    MeshPipeline::new(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment,
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: cull,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
         },
-        fragment,
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            front_face: wgpu::FrontFace::Ccw,
-            cull_mode: cull,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Less),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+    )
 }
 
 /// The layout of a pipeline drawn from `shader.wgsl`'s lit entry points. On the desktop path it is the
@@ -735,7 +737,7 @@ fn filled(
     depth_write: bool,
     cull: Option<wgpu::Face>,
     blend: Option<wgpu::BlendState>,
-) -> wgpu::RenderPipeline {
+) -> MeshPipeline {
     forward_pipeline(
         device,
         layout,
@@ -762,14 +764,14 @@ const UNLIT_WGSL: &str = include_str!("../shaders/unlit.wgsl");
 
 /// The pipelines drawn from `shader.wgsl`.
 struct LitPipelines {
-    render: wgpu::RenderPipeline,
-    render_double_sided: wgpu::RenderPipeline,
-    wireframe: wgpu::RenderPipeline,
-    transparent: wgpu::RenderPipeline,
-    blend_lit: [wgpu::RenderPipeline; 3],
+    render: MeshPipeline,
+    render_double_sided: MeshPipeline,
+    wireframe: MeshPipeline,
+    transparent: MeshPipeline,
+    blend_lit: [MeshPipeline; 3],
     lobes: Option<super::LitSet>,
-    render_details: Option<wgpu::RenderPipeline>,
-    transmissive: [wgpu::RenderPipeline; 2],
+    render_details: Option<MeshPipeline>,
+    transmissive: [MeshPipeline; 2],
     single_layer: SingleLayer,
 }
 
@@ -978,15 +980,15 @@ fn lit_pipelines(
 
 /// The pipelines drawn from `unlit.wgsl` and `baked_lit.wgsl`.
 struct UnlitPipelines {
-    unlit: wgpu::RenderPipeline,
-    unlit_blended: wgpu::RenderPipeline,
-    unlit_keeps: Option<wgpu::RenderPipeline>,
-    blend_unlit: [wgpu::RenderPipeline; 3],
-    on_top_unlit: [wgpu::RenderPipeline; 4],
-    baked_lit: wgpu::RenderPipeline,
-    baked_lit_double_sided: wgpu::RenderPipeline,
-    baked_lit_transparent: wgpu::RenderPipeline,
-    baked_lit_depth: [wgpu::RenderPipeline; 2],
+    unlit: MeshPipeline,
+    unlit_blended: MeshPipeline,
+    unlit_keeps: Option<MeshPipeline>,
+    blend_unlit: [MeshPipeline; 3],
+    on_top_unlit: [MeshPipeline; 4],
+    baked_lit: MeshPipeline,
+    baked_lit_double_sided: MeshPipeline,
+    baked_lit_transparent: MeshPipeline,
+    baked_lit_depth: [MeshPipeline; 2],
 }
 
 /// The unlit and baked-lit surfaces, on `layout` (no probe group).
@@ -1137,13 +1139,13 @@ fn unlit_pipelines(
 
 /// The scene's own surfaces.
 struct ScenePipelines {
-    sky: wgpu::RenderPipeline,
-    backdrop: wgpu::RenderPipeline,
-    water: wgpu::RenderPipeline,
-    water_double_sided: wgpu::RenderPipeline,
-    water_mirror: wgpu::RenderPipeline,
-    mirror: wgpu::RenderPipeline,
-    grid: wgpu::RenderPipeline,
+    sky: MeshPipeline,
+    backdrop: MeshPipeline,
+    water: MeshPipeline,
+    water_double_sided: MeshPipeline,
+    water_mirror: MeshPipeline,
+    mirror: MeshPipeline,
+    grid: MeshPipeline,
 }
 
 /// The sky, the scene's painted backdrop, water, planar mirrors and the editor's grid, on
@@ -1258,9 +1260,9 @@ fn scene_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> Scen
 pub(super) struct ShadowPipelines {
     /// No fragment stage: single-sided by its front faces for a closed mesh, then both faces for an
     /// open one.
-    pub(super) plain: [wgpu::RenderPipeline; 2],
+    pub(super) plain: [MeshPipeline; 2],
     /// `shadow.wgsl`'s `CUT_OUT`, likewise: a cut-out or a LOD crossfade, cut where the picture is.
-    pub(super) cut_out: [wgpu::RenderPipeline; 2],
+    pub(super) cut_out: [MeshPipeline; 2],
 }
 
 /// Builds [`ShadowPipelines`].
@@ -1344,55 +1346,58 @@ pub(crate) fn shadow_pipeline(
     cull_mode: Option<wgpu::Face>,
     cut_out: bool,
     label: &str,
-) -> wgpu::RenderPipeline {
+) -> MeshPipeline {
     let shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Shadow Pipeline Layout"),
         bind_group_layouts: &groups.map(Some),
         immediate_size: 0,
     });
 
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(&shadow_layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[Some(crate::gpu_types::GpuVertex::desc())],
-        },
-        // No colour targets either way, and no fragment stage at all unless the draw cuts, which
-        // is what keeps the pass cheap.
-        fragment: cut_out.then(|| wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("fs_cut_out"),
-            compilation_options: Default::default(),
-            targets: &[],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            front_face: wgpu::FrontFace::Ccw,
-            // See `build_shadow_pipelines`.
-            cull_mode,
-            polygon_mode: wgpu::PolygonMode::Fill,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-            stencil: wgpu::StencilState::default(),
-            // Small: the lookups carry the biases (see `build_shadow_pipelines`), and a large one here
-            // would peter-pan — a grey gap between a box and its shadow.
-            bias: wgpu::DepthBiasState {
-                constant: 1,
-                slope_scale: 1.0,
-                clamp: 0.0,
+    MeshPipeline::new(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&shadow_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
             },
-        }),
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+            // No colour targets either way, and no fragment stage at all unless the draw cuts, which
+            // is what keeps the pass cheap.
+            fragment: cut_out.then(|| wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_cut_out"),
+                compilation_options: Default::default(),
+                targets: &[],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                // See `build_shadow_pipelines`.
+                cull_mode,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                // Small: the lookups carry the biases (see `build_shadow_pipelines`), and a large one here
+                // would peter-pan — a grey gap between a box and its shadow.
+                bias: wgpu::DepthBiasState {
+                    constant: 1,
+                    slope_scale: 1.0,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        },
+    )
 }
 
 /// The entry point of `shader.wgsl` that draws `mode`: each treats fog as that blend needs.

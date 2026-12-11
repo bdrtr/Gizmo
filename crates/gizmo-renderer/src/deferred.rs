@@ -1,4 +1,4 @@
-use crate::pipeline::SceneState;
+use crate::pipeline::{MeshPipeline, SceneState};
 
 // Single source of truth for the deferred G-buffer render-target formats.
 //
@@ -91,7 +91,7 @@ pub struct DeferredState {
 
     // Geometry pass (writes to 4 MRTs)
     /// The geometry pass, writing all four targets at once.
-    pub gbuffer_pipeline: wgpu::RenderPipeline,
+    pub gbuffer_pipeline: MeshPipeline,
     /// The same pipeline with back-face culling off, for a material that declared itself
     /// [`double-sided`](crate::components::Material::is_double_sided).
     ///
@@ -99,37 +99,37 @@ pub struct DeferredState {
     /// a cloth or a leaf authored double-sided showed both faces in the editor and lost its back
     /// faces in the game — the deferred path culled unconditionally. Two pipelines rather than a
     /// per-draw state because wgpu bakes the cull mode into the pipeline.
-    pub gbuffer_double_sided_pipeline: wgpu::RenderPipeline,
+    pub gbuffer_double_sided_pipeline: MeshPipeline,
     /// An opaque baked-lit surface into the G-buffer (`gbuffer.wgsl`'s `fs_baked`), single-sided then
     /// double-sided: the lighting pass finishes it as `baked_lit.wgsl` draws it, and what reads the
     /// G-buffer — decals — sees it. The forward path keeps drawing it with `baked_lit.wgsl` where there
     /// is no G-buffer.
-    pub gbuffer_baked_pipelines: [wgpu::RenderPipeline; 2],
+    pub gbuffer_baked_pipelines: [MeshPipeline; 2],
     /// An opaque baked-lit surface drawn forward (`baked_lit.wgsl`'s `fs_reflective`), single-sided then
     /// double-sided, writing beside its colour what screen-space reflections read of it — RT1, RT2 and
     /// RT5's `w`, as `fs_baked` would: the route when reflections are the only reader. Four targets
     /// against the G-buffer's six and no lighting pass to finish it — in `nfsu2-gizmo`'s wet city the
     /// G-buffer's route cost twice the forward draw.
-    pub baked_reflective_pipelines: [wgpu::RenderPipeline; 2],
+    pub baked_reflective_pipelines: [MeshPipeline; 2],
 
     // Z-Prepass (Depth only)
     /// The depth-only prepass, so the geometry pass shades each pixel once rather than once per
     /// overlapping triangle.
-    pub z_prepass_pipeline: wgpu::RenderPipeline,
+    pub z_prepass_pipeline: MeshPipeline,
     /// Depth for double-sided geometry. Needed alongside the G-buffer variant, not instead of it:
     /// the prepass owns the depth these fragments are tested against, so culling here would
     /// discard the back face's depth and leave the G-buffer pass drawing it against whatever was
     /// behind.
-    pub z_prepass_double_sided_pipeline: wgpu::RenderPipeline,
+    pub z_prepass_double_sided_pipeline: MeshPipeline,
     /// An [`EnvironmentMap`](crate::environment::EnvironmentMap) behind the scene, drawn first in the
     /// forward pass.
     pub environment_sky_pipeline: wgpu::RenderPipeline,
     /// The prepass of a draw that discards, single-sided then double-sided: see `fs_prepass` in
     /// `gbuffer.wgsl`.
-    pub z_prepass_discard_pipelines: [wgpu::RenderPipeline; 2],
+    pub z_prepass_discard_pipelines: [MeshPipeline; 2],
     /// The motion of a surface drawn forward into RT4's `xy`, single-sided then double-sided: see
     /// `fs_motion` in `gbuffer.wgsl`. Drawn after the forward pass, against the depth it left.
-    pub motion_pipelines: [wgpu::RenderPipeline; 2],
+    pub motion_pipelines: [MeshPipeline; 2],
 
     // Lighting pass (fullscreen triangle → HDR texture)
     /// The lighting pass: a fullscreen triangle that reads the four targets and resolves every
@@ -180,20 +180,20 @@ pub struct DeferredState {
 /// What [`DeferredState::create_pipelines`] builds, by what it is drawn with.
 struct GeometryPipelines {
     /// Single-sided, then double-sided.
-    gbuffer: [wgpu::RenderPipeline; 2],
+    gbuffer: [MeshPipeline; 2],
     /// `fs_baked`'s, likewise.
-    gbuffer_baked: [wgpu::RenderPipeline; 2],
+    gbuffer_baked: [MeshPipeline; 2],
     /// `baked_lit.wgsl`'s `fs_reflective`, likewise.
-    baked_reflective: [wgpu::RenderPipeline; 2],
+    baked_reflective: [MeshPipeline; 2],
     /// The prepass with no fragment stage: single-sided, then double-sided.
-    z_prepass: [wgpu::RenderPipeline; 2],
+    z_prepass: [MeshPipeline; 2],
     /// The prepass that cuts what its surface cuts, likewise.
-    z_prepass_discard: [wgpu::RenderPipeline; 2],
+    z_prepass_discard: [MeshPipeline; 2],
     environment_sky: wgpu::RenderPipeline,
     lighting: wgpu::RenderPipeline,
     seen: wgpu::RenderPipeline,
     /// Single-sided, then double-sided.
-    motion: [wgpu::RenderPipeline; 2],
+    motion: [MeshPipeline; 2],
 }
 
 impl DeferredState {
@@ -944,7 +944,7 @@ impl DeferredState {
         writes_depth: bool,
         cull_mode: Option<wgpu::Face>,
         label: &str,
-    ) -> wgpu::RenderPipeline {
+    ) -> MeshPipeline {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("GBuffer Pipeline Layout"),
             bind_group_layouts: &[
@@ -958,80 +958,83 @@ impl DeferredState {
             immediate_size: 0,
         });
 
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(crate::gpu_types::GpuVertex::desc())],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                targets: &[
-                    // RT0: albedo_metallic
-                    Some(wgpu::ColorTargetState {
-                        format: GBUFFER_ALBEDO_METALLIC_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                    // RT1: normal_roughness
-                    Some(wgpu::ColorTargetState {
-                        format: GBUFFER_NORMAL_ROUGHNESS_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                    // RT2: world_position
-                    Some(wgpu::ColorTargetState {
-                        format: GBUFFER_WORLD_POSITION_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                    // RT3: world_tangent
-                    Some(wgpu::ColorTargetState {
-                        format: GBUFFER_WORLD_TANGENT_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                    // RT4: velocity.
-                    Some(wgpu::ColorTargetState {
-                        format: crate::motion::VELOCITY_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                    // RT5: emissive — 44 bytes per sample in all, inside the 64 native devices
-                    // are asked for (`native_device_limits`).
-                    Some(wgpu::ColorTargetState {
-                        format: GBUFFER_EMISSIVE_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                ],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(writes_depth),
-                depth_compare: Some(if writes_depth {
-                    wgpu::CompareFunction::Less
-                } else {
-                    wgpu::CompareFunction::LessEqual
+        MeshPipeline::new(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[
+                        // RT0: albedo_metallic
+                        Some(wgpu::ColorTargetState {
+                            format: GBUFFER_ALBEDO_METALLIC_FORMAT,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        // RT1: normal_roughness
+                        Some(wgpu::ColorTargetState {
+                            format: GBUFFER_NORMAL_ROUGHNESS_FORMAT,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        // RT2: world_position
+                        Some(wgpu::ColorTargetState {
+                            format: GBUFFER_WORLD_POSITION_FORMAT,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        // RT3: world_tangent
+                        Some(wgpu::ColorTargetState {
+                            format: GBUFFER_WORLD_TANGENT_FORMAT,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        // RT4: velocity.
+                        Some(wgpu::ColorTargetState {
+                            format: crate::motion::VELOCITY_FORMAT,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        // RT5: emissive — 44 bytes per sample in all, inside the 64 native devices
+                        // are asked for (`native_device_limits`).
+                        Some(wgpu::ColorTargetState {
+                            format: GBUFFER_EMISSIVE_FORMAT,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                    ],
                 }),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        })
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(writes_depth),
+                    depth_compare: Some(if writes_depth {
+                        wgpu::CompareFunction::Less
+                    } else {
+                        wgpu::CompareFunction::LessEqual
+                    }),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            },
+        )
     }
 
     /// `baked_lit.wgsl`'s `fs_reflective` over the forward pass's layout and depth: the HDR target, then
@@ -1044,7 +1047,7 @@ impl DeferredState {
         shader: &wgpu::ShaderModule,
         cull_mode: Option<wgpu::Face>,
         label: &str,
-    ) -> wgpu::RenderPipeline {
+    ) -> MeshPipeline {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Baked-Lit Reflective Pipeline Layout"),
             // The forward pass's: what `baked_lit.wgsl` is bound with there; and the motion's.
@@ -1065,45 +1068,48 @@ impl DeferredState {
                 write_mask: wgpu::ColorWrites::ALL,
             })
         };
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(crate::gpu_types::GpuVertex::desc())],
+        MeshPipeline::new(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some("fs_reflective"),
+                    compilation_options: Default::default(),
+                    targets: &[
+                        target(wgpu::TextureFormat::Rgba16Float),
+                        target(GBUFFER_NORMAL_ROUGHNESS_FORMAT),
+                        target(GBUFFER_WORLD_POSITION_FORMAT),
+                        target(GBUFFER_EMISSIVE_FORMAT),
+                        target(crate::motion::VELOCITY_FORMAT),
+                    ],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode,
+                    ..Default::default()
+                },
+                // As the forward pass's opaque baked-lit pipeline: its own depth, against the frame's.
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_reflective"),
-                compilation_options: Default::default(),
-                targets: &[
-                    target(wgpu::TextureFormat::Rgba16Float),
-                    target(GBUFFER_NORMAL_ROUGHNESS_FORMAT),
-                    target(GBUFFER_WORLD_POSITION_FORMAT),
-                    target(GBUFFER_EMISSIVE_FORMAT),
-                    target(crate::motion::VELOCITY_FORMAT),
-                ],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode,
-                ..Default::default()
-            },
-            // As the forward pass's opaque baked-lit pipeline: its own depth, against the frame's.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        })
+        )
     }
 
     /// `fs_motion`: a forward surface's motion into RT4's `xy`, nothing else, where the forward pass left
@@ -1116,7 +1122,7 @@ impl DeferredState {
         motion_layout: &wgpu::BindGroupLayout,
         shader: &wgpu::ShaderModule,
         cull_mode: Option<wgpu::Face>,
-    ) -> wgpu::RenderPipeline {
+    ) -> MeshPipeline {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Forward Motion Pipeline Layout"),
             bind_group_layouts: &[
@@ -1129,50 +1135,53 @@ impl DeferredState {
             ],
             immediate_size: 0,
         });
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(if cull_mode.is_some() {
-                "Forward Motion Pipeline"
-            } else {
-                "Forward Motion TwoSided Pipeline"
-            }),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(crate::gpu_types::GpuVertex::desc())],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_motion"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: crate::motion::VELOCITY_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState {
-                    constant: -4,
-                    slope_scale: -1.0,
-                    clamp: 0.0,
+        MeshPipeline::new(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some(if cull_mode.is_some() {
+                    "Forward Motion Pipeline"
+                } else {
+                    "Forward Motion TwoSided Pipeline"
+                }),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
                 },
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        })
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some("fs_motion"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: crate::motion::VELOCITY_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: -4,
+                        slope_scale: -1.0,
+                        clamp: 0.0,
+                    },
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            },
+        )
     }
 
     /// The depth prepass of the draws [`create_gbuffer_pipeline`](Self::create_gbuffer_pipeline) draws
@@ -1185,7 +1194,7 @@ impl DeferredState {
         cull_mode: Option<wgpu::Face>,
         discards: bool,
         label: &str,
-    ) -> wgpu::RenderPipeline {
+    ) -> MeshPipeline {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Z-Prepass Pipeline Layout"),
             bind_group_layouts: &[
@@ -1200,40 +1209,43 @@ impl DeferredState {
             immediate_size: 0,
         });
 
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(crate::gpu_types::GpuVertex::desc())],
+        MeshPipeline::new(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                // No colour targets either way. No fragment stage at all unless the draw discards, which is
+                // what makes this pass cheap.
+                fragment: discards.then(|| wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some("fs_prepass"),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            // No colour targets either way. No fragment stage at all unless the draw discards, which is
-            // what makes this pass cheap.
-            fragment: discards.then(|| wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_prepass"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        })
+        )
     }
 
     fn create_environment_sky_pipeline(

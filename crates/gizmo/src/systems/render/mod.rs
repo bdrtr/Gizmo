@@ -2041,6 +2041,9 @@ mod crowd_render_tests;
 mod instance_set_render_tests;
 
 #[cfg(test)]
+mod compact_mesh_render_tests;
+
+#[cfg(test)]
 mod outline_render_tests;
 
 #[cfg(test)]

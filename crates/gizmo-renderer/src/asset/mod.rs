@@ -793,7 +793,7 @@ impl AssetManager {
                 return Some(mesh.clone());
             }
         }
-        let source = format!("mesh_data_{}", data.vertices().len());
+        let source = format!("mesh_data_{}", data.vertex_count());
         let mesh = data
             .take_prepared()
             .unwrap_or_else(|| PreparedMesh::of(data))

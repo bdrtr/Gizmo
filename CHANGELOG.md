@@ -50,6 +50,25 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`MeshData::compact`: a mesh of millions of vertices in 28 bytes each** (2026-12-11). A
+  `CompactVertex` is a place, a normal and a colour, to the bit as the packed `GpuVertex` has them, in
+  28 bytes where a `Vertex` takes 104 and a `GpuVertex` 60 on the card; it is kept so, and written to the
+  card as it is. What it has no room for — UVs, a skin, tangents, a lightmap's UVs — every pipeline reads
+  as `Vertex::default` has it, from one default vertex bound beside the mesh, so no shader changed and
+  the picture is the same to the byte. Uploaded as given, like a `changing` mesh, and the CPU keeps no
+  copy of its triangles (`Mesh::cpu_vertices` is empty). In `gizmol`, a virus's ribbons (5.7 million
+  vertices): 2.0 → 1.2 GB at their peak, 1239 → 997 MB on the card, a frame 14.8 → 12.8 ms; its surface
+  2075 → 1299 MB on the card, a frame 42.7 → 32.0 ms. On the forward-only path it is written out in full,
+  as a compact set's copies are.
+
+  **Breaks:** the pipelines that draw meshes are `MeshPipeline`s, which make the second pipeline, for
+  compact vertices, the first time a compact mesh is drawn; `SceneState::lit_pipeline` and the other
+  getters, `CorePipelines`' and `DeferredState`'s fields and `CustomMaterial::pipeline` are of that type,
+  and `MeshPipeline::for_mesh` gives the `wgpu::RenderPipeline` for one layout. `CustomMaterial::new`
+  takes anything that is `Into<MeshPipeline>`, a game's own `wgpu::RenderPipeline` too, which then draws
+  no compact mesh (`CustomMaterial::from_wgsl` makes one that does). `MeshData::vertices` gives a
+  `Cow`, written out in full for a compact mesh; `vertex_count` counts them without.
+
 - **`MeshInstances::compact`: a set of millions of copies in 32 bytes each** (2026-12-11). A
   `CompactInstance` is scaled, turned and moved, and coloured, in 32 bytes where a `MeshInstance` has 80,
   and is written to the graphics card as it is, where a full copy takes 176. Its place is kept as given,
