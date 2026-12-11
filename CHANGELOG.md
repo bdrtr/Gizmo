@@ -110,6 +110,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A mesh or an instance set past 256 MB ended the program.** The native device asked for WebGPU's
+  default buffer sizes: 1.5 million copies of a `MeshInstances`, or some four million vertices, and
+  the next was a validation error. It asks for the adapter's own now, 4 GB on an RTX 3050.
+
 - **An entity a script made was never drawn.** `entity::set_mesh` and `entity::set_color` gave it a
   mesh and a `MaterialDesc`, but the `MeshRenderer` the draw reads comes from the asset loader only
   beside a material it builds from a `MaterialSource` — a description's material is built

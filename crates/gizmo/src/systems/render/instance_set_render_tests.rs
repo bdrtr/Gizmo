@@ -281,6 +281,36 @@ fn a_set_draws_what_its_copies_would_as_entities_in_one_draw() {
     assert_eq!(set_stats.triangles, entity_stats.triangles);
 }
 
+/// **A set larger than WebGPU's default buffer is drawn.** Nine cubes and enough of no size that
+/// their instances are more than 256 MB, the default limit of a buffer and of a binding: the picture
+/// of the nine. Writing them was a validation error, which ends the program, until the device asked
+/// for the buffers its adapter has.
+#[test]
+fn a_set_past_the_default_buffer_size_is_drawn() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let each = std::mem::size_of::<crate::renderer::gpu_types::InstanceRaw>();
+    let count = (256 << 20) / each + 1_000;
+    let limits = renderer.device.limits();
+    let largest = limits
+        .max_buffer_size
+        .min(limits.max_storage_buffer_binding_size);
+    if largest < (count * each) as u64 {
+        eprintln!("skipping: the adapter's buffers hold {largest} bytes");
+        return;
+    }
+    let (mut few, _) = scene(&renderer, &copies(), AT, As::Set);
+    let few = picture(&mut renderer, &mut few);
+    let mut many = copies();
+    let nothing = (Vec3::ZERO, Quat::IDENTITY, Vec3::ZERO, Vec4::ONE);
+    many.resize(count, nothing);
+    let (mut many, _) = scene(&renderer, &many, AT, As::Set);
+    let many = picture(&mut renderer, &mut many);
+    assert_same(&few, &many, "nine copies, and nine among many of no size");
+}
+
 /// **A set follows what changes about it.** Its list replaced, its entity moved, its material's
 /// colour changed, it hidden: each frame the picture of the copies as entities, the same way. Then
 /// the component taken away: the entity draws its mesh once, as any entity, and the set it was is

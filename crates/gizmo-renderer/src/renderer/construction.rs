@@ -928,11 +928,17 @@ pub(crate) fn native_device_features(adapter: &wgpu::Adapter) -> wgpu::Features 
 /// `Rgba16Float` targets 8 each, and the velocity target ([`crate::motion`]) 4. (A comment in
 /// `gbuffer.wgsl` had added it up to 28 and called the budget unspent; it was full.) Desktop
 /// adapters report 64 and more; this asks for what the adapter has, up to 64.
+///
+/// A buffer may be as large as the adapter's largest. The default, 256 MB, holds 1.5 million
+/// instances of a [`MeshInstances`](crate::components::MeshInstances) set or some 4 million
+/// vertices, and a set or a mesh past it is a validation error, which ends the program; an RTX 3050
+/// binds 4 GB.
 pub(crate) fn native_device_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
     wgpu::Limits {
+        max_buffer_size: adapter.limits().max_buffer_size,
         max_bind_groups: 6,
         max_storage_buffers_per_shader_stage: 8,
-        max_storage_buffer_binding_size: 256 << 20, // 256 MB buffer limit
+        max_storage_buffer_binding_size: adapter.limits().max_storage_buffer_binding_size,
         max_color_attachment_bytes_per_sample: adapter
             .limits()
             .max_color_attachment_bytes_per_sample
