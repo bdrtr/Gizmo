@@ -289,6 +289,10 @@ pub struct Renderer {
     pub sky: Option<crate::frame_uniforms::Sky>,
     /// Rain on the scene — see [`Wetness`](crate::frame_uniforms::Wetness). `None` (the default) is dry.
     pub wetness: Option<crate::frame_uniforms::Wetness>,
+    /// Lines round what is drawn — see [`Outline`](crate::outline::Outline). `None` (the default) is none.
+    pub outline: Option<crate::outline::Outline>,
+    /// Their pipelines, built the first frame there are lines ([`record_outline`](Self::record_outline)).
+    pub outlines: Option<crate::outline::OutlineState>,
     /// Rain falling — see [`Rainfall`](crate::rain::Rainfall): streaks round the camera and splashes where
     /// they land. `None` (the default) is none. What [`wetness`](Self::wetness) does to surfaces, this does
     /// to the air; a wet street wants both.

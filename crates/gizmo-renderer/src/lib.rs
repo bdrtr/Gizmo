@@ -205,6 +205,7 @@ pub mod color_lut;
 pub(crate) mod env_cube;
 /// An image as the sky: [`EnvironmentMap`](environment::EnvironmentMap).
 pub mod environment;
+pub mod outline;
 /// The post-tonemap overlay: screen sprites, UI backgrounds and screen text on the final image.
 mod overlay;
 pub mod rain;

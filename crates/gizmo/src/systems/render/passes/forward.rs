@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::renderer::outline::Outlined;
 
 // Forward pipeline bind-group indeksleri hedefe göre değişir: tarayıcı WebGPU
 // maxBindGroups=4 olduğundan web şemasında shadow grubu atılır ve skeleton /
@@ -72,14 +73,20 @@ pub fn record_forward_and_fluid(
         // Split only when something stands between the two: a split costs a tiled GPU — a phone's —
         // a store and a load of the whole frame.
         let volumetric = super::screen_space::volumetric_on(renderer);
-        let world_end =
-            if has_glass || volumetric || super::screen_space::surface_effects_on(renderer) {
-                draw_items.partition_point(|item| {
-                    item.layer < super::super::batching::DrawLayer::Transmissive
-                })
-            } else {
-                draw_items.len()
-            };
+        // Lines round what is drawn are between the two as well, and once more after what blends. Not in a
+        // probe's face, whose picture has no camera to draw them for.
+        let outlined = simulations && renderer.draws_outlines();
+        let world_end = if has_glass
+            || volumetric
+            || outlined
+            || super::screen_space::surface_effects_on(renderer)
+        {
+            draw_items.partition_point(|item| {
+                item.layer < super::super::batching::DrawLayer::Transmissive
+            })
+        } else {
+            draw_items.len()
+        };
         record_baked_reflective(
             encoder,
             renderer,
@@ -124,6 +131,18 @@ pub fn record_forward_and_fluid(
         // `gpu.ssr_apply`); `gpu.surface_effects` is what is left, the SSGI.
         super::screen_space::record_surface_effects(encoder, renderer);
         renderer.gpu_mark(encoder, "gpu.surface_effects");
+        // What blends and shows its nearest layer alone, which it writes into the depth.
+        let layered = outlined
+            && draw_items[world_end..]
+                .iter()
+                .any(|item| item.single_layer && item.camera_count > 0);
+        if outlined {
+            renderer.record_outline(encoder, Outlined::Surfaces);
+            renderer.gpu_mark(encoder, "gpu.outline");
+        }
+        if layered {
+            renderer.keep_depth_for_outline(encoder);
+        }
         // The parts of what blends, each to a GPU mark of its own: `gpu.blended`, which the frame's
         // draw marks after this, held them all — the air's march, the glass, the motion, the particles,
         // the rain — and a drive's 7 ms of it could not be told apart.
@@ -159,6 +178,9 @@ pub fn record_forward_and_fluid(
                 uploaded_instances,
                 baked,
             );
+        }
+        if layered {
+            renderer.record_outline(encoder, Outlined::Layers);
         }
         renderer.gpu_mark(encoder, "gpu.transparent");
     }

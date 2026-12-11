@@ -14,7 +14,7 @@ use crate::renderer::components::{
 use crate::renderer::Renderer;
 use gizmo_core::Entity;
 
-const SIZE: u32 = 128;
+pub(super) const SIZE: u32 = 128;
 
 /// Nine copies in a grid, each turned and coloured its own way: where they stand from their
 /// entity, as scale, rotation and offset.
@@ -199,7 +199,7 @@ fn frame(
 }
 
 /// `world` drawn the way a game draws it.
-fn picture(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
+pub(super) fn picture(renderer: &mut Renderer, world: &mut World) -> Vec<u8> {
     // The forward-only path draws its first frame without the sun's shadow, while it builds the
     // pipelines that read it: what is compared is the frame after.
     #[cfg(gizmo_forward_only)]
@@ -240,7 +240,7 @@ fn assert_same(a: &[u8], b: &[u8], what: &str) {
 /// A renderer for these tests, or `None` where they cannot run: no adapter, or a software one —
 /// `windows-latest` reports WARP, on which a test that draws and reads frames back does not finish
 /// (`Renderer::headless_adapter_is_software`; these four held the Windows job past its 45 minutes).
-fn renderer() -> Option<Renderer> {
+pub(super) fn renderer() -> Option<Renderer> {
     if !pollster::block_on(Renderer::headless_adapter_available())
         || pollster::block_on(Renderer::headless_adapter_is_software())
     {

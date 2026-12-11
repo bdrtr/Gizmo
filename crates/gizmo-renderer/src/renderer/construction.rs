@@ -680,6 +680,8 @@ impl Renderer {
             fog_of_war: None,
             sky: None,
             wetness: None,
+            outline: None,
+            outlines: None,
             rainfall: None,
             rain: None,
             deband_dither: false,

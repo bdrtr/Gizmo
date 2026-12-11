@@ -1452,6 +1452,18 @@ impl GpuFrames {
         self
     }
 
+    /// Runs `settings` before every frame is prepared, with the world to read and the renderer to set:
+    /// [`RenderWorld::with_settings`](systems::render::RenderWorld::with_settings), as the windowed app's
+    /// own stage has it.
+    #[must_use]
+    pub fn with_settings(
+        mut self,
+        settings: impl FnMut(&World, &mut Renderer) + gizmo_app::ConditionalSend + 'static,
+    ) -> Self {
+        self.stage = self.stage.with_settings(settings);
+        self
+    }
+
     /// Plays one frame of `dt` seconds and draws it: the plugins' fixed steps and per-frame
     /// systems, `update`, the deferred commands and the assets that finished loading; then the
     /// render stage's sync point and its draw, submitted and waited for. Returns how long each

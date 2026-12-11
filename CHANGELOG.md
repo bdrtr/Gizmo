@@ -50,6 +50,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Lines round what is drawn (`Renderer::outline`, `gizmo_renderer::outline`)** (2026-12-11), as an
+  illustrator inks a figure: where a surface ends more than `Outline::step` metres in front of what is
+  behind it, `Outline::width` pixels wide and right beside the edge, so a thin thing keeps its width. What
+  runs on as a plane has none across it, however edge-on it is seen. They are drawn over the opaque
+  surfaces before anything blends, so glass covers them as it covers the rest and the temporal
+  anti-aliasing smooths them, and once more round a see-through surface that shows its nearest layer alone
+  (`Material::single_layer`). A line fades into the fog with its surface. Round what is lit: what is unlit
+  has none, and the forward-only path, which has no G-buffer to tell the two by, draws no lines.
+- **`GpuFrames::with_settings`** (2026-12-11): sets the renderer before each frame without a window, as
+  `RenderWorld::with_settings` does in one.
 - **`GpuFrames::on_any_adapter`: frames with no window, on a software adapter too** (2026-12-11).
   `GpuFrames::new` refuses one, since what it times is nothing a player sees; but a picture is as
   good drawn by the processor, and a cluster's node or a CI runner has nothing else. Same frames,
