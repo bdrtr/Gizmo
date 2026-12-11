@@ -38,6 +38,7 @@ use crate::renderer::Renderer;
 pub fn text_content_measure(
     fonts: std::sync::Arc<crate::renderer::text::FontLibrary>,
 ) -> crate::ui::ContentMeasure {
+    let known = std::sync::Mutex::new(MeasuredTexts::default());
     crate::ui::ContentMeasure(std::sync::Arc::new(move |world: &World, e: Entity| {
         let texts = world.query::<&Text>();
         let t = texts.get(e)?;
@@ -47,9 +48,41 @@ pub fn text_content_measure(
         ) {
             return None;
         }
+        // (a lock someone panicked in holds sizes that are right all the same)
+        let mut known = known
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((was, size)) = known.of.get(&e) {
+            if was == t {
+                return Some(*size);
+            }
+        }
         let laid = fonts.layout_text(t, t.max_width)?;
-        Some(Vec2::new(laid.width, laid.height))
+        let size = Vec2::new(laid.width, laid.height);
+        known.take_in(world, e, t, size);
+        Some(size)
     }))
+}
+
+/// The labels measured so far, each as it was then, and how large that is: every one is asked about in every
+/// frame, and laying a thousand out again to find that none changed took 3 ms of it.
+#[cfg(feature = "ui")]
+#[derive(Default)]
+struct MeasuredTexts {
+    of: std::collections::HashMap<Entity, (Text, Vec2)>,
+    /// At how many those of entities that are gone are let go.
+    full: usize,
+}
+
+#[cfg(feature = "ui")]
+impl MeasuredTexts {
+    fn take_in(&mut self, world: &World, entity: Entity, text: &Text, size: Vec2) {
+        if self.of.len() >= self.full.max(256) {
+            self.of.retain(|&e, _| world.is_alive(e));
+            self.full = 2 * self.of.len();
+        }
+        self.of.insert(entity, (text.clone(), size));
+    }
 }
 
 /// The faces the installed [`text_content_measure`] lays out with, to see when the renderer's change.
@@ -1112,6 +1145,24 @@ impl<'w> TextLookups<'w> {
 // (linear, as every UI colour here: sRGB 1, 54, 161)
 const SELECTION_COLOR: Vec4 = Vec4::new(0.000_304, 0.036_889, 0.356_400, 1.0);
 
+/// Whether a box's label, `k` times its size, is so far over or under what it is cut to that no line of
+/// it can be seen: a long list's, scrolled away. Laying one out to cut every glyph of it costs as much as
+/// drawing it. One whose lines are not known before it is laid out, or that reaches further than them,
+/// is not told, and is cut as any other.
+fn is_out_of_view(item: &Text, k: f32, anchor: Option<Vec2>, clip: Option<[Vec2; 2]>) -> bool {
+    let (Some(at), Some([lo, hi])) = (anchor, clip) else {
+        return false;
+    };
+    let plain = item.max_width.is_none()
+        && !item.vertical
+        && item.line_height.is_none()
+        && item.spans.is_empty()
+        && item.shadows.is_empty();
+    // (twice the size is more than a line of any font there is here)
+    let reach = 2.0 * item.size_px * k * item.content.lines().count().max(1) as f32;
+    plain && (at.y + reach < lo.y || at.y - reach > hi.y)
+}
+
 /// Lays this frame's [`Text`] out, rasterises any glyph the atlas has not seen, and draws it —
 /// with the UI backgrounds underneath.
 ///
@@ -1322,6 +1373,9 @@ pub fn record_text(encoder: &mut wgpu::CommandEncoder, renderer: &mut Renderer, 
     let caret_now = world
         .get_resource::<crate::ui::TextCaretClock>()
         .map_or(0.0, |c| c.0);
+    // (a set: with each text looked for among all the boxes, a list of a thousand labels took
+    // milliseconds of every frame)
+    let boxed: std::collections::HashSet<Entity> = boxes.iter().map(|b| b.0).collect();
     for (id, item) in world.query::<(Entity, &Text)>().iter() {
         // A label in a hidden panel (`Node::visible`) is not drawn — at its authored position it
         // would sit at the window's corner, which is where it was.
@@ -1344,9 +1398,8 @@ pub fn record_text(encoder: &mut wgpu::CommandEncoder, renderer: &mut Renderer, 
             // A UI box on the same entity replaces the authored position. `factors()` is what
             // makes the text's own anchor pick the box's corner, so `Center` centres it in the
             // button rather than centring it on the button's top-left.
-            let anchor = boxes
-                .iter()
-                .any(|(e, ..)| *e == id)
+            let anchor = boxed
+                .contains(&id)
                 .then(|| ui_text_box(world, id))
                 .flatten()
                 .map(|(position, size)| position + size * item.anchor.factors());
@@ -1394,6 +1447,9 @@ pub fn record_text(encoder: &mut wgpu::CommandEncoder, renderer: &mut Renderer, 
         } else {
             Some(k.unwrap_or(1.0) * ns)
         };
+        if is_out_of_view(item, k.unwrap_or(1.0), anchor, clip) {
+            continue;
+        }
         let item = match (k, alpha < 1.0) {
             (None, false) => item,
             (k, _) => {
@@ -1829,6 +1885,31 @@ mod clip_tests {
         assert_eq!(ids, screen);
     }
 
+    /// A label scrolled away is left out only where none of its lines can show.
+    #[test]
+    fn a_label_is_skipped_only_where_no_line_of_it_can_be_in_its_list() {
+        let font = crate::renderer::text::FontLibrary::default()
+            .load(crate::renderer::text::synthetic::synthetic_face())
+            .expect("the synthetic face parses");
+        let clip = Some([Vec2::ZERO, Vec2::new(200.0, 100.0)]);
+        let label = Text::screen("a\nb", font, 10.0, Vec2::ZERO);
+        let is_out =
+            |item: &Text, y: f32, clip| is_out_of_view(item, 2.0, Some(Vec2::new(50.0, y)), clip);
+        for (y, out) in [
+            (-81.0, true),
+            (-79.0, false),
+            (50.0, false),
+            (179.0, false),
+            (181.0, true),
+        ] {
+            assert_eq!(is_out(&label, y, clip), out, "{y}");
+        }
+        // With nothing to cut it, or where its lines are not known, it is drawn.
+        assert!(!is_out(&label, 1000.0, None));
+        assert!(!is_out_of_view(&label, 2.0, None, clip));
+        assert!(!is_out(&label.with_max_width(50.0), 1000.0, clip));
+    }
+
     /// A `UiTransform`'s opacity fades a box and everything under it — background, extra parts,
     /// children — multiplied down the tree.
     #[test]
@@ -1915,6 +1996,35 @@ mod clip_tests {
             placed.space.screen_point(Vec2::new(800.0, 600.0)),
             Some(Vec2::splat(16.0))
         );
+    }
+
+    /// A label is measured once for as long as it is the same, and what is kept of those that are gone
+    /// is let go.
+    #[test]
+    #[cfg(feature = "ui")]
+    fn a_label_is_measured_again_when_it_changes_and_not_kept_when_it_is_gone() {
+        let mut lib = crate::renderer::text::FontLibrary::default();
+        let font = lib
+            .load(crate::renderer::text::synthetic::synthetic_face())
+            .expect("the synthetic face parses");
+        let measure = text_content_measure(std::sync::Arc::new(lib)).0;
+        let mut world = World::new();
+        let label = |content: &str| Text::screen(content, font, 15.0, Vec2::ZERO);
+        let entity = world.spawn_bundle((label("12"),));
+        let short = measure(&world, entity).expect("a label");
+        assert_eq!(measure(&world, entity), Some(short));
+        world.add_component(entity, label("1250"));
+        let long = measure(&world, entity).expect("a label");
+        assert!((long.x - 2.0 * short.x).abs() < 0.1 && long.y == short.y);
+
+        let mut known = MeasuredTexts::default();
+        for _ in 0..1000 {
+            let gone = world.spawn_bundle((label("1"),));
+            known.take_in(&world, gone, &label("1"), short);
+            world.despawn(gone);
+        }
+        known.take_in(&world, entity, &label("1250"), long);
+        assert!(known.of.len() <= 256 && known.of.contains_key(&entity));
     }
 
     /// A label on a UI box sizes its box: an icon and a number in a row are as wide as the number
