@@ -48,6 +48,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-13
+
+Three days since `0.13.0`, most of them on drawing very many copies of a few shapes, as a molecule
+viewer does: meshes and instance sets kept compact, here and on the card (`MeshData::compact`,
+`MeshInstances::compact`), copies drawn as the spheres and cylinders they stand for
+(`MeshInstances::with_impostor`), and those hidden behind others culled on the GPU
+(`MeshInstances::with_occlusion_culling`). Also lines round what is drawn, frames without a window on
+any adapter, and a game that is a script through and through. The MSRV is unchanged (**1.96**). The
+minor moves because `MeshInstances::instances` gives a `Cow` now: read **Changed** before upgrading.
+
 ### Added
 
 - **`MeshInstances::with_occlusion_culling`: impostors hidden behind others are not drawn** (2026-12-12).
