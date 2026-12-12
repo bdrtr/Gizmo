@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "Gizmo Engine: An ECS-driven 3D game engine and deterministic physics simulator in Rust"
+abstract: "A lightweight, ECS-driven 3D game engine and physics simulator written entirely in Rust, with a bit-exactly reproducible rigid-body simulation."
+authors:
+  - given-names: "Bedir Tuğra"
+    family-names: "Karaabalı"
+    orcid: "https://orcid.org/0009-0006-0534-4904"
+repository-code: "https://github.com/bdrtr/Gizmo"
+license: [MIT, Apache-2.0]
+keywords: ["game-engine", "ecs", "physics-simulation", "deterministic-simulation", "rust"]
