@@ -25,10 +25,9 @@ jobs:
     # a slow runner the build alone went from 12 minutes to 20, and the job was cut off before a
     # test had run (5cabc0b8's first run). Ubuntu takes 20.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 45 }}
-    # Windows links with the LLVM linker rustup ships, not MSVC's: the job builds and links each of
-    # the demo's 200 binaries twice (once built, once as a test harness), each with wgpu and egui
-    # in it, and `link.exe` made that 12 minutes a time where ubuntu, which links with `rust-lld`
-    # already, takes 4 to 5. The variable names the Windows target, so ubuntu does not read it.
+    # Windows links with the LLVM linker rustup ships, not MSVC's, as ubuntu does already: the job
+    # links the demo's 200 binaries, each with wgpu and egui in it. The job 37 → 32 minutes with it
+    # (2026-12-12). The variable names the Windows target, so ubuntu does not read it.
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     strategy:
@@ -64,12 +63,13 @@ jobs:
       - name: Test (workspace, default features)
         if: runner.os != 'Windows'
         run: cargo test --locked --workspace --no-fail-fast --verbose
-      # Windows leaves the binaries' own tests to ubuntu. Of the workspace's 206 binaries one has any
-      # (the demo's `gizmo_runtime`: 3 tests of 4533), and building the other 205 as test harnesses
-      # that run nothing took Windows ten minutes, in the job that is the run's longest by fifteen.
-      # `--tests` would build them too (a binary is a target with `test = true`); `--test '*'` is the
-      # integration tests alone. The Build step above still builds every binary here, the doc tests
-      # run after, as `cargo test` runs them with no target named, and ubuntu builds the examples.
+      # Windows leaves the binaries' own tests to ubuntu. Of the workspace's 206 binaries two have any
+      # (the demo's `ecs_absent_apis` and `gizmo_runtime`: 4 tests of a run's 4534), and building
+      # every one of them as a test harness made the run's longest job longer: 32 → 28.5 minutes
+      # without (2026-12-12), Windows testing 4524. `--tests` would build them too (a binary is a
+      # target with `test = true`); `--test '*'` is the integration tests alone. The Build step above
+      # still builds every binary here, the doc tests run after, as `cargo test` runs them with no
+      # target named, and ubuntu builds the examples.
       - name: Test (workspace, default features, but the binaries' own tests)
         if: runner.os == 'Windows'
         run: cargo test --locked --workspace --no-fail-fast --verbose --lib --test '*'
