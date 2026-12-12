@@ -20,7 +20,17 @@ jobs:
     # and start actually rendering — on a runner whose adapter is WARP, software-rasterising a
     # 3072² × 4 shadow-map array. It was still going at 5.5 hours against ubuntu's 6 minutes.
     # A timeout does not fix that; it turns it into a report instead of a burnt runner.
-    timeout-minutes: 45
+    #
+    # Windows gets 60. It took 34–40 minutes through 2026-12-12, nearly all of it building — and on
+    # a slow runner the build alone went from 12 minutes to 20, and the job was cut off before a
+    # test had run (5cabc0b8's first run). Ubuntu takes 20.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 45 }}
+    # Windows links with the LLVM linker rustup ships, not MSVC's: the job builds and links each of
+    # the demo's 200 binaries twice (once built, once as a test harness), each with wgpu and egui
+    # in it, and `link.exe` made that 12 minutes a time where ubuntu, which links with `rust-lld`
+    # already, takes 4 to 5. The variable names the Windows target, so ubuntu does not read it.
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     strategy:
       fail-fast: false
       matrix:
