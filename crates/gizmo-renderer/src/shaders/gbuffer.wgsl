@@ -508,30 +508,62 @@ fn lit_gbuffer(
 // the ray through it rather than from triangles: a quad a copy, across what the eye can see of it, and
 // each of its fragments the shape where that pixel's ray meets it, writing its own depth. Four vertices a
 // copy, whatever its size on the screen, and round to the pixel. The quad's vertex stage reads no vertex
-// buffer and gives the fragments little: the copy's place, the way into its own space, and its
-// material's values.
+// buffer, and gives the fragments only where they are and which copy they are of: they read the rest
+// from the copy themselves (`impostor_copy`).
 #ifndef CUSTOM_SURFACE
 
 struct ImpostorOutput {
     @builtin(position) clip_position: vec4<f32>,
     // Where the ray through the pixel crosses the quad.
     @location(0) world_position: vec3<f32>,
-    // From the world into the shape's own space: the rows of the inverse of the copy's model, each with
-    // a coordinate of its centre in `w` (`own_place`).
-    @location(1) @interpolate(flat) to_own_x: vec4<f32>,
-    @location(2) @interpolate(flat) to_own_y: vec4<f32>,
-    @location(3) @interpolate(flat) to_own_z: vec4<f32>,
-    // The copy's model applied to `x`: the tangent a mesh's vertices have by default (`Vertex::default`).
-    @location(4) @interpolate(flat) tangent: vec3<f32>,
-    @location(5) @interpolate(flat) albedo: vec4<f32>,
-    @location(6) @interpolate(flat) pbr: vec4<f32>,
-    // `Material::emissive`; w = F0, < 0: receives no shadows.
-    @location(7) @interpolate(flat) emissive: vec4<f32>,
-    // xyz: `Material::specular_tint`; w: `Material::clear_coat_roughness`.
-    @location(8) @interpolate(flat) tint_coat: vec4<f32>,
-    // x: where the base colour is (`base_colour`); y: 1 when the fog of war leaves it alone.
-    @location(9) @interpolate(flat) flags: vec2<u32>,
+    // The copy, whose fragments read the rest of it themselves (`impostor_copy`). Its vertices could hand
+    // it on, but what they hand on is what costs most where copies are a pixel or two, four vertices'
+    // worth for each; and a pixel behind what is drawn already reads nothing (`fs_sphere`).
+    @location(1) @interpolate(flat) copy: u32,
 };
+
+// The copy at `index` of what is drawn: the view's instance, or a set's.
+fn impostor_instance(index: u32) -> InstanceData {
+#ifdef COMPACT
+    return instance_at(index);
+#else
+    return instances[index];
+#endif
+}
+
+// What a copy's fragments read of it.
+struct ImpostorCopy {
+    // From the world into the shape's own space and back: the inverse of the copy's model, transposed —
+    // its columns the inverse's rows (`own_way`), and what takes a normal of the shape's own space into
+    // the world.
+    to_own: mat3x3<f32>,
+    centre: vec3<f32>,
+    // The copy's model applied to `x`: the tangent a mesh's vertices have by default (`Vertex::default`).
+    tangent: vec3<f32>,
+    albedo: vec4<f32>,
+    pbr: vec4<f32>,
+    // `Material::emissive`; w = F0, < 0: receives no shadows.
+    emissive: vec4<f32>,
+    // xyz: `Material::specular_tint`; w: `Material::clear_coat_roughness`.
+    tint_coat: vec4<f32>,
+    // x: where the base colour is (`base_colour`); y: 1 when the fog of war leaves it alone.
+    flags: vec2<u32>,
+};
+
+fn impostor_copy(index: u32) -> ImpostorCopy {
+    let inst = impostor_instance(index);
+    let m = mat3x3<f32>(inst.model_matrix_0.xyz, inst.model_matrix_1.xyz, inst.model_matrix_2.xyz);
+    var copy: ImpostorCopy;
+    copy.to_own = inverse_transpose_3x3(m);
+    copy.centre = inst.model_matrix_3.xyz;
+    copy.tangent = m[0];
+    copy.albedo = inst.albedo_color;
+    copy.pbr = inst.pbr;
+    copy.emissive = inst.emissive;
+    copy.tint_coat = vec4<f32>(vec3<f32>(1.0) - inst.optics.xyz, inst.ambient.z);
+    copy.flags = vec2<u32>(u32(inst.texture.x), u32(fog_exempt(inst.texture)));
+    return copy;
+}
 
 // The G-buffer, and the depth of the shape where the pixel's ray meets it.
 struct ImpostorGBufferOut {
@@ -638,11 +670,7 @@ fn nearest_depth(a: vec3<f32>, b: vec3<f32>, reach: f32) -> f32 {
 }
 
 fn impostor_vertex(instance_idx: u32, corner_idx: u32, cylinder: bool) -> ImpostorOutput {
-#ifdef COMPACT
-    let inst = instance_at(instance_idx);
-#else
-    let inst = instances[instance_idx];
-#endif
+    let inst = impostor_instance(instance_idx);
     let m = mat3x3<f32>(inst.model_matrix_0.xyz, inst.model_matrix_1.xyz, inst.model_matrix_2.xyz);
     let centre = inst.model_matrix_3.xyz;
     // The segment the shape lies around, and how far from it: a ball's, its centre and how far its model
@@ -665,17 +693,7 @@ fn impostor_vertex(instance_idx: u32, corner_idx: u32, cylinder: bool) -> Impost
     // Not drawn: every corner the same point, past the far plane.
     out.clip_position = select(vec4<f32>(0.0, 0.0, 2.0, 1.0), clip, place.w > 0.5);
     out.world_position = place.xyz;
-    // The inverse's transpose's columns are the inverse's rows.
-    let to_own = inverse_transpose_3x3(m);
-    out.to_own_x = vec4<f32>(to_own[0], centre.x);
-    out.to_own_y = vec4<f32>(to_own[1], centre.y);
-    out.to_own_z = vec4<f32>(to_own[2], centre.z);
-    out.tangent = m[0];
-    out.albedo = inst.albedo_color;
-    out.pbr = inst.pbr;
-    out.emissive = inst.emissive;
-    out.tint_coat = vec4<f32>(vec3<f32>(1.0) - inst.optics.xyz, inst.ambient.z);
-    out.flags = vec2<u32>(u32(inst.texture.x), u32(fog_exempt(inst.texture)));
+    out.copy = instance_idx;
     return out;
 }
 
@@ -696,13 +714,13 @@ fn impostor_ray(in: ImpostorOutput) -> vec3<f32> {
 }
 
 // A direction of the world in the shape's own space.
-fn own_way(in: ImpostorOutput, way: vec3<f32>) -> vec3<f32> {
-    return vec3<f32>(dot(in.to_own_x.xyz, way), dot(in.to_own_y.xyz, way), dot(in.to_own_z.xyz, way));
+fn own_way(copy: ImpostorCopy, way: vec3<f32>) -> vec3<f32> {
+    return way * copy.to_own;
 }
 
 // A point of the world in the shape's own space.
-fn own_place(in: ImpostorOutput, point: vec3<f32>) -> vec3<f32> {
-    return own_way(in, point - vec3<f32>(in.to_own_x.w, in.to_own_y.w, in.to_own_z.w));
+fn own_place(copy: ImpostorCopy, point: vec3<f32>) -> vec3<f32> {
+    return own_way(copy, point - copy.centre);
 }
 
 // How far round the shape's axis a point of its own space is, as its mesh's `u` has it: from +x towards
@@ -714,7 +732,7 @@ fn round_the_axis(own: vec3<f32>) -> f32 {
 
 // The G-buffer of the shape where the ray from `in`'s pixel meets it, `along` the ray (`impostor_ray`)
 // from the quad: `normal` its normal there in its own space, `uv` its mesh's coordinates there.
-fn impostor_gbuffer(in: ImpostorOutput, along: f32, normal: vec3<f32>, uv: vec2<f32>) -> ImpostorGBufferOut {
+fn impostor_gbuffer(in: ImpostorOutput, copy: ImpostorCopy, along: f32, normal: vec3<f32>, uv: vec2<f32>) -> ImpostorGBufferOut {
     let hit = in.world_position + impostor_ray(in) * along;
     let clip = scene.view_proj * vec4<f32>(hit, 1.0);
     let depth = clip.z / clip.w;
@@ -722,11 +740,10 @@ fn impostor_gbuffer(in: ImpostorOutput, along: f32, normal: vec3<f32>, uv: vec2<
     if (clip.w <= 0.0 || depth < 0.0 || depth > 1.0) {
         discard;
     }
-    // A normal goes by the inverse's transpose, whose columns are the inverse's rows.
-    let N = in.to_own_x.xyz * normal.x + in.to_own_y.xyz * normal.y + in.to_own_z.xyz * normal.z;
-    let frame = tangent_frame(N, in.tangent, 1.0);
+    // A normal goes by the inverse's transpose.
+    let frame = tangent_frame(copy.to_own * normal, copy.tangent, 1.0);
     let surface = evaluate_surface(
-        surface_uv(uv), in.flags.x, frame.N, frame.T, frame.B, vec3<f32>(1.0), in.albedo, in.pbr, in.emissive.xyz,
+        surface_uv(uv), copy.flags.x, frame.N, frame.T, frame.B, vec3<f32>(1.0), copy.albedo, copy.pbr, copy.emissive.xyz,
     );
     if (surface.alpha_cutoff > 0.0 && surface.alpha < surface.alpha_cutoff) {
         discard;
@@ -734,9 +751,9 @@ fn impostor_gbuffer(in: ImpostorOutput, along: f32, normal: vec3<f32>, uv: vec2<
     // A set's copies move with the camera alone (`MeshInstances`): where the ray meets the shape, now and
     // as last frame's camera saw it.
     let written = lit_gbuffer(
-        surface, true, vec4<f32>(frame.T, 1.0), in.pbr, in.tint_coat.w, vec4<f32>(0.0), hit, in.flags.y != 0u,
-        motion.view_proj * vec4<f32>(hit, 1.0), motion.prev_view_proj * vec4<f32>(hit, 1.0), in.tint_coat.xyz,
-        in.emissive.w,
+        surface, true, vec4<f32>(frame.T, 1.0), copy.pbr, copy.tint_coat.w, vec4<f32>(0.0), hit, copy.flags.y != 0u,
+        motion.view_proj * vec4<f32>(hit, 1.0), motion.prev_view_proj * vec4<f32>(hit, 1.0), copy.tint_coat.xyz,
+        copy.emissive.w,
     );
     var out: ImpostorGBufferOut;
     out.albedo_metallic = written.albedo_metallic;
@@ -756,8 +773,9 @@ fn impostor_gbuffer(in: ImpostorOutput, along: f32, normal: vec3<f32>, uv: vec2<
 // pixel behind what is drawn already is dropped before it is shaded, though they write their depth.
 @fragment
 fn fs_sphere(in: ImpostorOutput) -> ImpostorGBufferOut {
-    let origin = own_place(in, in.world_position);
-    let way = own_way(in, impostor_ray(in));
+    let copy = impostor_copy(in.copy);
+    let origin = own_place(copy, in.world_position);
+    let way = own_way(copy, impostor_ray(in));
     let a = dot(way, way);
     let b = dot(origin, way);
     let c = dot(origin, origin) - 1.0;
@@ -769,15 +787,16 @@ fn fs_sphere(in: ImpostorOutput) -> ImpostorGBufferOut {
     let own = origin + way * along;
     // As `MeshData::sphere` lays its coordinates: `u` round the axis, `v` from the top down.
     let uv = vec2<f32>(round_the_axis(own), acos(clamp(own.y, -1.0, 1.0)) * 0.3183098861837907);
-    return impostor_gbuffer(in, along, own, uv);
+    return impostor_gbuffer(in, copy, along, own, uv);
 }
 
 // The cylinder of radius 1 from y = −1 to 1, capped: where the ray first meets it, its side or an end —
 // the later of where it enters the round tube and where it enters the slab between the ends.
 @fragment
 fn fs_cylinder(in: ImpostorOutput) -> ImpostorGBufferOut {
-    let origin = own_place(in, in.world_position);
-    let way = own_way(in, impostor_ray(in));
+    let copy = impostor_copy(in.copy);
+    let origin = own_place(copy, in.world_position);
+    let way = own_way(copy, impostor_ray(in));
     var enters = -3.0e38;
     var leaves = 3.0e38;
     let a = way.x * way.x + way.z * way.z;
@@ -820,7 +839,7 @@ fn fs_cylinder(in: ImpostorOutput) -> ImpostorGBufferOut {
         normal = vec3<f32>(0.0, -sign(way.y), 0.0);
         uv = vec2<f32>(0.5 + 0.5 * own.x, 0.5 + 0.5 * own.z);
     }
-    return impostor_gbuffer(in, enters, normal, uv);
+    return impostor_gbuffer(in, copy, enters, normal, uv);
 }
 #endif
 

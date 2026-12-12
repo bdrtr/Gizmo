@@ -67,10 +67,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   shaders are allowed an early depth test (`greater_equal`), and a pixel behind what is drawn is dropped
   before it is shaded. naga's WGSL writer has no words for that, so there the G-buffer's module is
   handed to wgpu as naga's IR (wgpu's `naga-ir` feature,
-  `pipeline::shaders::load_shader_composed_early_depth`). In `gizmol`, a virus's 2.4 million atoms as
-  balls and sticks 46.9 → 14.2 ms of the graphics card's a frame on an RTX 3050 laptop, in licorice 41.8 →
-  12.5, space-filling 26.0 → 14.7 — and every one round, where the meshes that fitted were as coarse as
-  octahedra. Saved only when set, so a scene without one reads and writes as it did.
+  `pipeline::shaders::load_shader_composed_early_depth`). A quad's vertices hand its fragments only
+  where they are and which copy they are of, and the fragments read the rest of the copy themselves:
+  what vertices hand on was the most a frame spent where copies are a pixel or two, more than working
+  their pixels out; so on the full path the instances' group is seen by the fragment stage too. In
+  `gizmol`, a virus's 2.4 million atoms as balls and sticks 46.9 → 10.0 ms of the graphics card's a frame
+  on an RTX 3050 laptop, in licorice 41.8 → 9.1, space-filling 26.0 → 10.1 — and every one round, where
+  the meshes that fitted were as coarse as octahedra. Saved only when set, so a scene without one reads and writes as it did.
   `DeferredState::gbuffer_impostor_pipelines`; the motion bind group is now seen by fragment shaders
   too.
 

@@ -54,11 +54,21 @@ pub(crate) fn build_layouts(device: &wgpu::Device) -> Layouts {
             "instance_bind_group_layout",
             &[0, 1].map(|binding| {
                 let instances = BufferType::Storage { read_only: true };
-                buffer_entry(binding, Stages::VERTEX, instances)
+                buffer_entry(binding, INSTANCES_SEEN_BY, instances)
             })[..super::INSTANCE_BINDINGS],
         ),
     }
 }
+
+/// The stages that read the instances' group. The fragment stage too on the full path, for an impostor's
+/// fragments, which read their copy rather than have its vertices hand it on (`gbuffer.wgsl`'s
+/// `impostor_copy`); the forward-only path draws no impostor, and the phones it is for may allow no
+/// storage buffer in a fragment shader.
+const INSTANCES_SEEN_BY: Stages = if cfg!(gizmo_forward_only) {
+    Stages::VERTEX
+} else {
+    Stages::VERTEX_FRAGMENT
+};
 
 /// Group 0, which every pipeline binds.
 ///
