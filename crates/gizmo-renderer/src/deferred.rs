@@ -1,6 +1,11 @@
 use crate::components::Impostor;
 use crate::pipeline::{MeshPipeline, SceneState};
 
+/// The impostors' fragment shaders in `gbuffer.wgsl`, the sphere's and the cylinder's: they write their
+/// depth, but none nearer than their quad's, and are allowed an early depth test where the device has one
+/// (`pipeline::shaders::load_shader_composed_early_depth`).
+pub(crate) const IMPOSTOR_FRAGMENTS: [&str; 2] = ["fs_sphere", "fs_cylinder"];
+
 // Single source of truth for the deferred G-buffer render-target formats.
 //
 // These are a TIGHT coupling, not a style preference: the G-buffer textures and
@@ -327,11 +332,12 @@ impl DeferredState {
         irradiance_layout: &wgpu::BindGroupLayout,
         seen_layout: &wgpu::BindGroupLayout,
     ) -> GeometryPipelines {
-        let geometry = crate::pipeline::shaders::load_shader_composed(
+        let geometry = crate::pipeline::shaders::load_shader_composed_early_depth(
             device,
             "demo/assets/shaders/gbuffer.wgsl",
             include_str!("shaders/gbuffer.wgsl"),
             "GBuffer Shader",
+            &IMPOSTOR_FRAGMENTS,
         );
         let back = Some(wgpu::Face::Back);
         let prepass = |cull, discards, label| {

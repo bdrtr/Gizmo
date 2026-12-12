@@ -15,7 +15,9 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-wgpu = { version = "30", features = ["fragile-send-sync-non-atomic-wasm", "webgl"] }
+# `naga-ir`: a module handed to wgpu as naga's IR, for what naga's WGSL writer has no words for
+# (`pipeline::shaders::load_shader_composed_early_depth`).
+wgpu = { version = "30", features = ["fragile-send-sync-non-atomic-wasm", "webgl", "naga-ir"] }
 # Shader module composition (#import / #define) so shared structs (SceneUniforms,
 # LightData) and BRDF helpers live in one common.wgsl instead of being hand-copied into
 # 20+ shaders. We compose to a naga::Module then emit WGSL text (wgpu 29 lacks the

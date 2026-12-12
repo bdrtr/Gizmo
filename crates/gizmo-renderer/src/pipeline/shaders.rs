@@ -428,6 +428,57 @@ pub fn load_shader_composed(
     load_shader_composed_with(device, file_path, fallback_src, label, &[])
 }
 
+/// [`load_shader_composed`], and an early depth test allowed in the fragment shaders named `fragments`,
+/// which write their depth but none nearer than their primitive's (`@early_depth_test(greater_equal)`):
+/// the GPU may drop such a fragment behind what is drawn already before running it, as it does one that
+/// writes no depth. Where the device cannot (`SHADER_EARLY_DEPTH_TEST`: Vulkan and GLES), it is
+/// [`load_shader_composed`]'s module. Composition goes through naga's WGSL writer, which has no words for
+/// the test, so the module is handed to wgpu as naga's IR, parsed from the composed WGSL as wgpu would
+/// have parsed it.
+pub fn load_shader_composed_early_depth(
+    device: &wgpu::Device,
+    file_path: &str,
+    fallback_src: &str,
+    label: &str,
+    fragments: &[&str],
+) -> wgpu::ShaderModule {
+    if !device
+        .features()
+        .contains(wgpu::Features::SHADER_EARLY_DEPTH_TEST)
+    {
+        return load_shader_composed(device, file_path, fallback_src, label);
+    }
+    let source = std::fs::read_to_string(file_path).unwrap_or_else(|_| fallback_src.to_string());
+    let module = early_depth_module(&source, label, fragments);
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
+    })
+}
+
+/// `source` composed under the native defs, as naga's IR, its fragment shaders named `fragments` marked
+/// as writing no depth nearer than their primitive's.
+///
+/// # Panics
+///
+/// Where `source` has no fragment shader of one of the names: one renamed under its pipeline.
+fn early_depth_module(source: &str, label: &str, fragments: &[&str]) -> naga::Module {
+    let composed = compose_wgsl(source, label, native_render_defs());
+    let mut module = naga::front::wgsl::parse_str(&composed)
+        .unwrap_or_else(|e| panic!("'{label}' as composed: {}", e.emit_to_string(&composed)));
+    for name in fragments {
+        let entry = module
+            .entry_points
+            .iter_mut()
+            .find(|e| e.name == *name && e.stage == naga::ShaderStage::Fragment)
+            .unwrap_or_else(|| panic!("'{label}' has no fragment shader `{name}`"));
+        entry.early_depth_test = Some(naga::EarlyDepthTest::Allow {
+            conservative: naga::ConservativeDepth::GreaterEqual,
+        });
+    }
+    module
+}
+
 /// [`load_shader_composed`] with some native defs overridden — the deferred lighting pass sets
 /// `REFLECTION_GROUP` to 3, where its pipeline has the irradiance group.
 pub fn load_shader_composed_with(
@@ -587,6 +638,37 @@ mod tests {
         for (name, src) in native_only {
             compose_wgsl(src, name, native_render_defs());
         }
+    }
+
+    /// The G-buffer's module, its impostors' fragment shaders allowed an early depth test, is still a
+    /// valid one, and says so of those two alone.
+    #[cfg(not(gizmo_forward_only))]
+    #[test]
+    fn the_impostors_fragments_are_allowed_an_early_depth_test() {
+        let gbuffer = include_str!("../shaders/gbuffer.wgsl");
+        let fragments = crate::deferred::IMPOSTOR_FRAGMENTS;
+        let module = early_depth_module(gbuffer, "gbuffer.wgsl", &fragments);
+        let allowed = Some(naga::EarlyDepthTest::Allow {
+            conservative: naga::ConservativeDepth::GreaterEqual,
+        });
+        let marked: Vec<&str> = module
+            .entry_points
+            .iter()
+            .filter(|e| e.early_depth_test == allowed)
+            .map(|e| e.name.as_str())
+            .collect();
+        assert_eq!(marked, fragments);
+        let mut validator = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        );
+        validator.validate(&module).expect("a valid module");
+        // Without the capability, as a device without the feature would have it, it is not.
+        let without =
+            naga::valid::Capabilities::all() - naga::valid::Capabilities::EARLY_DEPTH_TEST;
+        let mut validator =
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), without);
+        assert!(validator.validate(&module).is_err());
     }
 
     /// The forward-only path's shaders know nothing of compact sets (`READS_COMPACT`): they are what

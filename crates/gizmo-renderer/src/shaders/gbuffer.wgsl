@@ -588,24 +588,19 @@ fn seen_ball(end: vec3<f32>, reach: f32, towards: vec3<f32>, plane: f32, ortho: 
 // A corner of the quad around what the eye can see of a shape that lies within `reach` of the segment
 // from `a` to `b` (a ball's two ends are one): `corner` one of (±1, ±1), along the segment and across
 // it. The quad holds the circles around what the eye sees of the two ends' balls, and the band between
-// them, on a plane square to the eye's line to the segment's middle: where the shape begins along that
-// line, so that every pixel's ray crosses the quad before it meets the shape and the far plane cuts
-// away none of the quad that it leaves of the shape; and past the near plane, which would cut away
-// the rest. A camera whose planes hug what it sees — a molecule's, 55 and 65 ahead — needs both. Where
-// the quad lies does not change what the rays meet. `w` is 0 where the shape is not wholly in front of
-// the eye, and nothing is drawn of it.
+// them, on a plane square to the eye's line to the segment's middle, where the shape begins along that
+// line. Where it lies changes neither what the pixels' rays meet nor how deep it is drawn
+// ([`nearest_depth`]). `w` is 0 where the shape is not wholly in front of the eye, and nothing is drawn
+// of it.
 fn impostor_corner(a: vec3<f32>, b: vec3<f32>, reach: f32, corner: vec2<f32>) -> vec4<f32> {
     let eye = scene.camera_pos.xyz;
-    let forward = normalize(scene.camera_forward.xyz);
     let middle = (a + b) * 0.5;
     let ortho = is_orthographic();
-    let towards = select(normalize(middle - eye), forward, ortho);
-    let near = scene.cascade_params.x;
+    let towards = select(normalize(middle - eye), normalize(scene.camera_forward.xyz), ortho);
     let front = min(dot(a - eye, towards), dot(b - eye, towards)) - reach;
-    // Orthographic, on the plane where it lies, every corner as deep as the plane; in perspective, on the
-    // plane 1 ahead, and then moved out along the eye's lines.
-    let on_plane = max(front, near + abs(near) * 1e-3 + 1e-6);
-    let laid = select(1.0, on_plane, ortho);
+    // Orthographic, on that plane; in perspective, on the plane 1 ahead, and then moved out along the
+    // eye's lines.
+    let laid = select(1.0, front, ortho);
     let first = seen_ball(a, reach, towards, laid, ortho);
     let second = seen_ball(b, reach, towards, laid, ortho);
     if (min(first.w, second.w) < 0.0) {
@@ -620,19 +615,26 @@ fn impostor_corner(a: vec3<f32>, b: vec3<f32>, reach: f32, corner: vec2<f32>) ->
         along = normalize(cross(towards, other));
     }
     let across = cross(towards, along);
-    let ends = vec2<f32>(-first.w, span + second.w);
-    let width = max(first.w, second.w);
-    let place = first.xyz + along * select(ends.x, ends.y, corner.x > 0.0) + across * width * corner.y;
+    let lengthwise = select(-first.w, span + second.w, corner.x > 0.0);
+    let place = first.xyz + along * lengthwise + across * max(first.w, second.w) * corner.y;
     if (ortho) {
         return vec4<f32>(place, 1.0);
     }
-    // How deep the shallowest corner is, laid out 1 ahead: so far out, it is past the near plane. (Where
-    // none can be — a shape so near that the quad reaches round beside the eye — just past the shape's
-    // front or the near plane, and the near plane may cut some of it away.)
-    let lengthwise = ends * dot(along, forward);
-    let shallowest = dot(first.xyz - eye, forward) + min(lengthwise.x, lengthwise.y) - width * abs(dot(across, forward));
-    let past_near = select(near * 1.001, near * 1.001 / shallowest, shallowest > 0.0);
-    return vec4<f32>(eye + (place - eye) * max(front, past_near), 1.0);
+    return vec4<f32>(eye + (place - eye) * front, 1.0);
+}
+
+// How deep the nearest point of a shape within `reach` of the segment from `a` to `b` is drawn, 0 where
+// that is in front of the near plane: what all of its quad is drawn at. No pixel of the shape is
+// nearer, so one behind what is drawn already can be dropped before it is shaded (`fs_sphere`); and
+// the near and far planes cut away no more of the quad than of the shape — a camera whose planes hug
+// what it sees, a molecule's, cuts away nothing it shows.
+fn nearest_depth(a: vec3<f32>, b: vec3<f32>, reach: f32) -> f32 {
+    let eye = scene.camera_pos.xyz;
+    let forward = normalize(scene.camera_forward.xyz);
+    // (a little nearer still, for what rounding takes off a pixel's own)
+    let ahead = min(dot(a - eye, forward), dot(b - eye, forward)) - reach * 1.001;
+    let clip = scene.view_proj * vec4<f32>(eye + forward * ahead, 1.0);
+    return select(0.0, max(clip.z / clip.w, 0.0), clip.w > 0.0);
 }
 
 fn impostor_vertex(instance_idx: u32, corner_idx: u32, cylinder: bool) -> ImpostorOutput {
@@ -658,8 +660,10 @@ fn impostor_vertex(instance_idx: u32, corner_idx: u32, cylinder: bool) -> Impost
     let place = impostor_corner(a, b, reach, corner);
 
     var out: ImpostorOutput;
+    var clip = scene.view_proj * vec4<f32>(place.xyz, 1.0);
+    clip.z = clip.w * nearest_depth(a, b, reach);
     // Not drawn: every corner the same point, past the far plane.
-    out.clip_position = select(vec4<f32>(0.0, 0.0, 2.0, 1.0), scene.view_proj * vec4<f32>(place.xyz, 1.0), place.w > 0.5);
+    out.clip_position = select(vec4<f32>(0.0, 0.0, 2.0, 1.0), clip, place.w > 0.5);
     out.world_position = place.xyz;
     // The inverse's transpose's columns are the inverse's rows.
     let to_own = inverse_transpose_3x3(m);
@@ -746,6 +750,10 @@ fn impostor_gbuffer(in: ImpostorOutput, along: f32, normal: vec3<f32>, uv: vec2<
 }
 
 // The sphere of radius 1: where the ray first meets it.
+//
+// This and `fs_cylinder` write no depth nearer than their quad's (`nearest_depth`), and where the device
+// can, the G-buffer's module tells it so (`IMPOSTOR_FRAGMENTS`, `early_depth_test(greater_equal)`): a
+// pixel behind what is drawn already is dropped before it is shaded, though they write their depth.
 @fragment
 fn fs_sphere(in: ImpostorOutput) -> ImpostorGBufferOut {
     let origin = own_place(in, in.world_position);

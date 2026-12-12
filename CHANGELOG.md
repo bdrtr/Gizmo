@@ -60,9 +60,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   at the edges (`an_impostor_draws_what_a_fine_mesh_does`). What has no G-buffer pass to be drawn in —
   a shadow, the forward-only path — and a material that is not opaque lit PBR, or a set that is cut,
   is drawn as the set's mesh, as before; an impostor is always drawn once (no depth prepass), and a
-  copy whose bounding ball holds the eye is left out. In `gizmol`, a virus's 2.4 million atoms as balls
-  and sticks 46.9 → 14.2 ms of the graphics card's a frame on an RTX 3050 laptop, in licorice 41.8 →
-  12.5, space-filling 26.0 → 20.2 — and every one round, where the meshes that fitted were as coarse as
+  copy whose bounding ball holds the eye is left out. Each quad is drawn at the depth of its shape's
+  nearest point, and no pixel of the shape writes one nearer: so the camera's planes cut away no more of
+  the quad than of the shape, however close they hug it, and where the device has
+  `SHADER_EARLY_DEPTH_TEST` (Vulkan, GLES; asked for where the adapter has it) the impostors' fragment
+  shaders are allowed an early depth test (`greater_equal`), and a pixel behind what is drawn is dropped
+  before it is shaded. naga's WGSL writer has no words for that, so there the G-buffer's module is
+  handed to wgpu as naga's IR (wgpu's `naga-ir` feature,
+  `pipeline::shaders::load_shader_composed_early_depth`). In `gizmol`, a virus's 2.4 million atoms as
+  balls and sticks 46.9 → 14.2 ms of the graphics card's a frame on an RTX 3050 laptop, in licorice 41.8 →
+  12.5, space-filling 26.0 → 14.7 — and every one round, where the meshes that fitted were as coarse as
   octahedra. Saved only when set, so a scene without one reads and writes as it did.
   `DeferredState::gbuffer_impostor_pipelines`; the motion bind group is now seen by fragment shaders
   too.
