@@ -147,6 +147,10 @@ pub mod fxaa;
 pub mod gi;
 pub mod gltf_model;
 pub mod ground;
+/// Impostors culled on the GPU where they are hidden (`MeshInstances::with_occlusion_culling`): on
+/// the full path, as the forward-only one draws no impostor.
+#[cfg(not(gizmo_forward_only))]
+pub mod impostor_cull;
 pub mod irradiance;
 mod irradiance_bake;
 pub mod lightmap_bake;

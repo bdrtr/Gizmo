@@ -23,6 +23,18 @@ use gizmo_physics_core::components::GlobalTransform;
 use gizmo_renderer::shadow_culling::{chunk, spatial_order, ShadowChunk};
 use wgpu::util::DeviceExt;
 
+#[cfg(not(gizmo_forward_only))]
+pub(in crate::systems::render) use gizmo_renderer::impostor_cull::SetCull as Cull;
+/// Nothing: the forward-only path draws no impostor.
+#[cfg(gizmo_forward_only)]
+#[derive(Debug)]
+pub(in crate::systems::render) enum Cull {}
+/// What culls impostors, as `Renderer::impostor_culling` gives it.
+#[cfg(not(gizmo_forward_only))]
+type Culling = gizmo_renderer::impostor_cull::ImpostorCulling;
+#[cfg(gizmo_forward_only)]
+type Culling = ();
+
 /// A set's instances on the GPU, and what is worked out of them apart from the view.
 struct Uploaded {
     /// Whose: an id is taken again by a later entity, with another generation.
@@ -35,6 +47,8 @@ struct Uploaded {
     /// Its instances' runs for the shadow maps, numbered in its own buffer: none while nothing drew
     /// one of it, and its instances are in their own order.
     chunks: Option<Vec<ShadowChunk>>,
+    /// What culling its impostors takes, where they are culled (`gizmo_renderer::impostor_cull`).
+    cull: Option<std::sync::Arc<Cull>>,
     /// The collection that last found its entity: one not found is let go ([`SetStore::end`]).
     found: u64,
 }
@@ -87,7 +101,7 @@ impl SetStore {
     /// read a compact set's copies.
     fn get_or_upload(
         &mut self,
-        renderer: &Renderer,
+        (renderer, culling): (&Renderer, Option<&Culling>),
         entity: Entity,
         of: (&Mesh, &GlobalTransform, &Material, &MeshInstances),
         base: (&InstanceRaw, bool),
@@ -101,15 +115,24 @@ impl SetStore {
                 slot.into_mut()
             }
             std::collections::hash_map::Entry::Occupied(mut slot) => {
-                slot.insert(upload(renderer, entity, of, base, cast));
+                slot.insert(upload((renderer, culling), entity, of, base, cast));
                 slot.into_mut()
             }
             std::collections::hash_map::Entry::Vacant(slot) => {
-                slot.insert(upload(renderer, entity, of, base, cast))
+                slot.insert(upload((renderer, culling), entity, of, base, cast))
             }
         };
         set.found = collection;
         set
+    }
+
+    /// The culling of every set whose impostors are culled: for the tests.
+    #[cfg(all(test, not(gizmo_forward_only)))]
+    pub(super) fn culls(&self) -> Vec<std::sync::Arc<Cull>> {
+        self.sets
+            .values()
+            .filter_map(|set| set.cull.clone())
+            .collect()
     }
 
     /// Notes that this collection found `entity`, drawn or not, so that its set is kept.
@@ -181,9 +204,10 @@ fn around(
 /// Works out `entity`'s instances — each the entity's own (`base`, its material's values) at its
 /// place and in its colour — and writes them to a buffer of their own; if the set is `cast`, in runs
 /// for the shadow maps. A compact set's copies are written as they are, and beside them the one
-/// instance that is the entity's own.
+/// instance that is the entity's own; and where its impostors are culled (`culling`), what culling
+/// them takes.
 fn upload(
-    renderer: &Renderer,
+    (renderer, culling): (&Renderer, Option<&Culling>),
     entity: Entity,
     (mesh, trans, mat, set): (&Mesh, &GlobalTransform, &Material, &MeshInstances),
     (base, compact): (&InstanceRaw, bool),
@@ -208,7 +232,7 @@ fn upload(
         let scene = &renderer.scene;
         scene.instance_group(&renderer.device, &instances, copies, "mesh_instances_group")
     };
-    let (group, aabb, runs) = match set.compact_instances().filter(|_| compact) {
+    let (group, aabb, runs, cull) = match set.compact_instances().filter(|_| compact) {
         Some(copies) => {
             let bounds = |i: usize| mesh.bounds.transform(&model(copies[i].transform()));
             let (aabb, runs) = around(copies.len(), bounds, cast);
@@ -232,7 +256,17 @@ fn upload(
                 model: trans.matrix.to_cols_array_2d(),
                 ..*base
             };
-            (group(&[own], Some(&buffer)), aabb, runs)
+            let own = written(bytemuck::cast_slice(&[own]));
+            let scene = &renderer.scene;
+            let group = scene.instance_group(
+                &renderer.device,
+                &own,
+                Some(&buffer),
+                "mesh_instances_group",
+            );
+            let culled = set.impostor().filter(|_| set.occlusion_culling());
+            let cull = cull(culling, renderer, (&own, &buffer), copies.len(), culled);
+            (group, aabb, runs, cull)
         }
         None => {
             let copies = set.instances();
@@ -247,7 +281,7 @@ fn upload(
                     ..*base
                 }
             });
-            (group(&instances, None), aabb, runs)
+            (group(&instances, None), aabb, runs, None)
         }
     };
     Uploaded {
@@ -256,8 +290,38 @@ fn upload(
         count: set.len() as u32,
         aabb,
         chunks: runs.map(|(_, chunks)| chunks),
+        cull,
         found: 0,
     }
+}
+
+/// What culling a compact set's `count` copies takes, `own` its instance and `copies` theirs: where
+/// they are drawn as an `impostor` culled where it is hidden (`MeshInstances::with_occlusion_culling`),
+/// there are two or more, and impostors are culled.
+#[cfg(not(gizmo_forward_only))]
+fn cull(
+    culling: Option<&Culling>,
+    renderer: &Renderer,
+    buffers: (&wgpu::Buffer, &wgpu::Buffer),
+    count: usize,
+    impostor: Option<crate::renderer::components::Impostor>,
+) -> Option<std::sync::Arc<Cull>> {
+    let (culling, impostor) = (culling?, impostor?);
+    let count = u32::try_from(count).ok().filter(|&count| count >= 2)?;
+    let cylinder = impostor == crate::renderer::components::Impostor::Cylinder;
+    let cull = culling.set(&renderer.device, &renderer.scene, buffers, count, cylinder);
+    Some(std::sync::Arc::new(cull))
+}
+
+#[cfg(gizmo_forward_only)]
+fn cull(
+    _: Option<&Culling>,
+    _: &Renderer,
+    _: (&wgpu::Buffer, &wgpu::Buffer),
+    _: usize,
+    _: Option<crate::renderer::components::Impostor>,
+) -> Option<std::sync::Arc<Cull>> {
+    None
 }
 
 impl Walk<'_> {
@@ -271,6 +335,8 @@ impl Walk<'_> {
         shadows_drawn: bool,
     ) -> Vec<DrawItem> {
         let mut items = Vec::new();
+        #[cfg(not(gizmo_forward_only))]
+        let culls = renderer.impostor_culling().is_some();
         let q = world.query::<(
             Entity,
             &Mesh,
@@ -300,8 +366,18 @@ impl Walk<'_> {
             let cast = shadows_drawn && mesh_renderer.shadows.casts();
             let of = (mesh, trans, mat, set);
             let base = (&prepared.instance, reads_compact(&routing));
-            let uploaded = cache.sets.get_or_upload(renderer, e, of, base, cast);
-            let (group, count) = (uploaded.group.clone(), uploaded.count);
+            #[cfg(not(gizmo_forward_only))]
+            let culling = renderer.impostor_cull.as_ref().filter(|_| culls);
+            #[cfg(gizmo_forward_only)]
+            let culling: Option<&Culling> = None;
+            let uploaded = cache
+                .sets
+                .get_or_upload((renderer, culling), e, of, base, cast);
+            let (group, count, cull) = (
+                uploaded.group.clone(),
+                uploaded.count,
+                uploaded.cull.clone(),
+            );
             let chunks = uploaded.chunks.clone().filter(|_| cast).unwrap_or_default();
             // Seen as one thing, the box around all of its instances.
             prepared.aabb = uploaded.aabb;
@@ -373,6 +449,7 @@ impl Walk<'_> {
                 impostor: set
                     .impostor()
                     .filter(|_| mesh_renderer.clip_above.is_none()),
+                cull,
             });
             items.push(item);
         }

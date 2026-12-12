@@ -10,6 +10,8 @@ use super::*;
 use gizmo_core::Entity;
 
 mod instance_sets;
+#[cfg(not(gizmo_forward_only))]
+pub(super) use instance_sets::Cull;
 
 #[derive(Default)]
 /// The per-frame batching scratch: what was grouped, the instance data for it, and the draw
@@ -66,6 +68,13 @@ pub struct RenderCache {
 
 thread_local! {
     static RENDER_CACHE: std::cell::RefCell<RenderCache> = std::cell::RefCell::new(RenderCache::default());
+}
+
+/// The culling of every set whose impostors the calling thread draws culled
+/// (`MeshInstances::with_occlusion_culling`): for the tests.
+#[cfg(all(test, not(gizmo_forward_only)))]
+pub(super) fn impostor_culls() -> Vec<std::sync::Arc<Cull>> {
+    RENDER_CACHE.with(|rc| rc.borrow().sets.culls())
 }
 
 /// Empties the render cache of the calling thread — for a test that wants a clean frame, or a host
@@ -494,6 +503,36 @@ pub struct DrawItem {
     pub(super) set: Option<SetDraw>,
 }
 
+/// Which of a culled set's impostors a G-buffer pass draws (`gizmo_renderer::impostor_cull`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CullStep {
+    /// Those that showed the last time, with everything else the pass draws.
+    First,
+    /// Those that show and the first did not draw, in a pass of their own.
+    Second,
+}
+
+/// The group a culled set's draw of `step` binds in the set's place, and its arguments.
+#[cfg(not(gizmo_forward_only))]
+fn culled_draw(
+    cull: &instance_sets::Cull,
+    step: CullStep,
+) -> (&wgpu::BindGroup, (&wgpu::Buffer, u64)) {
+    let draw = match step {
+        CullStep::First => cull.first_draw(),
+        CullStep::Second => cull.second_draw(),
+    };
+    (&cull.group, draw)
+}
+
+#[cfg(gizmo_forward_only)]
+fn culled_draw(
+    cull: &instance_sets::Cull,
+    _: CullStep,
+) -> (&wgpu::BindGroup, (&wgpu::Buffer, u64)) {
+    match *cull {}
+}
+
 /// What a [`DrawItem`] of a `MeshInstances` set draws with in place of the view's instances
 /// ([`instance_sets`]).
 #[derive(Debug, Clone)]
@@ -507,6 +546,9 @@ pub(super) struct SetDraw {
     /// What its copies are drawn as into the G-buffer, if not as its mesh
     /// (`MeshInstances::with_impostor`): `None` too where its `MeshRenderer` cuts it.
     pub(super) impostor: Option<crate::renderer::components::Impostor>,
+    /// What culling them takes, where its impostors are culled before they are drawn
+    /// (`gizmo_renderer::impostor_cull`).
+    pub(super) cull: Option<std::sync::Arc<instance_sets::Cull>>,
 }
 
 impl DrawItem {
@@ -584,19 +626,39 @@ impl DrawItem {
         self.set.as_ref()?.impostor.filter(|_| engines && lit)
     }
 
+    /// What culling this item's impostors takes, where the G-buffer pass culls them
+    /// (`gizmo_renderer::impostor_cull`): a set the camera sees all of, drawn there as its
+    /// [impostor](Self::impostor), with what culling it takes.
+    pub(super) fn culled(&self, baked: BakedRoute, uploaded: u32) -> Option<&instance_sets::Cull> {
+        let set = self.set.as_ref()?;
+        let drawn = self.visible_in_camera && self.in_gbuffer(baked) && !self.is_transparent;
+        let whole = self.camera_instance_range(uploaded) == (0..set.count);
+        let cull = set.cull.as_deref()?;
+        (drawn && whole && self.impostor().is_some()).then_some(cull)
+    }
+
     /// Draws `instances` of this set as its [impostor](Self::impostor) into a [`PassPlan`]: four
-    /// vertices a copy, from no vertex buffer, between the set's group and the view's.
+    /// vertices a copy, from no vertex buffer, between the set's group and the view's. Where they are
+    /// culled, `step` says which of them: those [`CullStep::First`] draws, of copies that showed the
+    /// last time, or those [`CullStep::Second`] does, that show now and were not drawn.
     ///
     /// [`PassPlan`]: super::passes::plan::PassPlan
     pub(super) fn plan_impostor<'a>(
         &'a self,
         plan: &mut super::passes::plan::PassPlan<'a>,
         instances: std::ops::Range<u32>,
+        culled: Option<(&'a instance_sets::Cull, CullStep)>,
     ) {
         let Some(set) = &self.set else {
             return;
         };
-        if !instances.is_empty() && plan.bind_set(&set.group) {
+        if let Some((cull, step)) = culled {
+            let (group, (buffer, offset)) = culled_draw(cull, step);
+            if plan.bind_set(group) {
+                plan.draw_unbuffered_indirect(buffer, offset);
+                plan.unbind_set();
+            }
+        } else if !instances.is_empty() && plan.bind_set(&set.group) {
             plan.draw_unbuffered(0..4, instances);
             plan.unbind_set();
         }

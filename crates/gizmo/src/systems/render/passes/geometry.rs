@@ -32,19 +32,64 @@ pub fn record_deferred_geometry(
         renderer.gpu_mark(encoder, "gpu.prepass");
     }
 
+    // The sets whose impostors are culled (`gizmo_renderer::impostor_cull`): drawn in two steps, the
+    // copies that showed the last time with everything else, and after a test against the depth that
+    // left, those that show and were not drawn.
+    #[cfg(not(gizmo_forward_only))]
+    let culled: Vec<&batching::Cull> = match renderer.cull_impostors {
+        true => (draw_items.iter())
+            .filter_map(|item| item.culled(baked, uploaded_instances))
+            .collect(),
+        false => Vec::new(),
+    };
+    #[cfg(not(gizmo_forward_only))]
+    let culling = (!culled.is_empty())
+        .then_some(renderer.impostor_cull.as_ref())
+        .flatten()
+        .is_some();
+    #[cfg(gizmo_forward_only)]
+    let culling = false;
+    #[cfg(not(gizmo_forward_only))]
+    if let (true, Some(cull)) = (culling, renderer.impostor_cull.as_ref()) {
+        cull.first(encoder, renderer.scene.view_bind_group(), &culled);
+        renderer.gpu_mark(encoder, "gpu.cull");
+    }
+
     // ── G-buffer pass (PBR geometry → albedo / normal / world-position) ─────
     if let Some(ref def) = renderer.deferred {
+        let step = culling.then_some(CullStep::First);
         gbuffer_pass(
             encoder,
             renderer,
             def,
-            draw_items,
-            uploaded_instances,
+            (draw_items, uploaded_instances),
             baked,
+            step,
         );
     }
     if renderer.deferred.is_some() {
         renderer.gpu_mark(encoder, "gpu.gbuffer");
+    }
+    #[cfg(not(gizmo_forward_only))]
+    if let (true, Some(cull)) = (culling, renderer.impostor_cull.as_mut()) {
+        let view = (
+            renderer.scene.view_bind_group(),
+            &renderer.depth_texture_view,
+        );
+        cull.second(&renderer.device, encoder, view, &culled);
+        renderer.gpu_mark(encoder, "gpu.cull.second");
+        if let Some(ref def) = renderer.deferred {
+            let step = Some(CullStep::Second);
+            gbuffer_pass(
+                encoder,
+                renderer,
+                def,
+                (draw_items, uploaded_instances),
+                baked,
+                step,
+            );
+        }
+        renderer.gpu_mark(encoder, "gpu.gbuffer.second");
     }
 
     decal_pass(encoder, renderer, world, cam_pos);
@@ -193,14 +238,21 @@ fn plain_prepass(
 
 /// The G-buffer pass: the opaque surfaces into albedo, normal, world position, tangent, velocity
 /// and emissive.
+/// The G-buffer pass: what `draw_items` put into the G-buffer, every one — or where a set's impostors
+/// are culled, `step` says which of them: [`CullStep::First`] draws the rest with them, and clears the
+/// targets first; [`CullStep::Second`] draws them alone, over what the first drew.
 fn gbuffer_pass(
     encoder: &mut wgpu::CommandEncoder,
     renderer: &Renderer,
     def: &gizmo_renderer::deferred::DeferredState,
-    draw_items: &[DrawItem],
-    uploaded_instances: u32,
+    (draw_items, uploaded_instances): (&[DrawItem], u32),
     baked: BakedRoute,
+    step: Option<CullStep>,
 ) {
+    let load = |clear: wgpu::Color| match step {
+        Some(CullStep::Second) => wgpu::LoadOp::Load,
+        _ => wgpu::LoadOp::Clear(clear),
+    };
     let mut gbuf_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("G-Buffer Pass"),
         color_attachments: &[
@@ -209,7 +261,7 @@ fn gbuffer_pass(
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load: load(wgpu::Color::BLACK),
                     store: wgpu::StoreOp::Store,
                 },
             }),
@@ -218,7 +270,7 @@ fn gbuffer_pass(
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load: load(wgpu::Color::BLACK),
                     store: wgpu::StoreOp::Store,
                 },
             }),
@@ -231,7 +283,7 @@ fn gbuffer_pass(
                     // (`pos_sample.w < 0.5` = no geometry). BLACK's alpha is 1, so every empty
                     // pixel read as a surface at the camera — lit as one, and counted as an
                     // occluder at distance 0 by SSAO.
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load: load(wgpu::Color::TRANSPARENT),
                     store: wgpu::StoreOp::Store,
                 },
             }),
@@ -240,7 +292,7 @@ fn gbuffer_pass(
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load: load(wgpu::Color::BLACK),
                     store: wgpu::StoreOp::Store,
                 },
             }),
@@ -251,7 +303,7 @@ fn gbuffer_pass(
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load: load(wgpu::Color::TRANSPARENT),
                     store: wgpu::StoreOp::Store,
                 },
             }),
@@ -261,7 +313,7 @@ fn gbuffer_pass(
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load: load(wgpu::Color::TRANSPARENT),
                     store: wgpu::StoreOp::Store,
                 },
             }),
@@ -297,6 +349,11 @@ fn gbuffer_pass(
             continue; // ShadowCasting::Only
         }
         if !item.in_gbuffer(baked) || item.is_transparent {
+            continue;
+        }
+        // Its impostors' draw of `step`, where they are culled; the second step draws nothing else.
+        let culled = step.and_then(|step| Some((item.culled(baked, uploaded_instances)?, step)));
+        if step == Some(CullStep::Second) && culled.is_none() {
             continue;
         }
         let impostor = item.impostor();
@@ -343,7 +400,7 @@ fn gbuffer_pass(
         // Main pass: camera-visible instances only.
         let instances = item.camera_instance_range(uploaded_instances);
         match impostor {
-            Some(_) => item.plan_impostor(&mut plan, instances),
+            Some(_) => item.plan_impostor(&mut plan, instances, culled),
             None => item.plan_draw(&mut plan, instances),
         }
     }

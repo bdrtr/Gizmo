@@ -50,6 +50,26 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`MeshInstances::with_occlusion_culling`: impostors hidden behind others are not drawn** (2026-12-12).
+  A set of impostors that asks for it is tested on the GPU each frame against the depth drawn, and only
+  the copies that show are drawn (`gizmo_renderer::impostor_cull`). In two steps, as GPU-driven
+  renderers do it, so that nothing that shows is left out: the copies that showed last time, and are in
+  view, are drawn first, with the rest of the G-buffer; the depth is made into a pyramid, each texel the
+  farthest of the four below it; every copy is tested against it — its nearest depth, where its quad is
+  drawn, against the farthest anywhere it could cover — and marked for the next time, and one that shows
+  and was not drawn is drawn in a second G-buffer pass. The draws are indirect. The copies drawn are
+  written in the set's own order, each step in three dispatches (decide and count a workgroup at a time,
+  sum the counts up, write), so that a picture is the same every time: counted in with atomics, where two
+  copies are at the same depth, now one showed and now the other. In `gizmol`, a virus's 2.4 million
+  atoms space-filling 14.6 → 7.8 ms of the graphics card's a frame on an RTX 3050 laptop; as balls and
+  sticks, where most copies show, it would cost more than it spares (10.2 → 17), which is why a set
+  asks. For a compact set of two copies or more, drawn as impostors on the full path, where the device
+  has `INDIRECT_FIRST_INSTANCE` and `Renderer::cull_impostors` is on (it is by default); elsewhere every
+  copy is drawn, as before. The same picture culled or not, and from a new world to the byte, a wall
+  hiding all of it drawing none (`culled_a_set_draws_what_it_does_whole_and_leaves_out_what_is_hidden`,
+  `what_a_wall_hides_is_not_drawn`); `SetCull::drawn` reads what each step drew back. Saved with a scene
+  only where set.
+
 - **`MeshInstances::with_impostor`: each copy drawn as the round shape it stands for** (2026-12-12). A
   set of `Impostor::Sphere` or `Impostor::Cylinder` is drawn into the G-buffer as one quad a copy —
   four corners, no vertex buffer — each of whose pixels is the shape where that pixel's ray meets it,
@@ -72,10 +92,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   what vertices hand on was the most a frame spent where copies are a pixel or two, more than working
   their pixels out; so on the full path the instances' group is seen by the fragment stage too. In
   `gizmol`, a virus's 2.4 million atoms as balls and sticks 46.9 → 10.0 ms of the graphics card's a frame
-  on an RTX 3050 laptop, in licorice 41.8 → 9.1, space-filling 26.0 → 10.1 — and every one round, where
-  the meshes that fitted were as coarse as octahedra. Saved only when set, so a scene without one reads and writes as it did.
-  `DeferredState::gbuffer_impostor_pipelines`; the motion bind group is now seen by fragment shaders
-  too.
+  on an RTX 3050 laptop, in licorice 41.8 → 9.1, space-filling 26.0 → 10.1 (from the side the
+  measurement had turned it to; from the side it opens on, 14.6) — and every one round, where the meshes
+  that fitted were as coarse as octahedra. A set's impostor is saved with its scene only where it has
+  one, so a scene without one reads and writes as it did. `DeferredState::gbuffer_impostor_pipelines`;
+  the motion bind group is now seen by fragment shaders too.
 
 - **`Material::drawn_once`: no depth prepass for what is dense and cheap to shade** (2026-12-11). The
   deferred path draws every opaque lit surface twice, its depth alone first, so that the G-buffer pass

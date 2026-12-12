@@ -599,6 +599,9 @@ impl Renderer {
             multi_draw: device
                 .features()
                 .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE),
+            cull_impostors: true,
+            #[cfg(not(gizmo_forward_only))]
+            impostor_cull: None,
             instance: None,
             tonemap_curve: crate::gpu_types::TonemapCurve::Aces,
             tonemap_white_point: 4.0,

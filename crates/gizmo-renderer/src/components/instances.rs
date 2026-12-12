@@ -159,6 +159,7 @@ pub enum Impostor {
 pub struct MeshInstances {
     copies: Copies,
     impostor: Option<Impostor>,
+    occlusion_culling: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -179,6 +180,7 @@ impl MeshInstances {
         Self {
             copies: Copies::Full(instances.into()),
             impostor: None,
+            occlusion_culling: false,
         }
     }
 
@@ -191,6 +193,7 @@ impl MeshInstances {
         Self {
             copies: Copies::Compact(instances.into()),
             impostor: None,
+            occlusion_culling: false,
         }
     }
 
@@ -254,6 +257,29 @@ impl MeshInstances {
     pub fn impostor(&self) -> Option<Impostor> {
         self.impostor
     }
+
+    /// The same set, its impostors tested on the GPU each frame against the depth drawn, and only those
+    /// that show drawn ([`crate::impostor_cull`]): for a set most of whose copies are hidden behind
+    /// others, as a molecule's atoms are drawn space-filling, where it draws a fraction of them in half
+    /// the time or less. Where most show — balls and sticks, with the space between them — the test
+    /// costs more than it spares: it reads every copy twice a frame, and writes those drawn again.
+    ///
+    /// What is drawn is the same either way. It is for a [`compact`](Self::compact) set of two copies
+    /// or more [drawn as an impostor](Self::with_impostor), on the full path, on a device that can
+    /// start an indirect draw past instance 0 (`INDIRECT_FIRST_INSTANCE`); elsewhere, and where
+    /// `Renderer::cull_impostors` is off, every copy is drawn. Not to be confused with an
+    /// [`Occluder`](crate::components::Occluder), which hides whole objects behind a game's walls on
+    /// the CPU.
+    #[must_use]
+    pub fn with_occlusion_culling(mut self) -> Self {
+        self.occlusion_culling = true;
+        self
+    }
+
+    /// Whether its impostors are culled where they are hidden ([`with_occlusion_culling`](Self::with_occlusion_culling)).
+    pub fn occlusion_culling(&self) -> bool {
+        self.occlusion_culling
+    }
 }
 
 /// How a scene writes a set: its list, as every scene did before a set could be drawn as an impostor, or
@@ -265,6 +291,9 @@ enum Saved<'a> {
     Drawn {
         copies: Cow<'a, [MeshInstance]>,
         impostor: Impostor,
+        /// Only where it is set, so that a scene without it reads and writes as it did.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        occlusion_culling: bool,
     },
 }
 
@@ -274,7 +303,11 @@ impl serde::Serialize for MeshInstances {
         let copies = self.instances();
         match self.impostor {
             None => Saved::List(copies),
-            Some(impostor) => Saved::Drawn { copies, impostor },
+            Some(impostor) => Saved::Drawn {
+                copies,
+                impostor,
+                occlusion_culling: self.occlusion_culling,
+            },
         }
         .serialize(serializer)
     }
@@ -282,13 +315,18 @@ impl serde::Serialize for MeshInstances {
 
 impl<'de> serde::Deserialize<'de> for MeshInstances {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let (copies, impostor) = match Saved::deserialize(deserializer)? {
-            Saved::List(copies) => (copies, None),
-            Saved::Drawn { copies, impostor } => (copies, Some(impostor)),
+        let (copies, impostor, occlusion_culling) = match Saved::deserialize(deserializer)? {
+            Saved::List(copies) => (copies, None, false),
+            Saved::Drawn {
+                copies,
+                impostor,
+                occlusion_culling,
+            } => (copies, Some(impostor), occlusion_culling),
         };
         Ok(Self {
             copies: Copies::Full(copies.into_owned().into()),
             impostor,
+            occlusion_culling,
         })
     }
 }

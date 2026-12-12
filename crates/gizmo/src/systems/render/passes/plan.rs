@@ -39,6 +39,9 @@ enum Cmd<'a> {
         base_vertex: i32,
         instances: Range<u32>,
     },
+    /// A draw whose arguments the GPU wrote, at an offset into a buffer: never merged, as the plan
+    /// does not know them.
+    DrawIndirect(&'a wgpu::Buffer, u64),
 }
 
 /// Bind group slots a plan keeps track of.
@@ -224,6 +227,15 @@ impl<'a> PassPlan<'a> {
         self.draw(vertices, instances);
     }
 
+    /// An unbuffered draw ([`draw_unbuffered`](Self::draw_unbuffered)) whose arguments are at `offset`
+    /// in `buffer`, written there by the GPU: a culled set's impostors (`gizmo_renderer::impostor_cull`).
+    pub(crate) fn draw_unbuffered_indirect(&mut self, buffer: &'a wgpu::Buffer, offset: u64) {
+        self.compact = false;
+        if self.bind_pipeline() {
+            self.cmds.push(Cmd::DrawIndirect(buffer, offset));
+        }
+    }
+
     pub(crate) fn draw_indexed(
         &mut self,
         indices: Range<u32>,
@@ -372,6 +384,11 @@ impl<'a> PassPlan<'a> {
                     replayed.draws += 1;
                     replayed.commands += 1;
                 }
+                Cmd::DrawIndirect(buffer, offset) => {
+                    pass.draw_indirect(buffer, *offset);
+                    replayed.draws += 1;
+                    replayed.commands += 1;
+                }
             }
             i += 1;
         }
@@ -467,6 +484,7 @@ mod tests {
                 Cmd::BlendConstant(_) => "blend",
                 Cmd::Draw { .. } => "draw",
                 Cmd::DrawIndexed { .. } => "indexed",
+                Cmd::DrawIndirect(..) => "indirect",
             })
             .collect();
         assert_eq!(

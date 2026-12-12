@@ -1975,8 +1975,8 @@ impl<'a> RenderContextExt for crate::renderer::RenderContext<'a> {
 }
 
 mod batching;
-use batching::BakedRoute;
 pub use batching::{clear_render_cache, draws_blended, DrawItem, RenderCache};
+use batching::{BakedRoute, CullStep};
 mod kept;
 
 mod passes;
@@ -2044,6 +2044,8 @@ mod instance_set_render_tests;
 mod compact_mesh_render_tests;
 #[cfg(test)]
 mod drawn_once_render_tests;
+#[cfg(all(test, not(gizmo_forward_only)))]
+mod impostor_cull_render_tests;
 #[cfg(test)]
 mod impostor_render_tests;
 

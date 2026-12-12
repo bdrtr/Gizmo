@@ -436,6 +436,16 @@ pub struct Renderer {
     /// `INDIRECT_FIRST_INSTANCE`, which a merged draw starting past instance 0 needs. Set from the
     /// device; turned off, the passes draw one draw at a time, which is the same frame.
     pub multi_draw: bool,
+    /// Whether the impostors of a compact set that asks for it
+    /// ([`MeshInstances::with_occlusion_culling`](crate::components::MeshInstances::with_occlusion_culling))
+    /// are culled on the GPU before they are drawn ([`crate::impostor_cull`]): where the path is the
+    /// full one and [`multi_draw`](Self::multi_draw) is on. Turned off, every copy is drawn, which is
+    /// the same frame but where two copies are at the same depth.
+    pub cull_impostors: bool,
+    /// Its pipelines and depth pyramid, made the first time a set is culled
+    /// ([`impostor_culling`](Self::impostor_culling)).
+    #[cfg(not(gizmo_forward_only))]
+    pub impostor_cull: Option<crate::impostor_cull::ImpostorCulling>,
     /// The GPU's half: timestamps between the draw's parts (`gpu.*`), read back a few frames late
     /// into [`draw_laps`](Self::draw_laps). `None` where the device has no timestamp queries.
     pub gpu_timer: Option<crate::gpu_timer::GpuTimer>,
@@ -2011,6 +2021,21 @@ impl Renderer {
         if let Some(timer) = self.gpu_timer.as_mut() {
             timer.mark(encoder, label);
         }
+    }
+
+    /// What culls a compact set's impostors ([`crate::impostor_cull`]), made the first time it is asked
+    /// for: `None` where they are not culled — [`cull_impostors`](Self::cull_impostors) is off, the
+    /// path is not the full one, or the device cannot start an indirect draw past instance 0.
+    #[cfg(not(gizmo_forward_only))]
+    pub fn impostor_culling(&mut self) -> Option<&crate::impostor_cull::ImpostorCulling> {
+        if !self.cull_impostors || !self.multi_draw || self.deferred.is_none() {
+            return None;
+        }
+        if self.impostor_cull.is_none() {
+            let culling = crate::impostor_cull::ImpostorCulling::new(&self.device, &self.scene);
+            self.impostor_cull = Some(culling);
+        }
+        self.impostor_cull.as_ref()
     }
 
     /// Runs `f` with the temporal state of the view drawn from `camera` in place of the renderer's
