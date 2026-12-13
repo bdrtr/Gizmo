@@ -79,6 +79,22 @@
 //! Asıl kazanç kamera kayarken: `taa_keeps_a_panning_scene_sharp`'ta TAA'nın koruduğu ayrıntı
 //! 0,674'ten 0,761'e çıktı.
 //!
+//! ### Zamansal büyütme — TAAU (2026-12-13)
+//!
+//! **6** sahneyi pencerenin yarı boyutunda çiziyor ve TAA onu gösterilen boyutta topluyor
+//! (`Renderer::set_temporal_upscaling`, varsayılan açık); **7** aynı yarım boyutlu kareyi geriyor.
+//! Aynı ölçüt, kare 240, 948×492:
+//!
+//! | kip | kenar pikseli | ortalama \|grad\| | maks basamak |
+//! |-----|---------------|-------------------|--------------|
+//! | TAA, tam boyut | %14,27 | 5,54 | 131 |
+//! | **yarım boyut, TAAU** | %11,24 | **4,72** | 151 |
+//! | yarım boyut, gerilmiş | %10,10 | 3,93 | 64 |
+//!
+//! Gerilmiş karenin "maks basamak"ı küçük çünkü her şey bulanık; TAAU ayrıntının çoğunu geri
+//! getiriyor. Testte (`taau_puts_a_scaled_scene_together_at_the_size_it_is_shown`) tam boyutlu
+//! kareden ortalama uzaklık 41,5'ten 16,4'e iniyor.
+//!
 //! ## TAA'nın bir şartı var
 //!
 //! TAA geçmiş kareyi karıştırıyor, yani **duran bir sahnede** yakınsıyor; kamera her kare
@@ -86,7 +102,8 @@
 //! 240. karede — geçmişin oturması için yeterince geç.
 //!
 //! ## Kontroller
-//!   * **1** kapalı · **2** FXAA · **3** TAA · **4** ikisi
+//!   * **1** kapalı · **2** FXAA · **3** TAA · **4** ikisi · **5** TAA + CAS
+//!   * **6** sahne yarım boyutta, TAAU ile toplanmış · **7** yarım boyutta, gerilmiş
 //!   * **Sağ-tık + fare / WASDQE** — kamera (ölçüm için dokunmayın)
 
 use gizmo::core::input::Input;
@@ -94,43 +111,53 @@ use gizmo::core::system::{IntoSystemConfig, Phase, Res, ResMut};
 use gizmo::prelude::*;
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
 
-/// Hangi kenar yumuşatmanın açık olduğu.
+/// Hangi kenar yumuşatmanın açık olduğu, ve sahnenin hangi ölçekte çizildiği.
 #[derive(Clone, Copy)]
 struct AaMode {
     fxaa: bool,
     taa: bool,
     cas: bool,
+    /// Sahnenin pencereye oranı (`set_render_scale`); 1 tam boyut.
+    scale: f32,
+    /// Ölçek 1'in altındayken TAA sahneyi gösterilen boyutta mı topluyor (TAAU), yoksa küçük kare
+    /// geriliyor mu (`set_temporal_upscaling`).
+    upscale: bool,
+}
+
+impl AaMode {
+    const fn at_full_size(fxaa: bool, taa: bool, cas: bool) -> Self {
+        Self {
+            fxaa,
+            taa,
+            cas,
+            scale: 1.0,
+            upscale: true,
+        }
+    }
+
+    /// Sahne yarım boyutta, TAA açık: `upscale` ile TAAU, onsuz gerilmiş.
+    const fn at_half_size(upscale: bool) -> Self {
+        Self {
+            fxaa: false,
+            taa: true,
+            cas: false,
+            scale: 0.5,
+            upscale,
+        }
+    }
 }
 
 impl Default for AaMode {
     fn default() -> Self {
         // Başsız bir karede tuşa basacak kimse yok.
         match std::env::var("GIZMO_AA").as_deref() {
-            Ok("fxaa") => Self {
-                fxaa: true,
-                taa: false,
-                cas: false,
-            },
-            Ok("taa") => Self {
-                fxaa: false,
-                taa: true,
-                cas: false,
-            },
-            Ok("both") => Self {
-                fxaa: true,
-                taa: true,
-                cas: false,
-            },
-            Ok("taa_cas") => Self {
-                fxaa: false,
-                taa: true,
-                cas: true,
-            },
-            _ => Self {
-                fxaa: false,
-                taa: false,
-                cas: false,
-            },
+            Ok("fxaa") => Self::at_full_size(true, false, false),
+            Ok("taa") => Self::at_full_size(false, true, false),
+            Ok("both") => Self::at_full_size(true, true, false),
+            Ok("taa_cas") => Self::at_full_size(false, true, true),
+            Ok("taau") => Self::at_half_size(true),
+            Ok("half") => Self::at_half_size(false),
+            _ => Self::at_full_size(false, false, false),
         }
     }
 }
@@ -204,6 +231,8 @@ fn main() {
                 if let Some(cas) = renderer.cas.as_mut() {
                     cas.enabled = mode.cas;
                 }
+                renderer.set_render_scale(mode.scale);
+                renderer.set_temporal_upscaling(mode.upscale);
             }
         }))
         .set_ui(|world, _state, ctx| {
@@ -217,10 +246,16 @@ fn main() {
                         ui.set_min_width(400.0);
                         ui.heading("Kenar yumuşatma");
                         ui.label(format!(
-                            "FXAA: {} · TAA: {} · CAS: {}",
+                            "FXAA: {} · TAA: {} · CAS: {} · ölçek {}{}",
                             if mode.fxaa { "açık" } else { "kapalı" },
                             if mode.taa { "açık" } else { "kapalı" },
-                            if mode.cas { "açık" } else { "kapalı" }
+                            if mode.cas { "açık" } else { "kapalı" },
+                            mode.scale,
+                            match (mode.scale < 1.0, mode.upscale) {
+                                (false, _) => "",
+                                (true, true) => " (TAAU)",
+                                (true, false) => " (gerilmiş)",
+                            }
                         ));
                         ui.separator();
                         ui.label("MSAA bilerek yok — ertelenmiş hat; TAA + FXAA + CAS");
@@ -230,6 +265,7 @@ fn main() {
                         ui.label("TAA duran sahnede yakınsar: kamerayı oynatmayın");
                         ui.separator();
                         ui.label("1 kapalı · 2 FXAA · 3 TAA · 4 ikisi · 5 TAA + CAS");
+                        ui.label("6 yarım boyut, TAAU · 7 yarım boyut, gerilmiş");
                     });
                 });
         })
@@ -237,18 +273,20 @@ fn main() {
         .expect("uygulama çalıştırılamadı");
 }
 
-/// Beş kipi gezen tuşlar. Rakamlar bilerek: WASDQE kameranın.
+/// Yedi kipi gezen tuşlar. Rakamlar bilerek: WASDQE kameranın.
 fn aa_input(mut mode: ResMut<AaMode>, input: Res<Input>) {
     use gizmo::winit::keyboard::KeyCode;
-    for (key, fxaa, taa, cas) in [
-        (KeyCode::Digit1, false, false, false),
-        (KeyCode::Digit2, true, false, false),
-        (KeyCode::Digit3, false, true, false),
-        (KeyCode::Digit4, true, true, false),
-        (KeyCode::Digit5, false, true, true),
+    for (key, chosen) in [
+        (KeyCode::Digit1, AaMode::at_full_size(false, false, false)),
+        (KeyCode::Digit2, AaMode::at_full_size(true, false, false)),
+        (KeyCode::Digit3, AaMode::at_full_size(false, true, false)),
+        (KeyCode::Digit4, AaMode::at_full_size(true, true, false)),
+        (KeyCode::Digit5, AaMode::at_full_size(false, true, true)),
+        (KeyCode::Digit6, AaMode::at_half_size(true)),
+        (KeyCode::Digit7, AaMode::at_half_size(false)),
     ] {
         if input.is_key_just_pressed(key as u32) {
-            *mode = AaMode { fxaa, taa, cas };
+            *mode = chosen;
         }
     }
 }

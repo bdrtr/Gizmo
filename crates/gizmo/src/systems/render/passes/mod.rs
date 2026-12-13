@@ -16,4 +16,4 @@ pub(super) use self::geometry::record_deferred_geometry;
 pub(super) use self::screen_space::record_screen_space_effects;
 pub(super) use self::shadow::{record_rain_map, record_shadow_passes};
 pub(super) use self::ssao::record_ssao;
-pub(super) use self::taa::record_taa_and_overlays;
+pub(super) use self::taa::{advance_taa, record_debug_lines, record_taa};

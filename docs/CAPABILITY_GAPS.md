@@ -808,6 +808,30 @@ of 315 edge pixels against 10), so the standard width stays. Every TAA golden te
 cube's trail 52 → 49 pixels, a still scene's shimmer 9 → 10 of 315, the small lights, the frame's
 edge.
 
+**Temporal upscaling — TAAU (2026-12-13).** A scene drawn below the size it is shown at
+(`Renderer::set_render_scale`, dynamic resolution) was its small frame stretched over the view. With
+TAA on, it is now put together at the shown size (`Renderer::set_temporal_upscaling`, on by default):
+the view's history is kept at the size it is shown at (`with_view_shown_at`), the jitter comes round
+over more frames as each scene pixel covers more output pixels (eight times the cover, at most 32),
+and each output pixel takes this frame's samples by their distance in *output* pixels, its share of
+the blend weighed by how near the nearest one is (sample confidence, Karis 2014), so a pixel no
+sample lands near this frame keeps its history. The clip box follows the output pixel: the least and
+most from the four samples round it, the mean and spread weighed by distance — made from the whole
+3×3 of the scene pixel, it was the same for each 2 × 2 block of a half-size scene, and blocks showed
+where the clip bit. The composite reads TAA's output instead of the HDR target, which the blit fills
+with it read down to the scene's size for bloom and exposure; FXAA and SMAA do not run over it (their
+targets are at the scene's size and TAA has done their work), CAS does, at the shown size. Debug lines,
+world sprites and world text, drawn into the HDR target after the resolve, are drawn before it while it
+upscales, so it carries them up. Measured in `taau_puts_a_scaled_scene_together_at_the_size_it_is_shown`
+(the 20 cm floor in 128 × 128, drawn at 64 × 64, against the frame drawn at 128 × 128 without TAA):
+still, detail 21.2 stretched → **42.7** (54.4 at full size), mean difference from the full-size
+frame 41.5 → **16.4**; sliding, 18.5 → 39.3 and 44.8 → 21.9. Two faults the first measurements found:
+a size check in the view's draw made the history again at the scene's size every frame, so it kept
+none (no better than stretched: 26.1, 40.8); and the box per scene pixel (37.2, 26.3). In
+`anti_aliasing` (`GIZMO_AA=taau` and `half`, frame 240, 948 × 492): mean |grad| 3.93 stretched,
+**4.72** upscaled, 5.54 with TAA at full size. Still absent: frame generation; a pattern finer than
+the scene's pixels near the horizon shows a faint moiré under TAAU, as it does stretched.
+
 **CAS — contrast-adaptive sharpening — is now the last post pass** (`gizmo-renderer::cas`,
 `renderer.cas`, off by default, `set_sharpness(0..=1)`). Composite → FXAA → CAS → output, so it
 sharpens the final image, writes a split-screen view's rectangle, and the HUD is drawn after it.

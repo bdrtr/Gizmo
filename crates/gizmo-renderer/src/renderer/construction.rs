@@ -613,6 +613,8 @@ impl Renderer {
             size,
             render_budget: default_render_budget(),
             render_scale: 1.0,
+            temporal_upscaling: true,
+            view_shown: None,
             depth_texture_view,
             scene: scene_state,
             post: post_state,

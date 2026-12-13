@@ -190,11 +190,13 @@ impl CasState {
         }
     }
 
-    /// Gives the input the frame's size while CAS is enabled, and a single texel while it is not.
+    /// Gives the input `size` while CAS is enabled — the composite's, which is the frame's unless TAA
+    /// puts a smaller scene together at the view's size (`Renderer::set_temporal_upscaling`) — and a
+    /// single texel while it is not.
     /// The post chain calls it before it runs, so turning [`enabled`](Self::enabled) on or off is
     /// all a game does.
-    pub fn ensure_input(&mut self, device: &wgpu::Device) {
-        let (width, height) = if self.enabled { self.size } else { (1, 1) };
+    pub fn ensure_input(&mut self, device: &wgpu::Device, size: (u32, u32)) {
+        let (width, height) = if self.enabled { size } else { (1, 1) };
         let current = self.input_texture.size();
         if (current.width, current.height) != (width.max(1), height.max(1)) {
             self.rebuild_input(device, width, height);
@@ -385,7 +387,7 @@ mod tests {
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let mut cas = CasState::new(device, format, W, H);
         cas.enabled = true;
-        cas.ensure_input(device);
+        cas.ensure_input(device, (W, H));
         cas.set_sharpness(queue, sharpness);
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {

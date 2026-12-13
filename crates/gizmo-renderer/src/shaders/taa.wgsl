@@ -3,11 +3,18 @@
 // Two entry points:
 //   fs_resolve — blend jittered current frame with clamped history → taa output
 //   fs_blit    — copy taa output → hdr texture (so post-process is unchanged)
+//
+// The output — the history — may be larger than the current frame: a scene drawn below the size it is
+// shown at, put together at that size over a few frames (temporal upscaling, `TaaState::upscales`).
+// Every distance the resolve weighs is then measured in the current frame's pixels, and everything
+// read from the current frame and the G-buffer is read around the scene pixel the output pixel is in.
 
 struct TaaParams {
     jitter:         vec2<f32>,   // current frame subpixel offset (NDC)
     alpha:          f32,         // 1 = no history to keep (first frame, after a reset)
     _pad:           f32,
+    input:          vec2<f32>,   // the current frame's size — the HDR target the blit writes into
+    _pad2:          vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> params:     TaaParams;
@@ -30,9 +37,13 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
 // ── Resolve pass ──────────────────────────────────────────────────────────────
 @fragment
 fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
-    let dims     = vec2<f32>(textureDimensions(t_current));
-    let iuv      = vec2<i32>(i32(frag_coord.x), i32(frag_coord.y));
+    let dims     = vec2<f32>(textureDimensions(t_history));   // the output's: the history's
+    let in_dims  = vec2<f32>(textureDimensions(t_current));
     let uv       = frag_coord.xy / dims;
+    // This output pixel's centre in the current frame's pixels, and the scene pixel it is in.
+    let at_in    = uv * in_dims;
+    let iuv      = vec2<i32>(floor(at_in));
+    let upscaling = any(dims != in_dims);
 
     // ── This frame, un-jittered: each pixel rebuilt from the 3×3 around it ────────
     // The jittered projection moved the picture by +jitter in NDC (half that in UV, y flipped), so the
@@ -43,12 +54,22 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // centre (a Gaussian close to Blackman-Harris, as Karis 2014), in the space the resolve filters in
     // (`compress`, below). The same 3×3 gives the neighbourhood the history is clipped to.
     let last = vec2<i32>(textureDimensions(t_current)) - vec2<i32>(1);
-    let jitter_px = params.jitter * vec2<f32>(0.5, -0.5) * dims;
+    let jitter_px = params.jitter * vec2<f32>(0.5, -0.5) * in_dims;
+    // The nearest sample's weight: how much this frame says about this output pixel (below).
+    var nearest_w = 0.0;
     var filtered = vec3<f32>(0.0);
     var filtered_a = 0.0;
     var weights = 0.0;
     var m1 = vec3<f32>(0.0);
     var m2 = vec3<f32>(0.0);
+    var moment_weights = 0.0;
+    // Upscaling, the four samples around this output pixel's centre — the ones a bilinear read would
+    // take — by the first of them. The 3×3 is the same for every output pixel in one scene pixel, and a
+    // box made from all of it the same too: the history was clipped alike over each 2 × 2 block of a
+    // half-size scene, and blocks showed where the clip bit (a checkerboard finer than the scene's
+    // pixels, `anti_aliasing`'s floor, 2026-12-13). The least and most come from these four, and the
+    // mean and spread are weighed by distance, so the box moves with the output pixel.
+    let quad = vec2<i32>(floor(at_in + jitter_px - 0.5));
     // The alpha — the fog of war's weight (`with_fog_weight`), which the composite reads after this — is
     // resolved as the colour is, so that the edge between a surface the fog darkens and one it leaves alone
     // does not flicker with the jitter.
@@ -59,15 +80,27 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
             // Clamped: a load past the edge reads zero, which would keep black in range here.
             let s = textureLoad(t_current, clamp(iuv + vec2(dx, dy), vec2<i32>(0), last), 0);
             let n = vec4<f32>(compress(s.rgb), s.a);
-            let d = vec2<f32>(f32(dx), f32(dy)) - jitter_px;
+            // Where the sample holds, from this output pixel's centre, in output pixels: at the same
+            // size, (dx, dy) − jitter. Measured in the scene's larger pixels, as it first was, the
+            // kernel was two output pixels wide when the scene is half the size, and the upscaled
+            // picture as soft as the stretched one; in the output's, a pixel no sample lands near
+            // this frame is left to its history (`confidence`, below).
+            let d_in = vec2<f32>(iuv + vec2(dx, dy)) + 0.5 - jitter_px - at_in;
+            let d = d_in * (dims / in_dims);
             let w = exp(-2.29 * dot(d, d));
+            nearest_w = max(nearest_w, w);
             filtered += n.rgb * w;
             filtered_a += n.a * w;
             weights += w;
-            m1 += n.rgb;
-            m2 += n.rgb * n.rgb;
-            c_min = min(c_min, n);
-            c_max = max(c_max, n);
+            let mw = select(1.0, exp(-dot(d_in, d_in)), upscaling);
+            m1 += n.rgb * mw;
+            m2 += n.rgb * n.rgb * mw;
+            moment_weights += mw;
+            let q = iuv + vec2(dx, dy) - quad;
+            if (!upscaling || (all(q >= vec2<i32>(0)) && all(q <= vec2<i32>(1)))) {
+                c_min = min(c_min, n);
+                c_max = max(c_max, n);
+            }
         }
     }
     let current = filtered / weights;
@@ -115,8 +148,8 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // The box is the neighbourhood's spread about its mean, within its least and most (variance
     // clipping, Salvi 2016), and a history outside it is moved toward the box's centre until it is in
     // (Playdead 2016) rather than clamped channel by channel, which shifts its hue.
-    let mean = m1 / 9.0;
-    let spread = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));
+    let mean = m1 / moment_weights;
+    let spread = sqrt(max(m2 / moment_weights - mean * mean, vec3<f32>(0.0)));
     let lo = max(c_min.rgb, mean - CLIP_GAMMA * spread);
     let hi = min(c_max.rgb, mean + CLIP_GAMMA * spread);
     history = clip_to_box(history, lo, hi);
@@ -127,8 +160,18 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // history (1/20), so the jitter cycle's edge samples average out instead of showing through as a
     // shimmer (at 1/10 an edge kept about an eighth of the cycle's swing); a moving one takes up to
     // 1/5, so it does not trail. `params.alpha` is 1 when there is no history to keep.
+    //
+    // Upscaling, an output pixel this frame has no sample near — between the scene's pixels, where the
+    // jitter has put none this time — is mostly what the frames before saw there: this frame's share is
+    // weighed by its nearest sample's (Karis 2014's sample confidence). At the same size every pixel has
+    // its own sample each frame, and the share is left as it was.
     let moved = length((history_uv - uv) * dims);
-    let weight = select(mix(0.05, 0.2, clamp(moved * 0.5, 0.0, 1.0)), 1.0, params.alpha >= 1.0);
+    let confidence = select(1.0, nearest_w, upscaling);
+    let weight = select(
+        mix(0.05, 0.2, clamp(moved * 0.5, 0.0, 1.0)) * confidence,
+        1.0,
+        params.alpha >= 1.0,
+    );
     let resolved = expand(mix(history, current, weight));
     return vec4(resolved, mix(history_alpha, current_a, weight));
 }
@@ -179,11 +222,14 @@ fn expand(c: vec3<f32>) -> vec3<f32> {
 }
 
 // ── Blit pass: copy TAA output back into the HDR texture ─────────────────────
+// Read through the bilinear sampler at the HDR pixel's centre: at the same size that lands on the
+// output's texel centre and returns it exactly; upscaling, it reads the larger output down to the
+// scene's size, for what still reads the HDR target — bloom, exposure.
 @group(1) @binding(0) var t_taa_out: texture_2d<f32>;
 @group(1) @binding(1) var s_blit:    sampler;
+@group(1) @binding(2) var<uniform> blit_params: TaaParams;
 
 @fragment
 fn fs_blit(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
-    let iuv = vec2<i32>(i32(frag_coord.x), i32(frag_coord.y));
-    return textureLoad(t_taa_out, iuv, 0);
+    return textureSampleLevel(t_taa_out, s_blit, frag_coord.xy / blit_params.input, 0.0);
 }

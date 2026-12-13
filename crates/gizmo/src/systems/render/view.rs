@@ -327,16 +327,41 @@ fn draw_camera_view_with(
         ssgi.advance_frame();
     }
     renderer.gpu_mark(encoder, "gpu.volumetric");
-    passes::record_taa_and_overlays(encoder, renderer, world, capture.is_none());
+    // Debug lines, world sprites and world text go into the HDR target after TAA's resolve, which would
+    // smear them — unless TAA puts the scene together at a larger size than it is drawn at
+    // (`Renderer::set_temporal_upscaling`): the post chain then reads the resolve's output, not the HDR
+    // target, so they are drawn before the resolve and it carries them up with the rest — sprites with
+    // the jittered matrix, as the scene was drawn, so the resolve puts them back where they belong.
+    let upscaled = renderer.taa_upscales();
+    if !upscaled {
+        passes::record_taa(encoder, renderer);
+    }
+    passes::record_debug_lines(encoder, renderer, world, capture.is_none());
     laps.draw_lap(renderer, "view.forward");
-    renderer.gpu_mark(encoder, "gpu.taa");
+    if !upscaled {
+        renderer.gpu_mark(encoder, "gpu.taa");
+    }
     // After the overlays and before post-processing: sprites and text are overlays too, and the
     // ones whose smear a temporal resolve makes most obvious. Sprites first, so a HUD label lands
     // on its HUD image; with the UNJITTERED matrix, so a sprite drawn past TAA does not shimmer.
-    record_sprites(encoder, renderer, world, unjittered_view_proj);
+    record_sprites(
+        encoder,
+        renderer,
+        world,
+        if upscaled {
+            view_proj
+        } else {
+            unjittered_view_proj
+        },
+    );
     record_text(encoder, renderer, world);
     laps.draw_lap(renderer, "view.ui");
     renderer.gpu_mark(encoder, "gpu.ui");
+    if upscaled {
+        passes::record_taa(encoder, renderer);
+        renderer.gpu_mark(encoder, "gpu.taa");
+    }
+    passes::advance_taa(renderer);
 
     // A probe face stops at the HDR target: what it captures is radiance, not a graded picture.
     if capture.is_some() {
@@ -472,7 +497,8 @@ fn taa_jitter(renderer: &Renderer, proj: Mat4) -> (Mat4, [f32; 2]) {
     let mut frame_jitter = [0.0f32; 2];
     if let Some(ref taa) = renderer.taa {
         if taa.enabled {
-            let jp = crate::renderer::taa::TaaState::get_jitter(taa.frame_index);
+            // In the scene's pixels; over more frames while it is put together at a larger size.
+            let jp = taa.jitter();
             // Convert pixel jitter [−0.5, 0.5] to NDC offset (2 / viewport_size per axis)
             let jx = jp[0] * 2.0 / renderer.size.width as f32;
             let jy = jp[1] * 2.0 / renderer.size.height as f32;
@@ -863,8 +889,11 @@ fn resize_view_targets(renderer: &mut Renderer) {
     {
         let w = renderer.size.width;
         let h = renderer.size.height;
+        // By the frame it reads: a view's history put together at the larger size it is shown at
+        // (`Renderer::set_temporal_upscaling`) is wider than the targets and is right so — compared by
+        // its own width, it was made again at the targets' size every frame and kept no history.
         if let (Some(taa), Some(def)) = (&mut renderer.taa, &renderer.deferred) {
-            if taa.width != w || taa.height != h {
+            if taa.input_size() != (w, h) {
                 taa.resize(
                     &renderer.device,
                     &renderer.post.hdr_texture_view,

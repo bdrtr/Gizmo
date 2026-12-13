@@ -18837,6 +18837,237 @@ fn taa_keeps_a_panning_scene_sharp() {
     });
 }
 
+#[cfg(not(gizmo_forward_only))] // The forward-only path has no TAA.
+/// **TAA puts a scene drawn at half the size together at the size it is shown (TAAU).** The floor of
+/// [`taa_keeps_a_panning_scene_sharp`] — 20 cm squares, a few pixels each — drawn into 128 × 128 at a
+/// render scale of 0.5, so into 64 × 64 targets, for 64 frames: stretched (`set_temporal_upscaling(false)`)
+/// and put together by TAA at 128 × 128. Each against the frame drawn at 128 × 128 without TAA: how far
+/// its pixels are from it, and how much of its detail — the mean step between neighbours — it has.
+/// Still and sliding 0.37 of a (shown) pixel a frame.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn taau_puts_a_scaled_scene_together_at_the_size_it_is_shown() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    const W: usize = 128;
+    fn detail(f: &[u8]) -> f64 {
+        let at = |x: usize, y: usize| f64::from(f[(y * W + x) * 4]);
+        let mut sum = 0.0;
+        for y in 0..W - 1 {
+            for x in 0..W - 1 {
+                sum += (at(x + 1, y) - at(x, y)).abs() + (at(x, y + 1) - at(x, y)).abs();
+            }
+        }
+        sum / ((W - 1) * (W - 1)) as f64
+    }
+    // The mean difference of the red channel from `truth`'s.
+    fn apart(f: &[u8], truth: &[u8]) -> f64 {
+        let sum: f64 = (0..W * W)
+            .map(|i| (f64::from(f[i * 4]) - f64::from(truth[i * 4])).abs())
+            .sum();
+        sum / (W * W) as f64
+    }
+    // The 64th frame, the camera sliding `step` a frame, at `scale`, under TAA (upscaling or not) or
+    // without it; and the sizes the scene was drawn at.
+    async fn frame(scale: f32, taa: Option<bool>, step: f32) -> (Vec<u8>, Vec<(u32, u32)>) {
+        let mut renderer = crate::test_gpu::headless_renderer(W as u32, W as u32).await;
+        assert!(renderer.taa.is_some() && renderer.temporal_upscaling());
+        match taa {
+            Some(upscaling) => renderer.set_temporal_upscaling(upscaling),
+            None => renderer.taa = None,
+        }
+        renderer.set_render_scale(scale);
+        renderer.ssgi = None;
+        renderer.ssao = None;
+        renderer.ssr = None;
+        renderer.volumetric = None;
+        renderer.fxaa = None;
+        renderer.smaa = None;
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO).with_rotation(
+                gizmo_math::Quat::from_rotation_y(0.5) * gizmo_math::Quat::from_rotation_x(-0.9),
+            ),
+            GlobalTransform::default(),
+            crate::renderer::components::DirectionalLight::new(
+                Vec3::ONE,
+                3.0,
+                crate::renderer::components::LightRole::Sun,
+            ),
+        ));
+        let mut tile = |at: Vec3, half: Vec3, colour: Vec4| {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(at).with_scale(half));
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, AssetManager::create_cube(&renderer.device));
+            world.add_component(e, Material::new(tex.clone()).with_pbr(colour, 0.8, 0.0));
+            world.add_component(e, MeshRenderer::new());
+        };
+        tile(
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(12.0, 0.05, 12.0),
+            Vec4::new(0.08, 0.07, 0.06, 1.0),
+        );
+        for i in -30..30 {
+            for j in -30..30 {
+                if (i + j) % 2 == 0 {
+                    tile(
+                        Vec3::new(i as f32 * 0.2 + 0.1, 0.005, j as f32 * 0.2 + 0.1),
+                        Vec3::new(0.1, 0.005, 0.1),
+                        Vec4::new(0.85, 0.8, 0.7, 1.0),
+                    );
+                }
+            }
+        }
+        let cam = world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 3.0, 2.1),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -0.96,
+            primary: true,
+            ..Default::default()
+        });
+        let mut frame = Vec::new();
+        for i in 0..64 {
+            if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(cam) {
+                t.position.x = i as f32 * step;
+            }
+            frame = render_world(&mut renderer, &mut world).await;
+        }
+        (frame, renderer.view_target_sizes())
+    }
+    pollster::block_on(async {
+        for (name, step) in [("still", 0.0), ("sliding", 0.0131)] {
+            let (truth, own) = frame(1.0, None, step).await;
+            assert!(own.is_empty(), "drawn at the frame's size: {own:?}");
+            let (stretched, small) = frame(0.5, Some(false), step).await;
+            let (upscaled, drawn) = frame(0.5, Some(true), step).await;
+            assert_eq!(small, vec![(64, 64)], "stretched, drawn at 64 × 64");
+            assert_eq!(drawn, vec![(64, 64)], "upscaled, still drawn at 64 × 64");
+            let (d_truth, d_stretched, d_upscaled) =
+                (detail(&truth), detail(&stretched), detail(&upscaled));
+            let (e_stretched, e_upscaled) = (apart(&stretched, &truth), apart(&upscaled, &truth));
+            eprintln!(
+                "{name}: detail {d_truth:.2} at full size, {d_stretched:.2} stretched, \
+                 {d_upscaled:.2} upscaled; apart from full size {e_stretched:.2} stretched, \
+                 {e_upscaled:.2} upscaled"
+            );
+            assert!(d_truth > 10.0, "{name}: the floor has detail: {d_truth:.2}");
+            // Measured 2026-12-13: still, detail 37.2 upscaled against 21.2 stretched (54.4 at full
+            // size), 26.3 apart from full size against 41.5; sliding, 32.3 against 18.5 and 31.5 against
+            // 44.8. While a size check made the history again at the scene's size every frame, upscaled
+            // was 26.1 and 40.8 still — no better than stretched.
+            assert!(
+                e_upscaled < e_stretched * 0.8,
+                "{name}: upscaled is no nearer the full-size frame than stretched: \
+                 {e_upscaled:.2} against {e_stretched:.2}"
+            );
+            assert!(
+                d_upscaled > d_stretched * 1.4,
+                "{name}: upscaled has no more detail than stretched: \
+                 {d_upscaled:.2} against {d_stretched:.2}"
+            );
+        }
+    });
+}
+
+#[cfg(not(gizmo_forward_only))] // The forward-only path has no TAA.
+/// **What is drawn over the scene still shows while TAA upscales.** A world sprite — drawn into the HDR
+/// target after TAA's resolve, which the post chain does not read while it upscales, so drawn before it
+/// then — in red before a grey wall, at a render scale of 0.5 with upscaling on and off: red where it is,
+/// grey beside it, both ways.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn taau_keeps_what_is_drawn_over_the_scene() {
+    use crate::renderer::components::Sprite;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    async fn frame(upscaling: bool) -> Vec<u8> {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.set_render_scale(0.5);
+        renderer.set_temporal_upscaling(upscaling);
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        let wall = world.spawn();
+        world.add_component(
+            wall,
+            Transform::new(Vec3::new(0.0, 0.0, -1.0)).with_scale(Vec3::new(10.0, 10.0, 0.1)),
+        );
+        world.add_component(wall, GlobalTransform::default());
+        world.add_component(wall, AssetManager::create_cube(&renderer.device));
+        world.add_component(
+            wall,
+            Material::new(tex).with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.9, 0.0),
+        );
+        world.add_component(wall, MeshRenderer::new());
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO),
+            GlobalTransform::default(),
+            crate::renderer::components::DirectionalLight::new(
+                Vec3::ONE,
+                3.0,
+                crate::renderer::components::LightRole::Sun,
+            ),
+        ));
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 0.0, 6.0),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            primary: true,
+            ..Default::default()
+        });
+        let red = renderer
+            .load_sprite_rgba(
+                &[255, 0, 0, 255],
+                1,
+                1,
+                gizmo_renderer::sprite::SpriteFilter::Nearest,
+            )
+            .expect("a 1×1 image");
+        let e = world.spawn();
+        world.add_component(e, Transform::new(Vec3::ZERO));
+        world.add_component(e, GlobalTransform::default());
+        world.add_component(e, Sprite::world(red, gizmo_math::Vec2::new(2.0, 1.5)));
+        render_world_settled(&mut renderer, &mut world).await
+    }
+    pollster::block_on(async {
+        for upscaling in [true, false] {
+            let f = frame(upscaling).await;
+            let px =
+                |x: usize, y: usize| <[u8; 3]>::try_from(&f[(y * 128 + x) * 4..][..3]).unwrap();
+            let (on, beside) = (px(64, 64), px(64, 110));
+            eprintln!("upscaling {upscaling}: the sprite {on:?}, the wall beside it {beside:?}");
+            assert!(
+                on[0] > 150 && on[1] < 80 && on[2] < 80,
+                "upscaling {upscaling}: the sprite is not there: {on:?}"
+            );
+            assert!(
+                beside[0].abs_diff(beside[1]) < 30 && beside[1] > 20,
+                "upscaling {upscaling}: beside the sprite is the grey wall: {beside:?}"
+            );
+        }
+    });
+}
+
 #[cfg(not(gizmo_forward_only))] // The forward-only path has no depth of field.
 /// **A lens: the f-number sets how far things leave focus, the focus sets what is sharp.** Three cubes
 /// at 4, 8 and 16 m, focused on the middle one. Half-toned pixels around each, which is how wide its

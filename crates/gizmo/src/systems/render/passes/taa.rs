@@ -1,18 +1,9 @@
 use super::super::*;
 
-/// The TAA resolve, then the frame's debug lines over it when `debug_lines`.
-///
-/// A capture — a reflection probe's face, a mirror's view — passes `false`: debug lines are an
-/// overlay on the camera's picture, not something in the scene, and drawn into a capture they would
-/// stay baked into the probe's cube until its next recapture. (Before the draw read the lines
-/// without clearing them, the first draw of a frame consumed them, so a capture took the lines and
-/// the main view lost them; neither was meant.)
-pub fn record_taa_and_overlays(
-    encoder: &mut wgpu::CommandEncoder,
-    renderer: &mut Renderer,
-    world: &World,
-    debug_lines: bool,
-) {
+/// TAA's resolve — this frame against its history, into the history's other texture — and the blit of
+/// what it made back into the HDR target. Then [`record_debug_lines`], and [`advance_taa`] once the
+/// view's last pass that writes the HDR target before the post chain has been recorded.
+pub fn record_taa(encoder: &mut wgpu::CommandEncoder, renderer: &Renderer) {
     // ── TAA resolve: blend jittered HDR with clamped history ─────────────────
     if let Some(ref taa) = renderer.taa {
         if taa.enabled {
@@ -65,7 +56,21 @@ pub fn record_taa_and_overlays(
             pass.draw(0..3, 0..1);
         }
     }
+}
 
+/// The frame's debug lines into the HDR target, when `debug_lines`.
+///
+/// A capture — a reflection probe's face, a mirror's view — passes `false`: debug lines are an
+/// overlay on the camera's picture, not something in the scene, and drawn into a capture they would
+/// stay baked into the probe's cube until its next recapture. (Before the draw read the lines
+/// without clearing them, the first draw of a frame consumed them, so a capture took the lines and
+/// the main view lost them; neither was meant.)
+pub fn record_debug_lines(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &mut Renderer,
+    world: &World,
+    debug_lines: bool,
+) {
     // Render Gizmos AFTER TAA to avoid ghosting/washing out dynamic overlays. What the frame's
     // preparation took from the game's `Gizmos` (`GizmoFrame`): the draw reads it and leaves the
     // game's lines alone — ending their frame is `prepare_frame`'s.
@@ -123,8 +128,11 @@ pub fn record_taa_and_overlays(
             );
         }
     }
+}
 
-    // Advance TAA ping-pong and frame counter
+/// Advances TAA's ping-pong and frame counter, after its resolve ([`record_taa`]): what it wrote becomes
+/// the history the next frame reads, and the output the post chain reads while it upscales.
+pub fn advance_taa(renderer: &mut Renderer) {
     if let Some(ref mut taa) = renderer.taa {
         if taa.enabled {
             taa.advance_frame();

@@ -1609,6 +1609,32 @@ pub fn run_composite(
                 Some(def) => velocity_bind_group(&renderer.device, &v.layout, &def.velocity_view),
                 None => v.placeholder_bind_group.clone(),
             });
+    // Group 0, the frame: TAA's output while it puts the scene together at the view's size
+    // (`Renderer::set_temporal_upscaling`) — larger than the HDR target, which it reads down for bloom
+    // and exposure — else the HDR target. Every read of it in the composite is by UV, so its size is
+    // free to differ from the depth's and the bloom's.
+    let upscaled = renderer
+        .taa
+        .as_ref()
+        .filter(|_| renderer.taa_upscales())
+        .map(|taa| {
+            renderer
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("composite_upscaled_frame"),
+                    layout: &renderer.post.post_bind_group_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(taa.output_view()),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(taa.sampler()),
+                        },
+                    ],
+                })
+        });
     {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Composite + Tone Mapping Pass"),
@@ -1630,7 +1656,11 @@ pub fn run_composite(
             pass.set_viewport(x, y, w, h, 0.0, 1.0);
         }
         pass.set_pipeline(&renderer.post.composite_pipeline);
-        pass.set_bind_group(0, &renderer.post.hdr_bind_group, &[]);
+        pass.set_bind_group(
+            0,
+            upscaled.as_ref().unwrap_or(&renderer.post.hdr_bind_group),
+            &[],
+        );
         pass.set_bind_group(1, &renderer.post.composite_bloom_bind_group, &[]);
         pass.set_bind_group(2, &renderer.post.post_params_bind_group, &[]);
         if let Some(exposure) = &renderer.post.exposure {

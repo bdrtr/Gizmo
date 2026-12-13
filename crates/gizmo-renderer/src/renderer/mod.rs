@@ -143,6 +143,12 @@ pub struct Renderer {
     render_scale: f32,
     /// The scale following the GPU's frame time, under `render_scale` ([`set_dynamic_resolution`](Self::set_dynamic_resolution)).
     dynamic_resolution: Option<crate::dynamic_resolution::ScaleFollower>,
+    /// Whether TAA puts a scene drawn below its shown size together at that size; see
+    /// [`set_temporal_upscaling`](Self::set_temporal_upscaling).
+    temporal_upscaling: bool,
+    /// The size the view being drawn is shown at, while it is drawn through
+    /// [`with_view_shown_at`](Self::with_view_shown_at).
+    view_shown: Option<(u32, u32)>,
     /// The depth buffer for the main pass, rebuilt on every resize.
     pub depth_texture_view: wgpu::TextureView,
 
@@ -1500,7 +1506,9 @@ impl Renderer {
     /// Unlike [`set_render_budget`](Self::set_render_budget), which shrinks the whole frame — the
     /// UI's text and icons with it — this keeps the UI sharp. Each camera is drawn as a view of its own
     /// at the smaller size (`Renderer::with_view_targets`) with its own temporal history; a split
-    /// screen's views each take the scale. Takes effect the next frame.
+    /// screen's views each take the scale. With TAA on, the scene is not stretched but put together at
+    /// the frame's size over a few frames ([`set_temporal_upscaling`](Self::set_temporal_upscaling)).
+    /// Takes effect the next frame.
     pub fn set_render_scale(&mut self, scale: f32) {
         self.render_scale = if scale.is_finite() {
             scale.clamp(RENDER_SCALE_MIN, 1.0)
@@ -1564,6 +1572,61 @@ impl Renderer {
         let chosen = self.render_scale;
         if let Some(follower) = self.dynamic_resolution.as_mut() {
             follower.update(&frames, chosen);
+        }
+    }
+
+    /// Whether TAA puts a scene drawn below the size it is shown at ([`set_render_scale`](Self::set_render_scale),
+    /// [dynamic resolution](Self::set_dynamic_resolution)) together at that size: **temporal upscaling**.
+    /// On (the default), each view's TAA history is kept at the size it is shown at, every frame's
+    /// jittered samples are put where they belong in it, and the post chain reads it — so a still or
+    /// slowly moving picture gathers the detail of the larger size over a few frames instead of being
+    /// the small one stretched. Off, the scene's frame is stretched over the view, as before.
+    ///
+    /// Without TAA (`taa` `None` or disabled, the forward-only path) the scene is stretched either way.
+    /// While it upscales, FXAA and SMAA do not run: TAA has done their work, and their targets are at the
+    /// scene's size. What is drawn over the scene in the HDR target after the resolve — debug lines,
+    /// world sprites, world text — is drawn before it instead, so the resolve carries it to the larger
+    /// size. Takes effect the next frame.
+    pub fn set_temporal_upscaling(&mut self, on: bool) {
+        self.temporal_upscaling = on;
+    }
+
+    /// What [`set_temporal_upscaling`](Self::set_temporal_upscaling) set.
+    #[must_use]
+    pub fn temporal_upscaling(&self) -> bool {
+        self.temporal_upscaling
+    }
+
+    /// Whether the view being drawn is put together by TAA at a size larger than its scene — temporal
+    /// upscaling at work ([`set_temporal_upscaling`](Self::set_temporal_upscaling)). The post chain then
+    /// reads TAA's output ([`TaaState::output_view`](crate::taa::TaaState::output_view)).
+    #[must_use]
+    pub fn taa_upscales(&self) -> bool {
+        self.taa.as_ref().is_some_and(|t| t.enabled && t.upscales())
+    }
+
+    /// Runs `f` with the screen targets of a view shown at `shown` pixels and drawn at its
+    /// [scene size](Self::scene_size) ([`with_view_targets`](Self::with_view_targets)), and with that
+    /// view known to be shown at `shown`: a view history made in `f` ([`with_view_history`](Self::with_view_history))
+    /// keeps TAA's at that size while it [upscales](Self::set_temporal_upscaling).
+    pub fn with_view_shown_at<R>(
+        &mut self,
+        shown: (u32, u32),
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let before = self.view_shown.replace(shown);
+        let out = self.with_view_targets(self.scene_size(shown), f);
+        self.view_shown = before;
+        out
+    }
+
+    /// The size a view's TAA history is kept at: the size it is shown at while temporal upscaling is on
+    /// and that is larger than what it is drawn at, else its own.
+    fn taa_output_size(&self) -> (u32, u32) {
+        let drawn = (self.size.width, self.size.height);
+        match self.view_shown {
+            Some(shown) if self.temporal_upscaling && shown != drawn => shown,
+            _ => drawn,
         }
     }
 
@@ -1839,9 +1902,17 @@ impl Renderer {
             local.prepare(&self.device, &self.queue, size.width, size.height);
             local.record(&self.device, encoder, &self.post.hdr_texture_view);
         }
-        // CAS's input is the frame's size only while CAS runs.
+        // While TAA puts the scene together at the view's size, the composite writes at that size,
+        // and only CAS — sharpening what the upscale made — follows it: FXAA's and SMAA's inputs are
+        // screen targets at the scene's size, and TAA has already done their work.
+        let upscaled = self.taa_upscales();
+        let composed = match self.taa.as_ref().filter(|_| upscaled) {
+            Some(taa) => (taa.width, taa.height),
+            None => (self.size.width, self.size.height),
+        };
+        // CAS's input is the composite's size only while CAS runs.
         if let Some(cas) = self.cas.as_mut() {
-            cas.ensure_input(&self.device);
+            cas.ensure_input(&self.device, composed);
         }
         // The GPU timer's marks between the stages: `gpu.exposure`, `gpu.bloom`, `gpu.composite`; what
         // follows — the edge filters and the overlay — is the caller's to mark.
@@ -1849,8 +1920,11 @@ impl Renderer {
         crate::post_process::run_bloom(self, encoder);
         self.gpu_mark(encoder, "gpu.bloom");
         {
-            let smaa = self.smaa.as_ref();
-            let fxaa = self.fxaa.as_ref().filter(|f| f.enabled && smaa.is_none());
+            let smaa = self.smaa.as_ref().filter(|_| !upscaled);
+            let fxaa = self
+                .fxaa
+                .as_ref()
+                .filter(|f| f.enabled && smaa.is_none() && !upscaled);
             let cas = self.cas.as_ref().filter(|c| c.enabled);
             let after_composite = smaa
                 .map(|s| &s.input_texture_view)
@@ -1868,8 +1942,11 @@ impl Renderer {
             );
         }
         self.gpu_mark(encoder, "gpu.composite");
-        let smaa = self.smaa.as_ref();
-        let fxaa = self.fxaa.as_ref().filter(|f| f.enabled && smaa.is_none());
+        let smaa = self.smaa.as_ref().filter(|_| !upscaled);
+        let fxaa = self
+            .fxaa
+            .as_ref()
+            .filter(|f| f.enabled && smaa.is_none() && !upscaled);
         let cas = self.cas.as_ref().filter(|c| c.enabled);
         if let Some(smaa) = smaa {
             match cas {
@@ -2176,16 +2253,26 @@ impl Renderer {
             history.auto_exposure = None;
             history.size = (w, h);
         }
+        // TAA's kept at another size than it is shown at now (upscaling turned on or off, the view's
+        // rectangle resized at the same scene size): made again.
+        let shown = self.taa_output_size();
+        if history
+            .taa
+            .as_ref()
+            .is_some_and(|t| (t.width, t.height) != shown)
+        {
+            history.taa = None;
+        }
         match (&self.taa, &self.deferred) {
             (Some(own), Some(def)) => {
                 if history.taa.is_none() || history.paired.taa != own.generation {
-                    history.taa = Some(crate::taa::TaaState::new(
+                    history.taa = Some(crate::taa::TaaState::upscaling(
                         &self.device,
                         &self.post.hdr_texture_view,
                         &def.world_position_view,
                         &def.velocity_view,
-                        w,
-                        h,
+                        (w, h),
+                        shown,
                     ));
                     history.paired.taa = own.generation;
                 }

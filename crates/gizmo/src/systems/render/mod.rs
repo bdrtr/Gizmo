@@ -758,9 +758,10 @@ pub fn draw_viewports(
                     region[2] / region[3].max(1.0),
                 );
             }
-            let shown = renderer.scene_size(rectangle_size(region));
-            let own_size = shown != (renderer.size.width, renderer.size.height);
-            renderer.with_view_targets(shown, |renderer| {
+            let shown = rectangle_size(region);
+            let own_size =
+                renderer.scene_size(shown) != (renderer.size.width, renderer.size.height);
+            renderer.with_view_shown_at(shown, |renderer| {
                 renderer.with_view_history(own_size.then_some(camera), |renderer| {
                     draw_camera_view(
                         world,
@@ -827,9 +828,9 @@ pub fn draw_viewports(
         // (`Renderer::with_view_targets`), and stretched over the rectangle. The first view is the
         // frame's own and draws with the renderer's temporal state when it fills the frame at its
         // size; every other one — and a first one of a size of its own — with its camera's.
-        let shown = renderer.scene_size(rectangle_size(region));
-        let own_size = shown != (renderer.size.width, renderer.size.height);
-        renderer.with_view_targets(shown, |renderer| {
+        let shown = rectangle_size(region);
+        let own_size = renderer.scene_size(shown) != (renderer.size.width, renderer.size.height);
+        renderer.with_view_shown_at(shown, |renderer| {
             renderer.with_view_history((index > 0 || own_size).then_some(camera), |renderer| {
                 draw_camera_view(
                     world,

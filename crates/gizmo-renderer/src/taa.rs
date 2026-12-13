@@ -8,11 +8,16 @@ struct TaaParamsGpu {
     jitter: [f32; 2], // NDC-space subpixel offset of this frame's projection
     alpha: f32, // 1 = no history to keep (the first frame, after a reset); below, history is kept
     _pad: f32,
+    input: [f32; 2], // the size the scene is drawn at, which the blit writes back into
+    _pad2: [f32; 2],
 }
 
 // ── TaaState ──────────────────────────────────────────────────────────────────
 
-/// Temporal anti-aliasing: this frame resolved against the last one.
+/// Temporal anti-aliasing: this frame resolved against the last one — and, for a scene drawn below
+/// the size it is shown at, **temporal upscaling** (TAAU): the history is kept at the shown size and
+/// each frame's jittered samples are put where they belong in it, so over a few frames the picture
+/// gathers the detail of the larger size instead of being one small frame stretched.
 ///
 /// The camera is jittered by a sub-pixel Halton offset each frame, so successive frames sample
 /// different points inside each pixel; the resolve pass finds each pixel's history through the
@@ -58,10 +63,16 @@ pub struct TaaState {
     /// be bound even when a shader reads none of them.
     pub empty_bg: wgpu::BindGroup,
 
-    /// The history buffers' width, in pixels.
+    /// The history buffers' width, in pixels: the size the view is shown at, which is the scene's
+    /// unless it [upscales](Self::upscales).
     pub width: u32,
     /// Their height.
     pub height: u32,
+    /// The size the scene is drawn at — the current frame the resolve reads.
+    input: (u32, u32),
+    /// How many frames the jitter takes to come round: more when each frame's samples are spread over
+    /// more output pixels ([`jitter_phases`]).
+    phases: u32,
     /// Whether TAA runs. Off, the camera is not jittered either.
     pub enabled: bool,
 }
@@ -78,6 +89,26 @@ impl TaaState {
         velocity_view: &wgpu::TextureView,
         width: u32,
         height: u32,
+    ) -> Self {
+        Self::upscaling(
+            device,
+            hdr_view,
+            position_view,
+            velocity_view,
+            (width, height),
+            (width, height),
+        )
+    }
+
+    /// [`new`](Self::new) for a scene drawn at `input` and shown at `output`: the history, and what
+    /// the resolve writes, at `output`. The same size twice is plain TAA.
+    pub fn upscaling(
+        device: &wgpu::Device,
+        hdr_view: &wgpu::TextureView,
+        position_view: &wgpu::TextureView,
+        velocity_view: &wgpu::TextureView,
+        input: (u32, u32),
+        (width, height): (u32, u32),
     ) -> Self {
         let params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("taa_params"),
@@ -138,8 +169,20 @@ impl TaaState {
             &linear_sampler,
             &nearest_sampler,
         );
-        let blit_bg_a = mk_blit_bg(device, &blit_bgl, &history_a_view, &nearest_sampler);
-        let blit_bg_b = mk_blit_bg(device, &blit_bgl, &history_b_view, &nearest_sampler);
+        let blit_bg_a = mk_blit_bg(
+            device,
+            &blit_bgl,
+            &history_a_view,
+            &linear_sampler,
+            &params_buffer,
+        );
+        let blit_bg_b = mk_blit_bg(
+            device,
+            &blit_bgl,
+            &history_b_view,
+            &linear_sampler,
+            &params_buffer,
+        );
 
         let resolve_pipeline = mk_resolve_pipeline(device, &resolve_bgl);
         let blit_pipeline = mk_blit_pipeline(device, &empty_bgl, &blit_bgl);
@@ -167,6 +210,8 @@ impl TaaState {
             empty_bg,
             width,
             height,
+            input,
+            phases: jitter_phases(input, (width, height)),
             enabled: true,
         }
     }
@@ -210,13 +255,15 @@ impl TaaState {
             device,
             &self.blit_bgl,
             &history_a_view,
-            &self.nearest_sampler,
+            &self.linear_sampler,
+            &self.params_buffer,
         );
         self.blit_bg_b = mk_blit_bg(
             device,
             &self.blit_bgl,
             &history_b_view,
-            &self.nearest_sampler,
+            &self.linear_sampler,
+            &self.params_buffer,
         );
 
         self.history_a = history_a;
@@ -225,6 +272,8 @@ impl TaaState {
         self.history_b_view = history_b_view;
         self.width = width;
         self.height = height;
+        self.input = (width, height);
+        self.phases = jitter_phases(self.input, (width, height));
         // Reset parity so stale history doesn't ghost after resize
         self.frame_parity = false;
         self.frame_index = 0;
@@ -233,8 +282,47 @@ impl TaaState {
     /// Halton sequence jitter: pixel offsets in [−0.5, 0.5] range.
     /// 8-frame repeating sequence using base-2 (x) and base-3 (y).
     pub fn get_jitter(frame: u32) -> [f32; 2] {
-        let i = (frame % 8) + 1;
+        Self::jitter_in(frame, 8)
+    }
+
+    /// The jitter of `frame` in a sequence of `phases` frames: [`get_jitter`](Self::get_jitter) for
+    /// any length.
+    pub fn jitter_in(frame: u32, phases: u32) -> [f32; 2] {
+        let i = (frame % phases.max(1)) + 1;
         [halton(i, 2) - 0.5, halton(i, 3) - 0.5]
+    }
+
+    /// This frame's jitter, in pixels of the scene's size: eight frames to a cycle, or more while it
+    /// [upscales](Self::upscales) ([`jitter_phases`]).
+    pub fn jitter(&self) -> [f32; 2] {
+        Self::jitter_in(self.frame_index, self.phases)
+    }
+
+    /// Whether the history is larger than the scene: a scene drawn below its shown size and put
+    /// together at it (temporal upscaling). The composite then reads the resolve's output
+    /// ([`output_view`](Self::output_view)) instead of the HDR target.
+    pub fn upscales(&self) -> bool {
+        self.input != (self.width, self.height)
+    }
+
+    /// The size the scene is drawn at: the current frame the resolve reads.
+    pub fn input_size(&self) -> (u32, u32) {
+        self.input
+    }
+
+    /// What the last resolve wrote, after [`advance_frame`](Self::advance_frame): the anti-aliased
+    /// frame at the history's size, which the composite reads while TAA [upscales](Self::upscales).
+    pub fn output_view(&self) -> &wgpu::TextureView {
+        if self.frame_parity {
+            &self.history_b_view
+        } else {
+            &self.history_a_view
+        }
+    }
+
+    /// A bilinear, clamped sampler: what reads [`output_view`](Self::output_view) at any size.
+    pub fn sampler(&self) -> &wgpu::Sampler {
+        &self.linear_sampler
     }
 
     /// Uploads this frame's jitter (NDC) and whether there is history to keep (`alpha` 1 = none).
@@ -243,6 +331,8 @@ impl TaaState {
             jitter,
             alpha,
             _pad: 0.0,
+            input: [self.input.0 as f32, self.input.1 as f32],
+            _pad2: [0.0; 2],
         };
         queue.write_buffer(&self.params_buffer, 0, bytemuck::bytes_of(&data));
     }
@@ -270,6 +360,16 @@ impl TaaState {
             &self.blit_bg_a // A was just written
         }
     }
+}
+
+/// How many frames the jitter takes to come round for a scene drawn at `input` and shown at `output`:
+/// eight at the same size, and eight times the output pixels each scene pixel covers when it is
+/// smaller (at most 32), so that every output pixel has a sample land near it within a cycle, as
+/// every pixel has at the same size.
+pub fn jitter_phases(input: (u32, u32), output: (u32, u32)) -> u32 {
+    let covers =
+        (output.0 as f32 * output.1 as f32) / (input.0.max(1) as f32 * input.1.max(1) as f32);
+    ((8.0 * covers.max(1.0)).round() as u32).clamp(8, 32)
 }
 
 // ── Halton sequence ───────────────────────────────────────────────────────────
@@ -371,14 +471,28 @@ fn mk_blit_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 ty: wgpu::BindingType::Texture {
                     multisampled: false,
                     view_dimension: wgpu::TextureViewDimension::D2,
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
                 },
                 count: None,
             },
+            // Bilinear: an upscaled output is read down to the scene's size.
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
                 visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            // The parameters: the scene's size, which the blit writes into.
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(
+                        std::mem::size_of::<TaaParamsGpu>() as u64
+                    ),
+                },
                 count: None,
             },
         ],
@@ -440,6 +554,7 @@ fn mk_blit_bg(
     layout: &wgpu::BindGroupLayout,
     taa_out: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
+    params_buf: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("taa_blit_bg"),
@@ -452,6 +567,10 @@ fn mk_blit_bg(
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: params_buf.as_entire_binding(),
             },
         ],
     })
@@ -585,6 +704,25 @@ mod tests {
                 "not periodic at frame {f}"
             );
         }
+    }
+
+    #[test]
+    fn an_upscaled_scene_jitters_over_more_frames() {
+        assert_eq!(jitter_phases((128, 128), (128, 128)), 8);
+        // Each scene pixel covers two output pixels: sixteen frames to a cycle.
+        assert_eq!(jitter_phases((100, 100), (100, 200)), 16);
+        // Half each way covers four; a quarter each way would be 128, held at 32.
+        assert_eq!(jitter_phases((64, 64), (128, 128)), 32);
+        assert_eq!(jitter_phases((32, 32), (128, 128)), 32);
+        // Never fewer than eight, whatever the sizes say.
+        assert_eq!(jitter_phases((200, 200), (100, 100)), 8);
+        // Every phase of the longer cycle is a jitter of its own, still inside the pixel.
+        let all: Vec<[f32; 2]> = (0..32).map(|f| TaaState::jitter_in(f, 32)).collect();
+        for (i, j) in all.iter().enumerate() {
+            assert!(j.iter().all(|c| (-0.5..0.5).contains(c)), "{j:?}");
+            assert!(all[..i].iter().all(|k| k != j), "phase {i} repeats {j:?}");
+        }
+        assert_eq!(TaaState::jitter_in(5, 8), TaaState::get_jitter(5));
     }
 
     #[test]
