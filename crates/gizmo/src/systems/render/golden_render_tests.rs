@@ -18711,6 +18711,132 @@ fn taa_clamps_the_frame_s_edge_like_the_rest_of_it() {
     });
 }
 
+#[cfg(not(gizmo_forward_only))] // The forward-only path has no TAA.
+/// **TAA keeps a panning scene sharp.** A strategy game's camera slides over the ground most of the
+/// time, so its history is read between pixels every frame: read bilinearly it is blurred a little
+/// each frame and the blur adds up, and the current frame un-jittered by a bilinear read is blurred
+/// half a pixel more. A floor tiled light and dark in 20 cm squares, seen from above at 55°, the
+/// camera sliding 0.37 of a pixel a frame: the frame's detail — its mean step between neighbours —
+/// under TAA against the same frame without it, sliding and still.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn taa_keeps_a_panning_scene_sharp() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    const W: usize = 128;
+    // The mean step between neighbours, across and down, in the red channel.
+    fn detail(f: &[u8]) -> f64 {
+        let at = |x: usize, y: usize| f64::from(f[(y * W + x) * 4]);
+        let mut sum = 0.0;
+        for y in 0..W - 1 {
+            for x in 0..W - 1 {
+                sum += (at(x + 1, y) - at(x, y)).abs() + (at(x, y + 1) - at(x, y)).abs();
+            }
+        }
+        sum / ((W - 1) * (W - 1)) as f64
+    }
+    // Detail under TAA and without it, the camera sliding `step` metres a frame.
+    async fn measure(step: f32) -> (f64, f64) {
+        let mut renderer = crate::test_gpu::headless_renderer(W as u32, W as u32).await;
+        assert!(renderer.taa.is_some());
+        renderer.ssgi = None;
+        renderer.ssao = None;
+        renderer.ssr = None;
+        renderer.volumetric = None;
+        renderer.fxaa = None;
+        renderer.smaa = None;
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO).with_rotation(
+                gizmo_math::Quat::from_rotation_y(0.5) * gizmo_math::Quat::from_rotation_x(-0.9),
+            ),
+            GlobalTransform::default(),
+            crate::renderer::components::DirectionalLight::new(
+                Vec3::ONE,
+                3.0,
+                crate::renderer::components::LightRole::Sun,
+            ),
+        ));
+        let mut tile = |at: Vec3, half: Vec3, colour: Vec4| {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(at).with_scale(half));
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, AssetManager::create_cube(&renderer.device));
+            world.add_component(e, Material::new(tex.clone()).with_pbr(colour, 0.8, 0.0));
+            world.add_component(e, MeshRenderer::new());
+        };
+        tile(
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(12.0, 0.05, 12.0),
+            Vec4::new(0.08, 0.07, 0.06, 1.0),
+        );
+        for i in -30..30 {
+            for j in -30..30 {
+                if (i + j) % 2 == 0 {
+                    tile(
+                        Vec3::new(i as f32 * 0.2 + 0.1, 0.005, j as f32 * 0.2 + 0.1),
+                        Vec3::new(0.1, 0.005, 0.1),
+                        Vec4::new(0.85, 0.8, 0.7, 1.0),
+                    );
+                }
+            }
+        }
+        let cam = world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 3.0, 2.1),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -0.96,
+            primary: true,
+            ..Default::default()
+        });
+        let mut frame = Vec::new();
+        for i in 0..48 {
+            if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(cam) {
+                t.position.x = i as f32 * step;
+            }
+            frame = render_world(&mut renderer, &mut world).await;
+        }
+        renderer.taa = None;
+        let truth = render_world(&mut renderer, &mut world).await;
+        (detail(&frame), detail(&truth))
+    }
+    pollster::block_on(async {
+        // About 0.37 of a pixel a frame at the middle of the frame.
+        let (sliding, sliding_truth) = measure(0.0131).await;
+        let (still, still_truth) = measure(0.0).await;
+        let (sliding_kept, still_kept) = (sliding / sliding_truth, still / still_truth);
+        eprintln!(
+            "TAA's detail against none: sliding {sliding:.2} / {sliding_truth:.2} = {sliding_kept:.3}, \
+             still {still:.2} / {still_truth:.2} = {still_kept:.3}"
+        );
+        assert!(
+            sliding_truth > 10.0,
+            "the floor has detail to keep: {sliding_truth:.2}"
+        );
+        // 0.674 sliding and 0.819 still with the bilinear reads (2026-12-13); 0.761 and 0.809 with the
+        // current frame rebuilt from its jittered samples and the history read through Catmull-Rom.
+        // Still, TAA keeps less than all of it by design: the stair-steps it smooths are "detail" here.
+        assert!(
+            sliding_kept > 0.72,
+            "a panning scene goes soft under TAA: {sliding_kept:.3} of its detail kept"
+        );
+        assert!(
+            sliding_kept > still_kept - 0.08,
+            "sliding, TAA loses more than still: {sliding_kept:.3} against {still_kept:.3}"
+        );
+    });
+}
+
 #[cfg(not(gizmo_forward_only))] // The forward-only path has no depth of field.
 /// **A lens: the f-number sets how far things leave focus, the focus sets what is sharp.** Three cubes
 /// at 4, 8 and 16 m, focused on the middle one. Half-toned pixels around each, which is how wide its

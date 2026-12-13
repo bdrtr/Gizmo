@@ -790,6 +790,24 @@ and lighting run per sample (or edge-detected and run per sample there) — at �
 G-buffer memory — to fix the one thing TAA + FXAA already measurably fix: the hardest step falls
 191 → 126 with both on. What TAA costs is softness, and that is what was missing.
 
+**TAA keeps a moving picture sharp (2026-12-13).** A strategy game's camera slides over the ground
+most of the time, and the resolve was soft exactly then: it un-jittered the current frame by a
+bilinear read at `uv + jitter` — half a pixel's blend every frame — and read the history bilinearly
+between pixels every frame, a blur that added up while the camera moved. Now each pixel of the current
+frame is rebuilt from its 3×3 neighbours, each weighed by how far the place its jittered sample holds
+is from the pixel's centre (a Gaussian near Blackman-Harris, `exp(−2.29 d²)`, Karis 2014); the history
+is read through a five-tap Catmull-Rom; and it is clipped toward the centre of the neighbourhood's
+spread about its mean (variance clipping, γ 1.25, within its least and most) instead of clamped
+channel by channel. Measured in `taa_keeps_a_panning_scene_sharp` (a floor tiled in 20 cm squares,
+the camera sliding 0.37 px a frame; detail = mean neighbour step, against the same frame without
+TAA): sliding **0.674 → 0.761**, still 0.819 → 0.809 — the old resolve fails the new test's 0.72.
+In `anti_aliasing` (frame 240, still camera, 948 × 492, HUD panel left out): mean |grad| 5.62 → 5.53,
+hardest step **137 → 131** (175 without TAA). A narrower kernel (`exp(−3.2 d²)`) kept 0.781 sliding
+but gave the hardest step back (138) and shimmered a little more on a still scene (12 pixels a frame
+of 315 edge pixels against 10), so the standard width stays. Every TAA golden test holds: the moving
+cube's trail 52 → 49 pixels, a still scene's shimmer 9 → 10 of 315, the small lights, the frame's
+edge.
+
 **CAS — contrast-adaptive sharpening — is now the last post pass** (`gizmo-renderer::cas`,
 `renderer.cas`, off by default, `set_sharpness(0..=1)`). Composite → FXAA → CAS → output, so it
 sharpens the final image, writes a split-screen view's rectangle, and the HUD is drawn after it.

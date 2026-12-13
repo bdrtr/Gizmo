@@ -64,6 +64,21 @@
 //! nokta seçmek. Detay isteyen sahne (doku, yazı, uzak geometri) için TAA + CAS, en temiz kenar
 //! için FXAA + TAA.
 //!
+//! ### TAA'nın çözümlemesi yenilendi (2026-12-13)
+//!
+//! Bu karenin her pikseli titreşimli komşularından yeniden kuruluyor, geçmiş Catmull-Rom ile
+//! okunuyor, kırpma da renk dağılımına göre (ayrıntı: `docs/CAPABILITY_GAPS.md`). Aynı ölçüt, kare
+//! 240, pencere 948×492 — yine yalnız kendi aralarında karşılaştırın:
+//!
+//! | kip | kenar pikseli | ortalama \|grad\| | maks basamak |
+//! |-----|---------------|-------------------|--------------|
+//! | kapalı | %13,48 | 6,28 | 175 |
+//! | TAA, eski çözümleme | %14,10 | 5,62 | 137 |
+//! | **TAA, yeni** | %14,22 | 5,53 | **131** |
+//!
+//! Asıl kazanç kamera kayarken: `taa_keeps_a_panning_scene_sharp`'ta TAA'nın koruduğu ayrıntı
+//! 0,674'ten 0,761'e çıktı.
+//!
 //! ## TAA'nın bir şartı var
 //!
 //! TAA geçmiş kareyi karıştırıyor, yani **duran bir sahnede** yakınsıyor; kamera her kare
