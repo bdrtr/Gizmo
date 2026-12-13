@@ -19069,12 +19069,14 @@ fn taau_keeps_what_is_drawn_over_the_scene() {
 }
 
 #[cfg(not(gizmo_forward_only))] // The forward-only path has no G-buffer to move a frame by.
-/// **A generated frame is the scene half a frame on.** The floor of 20 cm squares under a camera
-/// panning 10 cm a frame, and a red cube crossing it 10 cm a frame the other way: after the 24th drawn
-/// frame, the frame generated from it (`Renderer::generate_frame`) against the scene drawn half a frame
-/// later — how far its pixels are from it — and the 24th frame itself shown again, which is what a
-/// display showed in the gap without frame generation. With frame generation off, nothing is kept and
-/// nothing generated.
+/// **A generated frame is the scene half a frame on — or half a frame back.** The floor of 20 cm
+/// squares under a camera panning 10 cm a frame, and a red cube crossing it 10 cm a frame the other
+/// way, 24 frames. Ahead: the frame generated after the 24th (`Renderer::generate_frame`) against
+/// the scene drawn half a frame later — how far its pixels are from it — and against the 24th frame
+/// itself shown again, which is what a display showed in the gap without frame generation. Between:
+/// the frame shown in the 24th's place against the scene half-way from the 23rd, and against the
+/// 23rd; the frame after it is the 24th as it was drawn. With frame generation off, nothing is kept
+/// and nothing generated.
 #[test]
 #[ignore = "needs a GPU adapter"]
 fn a_generated_frame_is_the_scene_half_a_frame_on() {
@@ -19150,8 +19152,15 @@ fn a_generated_frame_is_the_scene_half_a_frame_on() {
             .sum();
         sum / f64::from(W * W * 3)
     }
-    // (the 24th frame, the frame generated after it, the scene half a frame on)
-    async fn run(generation: bool) -> (Vec<u8>, Option<Vec<u8>>, Vec<u8>) {
+    use crate::renderer::frame_generation::Mode;
+    // What was shown for the 23rd and the 24th frame, the frame generated after the 24th, and the
+    // scene drawn at 22.5 and at 23.5 (the frame index from 0).
+    struct Run {
+        shown: [Vec<u8>; 2],
+        made: Option<Vec<u8>>,
+        truth: [Vec<u8>; 2],
+    }
+    async fn run(generation: Option<Mode>) -> Run {
         let mut renderer = crate::test_gpu::headless_renderer(W, W).await;
         renderer.taa = None;
         renderer.ssgi = None;
@@ -19222,22 +19231,42 @@ fn a_generated_frame_is_the_scene_half_a_frame_on() {
                 c.position = Vec3::new(3.4 - 0.1 * t, 0.25, 0.0);
             }
         };
-        let mut last = Vec::new();
+        let mut shown = [Vec::new(), Vec::new()];
         for i in 0..24 {
             place(&mut world, i as f32);
-            last = render_world(&mut renderer, &mut world).await;
+            let frame = render_world(&mut renderer, &mut world).await;
+            if i >= 22 {
+                shown[i - 22] = frame;
+            }
         }
         let made = generated(&mut renderer).await;
         let again = generated(&mut renderer).await;
         assert!(again.is_none(), "a kept frame is generated from once");
-        place(&mut world, 23.5);
-        let truth = render_world(&mut renderer, &mut world).await;
-        (last, made, truth)
+        let mut truth = [Vec::new(), Vec::new()];
+        for (k, t) in [22.5, 23.5].into_iter().enumerate() {
+            place(&mut world, t);
+            truth[k] = render_world(&mut renderer, &mut world).await;
+        }
+        Run { shown, made, truth }
     }
     pollster::block_on(async {
-        let (last, made, truth) = run(true).await;
-        let made = made.expect("with frame generation on, a drawn frame is followed by one");
-        let (shown_again, moved_on) = (apart(&last, &truth), apart(&made, &truth));
+        let drawn = run(None).await;
+        assert!(
+            drawn.made.is_none(),
+            "frame generation off generates nothing"
+        );
+        let [before, last] = &drawn.shown;
+        let [half_back, half_on] = &drawn.truth;
+
+        let ahead = run(Some(Mode::Ahead)).await;
+        assert!(
+            apart(&ahead.shown[1], last) < 0.01,
+            "ahead, the drawn frame is shown as drawn"
+        );
+        let made = ahead
+            .made
+            .expect("with frame generation on, a drawn frame is followed by one");
+        let (shown_again, moved_on) = (apart(last, half_on), apart(&made, half_on));
         eprintln!(
             "half a frame on: the last frame shown again is {shown_again:.2} from it, \
              the generated one {moved_on:.2}"
@@ -19246,7 +19275,8 @@ fn a_generated_frame_is_the_scene_half_a_frame_on() {
             shown_again > 4.0,
             "the scene moves enough to tell: {shown_again:.2}"
         );
-        // Measured 2026-12-13: 29.8 shown again, 6.85 generated. At a tenth of the motion (0.3 px in
+        // Measured 2026-12-13: 29.8 shown again, 6.85 generated; between, 30.0 for the frame before
+        // and 5.81 for the one put between. At a tenth of the motion (0.3 px in
         // half a frame) the two were even, 8.0 and 8.2: the bilinear read the move costs a floor of
         // pixel-wide squares outweighed a move that small.
         assert!(
@@ -19254,8 +19284,29 @@ fn a_generated_frame_is_the_scene_half_a_frame_on() {
             "the generated frame is no nearer the scene half a frame on than the last one: \
              {moved_on:.2} against {shown_again:.2}"
         );
-        let (_, none, _) = run(false).await;
-        assert!(none.is_none(), "frame generation off generates nothing");
+
+        let between = run(Some(Mode::Between)).await;
+        let (held, put_between) = (
+            apart(before, half_back),
+            apart(&between.shown[1], half_back),
+        );
+        eprintln!(
+            "half-way from the 23rd frame: the 23rd is {held:.2} from it, \
+             the frame put between {put_between:.2}"
+        );
+        assert!(
+            put_between < held * 0.4,
+            "the frame put between is no nearer the scene half-way than the frame before: \
+             {put_between:.2} against {held:.2}"
+        );
+        let after = between
+            .made
+            .expect("between, the drawn frame is shown after the one put before it");
+        assert!(
+            apart(&after, last) < 0.01,
+            "between, the frame after is the drawn one: {:.3} from it",
+            apart(&after, last)
+        );
     });
 }
 

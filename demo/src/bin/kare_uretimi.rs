@@ -1,9 +1,15 @@
 //! # Kare üretimi
 //!
-//! GPU'nun çizmediği bir kare: çizilen her karenin ardından, o kare içindeki hareketin yarısı kadar
-//! ileri kaydırılmış bir kopyası gösteriliyor, arayüz üstüne keskin çiziliyor
-//! (`Renderer::set_frame_generation`, ayrıntı `gizmo_renderer::frame_generation`). Dikey eşitlemeli
-//! (vsync) bir ekranda saniyede 30 kare çizebilen oyun 60 kare gösteriyor.
+//! GPU'nun çizmediği bir kare: çizilen her kare için iki kare gösteriliyor, arayüz ikisinin de
+//! üstüne keskin çiziliyor (`Renderer::set_frame_generation`, ayrıntı
+//! `gizmo_renderer::frame_generation`). Dikey eşitlemeli (vsync) bir ekranda saniyede 30 kare
+//! çizebilen oyun 60 kare gösteriyor. İki yol:
+//!
+//! * **İleri** (`Mode::Ahead`): çizilen kare hemen, ardından o karedeki hareketin yarısı kadar ileri
+//!   kaydırılmış kopyası. Gecikme eklemiyor.
+//! * **Ara** (`Mode::Between`): önce bir önceki kareyle çizilen karenin arası, sonra çizilen kare.
+//!   Hareket eden şeyin arkasında açılan yeri o yeri gösteren kareden alıyor, daha doğru; ama her
+//!   kare ekrana bir yenileme geç çıkıyor.
 //!
 //! Sahne kamerası kendi kendine ileri geri kayıyor, üstünden kırmızı bir küp karşı yöne geçiyor:
 //! üretilen karenin ikisini de doğru yere götürüp götürmediği görülsün diye.
@@ -12,13 +18,17 @@
 //!
 //! `a_generated_frame_is_the_scene_half_a_frame_on` (2026-12-13): kamera karede 10 cm kayarken,
 //! küp karşı yöne giderken, yarım kare sonraki gerçek sahneye uzaklık — son kareyi yeniden göstermek
-//! 29,8, üretilen kare **6,85**. Hareket çok küçükken (yarım karede 0,3 piksel) ikisi başa baş: kayan
-//! resmin çift doğrusal okuması piksel genişliğindeki deseni biraz yumuşatıyor.
+//! 29,8, üretilen kare **6,85**. Ara kare: önceki ile çizilen karenin tam ortasındaki gerçek sahneye
+//! uzaklık, önceki kare 30,0, ara kare **5,81**; ardından gösterilen kare çizilenin aynısı. Hareket
+//! çok küçükken (yarım karede 0,3 piksel) ileri kare ile son kare başa baş: kayan resmin çift doğrusal
+//! okuması piksel genişliğindeki deseni biraz yumuşatıyor.
 //!
 //! ## Bilinen sınırlar
 //!
-//! * Ara değil **ileri** kare: gecikme eklemiyor, ama son karenin bilemeyeceğini (dönen bir şey, hareket
-//!   eden bir şeyin arkası) yarım kare boyunca yanlış gösteriyor — küpün arkasında ince bir iz.
+//! * İleri kare son karenin bilemeyeceğini (dönen bir şey, hareket eden bir şeyin arkası) yarım kare
+//!   boyunca yanlış gösteriyor — küpün kenarında ince bir iz. Ara kare bunu düzeltiyor, gecikme
+//!   pahasına.
+//! * Gölge, yansıma ve parçacıklar G-buffer'ın hareketiyle kaymıyor: üretilen karede yüzeyle gidiyor.
 //! * Ekran dikey eşitlemeyle sunmuyorsa üretilen kare hemen ardından gelir ve görülmez: o zaman hiç
 //!   üretilmiyor (oyun `FrameLimit::vsync`'i kapatırsa kare üretimi de durur).
 //! * Dikey eşitlemede çizilen kareler en fazla ekranın yarı hızında geliyor: tam hızda çizebilen bir oyun
@@ -26,17 +36,19 @@
 //! * Tarayıcı ve telefon yolu (G-buffer yok) üretmiyor; bölünmüş ekran da.
 //!
 //! ## Kontroller
-//!   * **G** kare üretimi aç / kapa (başlangıçta açık; `GIZMO_FG=0` kapalı başlatır)
+//!   * **G** kare üretimi: kapalı → ileri → ara (başlangıçta ileri; `GIZMO_FG=0` kapalı, `ara` ara
+//!     başlatır)
 //!   * **Boşluk** kamerayı durdur / sürdür
 
 use gizmo::core::input::Input;
 use gizmo::prelude::*;
+use gizmo::renderer::frame_generation::Mode;
 use gizmo::simple::{SimpleAppExt, SimpleSceneState};
 
 /// Kare üretimi açık mı, kamera kayıyor mu, ve çizilen kareleri sayan saat.
 #[derive(Clone)]
 struct Demo {
-    generation: bool,
+    generation: Option<Mode>,
     moving: bool,
     clock: f32,
     /// Son saniyede çizilen kare sayısı ve sayılmakta olan saniye.
@@ -104,7 +116,11 @@ fn main() {
             });
             scene.spawn_camera(state, Vec3::new(0.0, 3.0, 4.0), Vec3::new(0.0, 0.5, -10.0));
             scene.world.insert_resource(Demo {
-                generation: std::env::var("GIZMO_FG").as_deref() != Ok("0"),
+                generation: match std::env::var("GIZMO_FG").as_deref() {
+                    Ok("0") => None,
+                    Ok("ara") => Some(Mode::Between),
+                    _ => Some(Mode::Ahead),
+                },
                 moving: true,
                 clock: 0.0,
                 drawn_per_second: 0,
@@ -133,16 +149,20 @@ fn main() {
                         ui.heading("Kare üretimi");
                         ui.label(format!(
                             "{} · çizilen {} kare/s{}",
-                            if demo.generation { "açık" } else { "kapalı" },
+                            match demo.generation {
+                                None => "kapalı",
+                                Some(Mode::Ahead) => "ileri",
+                                Some(Mode::Between) => "ara",
+                            },
                             demo.drawn_per_second,
-                            if demo.generation {
+                            if demo.generation.is_some() {
                                 format!(", gösterilen ~{}", demo.drawn_per_second * 2)
                             } else {
                                 String::new()
                             }
                         ));
                         ui.separator();
-                        ui.label("G aç / kapa · Boşluk kamerayı durdur");
+                        ui.label("G kapalı / ileri / ara · Boşluk kamerayı durdur");
                     });
                 });
         })
@@ -158,7 +178,11 @@ fn update(world: &mut World, state: &mut SimpleSceneState, dt: f32, input: &Inpu
             return;
         };
         if input.is_key_just_pressed(KeyCode::KeyG as u32) {
-            demo.generation = !demo.generation;
+            demo.generation = match demo.generation {
+                None => Some(Mode::Ahead),
+                Some(Mode::Ahead) => Some(Mode::Between),
+                Some(Mode::Between) => None,
+            };
         }
         if input.is_key_just_pressed(KeyCode::Space as u32) {
             demo.moving = !demo.moving;

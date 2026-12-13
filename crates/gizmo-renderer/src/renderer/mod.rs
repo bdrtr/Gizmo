@@ -1578,26 +1578,31 @@ impl Renderer {
         }
     }
 
-    /// Turns **frame generation** on or off: after each drawn frame, a second one is presented, the
-    /// first moved on by half of what moved in it, with the interface drawn over it sharp — so a game
-    /// that draws 30 frames a second on a display that refreshes 60 times shows 60. See
+    /// Turns **frame generation** on, in one of its two ways, or off (`None`): two frames presented
+    /// for each one drawn, the interface drawn over both sharp — so a game that draws 30 frames a
+    /// second on a display that refreshes 60 times shows 60. [`Mode::Ahead`] shows the drawn frame,
+    /// then it moved on by half of what moved in it (no wait added); [`Mode::Between`] shows the frame
+    /// between the one before and the drawn one, then the drawn one (truer, a refresh later). See
     /// [`crate::frame_generation`] for how, and for what it needs: the deferred path, one view filling
     /// the frame, a surface the frame can be copied from and a present that waits for the display.
     ///
-    /// The app presents the generated frame ([`generate_frame`](Self::generate_frame)); the renderer
-    /// only keeps what it is made from. Under vsync the drawn frames then come at most at half the
-    /// display's rate: a game that could draw at the full rate gains nothing and doubles its wait, so
-    /// it is for a game that cannot.
-    pub fn set_frame_generation(&mut self, on: bool) {
-        match (on, self.frame_generation.is_some()) {
-            (true, false) => {
+    /// The app presents the second frame ([`generate_frame`](Self::generate_frame)). Under vsync the
+    /// drawn frames then come at most at half the display's rate: a game that could draw at the full
+    /// rate gains nothing and doubles its wait, so it is for a game that cannot.
+    ///
+    /// [`Mode::Ahead`]: crate::frame_generation::Mode::Ahead
+    /// [`Mode::Between`]: crate::frame_generation::Mode::Between
+    pub fn set_frame_generation(&mut self, mode: Option<crate::frame_generation::Mode>) {
+        match (mode, self.frame_generation.as_mut()) {
+            (Some(mode), Some(generation)) => generation.set_mode(mode),
+            (Some(mode), None) => {
                 self.frame_generation = Some(crate::frame_generation::FrameGeneration::new(
                     &self.device,
                     self.config.format,
+                    mode,
                 ));
             }
-            (false, true) => self.frame_generation = None,
-            _ => {}
+            (None, _) => self.frame_generation = None,
         }
     }
 
@@ -1611,10 +1616,11 @@ impl Renderer {
         ) && self.frame_generation.as_ref().is_some_and(|f| f.is_ready())
     }
 
-    /// Records the generated frame into `target` — the last drawn frame moved on by half a frame
-    /// ([`crate::frame_generation::AHEAD`]) — and the interface over it; then forgets what was kept,
-    /// so it is generated once. Returns whether it drew: nothing was kept, or `target` is not the
-    /// kept frame's size (the window was resized between them), and the app presents nothing more.
+    /// Records the second frame into `target` — ahead, the last drawn frame moved on by half a frame
+    /// ([`crate::frame_generation::AHEAD`]); between, the drawn frame itself, which the in-between
+    /// one was shown in place of — and the interface over it; then forgets what was kept, so it is
+    /// made once. Returns whether it drew: nothing was kept, or `target` is not the kept frame's size
+    /// (the window was resized between them), and the app presents nothing more.
     pub fn generate_frame(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1623,13 +1629,11 @@ impl Renderer {
         let Some(generation) = self.frame_generation.as_mut() else {
             return false;
         };
-        let drew = generation.record(
-            &self.device,
-            &self.queue,
-            encoder,
-            target,
-            crate::frame_generation::AHEAD,
-        );
+        let ahead = match generation.mode() {
+            crate::frame_generation::Mode::Ahead => crate::frame_generation::AHEAD,
+            crate::frame_generation::Mode::Between => 0.0,
+        };
+        let drew = generation.record(&self.device, &self.queue, encoder, target, ahead);
         generation.forget();
         if drew {
             crate::overlay::record(self, encoder, target);
@@ -2030,7 +2034,8 @@ impl Renderer {
             crate::cas::run_cas_pass(cas, encoder, output_view, region);
         }
         // The finished picture, before the interface, kept for the frame generated after it — only a
-        // view filling its output: each of a split screen's would overwrite the last.
+        // view filling its output: each of a split screen's would overwrite the last. Between, the
+        // output then shows the frame between the one before and this one; this one comes after.
         if let Some(generation) = self.frame_generation.as_mut() {
             let size = output_view.texture().size();
             let fills = region.is_none_or(|[x, y, w, h]| {
@@ -2038,15 +2043,19 @@ impl Renderer {
             });
             match self.deferred.as_ref().filter(|_| fills) {
                 Some(def) => {
-                    generation.keep(
+                    let kept = generation.keep(
                         &self.device,
+                        &self.queue,
                         encoder,
                         output_view,
                         &def.velocity_view,
                         &self.depth_texture_view,
                     );
+                    if kept && generation.mode() == crate::frame_generation::Mode::Between {
+                        generation.record_between(&self.device, &self.queue, encoder, output_view);
+                    }
                 }
-                None => generation.forget(),
+                None => generation.lose(),
             }
         }
         // After the whole post chain, FXAA included: a HUD is pixels, not radiance, and an edge

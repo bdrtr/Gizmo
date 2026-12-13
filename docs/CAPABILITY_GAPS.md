@@ -850,10 +850,23 @@ that cannot reach it, not one that can. Measured in `a_generated_frame_is_the_sc
 128): distance from the scene drawn half a frame on, the last frame shown again **29.8**, the
 generated frame **6.85**; at a tenth of that motion the two were even (8.0, 8.2), the bilinear read
 softening a pixel-wide pattern as much as the move gains. In `kare_uretimi` on a 144 Hz display:
-73 frames drawn a second, ~146 shown; 144 drawn with it off. Still absent: interpolation between two
-drawn frames (smoother, a frame later), a learned or optical-flow motion for what the G-buffer does
-not move (shadows, reflections, particles keep the place they had), and generation on the forward
-path.
+73 frames drawn a second, ~146 shown; 144 drawn with it off.
+
+**Frame generation between two frames (2026-12-13).** `set_frame_generation(Some(Mode::Between))`:
+the frame between the one before and the drawn one is shown in the drawn one's place, and the drawn
+one after it — a refresh later than ahead, and truer. Each drawn frame keeps its motion and depth in
+textures of its own (`fs_pack`: the G-buffer's are written over by the next draw), two frames deep.
+A pixel of the frame between has two places that may hold it: in the drawn frame, the point whose
+motion brought it through here; in the frame before, the point its own motion, carried on, takes
+through here. Each is kept only if it does lead here (within a pixel and a half); of two, the nearer
+is in front, and two at one depth are blended — so what a moving thing uncovers comes from the frame
+that shows it. Measured in `a_generated_frame_is_the_scene_half_a_frame_on`: the scene half-way from
+the 23rd frame to the 24th is 30.0 from the 23rd, **5.81** from the frame put between (ahead, 6.85
+from the scene half a frame on); the frame shown after it is the drawn one, unchanged. In
+`kare_uretimi` (`GIZMO_FG=ara`, G cycles off / ahead / between): 31 drawn a second, ~62 shown on that
+run's display. A one- or two-pixel notch shows where a near post passes in front of a far one. Still
+absent: a learned or optical-flow motion for what the G-buffer does not move (shadows, reflections,
+particles go with the surface under them), and generation on the forward path.
 
 **CAS — contrast-adaptive sharpening — is now the last post pass** (`gizmo-renderer::cas`,
 `renderer.cas`, off by default, `set_sharpness(0..=1)`). Composite → FXAA → CAS → output, so it
