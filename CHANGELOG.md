@@ -48,6 +48,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Impostors hidden behind others are passed over on Metal and DirectX 12 too, before their fragments are
+  worked out, as on Vulkan: naga and wgpu-hal are patched (`vendor/`) to write the early depth test the
+  impostors' fragment shaders allow for Metal (`[[depth(greater)]]`) and DirectX (`SV_DepthGreaterEqual`),
+  and to say those devices have `SHADER_EARLY_DEPTH_TEST`. A crate published from here does not carry the
+  patches; an application that wants it patches naga and wgpu-hal as the root `Cargo.toml` does.
+
 ## [0.14.0] — 2026-12-13
 
 Three days since `0.13.0`, most of them on drawing very many copies of a few shapes, as a molecule

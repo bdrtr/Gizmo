@@ -59,6 +59,9 @@ proptest = { git = "https://github.com/bdrtr/proptest", rev = "90b10263a00cba324
 # and destroyed a framebuffer for every render pass of every frame, 30 % of a phone's draw thread. See
 # `vendor/README.md`; Aevum's `Cargo.toml` points here too.
 wgpu-hal = { path = "vendor/wgpu-hal" }
+# naga 30.0.2 that writes an early depth test for Metal and DirectX 12 too, as wgpu-hal above says they
+# can: a ball's fragments hidden behind others are passed over there as on Vulkan. See `vendor/README.md`.
+naga = { path = "vendor/naga" }
 
 # Dev derleme profili. Demo binary'leri wgpu/egui'nin TAMAMINI statik linkliyor ve
 # tam DWARF debug bilgisi her ~500MB binary'nin ~yarısıydı; ~40 demo × her yeniden-derlemenin

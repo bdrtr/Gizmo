@@ -458,6 +458,8 @@ impl super::Adapter {
 
         // these should always be available on d3d12
         let mut features = wgt::Features::empty()
+            // Gizmo's naga writes `[earlydepthstencil]` and `SV_DepthGreaterEqual`, shader model 5.0.
+            | wgt::Features::SHADER_EARLY_DEPTH_TEST
             | wgt::Features::DEPTH_CLIP_CONTROL
             | wgt::Features::DEPTH32FLOAT_STENCIL8
             | wgt::Features::INDIRECT_FIRST_INSTANCE

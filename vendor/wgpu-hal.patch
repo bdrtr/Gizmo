@@ -1,6 +1,32 @@
+diff --color -ru a/wgpu-hal/src/dx12/adapter.rs b/wgpu-hal/src/dx12/adapter.rs
+--- a/wgpu-hal/src/dx12/adapter.rs	2026-12-13 19:38:28.712123282 +0300
++++ b/wgpu-hal/src/dx12/adapter.rs	2026-12-13 19:38:36.500594373 +0300
+@@ -458,6 +458,8 @@
+ 
+         // these should always be available on d3d12
+         let mut features = wgt::Features::empty()
++            // Gizmo's naga writes `[earlydepthstencil]` and `SV_DepthGreaterEqual`, shader model 5.0.
++            | wgt::Features::SHADER_EARLY_DEPTH_TEST
+             | wgt::Features::DEPTH_CLIP_CONTROL
+             | wgt::Features::DEPTH32FLOAT_STENCIL8
+             | wgt::Features::INDIRECT_FIRST_INSTANCE
+diff --color -ru a/wgpu-hal/src/metal/adapter.rs b/wgpu-hal/src/metal/adapter.rs
+--- a/wgpu-hal/src/metal/adapter.rs	2026-12-13 19:38:28.719210521 +0300
++++ b/wgpu-hal/src/metal/adapter.rs	2026-12-13 19:38:36.501822268 +0300
+@@ -1195,7 +1195,9 @@
+             | F::DEPTH32FLOAT_STENCIL8
+             | F::BGRA8UNORM_STORAGE
+             | F::PASSTHROUGH_SHADERS
+-            | F::EXTERNAL_TEXTURE;
++            | F::EXTERNAL_TEXTURE
++            // Gizmo's naga writes `[[early_fragment_tests]]` and `[[depth(greater)]]`.
++            | F::SHADER_EARLY_DEPTH_TEST;
+ 
+         features.set(F::FLOAT32_FILTERABLE, self.supports_float_filtering);
+         features.set(F::FLOAT32_BLENDABLE, true);
 diff --color -ru a/wgpu-hal/src/vulkan/adapter.rs b/wgpu-hal/src/vulkan/adapter.rs
---- a/wgpu-hal/src/vulkan/adapter.rs	2006-07-24 04:21:28.000000000 +0300
-+++ b/wgpu-hal/src/vulkan/adapter.rs	2026-11-30 03:11:01.506006093 +0300
+--- a/wgpu-hal/src/vulkan/adapter.rs	2026-12-13 19:38:28.721492756 +0300
++++ b/wgpu-hal/src/vulkan/adapter.rs	2026-12-13 19:38:36.502211127 +0300
 @@ -2927,6 +2927,7 @@
              features,
              workarounds: self.workarounds,
@@ -10,8 +36,8 @@ diff --color -ru a/wgpu-hal/src/vulkan/adapter.rs b/wgpu-hal/src/vulkan/adapter.
                  self.private_caps.maximum_samplers,
              )),
 diff --color -ru a/wgpu-hal/src/vulkan/command.rs b/wgpu-hal/src/vulkan/command.rs
---- a/wgpu-hal/src/vulkan/command.rs	2006-07-24 04:21:28.000000000 +0300
-+++ b/wgpu-hal/src/vulkan/command.rs	2026-11-30 03:11:01.509151419 +0300
+--- a/wgpu-hal/src/vulkan/command.rs	2026-12-13 19:38:28.722237761 +0300
++++ b/wgpu-hal/src/vulkan/command.rs	2026-12-13 19:38:36.502322301 +0300
 @@ -56,7 +56,9 @@
          &mut self,
          key: super::FramebufferKey,
@@ -36,8 +62,8 @@ diff --color -ru a/wgpu-hal/src/vulkan/command.rs b/wgpu-hal/src/vulkan/command.
              self.device
                  .raw
 diff --color -ru a/wgpu-hal/src/vulkan/device.rs b/wgpu-hal/src/vulkan/device.rs
---- a/wgpu-hal/src/vulkan/device.rs	2006-07-24 04:21:28.000000000 +0300
-+++ b/wgpu-hal/src/vulkan/device.rs	2026-11-30 03:11:01.508044889 +0300
+--- a/wgpu-hal/src/vulkan/device.rs	2026-12-13 19:38:28.723000320 +0300
++++ b/wgpu-hal/src/vulkan/device.rs	2026-12-13 19:38:36.502437313 +0300
 @@ -1302,6 +1302,14 @@
          })
      }
@@ -62,8 +88,8 @@ diff --color -ru a/wgpu-hal/src/vulkan/device.rs b/wgpu-hal/src/vulkan/device.rs
              counters: Arc::clone(&self.counters),
              current_pipeline_is_multiview: false,
 diff --color -ru a/wgpu-hal/src/vulkan/mod.rs b/wgpu-hal/src/vulkan/mod.rs
---- a/wgpu-hal/src/vulkan/mod.rs	2006-07-24 04:21:28.000000000 +0300
-+++ b/wgpu-hal/src/vulkan/mod.rs	2026-11-30 03:11:37.245911332 +0300
+--- a/wgpu-hal/src/vulkan/mod.rs	2026-12-13 19:38:28.723701801 +0300
++++ b/wgpu-hal/src/vulkan/mod.rs	2026-12-13 19:38:36.502562884 +0300
 @@ -518,6 +518,14 @@
      workarounds: Workarounds,
      features: wgt::Features,

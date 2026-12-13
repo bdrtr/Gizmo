@@ -67,6 +67,8 @@ meshopt = "0.6.2"
 
 [dev-dependencies]
 pollster = "1.0"
+# The modules wgpu would write for Metal and DirectX 12, to see what they tell those GPUs.
+naga = { version = "30", features = ["msl-out", "hlsl-out"] }
 # Tests that build a `Mesh` (wgpu buffers) with no GPU, on the noop backend — they run in CI.
 wgpu = { version = "30", default-features = false, features = ["noop", "wgsl"] }
 criterion = "0.8.2"

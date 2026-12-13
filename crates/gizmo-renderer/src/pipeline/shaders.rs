@@ -431,7 +431,8 @@ pub fn load_shader_composed(
 /// [`load_shader_composed`], and an early depth test allowed in the fragment shaders named `fragments`,
 /// which write their depth but none nearer than their primitive's (`@early_depth_test(greater_equal)`):
 /// the GPU may drop such a fragment behind what is drawn already before running it, as it does one that
-/// writes no depth. Where the device cannot (`SHADER_EARLY_DEPTH_TEST`: Vulkan and GLES), it is
+/// writes no depth. Where the device cannot (`SHADER_EARLY_DEPTH_TEST`: Vulkan and GLES, and Metal and
+/// DirectX 12 with the naga and wgpu-hal of `vendor/`), it is
 /// [`load_shader_composed`]'s module. Composition goes through naga's WGSL writer, which has no words for
 /// the test, so the module is handed to wgpu as naga's IR, parsed from the composed WGSL as wgpu would
 /// have parsed it.
@@ -669,6 +670,46 @@ mod tests {
         let mut validator =
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), without);
         assert!(validator.validate(&module).is_err());
+    }
+
+    /// Written for Metal and for DirectX 12, as wgpu writes it for them, the module tells the GPU that
+    /// the impostors' depth is never nearer than their quad's, and so the test may come first: Metal by
+    /// `[[depth(greater)]]` on each of the two shaders' depth, DirectX by `SV_DepthGreaterEqual` on the
+    /// output both return. Where naga had no words for it, both said `depth(any)` and `SV_Depth`.
+    #[cfg(not(gizmo_forward_only))]
+    #[test]
+    fn metal_and_directx_are_told_the_impostors_depth_is_never_nearer() {
+        let gbuffer = include_str!("../shaders/gbuffer.wgsl");
+        let fragments = crate::deferred::IMPOSTOR_FRAGMENTS;
+        let module = early_depth_module(gbuffer, "gbuffer.wgsl", &fragments);
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("a valid module");
+
+        let options = naga::back::msl::Options {
+            lang_version: (2, 4),
+            ..Default::default()
+        };
+        let pipeline = naga::back::msl::PipelineOptions::default();
+        let (msl, _) =
+            naga::back::msl::write_string(&module, &info, &options, &pipeline).expect("MSL");
+        assert_eq!(msl.matches("[[depth(greater)]]").count(), fragments.len());
+        assert!(
+            !msl.contains("depth(any)"),
+            "only the impostors write a depth"
+        );
+
+        let options = naga::back::hlsl::Options::default();
+        let pipeline = naga::back::hlsl::PipelineOptions::default();
+        let mut hlsl = String::new();
+        naga::back::hlsl::Writer::new(&mut hlsl, &options, &pipeline)
+            .write(&module, &info, None)
+            .expect("HLSL");
+        assert_eq!(hlsl.matches(": SV_DepthGreaterEqual;").count(), 1);
+        assert!(!hlsl.contains("SV_Depth;"));
     }
 
     /// The forward-only path's shaders know nothing of compact sets (`READS_COMPACT`): they are what
