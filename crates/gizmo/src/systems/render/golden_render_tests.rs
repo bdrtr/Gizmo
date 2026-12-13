@@ -19068,6 +19068,197 @@ fn taau_keeps_what_is_drawn_over_the_scene() {
     });
 }
 
+#[cfg(not(gizmo_forward_only))] // The forward-only path has no G-buffer to move a frame by.
+/// **A generated frame is the scene half a frame on.** The floor of 20 cm squares under a camera
+/// panning 10 cm a frame, and a red cube crossing it 10 cm a frame the other way: after the 24th drawn
+/// frame, the frame generated from it (`Renderer::generate_frame`) against the scene drawn half a frame
+/// later — how far its pixels are from it — and the 24th frame itself shown again, which is what a
+/// display showed in the gap without frame generation. With frame generation off, nothing is kept and
+/// nothing generated.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_generated_frame_is_the_scene_half_a_frame_on() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    const W: u32 = 128;
+    // The generated frame, read back; `None` when there was none to make.
+    async fn generated(renderer: &mut Renderer) -> Option<Vec<u8>> {
+        let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("generated-target"),
+            size: wgpu::Extent3d {
+                width: W,
+                height: W,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: renderer.config.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: renderer.output_view_formats(),
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        if !renderer.generate_frame(&mut encoder, &view) {
+            return None;
+        }
+        let staging = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("generated-readback"),
+            size: u64::from(W * W * 4),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(W * 4),
+                    rows_per_image: Some(W),
+                },
+            },
+            target.size(),
+        );
+        renderer.queue.submit(Some(encoder.finish()));
+        let slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |v| tx.send(v).unwrap());
+        let _ = renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
+        rx.recv().unwrap().unwrap();
+        let data = slice
+            .get_mapped_range()
+            .expect("a just-mapped buffer's full range is always valid")
+            .to_vec();
+        Some(data)
+    }
+    fn apart(a: &[u8], b: &[u8]) -> f64 {
+        let sum: f64 = a
+            .chunks(4)
+            .zip(b.chunks(4))
+            .map(|(p, q)| (0..3).map(|c| f64::from(p[c].abs_diff(q[c]))).sum::<f64>())
+            .sum();
+        sum / f64::from(W * W * 3)
+    }
+    // (the 24th frame, the frame generated after it, the scene half a frame on)
+    async fn run(generation: bool) -> (Vec<u8>, Option<Vec<u8>>, Vec<u8>) {
+        let mut renderer = crate::test_gpu::headless_renderer(W, W).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.ssao = None;
+        renderer.ssr = None;
+        renderer.volumetric = None;
+        renderer.set_frame_generation(generation);
+        let mut world = World::new();
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO).with_rotation(
+                gizmo_math::Quat::from_rotation_y(0.5) * gizmo_math::Quat::from_rotation_x(-0.9),
+            ),
+            GlobalTransform::default(),
+            crate::renderer::components::DirectionalLight::new(
+                Vec3::ONE,
+                3.0,
+                crate::renderer::components::LightRole::Sun,
+            ),
+        ));
+        let mut solid = |at: Vec3, half: Vec3, colour: Vec4| {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(at).with_scale(half));
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, AssetManager::create_cube(&renderer.device));
+            world.add_component(e, Material::new(tex.clone()).with_pbr(colour, 0.8, 0.0));
+            world.add_component(e, MeshRenderer::new());
+            e
+        };
+        solid(
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(12.0, 0.05, 12.0),
+            Vec4::new(0.08, 0.07, 0.06, 1.0),
+        );
+        for i in -30..30 {
+            for j in -30..30 {
+                if (i + j) % 2 == 0 {
+                    solid(
+                        Vec3::new(i as f32 * 0.2 + 0.1, 0.005, j as f32 * 0.2 + 0.1),
+                        Vec3::new(0.1, 0.005, 0.1),
+                        Vec4::new(0.85, 0.8, 0.7, 1.0),
+                    );
+                }
+            }
+        }
+        let cube = solid(
+            Vec3::ZERO,
+            Vec3::splat(0.25),
+            Vec4::new(0.9, 0.1, 0.05, 1.0),
+        );
+        let cam = world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 3.0, 2.1),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -0.96,
+            primary: true,
+            ..Default::default()
+        });
+        let place = |world: &mut World, t: f32| {
+            if let Some(mut c) = world.query_mut::<&mut Transform>().get_mut(cam) {
+                c.position.x = -1.2 + 0.1 * t;
+            }
+            if let Some(mut c) = world.query_mut::<&mut Transform>().get_mut(cube) {
+                c.position = Vec3::new(3.4 - 0.1 * t, 0.25, 0.0);
+            }
+        };
+        let mut last = Vec::new();
+        for i in 0..24 {
+            place(&mut world, i as f32);
+            last = render_world(&mut renderer, &mut world).await;
+        }
+        let made = generated(&mut renderer).await;
+        let again = generated(&mut renderer).await;
+        assert!(again.is_none(), "a kept frame is generated from once");
+        place(&mut world, 23.5);
+        let truth = render_world(&mut renderer, &mut world).await;
+        (last, made, truth)
+    }
+    pollster::block_on(async {
+        let (last, made, truth) = run(true).await;
+        let made = made.expect("with frame generation on, a drawn frame is followed by one");
+        let (shown_again, moved_on) = (apart(&last, &truth), apart(&made, &truth));
+        eprintln!(
+            "half a frame on: the last frame shown again is {shown_again:.2} from it, \
+             the generated one {moved_on:.2}"
+        );
+        assert!(
+            shown_again > 4.0,
+            "the scene moves enough to tell: {shown_again:.2}"
+        );
+        // Measured 2026-12-13: 29.8 shown again, 6.85 generated. At a tenth of the motion (0.3 px in
+        // half a frame) the two were even, 8.0 and 8.2: the bilinear read the move costs a floor of
+        // pixel-wide squares outweighed a move that small.
+        assert!(
+            moved_on < shown_again * 0.4,
+            "the generated frame is no nearer the scene half a frame on than the last one: \
+             {moved_on:.2} against {shown_again:.2}"
+        );
+        let (_, none, _) = run(false).await;
+        assert!(none.is_none(), "frame generation off generates nothing");
+    });
+}
+
 #[cfg(not(gizmo_forward_only))] // The forward-only path has no depth of field.
 /// **A lens: the f-number sets how far things leave focus, the focus sets what is sharp.** Three cubes
 /// at 4, 8 and 16 m, focused on the middle one. Half-toned pixels around each, which is how wide its

@@ -829,8 +829,31 @@ frame 41.5 → **16.4**; sliding, 18.5 → 39.3 and 44.8 → 21.9. Two faults th
 a size check in the view's draw made the history again at the scene's size every frame, so it kept
 none (no better than stretched: 26.1, 40.8); and the box per scene pixel (37.2, 26.3). In
 `anti_aliasing` (`GIZMO_AA=taau` and `half`, frame 240, 948 × 492): mean |grad| 3.93 stretched,
-**4.72** upscaled, 5.54 with TAA at full size. Still absent: frame generation; a pattern finer than
-the scene's pixels near the horizon shows a faint moiré under TAAU, as it does stretched.
+**4.72** upscaled, 5.54 with TAA at full size. A pattern finer than the scene's pixels near the
+horizon shows a faint moiré under TAAU, as it does stretched.
+
+**Frame generation (2026-12-13).** A frame the GPU did not draw: after each drawn frame the app
+presents a second one, the drawn frame moved on by half of what moved in it, with the interface drawn
+over it sharp (`Renderer::set_frame_generation`, `gizmo_renderer::frame_generation`). It is
+extrapolated, not interpolated — the frame *ahead* of the last one, not the one between the last two —
+so it adds no latency; what the last frame cannot know (the far side of something turning, what a
+moving thing uncovers) is wrong for half a frame. Each output pixel finds where it came from by going
+back along the motion three times (`q = uv − ½·motion(q)`): the G-buffer's velocity where there is
+geometry, the camera's reprojection on the sky. The post chain's output is copied before the
+interface (debug overlay, egui) is drawn, so the interface is drawn again over the generated frame
+and does not smear. Needs the deferred path, one view filling the frame (a split screen keeps
+nothing), a surface the frame can be copied from in its own format, and a present that waits for the
+display — without vsync the generated frame would follow the drawn one at once and never be seen, so
+none is made. Under vsync the drawn frames then come at most at half the display's rate: for a game
+that cannot reach it, not one that can. Measured in `a_generated_frame_is_the_scene_half_a_frame_on`
+(a camera panning 10 cm a frame over a floor of 20 cm squares, a cube crossing the other way, 128 ×
+128): distance from the scene drawn half a frame on, the last frame shown again **29.8**, the
+generated frame **6.85**; at a tenth of that motion the two were even (8.0, 8.2), the bilinear read
+softening a pixel-wide pattern as much as the move gains. In `kare_uretimi` on a 144 Hz display:
+73 frames drawn a second, ~146 shown; 144 drawn with it off. Still absent: interpolation between two
+drawn frames (smoother, a frame later), a learned or optical-flow motion for what the G-buffer does
+not move (shadows, reflections, particles keep the place they had), and generation on the forward
+path.
 
 **CAS — contrast-adaptive sharpening — is now the last post pass** (`gizmo-renderer::cas`,
 `renderer.cas`, off by default, `set_sharpness(0..=1)`). Composite → FXAA → CAS → output, so it

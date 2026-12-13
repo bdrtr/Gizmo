@@ -1068,6 +1068,71 @@ fn draw_and_present(
     renderer
         .draw_laps
         .push(("frame.present", presenting.elapsed()));
+    // Then the frame generated from it, when the game has frame generation on
+    // (`Renderer::set_frame_generation`) and the frame kept what it needs.
+    if renderer.frame_generation_ready() {
+        let generated = present_generated(
+            renderer,
+            #[cfg(feature = "egui")]
+            painter,
+        );
+        return DrawReport {
+            exit: report.exit || generated.exit,
+            reconfigure: report.reconfigure || generated.reconfigure,
+            ..report
+        };
+    }
+    report
+}
+
+/// The frame generated from the one just presented — moved on by half a frame, the interface over it
+/// (`Renderer::generate_frame`, egui painted again) — into a backbuffer of its own, and presented.
+/// Under vsync it waits for the display's next refresh, which is where it belongs: between the drawn
+/// frame and the next. An image that cannot be acquired skips it, as a drawn frame is skipped.
+fn present_generated(
+    renderer: &mut Renderer,
+    #[cfg(feature = "egui")] painter: &mut crate::egui_ctx::EguiPainter,
+) -> DrawReport {
+    let generating = super::FrameInstant::now();
+    let output = match acquire_backbuffer(renderer) {
+        Backbuffer::Ready(output) => output,
+        skipped => {
+            if let Some(generation) = renderer.frame_generation.as_mut() {
+                generation.forget();
+            }
+            return DrawReport {
+                reconfigure: matches!(skipped, Backbuffer::Reconfigure),
+                ..DrawReport::default()
+            };
+        }
+    };
+    let view = output
+        .texture
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = renderer
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Generated Frame Encoder"),
+        });
+    if !renderer.generate_frame(&mut encoder, &view) {
+        // Nothing to show that the drawn frame did not: the image goes back unpresented.
+        drop(output);
+        return DrawReport::default();
+    }
+    #[cfg(feature = "egui")]
+    painter.paint_again(
+        &renderer.device,
+        &renderer.queue,
+        &mut encoder,
+        &view,
+        [output.texture.width(), output.texture.height()],
+    );
+    renderer.queue.submit(std::iter::once(encoder.finish()));
+    let report = service_screenshot(renderer, &output);
+    renderer.queue.present(output);
+    renderer
+        .draw_laps
+        .push(("frame.generate", generating.elapsed()));
     report
 }
 

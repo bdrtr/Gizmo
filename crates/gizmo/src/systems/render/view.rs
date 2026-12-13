@@ -173,6 +173,9 @@ fn draw_camera_view_with(
         exposure: cam_exposure,
     };
     let (reproject, velocity_read) = motion_history(renderer, unjittered_view_proj, &post);
+    if let Some(generation) = renderer.frame_generation.as_mut() {
+        generation.set_reproject(reproject.to_cols_array_2d());
+    }
     let baked = baked_route(world, renderer);
     let post = crate::renderer::PostProcessUniforms {
         reproject: reproject.to_cols_array_2d(),
@@ -612,7 +615,10 @@ fn motion_history(
     // 2026-11-19, for a temporal pass they do not have) — and without them the forward-drawn surfaces
     // are not drawn a second time into it, and no instance's last-frame model is looked up, kept or
     // uploaded (`collect_draw_items`).
-    let velocity_read = post.motion_blur > 0.0 || renderer.taa.as_ref().is_some_and(|t| t.enabled);
+    // Frame generation moves the frame on by it too (`gizmo_renderer::frame_generation`).
+    let velocity_read = post.motion_blur > 0.0
+        || renderer.taa.as_ref().is_some_and(|t| t.enabled)
+        || renderer.frame_generation.is_some();
     // The G-buffer's velocity needs the same pair, before the history moves on — and whether the
     // instances' last models come with it.
     if let Some(def) = renderer.deferred.as_ref() {

@@ -632,6 +632,7 @@ impl Renderer {
             volumetric: None,
             decal,
             taa,
+            frame_generation: None,
             view_history: Vec::new(),
             fxaa,
             smaa,

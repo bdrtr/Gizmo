@@ -161,14 +161,39 @@ mod tests {
                 .find("\n}")
                 .map(|e| draw_fn + e)
                 .expect("its body ends")];
+        // The drawn frame's image, in the draw; and the generated frame's, which is the stage's
+        // frame presented again — acquired only once the drawn one is presented, from the draw.
+        let body_of = |name: &str| {
+            let at = code.find(name).expect("the function is there");
+            &code[at..code[at..]
+                .find("\n}")
+                .map(|e| at + e)
+                .expect("its body ends")]
+        };
+        let generated_body = body_of("fn present_generated(");
         assert_eq!(
             code.matches("acquire_backbuffer(renderer)").count(),
-            1,
+            2,
             "the image is acquired somewhere else too"
         );
         assert!(
-            draw_body.contains("acquire_backbuffer(renderer)"),
+            draw_body.contains("acquire_backbuffer(renderer)")
+                && generated_body.contains("acquire_backbuffer(renderer)"),
             "the image is acquired outside the draw"
+        );
+        let presented = draw_body
+            .find("renderer.queue.present(output)")
+            .expect("the draw presents");
+        assert!(
+            draw_body
+                .find("present_generated(")
+                .is_some_and(|g| g > presented),
+            "the generated frame is acquired before the drawn one is presented"
+        );
+        assert_eq!(
+            code.matches("present_generated(").count(),
+            2,
+            "the generated frame is presented from somewhere other than the draw"
         );
 
         let prepare = code

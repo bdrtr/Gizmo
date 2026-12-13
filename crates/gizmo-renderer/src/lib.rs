@@ -141,6 +141,8 @@ pub mod decal;
 pub mod deferred;
 pub mod draw_order;
 pub mod fog_of_war;
+/// Frame generation: a frame moved on from the last one, presented between two drawn ones.
+pub mod frame_generation;
 pub mod frame_uniforms;
 pub mod frustum_cull;
 pub mod fxaa;

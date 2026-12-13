@@ -99,6 +99,8 @@ pub struct EguiPainter {
     pub renderer: Renderer,
     /// Number of frames painted so far (used for debug labels).
     pub frame_count: usize,
+    /// The last frame's paint jobs and scale, for [`paint_again`](Self::paint_again).
+    last: Option<(Vec<egui::ClippedPrimitive>, f32)>,
 }
 
 /// One UI frame, ready to paint: what [`EguiContext::end_frame`] hands to [`EguiPainter`].
@@ -173,6 +175,7 @@ impl EguiContext {
             EguiPainter {
                 renderer,
                 frame_count: 0,
+                last: None,
             },
         )
     }
@@ -287,18 +290,76 @@ impl EguiPainter {
         // which is a hard crash on any window resize — a tiling WM rearranging the desktop is
         // enough. A screen descriptor describes the surface being painted, so it has to be read
         // from that surface.
-        let screen_descriptor = ScreenDescriptor {
-            size_in_pixels: target_size,
-            pixels_per_point: frame.pixels_per_point,
-        };
-
-        self.renderer.update_buffers(
+        let jobs = std::mem::take(&mut frame.paint_jobs);
+        self.draw_jobs(
             device,
             queue,
             encoder,
-            &frame.paint_jobs,
-            &screen_descriptor,
+            view,
+            target_size,
+            &jobs,
+            frame.pixels_per_point,
         );
+        self.last = Some((jobs, frame.pixels_per_point));
+
+        // Eski dokuları sil — çizimden SONRA: bu karenin paint job'ları hâlâ o dokulara bakıyor.
+        for id in &frame.textures_delta.free {
+            self.renderer.free_texture(id);
+        }
+
+        // Applied, so say so. `TexturesDelta`'s `Drop` is a `debug_assert!` that the delta was
+        // handled, and this function handled it by reference — the struct still held both lists,
+        // so every debug frame that carried one died here with "Dropped TexturesDelta with 1
+        // unapplied deltas". Release builds did not panic and did not need to: the assert is the
+        // only thing that fires. That is the worse half of it, because egui emits each delta
+        // exactly ONCE — see `absorb`, which exists for the same reason.
+        frame.textures_delta.clear();
+    }
+
+    /// Paints the last painted frame's UI again, over `view`: a generated frame's
+    /// (`Renderer::generate_frame`), which shows the same moment of the UI as the frame it follows.
+    /// Uploads nothing — the textures are the last frame's. Nothing when no frame was painted yet.
+    pub fn paint_again(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        target_size: [u32; 2],
+    ) {
+        let Some((jobs, pixels_per_point)) = self.last.take() else {
+            return;
+        };
+        self.draw_jobs(
+            device,
+            queue,
+            encoder,
+            view,
+            target_size,
+            &jobs,
+            pixels_per_point,
+        );
+        self.last = Some((jobs, pixels_per_point));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_jobs(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        target_size: [u32; 2],
+        jobs: &[egui::ClippedPrimitive],
+        pixels_per_point: f32,
+    ) {
+        let screen_descriptor = ScreenDescriptor {
+            size_in_pixels: target_size,
+            pixels_per_point,
+        };
+
+        self.renderer
+            .update_buffers(device, queue, encoder, jobs, &screen_descriptor);
 
         // -- EGUI ÇİZİCİSİNİ AKTİFLEŞTİR: Motorun Pass'inin Üzerine Ek Çizim Yapar --
         {
@@ -323,21 +384,8 @@ impl EguiPainter {
                 .forget_lifetime();
 
             self.renderer
-                .render(&mut render_pass, &frame.paint_jobs, &screen_descriptor);
+                .render(&mut render_pass, jobs, &screen_descriptor);
         }
-
-        // Eski dokuları sil — çizimden SONRA: bu karenin paint job'ları hâlâ o dokulara bakıyor.
-        for id in &frame.textures_delta.free {
-            self.renderer.free_texture(id);
-        }
-
-        // Applied, so say so. `TexturesDelta`'s `Drop` is a `debug_assert!` that the delta was
-        // handled, and this function handled it by reference — the struct still held both lists,
-        // so every debug frame that carried one died here with "Dropped TexturesDelta with 1
-        // unapplied deltas". Release builds did not panic and did not need to: the assert is the
-        // only thing that fires. That is the worse half of it, because egui emits each delta
-        // exactly ONCE — see `absorb`, which exists for the same reason.
-        frame.textures_delta.clear();
     }
 
     /// Take a frame that will never be painted: apply its texture deltas, drop the rest.
