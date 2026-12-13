@@ -1502,7 +1502,7 @@ impl GpuFrames {
         update: impl FnOnce(&mut World, &mut SimpleSceneState, f32, &Input),
     ) -> GpuFrameTimes {
         use gizmo_app::RenderStage;
-        let began = std::time::Instant::now();
+        let began = gizmo_core::time::Instant::now();
         self.world.insert_resource(self.input.clone());
         let sim_dt = crate::app::frame::advance_time(&mut self.world, dt);
         crate::app::frame::run_fixed_and_update(
@@ -1525,9 +1525,9 @@ impl GpuFrames {
                 self.world.insert_resource(assets);
             }
         }
-        let synced = std::time::Instant::now();
+        let synced = gizmo_core::time::Instant::now();
         self.stage.prepare(&mut self.world, &mut self.renderer);
-        let prepared = std::time::Instant::now();
+        let prepared = gizmo_core::time::Instant::now();
         let mut encoder =
             self.renderer
                 .device
@@ -1539,12 +1539,12 @@ impl GpuFrames {
         self.renderer
             .queue
             .submit(std::iter::once(encoder.finish()));
-        let recorded = std::time::Instant::now();
+        let recorded = gizmo_core::time::Instant::now();
         let _ = self.renderer.device.poll(wgpu::PollType::Wait {
             submission_index: None,
             timeout: None,
         });
-        let done = std::time::Instant::now();
+        let done = gizmo_core::time::Instant::now();
         if let Some(request) = &self.screenshot {
             if let Some(path) = request.path_for(self.frames) {
                 match gizmo_renderer::capture::texture_to_png(
@@ -1583,9 +1583,20 @@ impl GpuFrames {
     }
 
     /// The last frame drawn, read back: `width × height` pixels of 4 bytes, row after row from
-    /// the top, in the target's format (RGBA, sRGB, unless the renderer chose otherwise).
+    /// the top, in the target's format (RGBA, sRGB, unless the renderer chose otherwise). Waits for
+    /// the GPU, which only a computer can: in a browser, [`read_back`](Self::read_back).
     #[must_use]
     pub fn capture(&self) -> Vec<u8> {
+        pollster::block_on(self.read_back())
+    }
+
+    /// [`capture`](Self::capture) to be awaited. A browser answers a read only once the page's
+    /// script has given it back its turn, so a page cannot wait for the pixels, only await them; on
+    /// a computer they are read by the time this returns, and the future is done when first asked.
+    /// Empty if the GPU could not give them.
+    pub fn read_back(&self) -> impl std::future::Future<Output = Vec<u8>> + use<> {
+        use std::sync::{Arc, Mutex, PoisonError};
+        use std::task::{Poll, Waker};
         let (w, h) = (self.target.width(), self.target.height());
         // A copy's rows are padded to 256 bytes.
         let padded = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
@@ -1624,24 +1635,44 @@ impl GpuFrames {
             },
         );
         self.renderer.queue.submit(Some(encoder.finish()));
-        let slice = staging.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |v| {
-            let _ = tx.send(v);
-        });
+        // Whether the buffer was mapped, once the GPU says; and who to wake then.
+        let answer: Arc<Mutex<(Option<bool>, Option<Waker>)>> = Arc::default();
+        let told = Arc::clone(&answer);
+        staging
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |mapped| {
+                let mut told = told.lock().unwrap_or_else(PoisonError::into_inner);
+                told.0 = Some(mapped.is_ok());
+                if let Some(waker) = told.1.take() {
+                    waker.wake();
+                }
+            });
+        // A computer's GPU answers here; a browser's after this returns, as nothing waits there.
         let _ = self.renderer.device.poll(wgpu::PollType::Wait {
             submission_index: None,
             timeout: None,
         });
-        if !matches!(rx.recv(), Ok(Ok(()))) {
-            return Vec::new();
-        }
-        let data = slice
-            .get_mapped_range()
-            .expect("a just-mapped buffer's full range is always valid");
-        data.chunks(padded as usize)
-            .flat_map(|row| row[..(w * 4) as usize].iter().copied())
-            .collect()
+        std::future::poll_fn(move |cx| {
+            let mut answer = answer.lock().unwrap_or_else(PoisonError::into_inner);
+            match answer.0 {
+                None => {
+                    answer.1 = Some(cx.waker().clone());
+                    Poll::Pending
+                }
+                Some(false) => Poll::Ready(Vec::new()),
+                Some(true) => {
+                    let data = staging
+                        .slice(..)
+                        .get_mapped_range()
+                        .expect("a just-mapped buffer's full range is always valid");
+                    Poll::Ready(
+                        data.chunks(padded as usize)
+                            .flat_map(|row| row[..(w * 4) as usize].iter().copied())
+                            .collect(),
+                    )
+                }
+            }
+        })
     }
 }
 

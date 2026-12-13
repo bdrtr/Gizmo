@@ -48,6 +48,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `GpuFrames::read_back`: the last frame's pixels, to be awaited. A browser's GPU answers a read only
+  once the page's script has given the browser its turn, so `capture`, which waits for the answer,
+  cannot be had there; on a computer the future is done when first asked, and `capture` is now it,
+  waited for. `gizmol` draws a page's pictures with it, on the window's device
+  (`Renderer::new_headless_with_device`, then `GpuFrames::on_renderer`).
+
 ### Changed
 
 - Impostors hidden behind others are passed over on Metal and DirectX 12 too, before their fragments are
@@ -62,6 +70,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `GpuFrames::frame` in a browser: it timed its parts with `std::time::Instant`, which panics on
+  `wasm32-unknown-unknown`; it reads `gizmo_core::time::Instant` now, as the frame profiler does.
 - An impostor's quad is drawn nearer than its shape by a hundred-thousandth of how far away it is too,
   besides a thousandth of the shape's reach. For thin sticks far away, a virus's seen whole, the
   thousandth was less than float rounding takes off a pixel's depth, and a GPU that tests each pixel's
