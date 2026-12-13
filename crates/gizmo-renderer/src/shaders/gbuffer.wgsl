@@ -663,8 +663,12 @@ fn impostor_corner(a: vec3<f32>, b: vec3<f32>, reach: f32, corner: vec2<f32>) ->
 fn nearest_depth(a: vec3<f32>, b: vec3<f32>, reach: f32) -> f32 {
     let eye = scene.camera_pos.xyz;
     let forward = normalize(scene.camera_forward.xyz);
-    // (a little nearer still, for what rounding takes off a pixel's own)
-    let ahead = min(dot(a - eye, forward), dot(b - eye, forward)) - reach * 1.001;
+    // (a little nearer still, for what rounding takes off a pixel's own: a thousandth of the shape's
+    // reach, and a hundred-thousandth of how far away it is, as rounding grows with that. A thousandth
+    // of the reach alone was less than it, for a virus's thin sticks seen whole: a GPU that tests each
+    // pixel's depth before its shader, as AMD's, Apple's and WARP do, dropped a few that showed.)
+    let nearest = min(dot(a - eye, forward), dot(b - eye, forward)) - reach;
+    let ahead = nearest - reach * 0.001 - abs(nearest) * 1e-5;
     let clip = scene.view_proj * vec4<f32>(eye + forward * ahead, 1.0);
     return select(0.0, max(clip.z / clip.w, 0.0), clip.w > 0.0);
 }

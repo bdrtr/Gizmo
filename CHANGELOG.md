@@ -56,6 +56,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and to say those devices have `SHADER_EARLY_DEPTH_TEST`. A crate published from here does not carry the
   patches; an application that wants it patches naga and wgpu-hal as the root `Cargo.toml` does.
 
+### Fixed
+
+- An impostor's quad is drawn nearer than its shape by a hundred-thousandth of how far away it is too,
+  besides a thousandth of the shape's reach. For thin sticks far away, a virus's seen whole, the
+  thousandth was less than float rounding takes off a pixel's depth, and a GPU that tests each pixel's
+  depth before the shader (AMD's, by Vulkan; Apple's and WARP once they could) dropped a few pixels that
+  showed: 10 of 1.6 million of `gizmol`'s capsid in balls and sticks on AMD's, none on NVIDIA's coarser
+  test. The occlusion cull's depth (`impostor_cull.wgsl`) moves with it.
+
 ## [0.14.0] — 2026-12-13
 
 Three days since `0.13.0`, most of them on drawing very many copies of a few shapes, as a molecule

@@ -112,7 +112,8 @@ fn reach_of(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> f32 {
 fn nearest_depth(a: vec3<f32>, b: vec3<f32>, reach: f32) -> f32 {
     let eye = scene.camera_pos.xyz;
     let forward = normalize(scene.camera_forward.xyz);
-    let ahead = min(dot(a - eye, forward), dot(b - eye, forward)) - reach * 1.001;
+    let nearest = min(dot(a - eye, forward), dot(b - eye, forward)) - reach;
+    let ahead = nearest - reach * 0.001 - abs(nearest) * 1e-5;
     let clip = scene.view_proj * vec4<f32>(eye + forward * ahead, 1.0);
     return select(0.0, max(clip.z / clip.w, 0.0), clip.w > 0.0);
 }
