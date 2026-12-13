@@ -54,7 +54,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   worked out, as on Vulkan: naga and wgpu-hal are patched (`vendor/`) to write the early depth test the
   impostors' fragment shaders allow for Metal (`[[depth(greater)]]`) and DirectX (`SV_DepthGreaterEqual`),
   and to say those devices have `SHADER_EARLY_DEPTH_TEST`. A crate published from here does not carry the
-  patches; an application that wants it patches naga and wgpu-hal as the root `Cargo.toml` does.
+  patches; an application that wants it patches naga and wgpu-hal as the root `Cargo.toml` does. On
+  GitHub's Mac, Apple's graphics through its virtual machine, `gizmol`'s HIV-1 capsid (2.4 million atoms)
+  took 36.2 → 33.1 ms a frame space filling and 58.5 → 56.2 in balls and sticks, the programs before and
+  after taking turns three times; every picture the same, byte for byte, there and on WARP, which draws
+  on the processor and no faster.
 
 ### Fixed
 
