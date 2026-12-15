@@ -48,6 +48,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-12-15
+
+Two days since `0.14.0`, for the release of `gizmol` built on it, its first with a page in a browser:
+impostors hidden behind others are passed over on Metal and DirectX 12 as on Vulkan, and a frame drawn
+without a window can be read back in a browser. The MSRV is unchanged (**1.96**), and nothing public
+was changed or removed.
+
 ### Added
 
 - `GpuFrames::read_back`: the last frame's pixels, to be awaited. A browser's GPU answers a read only
