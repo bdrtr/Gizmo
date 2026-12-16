@@ -4,7 +4,9 @@
 //! Adım süreleri, aşama dağılımı ve uyku oranı raporlanır. Aynı sahnenin farklı
 //! iş parçacığı sayılarındaki son durumları hash üzerinden karşılaştırılabilir.
 //!
-//! Çalıştır: `cargo run --release -p demo --bin wide_scene_profile [yan] [frame]`
+//! Çalıştır: `cargo run --release -p demo --bin wide_scene_profile -- [yan] [frame] [--active]`
+//!   --active = 10 ısınma adımını ölçmeden geçir ve her adımdan önce kutuları uyandır.
+//! Örnek: `RAYON_NUM_THREADS=8 target/release/wide_scene_profile 20 120 --active`
 //!   yan   = grid kenar uzunluğu (yan×yan×kat kutu); varsayılan 20 (→ 20×20×5=2000)
 //!   frame = simüle edilecek frame sayısı; varsayılan 300
 
@@ -18,12 +20,22 @@ use gizmo::physics::BodyHandle;
 use std::time::Instant;
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let side: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(20);
-    let layers: usize = 5;
-    let frames: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(300);
-
-    assert!(frames > 0, "En az bir adım gerekli");
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let active = args.iter().any(|arg| arg == "--active");
+    let mut sizes = args.iter().filter(|arg| *arg != "--active");
+    let side: usize = sizes
+        .next()
+        .map_or(20, |s| s.parse().expect("Geçersiz kenar"));
+    let frames: usize = sizes
+        .next()
+        .map_or(300, |s| s.parse().expect("Geçersiz adım sayısı"));
+    assert!(sizes.next().is_none(), "Fazla argüman");
+    assert!(
+        side > 0 && frames > 0,
+        "Kenar ve adım sayısı pozitif olmalı"
+    );
+    let layers = 5;
+    let warmup = if active { 10 } else { 0 };
     let mut world = PhysicsWorld::new();
 
     // Zemin (geniş statik kutu).
@@ -72,22 +84,50 @@ fn main() {
         side, side, layers
     );
 
+    println!("Isınma: {warmup} adım | sürekli aktif: {active}");
+    let mut dispatch = 0.0;
+    let mut manifold = 0.0;
+    let mut order = 0.0;
+    let mut prepare = 0.0;
+    let mut sweep = 0.0;
+    let mut relax = 0.0;
+    let mut sweeps = 0usize;
+    let mut islands = 0usize;
+
     // Toplam aşama-zamanlama birikimi + frame süreleri.
     let (mut t_broad, mut t_narrow, mut t_solver, mut t_integ) = (0.0f32, 0.0, 0.0, 0.0);
     let mut frame_ms: Vec<f32> = Vec::with_capacity(frames);
     let mut sleep_at: Vec<(usize, usize, usize)> = Vec::new(); // (frame, sleeping, contacts)
 
-    let total_start = Instant::now();
-    for f in 0..frames {
+    for step in 0..frames + warmup {
+        if active {
+            for body in &mut world.rigid_bodies {
+                if body.is_dynamic() {
+                    body.wake_up();
+                }
+            }
+        }
         let fs = Instant::now();
         world.step(1.0 / 60.0).expect("Fizik adımı başarısız");
-        frame_ms.push(fs.elapsed().as_secs_f32() * 1000.0);
+        let elapsed = fs.elapsed();
+        let Some(f) = step.checked_sub(warmup) else {
+            continue;
+        };
+        frame_ms.push(elapsed.as_secs_f32() * 1000.0);
 
         let m = &world.metrics;
         t_broad += m.broadphase_ms;
         t_narrow += m.narrowphase_ms;
         t_solver += m.solver_ms;
         t_integ += m.integration_ms;
+        dispatch += m.narrowphase_dispatch_ms;
+        manifold += m.narrowphase_manifold_ms;
+        order += m.solver_order_ms;
+        prepare += m.solver_prepare_ms;
+        sweep += m.solver_sweep_ms;
+        relax += m.solver_relax_ms;
+        islands += m.island_count;
+        sweeps += m.solver_sweeps;
 
         if f == 5 || f == frames / 4 || f == frames / 2 || f == frames - 1 {
             sleep_at.push((
@@ -97,7 +137,7 @@ fn main() {
             ));
         }
     }
-    let total_ms = total_start.elapsed().as_secs_f32() * 1000.0;
+    let total_ms: f32 = frame_ms.iter().sum();
 
     let avg_frame = total_ms / frames as f32;
     let stage_sum = t_broad + t_narrow + t_solver + t_integ;
@@ -124,6 +164,8 @@ fn main() {
         percentile(99),
         frame_ms[frames - 1]
     );
+    let median = (frame_ms[(frames - 1) / 2] + frame_ms[frames / 2]) * 0.5;
+    println!("Medyan fizik adımı: {median:.3} ms");
     println!("Son durum hash: {:016x}", world.state_hash());
 
     println!("\n--- Aşama dağılımı (tüm frame'ler toplamı) ---");
@@ -131,6 +173,23 @@ fn main() {
     println!("  narrowphase: {t_narrow:8.1} ms ({:4.1}%)", pct(t_narrow));
     println!("  solver     : {t_solver:8.1} ms ({:4.1}%)", pct(t_solver));
     println!("  integration: {t_integ:8.1} ms ({:4.1}%)", pct(t_integ));
+
+    let mean = |ms: f32| ms / frames as f32;
+    println!("\n--- Adım başına ortalama ---");
+    println!(
+        "Çarpışma testi {:.3} ms | temas kayıtları {:.3} ms",
+        mean(dispatch),
+        mean(manifold)
+    );
+    println!(
+        "Çözücü {:.3} ms | alt adımlardaki toplam ada {:.1} | toplam iterasyon {:.1}",
+        mean(t_solver),
+        mean(islands as f32),
+        mean(sweeps as f32)
+    );
+    // Paralel adalarda süreler örtüşür. Toplamları duvar süresini aşabilir.
+    println!("Ada süreleri toplamı: sıralama {:.3} ms | hazırlık {:.3} ms | çözüm {:.3} ms | gevşetme {:.3} ms",
+        mean(order), mean(prepare), mean(sweep), mean(relax));
 
     println!("\n--- Uyku ilerlemesi (uyku optimizasyonu doğrulaması) ---");
     for (f, s, c) in &sleep_at {
