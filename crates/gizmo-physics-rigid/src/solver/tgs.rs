@@ -8,7 +8,7 @@ use gizmo_physics_core::ContactManifold;
 use rayon::prelude::*;
 
 /// Manifolds in an island from which its per-contact preparation runs on several threads
-/// (`prepare_contacts`, `approach_speeds`, `record_sliding`): a 4000-sphere pile's one island
+/// (`prepare_contacts`, `record_sliding`): a 4000-sphere pile's one island
 /// holds 5800, and these passes were a fifth of its solve, on one thread, on the step's critical
 /// path. Below this the work is less than handing it out.
 pub(super) const PARALLEL_MANIFOLDS: usize = 1024;
@@ -320,7 +320,6 @@ impl ConstraintSolver {
         let inv_dt = if dt > 0.0 { 1.0 / dt } else { 0.0 };
 
         let coeffs = self.soft_coefficients(dt, inv_dt);
-        let (vn0_off, vn0) = Self::approach_speeds(manifolds, pairs, velocities);
         let mut real_bodies = Self::real_contact_bodies(manifolds, pairs);
         // A joint's bodies take the position integration too: its correction is made in the biased
         // sweeps and kept in the position, not in the velocity (`super::IslandJoints::bodies`).
@@ -334,12 +333,17 @@ impl ConstraintSolver {
             dt
         };
 
-        let mut prepared = Self::prepare_contacts(manifolds, pairs, &vn0_off, &vn0, self.slop);
-        let block_groups = if self.block_solver {
-            self.block_groups(&prepared)
-        } else {
-            Vec::new()
-        };
+        // A worker typically solves many small islands in succession. Take ownership
+        // before entering Rayon: a nested solve on this thread gets empty buffers.
+        thread_local! {
+            static ROWS: std::cell::Cell<(Vec<Prepared>, Vec<BlockGroup>)> =
+                const { std::cell::Cell::new((Vec::new(), Vec::new())) };
+        }
+        let (mut prepared, mut block_groups) = ROWS.with(std::cell::Cell::take);
+        Self::prepare_contacts(manifolds, pairs, velocities, self.slop, &mut prepared);
+        if self.block_solver {
+            self.block_groups(&prepared, &mut block_groups);
+        }
 
         // ── Whole-chain DIRECT solve setup ──
         // For a tall, bucklable chain (support-depth ≥ 5) small enough to solve densely,
@@ -517,6 +521,14 @@ impl ConstraintSolver {
             manifolds[p.mid].contacts[p.cid].normal_impulse = p.acc_n;
             manifolds[p.mid].contacts[p.cid].tangent_impulse = p.acc_t;
         }
+        // Bound retained storage per worker even after an unusually large pile.
+        if prepared.capacity() <= MANIFOLDS_PER_CHUNK
+            && block_groups.capacity() <= MANIFOLDS_PER_CHUNK
+        {
+            prepared.clear();
+            block_groups.clear();
+            ROWS.with(|slot| slot.set((prepared, block_groups)));
+        }
     }
 
     /// The soft contact's coefficients for a substep of `dt`: `(bias_rate, mass_scale,
@@ -533,74 +545,6 @@ impl ConstraintSolver {
         let mass_scale = if c > 0.0 { c / (1.0 + c) } else { 1.0 };
         let impulse_scale = if c > 0.0 { 1.0 / (1.0 + c) } else { 0.0 };
         (bias_rate, mass_scale, impulse_scale)
-    }
-
-    /// Every contact's approach speed before the warm start, for restitution, at
-    /// `vn0[off[manifold] + contact]`.
-    #[allow(clippy::needless_range_loop)]
-    fn approach_speeds(
-        manifolds: &[ContactManifold],
-        pairs: &[Option<super::ContactPair>],
-        velocities: &[Velocity],
-    ) -> (Vec<usize>, Vec<f32>) {
-        // ── 0) Restitution için başlangıç yaklaşma hızı (warm-start ÖNCESİ) ──
-        // Tek düz tampon + offset tablosu. Eskiden `map(|m| vec![0.0f32; m.contacts.len()])`
-        // ile manifold başına bir iç `Vec` ayrılıyordu, yani ada başına substep başına
-        // `1 + N_manifold` ayırma — narrowphase'in tamamıyla aynı payda, ama kare zamanının
-        // büyük çoğunluğunu tutan fazda. Saf scratch: yalnız aşağıda bir kez yazılıyor,
-        // `Prepared` kurulurken bir kez okunuyor.
-        //
-        // `ArrayVec` OLAMAZ: `m.contacts.len()` capped değil (bkz. `ContactManifold::contacts`
-        // — box–plane 8 köşe verebilir, compound sınırsız) ve `ArrayVec` taşmada büyümek
-        // yerine panikler; step döngüsünden çağrılan bir çözücüde bu çökme demek.
-        let mut vn0_off: Vec<usize> = Vec::with_capacity(manifolds.len() + 1);
-        vn0_off.push(0);
-        let mut vn0_total = 0usize;
-        for m in manifolds.iter() {
-            vn0_total += m.contacts.len();
-            vn0_off.push(vn0_total);
-        }
-        let mut vn0 = vec![0.0f32; vn0_total];
-        let speeds = |mid: usize, out: &mut [f32]| {
-            let Some(super::ContactPair {
-                idx_a,
-                idx_b,
-                com_a,
-                com_b,
-                ..
-            }) = pairs[mid]
-            else {
-                return;
-            };
-            for cid in 0..manifolds[mid].contacts.len() {
-                let ct = manifolds[mid].contacts[cid];
-                let r_a = ct.point - com_a;
-                let r_b = ct.point - com_b;
-                let va = velocities[idx_a].linear + velocities[idx_a].angular.cross(r_a);
-                let vb = velocities[idx_b].linear + velocities[idx_b].angular.cross(r_b);
-                out[cid] = (vb - va).dot(ct.normal);
-            }
-        };
-        // In parallel for a big island, each manifold into its own stretch of `vn0`.
-        if manifolds.len() >= PARALLEL_MANIFOLDS {
-            let mut stretches: Vec<(usize, &mut [f32])> = Vec::with_capacity(manifolds.len());
-            let mut rest: &mut [f32] = &mut vn0;
-            for mid in 0..manifolds.len() {
-                let (this, tail) =
-                    std::mem::take(&mut rest).split_at_mut(vn0_off[mid + 1] - vn0_off[mid]);
-                stretches.push((mid, this));
-                rest = tail;
-            }
-            stretches
-                .par_iter_mut()
-                .with_min_len(MANIFOLDS_PER_CHUNK)
-                .for_each(|(mid, out)| speeds(*mid, out));
-        } else {
-            for mid in 0..manifolds.len() {
-                speeds(mid, &mut vn0[vn0_off[mid]..vn0_off[mid + 1]]);
-            }
-        }
-        (vn0_off, vn0)
     }
 
     /// The TGS path's warm start: last step's impulses, scaled by `warm_start_factor`.
@@ -674,10 +618,10 @@ impl ConstraintSolver {
     fn prepare_contacts(
         manifolds: &[ContactManifold],
         pairs: &[Option<super::ContactPair>],
-        vn0_off: &[usize],
-        vn0: &[f32],
+        velocities: &[Velocity],
         slop: f32,
-    ) -> Vec<Prepared> {
+        prepared: &mut Vec<Prepared>,
+    ) {
         // ── Per-contact SABİT precompute (hoist) ──
         // sweep'ler arası DEĞİŞMEYEN her şeyi (idx / inv_m / inv_i / com→r / normal / k_n /
         // t1,t2 / k_t) bir KEZ hesapla; 24 sweep aynı `prepared` dizisini yeniden kullanır.
@@ -747,6 +691,10 @@ impl ConstraintSolver {
                     };
                     let k_t1 = eff_mass(t1);
                     let k_t2 = eff_mass(t2);
+                    // Restitution uses the speed before warm starting. Reuse the
+                    // contact arms here while all workers still read the same velocities.
+                    let va = velocities[idx_a].linear + velocities[idx_a].angular.cross(r_a);
+                    let vb = velocities[idx_b].linear + velocities[idx_b].angular.cross(r_b);
                     prepared.push(Prepared {
                         idx_a,
                         idx_b,
@@ -771,7 +719,7 @@ impl ConstraintSolver {
                         pen0: ct.penetration,
                         level,
                         slop,
-                        vn0: vn0[vn0_off[mid] + cid],
+                        vn0: (vb - va).dot(normal),
                         mid,
                         cid,
                         acc_n: ct.normal_impulse,
@@ -810,36 +758,40 @@ impl ConstraintSolver {
         };
         // A big island's contacts are prepared in parallel, in chunks of manifolds whose results
         // are joined in order: the same rows, the same arithmetic, on as many threads as there are.
-        let mut prepared: Vec<Prepared> = Vec::with_capacity(manifolds.len());
+        // A manifold may have several points. Size each batch by its actual
+        // contact count so growing it never copies the large Prepared rows.
+        let capacity = |batch: &[ContactManifold]| batch.iter().map(|m| m.contacts.len()).sum();
         if manifolds.len() >= PARALLEL_MANIFOLDS {
             let parts: Vec<Vec<Prepared>> = (0..manifolds.len().div_ceil(MANIFOLDS_PER_CHUNK))
                 .into_par_iter()
                 .map(|c| {
                     let mids = c * MANIFOLDS_PER_CHUNK
                         ..((c + 1) * MANIFOLDS_PER_CHUNK).min(manifolds.len());
-                    let mut part = Vec::with_capacity(mids.len() * 2);
+                    let mut part = Vec::with_capacity(capacity(&manifolds[mids.clone()]));
                     fill(mids, &mut part);
                     part
                 })
                 .collect();
+            prepared.reserve_exact(parts.iter().map(Vec::len).sum());
             for part in parts {
                 prepared.extend(part);
             }
         } else {
-            fill(0..manifolds.len(), &mut prepared);
+            if prepared.capacity() < manifolds.len().saturating_mul(4) {
+                prepared.reserve(capacity(manifolds));
+            }
+            fill(0..manifolds.len(), prepared);
         }
-        prepared
     }
 
     /// The block solver's groups: each manifold's contacts in blocks of at most four, with their
     /// regularised normal Delassus matrix and its inverse. For a big island in parallel, in runs of
     /// whole manifolds joined in order (`block_groups_in`): the same groups.
-    fn block_groups(&self, prepared: &[Prepared]) -> Vec<BlockGroup> {
+    fn block_groups(&self, prepared: &[Prepared], groups: &mut Vec<BlockGroup>) {
         let n = prepared.len();
         if n < PARALLEL_MANIFOLDS {
-            let mut groups = Vec::new();
-            self.block_groups_in(prepared, 0..n, &mut groups);
-            return groups;
+            self.block_groups_in(prepared, 0..n, groups);
+            return;
         }
         // Runs of about `MANIFOLDS_PER_CHUNK` rows, each ending where a manifold does.
         let mut bounds = vec![0usize];
@@ -860,7 +812,8 @@ impl ConstraintSolver {
                 groups
             })
             .collect();
-        parts.into_iter().flatten().collect()
+        groups.reserve_exact(parts.iter().map(Vec::len).sum());
+        groups.extend(parts.into_iter().flatten());
     }
 
     /// `block_groups` over the rows `rows` of `prepared`, which start and end on a manifold's edge.

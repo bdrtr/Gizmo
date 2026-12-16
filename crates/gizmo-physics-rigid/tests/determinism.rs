@@ -99,3 +99,30 @@ fn hash_detects_divergence() {
         "perturbasyona rağmen hash aynı → desync tespiti çalışmıyor"
     );
 }
+
+#[test]
+fn reused_contact_buffers_do_not_mix_worlds_or_solver_modes() {
+    // These small islands solve on the calling thread. Interleave a smaller
+    // scalar world with a block solve so both reuse the same worker's storage.
+    let run = |interleave: bool| {
+        let mut world = build_scene();
+        let mut other = build_scene();
+        other.solver.block_solver = false;
+        while other.rigid_bodies.len() > 3 {
+            other.remove_body_at(other.rigid_bodies.len() - 1);
+        }
+        let mut contacts = 0;
+        let mut hashes = Vec::new();
+        for _ in 0..30 {
+            if interleave {
+                other.step(1.0 / 60.0).unwrap();
+                contacts += other.metrics.contact_count;
+            }
+            world.step(1.0 / 60.0).unwrap();
+            hashes.push(world.state_hash());
+        }
+        assert!(!interleave || contacts > 0);
+        hashes
+    };
+    assert_eq!(run(false), run(true));
+}
