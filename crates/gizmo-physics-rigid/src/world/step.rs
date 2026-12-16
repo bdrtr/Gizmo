@@ -242,6 +242,21 @@ impl PhysicsWorld {
         Ok(())
     }
 
+    /// The first substep always refreshes bounds and reconciles cached contacts.
+    /// Later substeps can reuse that result only if every pair is still dormant
+    /// and the tree would be unchanged. Never trust a kinematic body's sleep flag.
+    fn unchanged_dormant_scene(&self) -> bool {
+        !self.entities.is_empty()
+            && self.settled_bounds.len() == self.entities.len()
+            && self.departed_contacts.is_empty()
+            && self.entities.iter().enumerate().all(|(i, entity)| {
+                let body = &self.rigid_bodies[i];
+                let pose = &self.transforms[i];
+                (body.is_static() || (body.is_dynamic() && body.is_sleeping))
+                    && self.settled_bounds[i] == Some((entity.id(), pose.position, pose.rotation))
+            })
+    }
+
     /// The inner physics step — always called with the world's [`substep_dt`](Self::substep_dt).
     /// A modular pipeline: each stage lives in its own function (pipeline.rs).
     #[tracing::instrument(skip_all, name = "physics_substep")]
@@ -267,12 +282,18 @@ impl PhysicsWorld {
 
         // 2. Broadphase — uzamsal hash güncelleme
         let t1 = Instant::now();
-        let any_fast = self.broadphase_step(dt);
+        let dormant = self.unchanged_dormant_scene();
+        let any_fast = !dormant && self.broadphase_step(dt);
         self.metrics.broadphase_ms += ms(t1);
 
         // 3. Narrowphase — çarpışma tespiti ve olayları
         let t2 = Instant::now();
-        let (manifolds, ends, pending_triggers, impacts) = self.narrowphase_and_collision_step(dt);
+        // Keep the cache intact. Joint solving, wake-ups and integration still run.
+        let (manifolds, ends, pending_triggers, impacts) = if dormant {
+            Default::default()
+        } else {
+            self.narrowphase_and_collision_step(dt)
+        };
         self.metrics.narrowphase_ms += ms(t2);
         self.metrics.contact_count += manifolds.iter().map(|m| m.contacts.len()).sum::<usize>();
 

@@ -5,9 +5,7 @@ use gizmo_math::Vec3;
 use gizmo_physics_core::{BodyHandle, Collider, CollisionEventType, Transform};
 use gizmo_physics_rigid::{PhysicsWorld, RigidBody, Velocity};
 
-/// A box dropped onto the ground from just above it, left to rest for half a second at 240 Hz, then
-/// lifted away: every event the pair gave, in order.
-fn drop_rest_lift(persisting: bool) -> Vec<CollisionEventType> {
+fn box_over_ground(persisting: bool) -> PhysicsWorld {
     let mut w = PhysicsWorld::new();
     w.persisting_contact_events = persisting;
     w.add_body(
@@ -27,6 +25,13 @@ fn drop_rest_lift(persisting: bool) -> Vec<CollisionEventType> {
         Velocity::default(),
         col,
     );
+    w
+}
+
+/// A box dropped onto the ground from just above it, left to rest for half a second at 240 Hz, then
+/// lifted away: every event the pair gave, in order.
+fn drop_rest_lift(persisting: bool) -> Vec<CollisionEventType> {
+    let mut w = box_over_ground(persisting);
     let mut events = Vec::new();
     for frame in 0..60 {
         if frame == 30 {
@@ -71,4 +76,27 @@ fn asked_for_a_contact_going_on_reports_it_every_substep() {
             .all(|e| *e == CollisionEventType::Persisting),
         "{events:?}"
     );
+}
+
+#[test]
+fn moving_static_ground_between_steps_ends_a_sleeping_contact_once() {
+    let mut world = box_over_ground(false);
+    let dt = world.substep_dt();
+    for _ in 0..60 {
+        world.step(4.0 * dt).unwrap();
+    }
+    assert!(world.rigid_bodies[1].is_sleeping);
+    assert!(world.collision_events().is_empty());
+
+    // Neither body is awake. The first substep must still refresh the tree
+    // and reconcile the cache after an external edit to a static transform.
+    world.transforms[0].position.y -= 10.0;
+    world.step(4.0 * dt).unwrap();
+    assert_eq!(world.collision_events().len(), 1);
+    assert_eq!(
+        world.collision_events()[0].event_type,
+        CollisionEventType::Ended
+    );
+    world.step(4.0 * dt).unwrap();
+    assert!(world.collision_events().is_empty());
 }
