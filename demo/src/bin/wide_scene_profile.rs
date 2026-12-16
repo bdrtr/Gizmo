@@ -1,12 +1,8 @@
-//! Geniş-sahne performans profili (Faz 4 — mimalloc / archetype cache locality doğrulama).
+//! Geniş sahnede PhysicsWorld::step maliyeti (mimalloc, ECS ve çizim hariç).
 //!
-//! Çok sayıda kutu (varsayılan ~2000) bir zemine düşüp yerleşir; her frame'in aşama
-//! zamanlaması (PhysicsMetrics) + uyku ilerlemesi raporlanır. Doğrular:
-//!   * mimalloc global allocator FİZİK yükünde kullanılıyor (eskiden yalnız gizmo-studio),
-//!   * uyku optimizasyonu: yerleştikçe uyuyan cisim sayısı artar → çözücü işi DÜŞER
-//!     (erken vs geç frame süresi farkı),
-//!   * aşama dağılımı (broadphase / narrowphase / solver / integration) — darboğaz görünür,
-//!   * archetype ECS + bitişik kolon düzeni geniş sahnede ms-ölçekli kalır.
+//! Kutular zeminde beşerli sütunlar halinde temasla başlar ve uykuya geçer.
+//! Adım süreleri, aşama dağılımı ve uyku oranı raporlanır. Aynı sahnenin farklı
+//! iş parçacığı sayılarındaki son durumları hash üzerinden karşılaştırılabilir.
 //!
 //! Çalıştır: `cargo run --release -p demo --bin wide_scene_profile [yan] [frame]`
 //!   yan   = grid kenar uzunluğu (yan×yan×kat kutu); varsayılan 20 (→ 20×20×5=2000)
@@ -27,6 +23,7 @@ fn main() {
     let layers: usize = 5;
     let frames: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(300);
 
+    assert!(frames > 0, "En az bir adım gerekli");
     let mut world = PhysicsWorld::new();
 
     // Zemin (geniş statik kutu).
@@ -83,7 +80,7 @@ fn main() {
     let total_start = Instant::now();
     for f in 0..frames {
         let fs = Instant::now();
-        world.step(1.0 / 60.0).ok();
+        world.step(1.0 / 60.0).expect("Fizik adımı başarısız");
         frame_ms.push(fs.elapsed().as_secs_f32() * 1000.0);
 
         let m = &world.metrics;
@@ -112,16 +109,22 @@ fn main() {
         }
     };
 
-    // İlk 10 ve son 10 frame ortalaması (uyku optimizasyonunun işi düşürdüğünü gösterir).
-    let early: f32 = frame_ms.iter().take(10).sum::<f32>() / 10.0;
-    let late: f32 = frame_ms.iter().rev().take(10).sum::<f32>() / 10.0;
+    let window = frames.min(10);
+    let early = frame_ms[..window].iter().sum::<f32>() / window as f32;
+    let late = frame_ms[frames - window..].iter().sum::<f32>() / window as f32;
+    frame_ms.sort_unstable_by(f32::total_cmp);
+    let percentile = |p: usize| frame_ms[(frames * p).div_ceil(100) - 1];
 
     println!("\n--- Toplam ---");
+    println!("Toplam: {total_ms:.1} ms | frame ort: {avg_frame:.3} ms");
+    println!("İlk {window} frame ort: {early:.3} ms  →  Son {window} frame ort: {late:.3} ms");
     println!(
-        "Toplam: {total_ms:.1} ms | frame ort: {avg_frame:.3} ms ({:.1} FPS bütçesi)",
-        1000.0 / avg_frame
+        "Fizik adımı: p95 {:.3} ms | p99 {:.3} ms | en uzun {:.3} ms",
+        percentile(95),
+        percentile(99),
+        frame_ms[frames - 1]
     );
-    println!("İlk 10 frame ort: {early:.3} ms  →  Son 10 frame ort: {late:.3} ms  (uyku ile {:.1}× hızlanma)", if late > 0.0 { early / late } else { 0.0 });
+    println!("Son durum hash: {:016x}", world.state_hash());
 
     println!("\n--- Aşama dağılımı (tüm frame'ler toplamı) ---");
     println!("  broadphase : {t_broad:8.1} ms ({:4.1}%)", pct(t_broad));
@@ -137,7 +140,4 @@ fn main() {
             100.0 * *s as f32 / (body_count - 1) as f32
         );
     }
-    println!("\nNOT: Yerleştikçe uyuyan oranı artmalı; solver/narrowphase işi düşmeli (uyuyan");
-    println!("adalar çözücüde atlanır). Archetype ECS bitişik kolonları + mimalloc ile geniş");
-    println!("sahnede frame süresi ms-ölçekli kalır.");
 }

@@ -34,6 +34,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// (`many_sleeping_bodies`, `nfsu2-gizmo` MOTOR-NOTLARI #26). The result is the same either way:
 /// the bodies are independent and the outputs keep their order.
 const PARALLEL_MIN_AWAKE: usize = 256;
+// Keep at least two batches at the dispatch threshold. Integration and bounds
+// updates are cheap enough that splitting down to individual bodies wastes work.
+const BODIES_PER_BATCH: usize = PARALLEL_MIN_AWAKE / 2;
+// Releasing a contact buffer is much cheaper than solving a manifold.
+const RETIRED_PER_BATCH: usize = 256;
 
 /// Whether a per-body loop over `bodies` is worth the thread pool — see [`PARALLEL_MIN_AWAKE`].
 fn worth_parallel(bodies: &[RigidBody]) -> bool {
@@ -111,13 +116,6 @@ pub(crate) struct PendingTrigger {
     slot: u32,
     bodies: [u32; 2],
     trigger_is_a: bool,
-}
-
-/// What the narrow phase made of a candidate pair (`PhysicsWorld::examine_pair`).
-enum Examined {
-    /// Both bodies at rest: not tested, its cache entry kept.
-    Dormant((BodyHandle, BodyHandle)),
-    Found(PairContacts),
 }
 
 /// What the narrowphase found for one candidate pair, on the worker that tested it.
@@ -299,6 +297,7 @@ impl PhysicsWorld {
                 .zip(self.transforms.par_iter())
                 .zip(self.velocities.par_iter_mut())
                 .zip(self.colliders.par_iter())
+                .with_min_len(BODIES_PER_BATCH)
                 .try_for_each(integrate)
         } else {
             self.entities
@@ -475,7 +474,11 @@ impl PhysicsWorld {
             })
         };
         let plans: Vec<Option<Planned>> = if worth_parallel(&self.rigid_bodies) {
-            (0..self.entities.len()).into_par_iter().map(plan).collect()
+            (0..self.entities.len())
+                .into_par_iter()
+                .with_min_len(BODIES_PER_BATCH)
+                .map(plan)
+                .collect()
         } else {
             (0..self.entities.len()).map(plan).collect()
         };
@@ -553,55 +556,38 @@ impl PhysicsWorld {
         // motorda kimsenin okumadığı bir sayaç için kalıcı bir vergi, ve buradan okunan sayı
         // (duvar saati) zaten daha kullanışlı — CPU-ms yerine fazın gerçekte ne kadar sürdüğü.
         let _t = crate::profile::Scope::new(&crate::profile::PHASES.dispatch);
-        // A long list goes out to the threads in one pass, each pair's dormancy asked by the
-        // worker that tests it (`examine_pair`). A short one is sorted out here first, and only
-        // the pairs to test go out, when they are enough to pay for the threads
-        // (`worth_parallel_jobs`): a settled tower's candidates are all dormant, and handing out a
-        // list that costs nothing to go through woke the whole pool every substep (0.06 -> 0.18 ms
-        // a frame for the bench's 200-box tower). Either way the tested pairs keep the candidates'
-        // order.
-        let (dormant_pairs, mut narrowphase_results): (
-            Vec<(BodyHandle, BodyHandle)>,
-            Vec<PairContacts>,
-        ) = if candidates.len() >= PARALLEL_MIN_PAIR_CHECKS {
-            let examine = |&pair: &(BodyHandle, BodyHandle)| {
-                self.examine_pair(pair, (&disabled_joint_pairs, &jointed), dt)
-            };
-            let examined: Vec<Examined> = candidates.par_iter().filter_map(examine).collect();
-            let mut dormant = Vec::new();
-            let mut found = Vec::with_capacity(examined.len());
-            for e in examined {
-                match e {
-                    Examined::Dormant(pair) => dormant.push(pair),
-                    Examined::Found(contacts) => found.push(contacts),
-                }
+        // Reuse the candidate buffer for dormant pairs. Only actual contact tests
+        // count towards parallel dispatch, even when thousands of bodies are asleep.
+        // Keep the resolved rows so workers need no second lookup.
+        let candidate_count = candidates.len();
+        let mut dormant_pairs = candidates;
+        let mut tested = Vec::new();
+        dormant_pairs.retain(|pair| {
+            let rows = self.rows_of(pair);
+            if self.pair_is_dormant(rows) {
+                return true;
             }
-            (dormant, found)
-        } else {
-            let mut dormant = Vec::new();
-            let mut tested = Vec::with_capacity(candidates.len());
-            for &pair in &candidates {
-                let rows = self.rows_of(&pair);
-                if self.pair_is_dormant(rows) {
-                    dormant.push(pair);
-                } else {
-                    tested.push((pair, rows));
-                }
+            if let (Some(a), Some(b)) = rows {
+                tested.push((*pair, (a, b)));
             }
-            let test =
-                |&(pair, (a, b)): &((BodyHandle, BodyHandle), (Option<usize>, Option<usize>))| {
-                    self.pair_contacts(pair, (a?, b?), (&disabled_joint_pairs, &jointed), dt)
-                };
-            let found = if worth_parallel_jobs(tested.len(), PARALLEL_MIN_PAIRS) {
-                tested.par_iter().filter_map(test).collect()
+            false
+        });
+        let test = |&(pair, rows): &_| {
+            self.pair_contacts(pair, rows, (&disabled_joint_pairs, &jointed), dt)
+        };
+        let mut narrowphase_results: Vec<PairContacts> =
+            if worth_parallel_jobs(tested.len(), PARALLEL_MIN_PAIRS) {
+                tested
+                    .par_iter()
+                    .with_min_len(PARALLEL_MIN_PAIRS / 2)
+                    .filter_map(test)
+                    .collect()
             } else {
                 tested.iter().filter_map(test).collect()
             };
-            (dormant, found)
-        };
+        drop(tested);
         drop(_t);
-        let candidate_count = candidates.len();
-        drop(candidates);
+
         // **In id order, not the tree's.** The broadphase hands its pairs over in whatever order
         // its trees' shapes walk them, and that order became the collision events' order — which
         // what reacts to them (the fracture system spawning debris, a game's own handler) turns
@@ -686,33 +672,6 @@ impl PhysicsWorld {
         );
 
         (manifolds, ends, pending_triggers, impacts)
-    }
-
-    /// One candidate pair, on whichever thread takes it: dormant — both bodies at rest, so it can
-    /// make no new contact and is not tested (`keep_dormant_cache` keeps its entry) — or tested
-    /// (`pair_contacts`). The two id lookups are made once for both questions; asking dormancy in a
-    /// pass of its own made them twice.
-    fn examine_pair(
-        &self,
-        pair: (BodyHandle, BodyHandle),
-        joints: (&FxHashSet<(u32, u32)>, &FxHashSet<u32>),
-        dt: f32,
-    ) -> Option<Examined> {
-        // ── Dormant-çift atlama (geniş-sahne perf) ────────────────────────
-        // İki cisim de DORMANT ise (statik VEYA uyuyan dinamik VEYA hareketsiz kinematik)
-        // yeni temas ÜRETEMEZ → pahalı narrowphase ATLANIR. (Not: eski "~%82" ölçümü
-        // dormant-skip/pre-size/FxHash/paralel-narrowphase ÖNCESİNE ait; ölçüldü 2026-07-14 →
-        // narrowphase artık geniş sahnede ~%34, SAT compute alt-dilimi frame'in ~%3'ü. Bu yüzden
-        // box-box SAT batch-SoA SIMD DÜŞÜRÜLDÜ; bkz. docs/ENGINE.md §7.)
-        // Cache aşağıda KORUNUR (yoksa ended-
-        // collision wake sahte tetiklenir). En az biri aktifse normal narrowphase çalışır
-        // (temas + wake yakalanır), böylece düşen/itilen cisim uyuyan komşuyu uyandırır.
-        let (a, b) = self.rows_of(&pair);
-        if self.pair_is_dormant((a, b)) {
-            return Some(Examined::Dormant(pair));
-        }
-        self.pair_contacts(pair, (a?, b?), joints, dt)
-            .map(Examined::Found)
     }
 
     /// The rows of a pair's two bodies, `None` for one the world does not hold.
@@ -1528,6 +1487,7 @@ impl PhysicsWorld {
             rigid_bodies.len(),
         );
         let island_count = islands.len();
+        let manifold_count = manifolds.len();
         let island_groups =
             crate::island::IslandManager::split_by_island(manifolds, ends, &islands);
 
@@ -1577,7 +1537,7 @@ impl PhysicsWorld {
 
         let mut total_wakes = 0usize;
         let mut total_fractures = 0usize;
-        let mut retired: Vec<Vec<ContactManifold>> = Vec::with_capacity(island_count);
+        let mut retired = Vec::with_capacity(manifold_count);
         for result in results {
             let (wakes, fractures) = self.write_back_island(
                 result,
@@ -1590,9 +1550,13 @@ impl PhysicsWorld {
             total_wakes += wakes;
             total_fractures += fractures;
         }
-        // The islands' contact buffers, freed by as many hands as there are islands of them.
-        if worth_parallel_jobs(retired.iter().map(Vec::len).sum(), PARALLEL_MIN_MANIFOLDS) {
-            retired.into_par_iter().flatten().for_each(drop);
+        // A single buffer avoids an allocation per island and nested Rayon jobs.
+        // Free small batches locally, even if the solve itself was parallel.
+        if retired.len() >= 2 * RETIRED_PER_BATCH {
+            retired
+                .into_par_iter()
+                .with_min_len(RETIRED_PER_BATCH)
+                .for_each(drop);
         }
 
         // AGGREGATE: island solve outcome for this substep. island_count feeds the
@@ -1930,7 +1894,7 @@ impl PhysicsWorld {
         in_island: &mut [bool],
         bounces: &mut Vec<(usize, Vec3, Vec3)>,
         island_sleep: &mut Vec<(bool, Vec<usize>)>,
-        retired: &mut Vec<Vec<ContactManifold>>,
+        retired: &mut Vec<ContactManifold>,
     ) -> (usize, usize) {
         let IslandResult {
             velocities: island_vels,
@@ -2026,7 +1990,6 @@ impl PhysicsWorld {
         // replaces — the pair's manifold of the substep before — goes back to the caller, which
         // frees the island's buffers off this thread: freeing them here, each allocated on another
         // thread, cost 0.9–1.8 ms of a 4000-sphere pile's 60 Hz step, on its critical path.
-        let mut replaced = Vec::with_capacity(island_manifolds.len());
         for (manifold, end) in island_manifolds.into_iter().zip(ends) {
             // The solved contact points on the matching collision event, if there is one.
             if !event_index.is_empty() {
@@ -2058,14 +2021,13 @@ impl PhysicsWorld {
                     contact_points,
                 });
             }
-            replaced.extend(
+            retired.extend(
                 self.contact_cache
                     .at_mut(end.cache)
                     .manifold
                     .replace(manifold),
             );
         }
-        retired.push(replaced);
         counts
     }
 
@@ -2209,6 +2171,7 @@ impl PhysicsWorld {
                 .zip(self.rigid_bodies.par_iter_mut())
                 .zip(self.transforms.par_iter_mut())
                 .zip(self.velocities.par_iter_mut())
+                .with_min_len(BODIES_PER_BATCH)
                 .try_for_each(integrate)
         } else {
             self.entities

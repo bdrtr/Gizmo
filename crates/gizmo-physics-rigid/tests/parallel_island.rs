@@ -108,3 +108,37 @@ fn a_pile_solved_by_colour_settles_and_sleeps() {
         "the pile never slept in 15 s; fastest body still at {fastest} m/s"
     );
 }
+
+#[test]
+fn independent_islands_keep_the_same_contacts_across_worker_counts() {
+    // More than 512 floor contacts so replacing the warm-start cache spans
+    // several batches. The boxes share only the static ground.
+    let run = |workers| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap()
+            .install(|| {
+                let mut world = pile(0, 256);
+                for i in 0..576 {
+                    let x = (i % 24) as f32 * 2.0 - 23.0;
+                    let z = (i / 24) as f32 * 2.0 - 23.0;
+                    let mut body = RigidBody::new(1.0, true);
+                    body.calculate_box_inertia(1.0, 1.0, 1.0);
+                    world.add_body(
+                        BodyHandle::from_id(i + 1),
+                        body,
+                        Transform::new(Vec3::new(x, 0.5, z)),
+                        Velocity::default(),
+                        Collider::box_collider(Vec3::splat(0.5)),
+                    );
+                }
+                std::array::from_fn::<_, 3, _>(|_| {
+                    world.step(1.0 / 60.0).unwrap();
+                    assert!(world.metrics.island_count >= 576);
+                    (world.state_hash(), world.metrics.contact_count)
+                })
+            })
+    };
+    assert_eq!(run(1), run(4));
+}
