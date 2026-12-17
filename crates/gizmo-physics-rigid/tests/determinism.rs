@@ -126,3 +126,20 @@ fn reused_contact_buffers_do_not_mix_worlds_or_solver_modes() {
     };
     assert_eq!(run(false), run(true));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn changing_the_world_pool_keeps_the_same_trajectory() {
+    let mut reference = build_scene();
+    let mut configured = build_scene();
+    for count in [Some(2), Some(1), Some(4), None] {
+        configured
+            .set_worker_count(count.map(|n| std::num::NonZeroUsize::new(n).unwrap()))
+            .unwrap();
+        for _ in 0..10 {
+            reference.step(1.0 / 60.0).unwrap();
+            configured.step(1.0 / 60.0).unwrap();
+            assert_eq!(configured.state_hash(), reference.state_hash());
+        }
+    }
+}

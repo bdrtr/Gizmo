@@ -874,3 +874,28 @@ fn the_contacts_a_solve_leaves_are_in_the_state_hash() {
         "a warm-start impulse is in no state hash"
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn worker_pool_is_local_reused_and_independent_of_rollback() {
+    use std::num::NonZeroUsize;
+    let mut world = PhysicsWorld::new();
+    let snapshot = world.snapshot();
+    let settings = world.settings_hash();
+    assert!(world.worker_pool.is_none());
+    world.set_worker_count(NonZeroUsize::new(2)).unwrap();
+    let pool = world.worker_pool.clone().unwrap();
+    assert_eq!(pool.current_num_threads(), 2);
+    world.set_worker_count(NonZeroUsize::new(2)).unwrap();
+    world.restore_snapshot(&snapshot);
+    assert!(std::sync::Arc::ptr_eq(
+        world.worker_pool.as_ref().unwrap(),
+        &pool
+    ));
+    assert_eq!(world.settings_hash(), settings);
+    let loaded: PhysicsWorld =
+        serde_json::from_str(&serde_json::to_string(&world).unwrap()).unwrap();
+    assert!(loaded.worker_pool.is_none());
+    world.set_worker_count(None).unwrap();
+    assert!(world.worker_pool.is_none());
+}

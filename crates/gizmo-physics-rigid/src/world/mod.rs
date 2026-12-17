@@ -424,6 +424,11 @@ pub struct PhysicsStateSnapshot {
 /// Main physics world that manages all physics simulation
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct PhysicsWorld {
+    /// Optional execution policy. Never part of a saved scene or simulation state.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    worker_pool: Option<std::sync::Arc<rayon::ThreadPool>>,
+
     /// Shared weather setting. Inert for rigid-body simulation — see [`Weather`].
     pub weather: Weather,
 

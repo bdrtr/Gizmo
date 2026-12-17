@@ -4,8 +4,9 @@
 //! Adım süreleri, aşama dağılımı ve uyku oranı raporlanır. Aynı sahnenin farklı
 //! iş parçacığı sayılarındaki son durumları hash üzerinden karşılaştırılabilir.
 //!
-//! Çalıştır: `cargo run --release -p demo --bin wide_scene_profile -- [yan] [frame] [--active]`
+//! Çalıştır: `cargo run --release -p demo --bin wide_scene_profile -- [yan] [frame] [--active] [--workers N]`
 //!   --active = 10 ısınma adımını ölçmeden geçir ve her adımdan önce kutuları uyandır.
+//!   --workers N = yerel platformda fizik adımını N iş parçacıklı ayrı havuzda çalıştır.
 //! Örnek: `RAYON_NUM_THREADS=8 target/release/wide_scene_profile 20 120 --active`
 //!   yan   = grid kenar uzunluğu (yan×yan×kat kutu); varsayılan 20 (→ 20×20×5=2000)
 //!   frame = simüle edilecek frame sayısı; varsayılan 300
@@ -20,9 +21,25 @@ use gizmo::physics::BodyHandle;
 use std::time::Instant;
 
 fn main() {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    let active = args.iter().any(|arg| arg == "--active");
-    let mut sizes = args.iter().filter(|arg| *arg != "--active");
+    let mut active = false;
+    let mut workers = None;
+    let mut sizes = Vec::new();
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--active" => active = true,
+            "--workers" => {
+                assert!(workers.is_none(), "--workers yalnızca bir kez verilebilir");
+                workers = Some(
+                    args.next()
+                        .and_then(|n| n.parse::<std::num::NonZeroUsize>().ok())
+                        .expect("--workers için pozitif bir sayı gerekli"),
+                );
+            }
+            _ => sizes.push(arg),
+        }
+    }
+    let mut sizes = sizes.iter();
     let side: usize = sizes
         .next()
         .map_or(20, |s| s.parse().expect("Geçersiz kenar"));
@@ -37,6 +54,15 @@ fn main() {
     let layers = 5;
     let warmup = if active { 10 } else { 0 };
     let mut world = PhysicsWorld::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    world
+        .set_worker_count(workers)
+        .expect("Fizik havuzu oluşturulamadı");
+    #[cfg(target_arch = "wasm32")]
+    assert!(
+        workers.is_none(),
+        "--workers WebAssembly üzerinde kullanılamaz"
+    );
 
     // Zemin (geniş statik kutu).
     let mut ground = RigidBody::new_static();
@@ -84,6 +110,9 @@ fn main() {
         side, side, layers
     );
 
+    if let Some(n) = workers {
+        println!("Fizik havuzu: {n} iş parçacığı");
+    }
     println!("Isınma: {warmup} adım | sürekli aktif: {active}");
     let mut dispatch = 0.0;
     let mut manifold = 0.0;

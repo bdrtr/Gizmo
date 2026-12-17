@@ -2924,6 +2924,24 @@ keeps only ~3 threads busy on average — the narrowphase's manifold assembly, t
 the per-substep preparation run on one thread while the workers idle; and islands with joints, or on
 the split-impulse path (a CCD body), are still swept serially.
 
+**Choosing a worker count for one world.** On native targets, call
+`world.set_worker_count(std::num::NonZeroUsize::new(4))?` during setup to give the world
+four dedicated Rayon workers. Each call to `step` runs on that pool and waits for completion.
+The pool is reused across frames. Each configured world adds threads, so account for the
+render thread and other pools when sizing it. Pass `None` to return to the default pool
+selection. Rollback retains the setting. Reapply it after deserializing a world.
+
+To measure many independent five-box stacks, run
+`cargo run --release -p demo --bin wide_scene_profile -- 20 60 --active --workers 4`.
+Repeat with `--workers 8` and with the option omitted. The ten warmup steps and the work
+of waking the boxes are excluded. Compare median and p95 step times and check that the
+final hashes agree. After building the release binary, run
+`python3 scripts/compare_physics_workers.py` from the repository root to automate this
+comparison. It rotates the starting pool over three rounds of 180 measured steps,
+checks every final hash against the first run, and reports the median of each run-level
+metric. Use `--workers 2 4 8 --rounds 4` to include two workers and balance run order.
+Durations summed over parallel islands can exceed elapsed time.
+
 **NON-GOAL: narrowphase batch-SIMD.** Investigated, REJECTED (2026-07-14). Measurement
 (wide_scene, 2000 boxes, ~30ms frame): box-box SAT compute is only **~3.3%**; narrowphase
 post-processing cannot be batched; both per-pair SIMD attempts regressed (the scalar code is

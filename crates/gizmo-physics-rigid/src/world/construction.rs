@@ -20,6 +20,8 @@ impl PhysicsWorld {
     /// Equivalent to `PhysicsWorld::default()`.
     pub fn new() -> Self {
         Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            worker_pool: None,
             weather: Weather::Sunny,
             integrator: Integrator::default(),
             solver: ConstraintSolver::default(),

@@ -39,6 +39,8 @@ impl PhysicsWorld {
             integrator: _,
             solver: _,
             joint_solver: _,
+            #[cfg(not(target_arch = "wasm32"))]
+            worker_pool: _,
             max_history_frames: _,
             watchlist: _,
 
@@ -295,6 +297,8 @@ impl PhysicsWorld {
 
             // ── Nothing a step reads to decide where a body goes: derived structures, the last
             //    step's output, control flags, history and an asset cache. ──
+            #[cfg(not(target_arch = "wasm32"))]
+            worker_pool: _,
             max_history_frames: _,
             watchlist: _,
             spatial_hash: _,

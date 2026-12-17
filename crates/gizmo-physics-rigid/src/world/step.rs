@@ -10,11 +10,47 @@ use std::time::Instant;
 use web_time::Instant;
 
 impl PhysicsWorld {
+    /// Run this world's steps on a dedicated Rayon pool, leaving other systems' pools alone.
+    /// Configure once during setup. Each world configured this way owns its own threads.
+    /// `None` restores the default of stepping on the caller with the ambient Rayon pool.
+    ///
+    /// The count controls scheduling only. Rollback preserves the current choice and
+    /// deserialization starts with the default. A failed allocation leaves the old pool intact.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_worker_count(
+        &mut self,
+        workers: Option<std::num::NonZeroUsize>,
+    ) -> Result<(), rayon::ThreadPoolBuildError> {
+        if self.worker_pool.as_ref().map(|p| p.current_num_threads())
+            == workers.map(std::num::NonZeroUsize::get)
+        {
+            return Ok(());
+        }
+        self.worker_pool = match workers {
+            Some(n) => Some(std::sync::Arc::new(
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(n.get())
+                    .thread_name(|i| format!("gizmo-physics-{i}"))
+                    .build()?,
+            )),
+            None => None,
+        };
+        Ok(())
+    }
+
     /// Advances the world by `dt` seconds of frame time, in whole substeps of
     /// [`substep_dt`](Self::substep_dt): what is left over waits in the accumulator for the next
     /// call. A `dt` that is a whole number of substeps runs exactly that many.
     #[tracing::instrument(skip_all, name = "physics_frame")]
     pub fn step(&mut self, dt: f32) -> Result<(), gizmo_physics_core::GizmoError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(pool) = self.worker_pool.clone() {
+            return pool.install(|| self.step_frame(dt));
+        }
+        self.step_frame(dt)
+    }
+
+    fn step_frame(&mut self, dt: f32) -> Result<(), gizmo_physics_core::GizmoError> {
         self.moved_asleep.clear();
         // A change of gravity wakes every sleeping dynamic body: one asleep on the floor under one
         // gravity is not at rest under another. Until 2026-11-23 a game that turned gravity over
