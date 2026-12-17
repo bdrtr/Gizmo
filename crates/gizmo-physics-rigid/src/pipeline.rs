@@ -1480,16 +1480,16 @@ impl PhysicsWorld {
             })
             .collect();
         let rigid_bodies = &self.rigid_bodies;
-        let (islands, joint_island) = crate::island::IslandManager::build_islands_by_index(
+        let (partition, joint_island) = crate::island::IslandManager::build_islands_by_index(
             ends.iter().map(|e| e.bodies),
             &joint_pairs,
             |i| rigid_bodies[i].is_dynamic(),
             rigid_bodies.len(),
         );
-        let island_count = islands.len();
         let manifold_count = manifolds.len();
         let island_groups =
-            crate::island::IslandManager::split_by_island(manifolds, ends, &islands);
+            crate::island::IslandManager::split_by_island(manifolds, ends, partition);
+        let island_count = island_groups.len();
 
         // Each island's joints, by mutable reference, so islands solved in parallel each own theirs.
         let mut joints = std::mem::take(&mut self.joints);
@@ -1508,10 +1508,8 @@ impl PhysicsWorld {
             )| { self.solve_island(island_manifolds, island_ends, island_joints, dt) };
         // On the calling thread when there are few islands (`worth_parallel_jobs`); order is kept.
         let results: Vec<IslandResult> = if island_groups.len() > 1
-            && worth_parallel_jobs(
-                island_groups.iter().map(|(m, _)| m.len()).sum(),
-                PARALLEL_MIN_MANIFOLDS,
-            ) {
+            && worth_parallel_jobs(manifold_count, PARALLEL_MIN_MANIFOLDS)
+        {
             island_groups
                 .into_par_iter()
                 .zip(buckets)

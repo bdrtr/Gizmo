@@ -23,6 +23,31 @@ pub struct Island {
 // IslandManager
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Dense assignment in input order. The solver scatters manifolds directly
+/// into pre-sized groups, without building an index list per island first.
+#[derive(Default)]
+pub(crate) struct IslandPartition {
+    island_of: Vec<usize>,
+    counts: Vec<usize>,
+}
+
+impl IslandPartition {
+    fn islands(&self) -> Vec<Island> {
+        let mut islands: Vec<_> = self
+            .counts
+            .iter()
+            .map(|&count| Island {
+                manifold_indices: Vec::with_capacity(count),
+                sleeping: false,
+            })
+            .collect();
+        for (i, &island) in self.island_of.iter().enumerate() {
+            islands[island].manifold_indices.push(i);
+        }
+        islands
+    }
+}
+
 /// Namespace for the island partitioning routines — a zero-sized, stateless type whose
 /// methods are all associated functions.
 ///
@@ -73,12 +98,13 @@ impl IslandManager {
                     parent.len() - 1
                 }))
             };
-        Self::build(
+        let (partition, joint_island) = Self::build(
             manifolds.iter().map(|m| [m.entity_a, m.entity_b]),
             manifolds.len(),
             joints,
             node_of,
-        )
+        );
+        (partition.islands(), joint_island)
     }
 
     /// [`build_islands_with_joints`](Self::build_islands_with_joints) for manifolds and joints
@@ -90,7 +116,7 @@ impl IslandManager {
         joints: &[Option<(u32, u32)>],
         is_dynamic: impl Fn(usize) -> bool,
         bodies: usize,
-    ) -> (Vec<Island>, Vec<Option<usize>>) {
+    ) -> (IslandPartition, Vec<Option<usize>>) {
         let mut node = vec![u32::MAX; bodies];
         let node_of = |body: u32, parent: &mut Vec<usize>, rank: &mut Vec<u8>| -> Option<usize> {
             if !is_dynamic(body as usize) {
@@ -116,9 +142,9 @@ impl IslandManager {
         manifold_count: usize,
         joints: &[Option<(E, E)>],
         mut node_of: impl FnMut(E, &mut Vec<usize>, &mut Vec<u8>) -> Option<usize>,
-    ) -> (Vec<Island>, Vec<Option<usize>>) {
+    ) -> (IslandPartition, Vec<Option<usize>>) {
         if manifold_count == 0 {
-            return (Vec::new(), vec![None; joints.len()]);
+            return (IslandPartition::default(), vec![None; joints.len()]);
         }
 
         // ── Union-find over the dynamic bodies ────────────────────────────────
@@ -153,14 +179,14 @@ impl IslandManager {
         }
 
         // Each manifold's dynamic node (either body's: they are joined), or none.
-        let mut manifold_node: Vec<Option<usize>> = Vec::with_capacity(manifold_count);
+        let mut manifold_node: Vec<usize> = Vec::with_capacity(manifold_count);
         for [a, b] in ends {
             let a = node_of(a, &mut parent, &mut rank);
             let b = node_of(b, &mut parent, &mut rank);
             if let (Some(a), Some(b)) = (a, b) {
                 union(&mut parent, &mut rank, a, b);
             }
-            manifold_node.push(a.or(b));
+            manifold_node.push(a.or(b).unwrap_or(usize::MAX));
         }
         let joint_node: Vec<Option<usize>> = joints
             .iter()
@@ -185,29 +211,25 @@ impl IslandManager {
         // gathered in a `std` hash map by root — whose order changes from process to process — and
         // sorted after; the roots are node indices, so a vector indexes them.
         let mut island_of_root: Vec<usize> = vec![usize::MAX; parent.len()];
-        let mut islands: Vec<Island> = Vec::new();
-        for (i, node) in manifold_node.iter().enumerate() {
-            let island = match node {
-                Some(k) => {
-                    let root = find(&mut parent, *k);
-                    if island_of_root[root] == usize::MAX {
-                        island_of_root[root] = islands.len();
-                        islands.push(Island {
-                            manifold_indices: Vec::new(),
-                            sleeping: false,
-                        });
-                    }
-                    island_of_root[root]
+        // Once all unions are complete the nodes can be replaced in place
+        // by island ids. A manifold without a dynamic end has no shared root.
+        let mut island_of = manifold_node;
+        let mut counts = Vec::new();
+        for slot in &mut island_of {
+            let island = if *slot == usize::MAX {
+                counts.len()
+            } else {
+                let root = find(&mut parent, *slot);
+                if island_of_root[root] == usize::MAX {
+                    island_of_root[root] = counts.len();
                 }
-                None => {
-                    islands.push(Island {
-                        manifold_indices: Vec::new(),
-                        sleeping: false,
-                    });
-                    islands.len() - 1
-                }
+                island_of_root[root]
             };
-            islands[island].manifold_indices.push(i);
+            if island == counts.len() {
+                counts.push(0);
+            }
+            counts[island] += 1;
+            *slot = island;
         }
         let joint_island = joint_node
             .into_iter()
@@ -222,10 +244,10 @@ impl IslandManager {
         // independently-solvable islands (drives the parallel solve + sleep decisions).
         tracing::trace!(
             manifold_count = n,
-            island_count = islands.len(),
+            island_count = counts.len(),
             "contact islands built"
         );
-        (islands, joint_island)
+        (IslandPartition { island_of, counts }, joint_island)
     }
 
     /// Split manifolds by island group — each island gets its own manifold Vec
@@ -255,29 +277,19 @@ impl IslandManager {
     pub(crate) fn split_by_island<T>(
         manifolds: Vec<ContactManifold>,
         ends: Vec<T>,
-        islands: &[Island],
+        partition: IslandPartition,
     ) -> Vec<(Vec<ContactManifold>, Vec<T>)> {
-        let mut island_of = vec![usize::MAX; manifolds.len()];
-        for (k, island) in islands.iter().enumerate() {
-            for &i in &island.manifold_indices {
-                island_of[i] = k;
-            }
-        }
-        let mut groups: Vec<(Vec<ContactManifold>, Vec<T>)> = islands
-            .iter()
-            .map(|island| {
-                (
-                    Vec::with_capacity(island.manifold_indices.len()),
-                    Vec::with_capacity(island.manifold_indices.len()),
-                )
-            })
+        let IslandPartition { island_of, counts } = partition;
+        debug_assert_eq!(island_of.len(), manifolds.len());
+        debug_assert_eq!(island_of.len(), ends.len());
+        let mut groups: Vec<_> = counts
+            .into_iter()
+            .map(|count| (Vec::with_capacity(count), Vec::with_capacity(count)))
             .collect();
-        // In manifold order, which is each island's (its `manifold_indices` are ascending).
         for ((island, manifold), end) in island_of.into_iter().zip(manifolds).zip(ends) {
-            if let Some((group, group_ends)) = groups.get_mut(island) {
-                group.push(manifold);
-                group_ends.push(end);
-            }
+            let (group, group_ends) = &mut groups[island];
+            group.push(manifold);
+            group_ends.push(end);
         }
         groups
     }
@@ -451,6 +463,24 @@ mod tests {
         m
     }
 
+    #[test]
+    fn partition_preserves_first_seen_order_across_joint_merges_and_static_pairs() {
+        // 0 and 1 are static. Their repeated pair must open two separate islands.
+        let ends = [[0, 2], [0, 1], [0, 3], [1, 4], [0, 1], [1, 3]];
+        let joints = [Some((2, 4)), None, Some((5, 6))];
+        let (partition, joint_islands) =
+            IslandManager::build_islands_by_index(ends.into_iter(), &joints, |i| i >= 2, 7);
+        assert_eq!(partition.island_of, [0, 1, 2, 0, 3, 2]);
+        assert_eq!(partition.counts, [2, 1, 2, 1]);
+        assert_eq!(joint_islands, [Some(0), None, None]);
+        let manifolds = ends.map(|[a, b]| make_manifold(a, b));
+        let groups = IslandManager::split_by_island(manifolds.into(), (0..6).collect(), partition);
+        assert_eq!(
+            groups.into_iter().map(|(_, tags)| tags).collect::<Vec<_>>(),
+            [vec![0, 3], vec![1], vec![2, 5], vec![4]]
+        );
+    }
+
     /// The builder the step uses (`build_islands_by_index`, bodies by row) and the one by id give
     /// the same islands in the same order, the same island for each joint, and the same groups
     /// once split — over a scrambled contact graph with static bodies, joints and a broken one.
@@ -505,16 +535,7 @@ mod tests {
             "the graph should break into several islands, got {}",
             by_id.len()
         );
-        assert_eq!(
-            by_id
-                .iter()
-                .map(|i| i.manifold_indices.clone())
-                .collect::<Vec<_>>(),
-            by_index
-                .iter()
-                .map(|i| i.manifold_indices.clone())
-                .collect::<Vec<_>>()
-        );
+        assert_eq!(by_id, by_index.islands());
         assert_eq!(joint_by_id, joint_by_index);
 
         let pairs_of = |groups: Vec<Vec<ContactManifold>>| -> Vec<Vec<(u32, u32)>> {
@@ -528,7 +549,7 @@ mod tests {
                 .collect()
         };
         let split_by_id = pairs_of(IslandManager::split_manifolds(manifolds.clone(), &by_id));
-        let split = IslandManager::split_by_island(manifolds, ends, &by_index);
+        let split = IslandManager::split_by_island(manifolds, ends, by_index);
         for (group, group_ends) in &split {
             for (m, end) in group.iter().zip(group_ends) {
                 assert_eq!(
