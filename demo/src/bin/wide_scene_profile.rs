@@ -20,6 +20,39 @@ use gizmo::physics::world::PhysicsWorld;
 use gizmo::physics::BodyHandle;
 use std::time::Instant;
 
+// Aşama sürelerini aynı adıma bağlı tut. Paralel adaların süreleri örtüştüğü
+// için burada yalnızca ardışık dünya aşamalarını kullanıyoruz.
+struct StepTiming {
+    elapsed: f32,
+    broad: f32,
+    narrow: f32,
+    solver: f32,
+    integration: f32,
+}
+
+fn report_slow_steps(sorted: &[StepTiming]) {
+    if sorted.len() < 20 {
+        return;
+    }
+    let (rest, slow) = sorted.split_at(sorted.len() - sorted.len().div_ceil(20));
+    println!("\n--- Adım başına ortalama (ms) | en yavaş %5 ve kalan adımlar ---");
+    println!(
+        "Grup           Adım    Toplam   Broadphase   Narrowphase   Çözücü   Entegrasyon   Diğer"
+    );
+    for (label, steps) in [("En yavaş", slow), ("Kalan", rest)] {
+        let mean = |field: fn(&StepTiming) -> f32| {
+            steps.iter().map(field).sum::<f32>() / steps.len() as f32
+        };
+        let total = mean(|s| s.elapsed);
+        let broad = mean(|s| s.broad);
+        let narrow = mean(|s| s.narrow);
+        let solver = mean(|s| s.solver);
+        let integration = mean(|s| s.integration);
+        let other = total - broad - narrow - solver - integration;
+        println!("{label:<12} {:>6} {total:9.3} {broad:12.3} {narrow:13.3} {solver:8.3} {integration:13.3} {other:7.3}", steps.len());
+    }
+}
+
 fn main() {
     let mut active = false;
     let mut workers = None;
@@ -125,7 +158,7 @@ fn main() {
 
     // Toplam aşama-zamanlama birikimi + frame süreleri.
     let (mut t_broad, mut t_narrow, mut t_solver, mut t_integ) = (0.0f32, 0.0, 0.0, 0.0);
-    let mut frame_ms: Vec<f32> = Vec::with_capacity(frames);
+    let mut timings: Vec<StepTiming> = Vec::with_capacity(frames);
     let mut sleep_at: Vec<(usize, usize, usize)> = Vec::new(); // (frame, sleeping, contacts)
 
     for step in 0..frames + warmup {
@@ -142,9 +175,14 @@ fn main() {
         let Some(f) = step.checked_sub(warmup) else {
             continue;
         };
-        frame_ms.push(elapsed.as_secs_f32() * 1000.0);
-
         let m = &world.metrics;
+        timings.push(StepTiming {
+            elapsed: elapsed.as_secs_f32() * 1000.0,
+            broad: m.broadphase_ms,
+            narrow: m.narrowphase_ms,
+            solver: m.solver_ms,
+            integration: m.integration_ms,
+        });
         t_broad += m.broadphase_ms;
         t_narrow += m.narrowphase_ms;
         t_solver += m.solver_ms;
@@ -166,7 +204,8 @@ fn main() {
             ));
         }
     }
-    let total_ms: f32 = frame_ms.iter().sum();
+    let elapsed_sum = |steps: &[StepTiming]| steps.iter().map(|s| s.elapsed).sum::<f32>();
+    let total_ms = elapsed_sum(&timings);
 
     let avg_frame = total_ms / frames as f32;
     let stage_sum = t_broad + t_narrow + t_solver + t_integ;
@@ -179,10 +218,10 @@ fn main() {
     };
 
     let window = frames.min(10);
-    let early = frame_ms[..window].iter().sum::<f32>() / window as f32;
-    let late = frame_ms[frames - window..].iter().sum::<f32>() / window as f32;
-    frame_ms.sort_unstable_by(f32::total_cmp);
-    let percentile = |p: usize| frame_ms[(frames * p).div_ceil(100) - 1];
+    let early = elapsed_sum(&timings[..window]) / window as f32;
+    let late = elapsed_sum(&timings[frames - window..]) / window as f32;
+    timings.sort_unstable_by(|a, b| a.elapsed.total_cmp(&b.elapsed));
+    let percentile = |p: usize| timings[(frames * p).div_ceil(100) - 1].elapsed;
 
     println!("\n--- Toplam ---");
     println!("Toplam: {total_ms:.1} ms | frame ort: {avg_frame:.3} ms");
@@ -191,11 +230,13 @@ fn main() {
         "Fizik adımı: p95 {:.3} ms | p99 {:.3} ms | en uzun {:.3} ms",
         percentile(95),
         percentile(99),
-        frame_ms[frames - 1]
+        timings[frames - 1].elapsed
     );
-    let median = (frame_ms[(frames - 1) / 2] + frame_ms[frames / 2]) * 0.5;
+    let median = (timings[(frames - 1) / 2].elapsed + timings[frames / 2].elapsed) * 0.5;
     println!("Medyan fizik adımı: {median:.3} ms");
     println!("Son durum hash: {:016x}", world.state_hash());
+
+    report_slow_steps(&timings);
 
     println!("\n--- Aşama dağılımı (tüm frame'ler toplamı) ---");
     println!("  broadphase : {t_broad:8.1} ms ({:4.1}%)", pct(t_broad));

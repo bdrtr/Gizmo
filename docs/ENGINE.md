@@ -2940,7 +2940,11 @@ final hashes agree. After building the release binary, run
 comparison. It rotates the starting pool over three rounds of 180 measured steps,
 checks every final hash against the first run, and reports the median of each run-level
 metric. Use `--workers 2 4 8 --rounds 4` to include two workers and balance run order.
-Durations summed over parallel islands can exceed elapsed time.
+For runs of at least 20 measured steps, the profiler also compares mean stage times
+for the slowest 5% of steps (rounded up) with the remaining steps. It ranks steps by
+elapsed time and keeps each step's stage timings together. The “Diğer” column covers
+time outside the four measured stages. Durations summed over parallel islands can
+exceed elapsed time, so the comparison excludes those counters.
 
 **NON-GOAL: narrowphase batch-SIMD.** Investigated, REJECTED (2026-07-14). Measurement
 (wide_scene, 2000 boxes, ~30ms frame): box-box SAT compute is only **~3.3%**; narrowphase
