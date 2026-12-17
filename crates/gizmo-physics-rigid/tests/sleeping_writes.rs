@@ -227,6 +227,7 @@ fn a_sleeping_neighbour_does_not_bank_a_velocity_it_never_spends() {
          around"
     );
     let v_b_before = pw.velocities[idx_b];
+    let x_b_before = pw.transforms[idx_b].position.x;
 
     // Wake A only, at a speed below the 0.05 mover threshold, so the island is solved without
     // waking B.
@@ -241,6 +242,10 @@ fn a_sleeping_neighbour_does_not_bank_a_velocity_it_never_spends() {
         pw.rigid_bodies[idx_b].is_sleeping,
         "scenario invalid: the island found a mover and woke everything, so nothing was solved \
          around a sleeper"
+    );
+    assert!(
+        pw.transforms[idx_b].position.x > x_b_before,
+        "the sleeping neighbour must still take its share of the position correction"
     );
     assert_eq!(
         pw.velocities[idx_b], v_b_before,

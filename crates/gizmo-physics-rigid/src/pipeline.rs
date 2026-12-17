@@ -1698,18 +1698,16 @@ impl PhysicsWorld {
         // which the ECS mirror was never told about. On screen the box lagged a step behind the
         // physics; in a debug build the step's own check panicked ("neither brought over nor
         // written back", `system.rs`). 2026-11-23.
-        let members: Vec<usize> = island_indices
-            .iter()
-            .copied()
-            .filter(|&idx| rigid_bodies[idx].is_dynamic())
-            .collect();
+        // The solver is done with the full list. Keep its allocation and
+        // index order for the sleep decision, excluding non-dynamic ends.
+        island_indices.retain(|&idx| rigid_bodies[idx].is_dynamic());
 
         result.manifolds = island_manifolds;
         result.ends = ends;
         result.wake_ups = wake_updates;
         result.fractures = fractures;
         result.has_mover = island_has_mover;
-        result.members = members;
+        result.members = island_indices;
         result
     }
 
