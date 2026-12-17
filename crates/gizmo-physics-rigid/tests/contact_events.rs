@@ -100,3 +100,53 @@ fn moving_static_ground_between_steps_ends_a_sleeping_contact_once() {
     world.step(4.0 * dt).unwrap();
     assert!(world.collision_events().is_empty());
 }
+
+#[test]
+fn persisting_events_keep_each_substeps_solved_points() {
+    let touching = || {
+        let mut world = box_over_ground(true);
+        world.transforms[1].position.y = 0.245;
+        world
+    };
+    let mut frame = touching();
+    let mut single = touching();
+    let dt = frame.substep_dt();
+    for _ in 0..2 {
+        frame.step(4.0 * dt).unwrap();
+        assert_eq!(frame.collision_events().len(), 4);
+        for event in frame.collision_events() {
+            single.step(dt).unwrap();
+            let [expected] = single.collision_events() else {
+                panic!("expected one contact per substep");
+            };
+            assert_eq!(event.event_type, expected.event_type);
+            assert_eq!(event.entity_a, expected.entity_a);
+            assert_eq!(event.entity_b, expected.entity_b);
+            assert!(event
+                .contact_points
+                .iter()
+                .eq(expected.contact_points.iter()));
+        }
+    }
+}
+
+#[test]
+fn start_only_event_tracks_later_solves_until_the_frame_ends() {
+    let mut starts = box_over_ground(false);
+    let mut all = box_over_ground(true);
+    for world in [&mut starts, &mut all] {
+        world.transforms[1].position.y = 0.245;
+        world.step(4.0 * world.substep_dt()).unwrap();
+    }
+    let [start] = starts.collision_events() else {
+        panic!("expected one start across the four substeps");
+    };
+    assert_eq!(start.event_type, CollisionEventType::Started);
+    let events = all.collision_events();
+    assert_eq!(events.len(), 4);
+    let last = &events[3].contact_points;
+    assert!(!events[0].contact_points.iter().eq(last.iter()));
+    assert!(start.contact_points.iter().eq(last.iter()));
+    starts.step(starts.substep_dt()).unwrap();
+    assert!(starts.collision_events().is_empty());
+}

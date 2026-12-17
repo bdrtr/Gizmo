@@ -4,8 +4,9 @@
 //! Adım süreleri, aşama dağılımı ve uyku oranı raporlanır. Aynı sahnenin farklı
 //! iş parçacığı sayılarındaki son durumları hash üzerinden karşılaştırılabilir.
 //!
-//! Çalıştır: `cargo run --release -p demo --bin wide_scene_profile -- [yan] [frame] [--active] [--workers N]`
+//! Çalıştır: `cargo run --release -p demo --bin wide_scene_profile -- [yan] [frame] [--active] [--persisting] [--workers N]`
 //!   --active = 10 ısınma adımını ölçmeden geçir ve her adımdan önce kutuları uyandır.
+//!   --persisting = devam eden temaslar için her alt adımda olay üret.
 //!   --workers N = yerel platformda fizik adımını N iş parçacıklı ayrı havuzda çalıştır.
 //! Örnek: `RAYON_NUM_THREADS=8 target/release/wide_scene_profile 20 120 --active`
 //!   yan   = grid kenar uzunluğu (yan×yan×kat kutu); varsayılan 20 (→ 20×20×5=2000)
@@ -55,12 +56,14 @@ fn report_slow_steps(sorted: &[StepTiming]) {
 
 fn main() {
     let mut active = false;
+    let mut persisting = false;
     let mut workers = None;
     let mut sizes = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--active" => active = true,
+            "--persisting" => persisting = true,
             "--workers" => {
                 assert!(workers.is_none(), "--workers yalnızca bir kez verilebilir");
                 workers = Some(
@@ -87,6 +90,7 @@ fn main() {
     let layers = 5;
     let warmup = if active { 10 } else { 0 };
     let mut world = PhysicsWorld::new();
+    world.persisting_contact_events = persisting;
     #[cfg(not(target_arch = "wasm32"))]
     world
         .set_worker_count(workers)
@@ -147,6 +151,7 @@ fn main() {
         println!("Fizik havuzu: {n} iş parçacığı");
     }
     println!("Isınma: {warmup} adım | sürekli aktif: {active}");
+    let mut events = 0usize;
     let mut dispatch = 0.0;
     let mut manifold = 0.0;
     let mut order = 0.0;
@@ -175,6 +180,7 @@ fn main() {
         let Some(f) = step.checked_sub(warmup) else {
             continue;
         };
+        events += world.collision_events().len();
         let m = &world.metrics;
         timings.push(StepTiming {
             elapsed: elapsed.as_secs_f32() * 1000.0,
@@ -236,6 +242,7 @@ fn main() {
     println!("Medyan fizik adımı: {median:.3} ms");
     println!("Son durum hash: {:016x}", world.state_hash());
 
+    println!("Sürekli temas bildirimi: {persisting} | toplam çarpışma olayı: {events}");
     report_slow_steps(&timings);
 
     println!("\n--- Aşama dağılımı (tüm frame'ler toplamı) ---");

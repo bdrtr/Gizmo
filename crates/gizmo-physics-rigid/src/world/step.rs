@@ -1,4 +1,5 @@
 use super::{PhysicsStateSnapshot, PhysicsWorld, MAX_FRAME_DT};
+use crate::pipeline::FrameEventIndex;
 use gizmo_physics_core::{CollisionEvent, TriggerEvent};
 
 // PhysicsMetrics per-phase timing. `std::time::Instant::now()` panics on wasm
@@ -173,8 +174,9 @@ impl PhysicsWorld {
         // a whole substep about once in five thousand calls.
         let snap = substep * super::SUBSTEP_SNAP;
         let mut steps = 0u32;
+        let mut event_index = FrameEventIndex::default();
         while self.accumulator >= substep - snap && steps < max_substeps {
-            self.step_internal(substep)?;
+            self.step_internal(substep, &mut event_index)?;
             self.accumulator -= substep;
             steps += 1;
         }
@@ -296,7 +298,11 @@ impl PhysicsWorld {
     /// The inner physics step — always called with the world's [`substep_dt`](Self::substep_dt).
     /// A modular pipeline: each stage lives in its own function (pipeline.rs).
     #[tracing::instrument(skip_all, name = "physics_substep")]
-    fn step_internal(&mut self, dt: f32) -> Result<(), gizmo_physics_core::GizmoError> {
+    fn step_internal(
+        &mut self,
+        dt: f32,
+        event_index: &mut FrameEventIndex,
+    ) -> Result<(), gizmo_physics_core::GizmoError> {
         // Energy Conservation Check: Record initial energy (Zero-cost in release mode)
         let _initial_energy = if cfg!(debug_assertions) {
             self.calculate_total_energy()
@@ -338,7 +344,7 @@ impl PhysicsWorld {
         // What the bodies an impact sets going are looked at by afterwards; only a substep with a
         // fast body in it pays for it.
         let before = any_fast.then(|| self.before_solve(&ends, &impacts));
-        let bounces = self.constraint_solve_step(manifolds, ends, dt);
+        let bounces = self.constraint_solve_step(manifolds, ends, event_index, dt);
         self.metrics.solver_ms += ms(t3);
         // Triggers found by a speculative contact only, now that the substep's motion is known.
         self.confirm_triggers(pending_triggers, dt);

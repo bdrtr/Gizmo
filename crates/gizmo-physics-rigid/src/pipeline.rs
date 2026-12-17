@@ -25,6 +25,28 @@ use gizmo_physics_core::{
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+/// Collision events accumulate across a frame's substeps. Keep the latest
+/// event per ordered pair, including starts emitted by the previous solve.
+#[derive(Default)]
+pub(crate) struct FrameEventIndex {
+    indexed: usize,
+    latest: FxHashMap<(BodyHandle, BodyHandle), usize>,
+}
+
+impl FrameEventIndex {
+    fn update(&mut self, events: &[CollisionEvent]) {
+        let new = &events[self.indexed..];
+        if self.indexed == 0 {
+            self.latest.reserve(new.len());
+        }
+        for (offset, event) in new.iter().enumerate() {
+            self.latest
+                .insert((event.entity_a, event.entity_b), self.indexed + offset);
+        }
+        self.indexed = events.len();
+    }
+}
+
 /// Awake dynamic bodies below which a per-body loop runs on the calling thread.
 ///
 /// Handing a loop to the thread pool costs a wake-up and a wait on a latch, and splitting it costs
@@ -1157,22 +1179,32 @@ impl PhysicsWorld {
         manifold.rolling_friction = combined.rolling_friction;
         manifold.slop = self.pair_slop(found.bodies[0] as usize, found.bodies[1] as usize);
 
-        // Snapshot the event's points from the RAW narrowphase output, BEFORE the
-        // warm-start pass below. This used to be taken at the end, and was pristine for
-        // free: the loop copied each point out with `iter().copied()` and pushed the
-        // modified COPY into the manifold, never touching `contacts`. Now that the buffer
-        // is moved into the manifold and warm-started in place, taking the snapshot late
-        // would start shipping accumulated impulses in `CollisionEvent.contact_points`.
-        // Only when an event can be sent: a new pair's (`Started`), or any pair's when a contact going
-        // on is reported (`persisting_contact_events`). A pair with no warm start is new to the
-        // solid contacts; one with a warm start is going on.
+        // Look up the slot once for both the event and the solved manifold.
+        // A pair found only speculatively may still touch during the solve.
         let real = contacts.iter().any(|c| c.penetration >= 0.0);
-        let was_touched = self
-            .contact_cache
-            .get(&pair)
-            .is_some_and(|e| !e.is_trigger && e.touched);
-        // A pair touches when a contact reaches zero depth; one found by speculative contacts only
-        // is asked again after the solve (`write_back_island`, `CachedPair::touched`).
+        let (slot, was_touched) = match self.contact_cache.slot(&pair) {
+            Some(slot) => {
+                let entry = self.contact_cache.at_mut(slot);
+                // A trigger made solid starts touching afresh.
+                let was_touched = !entry.is_trigger && entry.touched;
+                entry.is_trigger = false;
+                entry.seen = true;
+                entry.touched = was_touched || real;
+                (slot, was_touched)
+            }
+            None => {
+                let (slot, _) = self.contact_cache.insert(
+                    pair,
+                    CachedPair {
+                        is_trigger: false,
+                        manifold: None,
+                        seen: true,
+                        touched: real,
+                    },
+                );
+                (slot, false)
+            }
+        };
         let touched = was_touched || real;
         let event_type = match (was_touched, touched, self.persisting_contact_events) {
             (false, true, _) => Some(CollisionEventType::Started),
@@ -1202,41 +1234,6 @@ impl PhysicsWorld {
         // inline container is involved, because the narrowphase's return type is public
         // and its count is deliberately uncapped.
         manifold.contacts = contacts;
-
-        // The pair's cache entry is marked found, or made. The manifold itself goes into it after
-        // the solve (`write_back_island`), moved rather than copied: nothing reads the cached
-        // manifold between here and there — the narrow phase's warm start has already read it —
-        // and the solve changes only the impulses and the friction state, which the cache needs.
-        // This copied the contacts into the entry's buffer, and the write-back copied the solved
-        // impulses over them again: two passes over memory scattered across the whole cache.
-        //
-        // Whether there was an entry is what decides the event below (`Persisting` or `Started`).
-        let slot = match self.contact_cache.slot(&pair) {
-            Some(slot) => {
-                let entry = self.contact_cache.at_mut(slot);
-                // A trigger made solid starts touching afresh.
-                if entry.is_trigger {
-                    entry.touched = false;
-                }
-                entry.is_trigger = false;
-                entry.seen = true;
-                entry.touched |= touched;
-                slot
-            }
-            None => {
-                self.contact_cache
-                    .insert(
-                        pair,
-                        CachedPair {
-                            is_trigger: false,
-                            manifold: None,
-                            seen: true,
-                            touched,
-                        },
-                    )
-                    .0
-            }
-        };
 
         // A contact going on is reported only when asked for (`persisting_contact_events`).
         if let (Some(event_type), Some(contact_points)) = (event_type, event_points) {
@@ -1281,6 +1278,7 @@ impl PhysicsWorld {
         &mut self,
         manifolds: Vec<ContactManifold>,
         ends: Vec<ManifoldEnds>,
+        event_index: &mut FrameEventIndex,
         dt: f32,
     ) -> Vec<(usize, Vec3, Vec3)> {
         let mut bounces: Vec<(usize, Vec3, Vec3)> = Vec::new();
@@ -1332,6 +1330,7 @@ impl PhysicsWorld {
             self.solve_islands(
                 manifolds,
                 ends,
+                event_index,
                 dt,
                 &mut in_island,
                 &mut bounces,
@@ -1457,6 +1456,7 @@ impl PhysicsWorld {
         &mut self,
         manifolds: Vec<ContactManifold>,
         ends: Vec<ManifoldEnds>,
+        event_index: &mut FrameEventIndex,
         dt: f32,
         in_island: &mut [bool],
         bounces: &mut Vec<(usize, Vec3, Vec3)>,
@@ -1525,13 +1525,7 @@ impl PhysicsWorld {
         self.joints = joints;
 
         // Write-back: velocities, wake-ups, fractures, warm-start data.
-        // Build a lookup from entity pair → event index for O(1) updates.
-        let event_index: FxHashMap<(BodyHandle, BodyHandle), usize> = self
-            .collision_events
-            .iter()
-            .enumerate()
-            .map(|(i, e)| ((e.entity_a, e.entity_b), i))
-            .collect();
+        event_index.update(&self.collision_events);
 
         let mut total_wakes = 0usize;
         let mut total_fractures = 0usize;
@@ -1539,7 +1533,7 @@ impl PhysicsWorld {
         for result in results {
             let (wakes, fractures) = self.write_back_island(
                 result,
-                &event_index,
+                &event_index.latest,
                 in_island,
                 bounces,
                 island_sleep,
