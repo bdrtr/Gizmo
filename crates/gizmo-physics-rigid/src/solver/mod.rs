@@ -265,7 +265,7 @@ fn support_order_manifolds(
         }
         // Anchor-free island (e.g. two boxes colliding mid-air): root the BFS at the body
         // with the lowest GLOBAL index — deterministic, so the order stays pair-invariant.
-        if queue.is_empty() {
+        if queue.is_empty() && v != 0 {
             let mut root = 0u32;
             let mut best = usize::MAX;
             for (li, &g) in global.iter().enumerate() {
@@ -1954,6 +1954,18 @@ mod support_order_tests {
             outer_alone,
             "the scratch put back after the nested call is unusable"
         );
+    }
+
+    #[test]
+    fn missing_pairs_have_zero_depth_and_still_sort_by_id() {
+        let mut ms = [manifold(5, 7), manifold(3, 4)];
+        let mut ends = [0, 1].map(|cache| ManifoldEnds {
+            bodies: [NO_ROW, NO_ROW],
+            cache,
+        });
+        assert_eq!(support_order_manifolds(&mut ms, &mut ends, &[], true), 0);
+        assert_eq!(id_pairs(&ms), [(3, 4), (5, 7)]);
+        assert_eq!(ends.map(|e| e.cache), [1, 0]);
     }
 
     /// Anchor-free island (no static body): still a deterministic total order,
