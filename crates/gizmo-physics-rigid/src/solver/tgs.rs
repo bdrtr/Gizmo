@@ -852,16 +852,17 @@ impl ConstraintSolver {
                 let mut a = [[0.0f32; 4]; 4];
                 for r in 0..n {
                     let pr = &prepared[start + r];
-                    let ua_r = pr.r_a.cross(pr.normal);
-                    let ub_r = pr.r_b.cross(pr.normal);
+                    // All rows in this group share a body pair. The angular
+                    // Jacobians and their inverse-inertia products were prepared
+                    // once per contact. Keep Vec3 dot products for rounding order.
+                    let ua_r = Vec3::from(pr.jac.rn_a);
+                    let ub_r = Vec3::from(pr.jac.rn_b);
                     for c in 0..n {
                         let pc = &prepared[start + c];
-                        let ua_c = pc.r_a.cross(pc.normal);
-                        let ub_c = pc.r_b.cross(pc.normal);
                         let ndot = pr.normal.dot(pc.normal);
                         a[r][c] = (pr.inv_m_a + pr.inv_m_b) * ndot
-                            + pr.inv_i_a.mul_vec3(ua_c).dot(ua_r)
-                            + pr.inv_i_b.mul_vec3(ub_c).dot(ub_r);
+                            + Vec3::from(pc.jac.in_a).dot(ua_r)
+                            + Vec3::from(pc.jac.in_b).dot(ub_r);
                     }
                 }
                 // Tikhonov regularisation: a 4-coplanar-contact manifold over-determines

@@ -115,10 +115,31 @@ pub(super) fn invert_block(n: usize, a: &[[f32; 4]; 4]) -> Option<[[f32; 4]; 4]>
     Some(inv)
 }
 
+// Fixed bounds let the compiler evaluate independent rows together. Preserve the
+// left-to-right f32 sum in each row, including the initial addition to zero.
+#[inline]
+fn inverse_impulses<const N: usize>(
+    inv: &[[f32; 4]; 4],
+    rhs: &[f32; 4],
+    acc: &[f32; 4],
+) -> [f32; 4] {
+    let mut delta = [0.0; 4];
+    for c in 0..N {
+        for r in 0..N {
+            delta[r] += inv[r][c] * rhs[c];
+        }
+    }
+    for r in 0..N {
+        delta[r] += acc[r];
+    }
+    delta
+}
+
 /// [`solve_normal_block`], given the block's inverse when it has one ([`invert_block`]): the first
 /// step of the active-set search, every contact active, is then `λ = acc + A⁻¹·rhs`, and when no
 /// `λ` comes out below −1e-7 — a manifold at rest, every point pushing, nearly always — that is
 /// the answer, as the search's first step gives it. Otherwise the search runs as before.
+#[inline]
 pub(super) fn solve_normal_block_with(
     n: usize,
     a: &[[f32; 4]; 4],
@@ -126,21 +147,21 @@ pub(super) fn solve_normal_block_with(
     rhs_in: &[f32; 4],
     acc: &[f32; 4],
 ) -> [f32; 4] {
-    if let (Some(inv), true) = (inv, n >= 2) {
-        let mut lambda = [0.0f32; 4];
-        let mut pushing = true;
-        for r in 0..n {
-            let mut d = 0.0f32;
-            for c in 0..n {
-                d += inv[r][c] * rhs_in[c];
-            }
-            lambda[r] = acc[r] + d;
-            pushing &= lambda[r] >= -1e-7;
-        }
-        if pushing {
+    if let Some(inv) = inv {
+        let lambda = match n {
+            4 => inverse_impulses::<4>(inv, rhs_in, acc),
+            3 => inverse_impulses::<3>(inv, rhs_in, acc),
+            2 => inverse_impulses::<2>(inv, rhs_in, acc),
+            _ => return solve_active_set(n, a, rhs_in, acc),
+        };
+        if lambda.iter().all(|&x| x >= -1e-7) {
             return lambda;
         }
     }
+    solve_active_set(n, a, rhs_in, acc)
+}
+
+fn solve_active_set(n: usize, a: &[[f32; 4]; 4], rhs_in: &[f32; 4], acc: &[f32; 4]) -> [f32; 4] {
     debug_assert!((1..=4).contains(&n));
     // One contact — every sphere's: the active-set search below, worked through for n = 1, with its
     // arithmetic kept to the bit. `solve_dense` gives up on a pivot under 1e-12 (the fallback then
@@ -415,6 +436,37 @@ pub(super) fn solve_island_normals(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_blocks_match_row_order_and_drop_separating_contacts() {
+        let a = [
+            [2.1, 0.2, -0.3, 0.4],
+            [0.2, 1.7, 0.1, -0.2],
+            [-0.3, 0.1, 1.3, 0.2],
+            [0.4, -0.2, 0.2, 2.5],
+        ];
+        let acc = [0.31, 0.29, 0.73, 0.16];
+        for n in 2..=4 {
+            let inv = invert_block(n, &a).unwrap();
+            let mut rhs = [0.23, 0.17, 0.16, 0.37];
+            let mut expected = [0.0f32; 4];
+            for r in 0..n {
+                let mut d = 0.0;
+                for c in 0..n {
+                    d += inv[r][c] * rhs[c];
+                }
+                expected[r] = acc[r] + d;
+                assert!(expected[r] > 0.0);
+            }
+            let actual = solve_normal_block_with(n, &a, Some(&inv), &rhs, &acc);
+            assert_eq!(actual.map(f32::to_bits), expected.map(f32::to_bits));
+
+            rhs[n - 1] = -10.0;
+            let clamped = solve_normal_block_with(n, &a, Some(&inv), &rhs, &acc);
+            assert_eq!(clamped[n - 1], 0.0);
+            assert_eq!(clamped, solve_normal_block(n, &a, &rhs, &acc));
+        }
+    }
 
     #[test]
     fn dense_solve_identity() {
