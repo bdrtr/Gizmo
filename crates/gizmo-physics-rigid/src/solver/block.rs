@@ -27,8 +27,12 @@
 /// Solve the dense system `a·x = b` (size `n`, n≤4) by Gauss-Elimination with partial
 /// pivoting, in place. Returns `None` if the matrix is (near-)singular. `a` is the
 /// active-set Delassus block (symmetric positive-definite in exact arithmetic, but we
-/// pivot for numerical safety). Writes the solution into `b` and returns it.
-fn solve_dense(a: &mut [[f32; 4]; 4], b: &mut [f32; 4], n: usize) -> Option<[f32; 4]> {
+/// pivot for numerical safety). Each column of `b` is an independent right-hand side.
+fn solve_columns<const R: usize>(
+    a: &mut [[f32; 4]; 4],
+    mut b: [[f32; R]; 4],
+    n: usize,
+) -> Option<[[f32; R]; 4]> {
     for col in 0..n {
         // Partial pivot: largest |a[row][col]| at or below the diagonal.
         let mut piv = col;
@@ -54,20 +58,30 @@ fn solve_dense(a: &mut [[f32; 4]; 4], b: &mut [f32; 4], n: usize) -> Option<[f32
                 for k in col..n {
                     a[row][k] -= f * a[col][k];
                 }
-                b[row] -= f * b[col];
+                for j in 0..R {
+                    b[row][j] -= f * b[col][j];
+                }
             }
         }
     }
     // Back-substitution.
-    let mut x = [0.0f32; 4];
+    let mut x = [[0.0f32; R]; 4];
     for row in (0..n).rev() {
         let mut s = b[row];
         for k in (row + 1)..n {
-            s -= a[row][k] * x[k];
+            for j in 0..R {
+                s[j] -= a[row][k] * x[k][j];
+            }
         }
-        x[row] = s / a[row][row];
+        for j in 0..R {
+            x[row][j] = s[j] / a[row][row];
+        }
     }
     Some(x)
+}
+
+fn solve_dense(a: &mut [[f32; 4]; 4], b: [f32; 4], n: usize) -> Option<[f32; 4]> {
+    solve_columns(a, b.map(|v| [v]), n).map(|x| x.map(|[v]| v))
 }
 
 /// Active-set block LCP for a manifold's normal impulses.
@@ -102,15 +116,16 @@ pub(super) fn solve_normal_block(
 /// product instead of an elimination. `a` is the same for every sweep of a substep, so it is
 /// inverted once.
 pub(super) fn invert_block(n: usize, a: &[[f32; 4]; 4]) -> Option<[[f32; 4]; 4]> {
-    let mut inv = [[0.0f32; 4]; 4];
-    for col in 0..n {
-        let mut m = *a;
-        let mut e = [0.0f32; 4];
-        e[col] = 1.0;
-        let x = solve_dense(&mut m, &mut e, n)?;
-        for row in 0..n {
-            inv[row][col] = x[row];
-        }
+    // Solve A X = I with one pivot search and elimination per pivot. Keep
+    // each column's operation order identical to a separate scalar solve.
+    let mut identity = [[0.0; 4]; 4];
+    for i in 0..n {
+        identity[i][i] = 1.0;
+    }
+    let mut matrix = *a;
+    let mut inv = solve_columns(&mut matrix, identity, n)?;
+    for row in &mut inv[..n] {
+        row[n..].fill(0.0);
     }
     Some(inv)
 }
@@ -220,7 +235,7 @@ fn solve_active_set(n: usize, a: &[[f32; 4]; 4], rhs_in: &[f32; 4], acc: &[f32; 
             }
         }
 
-        let delta = match solve_dense(&mut am, &mut rhs, m) {
+        let delta = match solve_dense(&mut am, rhs, m) {
             Some(x) => x,
             None => {
                 // Degenerate even after regularisation — fall back to the per-contact
@@ -438,6 +453,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shared_elimination_matches_separate_columns_bit_for_bit() {
+        // The first pivot swaps rows. Smaller blocks also check zero padding.
+        let a = [
+            [0.25, 1.0, -0.3, 0.4],
+            [1.0, 6.0, 0.1, -0.2],
+            [-0.3, 0.1, 3.3, 0.2],
+            [0.4, -0.2, 0.2, 5.5],
+        ];
+        for n in 2..=4 {
+            let inv = invert_block(n, &a).unwrap();
+            let mut expected = [[0.0f32; 4]; 4];
+            for col in 0..n {
+                let mut unit = [0.0; 4];
+                unit[col] = 1.0;
+                let mut matrix = a;
+                let solution = solve_dense(&mut matrix, unit, n).unwrap();
+                for row in 0..n {
+                    expected[row][col] = solution[row];
+                }
+            }
+            assert_eq!(
+                inv.map(|r| r.map(f32::to_bits)),
+                expected.map(|r| r.map(f32::to_bits))
+            );
+            let mut singular = a;
+            singular[n - 1] = singular[0];
+            assert!(invert_block(n, &singular).is_none());
+        }
+    }
+
+    #[test]
     fn fixed_blocks_match_row_order_and_drop_separating_contacts() {
         let a = [
             [2.1, 0.2, -0.3, 0.4],
@@ -474,8 +520,8 @@ mod tests {
         for i in 0..3 {
             a[i][i] = 1.0;
         }
-        let mut b = [2.0, -3.0, 5.0, 0.0];
-        let x = solve_dense(&mut a, &mut b, 3).unwrap();
+        let b = [2.0, -3.0, 5.0, 0.0];
+        let x = solve_dense(&mut a, b, 3).unwrap();
         assert!(
             (x[0] - 2.0).abs() < 1e-6 && (x[1] + 3.0).abs() < 1e-6 && (x[2] - 5.0).abs() < 1e-6
         );
@@ -487,8 +533,8 @@ mod tests {
         let mut a = [[0.0f32; 4]; 4];
         a[0] = [2.0, 1.0, 0.0, 0.0];
         a[1] = [1.0, 2.0, 0.0, 0.0];
-        let mut b = [3.0, 3.0, 0.0, 0.0];
-        let x = solve_dense(&mut a, &mut b, 2).unwrap();
+        let b = [3.0, 3.0, 0.0, 0.0];
+        let x = solve_dense(&mut a, b, 2).unwrap();
         assert!((x[0] - 1.0).abs() < 1e-5 && (x[1] - 1.0).abs() < 1e-5);
     }
 
@@ -497,8 +543,8 @@ mod tests {
         let mut a = [[0.0f32; 4]; 4];
         a[0] = [1.0, 1.0, 0.0, 0.0];
         a[1] = [1.0, 1.0, 0.0, 0.0]; // rank-deficient
-        let mut b = [1.0, 2.0, 0.0, 0.0];
-        assert!(solve_dense(&mut a, &mut b, 2).is_none());
+        let b = [1.0, 2.0, 0.0, 0.0];
+        assert!(solve_dense(&mut a, b, 2).is_none());
     }
 
     // The `rhs` here is the rigid case: rhs_i = target_i − vn_i (m_scale=1, i_scale=0).
