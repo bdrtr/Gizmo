@@ -712,7 +712,7 @@ impl ConstraintSolver {
             ..Default::default()
         }
     }
-    /// The Coulomb impulse budget for one contact point this sweep.
+    /// Select the Coulomb friction coefficient for this step.
     ///
     /// `μ_s·λ_n` while the contact is at rest, `μ_d·λ_n` once it is genuinely sliding — `sliding`,
     /// the contact's state at the end of the last step ([`record_sliding`](Self::record_sliding)),
@@ -720,10 +720,17 @@ impl ConstraintSolver {
     /// [`static_friction_velocity_threshold`](Self::static_friction_velocity_threshold) for what
     /// the old test cost (a crate on a 28° slope left the plate) and why this is the fix.
     ///
-    /// All five friction solves in the crate call this: the TGS sweep, the block sweep, the
-    /// island sweep, the SI path and the standalone one-shot. They had five copies of the same
-    /// four lines, which is how they came to disagree about nothing and would have come to
-    /// disagree about this.
+    /// TGS caches this choice during preparation. Only the normal impulse changes
+    /// between sweeps. The SI and standalone paths select it in `friction_limit`.
+    #[inline]
+    fn friction_coefficient(sliding: bool, static_friction: f32, dynamic_friction: f32) -> f32 {
+        if sliding {
+            dynamic_friction
+        } else {
+            static_friction
+        }
+    }
+
     #[inline]
     pub(crate) fn friction_limit(
         &self,
@@ -732,12 +739,8 @@ impl ConstraintSolver {
         dynamic_friction: f32,
         normal_impulse: f32,
     ) -> f32 {
-        let mu = if sliding {
-            dynamic_friction
-        } else {
-            static_friction
-        };
-        mu * normal_impulse.abs()
+        Self::friction_coefficient(sliding, static_friction, dynamic_friction)
+            * normal_impulse.abs()
     }
 
     // ─────────────────────────────────────────────────────────────────────────

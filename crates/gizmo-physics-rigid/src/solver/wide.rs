@@ -116,9 +116,6 @@ struct Slot {
     k_t1: F,
     k_t2: F,
     friction: F,
-    static_friction: F,
-    /// 1 where the point slides, 0 where it holds.
-    sliding: F,
     acc_n: F,
     acc_t1: F,
     acc_t2: F,
@@ -220,8 +217,6 @@ impl WideBlock {
                 s.k_t1[lane] = r.k_t1;
                 s.k_t2[lane] = r.k_t2;
                 s.friction[lane] = r.friction;
-                s.static_friction[lane] = r.static_friction;
-                s.sliding[lane] = if r.sliding { 1.0 } else { 0.0 };
                 s.acc_n[lane] = r.acc_n;
                 s.acc_t1[lane] = r.acc_t.dot(r.t1);
                 s.acc_t2[lane] = r.acc_t.dot(r.t2);
@@ -443,8 +438,7 @@ impl WideBlock {
             let v2 = rel.dot(s.t2) + wb.dot(s.rt2_b) - wa.dot(s.rt2_a);
             let mut new1 = F::select(s.k_t1.cmpgt(tiny), a1 - v1 / s.k_t1, a1);
             let mut new2 = F::select(s.k_t2.cmpgt(tiny), a2 - v2 / s.k_t2, a2);
-            let mu = F::select(s.sliding.cmpgt(zero), s.friction, s.static_friction);
-            let limit = mu * s.acc_n.abs();
+            let limit = s.friction * s.acc_n.abs();
             let mag = (new1 * new1 + new2 * new2).sqrt();
             let scale = F::select(
                 mag.cmpgt(limit) & mag.cmpgt(F::splat(1e-12)),

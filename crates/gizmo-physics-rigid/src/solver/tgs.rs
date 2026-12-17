@@ -47,8 +47,8 @@ pub(super) struct Prepared {
     t2: Vec3,
     k_t1: f32,
     k_t2: f32,
+    /// Static or dynamic coefficient selected from the previous step’s sliding state.
     friction: f32,
-    static_friction: f32,
     /// Coulomb-form bound on the rolling row, as a fraction of the normal impulse. Zero
     /// disables the row entirely, which is the default and the behaviour that existed
     /// before it.
@@ -65,9 +65,6 @@ pub(super) struct Prepared {
     cid: usize,
     acc_n: f32,
     acc_t: Vec3,
-    /// The contact's state at the end of the last step (`ContactPoint::sliding`): which friction
-    /// budget this step's sweeps use.
-    sliding: bool,
     /// Accumulated rolling (torque) impulse, kept for the same reason `acc_t` is: the
     /// Coulomb bound is on the *total* impulse over the sweep, not on each increment.
     acc_r: Vec3,
@@ -104,8 +101,6 @@ pub(super) struct RowView {
     pub(super) k_t1: f32,
     pub(super) k_t2: f32,
     pub(super) friction: f32,
-    pub(super) static_friction: f32,
-    pub(super) sliding: bool,
     pub(super) acc_n: f32,
     pub(super) acc_t: Vec3,
 }
@@ -138,8 +133,6 @@ impl Prepared {
             k_t1: self.k_t1,
             k_t2: self.k_t2,
             friction: self.friction,
-            static_friction: self.static_friction,
-            sliding: self.sliding,
             acc_n: self.acc_n,
             acc_t: self.acc_t,
         }
@@ -732,8 +725,7 @@ impl ConstraintSolver {
                         t2,
                         k_t1,
                         k_t2,
-                        friction,
-                        static_friction,
+                        friction: Self::friction_coefficient(ct.sliding, static_friction, friction),
                         rolling,
                         restitution,
                         pen0: ct.penetration,
@@ -744,7 +736,6 @@ impl ConstraintSolver {
                         cid,
                         acc_n: ct.normal_impulse,
                         acc_t: ct.tangent_impulse,
-                        sliding: ct.sliding,
                         // Not warm-started from the contact: the manifold carries no rolling
                         // impulse field, so the row starts cold each substep. Rolling resistance
                         // is a slow, dissipative effect rather than a stiff constraint, so the
@@ -1144,8 +1135,7 @@ impl ConstraintSolver {
             } else {
                 acc_t2
             };
-            // Coulomb budget: μ_s for a contact at rest at the last step's end, μ_d for one sliding (`friction_limit`).
-            let limit = self.friction_limit(p.sliding, p.static_friction, p.friction, new_acc_n);
+            let limit = p.friction * new_acc_n.abs();
             let mag = (new1 * new1 + new2 * new2).sqrt();
             if mag > limit && mag > 1e-12 {
                 let s = limit / mag;
@@ -1343,7 +1333,7 @@ impl ConstraintSolver {
             } else {
                 acc_t2
             };
-            let limit = self.friction_limit(p.sliding, p.static_friction, p.friction, p.acc_n);
+            let limit = p.friction * p.acc_n.abs();
             let mag = (new1 * new1 + new2 * new2).sqrt();
             if mag > limit && mag > 1e-12 {
                 let s = limit / mag;
@@ -1479,8 +1469,7 @@ impl ConstraintSolver {
             } else {
                 acc_t2
             };
-            // Coulomb budget: μ_s for a contact at rest at the last step's end, μ_d for one sliding (`friction_limit`).
-            let limit = self.friction_limit(p.sliding, p.static_friction, p.friction, p.acc_n);
+            let limit = p.friction * p.acc_n.abs();
             let mag = (new1 * new1 + new2 * new2).sqrt();
             if mag > limit && mag > 1e-12 {
                 let s = limit / mag;
@@ -1504,6 +1493,44 @@ impl ConstraintSolver {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn friction_is_selected_per_point_in_a_mixed_manifold() {
+        use super::super::Transform;
+        use super::*;
+        use gizmo_physics_core::{BodyHandle, ContactPoint};
+
+        let mut manifold = ContactManifold::new(BodyHandle::from_id(0), BodyHandle::from_id(1));
+        manifold.static_friction = 0.8;
+        manifold.friction = 0.3;
+        for (point, sliding) in [(Vec3::ZERO, false), (Vec3::X, true)] {
+            manifold.add_contact(ContactPoint {
+                point,
+                normal: Vec3::Y,
+                sliding,
+                ..Default::default()
+            });
+        }
+        let pair = super::super::ContactPair::of_rows(
+            0,
+            1,
+            &[RigidBody::new_static(), RigidBody::new(1.0, true)],
+            &[Transform::default(); 2],
+        );
+        let mut rows = Vec::new();
+        ConstraintSolver::prepare_contacts(
+            &[manifold],
+            &[Some(pair)],
+            &[Velocity::default(); 2],
+            0.0,
+            &mut rows,
+        );
+        assert_eq!(rows.len(), 2);
+        for (row, expected) in rows.iter().zip([0.8, 0.3]) {
+            assert_eq!(row.friction, expected);
+            assert_eq!(row.row().friction, expected);
+        }
+    }
+
     // The TGS soft-constraint impulse ordering. `i_scale * acc_n` is applied AFTER the
     // effective-mass division — `m_scale*(...)/k_n - i_scale*acc_n` — because it relaxes the
     // accumulated impulse rather than converting a velocity error into one.
