@@ -511,12 +511,10 @@ pub struct PhysicsWorld {
     #[serde(skip)]
     pub collision_events: Vec<CollisionEvent>,
     /// Whether a solid contact that goes on reports `Persisting` in [`collision_events`](Self::collision_events)
-    /// on every substep it lasts, with its points. Off by default: `Started` and `Ended` say when
-    /// a contact begins and ends, and the points of every pair on every substep were most of the
-    /// narrow phase's bookkeeping — on a 4000-sphere pile at 60 Hz, 6500 events with up to four
-    /// points each, written twice (before and after the solve), and copied again into the ECS's
-    /// queues: about a millisecond of a 12 ms step. Turn it on for what has to follow a contact
-    /// while it lasts (a scraping sound, damage over time, a script's `"stay"`).
+    /// on every substep it lasts, with its solved contact points. Off by default:
+    /// `Started` and `Ended` mark the beginning and end without copying every ongoing
+    /// contact into the event queue each substep. Enable this for a scraping sound,
+    /// damage over time or a script's `"stay"` callback.
     /// Triggers are not affected: [`trigger_events`](Self::trigger_events) always reports
     /// `Persisting`. May be changed between steps.
     pub persisting_contact_events: bool,

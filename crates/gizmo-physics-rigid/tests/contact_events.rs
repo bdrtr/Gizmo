@@ -150,3 +150,46 @@ fn start_only_event_tracks_later_solves_until_the_frame_ends() {
     starts.step(starts.substep_dt()).unwrap();
     assert!(starts.collision_events().is_empty());
 }
+
+#[test]
+fn interleaved_islands_fill_their_own_events_in_pair_order() {
+    let mut world = box_over_ground(true);
+    world.transforms[1].position.y = 0.25;
+    // The first island contains (1,2) and (2,4). The other island's
+    // ground contact (1,3) comes between them in the event stream.
+    for (id, x, y) in [(3, 2.0, 0.25), (4, 0.0, 0.75)] {
+        let collider = Collider::box_collider(Vec3::splat(0.25));
+        let mut body = RigidBody::new(1.0, true);
+        body.update_inertia_from_collider(&collider);
+        world.add_body(
+            BodyHandle::from_id(id),
+            body,
+            Transform::new(Vec3::new(x, y, 0.0)),
+            Velocity::default(),
+            collider,
+        );
+    }
+    world.step(2.0 * world.substep_dt()).unwrap();
+    let events = world.collision_events();
+    assert_eq!(events.len(), 6);
+    for (step, batch) in events.chunks_exact(3).enumerate() {
+        let kind = if step == 0 {
+            CollisionEventType::Started
+        } else {
+            CollisionEventType::Persisting
+        };
+        for (event, (a, b, x, y)) in
+            batch
+                .iter()
+                .zip([(1, 2, 0.0, 0.0), (1, 3, 2.0, 0.0), (2, 4, 0.0, 0.5)])
+        {
+            assert_eq!((event.entity_a.id(), event.entity_b.id()), (a, b));
+            assert_eq!(event.event_type, kind);
+            let points = &event.contact_points;
+            assert!(points.iter().any(|p| p.normal_impulse > 0.0));
+            assert!(points
+                .iter()
+                .all(|p| (p.point.x - x).abs() < 0.3 && (p.point.y - y).abs() < 0.01));
+        }
+    }
+}

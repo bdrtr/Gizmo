@@ -1211,8 +1211,6 @@ impl PhysicsWorld {
             (true, _, true) => Some(CollisionEventType::Persisting),
             _ => None,
         };
-        let event_points: Option<ContactPoints> =
-            event_type.map(|_| contacts.iter().copied().take(4).collect());
 
         // Warm-start: the impulses were already carried across on the worker that found
         // these contacts (see `NpResult`'s last field). What is left is the part that
@@ -1235,13 +1233,15 @@ impl PhysicsWorld {
         // and its count is deliberately uncapped.
         manifold.contacts = contacts;
 
-        // A contact going on is reported only when asked for (`persisting_contact_events`).
-        if let (Some(event_type), Some(contact_points)) = (event_type, event_points) {
+        // Reserve the event in pair order. Every solid manifold reaches
+        // write_back_island, including inactive islands, so copy its points
+        // only there, once the solver has finished updating the impulses.
+        if let Some(event_type) = event_type {
             self.collision_events.push(CollisionEvent {
                 entity_a,
                 entity_b,
                 event_type,
-                contact_points,
+                contact_points: ContactPoints::new(),
             });
         }
 
@@ -1992,7 +1992,7 @@ impl PhysicsWorld {
                     .or_else(|| event_index.get(&key_ba))
                 {
                     self.collision_events[idx].contact_points =
-                        manifold.contacts.iter().copied().take(4).collect();
+                        manifold.contacts.iter().copied().collect();
                 }
             }
 
@@ -2003,7 +2003,7 @@ impl PhysicsWorld {
             let met = !entry.touched && manifold.contacts.iter().any(|c| c.normal_impulse > 0.0);
             if met {
                 entry.touched = true;
-                let contact_points = manifold.contacts.iter().copied().take(4).collect();
+                let contact_points = manifold.contacts.iter().copied().collect();
                 self.collision_events.push(CollisionEvent {
                     entity_a: manifold.entity_a,
                     entity_b: manifold.entity_b,
