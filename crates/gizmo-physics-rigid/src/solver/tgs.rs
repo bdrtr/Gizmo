@@ -213,10 +213,7 @@ fn apply_rolling(p: &mut Prepared, velocities: &mut [Velocity]) {
         (p.idx_a, p.idx_b),
         (p.dyn_a, p.dyn_b),
         (p.inv_i_a, p.inv_i_b),
-        (
-            p.rolling,
-            super::rolling_lever(p.r_a, p.r_b, p.normal, (p.dyn_a, p.dyn_b)),
-        ),
+        (p.rolling, p.jac.lever),
         p.acc_n,
         p.acc_r,
     );
@@ -676,12 +673,17 @@ impl ConstraintSolver {
                     let normal = ct.normal;
                     let r_a = ct.point - com_a;
                     let r_b = ct.point - com_b;
-                    let r_a_x_n = r_a.cross(normal);
-                    let r_b_x_n = r_b.cross(normal);
-                    let k_n = inv_m_a
-                        + inv_m_b
-                        + inv_i_a.mul_vec3(r_a_x_n).dot(r_a_x_n)
-                        + inv_i_b.mul_vec3(r_b_x_n).dot(r_b_x_n);
+                    // The effective mass and the angular Jacobian use the same
+                    // products. Keep the dot products in Vec3 for scalar rounding.
+                    let prepare_axis = |axis: Vec3| {
+                        let ra = r_a.cross(axis);
+                        let rb = r_b.cross(axis);
+                        let ia = inv_i_a.mul_vec3(ra);
+                        let ib = inv_i_b.mul_vec3(rb);
+                        let k = inv_m_a + inv_m_b + ia.dot(ra) + ib.dot(rb);
+                        (k, ra.into(), rb.into(), ia.into(), ib.into())
+                    };
+                    let (k_n, rn_a, rn_b, in_a, in_b) = prepare_axis(normal);
                     if k_n < 1e-8 {
                         continue;
                     }
@@ -694,20 +696,21 @@ impl ConstraintSolver {
                         .normalize();
                         (a, normal.cross(a))
                     };
-                    let eff_mass = |taxis: Vec3| -> f32 {
-                        let rxt_a = r_a.cross(taxis);
-                        let rxt_b = r_b.cross(taxis);
-                        inv_m_a
-                            + inv_m_b
-                            + inv_i_a.mul_vec3(rxt_a).dot(rxt_a)
-                            + inv_i_b.mul_vec3(rxt_b).dot(rxt_b)
+                    let (k_t1, rt1_a, rt1_b, it1_a, it1_b) = prepare_axis(t1);
+                    let (k_t2, rt2_a, rt2_b, it2_a, it2_b) = prepare_axis(t2);
+                    // Only restitution reads the approach speed before warm starting.
+                    let vn0 = if restitution > 0.0 {
+                        let va = velocities[idx_a].linear + velocities[idx_a].angular.cross(r_a);
+                        let vb = velocities[idx_b].linear + velocities[idx_b].angular.cross(r_b);
+                        (vb - va).dot(normal)
+                    } else {
+                        0.0
                     };
-                    let k_t1 = eff_mass(t1);
-                    let k_t2 = eff_mass(t2);
-                    // Restitution uses the speed before warm starting. Reuse the
-                    // contact arms here while all workers still read the same velocities.
-                    let va = velocities[idx_a].linear + velocities[idx_a].angular.cross(r_a);
-                    let vb = velocities[idx_b].linear + velocities[idx_b].angular.cross(r_b);
+                    let lever = if rolling > 0.0 {
+                        super::rolling_lever(r_a, r_b, normal, (dyn_a, dyn_b))
+                    } else {
+                        0.0
+                    };
                     prepared.push(Prepared {
                         idx_a,
                         idx_b,
@@ -731,7 +734,7 @@ impl ConstraintSolver {
                         pen0: ct.penetration,
                         level,
                         slop,
-                        vn0: (vb - va).dot(normal),
+                        vn0,
                         mid,
                         cid,
                         acc_n: ct.normal_impulse,
@@ -741,27 +744,23 @@ impl ConstraintSolver {
                         // is a slow, dissipative effect rather than a stiff constraint, so the
                         // cost of a cold start is a fraction of one substep's decay.
                         acc_r: Vec3::ZERO,
-                        jac: {
-                            let (rt1_a, rt1_b, rt2_a, rt2_b) =
-                                (r_a.cross(t1), r_b.cross(t1), r_a.cross(t2), r_b.cross(t2));
-                            Angular {
-                                normal: normal.into(),
-                                t1: t1.into(),
-                                t2: t2.into(),
-                                rn_a: r_a_x_n.into(),
-                                rn_b: r_b_x_n.into(),
-                                in_a: inv_i_a.mul_vec3(r_a_x_n).into(),
-                                in_b: inv_i_b.mul_vec3(r_b_x_n).into(),
-                                rt1_a: rt1_a.into(),
-                                rt1_b: rt1_b.into(),
-                                it1_a: inv_i_a.mul_vec3(rt1_a).into(),
-                                it1_b: inv_i_b.mul_vec3(rt1_b).into(),
-                                rt2_a: rt2_a.into(),
-                                rt2_b: rt2_b.into(),
-                                it2_a: inv_i_a.mul_vec3(rt2_a).into(),
-                                it2_b: inv_i_b.mul_vec3(rt2_b).into(),
-                                lever: super::rolling_lever(r_a, r_b, normal, (dyn_a, dyn_b)),
-                            }
+                        jac: Angular {
+                            normal: normal.into(),
+                            t1: t1.into(),
+                            t2: t2.into(),
+                            rn_a,
+                            rn_b,
+                            in_a,
+                            in_b,
+                            rt1_a,
+                            rt1_b,
+                            it1_a,
+                            it1_b,
+                            rt2_a,
+                            rt2_b,
+                            it2_a,
+                            it2_b,
+                            lever,
                         },
                     });
                 }
@@ -1493,12 +1492,51 @@ impl ConstraintSolver {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{ContactPair, Transform};
+    use super::*;
+    use gizmo_physics_core::{BodyHandle, ContactPoint};
+
+    fn ground_pair() -> ContactPair {
+        ContactPair::of_rows(
+            0,
+            1,
+            &[RigidBody::new_static(), RigidBody::new(1.0, true)],
+            &[Transform::default(); 2],
+        )
+    }
+
+    #[test]
+    fn approach_speed_and_rolling_lever_are_prepared_independently() {
+        let mut velocities = [Velocity::default(); 2];
+        velocities[1].linear = -Vec3::Y;
+        velocities[1].angular = -Vec3::Z;
+        for restitution in [0.0, 0.5] {
+            for rolling in [0.0, 0.1] {
+                let mut m = ContactManifold::new(BodyHandle::from_id(0), BodyHandle::from_id(1));
+                m.restitution = restitution;
+                m.rolling_friction = rolling;
+                m.add_contact(ContactPoint {
+                    point: Vec3::new(2.0, -1.0, 0.0),
+                    normal: Vec3::Y,
+                    ..Default::default()
+                });
+                let mut rows = Vec::new();
+                ConstraintSolver::prepare_contacts(
+                    &[m],
+                    &[Some(ground_pair())],
+                    &velocities,
+                    0.0,
+                    &mut rows,
+                );
+                // Translation contributes -1 and spin at the offset contact contributes -2.
+                assert_eq!(rows[0].vn0, if restitution > 0.0 { -3.0 } else { 0.0 });
+                assert_eq!(rows[0].jac.lever, if rolling > 0.0 { 1.0 } else { 0.0 });
+            }
+        }
+    }
+
     #[test]
     fn friction_is_selected_per_point_in_a_mixed_manifold() {
-        use super::super::Transform;
-        use super::*;
-        use gizmo_physics_core::{BodyHandle, ContactPoint};
-
         let mut manifold = ContactManifold::new(BodyHandle::from_id(0), BodyHandle::from_id(1));
         manifold.static_friction = 0.8;
         manifold.friction = 0.3;
@@ -1510,16 +1548,10 @@ mod tests {
                 ..Default::default()
             });
         }
-        let pair = super::super::ContactPair::of_rows(
-            0,
-            1,
-            &[RigidBody::new_static(), RigidBody::new(1.0, true)],
-            &[Transform::default(); 2],
-        );
         let mut rows = Vec::new();
         ConstraintSolver::prepare_contacts(
             &[manifold],
-            &[Some(pair)],
+            &[Some(ground_pair())],
             &[Velocity::default(); 2],
             0.0,
             &mut rows,
