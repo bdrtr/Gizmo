@@ -15,6 +15,13 @@ pub(super) const PARALLEL_MANIFOLDS: usize = 1024;
 /// Manifolds a thread takes at a time in those passes.
 pub(super) const MANIFOLDS_PER_CHUNK: usize = 256;
 
+#[derive(Default)]
+struct IslandBodies {
+    real: rustc_hash::FxHashSet<usize>,
+    integrate: Vec<usize>,
+    speculative: Vec<(usize, Velocity)>,
+}
+
 /// Per-contact quantities that are INVARIANT across all 24 TGS sweeps (the biased
 /// iterations + relax passes) — hoisted out of the sweep and computed exactly once.
 /// The sweep then does only the velocity/dp-dependent work. `acc_n`/`acc_t` are the
@@ -320,11 +327,16 @@ impl ConstraintSolver {
         let inv_dt = if dt > 0.0 { 1.0 / dt } else { 0.0 };
 
         let coeffs = self.soft_coefficients(dt, inv_dt);
-        let mut real_bodies = Self::real_contact_bodies(manifolds, pairs);
+        // Take ownership across Rayon calls so a nested solve gets independent scratch.
+        thread_local! {
+            static BODIES: std::cell::Cell<IslandBodies> = std::cell::Cell::default();
+        }
+        let mut bodies = BODIES.with(std::cell::Cell::take);
+        Self::mark_real_contact_bodies(manifolds, pairs, &mut bodies.real);
         // A joint's bodies take the position integration too: its correction is made in the biased
         // sweeps and kept in the position, not in the velocity (`super::IslandJoints::bodies`).
         if let Some(joints) = &between {
-            real_bodies.extend(joints.bodies.iter().copied());
+            bodies.real.extend(joints.bodies.iter().copied());
         }
 
         let h = if n_iterations > 0 {
@@ -386,12 +398,16 @@ impl ConstraintSolver {
         if coloring.is_none() {
             self.warm_start_tgs(manifolds, pairs, velocities);
         }
-        // The bodies whose position delta the biased sweeps integrate.
-        let integrate: Vec<usize> = island_bodies
-            .iter()
-            .copied()
-            .filter(|i| real_bodies.contains(i) && rigid_bodies[*i].is_dynamic())
-            .collect();
+        // Membership stays fixed across sweeps. Keep island order in both lists.
+        for &i in island_bodies {
+            if rigid_bodies[i].is_dynamic() {
+                if bodies.real.contains(&i) {
+                    bodies.integrate.push(i);
+                } else {
+                    bodies.speculative.push((i, Velocity::default()));
+                }
+            }
+        }
 
         // Per-body position-delta scratch (dp), indexed by GLOBAL body index but sized once
         // per thread and RESET only for `island_bodies` — no per-island full-world allocation.
@@ -424,7 +440,7 @@ impl ConstraintSolver {
                     coloring,
                     velocities,
                     dp: dp.as_mut_slice(),
-                    integrate: &integrate,
+                    integrate: &bodies.integrate,
                     n_iterations,
                     h,
                     bias_rate: coeffs.0,
@@ -449,7 +465,7 @@ impl ConstraintSolver {
                     Some(coeffs),
                     inv_dt,
                 );
-                for &i in &integrate {
+                for &i in &bodies.integrate {
                     dp[i].0 += velocities[i].linear * h;
                     dp[i].1 += velocities[i].angular * h;
                 }
@@ -464,11 +480,9 @@ impl ConstraintSolver {
             // (`bounces`), as the split-impulse path does. A bounce taken into the velocity sent it
             // back from where it began the substep: a ball struck in a row gave all its speed away
             // without moving, and the one it struck went through the next in the same substep.
-            let speculative_only: Vec<(usize, Velocity)> = island_bodies
-                .iter()
-                .filter(|&&i| rigid_bodies[i].is_dynamic() && !real_bodies.contains(&i))
-                .map(|&i| (i, velocities[i]))
-                .collect();
+            for (i, swept) in &mut bodies.speculative {
+                *swept = velocities[*i];
+            }
             let _relax = crate::profile::Scope::new(&crate::profile::PHASES.relax);
             for iter in 0..if coloring.is_some() {
                 0
@@ -497,20 +511,27 @@ impl ConstraintSolver {
             // (resting jitter yok, uyuyabilir). Restitution relax içinde uygulandığından
             // sekme hızı `velocities`'tedir; çıkarılması sekme yer-değişimini bu kareye değil
             // SONRAKİ kareye taşır (kararlı). Yalnız aktif dinamik gövdelere uygulanır.
-            for (i, swept) in speculative_only {
+            for &(i, swept) in &bodies.speculative {
                 bounces[i] = (
                     velocities[i].linear - swept.linear,
                     velocities[i].angular - swept.angular,
                 );
                 velocities[i] = swept;
             }
-            for &i in island_bodies {
-                if real_bodies.contains(&i) && rigid_bodies[i].is_dynamic() {
-                    let dlin = dp[i].0 - velocities[i].linear * dt;
-                    let dang = dp[i].1 - velocities[i].angular * dt;
-                    pos_corrections[i] = (dlin, dang);
-                }
+            for &i in &bodies.integrate {
+                let dlin = dp[i].0 - velocities[i].linear * dt;
+                let dang = dp[i].1 - velocities[i].angular * dt;
+                pos_corrections[i] = (dlin, dang);
             }
+        }
+        if bodies.real.capacity() <= MANIFOLDS_PER_CHUNK
+            && bodies.integrate.capacity() <= MANIFOLDS_PER_CHUNK
+            && bodies.speculative.capacity() <= MANIFOLDS_PER_CHUNK
+        {
+            bodies.real.clear();
+            bodies.integrate.clear();
+            bodies.speculative.clear();
+            BODIES.with(|slot| slot.set(bodies));
         }
         DP.with(|cell| *cell.borrow_mut() = dp);
 
@@ -589,10 +610,11 @@ impl ConstraintSolver {
 
     /// The bodies with a real (penetrating, `pen0 ≥ 0`) contact: only they take the TGS
     /// position delta.
-    fn real_contact_bodies(
+    fn mark_real_contact_bodies(
         manifolds: &[ContactManifold],
         pairs: &[Option<super::ContactPair>],
-    ) -> rustc_hash::FxHashSet<usize> {
+        real_bodies: &mut rustc_hash::FxHashSet<usize>,
+    ) {
         // ── 2) GERÇEK (penetran, pen0≥0) teması olan gövdeler ──
         // Yalnız bunlar TGS pozisyon düzeltmesi (dp) alır. Sadece SPECULATIVE (gap, pen0<0)
         // teması olan gövdeler (ör. CCD mermisi) eski yolu kullanır: biased clamp velocity +
@@ -600,7 +622,6 @@ impl ConstraintSolver {
         // dp taşıp tüneller). Eski `active` (= manifold'da geçen tüm gövdeler) artık gereksiz:
         // `island_bodies` zaten tam olarak o küme. `has_real` da full-world bit-vektörü yerine
         // ada-boyutu küçük bir kümedir.
-        let mut real_bodies: rustc_hash::FxHashSet<usize> = rustc_hash::FxHashSet::default();
         for (m, pair) in manifolds.iter().zip(pairs) {
             if m.contacts.iter().any(|c| c.penetration >= 0.0) {
                 if let Some(pair) = pair {
@@ -609,7 +630,6 @@ impl ConstraintSolver {
                 }
             }
         }
-        real_bodies
     }
 
     /// Everything about a contact that does not change between sweeps, computed once
