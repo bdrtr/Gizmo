@@ -196,42 +196,27 @@ fn solve_active_set(n: usize, a: &[[f32; 4]; 4], rhs_in: &[f32; 4], acc: &[f32; 
     }
     let mut active = [true; 4];
 
-    // At most n drops, plus a hard guard.
-    for _ in 0..=n {
-        // Assemble the reduced system over the currently-active contacts. Inactive
-        // contacts are fixed at λ=0 ⇒ their Δ_j = −acc_j, moved to the RHS.
-        let idx: [usize; 4] = {
-            let mut t = [0usize; 4];
-            let mut m = 0;
-            for i in 0..n {
-                if active[i] {
-                    t[m] = i;
-                    m += 1;
+    // The first solve uses the original system. Only gather a reduced
+    // matrix once a contact has been clamped.
+    let mut idx = [0, 1, 2, 3];
+    let mut m = n;
+    while m > 0 {
+        let mut am = *a;
+        let mut rhs = *rhs_in;
+        if m < n {
+            for r in 0..m {
+                let i = idx[r];
+                let mut b = rhs_in[i];
+                for j in 0..n {
+                    if !active[j] {
+                        // A clamped contact has Δ_j = −acc_j.
+                        b -= a[i][j] * (-acc[j]);
+                    }
                 }
-            }
-            t
-        };
-        let m = (0..n).filter(|&i| active[i]).count();
-
-        if m == 0 {
-            // Everything clamped: λ = 0 for all (each contact separates).
-            return [0.0; 4];
-        }
-
-        let mut am = [[0.0f32; 4]; 4];
-        let mut rhs = [0.0f32; 4];
-        for r in 0..m {
-            let i = idx[r];
-            let mut b = rhs_in[i];
-            for j in 0..n {
-                if !active[j] {
-                    // fixed Δ_j = −acc_j contributes a[i][j]·Δ_j to the constraint
-                    b -= a[i][j] * (-acc[j]);
+                rhs[r] = b;
+                for c in 0..m {
+                    am[r][c] = a[i][idx[c]];
                 }
-            }
-            rhs[r] = b;
-            for c in 0..m {
-                am[r][c] = a[i][idx[c]];
             }
         }
 
@@ -255,40 +240,26 @@ fn solve_active_set(n: usize, a: &[[f32; 4]; 4], rhs_in: &[f32; 4], acc: &[f32; 
 
         // λ = acc + Δ on the active set, 0 on the clamped set.
         let mut lambda = [0.0f32; 4];
-        for r in 0..m {
-            let i = idx[r];
-            lambda[i] = acc[i] + delta[r];
-        }
-
-        // Clamp the single most-negative active λ to 0 and re-solve; if none, done.
         let mut worst = None;
         let mut worst_val = -1e-7f32;
         for r in 0..m {
             let i = idx[r];
+            lambda[i] = acc[i] + delta[r];
             if lambda[i] < worst_val {
                 worst_val = lambda[i];
-                worst = Some(i);
+                worst = Some(r);
             }
         }
-        match worst {
-            Some(i) => active[i] = false,
-            None => return lambda,
-        }
+        let Some(r) = worst else {
+            return lambda;
+        };
+        // Preserve contact order for pivot selection and ties.
+        active[idx[r]] = false;
+        idx.copy_within(r + 1..m, r);
+        m -= 1;
     }
 
-    // Guard fallback (should be unreachable): clamp whatever we have.
-    let mut lambda = [0.0f32; 4];
-    for i in 0..n {
-        if active[i] {
-            let d = if a[i][i] > 1e-12 {
-                rhs_in[i] / a[i][i]
-            } else {
-                0.0
-            };
-            lambda[i] = (acc[i] + d).max(0.0);
-        }
-    }
-    lambda
+    [0.0; 4]
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -559,6 +530,18 @@ mod tests {
         let lambda = solve_normal_block(2, &a, &rhs, &[0.0; 4]);
         assert!((lambda[0] - 0.4).abs() < 1e-4, "λ0={}", lambda[0]);
         assert!((lambda[1] - 0.4).abs() < 1e-4, "λ1={}", lambda[1]);
+    }
+
+    #[test]
+    fn block_reduces_twice_with_accumulated_impulses() {
+        let mut a = [[1.0; 4]; 4];
+        for i in 0..4 {
+            a[i][i] = 2.0;
+        }
+        // Dropping 0 and 2 adds two to each remaining RHS entry.
+        let lambda = solve_normal_block(4, &a, &[-6.0, 2.0, -5.0, 0.0], &[1.0; 4]);
+        assert_eq!(lambda, [0.0, 3.0, 0.0, 1.0]);
+        assert_eq!(solve_normal_block(4, &a, &[-10.0; 4], &[1.0; 4]), [0.0; 4]);
     }
 
     #[test]
